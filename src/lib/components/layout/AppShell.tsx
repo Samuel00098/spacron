@@ -14,6 +14,7 @@ import SourceControl from '$lib/components/explorer/SourceControl.tsx';
 import SnapshotsPanel from './SnapshotsPanel.tsx';
 import TerminalSnippetsPanel from '$lib/components/explorer/TerminalSnippetsPanel.tsx';
 import ProjectHUD from '$lib/components/workspace/ProjectHUD.tsx';
+import { FirstRunAgentPicker, FirstRunWelcome } from '$lib/components/workspace/FirstRunGuide';
 import { CreateWorktreeDialog } from '$lib/components/workspace/CreateWorktreeModal';
 import { openIssuesRequest } from '$lib/stores/tasks';
 
@@ -4059,19 +4060,7 @@ export default function AppShell() {
               opens on a terminal); only with no project is there a prompt. */}
           {stageIsVacant && !project && (
             <div className="stage-empty-cta">
-              <strong className="stage-empty-title">Spacron</strong>
-              <span className="stage-empty-copy">
-                Open a project folder or select one from the left sidebar to start working.
-              </span>
-              <button
-                type="button"
-                className="stage-empty-agent-btn"
-                onClick={() => void openProject()}
-                aria-label="Open project"
-              >
-                <Icon><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" /></Icon>
-                <span>Open Project</span>
-              </button>
+              <FirstRunWelcome />
             </div>
           )}
           {persistentStageRooms.map((room) => {
@@ -4122,6 +4111,7 @@ export default function AppShell() {
               } as React.CSSProperties}
             >
               {resizing && <div className={`resize-overlay${auxRowResizing ? ' row-resize' : ''}`} />}
+              {project && !projectVeiled && !botsLayerOpen && !standaloneLayerOpen && <FirstRunAgentPicker />}
 
               <div className="rooms-content-horizontal">
                 {renderLeftUtilityPanel()}

@@ -77,6 +77,7 @@ import {
 } from '$lib/services/terminal-chat-rich';
 import { openFile } from '$lib/stores/editor';
 import { getAgentRoster } from '$lib/stores/runs';
+import { firstRunAgentPane, finishFirstRunGuide } from '$lib/stores/firstRunGuide';
 import { enqueue, moveQueued, removeQueued, shiftQueue, updateQueued, useQueue } from '$lib/services/terminal-chat-queue';
 import ImageViewer, { type ViewerImage } from '$lib/components/shared/ImageViewer';
 import { ChatVisual, splitReply, visualReplyText } from './ChatVisual';
@@ -446,6 +447,21 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
   );
   const working = state?.status === 'working';
   const ready = state?.status === 'ready' || working;
+  const onboardingPane = useStore(firstRunAgentPane);
+  const onboardingTurn = useRef(false);
+  const guideActive = onboardingPane === sessionId;
+  useEffect(() => {
+    if (!guideActive) {
+      onboardingTurn.current = false;
+    } else if (working) {
+      onboardingTurn.current = true;
+    } else if (onboardingTurn.current && state?.status === 'ready') {
+      onboardingTurn.current = false;
+      if (!state.error && lastResponse?.kind === 'assistant' && lastResponse.text?.trim()) {
+        finishFirstRunGuide();
+      }
+    }
+  }, [guideActive, working, state?.status, state?.error, lastResponse]);
 
   // Each agent turn's file changes, shown under the turn's last block.
   const turnRollups = useMemo(() => {
@@ -1073,10 +1089,26 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
           }}
         >
           <div className="terminal-chat-thread" ref={(el) => { if (el !== threadEl) setThreadEl(el); }}>
+            {guideActive && state?.status === 'ready' && (
+              <div className="tcr-empty">
+                <strong>Send your first prompt</strong>
+                <span>Ask for a quick overview of this project, or write your own question.</span>
+                <div className="first-run-actions">
+                  <button type="button" onClick={() => {
+                    setDraft((current) => current.trim() ? current : 'Give me a quick overview of this project. Please keep it read-only.');
+                    requestAnimationFrame(() => textareaRef.current?.focus());
+                  }}>Use example prompt</button>
+                  <button type="button" className="first-run-skip" onClick={finishFirstRunGuide}>Skip setup</button>
+                </div>
+              </div>
+            )}
             {state?.status === 'starting' && !items.length && (
               <div className="terminal-chat-working"><Dots /><span>Starting {label}</span></div>
             )}
-            {state?.status === 'ready' && !items.length && (
+            {guideActive && state?.status !== 'ready' && (
+              <button type="button" className="first-run-skip" onClick={finishFirstRunGuide}>Skip setup</button>
+            )}
+            {!guideActive && state?.status === 'ready' && !items.length && (
               <div className="tcr-empty">
                 <span>Start a chat with {label}. Pick any model and reasoning level below.</span>
                 {suggestedPrompts && (
