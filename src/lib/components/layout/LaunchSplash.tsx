@@ -4,6 +4,7 @@ import { appearance } from '$lib/stores/settings';
 import './LaunchSplash.css';
 
 const EXIT_MS = 240;
+const MIN_COVER_MS = 800;
 const MAX_COVER_MS = 3000;
 
 // The saved appearance is available before the app applies theme classes.
@@ -15,9 +16,12 @@ function resolveScheme(): 'dark' | 'light' {
 
 export default function LaunchSplash({ workspaceReady }: { workspaceReady: boolean }) {
   const [scheme] = useState(resolveScheme);
+  const [minimumElapsed, setMinimumElapsed] = useState(
+    () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
+  );
   const [timedOut, setTimedOut] = useState(false);
   const [done, setDone] = useState(false);
-  const exiting = workspaceReady || timedOut;
+  const exiting = (workspaceReady && minimumElapsed) || timedOut;
 
   useEffect(() => {
     // Drop the pre-script background from index.html once the cover is present.
@@ -25,6 +29,12 @@ export default function LaunchSplash({ workspaceReady }: { workspaceReady: boole
     const timeout = window.setTimeout(() => setTimedOut(true), MAX_COVER_MS);
     return () => window.clearTimeout(timeout);
   }, []);
+
+  useEffect(() => {
+    if (minimumElapsed) return;
+    const timeout = window.setTimeout(() => setMinimumElapsed(true), MIN_COVER_MS);
+    return () => window.clearTimeout(timeout);
+  }, [minimumElapsed]);
 
   useEffect(() => {
     if (!exiting) return;
