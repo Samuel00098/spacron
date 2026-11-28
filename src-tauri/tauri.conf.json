@@ -17,7 +17,7 @@
         "title": "Spacron",
         "width": 1200,
         "height": 800,
-        "maximized": false,
+        "maximized": true,
         "decorations": false,
         "transparent": false,
         "shadow": false,

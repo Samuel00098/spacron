@@ -100,6 +100,7 @@ export async function ensureWindowUsable(): Promise<void> {
     await restoreWindowToRelativeSize();
     await win.show();
     await win.unminimize();
+    await win.maximize();
     await win.setFocus();
   } catch (err) {
     // Window recovery must never prevent the rest of the application from
