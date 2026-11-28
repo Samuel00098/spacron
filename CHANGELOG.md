@@ -4,6 +4,29 @@ All notable changes to Spacron will be documented here.
 
 ## [Unreleased]
 
+## [v5.1.20] - 2026-11-28
+
+A release about reaching things from where you already are: files open in Spacron from your file manager, every chat's microphone behaves the same, and updates tell you where they have got to.
+
+### Added
+
+- **Open files with Spacron** — a Markdown, text or source file can be opened from Windows' "Open with" list, Finder's "Open With" or a Linux file manager. The file opens in the editor, inside the project that already holds it or with its folder opened as one. Spacron is only added as a choice: your default apps are left alone.
+- **A microphone in the bot chat**, and one set of icons and states for every chat microphone: mic, stop while listening, spinner while transcribing. The title bar microphone is for terminals.
+- **Open a bot's files from its chat** — links and visuals in a bot's reply open the file in Spacron's editor, including files in the bot's own home folder.
+
+### Changed
+
+- **The first dictation is quicker** — the selected local model, Parakeet or Whisper, starts loading when you start speaking. On the machine measured, Parakeet's 5.4 seconds of loading used to come after you had finished.
+- **Updates show their progress** — a new version appears as a download icon, fills a ring while downloading, then offers to install now or when Spacron reopens. Checks run every two minutes and when the window is focused.
+- **Bot chats look like agent chats** — appearance settings left at their default follow Settings > Chat.
+- **"Match terminal interface" keeps your accent colour** — buttons and highlights stay black or white instead of turning terminal blue.
+
+### Fixed
+
+- **Bot chat text is no longer thinner** than agent chat text when matching the terminal: chats outside a terminal pane could not see the terminal font.
+- **The "Transcribing" pill is solid** and no longer shows over a chat that already displays the dictation.
+- **"Open with Spacron" on a file opens the file**, not only its folder.
+
 ## [v5.1.19] - 2026-11-28
 
 A release about moving around without losing your place. Switching projects keeps each one's panels as you left them, the sidebar is much quieter, chats can carry on under another account or after a stopped turn, and glass backgrounds now behave the same on every panel.
