@@ -86,6 +86,7 @@ export interface InboxEntryDetail {
 }
 
 export interface InboxEntry {
+  projectId?: string;
   /** The underlying message id — a mailbox message id or a chat message id. */
   id: string;
   /** `update` rows come from `stores/agentUpdates.ts`, not from this module. */

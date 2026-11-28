@@ -722,3 +722,5 @@
 .inbox-row-text {
   overflow-wrap: anywhere;
 }
+
+.inbox-row-project { font-size: 10px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

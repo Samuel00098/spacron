@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import { activeProject } from '$lib/stores/workspace';
+import { useEffect, useMemo } from 'react';
+import { projects } from '$lib/stores/workspace';
 import { useStore } from '$lib/react/useStore';
 import { chatMessages } from '$lib/stores/orchestrator';
 import { mailbox, getMailboxCards } from '$lib/services/orchestrator/mailbox';
@@ -13,6 +13,9 @@ import {
   countUnread,
 } from '$lib/services/orchestrator/inbox';
 import { agentUpdates, agentUpdateNotices, agentUpdateInboxEntries } from '$lib/stores/agentUpdates';
+import { get } from '$lib/stores/storeCompat';
+import { loadProjectInbox } from '$lib/services/orchestrator/inbox';
+import { loadProjectMailbox } from '$lib/services/orchestrator/mailbox';
 import './InboxBell.css';
 
 /** Matches the panel's window so the badge can't count rows the list won't show. */
@@ -28,28 +31,42 @@ const MAX_ENTRIES = 40;
  * stops at the button.
  */
 export default function InboxBell() {
-  const project = useStore(activeProject);
+  const knownProjects = useStore(projects);
   const allMail = useStore(mailbox);
   const allChat = useStore(chatMessages);
   const inbox = useStore(inboxState);
   const updates = useStore(agentUpdates);
   const updateNotices = useStore(agentUpdateNotices);
 
+  useEffect(() => {
+    for (const project of knownProjects.values()) {
+      if (get(inboxState)[project.id]) continue;
+      void (async () => {
+        if (!Object.prototype.hasOwnProperty.call(get(mailbox), project.id)) {
+          await loadProjectMailbox(project.id, project.root_path);
+        }
+        if (get(inboxState)[project.id]) return;
+        await loadProjectInbox(project.id, project.root_path, () => [
+          ...getMailboxCards(project.id, { limit: 200, actionableOnly: true, includeSeen: true }).map((card) => card.id),
+          ...(get(chatMessages)[project.id] ?? []).filter((message) => message.completion).map((message) => message.id),
+        ]);
+      })();
+    }
+  }, [knownProjects]);
+
   const unread = useMemo(() => {
-    const projectId = project?.id ?? '';
-    if (!projectId) return 0;
-    const cards = getMailboxCards(projectId, { limit: MAX_ENTRIES, actionableOnly: true, includeSeen: true });
-    const completions = (allChat[projectId] ?? []).filter((m) => m.completion);
-    return countUnread(
-      [
-        ...mergeInboxEntries(cards, completions, getReadIds(projectId), getClearedIds(projectId), getClearedBefore(projectId)),
-        ...agentUpdateInboxEntries(updates, updateNotices),
-      ]
-        .sort((a, b) => b.ts - a.ts)
-        .slice(0, MAX_ENTRIES),
-    );
+    const projectIds = new Set([...knownProjects.keys(), ...Object.keys(allChat), ...Object.keys(allMail)]);
+    const combined = [...projectIds].flatMap((id) => {
+      const cards = getMailboxCards(id, { limit: MAX_ENTRIES, actionableOnly: true, includeSeen: true });
+      const completions = (allChat[id] ?? []).filter((message) => message.completion);
+      return mergeInboxEntries(cards, completions, getReadIds(id), getClearedIds(id), getClearedBefore(id))
+        .map((entry) => ({ ...entry, projectId: id }));
+    });
+    const entries = [...combined, ...agentUpdateInboxEntries(updates, updateNotices)]
+      .sort((a, b) => b.ts - a.ts).slice(0, MAX_ENTRIES);
+    return countUnread(entries);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allMail, allChat, inbox, project?.id, updates, updateNotices]);
+  }, [allMail, allChat, inbox, knownProjects, updates, updateNotices]);
 
   return (
     <button

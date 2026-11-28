@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { activeProject } from '$lib/stores/workspace';
+import { activeProject, projects, setActiveProject } from '$lib/stores/workspace';
 import { useStore } from '$lib/react/useStore';
 import { chatMessages, orchestratorTasks, sessionIsRunning } from '$lib/stores/orchestrator';
 import { setActiveSession } from '$lib/stores/terminal';
@@ -147,6 +147,7 @@ function copyText(entry: InboxEntry): string {
 export default function InboxPanel() {
   const open = useStore(isInboxOpen);
   const project = useStore(activeProject);
+  const knownProjects = useStore(projects);
   const projectId = project?.id ?? '';
 
   // Subscribe to every source so the list stays live while it's open.
@@ -164,19 +165,18 @@ export default function InboxPanel() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const entries = useMemo<InboxEntry[]>(() => {
-    if (!projectId) return [];
-    const cards = getMailboxCards(projectId, { limit: MAX_ENTRIES, actionableOnly: true, includeSeen: true });
-    const completions = (allChat[projectId] ?? []).filter((m) => m.completion);
-    // Agent update notices are app-wide (an agent CLI is installed once per
-    // machine), so they join every project's list with their own read state.
-    return [
-      ...mergeInboxEntries(cards, completions, getReadIds(projectId), getClearedIds(projectId), getClearedBefore(projectId)),
-      ...agentUpdateInboxEntries(updates, updateNotices),
-    ]
-      .sort((a, b) => b.ts - a.ts)
-      .slice(0, MAX_ENTRIES);
+    const projectIds = new Set([...knownProjects.keys(), ...Object.keys(allChat), ...Object.keys(allMail)]);
+    const combined = [...projectIds].flatMap((id) => {
+      const cards = getMailboxCards(id, { limit: MAX_ENTRIES, actionableOnly: true, includeSeen: true });
+      const completions = (allChat[id] ?? []).filter((message) => message.completion);
+      return mergeInboxEntries(cards, completions, getReadIds(id), getClearedIds(id), getClearedBefore(id))
+        .map((entry) => ({ ...entry, projectId: id }));
+    });
+    const entries = [...combined, ...agentUpdateInboxEntries(updates, updateNotices)]
+      .sort((a, b) => b.ts - a.ts).slice(0, MAX_ENTRIES);
+    return entries;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allMail, allChat, inbox, projectId, updates, updateNotices]);
+  }, [allMail, allChat, inbox, knownProjects, updates, updateNotices]);
 
   const unread = countUnread(entries);
 
@@ -235,12 +235,16 @@ export default function InboxPanel() {
   }, [expandedId]);
 
   const handleMarkAll = useCallback(() => {
-    markAllRead(projectId, entries);
+    for (const id of new Set(entries.map((entry) => entry.projectId).filter(Boolean))) {
+      markAllRead(id!, entries.filter((entry) => entry.projectId === id));
+    }
     markAgentUpdateNoticesRead(entries.map((e) => e.id));
   }, [projectId, entries]);
 
   const handleClearAll = useCallback(() => {
-    clearAllInbox(projectId, entries.map((e) => e.id));
+    for (const id of new Set(entries.map((entry) => entry.projectId).filter(Boolean))) {
+      clearAllInbox(id!, entries.filter((entry) => entry.projectId === id).map((entry) => entry.id));
+    }
     clearAgentUpdateNotices([
       ...entries.map((e) => e.id),
       ...agentUpdateInboxEntries(updates, updateNotices).map((e) => e.id),
@@ -250,10 +254,11 @@ export default function InboxPanel() {
   const handleClearEntry = useCallback(
     (e: React.MouseEvent, id: string) => {
       e.stopPropagation();
-      clearInbox(projectId, [id]);
+      const owner = entries.find((entry) => entry.id === id)?.projectId;
+      if (owner) clearInbox(owner, [id]);
       clearAgentUpdateNotices([id]);
     },
-    [projectId],
+    [entries],
   );
 
   // Opening a row is the deliberate act that marks it read — the same bar the
@@ -263,12 +268,13 @@ export default function InboxPanel() {
     (id: string) => {
       setExpandedId((current) => {
         if (current === id) return null;
-        markRead(projectId, [id]);
+        const owner = entries.find((entry) => entry.id === id)?.projectId;
+        if (owner) markRead(owner, [id]);
         markAgentUpdateNoticesRead([id]);
         return id;
       });
     },
-    [projectId],
+    [entries],
   );
 
   const handleCopy = useCallback((entry: InboxEntry) => {
@@ -300,11 +306,13 @@ export default function InboxPanel() {
       const sid = task.assignedSessionId ?? task.lastSessionId ?? null;
       if (sid == null || !sessionIsRunning(task.projectId, sid)) return undefined;
       return () => {
+        const owner = knownProjects.get(task.projectId);
+        if (owner) setActiveProject(owner);
         setActiveSession(sid);
         closeInbox();
       };
     },
-    [tasks],
+    [tasks, knownProjects],
   );
 
   /** "Update now" for an update row whose update is still pending. */
@@ -318,7 +326,7 @@ export default function InboxPanel() {
     };
   };
 
-  if (!open || !projectId) return null;
+  if (!open) return null;
 
   const now = Date.now();
 
@@ -355,8 +363,8 @@ export default function InboxPanel() {
         </div>
       </header>
 
-      <div className="inbox-project-context" title={project?.name}>
-        <span>{project?.name ?? 'No project selected'}</span>
+      <div className="inbox-project-context" title="Messages from all projects">
+        <span>All projects</span>
         <span>Includes app updates</span>
       </div>
 
@@ -401,6 +409,7 @@ export default function InboxPanel() {
                         </span>
                         <span className="inbox-row-time">{relativeTime(entry.ts, now)}</span>
                       </span>
+                      <span className="inbox-row-project">{entry.projectId ? knownProjects.get(entry.projectId)?.name ?? 'Project' : 'App update'}</span>
                       <span className="inbox-row-title">{entry.title}</span>
                       {/* Hidden while open: the detail below carries the same
                           message in full, and two copies read as a stutter. */}

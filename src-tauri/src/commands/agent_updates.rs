@@ -414,7 +414,20 @@ async fn fetch_dist_tags(
     package: &str,
 ) -> Result<serde_json::Map<String, serde_json::Value>, String> {
     let url = format!("{}/-/package/{}/dist-tags", registry_base(), package.replace('/', "%2f"));
-    let response = client.get(url).send().await.map_err(|error| {
+    // Retry transient transport failures before interrupting an update.
+    let mut result = client.get(&url).send().await;
+    for attempt in 0..2 {
+        let transient = match &result {
+            Err(error) => error.is_timeout() || error.is_connect(),
+            Ok(response) => response.status().is_server_error() || response.status().as_u16() == 429,
+        };
+        if !transient {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(1 << attempt)).await;
+        result = client.get(&url).send().await;
+    }
+    let response = result.map_err(|error| {
         let reason = if error.is_timeout() {
             "The request timed out. Check your connection and try again.".to_string()
         } else if error.is_connect() {
