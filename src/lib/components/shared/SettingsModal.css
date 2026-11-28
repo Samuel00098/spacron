@@ -126,31 +126,10 @@ html.has-bg-image.light-theme .settings-modal.settings-page::before {
     var(--user-bg-image, none);
 }
 
-/* On the user's own image Settings looks like the workspace: no dimmed frame,
-   and the same light washes over the picture. The two `linear-gradient` layers
-   repeat body::after and #app::before in global.css; change them together. The
-   host stays solid so the workspace underneath never shows through. */
-html.has-bg-media .settings-page-host {
-  padding: 40px 0 0;
-  /* Bounds the page to the window now that it no longer clips its overflow. */
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  background: var(--bg-primary);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-
-html:root.has-bg-media .settings-modal.settings-page {
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  min-height: 0;
-  border: 0 !important;
-  border-radius: 0;
-  box-shadow: none !important;
-}
-
+/* On the user's own image the pop-up shows it as clearly as the workspace does.
+   The two `linear-gradient` layers repeat body::after and #app::before in
+   global.css; change them together. */
 html:root.has-bg-media .settings-modal.settings-page::before {
-  inset: -40px 0 0;
   background-image:
     linear-gradient(rgba(var(--bg-primary-rgb, 24, 24, 30), 0.1) 0 0),
     linear-gradient(180deg, rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0.09) 40%, rgba(0, 0, 0, 0.13)),
