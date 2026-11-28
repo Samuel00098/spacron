@@ -7,7 +7,10 @@ import { TableKit } from '@tiptap/extension-table';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
 import Image from '@tiptap/extension-image';
 import { Placeholder } from '@tiptap/extensions';
-import { updateContent } from '$lib/stores/editor';
+import { invoke } from '@tauri-apps/api/core';
+import { openFile, updateContent } from '$lib/stores/editor';
+import { openUrlInPreviewPanel, previewLocalFile } from '$lib/stores/preview';
+import { headingSlug, resolveMarkdownLink } from './markdownLinks';
 import '$lib/components/preview/MarkdownPreview.css';
 import './RichMarkdownEditor.css';
 
@@ -563,6 +566,26 @@ export default function RichMarkdownEditor({
     setUrlPrompt(null);
   };
 
+  // A plain click follows a link. To edit its text, move the caret into it with
+  // the keyboard, or drag across it.
+  const followLink = (event: React.MouseEvent<HTMLDivElement>) => {
+    const anchor = (event.target as HTMLElement).closest('a[href]');
+    if (!anchor) return;
+    event.preventDefault();
+    if (window.getSelection()?.isCollapsed === false) return;
+    const link = resolveMarkdownLink(anchor.getAttribute('href') ?? '', filePath);
+    if (link?.kind === 'web') void openUrlInPreviewPanel(link.url);
+    else if (link?.kind === 'mail') void invoke('preview_open_in_browser', { url: link.url }).catch(console.error);
+    else if (link?.kind === 'anchor') {
+      Array.from(scrollRef.current?.querySelectorAll('h1, h2, h3, h4, h5, h6') ?? [])
+        .find((heading) => headingSlug(heading.textContent ?? '') === link.slug)
+        ?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    } else if (link?.kind === 'file') {
+      if (/\.html?$/i.test(link.path)) void previewLocalFile(link.path);
+      else void openFile(link.path);
+    }
+  };
+
   if (!editor) return null;
 
   return (
@@ -581,7 +604,7 @@ export default function RichMarkdownEditor({
             }}
           />
         )}
-        <div className="rich-md-scroll markdown-container markdown-preview" ref={scrollRef}>
+        <div className="rich-md-scroll markdown-container markdown-preview" ref={scrollRef} onClick={followLink}>
           <EditorContent editor={editor} />
         </div>
       </div>

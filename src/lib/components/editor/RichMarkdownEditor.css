@@ -133,7 +133,7 @@
 }
 
 .rich-md-prose a {
-  cursor: text;
+  cursor: pointer;
 }
 
 .rich-md-prose img.ProseMirror-selectednode {
