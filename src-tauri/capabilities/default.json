@@ -21,6 +21,8 @@
     "dialog:allow-ask",
     "updater:allow-check",
     "updater:allow-download-and-install",
+    "updater:allow-download",
+    "updater:allow-install",
     "process:allow-restart",
     "notification:default",
     "clipboard-manager:allow-write-text",

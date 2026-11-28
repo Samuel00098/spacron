@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import { useStore } from '$lib/react/useStore';
 import { projects } from '$lib/stores/workspace';
+import { jumpToLine, openFile } from '$lib/stores/editor';
 import { get } from '$lib/stores/storeCompat';
 import { isModalOpen } from '$lib/react/useModalFocus';
 import { activeConnection, activeRemoteId, connectRemote, connectionStatus, remoteConnections, remoteTarget } from '$lib/stores/remoteWorkspace';
@@ -27,9 +29,9 @@ import {
 import { BOT_NOTIFY_MODES, botNotifyModes, setBotNotifyMode, type BotNotifyMode } from '$lib/services/bots/botNotify';
 import { botAutoArchive, botChats, botTimeline, newBotChat, setBotAutoArchive, setBotChatArchived, splitChats, type BotChat as ChatThread } from '$lib/services/bots/botChats';
 import { BOT_AVATARS, DEFAULT_AVATAR, avatarUrl, resizeAvatar } from '$lib/services/bots/avatars';
-import { Dots, Markdown, UserTurn, contrastVars } from '$lib/components/terminal/TerminalChatView';
+import { Dots, Markdown, RichContext, UserTurn, contrastVars, type RichContextValue } from '$lib/components/terminal/TerminalChatView';
 import { MessageActions, markPointerMessage, clearPointerMessage } from '$lib/components/terminal/TerminalChatRich';
-import { CHAT_WIDTH_COLUMN } from '$lib/stores/chatViewSettings';
+import { CHAT_WIDTH_COLUMN, chatAppearance, followChatAppearance } from '$lib/stores/chatViewSettings';
 import {
   botChatAppearance,
   botChatSuggestedPrompts,
@@ -40,6 +42,8 @@ import { ChatVisual, ChatVisualStatus, splitReply, visualReplyText } from '$lib/
 import type { ChatVisualsSpot } from '$lib/stores/terminal';
 import '$lib/components/terminal/TerminalChatRich.css';
 import '$lib/components/terminal/TerminalChatView.css';
+import { toggleTerminalTranscription } from '$lib/services/transcription-hotkey';
+import { DictationIcon, DictationNote, useComposerDictation } from '$lib/components/shared/DictationControls';
 import './Bots.css';
 
 /** `selectedBotId` value that opens the editor for a new bot. */
@@ -669,7 +673,7 @@ function BotView({ bot, runs, homeRoot }: { bot: Bot; runs: BotRun[]; homeRoot: 
         <CloseButton />
       </header>
       {tab === 'chat'
-        ? <BotChat key={bot.id} bot={bot} active={active} chats={chats} onNewChat={startChat} onArchive={archive} onDelete={removeChat} />
+        ? <BotChat key={bot.id} bot={bot} homeRoot={homeRoot} active={active} chats={chats} onNewChat={startChat} onArchive={archive} onDelete={removeChat} />
         : <BotAbout bot={bot} runs={runs} homeRoot={homeRoot} active={active} onEdit={() => setEditing(true)} />}
     </div>
   );
@@ -688,8 +692,8 @@ function botChatReply(log: Awaited<ReturnType<typeof fetchBotLog>>): string {
     : log.text;
 }
 
-function BotChat({ bot, active, chats, onNewChat, onArchive, onDelete }: {
-  bot: Bot; active?: BotRun;
+function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete }: {
+  bot: Bot; homeRoot: string; active?: BotRun;
   chats: ChatThread[];
   onNewChat: () => void; onArchive: (chat: ChatThread, archived: boolean) => void;
   onDelete: (chat: ChatThread) => Promise<void>;
@@ -708,7 +712,9 @@ function BotChat({ bot, active, chats, onNewChat, onArchive, onDelete }: {
   const [limit, setLimit] = useState(30);
   const { sections, hidden } = useMemo(() => botTimeline(chats, showArchived, limit), [chats, showArchived, limit]);
   const archivedCount = chats.filter((c) => c.archived).length;
-  const appearance = useStore(botChatAppearance);
+  // Bot chats read like agent chats: anything left at its default under
+  // Settings > Bots follows Settings > Chat.
+  const appearance = followChatAppearance(useStore(botChatAppearance), useStore(chatAppearance));
   const visualsOn = useStore(botChatVisuals);
   const showTimes = useStore(botChatTimestamps);
   const showStarters = useStore(botChatSuggestedPrompts);
@@ -734,6 +740,7 @@ function BotChat({ bot, active, chats, onNewChat, onArchive, onDelete }: {
   }
   const scroller = useRef<HTMLDivElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const dictation = useComposerDictation(textarea);
   const shown = useMemo(() => sections.flatMap((s) => s.runs), [sections]);
   // Follow the newest message unless the reader has scrolled up to older ones.
   const following = useRef(true);
@@ -810,6 +817,45 @@ function BotChat({ bot, active, chats, onNewChat, onArchive, onDelete }: {
     setDraft((cur) => (cur.trim() ? `${cur.trim()}\n${text}` : text));
     requestAnimationFrame(() => textarea.current?.focus());
   }
+  const botHomeDir = homeRoot ? `${homeRoot.replace(/[\\/]+$/, '')}/${bot.id}` : '';
+  const openBotFile = useCallback(async (rawPath: string, line?: number) => {
+    if (bot.boxId !== LOCAL_HOST) {
+      showToast('Files on a remote box cannot be opened in the local editor yet.', 'info');
+      return;
+    }
+    let cleaned = rawPath.trim();
+    if (/^file:\/\//i.test(cleaned)) {
+      cleaned = cleaned.replace(/^file:\/\/\/?/i, '');
+      if (!/^[A-Za-z]:/.test(cleaned) && !cleaned.startsWith('/')) cleaned = `/${cleaned}`;
+      try { cleaned = decodeURIComponent(cleaned); } catch { /* keep raw */ }
+    }
+    if (!cleaned) return;
+    let target = cleaned;
+    if (!/^([A-Za-z]:[\\/]|\/)/.test(cleaned)) {
+      const rel = cleaned.replace(/^\.[\\/]+/, '');
+      const homeCandidate = botHomeDir ? `${botHomeDir}/${rel}` : '';
+      const projectCandidate = bot.projectDir ? `${bot.projectDir.replace(/[\\/]+$/, '')}/${rel}` : '';
+      if (homeCandidate && projectCandidate) {
+        const inHome = await invoke('fs_get_file_info', { path: homeCandidate }).then(() => true, () => false);
+        target = inHome ? homeCandidate : projectCandidate;
+      } else {
+        target = homeCandidate || projectCandidate;
+      }
+    }
+    if (!target) return;
+    if (await openFile(target)) {
+      if (line && line > 0) jumpToLine.set({ path: target, line });
+      closeBots();
+    }
+  }, [bot.boxId, bot.projectDir, botHomeDir]);
+  const richContext = useMemo<RichContextValue>(() => ({
+    onLinkHover: () => {},
+    cwd: bot.projectDir || botHomeDir || null,
+    parentSessionId: null,
+    diffs: false,
+    onOpenFile: (path, line) => { void openBotFile(path, line); },
+    renderNested: () => null,
+  }), [bot.projectDir, botHomeDir, openBotFile]);
   async function stop() {
     if (!active) return;
     setBusy('stop'); setError('');
@@ -818,6 +864,7 @@ function BotChat({ bot, active, chats, onNewChat, onArchive, onDelete }: {
   const suggestions = botStarterPrompts(bot);
   const agentName = getAgentRoster().find((agent) => agent.command === bot.agent)?.name ?? agentProgram(bot.agent);
   return (
+    <RichContext.Provider value={richContext}>
     <div
       className={`terminal-chat-view structured-chat-view bots-structured-chat${dragging ? ' bots-dropping' : ''}`}
       onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true); } }}
@@ -829,11 +876,12 @@ function BotChat({ bot, active, chats, onNewChat, onArchive, onDelete }: {
       onPointerLeave={clearPointerMessage}
       data-timestamps={showTimes ? '' : undefined}
       data-contrast={appearance.contrast !== 100 ? '' : undefined}
+      data-match-terminal={appearance.matchTerminal ? '' : undefined}
       style={{
         '--tc-col': CHAT_WIDTH_COLUMN[appearance.width],
         '--tc-code-size': `${appearance.codeFontSize}px`,
         '--tc-font-family': `"${appearance.font}", system-ui, sans-serif`,
-        ...contrastVars(appearance.contrast, false),
+        ...contrastVars(appearance.contrast, appearance.matchTerminal),
         ...(appearance.fontSize == null ? {} : { '--tc-font-size': `${appearance.fontSize}px` }),
       } as React.CSSProperties}
     >
@@ -893,7 +941,7 @@ function BotChat({ bot, active, chats, onNewChat, onArchive, onDelete }: {
                   <div className="terminal-chat-agent">
                     {segments.map((segment, i) => segment.type === 'text'
                       ? <Markdown key={`t${i}`} text={segment.text} onOpenImage={noImages} />
-                      : visualsOn && <BotVisual key={`v${i}-${segment.visual.file}`} bot={bot} visual={segment.visual} status={run.status} onCompose={composeFromVisual} />)}
+                      : visualsOn && <BotVisual key={`v${i}-${segment.visual.file}`} bot={bot} visual={segment.visual} status={run.status} onCompose={composeFromVisual} onOpenFile={(path, line) => void openBotFile(path, line)} />)}
                   </div>
                   {replyText
                     ? <MessageActions text={replyText} time={replyTime} replyId={`bot:${bot.id}:${run.id}`} />
@@ -931,6 +979,7 @@ function BotChat({ bot, active, chats, onNewChat, onArchive, onDelete }: {
               ))}
             </div>
           )}
+          <DictationNote phase={dictation} />
           <textarea
             ref={textarea}
             onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.length) { e.preventDefault(); addFiles(files); } }}
@@ -958,6 +1007,17 @@ function BotChat({ bot, active, chats, onNewChat, onArchive, onDelete }: {
               return tools.length > 0 && <span className="terminal-chat-pill" title={tools.join(', ')}><span className="terminal-chat-pill-label">{tools.length} tool{tools.length === 1 ? '' : 's'}</span></span>;
             })()}
             <span className="terminal-chat-bar-spacer" />
+            <button
+              type="button"
+              className={`terminal-chat-icon-btn${dictation !== 'idle' ? ' recording' : ''}`}
+              title={dictation !== 'idle' ? 'Stop dictation' : 'Dictate a message'}
+              aria-label={dictation !== 'idle' ? 'Stop dictation' : 'Dictate a message'}
+              aria-pressed={dictation !== 'idle'}
+              disabled={dictation === 'idle' && (Boolean(active) || readOnly)}
+              onClick={() => { textarea.current?.focus(); toggleTerminalTranscription(); }}
+            >
+              <DictationIcon phase={dictation} />
+            </button>
             {active ? (
               <button type="button" className="terminal-chat-send stop" title="Stop (Esc)" aria-label="Stop" disabled={busy !== null} onClick={() => void stop()}>
                 <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect width="10" height="10" rx="2.2" fill="currentColor" /></svg>
@@ -972,6 +1032,7 @@ function BotChat({ bot, active, chats, onNewChat, onArchive, onDelete }: {
         </div>
       </div>
     </div>
+    </RichContext.Provider>
   );
 }
 
@@ -1026,11 +1087,12 @@ function ChatDivider({ chat, deleting, onArchive, onDelete }: {
  * arrives, the card says so rather than showing a broken frame. A page that was
  * not there yet is tried again when the run's status changes.
  */
-function BotVisual({ bot, visual, status, onCompose }: {
+function BotVisual({ bot, visual, status, onCompose, onOpenFile }: {
   bot: Bot;
   visual: { file: string; title: string | null };
   status: BotRun['status'];
   onCompose: (text: string) => void;
+  onOpenFile: (path: string, line?: number) => void;
 }) {
   const [state, setState] = useState<{ spot: ChatVisualsSpot } | { error: string } | null>(null);
   useEffect(() => {
@@ -1040,7 +1102,7 @@ function BotVisual({ bot, visual, status, onCompose }: {
       .catch((e) => { if (alive) setState({ error: e instanceof Error ? e.message : String(e) }); });
     return () => { alive = false; };
   }, [bot.id, bot.boxId, visual.file, status]);
-  if (state && 'spot' in state) return <ChatVisual visual={visual} spot={state.spot} onCompose={onCompose} botMode />;
+  if (state && 'spot' in state) return <ChatVisual visual={visual} spot={state.spot} onCompose={onCompose} onOpenFile={onOpenFile} botMode />;
   return <ChatVisualStatus title={visual.title ?? visual.file}
     text={state ? (status === 'running' ? 'Waiting for the bot to finish this visual…' : `Could not load this visual. ${state.error}`) : 'Loading visual…'} />;
 }

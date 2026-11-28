@@ -842,6 +842,12 @@ export function createVoiceInputSession(
     },
 
     async start() {
+      // Load the local model while the user is still talking. Fire and forget:
+      // transcribing loads it itself if this has not.
+      if (get(voiceInputProvider) === 'local') {
+        const model = get(currentVoiceInputModel) || getDefaultVoiceInputModel('local');
+        void Promise.resolve(invoke('local_stt_preload', { modelId: model })).catch(() => {});
+      }
       if (starting || recognition) return;
       const provider = get(voiceInputProvider);
 

@@ -59,7 +59,7 @@ pub fn run() {
     // launches, or the installed app would refuse to start beside it.
     #[cfg(not(debug_assertions))]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
-        let paths = commands::launch::project_paths_from_args(
+        let paths = commands::launch::launch_targets_from_args(
             argv.into_iter().skip(1),
             std::path::Path::new(&cwd),
         );
@@ -390,6 +390,7 @@ pub fn run() {
             commands::onnx_runtime::onnx_runtime_download,
             commands::onnx_runtime::onnx_runtime_remove,
             commands::models::local_stt_transcribe,
+            commands::models::local_stt_preload,
             commands::vad::vad_session_start,
             commands::vad::vad_session_feed,
             commands::vad::vad_session_end,
@@ -729,6 +730,10 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building forge application")
         .run(|_app, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                commands::launch::opened(_app, urls.clone());
+            }
             // Best-effort: wipe the ephemeral clipboard-pasted-image scratch dir on
             // exit so screenshots pasted this session don't linger on disk.
             if let tauri::RunEvent::Exit = event {

@@ -14,21 +14,26 @@ const HOVER_CLOSE_MS = 250;
 
 /**
  * The title bar's update icon. With nothing newer it is a wheel that checks
- * again on click. With an update it is a download arrow with a dot: a click
- * installs the agent updates. Spacron itself restarts to update, so that one
- * waits for the card's Install button.
+ * again on click; the timed checks run without touching it. For Spacron itself
+ * an update goes: download arrow, a ring that fills while
+ * downloading, then an install icon whose click offers "now" or "when Spacron
+ * reopens". With only agent updates, a click installs those.
  */
 export default function UpdateCenter() {
   const update = useUpdaterStore((s) => s.pendingUpdate);
   const appChecking = useUpdaterStore((s) => s.updateChecking);
   const downloading = useUpdaterStore((s) => s.updateDownloading);
   const progress = useUpdaterStore((s) => s.updateProgress);
+  const downloaded = useUpdaterStore((s) => s.updateDownloaded);
+  const installOnLaunch = useUpdaterStore((s) => s.installOnLaunch);
   const agents = useStore(agentUpdates);
   const usage = useStore(usageState);
 
   const [open, setOpen] = useState(false);
   // A click keeps the card up; hovering alone lets it close on leave.
   const [pinned, setPinned] = useState(false);
+  // Only a check the user asked for spins the wheel.
+  const [asked, setAsked] = useState(false);
   const [checkFailed, setCheckFailed] = useState(false);
   const [version, setVersion] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -37,6 +42,7 @@ export default function UpdateCenter() {
   const outdated = Object.values(agents.byCommand).filter((a) => a.updateAvailable);
   const checking = appChecking || agents.checking;
   const available = Boolean(update) || outdated.length > 0;
+  const ready = Boolean(update) && downloaded;
   const nameOf = (command: string) => usage.detected.find((d) => d.command === command)?.name || command;
 
   function clearHoverTimer() {
@@ -80,10 +86,15 @@ export default function UpdateCenter() {
 
   async function checkNow() {
     setCheckFailed(false);
-    await Promise.all([
-      useUpdaterStore.getState().checkForUpdate().catch(() => setCheckFailed(true)),
-      checkAgentUpdates(true),
-    ]);
+    setAsked(true);
+    try {
+      await Promise.all([
+        useUpdaterStore.getState().checkForUpdate().catch(() => setCheckFailed(true)),
+        checkAgentUpdates(true),
+      ]);
+    } finally {
+      setAsked(false);
+    }
   }
 
   async function updateAll() {
@@ -103,31 +114,34 @@ export default function UpdateCenter() {
   }
 
   const updatingAgents = agents.updating.length > 0;
-  const busy = checking || downloading || updatingAgents;
   // Only an update that is still to come has notes worth reading.
   const highlights = releaseHighlights(update?.body);
   const title = downloading
     ? 'Downloading update…'
     : updatingAgents
       ? 'Updating agents…'
-      : checking
-        ? 'Checking for updates…'
+      : ready
+        ? 'Update ready to install'
         : update
-          ? 'Update ready to download'
+          ? 'Update available'
           : outdated.length
             ? outdated.length === 1 ? '1 agent update' : `${outdated.length} agent updates`
-            : checkFailed ? "Couldn't check for updates" : "You're up to date";
+            : asked || checking ? 'Checking for updates…' : checkFailed ? "Couldn't check for updates" : "You're up to date";
   const subtitle = update
     ? `Spacron ${update.version}`
     : version ? `Spacron ${version}` : 'Spacron';
-  const label = busy
-    ? title
-    : outdated.length
-      ? 'Update agents'
-      : update ? 'Spacron update ready' : 'Check for updates';
-  const hint = outdated.length
-    ? 'Click the icon to update agents'
-    : update ? '' : 'Click the icon to check again';
+  const label = downloading
+    ? `Downloading update, ${progress}%`
+    : updatingAgents
+      ? title
+      : ready
+        ? 'Install Spacron update'
+        : update ? 'Download Spacron update' : outdated.length ? 'Update agents' : 'Check for updates';
+  const hint = downloading
+    ? ''
+    : ready
+      ? installOnLaunch ? 'Set to install the next time Spacron opens' : ''
+      : update ? 'Click the icon to download' : outdated.length ? 'Click the icon to update agents' : 'Click the icon to check again';
 
   return (
     <div
@@ -149,34 +163,46 @@ export default function UpdateCenter() {
           clearHoverTimer();
           setOpen(true);
           setPinned(true);
-          if (busy) return;
-          if (outdated.length) void updateAll();
-          else if (!update) void checkNow();
+          if (downloading || updatingAgents || ready) return;
+          if (update) void useUpdaterStore.getState().downloadUpdate();
+          else if (outdated.length) void updateAll();
+          else if (!asked) void checkNow();
         }}
         aria-label={label}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-busy={busy}
+        aria-busy={downloading || updatingAgents || asked}
       >
-        {busy ? (
+        {downloading ? (
+          <svg className="update-center-ring" width="17" height="17" viewBox="0 0 24 24" fill="none" strokeWidth="2.6" aria-hidden="true">
+            <circle className="update-center-ring-track" cx="12" cy="12" r="9" />
+            <circle className="update-center-ring-fill" cx="12" cy="12" r="9" pathLength="100" strokeDasharray={`${progress} 100`} transform="rotate(-90 12 12)" />
+          </svg>
+        ) : updatingAgents || (asked && !available) ? (
           <svg className="update-center-spin" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
             <path d="M21 12a9 9 0 1 1-6.2-8.56" />
           </svg>
-        ) : available ? (
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M12 4v10" />
-            <polyline points="7.5 10 12 14.5 16.5 10" />
-            <path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+        ) : ready ? (
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9.5" />
+            <path d="M12 16.5v-9" />
+            <polyline points="8 11 12 7 16 11" />
           </svg>
-        ) : (
+        ) : !available ? (
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M20 11a8 8 0 0 0-14.3-4L4 9" />
             <path d="M4 4v5h5" />
             <path d="M4 13a8 8 0 0 0 14.3 4L20 15" />
             <path d="M20 20v-5h-5" />
           </svg>
+        ) : (
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 4v10" />
+            <polyline points="7.5 10 12 14.5 16.5 10" />
+            <path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+          </svg>
         )}
-        {available && !busy && <span className="update-center-dot" aria-hidden="true" />}
+        {available && !downloading && !updatingAgents && <span className="update-center-dot" aria-hidden="true" />}
       </button>
 
       {open && (
@@ -206,21 +232,35 @@ export default function UpdateCenter() {
             </div>
           )}
 
-          {update && (
-            downloading ? (
-              <div className="update-center-progress">
-                <div className="update-center-track"><div style={{ width: `${progress}%` }} /></div>
-                <span>{progress}%</span>
-              </div>
-            ) : (
+          {update && downloading && (
+            <div className="update-center-progress">
+              <div className="update-center-track"><div style={{ width: `${progress}%` }} /></div>
+              <span>{progress}%</span>
+            </div>
+          )}
+          {update && !downloading && !downloaded && (
+            <button type="button" className="update-center-primary" onClick={() => void useUpdaterStore.getState().downloadUpdate()}>
+              Download update
+            </button>
+          )}
+          {ready && (
+            <div className="update-center-install">
+              <div className="update-center-more">Installing restarts Spacron, which closes running agents and terminals.</div>
+              <button type="button" className="update-center-primary" onClick={() => void useUpdaterStore.getState().installUpdate()}>
+                Install now
+              </button>
               <button
                 type="button"
-                className="update-center-primary"
-                onClick={() => void useUpdaterStore.getState().installUpdate()}
+                className="update-center-action"
+                disabled={installOnLaunch === update?.version}
+                onClick={() => {
+                  useUpdaterStore.getState().installOnNextLaunch();
+                  close();
+                }}
               >
-                Install &amp; Restart
+                Install when Spacron reopens
               </button>
-            )
+            </div>
           )}
 
           {outdated.length > 0 && (
@@ -260,7 +300,7 @@ export default function UpdateCenter() {
                 Full changelog
               </button>
             )}
-            <span>{checkFailed && available ? "Couldn't check Spacron just now" : hint}</span>
+            <span>{hint}</span>
           </div>
         </div>
       )}

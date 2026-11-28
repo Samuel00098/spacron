@@ -227,7 +227,7 @@ function glideScroll(el: HTMLElement, dy: number): void {
 const MIN_HEIGHT = 60;
 const MAX_INLINE_HEIGHT = 900;
 
-function VisualFrame({ src, title, height, onHeight, onCompose, onNavigate, onEscape, botMode, className }: {
+function VisualFrame({ src, title, height, onHeight, onCompose, onOpenFile, onNavigate, onEscape, botMode, className }: {
   src: string;
   title: string;
   height: number | null;
@@ -238,6 +238,8 @@ function VisualFrame({ src, title, height, onHeight, onCompose, onNavigate, onEs
   botMode?: boolean;
   /** The page's `window.spacron.compose(text)`: a request handed back to the chat composer. */
   onCompose?: (text: string) => void;
+  /** The page's `window.spacron.openFile(path, line?)`: open a file in Spacron's editor. */
+  onOpenFile?: (path: string, line?: number) => void;
   onEscape?: () => void;
   className: string;
 }) {
@@ -291,8 +293,16 @@ function VisualFrame({ src, title, height, onHeight, onCompose, onNavigate, onEs
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
-      const data = event.data as { spacronVisual?: string; height?: number; action?: string; text?: string; target?: unknown; bot?: unknown } | null;
+      const data = event.data as { spacronVisual?: string; height?: number; action?: string; text?: string; path?: string; line?: number; target?: unknown; bot?: unknown } | null;
       if (!data || data.spacronVisual !== channel || event.source !== frameRef.current?.contentWindow) return;
+      if (data.action === 'open-file') {
+        if (typeof data.path === 'string' && data.path.trim()) {
+          const line = typeof data.line === 'number' && Number.isFinite(data.line) ? Math.floor(data.line) : undefined;
+          onOpenFile?.(data.path.trim(), line);
+          onNavigate?.();
+        }
+        return;
+      }
       if (data.action === 'send-to-bot') {
         if (!botMode) return;
         sendToBot(data.bot, data.text);
@@ -326,7 +336,7 @@ function VisualFrame({ src, title, height, onHeight, onCompose, onNavigate, onEs
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [channel, onHeight, onCompose, onEscape]);
+  }, [channel, onHeight, onCompose, onOpenFile, onNavigate, onEscape]);
 
   return (
     <iframe
@@ -355,10 +365,11 @@ export function ChatVisualStatus({ title, text }: { title: string; text: string 
 }
 
 /** One visual in a reply: a card with the live page, sized to its content, with a full-size view. */
-export function ChatVisual({ visual, spot, onCompose, botMode }: {
+export function ChatVisual({ visual, spot, onCompose, onOpenFile, botMode }: {
   visual: VisualDirective;
   spot: ChatVisualsSpot | null;
   onCompose?: (text: string) => void;
+  onOpenFile?: (path: string, line?: number) => void;
   /** Set only by the Bots chat; agent chats keep the plain visual. */
   botMode?: boolean;
 }) {
@@ -393,6 +404,7 @@ export function ChatVisual({ visual, spot, onCompose, botMode }: {
         title={title}
         className="chat-visual-frame"
         onCompose={onCompose}
+        onOpenFile={onOpenFile}
         botMode={botMode}
         height={height}
         onHeight={(h) => setHeight(Math.min(MAX_INLINE_HEIGHT, Math.max(MIN_HEIGHT, h)))}
@@ -413,6 +425,7 @@ export function ChatVisual({ visual, spot, onCompose, botMode }: {
               height={null}
               onEscape={close}
               onNavigate={close}
+              onOpenFile={onOpenFile}
               botMode={botMode}
               onCompose={(text) => {
                 onCompose?.(text);

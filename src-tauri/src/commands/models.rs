@@ -627,6 +627,37 @@ fn wav_to_f32_pcm(wav_bytes: &[u8]) -> Result<Vec<f32>, String> {
     Ok(f32_samples)
 }
 
+/// Warm up the local speech model as a dictation starts. A model that is not
+/// installed is not an error here: transcribing reports that properly.
+#[tauri::command]
+pub async fn local_stt_preload(model_id: String) -> Result<(), String> {
+    if model_id.starts_with("whisper") {
+        #[cfg(feature = "whisper-stt")]
+        if let Ok(path) = get_model_path(model_id).await {
+            return tokio::task::spawn_blocking(move || {
+                crate::commands::whisper::preload(PathBuf::from(path))
+            })
+            .await
+            .map_err(|e| format!("Preload task failed: {e}"))?;
+        }
+        return Ok(());
+    }
+    if !model_id.starts_with("parakeet") {
+        return Ok(());
+    }
+    let models_dir = get_models_dir();
+    let [encoder, decoder, vocab, preprocessor] =
+        [0, 1, 2, 3].map(|index: usize| models_dir.join(PARAKEET_FILES[index].1));
+    if [&encoder, &decoder, &vocab, &preprocessor].iter().any(|path| !path.exists()) {
+        return Ok(());
+    }
+    tokio::task::spawn_blocking(move || {
+        crate::commands::parakeet::preload(encoder, decoder, preprocessor, vocab)
+    })
+    .await
+    .map_err(|e| format!("Preload task failed: {e}"))?
+}
+
 #[tauri::command]
 pub async fn local_stt_transcribe(
     audio_bytes: Vec<u8>,

@@ -1,0 +1,58 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "fileAssociations": [
+      {
+        "ext": [
+          "spacron"
+        ],
+        "name": "Spacron Project",
+        "description": "Spacron project",
+        "mimeType": "application/x-spacron-project",
+        "contentTypes": [
+          "public.folder"
+        ],
+        "exportedType": {
+          "identifier": "com.samue.spacron.project",
+          "conformsTo": [
+            "public.data"
+          ]
+        }
+      },
+      {
+        "ext": [
+          "md",
+          "markdown",
+          "mdx"
+        ],
+        "name": "Markdown document",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "txt",
+          "log",
+          "csv",
+          "json",
+          "yaml",
+          "yml",
+          "toml",
+          "js",
+          "jsx",
+          "ts",
+          "tsx",
+          "py",
+          "rs",
+          "go",
+          "html",
+          "css",
+          "sh"
+        ],
+        "name": "Text or source file",
+        "role": "Editor",
+        "rank": "Alternate"
+      }
+    ]
+  }
+}

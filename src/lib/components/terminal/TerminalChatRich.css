@@ -899,7 +899,6 @@
   --text-secondary: rgba(255, 255, 255, 0.72);
   --success: #23d18b;
   --error: #f14c4c;
-  --accent: #3b8eea;
   --tc-surface: rgba(255, 255, 255, 0.05);
   --tc-surface-strong: rgba(255, 255, 255, 0.09);
   --tc-line: rgba(255, 255, 255, 0.1);
@@ -912,7 +911,6 @@
   --text-secondary: rgba(23, 23, 23, 0.72);
   --success: #008000;
   --error: #cd3131;
-  --accent: #0451a5;
   --tc-surface: rgba(0, 0, 0, 0.04);
   --tc-surface-strong: rgba(0, 0, 0, 0.08);
   --tc-line: rgba(0, 0, 0, 0.1);

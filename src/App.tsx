@@ -25,7 +25,6 @@ import {
   newFolderPromptOpen,
   cloneRepoPromptOpen,
   initializeWorkspaces,
-  openProjectByPath,
   saveProjectState,
   activeProjectId,
 } from '$lib/stores/workspace';
@@ -71,6 +70,7 @@ import { ensureWindowUsable, isTauriRuntime } from '$lib/utils/tauri';
 import { isModalOpen } from '$lib/react/useModalFocus';
 import { isColdLaunch } from '$lib/utils/coldLaunch';
 import LaunchSplash from '$lib/components/layout/LaunchSplash.tsx';
+import { openLaunchTargets, type LaunchTarget } from '$lib/services/launch-targets';
 
 const ZOOM_LEVELS = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200] as const;
 
@@ -121,17 +121,17 @@ export default function App() {
     }
 
     const workspacesReady = initializeWorkspaces();
-    const openLaunchPaths = async (paths: string[]) => {
+    const openLaunchPaths = async (targets: LaunchTarget[]) => {
       try {
-        for (const path of paths) await openProjectByPath(path);
+        await openLaunchTargets(targets);
       } catch (error) {
-        console.error('Failed to open the project passed to Spacron:', error);
+        console.error('Failed to open what was passed to Spacron:', error);
       }
     };
     void workspacesReady.then(async () => {
       if (!isTauriRuntime()) return;
       try {
-        await openLaunchPaths(await invoke<string[]>('app_launch_paths'));
+        await openLaunchPaths(await invoke<LaunchTarget[]>('app_launch_paths'));
       } catch (error) {
         console.error('Failed to read the paths passed to Spacron:', error);
       }
@@ -140,7 +140,7 @@ export default function App() {
     // already open) exits at once and forwards its paths here instead.
     let unlistenOpenPaths: (() => void) | undefined;
     if (isTauriRuntime()) {
-      void listen<string[]>('app:open-paths', (event) => {
+      void listen<LaunchTarget[]>('app:open-paths', (event) => {
         void workspacesReady.then(() => openLaunchPaths(event.payload));
       }).then((unlisten) => {
         unlistenOpenPaths = unlisten;
@@ -262,6 +262,9 @@ export default function App() {
     });
     const unsubscribeFontFamily = resolvedFontFamily.subscribe((family) => {
       document.documentElement.style.setProperty('--editor-font-family', family);
+      // Terminal panes set this for themselves. Chats outside a pane (bots) need
+      // it too, or "Match terminal" drops them to a thinner system font.
+      document.documentElement.style.setProperty('--terminal-font-family', family);
     });
 
     // "Match terminal font and color": publish the terminal's family and text

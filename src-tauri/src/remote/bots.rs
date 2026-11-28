@@ -253,13 +253,16 @@ so put the full result in your final answer.",
         "You are \"{name}\", a Spacron bot running unattended. \
 Your current folder is your own home folder and it persists between runs: anything kept there (for example a \
 NOTES.md file) is still there next time. {access} Nobody is watching this run, so do not wait for input or ask \
-questions; do the work and finish with a short summary of what you did.{writing}{visuals}\n\nYour job:\n{instructions}",
+questions; do the work and finish with a short summary of what you did.{writing}{files}{visuals}\n\nYour job:\n{instructions}",
         name = bot.name.trim(),
         instructions = bot.instructions.trim(),
         writing = WRITING_PROMPT,
+        files = if bot.access != Access::Research { FILES_PROMPT } else { "" },
         visuals = if wants_visuals(bot) { VISUALS_PROMPT } else { "" },
     ) + &project_prompt(bot)
 }
+
+const FILES_PROMPT: &str = "\n\nWhenever you create or update a file for the user, always list the file(s) in your final answer as clickable Markdown links using the full path (for example [report.md](full/path/to/report.md)), so the user can click to open them directly in Spacron's editor.";
 
 /// What the bot is told about its project folder, if it has one.
 fn project_prompt(bot: &BoxBot) -> String {
@@ -296,9 +299,8 @@ interactive where it helps (controls, sliders, toggles) and style it with the CS
 --card, --muted, --muted-foreground, --accent, --accent-foreground, --border, --radius, --font-sans and --chart-1 through --chart-5, each with a fallback value. \
 Use these variables for every surface, label and control, and leave the host's root variables intact. Pair accent fills with \
 --accent-foreground, and use --foreground for headings rather than fixed white or black. Check readability in both themes. For canvas and JS charts, \
-read the computed CSS variables at startup and redraw on the window's spacron:theme event while preserving user input. To let the \
-user send something back to you, add a button that calls window.spacron.compose(\"a plain-language request\"): it puts that \
-text in their message box for them to review and send. When the visual is about a bot, take the user there with \
+read the computed CSS variables at startup and redraw on the window's spacron:theme event while preserving user input. To let the user send something back to you, add a button that calls window.spacron.compose(\"a plain-language request\"): it puts that \
+text in their message box for them to review and send. Whenever your work creates or updates files, you can also list them with clickable buttons that call window.spacron.openFile(\"full/path/to/file\") (optional second argument: line number) to open them directly in Spacron's editor. When the visual is about a bot, take the user there with \
 window.spacron.openBot(\"bot name or id\") (or openBots() for the list, newBot() to start one). Show a bot only with its real app picture, never an emoji or other icon: <img data-spacron-bot-icon=\"bot name or id\"> is filled in automatically with the picture the bot actually has (window.spacron.bots lists {id, name, icon}). The pictures are the 24 built-in avatars in window.spacron.avatars ({id, label, icon}), shown with <img data-spacron-avatar=\"avatar id\">; use only those. The window events spacron:bots and spacron:avatars fire when the lists arrive. A button that sends a message to a bot, such as the one just created, calls window.spacron.sendToBot(\"bot name or id\", \"message\"): it opens that bot and puts the message in its box. Never give an element an id or name that is also a browser global (open, close, name, location, top, parent, status, event): \
 open.onclick = ... then changes the window, not your button, and the control silently does nothing. Use ids like openBtn and \
 attach handlers with document.getElementById(...). Always also write the key result in plain text.";

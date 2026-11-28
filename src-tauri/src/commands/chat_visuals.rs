@@ -123,6 +123,7 @@ function applyAvatars(list){avatarList=cleanIcons(list,'label').map(function(a){
 function applyBots(list){if(!Array.isArray(list))return;botList=list.filter(function(b){return b&&typeof b.id==='string'&&typeof b.name==='string'&&typeof b.icon==='string'&&b.icon.indexOf('data:image/')===0}).map(function(b){return{id:b.id,name:b.name,icon:b.icon}});fillBotIcons();window.dispatchEvent(new CustomEvent('spacron:bots',{detail:botList.slice()}))}
 function go(target){parent.postMessage({spacronVisual:channel,action:'open',target:target},'*')}
 window.spacron={get theme(){return Object.assign({},currentTheme)},compose:function(t){parent.postMessage({spacronVisual:channel,action:'compose',text:String(t==null?'':t).slice(0,4000)},'*')},
+openFile:function(p,l){parent.postMessage({spacronVisual:channel,action:'open-file',path:String(p==null?'':p).slice(0,2000),line:typeof l==='number'&&isFinite(l)?Math.floor(l):undefined},'*')},
 get bots(){return botList.slice()},get avatars(){return avatarList.slice()},avatar:function(q){var a=findAvatar(q);return a?Object.assign({},a):null},
 sendToBot:function(q,t){var b=findBot(q);parent.postMessage({spacronVisual:channel,action:'send-to-bot',bot:b?b.id:String(q==null?'':q).slice(0,200),text:String(t==null?'':t).slice(0,4000)},'*')},bot:function(q){var b=findBot(q);return b?Object.assign({},b):null},
 openBot:function(q){var b=findBot(q);go({kind:'bot',id:b?b.id:String(q==null?'':q).slice(0,200)})},

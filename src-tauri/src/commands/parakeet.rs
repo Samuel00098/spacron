@@ -595,6 +595,43 @@ fn transcribe_window(sessions: &mut ParakeetSessions, pcm: &[f32]) -> Result<Vec
     Ok(ids)
 }
 
+/// Load the sessions into `slot` unless they are already there.
+fn load_sessions(
+    slot: &mut Option<ParakeetSessions>,
+    encoder_path: &PathBuf,
+    decoder_path: &PathBuf,
+    preprocessor_path: &PathBuf,
+    vocab_path: &PathBuf,
+) -> Result<(), String> {
+    if slot.is_none() {
+        let vocab_text = std::fs::read_to_string(vocab_path).map_err(|e| format!("read vocab: {e}"))?;
+        let (id2token, blank_id) = parse_vocab(&vocab_text);
+        *slot = Some(ParakeetSessions {
+            preprocessor: build_session(preprocessor_path)?,
+            encoder: build_session(encoder_path)?,
+            decoder: build_session(decoder_path)?,
+            id2token,
+            blank_id,
+        });
+    }
+    Ok(())
+}
+
+/// Load the model ahead of the first transcription. That one otherwise pays
+/// several seconds of loading after the user has finished speaking; done when
+/// they start, it happens while they talk.
+pub fn preload(
+    encoder_path: PathBuf,
+    decoder_path: PathBuf,
+    preprocessor_path: PathBuf,
+    vocab_path: PathBuf,
+) -> Result<(), String> {
+    let mut guard = SESSIONS
+        .lock()
+        .map_err(|_| "Parakeet session lock poisoned".to_string())?;
+    load_sessions(&mut guard, &encoder_path, &decoder_path, &preprocessor_path, &vocab_path)
+}
+
 /// Transcribe s16le WAV bytes with the native Parakeet pipeline.
 pub fn transcribe_wav(
     wav_bytes: &[u8],
@@ -613,18 +650,7 @@ pub fn transcribe_wav(
     let mut guard = SESSIONS
         .lock()
         .map_err(|_| "Parakeet session lock poisoned".to_string())?;
-    if guard.is_none() {
-        let vocab_text =
-            std::fs::read_to_string(&vocab_path).map_err(|e| format!("read vocab: {e}"))?;
-        let (id2token, blank_id) = parse_vocab(&vocab_text);
-        *guard = Some(ParakeetSessions {
-            preprocessor: build_session(&preprocessor_path)?,
-            encoder: build_session(&encoder_path)?,
-            decoder: build_session(&decoder_path)?,
-            id2token,
-            blank_id,
-        });
-    }
+    load_sessions(&mut guard, &encoder_path, &decoder_path, &preprocessor_path, &vocab_path)?;
     let sessions = guard.as_mut().unwrap();
 
     let mut parts: Vec<String> = Vec::new();

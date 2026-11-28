@@ -1,3 +1,4 @@
+import { followChatAppearance } from './chatViewSettings';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CHAT_APPEARANCE, normalizeChatAppearance } from './chatViewSettings';
 
@@ -22,5 +23,13 @@ describe('chat view appearance settings', () => {
     });
     expect(normalizeChatAppearance({ contrast: 400, matchTerminal: true })).toMatchObject({ contrast: 130, matchTerminal: true });
     expect(normalizeChatAppearance({ fontSize: 15.4 }).fontSize).toBe(15);
+  });
+});
+
+describe('followChatAppearance', () => {
+  it('takes the chat value only where the bot setting was left alone', () => {
+    const chat = { ...DEFAULT_CHAT_APPEARANCE, fontSize: 16, matchTerminal: true };
+    expect(followChatAppearance(DEFAULT_CHAT_APPEARANCE, chat)).toEqual(chat);
+    expect(followChatAppearance({ ...DEFAULT_CHAT_APPEARANCE, fontSize: 12 }, chat).fontSize).toBe(12);
   });
 });

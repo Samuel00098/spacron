@@ -6,4 +6,4 @@ Icon={{icon}}
 Terminal=false
 Type=Application
 Categories={{categories}}
-MimeType=inode/directory;
+MimeType=inode/directory;text/markdown;text/plain;text/csv;application/json;application/yaml;application/toml;text/javascript;text/x-python;text/rust;text/x-go;text/html;text/css;application/x-shellscript;

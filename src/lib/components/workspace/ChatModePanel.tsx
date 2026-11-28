@@ -85,6 +85,7 @@ import {
   transcriptionWordCount,
   toggleChatModeTranscription,
 } from '$lib/services/transcription-hotkey';
+import { DictationIcon, useComposerDictation } from '$lib/components/shared/DictationControls';
 import { chatVoiceModeRequest } from '$lib/stores/interactionMode';
 import SpectrumVisualizer, { type SpectrumPhase } from '$lib/components/terminal/SpectrumVisualizer';
 import VoiceInputIcon from '$lib/components/shared/VoiceInputIcon';
@@ -1597,9 +1598,8 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
   // decides whether this surface is the right one to say it: in conversational
   // mode the strip reports when the capture feeds the chat composer (or a text
   // field here) — and the CLI pill stays in CLI mode.
-  const dictationLive =
-    transcriptionActiveValue &&
-    (transcriptionTargetValue?.kind === 'chat' || transcriptionTargetValue?.kind === 'field');
+  const composerDictation = useComposerDictation(textareaRef);
+  const dictationLive = composerDictation !== 'idle';
   const dictationRetargetLabel =
     transcriptionTargetValue?.kind === 'field'
       ? `Listening · dictating into ${transcriptionTargetValue.label}`
@@ -2731,21 +2731,7 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
             <div className="chat-mode-composer-actions">
               <button type="button" className="chat-mode-composer-icon-btn" onClick={() => { if (standalone) ensureConversationThread(); fileInputRef.current?.click(); }} disabled={(!project && !standalone) || attachmentBusy || attachments.length >= 5} title="Attach files or images (or drag and drop files here, paste images)" aria-label="Attach files or images"><PaperclipIcon /></button>
               <button type="button" className="chat-mode-composer-icon-btn" onClick={openThreadPicker} disabled={!project} title="@-mention another thread to bring its recent context into this message" aria-label="@-mention a thread">@</button>
-              <button type="button" className={`chat-mode-composer-icon-btn${dictationLive ? ' active' : ''}`} onClick={toggleDictation} disabled={!project || transcriptionPhase === 'processing'} title={dictationLive ? 'Stop dictation and put the transcript in the composer' : 'Dictate a message'} aria-label="Dictate a message"><VoiceInputIcon className="chat-mode-composer-action-icon chat-mode-microphone-icon" /></button>
-              {dictationLive && (
-                <button
-                  type="button"
-                  className="chat-mode-dictation-stop"
-                  onClick={sendTranscriptionNow}
-                  disabled={transcriptionPhase === 'processing'}
-                  title="Stop dictation and put the transcript in the composer"
-                  aria-label="Stop dictation"
-                >
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                    <rect x="5.5" y="5.5" width="13" height="13" rx="1.6" fill="currentColor" />
-                  </svg>
-                </button>
-              )}
+              <button type="button" className={`chat-mode-composer-icon-btn${dictationLive ? ' active' : ''}`} onClick={toggleDictation} disabled={!project || transcriptionPhase === 'processing'} title={dictationLive ? 'Stop dictation and put the transcript in the composer' : 'Dictate a message'} aria-label={dictationLive ? 'Stop dictation' : 'Dictate a message'}><DictationIcon phase={composerDictation} className="chat-mode-composer-action-icon chat-mode-microphone-icon" /></button>
               {thread?.status === 'working' ? (
                 <button
                   type="button"

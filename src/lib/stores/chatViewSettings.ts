@@ -94,6 +94,15 @@ export function persisted<T>(key: string, fallback: T, normalize: (raw: unknown)
 
 export const bool = (fallback: boolean) => (raw: unknown) => (typeof raw === 'boolean' ? raw : fallback);
 
+/** `own`, with every value still at its default taken from `chat`. */
+export function followChatAppearance<T extends typeof DEFAULT_CHAT_APPEARANCE>(own: T, chat: typeof DEFAULT_CHAT_APPEARANCE): T {
+  const result = { ...own };
+  for (const key of Object.keys(DEFAULT_CHAT_APPEARANCE) as (keyof typeof DEFAULT_CHAT_APPEARANCE)[]) {
+    if (own[key] === DEFAULT_CHAT_APPEARANCE[key]) (result as Record<string, unknown>)[key] = chat[key];
+  }
+  return result;
+}
+
 export const chatAppearance = persisted('spacron_chat_appearance', DEFAULT_CHAT_APPEARANCE, normalizeChatAppearance);
 
 /** Sending while scrolled up jumps to the latest message and follows the reply. */

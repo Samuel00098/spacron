@@ -13,12 +13,22 @@ pub fn require_in_project(path: &Path, state: &AppState) -> Result<(), String> {
 /// (in-app) transport. The remote server passes its single `--workspace` root
 /// instead; both flow through [`require_in_roots`].
 pub fn project_roots(state: &AppState) -> Vec<PathBuf> {
-    state
+    let mut roots: Vec<PathBuf> = state
         .workspace_manager
         .list_projects()
         .into_iter()
         .map(|p| p.root_path)
-        .collect()
+        .collect();
+    // Allow opening files created by local bots in their own home folder.
+    let bots_root = crate::commands::local_bots::local_root(&state.config_dir);
+    if bots_root.exists() {
+        let canonical = std::fs::canonicalize(&bots_root).unwrap_or(bots_root);
+        let cleaned = crate::commands::clean_path_buf(canonical);
+        if !roots.iter().any(|r| r == &cleaned) {
+            roots.push(cleaned);
+        }
+    }
+    roots
 }
 
 /// Transport-agnostic confinement check: verify `path` falls inside one of

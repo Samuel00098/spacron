@@ -4,6 +4,7 @@ import {
   transcriptionState,
   transcriptionTarget,
   transcriptionWordCount,
+  dictationComposer,
 } from '$lib/services/transcription-hotkey';
 import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 import './TranscriptionIndicator.css';
@@ -44,7 +45,8 @@ export default function TranscriptionIndicator() {
   const level = useStore(transcriptionLevel);
   const words = useStore(transcriptionWordCount);
   const target = useStore(transcriptionTarget);
-  if (state === 'idle') return null;
+  const composer = useStore(dictationComposer);
+  if (state === 'idle' || composer) return null;
 
   // Dictation aimed at the chat composer has its own indicator inside that
   // composer (mode-contextual by design) — never render both.

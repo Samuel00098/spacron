@@ -1,0 +1,26 @@
+.dictation-note {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.dictation-note-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--error, #c74e39);
+  animation: dictation-pulse 1s ease-in-out infinite;
+}
+
+.dictation-spin { animation: dictation-turn 0.8s linear infinite; }
+
+@keyframes dictation-pulse { 50% { opacity: 0.4; } }
+@keyframes dictation-turn { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .dictation-note-dot { animation: none; }
+  .dictation-spin { animation-duration: 2.4s; }
+}

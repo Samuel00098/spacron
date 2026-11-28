@@ -7,6 +7,7 @@ import {
   promptBarImage,
   promptBarFocusRequest,
   promptBarVoiceModeRequest,
+  activeSessionId,
 } from '$lib/stores/terminal';
 import { showToast } from '$lib/stores/notification';
 import {
@@ -42,7 +43,7 @@ import { formatAgentIdentity } from '$lib/services/orchestrator/inbox';
 import { openSettings } from '$lib/stores/layout';
 import { isImagePath, getImageMimeType } from '$lib/stores/editor';
 import { useStore } from '$lib/react/useStore';
-import VoiceInputIcon from '$lib/components/shared/VoiceInputIcon';
+import { DictationIcon, useTitleBarDictation } from '$lib/components/shared/DictationControls';
 import './FloatingPromptBar.css';
 
 // Per-project state cache
@@ -108,6 +109,14 @@ function useSyncedState<T>(initialValue: T) {
   return [value, setValue, valueRef] as const;
 }
 
+/** The message box of the chat on screen, or null when a terminal is what's showing. */
+function visibleChatComposer(): HTMLTextAreaElement | null {
+  const layer = document.querySelector('.standalone-chat-layer, .bots-layer');
+  if (layer) return layer.querySelector<HTMLTextAreaElement>('.terminal-chat-composer textarea');
+  const id = get(activeSessionId);
+  return id == null ? null : document.querySelector<HTMLTextAreaElement>(`textarea[data-chat-composer="${id}"]`);
+}
+
 export default function FloatingPromptBar() {
   useEffect(() => {
     // Install before the bar's mic can steal focus from a page input inside
@@ -148,6 +157,8 @@ export default function FloatingPromptBar() {
   // cursor, nothing is spoken back. `listening` mirrors its phase store so
   // the bar can show a recording state.
   const [transcribing, setTranscribing] = useState(false);
+  // What this mic shows: a dictation into a chat's own box shows there instead.
+  const titleDictation = useTitleBarDictation();
   useEffect(() => {
     const unsub = transcriptionState.subscribe((phase) =>
       setTranscribing(phase !== 'idle')
@@ -463,6 +474,9 @@ export default function FloatingPromptBar() {
       toggleChatModeTranscription();
       return;
     }
+    // A chat on screen has its own mic; this one must do the same thing there,
+    // not send the words to a terminal behind it.
+    visibleChatComposer()?.focus();
     if (!startBarTranscription()) {
       showToast(
         'A transcription is already running. Finish it or press Escape first.',
@@ -1104,18 +1118,7 @@ export default function FloatingPromptBar() {
                       : 'Transcribe: speech to text at the cursor'
                   }
                 >
-                  {transcribing ? (
-                    <svg
-                      width="15"
-                      height="15"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="none"
-                      aria-hidden="true"
-                    >
-                      <rect x="5.5" y="5.5" width="13" height="13" rx="1.6" fill="currentColor" />
-                    </svg>
-                  ) : <VoiceInputIcon />}
+                  <DictationIcon phase={titleDictation} />
                 </button>
 
                 <div className="prompt-copy">
@@ -1303,18 +1306,14 @@ export default function FloatingPromptBar() {
       {/* Always shown: this is the title bar's mic. The bar above is its drop-down. */}
       <button
         type="button"
-        className={`prompt-bubble${transcribing ? ' listening' : ''}`}
+        className={`prompt-bubble${titleDictation !== 'idle' ? ' listening' : ''}`}
         onClick={toggleTranscriptionMode}
-        title={transcribing ? 'Stop dictation' : 'Start voice input'}
-        aria-label={transcribing ? 'Stop dictation' : 'Start voice input'}
+        title={titleDictation !== 'idle' ? 'Stop dictation' : 'Start voice input'}
+        aria-label={titleDictation !== 'idle' ? 'Stop dictation' : 'Start voice input'}
         aria-controls="floating-prompt-bar"
         aria-expanded={isActive}
       >
-        {transcribing ? (
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <rect x="5.5" y="5.5" width="13" height="13" rx="1.6" />
-          </svg>
-        ) : <VoiceInputIcon />}
+        <DictationIcon phase={titleDictation} />
         {waitingTaskCount > 0 && (
           <span className="bubble-waiting-badge">{waitingTaskCount}</span>
         )}

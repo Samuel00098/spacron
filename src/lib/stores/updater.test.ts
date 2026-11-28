@@ -23,6 +23,8 @@ describe('Updater Store & Sync', () => {
       updateChecking: false,
       updateDownloading: false,
       updateProgress: 0,
+      updateDownloaded: false,
+      installOnLaunch: null,
     });
   });
 
@@ -62,7 +64,7 @@ describe('Updater Store & Sync', () => {
   });
 
   it('downloads and installs update then relaunches app', async () => {
-    const mockDownloadAndInstall = vi.fn(async (cb) => {
+    const mockDownload = vi.fn(async (cb) => {
       // Simulate download progress events asynchronously
       cb({ event: 'Started', data: { contentLength: 100 } });
       await new Promise((r) => setTimeout(r, 10));
@@ -73,11 +75,13 @@ describe('Updater Store & Sync', () => {
       cb({ event: 'Finished' });
     });
 
+    const mockInstall = vi.fn();
     const mockUpdate = {
       available: true,
       version: '1.2.3',
       body: 'Notes',
-      downloadAndInstall: mockDownloadAndInstall,
+      download: mockDownload,
+      install: mockInstall,
     };
     mockCheck.mockResolvedValue(mockUpdate);
 
@@ -95,7 +99,28 @@ describe('Updater Store & Sync', () => {
 
     expect(get(updateDownloading)).toBe(false);
     expect(get(updateProgress)).toBe(100);
-    expect(mockDownloadAndInstall).toHaveBeenCalled();
+    expect(mockDownload).toHaveBeenCalled();
+    expect(mockInstall).toHaveBeenCalled();
     expect(mockRelaunch).toHaveBeenCalled();
+  });
+
+  it('downloads without installing, and then leaves the downloaded update alone', async () => {
+    const install = vi.fn();
+    const download = vi.fn(async () => {});
+    mockCheck.mockResolvedValue({ available: true, version: '1.2.3', body: null, download, install });
+    await checkForUpdate();
+
+    await useUpdaterStore.getState().downloadUpdate();
+    expect(useUpdaterStore.getState().updateDownloaded).toBe(true);
+    expect(install).not.toHaveBeenCalled();
+    expect(mockRelaunch).not.toHaveBeenCalled();
+
+    // A later background check must not swap out the downloaded update.
+    await checkForUpdate();
+    expect(mockCheck).toHaveBeenCalledTimes(1);
+
+    useUpdaterStore.getState().installOnNextLaunch();
+    expect(useUpdaterStore.getState().installOnLaunch).toBe('1.2.3');
+    expect(install).not.toHaveBeenCalled();
   });
 });

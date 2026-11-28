@@ -13,11 +13,10 @@
   max-width: min(360px, 85vw);
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
-  background:
-    radial-gradient(ellipse at 50% 50%, color-mix(in srgb, var(--accent) 12%, transparent) 0%, color-mix(in srgb, var(--accent) 8%, transparent) 50%, transparent 85%),
-    color-mix(in srgb, var(--bg-secondary) 88%, transparent);
-  backdrop-filter: blur(var(--glass-blur, 24px)) saturate(var(--glass-saturate, 160%));
-  -webkit-backdrop-filter: blur(var(--glass-blur, 24px)) saturate(var(--glass-saturate, 160%));
+  /* Solid on purpose: it floats over anything, including the wallpaper, and
+     --bg-secondary is see-through on glass themes. The rgb triple is not. */
+  background: rgb(var(--bg-secondary-rgb, 24, 24, 30));
+  color: var(--text-primary);
   box-shadow:
     var(--glass-shadow, 0 20px 50px -15px rgba(0, 0, 0, 0.7)),
     0 0 24px -4px color-mix(in srgb, var(--accent) 25%, transparent),
@@ -77,7 +76,7 @@
 .transcription-indicator .count {
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
+  color: var(--text-primary);
   white-space: nowrap;
 }
 

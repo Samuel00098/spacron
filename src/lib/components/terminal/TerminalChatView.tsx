@@ -59,7 +59,8 @@ import { useStore } from '$lib/react/useStore';
 import { findShortcutKeys } from '$lib/stores/settings';
 import { useSettingsStore } from '$lib/stores/zustand/settings';
 import { formatShortcutLabel } from '$lib/utils/shortcut-label';
-import { toggleTerminalTranscription, transcriptionActive } from '$lib/services/transcription-hotkey';
+import { toggleTerminalTranscription } from '$lib/services/transcription-hotkey';
+import { DictationIcon, DictationNote, useComposerDictation } from '$lib/components/shared/DictationControls';
 import type { WorktreeInfo } from '$lib/services/orchestrator/worktree-manager';
 import ImageViewer, { type ViewerImage } from '$lib/components/shared/ImageViewer';
 import { getSessionVisuals, requestTerminalInput, terminalInputRequest, terminalChatInputRequest } from '$lib/stores/terminal';
@@ -473,9 +474,9 @@ export default function TerminalChatView({
     const timer = setTimeout(() => setSettingError(null), 8000);
     return () => clearTimeout(timer);
   }, [settingError]);
-  const dictationOn = useStore(transcriptionActive);
-  // Dictation is app-wide; only show it as recording here when it aims at this composer.
-  const dictating = dictationOn && document.activeElement === textareaRefEarly.current;
+  // Dictation is app-wide; this composer shows it when the words are headed here.
+  const dictation = useComposerDictation(textareaRefEarly);
+  const dictating = dictation !== 'idle';
   const root = cwd ?? getSessionRoot(sessionId) ?? recordForPane(sessionId)?.cwd ?? null;
   // What the transcript says the session runs on, and what was picked here
   // since (shown until a later turn records it).
@@ -2066,7 +2067,7 @@ export default function TerminalChatView({
                 <div key={key} className="tcr-msg">
                   <div className="terminal-chat-agent">
                     {segments.map((segment, i) => (segment.type === 'visual'
-                      ? <ChatVisual key={`v-${i}`} visual={segment.visual} spot={visualsSpot} onCompose={composeFromVisual} />
+                      ? <ChatVisual key={`v-${i}`} visual={segment.visual} spot={visualsSpot} onCompose={composeFromVisual} onOpenFile={openPath} />
                       : <Markdown key={`t-${i}`} text={segment.text} onOpenImage={openViewer} />))}
                   </div>
                   <MessageActions
@@ -2287,8 +2288,10 @@ export default function TerminalChatView({
               ))}
             </div>
           )}
+          <DictationNote phase={dictation} />
           <textarea
             ref={textareaRef}
+            data-chat-composer={sessionId}
             aria-label={agentLabel}
             value={draft}
             onPaste={(e) => void onPaste(e)}
@@ -2423,10 +2426,7 @@ export default function TerminalChatView({
               disabled={!isRunning}
               onClick={dictate}
             >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <rect x="9" y="3" width="6" height="11" rx="3" />
-                <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" />
-              </svg>
+              <DictationIcon phase={dictation} />
             </button>
             {busy && !draft.trim() ? (
               <button type="button" className="terminal-chat-send stop" title="Stop (Esc)" aria-label="Stop" onClick={stop}>

@@ -19,6 +19,12 @@
   box-shadow: 0 0 0 2px var(--major-panel-surface);
 }
 
+.titlebar .update-center-ring-track { stroke: color-mix(in srgb, currentColor 22%, transparent); }
+.titlebar .update-center-ring-fill { stroke: var(--accent); transition: stroke-dasharray var(--dur-base, 0.22s) linear; }
+
+.titlebar .update-center-install { display: flex; flex-direction: column; gap: 8px; }
+.titlebar .update-center-install .update-center-action { padding: 7px 10px; }
+
 .titlebar .update-center-spin { animation: update-center-spin 0.8s linear infinite; }
 
 @keyframes update-center-spin {

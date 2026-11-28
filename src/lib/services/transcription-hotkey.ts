@@ -112,6 +112,10 @@ export type TranscriptionTarget =
   | { kind: 'field'; label: string }
   | { kind: 'terminal'; label: string };
 export const transcriptionTarget = writable<TranscriptionTarget | null>(null);
+/** The chat message box the live dictation is headed for, if it is one. */
+export const dictationComposer = writable<Element | null>(null);
+
+const CHAT_COMPOSERS = '.terminal-chat-composer, .chat-mode-composer';
 
 /**
  * The gesture is a TAP, not a hold, and that is deliberate.
@@ -562,6 +566,7 @@ function resetToIdle() {
   deliveryStarted = false;
   starting = false;
   transcriptionTarget.set(null);
+  dictationComposer.set(null);
   transcriptionActive.set(false);
   setPhase('idle');
 }
@@ -666,6 +671,10 @@ function describeSession(sessionId: number): string {
  */
 function publishTarget(field: EditableTarget | null, explicitSessionId: number | null): void {
   try {
+    const element = field && field.kind !== 'preview'
+      ? field.el as Element
+      : !field && get(interactionMode) === 'chat' ? findChatComposerElement() : null;
+    dictationComposer.set(element?.closest?.(CHAT_COMPOSERS) ? element : null);
     if (get(interactionMode) === 'chat') {
       transcriptionTarget.set({ kind: 'chat', label: 'a chat message' });
       return;

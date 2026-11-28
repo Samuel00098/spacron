@@ -169,6 +169,27 @@ pub fn reset_whisper() {
     }
 }
 
+/// Load `model_path` into `slot` unless it is the model already there.
+fn load_context(slot: &mut Option<CachedWhisper>, model_path: &str) -> Result<(), String> {
+    if slot.as_ref().map(|c| c.model_path.as_str()) != Some(model_path) {
+        let ctx = WhisperContext::new_with_params(model_path, WhisperContextParameters::default())
+            .map_err(|e| format!("Failed to load Whisper model: {e}"))?;
+        *slot = Some(CachedWhisper {
+            model_path: model_path.to_string(),
+            ctx,
+        });
+    }
+    Ok(())
+}
+
+/// Load the model ahead of the first transcription, while the user is talking.
+pub fn preload(model_path: PathBuf) -> Result<(), String> {
+    let mut guard = CONTEXT
+        .lock()
+        .map_err(|_| "Whisper context lock poisoned".to_string())?;
+    load_context(&mut guard, &model_path.to_string_lossy())
+}
+
 /// Transcribe s16le WAV bytes with a Whisper GGML model.
 ///
 /// `initial_prompt` is the hotword-biasing hint (the developer's custom
@@ -195,14 +216,7 @@ pub fn transcribe_wav(
     let mut guard = CONTEXT
         .lock()
         .map_err(|_| "Whisper context lock poisoned".to_string())?;
-    if guard.as_ref().map(|c| c.model_path.as_str()) != Some(model_str.as_str()) {
-        let ctx = WhisperContext::new_with_params(&model_str, WhisperContextParameters::default())
-            .map_err(|e| format!("Failed to load Whisper model: {e}"))?;
-        *guard = Some(CachedWhisper {
-            model_path: model_str.clone(),
-            ctx,
-        });
-    }
+    load_context(&mut guard, &model_str)?;
     let cached = guard.as_ref().unwrap();
 
     let mut state = cached
