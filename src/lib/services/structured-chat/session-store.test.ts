@@ -507,6 +507,21 @@ describe('structured session store', () => {
     ]);
   });
 
+  it('anchors a receipt to the row it was answered after', async () => {
+    terminal.sessions = [{ id: 15, isRunning: true }];
+    const asked = { id: 'q', kind: 'assistant' as const, text: 'Which one?' };
+    const approvals = [{ requestId: 22, kind: 'other' as const, title: 'Pick one', detail: '', options: [] }];
+    fake.set(15, ready({ items: [asked], approvals }));
+    panes.markStructuredChatPane(15, 'codex');
+    await tick();
+    const record = recordForPane(15)!;
+
+    await answerStructuredApproval(15, 22, 'accept', undefined, 'Blue');
+    fake.set(15, ready({ items: [asked, { id: 'later', kind: 'assistant', text: 'Blue it is.' }] }));
+    await tick();
+    expect(approvalReceipts(record.id)).toEqual([expect.objectContaining({ afterItemId: 'q' })]);
+  });
+
   it('archives a chat out of the tabs and restore, and keeps it for /unarchive', async () => {
     terminal.sessions = [{ id: 13, isRunning: true }];
     fake.set(13, ready({ items: [{ id: 'u', kind: 'user', text: 'archive me' }] }));

@@ -132,18 +132,21 @@ function receiptAnswer(receipt: ApprovalReceipt): string {
 }
 
 /**
- * Answered approval and question cards, as receipts. Built from the journal's
- * paired request/resolve events, so the answer that was actually sent stays in
- * the transcript after a reload instead of the card just disappearing.
+ * Answered approval and question cards. Built from the journal's paired
+ * request/resolve events, so the answer that was actually sent stays in the
+ * transcript after a reload instead of the card just disappearing.
  */
-export function AnswerReceipts({ sessionId }: { sessionId: number }) {
+export function useApprovalReceipts(sessionId: number): ApprovalReceipt[] {
   const current = useStructuredSessionRecord(sessionId);
   const [, bump] = useReducer((n: number) => n + 1, 0);
   useEffect(() => subscribeStructuredEvents((paneId, event) => {
     if (paneId === sessionId && event.type === 'approval.resolved') bump();
   }), [sessionId]);
-  const receipts = current ? approvalReceipts(current.id) : [];
-  if (!receipts.length) return null;
+  return current ? approvalReceipts(current.id) : [];
+}
+
+export function AnswerReceipts({ receipts }: { receipts: ApprovalReceipt[] | undefined }) {
+  if (!receipts?.length) return null;
   return (
     <div className="structured-chat-receipts" aria-label="Answered requests">
       {receipts.map((receipt) => (

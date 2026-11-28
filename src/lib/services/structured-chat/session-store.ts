@@ -17,6 +17,7 @@
  * showing the journaled history above it.
  */
 import type { AskAnswer } from './ask';
+import type { TerminalChatItem } from '$lib/services/terminal-chat';
 import { buildSideChatContext, clearPaneContext, setPaneContext } from '$lib/services/side-chat-context';
 import { get, writable } from '$lib/stores/storeCompat';
 import { useStore } from '$lib/react/useStore';
@@ -881,6 +882,8 @@ export interface ApprovalReceipt {
   optionId: string | null;
   optionLabel?: string | null;
   at: number;
+  /** The newest chat row when it was answered; null when there was none. */
+  afterItemId: string | null;
 }
 
 /**
@@ -894,7 +897,16 @@ export function approvalReceipts(recordId: string): ApprovalReceipt[] {
   const journal = journalFor(record);
   const titles = new Map<string, string>();
   const out: ApprovalReceipt[] = [];
+  const seen = new Set(journal.foldedItems.map((item) => item.id));
+  let newest = journal.foldedItems.at(-1)?.id ?? null;
   for (const event of journal.since(journal.replayableFrom)) {
+    // Only a row's first appearance moves the mark: a late update to an older
+    // tool row must not drag the receipt back up the chat.
+    const item = event.payload.item as TerminalChatItem | undefined;
+    if (item && !seen.has(item.id)) {
+      seen.add(item.id);
+      newest = item.id;
+    }
     if (event.type === 'approval.requested') {
       titles.set(String(event.payload.requestId), String(event.payload.title ?? 'Approval'));
     } else if (event.type === 'approval.resolved') {
@@ -906,6 +918,7 @@ export function approvalReceipts(recordId: string): ApprovalReceipt[] {
         optionId: typeof event.payload.optionId === 'string' ? event.payload.optionId : null,
         optionLabel: typeof event.payload.optionLabel === 'string' ? event.payload.optionLabel : null,
         at: event.at,
+        afterItemId: newest,
       });
     }
   }

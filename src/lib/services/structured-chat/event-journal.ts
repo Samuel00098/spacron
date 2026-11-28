@@ -266,6 +266,11 @@ export class StructuredEventJournal {
     return this.tail.filter((event) => event.seq > cursor);
   }
 
+  /** Items already folded out of the replayable tail. */
+  get foldedItems(): readonly TerminalChatItem[] {
+    return this.base.items;
+  }
+
   /** The earliest sequence still replayable as individual events. */
   get replayableFrom(): number {
     return this.base.seq;

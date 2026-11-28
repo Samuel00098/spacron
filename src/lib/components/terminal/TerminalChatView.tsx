@@ -65,7 +65,7 @@ import type { WorktreeInfo } from '$lib/services/orchestrator/worktree-manager';
 import ImageViewer, { type ViewerImage } from '$lib/components/shared/ImageViewer';
 import { getSessionVisuals, requestTerminalInput, terminalInputRequest, terminalChatInputRequest } from '$lib/stores/terminal';
 import { ChatVisual, splitReply, visualReplyText } from './ChatVisual';
-import { AgentModeChip, AnswerReceipts, GoalPanel, SignInNotice, StoppedTurnNotice, looksLikeAuthError } from './StructuredChatExtras';
+import { AgentModeChip, AnswerReceipts, useApprovalReceipts, GoalPanel, SignInNotice, StoppedTurnNotice, looksLikeAuthError } from './StructuredChatExtras';
 import { readChatDraft, writeChatDraft } from '$lib/services/structured-chat/drafts';
 import { parseDroppedPaths } from '$lib/services/structured-chat/attachments';
 import { clearStructuredChatUnread, markStructuredChatUnread } from '$lib/services/structured-chat/panes';
@@ -264,7 +264,8 @@ type Block =
   | { type: 'command'; item: TerminalChatItem }
   | { type: 'output'; item: TerminalChatItem };
 
-function toBlocks(items: TerminalChatItem[]): Block[] {
+/** `breakAfter`: rows that must end their block, so a receipt can follow them. */
+function toBlocks(items: TerminalChatItem[], breakAfter?: ReadonlySet<string>): Block[] {
   const blocks: Block[] = [];
   for (const item of items) {
     if (item.kind === 'user') {
@@ -279,7 +280,7 @@ function toBlocks(items: TerminalChatItem[]): Block[] {
       blocks.push({ type: 'assistant', item });
     } else {
       const last = blocks[blocks.length - 1];
-      if (last?.type === 'activity') last.items.push(item);
+      if (last?.type === 'activity' && !breakAfter?.has(last.items[last.items.length - 1].id)) last.items.push(item);
       else blocks.push({ type: 'activity', id: item.id, items: [item] });
     }
   }
@@ -755,9 +756,14 @@ export default function TerminalChatView({
     );
   }, [userKeys, pending.length]);
 
+  // Answered cards sit where they were answered.
+  const receipts = useApprovalReceipts(sessionId);
+  const anchorKey = structuredMode ? receipts.map((r) => r.afterItemId ?? '').join('\n') : '';
+
   // Sent commands sit where they were sent, between the transcript's rows.
   const blocks = useMemo(() => {
-    if (!sentCommands.length) return toBlocks(items);
+    const anchors = new Set(anchorKey.split('\n'));
+    if (!sentCommands.length) return toBlocks(items, anchors);
     const merged = [...items];
     // A command typed in the terminal is placed by time: after the last
     // transcript row written before it.
@@ -775,8 +781,8 @@ export default function TerminalChatView({
       if (c.output) rows.push({ id: `sent-command-${c.id}-output`, kind: 'command-output', text: c.output });
       merged.splice(Math.min(c.at, merged.length), 0, ...rows);
     });
-    return toBlocks(merged);
-  }, [items, sentCommands]);
+    return toBlocks(merged, anchors);
+  }, [items, sentCommands, anchorKey]);
   itemsRef.current = items;
 
   // A sent command's row gives way once the transcript records the same command.
@@ -1482,6 +1488,16 @@ export default function TerminalChatView({
   }, [root]);
 
   // Each agent turn's file changes, shown under the turn's last block.
+  // Receipts by the block they follow; -1 for none of them.
+  const receiptsByBlock = new Map<number, typeof receipts>();
+  if (structuredMode) {
+    for (const receipt of receipts) {
+      const at = blocks.findIndex((block) => (block.type === 'activity'
+        ? block.items.some((item) => item.id === receipt.afterItemId)
+        : block.item.id === receipt.afterItemId));
+      receiptsByBlock.set(at, [...(receiptsByBlock.get(at) ?? []), receipt]);
+    }
+  }
   const turnRollups = useMemo(() => {
     const out = new Map<number, TerminalChatItem[]>();
     let turn: TerminalChatItem[] = [];
@@ -2034,6 +2050,8 @@ export default function TerminalChatView({
               <SuggestedPrompts onPick={(text) => { setDraft(text); requestAnimationFrame(() => textareaRef.current?.focus()); }} />
             </div>
           )}
+          {/* Answered before the first row shown here (or its row is gone). */}
+          {structuredMode && <AnswerReceipts receipts={receiptsByBlock.get(-1)} />}
           {blocks.map((block, index) => {
             const key = blockKey(block);
             const marker = newMarker === key ? <NewMessagesLine key={`new-${key}`} /> : null;
@@ -2111,10 +2129,9 @@ export default function TerminalChatView({
             // between a bare element and a nested array made React remount the message each
             // time a changes row appeared or went, which dropped the pointer's hover and
             // made its timestamp blink off until the pointer moved again.
-            return <Fragment key={key}>{marker}{body}{changes}</Fragment>;
+            return <Fragment key={key}>{marker}{body}{changes}<AnswerReceipts receipts={receiptsByBlock.get(index)} /></Fragment>;
           })}
           {pending.map((p) => <UserTurn key={`pending-${p.id}`} text={p.text} images={p.images} onOpenImage={openViewer} pending />)}
-          {structuredMode && <AnswerReceipts sessionId={sessionId} />}
           {liveScreen && (
             <LiveScreenCard
               key={liveScreen.sentId}
