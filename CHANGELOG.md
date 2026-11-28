@@ -26,7 +26,7 @@ A release about reaching things from where you already are: files open in Spacro
 - **Bot chat text is no longer thinner** than agent chat text when matching the terminal: chats outside a terminal pane could not see the terminal font.
 - **The "Transcribing" pill is solid** and no longer shows over a chat that already displays the dictation.
 - **"Open with Spacron" on a file opens the file**, not only its folder.
-- **Task panel cards follow Panel opacity** — on your own background image, pull request, issue, action and Linear cards let the glass show through instead of sitting on it as solid blocks.
+- **Task panel cards follow Panel opacity** — on your own background image, pull request, issue, action and Linear cards let the glass show through instead of sitting on it as solid blocks. So do the panels inside a pull request or issue: description, comments, timeline, checks, merge box, diffs and code blocks.
 
 ## [v5.1.19] - 2026-11-28
 

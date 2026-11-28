@@ -777,6 +777,18 @@ html.has-bg-media .work-item-card:hover {
   box-shadow: none !important;
 }
 
+/* The same for the panels inside a pull request or issue: description,
+   comments, timeline, checks, merge box and diffs, with the code in them. */
+html.has-bg-media :is(.work-item-detail-box, .comment-card, .comment-composer-box, .pr-timeline-content-card, .pr-merge-container, .check-item-row, .diff-file-card) {
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent) !important;
+}
+html.has-bg-media :is(.diff-patch-pre, .diff-split-table) {
+  background: transparent !important;
+}
+html.has-bg-media :is(.work-item-detail-box, .comment-card, .pr-timeline-body) .markdown-container .markdown-body :is(pre, :not(pre) > code) {
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent) !important;
+}
+
 /* ─── PR Tabs Shell ─── */
 .pr-tabs-bar {
   display: flex;
