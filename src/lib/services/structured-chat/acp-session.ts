@@ -379,6 +379,7 @@ function makeProvider(agent: string): StructuredChatProvider {
       await session.onRequest((request) => onRequest(sessionId, request));
       await session.onExit(() => {
         exited = true;
+        if (sessions.get(sessionId)?.session !== session) return;
         const reason = tail.text();
         stores.update(sessionId, (state) => {
           if (state.status === 'closed') return {};

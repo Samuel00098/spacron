@@ -598,3 +598,25 @@ describe('structured session store', () => {
     expect(fake.provider.resumeTurn).toHaveBeenCalledWith(pane);
   });
 });
+
+describe('missing native session errors', () => {
+  it('recognizes missing conversation errors across providers', async () => {
+    const { isMissingNativeSession } = await import('./session-store');
+    for (const error of [
+      'no rollout found for thread id abc',
+      'Claude stopped: No conversation found with session ID: abc',
+      'Could not resume Cursor session abc: Session not found',
+      'Session file does not exist',
+      'Unknown session id abc',
+      'Unable to find conversation abc',
+    ]) expect(isMissingNativeSession(error), error).toBe(true);
+    for (const error of [
+      'Authentication required',
+      'Session not found: permission denied',
+      'Could not resume session abc: connection refused',
+      'Session load timed out',
+      'Model not found',
+      'Executable not found',
+    ]) expect(isMissingNativeSession(error), error).toBe(false);
+  });
+});

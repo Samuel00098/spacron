@@ -134,6 +134,7 @@ export const piProvider: StructuredChatProvider = {
       const runtime: { session: AcpSession; requestId: number; responses: Map<string, (frame: Json) => void>; interrupted?: boolean } = { session, requestId: 0, responses: new Map<string, (frame: Json) => void>() };
       sessions.set(sessionId, runtime);
       await session.onExit(() => {
+        if (sessions.get(sessionId) !== runtime) return;
         const reason = stderr.text();
         stores.update(sessionId, (state) => {
           if (state.status === 'closed') return {};

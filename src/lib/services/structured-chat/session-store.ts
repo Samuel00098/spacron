@@ -605,6 +605,12 @@ function accessFor(record: StructuredSessionRecord): StructuredAccess {
   return record.access ?? (record.standalone ? 'ask' : structuredAccessFor(record.preset ?? record.provider));
 }
 
+/** Recover only an explicit missing native conversation, never a login or transport failure. */
+export function isMissingNativeSession(error: string): boolean {
+  if (/unauthorized|forbidden|authentication|sign.?in|permission denied|timed? out|timeout|connection|network/i.test(error)) return false;
+  return /no rollout found for thread id|no conversation found|(?:session|conversation|thread)(?: file)?(?: with (?:id|ID))?[^\n]{0,180}(?:not found|does not exist|no longer exists)|(?:cannot|could not|unable to) find (?:the )?(?:session|conversation|thread)|unknown (?:session|conversation|thread)(?: id)?/i.test(error);
+}
+
 async function openRecordInPane(paneId: number, record: StructuredSessionRecord): Promise<void> {
   const provider = structuredChatProvider(record.provider);
   if (!provider) throw new Error(`No structured chat provider for ${record.provider}`);
@@ -629,12 +635,11 @@ async function openRecordInPane(paneId: number, record: StructuredSessionRecord)
     state = provider.get(paneId);
   }
 
-  // A saved thread ID can outlive Codex's rollout (including an allocated
-  // thread that never reached disk). Keep the journal and seed a replacement
-  // only for this explicit missing-rollout error. Other resume failures keep
+  // A saved session ID can outlive the provider's conversation file.
+  // Keep the journal and seed a replacement only for an explicit missing
+  // conversation error. Other resume failures keep
   // their original identity so auth or connection errors cannot fork a chat.
-  if (record.provider === 'codex' && resumeId &&
-      state?.status === 'failed' && /no rollout found for thread id/i.test(state.error ?? '')) {
+  if (resumeId && state?.status === 'failed' && isMissingNativeSession(state.error ?? '')) {
     await provider.close(paneId);
     resumeId = null;
     seed = history.length > 0;
