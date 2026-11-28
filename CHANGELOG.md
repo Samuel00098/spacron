@@ -4,6 +4,34 @@ All notable changes to Spacron will be documented here.
 
 ## [Unreleased]
 
+## [v5.1.22] - 2026-11-28
+
+A release about getting to your next message: a new welcome, agents that open in Chat, suggested follow-ups, and chats that recover when their saved session has gone.
+
+### Added
+
+- **Suggested follow-ups** — turn it on under Settings > Chat and agent and bot chats offer a next message in the empty composer once a reply finishes. Press Right Arrow to accept it; nothing is sent until you do. It is off by default, and the suggestion comes from the agent you are talking to.
+- **A guide for first-time users** — before you have opened a project, Spacron welcomes you, helps you open one, then offers to open a chat with an installed agent or to set one up. It can be skipped.
+- **Run & Verify in the Browser** — start a project's dev server, open it in a new tab and run a check command. A failed check can be turned into a follow-up for an agent, which you review first. Inbox completion messages show the check's result and link to it and to the changes.
+- **Usage for more agents** — Usage analytics now reads Gemini CLI recordings, records Cursor token counts from new Cursor chats in Spacron, and picks up other agents that keep compatible usage records.
+- **Download your usage card** — preview it, then save it as a PNG or copy it. Spacron tells you where the file was saved.
+
+### Changed
+
+- **New agents open in Chat** — agents without chat support still open in Terminal. This applies once to existing installs as well, including ones that had chosen Terminal: switch back under Settings > Chat and your choice is kept.
+- **Spacron opens maximized.**
+- **A new welcome animation** at launch, in your theme's colours.
+- **One inbox across projects** — messages from every project are listed together, with a clearer layout.
+- **Settings shows your own background as the workspace does** — the heavy wash over your picture is gone, and the page header and font preview follow Panel opacity.
+- **Usage analytics stays on screen while it refreshes** in the background.
+
+### Fixed
+
+- **Chats whose saved session has gone now carry on** — when a provider reports that the conversation no longer exists, Spacron keeps your history and starts a replacement with it. Sign-in and connection errors are left alone.
+- **Answered questions stay where you answered them** instead of sitting below the newest message.
+- **Browser tabs keep their own address** — navigation and pending addresses no longer carry over between tabs, and a page that fails to load says what to try.
+- **Update checks retry and explain failures** when the package registry cannot be reached.
+
 ## [v5.1.21] - 2026-11-28
 
 A release with one fix for the Browser: websites that would not scroll now do.
