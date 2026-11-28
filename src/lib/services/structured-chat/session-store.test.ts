@@ -237,7 +237,7 @@ describe('structured session store', () => {
 
   const ready = (patch: Record<string, unknown> = {}) => ({ status: 'ready', error: null, items: [], models: [], model: null, effort: null, access: 'ask', threadId: 't', approvals: [], contextUsed: null, contextWindow: null, ...patch });
 
-  it.each([false, true])('only replaces a missing Codex rollout when the journal is empty (has message: %s)', async (hasMessage) => {
+  it.each([false, true])('recovers a missing Codex rollout while preserving journal history (has message: %s)', async (hasMessage) => {
     const pane = 43;
     const threadId = 'thread-missing';
     fake.set(pane, ready({ threadId, items: hasMessage ? [{ id: 'u', kind: 'user', text: 'Keep this message' }] : [] }));
@@ -246,13 +246,13 @@ describe('structured session store', () => {
       fake.set(id, ready({ status: 'failed', threadId: null, error: 'no rollout found for thread id thread-missing' }));
     });
 
-    expect(await reconnectStructuredSession(pane)).toBe(!hasMessage);
+    expect(await reconnectStructuredSession(pane)).toBe(true);
+    expect(fake.provider.start).toHaveBeenLastCalledWith(pane, '/repo', { access: 'ask', accountId: 'work', resumeId: null });
     if (hasMessage) {
-      expect(fake.provider.start).toHaveBeenLastCalledWith(pane, '/repo', { access: 'ask', accountId: 'work', resumeId: threadId });
-      expect(recordForPane(pane)?.nativeSessionId).toBe(threadId);
+      expect(recordForPane(pane)?.restoredMode).toBe('journal-only');
+      expect(recordForPane(pane)?.seedContext).toBe(true);
       expect(get(panes.structuredChatHistory)[pane]).toEqual([expect.objectContaining({ text: 'Keep this message' })]);
     } else {
-      expect(fake.provider.start).toHaveBeenLastCalledWith(pane, '/repo', { access: 'ask', accountId: 'work', resumeId: null });
       expect(recordForPane(pane)?.restoredMode).toBe('fresh');
     }
   });

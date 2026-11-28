@@ -629,13 +629,16 @@ async function openRecordInPane(paneId: number, record: StructuredSessionRecord)
     state = provider.get(paneId);
   }
 
-  // Codex allocates an ID before it writes any conversation to disk.
-  // A missing rollout is safe to recover only when this chat has no messages.
-  if (record.provider === 'codex' && resumeId && !record.turnId && history.length === 0 &&
+  // A saved thread ID can outlive Codex's rollout (including an allocated
+  // thread that never reached disk). Keep the journal and seed a replacement
+  // only for this explicit missing-rollout error. Other resume failures keep
+  // their original identity so auth or connection errors cannot fork a chat.
+  if (record.provider === 'codex' && resumeId &&
       state?.status === 'failed' && /no rollout found for thread id/i.test(state.error ?? '')) {
     await provider.close(paneId);
     resumeId = null;
-    patchRecord(record.id, { nativeSessionId: null });
+    seed = history.length > 0;
+    patchRecord(record.id, { nativeSessionId: null, turnId: null, seedContext: seed });
     await provider.start(paneId, record.cwd, { ...options, resumeId });
     state = provider.get(paneId);
   }
