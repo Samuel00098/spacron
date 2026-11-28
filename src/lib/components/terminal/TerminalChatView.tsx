@@ -56,7 +56,7 @@ import type { AgentProviderModel } from '$lib/services/chat-provider-adapters';
 import { REASONING_LABELS } from '$lib/services/orchestrator/reasoning-levels';
 import type { ChatReasoningEffort } from '$lib/types/chat';
 import { useStore } from '$lib/react/useStore';
-import { findShortcutKeys } from '$lib/stores/settings';
+import { chatFollowUpSuggestions, findShortcutKeys } from '$lib/stores/settings';
 import { useSettingsStore } from '$lib/stores/zustand/settings';
 import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 import { toggleTerminalTranscription } from '$lib/services/transcription-hotkey';
@@ -133,6 +133,7 @@ import {
   setStructuredChatModel,
   subscribeStructuredChat,
 } from '$lib/services/structured-chat/registry';
+import { stripFollowUpItems, turnFollowUp } from '$lib/services/follow-up-suggestions';
 import { modelTogglesFor, type ModelToggleId, type ModelToggleSpec } from '$lib/services/model-toggles';
 import { useStructuredChatHistory, type StructuredChatAgent } from '$lib/services/structured-chat/panes';
 import { AskCard } from './AskCard';
@@ -385,7 +386,10 @@ export default function TerminalChatView({
     ? lazyStart || structuredState?.status === 'ready' || structuredState?.status === 'working'
     : terminalRunning;
   const textareaRefEarly = useRef<HTMLTextAreaElement | null>(null);
-  const [items, setItems] = useState<TerminalChatItem[]>([]);
+  const [rawItems, setItems] = useState<TerminalChatItem[]>([]);
+  // The follow-up request and suggestion travel inside messages; only the
+  // composer reads them (from rawItems).
+  const items = useMemo(() => stripFollowUpItems(rawItems), [rawItems]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resumingTurn, setResumingTurn] = useState(false);
@@ -488,6 +492,8 @@ export default function TerminalChatView({
   modelsRef.current = models;
   // Settings > Chat
   const queueFollowUps = useStore(chatQueueFollowUps);
+  const suggestionsEnabled = useStore(chatFollowUpSuggestions);
+  const [dismissedSuggestion, setDismissedSuggestion] = useState<string | null>(null);
   const markNew = useStore(chatMarkNewMessages);
   const showTimestamps = useStore(chatShowTimestamps);
   const linkPreviews = useStore(chatLinkPreviews);
@@ -800,6 +806,10 @@ export default function TerminalChatView({
   // focus, resize and clicks, and the pane's output-based `isExecuting` blinked
   // "Working" on with every one of them. Orca reads the same turn records.
   const busy = isRunning && (structuredMode ? structuredState?.status === 'working' : transcriptBusy === true || pending.length > 0);
+  // The agent's suggested next message, offered once its turn has finished.
+  const lastResponse = [...rawItems].reverse().find((item) => item.kind === 'assistant' || item.kind === 'user');
+  const followUp = suggestionsEnabled && structuredState?.status === 'ready' && !pending.length && !attachments.length
+    && lastResponse?.kind === 'assistant' && dismissedSuggestion !== lastResponse.id ? turnFollowUp(rawItems) : '';
   // Up/Down in an empty draft walks back through the prompts this chat sent.
   const prompts = useMemo(() => items.filter((item) => item.kind === 'user').map((item) => item.text).filter(Boolean), [items]);
   // A turn that finishes while the window is hidden leaves a dot on the chat
@@ -1319,6 +1329,12 @@ export default function TerminalChatView({
 
   function onKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
     event.stopPropagation();
+    if (event.key === 'ArrowRight' && !event.nativeEvent.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !draft && followUp) {
+      event.preventDefault();
+      setDraft(followUp);
+      setCaret(followUp.length);
+      return;
+    }
     if (suggestions.length && !event.nativeEvent.isComposing) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
@@ -2298,11 +2314,12 @@ export default function TerminalChatView({
             rows={1}
             spellCheck={spellcheck}
             autoCorrect={spellcheck ? 'on' : 'off'}
-            placeholder={isRunning
+            placeholder={followUp && !draft ? followUp : isRunning
               ? busy && queueFollowUps ? `Queue a follow-up (Ctrl+Enter sends it now)` : `Message ${agentLabel}  ·  / for commands, @ for files`
               : `${agentLabel} has exited`}
             disabled={!isRunning}
             onChange={(e) => {
+              if (lastResponse) setDismissedSuggestion(lastResponse.id);
               setDraft(e.target.value);
               setCaret(e.target.selectionStart ?? e.target.value.length);
               if (historyAt != null && e.target.value !== prompts[historyAt]) setHistoryAt(null);

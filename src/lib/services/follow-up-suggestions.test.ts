@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { followUpSuggestion, stripFollowUp, FOLLOW_UP_INSTRUCTION, turnFollowUp } from './follow-up-suggestions';
+import { followUpSuggestion, stripFollowUp, FOLLOW_UP_INSTRUCTION, turnFollowUp, stripFollowUpItems } from './follow-up-suggestions';
 
 describe('agent follow-up metadata', () => {
   it('extracts a short completed suggestion and hides it from the reply', () => {
@@ -26,4 +26,10 @@ describe('agent follow-up metadata', () => {
   it('removes echoed instructions from user messages', () => {
     expect(stripFollowUp(`Check the app${FOLLOW_UP_INSTRUCTION}`)).toBe('Check the app');
   });
+});
+
+it('strips chat rows without touching tool output', () => {
+  const tool = { kind: 'tool', text: '<spacron-follow-up>kept</spacron-follow-up>' };
+  expect(stripFollowUpItems([{ kind: 'assistant', text: 'Done. <spacron-follow-up>Next?</spacron-follow-up>' }, tool]))
+    .toEqual([{ kind: 'assistant', text: 'Done.' }, tool]);
 });

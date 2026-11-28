@@ -582,11 +582,14 @@ export const codexProvider: StructuredChatProvider = {
     const runtime = runtimes.get(sessionId);
     const state = states.get(sessionId);
     if (!runtime?.session || !state?.threadId) return;
+    // A steer is a message too, so it carries the follow-up request.
+    const wire = paneWireText(sessionId, text);
     try {
       await runtime.session.request('turn/steer', {
         threadId: state.threadId,
-        input: [{ type: 'text', text, text_elements: [] }, ...images.map((path) => ({ type: 'localImage', path }))],
+        input: [{ type: 'text', text: wire.text, text_elements: [] }, ...images.map((path) => ({ type: 'localImage', path }))],
       });
+      wire.sent();
     } catch {
       await sendCodexTurn(sessionId, text, images);
     }

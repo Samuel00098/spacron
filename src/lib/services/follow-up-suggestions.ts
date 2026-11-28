@@ -21,3 +21,9 @@ export function turnFollowUp(items: readonly { kind: string; text?: string | nul
   }
   return followUpSuggestion(parts.join('\n'));
 }
+
+/** Chat rows as shown: user and assistant text without the follow-up markup. */
+export function stripFollowUpItems<T extends { kind: string; text: string }>(items: T[]): T[] {
+  return items.map((item) => (item.kind === 'user' || item.kind === 'assistant') && item.text?.includes('<spacron-follow-up')
+    ? { ...item, text: stripFollowUp(item.text) } : item);
+}
