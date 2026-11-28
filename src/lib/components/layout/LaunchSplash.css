@@ -1,9 +1,9 @@
 .launch-splash {
   --splash-bg: #000;
   --splash-fg: #fff;
-  --splash-violet: #7552f0;
-  --splash-blue: #305bce;
-  --splash-coral: #a5467f;
+  --splash-violet: #55516e;
+  --splash-blue: #3c527a;
+  --splash-slate: #525a68;
   --splash-wash-opacity: 0.50;
   --splash-size: clamp(34px, 7vmin, 76px);
   position: fixed;
@@ -22,9 +22,9 @@
 .launch-splash--light {
   --splash-bg: #fff;
   --splash-fg: #16132b;
-  --splash-violet: #a78bfa;
-  --splash-blue: #7eb6ff;
-  --splash-coral: #f3a1bc;
+  --splash-violet: #beb8d5;
+  --splash-blue: #a7b8d4;
+  --splash-slate: #c5cbd5;
   --splash-wash-opacity: 0.40;
 }
 
@@ -35,7 +35,7 @@
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(ellipse at 62% 70%, var(--splash-coral), transparent 35%),
+    radial-gradient(ellipse at 62% 70%, var(--splash-slate), transparent 35%),
     radial-gradient(ellipse at 43% 52%, var(--splash-violet), transparent 42%),
     radial-gradient(ellipse at 66% 37%, var(--splash-blue), transparent 38%);
   opacity: var(--splash-wash-opacity);

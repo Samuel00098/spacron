@@ -4,7 +4,7 @@ import { appearance } from '$lib/stores/settings';
 import './LaunchSplash.css';
 
 const EXIT_MS = 240;
-const MIN_COVER_MS = 800;
+const MIN_COVER_MS = 1100;
 const MAX_COVER_MS = 3000;
 
 // The saved appearance is available before the app applies theme classes.
