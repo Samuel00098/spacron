@@ -1,12 +1,23 @@
-export const FOLLOW_UP_INSTRUCTION = '\n\n<spacron-follow-up-instruction>After your final response, optionally suggest one short, useful next message the user could send, in the user voice. Put it on one line inside <spacron-follow-up>...</spacron-follow-up>. Omit it if no useful follow-up exists. Never perform the suggested action automatically.</spacron-follow-up-instruction>';
+export const FOLLOW_UP_INSTRUCTION = '\n\n<spacron-follow-up-instruction>At the end of every completed response, provide exactly one brief, relevant follow-up message the user could send next, written in the user voice. This is composer metadata, separate from your visible answer. Use exactly this format after your answer: <spacron-follow-up>the suggested user message</spacron-follow-up>. Keep it under 200 characters. Even for a short conversational reply, suggest a natural next user message. Never perform the suggested action automatically.</spacron-follow-up-instruction>';
 
 export function followUpSuggestion(text: string): string {
-  const match = /<spacron-follow-up>([^]*?)<\/spacron-follow-up>/.exec(text);
-  const suggestion = match?.[1].trim() ?? '';
-  return suggestion && suggestion.length <= 240 && !suggestion.includes('\n') ? suggestion : '';
+  const match = /<spacron-follow-up>\s*([^]*?)\s*<\/spacron-follow-up>/i.exec(text);
+  const suggestion = match?.[1].replace(/\s+/g, ' ').trim() ?? '';
+  return suggestion && suggestion.length <= 240 ? suggestion : '';
 }
 
 export function stripFollowUp(text: string): string {
   return text.replace(/<spacron-follow-up-instruction>[^]*?(?:<\/spacron-follow-up-instruction>|$)/g, '')
     .replace(/<spacron-follow-up>[^]*?(?:<\/spacron-follow-up>|$)/g, '').trimEnd();
+}
+
+/** Some providers split a final answer into several assistant items. */
+export function turnFollowUp(items: readonly { kind: string; text?: string | null }[]): string {
+  const parts: string[] = [];
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index];
+    if (item.kind === 'user') break;
+    if (item.kind === 'assistant') parts.unshift(item.text ?? '');
+  }
+  return followUpSuggestion(parts.join('\n'));
 }

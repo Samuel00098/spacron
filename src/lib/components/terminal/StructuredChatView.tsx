@@ -1,5 +1,5 @@
 import { chatFollowUpSuggestions } from '$lib/stores/settings';
-import { followUpSuggestion, stripFollowUp } from '$lib/services/follow-up-suggestions';
+import { turnFollowUp, stripFollowUp } from '$lib/services/follow-up-suggestions';
 /**
  * A structured chat pane (Orca's "Codex Chat"): the agent runs over its own
  * protocol (`services/structured-chat/codex-session.ts`), with no terminal,
@@ -436,7 +436,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
   const suggestionsEnabled = useStore(chatFollowUpSuggestions);
   const lastResponse = [...rawItems].reverse().find((item) => item.kind === 'assistant' || item.kind === 'user');
   const [dismissedSuggestion, setDismissedSuggestion] = useState<string | null>(null);
-  const followUp = state?.status === 'ready' && suggestionsEnabled && !attachments.length && lastResponse?.kind === 'assistant' && dismissedSuggestion !== lastResponse.id ? followUpSuggestion(lastResponse?.text ?? '') : '';
+  const followUp = state?.status === 'ready' && suggestionsEnabled && !attachments.length && lastResponse?.kind === 'assistant' && dismissedSuggestion !== lastResponse.id ? turnFollowUp(rawItems) : '';
   const blocks = useMemo(() => toBlocks(items), [items]);
   // Tool rows are normalized once, so the diff and pull-request surfaces work
   // for providers that only send their arguments as text.
