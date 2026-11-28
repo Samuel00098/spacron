@@ -8,7 +8,8 @@
   top: 44px;
   right: 12px;
   z-index: 1400;
-  width: min(380px, calc(100vw - 24px));
+  width: min(440px, calc(100vw - 24px));
+  font-family: var(--font-sans, system-ui, sans-serif);
   /* Two independent caps, and the smaller always wins. 420px is the design
      ceiling: roughly six rows, enough to read the queue without the popover
      becoming a second window. The calc is the safety rail, derived from the
@@ -49,6 +50,7 @@
 .inbox-head {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -97,6 +99,9 @@
 }
 
 .inbox-head-actions {
+  margin-left: auto;
+  flex-shrink: 0;
+  white-space: nowrap;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -677,4 +682,43 @@
   .inbox-detail-message {
     max-height: 120px;
   }
+}
+
+.inbox-project-context {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.inbox-project-context > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.inbox-project-context > span:last-child {
+  flex-shrink: 0;
+  color: var(--text-tertiary, var(--text-secondary));
+}
+
+.inbox-row-agent {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inbox-row-time {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.inbox-row-text {
+  overflow-wrap: anywhere;
 }

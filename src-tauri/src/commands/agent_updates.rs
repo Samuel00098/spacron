@@ -412,15 +412,25 @@ fn registry_base() -> String {
 async fn fetch_dist_tags(
     client: &reqwest::Client,
     package: &str,
-) -> Option<serde_json::Map<String, serde_json::Value>> {
+) -> Result<serde_json::Map<String, serde_json::Value>, String> {
     let url = format!("{}/-/package/{}/dist-tags", registry_base(), package.replace('/', "%2f"));
-    let response = client.get(url).send().await.ok()?;
-    if !response.status().is_success() {
-        return None;
+    let response = client.get(url).send().await.map_err(|error| {
+        let reason = if error.is_timeout() {
+            "The request timed out. Check your connection and try again.".to_string()
+        } else if error.is_connect() {
+            "A connection could not be established. Check your network, proxy, or VPN and try again.".to_string()
+        } else {
+            format!("The request failed: {error}")
+        };
+        format!("Could not check the npm registry for {package}. {reason}")
+    })?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("The npm registry returned HTTP {status} for {package}. Try again later."));
     }
-    match response.json::<serde_json::Value>().await.ok()? {
-        serde_json::Value::Object(map) => Some(map),
-        _ => None,
+    match response.json::<serde_json::Value>().await {
+        Ok(serde_json::Value::Object(map)) => Ok(map),
+        _ => Err(format!("The npm registry returned an invalid version response for {package}. Try again later.")),
     }
 }
 
@@ -453,7 +463,7 @@ pub async fn agent_updates_check(commands: Vec<String>) -> Vec<AgentUpdateInfo> 
     let checks = installs.into_iter().map(|(command, install)| {
         let client = client.clone();
         async move {
-            let latest = fetch_dist_tags(&client, install.package()).await;
+            let latest = fetch_dist_tags(&client, install.package()).await.ok();
             let target = latest.as_ref().and_then(|tags| pick_for(&install, tags));
             AgentUpdateInfo {
                 command,
@@ -543,9 +553,7 @@ pub async fn agent_update_install(command: String) -> Result<AgentUpdateResult, 
         .user_agent("spacron-agent-updates")
         .build()
         .map_err(|e| e.to_string())?;
-    let tags = fetch_dist_tags(&client, &package)
-        .await
-        .ok_or_else(|| format!("Could not reach the npm registry for {package}."))?;
+    let tags = fetch_dist_tags(&client, &package).await?;
     let target =
         pick_for(&install, &tags).ok_or_else(|| format!("{package} {from} is already the newest version."))?;
 

@@ -355,6 +355,11 @@ export default function InboxPanel() {
         </div>
       </header>
 
+      <div className="inbox-project-context" title={project?.name}>
+        <span>{project?.name ?? 'No project selected'}</span>
+        <span>Includes app updates</span>
+      </div>
+
       {entries.length === 0 ? (
         <p className="inbox-empty">
           Nothing yet. Finished agents and anything needing your decision will collect here.
