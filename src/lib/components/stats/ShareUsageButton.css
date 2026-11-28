@@ -13,12 +13,18 @@
   top: calc(100% + 8px);
   right: 0;
   z-index: 40;
-  width: 300px;
-  padding: 10px;
+  box-sizing: border-box;
+  width: min(420px, calc(100vw - 48px));
+  padding: 14px;
   border: 1px solid var(--border-subtle, var(--border));
   border-radius: 12px;
-  background: var(--bg-elevated, var(--bg-secondary));
-  box-shadow: 0 14px 38px rgb(0 0 0 / 34%);
+  background: var(--app-surface);
+  box-shadow: var(--surface-menu-shadow), 0 14px 38px rgb(0 0 0 / 24%);
+}
+
+.share-usage-title {
+  margin: 0 0 10px;
+  color: var(--text-primary);
 }
 
 /* The card is drawn at a fixed 480px and scaled down to the popover's width.
@@ -36,16 +42,30 @@
 .share-usage-foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: 9px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
 }
 
-.share-usage-note {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 10.5px;
-  line-height: 1.35;
+.share-usage-foot .stats-action-btn,
+.share-usage-download {
+  white-space: nowrap;
+}
+
+.share-usage-download {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 12px;
+  border-radius: 7px;
+  background: var(--button-bg);
+  color: var(--on-accent);
+  text-decoration: none;
+}
+
+.share-usage-download:hover {
+  background: var(--button-hover-bg);
+  color: var(--on-accent);
 }
 
 .share-usage-error {

@@ -1,5 +1,5 @@
 /**
- * "Share" on the Stats pane — previews the usage card and copies it as a PNG.
+ * Preview the usage card before downloading or copying it as a PNG.
  *
  * The preview is not decoration. This card is the one thing in the app a user
  * might post publicly, and it carries their project names and spend, so it has
@@ -22,26 +22,30 @@ import './ShareUsageButton.css';
 const ICON_SHARE =
   'M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7 M16 6l-4-4-4 4 M12 2v14';
 
-type CopyState = 'idle' | 'copied' | 'failed';
+type CopyState = 'idle' | 'copied';
 
 export default function ShareUsageButton({ data }: { data: ShareCardData }) {
   const [open, setOpen] = useState(false);
-  const [preview, setPreview] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{ url: string; data: ShareCardData } | null>(null);
   const [copyState, setCopyState] = useState<CopyState>('idle');
   const [error, setError] = useState<string | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
 
-  // Draw only while open. The canvas work is trivial, but redrawing it on
-  // every stats poll for a popover nobody opened is pure waste.
-  useEffect(() => {
-    if (!open) return;
+  function togglePreview() {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    setPreview(null);
+    setCopyState('idle');
+    setError(null);
     try {
-      setPreview(shareCardDataUrl(data));
-      setError(null);
+      setPreview({ url: shareCardDataUrl(data), data });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
-  }, [open, data]);
+    setOpen(true);
+  }
 
   // Escape and outside-pointerdown, the same contract as UsagePanel. The
   // toggle carries `data-share-toggle` so the outside handler can skip it —
@@ -75,12 +79,13 @@ export default function ShareUsageButton({ data }: { data: ShareCardData }) {
   }, [copyState]);
 
   async function copy() {
+    if (!preview) return;
     try {
-      await copyPngToClipboard(await shareCardPngBytes(data));
+      await copyPngToClipboard(await shareCardPngBytes(preview.data));
       setCopyState('copied');
       setError(null);
     } catch (e) {
-      setCopyState('failed');
+      setCopyState('idle');
       setError(e instanceof Error ? e.message : String(e));
     }
   }
@@ -91,7 +96,7 @@ export default function ShareUsageButton({ data }: { data: ShareCardData }) {
         type="button"
         className="stats-icon-btn"
         data-share-toggle
-        onClick={() => setOpen((v) => !v)}
+        onClick={togglePreview}
         title="Share usage card"
         aria-label="Share usage card"
         aria-expanded={open}
@@ -110,32 +115,27 @@ export default function ShareUsageButton({ data }: { data: ShareCardData }) {
 
       {open && (
         <div className="share-usage-pop" ref={popoverRef} role="dialog" aria-label="Usage card">
-          {preview ? (
+          <h4 className="share-usage-title">Share usage</h4>
+          {preview && (
             <img
               className="share-usage-preview"
-              src={preview}
+              src={preview.url}
               alt="Usage summary card"
               width={CARD_WIDTH}
             />
-          ) : (
-            <p className="shell-hint" style={{ margin: 0 }}>
-              Drawing card…
-            </p>
           )}
 
-          <div className="share-usage-foot">
-            <p className="share-usage-note">
-              Includes your totals, so check it before posting.
-            </p>
-            <button type="button" className="stats-action-btn" onClick={() => void copy()}>
-              {copyState === 'copied'
-                ? 'Copied'
-                : copyState === 'failed'
-                  ? 'Try again'
-                  : 'Copy PNG'}
-            </button>
-          </div>
-          {error && <p className="stats-error-note share-usage-error">{error}</p>}
+          {preview && (
+            <div className="share-usage-foot">
+              <button type="button" className="stats-action-btn" onClick={() => void copy()}>
+                {copyState === 'copied' ? 'Copied' : 'Copy PNG'}
+              </button>
+              <a className="share-usage-download" href={preview.url} download="spacron-usage.png">
+                Download PNG
+              </a>
+            </div>
+          )}
+          {error && <p className="stats-error-note share-usage-error" role="alert">{error}</p>}
         </div>
       )}
     </div>
