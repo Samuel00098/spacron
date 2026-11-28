@@ -22,10 +22,10 @@
 .launch-splash--light {
   --splash-bg: #fff;
   --splash-fg: #16132b;
-  --splash-violet: #beb8d5;
-  --splash-blue: #a7b8d4;
-  --splash-slate: #c5cbd5;
-  --splash-wash-opacity: 0.40;
+  --splash-violet: #a997d3;
+  --splash-blue: #789ed6;
+  --splash-slate: #b6c1d4;
+  --splash-wash-opacity: 0.64;
 }
 
 .launch-splash::before {
