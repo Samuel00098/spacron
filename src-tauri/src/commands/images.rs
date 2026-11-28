@@ -133,6 +133,23 @@ fn save_named_media(dir: &Path, stem: &str, extension: &str, bytes: &[u8]) -> Re
     Err("too many generated files with the same name".into())
 }
 
+#[tauri::command(async)]
+pub fn download_usage_card(app: AppHandle, png_base64: String) -> Result<String, String> {
+    if png_base64.len() > 4 * 1024 * 1024 {
+        return Err("Usage card is too large to save".into());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(png_base64)
+        .map_err(|error| error.to_string())?;
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err("Usage card is not a PNG".into());
+    }
+    let dir = app.path().download_dir().map_err(|error| error.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    let (path, _) = save_named_media(&dir, "spacron-usage", "png", &bytes)?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
 struct NamingImage(PathBuf);
 
 impl Drop for NamingImage {

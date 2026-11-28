@@ -60,12 +60,17 @@
   border-radius: 7px;
   background: var(--button-bg);
   color: var(--on-accent);
-  text-decoration: none;
+  cursor: pointer;
 }
 
-.share-usage-download:hover {
+.share-usage-download:hover:not(:disabled) {
   background: var(--button-hover-bg);
   color: var(--on-accent);
+}
+
+.share-usage-download:disabled {
+  opacity: 0.65;
+  cursor: default;
 }
 
 .share-usage-error {

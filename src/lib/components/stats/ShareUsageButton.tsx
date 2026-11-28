@@ -10,6 +10,8 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { showToast } from '$lib/stores/notification';
 import { copyPngToClipboard } from '$lib/utils/clipboard';
 import {
   CARD_WIDTH,
@@ -28,6 +30,7 @@ export default function ShareUsageButton({ data }: { data: ShareCardData }) {
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState<{ url: string; data: ShareCardData } | null>(null);
   const [copyState, setCopyState] = useState<CopyState>('idle');
+  const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
 
@@ -90,6 +93,21 @@ export default function ShareUsageButton({ data }: { data: ShareCardData }) {
     }
   }
 
+  async function download() {
+    if (!preview || downloading) return;
+    setDownloading(true);
+    try {
+      const path = await invoke<string>('download_usage_card', {
+        pngBase64: preview.url.slice(preview.url.indexOf(',') + 1),
+      });
+      showToast(`Usage card downloaded to ${path}`, 'success', 8000);
+    } catch (e) {
+      showToast(`Could not download usage card. ${e instanceof Error ? e.message : String(e)}`, 'error');
+    } finally {
+      setDownloading(false);
+    }
+  }
+
   return (
     <div className="share-usage">
       <button
@@ -130,9 +148,9 @@ export default function ShareUsageButton({ data }: { data: ShareCardData }) {
               <button type="button" className="stats-action-btn" onClick={() => void copy()}>
                 {copyState === 'copied' ? 'Copied' : 'Copy PNG'}
               </button>
-              <a className="share-usage-download" href={preview.url} download="spacron-usage.png">
-                Download PNG
-              </a>
+              <button type="button" className="share-usage-download" onClick={() => void download()} disabled={downloading}>
+                {downloading ? 'Saving…' : 'Download PNG'}
+              </button>
             </div>
           )}
           {error && <p className="stats-error-note share-usage-error" role="alert">{error}</p>}

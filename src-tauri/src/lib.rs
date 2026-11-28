@@ -369,6 +369,7 @@ pub fn run() {
             commands::images::allow_generations_dir,
             commands::images::list_generations,
             commands::images::save_edit_mark,
+            commands::images::download_usage_card,
             commands::images::generate_image_cancel,
             commands::images::save_image_copy,
             commands::images::rename_image,
