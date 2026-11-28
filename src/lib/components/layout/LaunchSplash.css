@@ -53,6 +53,26 @@
   pointer-events: none;
 }
 
+/* Keep the real frameless-window controls above the cover. */
+#app:has(> .launch-splash) > .app-shell > .titlebar {
+  --launch-controls-fg: #fff;
+  visibility: hidden;
+  z-index: 2147483001;
+}
+
+#app:has(> .launch-splash--light) > .app-shell > .titlebar {
+  --launch-controls-fg: #16132b;
+}
+
+#app:has(> .launch-splash) > .app-shell > .titlebar .titlebar-controls {
+  visibility: visible;
+  border-left-color: transparent;
+}
+
+#app:has(> .launch-splash) > .app-shell > .titlebar .wc-btn:not(.wc-close:hover) svg {
+  color: var(--launch-controls-fg);
+}
+
 .launch-splash-lockup {
   display: flex;
   align-items: center;
