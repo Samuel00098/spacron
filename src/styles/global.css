@@ -2096,15 +2096,21 @@ html:root.has-bg-media :is(
 /* Settings is a full page laid out like the workspace, over its own copy of
    the image (SettingsModal.css), so its sidebar and panel are glass too. The
    menus and dialogs it opens stay solid like everywhere else. */
-/* The header stays put while the page scrolls under it, so it frosts what
-   passes behind rather than going clear. The font preview just tints the
+/* The header stays put while the page scrolls under it, so it blurs what
+   passes behind; it adds no tint of its own. The font preview just tints the
    panel's glass. */
 html:root.has-bg-media .settings-modal.settings-page .chat-settings-font-preview {
   background: color-mix(in srgb, var(--text-primary) 4%, transparent) !important;
 }
 
-html:root.has-bg-media .settings-modal.settings-page :is(.settings-sidebar, .settings-panel, .settings-topbar) {
+html:root.has-bg-media .settings-modal.settings-page :is(.settings-sidebar, .settings-panel) {
   background: var(--wallpaper-glass-surface) !important;
+  backdrop-filter: var(--wallpaper-glass-filter) !important;
+  -webkit-backdrop-filter: var(--wallpaper-glass-filter) !important;
+}
+
+html:root.has-bg-media .settings-modal.settings-page .settings-topbar {
+  background: transparent !important;
   backdrop-filter: var(--wallpaper-glass-filter) !important;
   -webkit-backdrop-filter: var(--wallpaper-glass-filter) !important;
 }
