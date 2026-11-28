@@ -56,6 +56,21 @@ describe('browser link preferences', () => {
     expect(get(currentUrl)).toBe('/');
     expect(get(previewTabs).at(-1)?.url).toBe('https://example.com/');
   });
+
+  it('gives a link its own tab instead of replacing the open page', async () => {
+    proxyPort.set(7234);
+    // The empty starting tab is filled rather than left behind.
+    await openUrlInPreviewPanel('https://first.example/');
+    expect(get(previewTabs)).toHaveLength(1);
+
+    await openUrlInPreviewPanel('https://second.example/');
+    expect(get(previewTabs).map((tab) => tab.url)).toEqual(['https://first.example/', 'https://second.example/']);
+    expect(get(currentUrl)).toBe('https://second.example/');
+
+    // Clicking the link already on screen does not duplicate it.
+    await openUrlInPreviewPanel('https://second.example/');
+    expect(get(previewTabs)).toHaveLength(2);
+  });
 });
 
 /**

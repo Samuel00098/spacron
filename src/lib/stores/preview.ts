@@ -531,6 +531,19 @@ export async function clearProxyTarget() {
 }
 
 /**
+ * Show a URL without replacing a page that is already open: it gets a new tab,
+ * unless the active tab is empty or already on that URL.
+ */
+function openInPreviewTab(url: string) {
+  const activeUrl = get(previewTabs).find((tab) => tab.id === getActiveTabId())?.url;
+  if (activeUrl === '/' || activeUrl === BLANK_PREVIEW_URL || activeUrl === url) {
+    navigatePreviewTab(url);
+  } else {
+    createPreviewBrowserTab(url);
+  }
+}
+
+/**
  * Route a clicked web link using the saved browser preferences.
  */
 export async function openUrlInPreviewPanel(url: string): Promise<void> {
@@ -547,7 +560,7 @@ export async function openUrlInPreviewPanel(url: string): Promise<void> {
     previewTabs.update((tabs) => [...tabs, tab]);
     return;
   }
-  navigatePreviewTab(url);
+  openInPreviewTab(url);
   const { useLayoutStore } = await import('./zustand/layout');
   // A closed Preview opens at the side, so a link never takes the stage from
   // what you were doing. One already on the stage stays where you put it.
@@ -571,7 +584,7 @@ export async function setPreviewProjectRoot(rootPath: string | null) {
 }
 
 /**
- * Navigate the preview panel to a local file served through the proxy's
+ * Show in the preview panel a local file served through the proxy's
  * `/local-file` route.  Ensures the background proxy is running first so the
  * iframe `src` resolves immediately.
  *
@@ -584,10 +597,13 @@ export async function previewLocalFile(filePath: string): Promise<string | null>
     if (port) {
       const encoded = encodeURIComponent(filePath);
       url = `http://127.0.0.1:${port}/local-file?path=${encoded}`;
-      navigatePreviewTab(url);
+      // Opening an HTML file again returns to its tab instead of adding another.
+      const existing = get(previewTabs).find((tab) => tab.url === url);
+      if (existing) selectPreviewBrowserTab(existing.id);
+      openInPreviewTab(url);
     } else {
-      // Proxy unavailable — navigate to a blank page so the panel shows
-      navigatePreviewTab(BLANK_PREVIEW_URL);
+      // Proxy unavailable — show a blank page so the panel appears
+      openInPreviewTab(BLANK_PREVIEW_URL);
     }
     // Always reveal the preview panel so it appears on screen, even when
     // the proxy isn't available (browser mode, Tauri not loaded).
