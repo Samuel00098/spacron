@@ -18,6 +18,7 @@ A release about reaching things from where you already are: files open in Spacro
 
 - **The first dictation is quicker** — the selected local model, Parakeet or Whisper, starts loading when you start speaking. On the machine measured, Parakeet's 5.4 seconds of loading used to come after you had finished.
 - **Updates show their progress** — a new version appears as a download icon, fills a ring while downloading, then offers to install now or when Spacron reopens. Checks run every two minutes and when the window is focused.
+- **Agent History is ready when you open it** — past sessions are read shortly after Spacron starts and kept current in the background, so the tab shows them at once and refreshes quietly instead of scanning while you wait.
 - **Bot chats look like agent chats** — appearance settings left at their default follow Settings > Chat.
 - **"Match terminal interface" keeps your accent colour** — buttons and highlights stay black or white instead of turning terminal blue.
 

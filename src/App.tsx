@@ -70,6 +70,7 @@ import { ensureWindowUsable, isTauriRuntime } from '$lib/utils/tauri';
 import { isModalOpen } from '$lib/react/useModalFocus';
 import { isColdLaunch } from '$lib/utils/coldLaunch';
 import LaunchSplash from '$lib/components/layout/LaunchSplash.tsx';
+import { startHistoryPreload } from '$lib/stores/agentHistory';
 import { openLaunchTargets, type LaunchTarget } from '$lib/services/launch-targets';
 
 const ZOOM_LEVELS = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200] as const;
@@ -151,6 +152,7 @@ export default function App() {
       requestNotificationPermission();
       // User-added OpenAI-compatible providers join every picker once loaded.
       void loadCustomProviders();
+      startHistoryPreload();
       // A restarted Windows dev window can occasionally be restored at a
       // tiny native size (visible to the OS, but effectively hidden). Recover
       // only that invalid geometry and leave normal user sizing untouched.
