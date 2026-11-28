@@ -48,22 +48,6 @@
   gap: 10px;
 }
 
-/* The cadence line leads and the age of the last scan sits under it — two
-   short readings stacked, rather than one long run of text across the
-   toolbar that pushes the share button off the edge on a narrow pane. */
-.stats-refresh-meta {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
-  min-width: 0;
-}
-
-.stats-refresh-meta .live-ticker {
-  flex: 0 0 auto;
-  min-height: 13px;
-}
-
 @media (max-width: 720px) {
   .stats-toolbar {
     grid-template-columns: 1fr;

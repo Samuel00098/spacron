@@ -7,6 +7,7 @@ import {
   calendarDailyPoints,
   selectStatsProvider,
   usageStatsState,
+  scanAndRefresh,
   currentScanState,
   formatPercent,
   formatTokens,
@@ -194,6 +195,35 @@ describe('calendarDailyPoints', () => {
     expect(points[89].day).toBe('2026-09-24');
     expect(points[88].inputTokens).toBe(12);
     expect(points[89].inputTokens).toBe(0);
+  });
+});
+
+describe('background usage refresh', () => {
+  it('keeps the overview visible until the new overview arrives', async () => {
+    const previous = get(usageStatsState);
+    const overview = { scope: 'all', range: 'all' } as NonNullable<typeof previous.overview>;
+    const updated = { ...overview, totalTokens: 42 };
+    let finishOverview: ((value: typeof updated) => void) | undefined;
+    const invoke = vi.fn((command: string) => {
+      if (command === 'stats_refresh') return Promise.resolve();
+      if (command === 'stats_get_overview') {
+        return new Promise<typeof updated>((resolve) => { finishOverview = resolve; });
+      }
+      throw new Error(`unexpected ${command}`);
+    });
+    vi.stubGlobal('window', { __TAURI_INTERNALS__: { invoke } });
+    usageStatsState.set({ ...previous, provider: PROVIDER_ALL, overview });
+    try {
+      const refresh = scanAndRefresh();
+      await vi.waitFor(() => expect(finishOverview).toBeDefined());
+      expect(get(usageStatsState).overview).toBe(overview);
+      finishOverview!(updated);
+      await refresh;
+      expect(get(usageStatsState).overview).toBe(updated);
+    } finally {
+      usageStatsState.set(previous);
+      vi.unstubAllGlobals();
+    }
   });
 });
 

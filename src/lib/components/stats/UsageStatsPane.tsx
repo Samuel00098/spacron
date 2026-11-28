@@ -73,7 +73,6 @@ import {
   withShares,
 } from './UsageCharts';
 import { getAgentDisplayName } from '$lib/stores/terminal';
-import LiveTicker from '$lib/components/shared/LiveTicker';
 import './UsageStatsPane.css';
 
 /**
@@ -767,12 +766,10 @@ export default function UsageStatsPane() {
     if (busyRef.current || get(usageStatsState).loading) return;
     if (!currentScanState(get(usageStatsState))?.enabled) return;
     busyRef.current = true;
-    setBusy(true);
     void scanAndRefresh()
       .catch(() => {})
       .finally(() => {
         busyRef.current = false;
-        setBusy(false);
       });
     void refreshActivity();
   }, []);
@@ -907,18 +904,11 @@ export default function UsageStatsPane() {
             <Segmented options={METRIC_CHIPS} value={metric} onChange={setMetric} ariaLabel="Chart shows" />
           </div>
           <div className="stats-actions">
-            <div className="stats-refresh-meta">
-              <LiveTicker
-                intervalMs={AUTO_RESCAN_INTERVAL_MS}
-                lastFetchedAt={$stats.lastFetchedAt}
-                refreshing={busy || $stats.loading}
-              />
-              {scan?.lastScanCompletedAt != null && (
-                <span className="stats-updated">
-                  Updated {formatRelative(scan.lastScanCompletedAt)}
-                </span>
-              )}
-            </div>
+            {scan?.lastScanCompletedAt != null && (
+              <span className="stats-updated">
+                Updated {formatRelative(scan.lastScanCompletedAt)}
+              </span>
+            )}
             {shareData && <ShareUsageButton data={shareData} />}
           </div>
         </div>

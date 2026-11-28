@@ -239,7 +239,7 @@ function errorText(err: unknown): string {
  * decides which one runs — mounting only the visible pane is also what keeps
  * the two from fighting over `loading`. Concurrent callers share one request.
  */
-export async function refreshStatsSnapshot(): Promise<void> {
+export async function refreshStatsSnapshot(refreshProviderList = false): Promise<void> {
   if (!isTauriRuntime()) return;
   const { provider, scope, range } = get(usageStatsState);
   const version = ++selectionVersion;
@@ -258,7 +258,8 @@ export async function refreshStatsSnapshot(): Promise<void> {
           lastFetchedAt: Date.now(),
         }));
       } else {
-        if (!get(usageStatsState).overview || get(usageStatsState).overview?.scope !== scope || get(usageStatsState).overview?.range !== range) {
+        const { overview } = get(usageStatsState);
+        if (refreshProviderList || overview?.scope !== scope || overview?.range !== range) {
           void invoke<StatsOverview>('stats_get_overview', { scope, range }).then((overview) => {
             usageStatsState.update((s) => s.scope === scope && s.range === range ? { ...s, overview } : s);
           }).catch((error) => console.error('[usageStats] provider list refresh failed', error));
@@ -302,12 +303,11 @@ export async function scanAndRefresh(): Promise<void> {
   const { invoke } = await import('@tauri-apps/api/core');
   try {
     await invoke('stats_refresh');
-    usageStatsState.update((s) => ({ ...s, overview: null }));
   } catch (err) {
     console.error('[usageStats] scan failed', err);
     usageStatsState.update((s) => ({ ...s, error: errorText(err) }));
   }
-  await refreshStatsSnapshot();
+  await refreshStatsSnapshot(true);
 }
 
 /**
