@@ -4,8 +4,7 @@ import { appearance } from '$lib/stores/settings';
 import './LaunchSplash.css';
 
 const EXIT_MS = 240;
-const MIN_COVER_MS = 2000 - EXIT_MS;
-const MAX_COVER_MS = 3000;
+const COVER_MS = 4000 - EXIT_MS;
 
 // The saved appearance is available before the app applies theme classes.
 function resolveScheme(): 'dark' | 'light' {
@@ -16,35 +15,29 @@ function resolveScheme(): 'dark' | 'light' {
 
 export default function LaunchSplash({ workspaceReady }: { workspaceReady: boolean }) {
   const [scheme] = useState(resolveScheme);
-  const [minimumElapsed, setMinimumElapsed] = useState(
+  const [reducedMotion] = useState(
     () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
   );
-  const [timedOut, setTimedOut] = useState(false);
+  const [coverElapsed, setCoverElapsed] = useState(false);
   const [done, setDone] = useState(false);
-  const exiting = (workspaceReady && minimumElapsed) || timedOut;
+  const exiting = coverElapsed || (reducedMotion && workspaceReady);
 
   useEffect(() => {
     // Drop the pre-script background from index.html once the cover is present.
     document.documentElement.style.removeProperty('background');
-    const timeout = window.setTimeout(() => setTimedOut(true), MAX_COVER_MS);
+    const timeout = window.setTimeout(() => setCoverElapsed(true), COVER_MS);
     return () => window.clearTimeout(timeout);
   }, []);
 
   useEffect(() => {
-    if (minimumElapsed) return;
-    const timeout = window.setTimeout(() => setMinimumElapsed(true), MIN_COVER_MS);
-    return () => window.clearTimeout(timeout);
-  }, [minimumElapsed]);
-
-  useEffect(() => {
     if (!exiting) return;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    if (reducedMotion) {
       setDone(true);
       return;
     }
     const timeout = window.setTimeout(() => setDone(true), EXIT_MS);
     return () => window.clearTimeout(timeout);
-  }, [exiting]);
+  }, [exiting, reducedMotion]);
 
   if (done) return null;
 

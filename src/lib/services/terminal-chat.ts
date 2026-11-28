@@ -85,20 +85,24 @@ export interface TranscriptResult {
 
 export type AgentLaunchView = 'terminal' | 'chat';
 
-const LAUNCH_VIEW_KEY = 'spacron_agent_launch_view';
+// The old key saved Terminal even when the user never picked a view.
+// Start with the new default once, then persist subsequent choices normally.
+const LAUNCH_VIEW_KEY = 'spacron_agent_launch_view_v2';
 
 function loadLaunchView(): AgentLaunchView {
   try {
-    return typeof window !== 'undefined' && window.localStorage.getItem(LAUNCH_VIEW_KEY) === 'chat' ? 'chat' : 'terminal';
+    if (typeof window !== 'undefined' && window.localStorage.getItem(LAUNCH_VIEW_KEY) === 'terminal') {
+      return 'terminal';
+    }
   } catch {
-    return 'terminal';
+    // Use the default when storage is unavailable.
   }
+  return 'chat';
 }
 
 /**
- * How a newly launched agent opens: in its terminal, or in the chat view of
- * that same terminal. Set in Settings → Chat; agents the chat view cannot
- * read always open in the terminal.
+ * Newly launched agents default to Chat. Agents without chat support open in
+ * Terminal. The default can be changed in Settings → Chat.
  */
 export const agentLaunchView = writable<AgentLaunchView>(loadLaunchView());
 
