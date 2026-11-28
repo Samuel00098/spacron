@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useNativeSystemIcon } from '$lib/react/useNativeSystemIcon';
@@ -113,6 +113,7 @@ export default function App() {
   }, [isAgentSpawnOpen]);
   const isNewFolderPromptOpen = useStore(newFolderPromptOpen);
   const isCloneRepoPromptOpen = useStore(cloneRepoPromptOpen);
+  const [workspaceReady, setWorkspaceReady] = useState(false);
 
   useEffect(() => {
     if (isTauriRuntime()) {
@@ -122,6 +123,13 @@ export default function App() {
     }
 
     const workspacesReady = initializeWorkspaces();
+    let mounted = true;
+    if (isColdLaunch) {
+      const revealWorkspace = () => {
+        if (mounted) setWorkspaceReady(true);
+      };
+      void workspacesReady.then(revealWorkspace, revealWorkspace);
+    }
     const openLaunchPaths = async (targets: LaunchTarget[]) => {
       try {
         await openLaunchTargets(targets);
@@ -322,6 +330,7 @@ export default function App() {
     window.addEventListener('keydown', handleKeyDown);
 
     return () => {
+      mounted = false;
       window.removeEventListener('scroll', handleScroll);
       window.removeEventListener('keydown', handleKeyDown);
       unsubscribeZoom();
@@ -364,7 +373,7 @@ export default function App() {
       {isNewFolderPromptOpen && <NewFolderModal />}
       {isCloneRepoPromptOpen && <CloneRepoModal />}
 
-      {isColdLaunch && <LaunchSplash />}
+      {isColdLaunch && <LaunchSplash workspaceReady={workspaceReady} />}
     </>
   );
 }
