@@ -5718,7 +5718,7 @@ dependencies = [
 
 [[package]]
 name = "spacron"
-version = "5.1.20"
+version = "5.1.21"
 dependencies = [
  "anyhow",
  "axum",
@@ -5783,11 +5783,11 @@ dependencies = [
 
 [[package]]
 name = "spacron-open"
-version = "5.1.20"
+version = "5.1.21"
 
 [[package]]
 name = "spacron-server"
-version = "5.1.20"
+version = "5.1.21"
 dependencies = [
  "anyhow",
  "spacron",

@@ -4,6 +4,14 @@ All notable changes to Spacron will be documented here.
 
 ## [Unreleased]
 
+## [v5.1.21] - 2026-11-28
+
+A release with one fix for the Browser: websites that would not scroll now do.
+
+### Fixed
+
+- **Sites that would not scroll in the Browser** — on some websites, HighLevel's pricing page among them, the mouse wheel did nothing. The style Spacron adds to stop pages bouncing at the edges was applied to `body` as well as `html`, and on a site that hides sideways overflow on both, `body` caught the wheel with nothing of its own to scroll. It now applies to `html` only, so pages still do not bounce.
+
 ## [v5.1.20] - 2026-11-28
 
 A release about reaching things from where you already are: files open in Spacron from your file manager, every chat's microphone behaves the same, and updates tell you where they have got to.
