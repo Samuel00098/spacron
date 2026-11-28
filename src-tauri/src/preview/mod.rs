@@ -258,8 +258,12 @@ const VIEWPORT_EDGE_FLAG: &str = "spacron-viewport-edge";
 const VIEWPORT_EDGE_SNIPPET: &str = r#"<style data-spacron-viewport-edge>
 html, body {
   margin: 0;
-  overscroll-behavior: none;
   scroll-behavior: auto;
+}
+/* Root only. On a body that is a scroll container with nothing to scroll (any
+   site with overflow-x: hidden on html and body), this swallows the wheel. */
+html {
+  overscroll-behavior: none;
 }
 </style>"#;
 
@@ -3652,7 +3656,7 @@ mod tests {
         let head_end = injected.find("<head>").unwrap() + "<head>".len();
         assert!(injected[head_end..].starts_with("<style data-spacron-viewport-edge>"));
         assert!(injected.contains("margin: 0"));
-        assert!(injected.contains("overscroll-behavior: none"));
+        assert!(injected.contains("html {\n  overscroll-behavior: none;"));
         assert_eq!(inject_viewport_edge_style(&injected), injected);
     }
 
