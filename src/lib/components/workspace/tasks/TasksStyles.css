@@ -518,6 +518,15 @@
   box-shadow: none !important;
 }
 
+/* On the user's own image a solid card ignored Settings > Panel opacity. Like
+   the bot cards, a light wash lets the panel's glass show through. */
+html.has-bg-media .work-item-card {
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent) !important;
+}
+html.has-bg-media .work-item-card:hover {
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent) !important;
+}
+
 .work-item-card-top {
   display: flex;
   align-items: flex-start;
