@@ -636,7 +636,8 @@ export default function PreviewPanel() {
   // backend round-trip. The active iframe keeps rendering the previous URL for
   // that instant rather than blanking, so nothing flickers or reloads.
   const desiredUrl = activeTab ? (activeTab.loadUrl ?? activeTab.url) : '';
-  const [committedUrl, setCommittedUrl] = useState('');
+  const [committedNavigation, setCommittedNavigation] = useState<{ tabId: string; url: string } | null>(null);
+  const committedUrl = committedNavigation?.tabId === activeTabId ? committedNavigation.url : desiredUrl;
 
   useEffect(() => {
     let cancelled = false;
@@ -661,12 +662,12 @@ export default function PreviewPanel() {
         // no other site's credentials.
         console.error('Failed to set preview cookie partition:', err);
       }
-      if (!cancelled) setCommittedUrl(desiredUrl);
+      if (!cancelled && activeTabId) setCommittedNavigation({ tabId: activeTabId, url: desiredUrl });
     })();
     return () => {
       cancelled = true;
     };
-  }, [desiredUrl]);
+  }, [desiredUrl, activeTabId]);
 
   // Background tabs keep their own URL: their src never changes here, so they
   // are not reloaded by a partition switch. They do share the foreground
@@ -1230,7 +1231,7 @@ export default function PreviewPanel() {
         const reported = typeof event.data.url === 'string' ? event.data.url : '';
         if (!/^https?:\/\//i.test(reported)) return;
         // Only the active tab owns the visible address bar.
-        if (activeTabRef.current?.id !== sourceTabId) return;
+        const isActiveSource = activeTabRef.current?.id === sourceTabId;
         // A link click or form submit inside the page moved the top-level
         // document to a new origin, so the cookie partition has to follow it —
         // otherwise the new site's own requests would keep resolving against the
@@ -1243,7 +1244,7 @@ export default function PreviewPanel() {
         // victim from claiming the partition.
         try {
           const reportedOrigin = new URL(reported).origin;
-          void invoke('preview_set_active_origin', { origin: reportedOrigin }).catch((err) =>
+          if (isActiveSource) void invoke('preview_set_active_origin', { origin: reportedOrigin }).catch((err) =>
             console.error('Failed to update preview cookie partition:', err),
           );
         } catch {
@@ -1255,18 +1256,18 @@ export default function PreviewPanel() {
         updateTabLoadState(sourceTabId, { iframeError: false });
 
         const wasDriven = drivenLoadTabsRef.current.delete(sourceTabId);
-        if (reported === activeTabRef.current?.url) return; // already accurate
+        if (reported === tabsRef.current.find((tab) => tab.id === sourceTabId)?.url) return; // already accurate
         if (wasDriven) {
           // A load we initiated (typed URL, Back/Forward, refresh) landed on a
           // redirected URL — collapse it into the current entry instead of
           // pushing a duplicate, the way a real browser hides redirect sources.
-          replaceCurrentNavigation(reported);
+          replaceCurrentNavigation(reported, sourceTabId);
         } else {
           // An in-page navigation (clicked link / submitted form) — push a new
           // history entry so Back returns to the page the user came from.
-          commitInternalNavigation(reported);
+          commitInternalNavigation(reported, sourceTabId);
         }
-        setInputUrl(previewAddressBarValue(reported));
+        if (isActiveSource) setInputUrl(previewAddressBarValue(reported));
         return;
       }
 
@@ -2261,7 +2262,9 @@ export default function PreviewPanel() {
 
       {getActiveTabLoadState().iframeError && (
         <div className="preview-status-banner error">
-          <span>Browser failed to load. Check that the local dev server is running and reachable on port {port}.</span>
+          <span>{parseLocalDevUrl(currentUrlValue)
+            ? `This tab could not connect. Start the dev server for ${currentUrlValue}, confirm its port, then reload this tab.`
+            : 'This tab could not load the page. Check the address and your connection, then reload. If the website blocks embedded browsers, use Open in browser.'}</span>
         </div>
       )}
 

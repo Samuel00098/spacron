@@ -14,6 +14,7 @@ import {
   previewAddressBarValue,
   navigatePreviewTab,
   commitInternalNavigation,
+  replaceCurrentNavigation,
   goBackPreviewTab,
   goForwardPreviewTab,
   previewTabs,
@@ -459,5 +460,30 @@ describe('preview navigation', () => {
       );
       expect(getActiveTab().title).toBe('index.html');
     });
+  });
+});
+
+describe('background tab navigation isolation', () => {
+  beforeEach(resetStores);
+
+  it('keeps background navigation and redirects out of the selected tab', () => {
+    const backgroundId = get(activePreviewTabId);
+    navigatePreviewTab('https://first.example/start');
+    createPreviewBrowserTab('https://second.example/');
+    const selectedId = get(activePreviewTabId);
+    const selectedBefore = get(previewTabs).find((tab) => tab.id === selectedId);
+
+    commitInternalNavigation('https://first.example/next', backgroundId);
+    replaceCurrentNavigation('https://first.example/redirected', backgroundId);
+
+    expect(get(currentUrl)).toBe('https://second.example/');
+    expect(get(previewTabs).find((tab) => tab.id === selectedId)).toEqual(selectedBefore);
+    const background = get(previewTabs).find((tab) => tab.id === backgroundId)!;
+    expect(background.url).toBe('https://first.example/redirected');
+    expect(background.loadUrl).toBe('https://first.example/start');
+    expect(background.history.at(-1)).toBe('https://first.example/redirected');
+
+    commitInternalNavigation('https://closed.example/', 'closed-tab');
+    expect(get(currentUrl)).toBe('https://second.example/');
   });
 });

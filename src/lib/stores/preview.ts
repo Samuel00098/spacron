@@ -168,9 +168,10 @@ export const currentUrl = {
  * iframe is (re)loaded by also advancing `loadUrl`; when false the entry is
  * recorded but the iframe is left alone (the page already navigated itself).
  */
-function commitNavigation(url: string, load: boolean) {
-  setCurrentUrlStore(url);
-  replaceActiveTab((tab) => {
+function commitNavigation(url: string, load: boolean, tabId = getActiveTabId()) {
+  if (tabId === getActiveTabId()) setCurrentUrlStore(url);
+  previewTabs.update((tabs) => tabs.map((tab) => {
+    if (tab.id !== tabId) return tab;
     const loadPatch = load ? { loadUrl: url } : {};
     if (tab.history[tab.historyIndex] === url) {
       return {
@@ -190,7 +191,7 @@ function commitNavigation(url: string, load: boolean) {
       history,
       historyIndex: history.length - 1,
     };
-  });
+  }));
 }
 
 /** Explicit navigation (typed URL, link we drive) — records history and loads. */
@@ -204,8 +205,8 @@ export function navigatePreviewTab(url: string) {
  * Back return to the page the user was actually on rather than skipping to the
  * last URL we explicitly loaded.
  */
-export function commitInternalNavigation(url: string) {
-  commitNavigation(url, false);
+export function commitInternalNavigation(url: string, tabId = getActiveTabId()) {
+  commitNavigation(url, false, tabId);
 }
 
 /**
@@ -216,9 +217,10 @@ export function commitInternalNavigation(url: string) {
  * real browsers collapse a redirect's source out of session history. `loadUrl` is
  * deliberately left untouched so this doesn't retrigger an iframe reload.
  */
-export function replaceCurrentNavigation(url: string) {
-  setCurrentUrlStore(url);
-  replaceActiveTab((tab) => {
+export function replaceCurrentNavigation(url: string, tabId = getActiveTabId()) {
+  if (tabId === getActiveTabId()) setCurrentUrlStore(url);
+  previewTabs.update((tabs) => tabs.map((tab) => {
+    if (tab.id !== tabId) return tab;
     if (tab.history[tab.historyIndex] === url) {
       return { ...tab, url, title: derivePreviewTabTitle(url) };
     }
@@ -230,7 +232,7 @@ export function replaceCurrentNavigation(url: string) {
       title: derivePreviewTabTitle(url),
       history,
     };
-  });
+  }));
 }
 
 export function goBackPreviewTab() {
