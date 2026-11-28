@@ -53,3 +53,10 @@ describe('botTimeline', () => {
     expect(timeline.hidden).toBe(2);
   });
 });
+
+it('keeps the hidden follow-up instruction out of chat titles', () => {
+  const instruction = '\n\n<spacron-follow-up-instruction>Suggest one.</spacron-follow-up-instruction>';
+  expect(splitChats(undefined, [run('a', 50, `Check my inbox${instruction}`)])[0].title).toBe('Check my inbox');
+  // Files sent before the fix were saved as the instruction alone.
+  expect(splitChats(undefined, [run('b', 60, instruction.trim()), run('a', 50, 'hi')])[0].title).toBe('hi');
+});

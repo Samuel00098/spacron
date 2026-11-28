@@ -394,3 +394,18 @@ it('sends a bot its project folder, trimmed, and none when left empty', async ()
   expect((lastSync(mock.local, 'local_bots_sync').args!.bots as { projectDir: unknown }[])[0].projectDir).toBe('C:\work\shop');
   expect(api.saveBot({ ...input, id: withFolder.id, projectDir: '   ' }).projectDir).toBeNull();
 });
+
+it('does not send the follow-up instruction as a message of its own', async () => {
+  const { api } = await setup();
+  const bot = api.saveBot(input);
+  const { chatFollowUpSuggestions } = await import('$lib/stores/settings');
+  chatFollowUpSuggestions.set(true);
+  try {
+    await api.sendBotMessage(bot.id, '', ['attachments/abcd1234-photo.png']);
+    expect((mock.local.mock.calls.at(-1)?.[1] as { args: { message?: string } }).args).not.toHaveProperty('message');
+    await api.sendBotMessage(bot.id, 'hello');
+    expect((mock.local.mock.calls.at(-1)?.[1] as { args: { message?: string } }).args.message).toContain('<spacron-follow-up-instruction>');
+  } finally {
+    chatFollowUpSuggestions.set(false);
+  }
+});

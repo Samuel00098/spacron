@@ -649,7 +649,8 @@ export async function runBotNow(id: string, message?: string, attachments: strin
 
 export function sendBotMessage(id: string, message: string, attachments: string[] = [], since = 0): Promise<string> {
   if (!message.trim() && !attachments.length) return Promise.reject(new Error('Type a message first.'));
-  return runBotNow(id, get(chatFollowUpSuggestions) ? message + FOLLOW_UP_INSTRUCTION : message, attachments, since);
+  // Not on files alone: the instruction would be sent as the user's message.
+  return runBotNow(id, message.trim() && get(chatFollowUpSuggestions) ? message + FOLLOW_UP_INSTRUCTION : message, attachments, since);
 }
 
 /** Largest file a bot chat takes, and how many per message (the runner checks too). */

@@ -1,5 +1,6 @@
 import { get } from '$lib/stores/storeCompat';
 import { persisted } from '$lib/stores/chatViewSettings';
+import { stripFollowUp } from '$lib/services/follow-up-suggestions';
 import type { BotRun } from './bots';
 
 /**
@@ -44,8 +45,9 @@ export function splitChats(state: BotChatState | undefined, runs: BotRun[]): Bot
     chats[i].runs.push(run);
   }
   for (const chat of chats) {
-    const first = [...chat.runs].reverse().find((r) => r.message && r.message.trim());
-    chat.title = (first?.message ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'New chat';
+    // Saved messages can carry the hidden follow-up instruction.
+    const first = [...chat.runs].reverse().map((r) => stripFollowUp(r.message ?? '').trim()).find(Boolean);
+    chat.title = (first ?? '').replace(/\s+/g, ' ').slice(0, 60) || 'New chat';
   }
   chats[chats.length - 1].current = true;
   return chats.filter((c) => c.current || c.runs.length > 0).reverse();

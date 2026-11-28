@@ -935,7 +935,7 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
                 {run.message
                   ? <div className="tcr-msg user">
                     <SentTurn bot={bot} run={run} />
-                    {run.message !== FILES_ONLY_MESSAGE && <MessageActions
+                    {run.message !== FILES_ONLY_MESSAGE && stripFollowUp(run.message) && <MessageActions
                       align="end"
                       text={stripFollowUp(run.message)}
                       time={showTimes ? run.startedAt : null}
@@ -1134,6 +1134,8 @@ function SentTurn({ bot, run }: { bot: Bot; run: BotRun }) {
   </>;
 }
 
+const preview = (text: string) => text.length > 120 ? `${text.slice(0, 120)}…` : text;
+
 function BotAbout({ bot, runs, homeRoot, active, onEdit }: { bot: Bot; runs: BotRun[]; homeRoot: string; active?: BotRun; onEdit: () => void }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -1196,7 +1198,7 @@ function BotAbout({ bot, runs, homeRoot, active, onEdit }: { bot: Bot; runs: Bot
               <div className="bots-run-info">
                 <strong>{STATUS_LABEL[run.status]}</strong>
                 <p>{when(run.startedAt)} · {run.trigger === 'schedule' ? 'scheduled' : run.trigger === 'chat' ? 'chat' : 'manual'}{duration(run) ? ` · ${duration(run)}` : ''}</p>
-                {run.message && <small>“{run.message.length > 120 ? `${run.message.slice(0, 120)}…` : run.message}”</small>}
+                {stripFollowUp(run.message ?? '') && <small>“{preview(stripFollowUp(run.message ?? ''))}”</small>}
                 {run.detail && <small>{run.detail}</small>}
                 {openLog?.id === run.id && <pre className="bots-log">{openLog.text}</pre>}
               </div>
