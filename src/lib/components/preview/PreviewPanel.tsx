@@ -1,3 +1,4 @@
+import RunVerify from './RunVerify';
 import { registerPreviewBrowser } from '$lib/services/preview-browser-control';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { get } from '$lib/stores/storeCompat';
@@ -2259,6 +2260,8 @@ export default function PreviewPanel() {
           </span>
         </div>
       )}
+
+      <RunVerify />
 
       {getActiveTabLoadState().iframeError && (
         <div className="preview-status-banner error">

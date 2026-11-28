@@ -2026,3 +2026,13 @@
 :root:not(.light-theme) .preview-panel :is(.design-mode-backdrop, .preview-annotation-container, .annotate-mode-status-bar) {
   color-scheme: dark;
 }
+
+.run-verify { padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 12px; max-height: 300px; overflow: auto; }
+.run-verify summary { cursor: pointer; font-weight: 600; }
+.run-verify-controls { display: flex; align-items: end; gap: 8px; flex-wrap: wrap; padding-top: 8px; }
+.run-verify label { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 140px; }
+.run-verify input, .run-verify textarea, .run-verify select { background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border); border-radius: 5px; padding: 6px; }
+.run-verify button { padding: 6px 10px; border-radius: 5px; background: var(--bg-secondary); color: var(--text-primary); border: 1px solid var(--border); cursor: pointer; }
+.run-verify button:disabled { opacity: .5; cursor: default; }
+.run-verify pre { max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.run-verify-draft { display: grid; gap: 8px; margin-top: 8px; }

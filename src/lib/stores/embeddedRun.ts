@@ -161,6 +161,7 @@ export async function runEmbeddedCommand(
       if (settled) return;
       settled = true;
       if (timer) clearInterval(timer);
+      clearTimeout(timeout);
       unlisten();
       setEmbeddedRun(key, { status, exitCode, finishedAt: Date.now() });
 
@@ -177,10 +178,10 @@ export async function runEmbeddedCommand(
     };
 
     const unlisten = onSessionExit((info) => {
-      if (info.sessionId === sessionId) settle({ exitCode: null, output: '' }, 'error', null);
+      if (info.sessionId === sessionId) settle({ exitCode: null, output: getSessionOutputSince(sessionId, outputStart) }, 'error', null);
     });
 
-    const timeout = setTimeout(() => settle({ exitCode: null, output: '' }, 'error', null), timeoutMs);
+    const timeout = setTimeout(() => settle({ exitCode: null, output: getSessionOutputSince(sessionId, outputStart) }, 'error', null), timeoutMs);
 
     timer = setInterval(() => {
       const output = getSessionOutputSince(sessionId, outputStart);

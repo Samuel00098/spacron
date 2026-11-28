@@ -1,3 +1,5 @@
+import { setActiveView } from '$lib/stores/layout';
+import { verificationResults } from '$lib/stores/runVerify';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { activeProject, projects, setActiveProject } from '$lib/stores/workspace';
 import { useStore } from '$lib/react/useStore';
@@ -155,6 +157,7 @@ export default function InboxPanel() {
   const allChat = useStore(chatMessages);
   const inbox = useStore(inboxState);
   const tasks = useStore(orchestratorTasks);
+  const checks = useStore(verificationResults);
   const updates = useStore(agentUpdates);
   const updateNotices = useStore(agentUpdateNotices);
 
@@ -441,6 +444,17 @@ export default function InboxPanel() {
                       onCopy={() => handleCopy(entry)}
                       onShow={showTerminal(entry)}
                       update={updateAction(entry)}
+                      verification={entry.projectId ? checks[entry.projectId] : undefined}
+                      onVerify={entry.projectId && knownProjects.has(entry.projectId) ? () => {
+                        setActiveProject(knownProjects.get(entry.projectId!)!);
+                        setActiveView('preview');
+                        closeInbox();
+                      } : undefined}
+                      onReview={entry.projectId && knownProjects.has(entry.projectId) ? () => {
+                        setActiveProject(knownProjects.get(entry.projectId!)!);
+                        setActiveView('review');
+                        closeInbox();
+                      } : undefined}
                     />
                   )}
                 </div>
@@ -464,12 +478,18 @@ function InboxRowDetail({
   onCopy,
   onShow,
   update,
+  verification,
+  onVerify,
+  onReview,
 }: {
   entry: InboxEntry;
   copied: boolean;
   onCopy: () => void;
   onShow?: () => void;
   update?: { busy: boolean; run: () => void };
+  verification?: import('$lib/stores/runVerify').VerificationResult;
+  onVerify?: () => void;
+  onReview?: () => void;
 }) {
   const { reason, summary, summaryPending, elapsedSec, to, files, worktreeBranch, handover } = entry.detail;
   const elapsed = formatSecs(elapsedSec);
@@ -555,7 +575,15 @@ function InboxRowDetail({
         </dl>
       )}
 
+      {entry.kind === 'completion' && <p className="inbox-detail-message muted">
+        {verification && verification.startedAt >= entry.ts
+          ? `Check ${verification.exitCode === 0 ? 'passed' : verification.exitCode === null ? 'incomplete' : 'failed'} ? ${verification.command} ? exit ${verification.exitCode ?? 'unavailable'}`
+          : 'No check recorded after this completion.'}
+      </p>}
       <div className="inbox-detail-actions">
+        {entry.kind === 'completion' && onVerify && <button className="inbox-detail-action" onClick={onVerify}>Run &amp; Verify</button>}
+        {entry.kind === 'completion' && onReview && <button className="inbox-detail-action" onClick={onReview}>Review changes</button>}
+
         {onShow && (
           <button className="inbox-detail-action" onClick={onShow}>
             Show terminal
