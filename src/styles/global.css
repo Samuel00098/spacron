@@ -2096,10 +2096,47 @@ html:root.has-bg-media :is(
 /* Settings is a full page laid out like the workspace, over its own copy of
    the image (SettingsModal.css), so its sidebar and panel are glass too. The
    menus and dialogs it opens stay solid like everywhere else. */
-html:root.has-bg-media .settings-modal.settings-page :is(.settings-sidebar, .settings-panel) {
+/* The header stays put while the page scrolls under it, so it frosts what
+   passes behind rather than going clear. The font preview just tints the
+   panel's glass. */
+html:root.has-bg-media .settings-modal.settings-page .chat-settings-font-preview {
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent) !important;
+}
+
+html:root.has-bg-media .settings-modal.settings-page :is(.settings-sidebar, .settings-panel, .settings-topbar) {
   background: var(--wallpaper-glass-surface) !important;
   backdrop-filter: var(--wallpaper-glass-filter) !important;
   -webkit-backdrop-filter: var(--wallpaper-glass-filter) !important;
+}
+
+/* The main panel's frost comes from a layer beside it, not from the panel: a
+   panel with its own backdrop-filter stops its header blurring the rows that
+   scroll under it. */
+html:root.has-bg-media .settings-modal.settings-page .settings-panel {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html:root.has-bg-media .settings-modal.settings-page .settings-sidebar {
+  grid-area: 1 / 1;
+}
+html:root.has-bg-media .settings-modal.settings-page .settings-body::before {
+  content: '';
+  grid-area: 1 / 2;
+  border-radius: 10px;
+  backdrop-filter: var(--wallpaper-glass-filter);
+  -webkit-backdrop-filter: var(--wallpaper-glass-filter);
+}
+/* Positioned, or the blur layer paints over the panel's headings. */
+html:root.has-bg-media .settings-modal.settings-page .settings-panel {
+  position: relative;
+  grid-area: 1 / 2;
+}
+/* Narrow windows stack the sidebar above the panel (SettingsModal.css). */
+@container settings-modal (max-width: 760px) {
+  html:root.has-bg-media .settings-modal.settings-page .settings-body::before,
+  html:root.has-bg-media .settings-modal.settings-page .settings-panel {
+    grid-area: 2 / 1;
+  }
 }
 
 /* The empty stage has no panel behind its prompt, so on an image its text would
