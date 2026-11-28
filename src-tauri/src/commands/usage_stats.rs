@@ -278,11 +278,10 @@ pub const SCOPE_ALL: &str = "all";
 ///
 /// * **Grok** — `~/.grok/sessions/<url-encoded cwd>/` holds `prompt_history`
 ///   and message counts, no usage fields.
-/// * **Gemini** — `~/.gemini/tmp/<project>/chats/*.json` records messages with
-///   no token fields at all, and `logs.json` is empty.
 /// * **Droid** — `~/.factory/sessions/**.jsonl` has no usage fields.
-/// * **Cursor**, **Verdent** — SQLite stores, no JSON logs. (Antigravity is
-///   also SQLite but *is* read — see `scan_antigravity`.)
+/// * **Verdent** — its SQLite store has no supported usage reader.
+/// * **Cursor** — Spacron records token counts from new structured Cursor
+///   Chat turns. Cursor's existing transcript files are not a usage source.
 /// * **Copilot** — `~/.copilot/session-state/<id>/events.jsonl` is the near
 ///   miss: `assistant.message` carries `model` and `outputTokens`, but there is
 ///   **no per-turn input count**. The only input figure is a `session.shutdown`
@@ -322,6 +321,8 @@ enum SourceFormat {
     Antigravity,
     /// Grok CLI `sessions/**/updates.jsonl` (`turn_completed` usage).
     Grok,
+    /// Gemini CLI chat recordings (current JSONL and older JSON).
+    Gemini,
 }
 
 impl Default for SourceFormat {
@@ -453,6 +454,18 @@ fn builtin_provider_sources() -> Vec<ProviderSource> {
             label: "Grok".to_string(),
             format: SourceFormat::Grok,
             paths: vec![".grok/sessions".into()],
+        },
+        ProviderSource {
+            provider: "cursor".into(),
+            label: "Cursor".into(),
+            format: SourceFormat::Session,
+            paths: Vec::new(),
+        },
+        ProviderSource {
+            provider: "gemini".into(),
+            label: "Gemini".into(),
+            format: SourceFormat::Gemini,
+            paths: vec![".gemini/tmp".into()],
         },
     ]
 }
@@ -979,6 +992,18 @@ fn rate_lookup(model: &str) -> Option<(Price, bool)> {
     }
     let lower = model.trim().to_lowercase();
     let bare = lower.rsplit('/').next().unwrap_or(&lower).to_string();
+    // Cursor can put the version before the family, e.g.
+    // claude-4.6-sonnet-medium. Reorder it before finding the base rate.
+    if let Some((version, rest)) = bare.strip_prefix("claude-").and_then(|id| id.split_once('-')) {
+        let family = rest.split('-').next().unwrap_or_default();
+        if matches!(family, "sonnet" | "opus" | "haiku")
+            && version.split('.').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+        {
+            if let Some(price) = rate_for(&format!("claude-{family}-{version}")) {
+                return Some((price, true));
+            }
+        }
+    }
     if is_free_model(&bare) {
         return Some(((0.0, 0.0, 0.0, 0.0), false));
     }
@@ -1526,6 +1551,57 @@ static STORE: Mutex<Option<StoreFile>> = Mutex::new(None);
 
 fn store_path(config_dir: &Path) -> PathBuf {
     config_dir.join("usage-stats").join("claude.json")
+}
+
+fn cursor_usage_dir(config_dir: &Path) -> PathBuf {
+    config_dir.join("usage-stats").join("cursor")
+}
+
+pub(super) fn record_cursor_usage(
+    config_dir: &Path,
+    session_id: &str,
+    cwd: &str,
+    model: Option<&str>,
+    usage: &Value,
+) -> std::io::Result<()> {
+    use std::io::Write;
+
+    let Ok(session_id) = uuid::Uuid::parse_str(session_id) else {
+        return Ok(());
+    };
+    let counts: serde_json::Map<String, Value> =
+        ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"]
+            .into_iter()
+            .filter_map(|key| Some((key.to_string(), Value::from(usage.get(key)?.as_u64()?))))
+            .collect();
+    if !counts.values().any(|count| count.as_u64().unwrap_or(0) > 0) {
+        return Ok(());
+    }
+    let enabled = STORE
+        .lock()
+        .ok()
+        .and_then(|store| store.as_ref().map(|store| store.enabled))
+        .unwrap_or_else(|| load_store(config_dir).enabled);
+    if !enabled {
+        return Ok(());
+    }
+    let dir = cursor_usage_dir(config_dir);
+    fs::create_dir_all(&dir)?;
+    let session = serde_json::json!({ "type": "session", "cwd": cwd });
+    let turn = serde_json::json!({
+        "type": "message",
+        "timestampMs": now_ms(),
+        "model": model,
+        "usage": counts,
+    });
+    // Append one record at a time. The leading newline also lets a later turn
+    // recover if the previous append was interrupted.
+    let records = format!("\n{session}\n{turn}\n");
+    fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join(format!("{session_id}.jsonl")))?
+        .write_all(records.as_bytes())
 }
 
 fn load_store(config_dir: &Path) -> StoreFile {
@@ -2510,14 +2586,16 @@ fn parse_session_jsonl(path: &Path) -> (FileMeta, Vec<ParsedTurn>) {
 
                 // The row's own timestamp; the message's is a fallback because
                 // OMP writes one on the message too.
-                let Some(ts_iso) = row
+                let timestamp = row
                     .get("timestamp")
                     .and_then(Value::as_str)
                     .or_else(|| message.and_then(|m| m.get("timestamp")).and_then(Value::as_str))
-                else {
-                    continue;
-                };
-                let (Some(ts_ms), Some(day)) = (iso_to_ms(ts_iso), date_prefix(ts_iso)) else {
+                    .and_then(|iso| Some((iso_to_ms(iso)?, date_prefix(iso)?)))
+                    .or_else(|| {
+                        let ms = row.get("timestampMs")?.as_i64()?;
+                        Some((ms, utc_date_str(ms.div_euclid(1000))))
+                    });
+                let Some((ts_ms, day)) = timestamp else {
                     continue;
                 };
 
@@ -2590,6 +2668,109 @@ fn scan_session_jsonl(
     files.sort();
     let units: Vec<ScanUnit> = files.iter().filter_map(|p| unit_from_file(p)).collect();
     scan_simple(store, provider, units, parse_session_jsonl)
+}
+
+fn parse_gemini_chat(path: &Path) -> (FileMeta, Vec<ParsedTurn>) {
+    let mut meta = FileMeta::default();
+    let mut session_id = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let mut turns = Vec::new();
+    let mut seen = HashMap::new();
+    let Ok(text) = fs::read_to_string(path) else {
+        return (meta, turns);
+    };
+
+    let mut read_record = |record: &Value| {
+        let header = record.get("$set").unwrap_or(record);
+        if let Some(id) = header.get("sessionId").and_then(Value::as_str) {
+            session_id = id.to_string();
+        }
+        if let Some(cwd) = header.pointer("/directories/0").and_then(Value::as_str) {
+            if Path::new(cwd).is_absolute() {
+                meta.cwd = Some(cwd.to_string());
+            }
+        }
+        let mut read_message = |message: &Value| {
+            if message.get("type").and_then(Value::as_str) != Some("gemini") {
+                return;
+            }
+            let Some(id) = message.get("id").and_then(Value::as_str) else { return };
+            let Some(stamp) = message.get("timestamp").and_then(Value::as_str) else { return };
+            let (Some(ts_ms), Some(day)) = (iso_to_ms(stamp), date_prefix(stamp)) else { return };
+            let Some(tokens) = message.get("tokens").filter(|value| value.is_object()) else { return };
+            let input = u64_field(tokens, "input");
+            let cached = u64_field(tokens, "cached").min(input);
+            let input = (input - cached).saturating_add(u64_field(tokens, "tool"));
+            let output = u64_field(tokens, "output").saturating_add(u64_field(tokens, "thoughts"));
+            if input == 0 && output == 0 && cached == 0 {
+                return;
+            }
+            let turn = ParsedTurn {
+                dedupe_key: None,
+                session_id: session_id.clone(),
+                ts_ms,
+                day,
+                model: message.get("model").and_then(Value::as_str).map(str::to_string),
+                input_tokens: input,
+                output_tokens: output,
+                cache_read_tokens: cached,
+                cache_write_tokens: 0,
+                reported_cost_usd: None,
+            };
+            // JSONL checkpoints can repeat prior messages. Rewinds change
+            // the active conversation but do not undo the usage incurred.
+            let index = seen.entry(id.to_string()).or_insert(turns.len());
+            if *index == turns.len() {
+                turns.push(turn);
+            } else {
+                turns[*index] = turn;
+            }
+        };
+        if let Some(messages) = header.get("messages").and_then(Value::as_array) {
+            for message in messages {
+                read_message(message);
+            }
+        } else {
+            read_message(record);
+        }
+    };
+    if path.extension().is_some_and(|ext| ext == "json") {
+        if let Ok(record) = serde_json::from_str::<Value>(&text) {
+            read_record(&record);
+        }
+    } else {
+        for line in text.lines() {
+            if let Ok(record) = serde_json::from_str::<Value>(line) {
+                read_record(&record);
+            }
+        }
+    }
+    (meta, turns)
+}
+
+fn scan_gemini(store: &mut StoreFile, provider: &str, roots: &[PathBuf]) -> (usize, usize) {
+    let mut units = Vec::new();
+    for root in roots {
+        let Ok(projects) = fs::read_dir(root) else { continue };
+        for project in projects.flatten() {
+            let Ok(sessions) = fs::read_dir(project.path().join("chats")) else { continue };
+            for session in sessions.flatten() {
+                let path = session.path();
+                if !path.file_stem().and_then(|stem| stem.to_str())
+                    .is_some_and(|stem| stem.starts_with("session-"))
+                {
+                    continue;
+                }
+                match path.extension().and_then(|ext| ext.to_str()) {
+                    Some("jsonl") => units.extend(unit_from_file(&path)),
+                    Some("json") if !path.with_extension("jsonl").is_file() => {
+                        units.extend(unit_from_file(&path));
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    scan_simple(store, provider, units, parse_gemini_chat)
 }
 
 // ---------------------------------------------------------------------------
@@ -3859,14 +4040,12 @@ mod antigravity_usage_tests {
 // Registry sweep + convention discovery
 // ---------------------------------------------------------------------------
 
-/// Tier 2: any CLI that mirrors the shared `<dot>/agent/sessions` layout is
-/// read with the session parser and attributed to the dot-directory's name, so
-/// a freshly installed agent appears in the ledger without a registry entry.
+/// Discover shared JSONL sessions under `<agent>/agent/sessions` or
+/// `<agent>/sessions` and attribute them to the agent's directory name.
 ///
 /// Two homes are swept — `~/<dot>` and `~/.config/<dot>` — and registered
 /// providers are skipped, because their roots are already scanned by name.
-/// The [`probe_session_tree`] gate keeps the sweep from claiming trees that
-/// merely share the path shape.
+/// The broader `sessions` layout also requires a parseable usage record.
 fn discover_convention_sessions(sources: &[ProviderSource], home: &Path) -> Vec<(String, PathBuf)> {
     let claimed: HashSet<String> = sources.iter().map(|s| s.provider.clone()).collect();
     let mut discovered: Vec<(String, PathBuf)> = Vec::new();
@@ -3887,8 +4066,12 @@ fn discover_convention_sessions(sources: &[ProviderSource], home: &Path) -> Vec<
             if name.is_empty() || claimed.contains(&name) {
                 continue;
             }
-            let sessions = dir.join("agent").join("sessions");
-            if sessions.is_dir() && probe_session_tree(&sessions) {
+            let conventional = dir.join("agent").join("sessions");
+            if conventional.is_dir() && probe_session_tree(&conventional) {
+                discovered.push((name.clone(), conventional));
+            }
+            let sessions = dir.join("sessions");
+            if sessions.is_dir() && probe_usage_session_tree(&sessions) {
                 discovered.push((name, sessions));
             }
         }
@@ -3904,8 +4087,12 @@ fn scan_convention_sessions(
 ) -> (usize, usize) {
     let mut processed = 0usize;
     let mut skipped = 0usize;
+    let mut roots_by_provider = std::collections::BTreeMap::<String, Vec<PathBuf>>::new();
     for (name, root) in discover_convention_sessions(sources, home) {
-        let (p, s) = scan_session_jsonl(store, &name, &[root]);
+        roots_by_provider.entry(name).or_default().push(root);
+    }
+    for (name, roots) in roots_by_provider {
+        let (p, s) = scan_session_jsonl(store, &name, &roots);
         processed += p;
         skipped += s;
     }
@@ -3935,6 +4122,16 @@ fn probe_session_tree(root: &Path) -> bool {
     false
 }
 
+fn probe_usage_session_tree(root: &Path) -> bool {
+    let mut files = Vec::new();
+    walk_jsonl_files(root, &mut files);
+    files.sort();
+    files.iter().rev().take(8).any(|file| {
+        let (meta, turns) = parse_session_jsonl(file);
+        meta.cwd.is_some() && !turns.is_empty()
+    })
+}
+
 /// Resolve a `~`-relative `foo/bar` registry path against the home dir. The
 /// registry stores forward slashes (universal across OSes); splitting and
 /// re-joining normalizes to the platform separator so fingerprint keys stay
@@ -3955,7 +4152,10 @@ fn run_scan(store: &mut StoreFile, config_dir: &Path, home: &Path) -> (usize, us
     let mut processed = 0usize;
     let mut skipped = 0usize;
     for spec in &sources {
-        let roots: Vec<PathBuf> = spec.paths.iter().map(|p| home_join(home, p)).collect();
+        let mut roots: Vec<PathBuf> = spec.paths.iter().map(|p| home_join(home, p)).collect();
+        if spec.provider == "cursor" && spec.format == SourceFormat::Session {
+            roots.push(cursor_usage_dir(config_dir));
+        }
         let (p, s) = match spec.format {
             SourceFormat::Claude => scan_claude(store, &roots),
             SourceFormat::Codex => scan_codex(store, &roots),
@@ -3964,6 +4164,7 @@ fn run_scan(store: &mut StoreFile, config_dir: &Path, home: &Path) -> (usize, us
             SourceFormat::Aider => scan_aider(store, &spec.provider, &roots),
             SourceFormat::Antigravity => scan_antigravity(store, &spec.provider, &roots),
             SourceFormat::Grok => scan_grok(store, &spec.provider, &roots),
+            SourceFormat::Gemini => scan_gemini(store, &spec.provider, &roots),
         };
         processed += p;
         skipped += s;
@@ -4399,6 +4600,7 @@ fn build_recent_sessions(
             SourceFormat::Claude => parse_session_turns(&path),
             SourceFormat::Antigravity => parse_antigravity_db(&path),
             SourceFormat::Grok => parse_grok_updates(&path),
+            SourceFormat::Gemini => parse_gemini_chat(&path),
         };
         let parsed = aggregate_turns(&turns);
         if parsed.turns == 0 {
@@ -5694,7 +5896,8 @@ mod tests {
         let sources = builtin_provider_sources();
         let find = |id: &str| sources.iter().find(|s| s.provider == id).expect(id);
 
-        assert_eq!(sources.len(), 10, "six original providers + Kilo + Aider + Antigravity + Grok");
+        assert_eq!(find("cursor").format, SourceFormat::Session);
+        assert_eq!(find("gemini").format, SourceFormat::Gemini);
         assert_eq!(find("grok").format, SourceFormat::Grok);
         assert_eq!(find(PROVIDER_CLAUDE).format, SourceFormat::Claude);
         assert_eq!(find(PROVIDER_CODEX).format, SourceFormat::Codex);
@@ -5755,7 +5958,7 @@ mod tests {
 
         // A bad file falls back to the built-ins untouched, like the ledger store.
         fs::write(registry.join("providers.json"), "{not json").unwrap();
-        assert_eq!(load_provider_sources(&config).len(), 10);
+        assert_eq!(load_provider_sources(&config).len(), builtin_provider_sources().len());
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -5934,9 +6137,68 @@ mod tests {
         )
     }
 
-    /// Tier 2: a CLI Spacron has never heard of, writing the shared
-    /// `<dot>/agent/sessions` shape under either swept home, is scanned under
-    /// its directory name and surfaces in the Overview.
+    #[test]
+    fn gemini_scans_current_and_legacy_usage_without_counting_cached_input_twice() {
+        let dir = tempfile::tempdir().unwrap();
+        let chats = dir.path().join(".gemini/tmp/project/chats");
+        fs::create_dir_all(&chats).unwrap();
+        let msg = serde_json::json!({
+            "id": "message",
+            "type": "gemini",
+            "timestamp": recent_iso(3600),
+            "model": "gemini-2.5-pro",
+            "tokens": { "input": 100, "cached": 40, "output": 20, "thoughts": 5, "tool": 3 },
+        });
+        let legacy = serde_json::json!({ "sessionId": "legacy", "messages": [msg.clone()] });
+        write_fixture(&chats, "session-legacy.json", &[legacy.to_string()]);
+        write_fixture(&chats, "session-current.json", &[legacy.to_string()]);
+        write_fixture(&chats, "session-current.jsonl", &[
+            serde_json::json!({ "sessionId": "current" }).to_string(),
+            msg.to_string(),
+            serde_json::json!({ "$set": { "messages": [msg] } }).to_string(),
+        ]);
+
+        let mut store = StoreFile::default();
+        run_scan(&mut store, &dir.path().join("config"), dir.path());
+        let rows = filter_rows(&store, "gemini", SCOPE_ALL, RANGE_ALL);
+        let summary = build_summary(&rows);
+        assert_eq!(summary.turns, 2);
+        assert_eq!(summary.input_tokens, 126);
+        assert_eq!(summary.output_tokens, 50);
+        assert_eq!(summary.cache_read_tokens, 80);
+    }
+
+    #[test]
+    fn cursor_turns_surface_with_tokens_and_estimated_cost() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("config");
+        let sessions = cursor_usage_dir(&config);
+        fs::create_dir_all(&sessions).unwrap();
+        write_fixture(&sessions, "cursor-session.jsonl", &[
+            r#"{"type":"session","cwd":"/repo"}"#.to_string(),
+            serde_json::json!({
+                "type": "message",
+                "timestampMs": now_ms(),
+                "model": "claude-4.6-sonnet-medium",
+                "usage": { "inputTokens": 88, "outputTokens": 29, "cacheReadTokens": 19200 },
+            }).to_string(),
+        ]);
+        let mut store = StoreFile::default();
+        run_scan(&mut store, &config, dir.path());
+        run_scan(&mut store, &config, dir.path());
+
+        let rows = filter_rows(&store, "cursor", SCOPE_ALL, RANGE_ALL);
+        let summary = build_summary(&rows);
+        assert_eq!(summary.input_tokens, 88);
+        assert_eq!(summary.output_tokens, 29);
+        assert_eq!(summary.cache_read_tokens, 19200);
+        assert!(summary.estimated_cost_usd.is_some_and(|cost| cost > 0.0));
+        assert!(!summary.has_partial_cost);
+        assert!(surface_providers(&store, &load_provider_sources(&config))
+            .iter().any(|(id, label)| id == "cursor" && label == "Cursor"));
+        assert!(rate_lookup("Auto").is_none());
+    }
+
     #[test]
     fn convention_sweep_discovers_unregistered_clis() {
         let dir = std::env::temp_dir().join(format!("spacron-stats-discover-{}", now_ms()));
@@ -5973,6 +6235,10 @@ mod tests {
         fs::create_dir_all(&quiet).unwrap();
         write_fixture(&quiet, "s1.jsonl", &[r#"{"type":"session","id":"ses-quiet"}"#.to_string()]);
 
+        let direct = home.join(".direct").join("sessions");
+        fs::create_dir_all(&direct).unwrap();
+        write_fixture(&direct, "s1.jsonl", &session_rows());
+
         // A registered provider's tree must not be double-scanned by the sweep
         // under a second id — `.config/pi` mirrors a built-in's name.
         let claimed = home.join(".config").join("pi").join("agent").join("sessions");
@@ -5982,7 +6248,7 @@ mod tests {
         let mut store = StoreFile::default();
         run_scan(&mut store, &config, &home);
 
-        for id in ["misti", "flor"] {
+        for id in ["misti", "flor", "direct"] {
             let rows = filter_rows(&store, id, SCOPE_ALL, RANGE_ALL);
             assert_eq!(rows.len(), 1, "{id} was discovered and scanned");
             assert_eq!(rows[0].input_tokens, 100);

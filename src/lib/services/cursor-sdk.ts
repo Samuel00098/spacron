@@ -21,12 +21,12 @@ export async function runCursorNativeTurn(opts: CursorNativeTurnOptions): Promis
   const result = await invoke<{ text: string; session_id: string | null }>('cursor_chat_complete', {
     cwd: opts.cwd,
     model: opts.model ?? null,
-    system_prompt: opts.systemPrompt,
-    user_text: opts.userText,
+    systemPrompt: opts.systemPrompt,
+    userText: opts.userText,
     images: opts.images,
     effort: opts.effort ?? null,
-    access_mode: opts.accessMode ?? null,
-    session_id: opts.sessionId ?? null,
+    accessMode: opts.accessMode ?? null,
+    sessionId: opts.sessionId ?? null,
   });
   return { text: result.text, sessionId: result.session_id ?? null };
 }

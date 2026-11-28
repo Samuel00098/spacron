@@ -568,14 +568,10 @@ function OverviewPane({
           daily={overview.daily ?? []}
         />
       )}
-      {/* Otherwise an agent you use daily is simply missing from this page and
-          there is nothing on screen to say why. These CLIs write no usable
-          token counts to disk at all — it is a property of their logs, not a
-          setting — so their capacity is only ever a live reading. */}
       <p className="stats-panel-sub stats-provider-note">
-        Gemini, Copilot, Cursor and Droid aren't listed: their logs record no
-        token counts, so nothing here can be tallied for them. Their remaining capacity shows in the usage meter in the corner of
-        the workspace instead.
+        Usage Analytics adds agents when it finds supported usage records.
+        Cursor appears after a Spacron chat reports usage. Cost estimates depend
+        on the reported model. Check the workspace usage meter for plan limits.
       </p>
 
       <ActivitySection summary={activity.summary} />
