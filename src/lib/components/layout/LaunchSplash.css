@@ -4,7 +4,7 @@
   --splash-violet: #7552f0;
   --splash-blue: #305bce;
   --splash-coral: #a5467f;
-  --splash-wash-opacity: 0.58;
+  --splash-wash-opacity: 0.50;
   --splash-size: clamp(34px, 7vmin, 76px);
   position: fixed;
   inset: 0;
@@ -25,7 +25,7 @@
   --splash-violet: #a78bfa;
   --splash-blue: #7eb6ff;
   --splash-coral: #f3a1bc;
-  --splash-wash-opacity: 0.46;
+  --splash-wash-opacity: 0.40;
 }
 
 .launch-splash::before {
