@@ -1,3 +1,5 @@
+import { chatFollowUpSuggestions } from '$lib/stores/settings';
+import { FOLLOW_UP_INSTRUCTION } from '$lib/services/follow-up-suggestions';
 /**
  * Bots: agents that live outside every project and work for you on a
  * schedule, on demand, or when you chat with them, powered by the agent CLIs
@@ -647,7 +649,7 @@ export async function runBotNow(id: string, message?: string, attachments: strin
 
 export function sendBotMessage(id: string, message: string, attachments: string[] = [], since = 0): Promise<string> {
   if (!message.trim() && !attachments.length) return Promise.reject(new Error('Type a message first.'));
-  return runBotNow(id, message, attachments, since);
+  return runBotNow(id, get(chatFollowUpSuggestions) ? message + FOLLOW_UP_INSTRUCTION : message, attachments, since);
 }
 
 /** Largest file a bot chat takes, and how many per message (the runner checks too). */

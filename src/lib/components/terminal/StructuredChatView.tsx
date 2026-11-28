@@ -1,3 +1,5 @@
+import { chatFollowUpSuggestions } from '$lib/stores/settings';
+import { followUpSuggestion, stripFollowUp } from '$lib/services/follow-up-suggestions';
 /**
  * A structured chat pane (Orca's "Codex Chat"): the agent runs over its own
  * protocol (`services/structured-chat/codex-session.ts`), with no terminal,
@@ -429,7 +431,12 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
   // transcript), then the live one.
   const history = useStructuredChatHistory(sessionId);
   const live = state?.items ?? [];
-  const items = useMemo(() => (history.length ? [...history, ...live] : live), [history, live]);
+  const rawItems = useMemo(() => (history.length ? [...history, ...live] : live), [history, live]);
+  const items = useMemo(() => rawItems.map((item) => item.kind === 'assistant' || item.kind === 'user' ? { ...item, text: stripFollowUp(item.text ?? '') } : item), [rawItems]);
+  const suggestionsEnabled = useStore(chatFollowUpSuggestions);
+  const lastResponse = [...rawItems].reverse().find((item) => item.kind === 'assistant' || item.kind === 'user');
+  const [dismissedSuggestion, setDismissedSuggestion] = useState<string | null>(null);
+  const followUp = state?.status === 'ready' && suggestionsEnabled && !attachments.length && lastResponse?.kind === 'assistant' && dismissedSuggestion !== lastResponse.id ? followUpSuggestion(lastResponse?.text ?? '') : '';
   const blocks = useMemo(() => toBlocks(items), [items]);
   // Tool rows are normalized once, so the diff and pull-request surfaces work
   // for providers that only send their arguments as text.
@@ -878,6 +885,12 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
   }
 
   function onKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === 'ArrowRight' && !event.nativeEvent.isComposing && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !draft && followUp) {
+      event.preventDefault();
+      setDraft(followUp);
+      setCaret(followUp.length);
+      return;
+    }
     event.stopPropagation();
     if (suggestions.length && !event.nativeEvent.isComposing) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -1430,7 +1443,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
               onPaste={(event) => void onPaste(event)}
               rows={1}
               placeholder={
-                !ready
+                followUp && !draft ? followUp : !ready
                   ? state?.status === 'failed' ? `${label} isn't running` : `Starting ${label}…`
                   : working
                     ? capabilities?.steering === 'inject'
@@ -1441,6 +1454,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
               disabled={!ready}
               spellCheck={spellcheck}
               onChange={(event) => {
+                if (lastResponse) setDismissedSuggestion(lastResponse.id);
                 setDraft(event.target.value);
                 setCaret(event.target.selectionStart ?? event.target.value.length);
                 if (historyAt != null && event.target.value !== prompts[historyAt]) setHistoryAt(null);

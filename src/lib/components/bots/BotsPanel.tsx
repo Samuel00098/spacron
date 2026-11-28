@@ -1,3 +1,5 @@
+import { chatFollowUpSuggestions } from '$lib/stores/settings';
+import { followUpSuggestion, stripFollowUp } from '$lib/services/follow-up-suggestions';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useStore } from '$lib/react/useStore';
@@ -744,6 +746,11 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
   const shown = useMemo(() => sections.flatMap((s) => s.runs), [sections]);
   // Follow the newest message unless the reader has scrolled up to older ones.
   const following = useRef(true);
+  const suggestionsEnabled = useStore(chatFollowUpSuggestions);
+  const latestRun = shown.filter((run) => run.startedAt >= current.id).at(-1);
+  const [dismissedSuggestion, setDismissedSuggestion] = useState<string | null>(null);
+  const followUp = suggestionsEnabled && !active && !pending.length && latestRun?.status === 'completed' && dismissedSuggestion !== latestRun.id
+    ? followUpSuggestion(replies[latestRun.id] ?? '') : '';
   const finishedKey = shown.map((r) => `${r.id}:${r.status}`).join('|');
   const noImages = () => {};
 
@@ -920,7 +927,7 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
               />}
               {chat.current && !runs.length && sections.length > 1 && <div className="terminal-chat-notice">{bot.name} starts fresh from here.</div>}
               {runs.map((run) => {
-              const reply = replies[run.id]?.trim();
+              const reply = replies[run.id] === undefined ? undefined : stripFollowUp(replies[run.id]).trim();
               const segments = reply ? splitReply(reply) : [];
               const replyText = visualReplyText(segments);
               const replyTime = showTimes ? run.finishedAt ?? run.startedAt : null;
@@ -930,7 +937,7 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
                     <SentTurn bot={bot} run={run} />
                     {run.message !== FILES_ONLY_MESSAGE && <MessageActions
                       align="end"
-                      text={run.message}
+                      text={stripFollowUp(run.message)}
                       time={showTimes ? run.startedAt : null}
                       canResend={chat.current && !active && busy === null}
                       onResend={(text) => send({ text, paths: run.attachments ?? [] })}
@@ -985,10 +992,13 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
             onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.length) { e.preventDefault(); addFiles(files); } }}
             rows={1}
             value={draft}
-            placeholder={readOnly ? 'This chat is archived. Unarchive it, or start a new chat.' : active ? `${bot.name} is working… (Stop to send something new)` : `Message ${bot.name}`}
+            placeholder={followUp && !draft && !readOnly ? followUp : readOnly ? 'This chat is archived. Unarchive it, or start a new chat.' : active ? `${bot.name} is working… (Stop to send something new)` : `Message ${bot.name}`}
             disabled={Boolean(active) || readOnly}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => { if (latestRun) setDismissedSuggestion(latestRun.id); setDraft(e.target.value); }}
             onKeyDown={(e) => {
+              if (e.key === 'ArrowRight' && !e.nativeEvent.isComposing && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !draft && followUp) {
+                e.preventDefault(); setDraft(followUp); return;
+              }
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); }
               if (e.key === 'Escape' && active) { e.preventDefault(); void stop(); }
             }}
@@ -1117,7 +1127,7 @@ function SentTurn({ bot, run }: { bot: Bot; run: BotRun }) {
     return () => { alive = false; };
   }, [key]);
   const others = files.filter((f) => !/\.(png|jpe?g|gif|webp)$/i.test(f));
-  const text = run.message === FILES_ONLY_MESSAGE ? '' : run.message ?? '';
+  const text = run.message === FILES_ONLY_MESSAGE ? '' : stripFollowUp(run.message ?? '');
   return <>
     <UserTurn text={text} images={images} onOpenImage={() => {}} />
     {others.length > 0 && <div className="bots-sent-files">{others.map((f) => <span key={f} className="terminal-chat-pill" title={f}><span className="terminal-chat-pill-label">{f.replace(/^attachments\/[0-9a-f]{8}-/, '')}</span></span>)}</div>}

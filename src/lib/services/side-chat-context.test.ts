@@ -10,6 +10,17 @@ import {
 } from './side-chat-context';
 
 describe('side chat context', () => {
+  it('requests a suggestion from the agent only when enabled and preserves slash commands', async () => {
+    const { chatFollowUpSuggestions } = await import('$lib/stores/settings');
+    chatFollowUpSuggestions.set(true);
+    try {
+      expect(paneWireText(901, 'Check this').text).toContain('<spacron-follow-up-instruction>');
+      expect(paneWireText(901, '/compact').text).toBe('/compact');
+    } finally {
+      chatFollowUpSuggestions.set(false);
+    }
+    expect(paneWireText(901, 'Check this').text).toBe('Check this');
+  });
   it('carries user and assistant messages only', () => {
     const block = buildSideChatContext([
       { kind: 'user', text: 'the codeword is PELICAN' },

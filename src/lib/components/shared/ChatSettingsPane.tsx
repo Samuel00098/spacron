@@ -54,6 +54,7 @@ import {
   agentDefaultEnv,
   agentPermissionMode,
   chatAutoAnswerInline,
+  chatFollowUpSuggestions,
   chatDefaultAccessMode,
 } from '$lib/stores/settings';
 import type { ChatAccessMode } from '$lib/types/chat';
@@ -336,6 +337,7 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
   const usageContinue = useStore(chatUsageAutoContinue);
   const permissionMode = useStore(agentPermissionMode);
   const defaultAccess = useStore(chatDefaultAccessMode);
+  const followUpSuggestions = useStore(chatFollowUpSuggestions);
   const autoAnswerInline = useStore(chatAutoAnswerInline);
   const cmdOverrides = useStore(agentCmdOverrides);
   const defaultArgs = useStore(agentDefaultArgs);
@@ -429,6 +431,9 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
             checked={autoAnswerInline}
             onChange={chatAutoAnswerInline.set}
           />
+        </Row>
+        <Row title="Suggested follow-ups" detail="Ask the active agent model for a next-message suggestion in chats and bots. Press Right Arrow in an empty composer to accept.">
+          <Toggle label="Toggle suggested follow-ups" checked={followUpSuggestions} onChange={chatFollowUpSuggestions.set} />
         </Row>
         <Row title="Permissions for new chats" detail="Inherits permissions configured under Settings → Agents.">
           <button type="button" className="chat-settings-link" onClick={onOpenAgents}>Settings → Agents</button>

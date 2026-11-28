@@ -1,3 +1,6 @@
+import { get } from '$lib/stores/storeCompat';
+import { chatFollowUpSuggestions } from '$lib/stores/settings';
+import { FOLLOW_UP_INSTRUCTION, stripFollowUp } from './follow-up-suggestions';
 /**
  * The earlier conversation, for an agent that did not take part in it. A side
  * chat or fork shows the copied messages on screen, but unless the provider
@@ -51,7 +54,7 @@ export function withContext(block: string | null, prompt: string): string {
 
 /** For agents that echo the prompt back: show only what the user typed. */
 export function stripSideChatContext(text: string): string {
-  return text.replace(BLOCK, '');
+  return stripFollowUp(text.replace(BLOCK, ''));
 }
 
 // Structured panes: the block waits here until the adapter has delivered it.
@@ -72,6 +75,7 @@ export function clearPaneContext(paneId: number): void {
  */
 export function paneWireText(paneId: number, text: string): { text: string; sent: () => void } {
   const waiting = pending.get(paneId);
+  if (!text.startsWith('/') && get(chatFollowUpSuggestions)) text += FOLLOW_UP_INSTRUCTION;
   if (!waiting || text.startsWith('/')) return { text, sent: () => {} };
   return {
     text: text.trim() ? withContext(waiting.block, text) : waiting.block,

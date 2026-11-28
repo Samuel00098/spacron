@@ -257,6 +257,7 @@ export const sourceControlProvider = persistentWritable<'github' | 'gitlab' | 'b
 // whether inline requests are auto-answered when the tier allows, and the
 // default access mode for new chat threads.
 export const chatQueueWhileBusy = persistentWritable('chatQueueWhileBusy', true);
+export const chatFollowUpSuggestions = persistentWritable('chatFollowUpSuggestions', false);
 export const chatAutoAnswerInline = persistentWritable('chatAutoAnswerInline', false);
 export const chatDefaultAccessMode = persistentWritable<ChatAccessModeType>('chatDefaultAccessMode', 'inherit');
 
@@ -1220,6 +1221,7 @@ export function resetSettingsToDefault() {
   autoStageAgentChanges.set(false);
   agentBrowserTools.set(false);
   agentPreviewBrowser.set(false);
+  chatFollowUpSuggestions.set(false);
   keepSystemAwake.set(false);
   autoSettleEnabled.set(true);
   autoSettleIdleMs.set(5 * 60 * 1000);

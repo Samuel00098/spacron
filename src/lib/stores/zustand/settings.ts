@@ -302,6 +302,7 @@ function createSettingsState() {
     // Chat mode behavior.
     chatQueueWhileBusy: persistentValue('chatQueueWhileBusy', true),
     chatAutoAnswerInline: persistentValue('chatAutoAnswerInline', false),
+    chatFollowUpSuggestions: persistentValue('chatFollowUpSuggestions', false),
     chatDefaultAccessMode: persistentValue<ChatAccessMode>('chatDefaultAccessMode', 'inherit'),
     // Auto-settle idle threads so they drop out of the active list after a
     // quiet period. T3 Code's "Working section" equivalent — settled threads
@@ -417,6 +418,7 @@ const defaults: SettingsValues = {
   sourceControlProvider: 'github',
   chatQueueWhileBusy: true,
   chatAutoAnswerInline: false,
+  chatFollowUpSuggestions: false,
   chatDefaultAccessMode: 'inherit',
 };
 
@@ -515,6 +517,7 @@ export const useSettingsStore = create<SettingsState>((set, getState) => ({
       sourceControlProvider: 'sourceControlProvider',
       chatQueueWhileBusy: 'chatQueueWhileBusy',
       chatAutoAnswerInline: 'chatAutoAnswerInline',
+      chatFollowUpSuggestions: 'chatFollowUpSuggestions',
       chatDefaultAccessMode: 'chatDefaultAccessMode',
     };
     const stateKey = setters[key];

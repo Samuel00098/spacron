@@ -13,7 +13,7 @@ vi.mock('$lib/stores/remoteWorkspace', async () => {
 });
 vi.mock('$lib/stores/settings', async () => {
   const { writable } = await import('$lib/stores/storeCompat');
-  return { mcpServers: writable<unknown[]>([]) };
+  return { mcpServers: writable<unknown[]>([]), chatFollowUpSuggestions: writable(false) };
 });
 vi.mock('$lib/stores/runs', () => ({
   getAgentRoster: () => [
