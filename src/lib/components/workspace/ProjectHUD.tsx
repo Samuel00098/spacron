@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChatUnreadDot, ProjectChatUnreadDot, SessionChatChildren } from './SessionChatChildren';
+import { isTrackedChildOfAny, subscribeAllMcpSubagents } from '$lib/services/structured-chat/mcp-subagents';
 import { createPortal } from 'react-dom';
 import { get } from 'svelte/store';
 import { useWorkspaceStore } from '$lib/stores/zustand/workspace';
@@ -305,6 +306,8 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
   const allProjectConfigs = useStore(allProjectSettings);
 
   const [search, setSearch] = useState('');
+  const [, setSubagentTick] = useState(0);
+  useEffect(() => subscribeAllMcpSubagents(() => setSubagentTick((n) => n + 1)), []);
   const [sourceMenuOpen, setSourceMenuOpen] = useState(false);
   const [sourceMenuPosition, setSourceMenuPosition] = useState<{ left: number; top: number } | null>(null);
   const sourceButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -1441,8 +1444,15 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
     );
 
     // One running session (agent or shell) as a sidebar row.
+    const visibleProjectSessionIds = new Set(projectSessions.map((s) => s.id));
     const renderSessionRow = (session: TerminalSessionInfo): ReactNode => {
       const isAgent = isAgentSession(session);
+      // Child agents attached to a visible parent structured chat render
+      // indented under that parent via `<SessionChatChildren>` instead of
+      // duplicating as a top-level sibling row.
+      if (isAgent && isTrackedChildOfAny(session.id, visibleProjectSessionIds)) {
+        return null;
+      }
       const name = isAgent ? getSessionPromptTargetLabel(session, projectSessions) : session.title;
       const task = getSessionPaneDisplayTitle(session, projectSessions);
       // An agent is listed like the DeepSeek row: its name, then what it

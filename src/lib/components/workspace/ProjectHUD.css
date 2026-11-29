@@ -1931,6 +1931,27 @@
 .project-process-child.status-lost .project-process-child-dot { background: #e5484d; }
 .project-process-child:not(.status-running):not(.status-starting):not(.status-needs-input) { opacity: 0.7; }
 
+.project-process-child-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  flex: 0 0 13px;
+  overflow: hidden;
+}
+
+.project-process-child-icon .agent-brand-mark,
+.project-process-child-icon .agent-brand-mark > svg,
+.project-process-child-icon .agent-brand-mark > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 13px;
+  max-height: 13px;
+  object-fit: contain;
+}
+
 .project-process-child-name { flex: 0 0 auto; font-weight: 500; }
 
 .project-process-child-detail {

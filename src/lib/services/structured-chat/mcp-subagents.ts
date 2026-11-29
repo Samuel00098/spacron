@@ -23,26 +23,52 @@
  * injected into the parent agent's own conversation.
  */
 
+import { invoke } from '@tauri-apps/api/core';
 import { get } from '$lib/stores/storeCompat';
 import {
+  createTerminalSession,
   getActiveTerminalProjectId,
+  getAgentDisplayName,
   killSession,
   sessions,
   setSessionWorktree,
   spawnAgentPreset,
+  updateSessionTitle,
 } from '$lib/stores/terminal';
 import { registerAgent, unregisterAgent } from '$lib/stores/mcpBridge';
 import { createTaskWorktree, type WorktreeInfo } from '$lib/services/orchestrator/worktree-manager';
-import { sendOrchestratorFollowUpWhenReady } from '$lib/services/orchestrator/terminal-lease';
-import { requestRoomControl } from '$lib/stores/layoutControl';
+import {
+  applyOrchestratorAgentName,
+  sendOrchestratorFollowUpWhenReady,
+} from '$lib/services/orchestrator/terminal-lease';
+import {
+  agentHasNativeExtras,
+  agentReadsRulesFile,
+  ensureAgentRulesFiles,
+} from '$lib/services/orchestrator/agent-rules-file';
+import { ensureOrchestratorBrief } from '$lib/services/orchestrator/orchestrator-brief';
+import { allProjectSettings, projectConfigFor } from '$lib/stores/projectSettings';
+import { layoutSnapshot, requestRoomControl } from '$lib/stores/layoutControl';
+import {
+  markStructuredChatPane,
+  structuredChatAgentFor,
+  structuredChatPanes,
+  type StructuredChatAgent,
+} from './panes';
+import { structuredAccessFor } from './defaults';
 import type { StructuredSubagentLogEntry, StructuredSubagentSession } from './provider';
 import { autoCloseCompletedSubagents } from './subagent-pane-policy';
 
 // Map: parentSessionId (pane id) -> StructuredSubagentSession[]
 const subagentStore = new Map<number, StructuredSubagentSession[]>();
+// Lightweight parent pointer for children whose parent is a plain terminal
+// agent (not tracked in `subagentStore`), so their Back button still works.
+const parentLinks = new Map<number, number>();
 const listeners = new Map<number, Set<() => void>>();
 const observedStatus = new Map<string, StructuredSubagentSession['status']>();
 const closingPanes = new Map<string, Promise<void>>();
+const globalListeners = new Set<() => void>();
+const childWatchers = new Map<number, () => void>();
 
 /** Timeline entries kept per child; older ones are dropped. */
 const MAX_LOG_ENTRIES = 30;
@@ -50,10 +76,16 @@ const MAX_LOG_ENTRIES = 30;
 export const MAX_CHILDREN_PER_RECORD = 20;
 
 export function clearMcpSubagents(): void {
+  for (const unsub of childWatchers.values()) {
+    try { unsub(); } catch { /* ignore */ }
+  }
+  childWatchers.clear();
   subagentStore.clear();
   observedStatus.clear();
   closingPanes.clear();
+  parentLinks.clear();
   listeners.clear();
+  globalListeners.clear();
 }
 
 function notify(parentSessionId: number): void {
@@ -79,6 +111,26 @@ function notify(parentSessionId: number): void {
       }
     }
   }
+  for (const listener of globalListeners) {
+    try {
+      listener();
+    } catch (e) {
+      console.error('[mcp-subagents] Global listener error:', e);
+    }
+  }
+}
+
+export function subscribeAllMcpSubagents(listener: () => void): () => void {
+  globalListeners.add(listener);
+  return () => {
+    globalListeners.delete(listener);
+  };
+}
+
+/** True when `childSessionId` is already tracked as a child of one of `visibleParentIds`. */
+export function isTrackedChildOfAny(childSessionId: number, visibleParentIds: ReadonlySet<number>): boolean {
+  const found = findSubagentByChildSessionId(childSessionId);
+  return found !== null && visibleParentIds.has(found.parentSessionId);
 }
 
 export function subscribeMcpSubagents(parentSessionId: number, listener: () => void): () => void {
@@ -226,12 +278,332 @@ async function resolveParentSession(parentSessionId: number): Promise<{ recordId
 }
 
 /**
+ * Strip the report-path boilerplate appended by Rust `delegate_task` so the
+ * sub-agent card shows the user's real task rather than internal path rules.
+ */
+export function cleanSubagentAssignment(prompt: string): string {
+  const idx = prompt.indexOf('\n\nCommit your work on your branch as you go.');
+  const idxMain = prompt.indexOf('\n\nYou are working in the project\'s main checkout, shared with the user and other agents.');
+  const cut = [idx, idxMain].filter((n) => n >= 0).sort((a, b) => a - b)[0];
+  return (cut !== undefined ? prompt.slice(0, cut) : prompt).trim();
+}
+
+/** Best-effort write/clear of `.spacron/reports/<name>.md` so Rust `delegate_task` / `check_task` sees structured-chat completion immediately. */
+async function writeWorkerReport(name: string | undefined, kind: 'done' | 'blocked' | 'clear_blocked', content: string): Promise<void> {
+  const trimmed = name?.trim();
+  if (!trimmed) return;
+  try {
+    await invoke('mcp_write_worker_report', { name: trimmed, kind, content });
+  } catch {
+    // Non-Tauri test environment or no project root set.
+  }
+}
+
+/** True when `items` contains a non-empty assistant reply after the latest user turn. */
+function latestReplyAfterUser(items: readonly { kind: string; text: string }[]): string | null {
+  let lastUserIdx = -1;
+  for (let i = items.length - 1; i >= 0; i -= 1) {
+    if (items[i].kind === 'user') {
+      lastUserIdx = i;
+      break;
+    }
+  }
+  const start = lastUserIdx >= 0 ? lastUserIdx + 1 : 0;
+  const replyParts: string[] = [];
+  for (let i = start; i < items.length; i += 1) {
+    if (items[i].kind === 'assistant' && items[i].text.trim()) {
+      replyParts.push(items[i].text.trim());
+    }
+  }
+  return replyParts.length ? replyParts.join('\n\n') : null;
+}
+
+/**
+ * Subscribe to a structured-chat child's live provider state so the parent
+ * chat's sub-agent card stays up to date (streaming output, needs-input
+ * approvals, completed final reply, and errors) AND reports back to Rust
+ * `delegate_task` / `check_task` when done.
+ */
+async function watchStructuredChild(
+  parentSessionId: number,
+  childSessionId: number,
+  agent: StructuredChatAgent,
+): Promise<void> {
+  if (childWatchers.has(childSessionId)) return;
+  try {
+    const { getStructuredChat, subscribeStructuredChat } = await import('./registry');
+    let sawWorking = false;
+    const sync = () => {
+      const found = findSubagentByChildSessionId(childSessionId);
+      if (!found) {
+        childWatchers.get(childSessionId)?.();
+        childWatchers.delete(childSessionId);
+        return;
+      }
+      const { subagent } = found;
+      if (subagent.status === 'cancelled') return;
+      const state = getStructuredChat(agent, childSessionId);
+      if (!state) return;
+
+      let changed = false;
+      const fullReply = latestReplyAfterUser(state.items);
+      const lastTool = [...state.items].reverse().find((item) => item.kind === 'tool');
+      const snippet = fullReply
+        || (lastTool?.toolName ? `Running ${lastTool.toolName}…` : undefined);
+
+      if (snippet) {
+        const preview = snippet.length > 600 ? `${snippet.slice(0, 600)}…` : snippet;
+        if (preview !== subagent.output) {
+          subagent.output = preview;
+          changed = true;
+        }
+      }
+
+      if (state.approvals.length > 0) {
+        const question = state.approvals[0].title || 'The child agent needs your input.';
+        if (subagent.status !== 'needs-input' || subagent.question !== question) {
+          subagent.status = 'needs-input';
+          subagent.question = question;
+          addLog(subagent, 'needs-input', question);
+          void writeWorkerReport(subagent.name, 'blocked', question);
+          changed = true;
+        }
+      } else if (state.status === 'working') {
+        sawWorking = true;
+        if (subagent.status !== 'running') {
+          subagent.status = 'running';
+          subagent.question = undefined;
+          changed = true;
+        }
+      } else if (state.status === 'failed') {
+        const errText = state.error || 'The child chat stopped with an error.';
+        if (subagent.status !== 'failed') {
+          subagent.status = 'failed';
+          subagent.output = errText;
+          subagent.completedAt = Date.now();
+          addLog(subagent, 'failed', errText);
+          void writeWorkerReport(subagent.name, 'blocked', `Failed: ${errText}`);
+          changed = true;
+        }
+      } else if (state.status === 'ready' && (sawWorking || Boolean(fullReply)) && subagent.status === 'running') {
+        const finalReport = fullReply || 'Completed the delegated task.';
+        subagent.status = 'completed';
+        subagent.completedAt = Date.now();
+        subagent.question = undefined;
+        subagent.exit = undefined;
+        addLog(subagent, 'completed', finalReport.slice(0, 180));
+        // Signal Rust `await_worker_report` / `check_task` immediately, and
+        // notify the parent structured chat if it is already idle.
+        void writeWorkerReport(subagent.name, 'done', finalReport);
+        changed = true;
+      }
+
+      if (changed) {
+        void persistChildren(parentSessionId);
+        notify(parentSessionId);
+      }
+    };
+
+    const unsub = subscribeStructuredChat(agent, sync);
+    childWatchers.set(childSessionId, unsub);
+    sync();
+  } catch (err) {
+    console.warn('[mcp-subagents] Could not watch structured child chat:', err);
+  }
+}
+
+/**
+ * Deliver a prompt to a structured chat once its provider is ready.
+ */
+async function sendPromptToStructuredChild(
+  agent: StructuredChatAgent,
+  childSessionId: number,
+  prompt: string,
+): Promise<boolean> {
+  const { getStructuredChat, sendStructuredChat, subscribeStructuredChat } = await import('./registry');
+  const trimmed = prompt.trim();
+  if (!trimmed) return true;
+  if (getStructuredChat(agent, childSessionId)?.status === 'ready') {
+    await sendStructuredChat(agent, childSessionId, trimmed);
+    return true;
+  }
+  return await new Promise<boolean>((resolve) => {
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      unsub();
+      resolve(ok);
+    };
+    const unsub = subscribeStructuredChat(agent, () => {
+      const current = getStructuredChat(agent, childSessionId);
+      if (current?.status === 'ready') {
+        void sendStructuredChat(agent, childSessionId, trimmed)
+          .then(() => finish(true))
+          .catch(() => finish(false));
+      } else if (current?.status === 'failed' || current?.status === 'closed' || !current) {
+        finish(false);
+      }
+    });
+    const timer = setTimeout(() => finish(false), 30_000);
+  });
+}
+
+/**
+ * Launch a child agent as a real structured chat pane (when the target preset
+ * supports structured chat), writing rules files, naming it, registering it
+ * with the Spacron MCP server, and sending the delegated prompt.
+ */
+export async function launchStructuredChildChat(opts: {
+  preset: string;
+  cwd: string | undefined;
+  projectId: string | null;
+  projectRoot?: string | null;
+  name: string;
+  prompt?: string;
+  worktree?: WorktreeInfo | null;
+  /** Runs after the child chat is started and registered, BEFORE the prompt is sent, so sub-agent watchers never miss a fast turn. */
+  onBeforePrompt?: (childSessionId: number, structuredAgent: StructuredChatAgent) => Promise<void> | void;
+}): Promise<{ childSessionId: number; structuredAgent: StructuredChatAgent } | null> {
+  const structuredAgent = structuredChatAgentFor(opts.preset);
+  if (!structuredAgent || typeof createTerminalSession !== 'function') return null;
+
+  const { startStructuredChat, structuredChatProvider } = await import('./registry');
+  if (!structuredChatProvider(structuredAgent)) return null;
+
+  const isDev = (() => {
+    try { return get(layoutSnapshot).ambient === 'development'; } catch { return false; }
+  })();
+
+  const childSessionId = await createTerminalSession(opts.cwd, undefined, opts.projectId ?? undefined, {
+    assignPane: false,
+    agentPreset: opts.preset,
+    isDev,
+  });
+  if (childSessionId == null) return null;
+
+  if (opts.worktree) {
+    setSessionWorktree(childSessionId, opts.worktree);
+  }
+
+  markStructuredChatPane(childSessionId, structuredAgent, opts.preset, 'chat');
+  applyOrchestratorAgentName(childSessionId, opts.name);
+  updateSessionTitle(childSessionId, opts.name);
+
+  if (opts.cwd) {
+    if (agentReadsRulesFile(opts.preset) || agentHasNativeExtras(opts.preset)) {
+      const rootForConfig = opts.projectRoot ?? opts.cwd;
+      const { customInstructions } = projectConfigFor(
+        get(allProjectSettings),
+        rootForConfig,
+        opts.projectId ?? undefined,
+      );
+      try {
+        await ensureAgentRulesFiles(opts.cwd, opts.preset, { customInstructions });
+      } catch (err) {
+        console.warn('[mcp-subagents] Failed to ensure child rules files:', err);
+      }
+    }
+    try {
+      await ensureOrchestratorBrief(opts.cwd);
+    } catch (err) {
+      console.warn('[mcp-subagents] Failed to ensure child orchestrator brief:', err);
+    }
+  }
+
+  await startStructuredChat(structuredAgent, childSessionId, opts.cwd ?? '.', {
+    access: structuredAccessFor(opts.preset),
+  });
+
+  try {
+    const { renameStructuredSession } = await import('./session-store');
+    renameStructuredSession(childSessionId, opts.name);
+  } catch {
+    // Session store may be mocked in tests.
+  }
+
+  try {
+    await registerAgent(childSessionId, opts.name, opts.preset, opts.name, opts.worktree?.branch);
+  } catch (err) {
+    console.warn('[mcp-subagents] Failed to register structured child in MCP server:', err);
+  }
+
+  await opts.onBeforePrompt?.(childSessionId, structuredAgent);
+
+  if (opts.prompt?.trim()) {
+    void sendPromptToStructuredChild(structuredAgent, childSessionId, opts.prompt).catch((err) => {
+      console.warn('[mcp-subagents] Failed to deliver task prompt to structured child:', err);
+    });
+  }
+
+  return { childSessionId, structuredAgent };
+}
+
+/**
+ * Attach an already-launched child agent (structured chat or terminal) to a
+ * parent structured chat so its card renders inside the parent chat and its
+ * indented child row appears under the parent in the sidebar.
+ */
+export async function attachMcpSubagent(
+  parentSessionId: number,
+  child: {
+    childSessionId: number;
+    preset: string;
+    name?: string;
+    assignment: string;
+    branch?: string;
+    cwd?: string;
+    view: 'chat' | 'terminal';
+    structuredAgent?: StructuredChatAgent | null;
+  },
+): Promise<StructuredSubagentSession> {
+  const parent = await resolveParentSession(parentSessionId);
+  const subagentId = `mcp_sub_${Date.now()}_${child.childSessionId}`;
+  const cleanedAssignment = cleanSubagentAssignment(child.assignment) || child.assignment.trim() || 'Delegated task';
+  const subagent: StructuredSubagentSession = {
+    id: subagentId,
+    parentSessionId,
+    parentRecordId: parent.recordId,
+    origin: 'spacron',
+    childSessionId: child.childSessionId,
+    agent: child.preset,
+    name: child.name,
+    view: child.view,
+    assignment: cleanedAssignment,
+    status: 'running',
+    startedAt: Date.now(),
+    branch: child.branch,
+  };
+  addLog(
+    subagent,
+    'spawn',
+    child.branch
+      ? `Started ${child.view === 'chat' ? 'structured chat' : 'terminal'} in ${child.cwd ?? 'worktree'} on ${child.branch}.`
+      : `Started ${child.view === 'chat' ? 'structured chat' : 'terminal'} in ${child.cwd ?? "the chat's folder"}.`,
+  );
+
+  const existing = subagentStore.get(parentSessionId) ?? [];
+  subagentStore.set(parentSessionId, [...existing, subagent]);
+  watchSessions();
+  if (child.view === 'chat' && child.structuredAgent) {
+    void watchStructuredChild(parentSessionId, child.childSessionId, child.structuredAgent);
+  }
+  void persistChildren(parentSessionId);
+  notify(parentSessionId);
+
+  return subagent;
+}
+
+/**
  * Spawn a new child subagent using the Spacron MCP server and isolated git worktree.
+ * Launches as a structured chat whenever the target agent supports it, falling
+ * back to a terminal pane for CLI-only agents.
  */
 export async function spawnMcpSubagent(
   parentSessionId: number,
   assignment: string,
-  options?: { preset?: string; model?: string },
+  options?: { preset?: string; model?: string; name?: string },
 ): Promise<StructuredSubagentSession> {
   const preset = options?.preset?.trim() || 'claude';
   const parent = await resolveParentSession(parentSessionId);
@@ -250,9 +622,40 @@ export async function spawnMcpSubagent(
     }
   }
 
-  // The parent's own folder, never "whatever the active project is now": an
-  // open chat keeps working in the folder it was opened in.
-  const childSessionId = await spawnAgentPreset(preset, worktree?.path ?? parent.cwd ?? undefined, {
+  const childCwd = worktree?.path ?? parent.cwd ?? undefined;
+  const chosenName = options?.name?.trim() || getAgentDisplayName(preset) || preset;
+
+  // Prefer a structured chat child when the target preset supports it and
+  // structured chat hosting is available.
+  let attached: StructuredSubagentSession | null = null;
+  const structuredLaunch = await launchStructuredChildChat({
+    preset,
+    cwd: childCwd,
+    projectId,
+    projectRoot: parent.cwd,
+    name: chosenName,
+    prompt: assignment,
+    worktree,
+    onBeforePrompt: async (childSessionId, structuredAgent) => {
+      attached = await attachMcpSubagent(parentSessionId, {
+        childSessionId,
+        preset,
+        name: chosenName,
+        assignment,
+        branch: worktree?.branch,
+        cwd: childCwd,
+        view: 'chat',
+        structuredAgent,
+      });
+    },
+  }).catch(() => null);
+
+  if (structuredLaunch && attached) {
+    return attached;
+  }
+
+  // Fallback: terminal PTY agent (CLI-only presets, or test environments mocking only spawnAgentPreset).
+  const childSessionId = await spawnAgentPreset(preset, childCwd, {
     activate: false,
     projectId: projectId ?? undefined,
     onSessionCreated: (createdSessionId) => {
@@ -266,22 +669,6 @@ export async function spawnMcpSubagent(
     throw new Error(`Failed to spawn child subagent '${preset}'.`);
   }
 
-  const subagentId = `mcp_sub_${Date.now()}_${childSessionId}`;
-  const subagent: StructuredSubagentSession = {
-    id: subagentId,
-    parentSessionId,
-    parentRecordId: parent.recordId,
-    origin: 'spacron',
-    childSessionId,
-    agent: preset,
-    assignment,
-    status: 'running',
-    startedAt: Date.now(),
-    branch: worktree?.branch ?? undefined,
-  };
-  addLog(subagent, 'spawn', worktree ? `Started in ${worktree.path} on ${worktree.branch}.` : 'Started in the chat\'s own folder.');
-
-  // Register with Spacron MCP server so other agents and tools discover it
   const assignedName = `${preset}-${childSessionId}`;
   try {
     await registerAgent(childSessionId, assignedName, preset, preset, worktree?.branch);
@@ -289,19 +676,62 @@ export async function spawnMcpSubagent(
     console.warn('[mcp-subagents] Failed to register subagent in MCP server:', err);
   }
 
-  // Deliver the assignment task prompt once the agent PTY settles
   void sendOrchestratorFollowUpWhenReady(childSessionId, assignment).catch((err) => {
     console.warn('[mcp-subagents] Failed to deliver task prompt to subagent:', err);
   });
 
-  // Store in active subagent list
-  const existing = subagentStore.get(parentSessionId) ?? [];
-  subagentStore.set(parentSessionId, [...existing, subagent]);
-  watchSessions();
-  void persistChildren(parentSessionId);
-  notify(parentSessionId);
+  return attachMcpSubagent(parentSessionId, {
+    childSessionId,
+    preset,
+    name: options?.name?.trim() || undefined,
+    assignment,
+    branch: worktree?.branch,
+    cwd: childCwd,
+    view: 'terminal',
+  });
+}
 
-  return subagent;
+export interface ParentSessionRef {
+  parentSessionId: number;
+  parentRecordId: string | null;
+  subagent: StructuredSubagentSession | null;
+}
+
+/**
+ * Record a parent link for a child spawned by a non-structured (terminal)
+ * parent agent so the child pane can still offer a Back button to its parent.
+ */
+export function linkChildToParentSession(childSessionId: number, parentSessionId: number): void {
+  if (childSessionId === parentSessionId) return;
+  parentLinks.set(childSessionId, parentSessionId);
+  for (const listener of globalListeners) {
+    try {
+      listener();
+    } catch (e) {
+      console.error('[mcp-subagents] Global listener error:', e);
+    }
+  }
+}
+
+/** Return the parent chat/agent session for a delegated child session, if any. */
+export function getParentForChildSession(childSessionId: number): ParentSessionRef | null {
+  const found = findSubagentByChildSessionId(childSessionId);
+  if (found) {
+    return {
+      parentSessionId: found.parentSessionId,
+      parentRecordId: found.subagent.parentRecordId ?? null,
+      subagent: found.subagent,
+    };
+  }
+  const linkedParent = parentLinks.get(childSessionId);
+  if (linkedParent != null) {
+    return {
+      parentSessionId: linkedParent,
+      parentRecordId: null,
+      subagent: null,
+    };
+  }
+  return null;
 }
 
 /**
@@ -311,6 +741,35 @@ export function openMcpSubagentPane(subagentId: string): void {
   const found = findSubagentById(subagentId);
   if (!found || found.subagent.childSessionId == null) return;
   requestRoomControl('focus', `agent:${found.subagent.childSessionId}`);
+}
+
+/**
+ * Navigate from a delegated child session back to its parent chat or agent.
+ * Handles both project agent panes (`parentSessionId > 0`) and standalone
+ * structured chats (`parentSessionId < 0`).
+ */
+export function openMcpParentSession(childSessionId: number): boolean {
+  const ref = getParentForChildSession(childSessionId);
+  if (!ref) return false;
+  if (ref.parentSessionId < 0) {
+    void (async () => {
+      try {
+        let recordId = ref.parentRecordId;
+        if (!recordId) {
+          const { recordForPane } = await import('./session-store');
+          recordId = recordForPane(ref.parentSessionId)?.id ?? null;
+        }
+        if (!recordId) return;
+        const { showStandaloneStructuredChat } = await import('$lib/stores/chatNavigation');
+        showStandaloneStructuredChat(recordId);
+      } catch (err) {
+        console.warn('[mcp-subagents] Could not navigate to standalone parent chat:', err);
+      }
+    })();
+    return true;
+  }
+  requestRoomControl('focus', `agent:${ref.parentSessionId}`);
+  return true;
 }
 
 /**
@@ -331,6 +790,8 @@ export async function cancelMcpSubagent(subagentId: string): Promise<void> {
 
   const paneId = subagent.childSessionId;
   if (paneId != null) {
+    childWatchers.get(paneId)?.();
+    childWatchers.delete(paneId);
     await closeMcpSubagentPane(subagentId);
     try {
       await unregisterAgent(paneId);
@@ -356,6 +817,14 @@ export async function answerMcpSubagent(subagentId: string, answer: string): Pro
   notify(parentSessionId);
 
   if (subagent.childSessionId != null) {
+    void writeWorkerReport(subagent.name, 'clear_blocked', '');
+    const structuredAgent = get(structuredChatPanes)[subagent.childSessionId]
+      ?? (subagent.view === 'chat' ? structuredChatAgentFor(subagent.agent) : null);
+    if (structuredAgent) {
+      const { sendStructuredChat } = await import('./registry');
+      await sendStructuredChat(structuredAgent, subagent.childSessionId, answer);
+      return;
+    }
     await sendOrchestratorFollowUpWhenReady(subagent.childSessionId, answer);
   }
 }

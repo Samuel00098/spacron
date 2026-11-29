@@ -58,6 +58,10 @@ export interface StructuredSubagentSession {
   id: string;
   parentSessionId: number;
   agent: string;
+  /** Assigned human-readable name (e.g. "Nova"), shown on the child card and sidebar. */
+  name?: string;
+  /** Whether the child runs in a structured chat or a terminal pane. */
+  view?: 'chat' | 'terminal';
   model?: string;
   assignment: string;
   /** `exited` and `lost` are ends without a final report (see `exit`). */

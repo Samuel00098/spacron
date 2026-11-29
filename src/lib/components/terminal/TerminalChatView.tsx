@@ -65,7 +65,7 @@ import type { WorktreeInfo } from '$lib/services/orchestrator/worktree-manager';
 import ImageViewer, { type ViewerImage } from '$lib/components/shared/ImageViewer';
 import { getSessionVisuals, requestTerminalInput, terminalInputRequest, terminalChatInputRequest } from '$lib/stores/terminal';
 import { ChatVisual, splitReply, visualReplyText } from './ChatVisual';
-import { AgentModeChip, AnswerReceipts, useApprovalReceipts, GoalPanel, SignInNotice, StoppedTurnNotice, looksLikeAuthError } from './StructuredChatExtras';
+import { AgentModeChip, AnswerReceipts, useApprovalReceipts, GoalPanel, SignInNotice, StoppedTurnNotice, SubagentBackButton, looksLikeAuthError } from './StructuredChatExtras';
 import StructuredSubagentsPanel, { SubagentSpawnReceipts } from './StructuredSubagentsPanel';
 import { readChatDraft, writeChatDraft } from '$lib/services/structured-chat/drafts';
 import { parseDroppedPaths } from '$lib/services/structured-chat/attachments';
@@ -140,6 +140,7 @@ import { useStructuredChatHistory, type StructuredChatAgent } from '$lib/service
 import { AskCard } from './AskCard';
 import PermissionCard, { approvalChoices } from './PermissionCard';
 import { answerLabels, type AskAnswer } from '$lib/services/structured-chat/ask';
+import { formatTextAskReply, stripTextAskBlock, trailingAssistantTextAsk } from '$lib/services/structured-chat/text-questions';
 import { answerStructuredApproval, hydrateStructuredHistory, reconnectStructuredSession, recordForPane, recordSubagentSpawnCommand, resumeStoppedTurn, subagentSpawnReceipts, useStructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { runStructuredCommand, STRUCTURED_COMMANDS } from '$lib/services/structured-chat/commands';
 import { modelCatalogNote, modelCatalogStatus, selectedModelIssue } from '$lib/services/structured-chat/model-catalog';
@@ -324,6 +325,7 @@ export default function TerminalChatView({
   onEnsureStarted,
   onCreateProjectFromChat,
   onCloseStandalone,
+  showParentBackBar = false,
 }: {
   sessionId: number;
   agentPreset: string;
@@ -350,6 +352,8 @@ export default function TerminalChatView({
   onEnsureStarted?: () => Promise<number | null>;
   onCreateProjectFromChat?: () => void;
   onCloseStandalone?: () => void;
+  /** Render the back-to-parent bar inside the chat header when no pane titlebar wraps it. */
+  showParentBackBar?: boolean;
 }) {
   const structuredMode = Boolean(structuredAgent);
   const structuredState = useStructuredRuntime(structuredAgent, sessionId);
@@ -757,6 +761,16 @@ export default function TerminalChatView({
     );
   }, [userKeys, pending.length]);
 
+  const asking = structuredMode ? structuredState?.approvals.find((approval) => approval.questions?.length) : undefined;
+  const [dismissedTextAskKeys, setDismissedTextAskKeys] = useState<string[]>([]);
+  const textAsk = useMemo(() => {
+    if (!structuredMode || structuredState?.status !== 'ready' || sending || pending.length > 0) return null;
+    if (asking || (structuredState?.approvals.length ?? 0) > 0) return null;
+    const detected = trailingAssistantTextAsk(items);
+    if (!detected || dismissedTextAskKeys.includes(detected.key)) return null;
+    return detected;
+  }, [structuredMode, structuredState?.status, structuredState?.approvals.length, sending, pending.length, asking, items, dismissedTextAskKeys]);
+
   // Answered cards sit where they were answered.
   const receipts = useApprovalReceipts(sessionId);
   const structuredRecord = useStructuredSessionRecord(sessionId);
@@ -765,17 +779,33 @@ export default function TerminalChatView({
     ? [...receipts.map((r) => r.afterItemId ?? ''), spawnReceipts[0]?.messageId ?? ''].join('\n')
     : '';
 
+  // While a plain-text AskCard is open, hide the duplicated question/options
+  // lines from the trailing assistant bubble so it looks clean like Codex.
+  const displayItems = useMemo(() => {
+    if (!textAsk) return items;
+    const out: TerminalChatItem[] = [];
+    for (const item of items) {
+      if (item.id === textAsk.id && item.kind === 'assistant') {
+        const trimmed = stripTextAskBlock(item.text);
+        if (trimmed) out.push({ ...item, text: trimmed });
+      } else {
+        out.push(item);
+      }
+    }
+    return out;
+  }, [items, textAsk]);
+
   // Sent commands sit where they were sent, between the transcript's rows.
   const blocks = useMemo(() => {
     const anchors = new Set(anchorKey.split('\n'));
-    if (!sentCommands.length) return toBlocks(items, anchors);
-    const merged = [...items];
+    if (!sentCommands.length) return toBlocks(displayItems, anchors);
+    const merged = [...displayItems];
     // A command typed in the terminal is placed by time: after the last
     // transcript row written before it.
     const positioned = sentCommands.map((c) => {
       if (c.at >= 0) return c;
       let at = 0;
-      items.forEach((item, index) => {
+      displayItems.forEach((item, index) => {
         const t = item.time ? Date.parse(item.time) : NaN;
         if (Number.isNaN(t) || t <= c.sentAt) at = index + 1;
       });
@@ -787,7 +817,7 @@ export default function TerminalChatView({
       merged.splice(Math.min(c.at, merged.length), 0, ...rows);
     });
     return toBlocks(merged, anchors);
-  }, [items, sentCommands, anchorKey]);
+  }, [displayItems, sentCommands, anchorKey]);
   itemsRef.current = items;
 
   // A sent command's row gives way once the transcript records the same command.
@@ -894,11 +924,20 @@ export default function TerminalChatView({
     void answerStructuredApproval(sessionId, approval.requestId, decision, optionId, optionId ? optionLabel : undefined);
   }
 
-  const asking = structuredMode ? structuredState?.approvals.find((approval) => approval.questions?.length) : undefined;
+  function dismissTextAsk(key: string) {
+    setDismissedTextAskKeys((prev) => (prev.includes(key) ? prev : [...prev, key]));
+  }
 
   function submitAnswers(approval: NonNullable<typeof asking>, answers: AskAnswer[]) {
     const summary = (approval.questions ?? []).map((q, i) => answerLabels(q, answers[i]).join(', ')).join(' · ');
     void answerStructuredApproval(sessionId, approval.requestId, 'accept', undefined, summary, answers);
+    requestAnimationFrame(() => textareaRef.current?.focus());
+  }
+
+  function submitTextAskAnswers(detected: NonNullable<typeof textAsk>, answers: AskAnswer[]) {
+    dismissTextAsk(detected.key);
+    const reply = formatTextAskReply(detected.questions, answers);
+    if (reply) void deliver(reply, []);
     requestAnimationFrame(() => textareaRef.current?.focus());
   }
 
@@ -2028,6 +2067,7 @@ export default function TerminalChatView({
           )}
         </div>
       )}
+      {!standalone && showParentBackBar && <SubagentBackButton sessionId={sessionId} variant="bar" />}
       {findOpen && <FindBar root={threadEl} revision={items} onClose={() => { setFindOpen(false); textareaRef.current?.focus(); }} />}
       <TerminalChatContextMenu
         point={contextMenu}
@@ -2293,6 +2333,19 @@ export default function TerminalChatView({
             keysRef={viewRef}
             onSubmit={(answers) => submitAnswers(asking, answers)}
             onSkip={() => answerStructuredCard(asking, 'decline')}
+            onDictate={toggleTerminalTranscription}
+          />
+        )}
+        {!asking?.questions && textAsk && (
+          <AskCard
+            key={`text-ask-${textAsk.key}`}
+            questions={textAsk.questions}
+            keysRef={viewRef}
+            onSubmit={(answers) => submitTextAskAnswers(textAsk, answers)}
+            onSkip={() => {
+              dismissTextAsk(textAsk.key);
+              requestAnimationFrame(() => textareaRef.current?.focus());
+            }}
             onDictate={toggleTerminalTranscription}
           />
         )}

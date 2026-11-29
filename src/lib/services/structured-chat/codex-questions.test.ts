@@ -11,8 +11,8 @@ describe('Codex request_user_input', () => {
     expect(parsed[0].options).toEqual([{ label: 'Postgres', description: 'Relational' }, { label: 'SQLite', description: null }]);
   });
 
-  it('refuses anything it cannot answer from a button', () => {
-    expect(parseCodexQuestions({ questions: [{ id: 'a', header: 'h', question: 'free text?', options: null }] })).toBeNull();
+  it('supports free text and rejects secret or malformed requests', () => {
+    expect(parseCodexQuestions({ questions: [{ id: 'a', header: 'h', question: 'free text?', options: null }] })).toEqual([expect.objectContaining({ options: [], allowOther: true })]);
     expect(parseCodexQuestions({ questions: [{ id: 'a', header: 'h', question: 'pw?', isSecret: true, options: [{ label: 'x', description: '' }] }] })).toBeNull();
     expect(parseCodexQuestions({ questions: [] })).toBeNull();
     expect(parseCodexQuestions(undefined)).toBeNull();

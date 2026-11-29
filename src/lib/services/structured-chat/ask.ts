@@ -11,6 +11,8 @@ export interface AskQuestion {
   multiple: boolean;
   /** A typed answer is accepted alongside, or instead of, the options. */
   allowOther: boolean;
+  /** Optional custom placeholder for the free-text / "Other" input. */
+  otherPlaceholder?: string;
 }
 
 export interface AskAnswer {

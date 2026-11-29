@@ -5,9 +5,8 @@
  * and optional `options[{label, description}]`. The response maps each question
  * id to `{ answers: string[] }`.
  *
- * Only questions with options are rendered as cards. A free-text or secret
- * question cannot be answered from an option button, so the whole request is
- * left to the caller to reject, exactly as before, rather than answered wrongly.
+ * Questions without options use the card's text input. Secret requests remain
+ * outside this general-purpose question card.
  */
 export interface CodexQuestion {
   id: string;
@@ -36,8 +35,8 @@ export function parseCodexQuestions(params: unknown): CodexQuestion[] | null {
       const label = typeof o?.label === 'string' ? o.label.trim() : '';
       return label ? [{ label, description: typeof o?.description === 'string' && o.description.trim() ? o.description.trim() : null }] : [];
     });
-    if (!id || !question || !options.length) return null;
-    out.push({ id, header: typeof q.header === 'string' ? q.header.trim() : '', question, options, allowOther: q.isOther === true });
+    if (!id || !question) return null;
+    out.push({ id, header: typeof q.header === 'string' ? q.header.trim() : '', question, options, allowOther: q.isOther === true || options.length === 0 });
   }
   return out;
 }

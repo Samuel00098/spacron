@@ -16,6 +16,7 @@ import { listen } from '@tauri-apps/api/event';
 import { get } from './storeCompat';
 import { remoteTarget } from './remoteWorkspace';
 import {
+  activeSessionId,
   getSessionLabel,
   getActiveTerminalProjectId,
   sessions,
@@ -44,7 +45,7 @@ import { customAgents, removedPresetAgents } from './customAgents';
 import { usageState } from './usage';
 import { agentPreviewBrowser, agentBrowserTools, mcpServers, mediaGeneration } from './settings';
 import { setPreviewBrowserToolsAvailable, setBrowserToolsAvailable } from '$lib/services/orchestrator/brain-tools';
-import { syncChatMcpServers } from '$lib/services/orchestrator/mcp-client';
+import { syncChatMcpServers, type AcpMcpServer } from '$lib/services/orchestrator/mcp-client';
 import {
   antigravityEntry,
   codexTable,
@@ -52,6 +53,7 @@ import {
   devinEntry,
   droidEntry,
   enabledServers,
+  grokTable,
   headersLostOnCodex,
   isSpacronKey,
   mergeMap,
@@ -307,7 +309,10 @@ export async function getMcpHttpUrl(): Promise<string> {
  * `<root>/.spacron/reports/`, and the Rust server has no way to learn that path
  * on its own. Best-effort: a failure here disables delegation, not the app.
  */
+let lastMcpProjectRoot: string | null = null;
+
 export async function setMcpProjectRoot(root: string | null): Promise<void> {
+  lastMcpProjectRoot = root;
   try {
     await invoke('mcp_set_project_root', { root });
   } catch (e) {
@@ -409,6 +414,10 @@ export interface SpawnRequest {
   workspace?: string;
   /** Absolute path of the existing worktree (already validated by the server). */
   worktree_path?: string;
+  /** Calling session id when proven by a per-launch token. */
+  parent_session_id?: number | null;
+  /** Clean user task description without appended report boilerplate. */
+  task_summary?: string;
 }
 
 export interface SendToAgentRequest {
@@ -458,7 +467,29 @@ async function deliverMcpPrompt(payload: DeliverPromptRequest): Promise<void> {
         'DeepSeek Harness workers run one task and exit, so they cannot take follow-up messages. Delegate a new task that includes the feedback instead.',
       );
     }
-    delivered = await sendOrchestratorFollowUpWhenReady(session_id, message);
+    // If the target session is a structured chat pane, deliver through its
+    // protocol instead of typing into the pane's unused terminal shell.
+    let sentStructured = false;
+    try {
+      const { structuredChatPanes } = await import('$lib/services/structured-chat/panes');
+      const structuredAgent = get(structuredChatPanes)[session_id];
+      if (structuredAgent) {
+        const { getStructuredChat, sendStructuredChat, steerStructuredChat } = await import('$lib/services/structured-chat/registry');
+        const state = getStructuredChat(structuredAgent, session_id);
+        if (state && state.status !== 'closed' && state.status !== 'failed') {
+          if (state.status === 'working') await steerStructuredChat(structuredAgent, session_id, message);
+          else await sendStructuredChat(structuredAgent, session_id, message);
+          delivered = true;
+          sentStructured = true;
+        }
+      }
+    } catch {
+      // Structured chat modules unavailable (e.g. unit test mocks); use PTY path.
+    }
+
+    if (!sentStructured) {
+      delivered = await sendOrchestratorFollowUpWhenReady(session_id, message);
+    }
     if (!delivered) {
       // The distinction matters to the caller: a dead pane is permanent, a
       // rejected send is worth retrying.
@@ -506,6 +537,37 @@ function syncAgentStatusesToMcp(): void {
         .catch((e) => console.warn('Could not share agent status with the MCP server:', e));
     }
   });
+}
+
+/**
+ * Determine whether an incoming MCP `spawn_agent` / `delegate_task` call
+ * originated from a structured chat pane so the spawned child launches as a
+ * structured chat and attaches under that parent's sub-agent cards.
+ */
+async function resolveParentStructuredSessionId(explicitParentId?: number | null): Promise<number | null> {
+  try {
+    const [{ structuredChatPanes }, { getStructuredChat }] = await Promise.all([
+      import('$lib/services/structured-chat/panes'),
+      import('$lib/services/structured-chat/registry'),
+    ]);
+    const panes = get(structuredChatPanes);
+    // When the server proved which session called us, honour it strictly so a
+    // terminal agent never attaches to an unrelated background structured chat.
+    if (explicitParentId != null) {
+      return panes[explicitParentId] ? explicitParentId : null;
+    }
+    const paneEntries = Object.entries(panes).map(([id, agent]) => [Number(id), agent] as const);
+    if (!paneEntries.length) return null;
+
+    const active = activeSessionId ? get(activeSessionId) : null;
+    const working = paneEntries.filter(([id, agent]) => getStructuredChat(agent, id)?.status === 'working');
+    if (active != null && working.some(([id]) => id === active)) return active;
+    if (working.length > 0) return working[working.length - 1][0];
+    if (active != null && panes[active]) return active;
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 export function initMcpBridge(): void {
@@ -593,7 +655,15 @@ export function initMcpBridge(): void {
   });
 
   listen<SpawnRequest>('mcp:spawn-agent', async (event) => {
-    const { preset, prompt, name: requestedName, workspace = 'new_worktree', worktree_path: existingPath } = event.payload;
+    const {
+      preset,
+      prompt,
+      name: requestedName,
+      workspace = 'new_worktree',
+      worktree_path: existingPath,
+      parent_session_id: explicitParentId,
+      task_summary: taskSummary,
+    } = event.payload;
     console.log(`[mcp] Spawning agent: ${preset}${prompt ? ` (prompt: ${prompt})` : ''}`);
 
     try {
@@ -613,7 +683,7 @@ export function initMcpBridge(): void {
       // user owns those checkouts and closing the pane must not delete them.
       const projectId = getActiveTerminalProjectId();
       let worktree: WorktreeInfo | null = null;
-      const cwd = workspace === 'existing' ? existingPath || undefined : undefined;
+      let cwd = workspace === 'existing' ? existingPath || undefined : undefined;
       if (workspace === 'existing' && !cwd) throw new Error('The chosen worktree was not found.');
       if (projectId && workspace === 'new_worktree') {
         worktree = await createTaskWorktree({
@@ -624,22 +694,60 @@ export function initMcpBridge(): void {
           label: preset,
         });
       }
-      if (!projectId) throw new Error('Open a project first to create an isolated worktree.');
+      if (!projectId) {
+        // Standalone chat (no project open): fall back to the active MCP
+        // workspace folder (e.g. the standalone chat's scratch folder) so
+        // agents can still spawn workers without a git repository.
+        cwd = cwd ?? lastMcpProjectRoot ?? lastConfiguredRoot ?? undefined;
+        if (!cwd) throw new Error('Open a project or chat first to spawn an agent.');
+      }
 
-      // `spawnAgentPreset`, not `createTerminalSession`: the latter opens a bare
-      // shell and only *records* `agentPreset` as metadata — it never types the
-      // launch command. This path used it, so a delegated worker was a plain
-      // shell wearing an agent's name and title, and the task prompt was
-      // delivered to `$` instead of to a CLI. `spawnAgentPreset` is the sequence
-      // the app's own picker uses: rules-file brief, title, `--mcp-config`
-      // flags, then the command.
-      //
-      // `activate: false` keeps the user's focus where it is — this spawn is not
-      // something they asked for at this moment. `assignPane: false` is implicit
-      // in there: an agent gets its own room, and two xterms on one session id
-      // is not renderable, so a claimed mosaic cell degrades to a dead
-      // "<name> is open in its own room / Free this pane" placeholder.
-      const sessionId = await spawnAgentPreset(preset, worktree?.path ?? cwd, {
+      const takenNames = get(sessions)
+        .filter((s) => s.isRunning && s.agentName)
+        .map((s) => s.agentName as string);
+      const name = requestedName?.trim() || preset;
+      const childCwd = worktree?.path ?? cwd;
+      const parentStructuredId = await resolveParentStructuredSessionId(explicitParentId);
+
+      // When delegated from a structured chat, launch the child as a structured
+      // chat (for every structured-capable agent like Grok, Claude, Codex…) and
+      // attach it to the parent chat so the user sees the parent -> child tree
+      // and sub-agent cards right inside the structured chat.
+      if (parentStructuredId !== null) {
+        const { attachMcpSubagent, launchStructuredChildChat } = await import('$lib/services/structured-chat/mcp-subagents');
+        const structuredLaunch = await launchStructuredChildChat({
+          preset,
+          cwd: childCwd ?? lastMcpProjectRoot ?? undefined,
+          projectId,
+          projectRoot: lastMcpProjectRoot,
+          name,
+          prompt,
+          worktree,
+          onBeforePrompt: async (childSessionId, structuredAgent) => {
+            await attachMcpSubagent(parentStructuredId, {
+              childSessionId,
+              preset,
+              name,
+              assignment: taskSummary?.trim() || prompt || `Delegated to ${name}`,
+              branch: worktree?.branch,
+              cwd: childCwd ?? lastMcpProjectRoot ?? undefined,
+              view: 'chat',
+              structuredAgent,
+            });
+          },
+        }).catch((err) => {
+          console.warn('[mcp] Structured child chat launch failed; falling back to terminal:', err);
+          return null;
+        });
+
+        if (structuredLaunch) {
+          return;
+        }
+      }
+
+      // Terminal launch path (terminal callers, or CLI-only presets without a
+      // structured chat provider).
+      const sessionId = await spawnAgentPreset(preset, childCwd, {
         activate: false,
         projectId: projectId ?? undefined,
         // Registered before the CLI starts: this is what makes the reconciler
@@ -658,27 +766,28 @@ export function initMcpBridge(): void {
         return;
       }
 
-      // The server has already settled the name: it rejected collisions and
-      // swapped any generic label for one from the app's pool, and for a
-      // delegated worker that name is the handle its spawner holds and the file
-      // it reports to. Renaming it here would break both, so it is applied
-      // as given.
-      //
-      // The fallback covers only a spawn that arrived with no name at all —
-      // possible when the pool has not been pushed yet — and excludes the names
-      // in use so it cannot mint a duplicate.
-      const takenNames = get(sessions)
-        .filter((s) => s.isRunning && s.agentName)
-        .map((s) => s.agentName as string);
-      const name = requestedName?.trim() || pickAssistantName(takenNames);
       applyOrchestratorAgentName(sessionId, name);
 
+      // Even for a CLI-only preset, attach it under the parent structured chat
+      // so the parent chat's sub-agent panel still tracks it. For terminal
+      // parents, keep a lightweight parent link so the child's Back button works.
+      if (parentStructuredId !== null) {
+        const { attachMcpSubagent } = await import('$lib/services/structured-chat/mcp-subagents');
+        await attachMcpSubagent(parentStructuredId, {
+          childSessionId: sessionId,
+          preset,
+          name,
+          assignment: taskSummary?.trim() || prompt || `Delegated to ${name}`,
+          branch: worktree?.branch,
+          cwd: childCwd,
+          view: 'terminal',
+        });
+      } else if (explicitParentId != null) {
+        const { linkChildToParentSession } = await import('$lib/services/structured-chat/mcp-subagents');
+        linkChildToParentSession(sessionId, explicitParentId);
+      }
+
       if (prompt) {
-        // Was a flat `setTimeout(…, 3000)`, which is a race the agent loses
-        // whenever the CLI takes longer than three seconds to boot — routine for
-        // Claude Code. The prompt then lands in a REPL that isn't listening and
-        // is mangled or dropped, and for an orchestrator's worker that prompt is
-        // what carries its whole task. `sendGoal` waits for actual readiness.
         const delivered = await sendOrchestratorGoalWhenReady(sessionId, prompt);
         if (!delivered) {
           console.error(`[mcp] Prompt was not delivered to spawned agent '${name}' (${preset})`);
@@ -1039,12 +1148,21 @@ function globalTargets(): GlobalTarget[] {
  * config key for them (see `headersLostOnCodex`).
  */
 export function codexServerFlags(servers: Array<{ key: string; server: McpServer }>, spacronHttpUrl: string | null): string {
+  const args = codexServerArgv(servers, spacronHttpUrl);
   const flags: string[] = [];
+  for (let i = 0; i < args.length; i += 2) {
+    const arg = args[i + 1];
+    // Single-quoted for the shell; a value holding a quote is skipped rather than escaped.
+    if (arg && !arg.includes("'")) flags.push(`-c '${arg}'`);
+  }
+  return flags.length ? ` ${flags.join(' ')}` : '';
+}
+
+function codexServerArgv(servers: Array<{ key: string; server: McpServer }>, spacronHttpUrl: string | null): string[] {
+  const argv: string[] = [];
   const toml = (v: string) => JSON.stringify(v);
   const add = (key: string, field: string, value: string) => {
-    const arg = `mcp_servers.${key}.${field}=${value}`;
-    // Single-quoted for the shell; a value holding a quote is skipped rather than escaped.
-    if (!arg.includes("'")) flags.push(`-c '${arg}'`);
+    argv.push('-c', `mcp_servers.${key}.${field}=${value}`);
   };
   if (spacronHttpUrl) add(SPACRON_OWN_KEY, 'url', toml(spacronHttpUrl));
   for (const { key, server } of servers) {
@@ -1059,7 +1177,95 @@ export function codexServerFlags(servers: Array<{ key: string; server: McpServer
       add(key, 'url', toml(server.url.trim()));
     }
   }
-  return flags.length ? ` ${flags.join(' ')}` : '';
+  return argv;
+}
+
+/**
+ * Pass Spacron's server to the app-server directly. A managed Codex account
+ * can use a different config directory from the one synced on project open.
+ * Remote sessions also need the configured third-party servers passed in.
+ */
+export async function codexMcpArgsForStructured(): Promise<string[]> {
+  try {
+    const httpUrl = await getMcpHttpUrl().catch(() => null);
+    return codexServerArgv(isRemote() ? enabledServers(projectServers()) : [], httpUrl);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Build the ACP `mcpServers` array for `session/new` and `session/load`.
+ *
+ * Includes Spacron's own MCP server (so ACP structured chats get `spawn_agent`,
+ * `delegate_task`, `list_agents`, media/emulator/desktop tools, etc.), the
+ * Playwright browser server when opted in, and all enabled Settings > MCP
+ * servers. Filtered to the transports the agent declared in `agentCapabilities`
+ * (`mcpCapabilities.http` / `mcpCapabilities.sse`; stdio is part of base ACP).
+ */
+export async function structuredAcpMcpServers(
+  projectRoot?: string | null,
+  agentCapabilities?: Record<string, unknown> | null,
+): Promise<AcpMcpServer[]> {
+  try {
+    const [httpUrl, sseUrl] = await Promise.all([
+      getMcpHttpUrl().catch(() => null),
+      getMcpUrl().catch(() => null),
+    ]);
+    const caps = agentCapabilities && typeof agentCapabilities === 'object' ? agentCapabilities : null;
+    const rawMcp = caps ? (caps.mcpCapabilities ?? caps.mcp) : undefined;
+    const mcpCaps = rawMcp && typeof rawMcp === 'object' ? rawMcp as Record<string, unknown> : null;
+    const supportsHttp = mcpCaps ? mcpCaps.http === true : rawMcp === true;
+    const supportsSse = mcpCaps ? mcpCaps.sse === true : false;
+
+    const list: AcpMcpServer[] = [];
+    if (supportsHttp && httpUrl) {
+      list.push({ type: 'http', name: SPACRON_OWN_KEY, url: httpUrl, headers: [] });
+    } else if (supportsSse && sseUrl) {
+      list.push({ type: 'sse', name: SPACRON_OWN_KEY, url: sseUrl, headers: [] });
+    }
+
+    if (wantsBrowserTools()) {
+      const browser = await playwrightStdioEntry(projectRoot).catch(() => null);
+      if (browser?.command) {
+        list.push({ name: BROWSER_SERVER_KEY, command: browser.command, args: browser.args, env: [] });
+      }
+    }
+
+    for (const { key, server } of enabledServers(projectServers())) {
+      if (server.transport === 'stdio' && server.command?.trim()) {
+        list.push({
+          name: key,
+          command: server.command.trim(),
+          args: (server.args ?? []).map((a) => a.trim()).filter(Boolean),
+          env: Object.entries(server.env ?? {})
+            .filter(([k]) => k.trim())
+            .map(([name, value]) => ({ name: name.trim(), value })),
+        });
+      } else if (server.transport === 'http' && supportsHttp && server.url?.trim()) {
+        list.push({
+          type: 'http',
+          name: key,
+          url: server.url.trim(),
+          headers: Object.entries(server.headers ?? {})
+            .filter(([k]) => k.trim())
+            .map(([name, value]) => ({ name: name.trim(), value })),
+        });
+      } else if (server.transport === 'sse' && supportsSse && server.url?.trim()) {
+        list.push({
+          type: 'sse',
+          name: key,
+          url: server.url.trim(),
+          headers: Object.entries(server.headers ?? {})
+            .filter(([k]) => k.trim())
+            .map(([name, value]) => ({ name: name.trim(), value })),
+        });
+      }
+    }
+    return list;
+  } catch {
+    return [];
+  }
 }
 
 function userServers(): McpServer[] {
@@ -1146,6 +1352,7 @@ export async function injectMcpConfigForAgent(
       await injectGeminiConfig(projectRoot, httpUrl);
       break;
     case 'opencode':
+    case 'kilo':
       await injectOpencodeConfig(projectRoot, httpUrl);
       break;
     case 'droid':
@@ -1171,6 +1378,12 @@ export async function injectMcpConfigForAgent(
     case 'agy':
       await injectAntigravityConfig(httpUrl);
       break;
+    case 'grok':
+      await injectGrokConfig(httpUrl);
+      break;
+    case 'pi':
+      await injectPiConfig(httpUrl);
+      break;
     case 'copilot':
     case 'qodercli':
       // Both read the project `.mcp.json` written above as a workspace config
@@ -1194,7 +1407,7 @@ export async function injectMcpConfigForAgent(
       console.warn(
         `[mcp] No MCP config surface known for "${agentExecutable(preset) || preset}". ` +
           `it launches without Spacron tools (no list_agents / send_to_agent / delegate_task). ` +
-          `Supported: claude, codex, gemini, opencode, droid, cursor, qwen, kiro-cli, amp, devin, agy, copilot, qodercli.`,
+          `Supported: claude, codex, gemini, opencode, kilo, droid, cursor, qwen, kiro-cli, amp, devin, agy, grok, pi, copilot, qodercli.`,
       );
       break;
   }
@@ -1234,6 +1447,74 @@ async function writeRemoteLaunchConfig(projectRoot: string, sessionId: number | 
   return path;
 }
 
+/**
+ * Write Claude Code's `--mcp-config` JSON file (containing `spacron-mcp`,
+ * optional Playwright browser tools, and all enabled Settings > MCP servers)
+ * and return its path, or `null` if unavailable. Shared by terminal launches
+ * (`mcpLaunchFlags`) and structured Claude chat (`claude-session.ts`).
+ */
+export async function claudeMcpConfigPath(
+  projectRoot?: string,
+  sessionId?: number,
+): Promise<string | null> {
+  if (isRemote() && !projectRoot) return null;
+
+  try {
+    // A per-launch token when we know which session this launch belongs to, so
+    // this agent's `report_status` calls are attributable to it rather than to
+    // "some agent on this machine". This is the one config surface that is
+    // genuinely per-launch — every other CLI here discovers the server from a
+    // shared config file, so their reports arrive unattributed. Widening that
+    // means giving those CLIs a per-launch config of their own.
+    //
+    // Bound immediately rather than in a second step, because unlike the hook
+    // channel the PTY session already exists here: the agent is launched by
+    // typing into a terminal that is already open.
+    let url: string | null = null;
+    if (sessionId !== undefined && sessionId > 0) {
+      // Reuse the channel the spawn path already bound for this terminal —
+      // one agent, one token. Minting a second here would work but would leave
+      // the env var and the transport disagreeing about which token is "this
+      // agent's", which is exactly the kind of thing that reads as a bug later.
+      let channel = agentChannelForSession(sessionId);
+      if (!channel) {
+        channel = await prepareAgentChannel();
+        if (channel) await bindAgentChannel(channel, sessionId);
+      }
+      if (channel) url = channel.url;
+    }
+    // No URL means the MCP server never came up. Writing a config pointing at
+    // nothing would leave the agent retrying a dead endpoint on every tool call.
+    url = url ?? (await getMcpUrl());
+    if (!url) return null;
+
+    // Warm the HTTP URL cache so signed-in user servers resolve through
+    // Spacron's proxy even before any other writer ran (e.g. standalone chat).
+    if (!serverHttpUrl) await getMcpHttpUrl().catch(() => undefined);
+
+    // `type: 'sse'` is required: the Rust server speaks SSE, and a bare `url`
+    // is treated as streamable HTTP, which it does not serve.
+    const servers: Record<string, unknown> = { 'spacron-mcp': { type: 'sse', url } };
+    // This file is rewritten on every launch, so an omitted entry is already a
+    // removed one — no delete branch needed here, unlike the merging writers.
+    if (wantsBrowserTools()) servers[BROWSER_SERVER_KEY] = await playwrightStdioEntry(projectRoot ?? null);
+    for (const { key, server } of enabledServers(projectServers())) {
+      servers[key] = standardEntry(server);
+    }
+    const content = JSON.stringify({ mcpServers: servers }, null, 2);
+    // On a remote the agent runs on the box, so its config has to be there too.
+    // It goes in `.spacron/` (excluded from git by ensureMcpConfigsIgnored), one
+    // file per session so concurrent launches never read each other's token.
+    const configPath = get(remoteTarget)
+      ? await writeRemoteLaunchConfig(projectRoot!, sessionId, content)
+      : await invoke<string>('mcp_write_launch_config', { content });
+    return configPath || null;
+  } catch (e) {
+    console.warn('[mcp] Could not write Claude MCP config; agent launches without Spacron tools:', e);
+    return null;
+  }
+}
+
 export async function mcpLaunchFlags(
   preset: string,
   projectRoot?: string,
@@ -1250,56 +1531,8 @@ export async function mcpLaunchFlags(
   if (!CLAUDE_EXECUTABLES.has(agentExecutable(preset))) return '';
   if (!projectRoot) return '';
 
-  try {
-    // A per-launch token when we know which session this launch belongs to, so
-    // this agent's `report_status` calls are attributable to it rather than to
-    // "some agent on this machine". This is the one config surface that is
-    // genuinely per-launch — every other CLI here discovers the server from a
-    // shared config file, so their reports arrive unattributed. Widening that
-    // means giving those CLIs a per-launch config of their own.
-    //
-    // Bound immediately rather than in a second step, because unlike the hook
-    // channel the PTY session already exists here: the agent is launched by
-    // typing into a terminal that is already open.
-    let url: string | null = null;
-    if (sessionId !== undefined) {
-      // Reuse the channel the spawn path already bound for this terminal —
-      // one agent, one token. Minting a second here would work but would leave
-      // the env var and the transport disagreeing about which token is "this
-      // agent's", which is exactly the kind of thing that reads as a bug later.
-      let channel = agentChannelForSession(sessionId);
-      if (!channel) {
-        channel = await prepareAgentChannel();
-        if (channel) await bindAgentChannel(channel, sessionId);
-      }
-      if (channel) url = channel.url;
-    }
-    // No URL means the MCP server never came up. Writing a config pointing at
-    // nothing would leave the agent retrying a dead endpoint on every tool call.
-    url = url ?? (await getMcpUrl());
-    if (!url) return '';
-
-    // `type: 'sse'` is required: the Rust server speaks SSE, and a bare `url`
-    // is treated as streamable HTTP, which it does not serve.
-    const servers: Record<string, unknown> = { 'spacron-mcp': { type: 'sse', url } };
-    // This file is rewritten on every launch, so an omitted entry is already a
-    // removed one — no delete branch needed here, unlike the merging writers.
-    if (wantsBrowserTools()) servers[BROWSER_SERVER_KEY] = await playwrightStdioEntry(projectRoot);
-    for (const { key, server } of enabledServers(projectServers())) {
-      servers[key] = standardEntry(server);
-    }
-    const content = JSON.stringify({ mcpServers: servers }, null, 2);
-    // On a remote the agent runs on the box, so its config has to be there too.
-    // It goes in `.spacron/` (excluded from git by ensureMcpConfigsIgnored), one
-    // file per session so concurrent launches never read each other's token.
-    const configPath = get(remoteTarget)
-      ? await writeRemoteLaunchConfig(projectRoot, sessionId, content)
-      : await invoke<string>('mcp_write_launch_config', { content });
-    return ` --mcp-config "${configPath}"`;
-  } catch (e) {
-    console.warn('[mcp] Could not write Claude MCP config; agent launches without Spacron tools:', e);
-    return '';
-  }
+  const configPath = await claudeMcpConfigPath(projectRoot, sessionId);
+  return configPath ? ` --mcp-config "${configPath}"` : '';
 }
 
 /**
@@ -1333,6 +1566,8 @@ export async function ensureMcpConfigs(projectRoot: string): Promise<void> {
       injectCodexConfig(httpUrl),
       injectDroidConfig(httpUrl),
       injectAntigravityConfig(httpUrl),
+      injectGrokConfig(httpUrl),
+      injectPiConfig(httpUrl),
       injectDeepSeekServers(),
       syncBoxAgentsConfig(sseUrl, httpUrl),
     ]);
@@ -1902,9 +2137,9 @@ function stripTomlTablesWhere(content: string, matches: (header: string) => bool
   return kept.join('\n');
 }
 
-/** `[mcp_servers.<key>]` → `<key>`, or null for any other table header. */
+/** `[mcp_servers.<key>]` or `[mcp_servers.<key>.<subtable>]` → `<key>`, or null for any other table header. */
 function codexServerKey(header: string): string | null {
-  const match = header.match(/^\[mcp_servers\.([^\]]+)\]$/);
+  const match = header.match(/^\[mcp_servers\.([^.\]]+)(?:\.[^.\]]+)?\]$/);
   return match ? match[1].trim() : null;
 }
 
@@ -1972,4 +2207,83 @@ async function injectCodexConfigInto(httpUrl: string, target: GlobalTarget): Pro
 /** Codex: this computer's global config, and the connected box's. */
 async function injectCodexConfig(httpUrl: string): Promise<void> {
   for (const target of globalTargets()) await injectCodexConfigInto(httpUrl, target);
+}
+
+/**
+ * Grok CLI — global `~/.grok/config.toml` (the default user scope of
+ * `grok mcp add --scope user`). User-scoped servers are trusted in every
+ * directory, including new worktrees and standalone chat folders, whereas
+ * project `.grok/config.toml` servers are ignored in untrusted folders.
+ */
+async function injectGrokConfigInto(httpUrl: string, target: GlobalTarget): Promise<void> {
+  try {
+    if (target.kind === 'local') await warnIfGlobalConfigPortIsEphemeral('grok');
+    let content = await target.read('grok');
+
+    content = stripTomlTablesWhere(content, (header) => {
+      const key = codexServerKey(header);
+      return key !== null && isSpacronKey(key);
+    });
+
+    content =
+      `${content.trimEnd()}\n\n[mcp_servers.spacron-mcp]\nurl = ${JSON.stringify(httpUrl)}\nenabled = true\n`;
+
+    if (wantsBrowserTools()) {
+      const argv = await target.browser();
+      const args = argv.args.map((a) => JSON.stringify(a)).join(', ');
+      content +=
+        `\n[mcp_servers.${BROWSER_SERVER_KEY}]\ncommand = ${JSON.stringify(argv.command)}\nargs = [${args}]\nenabled = true\n`;
+    }
+
+    for (const { key, server } of enabledServers(target.servers())) {
+      content += `\n${grokTable(key, server)}`;
+    }
+
+    await target.write('grok', content.trimStart());
+  } catch (e) {
+    console.warn('[mcp] Failed to write Grok config:', e);
+  }
+}
+
+/** Grok: this computer's global config, and the connected box's. */
+async function injectGrokConfig(httpUrl: string): Promise<void> {
+  for (const target of globalTargets()) await injectGrokConfigInto(httpUrl, target);
+}
+
+/**
+ * Pi CLI — global `~/.pi/agent/mcp.json` (read unconditionally in every
+ * directory, whereas project `.pi/mcp.json` is ignored until trusted).
+ */
+async function injectPiConfigInto(httpUrl: string, target: GlobalTarget): Promise<void> {
+  try {
+    if (target.kind === 'local') await warnIfGlobalConfigPortIsEphemeral('pi');
+    const existing = await target.read('pi');
+
+    let config: Record<string, unknown> = {};
+    try {
+      config = existing.trim() ? JSON.parse(existing) : {};
+    } catch {
+      console.warn('[mcp] ~/.pi/agent/mcp.json is not valid JSON; leaving it alone.');
+      return;
+    }
+
+    const servers = (config['mcpServers'] as Record<string, unknown>) ?? {};
+    servers['spacron-mcp'] = { url: httpUrl };
+    if (wantsBrowserTools()) servers[BROWSER_SERVER_KEY] = await target.browser();
+    else delete servers[BROWSER_SERVER_KEY];
+    for (const [key, entry] of Object.entries(mergeMap(target.servers(), Object.keys(servers), untypedEntry))) {
+      if (entry === null) delete servers[key];
+      else servers[key] = entry;
+    }
+    config['mcpServers'] = servers;
+
+    await target.write('pi', JSON.stringify(config, null, 2) + '\n');
+  } catch (e) {
+    console.warn('[mcp] Failed to write Pi config:', e);
+  }
+}
+
+/** Pi: this computer's global config, and the connected box's. */
+async function injectPiConfig(httpUrl: string): Promise<void> {
+  for (const target of globalTargets()) await injectPiConfigInto(httpUrl, target);
 }

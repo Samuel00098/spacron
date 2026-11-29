@@ -25,6 +25,7 @@ import {
   killSession,
   setSessionExecuting,
   setSessionRole,
+  setSessionAgentName,
   setSessionCwd,
   applyOscPaneTitle,
   appendToCommandBlock,
@@ -63,6 +64,7 @@ import { currentUrl, openUrlInPreviewPanel } from '$lib/stores/preview';
 import { showToast } from '$lib/stores/notification';
 import TerminalChatView from './TerminalChatView';
 import ContextHandoffButton from './ContextHandoffButton';
+import { SubagentBackButton } from './StructuredChatExtras';
 import { canShowTerminalChat, setTerminalChatView, useTerminalChatView } from '$lib/services/terminal-chat';
 import { appendRunOutput, finalizeRunEntry, activeRunIds } from '$lib/stores/runHistory';
 import { attentionReason, containsAttentionRequest } from '$lib/services/orchestrator/agent-signals';
@@ -248,6 +250,7 @@ function TerminalPane({
 
   const [windowsBuild, setWindowsBuild] = useState<number | null>(cachedWindowsBuild);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [agentNameDraft, setAgentNameDraft] = useState<string | null>(null);
 
   // Only declare ConPTY to xterm on builds that still need its wrapping heuristic.
   //
@@ -1896,8 +1899,52 @@ function TerminalPane({
           </svg>
         </button>
 
+        <SubagentBackButton sessionId={sessionId} variant="titlebar" />
+
         <span className="pane-title" title={paneTitleText}>
-          {agentName && <span className="pane-agent-badge">{agentName}</span>}
+          {agentName && (agentNameDraft === null ? (
+            <button
+              type="button"
+              className="pane-agent-badge"
+              title="Rename agent"
+              aria-label={`Rename agent ${agentName}`}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.stopPropagation();
+                setAgentNameDraft(sessionInfo?.agentName?.trim() ?? '');
+              }}
+            >
+              {agentName}
+            </button>
+          ) : (
+            <form
+              className="pane-agent-rename"
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => event.stopPropagation()}
+              onSubmit={(event) => {
+                event.preventDefault();
+                setSessionAgentName(sessionId, agentNameDraft.trim() || null, { register: false });
+                setAgentNameDraft(null);
+              }}
+            >
+              <input
+                autoFocus
+                aria-label="Agent name"
+                value={agentNameDraft}
+                maxLength={80}
+                onFocus={(event) => event.currentTarget.select()}
+                onChange={(event) => setAgentNameDraft(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  event.stopPropagation();
+                  if (event.key === 'Escape') {
+                    event.preventDefault();
+                    setAgentNameDraft(null);
+                  }
+                }}
+              />
+              <button type="submit" className="pane-agent-badge">Save</button>
+            </form>
+          ))}
           <span className="pane-title-copy">
             <span className="pane-title-main">
               {sessionInfo?.role && (

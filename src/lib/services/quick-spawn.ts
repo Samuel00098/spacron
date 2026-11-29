@@ -9,10 +9,10 @@ import { applyLaunchView, launchViewFor, readTerminalTranscript, resumeArgs, tra
 import { activeProject, projects } from '$lib/stores/workspace';
 import { showToast } from '$lib/stores/notification';
 import { layoutSnapshot } from '$lib/stores/layoutControl';
-import { sessions, spawnAgentPreset, manualPromptTargetId, waitForAgentReady, sendPromptToSession, createTerminalSession, updateSessionTitle, setActiveSession } from '$lib/stores/terminal';
+import { sessions, spawnAgentPreset, getAgentDisplayName, manualPromptTargetId, waitForAgentReady, sendPromptToSession, createTerminalSession, updateSessionTitle, setActiveSession } from '$lib/stores/terminal';
 import { useLayoutStore } from '$lib/stores/zustand/layout';
 import { markStructuredChatPane, setStructuredChatHistory, structuredChatAgentFor, type StructuredChatAgent } from '$lib/services/structured-chat/panes';
-import { bindStructuredAccount, claimClosedChat, releaseStructuredSessionClaim, renameStructuredSession, restoreStructuredInChat } from '$lib/services/structured-chat/session-store';
+import { bindStructuredAccount, renameStructuredSession } from '$lib/services/structured-chat/session-store';
 import { getStructuredChat, sendStructuredChat, setStructuredChatEffort, setStructuredChatModel, startStructuredChat, structuredChatProvider, subscribeStructuredChat } from '$lib/services/structured-chat/registry';
 import { structuredAccessFor } from '$lib/services/structured-chat/defaults';
 import { getAgentProviderLaunchOptions } from '$lib/services/chat-provider-adapters';
@@ -22,7 +22,6 @@ import { revealAgentView } from '$lib/services/reveal-agent-chat';
 import { setInteractionMode } from '$lib/stores/interactionMode';
 import type { ChatReasoningEffort } from '$lib/types/chat';
 import { isAgentUpdating } from '$lib/stores/agentUpdates';
-import { pickAssistantName } from '$lib/services/orchestrator/agent-names';
 import { applyOrchestratorAgentName } from '$lib/services/orchestrator/terminal-lease';
 import { adoptSpawnedAgent } from '$lib/stores/orchestrator';
 import { isDeepSeekHarness, openDeepSeekHarnessPanel } from '$lib/services/deepseek-harness';
@@ -97,10 +96,7 @@ export async function quickSpawnAgent(command: string, options: QuickLaunchOptio
     return await openStructuredChat(command, structured, cwd, project.id, project.root_path, options);
   }
 
-  const takenNames = get(sessions)
-    .filter((s) => s.isRunning && s.agentName)
-    .map((s) => s.agentName as string);
-  const name = pickAssistantName(takenNames);
+  const name = getAgentDisplayName(command) ?? command;
 
   try {
     const launch = getAgentProviderLaunchOptions(command, {
@@ -164,32 +160,21 @@ async function openStructuredChat(
   // host belongs in the agent's room rather than the user's terminal mosaic.
   // Marking it as an agent also lets AppShell create the same `agent:<id>` room
   // used by CLI launches, so the structured view overtakes that room in place.
-  const previous = options.resumeId || options.prompt?.trim()
-    ? null
-    : claimClosedChat(projectId, agent, command, cwd, options.accountId);
   const id = await createTerminalSession(cwd, undefined, projectId, {
     assignPane: false,
     agentPreset: command,
     isDev: get(layoutSnapshot).ambient === 'development',
-  }).catch((error) => {
-    if (previous) releaseStructuredSessionClaim(previous.id);
-    throw error;
   });
   if (id === null) {
-    if (previous) releaseStructuredSessionClaim(previous.id);
     showToast("Couldn't open the chat. See the console for details.", 'warning');
     return null;
   }
-  if (previous) {
-    setActiveSession(id);
-    useLayoutStore.getState().showTerminal();
-    void revealAgentView(id, projectId, { keepDialogs: true });
-    await restoreStructuredInChat(id, previous);
-    return id;
-  }
+  const name = getAgentDisplayName(command) ?? command;
+  applyOrchestratorAgentName(id, name);
+
   markStructuredChatPane(id, agent, command, 'chat');
   if (options.accountId) bindStructuredAccount(id, options.accountId, options.accountLabel);
-  updateSessionTitle(id, options.title?.trim() || `${structuredChatProvider(agent)?.label ?? 'Agent'} Chat`);
+  updateSessionTitle(id, options.title?.trim() || name);
   // A resumed conversation is the CLI's own: its provider does not replay it,
   // so it is read from the CLI's transcript and shown above the new messages.
   if (options.resumeId) {

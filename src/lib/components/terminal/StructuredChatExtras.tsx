@@ -5,12 +5,25 @@
  * `TerminalChatView` only mounts them; each reads the structured stores
  * directly and renders nothing when it has nothing to say.
  */
-import { useEffect, useMemo, useReducer } from 'react';
+import { useEffect, useMemo, useReducer, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { useStructuredChatUnread } from '$lib/services/structured-chat/panes';
-import type { StructuredStoppedTurn } from '$lib/services/structured-chat/provider';
+import type { StructuredStoppedTurn, StructuredSubagentSession } from '$lib/services/structured-chat/provider';
+import {
+  answerStructuredSubagent,
+  cancelStructuredSubagent,
+  getStructuredParent,
+  getStructuredSubagents,
+  openStructuredParent,
+  openStructuredSubagent,
+  subscribeAllStructuredSubagents,
+  subscribeStructuredSubagents,
+} from '$lib/services/structured-chat/registry';
+import { allProjectSessions, getAgentDisplayName } from '$lib/stores/terminal';
+import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
 import {
   approvalReceipts,
+  recordForPane,
   recordHasConversation,
   archiveStructuredRecord,
   clearStructuredConversation,
@@ -212,4 +225,277 @@ export function StoppedTurnNotice({ label, stopped, resuming, onResume, onDismis
       <button type="button" className="tcr-link-btn" onClick={onDismiss}>Dismiss</button>
     </div>
   );
+}
+
+/**
+ * Parent -> Child sub-agent cards docked inside a structured chat pane.
+ * Shows every delegated child (structured chat or terminal) with its live
+ * status, branch, task summary, output preview, quick jump to open the child's
+ * chat, cancel control, and inline reply input when waiting on user input.
+ */
+export function SubagentsPanel({ sessionId, agent }: {
+  sessionId: number;
+  agent: string;
+}) {
+  const [children, setChildren] = useState<StructuredSubagentSession[]>(() =>
+    getStructuredSubagents(agent, sessionId),
+  );
+  const [collapsed, setCollapsed] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const refresh = () => setChildren(getStructuredSubagents(agent, sessionId));
+    refresh();
+    return subscribeStructuredSubagents(sessionId, refresh);
+  }, [agent, sessionId]);
+
+  if (!children.length) return null;
+
+  const activeSelection = selectedId && children.some((c) => c.id === selectedId) ? selectedId : null;
+  const visibleChildren = activeSelection ? children.filter((c) => c.id === activeSelection) : children;
+  const multiple = children.length > 1;
+  const liveCount = children.filter(
+    (c) => c.status === 'running' || c.status === 'starting' || c.status === 'needs-input',
+  ).length;
+
+  const headingFor = (sub: StructuredSubagentSession) => getAgentDisplayName(sub.agent) ?? sub.agent;
+
+  const selectedSub = activeSelection ? children.find((c) => c.id === activeSelection) ?? null : null;
+  const titleText = multiple
+    ? (selectedSub ? `Showing ${headingFor(selectedSub)}` : `Showing ${children.length} sub-agents`)
+    : headingFor(children[0]);
+
+  return (
+    <div className="structured-chat-subagents-panel structured-chat-dock-subagents" role="region" aria-label="Sub-agents">
+      <div className="structured-chat-subagents-header">
+        <div className="structured-chat-subagents-title">
+          <div className="subagent-icon-strip" role="group" aria-label="Sub-agent icons">
+            {children.map((sub) => {
+              const label = headingFor(sub);
+              const isSelected = activeSelection === sub.id;
+              return (
+                <button
+                  key={sub.id}
+                  type="button"
+                  className={`subagent-icon-btn status-${sub.status}${isSelected ? ' selected' : ''}`}
+                  title={`${label} (${sub.status}) — ${sub.assignment}`}
+                  aria-label={`${label} (${sub.status})`}
+                  aria-pressed={multiple ? isSelected : undefined}
+                  onClick={() => {
+                    if (multiple) {
+                      if (collapsed) {
+                        setCollapsed(false);
+                        setSelectedId(sub.id);
+                      } else {
+                        setSelectedId((prev) => (prev === sub.id ? null : sub.id));
+                      }
+                    } else if (sub.childSessionId != null) {
+                      openStructuredSubagent(sub.id);
+                    }
+                  }}
+                >
+                  <span className="subagent-brand-icon" aria-hidden="true">
+                    <AgentBrandMark command={sub.agent} name={label} />
+                  </span>
+                  <span className={`subagent-icon-dot status-${sub.status}`} aria-hidden="true" />
+                </button>
+              );
+            })}
+          </div>
+          <span>{titleText}</span>
+          {multiple && selectedSub && (
+            <button
+              type="button"
+              className="structured-chat-subagent-toggle-btn"
+              onClick={() => setSelectedId(null)}
+            >
+              Show all ({children.length})
+            </button>
+          )}
+          {liveCount > 0 && <span className="subagent-live-badge">{liveCount} active</span>}
+        </div>
+        <button
+          type="button"
+          className="structured-chat-subagent-toggle-btn"
+          onClick={() => setCollapsed((v) => !v)}
+          aria-expanded={!collapsed}
+        >
+          {collapsed ? 'Show' : 'Hide'}
+        </button>
+      </div>
+      {!collapsed && (
+        <div className="structured-chat-subagents-list">
+          {visibleChildren.map((sub) => {
+            const heading = headingFor(sub);
+            const isChat = sub.view !== 'terminal';
+            return (
+              <div key={sub.id} className={`structured-chat-subagent-card status-${sub.status}`}>
+                <div className="subagent-card-head">
+                  <div className="subagent-card-title">
+                    <span className="subagent-card-icon" aria-hidden="true">
+                      <AgentBrandMark command={sub.agent} name={heading} />
+                    </span>
+                    <span className={`subagent-status-dot status-${sub.status}`} aria-hidden="true" />
+                    <strong>{heading}</strong>
+                    <span className={`subagent-origin-tag ${sub.origin === 'native' ? 'native' : 'spacron'}`}>
+                      {sub.origin === 'native' ? 'Native' : isChat ? 'Chat' : 'Terminal'}
+                    </span>
+                    <span className="subagent-status-label">{sub.status}</span>
+                    {sub.branch && <code className="subagent-branch-tag">{sub.branch}</code>}
+                  </div>
+                  <div className="subagent-card-actions">
+                    {sub.childSessionId != null && (
+                      <button
+                        type="button"
+                        className="subagent-action-btn open-btn"
+                        title={isChat ? 'Open child structured chat' : 'Open child terminal pane'}
+                        onClick={() => openStructuredSubagent(sub.id)}
+                      >
+                        {isChat ? 'Open chat' : 'Open pane'}
+                      </button>
+                    )}
+                    {(sub.status === 'running' || sub.status === 'starting' || sub.status === 'needs-input') && (
+                      <button
+                        type="button"
+                        className="subagent-action-btn cancel-btn"
+                        title="Cancel sub-agent"
+                        onClick={() => void cancelStructuredSubagent(agent, sessionId, sub.id)}
+                      >
+                        Cancel
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="subagent-card-assignment">{sub.assignment}</div>
+                {sub.output && <pre className="subagent-card-output">{sub.output}</pre>}
+                {sub.exit && <div className="subagent-exit-note">{sub.exit.detail}</div>}
+                {(sub.log?.length ?? 0) > 0 && (
+                  <details className="subagent-card-log">
+                    <summary>{sub.log!.length} event{sub.log!.length === 1 ? '' : 's'}</summary>
+                    <ul>
+                      {sub.log!.slice(-6).map((entry, idx) => (
+                        <li key={`${entry.at}-${idx}`}>
+                          <span>{new Date(entry.at).toLocaleTimeString()}</span> {entry.kind}{entry.text ? `: ${entry.text}` : ''}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+                {sub.status === 'needs-input' && (
+                  <div className="subagent-card-input">
+                    <span className="subagent-question">{sub.question || 'Needs input:'}</span>
+                    <div className="subagent-reply-row">
+                      <input
+                        type="text"
+                        placeholder="Type reply and press Enter..."
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' && event.currentTarget.value.trim()) {
+                            void answerStructuredSubagent(agent, sessionId, sub.id, event.currentTarget.value.trim());
+                            event.currentTarget.value = '';
+                          }
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Back button rendered on a delegated child sub-agent (either inside a pane's
+ * titlebar or as a top bar inside a standalone/side chat view) so one click
+ * jumps straight back to its parent chat or agent. Renders nothing when this
+ * session is not a sub-agent or its parent is no longer open.
+ */
+export function SubagentBackButton({
+  sessionId,
+  variant = 'titlebar',
+}: {
+  sessionId: number;
+  variant?: 'titlebar' | 'bar';
+}) {
+  const [parentRef, setParentRef] = useState(() => getStructuredParent(sessionId));
+  const projectSessions = useStore(allProjectSessions);
+  const allRecords = useStore(structuredSessions);
+
+  useEffect(() => {
+    const refresh = () => setParentRef(getStructuredParent(sessionId));
+    refresh();
+    return subscribeAllStructuredSubagents(refresh);
+  }, [sessionId]);
+
+  if (!parentRef) return null;
+
+  let parentLabel = '';
+  let parentPreset: string | null = null;
+
+  if (parentRef.parentSessionId < 0) {
+    const record = parentRef.parentRecordId
+      ? allRecords[parentRef.parentRecordId]
+      : recordForPane(parentRef.parentSessionId);
+    if (!record) return null;
+    parentPreset = record.preset ?? record.provider;
+    const agentDisplay = getAgentDisplayName(parentPreset) ?? record.provider;
+    parentLabel = record.title?.trim() || agentDisplay || 'Parent chat';
+  } else {
+    const parentSession = projectSessions.find((entry) => entry.id === parentRef.parentSessionId);
+    if (!parentSession) return null;
+    parentPreset = parentSession.agentPreset ?? null;
+    const agentDisplay = parentPreset ? (getAgentDisplayName(parentPreset) ?? parentPreset) : null;
+    if (parentSession.agentName && agentDisplay && parentSession.agentName.toLowerCase() !== agentDisplay.toLowerCase()) {
+      parentLabel = `${parentSession.agentName} · ${agentDisplay}`;
+    } else {
+      parentLabel = parentSession.agentName || agentDisplay || parentSession.title || 'Parent agent';
+    }
+  }
+
+  const button = (
+    <button
+      type="button"
+      className={variant === 'titlebar' ? 'pane-back-parent-btn' : 'subagent-back-parent-btn'}
+      title={`Back to parent: ${parentLabel}`}
+      aria-label={`Back to parent: ${parentLabel}`}
+      onMouseDown={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        event.stopPropagation();
+        openStructuredParent(sessionId);
+      }}
+    >
+      <svg
+        className="subagent-back-arrow"
+        width="12"
+        height="12"
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M10.5 3.5L6 8l4.5 4.5" />
+      </svg>
+      {parentPreset && (
+        <span className="subagent-back-icon" aria-hidden="true">
+          <AgentBrandMark command={parentPreset} name={parentLabel} />
+        </span>
+      )}
+      <span className="subagent-back-label">Back to {parentLabel}</span>
+    </button>
+  );
+
+  if (variant === 'bar') {
+    return (
+      <div className="subagent-parent-bar" role="navigation" aria-label="Parent chat">
+        {button}
+      </div>
+    );
+  }
+  return button;
 }

@@ -685,6 +685,7 @@ pub fn run() {
             commands::mcp::agent_workspace_trust,
             commands::mcp::mcp_write_launch_config,
             commands::mcp::mcp_set_project_root,
+            commands::mcp::mcp_write_worker_report,
             commands::mcp::mcp_call_emulator_tool,
             commands::mcp::mcp_set_agent_presets,
             commands::mcp::mcp_set_assistant_names,

@@ -1464,8 +1464,10 @@ export async function createTerminalSession(
           }
         }
 
-        // Config-file-based agents (Cursor, Codex CLI) — fire-and-forget
-        injectMcpConfigForAgent(agentPreset, resolvedCwd).catch((e) =>
+        // Config-file-based agents (Grok, Pi, Cursor, Codex, OpenCode, Gemini…)
+        // — await before opening the PTY so the CLI never races ahead of its
+        // own MCP config write on first launch or in a fresh worktree.
+        await injectMcpConfigForAgent(agentPreset, resolvedCwd).catch((e) =>
           console.warn('[mcp] config injection failed:', e),
         );
       } catch (e) {
@@ -1915,7 +1917,7 @@ export function setSessionPaneTitle(id: number, paneTitle: string | null) {
   }), isDev);
 }
 
-export function setSessionAgentName(id: number, agentName: string | null) {
+export function setSessionAgentName(id: number, agentName: string | null, { register = true } = {}) {
   const isDev = devSessionIds.has(id);
   const projectId = terminalSessionProjects.get(id);
   if (!projectId) return;
@@ -1927,7 +1929,7 @@ export function setSessionAgentName(id: number, agentName: string | null) {
   }), isDev);
 
   // If a real agent name was assigned, register it with the MCP server
-  if (agentName?.trim()) {
+  if (register && agentName?.trim()) {
     const session = getProjectState(projectId, isDev).sessions.find((x) => x.id === id);
     if (session?.agentPreset) {
       registerAgent(id, agentName, session.agentPreset, getSessionLabel(session, [session]), session.worktree?.branch).catch((e) =>

@@ -81,6 +81,9 @@ import { firstRunAgentPane, finishFirstRunGuide } from '$lib/stores/firstRunGuid
 import { enqueue, moveQueued, removeQueued, shiftQueue, updateQueued, useQueue } from '$lib/services/terminal-chat-queue';
 import ImageViewer, { type ViewerImage } from '$lib/components/shared/ImageViewer';
 import { ChatVisual, splitReply, visualReplyText } from './ChatVisual';
+import { AskCard } from './AskCard';
+import { answerLabels, type AskAnswer } from '$lib/services/structured-chat/ask';
+import { formatTextAskReply, stripTextAskBlock, trailingAssistantTextAsk } from '$lib/services/structured-chat/text-questions';
 import { structuredVisualsSpot } from '$lib/services/structured-chat/visuals';
 import {
   Markdown,
@@ -438,7 +441,24 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
   const lastResponse = [...rawItems].reverse().find((item) => item.kind === 'assistant' || item.kind === 'user');
   const [dismissedSuggestion, setDismissedSuggestion] = useState<string | null>(null);
   const followUp = state?.status === 'ready' && suggestionsEnabled && !attachments.length && lastResponse?.kind === 'assistant' && dismissedSuggestion !== lastResponse.id ? turnFollowUp(rawItems) : '';
-  const blocks = useMemo(() => toBlocks(items), [items]);
+  const asking = state?.approvals.find((approval) => approval.questions?.length);
+  const [dismissedTextAskKeys, setDismissedTextAskKeys] = useState<string[]>([]);
+  const textAsk = useMemo(() => {
+    if (state?.status !== 'ready' || pendingSend || asking || (state?.approvals.length ?? 0) > 0) return null;
+    const detected = trailingAssistantTextAsk(items);
+    if (!detected || dismissedTextAskKeys.includes(detected.key)) return null;
+    return detected;
+  }, [state?.status, state?.approvals.length, pendingSend, asking, items, dismissedTextAskKeys]);
+
+  const blocks = useMemo(() => {
+    if (!textAsk) return toBlocks(items);
+    const visibleItems = items.flatMap((item) => {
+      if (item.kind !== 'assistant' || item.id !== textAsk.id) return [item];
+      const text = stripTextAskBlock(item.text);
+      return text ? [{ ...item, text }] : [];
+    });
+    return toBlocks(visibleItems);
+  }, [items, textAsk]);
   // Tool rows are normalized once, so the diff and pull-request surfaces work
   // for providers that only send their arguments as text.
   const diffBlocks = useMemo(
@@ -959,6 +979,25 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
     }
   }
 
+  function dismissTextAsk(key: string) {
+    setDismissedTextAskKeys((prev) => (prev.includes(key) ? prev : [...prev, key]));
+  }
+
+  function submitAsking(approval: NonNullable<typeof asking>, answers: AskAnswer[]) {
+    if (!agent) return;
+    const summary = (approval.questions ?? []).map((q, i) => answerLabels(q, answers[i]).join(', ')).join(' · ');
+    addRow('receipt', `Answered: ${summary}`);
+    void answerStructuredChatApproval(agent, sessionId, approval.requestId, 'accept', undefined, answers);
+    requestAnimationFrame(() => textareaRef.current?.focus());
+  }
+
+  function submitTextAsk(detected: NonNullable<typeof textAsk>, answers: AskAnswer[]) {
+    dismissTextAsk(detected.key);
+    const reply = formatTextAskReply(detected.questions, answers);
+    if (reply) void deliver(reply);
+    requestAnimationFrame(() => textareaRef.current?.focus());
+  }
+
   function answerApproval(
     requestId: string | number,
     title: string,
@@ -1211,7 +1250,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
               row.kind === 'output' ? <CommandOutput key={row.id} text={row.text} />
                 : <div key={row.id} className={row.kind === 'error' ? 'terminal-chat-error' : 'tcr-command-notice'}>{row.text}</div>
             ))}
-            {state?.approvals.map((approval) => (
+            {state?.approvals.filter((approval) => !approval.questions?.length).map((approval) => (
               <div key={String(approval.requestId)} className="tcr-command-notice structured-chat-approval" role="group" aria-label={approval.title}>
                 <span>
                   <strong>{approval.title}</strong>
@@ -1433,6 +1472,27 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
                     await sendStructuredChat(agent, sessionId, message.text, (message.images ?? []).map((img) => img.path));
                   }
                 }
+              }}
+            />
+          )}
+          {asking?.questions && (
+            <AskCard
+              key={String(asking.requestId)}
+              questions={asking.questions}
+              keysRef={viewRef}
+              onSubmit={(answers) => submitAsking(asking, answers)}
+              onSkip={() => answerApproval(asking.requestId, asking.title, 'decline')}
+            />
+          )}
+          {!asking?.questions && textAsk && (
+            <AskCard
+              key={`text-ask-${textAsk.key}`}
+              questions={textAsk.questions}
+              keysRef={viewRef}
+              onSubmit={(answers) => submitTextAsk(textAsk, answers)}
+              onSkip={() => {
+                dismissTextAsk(textAsk.key);
+                requestAnimationFrame(() => textareaRef.current?.focus());
               }}
             />
           )}

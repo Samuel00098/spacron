@@ -8,6 +8,8 @@ import { useEffect, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { structuredChatUnread, useStructuredChatPane, useStructuredChatUnread } from '$lib/services/structured-chat/panes';
 import { getStructuredSubagents, openStructuredSubagent, subscribeStructuredSubagents } from '$lib/services/structured-chat/registry';
+import { getAgentDisplayName } from '$lib/stores/terminal';
+import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
 import type { StructuredSubagentSession } from '$lib/services/structured-chat/provider';
 
 const LIVE = new Set<StructuredSubagentSession['status']>(['starting', 'running', 'needs-input']);
@@ -57,19 +59,25 @@ export function SessionChatChildren({ sessionId }: { sessionId: number }) {
   const ended = children.filter((child) => !LIVE.has(child.status)).slice(-MAX_ENDED);
   return (
     <div className="project-process-children" role="group" aria-label="Child agents">
-      {[...live, ...ended].map((child) => (
-        <button
-          key={child.id}
-          type="button"
-          className={`project-process-child status-${child.status}`}
-          onClick={() => openStructuredSubagent(child.id)}
-          title={`${child.agent}: ${child.assignment} (${child.status})`}
-        >
-          <span className="project-process-child-dot" aria-hidden="true" />
-          <span className="project-process-child-name">{child.agent}</span>
-          <span className="project-process-child-detail">{child.status === 'needs-input' ? 'needs input' : child.assignment}</span>
-        </button>
-      ))}
+      {[...live, ...ended].map((child) => {
+        const label = getAgentDisplayName(child.agent) ?? child.agent;
+        return (
+          <button
+            key={child.id}
+            type="button"
+            className={`project-process-child status-${child.status}`}
+            onClick={() => openStructuredSubagent(child.id)}
+            title={`${label}: ${child.assignment} (${child.status})`}
+          >
+            <span className="project-process-child-dot" aria-hidden="true" />
+            <span className="project-process-child-icon" aria-hidden="true">
+              <AgentBrandMark command={child.agent} name={label} />
+            </span>
+            <span className="project-process-child-name">{label}</span>
+            <span className="project-process-child-detail">{child.status === 'needs-input' ? 'needs input' : child.assignment}</span>
+          </button>
+        );
+      })}
     </div>
   );
 }

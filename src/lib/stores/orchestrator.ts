@@ -3622,7 +3622,7 @@ function adoptLiveAgentSession(projectId: string, session: LiveTerminalSession, 
       .filter((s) => s.id !== session.id && s.isRunning && s.agentName?.trim())
       .map((s) => (s.agentName as string).trim()),
   ];
-  const name = session.agentName?.trim() || pickAssistantName(taken);
+  const name = session.agentName?.trim() || getAgentDisplayName(session.agentPreset) || session.agentPreset || 'Agent';
   const adopted: OrchestratorTask = {
     ...transitionTask(createTaskRecord(projectId, '', agentPreset, name, toAgentRole(session.role)), 'in-progress'),
     title: session.taskSummary || session.paneTitle || session.title || 'Idle terminal agent',
@@ -8383,8 +8383,8 @@ async function executeRoutedOrchestratorPlan(args: {
     // real name, before we apply an auto-name below — an auto-name must
     // not make a one-shot task persistent.
     const persistent = chatMode || !!explicitName || !action.prompt;
-    // Every spawned agent gets a friendly human name so it's easy to address.
-    const name = explicitName ?? pickAssistantName(usedNames);
+    // Use the provider label until the user supplies a task name.
+    const name = explicitName ?? getAgentDisplayName(action.agent) ?? action.agent;
 
     // File ownership: a builder that declared the files it will own is held back
     // if any overlap a claim that is still live (another builder's in-flight

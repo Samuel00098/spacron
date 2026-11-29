@@ -46,6 +46,7 @@ export const MCP_CONFIGURABLE_EXECUTABLES: ReadonlySet<string> = new Set([
   'codex',
   'gemini',
   'opencode',
+  'kilo',
   'droid',
   'cursor',
   'cursor-agent',
@@ -58,6 +59,8 @@ export const MCP_CONFIGURABLE_EXECUTABLES: ReadonlySet<string> = new Set([
   'amp',
   'devin',
   'agy',
+  'grok',
+  'pi',
   // These two read the project `.mcp.json` written for Claude Code.
   'copilot',
   'qodercli',

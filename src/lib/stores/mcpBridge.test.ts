@@ -1377,3 +1377,82 @@ describe('Codex on a box gets its servers on the command line', () => {
     expect(codexServerFlags([], null)).toBe('');
   });
 });
+
+describe('Grok, Pi, Kilo, and structured chat MCP helpers', () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+  });
+
+  it('writes Grok global TOML with enabled=true, user headers, and prunes stale spacron sub-tables', async () => {
+    const { injectMcpConfigForAgent } = await mockModule(
+      {
+        grok:
+          'model = "grok-4"\n\n[mcp_servers.custom]\nurl = "https://mine"\nenabled = true\n\n' +
+          '[mcp_servers.spacron-old]\nurl = "https://old"\nenabled = true\n\n' +
+          '[mcp_servers.spacron-old.headers]\n"Authorization" = "Bearer old"\n',
+      },
+      {
+        servers: [
+          { id: '1', name: 'Linear', transport: 'http', url: 'https://mcp.linear.app/mcp', headers: { Authorization: 'Bearer tok' }, enabled: true },
+        ],
+      },
+    );
+    await injectMcpConfigForAgent('grok', 'C:/work/repo');
+
+    const toml = writtenGlobal('grok')!;
+    expect(toml).toContain(`[mcp_servers.spacron-mcp]\nurl = "${HTTP_URL}"\nenabled = true`);
+    expect(toml).toContain('[mcp_servers.spacron-linear]\nurl = "https://mcp.linear.app/mcp"\nenabled = true');
+    expect(toml).toContain('[mcp_servers.spacron-linear.headers]\n"Authorization" = "Bearer tok"');
+    expect(toml).toContain('[mcp_servers.custom]');
+    expect(toml).toContain('model = "grok-4"');
+    expect(toml).not.toContain('spacron-old');
+  });
+
+  it('writes Pi global mcp.json and Kilo opencode.json', async () => {
+    const { injectMcpConfigForAgent } = await mockModule({}, { browserTools: true });
+    await injectMcpConfigForAgent('pi', 'C:/work/repo');
+    await injectMcpConfigForAgent('kilo', 'C:/work/repo');
+
+    const piConfig = JSON.parse(writtenGlobal('pi')!);
+    expect(piConfig.mcpServers['spacron-mcp']).toEqual({ url: HTTP_URL });
+    expect(piConfig.mcpServers['spacron-playwright']).toEqual({
+      command: 'npx',
+      args: ['-y', '@playwright/mcp@0.0.82', '--isolated'],
+    });
+
+    const kiloConfig = JSON.parse(written('C:/work/repo/opencode.json')!);
+    expect(kiloConfig.mcp['spacron-mcp']).toEqual({ type: 'remote', url: HTTP_URL, enabled: true });
+  });
+
+  it('builds structuredAcpMcpServers respecting agentCapabilities.mcpCapabilities', async () => {
+    const { structuredAcpMcpServers } = await mockModule(
+      {},
+      {
+        browserTools: true,
+        servers: [
+          { id: '1', name: 'Linear', transport: 'http', url: 'https://mcp.linear.app/mcp', headers: { Authorization: 'Bearer x' }, enabled: true },
+          { id: '2', name: 'Local', transport: 'stdio', command: 'npx', args: ['-y', 'my-mcp'], env: { FOO: 'bar' }, enabled: true },
+        ],
+      },
+    );
+
+    const withHttp = await structuredAcpMcpServers('C:/work/repo', { mcpCapabilities: { http: true, sse: false } });
+    expect(withHttp).toEqual([
+      { type: 'http', name: 'spacron-mcp', url: HTTP_URL, headers: [] },
+      { name: 'spacron-playwright', command: 'npx', args: ['-y', '@playwright/mcp@0.0.82', '--isolated'], env: [] },
+      { type: 'http', name: 'spacron-linear', url: 'https://mcp.linear.app/mcp', headers: [{ name: 'Authorization', value: 'Bearer x' }] },
+      { name: 'spacron-local', command: 'npx', args: ['-y', 'my-mcp'], env: [{ name: 'FOO', value: 'bar' }] },
+    ]);
+
+    const stdioOnly = await structuredAcpMcpServers('C:/work/repo', { mcpCapabilities: { http: false, sse: false } });
+    expect(stdioOnly.map((s) => s.name)).toEqual(['spacron-playwright', 'spacron-local']);
+  });
+
+  it('claudeMcpConfigPath writes spacron-mcp even without a projectRoot (standalone chat)', async () => {
+    const { claudeMcpConfigPath } = await mockModule();
+    const path = await claudeMcpConfigPath(undefined, -1);
+    expect(path).toBe(LAUNCH_CONFIG_PATH);
+    const call = invokeMock.mock.calls.find(([cmd]) => cmd === 'mcp_write_launch_config');
+    expect(JSON.parse(call![1].content).mcpServers['spacron-mcp']).toEqual({ type: 'sse', url: URL });
+  });
+});

@@ -8,12 +8,15 @@ describe('agentCanReport', () => {
     expect(agentCanReport('npx opencode')).toBe(true);
     expect(agentCanReport('/usr/local/bin/claude --resume')).toBe(true);
     expect(agentCanReport('claude.cmd')).toBe(true);
+    expect(agentCanReport('grok')).toBe(true);
+    expect(agentCanReport('pi')).toBe(true);
+    expect(agentCanReport('kilo')).toBe(true);
   });
 
   it('is false for the CLIs that launch with no Spacron tools', () => {
     // These are briefed to call `report_status` but no MCP config is ever
     // written for them, so the tool does not exist in their session.
-    for (const cli of ['aider', 'goose', 'crush', 'grok', 'cline', 'kimi']) {
+    for (const cli of ['aider', 'goose', 'crush', 'cline', 'kimi']) {
       expect(agentCanReport(cli)).toBe(false);
     }
     expect(agentCanReport('')).toBe(false);

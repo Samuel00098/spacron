@@ -51,7 +51,7 @@ describe('structured provider capabilities and operations', () => {
       compact: 'journal-only',
       steering: 'queue',
       contextUsage: false,
-      mcp: false,
+      mcp: true,
       subagents: { supported: false },
       nativeCommands: false,
       supportedAccessModes: ['ask'],
@@ -86,6 +86,7 @@ describe('structured provider capabilities and operations', () => {
       fork: false,
       compact: 'journal-only',
       steering: 'queue',
+      mcp: true,
       supportedAccessModes: ['ask'],
     });
   });

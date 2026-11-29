@@ -18,6 +18,7 @@ export default function SideChatPane({ paneId }: { paneId: number }) {
         cwd={record?.cwd ?? null}
         isRunning={session ? Boolean(session.isRunning) : true}
         structuredAgent={agent}
+        showParentBackBar
       />
     </div>
   );

@@ -19,6 +19,7 @@ describe('agent launch lines', () => {
     expect(claudeArgs({ effort: 'ultra' })).not.toContain('--effort');
     expect(claudeArgs({})).not.toContain('--permission-mode');
     expect(claudeArgs({ access: 'full-access' })).toEqual(expect.arrayContaining(['--permission-mode', 'bypassPermissions', '--allow-dangerously-skip-permissions']));
+    expect(claudeArgs({ mcpConfigPath: '/tmp/spacron-mcp.json' })).toEqual(expect.arrayContaining(['--mcp-config', '/tmp/spacron-mcp.json']));
   });
 });
 

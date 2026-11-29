@@ -92,6 +92,8 @@ vi.mock('./panes', async () => {
     markStructuredChatUnread: vi.fn(),
   };
 });
+vi.mock('$lib/services/terminal-chat-commands', () => ({ forgetChatCommands: vi.fn() }));
+vi.mock('$lib/services/terminal-chat-queue', () => ({ clearQueue: vi.fn() }));
 vi.mock('./registry', () => ({
   structuredChatProvider: (agent: string) => (agent === 'codex' ? fake.provider : agent === 'claude' ? fake.claudeProvider : null),
 }));
@@ -344,6 +346,10 @@ describe('structured session store', () => {
     await tick();
     expect(get(structuredSessions)[first].nativeSessionId).toBe('thread-9');
     expect(structuredSessionHistory(first).items).toEqual([]);
+    const { forgetChatCommands } = await import('$lib/services/terminal-chat-commands');
+    const { clearQueue } = await import('$lib/services/terminal-chat-queue');
+    expect(forgetChatCommands).toHaveBeenCalledWith(5);
+    expect(clearQueue).toHaveBeenCalledWith(5);
     expect(get(structuredSessions)[first].subagents).toEqual([]);
     expect(subagentSpawnReceipts(get(structuredSessions)[first])).toEqual([]);
     expect(restoreMcpSubagents).toHaveBeenLastCalledWith(5, first, []);
@@ -576,6 +582,9 @@ describe('structured session store', () => {
     fake.set(15, ready({ items: [asked, { id: 'later', kind: 'assistant', text: 'Blue it is.' }] }));
     await tick();
     expect(approvalReceipts(record.id)).toEqual([expect.objectContaining({ afterItemId: 'q' })]);
+    expect(await clearStructuredConversation(15)).toBe(true);
+    await tick();
+    expect(approvalReceipts(record.id)).toEqual([]);
   });
 
   it('archives a chat out of the tabs and restore, and keeps it for /unarchive', async () => {

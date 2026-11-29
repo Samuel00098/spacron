@@ -16,6 +16,7 @@ vi.mock('$lib/stores/workspace', () => ({}));
 
 vi.mock('$lib/stores/terminal', () => {
   return {
+    getAgentDisplayName: vi.fn((agent: string) => agent),
     getActiveTerminalProjectId: vi.fn(() => 'test-project'),
     killSession: vi.fn(async () => {}),
     sessions: {
@@ -62,6 +63,16 @@ vi.mock('$lib/stores/layoutControl', () => {
   };
 });
 
+const chatNavMock = vi.hoisted(() => ({
+  showStandaloneStructuredChat: vi.fn(),
+}));
+
+vi.mock('$lib/stores/chatNavigation', () => {
+  return {
+    showStandaloneStructuredChat: (...args: unknown[]) => chatNavMock.showStandaloneStructuredChat(...args),
+  };
+});
+
 // Reached lazily by the engine: the parent's record, and the place its children
 // are persisted.
 vi.mock('./session-store', () => {
@@ -73,16 +84,23 @@ vi.mock('./session-store', () => {
 
 import {
   answerMcpSubagent,
+  attachMcpSubagent,
   cancelMcpSubagent,
+  cleanSubagentAssignment,
   clearMcpSubagents,
+  getParentForChildSession,
   handleSubagentReport,
+  isTrackedChildOfAny,
+  linkChildToParentSession,
   listMcpSubagents,
+  openMcpParentSession,
   openMcpSubagentPane,
   restoreMcpSubagents,
   spawnMcpSubagent,
+  subscribeAllMcpSubagents,
   subscribeMcpSubagents,
 } from './mcp-subagents';
-import { getStructuredSubagents, openStructuredSubagent, spawnStructuredSubagent } from './registry';
+import { getStructuredParent, getStructuredSubagents, openStructuredParent, openStructuredSubagent, spawnStructuredSubagent } from './registry';
 
 /** Wait for the fire-and-forget persistence write (a lazy import + microtask). */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -279,6 +297,18 @@ describe('Spacron MCP subagents engine', () => {
     }
   });
 
+  it('keeps multiple children independent in the same parent chat', async () => {
+    const first = await attachMcpSubagent(51, {
+      childSessionId: 201, preset: 'codex', assignment: 'Review code', view: 'terminal',
+    });
+    const second = await attachMcpSubagent(51, {
+      childSessionId: 202, preset: 'antigravity', assignment: 'Review design', view: 'terminal',
+    });
+    expect(listMcpSubagents(51).map((child) => child.id)).toEqual([first.id, second.id]);
+    await cancelMcpSubagent(first.id);
+    expect(listMcpSubagents(51).map((child) => child.status)).toEqual(['cancelled', 'running']);
+  });
+
   it('updates subagent status on completion report', async () => {
     const parentSessionId = 52;
     const sub = await spawnMcpSubagent(parentSessionId, 'Lint files', { preset: 'claude' });
@@ -344,5 +374,100 @@ describe('Spacron MCP subagents engine', () => {
     expect(list.some((s) => s.id === sub?.id)).toBe(true);
     // Claude has no native subagent spawn here, so the child is Spacron-managed.
     expect(list.find((s) => s.id === sub?.id)?.origin).toBe('spacron');
+  });
+
+  it('attaches structured-chat delegated children with clean task text and tracks sidebar nesting', async () => {
+    let globalFires = 0;
+    const unsubGlobal = subscribeAllMcpSubagents(() => { globalFires += 1; });
+    const rawDelegated = 'Research competitors for Why I Saved This\n\nCommit your work on your branch as you go.\nWhen you are FINISHED, write your summary to C:/repo/.spacron/reports/Nova.md';
+    expect(cleanSubagentAssignment(rawDelegated)).toBe('Research competitors for Why I Saved This');
+
+    const child = await attachMcpSubagent(60, {
+      childSessionId: 120,
+      preset: 'grok',
+      name: 'Nova',
+      assignment: rawDelegated,
+      branch: 'worktree/grok-research',
+      cwd: '/mock/worktree',
+      view: 'chat',
+      structuredAgent: 'grok',
+    });
+
+    expect(child).toMatchObject({
+      parentSessionId: 60,
+      childSessionId: 120,
+      agent: 'grok',
+      name: 'Nova',
+      view: 'chat',
+      assignment: 'Research competitors for Why I Saved This',
+      branch: 'worktree/grok-research',
+      status: 'running',
+    });
+    expect(globalFires).toBeGreaterThan(0);
+    expect(isTrackedChildOfAny(120, new Set([60, 120]))).toBe(true);
+    expect(isTrackedChildOfAny(120, new Set([999]))).toBe(false);
+    unsubGlobal();
+  });
+
+  it('resolves and navigates back to a project parent agent from a child sub-agent', async () => {
+    const { requestRoomControl } = await import('$lib/stores/layoutControl');
+    vi.mocked(requestRoomControl).mockClear();
+
+    await attachMcpSubagent(61, {
+      childSessionId: 121,
+      preset: 'grok',
+      name: 'Nova',
+      assignment: 'Audit pricing',
+      view: 'chat',
+      structuredAgent: 'grok',
+    });
+
+    expect(getParentForChildSession(121)).toMatchObject({
+      parentSessionId: 61,
+      parentRecordId: 'ss_parent',
+    });
+    expect(getStructuredParent(121)?.parentSessionId).toBe(61);
+    expect(getParentForChildSession(9999)).toBeNull();
+
+    expect(openStructuredParent(121)).toBe(true);
+    expect(requestRoomControl).toHaveBeenCalledWith('focus', 'agent:61');
+    expect(openMcpParentSession(9999)).toBe(false);
+  });
+
+  it('resolves and navigates back to a terminal parent linked via linkChildToParentSession', async () => {
+    const { requestRoomControl } = await import('$lib/stores/layoutControl');
+    vi.mocked(requestRoomControl).mockClear();
+
+    let notified = 0;
+    const unsub = subscribeAllMcpSubagents(() => { notified += 1; });
+    linkChildToParentSession(222, 77);
+    unsub();
+
+    expect(notified).toBe(1);
+    expect(getParentForChildSession(222)).toEqual({
+      parentSessionId: 77,
+      parentRecordId: null,
+      subagent: null,
+    });
+    expect(openMcpParentSession(222)).toBe(true);
+    expect(requestRoomControl).toHaveBeenCalledWith('focus', 'agent:77');
+  });
+
+  it('navigates back to a standalone parent chat when parentSessionId is negative', async () => {
+    chatNavMock.showStandaloneStructuredChat.mockClear();
+    parentMock.record = { id: 'ss_standalone_parent', projectId: null as unknown as string, cwd: '/scratch' };
+
+    await attachMcpSubagent(-42, {
+      childSessionId: 125,
+      preset: 'claude',
+      name: 'Atlas',
+      assignment: 'Summarize notes',
+      view: 'chat',
+      structuredAgent: 'claude',
+    });
+
+    expect(openMcpParentSession(125)).toBe(true);
+    await settle();
+    expect(chatNavMock.showStandaloneStructuredChat).toHaveBeenCalledWith('ss_standalone_parent');
   });
 });

@@ -115,7 +115,7 @@ export const piProvider: StructuredChatProvider = {
     compact: 'journal-only',
     steering: 'queue',
     contextUsage: false,
-    mcp: false,
+    mcp: true,
     subagents: { supported: false, spawn: false, inspectTranscript: false },
     nativeCommands: false,
     supportedAccessModes: ['ask'],
@@ -127,6 +127,12 @@ export const piProvider: StructuredChatProvider = {
     let tail: ReturnType<typeof stderrTail> | null = null;
     try {
       const accountEnv = await accountEnvFor('pi', options.accountId);
+      try {
+        const { injectMcpConfigForAgent } = await import('$lib/stores/mcpBridge');
+        await injectMcpConfigForAgent('pi', cwd);
+      } catch {
+        // Best-effort: Pi still starts if MCP config sync is unavailable.
+      }
       const args = ['--mode', 'rpc', ...(options.resumeId ? ['--session', options.resumeId] : [])];
       const session = await openAgentSession('pi', args, cwd, { ...accountEnv, ...await prepareStructuredVisuals(sessionId), ...aboutYouEnv() });
       tail = stderrTail(session);

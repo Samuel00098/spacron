@@ -27,6 +27,11 @@ fn global_agent_config_path(agent: &str) -> Result<PathBuf, String> {
         "droid" => ".factory/mcp.json",
         // Antigravity CLI: the file `agy mcp add` writes.
         "agy" => ".gemini/config/mcp_config.json",
+        // Grok CLI: default user-scoped config (`grok mcp add --scope user`),
+        // trusted in every directory including untrusted worktrees and chats.
+        "grok" => ".grok/config.toml",
+        // Pi CLI: user-scoped config (`pi mcp`), loaded regardless of folder trust.
+        "pi" => ".pi/agent/mcp.json",
         other => return Err(format!("No global MCP config path is known for '{other}'")),
     };
     dirs::home_dir()
@@ -341,6 +346,19 @@ pub async fn mcp_set_project_root(
 ) -> Result<(), String> {
     *handle.get()?.project_root.lock().await = root.filter(|r| !r.trim().is_empty());
     Ok(())
+}
+
+/// Write (or clear) a structured-chat subagent's report file so a waiting
+/// `delegate_task` / `check_task` call receives the child's result even when
+/// the child answered in chat without writing `.spacron/reports/<name>.md`.
+#[tauri::command]
+pub async fn mcp_write_worker_report(
+    handle: State<'_, McpServer>,
+    name: String,
+    kind: String,
+    content: String,
+) -> Result<bool, String> {
+    handle.get()?.write_worker_report(&name, &kind, &content).await
 }
 
 /// Tell the MCP server which agents this install can launch.

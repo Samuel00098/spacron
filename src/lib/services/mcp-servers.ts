@@ -378,6 +378,41 @@ export function codexTable(key: string, server: McpServer): string {
   return `${lines.join('\n')}\n`;
 }
 
+/**
+ * One `[mcp_servers.<key>]` table for Grok's `~/.grok/config.toml`.
+ *
+ * Mirrors `grok_toml` in `src-tauri/src/remote/bot_mcp.rs` (checked against
+ * `grok mcp list` / `grok mcp add`): explicit `enabled = true`, with `env`
+ * and `headers` written as sub-tables (`[mcp_servers.<key>.env]` /
+ * `[mcp_servers.<key>.headers]`).
+ */
+export function grokTable(key: string, server: McpServer): string {
+  const lines = [`[mcp_servers.${key}]`];
+  if (server.transport === 'stdio') {
+    lines.push(`command = ${tomlString(server.command?.trim() ?? '')}`);
+    lines.push(`args = [${argList(server).map(tomlString).join(', ')}]`);
+    lines.push('enabled = true');
+    const env = cleanMap(server.env);
+    if (env) {
+      lines.push('', `[mcp_servers.${key}.env]`);
+      for (const [k, v] of Object.entries(env)) {
+        lines.push(`${tomlString(k)} = ${tomlString(v)}`);
+      }
+    }
+  } else {
+    lines.push(`url = ${tomlString(server.url?.trim() ?? '')}`);
+    lines.push('enabled = true');
+    const headers = cleanMap(server.headers);
+    if (headers) {
+      lines.push('', `[mcp_servers.${key}.headers]`);
+      for (const [k, v] of Object.entries(headers)) {
+        lines.push(`${tomlString(k)} = ${tomlString(v)}`);
+      }
+    }
+  }
+  return `${lines.join('\n')}\n`;
+}
+
 /** True when this server carries auth Codex's config cannot express. */
 export function headersLostOnCodex(server: McpServer): boolean {
   return server.transport !== 'stdio' && !!cleanMap(server.headers);

@@ -272,6 +272,14 @@ pub struct SpawnRequest {
     pub workspace: String,
     /// Absolute path of the chosen existing worktree; empty otherwise.
     pub worktree_path: String,
+    /// Calling session id when proven by a per-launch token, so the frontend
+    /// can attach the child directly to its parent structured chat.
+    #[serde(default)]
+    pub parent_session_id: Option<u32>,
+    /// The caller's original task prompt without Spacron's appended report
+    /// boilerplate, shown on the parent chat's sub-agent card.
+    #[serde(default)]
+    pub task_summary: String,
 }
 
 /// Always-managed wrapper around the server handle.
@@ -386,6 +394,51 @@ impl McpServerHandle {
         // Computer-use grants end with the session that was given them.
         self.desktop.forget_session(session_id);
         let _ = self.notify_tx.send(());
+    }
+
+    /// Write (or clear) a delegated worker's report file from the frontend when
+    /// a structured-chat child finishes, blocks, or resumes without manually
+    /// writing `.spacron/reports/<name>.md`. Never overwrites a report the
+    /// worker itself already wrote.
+    pub async fn write_worker_report(
+        &self,
+        name: &str,
+        kind: &str,
+        content: &str,
+    ) -> Result<bool, String> {
+        let root = match self.project_root.lock().await.clone() {
+            Some(r) => r,
+            None => return Ok(false),
+        };
+        let (done_path, blocked_path) = report_paths(&root, name)?;
+        match kind {
+            "done" => {
+                let _ = std::fs::remove_file(&blocked_path);
+                if done_path.exists() {
+                    return Ok(false);
+                }
+                if let Some(dir) = done_path.parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+                }
+                std::fs::write(&done_path, content).map_err(|e| e.to_string())?;
+                Ok(true)
+            }
+            "blocked" => {
+                if done_path.exists() || blocked_path.exists() {
+                    return Ok(false);
+                }
+                if let Some(dir) = blocked_path.parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+                }
+                std::fs::write(&blocked_path, content).map_err(|e| e.to_string())?;
+                Ok(true)
+            }
+            "clear_blocked" => {
+                let _ = std::fs::remove_file(&blocked_path);
+                Ok(true)
+            }
+            other => Err(format!("Unknown worker report kind '{other}'")),
+        }
     }
 
     /// Mint a per-launch token, not yet bound to any session.
@@ -1275,7 +1328,7 @@ async fn assign_agent_name(state: &ServerState, requested: &str) -> Result<Strin
 /// main checkout edits the same files the user (and other agents) are editing,
 /// while a new worktree keeps it on its own branch. So it is a required
 /// argument, and the description tells the agent to ask.
-const WORKSPACE_PARAM_DESCRIPTION: &str = "Where the new agent works. ASK THE USER before calling — do not choose for them. Offer: 'new_worktree' = a fresh isolated git worktree on its own branch (safest; its changes are reviewed and merged back), 'main' = the project's main checkout, shared with the user and other agents (changes land directly, no branch), 'existing' = an existing worktree the user names (pass it in 'worktree').";
+const WORKSPACE_PARAM_DESCRIPTION: &str = "Where the new agent works. ASK THE USER before calling — do not choose for them. If you have a question tool (such as AskUserQuestion, requestUserInput, or ask_question), prefer calling it so the user gets an interactive question card. Offer: 'new_worktree' = a fresh isolated git worktree on its own branch (safest; its changes are reviewed and merged back), 'main' = the project's main checkout, shared with the user and other agents (changes land directly, no branch), 'existing' = an existing worktree the user names (pass it in 'worktree').";
 const WORKTREE_PARAM_DESCRIPTION: &str = "Required when workspace is 'existing': the worktree's name, branch or path, as the user gave it.";
 
 /// Read and validate `workspace` / `worktree`. Returns (workspace, absolute
@@ -1339,7 +1392,7 @@ fn tool_spawn_agent(presets: &[AgentPreset]) -> serde_json::Value {
     serde_json::json!({
         "name": "spawn_agent",
         "description": format!(
-            "Launch a new AI coding agent with an optional prompt. The new agent appears in its own terminal pane. Before calling, ask the user whether it should work in a new isolated worktree, the main checkout, or an existing worktree, and pass their answer as 'workspace'. Agents available in this workspace: {}.",
+            "Launch a new AI coding agent (such as Grok, Claude, Codex, etc.) with an optional prompt. The new agent appears in its own terminal pane. Use this (or delegate_task) whenever the user asks to launch a specific agent/model or use Spacron's agent tool — even for research — because your own built-in sub-agent tool cannot switch providers. Before calling, use your structured user-question tool when available so the workspace choices appear in a card. Ask the user whether it should work in a new isolated worktree, the main checkout, or an existing worktree, and pass their answer as 'workspace'. Agents available in this workspace: {}.",
             describe_presets(presets).unwrap_or_else(|| "not reported yet — pass any preset command the user has configured".to_string())
         ),
         "inputSchema": {
@@ -1530,7 +1583,7 @@ fn delegate_result(
 fn tool_delegate_task(presets: &[AgentPreset]) -> serde_json::Value {
     serde_json::json!({
         "name": "delegate_task",
-        "description": "Delegate a piece of work to a NEW agent and wait for its result. Prefer this over your own in-process sub-agents whenever the work WRITES CODE: the worker gets its own visible pane and its own git branch, so the user can watch it, steer it, and review its diff — none of which is possible for an in-process sub-agent. (For read-only research your own sub-agents are fine.) Before calling, ask the user whether the worker should use a new isolated worktree, the main checkout, or an existing worktree, and pass their answer as 'workspace'. Returns the worker's report when it finishes, or status 'working' with a handle if it is still going — then call check_task with that handle.",
+        "description": "Delegate a piece of work to a NEW agent (such as Grok, Claude, Codex, etc.) and wait for its result. Use this over your own in-process sub-agents whenever the work WRITES CODE OR whenever the user asks for a specific agent/model (even for read-only research — your built-in sub-agent can only run your own model, whereas delegate_task launches the requested agent in its own visible pane and git branch). Before calling, use your structured user-question tool when available so the workspace choices appear in a card. Ask the user whether the worker should use a new isolated worktree, the main checkout, or an existing worktree, and pass their answer as 'workspace'. Returns the worker's report when it finishes, or status 'working' with a handle if it is still going — then call check_task with that handle.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -2640,6 +2693,8 @@ async fn handle_tool_call(
                 name: name.clone(),
                 workspace: workspace.clone(),
                 worktree_path,
+                parent_session_id: caller.session_id,
+                task_summary: prompt.to_string(),
             };
 
             let _ = state.spawn_tx.send(req.clone());
@@ -2776,6 +2831,8 @@ async fn handle_tool_call(
                 name: name.clone(),
                 workspace,
                 worktree_path,
+                parent_session_id: caller.session_id,
+                task_summary: prompt.to_string(),
             };
             let _ = state.spawn_tx.send(req.clone());
             (state.spawn_fn)(req);

@@ -302,7 +302,7 @@ function capabilitiesForAgent(agent: string): import('./provider').StructuredPro
         compact: 'journal-only',
         steering: 'queue',
         contextUsage: false,
-        mcp: false,
+        mcp: true,
         subagents: { supported: false, spawn: false, inspectTranscript: false },
         nativeCommands: false,
         supportedAccessModes: ['ask'],
@@ -333,7 +333,7 @@ function makeProvider(agent: string): StructuredChatProvider {
   const pendingAsks = new Map<string, { kind: AcpAskKind; questions: AcpAskQuestion[] }>();
   const askKey = (sessionId: number, requestId: string | number) => `${sessionId}:${requestId}`;
   /** Antigravity's question, held until its turn ends: the answer is the next message. */
-  const textAsks = new Map<number, { requestId: string; questions: AcpAskQuestion[] }>();
+  const textAsks = new Map<number, { requestId: string; toolCallId: string | null; questions: AcpAskQuestion[] }>();
   /** `elicitation/create` forms, and questions sent as permission requests. */
   const pendingForms = new Map<string, { form: Elicitation } | { permission: AskQuestion; options: Json[] }>();
   const formApproval = (requestId: string | number, questions: AskQuestion[]): StructuredApproval =>
@@ -371,7 +371,18 @@ function makeProvider(agent: string): StructuredChatProvider {
     let exited = false;
     try {
       const accountEnv = await accountEnvFor(agent, options.accountId);
-      const session = await openAgentSession(launch.command, launch.args, cwd, { ...(launch.env ?? {}), ...accountEnv, ...await prepareStructuredVisuals(sessionId), ...aboutYouEnv() });
+      let mcpEnv: Record<string, string> = {};
+      try {
+        const { injectMcpConfigForAgent, BROWSER_STARTUP_TIMEOUT_MS, BROWSER_TOOL_TIMEOUT_MS } = await import('$lib/stores/mcpBridge');
+        await injectMcpConfigForAgent(launch.command, cwd);
+        mcpEnv = {
+          MCP_TIMEOUT: String(BROWSER_STARTUP_TIMEOUT_MS),
+          MCP_TOOL_TIMEOUT: String(BROWSER_TOOL_TIMEOUT_MS),
+        };
+      } catch {
+        // Best-effort: agent still starts if MCP config sync is unavailable.
+      }
+      const session = await openAgentSession(launch.command, launch.args, cwd, { ...mcpEnv, ...(launch.env ?? {}), ...accountEnv, ...await prepareStructuredVisuals(sessionId), ...aboutYouEnv() });
       stderr = stderrTail(session);
       const tail = stderr;
       sessions.set(sessionId, { session, sessionId: '', cwd });
@@ -396,30 +407,55 @@ function makeProvider(agent: string): StructuredChatProvider {
       if (launch.authMethod && methods.includes(launch.authMethod)) {
         await withTimeout(authenticateAcp(session, launch.authMethod), 30_000, `${launch.label} did not finish signing in`);
       }
-      const open = () => withTimeout(
+      let mcpServers: unknown[] = [];
+      try {
+        const { structuredAcpMcpServers } = await import('$lib/stores/mcpBridge');
+        mcpServers = await structuredAcpMcpServers(cwd, initialized.agentCapabilities);
+      } catch {
+        mcpServers = [];
+      }
+      const open = (servers: unknown[]) => withTimeout(
         options.resumeId
-          ? session.request<Json>('session/load', { sessionId: options.resumeId, cwd, mcpServers: [] })
-          : createAcpNativeSession(session, cwd, null, []),
+          ? session.request<Json>('session/load', { sessionId: options.resumeId, cwd, mcpServers: servers })
+          : createAcpNativeSession(session, cwd, null, servers),
         90_000,
         `${launch.label} did not open a session`,
       );
       let created: unknown;
       let resumeId = options.resumeId ?? null;
       try {
-        created = await open();
+        created = await open(mcpServers);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         if (exited) throw error;
+        const needsAuth = /auth|sign.?in|log.?in|credential/i.test(message);
         if (resumeId) {
-          // An explicit resume must keep the native conversation and its owner.
-          throw new Error(`Could not resume ${launch.label} session ${resumeId}: ${message}`);
+          if (!needsAuth && mcpServers.length > 0 && /invalid params|mcp/i.test(message)) {
+            created = await open([]);
+          } else {
+            // An explicit resume must keep the native conversation and its owner.
+            throw new Error(`Could not resume ${launch.label} session ${resumeId}: ${message}`);
+          }
+        } else if (!needsAuth && mcpServers.length > 0) {
+          // Some ACP agents reject certain MCP server transports in session/new
+          // even when they load the same servers from their config file on disk.
+          try {
+            created = await open([]);
+          } catch {
+            throw error;
+          }
         } else {
           // An agent that wants sign-in first says so on session/new; sign in
           // with the method it offers that reuses its saved login, then retry.
           const fallback = launch.authMethod ?? methods[0];
-          if (!fallback || !/auth|sign.?in|log.?in|credential/i.test(message)) throw error;
+          if (!fallback || !needsAuth) throw error;
           await withTimeout(authenticateAcp(session, fallback), 30_000, `${launch.label} did not finish signing in`);
-          created = await open();
+          try {
+            created = await open(mcpServers);
+          } catch (retryError) {
+            if (exited || mcpServers.length === 0) throw retryError;
+            created = await open([]);
+          }
         }
       }
       const createdRecord = created as Json;
@@ -579,8 +615,18 @@ function makeProvider(agent: string): StructuredChatProvider {
     if (late && late.requestId === requestId) {
       textAsks.delete(sessionId);
       stores.update(sessionId, (state) => ({ approvals: state.approvals.filter((approval) => approval.requestId !== requestId) }));
-      // Not awaited: it settles only when the whole next turn does.
-      if (decision !== 'decline' && allAnswered(acpAskCard('antigravity', late.questions), answers)) void send(sessionId, askReplyText(late.questions, answers));
+      // Not awaited: it settles only when the whole next turn does. Send
+      // straight through `runPrompt` without inserting a redundant user bubble
+      // repeating the question text (the answered receipt shows the choice,
+      // matching Codex's question-card flow).
+      if (decision !== 'decline' && runtime && allAnswered(acpAskCard('antigravity', late.questions), answers)) {
+        const reply = askReplyText(late.questions, answers);
+        if (reply) {
+          activeAssistantIds.delete(sessionId);
+          activeReasoningIds.delete(sessionId);
+          void runPrompt(sessionId, runtime, reply, []);
+        }
+      }
       return;
     }
     const form = pendingForms.get(askKey(sessionId, requestId));
@@ -680,9 +726,16 @@ function makeProvider(agent: string): StructuredChatProvider {
     const update = rec(params.update) ?? params;
     applyConfigOptions(sessionId, update);
     // Only during a turn, so replayed history never raises an old question.
-    if (agent === 'antigravity' && stores.get(sessionId)?.status === 'working') {
+    const workingTurn = stores.get(sessionId)?.status === 'working';
+    if (agent === 'antigravity' && workingTurn) {
       const questions = parseAntigravityAsk(update);
-      if (questions) textAsks.set(sessionId, { requestId: `ask-${str(update.toolCallId) ?? ++segmentSequence}`, questions });
+      if (questions) {
+        const toolCallId = str(update.toolCallId);
+        textAsks.set(sessionId, { requestId: `ask-${toolCallId ?? ++segmentSequence}`, toolCallId, questions });
+        // Hide the raw `ask_question` tool row — the AskCard itself represents
+        // the question, matching Codex's `requestUserInput`.
+        return;
+      }
     }
     // The agent's own slash commands, for the chat's `/` menu.
     const published = acpCommandsFrom(notification);
@@ -691,6 +744,22 @@ function makeProvider(agent: string): StructuredChatProvider {
     const kind = String(update.sessionUpdate ?? update.type ?? '').toLowerCase().replace(/[-\s]/g, '_');
     const isAssistantChunk = kind === 'agent_message_chunk' || kind === 'assistant_message_chunk' || kind === 'text_delta' || kind === 'message_chunk';
     const isReasoningChunk = kind === 'agent_thought_chunk' || kind === 'assistant_thought_chunk' || kind === 'thought_chunk' || kind === 'reasoning_chunk';
+    // After Antigravity calls `ask_question`, its ACP server also echoes the
+    // same questions as plain assistant text and a tool_call_update. Suppress
+    // both so the user sees the questions ONLY in the AskCard (like Codex).
+    if (agent === 'antigravity' && workingTurn) {
+      const activeAsk = textAsks.get(sessionId);
+      if (activeAsk) {
+        const updateToolId = str(update.toolCallId);
+        if (
+          isAssistantChunk
+          || update.name === 'ask_question'
+          || (activeAsk.toolCallId && updateToolId === activeAsk.toolCallId)
+        ) {
+          return;
+        }
+      }
+    }
     // A reply after tools is a new message, even when the provider reuses its
     // transport id. Appending it to earlier commentary moves the answer above
     // the tools and makes the activity appear to arrive after the final reply.

@@ -1,3 +1,4 @@
+import { preferredStructuredModel, rememberStructuredModel } from './model-preference';
 import type { StructuredAccess, StructuredChatState } from './codex-session';
 import { codexProvider } from './codex-session';
 import { claudeProvider } from './claude-session';
@@ -11,17 +12,25 @@ import type {
 import {
   answerMcpSubagent,
   cancelMcpSubagent,
+  getParentForChildSession,
   listMcpSubagents,
+  openMcpParentSession,
   openMcpSubagentPane,
   spawnMcpSubagent,
+  subscribeAllMcpSubagents,
   subscribeMcpSubagents,
+  type ParentSessionRef,
 } from './mcp-subagents';
 
 // Built on first use, not at import: this module is inside an import cycle with
 // the terminal store, so the provider modules may not have finished loading yet.
 let providerMap: Map<string, StructuredChatProvider> | null = null;
 function providers(): Map<string, StructuredChatProvider> {
-  return providerMap ??= buildProviders();
+  if (!providerMap) {
+    providerMap = buildProviders();
+    for (const provider of providerMap.values()) applyModelPreference(provider);
+  }
+  return providerMap;
 }
 const buildProviders = () => new Map<string, StructuredChatProvider>([
   [codexProvider.agent, codexProvider],
@@ -38,7 +47,20 @@ export function providerCapabilities(agent: string | null | undefined): Structur
   return structuredChatProvider(agent)?.capabilities ?? null;
 }
 
+function applyModelPreference(provider: StructuredChatProvider): void {
+  const start = provider.start.bind(provider);
+  const setModel = provider.setModel.bind(provider);
+  provider.start = (sessionId, cwd, options) => start(sessionId, cwd, {
+    ...options, model: options?.model ?? preferredStructuredModel(provider.agent),
+  });
+  provider.setModel = (sessionId, model) => {
+    setModel(sessionId, model);
+    rememberStructuredModel(provider.agent, model);
+  };
+}
+
 export function registerStructuredChatProvider(provider: StructuredChatProvider): void {
+  applyModelPreference(provider);
   providers().set(provider.agent, provider);
 }
 
@@ -91,8 +113,15 @@ export function setStructuredChatAccess(agent: string, sessionId: number, access
   structuredChatProvider(agent)?.setAccess(sessionId, access);
 }
 
-export async function answerStructuredChatApproval(agent: string, sessionId: number, requestId: string | number, decision: 'accept' | 'acceptForSession' | 'decline', optionId?: string): Promise<void> {
-  await structuredChatProvider(agent)?.answerApproval(sessionId, requestId, decision, optionId);
+export async function answerStructuredChatApproval(
+  agent: string,
+  sessionId: number,
+  requestId: string | number,
+  decision: 'accept' | 'acceptForSession' | 'decline',
+  optionId?: string,
+  answers?: import('./ask').AskAnswer[],
+): Promise<void> {
+  await structuredChatProvider(agent)?.answerApproval(sessionId, requestId, decision, optionId, answers);
 }
 
 export async function closeStructuredChat(agent: string, sessionId: number): Promise<void> {
@@ -193,4 +222,16 @@ export async function cancelStructuredSubagent(agent: string, sessionId: number,
 
 export function openStructuredSubagent(subagentId: string): void {
   openMcpSubagentPane(subagentId);
+}
+
+export function getStructuredParent(childSessionId: number): ParentSessionRef | null {
+  return getParentForChildSession(childSessionId);
+}
+
+export function openStructuredParent(childSessionId: number): boolean {
+  return openMcpParentSession(childSessionId);
+}
+
+export function subscribeAllStructuredSubagents(listener: () => void): () => void {
+  return subscribeAllMcpSubagents(listener);
 }

@@ -15,7 +15,10 @@ vi.mock('$lib/services/acp-transport', () => ({
 }));
 vi.mock('$lib/stores/agentAccounts', () => ({ accountEnvFor: transport.accountEnv }));
 vi.mock('./visuals', () => ({ prepareStructuredVisuals: async () => ({}) }));
-vi.mock('$lib/stores/settings', () => ({ chatAutoAnswerInline: { subscribe: (fn: (v: boolean) => void) => { fn(false); return () => {}; } } }));
+vi.mock('$lib/stores/settings', () => ({
+  chatAutoAnswerInline: { subscribe: (fn: (v: boolean) => void) => { fn(false); return () => {}; } },
+  chatFollowUpSuggestions: { subscribe: (fn: (v: boolean) => void) => { fn(false); return () => {}; } },
+}));
 
 import { createAcpProvider } from './acp-session';
 import type { AcpServerRequest } from '$lib/services/acp-transport';
@@ -138,5 +141,45 @@ describe('history resumes the native conversation under its owner', () => {
     expect(piProvider.get(3)).toMatchObject({ status: 'ready', threadId: 'saved-session' });
     expect(piProvider.conversationId?.(3)).toBe('saved-session');
     await piProvider.close(3);
+  });
+
+  it('Antigravity suppresses duplicate ask_question tool rows and fallback question prose so it matches Codex', async () => {
+    const rpc = session();
+    transport.open.mockResolvedValue(rpc);
+    const provider = createAcpProvider('antigravity');
+    await provider.start(12, '/repo');
+    const notify = rpc.onNotification.mock.calls[0][0];
+
+    // Send a prompt to enter working state, then emit ask_question + its
+    // tool update + Antigravity's fallback assistant text echo before settling.
+    const { promptAcpNativeSession } = await import('$lib/services/acp-transport');
+    vi.mocked(promptAcpNativeSession).mockImplementationOnce(async () => {
+      notify({
+        params: {
+          update: {
+            sessionUpdate: 'tool_call',
+            toolCallId: 'ask-1',
+            name: 'ask_question',
+            rawInput: {
+              questions: [
+                { question: 'Which workspace?', options: ['New isolated worktree', 'Main checkout'] },
+              ],
+            },
+          },
+        },
+      });
+      notify({ params: { update: { sessionUpdate: 'tool_call_update', toolCallId: 'ask-1', status: 'completed', content: { type: 'text', text: 'asked' } } } });
+      notify({ params: { update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Which workspace?\n1. New isolated worktree\n2. Main checkout' } } } });
+      return { stopReason: 'end_turn' };
+    });
+
+    await provider.send(12, 'Delegate to Grok');
+    const state = provider.get(12)!;
+    // Question appears ONLY in the AskCard (approvals), not duplicated as a tool row or assistant prose.
+    expect(state.approvals).toHaveLength(1);
+    expect(state.approvals[0].questions?.[0].text).toBe('Which workspace?');
+    expect(state.items.filter((i) => i.kind === 'tool')).toHaveLength(0);
+    expect(state.items.filter((i) => i.kind === 'assistant')).toHaveLength(0);
+    await provider.close(12);
   });
 });

@@ -118,37 +118,39 @@ export function AskCard({ questions, keysRef, onSubmit, onSkip, onDictate }: {
       </div>
       {!collapsed && (
         <>
-          <div className="ask-card-options" role={question.multiple ? 'group' : 'radiogroup'} aria-label="Answers">
-            {question.options.map((option, i) => {
-              const selected = answer.optionIds.includes(option.id);
-              return (
-                <button
-                  key={`${index}-${option.id}`}
-                  type="button"
-                  role={question.multiple ? 'checkbox' : 'radio'}
-                  aria-checked={selected}
-                  className={`ask-card-option${selected ? ' selected' : ''}`}
-                  onClick={() => choose(option.id)}
-                >
-                  <kbd>{i + 1}</kbd>
-                  <span className="ask-card-option-text">
-                    <span>{option.label}</span>
-                    {option.description && <small>{option.description}</small>}
-                  </span>
-                  {selected && <Icon name="check" className="ask-card-check" />}
-                </button>
-              );
-            })}
-          </div>
+          {question.options.length > 0 && (
+            <div className="ask-card-options" role={question.multiple ? 'group' : 'radiogroup'} aria-label="Answers">
+              {question.options.map((option, i) => {
+                const selected = answer.optionIds.includes(option.id);
+                return (
+                  <button
+                    key={`${index}-${option.id}`}
+                    type="button"
+                    role={question.multiple ? 'checkbox' : 'radio'}
+                    aria-checked={selected}
+                    className={`ask-card-option${selected ? ' selected' : ''}`}
+                    onClick={() => choose(option.id)}
+                  >
+                    <kbd>{i + 1}</kbd>
+                    <span className="ask-card-option-text">
+                      <span>{option.label}</span>
+                      {option.description && <small>{option.description}</small>}
+                    </span>
+                    {selected && <Icon name="check" className="ask-card-check" />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <div className="ask-card-foot">
             {question.allowOther ? (
               <label className={`ask-card-other${answer.other.trim() ? ' selected' : ''}`}>
-                <kbd>{question.options.length + 1}</kbd>
+                {question.options.length > 0 && <kbd>{question.options.length + 1}</kbd>}
                 <input
                   ref={otherRef}
                   value={answer.other}
-                  placeholder="Other (write your answer)"
-                  aria-label="Other answer"
+                  placeholder={question.otherPlaceholder ?? (question.options.length > 0 ? 'Other (write your answer)' : 'Write your answer')}
+                  aria-label={question.options.length > 0 ? 'Other answer' : question.text}
                   onChange={(e) => patch({ other: e.target.value, ...(question.multiple || !e.target.value ? {} : { optionIds: [] }) })}
                   onKeyDown={(e) => {
                     if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;

@@ -961,6 +961,13 @@ export function approvalReceipts(recordId: string): ApprovalReceipt[] {
   const seen = new Set(journal.foldedItems.map((item) => item.id));
   let newest = journal.foldedItems.at(-1)?.id ?? null;
   for (const event of journal.since(journal.replayableFrom)) {
+    if (event.type === 'session.cleared') {
+      titles.clear();
+      out.length = 0;
+      seen.clear();
+      newest = null;
+      continue;
+    }
     // Only a row's first appearance moves the mark: a late update to an older
     // tool row must not drag the receipt back up the chat.
     const item = event.payload.item as TerminalChatItem | undefined;
@@ -1039,6 +1046,10 @@ export async function clearStructuredConversation(paneId: number): Promise<boole
     subagents: [], subagentSpawnReceipts: [],
   });
   setStructuredChatHistory(paneId, []);
+  const { forgetChatCommands } = await import('$lib/services/terminal-chat-commands');
+  const { clearQueue } = await import('$lib/services/terminal-chat-queue');
+  forgetChatCommands(paneId);
+  clearQueue(paneId);
   await provider.start(paneId, record.cwd, { access: accessFor(record) });
   return provider.get(paneId)?.status !== 'failed';
 }

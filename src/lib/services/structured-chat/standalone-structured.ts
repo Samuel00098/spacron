@@ -65,11 +65,28 @@ export function migrateLegacyStandaloneChats(): number {
   return migrateLegacyStandaloneRecords(threads, state.messagesByThread, pickDefaultStructuredAgent());
 }
 
+/** Ensure MCP configs and root are ready for a standalone chat folder (best-effort). */
+async function syncStandaloneMcpWorkspace(rootPath: string): Promise<void> {
+  try {
+    const [{ ensureMcpConfigs, setMcpProjectRoot }, { getActiveTerminalProjectId }] = await Promise.all([
+      import('$lib/stores/mcpBridge'),
+      import('$lib/stores/terminal'),
+    ]);
+    if (!getActiveTerminalProjectId()) {
+      await setMcpProjectRoot(rootPath);
+    }
+    await ensureMcpConfigs(rootPath);
+  } catch {
+    // Best-effort: never block standalone chat startup if MCP is unavailable.
+  }
+}
+
 /** Lazily open/ensure the scratch workspace directory for a standalone chat (zero CLI spawn). */
 export async function ensureStandaloneWorkspaceCwd(recordId: string, firstMessage?: string): Promise<string> {
   const record = get(structuredSessions)[recordId];
   if (!record) throw new Error('This standalone chat is no longer available.');
   if (record.cwd && record.cwd !== '.' && record.standaloneWorkspaceId) {
+    void syncStandaloneMcpWorkspace(record.cwd);
     return record.cwd;
   }
   const workspaceId = record.standaloneWorkspaceId || record.id;
@@ -80,6 +97,7 @@ export async function ensureStandaloneWorkspaceCwd(recordId: string, firstMessag
     cwd: project.root_path,
     standaloneWorkspaceId: workspaceId,
   });
+  await syncStandaloneMcpWorkspace(project.root_path);
   return project.root_path;
 }
 

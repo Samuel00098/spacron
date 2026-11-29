@@ -38,14 +38,6 @@ function isActive(status: ChildStatus): boolean {
   return status === 'starting' || status === 'running' || status === 'needs-input';
 }
 
-function identity(child: Child) {
-  const provider = getAgentDisplayName(child.agent) ?? child.agent;
-  const name = child.name?.trim();
-  return name && name.toLowerCase() !== provider.toLowerCase()
-    ? { name, provider }
-    : { name: provider, provider: null };
-}
-
 type ChildActions = {
   onOpen: (id: string) => void;
   onCancel: (id: string) => Promise<void>;
@@ -56,7 +48,7 @@ type ChildActions = {
 
 function ChildCard({ child, onOpen, onCancel, onReply, onClose, onRemove }: ChildActions & { child: Child }) {
   const [pending, setPending] = useState<'reply' | 'cancel' | 'close' | 'remove' | null>(null);
-  const { name, provider } = identity(child);
+  const name = getAgentDisplayName(child.agent) ?? child.agent;
   const questionId = useId();
   const openLabel = child.view === 'terminal' ? 'Open terminal' : child.view === 'chat' ? 'Open chat' : 'Open pane';
   const canOpen = child.childSessionId != null;
@@ -94,9 +86,8 @@ function ChildCard({ child, onOpen, onCancel, onReply, onClose, onRemove }: Chil
         </span>
         <div className="sc-child-identity">
           <strong title={name}>{name}</strong>
-          {(provider || child.branch || child.origin === 'native') && (
+          {(child.branch || child.origin === 'native') && (
             <div className="sc-child-meta">
-              {provider && <span>{provider}</span>}
               {child.origin === 'native' && <span>Native</span>}
               {child.branch && <span title={child.branch}>{child.branch}</span>}
             </div>
@@ -242,8 +233,8 @@ export function SubagentCards({ children, ...actions }: ChildActions & { childre
                 value={selected?.id ?? ''}
                 onChange={setFilter}
                 options={[{ value: '', label: 'All subagents' }, ...children.map((child) => {
-                  const { name, provider } = identity(child);
-                  return { value: child.id, label: provider ? `${name} · ${provider}` : name };
+                  const name = getAgentDisplayName(child.agent) ?? child.agent;
+                  return { value: child.id, label: name };
                 })]}
               />
             </div>

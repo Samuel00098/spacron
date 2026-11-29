@@ -89,6 +89,67 @@
   color: var(--error);
 }
 
+/* ── Back-to-parent button on delegated child sub-agent panes ── */
+.terminal-pane .pane-back-parent-btn {
+  flex: 0 1 auto;
+  max-width: 210px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px 0 6px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent, #7c6af7) 30%, transparent);
+  background: color-mix(in srgb, var(--accent, #7c6af7) 12%, transparent);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  box-shadow: none !important;
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.terminal-pane .pane-back-parent-btn:hover {
+  background: color-mix(in srgb, var(--accent, #7c6af7) 22%, transparent);
+  border-color: color-mix(in srgb, var(--accent, #7c6af7) 52%, transparent);
+}
+
+.terminal-pane .pane-back-parent-btn .subagent-back-arrow {
+  flex: none;
+  opacity: 0.85;
+}
+
+.terminal-pane .pane-back-parent-btn .subagent-back-icon {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  line-height: 0;
+}
+
+.terminal-pane .pane-back-parent-btn .subagent-back-icon .agent-brand-mark,
+.terminal-pane .pane-back-parent-btn .subagent-back-icon svg,
+.terminal-pane .pane-back-parent-btn .subagent-back-icon img {
+  width: 13px;
+  height: 13px;
+  max-width: 13px;
+  max-height: 13px;
+  display: block;
+  object-fit: contain;
+}
+
+.terminal-pane .pane-back-parent-btn .subagent-back-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .terminal-pane .pane-maximize-btn {
   display: flex;
   align-items: center;
@@ -149,6 +210,27 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.terminal-pane button.pane-agent-badge {
+  cursor: pointer;
+}
+
+.terminal-pane .pane-agent-rename {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.terminal-pane .pane-agent-rename input {
+  width: 110px;
+  min-width: 0;
+  padding: 2px 5px;
+  border: 1px solid var(--accent);
+  border-radius: 5px;
+  color: var(--text-primary);
+  background: var(--app-surface);
 }
 
 .terminal-pane .pane-title-copy {

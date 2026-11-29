@@ -1854,6 +1854,190 @@ dialog.chat-visual {
   border: 1px solid var(--tc-line);
 }
 
+.structured-chat-dock-subagents {
+  margin: 0 0 8px;
+  max-height: min(36vh, 260px);
+  overflow-y: auto;
+}
+
+.subagent-icon-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.subagent-icon-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--tc-line);
+  background: var(--app-surface);
+  cursor: pointer;
+  transition: border-color var(--dur-fast) ease, background var(--dur-fast) ease;
+}
+
+.subagent-icon-btn:hover,
+.subagent-icon-btn.selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--app-surface));
+}
+
+.subagent-brand-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  overflow: hidden;
+}
+
+.subagent-brand-icon .agent-brand-mark,
+.subagent-brand-icon .agent-brand-mark > svg,
+.subagent-brand-icon .agent-brand-mark > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 14px;
+  max-height: 14px;
+  object-fit: contain;
+}
+
+.subagent-card-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+  overflow: hidden;
+}
+
+.subagent-card-icon .agent-brand-mark,
+.subagent-card-icon .agent-brand-mark > svg,
+.subagent-card-icon .agent-brand-mark > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 15px;
+  max-height: 15px;
+  object-fit: contain;
+}
+
+.subagent-icon-dot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  border: 1.5px solid var(--app-surface);
+  background: var(--text-muted);
+}
+
+.subagent-icon-dot.status-running,
+.subagent-icon-dot.status-starting {
+  background: var(--accent);
+}
+
+.subagent-icon-dot.status-completed {
+  background: #22c55e;
+}
+
+.subagent-icon-dot.status-needs-input {
+  background: #f59e0b;
+}
+
+.subagent-icon-dot.status-failed {
+  background: #ef4444;
+}
+
+.subagent-live-badge {
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+
+.subagent-status-label {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.subagent-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex: none;
+  background: var(--text-muted);
+}
+
+.subagent-status-dot.status-running,
+.subagent-status-dot.status-starting {
+  background: var(--accent);
+}
+
+.subagent-status-dot.status-completed {
+  background: #22c55e;
+}
+
+.subagent-status-dot.status-needs-input {
+  background: #f59e0b;
+}
+
+.subagent-status-dot.status-failed {
+  background: #ef4444;
+}
+
+.subagent-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.subagent-action-btn {
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--tc-line);
+  background: var(--tc-surface-strong);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.subagent-action-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.subagent-card-assignment {
+  font-size: 12px;
+  color: var(--text-primary);
+  line-height: 1.4;
+}
+
+.subagent-card-output {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--tc-surface-strong);
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  max-height: 96px;
+  overflow-y: auto;
+  color: var(--text-secondary);
+}
+
 .structured-chat-subagents-header {
   display: flex;
   align-items: center;
@@ -2361,4 +2545,72 @@ dialog.chat-visual {
 .terminal-chat-model-toggle.on {
   background: var(--accent);
   color: var(--on-accent);
+}
+
+/* ── Back-to-parent bar for sub-agent chats rendered without a pane titlebar ── */
+.terminal-chat-view .subagent-parent-bar {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  padding: 6px 12px 4px;
+  flex-shrink: 0;
+}
+
+.terminal-chat-view .subagent-back-parent-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 9px 0 6px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent, #7c6af7) 30%, transparent);
+  background: color-mix(in srgb, var(--accent, #7c6af7) 12%, transparent);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.terminal-chat-view .subagent-back-parent-btn:hover {
+  background: color-mix(in srgb, var(--accent, #7c6af7) 22%, transparent);
+  border-color: color-mix(in srgb, var(--accent, #7c6af7) 52%, transparent);
+}
+
+.terminal-chat-view .subagent-back-parent-btn .subagent-back-arrow {
+  flex: none;
+  opacity: 0.85;
+}
+
+.terminal-chat-view .subagent-back-parent-btn .subagent-back-icon {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  line-height: 0;
+}
+
+.terminal-chat-view .subagent-back-parent-btn .subagent-back-icon .agent-brand-mark,
+.terminal-chat-view .subagent-back-parent-btn .subagent-back-icon svg,
+.terminal-chat-view .subagent-back-parent-btn .subagent-back-icon img {
+  width: 13px;
+  height: 13px;
+  max-width: 13px;
+  max-height: 13px;
+  display: block;
+  object-fit: contain;
+}
+
+.terminal-chat-view .subagent-back-parent-btn .subagent-back-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

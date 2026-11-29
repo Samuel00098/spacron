@@ -68,7 +68,7 @@ export function deepSeekAgentName(root: string, taken: Iterable<string> = []): s
   const names = loadAgentNames();
   const existing = names.get(root);
   if (existing) return existing;
-  const name = pickAssistantName(taken);
+  const name = 'DeepSeek';
   names.set(root, name);
   try {
     localStorage.setItem(NAMES_STORAGE_KEY, JSON.stringify(Object.fromEntries(names)));

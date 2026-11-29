@@ -84,7 +84,7 @@ function permissionMode(access: StructuredAccess | undefined): string | null {
 }
 
 /** The CLI arguments for a structured Claude session. Exported for tests. */
-export function claudeArgs(options: { effort?: string | null; resumeId?: string | null; access?: StructuredAccess; forkSession?: boolean }): string[] {
+export function claudeArgs(options: { effort?: string | null; resumeId?: string | null; access?: StructuredAccess; forkSession?: boolean; mcpConfigPath?: string | null }): string[] {
   const args = [
     '-p',
     '--input-format', 'stream-json',
@@ -101,6 +101,7 @@ export function claudeArgs(options: { effort?: string | null; resumeId?: string 
   if (options.resumeId) args.push('--resume', options.resumeId);
   // A new session id with the resumed history; the source stays untouched.
   if (options.resumeId && options.forkSession) args.push('--fork-session');
+  if (options.mcpConfigPath) args.push('--mcp-config', options.mcpConfigPath);
   return args;
 }
 
@@ -239,7 +240,19 @@ async function start(sessionId: number, cwd: string, options: { access?: Structu
   let runtime: Runtime | null = null;
   try {
     const accountEnv = await accountEnvFor('claude', options.accountId ?? null);
-    const session = await openAgentSession('claude', claudeArgs({ effort: targetEffort, resumeId: options.resumeId ?? null, access, forkSession: options.forkSession }), cwd, { ...accountEnv, ...await prepareStructuredVisuals(sessionId), ...aboutYouEnv() });
+    let mcpConfigPath: string | null = null;
+    let mcpEnv: Record<string, string> = {};
+    try {
+      const { claudeMcpConfigPath, BROWSER_STARTUP_TIMEOUT_MS, BROWSER_TOOL_TIMEOUT_MS } = await import('$lib/stores/mcpBridge');
+      mcpConfigPath = await claudeMcpConfigPath(cwd, sessionId > 0 ? sessionId : undefined);
+      mcpEnv = {
+        MCP_TIMEOUT: String(BROWSER_STARTUP_TIMEOUT_MS),
+        MCP_TOOL_TIMEOUT: String(BROWSER_TOOL_TIMEOUT_MS),
+      };
+    } catch {
+      // Best-effort: Claude still starts if MCP config preparation is unavailable.
+    }
+    const session = await openAgentSession('claude', claudeArgs({ effort: targetEffort, resumeId: options.resumeId ?? null, access, forkSession: options.forkSession, mcpConfigPath }), cwd, { ...mcpEnv, ...accountEnv, ...await prepareStructuredVisuals(sessionId), ...aboutYouEnv() });
     runtime = {
       session,
       cwd,
