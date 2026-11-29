@@ -4,6 +4,25 @@ All notable changes to Spacron will be documented here.
 
 ## [Unreleased]
 
+## [v5.1.23] - 2026-11-29
+
+A release about things you can click: links in Markdown open, pages stay where you left them, interactive visuals keep what you typed, and agents can read Spacron's own skills.
+
+### Added
+
+- **Spacron's skills over MCP** — agents connected to Spacron can list and read its bundled skills (computer use, browser use, orchestration, emulator use and plugin creation) without installing anything. They can also install or uninstall one in your local agent skill folders, which they are told to do only when you ask. A skill file of the same name that Spacron did not write is never overwritten or removed.
+- **Links in the Markdown editor open** — a click follows web, email, heading and file links; HTML files open in Preview and other files in the editor. Drag across a link, or move into it with the keyboard, to edit its text.
+
+### Changed
+
+- **Links open in a new Preview tab** — an open page is no longer replaced. An empty tab is reused, and opening an HTML file again returns to its tab.
+- **"Open in app browser" on a visual stays in Spacron**, even when your links are set to open in an external browser or in the background.
+
+### Fixed
+
+- **Expanding a visual keeps what you entered** — the expanded view is now the same page enlarged, not a fresh copy, so inputs and toggles survive expanding and closing.
+- **Forms in interactive visuals work** — a page's own submit handlers now run. Sending a form anywhere is still blocked, and the page stays isolated from the app.
+
 ## [v5.1.22] - 2026-11-28
 
 A release about getting to your next message: a new welcome, agents that open in Chat, suggested follow-ups, and chats that recover when their saved session has gone.
