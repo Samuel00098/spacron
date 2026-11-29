@@ -70,13 +70,16 @@
 
 .sc-count-icon {
   display: inline-flex;
-}
-
-.sc-count-icon .agent-brand-mark,
-.sc-count-icon .agent-brand-mark > :is(svg, img) {
-  display: block;
+  flex: 0 0 12px;
   width: 12px;
   height: 12px;
+}
+
+.sc-children-count .sc-count-icon > .agent-brand-mark,
+.sc-children-count .sc-count-icon > .agent-brand-mark > :is(svg, img) {
+  display: block;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
 }
 
