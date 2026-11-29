@@ -1430,6 +1430,20 @@ html:root .terminal-pane.chat-view.chat-view .xterm-container.xterm-container {
   background: transparent;
 }
 
+dialog.chat-visual,
+dialog.chat-visual-modal {
+  box-sizing: border-box;
+  border: 0;
+  padding: 0;
+}
+
+dialog.chat-visual {
+  position: static;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}
+
 .chat-visual-bar {
   display: flex;
   align-items: center;
@@ -1491,21 +1505,17 @@ html:root .terminal-pane.chat-view.chat-view .xterm-container.xterm-container {
 
 .chat-visual .chat-visual-status { margin: 0; padding: 10px 0; color: var(--chat-surface-muted); overflow-wrap: anywhere; }
 
-.chat-visual-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 10000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: clamp(12px, 3vw, 32px);
+.chat-visual-modal::backdrop {
   background: rgba(0, 0, 0, 0.62);
   overscroll-behavior: none;
 }
 
 .chat-visual-modal {
-  width: min(1200px, 100%);
-  height: min(860px, 100%);
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(1200px, calc(100% - 48px));
+  height: min(860px, calc(100% - 48px));
   box-shadow: 0 0 0 1px var(--visual-line), 0 18px 48px rgba(0, 0, 0, 0.30) !important;
 }
 

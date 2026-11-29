@@ -546,16 +546,16 @@ function openInPreviewTab(url: string) {
 /**
  * Route a clicked web link using the saved browser preferences.
  */
-export async function openUrlInPreviewPanel(url: string): Promise<void> {
+export async function openUrlInPreviewPanel(url: string, options: { inApp?: boolean } = {}): Promise<void> {
   url = url.trim();
   if (!/^https?:\/\//i.test(url)) return;
-  if (get(browserOpenLinksIn) === 'external') {
+  if (!options.inApp && get(browserOpenLinksIn) === 'external') {
     const { invoke } = await import('@tauri-apps/api/core');
     await invoke('preview_open_in_browser', { url });
     return;
   }
   await ensureProxyRunning();
-  if (get(browserOpenLinksInBackground)) {
+  if (!options.inApp && get(browserOpenLinksInBackground)) {
     const tab = createPreviewTab(url);
     previewTabs.update((tabs) => [...tabs, tab]);
     return;

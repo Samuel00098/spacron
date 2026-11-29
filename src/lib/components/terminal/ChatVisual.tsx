@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { openUrlInPreviewPanel } from '$lib/stores/preview';
 import type { ChatVisualsSpot } from '$lib/stores/terminal';
 import { useModalFocus } from '$lib/react/useModalFocus';
+import { showToast } from '$lib/stores/notification';
 import { get } from 'svelte/store';
 import { bots as botsStore, openBots, queueBotDraft, visibleBots } from '$lib/services/bots/bots';
 import { avatarUrl, BOT_AVATARS } from '$lib/services/bots/avatars';
@@ -227,11 +227,12 @@ function glideScroll(el: HTMLElement, dy: number): void {
 const MIN_HEIGHT = 60;
 const MAX_INLINE_HEIGHT = 900;
 
-function VisualFrame({ src, title, height, onHeight, onCompose, onOpenFile, onNavigate, onEscape, botMode, className }: {
+function VisualFrame({ src, title, height, expanded, onHeight, onCompose, onOpenFile, onNavigate, onEscape, botMode, className }: {
   src: string;
   title: string;
   height: number | null;
-  onHeight?: (h: number) => void;
+  expanded: boolean;
+  onHeight: (h: number) => void;
   /** Called after the page sent the user somewhere (a bot, the bot list); the expanded view closes. */
   onNavigate?: () => void;
   /** Bot chats only: the page gets the bots and the 24 avatars and may open or message a bot. */
@@ -246,7 +247,7 @@ function VisualFrame({ src, title, height, onHeight, onCompose, onOpenFile, onNa
   const channel = useMemo(() => crypto.randomUUID(), []);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   // Only the inline card is glass; the expanded dialog is a floating panel and stays solid.
-  const glass = Boolean(onHeight);
+  const glass = !expanded;
   const [initialTheme] = useState(() => encodeURIComponent(JSON.stringify(themeTokens(glass))));
   const lastTheme = useRef('');
 
@@ -257,7 +258,12 @@ function VisualFrame({ src, title, height, onHeight, onCompose, onOpenFile, onNa
     lastTheme.current = value;
     // Sandboxed documents have an opaque origin. The channel and window
     // identity are checked on both sides of the bridge.
-    frameRef.current?.contentWindow?.postMessage({ spacronVisual: channel, action: 'theme', theme }, '*');
+    frameRef.current?.contentWindow?.postMessage({
+      spacronVisual: channel,
+      action: 'theme',
+      theme,
+      layout: expanded ? 'expanded' : 'inline',
+    }, '*');
   }
 
   useEffect(() => {
@@ -272,11 +278,12 @@ function VisualFrame({ src, title, height, onHeight, onCompose, onOpenFile, onNa
     const observer = new MutationObserver(refreshTheme);
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] });
     observer.observe(document.body, { attributes: true, attributeFilter: ['class', 'style'] });
+    sendTheme(true);
     return () => {
       observer.disconnect();
       if (pending !== undefined) cancelAnimationFrame(pending);
     };
-  }, [channel]);
+  }, [channel, expanded]);
 
   function sendBots() {
     if (!botMode) return;
@@ -320,6 +327,7 @@ function VisualFrame({ src, title, height, onHeight, onCompose, onOpenFile, onNa
         return;
       }
       if (data.action === 'wheel') {
+        if (expanded) return;
         // The page had nothing to scroll that way: the chat around it takes the wheel.
         const dy = (data as { dy?: unknown }).dy;
         if (typeof dy !== 'number' || !Number.isFinite(dy)) return;
@@ -332,11 +340,11 @@ function VisualFrame({ src, title, height, onHeight, onCompose, onOpenFile, onNa
         onEscape?.();
         return;
       }
-      if (onHeight && typeof data.height === 'number' && Number.isFinite(data.height)) onHeight(data.height);
+      if (typeof data.height === 'number' && Number.isFinite(data.height)) onHeight(data.height);
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [channel, onHeight, onCompose, onOpenFile, onNavigate, onEscape]);
+  }, [channel, expanded, onHeight, onCompose, onOpenFile, onNavigate, onEscape, botMode]);
 
   return (
     <iframe
@@ -344,7 +352,7 @@ function VisualFrame({ src, title, height, onHeight, onCompose, onOpenFile, onNa
       className={className}
       aria-label={title}
       tabIndex={0}
-      src={`${src}?c=${channel}${onHeight ? '&layout=inline' : ''}#${initialTheme}`}
+      src={`${src}?c=${channel}&layout=inline#${initialTheme}`}
       onLoad={() => { sendTheme(true); sendBots(); }}
       // Scripts run so the page can be interactive; no allow-same-origin, so it
       // cannot reach the app, its storage or the chat around it.
@@ -375,67 +383,91 @@ export function ChatVisual({ visual, spot, onCompose, onOpenFile, botMode }: {
 }) {
   const [height, setHeight] = useState<number | null>(null);
   const [expanded, setExpanded] = useState(false);
-  const dialogRef = useRef<HTMLDivElement>(null);
+  const [inlineHeight, setInlineHeight] = useState<number | null>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const expandRef = useRef<HTMLButtonElement>(null);
   const close = () => setExpanded(false);
   const title = visual.title ?? visual.file.replace(/\.html$/, '').replace(/[-_]+/g, ' ');
   useModalFocus(dialogRef, close, expanded);
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (expanded && !dialog.open) dialog.showModal();
+    if (!expanded && dialog.open) {
+      dialog.close();
+      expandRef.current?.focus();
+    }
+  }, [expanded]);
 
   if (!spot) return <ChatVisualStatus title={title} text="This agent needs a Spacron visuals folder to display the interactive page." />;
   const src = `${spot.baseUrl}${visual.file}`;
   return (
-    <div className="chat-visual">
-      <div className="chat-visual-bar">
-        <strong className="chat-visual-title">{title}</strong>
-        <button
-          type="button"
-          className="chat-visual-btn"
-          aria-label="Open in app browser"
-          onClick={() => void openUrlInPreviewPanel(`${src}#${encodeURIComponent(JSON.stringify(themeTokens()))}`)}
-        >
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
-        </button>
-        <button type="button" className="chat-visual-btn expand" aria-haspopup="dialog" aria-expanded={expanded} onClick={() => setExpanded(true)}>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
-          Expand
-        </button>
-      </div>
-      <VisualFrame
-        src={src}
-        title={title}
-        className="chat-visual-frame"
-        onCompose={onCompose}
-        onOpenFile={onOpenFile}
-        botMode={botMode}
-        height={height}
-        onHeight={(h) => setHeight(Math.min(MAX_INLINE_HEIGHT, Math.max(MIN_HEIGHT, h)))}
-      />
-      {expanded && createPortal(
-        <div className="chat-visual-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
-          <div className="chat-visual-modal" ref={dialogRef} role="dialog" aria-modal="true" aria-label={title}>
-            <div className="chat-visual-bar">
-              <strong className="chat-visual-title">{title}</strong>
-              <button type="button" className="chat-visual-btn" aria-label="Close visual" onClick={close}>
-                <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2 2 10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
+    <div style={expanded && inlineHeight ? { minHeight: inlineHeight } : undefined}>
+      <dialog
+        ref={dialogRef}
+        className={expanded ? 'chat-visual-modal' : 'chat-visual'}
+        role={expanded ? 'dialog' : 'group'}
+        aria-label={title}
+        onCancel={(event) => { event.preventDefault(); close(); }}
+        onClick={(event) => {
+          if (!expanded || event.target !== event.currentTarget) return;
+          const bounds = event.currentTarget.getBoundingClientRect();
+          if (event.clientX < bounds.left || event.clientX > bounds.right ||
+              event.clientY < bounds.top || event.clientY > bounds.bottom) close();
+        }}
+      >
+        <div className="chat-visual-bar">
+          <strong className="chat-visual-title">{title}</strong>
+          {expanded ? (
+            <button type="button" className="chat-visual-btn" aria-label="Close visual" onClick={close}>
+              <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 2l8 8M10 2 2 10" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="chat-visual-btn"
+                aria-label="Open in app browser"
+                onClick={() => void openUrlInPreviewPanel(`${src}#${encodeURIComponent(JSON.stringify(themeTokens()))}`, { inApp: true })
+                  .catch((error) => showToast(String(error), 'error'))}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
               </button>
-            </div>
-            <VisualFrame
-              src={src}
-              title={title}
-              className="chat-visual-frame full"
-              height={null}
-              onEscape={close}
-              onNavigate={close}
-              onOpenFile={onOpenFile}
-              botMode={botMode}
-              onCompose={(text) => {
-                onCompose?.(text);
-                close();
-              }}
-            />
-          </div>
-        </div>,
-        document.body,
-      )}
+              <button
+                ref={expandRef}
+                type="button"
+                className="chat-visual-btn expand"
+                aria-haspopup="dialog"
+                onClick={() => {
+                  setInlineHeight(dialogRef.current?.offsetHeight ?? null);
+                  setExpanded(true);
+                }}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
+                Expand
+              </button>
+            </>
+          )}
+        </div>
+        <VisualFrame
+          src={src}
+          title={title}
+          className={expanded ? 'chat-visual-frame full' : 'chat-visual-frame'}
+          expanded={expanded}
+          onCompose={(text) => {
+            onCompose?.(text);
+            if (expanded) close();
+          }}
+          onOpenFile={onOpenFile}
+          botMode={botMode}
+          height={expanded ? null : height}
+          onEscape={expanded ? close : undefined}
+          onNavigate={expanded ? close : undefined}
+          onHeight={(h) => {
+            if (!expanded) setHeight(Math.min(MAX_INLINE_HEIGHT, Math.max(MIN_HEIGHT, h)));
+          }}
+        />
+      </dialog>
     </div>
   );
 }

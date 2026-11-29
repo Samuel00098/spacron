@@ -800,7 +800,7 @@ pub fn plugin_delete_files(path: String) -> Result<(), String> {
 /// Not `~/.codex/skills`: Codex reads `~/.agents/skills` too. Agents that read
 /// several of these folders (Cursor, Amp, opencode) see the same skill name
 /// twice and keep one, which is why every copy carries the same `name`.
-fn agent_skill_roots() -> Vec<PathBuf> {
+pub(crate) fn agent_skill_roots() -> Vec<PathBuf> {
     let Some(home) = dirs::home_dir() else { return Vec::new() };
     let mut roots = vec![home.join(".agents").join("skills"), home.join(".claude").join("skills")];
     let when = |agent: &str, rel: &[&str]| -> Option<PathBuf> {
@@ -823,7 +823,7 @@ fn agent_skill_roots() -> Vec<PathBuf> {
 
 /// Everywhere a Spacron skill folder may exist, including `~/.codex/skills`
 /// from builds that wrote there, so a removal also cleans those up.
-fn agent_skill_cleanup_roots() -> Vec<PathBuf> {
+pub(crate) fn agent_skill_cleanup_roots() -> Vec<PathBuf> {
     let mut roots = agent_skill_roots();
     if let Some(home) = dirs::home_dir() {
         roots.push(home.join(".codex").join("skills"));

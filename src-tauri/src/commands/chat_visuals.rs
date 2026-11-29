@@ -130,7 +130,7 @@ openBot:function(q){var b=findBot(q);go({kind:'bot',id:b?b.id:String(q==null?'':
 openBots:function(){go({kind:'bots'})},newBot:function(){go({kind:'new-bot'})}};
 if(window.MutationObserver)new MutationObserver(fillBotIcons).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['data-spacron-bot-icon']});
 applyFragment();window.addEventListener('hashchange',applyFragment);
-window.addEventListener('message',function(e){var d=e.data;if(!(channel&&e.source===parent&&d&&d.spacronVisual===channel))return;if(d.action==='theme')applyTheme(d.theme);else if(d.action==='bots'){applyAvatars(d.avatars);applyBots(d.bots)}});
+window.addEventListener('message',function(e){var d=e.data;if(!(channel&&e.source===parent&&d&&d.spacronVisual===channel))return;if(d.action==='theme'){if(d.layout==='inline'||d.layout==='expanded'){document.documentElement.dataset.spacronLayout=d.layout;report()}applyTheme(d.theme)}else if(d.action==='bots'){applyAvatars(d.avatars);applyBots(d.bots)}});
 window.addEventListener('keydown',function(e){if(channel&&e.key==='Escape'&&!e.defaultPrevented)parent.postMessage({spacronVisual:channel,action:'escape'},'*')});
 /* Inline: a wheel the page cannot use goes to the chat itself. Letting the browser chain it
    from the frame is what made a fast flick stall and jump at the page's edge. */
@@ -140,7 +140,7 @@ function usable(t,dy){for(var el=t&&t.nodeType===1?t:document.body;el;el=el.pare
    chat mid-flick; the next gesture then moves the chat. One that starts where the page cannot
    scroll goes to the chat for its whole length, and the chat glides it (see ChatVisual). */
 var latch=null,latchAt=0;
-if(channel&&params.get('layout')==='inline')window.addEventListener('wheel',function(e){if(e.ctrlKey||e.defaultPrevented||Math.abs(e.deltaY)<Math.abs(e.deltaX))return;var dy=e.deltaMode===1?e.deltaY*16:e.deltaMode===2?e.deltaY*innerHeight:e.deltaY;if(!dy)return;var now=Date.now();if(!latch||now-latchAt>250)latch=usable(e.target,dy)?'page':'chat';latchAt=now;if(latch==='page'){if(!usable(e.target,dy))e.preventDefault();return}e.preventDefault();parent.postMessage({spacronVisual:channel,action:'wheel',dy:dy},'*')},{passive:false});
+if(channel)window.addEventListener('wheel',function(e){if(document.documentElement.dataset.spacronLayout!=='inline'||e.ctrlKey||e.defaultPrevented||Math.abs(e.deltaY)<Math.abs(e.deltaX))return;var dy=e.deltaMode===1?e.deltaY*16:e.deltaMode===2?e.deltaY*innerHeight:e.deltaY;if(!dy)return;var now=Date.now();if(!latch||now-latchAt>250)latch=usable(e.target,dy)?'page':'chat';latchAt=now;if(latch==='page'){if(!usable(e.target,dy))e.preventDefault();return}e.preventDefault();parent.postMessage({spacronVisual:channel,action:'wheel',dy:dy},'*')},{passive:false});
 var last=0;function report(){var b=document.body;if(!b)return;var h=Math.ceil(b.getBoundingClientRect().height+parseFloat(getComputedStyle(b).marginTop||0)+parseFloat(getComputedStyle(b).marginBottom||0));if(Math.abs(h-last)>1){last=h;parent.postMessage({spacronVisual:channel,height:h},'*')}}
 var ro=new ResizeObserver(report);ro.observe(document.documentElement);document.addEventListener('DOMContentLoaded',function(){ro.observe(document.body);report()});window.addEventListener('load',report);setInterval(report,1000);
 })();</script>"#;

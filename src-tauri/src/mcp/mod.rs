@@ -1894,8 +1894,10 @@ fn tool_plugin_creator_guide() -> serde_json::Value {
     })
 }
 
+mod skills;
+
 fn all_tools(presets: &[AgentPreset]) -> Vec<serde_json::Value> {
-    vec![
+    let mut tools = vec![
         tool_report_status(),
         tool_list_agents(),
         tool_send_to_agent(),
@@ -1917,7 +1919,9 @@ fn all_tools(presets: &[AgentPreset]) -> Vec<serde_json::Value> {
         tool_generate_media("image"),
         tool_generate_media("video"),
         tool_plugin_creator_guide(),
-    ]
+    ];
+    tools.extend(skills::tools());
+    tools
 }
 
 // ---------------------------------------------------------------------------
@@ -2351,6 +2355,18 @@ async fn handle_tool_call(
     let tool_name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
 
     match tool_name {
+        name if skills::handles(name) => {
+            let skill_id = tool_args(&params)
+                .and_then(|args| args.get("id"))
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_owned);
+            let name = name.to_owned();
+            match tokio::task::spawn_blocking(move || skills::run(&name, skill_id.as_deref())).await {
+                Ok(Ok(content)) => Json(JsonRpcResponse::success(id, text_content(content))),
+                Ok(Err(error)) => Json(JsonRpcResponse::error(id, -32000, error)),
+                Err(error) => Json(JsonRpcResponse::error(id, -32000, error.to_string())),
+            }
+        }
         "report_status" => {
             let args = params.get("arguments").and_then(|a| a.as_object());
             let state_arg = args
@@ -4894,6 +4910,24 @@ mod tests {
             .iter()
             .map(|t| t["name"].as_str().unwrap().to_string())
             .collect()
+    }
+
+    #[tokio::test]
+    async fn bundled_skills_are_discoverable_and_readable_over_mcp() {
+        let (base, token, _handle) = boot();
+        wait_until_listening(&base, &token).await;
+        let tools = post_mcp(&base, &token, serde_json::json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/list"
+        })).await;
+        let names = listed_tool_names(&tools);
+        for name in ["list_skills", "get_skill", "install_skill", "uninstall_skill"] {
+            assert!(names.iter().any(|listed| listed == name), "missing {name}");
+        }
+        let reply = post_mcp(&base, &token, serde_json::json!({
+            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": { "name": "get_skill", "arguments": { "id": "orchestration" } }
+        })).await;
+        assert!(reply["result"]["content"][0]["text"].as_str().unwrap().contains("delegate_task"));
     }
 
     #[tokio::test]

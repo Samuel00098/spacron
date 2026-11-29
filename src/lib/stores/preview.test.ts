@@ -57,6 +57,16 @@ describe('browser link preferences', () => {
     expect(get(previewTabs).at(-1)?.url).toBe('https://example.com/');
   });
 
+  it('opens a visual in the app when the explicit in-app action is used', async () => {
+    browserOpenLinksIn.set('external');
+    browserOpenLinksInBackground.set(true);
+    proxyPort.set(7234);
+    const visual = 'http://127.0.0.1:8080/check.html';
+    await openUrlInPreviewPanel(visual, { inApp: true });
+    expect(invoke).not.toHaveBeenCalledWith('preview_open_in_browser', { url: visual });
+    expect(get(currentUrl)).toBe(visual);
+  });
+
   it('gives a link its own tab instead of replacing the open page', async () => {
     proxyPort.set(7234);
     // The empty starting tab is filled rather than left behind.
