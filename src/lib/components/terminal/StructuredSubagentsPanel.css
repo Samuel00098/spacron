@@ -76,7 +76,9 @@
 }
 
 .sc-children-count .sc-count-icon > .agent-brand-mark,
-.sc-children-count .sc-count-icon > .agent-brand-mark > :is(svg, img) {
+.sc-children-count .sc-count-icon > .agent-brand-mark > :is(svg, img),
+.sc-spawn-assignment .sc-count-icon > .agent-brand-mark,
+.sc-spawn-assignment .sc-count-icon > .agent-brand-mark > :is(svg, img) {
   display: block;
   width: 100%;
   height: 100%;
@@ -383,4 +385,14 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   color: var(--text-muted);
+}
+
+.sc-spawn-assignment {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+
+.sc-spawn-assignment > span:last-child {
+  min-width: 0;
 }

@@ -291,30 +291,48 @@ export default function StructuredSubagentsPanel({ agent, sessionId }: { agent: 
 
 export function SubagentSpawnReceipts({ receipts }: { receipts?: SubagentSpawnReceipt[] }) {
   if (!receipts?.length) return null;
+  const first = receipts[0];
+  const agents = [...new Set(receipts.map((receipt) => receipt.agent))].slice(0, 3);
+  const multiple = receipts.length > 1;
   return (
     <div className="sc-spawn-receipts" aria-label="Subagent spawn receipts">
-      {receipts.map((receipt) => (
-        <div key={receipt.id}>
-          {receipt.command && (
-            <>
-              <CommandRow text={receipt.command.text} />
-              <CommandOutput text={receipt.command.output} />
-            </>
-          )}
-          <details className="sc-spawn-receipt">
-            <summary title={new Date(receipt.startedAt).toLocaleString()}>
-              <span className="sc-child-icon" aria-hidden="true">
-                <AgentBrandMark command={receipt.agent} name={null} />
-              </span>
-              <span>Spawned subagent</span>
-              <svg className="sc-spawn-chevron" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path d="m5 6 3 3 3-3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </summary>
-            <p>{receipt.assignment}</p>
-          </details>
-        </div>
-      ))}
+      {!multiple && first.command && (
+        <>
+          <CommandRow text={first.command.text} />
+          <CommandOutput text={first.command.output} />
+        </>
+      )}
+      <details className="sc-spawn-receipt">
+        <summary title={multiple ? undefined : new Date(first.startedAt).toLocaleString()}>
+          {agents.map((agent) => (
+            <span className="sc-child-icon" key={agent} aria-hidden="true">
+              <AgentBrandMark command={agent} name={null} />
+            </span>
+          ))}
+          <span>{multiple ? `Spawned ${receipts.length} subagents` : 'Spawned subagent'}</span>
+          <svg className="sc-spawn-chevron" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="m5 6 3 3 3-3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </summary>
+        {receipts.map((receipt) => (
+          <div key={receipt.id}>
+            {multiple && receipt.command && (
+              <>
+                <CommandRow text={receipt.command.text} />
+                <CommandOutput text={receipt.command.output} />
+              </>
+            )}
+            <p className={multiple ? 'sc-spawn-assignment' : undefined}>
+              {multiple && (
+                <span className="sc-count-icon" aria-hidden="true">
+                  <AgentBrandMark command={receipt.agent} name={null} />
+                </span>
+              )}
+              <span>{receipt.assignment}</span>
+            </p>
+          </div>
+        ))}
+      </details>
     </div>
   );
 }
