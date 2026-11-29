@@ -135,7 +135,19 @@ export function closeMcpSubagentPane(subagentId: string): Promise<void> {
     if (findSubagentById(subagentId)?.subagent !== subagent || childIsActive(subagent.status)) return;
     subagent.childSessionId = undefined;
     try {
+      if (subagent.view === 'chat') {
+        const { structuredChatPanes } = await import('./panes');
+        const agent = get(structuredChatPanes)[paneId];
+        if (agent) {
+          const { closeStructuredChat } = await import('./registry');
+          await closeStructuredChat(agent, paneId);
+        }
+      }
       await killSession(paneId);
+      if (subagent.view === 'chat') {
+        const { forgetStructuredChatPane } = await import('./panes');
+        forgetStructuredChatPane(paneId);
+      }
     } catch (error) {
       subagent.childSessionId = paneId;
       throw error;
@@ -186,8 +198,8 @@ async function persistChildren(parentSessionId: number, knownRecordId?: string |
   if (!recordId) return;
   try {
     const { recordSubagentSnapshot } = await import('./session-store');
-    const current = subagentStore.get(parentSessionId) ?? [];
-    if (current.some((child) => child.parentRecordId !== recordId)) return;
+    const current = subagentStore.get(parentSessionId);
+    if (!current || current.some((child) => child.parentRecordId !== recordId)) return;
     recordSubagentSnapshot(recordId, current.slice(-MAX_CHILDREN_PER_RECORD));
   } catch (error) {
     console.warn('[mcp-subagents] Could not persist subagent state:', error);
@@ -317,14 +329,11 @@ export async function cancelMcpSubagent(subagentId: string): Promise<void> {
   void persistChildren(parentSessionId);
   notify(parentSessionId);
 
-  if (subagent.childSessionId != null) {
+  const paneId = subagent.childSessionId;
+  if (paneId != null) {
+    await closeMcpSubagentPane(subagentId);
     try {
-      await killSession(subagent.childSessionId);
-    } catch (e) {
-      console.warn('[mcp-subagents] Error killing session:', e);
-    }
-    try {
-      await unregisterAgent(subagent.childSessionId);
+      await unregisterAgent(paneId);
     } catch (e) {
       console.warn('[mcp-subagents] Error unregistering agent:', e);
     }
@@ -362,6 +371,7 @@ export function handleSubagentReport(
   const found = findSubagentByChildSessionId(sessionId);
   if (!found) return;
   const { subagent, parentSessionId } = found;
+  if (subagent.status === 'cancelled') return;
 
   if (state === 'done') {
     subagent.status = 'completed';

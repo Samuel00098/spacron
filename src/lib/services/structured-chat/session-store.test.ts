@@ -304,11 +304,20 @@ describe('structured session store', () => {
     panes.markStructuredChatPane(5, 'codex');
     await tick();
     const first = recordForPane(5)!.id;
+    const { recordSubagentSnapshot, subagentSpawnReceipts } = await import('./session-store');
+    const { restoreMcpSubagents } = await import('./mcp-subagents');
+    recordSubagentSnapshot(first, [{
+      id: 'old-child', parentSessionId: 5, agent: 'claude', assignment: 'Review the old chat',
+      status: 'completed', startedAt: 123,
+    }]);
 
     expect(await clearStructuredConversation(5)).toBe(true);
     await tick();
     expect(get(structuredSessions)[first].nativeSessionId).toBe('thread-9');
     expect(structuredSessionHistory(first).items).toEqual([]);
+    expect(get(structuredSessions)[first].subagents).toEqual([]);
+    expect(subagentSpawnReceipts(get(structuredSessions)[first])).toEqual([]);
+    expect(restoreMcpSubagents).toHaveBeenLastCalledWith(5, first, []);
 
     // Make a second, detached record of the same provider to resume.
     fake.set(6, ready({ items: [{ id: 'v', kind: 'user', text: 'second chat' }], threadId: 'thread-6' }));

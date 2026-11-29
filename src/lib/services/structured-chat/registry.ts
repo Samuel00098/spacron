@@ -177,6 +177,10 @@ export async function answerStructuredSubagent(agent: string, sessionId: number,
 }
 
 export async function cancelStructuredSubagent(agent: string, sessionId: number, subagentId: string): Promise<void> {
+  if (listMcpSubagents(sessionId).some((child) => child.id === subagentId)) {
+    await cancelMcpSubagent(subagentId);
+    return;
+  }
   const provider = structuredChatProvider(agent);
   if (provider?.cancelSubagent) {
     try {

@@ -674,7 +674,9 @@ const restoring = new Set<string>();
 async function restoreRecordSubagents(paneId: number, record: StructuredSessionRecord): Promise<void> {
   try {
     const { restoreMcpSubagents } = await import('./mcp-subagents');
-    restoreMcpSubagents(paneId, record.id, record.subagents ?? []);
+    if (recordForPane(paneId)?.id === record.id) {
+      restoreMcpSubagents(paneId, record.id, record.subagents ?? []);
+    }
   } catch (error) {
     console.warn('Could not restore subagents for structured chat', record.id, error);
   }
@@ -993,7 +995,11 @@ export async function clearStructuredConversation(paneId: number): Promise<boole
   journalFor(record).record([{ type: 'session.cleared', payload: {} }]);
   dirtyJournals.add(record.id);
   clearPaneContext(paneId);
-  patchRecord(record.id, { nativeSessionId: null, forkSourceId: null, seedContext: false, lifecycle: 'starting', turnId: null });
+  await restoreRecordSubagents(paneId, { ...record, subagents: [] });
+  patchRecord(record.id, {
+    nativeSessionId: null, forkSourceId: null, seedContext: false, lifecycle: 'starting', turnId: null,
+    subagents: [], subagentSpawnReceipts: [],
+  });
   setStructuredChatHistory(paneId, []);
   await provider.start(paneId, record.cwd, { access: accessFor(record) });
   return provider.get(paneId)?.status !== 'failed';
@@ -1119,9 +1125,8 @@ export async function resumeStructuredSessionInPane(paneId: number, recordId: st
   patchRecord(target.id, { view: 'chat', lifecycle: 'starting', archived: false, archivedAt: undefined });
   if (target.title) updateSessionTitle(paneId, target.title);
   try {
-    await openRecordInPane(paneId, target);
-    // The pane's previous chat kept its children; this one brings its own.
     await restoreRecordSubagents(paneId, target);
+    await openRecordInPane(paneId, target);
     return provider.get(paneId)?.status !== 'failed';
   } catch {
     patchRecord(target.id, { lifecycle: 'failed' });

@@ -246,10 +246,37 @@ describe('Spacron MCP subagents engine', () => {
     const cancelled = listMcpSubagents(parentSessionId).find((s) => s.id === sub.id);
     expect(cancelled?.status).toBe('cancelled');
     expect(cancelled?.completedAt).toBeDefined();
+    expect(cancelled?.childSessionId).toBeUndefined();
+    handleSubagentReport(99, 'done', 'Late completion');
 
     // The kill is not read back as an unexpected exit.
     emitSessions([{ id: 99, isRunning: false, lastExitCode: 1 }]);
     expect(listMcpSubagents(parentSessionId).find((s) => s.id === sub.id)?.status).toBe('cancelled');
+  });
+
+  it('stops the structured provider as well as closing the child pane', async () => {
+    const { structuredChatPanes } = await import('./panes');
+    const { cancelStructuredSubagent, structuredChatProvider } = await import('./registry');
+    const { killSession } = await import('$lib/stores/terminal');
+    const provider = structuredChatProvider('codex')!;
+    const close = vi.spyOn(provider, 'close').mockResolvedValue(undefined);
+    const child = {
+      id: 'structured-child', parentSessionId: 51, childSessionId: 99, agent: 'codex',
+      view: 'chat' as const, assignment: 'Long task', status: 'running' as const, startedAt: 123,
+    };
+    emitSessions([{ id: 99, isRunning: true }]);
+    restoreMcpSubagents(51, 'ss_parent', [child]);
+    structuredChatPanes.set({ 99: 'codex' });
+
+    try {
+      await cancelStructuredSubagent('codex', 51, child.id);
+      expect(close).toHaveBeenCalledWith(99);
+      expect(killSession).toHaveBeenCalledWith(99);
+      expect(listMcpSubagents(51)[0]).toMatchObject({ status: 'cancelled', childSessionId: undefined });
+    } finally {
+      close.mockRestore();
+      structuredChatPanes.set({});
+    }
   });
 
   it('updates subagent status on completion report', async () => {
