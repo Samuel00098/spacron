@@ -291,32 +291,28 @@ export function SubagentSpawnReceipts({ receipts }: { receipts?: SubagentSpawnRe
   if (!receipts?.length) return null;
   return (
     <div className="sc-spawn-receipts" aria-label="Subagent spawn receipts">
-      {receipts.map((receipt) => {
-        const provider = getAgentDisplayName(receipt.agent) ?? receipt.agent;
-        const name = receipt.name?.trim() || provider;
-        return (
-          <div key={receipt.id}>
-            {receipt.command && (
-              <>
-                <CommandRow text={receipt.command.text} />
-                <CommandOutput text={receipt.command.output} />
-              </>
-            )}
-            <details className="sc-spawn-receipt">
-              <summary title={new Date(receipt.startedAt).toLocaleString()}>
-                <span className="sc-child-icon" aria-hidden="true">
-                  <AgentBrandMark command={receipt.agent} name={name} />
-                </span>
-                <span>Spawned <strong>{name}</strong>{name !== provider ? ` · ${provider}` : ''}</span>
-                <svg className="sc-spawn-chevron" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                  <path d="m5 6 3 3 3-3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </summary>
-              <p>{receipt.assignment}</p>
-            </details>
-          </div>
-        );
-      })}
+      {receipts.map((receipt) => (
+        <div key={receipt.id}>
+          {receipt.command && (
+            <>
+              <CommandRow text={receipt.command.text} />
+              <CommandOutput text={receipt.command.output} />
+            </>
+          )}
+          <details className="sc-spawn-receipt">
+            <summary title={new Date(receipt.startedAt).toLocaleString()}>
+              <span className="sc-child-icon" aria-hidden="true">
+                <AgentBrandMark command={receipt.agent} name={null} />
+              </span>
+              <span>Spawned subagent</span>
+              <svg className="sc-spawn-chevron" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="m5 6 3 3 3-3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </summary>
+            <p>{receipt.assignment}</p>
+          </details>
+        </div>
+      ))}
     </div>
   );
 }
