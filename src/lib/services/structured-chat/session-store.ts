@@ -826,6 +826,9 @@ export interface SubagentSpawnReceipt {
   name?: string;
   assignment: string;
   startedAt: number;
+  /** The transcript item this receipt follows, or null for the start of chat. */
+  messageId?: string | null;
+  command?: { text: string; output: string };
 }
 
 export function subagentSpawnReceipts(record: StructuredSessionRecord, children: StructuredSubagentSession[] = []): SubagentSpawnReceipt[] {
@@ -836,13 +839,48 @@ export function subagentSpawnReceipts(record: StructuredSessionRecord, children:
     const name = (child as StructuredSubagentSession & { name?: string }).name;
     receipts.set(id, { id, agent, name, assignment: assignment.slice(0, 600), startedAt });
   }
-  return [...receipts.values()];
+  const result = [...receipts.values()];
+  if (result.every((receipt) => receipt.messageId !== undefined)) return result;
+
+  // The journal supplies a timestamp even for providers that omit one.
+  const prompts = journalFor(record).snapshot().items
+    .filter((item) => item.kind === 'user')
+    .map((item) => ({ id: item.id, at: Date.parse(item.time ?? '') }))
+    .reverse();
+
+  return result.map((receipt) => {
+    if (receipt.messageId !== undefined) return receipt;
+    const prompt = prompts.find(({ at }) => at <= receipt.startedAt);
+    return prompt ? { ...receipt, messageId: prompt.id } : receipt;
+  });
 }
 
 export function recordSubagentSnapshot(recordId: string, children: StructuredSubagentSession[]): void {
+  const paneId = children[0]?.parentSessionId;
+  const attachment = paneId == null ? undefined : attachments.get(paneId);
+  // A fast spawn can arrive before the provider update's journal debounce.
+  if (paneId != null && attachment?.recordId === recordId && attachment.timer) {
+    clearTimeout(attachment.timer);
+    recordState(paneId);
+  }
   const record = get(structuredSessions)[recordId];
   if (!record) return;
   patchRecord(recordId, { subagents: children, subagentSpawnReceipts: subagentSpawnReceipts(record, children) });
+}
+
+export function recordSubagentSpawnCommand(
+  recordId: string,
+  child: StructuredSubagentSession,
+  messageId: string | null,
+  command: NonNullable<SubagentSpawnReceipt['command']>,
+): void {
+  const record = get(structuredSessions)[recordId];
+  if (!record) return;
+  const receipts = subagentSpawnReceipts(record, [child]);
+  patchRecord(recordId, {
+    subagentSpawnReceipts: receipts.map((receipt) =>
+      receipt.id === child.id ? { ...receipt, messageId, command } : receipt),
+  });
 }
 
 /** The approval the session is waiting on right now, oldest first. */

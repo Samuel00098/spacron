@@ -197,6 +197,35 @@ describe('structured session store', () => {
     ]);
   });
 
+  it('anchors spawn receipts to the original prompt, including older receipts with no message ID', async () => {
+    const { recordSubagentSnapshot, recordSubagentSpawnCommand, subagentSpawnReceipts } = await import('./session-store');
+    const first = { id: 'first-prompt', kind: 'user' as const, text: 'Spawn a child', time: new Date(100).toISOString() };
+    const second = { id: 'second-prompt', kind: 'user' as const, text: 'Another question', time: new Date(300).toISOString() };
+    fake.set(41, ready({ items: [first, second] }));
+    panes.markStructuredChatPane(41, 'codex');
+    await tick();
+
+    const record = recordForPane(41)!;
+    const child = {
+      id: 'child-1', parentSessionId: 41, agent: 'claude', assignment: 'Review the plan',
+      status: 'running' as const, startedAt: 200,
+    };
+    recordSubagentSnapshot(record.id, [child]);
+    recordSubagentSnapshot(record.id, []);
+    const updated = recordForPane(41)!;
+    expect(updated.subagentSpawnReceipts).toEqual([expect.objectContaining({ messageId: first.id })]);
+
+    const legacy = { ...updated, subagentSpawnReceipts: [{ ...updated.subagentSpawnReceipts![0], messageId: undefined }] };
+    expect(subagentSpawnReceipts(legacy)).toEqual([expect.objectContaining({ messageId: first.id })]);
+
+    const command = { text: '/subagent claude Review the plan', output: 'Spawned Claude' };
+    recordSubagentSpawnCommand(record.id, child, second.id, command);
+    recordSubagentSnapshot(record.id, [child]);
+    expect(recordForPane(41)?.subagentSpawnReceipts).toEqual([
+      expect.objectContaining({ messageId: second.id, command }),
+    ]);
+  });
+
   it('marks a record closed when the pane is closed, and keeps it open across shutdown', async () => {
     fake.set(2, { status: 'ready', error: null, items: [], models: [], model: null, effort: null, access: 'ask', threadId: 't', approvals: [], contextUsed: null, contextWindow: null });
     panes.markStructuredChatPane(2, 'codex');

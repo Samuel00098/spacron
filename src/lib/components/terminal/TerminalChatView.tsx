@@ -140,7 +140,7 @@ import { useStructuredChatHistory, type StructuredChatAgent } from '$lib/service
 import { AskCard } from './AskCard';
 import PermissionCard, { approvalChoices } from './PermissionCard';
 import { answerLabels, type AskAnswer } from '$lib/services/structured-chat/ask';
-import { answerStructuredApproval, hydrateStructuredHistory, reconnectStructuredSession, recordForPane, resumeStoppedTurn } from '$lib/services/structured-chat/session-store';
+import { answerStructuredApproval, hydrateStructuredHistory, reconnectStructuredSession, recordForPane, recordSubagentSpawnCommand, resumeStoppedTurn, subagentSpawnReceipts, useStructuredSessionRecord, type SubagentSpawnReceipt } from '$lib/services/structured-chat/session-store';
 import { runStructuredCommand, STRUCTURED_COMMANDS } from '$lib/services/structured-chat/commands';
 import { modelCatalogNote, modelCatalogStatus, selectedModelIssue } from '$lib/services/structured-chat/model-catalog';
 import { requestHandoffPicker } from '$lib/services/structured-chat/handoff-coordinator';
@@ -759,7 +759,11 @@ export default function TerminalChatView({
 
   // Answered cards sit where they were answered.
   const receipts = useApprovalReceipts(sessionId);
-  const anchorKey = structuredMode ? receipts.map((r) => r.afterItemId ?? '').join('\n') : '';
+  const structuredRecord = useStructuredSessionRecord(sessionId);
+  const spawnReceipts = useMemo(() => structuredMode && structuredRecord ? subagentSpawnReceipts(structuredRecord) : [], [structuredMode, structuredRecord]);
+  const anchorKey = structuredMode
+    ? [...receipts.map((r) => r.afterItemId ?? ''), ...spawnReceipts.map((r) => r.messageId ?? '')].join('\n')
+    : '';
 
   // Sent commands sit where they were sent, between the transcript's rows.
   const blocks = useMemo(() => {
@@ -985,6 +989,8 @@ export default function TerminalChatView({
         // resume…) run in Spacron against the provider; the rest go to the
         // agent through its native prompt channel. No terminal keystrokes.
         const lastUserMessage = [...itemsRef.current].reverse().find((i) => i.kind === 'user')?.text ?? null;
+        const sourceRecordId = recordForPane(sessionId)?.id;
+        const sourceItemId = itemsRef.current[itemsRef.current.length - 1]?.id ?? null;
         const result = await runStructuredCommand(structuredAgent, sessionId, text, {
           lastUserMessage,
           agentCommands: (root && agent ? get(agentCommands)[agentCommandsKey(agent, root)] ?? [] : []).map((c) => c.name),
@@ -1007,6 +1013,11 @@ export default function TerminalChatView({
         if (result.action === 'continue-in-terminal') onOpenTerminal?.();
         if (result.action === 'handoff') requestHandoffPicker(sessionId);
         const output = result.error ?? result.output;
+        if (output && result.spawnedSubagent && sourceRecordId) {
+          stickToBottomRef.current = true;
+          recordSubagentSpawnCommand(sourceRecordId, result.spawnedSubagent, sourceItemId, { text, output });
+          return;
+        }
         if (output) {
           const id = nextCommandId();
           stickToBottomRef.current = true;
@@ -1499,6 +1510,25 @@ export default function TerminalChatView({
       receiptsByBlock.set(at, [...(receiptsByBlock.get(at) ?? []), receipt]);
     }
   }
+  const spawnReceiptsByMessage = useMemo(() => {
+    const grouped = new Map<string | null, SubagentSpawnReceipt[]>();
+    const blockByItem = new Map<string, string>();
+    for (const block of blocks) {
+      if (block.type === 'activity') {
+        for (const item of block.items) blockByItem.set(item.id, block.id);
+      } else {
+        blockByItem.set(block.item.id, block.item.id);
+      }
+    }
+    for (const receipt of spawnReceipts) {
+      const anchor = receipt.messageId ? blockByItem.get(receipt.messageId) ?? null : null;
+      const group = grouped.get(anchor);
+      if (group) group.push(receipt);
+      else grouped.set(anchor, [receipt]);
+    }
+    return grouped;
+  }, [blocks, spawnReceipts]);
+
   const turnRollups = useMemo(() => {
     const out = new Map<number, TerminalChatItem[]>();
     let turn: TerminalChatItem[] = [];
@@ -1934,7 +1964,7 @@ export default function TerminalChatView({
     requestAnimationFrame(() => textareaRef.current?.focus());
   }
   const folderName = root ? root.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? null : null;
-  const empty = loaded && items.length === 0 && pending.length === 0 && sentCommands.length === 0 && !liveScreen;
+  const empty = loaded && items.length === 0 && pending.length === 0 && sentCommands.length === 0 && !spawnReceipts.length && !liveScreen;
   const canSend = (Boolean(draft.trim()) || attachments.length > 0) && !sending && isRunning;
   // Only a run of tool calls still at the end of the conversation is live.
   const lastBlock = blocks[blocks.length - 1];
@@ -2053,6 +2083,7 @@ export default function TerminalChatView({
           )}
           {/* Answered before the first row shown here (or its row is gone). */}
           {structuredMode && <AnswerReceipts receipts={receiptsByBlock.get(-1)} />}
+          <SubagentSpawnReceipts receipts={spawnReceiptsByMessage.get(null)} />
           {blocks.map((block, index) => {
             const key = blockKey(block);
             const marker = newMarker === key ? <NewMessagesLine key={`new-${key}`} /> : null;
@@ -2130,9 +2161,14 @@ export default function TerminalChatView({
             // between a bare element and a nested array made React remount the message each
             // time a changes row appeared or went, which dropped the pointer's hover and
             // made its timestamp blink off until the pointer moved again.
-            return <Fragment key={key}>{marker}{body}{changes}<AnswerReceipts receipts={receiptsByBlock.get(index)} /></Fragment>;
+            return (
+              <Fragment key={key}>
+                {marker}{body}{changes}
+                <AnswerReceipts receipts={receiptsByBlock.get(index)} />
+                <SubagentSpawnReceipts receipts={spawnReceiptsByMessage.get(key)} />
+              </Fragment>
+            );
           })}
-          {structuredMode && <SubagentSpawnReceipts sessionId={sessionId} />}
           {pending.map((p) => <UserTurn key={`pending-${p.id}`} text={p.text} images={p.images} onOpenImage={openViewer} pending />)}
           {liveScreen && (
             <LiveScreenCard

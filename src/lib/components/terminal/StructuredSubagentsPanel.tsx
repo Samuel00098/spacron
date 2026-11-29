@@ -4,7 +4,7 @@ import { useStore } from '$lib/react/useStore';
 import type { StructuredSubagentSession } from '$lib/services/structured-chat/provider';
 import { autoCloseCompletedSubagents } from '$lib/services/structured-chat/subagent-pane-policy';
 import { closeMcpSubagentPane, removeMcpSubagent } from '$lib/services/structured-chat/mcp-subagents';
-import { subagentSpawnReceipts, useStructuredSessionRecord } from '$lib/services/structured-chat/session-store';
+import type { SubagentSpawnReceipt } from '$lib/services/structured-chat/session-store';
 import {
   answerStructuredSubagent,
   cancelStructuredSubagent,
@@ -15,6 +15,7 @@ import {
 } from '$lib/services/structured-chat/registry';
 import { showToast } from '$lib/stores/notification';
 import { getAgentDisplayName } from '$lib/stores/terminal';
+import { CommandOutput, CommandRow } from './TerminalChatRich';
 import './StructuredSubagentsPanel.css';
 
 // Older provider records do not carry a display name or launch view.
@@ -286,28 +287,34 @@ export default function StructuredSubagentsPanel({ agent, sessionId }: { agent: 
   );
 }
 
-export function SubagentSpawnReceipts({ sessionId }: { sessionId: number }) {
-  const record = useStructuredSessionRecord(sessionId);
-  const receipts = record ? subagentSpawnReceipts(record) : [];
-  if (!receipts.length) return null;
+export function SubagentSpawnReceipts({ receipts }: { receipts?: SubagentSpawnReceipt[] }) {
+  if (!receipts?.length) return null;
   return (
     <div className="sc-spawn-receipts" aria-label="Subagent spawn receipts">
       {receipts.map((receipt) => {
         const provider = getAgentDisplayName(receipt.agent) ?? receipt.agent;
         const name = receipt.name?.trim() || provider;
         return (
-          <details className="sc-spawn-receipt" key={receipt.id}>
-            <summary title={new Date(receipt.startedAt).toLocaleString()}>
-              <span className="sc-child-icon" aria-hidden="true">
-                <AgentBrandMark command={receipt.agent} name={name} />
-              </span>
-              <span>Spawned <strong>{name}</strong>{name !== provider ? ` · ${provider}` : ''}</span>
-              <svg className="sc-spawn-chevron" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path d="m5 6 3 3 3-3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </summary>
-            <p>{receipt.assignment}</p>
-          </details>
+          <div key={receipt.id}>
+            {receipt.command && (
+              <>
+                <CommandRow text={receipt.command.text} />
+                <CommandOutput text={receipt.command.output} />
+              </>
+            )}
+            <details className="sc-spawn-receipt">
+              <summary title={new Date(receipt.startedAt).toLocaleString()}>
+                <span className="sc-child-icon" aria-hidden="true">
+                  <AgentBrandMark command={receipt.agent} name={name} />
+                </span>
+                <span>Spawned <strong>{name}</strong>{name !== provider ? ` · ${provider}` : ''}</span>
+                <svg className="sc-spawn-chevron" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="m5 6 3 3 3-3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </summary>
+              <p>{receipt.assignment}</p>
+            </details>
+          </div>
         );
       })}
     </div>

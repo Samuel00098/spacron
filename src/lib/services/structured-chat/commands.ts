@@ -14,7 +14,7 @@ import { accountsState, activeAccount } from '$lib/stores/agentAccounts';
 import { getAgentRoster } from '$lib/stores/runs';
 import { enqueue } from '$lib/services/terminal-chat-queue';
 import { addSideChat } from './side-chats';
-import type { StructuredAccess } from './provider';
+import type { StructuredAccess, StructuredSubagentSession } from './provider';
 import { getStructuredAgentEntries, resolveStructuredAgentModels } from './agent-catalog';
 import type { StructuredChatAgent } from './panes';
 import { spawnStructuredSubagent, structuredChatProvider } from './registry';
@@ -42,6 +42,7 @@ export interface StructuredCommandResult {
   handled: boolean;
   /** A line to show in the chat as the command's output. */
   output?: string;
+  spawnedSubagent?: StructuredSubagentSession;
   error?: string;
   /** A UI action the caller performs (switch view, open the handoff picker). */
   action?: 'continue-in-terminal' | 'handoff';
@@ -468,7 +469,11 @@ export async function runStructuredCommand(
         const how = sub?.origin === 'native'
           ? `native ${targetPreset} sub-agent`
           : `${targetPreset} as a Spacron-managed agent session`;
-        return { handled: true, output: `Spawned ${how}${sub?.branch ? ` on branch ${sub.branch}` : ''}. You can track and open its pane in the Sub-agents panel.` };
+        return {
+          handled: true,
+          output: `Spawned ${how}${sub?.branch ? ` on branch ${sub.branch}` : ''}. You can track and open its pane in the Sub-agents panel.`,
+          spawnedSubagent: sub?.origin === 'spacron' ? sub : undefined,
+        };
       } catch (err) {
         return { handled: true, error: `Failed to spawn sub-agent: ${err instanceof Error ? err.message : String(err)}` };
       }
