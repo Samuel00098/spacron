@@ -377,6 +377,10 @@
   flex-basis: 20px;
 }
 
+.sc-spawn-receipt summary .sc-child-icon + .sc-child-icon {
+  margin-inline-start: -13px;
+}
+
 .sc-spawn-receipt .sc-child-icon > .agent-brand-mark,
 .sc-spawn-receipt .sc-child-icon > .agent-brand-mark > :is(svg, img) {
   width: 14px;
