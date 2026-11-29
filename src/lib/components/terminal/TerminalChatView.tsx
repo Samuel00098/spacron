@@ -66,6 +66,7 @@ import ImageViewer, { type ViewerImage } from '$lib/components/shared/ImageViewe
 import { getSessionVisuals, requestTerminalInput, terminalInputRequest, terminalChatInputRequest } from '$lib/stores/terminal';
 import { ChatVisual, splitReply, visualReplyText } from './ChatVisual';
 import { AgentModeChip, AnswerReceipts, useApprovalReceipts, GoalPanel, SignInNotice, StoppedTurnNotice, looksLikeAuthError } from './StructuredChatExtras';
+import StructuredSubagentsPanel from './StructuredSubagentsPanel';
 import { readChatDraft, writeChatDraft } from '$lib/services/structured-chat/drafts';
 import { parseDroppedPaths } from '$lib/services/structured-chat/attachments';
 import { clearStructuredChatUnread, markStructuredChatUnread } from '$lib/services/structured-chat/panes';
@@ -2248,6 +2249,7 @@ export default function TerminalChatView({
           </div>
         )}
         {structuredMode && <GoalPanel sessionId={sessionId} onCommand={(command) => void runSlashCommand(command)} />}
+        {structuredMode && structuredAgent && <StructuredSubagentsPanel sessionId={sessionId} agent={structuredAgent} />}
         {/* What the agent is stopped on sits right above the composer, where it
             stays in view however far the thread is scrolled. */}
         {structuredState?.approvals.filter((approval) => !approval.questions).map((approval) => (

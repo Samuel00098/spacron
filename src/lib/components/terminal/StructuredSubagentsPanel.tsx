@@ -1,0 +1,241 @@
+import { useEffect, useId, useState, type FormEvent } from 'react';
+import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
+import type { StructuredSubagentSession } from '$lib/services/structured-chat/provider';
+import {
+  answerStructuredSubagent,
+  cancelStructuredSubagent,
+  getStructuredSubagents,
+  openStructuredSubagent,
+  subscribeStructuredChat,
+  subscribeStructuredSubagents,
+} from '$lib/services/structured-chat/registry';
+import { showToast } from '$lib/stores/notification';
+import { getAgentDisplayName } from '$lib/stores/terminal';
+import './StructuredSubagentsPanel.css';
+
+// Older provider records do not carry a display name or launch view.
+type Child = StructuredSubagentSession & { name?: string; view?: 'chat' | 'terminal' };
+type ChildStatus = Child['status'];
+
+const STATUS: Record<ChildStatus, string> = {
+  starting: 'Starting',
+  running: 'Working',
+  'needs-input': 'Needs input',
+  completed: 'Completed',
+  failed: 'Failed',
+  cancelled: 'Cancelled',
+  exited: 'Exited',
+  lost: 'Disconnected',
+};
+
+function isActive(status: ChildStatus): boolean {
+  return status === 'starting' || status === 'running' || status === 'needs-input';
+}
+
+function identity(child: Child) {
+  const provider = getAgentDisplayName(child.agent) ?? child.agent;
+  const name = child.name?.trim();
+  return name && name.toLowerCase() !== provider.toLowerCase()
+    ? { name, provider }
+    : { name: provider, provider: null };
+}
+
+type ChildActions = {
+  onOpen: (id: string) => void;
+  onCancel: (id: string) => Promise<void>;
+  onReply: (id: string, answer: string) => Promise<void>;
+};
+
+function ChildCard({ child, onOpen, onCancel, onReply }: ChildActions & { child: Child }) {
+  const [pending, setPending] = useState<'reply' | 'cancel' | null>(null);
+  const { name, provider } = identity(child);
+  const questionId = useId();
+  const openLabel = child.view === 'terminal' ? 'Open terminal' : child.view === 'chat' ? 'Open chat' : 'Open pane';
+  const canOpen = child.childSessionId != null;
+  const canCancel = isActive(child.status);
+
+  async function act(action: 'reply' | 'cancel', run: () => Promise<void>) {
+    if (pending) return;
+    setPending(action);
+    try {
+      await run();
+    } catch (error) {
+      showToast(String(error), 'error');
+    } finally {
+      setPending(null);
+    }
+  }
+
+  function reply(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const text = String(new FormData(form).get('reply') ?? '').trim();
+    if (!text) return;
+    void act('reply', async () => {
+      await onReply(child.id, text);
+      form.reset();
+    });
+  }
+
+  return (
+    <article className="sc-child" aria-label={name}>
+      <header className="sc-child-heading">
+        <span className="sc-child-icon" aria-hidden="true">
+          <AgentBrandMark command={child.agent} name={name} />
+        </span>
+        <div className="sc-child-identity">
+          <strong title={name}>{name}</strong>
+          {(provider || child.branch || child.origin === 'native') && (
+            <div className="sc-child-meta">
+              {provider && <span>{provider}</span>}
+              {child.origin === 'native' && <span>Native</span>}
+              {child.branch && <span title={child.branch}>{child.branch}</span>}
+            </div>
+          )}
+        </div>
+        <span className={`sc-child-status status-${child.status}`}>{STATUS[child.status]}</span>
+      </header>
+
+      <div className="sc-child-content">
+        {child.assignment.trim() && (
+          <details className="sc-child-disclosure sc-child-task">
+            <summary>
+              <span>Assignment</span>
+              <span className="sc-child-task-preview" aria-hidden="true">{child.assignment}</span>
+            </summary>
+            <p>{child.assignment}</p>
+          </details>
+        )}
+        {child.exit?.detail && <p className="sc-child-exit">{child.exit.detail}</p>}
+        {child.output && (
+          <details className="sc-child-disclosure">
+            <summary>Result</summary>
+            <pre>{child.output}</pre>
+          </details>
+        )}
+        {child.log && child.log.length > 0 && (
+          <details className="sc-child-disclosure">
+            <summary>Recent activity <span className="sc-child-event-count">{child.log.length}</span></summary>
+            <ol>
+              {child.log.slice(-6).map((entry, index) => (
+                <li key={`${entry.at}-${index}`}>
+                  <time>{new Date(entry.at).toLocaleTimeString()}</time>
+                  <span>{entry.text || entry.kind}</span>
+                </li>
+              ))}
+            </ol>
+          </details>
+        )}
+        {child.status === 'needs-input' && (
+          <form className="sc-child-reply" onSubmit={reply}>
+            <p id={questionId}>{child.question || 'This subagent needs an answer.'}</p>
+            <div>
+              <input
+                aria-label={`Reply to ${name}`}
+                aria-describedby={questionId}
+                name="reply"
+                placeholder="Type a reply"
+                required
+                disabled={pending !== null}
+              />
+              <button type="submit" disabled={pending !== null}>
+                {pending === 'reply' ? 'Sending…' : 'Send'}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+
+      {(canCancel || canOpen) && (
+        <footer className="sc-child-footer">
+          {canCancel && (
+            <button
+              type="button"
+              className="sc-child-cancel"
+              disabled={pending !== null}
+              onClick={() => void act('cancel', () => onCancel(child.id))}
+            >
+              {pending === 'cancel' ? 'Cancelling…' : 'Cancel'}
+            </button>
+          )}
+          {canOpen && (
+            <button type="button" className="sc-child-open" onClick={() => onOpen(child.id)}>
+              {openLabel}
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M4 12 12 4M5 4h7v7" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          )}
+        </footer>
+      )}
+    </article>
+  );
+}
+
+export function SubagentCards({ children, ...actions }: ChildActions & { children: Child[] }) {
+  const [collapsed, setCollapsed] = useState(false);
+  const [filter, setFilter] = useState('');
+  const listId = useId();
+  if (!children.length) return null;
+
+  const activeCount = children.filter((child) => isActive(child.status)).length;
+  const selected = children.length > 1 ? children.find((child) => child.id === filter) : undefined;
+  const visibleChildren = selected ? [selected] : children;
+
+  return (
+    <section className="sc-children" aria-label="Subagents">
+      <header className="sc-children-header">
+        <button type="button" aria-expanded={!collapsed} aria-controls={listId} onClick={() => setCollapsed(!collapsed)}>
+          <svg className="sc-children-chevron" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="m5 6 3 3 3-3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <strong>Subagents</strong>
+          <span className="sc-children-count">{children.length}</span>
+        </button>
+        {activeCount > 0 && <span className="sc-children-active">{activeCount} active</span>}
+      </header>
+
+      <div className="sc-children-list" id={listId} hidden={collapsed} data-single={visibleChildren.length === 1}>
+        {children.length > 1 && (
+          <div className="sc-children-filter">
+            <label>
+              Show
+              <select value={selected?.id ?? ''} onChange={(event) => setFilter(event.target.value)}>
+                <option value="">All subagents</option>
+                {children.map((child) => {
+                  const { name, provider } = identity(child);
+                  return <option key={child.id} value={child.id}>{provider ? `${name} · ${provider}` : name}</option>;
+                })}
+              </select>
+            </label>
+          </div>
+        )}
+        {visibleChildren.map((child) => <ChildCard key={child.id} child={child} {...actions} />)}
+      </div>
+    </section>
+  );
+}
+
+export default function StructuredSubagentsPanel({ agent, sessionId }: { agent: string; sessionId: number }) {
+  const [children, setChildren] = useState(() => getStructuredSubagents(agent, sessionId));
+
+  useEffect(() => {
+    const refresh = () => setChildren(getStructuredSubagents(agent, sessionId));
+    refresh();
+    const unsubscribeMcp = subscribeStructuredSubagents(sessionId, refresh);
+    const unsubscribeProvider = subscribeStructuredChat(agent, refresh);
+    return () => {
+      unsubscribeMcp();
+      unsubscribeProvider();
+    };
+  }, [agent, sessionId]);
+
+  return (
+    <SubagentCards
+      children={children}
+      onOpen={openStructuredSubagent}
+      onCancel={(id) => cancelStructuredSubagent(agent, sessionId, id)}
+      onReply={(id, answer) => answerStructuredSubagent(agent, sessionId, id, answer)}
+    />
+  );
+}
