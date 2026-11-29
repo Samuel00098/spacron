@@ -354,9 +354,9 @@ function VisualFrame({ src, title, height, expanded, onHeight, onCompose, onOpen
       tabIndex={0}
       src={`${src}?c=${channel}&layout=inline#${initialTheme}`}
       onLoad={() => { sendTheme(true); sendBots(); }}
-      // Scripts run so the page can be interactive; no allow-same-origin, so it
-      // cannot reach the app, its storage or the chat around it.
-      sandbox="allow-scripts allow-downloads"
+      // The server's form-action 'none' blocks form navigation while allowing
+      // local submit handlers. The frame stays isolated from the app origin.
+      sandbox="allow-scripts allow-downloads allow-forms"
       referrerPolicy="no-referrer"
       style={height ? { height } : undefined}
     />

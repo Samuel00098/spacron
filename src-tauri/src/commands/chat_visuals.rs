@@ -271,6 +271,7 @@ mod tests {
         assert_eq!(page.status(), 200);
         let csp = page.headers().get("content-security-policy").unwrap().to_str().unwrap().to_string();
         assert!(csp.contains("connect-src 'none'"));
+        assert!(csp.contains("form-action 'none'"));
         let body = page.text().await.unwrap();
         assert!(body.contains("<div id=x>hello</div>") && body.contains("spacronVisual"));
         assert!(body.contains("data-spacron-readable-ink"));
