@@ -4,6 +4,25 @@ All notable changes to Spacron will be documented here.
 
 ## [Unreleased]
 
+## [v5.1.24] - 2026-11-29
+
+A release about agents that bring in other agents: a chat can now show the ones it started, follow their progress and collect their results.
+
+### Added
+
+- **Subagents in chat** — when a chat asks Spacron to start or delegate to another agent, the child appears as a card in that chat and indented under it in the sidebar. A card shows the assignment, status, recent activity and result, and lets you reply, open, cancel or close it. A Back button in the child returns you to its parent, and a receipt stays in the conversation where each one was started.
+- **Close completed panes automatically** — an option on the subagent panel. It is off by default, and a closed child's result stays with its parent.
+- **Spacron's tools in more structured chats** — chats now receive Spacron's server and your Settings > MCP servers, so they can start and delegate to agents, including from a chat with no project open. Grok, Pi and Kilo join the agents Spacron can configure.
+- **Question cards from plain text** — when an agent ends a reply by asking where a new agent should work, or to choose from a short list, you get a clickable card. Codex questions with no preset options now take a typed answer.
+- **Rename an agent** by clicking its name in the pane title.
+
+### Changed
+
+- **Agents are named after their provider** — a new agent is called Claude, Codex, Grok and so on instead of being given a random assistant name.
+- **Your model choice is remembered** — a structured chat starts with the model you last picked for that agent.
+- **A new chat is a new conversation** — opening one no longer restores a chat you had closed.
+- **Agents ask where a new agent should work** before starting it: a new worktree, the main checkout or an existing worktree.
+
 ## [v5.1.23] - 2026-11-29
 
 A release about things you can click: links in Markdown open, pages stay where you left them, interactive visuals keep what you typed, and agents can read Spacron's own skills.
