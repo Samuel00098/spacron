@@ -113,6 +113,7 @@ export interface StructuredSessionRecord {
    * restored) exactly with the conversation that owns it.
    */
   subagents?: StructuredSubagentSession[];
+  subagentSpawnReceipts?: SubagentSpawnReceipt[];
   createdAt: number;
   updatedAt: number;
 }
@@ -817,9 +818,29 @@ export async function answerStructuredApproval(
  * Persist a chat's child agents on its record. Called by the Spacron MCP
  * subagent engine whenever a child starts, reports, is answered or ends.
  */
+export interface SubagentSpawnReceipt {
+  id: string;
+  agent: string;
+  name?: string;
+  assignment: string;
+  startedAt: number;
+}
+
+export function subagentSpawnReceipts(record: StructuredSessionRecord, children: StructuredSubagentSession[] = []): SubagentSpawnReceipt[] {
+  const receipts = new Map((record.subagentSpawnReceipts ?? []).map((receipt) => [receipt.id, receipt]));
+  for (const child of [...(record.subagents ?? []), ...children]) {
+    if (receipts.has(child.id)) continue;
+    const { id, agent, assignment, startedAt } = child;
+    const name = (child as StructuredSubagentSession & { name?: string }).name;
+    receipts.set(id, { id, agent, name, assignment: assignment.slice(0, 600), startedAt });
+  }
+  return [...receipts.values()];
+}
+
 export function recordSubagentSnapshot(recordId: string, children: StructuredSubagentSession[]): void {
-  if (!get(structuredSessions)[recordId]) return;
-  patchRecord(recordId, { subagents: children });
+  const record = get(structuredSessions)[recordId];
+  if (!record) return;
+  patchRecord(recordId, { subagents: children, subagentSpawnReceipts: subagentSpawnReceipts(record, children) });
 }
 
 /** The approval the session is waiting on right now, oldest first. */

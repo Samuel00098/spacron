@@ -36,10 +36,13 @@ import { createTaskWorktree, type WorktreeInfo } from '$lib/services/orchestrato
 import { sendOrchestratorFollowUpWhenReady } from '$lib/services/orchestrator/terminal-lease';
 import { requestRoomControl } from '$lib/stores/layoutControl';
 import type { StructuredSubagentLogEntry, StructuredSubagentSession } from './provider';
+import { autoCloseCompletedSubagents } from './subagent-pane-policy';
 
 // Map: parentSessionId (pane id) -> StructuredSubagentSession[]
 const subagentStore = new Map<number, StructuredSubagentSession[]>();
 const listeners = new Map<number, Set<() => void>>();
+const observedStatus = new Map<string, StructuredSubagentSession['status']>();
+const closingPanes = new Map<string, Promise<void>>();
 
 /** Timeline entries kept per child; older ones are dropped. */
 const MAX_LOG_ENTRIES = 30;
@@ -48,10 +51,24 @@ export const MAX_CHILDREN_PER_RECORD = 20;
 
 export function clearMcpSubagents(): void {
   subagentStore.clear();
+  observedStatus.clear();
+  closingPanes.clear();
   listeners.clear();
 }
 
 function notify(parentSessionId: number): void {
+  for (const child of listMcpSubagents(parentSessionId)) {
+    const previous = observedStatus.get(child.id);
+    observedStatus.set(child.id, child.status);
+    if (previous && previous !== 'completed' && child.status === 'completed' && get(autoCloseCompletedSubagents)) {
+      queueMicrotask(() => {
+        if (findSubagentById(child.id)?.subagent !== child || child.status !== 'completed') return;
+        void closeMcpSubagentPane(child.id).catch((error) => {
+          console.warn('[mcp-subagents] Could not close the completed pane:', error);
+        });
+      });
+    }
+  }
   const set = listeners.get(parentSessionId);
   if (set) {
     for (const listener of set) {
@@ -99,6 +116,56 @@ export function findSubagentByChildSessionId(childSessionId: number): { subagent
   return null;
 }
 
+function childIsActive(status: StructuredSubagentSession['status']): boolean {
+  return status === 'starting' || status === 'running' || status === 'needs-input';
+}
+
+/** Close an ended child's pane while keeping its result in the parent panel. */
+export function closeMcpSubagentPane(subagentId: string): Promise<void> {
+  const existing = closingPanes.get(subagentId);
+  if (existing) return existing;
+  const found = findSubagentById(subagentId);
+  if (!found || childIsActive(found.subagent.status)) {
+    return Promise.resolve();
+  }
+  const { subagent, parentSessionId } = found;
+  const paneId = subagent.childSessionId;
+  if (paneId == null) return Promise.resolve();
+  const closing = Promise.resolve().then(async () => {
+    if (findSubagentById(subagentId)?.subagent !== subagent || childIsActive(subagent.status)) return;
+    subagent.childSessionId = undefined;
+    try {
+      await killSession(paneId);
+    } catch (error) {
+      subagent.childSessionId = paneId;
+      throw error;
+    }
+    await persistChildren(parentSessionId);
+    notify(parentSessionId);
+  });
+  closingPanes.set(subagentId, closing);
+  return closing.finally(() => {
+    if (closingPanes.get(subagentId) === closing) closingPanes.delete(subagentId);
+  });
+}
+
+/** Remove the child card and end any live pane, leaving the spawn receipt. */
+export async function removeMcpSubagent(subagentId: string): Promise<void> {
+  const found = findSubagentById(subagentId);
+  if (!found) return;
+  const { subagent, parentSessionId } = found;
+  await persistChildren(parentSessionId);
+  if (findSubagentById(subagentId)?.subagent !== subagent) return;
+  if (childIsActive(subagent.status)) await cancelMcpSubagent(subagentId);
+  else await closeMcpSubagentPane(subagentId);
+  const children = subagentStore.get(parentSessionId) ?? [];
+  if (!children.includes(subagent)) return;
+  subagentStore.set(parentSessionId, children.filter((child) => child !== subagent));
+  observedStatus.delete(subagentId);
+  notify(parentSessionId);
+  await persistChildren(parentSessionId, subagent.parentRecordId);
+}
+
 // ---------------------------------------------------------------------------
 // Timeline, durable state and the parent's own context
 // ---------------------------------------------------------------------------
@@ -113,13 +180,15 @@ function addLog(subagent: StructuredSubagentSession, kind: string, text?: string
  * is what survives a reload (and is pruned with the other records), so a
  * second storage key would only drift from it.
  */
-async function persistChildren(parentSessionId: number): Promise<void> {
+async function persistChildren(parentSessionId: number, knownRecordId?: string | null): Promise<void> {
   const list = subagentStore.get(parentSessionId);
-  const recordId = list?.[0]?.parentRecordId ?? null;
-  if (!recordId || !list?.length) return;
+  const recordId = knownRecordId ?? list?.[0]?.parentRecordId;
+  if (!recordId) return;
   try {
     const { recordSubagentSnapshot } = await import('./session-store');
-    recordSubagentSnapshot(recordId, list.slice(-MAX_CHILDREN_PER_RECORD));
+    const current = subagentStore.get(parentSessionId) ?? [];
+    if (current.some((child) => child.parentRecordId !== recordId)) return;
+    recordSubagentSnapshot(recordId, current.slice(-MAX_CHILDREN_PER_RECORD));
   } catch (error) {
     console.warn('[mcp-subagents] Could not persist subagent state:', error);
   }
@@ -327,6 +396,7 @@ export function handleSubagentReport(
 export function restoreMcpSubagents(parentSessionId: number, recordId: string, children: StructuredSubagentSession[]): void {
   const live = get(sessions);
   const restored = children.map((child) => reconcileRestoredChild(child, parentSessionId, recordId, live));
+  for (const child of restored) observedStatus.set(child.id, child.status);
   if (restored.length) {
     subagentStore.set(parentSessionId, restored);
     watchSessions();
@@ -351,13 +421,14 @@ function reconcileRestoredChild(
     log: [...(child.log ?? [])],
   };
   const session = child.childSessionId != null ? live.find((s) => s.id === child.childSessionId) : undefined;
+  if (!childIsActive(next.status)) {
+    if (!session) next.childSessionId = undefined;
+    return next;
+  }
   if (session?.isRunning) {
     next.status = 'running';
     next.exit = undefined;
     addLog(next, 'restored', 'Reattached to its running terminal session.');
-    return next;
-  }
-  if (next.status === 'completed' || next.status === 'failed' || next.status === 'cancelled' || next.status === 'exited' || next.status === 'lost') {
     return next;
   }
   next.status = 'lost';

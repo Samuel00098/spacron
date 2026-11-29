@@ -1,6 +1,10 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
+import { useStore } from '$lib/react/useStore';
 import type { StructuredSubagentSession } from '$lib/services/structured-chat/provider';
+import { autoCloseCompletedSubagents } from '$lib/services/structured-chat/subagent-pane-policy';
+import { closeMcpSubagentPane, removeMcpSubagent } from '$lib/services/structured-chat/mcp-subagents';
+import { subagentSpawnReceipts, useStructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import {
   answerStructuredSubagent,
   cancelStructuredSubagent,
@@ -44,17 +48,20 @@ type ChildActions = {
   onOpen: (id: string) => void;
   onCancel: (id: string) => Promise<void>;
   onReply: (id: string, answer: string) => Promise<void>;
+  onClose: (id: string) => Promise<void>;
+  onRemove: (id: string) => Promise<void>;
 };
 
-function ChildCard({ child, onOpen, onCancel, onReply }: ChildActions & { child: Child }) {
-  const [pending, setPending] = useState<'reply' | 'cancel' | null>(null);
+function ChildCard({ child, onOpen, onCancel, onReply, onClose, onRemove }: ChildActions & { child: Child }) {
+  const [pending, setPending] = useState<'reply' | 'cancel' | 'close' | 'remove' | null>(null);
   const { name, provider } = identity(child);
   const questionId = useId();
   const openLabel = child.view === 'terminal' ? 'Open terminal' : child.view === 'chat' ? 'Open chat' : 'Open pane';
   const canOpen = child.childSessionId != null;
   const canCancel = isActive(child.status);
+  const managed = child.origin === 'spacron';
 
-  async function act(action: 'reply' | 'cancel', run: () => Promise<void>) {
+  async function act(action: NonNullable<typeof pending>, run: () => Promise<void>) {
     if (pending) return;
     setPending(action);
     try {
@@ -146,7 +153,7 @@ function ChildCard({ child, onOpen, onCancel, onReply }: ChildActions & { child:
         )}
       </div>
 
-      {(canCancel || canOpen) && (
+      {(canCancel || canOpen || managed) && (
         <footer className="sc-child-footer">
           {canCancel && (
             <button
@@ -158,8 +165,28 @@ function ChildCard({ child, onOpen, onCancel, onReply }: ChildActions & { child:
               {pending === 'cancel' ? 'Cancelling…' : 'Cancel'}
             </button>
           )}
+          {managed && (
+            <button
+              type="button"
+              className="sc-child-cancel"
+              disabled={pending !== null}
+              onClick={() => void act('remove', () => onRemove(child.id))}
+            >
+              {pending === 'remove' ? 'Removing…' : canCancel ? 'Cancel and remove' : 'Remove'}
+            </button>
+          )}
+          {managed && !canCancel && canOpen && (
+            <button
+              type="button"
+              className="sc-child-cancel"
+              disabled={pending !== null}
+              onClick={() => void act('close', () => onClose(child.id))}
+            >
+              {pending === 'close' ? 'Closing…' : 'Close pane'}
+            </button>
+          )}
           {canOpen && (
-            <button type="button" className="sc-child-open" onClick={() => onOpen(child.id)}>
+            <button type="button" className="sc-child-open" disabled={pending !== null} onClick={() => onOpen(child.id)}>
               {openLabel}
               <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <path d="M4 12 12 4M5 4h7v7" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
@@ -175,10 +202,12 @@ function ChildCard({ child, onOpen, onCancel, onReply }: ChildActions & { child:
 export function SubagentCards({ children, ...actions }: ChildActions & { children: Child[] }) {
   const [collapsed, setCollapsed] = useState(false);
   const [filter, setFilter] = useState('');
+  const autoClose = useStore(autoCloseCompletedSubagents);
   const listId = useId();
   if (!children.length) return null;
 
   const activeCount = children.filter((child) => isActive(child.status)).length;
+  const agents = [...new Set(children.map((child) => child.agent))].slice(0, 3);
   const selected = children.length > 1 ? children.find((child) => child.id === filter) : undefined;
   const visibleChildren = selected ? [selected] : children;
 
@@ -190,14 +219,21 @@ export function SubagentCards({ children, ...actions }: ChildActions & { childre
             <path d="m5 6 3 3 3-3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
           <strong>Subagents</strong>
-          <span className="sc-children-count">{children.length}</span>
+          <span className="sc-children-count">
+            {agents.map((agent) => (
+              <span className="sc-count-icon" key={agent} aria-hidden="true">
+                <AgentBrandMark command={agent} name={agent} />
+              </span>
+            ))}
+            {children.length}
+          </span>
         </button>
         {activeCount > 0 && <span className="sc-children-active">{activeCount} active</span>}
       </header>
 
       <div className="sc-children-list" id={listId} hidden={collapsed} data-single={visibleChildren.length === 1}>
-        {children.length > 1 && (
-          <div className="sc-children-filter">
+        <div className="sc-children-filter">
+          {children.length > 1 && (
             <label>
               Show
               <select value={selected?.id ?? ''} onChange={(event) => setFilter(event.target.value)}>
@@ -208,8 +244,16 @@ export function SubagentCards({ children, ...actions }: ChildActions & { childre
                 })}
               </select>
             </label>
-          </div>
-        )}
+          )}
+          <label className="sc-children-auto-close">
+            <input
+              type="checkbox"
+              checked={autoClose}
+              onChange={(event) => autoCloseCompletedSubagents.set(event.currentTarget.checked)}
+            />
+            Close completed panes automatically
+          </label>
+        </div>
         {visibleChildren.map((child) => <ChildCard key={child.id} child={child} {...actions} />)}
       </div>
     </section>
@@ -236,6 +280,36 @@ export default function StructuredSubagentsPanel({ agent, sessionId }: { agent: 
       onOpen={openStructuredSubagent}
       onCancel={(id) => cancelStructuredSubagent(agent, sessionId, id)}
       onReply={(id, answer) => answerStructuredSubagent(agent, sessionId, id, answer)}
+      onClose={closeMcpSubagentPane}
+      onRemove={removeMcpSubagent}
     />
+  );
+}
+
+export function SubagentSpawnReceipts({ sessionId }: { sessionId: number }) {
+  const record = useStructuredSessionRecord(sessionId);
+  const receipts = record ? subagentSpawnReceipts(record) : [];
+  if (!receipts.length) return null;
+  return (
+    <div className="sc-spawn-receipts" aria-label="Subagent spawn receipts">
+      {receipts.map((receipt) => {
+        const provider = getAgentDisplayName(receipt.agent) ?? receipt.agent;
+        const name = receipt.name?.trim() || provider;
+        return (
+          <details className="sc-spawn-receipt" key={receipt.id}>
+            <summary title={new Date(receipt.startedAt).toLocaleString()}>
+              <span className="sc-child-icon" aria-hidden="true">
+                <AgentBrandMark command={receipt.agent} name={name} />
+              </span>
+              <span>Spawned <strong>{name}</strong>{name !== provider ? ` · ${provider}` : ''}</span>
+              <svg className="sc-spawn-chevron" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="m5 6 3 3 3-3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </summary>
+            <p>{receipt.assignment}</p>
+          </details>
+        );
+      })}
+    </div>
   );
 }

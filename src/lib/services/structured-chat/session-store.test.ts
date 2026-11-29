@@ -179,6 +179,24 @@ describe('structured session store', () => {
     expect(env.data.get('spacron_structured_journal:' + record.id)).toContain('hi there');
   });
 
+  it('keeps a single spawn receipt after the child card is removed', async () => {
+    const { recordSubagentSnapshot, subagentSpawnReceipts } = await import('./session-store');
+    const record = createStandaloneStructuredRecord({ provider: 'codex' });
+    const child = {
+      id: 'child-1', parentSessionId: 10, agent: 'claude', assignment: 'Review the plan',
+      status: 'running' as const, startedAt: 123,
+    };
+    recordSubagentSnapshot(record.id, [child]);
+    recordSubagentSnapshot(record.id, [{ ...child, status: 'completed' }]);
+    recordSubagentSnapshot(record.id, []);
+
+    const updated = get(structuredSessions)[record.id];
+    expect(updated.subagents).toEqual([]);
+    expect(subagentSpawnReceipts(updated)).toEqual([
+      expect.objectContaining({ id: child.id, agent: 'claude', assignment: 'Review the plan', startedAt: 123 }),
+    ]);
+  });
+
   it('marks a record closed when the pane is closed, and keeps it open across shutdown', async () => {
     fake.set(2, { status: 'ready', error: null, items: [], models: [], model: null, effort: null, access: 'ask', threadId: 't', approvals: [], contextUsed: null, contextWindow: null });
     panes.markStructuredChatPane(2, 'codex');

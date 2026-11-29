@@ -11,6 +11,9 @@ const parentMock = vi.hoisted(() => ({
   snapshot: vi.fn(),
 }));
 
+// These engine tests supply their own parent record and do not run workspace autosave.
+vi.mock('$lib/stores/workspace', () => ({}));
+
 vi.mock('$lib/stores/terminal', () => {
   return {
     getActiveTerminalProjectId: vi.fn(() => 'test-project'),
@@ -258,6 +261,51 @@ describe('Spacron MCP subagents engine', () => {
     expect(completed?.status).toBe('completed');
     expect(completed?.output).toBe('All 40 files pass ESLint.');
     expect(completed?.completedAt).toBeDefined();
+  });
+
+  it('auto-closes a completed pane once and keeps the child result', async () => {
+    const { autoCloseCompletedSubagents } = await import('./subagent-pane-policy');
+    const { killSession } = await import('$lib/stores/terminal');
+    autoCloseCompletedSubagents.set(true);
+    try {
+      const sub = await spawnMcpSubagent(61, 'Check the result', { preset: 'claude' });
+      handleSubagentReport(99, 'needs_input', 'Confirm the scope');
+      expect(killSession).not.toHaveBeenCalled();
+      handleSubagentReport(99, 'done', 'Verified');
+      handleSubagentReport(99, 'done', 'Verified');
+      await vi.waitFor(() => expect(killSession).toHaveBeenCalledTimes(1));
+      expect(listMcpSubagents(61)).toEqual([
+        expect.objectContaining({ id: sub.id, status: 'completed', output: 'Verified', childSessionId: undefined }),
+      ]);
+    } finally {
+      autoCloseCompletedSubagents.set(false);
+    }
+  });
+
+  it('manually closes and removes a child, persisting an empty panel for its parent', async () => {
+    const { closeMcpSubagentPane, removeMcpSubagent } = await import('./mcp-subagents');
+    const { killSession } = await import('$lib/stores/terminal');
+    const sub = await spawnMcpSubagent(62, 'Check the result', { preset: 'claude' });
+    await closeMcpSubagentPane(sub.id);
+    expect(killSession).not.toHaveBeenCalled();
+    handleSubagentReport(99, 'done', 'Verified');
+    await closeMcpSubagentPane(sub.id);
+    expect(killSession).toHaveBeenCalledTimes(1);
+    expect(listMcpSubagents(62)[0].output).toBe('Verified');
+    await removeMcpSubagent(sub.id);
+    expect(killSession).toHaveBeenCalledTimes(1);
+    expect(listMcpSubagents(62)).toEqual([]);
+    expect(parentMock.snapshot).toHaveBeenLastCalledWith('ss_parent', []);
+  });
+
+  it('cancels an active pane when its card is removed', async () => {
+    const { removeMcpSubagent } = await import('./mcp-subagents');
+    const { killSession } = await import('$lib/stores/terminal');
+    const sub = await spawnMcpSubagent(63, 'Long task', { preset: 'claude' });
+    await removeMcpSubagent(sub.id);
+    expect(killSession).toHaveBeenCalledOnce();
+    expect(listMcpSubagents(63)).toEqual([]);
+    expect(parentMock.snapshot).toHaveBeenLastCalledWith('ss_parent', []);
   });
 
   it('integrates seamlessly with getStructuredSubagents and spawnStructuredSubagent in registry', async () => {

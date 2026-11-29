@@ -66,7 +66,7 @@ import ImageViewer, { type ViewerImage } from '$lib/components/shared/ImageViewe
 import { getSessionVisuals, requestTerminalInput, terminalInputRequest, terminalChatInputRequest } from '$lib/stores/terminal';
 import { ChatVisual, splitReply, visualReplyText } from './ChatVisual';
 import { AgentModeChip, AnswerReceipts, useApprovalReceipts, GoalPanel, SignInNotice, StoppedTurnNotice, looksLikeAuthError } from './StructuredChatExtras';
-import StructuredSubagentsPanel from './StructuredSubagentsPanel';
+import StructuredSubagentsPanel, { SubagentSpawnReceipts } from './StructuredSubagentsPanel';
 import { readChatDraft, writeChatDraft } from '$lib/services/structured-chat/drafts';
 import { parseDroppedPaths } from '$lib/services/structured-chat/attachments';
 import { clearStructuredChatUnread, markStructuredChatUnread } from '$lib/services/structured-chat/panes';
@@ -2132,6 +2132,7 @@ export default function TerminalChatView({
             // made its timestamp blink off until the pointer moved again.
             return <Fragment key={key}>{marker}{body}{changes}<AnswerReceipts receipts={receiptsByBlock.get(index)} /></Fragment>;
           })}
+          {structuredMode && <SubagentSpawnReceipts sessionId={sessionId} />}
           {pending.map((p) => <UserTurn key={`pending-${p.id}`} text={p.text} images={p.images} onOpenImage={openViewer} pending />)}
           {liveScreen && (
             <LiveScreenCard
