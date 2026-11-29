@@ -371,6 +371,18 @@
   background: var(--tc-surface);
 }
 
+.sc-spawn-receipt summary .sc-child-icon {
+  width: 20px;
+  height: 20px;
+  flex-basis: 20px;
+}
+
+.sc-spawn-receipt .sc-child-icon > .agent-brand-mark,
+.sc-spawn-receipt .sc-child-icon > .agent-brand-mark > :is(svg, img) {
+  width: 14px;
+  height: 14px;
+}
+
 .sc-spawn-receipt:not([open]) .sc-spawn-chevron {
   transform: rotate(-90deg);
 }
