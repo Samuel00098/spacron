@@ -140,7 +140,7 @@ import { useStructuredChatHistory, type StructuredChatAgent } from '$lib/service
 import { AskCard } from './AskCard';
 import PermissionCard, { approvalChoices } from './PermissionCard';
 import { answerLabels, type AskAnswer } from '$lib/services/structured-chat/ask';
-import { answerStructuredApproval, hydrateStructuredHistory, reconnectStructuredSession, recordForPane, recordSubagentSpawnCommand, resumeStoppedTurn, subagentSpawnReceipts, useStructuredSessionRecord, type SubagentSpawnReceipt } from '$lib/services/structured-chat/session-store';
+import { answerStructuredApproval, hydrateStructuredHistory, reconnectStructuredSession, recordForPane, recordSubagentSpawnCommand, resumeStoppedTurn, subagentSpawnReceipts, useStructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { runStructuredCommand, STRUCTURED_COMMANDS } from '$lib/services/structured-chat/commands';
 import { modelCatalogNote, modelCatalogStatus, selectedModelIssue } from '$lib/services/structured-chat/model-catalog';
 import { requestHandoffPicker } from '$lib/services/structured-chat/handoff-coordinator';
@@ -762,7 +762,7 @@ export default function TerminalChatView({
   const structuredRecord = useStructuredSessionRecord(sessionId);
   const spawnReceipts = useMemo(() => structuredMode && structuredRecord ? subagentSpawnReceipts(structuredRecord) : [], [structuredMode, structuredRecord]);
   const anchorKey = structuredMode
-    ? [...receipts.map((r) => r.afterItemId ?? ''), ...spawnReceipts.map((r) => r.messageId ?? '')].join('\n')
+    ? [...receipts.map((r) => r.afterItemId ?? ''), spawnReceipts[0]?.messageId ?? ''].join('\n')
     : '';
 
   // Sent commands sit where they were sent, between the transcript's rows.
@@ -1510,24 +1510,12 @@ export default function TerminalChatView({
       receiptsByBlock.set(at, [...(receiptsByBlock.get(at) ?? []), receipt]);
     }
   }
-  const spawnReceiptsByMessage = useMemo(() => {
-    const grouped = new Map<string | null, SubagentSpawnReceipt[]>();
-    const blockByItem = new Map<string, string>();
-    for (const block of blocks) {
-      if (block.type === 'activity') {
-        for (const item of block.items) blockByItem.set(item.id, block.id);
-      } else {
-        blockByItem.set(block.item.id, block.item.id);
-      }
-    }
-    for (const receipt of spawnReceipts) {
-      const anchor = receipt.messageId ? blockByItem.get(receipt.messageId) ?? null : null;
-      const group = grouped.get(anchor);
-      if (group) group.push(receipt);
-      else grouped.set(anchor, [receipt]);
-    }
-    return grouped;
-  }, [blocks, spawnReceipts]);
+  const firstSpawnMessageId = spawnReceipts[0]?.messageId;
+  const spawnReceiptBlock = firstSpawnMessageId ? blocks.find((block) =>
+    block.type === 'activity'
+      ? block.items.some((item) => item.id === firstSpawnMessageId)
+      : block.item.id === firstSpawnMessageId,
+  ) : undefined;
 
   const turnRollups = useMemo(() => {
     const out = new Map<number, TerminalChatItem[]>();
@@ -2083,7 +2071,7 @@ export default function TerminalChatView({
           )}
           {/* Answered before the first row shown here (or its row is gone). */}
           {structuredMode && <AnswerReceipts receipts={receiptsByBlock.get(-1)} />}
-          <SubagentSpawnReceipts receipts={spawnReceiptsByMessage.get(null)} />
+          {!spawnReceiptBlock && <SubagentSpawnReceipts receipts={spawnReceipts} />}
           {blocks.map((block, index) => {
             const key = blockKey(block);
             const marker = newMarker === key ? <NewMessagesLine key={`new-${key}`} /> : null;
@@ -2165,7 +2153,7 @@ export default function TerminalChatView({
               <Fragment key={key}>
                 {marker}{body}{changes}
                 <AnswerReceipts receipts={receiptsByBlock.get(index)} />
-                <SubagentSpawnReceipts receipts={spawnReceiptsByMessage.get(key)} />
+                {block === spawnReceiptBlock && <SubagentSpawnReceipts receipts={spawnReceipts} />}
               </Fragment>
             );
           })}
