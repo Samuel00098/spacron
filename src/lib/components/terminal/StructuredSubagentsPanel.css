@@ -142,11 +142,10 @@
   accent-color: var(--accent);
 }
 
-.sc-children-filter select {
+.sc-subagent-picker {
   min-width: 0;
+  width: 180px;
   max-width: 100%;
-  padding: 0 8px;
-  background: var(--sc-surface);
 }
 
 .sc-child {

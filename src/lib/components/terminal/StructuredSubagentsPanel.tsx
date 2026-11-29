@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
+import Dropdown from '$lib/components/shared/Dropdown';
 import { useStore } from '$lib/react/useStore';
 import type { StructuredSubagentSession } from '$lib/services/structured-chat/provider';
 import { autoCloseCompletedSubagents } from '$lib/services/structured-chat/subagent-pane-policy';
@@ -235,16 +236,17 @@ export function SubagentCards({ children, ...actions }: ChildActions & { childre
       <div className="sc-children-list" id={listId} hidden={collapsed} data-single={visibleChildren.length === 1}>
         <div className="sc-children-filter">
           {children.length > 1 && (
-            <label>
-              Show
-              <select value={selected?.id ?? ''} onChange={(event) => setFilter(event.target.value)}>
-                <option value="">All subagents</option>
-                {children.map((child) => {
+            <div className="sc-subagent-picker">
+              <Dropdown
+                ariaLabel="Filter subagents"
+                value={selected?.id ?? ''}
+                onChange={setFilter}
+                options={[{ value: '', label: 'All subagents' }, ...children.map((child) => {
                   const { name, provider } = identity(child);
-                  return <option key={child.id} value={child.id}>{provider ? `${name} · ${provider}` : name}</option>;
-                })}
-              </select>
-            </label>
+                  return { value: child.id, label: provider ? `${name} · ${provider}` : name };
+                })]}
+              />
+            </div>
           )}
           <label className="sc-children-auto-close">
             <input
