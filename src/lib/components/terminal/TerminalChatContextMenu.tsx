@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { SlashCommand } from '$lib/services/terminal-chat-rich';
 
 export type ChatMenuAgent = { command: string; name: string };
@@ -30,6 +30,22 @@ export default function TerminalChatContextMenu({
   onHandOff,
   onCopyContext,
 }: Props) {
+  return (
+    <TerminalActionsMenu point={point} label="Chat actions" onClose={onClose}>
+      <MenuButton icon="search" shortcut="Ctrl+F" onClick={onFind}>Find in chat</MenuButton>
+      <MenuButton icon="handoff" onClick={onHandOff}>Hand Off to Another Agent</MenuButton>
+      <div className="terminal-chat-context-menu-separator" />
+      <MenuButton icon="copy" onClick={onCopyContext}>Copy Context</MenuButton>
+    </TerminalActionsMenu>
+  );
+}
+
+function TerminalActionsMenu({ point, label, onClose, children }: {
+  point: ChatMenuPoint | null;
+  label: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -59,16 +75,68 @@ export default function TerminalChatContextMenu({
       ref={menuRef}
       className="terminal-chat-context-menu"
       role="menu"
-      aria-label="Chat actions"
+      aria-label={label}
       style={{ left, top }}
       onContextMenu={(event) => event.preventDefault()}
     >
-      <MenuButton icon="search" shortcut="Ctrl+F" onClick={onFind}>Find in chat</MenuButton>
-      <MenuButton icon="handoff" onClick={onHandOff}>Hand Off to Another Agent</MenuButton>
-      <div className="terminal-chat-context-menu-separator" />
-      <MenuButton icon="copy" onClick={onCopyContext}>Copy Context</MenuButton>
+      {children}
     </div>,
     document.body,
+  );
+}
+
+export type TerminalSelectionTarget = { id: number; label: string; view: 'Chat' | 'Terminal' };
+
+export function TerminalSelectionMenu({ point, targets, onClose, onCopy, onSend }: {
+  point: ChatMenuPoint;
+  targets: TerminalSelectionTarget[];
+  onClose: () => void;
+  onCopy: () => void;
+  onSend: (id: number) => void;
+}) {
+  const picker = useRef<HTMLDivElement>(null);
+  const [choosing, setChoosing] = useState(false);
+  useEffect(() => {
+    picker.current?.querySelector('button')?.focus();
+  }, [choosing]);
+
+  return (
+    <TerminalActionsMenu point={point} label={choosing ? 'Choose an agent' : 'Terminal selection actions'} onClose={onClose}>
+      <div ref={picker} onKeyDown={(event) => {
+        if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+        const buttons = Array.from(picker.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []);
+        if (!buttons.length) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const current = buttons.findIndex((button) => button === document.activeElement);
+        const next = event.key === 'Home' ? 0
+          : event.key === 'End' ? buttons.length - 1
+            : (current + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
+        buttons[next].focus();
+      }}>
+        {choosing ? (
+          <>
+            <MenuButton icon="handoff" onClick={() => setChoosing(false)}>Back</MenuButton>
+            <div className="terminal-chat-context-menu-list">
+              {targets.map(({ id, label, view }) => (
+                <MenuButton key={id} icon="agent" shortcut={view} title={label} onClick={() => onSend(id)}>
+                  {label}
+                </MenuButton>
+              ))}
+            </div>
+          </>
+        ) : (
+          <>
+            <MenuButton icon="copy" onClick={onCopy}>Copy</MenuButton>
+            <MenuButton icon="handoff" arrow disabled={!targets.length}
+              title={targets.length ? undefined : 'Open an agent chat or terminal first'}
+              onClick={() => setChoosing(true)}>
+              Send to agent
+            </MenuButton>
+          </>
+        )}
+      </div>
+    </TerminalActionsMenu>
   );
 }
 

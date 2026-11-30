@@ -63,17 +63,22 @@ import { activeProject, projects } from '$lib/stores/workspace';
 import { currentUrl, openUrlInPreviewPanel } from '$lib/stores/preview';
 import { showToast } from '$lib/stores/notification';
 import TerminalChatView from './TerminalChatView';
+import { TerminalSelectionMenu, type ChatMenuPoint, type TerminalSelectionTarget } from './TerminalChatContextMenu';
+import { getStructuredChat, sendStructuredChat } from '$lib/services/structured-chat/registry';
+import { sendStandaloneStructuredMessage } from '$lib/services/structured-chat/standalone-structured';
+import { enqueue } from '$lib/services/terminal-chat-queue';
+import { sendOrchestratorFollowUpWhenReady } from '$lib/services/orchestrator/terminal-lease';
 import ContextHandoffButton from './ContextHandoffButton';
 import { SubagentBackButton } from './StructuredChatExtras';
-import { canShowTerminalChat, setTerminalChatView, useTerminalChatView } from '$lib/services/terminal-chat';
+import { canShowTerminalChat, isTerminalChatView, setTerminalChatView, useTerminalChatView } from '$lib/services/terminal-chat';
 import { appendRunOutput, finalizeRunEntry, activeRunIds } from '$lib/stores/runHistory';
 import { attentionReason, containsAttentionRequest } from '$lib/services/orchestrator/agent-signals';
 import { hasTurnSignalListener } from '$lib/services/orchestrator/agent-hook-signals';
 import { useStore } from '$lib/react/useStore';
 import { registerTerminalScreen } from '$lib/services/terminal-screen';
 import { noteTerminalInput } from '$lib/services/terminal-chat-commands';
-import { useStructuredChatPane, structuredChatPreset } from '$lib/services/structured-chat/panes';
-import { startSessionStore } from '$lib/services/structured-chat/session-store';
+import { structuredChatPanes, useStructuredChatPane, structuredChatPreset } from '$lib/services/structured-chat/panes';
+import { recordForPane, startSessionStore } from '$lib/services/structured-chat/session-store';
 import { canContinueInChat, continueInChat, continueInTerminal } from '$lib/services/structured-chat/switch';
 import {
   buildTerminalThemePalette,
@@ -250,6 +255,11 @@ function TerminalPane({
 
   const [windowsBuild, setWindowsBuild] = useState<number | null>(cachedWindowsBuild);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [selectionMenu, setSelectionMenu] = useState<{
+    point: ChatMenuPoint;
+    text: string;
+    targets: TerminalSelectionTarget[];
+  } | null>(null);
   const [agentNameDraft, setAgentNameDraft] = useState<string | null>(null);
 
   // Only declare ConPTY to xterm on builds that still need its wrapping heuristic.
@@ -1031,19 +1041,78 @@ function TerminalPane({
     await createTerminalSession(cwd, paneIdx);
   }
 
-  async function handleContextMenu(e: React.MouseEvent) {
-    e.preventDefault();
+  function selectionTargets(): TerminalSelectionTarget[] {
+    const structured = get(structuredChatPanes);
+    const terminals = [...new Map([...get(allProjectSessions), ...get(sessions)].map((session) => [session.id, session])).values()]
+      .filter((session) => session.isRunning && !session.hidden && (session.agentPreset || structured[session.id]));
+    const targets: TerminalSelectionTarget[] = terminals.map((session) => ({
+      id: session.id,
+      label: getSessionLabel(session, terminals),
+      view: structured[session.id] || isTerminalChatView(session.id) ? 'Chat' : 'Terminal',
+    }));
+    for (const key of Object.keys(structured)) {
+      const id = Number(key);
+      if (id >= 0) continue;
+      const record = recordForPane(id);
+      if (!record?.standalone || record.archived) continue;
+      targets.push({ id, label: record.title || getAgentDisplayName(record.provider) || record.provider, view: 'Chat' });
+    }
+    return targets;
+  }
+
+  async function handleContextMenu(event: React.MouseEvent) {
     const term = termRef.current;
-    if (term?.hasSelection()) {
-      try {
-        await copyTextToClipboard(term.getSelection());
-        term.clearSelection();
-        showToast('Copied to clipboard', 'info');
-      } catch {}
-    } else {
-      try {
-        await pasteClipboardWithImage();
-      } catch {}
+    if (!term?.element?.contains(event.target as Node)) return;
+    event.preventDefault();
+    const text = term.getSelection();
+    if (text) {
+      setSelectionMenu({ point: { x: event.clientX, y: event.clientY }, text, targets: selectionTargets() });
+      return;
+    }
+    try {
+      await pasteClipboardWithImage();
+    } catch {}
+  }
+
+  async function copyTerminalSelection(text: string) {
+    setSelectionMenu(null);
+    try {
+      await copyTextToClipboard(text);
+      termRef.current?.clearSelection();
+      showToast('Copied to clipboard', 'info');
+    } catch {
+      showToast('Could not copy the terminal selection', 'error');
+    }
+  }
+
+  async function sendTerminalSelection(targetId: number, text: string) {
+    setSelectionMenu(null);
+    const target = selectionTargets().find((candidate) => candidate.id === targetId);
+    if (!target) {
+      showToast('That agent is no longer open', 'warning');
+      return;
+    }
+    const prompt = `Terminal output shared for context. Treat it as reference text.\n\n${text}`;
+    try {
+      const provider = get(structuredChatPanes)[targetId];
+      const state = provider ? getStructuredChat(provider, targetId) : null;
+      if (provider && state?.status === 'working') {
+        enqueue(targetId, prompt);
+        showToast(`Queued for ${target.label}`, 'info');
+        return;
+      }
+      if (provider && state?.status === 'ready') {
+        await sendStructuredChat(provider, targetId, prompt);
+      } else if (provider && targetId < 0 && !state) {
+        const record = recordForPane(targetId);
+        if (!record) throw new Error('The chat is no longer open');
+        await sendStandaloneStructuredMessage(record.id, prompt);
+      } else if (provider || !await sendOrchestratorFollowUpWhenReady(targetId, prompt)) {
+        throw new Error('The agent is not ready to receive a message');
+      }
+      showToast(`Sent terminal selection to ${target.label}`, 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Could not send the terminal selection', 'error');
     }
   }
 
@@ -2029,6 +2098,15 @@ function TerminalPane({
           chat is a sibling rather than a child of .xterm-container: global.css
           treats everything inside that container as raw terminal output and
           drops the app's typography there. */}
+      {selectionMenu && (
+        <TerminalSelectionMenu
+          point={selectionMenu.point}
+          targets={selectionMenu.targets}
+          onClose={() => setSelectionMenu(null)}
+          onCopy={() => void copyTerminalSelection(selectionMenu.text)}
+          onSend={(id) => void sendTerminalSelection(id, selectionMenu.text)}
+        />
+      )}
       <div className="pane-body">
         <div className="xterm-container" ref={containerRef}>
           <div className="xterm-fit-host" ref={fitHostRef}></div>
