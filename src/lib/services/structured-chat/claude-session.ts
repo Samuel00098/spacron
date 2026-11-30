@@ -29,7 +29,7 @@ import type { StructuredAccess, StructuredModel } from './codex-session';
 import { initialStructuredState, RESUME_TURN_PROMPT, StructuredStateStore } from './state';
 import { allAnswered, answerLabels, askTitle, type AskAnswer, type AskQuestion } from './ask';
 import { answeredInput, isAskUserQuestion, parseAskUserQuestion, type ClaudeQuestion } from './claude-questions';
-import type { StructuredApproval } from './codex-session';
+import type { StructuredApproval, StructuredBackgroundTask } from './codex-session';
 
 type Json = Record<string, unknown>;
 const str = (value: unknown): string | null => typeof value === 'string' ? value : null;
@@ -347,6 +347,7 @@ async function start(sessionId: number, cwd: string, options: { access?: Structu
         return {
           status: 'failed',
           error,
+          backgroundTasks: [],
           ...(state.status === 'working' ? { stoppedTurn: { reason: 'error', detail: error, at: Date.now() } } : {}),
         };
       });
@@ -520,6 +521,15 @@ async function close(sessionId: number): Promise<void> {
   await runtime?.session.close().catch(() => undefined);
 }
 
+/** The CLI sends its whole live set each time; `ambient` ones are its own housekeeping. */
+export function backgroundTasksFrom(frame: Json): StructuredBackgroundTask[] {
+  return (Array.isArray(frame.tasks) ? frame.tasks : []).flatMap((entry) => {
+    const task = rec(entry);
+    const id = str(task?.task_id);
+    return id && task?.ambient !== true ? [{ id, description: str(task?.description) ?? 'Background task' }] : [];
+  });
+}
+
 function onFrame(sessionId: number, frame: AcpNotification | Json): void {
   const value = frame as Json;
   const runtime = sessions.get(sessionId);
@@ -629,6 +639,9 @@ function onFrame(sessionId: number, frame: AcpNotification | Json): void {
   if (type === 'system' && str(value.subtype) === 'init') {
     const model = str(value.model);
     if (model && !stores.get(sessionId)?.model) stores.update(sessionId, { model });
+  }
+  if (type === 'system' && str(value.subtype) === 'background_tasks_changed') {
+    stores.update(sessionId, { backgroundTasks: backgroundTasksFrom(value) });
   }
   if (type === 'assistant') {
     const used = promptTokensFrom(value);

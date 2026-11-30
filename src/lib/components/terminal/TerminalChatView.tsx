@@ -178,6 +178,7 @@ import { ToolRun } from './TerminalChatToolRun';
 import TerminalChatContextMenu, { type ChatMenuAgent, type ChatMenuPoint } from './TerminalChatContextMenu';
 import './TerminalChatView.css';
 import { openUrlInPreviewPanel } from '$lib/stores/preview';
+import { BackgroundTasks } from './BackgroundTasks';
 
 /** What tool rows deep in the thread need from the view. */
 export type RichContextValue = {
@@ -2254,6 +2255,7 @@ export default function TerminalChatView({
       </div>
       <div className="terminal-chat-dock">
         {showTodos && todos && <TodoDock todos={todos} />}
+        {structuredMode && <BackgroundTasks tasks={structuredState?.backgroundTasks} />}
         {usageLimit && (
           <UsageLimitRow
             limit={usageLimit}

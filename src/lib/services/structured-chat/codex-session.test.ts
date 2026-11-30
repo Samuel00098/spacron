@@ -37,6 +37,32 @@ it('starts the thread and first turn with the chosen model even if the catalog o
   await codexProvider.close(123);
 });
 
+// Event order from a live run of codex-cli 0.172.0.
+it('keeps a command that outlives its turn listed until Codex reports it finished', async () => {
+  let notify: (event: { payload: unknown }) => void = () => {};
+  vi.mocked(listen).mockImplementation(async (name, handler) => {
+    if (String(name).includes('notification')) notify = handler as typeof notify;
+    return () => {};
+  });
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === 'codex_app_server_launch') return { command: 'codex', args: [], env: {} };
+    if (command === 'acp_start') return { id: 2 };
+    if (command === 'acp_request') return { result: args && 'method' in args && args.method === 'thread/start' ? { thread: { id: 't' } } : {} };
+  });
+  await codexProvider.start(124, '/repo', {});
+  const send = (method: string, params: unknown) => notify({ payload: { method, params } });
+  const command = { type: 'commandExecution', id: 'c1', command: 'npm run dev', source: 'unifiedExecStartup', status: 'inProgress' };
+
+  send('turn/started', { turn: { id: 'turn-1' } });
+  send('item/started', { item: command });
+  send('turn/completed', { turn: { status: 'completed' } });
+  expect(codexProvider.get(124)).toMatchObject({ status: 'ready', backgroundTasks: [{ id: 'c1', description: 'npm run dev' }] });
+
+  send('item/completed', { item: { ...command, status: 'completed', exitCode: 0 } });
+  expect(codexProvider.get(124)?.backgroundTasks).toEqual([]);
+  await codexProvider.close(124);
+});
+
 // Item shapes from `codex app-server generate-ts` (0.171) and a live run.
 describe('Codex thread items in the chat', () => {
   it('shows messages, reasoning and failed turns', () => {

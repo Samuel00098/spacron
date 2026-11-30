@@ -19,6 +19,8 @@ export function initialStructuredState(access: StructuredAccess = 'ask', previou
     threadId: null,
     approvals: [],
     subagents: previous?.subagents ?? [],
+    // A new process has none of the old one's tasks.
+    backgroundTasks: [],
     pendingQueue: [],
     restoredMode: previous?.restoredMode ?? null,
     contextUsed: null,

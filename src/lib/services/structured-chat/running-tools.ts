@@ -2,9 +2,9 @@ import type { TerminalChatItem } from '$lib/services/terminal-chat';
 
 /**
  * Groups the tool calls still in flight by what they are, using only what every
- * adapter already reports (`toolName`, `toolInput`, `toolStatus`). No protocol
- * here lists background shells or monitors, so a row is always a tool call the
- * provider said is running — never an invented one. Provider-agnostic on purpose:
+ * adapter already reports (`toolName`, `toolInput`, `toolStatus`). Work that
+ * outlives a reply is in the state's `backgroundTasks` instead; a row here is
+ * always a tool call the provider said is running — never an invented one. Provider-agnostic on purpose:
  * Claude, Codex, ACP agents and Pi all emit the same item shape.
  */
 export type RunningToolGroupKind = 'shell' | 'edit' | 'web' | 'other';

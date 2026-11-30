@@ -33,6 +33,11 @@ import { tokenSaverArgs } from '$lib/services/token-limits';
 import { RESUME_TURN_PROMPT } from './state';
 
 export type StructuredAccess = 'ask' | 'auto' | 'full-access';
+export interface StructuredBackgroundTask {
+  id: string;
+  description: string;
+}
+
 export type StoppedTurnReason = 'interrupted' | 'max_tokens' | 'error' | 'stopped';
 
 export interface StructuredStoppedTurn {
@@ -94,6 +99,8 @@ export interface StructuredChatState {
   threadId: string | null;
   approvals: StructuredApproval[];
   subagents: StructuredSubagentSession[];
+  /** Work the agent left running that can outlive its reply. Claude and Codex report it. */
+  backgroundTasks?: StructuredBackgroundTask[];
   pendingQueue?: string[];
   restoredMode?: 'native' | 'journal-only' | 'fresh' | null;
   contextUsed: number | null;
@@ -111,6 +118,8 @@ interface Runtime {
   cwd: string;
   interrupted?: boolean;
   suppressNextUserMessage?: boolean;
+  /** Commands this process started and has not reported finished: id to command line. */
+  liveCommands?: Map<string, string>;
 }
 
 const states = new Map<number, StructuredChatState>();
@@ -340,6 +349,7 @@ export async function startCodexChat(sessionId: number, cwd: string, opts: { acc
           return {
             status: 'failed',
             error,
+            backgroundTasks: [],
             ...(s.status === 'working' ? { stoppedTurn: { reason: 'error', detail: error, at: Date.now() } } : {}),
           };
         });
@@ -677,6 +687,20 @@ export const codexProvider: StructuredChatProvider = {
 
 // â”€â”€ Events â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
+/**
+ * Codex has no list of background work. A command it stops waiting for stays in
+ * progress after the turn ends and completes later, so that is the signal.
+ */
+function trackCommand(sessionId: number, runtime: Runtime, method: string, item: Json) {
+  const id = str(item.id);
+  if (!id || item.type !== 'commandExecution') return;
+  if (method === 'item/started') {
+    if (item.source === 'unifiedExecStartup') (runtime.liveCommands ??= new Map()).set(id, str(item.command) ?? 'Command');
+  } else if (runtime.liveCommands?.delete(id)) {
+    update(sessionId, (s) => ({ backgroundTasks: s.backgroundTasks?.filter((task) => task.id !== id) }));
+  }
+}
+
 function onNotification(sessionId: number, n: AcpNotification) {
   const method = str(n.method);
   const p = rec(n.params) ?? {};
@@ -686,6 +710,7 @@ function onNotification(sessionId: number, n: AcpNotification) {
       const item = rec(p.item);
       const chat = item ? chatItemFor(item) : null;
       const runtime = runtimes.get(sessionId);
+      if (item && runtime) trackCommand(sessionId, runtime, method, item);
       if (chat?.kind === 'user' && runtime?.suppressNextUserMessage) {
         if (method === 'item/completed') runtime.suppressNextUserMessage = false;
         break;
@@ -746,9 +771,11 @@ function onNotification(sessionId: number, n: AcpNotification) {
       const stopped = wasInterrupted || turnStatus === 'interrupted' || turnStatus === 'failed';
       const detail = str(rec(turn?.error)?.message) ?? str(turn?.error) ?? null;
       // A failed turn's reason already arrived as an `error` notice.
+      const backgroundTasks = [...(runtime?.liveCommands ?? [])].map(([id, description]) => ({ id, description }));
       update(sessionId, (s) => ({
         status: 'ready',
         approvals: [],
+        backgroundTasks,
         stoppedTurn: stopped
           ? { reason: turnStatus === 'failed' ? 'error' : 'interrupted', detail, at: Date.now() }
           : s.error ? s.stoppedTurn ?? null : null,
