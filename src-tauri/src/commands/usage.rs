@@ -2423,345 +2423,122 @@ fn number_like(value: &Value) -> Option<f64> {
     }
 }
 
-const OPENCODE_ORIGIN: &str = "https://opencode.ai";
-const OPENCODE_SERVER_URL: &str = "https://opencode.ai/_server";
+const OPENCODE_API: &str = "https://opencode.ai/console/api";
 
-/// The server-function id for opencode.ai's workspace list. Opaque and
-/// hardcoded because the site's RPC layer addresses functions by content hash;
-/// there is no discovery endpoint to derive it from. If the workspace lookup
-/// starts 404ing, this hash rotating is the first thing to suspect — hence the
-/// workspace-id override, which skips this call entirely.
-const OPENCODE_WORKSPACES_FN: &str =
-    "def39973159c7f0483d8793a822b8dbb10d067e12c65455fcb4608459ba0234f";
-
-/// OpenCode's subscription meter.
-///
-/// The least pleasant fetcher in this file, and worth saying why: opencode.ai
-/// publishes no usage API. The numbers exist only inside the rendered
-/// `/workspace/{id}/go` page, embedded in React Flight wire format, so this
-/// resolves a workspace id and then **scrapes** the page. That is fragile by
-/// construction — a rendering change upstream breaks it — so every step fails
-/// into a `note` or an `Error`, never into a fabricated number, and the whole
-/// thing is skipped when no session is linked.
+/// OpenCode's subscription meter, read from the console's JSON API: the
+/// workspaces this session can see, then each one's Go plan. A 401 means the
+/// session cookie expired.
 async fn fetch_opencode(client: &reqwest::Client, spec: &ProviderSpec) -> ProviderUsage {
     let Some(cookie) = crate::commands::web_session::stored_cookie(spec.provider) else {
         return ProviderUsage::blank(spec, UsageStatus::NotConnected);
     };
-
-    let ids = match opencode_workspace_ids(client, &cookie).await {
-        Ok(ids) => ids,
-        Err(usage) => return usage(spec),
-    };
-    if ids.is_empty() {
-        let mut usage = ProviderUsage::blank(spec, UsageStatus::Ok);
-        usage.note = Some("No OpenCode workspace found on this account".to_string());
-        return usage;
+    // A cookie saved for the retired site: ask the user to connect again.
+    if !crate::commands::web_session::spec_for(spec.provider)
+        .is_some_and(|web| crate::commands::web_session::has_auth_cookie(web, &cookie))
+    {
+        return ProviderUsage::blank(spec, UsageStatus::Expired);
     }
 
-    // Try each workspace until one renders usage. An account can hold a
-    // workspace it has no plan on, which answers 200 with nothing to parse.
+    let orgs = match opencode_get(client, &cookie, "/orgs", None).await {
+        Ok(orgs) => orgs,
+        Err(None) => return ProviderUsage::blank(spec, UsageStatus::Expired),
+        Err(Some(error)) => return ProviderUsage::failed(spec, error),
+    };
+
     let mut last_error: Option<String> = None;
-    for id in &ids {
-        let url = format!("{OPENCODE_ORIGIN}/workspace/{id}/go");
-        let response = match client
-            .get(&url)
-            .header("Cookie", &cookie)
-            .header(
-                "Accept",
-                "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            )
-            .header("Referer", OPENCODE_ORIGIN)
-            .header("User-Agent", browser_user_agent())
-            .send()
-            .await
-        {
-            Ok(r) => r,
-            Err(e) => {
-                last_error = Some(describe_network_error(&e));
+    for id in opencode_org_ids(&orgs) {
+        let status = match opencode_get(client, &cookie, "/go/status", Some(&id)).await {
+            Ok(status) => status,
+            Err(None) => return ProviderUsage::blank(spec, UsageStatus::Expired),
+            Err(Some(error)) => {
+                last_error = Some(error);
                 continue;
             }
         };
-        if matches!(
-            response.status(),
-            reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
-        ) {
-            return ProviderUsage::blank(spec, UsageStatus::Expired);
-        }
-        if !response.status().is_success() {
-            last_error = Some(format!("OpenCode returned {}", response.status()));
-            continue;
-        }
-        let Ok(page) = response.text().await else {
-            last_error = Some("OpenCode returned an unreadable page".to_string());
-            continue;
-        };
-
-        let windows = parse_opencode_windows(&page);
+        let windows = parse_opencode_go_status(&status);
         if !windows.is_empty() {
             let mut usage = ProviderUsage::blank(spec, UsageStatus::Ok);
-            usage.account = Some(id.clone());
+            usage.account = Some(id);
             usage.windows = windows;
             return usage;
         }
-        last_error = Some("Could not read usage from the OpenCode page".to_string());
     }
 
-    ProviderUsage::failed(
-        spec,
-        last_error.unwrap_or_else(|| "OpenCode reported no usage".to_string()),
-    )
+    if let Some(error) = last_error {
+        return ProviderUsage::failed(spec, error);
+    }
+    let mut usage = ProviderUsage::blank(spec, UsageStatus::Ok);
+    usage.note = Some("No active OpenCode Go plan. Usage is only metered for Go.".to_string());
+    usage
 }
 
-/// Ask opencode.ai which workspaces this session can see.
-///
-/// The error arm returns a constructor rather than a `ProviderUsage` because the
-/// caller owns the `spec` — this keeps the RPC details out of `fetch_opencode`
-/// without threading the spec through a second function.
-async fn opencode_workspace_ids(
+/// One console API read. `Err(None)` is a rejected session.
+async fn opencode_get(
     client: &reqwest::Client,
     cookie: &str,
-) -> Result<Vec<String>, fn(&ProviderSpec) -> ProviderUsage> {
-    let url = format!("{OPENCODE_SERVER_URL}?id={OPENCODE_WORKSPACES_FN}");
-    let response = client
-        .get(&url)
+    path: &str,
+    org_id: Option<&str>,
+) -> Result<Value, Option<String>> {
+    let mut request = client
+        .get(format!("{OPENCODE_API}{path}"))
         .header("Cookie", cookie)
-        .header("X-Server-Id", OPENCODE_WORKSPACES_FN)
-        .header(
-            "Accept",
-            "text/javascript, application/json;q=0.9, */*;q=0.8",
-        )
-        .header("Origin", OPENCODE_ORIGIN)
-        .header("Referer", OPENCODE_ORIGIN)
-        .header("User-Agent", browser_user_agent())
+        .header("Accept", "application/json")
+        .header("User-Agent", browser_user_agent());
+    if let Some(org_id) = org_id {
+        request = request.header("x-org-id", org_id);
+    }
+    let response = request
         .send()
         .await
-        .map_err(|_| {
-            (|spec: &ProviderSpec| ProviderUsage::failed(spec, "Could not reach OpenCode"))
-                as fn(&ProviderSpec) -> ProviderUsage
-        })?;
-
-    if matches!(
-        response.status(),
-        reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
-    ) {
-        return Err(|spec| ProviderUsage::blank(spec, UsageStatus::Expired));
-    }
-    // Verified against a real linked session on 2026-08-12: an account with no
-    // OpenCode subscription gets **500**, not 404 or an empty list — the RPC
-    // fails rather than answering "no workspaces". Reporting that as a generic
-    // error told the user their meter was broken when the truth is that there
-    // is no plan to meter, so it is called out by name. A different 5xx really
-    // is a fault and still reads as one.
-    if response.status() == reqwest::StatusCode::INTERNAL_SERVER_ERROR {
-        return Err(|spec| {
-            let mut usage = ProviderUsage::blank(spec, UsageStatus::Ok);
-            usage.note = Some(
-                "No OpenCode plan on this account. Usage is only metered for Zen and Go subscribers."
-                    .to_string(),
-            );
-            usage
-        });
+        .map_err(|e| Some(describe_network_error(&e)))?;
+    if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(None);
     }
     if !response.status().is_success() {
-        return Err(|spec| ProviderUsage::failed(spec, "OpenCode would not list workspaces"));
+        return Err(Some(format!("OpenCode returned {}", response.status())));
     }
-    let Ok(text) = response.text().await else {
-        return Err(|spec| ProviderUsage::failed(spec, "OpenCode returned an unreadable list"));
-    };
-    Ok(parse_opencode_workspace_ids(&text))
+    response
+        .json::<Value>()
+        .await
+        .map_err(|_| Some("OpenCode returned an unreadable reply".to_string()))
 }
 
-/// Pull `wrk_…` / `wk_…` ids out of the serialised RPC response, in order and
-/// deduped. Anchored on an `id:` key so unrelated identifiers in the same
-/// payload don't get mistaken for workspaces.
-fn parse_opencode_workspace_ids(text: &str) -> Vec<String> {
-    let mut ids: Vec<String> = Vec::new();
-    let bytes = text.as_bytes();
-    let mut cursor = 0usize;
-
-    while let Some(found) = text[cursor..].find("id") {
-        let start = cursor + found;
-        cursor = start + 2;
-        // Require a word boundary before `id` so `uuid:` / `grid:` don't match.
-        if start > 0 && (bytes[start - 1].is_ascii_alphanumeric() || bytes[start - 1] == b'_') {
-            continue;
-        }
-        let rest = text[start + 2..].trim_start();
-        let Some(rest) = rest.strip_prefix(':') else {
-            continue;
-        };
-        let rest = rest.trim_start();
-        let rest = match rest.strip_prefix('"').or_else(|| rest.strip_prefix('\'')) {
-            Some(rest) => rest,
-            None => continue,
-        };
-        let end = rest.find(['"', '\'']).unwrap_or(0);
-        let value = &rest[..end];
-        if (value.starts_with("wrk_") || value.starts_with("wk_"))
-            && value.len() > 4
-            && value
-                .trim_start_matches("wrk_")
-                .trim_start_matches("wk_")
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric())
-            && !ids.iter().any(|existing| existing == value)
-        {
-            ids.push(value.to_string());
-        }
-    }
-
-    ids
+fn opencode_org_ids(orgs: &Value) -> Vec<String> {
+    orgs.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|org| org.get("id")?.as_str().map(str::to_string))
+        .collect()
 }
 
-/// The three windows OpenCode renders, if the page carries them.
-///
-/// `monthly` is optional — it only appears on plans that have one — while a
-/// missing rolling or weekly block means the parse failed and the caller should
-/// treat the page as unreadable rather than report a partial meter.
-fn parse_opencode_windows(page: &str) -> Vec<UsageWindow> {
-    // Defensive bound: this parses a document we don't control, and a runaway
-    // payload should cost nothing rather than scan for seconds.
-    if page.is_empty() || page.len() > 10_000_000 {
-        return Vec::new();
-    }
-
-    let rolling = opencode_usage_block(page, "rollingUsage");
-    let weekly = opencode_usage_block(page, "weeklyUsage");
-    let (Some(rolling), Some(weekly)) = (rolling, weekly) else {
+/// The 5-hour, weekly and monthly meters of `/go/status`. Empty without an
+/// active plan (`null`, or no `access`) and when the two main meters are
+/// missing: a partial meter would read as "nothing used" on the others.
+fn parse_opencode_go_status(status: &Value) -> Vec<UsageWindow> {
+    // Amounts are big integers, which the API may send as strings.
+    let amount = |value: Option<&Value>| {
+        value.and_then(|v| v.as_f64().or_else(|| v.as_str()?.parse::<f64>().ok()))
+    };
+    let window = |key: &str, label: &str, minutes: u64| {
+        let meter = status.pointer(&format!("/access/meters/{key}"))?;
+        let used = amount(meter.get("usedMicroCents"))?;
+        let limit = amount(meter.get("limitMicroCents")).filter(|limit| *limit > 0.0)?;
+        Some(
+            UsageWindow::new(label, used / limit * 100.0)
+                .with_window(minutes)
+                .with_reset(meter.get("resetsAt")),
+        )
+    };
+    let (Some(session), Some(weekly)) = (
+        window("fiveHour", "Session", 300),
+        window("week", "Weekly", 7 * 24 * 60),
+    ) else {
         return Vec::new();
     };
-
-    let mut windows = vec![
-        UsageWindow::new("Session", rolling.0)
-            .with_window(300)
-            .with_reset(Some(&Value::from(now_secs() + rolling.1))),
-        UsageWindow::new("Weekly", weekly.0)
-            .with_window(7 * 24 * 60)
-            .with_reset(Some(&Value::from(now_secs() + weekly.1))),
-    ];
-    if let Some(monthly) = opencode_usage_block(page, "monthlyUsage") {
-        windows.push(
-            UsageWindow::new("Monthly", monthly.0)
-                .with_window(30 * 24 * 60)
-                .with_reset(Some(&Value::from(now_secs() + monthly.1))),
-        );
-    }
-
+    let mut windows = vec![session, weekly];
+    windows.extend(window("month", "Monthly", 30 * 24 * 60));
     windows.sort_by(|a, b| b.used_percent.total_cmp(&a.used_percent));
     windows
-}
-
-/// Find `key: { … usagePercent: N … resetInSec: N … }` in the page and return
-/// both numbers.
-///
-/// Three things make this harder than a regex. The wire format inserts a
-/// reference token between the colon and the brace (`key:$R[28]={…}`), so the
-/// opening brace has to be *searched for* rather than assumed. The same key
-/// appears more than once — usually with the real object in one place and
-/// `null` in another component's props — so every occurrence is tried until one
-/// carries both fields. And the fields must be read at the object's own depth,
-/// since a nested sub-object can repeat the name with a different value.
-fn opencode_usage_block(page: &str, key: &str) -> Option<(f64, i64)> {
-    let mut cursor = 0usize;
-
-    while let Some(found) = page[cursor..].find(key) {
-        let start = cursor + found;
-        cursor = start + key.len();
-
-        // Everything between the key and its value, absolute-indexed so no
-        // pointer arithmetic is needed to get back to the page.
-        let tail = &page[cursor..];
-        let Some(colon) = tail.find(':').filter(|at| tail[..*at].trim().is_empty()) else {
-            continue;
-        };
-        // Skip over a `$R[28]=` style reference token to reach the brace. The
-        // window is deliberately short so a `key:null` occurrence can't reach
-        // forward into an unrelated object further down the page.
-        let after_colon = cursor + colon + 1;
-        // Byte-count the lookahead by characters: this is arbitrary UTF-8 from
-        // a page we don't control, and slicing to a fixed byte offset would
-        // panic the moment a multi-byte character straddles it.
-        let Some(brace_offset) = page[after_colon..]
-            .char_indices()
-            .take(30)
-            .find(|(_, ch)| *ch == '{')
-            .map(|(offset, _)| offset)
-        else {
-            continue;
-        };
-
-        let Some(block) = balanced_block(page, after_colon + brace_offset) else {
-            continue;
-        };
-        let percent = top_level_number(block, "usagePercent");
-        let reset = top_level_number(block, "resetInSec");
-        if let (Some(percent), Some(reset)) = (percent, reset) {
-            return Some((percent.clamp(0.0, 100.0), reset as i64));
-        }
-    }
-
-    None
-}
-
-/// The brace-balanced slice starting at `open`, or None if it never closes.
-fn balanced_block(text: &str, open: usize) -> Option<&str> {
-    let mut depth = 0i32;
-    for (offset, ch) in text[open..].char_indices() {
-        match ch {
-            '{' => depth += 1,
-            '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(&text[open..open + offset + 1]);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
-/// Read a numeric field that belongs to this object rather than to one nested
-/// inside it. Depth is tracked explicitly because the same field name recurs in
-/// sub-objects with different values, and a plain search would take whichever
-/// came first.
-fn top_level_number(block: &str, field: &str) -> Option<f64> {
-    let mut depth = 0i32;
-    let bytes = block.as_bytes();
-
-    for (index, ch) in block.char_indices() {
-        match ch {
-            '{' => {
-                depth += 1;
-                continue;
-            }
-            '}' => {
-                depth -= 1;
-                continue;
-            }
-            _ => {}
-        }
-        if depth != 1 || !block[index..].starts_with(field) {
-            continue;
-        }
-        // Word boundary, so `usagePercentile` never satisfies `usagePercent`.
-        if index > 0 && (bytes[index - 1].is_ascii_alphanumeric() || bytes[index - 1] == b'_') {
-            continue;
-        }
-        let rest = block[index + field.len()..].trim_start();
-        let Some(rest) = rest.strip_prefix(':') else {
-            continue;
-        };
-        let rest = rest.trim_start();
-        let end = rest
-            .find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
-            .unwrap_or(rest.len());
-        if let Ok(value) = rest[..end].parse::<f64>() {
-            return Some(value);
-        }
-    }
-
-    None
 }
 
 // ---------------------------------------------------------------------------
@@ -3934,96 +3711,40 @@ mod web_provider_tests {
     // OpenCode
     // -----------------------------------------------------------------------
 
-    /// Shaped like the real page: React Flight reference tokens between the key
-    /// and its object, a `null` decoy for the same key, and a nested object that
-    /// repeats `usagePercent` with a different value.
-    const OPENCODE_PAGE: &str = r#"
-        <script>self.__flight.push({billing:{monthlyUsage:null,rollingUsage:null},
-        panel:$R[12]={rollingUsage:$R[28]={usagePercent:42.5,resetInSec:3600,
-        detail:{usagePercent:999,label:"nested"}},
-        weeklyUsage:$R[29]={usagePercent:71,resetInSec:172800},
-        monthlyUsage:$R[30]={usagePercent:8,resetInSec:1209600}}})</script>
-    "#;
-
     #[test]
-    fn opencode_reads_all_three_windows_off_the_rendered_page() {
-        let windows = parse_opencode_windows(OPENCODE_PAGE);
-        assert_eq!(windows.len(), 3);
-        // Most-constrained first, like every other provider.
-        assert_eq!(windows[0].label, "Weekly");
-        assert_eq!(windows[0].used_percent, 71.0);
-        assert_eq!(windows[1].label, "Session");
-        assert_eq!(windows[1].used_percent, 42.5);
-        assert_eq!(windows[2].label, "Monthly");
-        assert_eq!(windows[2].used_percent, 8.0);
+    fn opencode_reads_the_go_meters_from_the_console_api() {
+        let status = serde_json::json!({ "access": { "meters": {
+            "fiveHour": { "usedMicroCents": 300, "limitMicroCents": 1200, "resetsAt": "2026-12-01T00:00:00Z" },
+            "week": { "usedMicroCents": "710", "limitMicroCents": "1000", "resetsAt": "2026-12-07T00:00:00Z" },
+            "month": { "usedMicroCents": 0, "limitMicroCents": 6000, "resetsAt": "2026-12-30T00:00:00Z" }
+        } } });
+        let windows = parse_opencode_go_status(&status);
+        let read: Vec<(&str, f64)> = windows
+            .iter()
+            .map(|w| (w.label.as_str(), w.used_percent))
+            .collect();
+        assert_eq!(read, vec![("Weekly", 71.0), ("Session", 25.0), ("Monthly", 0.0)]);
+        assert_eq!(windows[1].window_minutes, Some(300));
+        assert_eq!(windows[1].resets_at_iso.as_deref(), Some("2026-12-01T00:00:00Z"));
     }
 
     #[test]
-    fn opencode_skips_the_null_decoy_and_the_nested_duplicate() {
-        // `rollingUsage:null` appears first in the payload and a nested
-        // `usagePercent:999` sits inside the real block. Taking either would
-        // render a wrong meter rather than no meter.
-        let block = opencode_usage_block(OPENCODE_PAGE, "rollingUsage");
-        assert_eq!(block, Some((42.5, 3600)));
+    fn opencode_without_a_plan_or_with_a_partial_one_has_no_meter() {
+        for status in [
+            serde_json::json!(null),
+            serde_json::json!({ "access": null }),
+            serde_json::json!({ "access": { "meters": {
+                "fiveHour": { "usedMicroCents": 1, "limitMicroCents": 2 }
+            } } }),
+        ] {
+            assert!(parse_opencode_go_status(&status).is_empty());
+        }
     }
 
     #[test]
-    fn opencode_window_lengths_describe_the_right_spans() {
-        let windows = parse_opencode_windows(OPENCODE_PAGE);
-        let session = windows.iter().find(|w| w.label == "Session").unwrap();
-        let weekly = windows.iter().find(|w| w.label == "Weekly").unwrap();
-        let monthly = windows.iter().find(|w| w.label == "Monthly").unwrap();
-        assert_eq!(session.window_minutes, Some(300));
-        assert_eq!(weekly.window_minutes, Some(7 * 24 * 60));
-        assert_eq!(monthly.window_minutes, Some(30 * 24 * 60));
-    }
-
-    #[test]
-    fn a_page_missing_a_required_window_reads_as_unparseable_not_as_zero() {
-        // A partial parse must not become a meter — half the windows silently
-        // absent reads as "you've used nothing on the others".
-        let page = "rollingUsage:{usagePercent:10,resetInSec:60}";
-        assert!(parse_opencode_windows(page).is_empty());
-        assert!(parse_opencode_windows("").is_empty());
-        assert!(parse_opencode_windows("nothing to see").is_empty());
-    }
-
-    #[test]
-    fn opencode_page_parsing_survives_multibyte_characters() {
-        // The page is arbitrary UTF-8 from a site we don't control; a fixed
-        // byte-offset lookahead would panic mid-character.
-        let page = "héllo… rollingUsage:{usagePercent:1,resetInSec:2} \
-                    wéekly… weeklyUsage:{usagePercent:3,resetInSec:4}";
-        let windows = parse_opencode_windows(page);
-        assert_eq!(windows.len(), 2);
-    }
-
-    #[test]
-    fn opencode_workspace_ids_are_extracted_in_order_and_deduped() {
-        let text = r#"{uuid:"wrk_notthis",id:"wrk_abc123",name:"a"},{id:"wk_def456"},{id:"wrk_abc123"}"#;
-        assert_eq!(
-            parse_opencode_workspace_ids(text),
-            vec!["wrk_abc123".to_string(), "wk_def456".to_string()]
-        );
-    }
-
-    #[test]
-    fn unrelated_identifiers_are_not_mistaken_for_workspaces() {
-        let text = r#"{id:"usr_abc"},{id:"proj_1"},{gridId:"wrk_nope"}"#;
-        assert!(parse_opencode_workspace_ids(text).is_empty());
-    }
-
-    #[test]
-    fn a_nested_field_never_shadows_the_one_at_the_objects_own_depth() {
-        let block = r#"{usagePercent:5,inner:{usagePercent:99},resetInSec:7}"#;
-        assert_eq!(top_level_number(block, "usagePercent"), Some(5.0));
-        assert_eq!(top_level_number(block, "resetInSec"), Some(7.0));
-    }
-
-    #[test]
-    fn a_longer_field_name_does_not_satisfy_a_shorter_one() {
-        let block = r#"{usagePercentile:88,usagePercent:4}"#;
-        assert_eq!(top_level_number(block, "usagePercent"), Some(4.0));
+    fn opencode_workspace_ids_come_from_the_org_list() {
+        let orgs = serde_json::json!([{ "id": "org_a", "name": "Default" }, { "name": "no id" }]);
+        assert_eq!(opencode_org_ids(&orgs), vec!["org_a".to_string()]);
     }
 
     // -----------------------------------------------------------------------
@@ -4611,92 +4332,6 @@ mod tests {
                 );
             }
         }
-    }
-
-    /// Report what opencode.ai actually answers, so a failing meter can be
-    /// diagnosed without guessing. Prints statuses and a short body preview;
-    /// never the cookie.
-    ///
-    /// ```text
-    /// cargo test --lib real_opencode_probe -- --ignored --nocapture
-    /// ```
-    #[test]
-    #[ignore = "hits opencode.ai with this machine's linked session"]
-    fn real_opencode_probe() {
-        let Some(cookie) = crate::commands::web_session::stored_cookie("opencode") else {
-            println!("\nno OpenCode session linked — click Connect in the usage panel first\n");
-            return;
-        };
-        let names: Vec<String> = crate::commands::web_session::parse_cookie_header(&cookie)
-            .into_iter()
-            .map(|(name, _)| name)
-            .collect();
-        println!("\n--- opencode probe ---");
-        println!("cookie names present: {names:?}");
-
-        let runtime = tokio::runtime::Runtime::new().expect("tokio runtime");
-        let client = reqwest::Client::builder()
-            .timeout(FETCH_TIMEOUT)
-            .build()
-            .expect("client");
-
-        runtime.block_on(async {
-            let extra = std::env::var("SPACRON_PROBE_URLS").unwrap_or_default();
-            let mut targets: Vec<(String, String)> = vec![
-                (
-                    "workspaces rpc".to_string(),
-                    format!("{OPENCODE_SERVER_URL}?id={OPENCODE_WORKSPACES_FN}"),
-                ),
-                ("go".to_string(), format!("{OPENCODE_ORIGIN}/go")),
-                ("root".to_string(), OPENCODE_ORIGIN.to_string()),
-            ];
-            for path in extra.split(',').filter(|p| !p.trim().is_empty()) {
-                targets.push((path.trim().to_string(), format!("{OPENCODE_ORIGIN}{path}")));
-            }
-            for (label, url) in targets {
-                let result = client
-                    .get(&url)
-                    .header("Cookie", &cookie)
-                    .header("X-Server-Id", OPENCODE_WORKSPACES_FN)
-                    .header("Accept", "text/javascript, application/json;q=0.9, */*;q=0.8")
-                    .header("Origin", OPENCODE_ORIGIN)
-                    .header("Referer", OPENCODE_ORIGIN)
-                    .header("User-Agent", browser_user_agent())
-                    .send()
-                    .await;
-                match result {
-                    Ok(response) => {
-                        let status = response.status();
-                        let landed = response.url().to_string();
-                        if landed != url {
-                            println!("{label:<16} redirected -> {landed}");
-                        }
-                        let body = response.text().await.unwrap_or_default();
-                        let ids = parse_opencode_workspace_ids(&body);
-                        println!(
-                            "{label:<16} {status}  {} bytes  workspace ids={ids:?}",
-                            body.len()
-                        );
-                        println!("    {}", body.chars().take(180).collect::<String>());
-                        for marker in [
-                            "wrk_", "wk_", "workspace", "rollingUsage", "weeklyUsage",
-                            "signin", "Sign in", "billing", "subscription", "@",
-                        ] {
-                            if body.contains(marker) {
-                                println!("    contains {marker:?}");
-                            }
-                        }
-                        if let Ok(dir) = std::env::var("SPACRON_PROBE_DUMP") {
-                            let file = std::path::Path::new(&dir)
-                                .join(format!("{}.txt", label.replace(' ', "-")));
-                            let _ = std::fs::write(file, &body);
-                        }
-                    }
-                    Err(e) => println!("{label:<16} network error: {e}"),
-                }
-            }
-        });
-        println!("--- end ---\n");
     }
 
     /// Print the raw usage payloads Claude and Codex return, so the parsed

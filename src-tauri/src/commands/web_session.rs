@@ -27,7 +27,8 @@
 //!    or unit — never a cookie.
 //! 3. **We never type the user's password.** The login page is the vendor's own,
 //!    rendered as-is. Spacron watches for the resulting cookie and nothing else;
-//!    it does not read, fill, or script the form.
+//!    it does not read, fill, or script the form. The one thing added to the
+//!    page is a style rule that stops it bouncing past its edges.
 //! 4. **Expiry is reported, not repaired.** A session cookie dies on the
 //!    vendor's schedule. When it does, the meter says "Reconnect" — it does not
 //!    try to refresh, and it does not fall back to showing a stale number as if
@@ -51,6 +52,29 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 /// the instant the vendor's redirect lands, so this only bounds how long the
 /// window lingers after a successful sign-in.
 const POLL_INTERVAL: Duration = Duration::from_millis(700);
+
+/// Stops the vendor page rubber-banding past its edges in WebView2, where
+/// `contain` still bounces. A constructed stylesheet, so a page's CSP that
+/// forbids inline `<style>` does not drop it.
+const NO_OVERSCROLL_SCRIPT: &str = r#"
+(() => {
+  try {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync('*, *::before, *::after { overscroll-behavior: none !important; }');
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  } catch (_) {}
+})();
+"#;
+
+/// The app's explicit light/dark choice. `None` (the app follows the system)
+/// leaves the window following the system too.
+fn window_theme(theme: Option<&str>) -> Option<tauri::Theme> {
+    match theme {
+        Some("light") => Some(tauri::Theme::Light),
+        Some("dark") => Some(tauri::Theme::Dark),
+        _ => None,
+    }
+}
 
 /// A provider whose usage lives behind a website session rather than a CLI
 /// credential file.
@@ -87,11 +111,12 @@ pub const WEB_SESSIONS: &[WebSessionSpec] = &[
     WebSessionSpec {
         provider: "opencode",
         name: "OpenCode",
-        login_url: "https://opencode.ai/auth",
+        login_url: "https://opencode.ai/console/login",
         origin: "https://opencode.ai",
-        // Iron Session seals, which arrive as `Fe26.2**…`. `__Host-auth` is the
-        // cookie-prefixed form the site sets over HTTPS; both carry the session.
-        auth_cookies: &["auth", "__Host-auth"],
+        // The console's session cookie (seen 2026-11-30, when `/auth` started
+        // redirecting there). The old `auth` cookie is no longer issued, and
+        // waiting for it left the window open after a successful sign-in.
+        auth_cookies: &["__Host-console_session"],
         extra_cookies: &[],
     },
     WebSessionSpec {
@@ -272,7 +297,11 @@ pub async fn web_session_list() -> Vec<WebSessionStatus> {
 /// closed the window or the wait timed out. Both are ordinary outcomes — closing
 /// the window is how you cancel — so neither is an error.
 #[tauri::command(async)]
-pub async fn web_session_connect(app: AppHandle, provider: String) -> Result<bool, String> {
+pub async fn web_session_connect(
+    app: AppHandle,
+    provider: String,
+    theme: Option<String>,
+) -> Result<bool, String> {
     let spec = spec_for(&provider).ok_or_else(|| "Unknown provider".to_string())?;
 
     let label = format!("spacron-connect-{}", spec.provider);
@@ -288,10 +317,22 @@ pub async fn web_session_connect(app: AppHandle, provider: String) -> Result<boo
         .parse()
         .map_err(|_| "Invalid login URL".to_string())?;
 
-    let window = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(url))
+    let theme = window_theme(theme.as_deref());
+    let mut builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(url))
         .title(format!("Sign in to {}", spec.name))
         .inner_size(520.0, 720.0)
         .resizable(true)
+        .initialization_script(NO_OVERSCROLL_SCRIPT)
+        // Also what the page sees as `prefers-color-scheme`.
+        .theme(theme);
+    if let Some(theme) = theme {
+        // The app's page colour, so the window doesn't flash white while loading.
+        builder = builder.background_color(match theme {
+            tauri::Theme::Dark => tauri::window::Color(16, 16, 16, 255),
+            _ => tauri::window::Color(248, 250, 252, 255),
+        });
+    }
+    let window = builder
         .build()
         .map_err(|err| format!("Could not open the sign-in window: {err}"))?;
 
@@ -438,9 +479,11 @@ mod tests {
     }
 
     #[test]
-    fn either_opencode_cookie_name_counts_as_a_session() {
-        assert!(has_auth_cookie(opencode(), "auth=Fe26.2**abc"));
-        assert!(has_auth_cookie(opencode(), "__Host-auth=Fe26.2**abc"));
+    fn only_the_console_cookie_is_an_opencode_session() {
+        assert!(has_auth_cookie(opencode(), "__Host-console_session=abc"));
+        // The retired site's cookie must read as "not connected", not as a
+        // session that then fails on every refresh.
+        assert!(!has_auth_cookie(opencode(), "auth=Fe26.2**abc"));
     }
 
     #[test]

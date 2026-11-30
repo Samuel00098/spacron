@@ -78,6 +78,17 @@ export async function refreshAccounts(): Promise<void> {
 }
 
 /**
+ * The light/dark choice the sign-in window should match, or null to follow the
+ * system, as the app itself does then. Forcing it in that case would also stop
+ * the app seeing the system change: the webview profile is shared.
+ */
+async function signInTheme(): Promise<'light' | 'dark' | null> {
+  const { appearance } = await import('$lib/stores/settings');
+  const mode = get(appearance);
+  return mode === 'system' ? null : mode;
+}
+
+/**
  * Open the vendor's sign-in page and wait for the session.
  *
  * Resolves `true` when a session was captured. Closing the window is how the
@@ -93,8 +104,10 @@ export async function connectWebSession(provider: string): Promise<boolean> {
   accountsState.update((s) => ({ ...s, connecting: provider, error: null }));
   try {
     const invoke = await invoker();
-    const connected = await invoke<boolean>('web_session_connect', { provider });
+    const connected = await invoke<boolean>('web_session_connect', { provider, theme: await signInTheme() });
     await refreshAccounts();
+    // The meter reads the new session now rather than at its next poll.
+    if (connected) void refreshUsage(true);
     return connected;
   } catch (err) {
     accountsState.update((s) => ({ ...s, error: String(err) }));
