@@ -45,6 +45,8 @@ export interface StructuredAgentModelPickerProps {
   error?: string | null;
   onSelect: (agent: StructuredChatAgent, model: string | null, effort: string | null) => void;
   onToggle?: (id: ModelToggleId, on: boolean) => void;
+  /** Limit the list to these agents. */
+  agents?: readonly string[];
 }
 
 export default function StructuredAgentModelPicker({
@@ -60,6 +62,7 @@ export default function StructuredAgentModelPicker({
   error = null,
   onSelect,
   onToggle,
+  agents,
 }: StructuredAgentModelPickerProps) {
   const [open, setOpen] = useState(false);
   const [previewAgent, setPreviewAgent] = useState<StructuredChatAgent>(activeAgent);
@@ -69,7 +72,8 @@ export default function StructuredAgentModelPicker({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
 
-  const catalog = useStructuredAgentCatalog();
+  const everyAgent = useStructuredAgentCatalog();
+  const catalog = agents ? everyAgent.filter((entry) => agents.includes(entry.agent)) : everyAgent;
   useStore(favouriteAgentCommands);
   useStore(favouriteModels);
 

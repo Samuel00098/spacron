@@ -638,6 +638,30 @@ pub async fn agent_list_models(command: String) -> AgentModelProbe {
         .unwrap_or_else(|error| AgentModelProbe::failed(format!("Model probe failed: {error}")))
 }
 
+/// What stops each agent from acting during a one-off run. Checked 2026-11-30 by
+/// asking for a file to be written: Claude, Cursor and OpenCode refused,
+/// Antigravity only in plan mode; Codex (its read-only sandbox) and Pi rely on
+/// their documented switches. Any other agent is refused.
+fn locked_down_args(program: &str, model: Option<&str>) -> Result<Vec<String>, String> {
+    // Most of these run through cmd.exe, so a model id must be a plain word.
+    if program != "agy"
+        && model.is_some_and(|m| !m.chars().all(|c| c.is_ascii_alphanumeric() || "._-:/[]".contains(c)))
+    {
+        return Err("That model name cannot be passed to the agent".into());
+    }
+    let empty = if cfg!(windows) { "\"\"" } else { "" };
+    let args: &[&str] = match program {
+        "claude" => &["--tools", empty, "--strict-mcp-config"],
+        "opencode" => &["--agent", "plan"],
+        "agy" => &["--mode", "plan"],
+        "pi" => &["--no-tools"],
+        // Already `-s read-only` and `--mode ask`.
+        "codex" | "cursor-agent" => &[],
+        other => return Err(format!("{other} cannot be run with its tools switched off")),
+    };
+    Ok(args.iter().map(|a| a.to_string()).collect())
+}
+
 fn clean_commit_output(raw: &str) -> String {
     let mut text = raw.trim().to_string();
     // Strip <think>...</think> reasoning blocks if present
@@ -680,6 +704,9 @@ pub async fn agent_cli_generate_commit_message(
     agent: String,
     model: Option<String>,
     prompt: String,
+    // Set for text the user did not write (a web page): the agent must not be
+    // able to act on anything it says.
+    no_tools: Option<bool>,
     state: State<'_, AppState>,
 ) -> Result<String, String> {
     let root_path = if let Some(ref wp) = worktree_path {
@@ -710,7 +737,9 @@ pub async fn agent_cli_generate_commit_message(
             other => other,
         };
 
-        let (args, use_stdin): (Vec<String>, bool) = match program {
+        let no_tools = no_tools.unwrap_or(false);
+        let extra = if no_tools { locked_down_args(program, model.as_deref())? } else { Vec::new() };
+        let (mut args, use_stdin): (Vec<String>, bool) = match program {
             "claude" => {
                 let mut a = vec!["-p".to_string(), "--output-format".to_string(), "text".to_string()];
                 if let Some(ref m) = model.as_ref().filter(|s| !s.trim().is_empty()) {
@@ -757,6 +786,14 @@ pub async fn agent_cli_generate_commit_message(
                 }
                 (a, true)
             }
+            "copilot" => {
+                let mut a = vec!["-s".to_string()];
+                if let Some(ref m) = model.as_ref().filter(|s| !s.trim().is_empty()) {
+                    a.push("--model".to_string());
+                    a.push(m.to_string());
+                }
+                (a, true)
+            }
             _ => {
                 let mut a = vec!["-p".to_string()];
                 if let Some(ref m) = model.as_ref().filter(|s| !s.trim().is_empty()) {
@@ -767,13 +804,26 @@ pub async fn agent_cli_generate_commit_message(
             }
         };
 
+        if program == "agy" {
+            // `--print=<prompt>` stays last.
+            let at = args.len().saturating_sub(1);
+            args.splice(at..at, extra);
+        } else {
+            args.extend(extra);
+        }
+
         let mut cmd = if program == "agy" {
             native_command(program, &args)?
         } else {
             let arg_slices: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
             provider_command(program, &arg_slices)
         };
-        if let Some(ref dir) = root_path {
+        if no_tools {
+            // An empty folder: nothing of the user's to read.
+            let empty = std::env::temp_dir().join("spacron-translate");
+            std::fs::create_dir_all(&empty).map_err(|e| e.to_string())?;
+            cmd.current_dir(empty);
+        } else if let Some(ref dir) = root_path {
             cmd.current_dir(dir);
         }
 
@@ -813,14 +863,14 @@ pub async fn agent_cli_generate_commit_message(
             bytes
         });
 
-        let deadline = Instant::now() + Duration::from_secs(60);
+        let deadline = Instant::now() + Duration::from_secs(if no_tools { 150 } else { 60 });
         let exit_code = loop {
             match child.try_wait() {
                 Ok(Some(status)) => break status.code(),
                 Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
                 Ok(None) => {
                     terminate(&mut child);
-                    return Err(format!("{program} did not return a commit message within 60s"));
+                    return Err(format!("{program} did not answer in time"));
                 }
                 Err(e) => {
                     terminate(&mut child);

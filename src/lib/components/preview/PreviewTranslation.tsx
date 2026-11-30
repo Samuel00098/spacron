@@ -1,7 +1,15 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
-import { aiProvider, aiProviders, type AiProviderId } from '$lib/stores/settings';
-import { translatePreviewTexts } from '$lib/services/preview-translation';
+import Dropdown from '$lib/components/shared/Dropdown.tsx';
+import StructuredAgentModelPicker from '$lib/components/terminal/StructuredAgentModelPicker';
+import { useStructuredAgentCatalog } from '$lib/services/structured-chat/agent-catalog';
+import { commandForStructuredAgent, type StructuredChatAgent } from '$lib/services/structured-chat/panes';
+import { translatePreviewTexts, TRANSLATION_AGENTS } from '$lib/services/preview-translation';
+import { loadJson } from '$lib/utils/storage';
+import '$lib/components/terminal/TerminalChatView.css';
+
+const CHOICE_KEY = 'spacron_translate_choice';
+type Choice = { agent: StructuredChatAgent | null; model: string | null; language: string };
 
 const languages = ['English', 'Arabic', 'Chinese (Simplified)', 'French', 'German', 'Hindi', 'Italian', 'Japanese', 'Korean', 'Portuguese', 'Spanish', 'Yoruba'];
 
@@ -39,21 +47,28 @@ export default function PreviewTranslation({ getTarget, onClose }: {
   getTarget: () => FrameTarget | null;
   onClose: () => void;
 }) {
-  const preferredProvider = useStore(aiProvider);
-  const [provider, setProvider] = useState<AiProviderId | ''>(preferredProvider === 'chatgpt' ? '' : preferredProvider);
-  const [language, setLanguage] = useState('English');
+  const [choice, setChoice] = useState<Choice>(() => loadJson<Choice>(CHOICE_KEY, { agent: null, model: null, language: 'English' }));
+  const catalog = useStructuredAgentCatalog();
+  const usable = catalog.filter((entry) => entry.installed && (TRANSLATION_AGENTS as readonly string[]).includes(entry.agent));
+  const agent = usable.find((entry) => entry.agent === choice.agent)?.agent ?? usable[0]?.agent ?? null;
+  const model = agent === choice.agent ? choice.model : null;
+  const language = choice.language;
+  const choose = (patch: Partial<Choice>) => setChoice((current) => {
+    const next = { ...current, ...patch };
+    try { localStorage.setItem(CHOICE_KEY, JSON.stringify(next)); } catch { /* kept for this visit */ }
+    return next;
+  });
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const request = useRef<AbortController | null>(null);
-  const languageList = useId();
   useEffect(() => () => request.current?.abort(), []);
 
   const run = async (restore: boolean) => {
     if (request.current) return;
     const target = getTarget();
     if (!target) { setError('Open a page in Preview first.'); return; }
-    if (!restore && !provider) { setError('Choose an API provider or local model for translation.'); return; }
+    if (!restore && !agent) { setError('Install Claude, Codex, Antigravity, OpenCode, Cursor or Pi to translate.'); return; }
     const controller = new AbortController();
     request.current = controller;
     setBusy(true);
@@ -71,12 +86,12 @@ export default function PreviewTranslation({ getTarget, onClose }: {
         return;
       }
       setStatus('Translating…');
-      const translations = await translatePreviewTexts(texts, language.trim(), provider as AiProviderId, controller.signal);
+      const translations = await translatePreviewTexts(texts, language, { command: commandForStructuredAgent(agent!), model }, controller.signal);
       const result = await requestFrame(target, { action: 'apply', token, translations }, controller.signal);
       if (!result.applied) throw new Error('The page changed. Try translating again.');
       setStatus(truncated || result.applied !== texts.length
         ? 'Translated part of the page. Some text was too long or changed during translation.'
-        : `Showing ${language.trim()}.`);
+        : `Showing ${language}.`);
     } catch (e) {
       if (!controller.signal.aborted) {
         setStatus('');
@@ -91,19 +106,30 @@ export default function PreviewTranslation({ getTarget, onClose }: {
   return (
     <section className="preview-translation" aria-label="Translate page">
       <form onSubmit={(event) => { event.preventDefault(); void run(false); }}>
-        <label>Language <input list={languageList} value={language} maxLength={60} required disabled={busy}
-          onChange={(event) => setLanguage(event.target.value)} /></label>
-        <datalist id={languageList}>{languages.map((item) => <option key={item} value={item} />)}</datalist>
-        <label>Provider <select value={provider} required disabled={busy} onChange={(event) => setProvider(event.target.value as AiProviderId | '')}>
-          <option value="">Choose provider</option>
-          {aiProviders.filter((item) => item.id !== 'chatgpt').map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-        </select></label>
-        <button type="submit" className="settings-primary" disabled={busy || !provider}>Translate</button>
+        <Dropdown
+          ariaLabel="Translate into"
+          value={language}
+          disabled={busy}
+          options={languages.map((item) => ({ value: item, label: item }))}
+          onChange={(value) => choose({ language: value })}
+        />
+        {agent && (
+          <StructuredAgentModelPicker
+            activeAgent={agent}
+            activeModel={model}
+            activeEffort={null}
+            liveState={null}
+            agents={TRANSLATION_AGENTS}
+            disabled={busy}
+            onSelect={(next, nextModel) => choose({ agent: next, model: nextModel })}
+          />
+        )}
+        <button type="submit" className="settings-primary" disabled={busy || !agent}>Translate</button>
         <button type="button" className="settings-secondary" disabled={busy} onClick={() => void run(true)}>Show original</button>
         <button type="button" className="settings-secondary" onClick={onClose}>{busy ? 'Cancel' : 'Close'}</button>
       </form>
       {error ? <small role="alert">{error}</small> :
-        <small role="status">{status || 'Page text is sent to the provider you choose.'}</small>}
+        <small role="status">{status || 'Page text is sent to the agent you choose, with its tools switched off.'}</small>}
     </section>
   );
 }

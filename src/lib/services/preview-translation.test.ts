@@ -9,17 +9,17 @@ describe('Preview translation', () => {
   it('validates the model response before letting Preview apply it', () => {
     expect(readTranslationResponse('```json\n["Hello"]\n```', 1)).toEqual(['Hello']);
     for (const response of ['[]', '[null]', '[""]', 'invalid']) {
-      expect(() => readTranslationResponse(response, 1)).toThrow(/translation provider/);
+      expect(() => readTranslationResponse(response, 1)).toThrow(/agent returned/);
     }
   });
 
   it('sends repeated text once and maps translations back in page order', async () => {
-    invoke.mockResolvedValueOnce({ text: '["Hello","Exit"]' });
-    await expect(translatePreviewTexts(['Bonjour', 'Sortie', 'Bonjour'], 'English', 'openai', new AbortController().signal))
+    invoke.mockResolvedValueOnce('["Hello","Exit"]');
+    await expect(translatePreviewTexts(['Bonjour', 'Sortie', 'Bonjour'], 'English', { command: 'claude', model: 'haiku' }, new AbortController().signal))
       .resolves.toEqual(['Hello', 'Exit', 'Hello']);
-    const [command, { request }] = invoke.mock.lastCall!;
-    expect(command).toBe('ai_agent_turn');
-    expect(request.tools).toEqual([]);
-    expect(JSON.parse(request.userText)).toEqual({ targetLanguage: 'English', texts: ['Bonjour', 'Sortie'] });
+    const [command, args] = invoke.mock.lastCall!;
+    expect(command).toBe('agent_cli_generate_commit_message');
+    expect(args).toMatchObject({ agent: 'claude', model: 'haiku', noTools: true });
+    expect(args.prompt).toContain(JSON.stringify({ targetLanguage: 'English', texts: ['Bonjour', 'Sortie'] }));
   });
 });
