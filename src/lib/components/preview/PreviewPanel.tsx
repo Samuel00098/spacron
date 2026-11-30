@@ -1,4 +1,5 @@
 import RunVerify from './RunVerify';
+import PreviewTranslation from './PreviewTranslation';
 import { previewLimit, replacesEntry } from '$lib/services/preview-limits';
 import { registerPreviewBrowser } from '$lib/services/preview-browser-control';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -407,6 +408,7 @@ export default function PreviewPanel() {
   const [showHistory, setShowHistory] = useState(false);
   const [showPreviewThemeMenu, setShowPreviewThemeMenu] = useState(false);
   const [showBrowserToolsMenu, setShowBrowserToolsMenu] = useState(false);
+  const [showTranslation, setShowTranslation] = useState(false);
   const [previewThemeMode, setPreviewThemeMode] = useProjectPanelState<PreviewThemeMode>('preview.themeMode', browserThemeModeValue);
   useEffect(() => {
     setPreviewThemeMode(browserThemeModeValue);
@@ -2078,6 +2080,10 @@ export default function PreviewPanel() {
 
 <div className="browser-tools-divider" />
               <div className="preview-theme-menu-title">Page tools</div>
+              <button type="button" className="browser-tools-item" role="menuitem" disabled={!activeIframeSrc}
+                onClick={() => { setShowTranslation(true); setShowBrowserToolsMenu(false); }}>
+                <span aria-hidden="true">文</span><span>Translate page</span>
+              </button>
               <button className={`browser-tools-item${inspectMode ? ' active' : ''}`} role="menuitemcheckbox" aria-checked={inspectMode} onClick={() => { toggleInspectMode(); setShowBrowserToolsMenu(false); }}><span>⌖</span><span>Design Mode<small>Pick an element and describe what to change</small></span>{inspectMode && <span className="preview-theme-check">✓</span>}</button>
               <button className={`browser-tools-item${showConsole ? ' active' : ''}`} role="menuitemcheckbox" aria-checked={showConsole} onClick={() => { setShowConsole((open) => !open); setShowBrowserToolsMenu(false); }}><span>›_</span><span>Developer console<small>{consoleCounts.errors} errors · {consoleCounts.warnings} warnings</small></span>{showConsole && <span className="preview-theme-check">✓</span>}</button>
 <div className="browser-tools-divider" /><div className="browser-tools-subhead">Viewport</div>
@@ -2287,6 +2293,18 @@ export default function PreviewPanel() {
 
 
       </div>
+
+      {showTranslation && activeTab && activeIframeSrc && (
+        <PreviewTranslation
+          key={JSON.stringify([activeTab.id, activeTab.url])}
+          onClose={() => setShowTranslation(false)}
+          getTarget={() => {
+            const frame = iframeElementsRef.current[activeTab.id]?.contentWindow;
+            const origin = expectedOriginForTab(activeTab.id);
+            return frame && origin ? { frame, origin } : null;
+          }}
+        />
+      )}
 
       {getActiveTabLoadState().isLoading && (
         <div className="loading-bar">

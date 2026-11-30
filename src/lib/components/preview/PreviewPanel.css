@@ -2180,3 +2180,34 @@
   background: var(--bg-secondary);
   cursor: pointer;
 }
+.preview-translation {
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--app-surface);
+  color: var(--text-primary);
+}
+
+.preview-translation form,
+.preview-translation label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.preview-translation input,
+.preview-translation select {
+  max-width: 160px;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--app-surface);
+  color: inherit;
+}
+
+.preview-translation small {
+  display: block;
+  margin-top: 5px;
+  color: var(--text-secondary);
+}

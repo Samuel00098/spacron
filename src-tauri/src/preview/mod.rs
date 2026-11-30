@@ -3299,7 +3299,8 @@ fn inject_inspector_script(html: &str) -> String {
         return html.to_string();
     }
 
-    let injection = format!("{}\n<!-- forge-inspector -->", marker);
+    let translation = include_str!("translation.js");
+    let injection = format!("{marker}\n<script data-spacron-translation>{translation}</script>\n<!-- forge-inspector -->");
 
     if let Some(index) = html.rfind("</head>") {
         let mut output = String::with_capacity(html.len() + injection.len() + 16);
