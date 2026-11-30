@@ -134,9 +134,9 @@ function ClaudeServers({ root, roots, everywhere }: { root: string; roots: strin
     );
   };
   const kinds: [string, ClaudeMcpServer[]][] = [
-    ['Plugin servers', (list ?? []).filter((s) => s.name.startsWith('plugin:'))],
-    ['Online connectors', (list ?? []).filter((s) => s.name.startsWith('claude.ai '))],
-    ['Other servers', (list ?? []).filter((s) => !/^(plugin:|claude\.ai |spacron-)/.test(s.name))],
+    ['Claude plugin servers', (list ?? []).filter((s) => s.name.startsWith('plugin:'))],
+    ['Claude online connectors', (list ?? []).filter((s) => s.name.startsWith('claude.ai '))],
+    ['Other Claude servers', (list ?? []).filter((s) => !/^(plugin:|claude\.ai |spacron-)/.test(s.name))],
   ];
 
   return (

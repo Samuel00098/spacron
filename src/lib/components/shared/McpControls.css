@@ -37,10 +37,24 @@
   color: var(--accent, #3b82f6);
 }
 
-.mcp-group-body {
-  padding: 0 12px 12px;
+/* Two classes on purpose: `.agent-list` sets its own padding, and without the
+   extra weight a group's content sat flush with it, looking like a sibling. */
+.mcp-group > .mcp-group-body {
+  padding: 4px 12px 12px 32px;
 }
 
-.mcp-group-body[hidden] {
+.mcp-group > .mcp-group-body[hidden] {
   display: none;
+}
+
+/* A group inside an agent's group hangs off a rail instead of its own box. */
+.mcp-group .mcp-group {
+  border: none;
+  border-left: 2px solid var(--accent, #3b82f6);
+  border-radius: 0;
+}
+
+.mcp-group-body > .settings-secondary {
+  align-self: flex-start;
+  margin-bottom: 4px;
 }
