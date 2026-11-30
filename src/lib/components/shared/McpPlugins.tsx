@@ -17,6 +17,7 @@ import {
   installPlugin,
   installedPlugins,
   isPluginInstalled,
+  listAntigravityPlugins,
   marketplaceId,
   nativePluginInstallCommand,
   openPluginListing,
@@ -30,6 +31,7 @@ import {
   unpackArchive,
   upgradeLegacyPlugins,
   type InstalledPlugin,
+  type InstalledAntigravityPlugin,
   type Marketplace,
   type MarketplacePlugin,
   type MarketplaceSource,
@@ -415,6 +417,74 @@ export async function pickPluginSource(kind: 'archive' | 'folder'): Promise<{ su
 // Marketplaces tab
 // ---------------------------------------------------------------------------
 
+function InstalledAntigravityPlugins({ query, onReview }: {
+  query: string;
+  onReview: (summary: PluginSummary, origin: PluginOrigin) => void;
+}) {
+  const imported = useStore(installedPlugins);
+  const [plugins, setPlugins] = useState<InstalledAntigravityPlugin[] | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const [reading, setReading] = useState<string | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    setPlugins(null);
+    setError('');
+    void listAntigravityPlugins()
+      .then((rows) => { if (active) setPlugins(rows); })
+      .catch((e) => { if (active) setError(errorText(e)); });
+    return () => { active = false; };
+  }, [refresh]);
+
+  const review = async (plugin: InstalledAntigravityPlugin) => {
+    setReading(plugin.path);
+    setError('');
+    try {
+      onReview(await readPluginFolder(plugin.path), { kind: 'folder' });
+    } catch (e) {
+      setError(`${plugin.name}: ${errorText(e)}`);
+    } finally {
+      setReading(null);
+    }
+  };
+  const matching = plugins?.filter((plugin) => plugin.name.toLowerCase().includes(query.trim().toLowerCase()));
+
+  return (
+    <section className="mcp-catalog-group" aria-label="Installed in Antigravity">
+      <div className="mcp-market-meta">
+        <h4 className="mcp-catalog-group-title">Installed in Antigravity</h4>
+        <button className="settings-secondary mcp-small-button" aria-label="Refresh installed Antigravity plugins" onClick={() => setRefresh((n) => n + 1)}>Refresh</button>
+      </div>
+      {error && <p className="mcp-catalog-error" role="alert">{error}</p>}
+      {!plugins && !error && <p className="mcp-catalog-empty" role="status">Checking installed plugins…</p>}
+      {plugins && !matching?.length && (
+        <p className="mcp-catalog-empty">{plugins.length ? 'No installed plugins match your search.' : 'No installed plugins found in Antigravity.'}</p>
+      )}
+      <div className="mcp-catalog-grid">
+        {matching?.map((plugin) => (
+          <div className="mcp-catalog-item" key={plugin.path}>
+            <div className="mcp-catalog-row">
+              <PluginIcon title={plugin.name} icon={catalogIconFor(plugin.name)} />
+              <div className="mcp-catalog-text">
+                <div className="mcp-catalog-title">{plugin.name}</div>
+                {plugin.version && <div className="mcp-catalog-desc">v{plugin.version}</div>}
+              </div>
+              {imported.some((item) => item.path === plugin.path) ? (
+                <span className="agents-row-badge" data-tone="ready">Imported</span>
+              ) : (
+                <button className="settings-secondary mcp-small-button" disabled={!!reading} aria-label={`Import ${plugin.name}`} onClick={() => void review(plugin)}>
+                  {reading === plugin.path ? 'Reading…' : 'Import'}
+                </button>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function MarketplacesTab({
   query,
   selected,
@@ -532,6 +602,7 @@ export function MarketplacesTab({
         <p className="mcp-market-warning">Only install plugins you trust: a plugin can run programs and reach services on your behalf.</p>
       )}
       {error && <p className="mcp-catalog-error">{error}</p>}
+      {current.provider === 'antigravity' && <InstalledAntigravityPlugins query={query} onReview={onReview} />}
       {!data && <p className="mcp-catalog-empty">Loading {current.name}…</p>}
       {data && 'error' in data && <p className="mcp-catalog-error">{data.error}</p>}
       {data && !('error' in data) && (

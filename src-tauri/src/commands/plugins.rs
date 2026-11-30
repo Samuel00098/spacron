@@ -183,6 +183,46 @@ pub async fn plugin_provider_catalog(provider: String) -> Result<String, String>
         .ok_or_else(|| format!("Could not load the {provider} marketplace."))
 }
 
+#[derive(serde::Deserialize, Serialize)]
+pub struct InstalledAntigravityPlugin {
+    name: String,
+    path: PathBuf,
+    #[serde(default)]
+    version: Option<String>,
+}
+
+/// Read the current Antigravity account's plugin inventory without modifying it.
+#[tauri::command]
+pub async fn plugin_antigravity_installed() -> Result<Vec<InstalledAntigravityPlugin>, String> {
+    let program = super::agent_probe::which("agy")
+        .ok_or("Install the Antigravity CLI to list its installed plugins.")?;
+    let mut command = tokio::process::Command::new(program);
+    command.args(["plugin", "list", "--json"])
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true);
+    if let Some(path) = super::agent_probe::search_path() {
+        command.env("PATH", path);
+    }
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    let output = tokio::time::timeout(Duration::from_secs(10), command.output())
+        .await
+        .map_err(|_| "Antigravity took too long to list its plugins.")?
+        .map_err(|e| format!("Could not start Antigravity: {e}"))?;
+    if !output.status.success() {
+        return Err(format!("Antigravity could not list its plugins ({}).", output.status));
+    }
+    parse_antigravity_installed(&output.stdout)
+}
+
+fn parse_antigravity_installed(bytes: &[u8]) -> Result<Vec<InstalledAntigravityPlugin>, String> {
+    let mut plugins: Vec<InstalledAntigravityPlugin> =
+        serde_json::from_slice(bytes).map_err(|_| "Antigravity returned an unreadable plugin list.")?;
+    plugins.retain(|plugin| !plugin.name.trim().is_empty() && plugin.path.is_absolute());
+    plugins.sort_by_cached_key(|plugin| plugin.name.to_lowercase());
+    Ok(plugins)
+}
+
 fn str_field(v: &serde_json::Value, key: &str) -> Option<String> {
     v.get(key).and_then(|x| x.as_str()).map(str::to_string).filter(|s| !s.trim().is_empty())
 }
@@ -1365,6 +1405,22 @@ async fn listing_icon(source: &str, plugin: &str, homepage: Option<String>) -> O
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_installed_antigravity_plugin_names_and_locations() {
+        let path = std::env::temp_dir().join("firebase");
+        let response = serde_json::json!([
+            { "name": "firebase", "path": path, "version": "1.0.0", "enabled": true },
+            { "name": "invalid", "path": "relative/folder" },
+        ]);
+        let plugins = parse_antigravity_installed(&serde_json::to_vec(&response).unwrap()).unwrap();
+        assert_eq!(plugins.len(), 1);
+        assert_eq!(plugins[0].name, "firebase");
+        assert_eq!(plugins[0].path, path);
+        assert_eq!(plugins[0].version.as_deref(), Some("1.0.0"));
+        assert!(parse_antigravity_installed(b"[]").unwrap().is_empty());
+        assert!(parse_antigravity_installed(b"not JSON").is_err());
+    }
 
     #[test]
     fn parses_github_sources() {

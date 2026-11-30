@@ -416,6 +416,12 @@ export const downloadMarketplacePlugin = (source: string, plugin: string) =>
   invoke<PluginSummary>('plugin_install_from_marketplace', { source, plugin });
 export const unpackArchive = (path: string) => invoke<PluginSummary>('plugin_install_archive', { path });
 export const readPluginFolder = (path: string) => invoke<PluginSummary>('plugin_read_folder', { path });
+export interface InstalledAntigravityPlugin {
+  name: string;
+  path: string;
+  version: string | null;
+}
+export const listAntigravityPlugins = () => invoke<InstalledAntigravityPlugin[]>('plugin_antigravity_installed');
 export const createPluginFolder = (parent: string | null, name: string, description: string) =>
   invoke<PluginSummary>('plugin_create', { parent, name, description });
 
