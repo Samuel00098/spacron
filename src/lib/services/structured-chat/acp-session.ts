@@ -887,7 +887,10 @@ function makeProvider(agent: string): StructuredChatProvider {
         : typeof usage.totalTokens === 'number'
           ? usage.totalTokens
           : typeof usage.inputTokens === 'number' ? usage.inputTokens : null;
-      const window = typeof usage.contextWindow === 'number'
+      // ACP's `usage_update` calls the window `size`.
+      const window = typeof usage.size === 'number'
+        ? usage.size
+        : typeof usage.contextWindow === 'number'
         ? usage.contextWindow
         : typeof usage.modelContextWindow === 'number' ? usage.modelContextWindow : null;
       stores.update(sessionId, { contextUsed: used, contextWindow: window });

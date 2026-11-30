@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
-import { longChatLimit, shouldWarn } from '$lib/services/long-chat';
+import { estimateContext, longChatLimit, shouldWarn } from '$lib/services/long-chat';
 import {
   formatTokens,
   getBoundTranscript,
@@ -79,7 +79,11 @@ export default function LongChatWarning({ sessionId, agentName, preset, structur
   const [, bump] = useReducer((n: number) => n + 1, 0);
   useEffect(() => (structuredAgent ? subscribeStructuredChat(structuredAgent, bump) : undefined), [structuredAgent]);
   const fromTranscript = useTranscriptContext(sessionId, preset, limit > 0 && !structuredAgent);
-  const used = structuredAgent ? getStructuredChat(structuredAgent, sessionId)?.contextUsed ?? null : fromTranscript;
+  const chat = structuredAgent ? getStructuredChat(structuredAgent, sessionId) : null;
+  const estimated = Boolean(structuredAgent) && chat?.contextUsed == null;
+  const used = !structuredAgent
+    ? fromTranscript
+    : chat ? chat.contextUsed ?? estimateContext(chat.items) : null;
   usePaneHandoff(sessionId);
 
   // Cleared or compacted: the next time it grows past the limit is news again.
@@ -94,7 +98,7 @@ export default function LongChatWarning({ sessionId, agentName, preset, structur
   return (
     <div className="long-chat-warning" role="status" onMouseDown={(event) => event.stopPropagation()}>
       <span>
-        <strong>Long conversation: {formatTokens(used)} tokens.</strong> Each reply resends it. A new chat uses much less.
+        <strong>Long conversation: {estimated ? 'about ' : ''}{formatTokens(used)} tokens.</strong> Each reply resends it. A new chat uses much less.
       </span>
       <button
         type="button"

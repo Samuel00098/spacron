@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { shouldWarn } from './long-chat';
+import { estimateContext, shouldWarn } from './long-chat';
 
 describe('long conversation warning', () => {
+  it('estimates a size from the chat when the agent reports none', () => {
+    expect(estimateContext([])).toBe(0);
+    expect(estimateContext([
+      { id: 'a', kind: 'user', text: 'x'.repeat(400) },
+      { id: 'b', kind: 'tool', text: '', toolInput: 'y'.repeat(40), toolOutput: 'z'.repeat(360) },
+    ])).toBe(200);
+  });
+
   it('waits for the limit and stays off when turned off', () => {
     expect(shouldWarn(null, 120_000, null)).toBe(false);
     expect(shouldWarn(119_999, 120_000, null)).toBe(false);

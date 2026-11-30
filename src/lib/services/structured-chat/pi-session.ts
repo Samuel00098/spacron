@@ -224,6 +224,17 @@ export const piProvider: StructuredChatProvider = {
             approvals: [],
             stoppedTurn: wasInterrupted ? { reason: 'interrupted', detail: null, at: Date.now() } : null,
           });
+          // Pi sends no usage on its own; a Pi without this command just reports none.
+          void withTimeout(rpcRequest(runtime, 'get_session_stats', {}), 10_000, 'Pi did not report its usage')
+            .then((stats) => {
+              const usage = rec(rec(stats.data)?.contextUsage);
+              if (!usage) return;
+              stores.update(sessionId, {
+                contextUsed: typeof usage.tokens === 'number' ? usage.tokens : null,
+                contextWindow: typeof usage.contextWindow === 'number' ? usage.contextWindow : null,
+              });
+            })
+            .catch(() => {});
         }
         if (type === 'error' || type === 'agent_error') {
           runtime.interrupted = false;
