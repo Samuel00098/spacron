@@ -281,11 +281,13 @@ interface LayoutActions {
   applyRightDrawerTool: (tool: RightDrawerTool | null) => void;
   openSettings: (tab?: SettingsTab) => void;
   closeSettings: () => void;
+  dismissSettingsForBrowser: () => void;
   openEnvManager: () => void;
   closeEnvManager: () => void;
   openAgentSpawn: () => void;
   closeAgentSpawn: () => void;
   settingsOpen: boolean;
+  settingsBrowserHandoff: boolean;
   /** Section to open Settings on; null means "wherever it was last left". */
   settingsInitialTab: SettingsTab | null;
   envManagerOpen: boolean;
@@ -343,14 +345,18 @@ function restoreLastAuxView(l: LayoutState): LayoutState {
 export const useLayoutStore = create<LayoutState & LayoutActions>((set, getState) => ({
   ...loadLayout(),
   settingsOpen: false,
+  settingsBrowserHandoff: false,
   settingsInitialTab: null,
   envManagerOpen: false,
   agentSpawnOpen: false,
 
   // `tab` deep-links a section, so a caller like the palette's "Customize
   // Theme…" opens Settings where the user asked to go rather than on General.
-  openSettings: (tab) => set({ settingsOpen: true, settingsInitialTab: tab ?? null }),
-  closeSettings: () => set({ settingsOpen: false, settingsInitialTab: null }),
+  openSettings: (tab) => set({ settingsOpen: true, settingsBrowserHandoff: false, settingsInitialTab: tab ?? null }),
+  closeSettings: () => set({ settingsOpen: false, settingsBrowserHandoff: false, settingsInitialTab: null }),
+  dismissSettingsForBrowser: () => set((state) => state.settingsOpen
+    ? { settingsOpen: false, settingsBrowserHandoff: true }
+    : state),
 
   openAgentSpawn: () => set({ agentSpawnOpen: true }),
   closeAgentSpawn: () => set({ agentSpawnOpen: false }),

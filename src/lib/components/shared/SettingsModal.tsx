@@ -214,6 +214,7 @@ const actionOptions: DropdownOption[] = assignableActions.map((a) => ({
 }));
 
 type SettingsModalProps = {
+  active: boolean;
   onclose: () => void;
 };
 
@@ -2222,7 +2223,7 @@ function computerUseSetupHint(): string {
   return '';
 }
 
-export default function SettingsModal({ onclose }: SettingsModalProps) {
+export default function SettingsModal({ active, onclose }: SettingsModalProps) {
   // Re-render when custom providers load or change: every provider picker
   // here reads `aiProviders`, which they are merged into.
   useStore(customProviders);
@@ -2231,6 +2232,10 @@ export default function SettingsModal({ onclose }: SettingsModalProps) {
   const [activeTab, setActiveTab] = useState<Tab>(
     () => useLayoutStore.getState().settingsInitialTab ?? 'general',
   );
+  const requestedTab = useLayoutStore((state) => state.settingsInitialTab);
+  useEffect(() => {
+    if (active && requestedTab) setActiveTab(requestedTab);
+  }, [active, requestedTab]);
   const [settingsQuery, setSettingsQuery] = useState('');
 
   const allProjectsMap = useStore(projects);
@@ -2672,9 +2677,10 @@ export default function SettingsModal({ onclose }: SettingsModalProps) {
 
   // The workspace stays mounted behind this page. Reuse the focus/shortcut
   // guard for the page's lifetime, with a separate ref for content scrolling.
-  useModalFocus(pageRef);
+  useModalFocus(pageRef, undefined, active);
 
   useEffect(() => {
+    if (!active) return;
     function handleSettingsKeyDown(event: KeyboardEvent) {
       const target = event.target;
       if (!(target instanceof Element)) return;
@@ -2696,7 +2702,7 @@ export default function SettingsModal({ onclose }: SettingsModalProps) {
     }
     document.addEventListener('keydown', handleSettingsKeyDown);
     return () => document.removeEventListener('keydown', handleSettingsKeyDown);
-  }, [onclose]);
+  }, [active, onclose]);
 
   const currentFontSize = useStore(fontSize);
   const currentFontFamily = useStore(fontFamily);
@@ -3260,7 +3266,7 @@ export default function SettingsModal({ onclose }: SettingsModalProps) {
   }
 
   return (
-    <div className="settings-page-host" onClick={(event) => { if (event.target === event.currentTarget) onclose(); }}>
+    <div className="settings-page-host" style={active ? undefined : { display: 'none' }} onClick={(event) => { if (event.target === event.currentTarget) onclose(); }}>
       <div className="settings-modal settings-page" ref={pageRef} role="region" aria-label="Settings">
         <div className="settings-body">
           <aside className="settings-sidebar" aria-label="Settings navigation">

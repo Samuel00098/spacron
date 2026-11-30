@@ -28,6 +28,7 @@ import {
 } from './preview';
 import { get } from '$lib/stores/storeCompat';
 import { browserOpenLinksIn, browserOpenLinksInBackground } from './settings';
+import { useLayoutStore } from './zustand/layout';
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
@@ -39,10 +40,15 @@ describe('browser link preferences', () => {
     browserOpenLinksInBackground.set(false);
     proxyPort.set(null);
     invoke.mockClear();
+    useLayoutStore.getState().closeSettings();
   });
 
   it('routes links to the system browser without a mounted preview', async () => {
     browserOpenLinksIn.set('external');
+    useLayoutStore.getState().openSettings();
+    invoke.mockImplementationOnce(async () => {
+      expect(useLayoutStore.getState().settingsOpen).toBe(false);
+    });
     await openUrlInPreviewPanel('https://example.com/');
     expect(invoke).toHaveBeenCalledWith('preview_open_in_browser', { url: 'https://example.com/' });
     expect(get(previewTabs)).toHaveLength(1);
@@ -55,6 +61,19 @@ describe('browser link preferences', () => {
     expect(getActiveTab().id).toBe('test-tab-1');
     expect(get(currentUrl)).toBe('/');
     expect(get(previewTabs).at(-1)?.url).toBe('https://example.com/');
+  });
+
+  it('dismisses Settings and reveals its links even with background tabs enabled', async () => {
+    browserOpenLinksInBackground.set(true);
+    proxyPort.set(7234);
+    useLayoutStore.getState().openSettings('browser');
+    await openUrlInPreviewPanel('https://example.com/');
+    expect(get(currentUrl)).toBe('https://example.com/');
+    expect(useLayoutStore.getState()).toMatchObject({
+      settingsOpen: false, settingsBrowserHandoff: true, previewVisible: true,
+    });
+    useLayoutStore.getState().openSettings();
+    expect(useLayoutStore.getState()).toMatchObject({ settingsOpen: true, settingsBrowserHandoff: false });
   });
 
   it('opens a visual in the app when the explicit in-app action is used', async () => {

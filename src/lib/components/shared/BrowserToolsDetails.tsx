@@ -104,6 +104,8 @@ export default function BrowserToolsDetails() {
     setMessage('A browser window opened. Sign in to what this project\'s agents need, then close the window.');
     try {
       const url = startUrl.trim();
+      const { useLayoutStore } = await import('$lib/stores/zustand/layout');
+      useLayoutStore.getState().dismissSettingsForBrowser();
       const r = await invoke<{ exists: boolean }>('browser_sign_in', { projectRoot: root, startUrl: url });
       setMessage(r.exists ? 'Saved. Agents launched in this project from now on start signed in.' : 'Nothing was saved.');
     } catch (e) {

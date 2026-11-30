@@ -451,7 +451,9 @@ async fn sign_in_flow(
     }
 
     {
+        use tauri::Emitter;
         use tauri_plugin_shell::ShellExt;
+        let _ = app.emit("mcp:opening-browser", ());
         #[allow(deprecated)]
         app.shell()
             .open(authorize.as_str(), None)

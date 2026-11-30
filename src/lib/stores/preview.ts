@@ -551,24 +551,35 @@ function openInPreviewTab(url: string) {
 export async function openUrlInPreviewPanel(url: string, options: { inApp?: boolean } = {}): Promise<void> {
   url = url.trim();
   if (!/^https?:\/\//i.test(url)) return;
+  const { useLayoutStore } = await import('./zustand/layout');
+  const fromSettings = useLayoutStore.getState().settingsOpen;
+  if (fromSettings) useLayoutStore.getState().dismissSettingsForBrowser();
   if (!options.inApp && get(browserOpenLinksIn) === 'external') {
     const { invoke } = await import('@tauri-apps/api/core');
     await invoke('preview_open_in_browser', { url });
     return;
   }
   await ensureProxyRunning();
-  if (!options.inApp && get(browserOpenLinksInBackground)) {
+  if (!options.inApp && !fromSettings && get(browserOpenLinksInBackground)) {
     const tab = createPreviewTab(url);
     previewTabs.update((tabs) => [...tabs, tab]);
     return;
   }
   openInPreviewTab(url);
-  const { useLayoutStore } = await import('./zustand/layout');
   // A closed Preview opens at the side, so a link never takes the stage from
   // what you were doing. One already on the stage stays where you put it.
   const layout = useLayoutStore.getState();
   if (!layout.previewVisible) layout.setPreviewDocked(true);
   useLayoutStore.getState().revealPreview();
+  if (fromSettings && typeof window !== 'undefined') {
+    // Let Settings release its focus trap and Preview mount before focusing the address bar.
+    window.requestAnimationFrame(() => {
+      if (useLayoutStore.getState().settingsOpen) return;
+      Array.from(document.querySelectorAll<HTMLInputElement>('.preview-panel .address-input'))
+        .find((input) => input.getClientRects().length && getComputedStyle(input).visibility === 'visible')
+        ?.focus({ preventScroll: true });
+    });
+  }
 }
 
 /**

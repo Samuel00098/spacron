@@ -400,7 +400,11 @@ export async function fetchMarketplaceListing(market: MarketplaceSource): Promis
   return fetchMarketplace(market.source);
 }
 
-export const openPluginListing = (url: string) => invoke<void>('preview_open_in_browser', { url });
+export async function openPluginListing(url: string): Promise<void> {
+  const { useLayoutStore } = await import('$lib/stores/zustand/layout');
+  useLayoutStore.getState().dismissSettingsForBrowser();
+  await invoke('preview_open_in_browser', { url });
+}
 
 export function nativePluginInstallCommand(market: MarketplaceSource, plugin: MarketplacePlugin, catalog: Marketplace): string | null {
   if (market.provider === 'copilot' && marketplacePart.test(plugin.name) && marketplacePart.test(catalog.name)) {

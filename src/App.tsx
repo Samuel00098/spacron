@@ -15,6 +15,7 @@ import SettingsModal from '$lib/components/shared/SettingsModal.tsx';
 import AgentNotifications from '$lib/components/orchestrator/AgentNotifications.tsx';
 import InboxPanel from '$lib/components/orchestrator/InboxPanel.tsx';
 import { useStore } from '$lib/react/useStore';
+import { useLayoutStore } from '$lib/stores/zustand/layout';
 import {
   settingsOpen,
   closeSettings,
@@ -99,6 +100,14 @@ function zoomOut() {
 export default function App() {
   useNativeSystemIcon();
   const isSettingsOpen = useStore(settingsOpen);
+  const settingsBrowserHandoff = useLayoutStore((state) => state.settingsBrowserHandoff);
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    const registration = listen('mcp:opening-browser', () => {
+      useLayoutStore.getState().dismissSettingsForBrowser();
+    }).catch(() => undefined);
+    return () => { void registration.then((unlisten) => unlisten?.()); };
+  }, []);
   const isAgentSpawnOpen = useStore(agentSpawnOpen);
   // The old Spawn Agents dialog is gone: the "spawn agent" shortcut opens the
   // "+" agent launcher instead (AgentQuickAdd clears this flag when it does).
@@ -363,7 +372,7 @@ export default function App() {
       <Toasts />
       <DesktopGrantHost />
 
-      {isSettingsOpen && <SettingsModal onclose={closeSettings} />}
+      {(isSettingsOpen || settingsBrowserHandoff) && <SettingsModal active={isSettingsOpen} onclose={closeSettings} />}
 
 
       {/* Layers over the spawn modal — every spawn path (manual or orchestrator)
