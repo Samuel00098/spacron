@@ -341,20 +341,6 @@
   color: var(--text-muted);
 }
 
-.actions-live-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 6px var(--accent);
-  animation: actionsPulse 1.8s infinite ease-in-out;
-}
-
-@keyframes actionsPulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.4; transform: scale(0.85); }
-}
-
 .actions-job-pill {
   display: inline-flex;
   align-items: center;
