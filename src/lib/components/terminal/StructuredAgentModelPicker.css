@@ -50,6 +50,10 @@
   flex-direction: column;
 }
 
+.structured-agent-popover :is(.structured-agent-list, .structured-model-list) {
+  overscroll-behavior: none;
+}
+
 .structured-agent-list {
   padding: 6px;
   overflow-y: auto;
