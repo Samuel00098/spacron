@@ -44,6 +44,7 @@ function isDeepSeekHarnessCommand(command: string): boolean {
 }
 import { ensureOrchestratorBrief } from '$lib/services/orchestrator/orchestrator-brief';
 import { getCustomAgents } from '$lib/stores/customAgents';
+import { getAgentPresetCatalog } from '$lib/stores/runs';
 import { recordAgentSpawn, forgetAgentSpawn } from '$lib/stores/activityStats';
 import { agentSessionClosed } from '$lib/services/keep-awake';
 import { agentTurnStates, forgetAgentTurnState, noteAgentLaunched, noteAgentLineSubmitted, noteAgentPrompted } from './agentTurnState';
@@ -2481,9 +2482,12 @@ export function summarizeTerminalTask(text: string): string {
 
 export function getAgentDisplayName(agentPreset: string | null | undefined): string | null {
   if (!agentPreset) return null;
-  if (AGENT_DISPLAY_NAMES[agentPreset]) return AGENT_DISPLAY_NAMES[agentPreset];
-  const custom = getCustomAgents().find((a) => a.command === agentPreset);
-  return custom?.name ?? agentPreset;
+  // `acp:kilo` is a structured chat's internal id, never a name to show. Chats
+  // saved with it as their command still carry it.
+  const command = agentPreset.replace(/^acp:/, '');
+  if (AGENT_DISPLAY_NAMES[command]) return AGENT_DISPLAY_NAMES[command];
+  const custom = getCustomAgents().find((a) => a.command === command);
+  return custom?.name ?? getAgentPresetCatalog().find((a) => a.command === command)?.name ?? command;
 }
 
 export function isAgentSession(session: TerminalSessionInfo | null | undefined): boolean {
