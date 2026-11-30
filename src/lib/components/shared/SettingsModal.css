@@ -3200,3 +3200,17 @@ button.settings-control-copy.skill-open-btn {
     transform: translateY(0);
   }
 }
+
+/* The long conversation warning's own number. A ring, because global.css
+   clears input borders (.spacron/memory/global-css-overrides.md). */
+.long-chat-custom {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.long-chat-custom input[type='number'] {
+  width: 90px;
+  box-shadow: var(--surface-outline) !important;
+}

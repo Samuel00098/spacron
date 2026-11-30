@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { estimateContext, shouldWarn } from './long-chat';
+import { clampLimit, estimateContext, shouldWarn } from './long-chat';
 
 describe('long conversation warning', () => {
+  it('takes a typed size and keeps it in range', () => {
+    expect(clampLimit(130)).toBe(130_000);
+    expect(clampLimit(5)).toBe(20_000);
+    expect(clampLimit(5000)).toBe(1_000_000);
+    expect(clampLimit(Number.NaN)).toBeNull();
+  });
+
   it('estimates a size from the chat when the agent reports none', () => {
     expect(estimateContext([])).toBe(0);
     expect(estimateContext([
