@@ -1,4 +1,4 @@
-import { withSavedVisuals } from '$lib/services/bots/botVisuals';
+import { botChatReply } from '$lib/services/bots/botVisuals';
 import { chatFollowUpSuggestions } from '$lib/stores/settings';
 import { followUpSuggestion, stripFollowUp } from '$lib/services/follow-up-suggestions';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -13,7 +13,6 @@ import { customAgents, removedPresetAgents } from '$lib/stores/customAgents';
 import { usageState } from '$lib/stores/usage';
 import { getAgentRoster } from '$lib/stores/runs';
 import { freshLiveAgentProviderModels } from '$lib/services/live-agent-models';
-import { stripTerminalOutput } from '$lib/services/orchestrator/activity-log';
 import type { AgentProviderModel } from '$lib/services/agent-provider-catalogue';
 import { computerUse as computerUseSetting, mcpServers } from '$lib/stores/settings';
 import { computerUseSupported } from '$lib/stores/computerUse';
@@ -688,13 +687,6 @@ function BotView({ bot, runs, homeRoot }: { bot: Bot; runs: BotRun[]; homeRoot: 
  * and reads exactly like a chat with an agent, and follows the same chat
  * appearance settings. No avatars beside the messages.
  */
-function botChatReply(log: Awaited<ReturnType<typeof fetchBotLog>>): string {
-  if (log.reply !== undefined) return withSavedVisuals(log.reply, log.visuals);
-  return log.text.includes('\x1b')
-    ? stripTerminalOutput(log.text.replace(/\r\n/g, '\n'))
-    : log.text;
-}
-
 function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete }: {
   bot: Bot; homeRoot: string; active?: BotRun;
   chats: ChatThread[];

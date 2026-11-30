@@ -4,6 +4,31 @@ All notable changes to Spacron will be documented here.
 
 ## [Unreleased]
 
+## [v5.1.26] - 2026-11-30
+
+A release about control: choose which MCP servers each agent loads, pick up a chat from your phone, and use a Preview that remembers your logins.
+
+### Added
+
+- **Remote control from your phone** — Claude and Codex chats can be driven from their phone apps, and show "RC on" while they can. **It is on by default**; switch it per agent in Settings > Agents. Codex gives a pairing code from the indicator, and only one Codex chat holds the connection at a time. Agents whose CLI offers a remote-control option get the same switch, applied when they start in a terminal.
+- **MCP servers on and off** — Settings > MCP groups servers by agent and switches them for all projects or one project, including Claude Code's own servers, plugins and connectors, and those managed by Antigravity, Copilot, Grok and Cursor. Cursor saves its switch per project; the other three for every project.
+- **New MCP servers** — Spacron checks the MCP Registry daily and lists new entries by category. Adding one opens a pre-filled form, and nothing is saved until you confirm.
+- **YouTube tab in Preview** — search and play videos, or open one on YouTube.
+
+### Changed
+
+- **Preview remembers your logins** — site cookies now survive a restart, encrypted with a key held in your system keychain, and each site's browser storage is kept separate from other sites'.
+- **Preview says when a site does not work inside it** instead of leaving a broken page.
+- **Projects open faster** — chat agents start together instead of one after another.
+- **First-run setup shows its three steps**, and Run & Verify starts closed.
+
+### Fixed
+
+- **Preview Back and redirects** — Back works after following a link inside a page, search results stay in history, and script redirects stay inside Preview, so sites such as GitHub no longer refuse to load.
+- **Sent messages appear once** while they are being sent.
+- **Dictation keeps working** when silence detection misses your speech.
+- **A running GitHub Actions run reads "Working"** with its start time.
+
 ## [v5.1.25] - 2026-11-30
 
 A release about working with the agents you actually have installed: settings list them, chats use their own commands and permission modes, and a few that stalled or read wrong now behave.
