@@ -158,6 +158,24 @@ mcpRegistry.subscribe((state) => {
 
 let running: Promise<void> | null = null;
 
+async function registryPage(params: URLSearchParams): Promise<{ servers: FoundServer[]; cursor: string }> {
+  const response = await invoke<{ ok: boolean; status: number; body: string }>('http_send_request', {
+    method: 'GET', url: `${ENDPOINT}?${params}`, headers: { 'User-Agent': 'spacron' }, body: null,
+  });
+  if (!response.ok) throw new Error(`The MCP Registry answered ${response.status}`);
+  const body = rec(JSON.parse(response.body));
+  return {
+    servers: list(body.servers).map(foundServer).filter((server): server is FoundServer => server !== null),
+    cursor: text(rec(body.metadata).nextCursor, 400),
+  };
+}
+
+export function searchRegistry(query: string, cursor = '') {
+  const params = new URLSearchParams({ limit: '40', version: 'latest', search: query.trim() });
+  if (cursor) params.set('cursor', cursor);
+  return registryPage(params);
+}
+
 /** Ask the registry for everything changed since the last check. */
 export function checkRegistry(now = Date.now()): Promise<void> {
   running ??= (async () => {
@@ -166,14 +184,11 @@ export function checkRegistry(now = Date.now()): Promise<void> {
     let cursor = '';
     for (let page = 0; page < MAX_PAGES; page += 1) {
       // Nothing about the user goes out: only the date of the last check.
-      const url = `${ENDPOINT}?limit=100&version=latest&updated_since=${encodeURIComponent(since)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
-      const response = await invoke<{ ok: boolean; status: number; body: string }>('http_send_request', {
-        method: 'GET', url, headers: { 'User-Agent': 'spacron' }, body: null,
-      });
-      if (!response.ok) throw new Error(`The MCP Registry answered ${response.status}`);
-      const body = rec(JSON.parse(response.body));
-      fresh.push(...list(body.servers).map(foundServer).filter((s): s is FoundServer => s !== null));
-      cursor = text(rec(body.metadata).nextCursor, 400);
+      const params = new URLSearchParams({ limit: '100', version: 'latest', updated_since: since });
+      if (cursor) params.set('cursor', cursor);
+      const results = await registryPage(params);
+      fresh.push(...results.servers);
+      cursor = results.cursor;
       if (!cursor) break;
     }
     mcpRegistry.update((state) => ({ ...state, checkedAt: now, servers: mergeFound(state.servers, fresh) }));

@@ -583,7 +583,7 @@ export function MarketplacesTab({
                         }
                       }}
                     >
-                      {commandCopied ? 'Copied' : 'Copy install'}
+                      {commandCopied ? 'Copied' : 'Copy command'}
                     </button>
                   ) : isInstalled ? (
                     <span className="agents-row-badge" data-tone="ready">Installed</span>

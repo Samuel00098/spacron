@@ -1,12 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { Group } from './McpControls';
 import { PluginIcon } from './McpPlugins';
 import { catalogIconFor } from '$lib/services/mcp-catalog';
-import { checkRegistry, draftFor, FOUND_CATEGORIES, mcpRegistry } from '$lib/services/mcp-registry';
+import { checkRegistry, draftFor, FOUND_CATEGORIES, mcpRegistry, searchRegistry, type FoundServer } from '$lib/services/mcp-registry';
 import type { McpServer } from '$lib/services/mcp-servers';
 
 const SHOWN_PER_CATEGORY = 40;
+type SearchResult = { query: string; servers: FoundServer[]; cursor: string; loadingMore?: boolean; error?: string };
 
 /** Servers recently published to the MCP Registry, by category. */
 export function McpDiscover({ onAdd, onOpenUrl }: { onAdd: (draft: McpServer) => void; onOpenUrl: (url: string) => void }) {
@@ -14,6 +15,41 @@ export function McpDiscover({ onAdd, onOpenUrl }: { onAdd: (draft: McpServer) =>
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [result, setResult] = useState<SearchResult | null>(null);
+  const [retry, setRetry] = useState(0);
+  const wanted = query.trim().toLowerCase();
+
+  useEffect(() => {
+    setResult(null);
+    if (!wanted) return;
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        const page = await searchRegistry(wanted);
+        if (active) setResult({ query: wanted, ...page });
+      } catch {
+        if (active) setResult({ query: wanted, servers: [], cursor: '', error: 'Could not search the MCP Registry.' });
+      }
+    }, 300);
+    return () => { active = false; clearTimeout(timer); };
+  }, [wanted, retry]);
+
+  const search = result?.query === wanted ? result : null;
+  const loadMore = async () => {
+    if (!search?.cursor || search.loadingMore) return;
+    const pending = { ...search, loadingMore: true, error: undefined };
+    setResult(pending);
+    try {
+      const page = await searchRegistry(wanted, search.cursor);
+      setResult((current) => current === pending ? {
+        query: wanted,
+        servers: [...new Map([...search.servers, ...page.servers].map((server) => [server.id, server])).values()],
+        cursor: page.cursor === search.cursor ? '' : page.cursor,
+      } : current);
+    } catch {
+      setResult((current) => current === pending ? { ...search, error: 'Could not load more results.' } : current);
+    }
+  };
 
   const check = async () => {
     setBusy(true);
@@ -27,8 +63,8 @@ export function McpDiscover({ onAdd, onOpenUrl }: { onAdd: (draft: McpServer) =>
     }
   };
 
-  const wanted = query.trim().toLowerCase();
-  const matching = state.servers.filter((s) => !wanted || `${s.title} ${s.id} ${s.description}`.toLowerCase().includes(wanted));
+  const recentMatches = state.servers.filter((s) => !wanted || `${s.title} ${s.id} ${s.description}`.toLowerCase().includes(wanted));
+  const matching = search ? [...new Map([...recentMatches, ...search.servers].map((server) => [server.id, server])).values()] : recentMatches;
 
   return (
     <>
@@ -58,22 +94,27 @@ export function McpDiscover({ onAdd, onOpenUrl }: { onAdd: (draft: McpServer) =>
         </button>
       </div>
       {error && <p className="shell-hint" role="alert">{error}</p>}
-      {state.servers.length > 0 && (
-        <input
-          type="search"
-          className="mcp-found-search"
-          placeholder={`Search ${state.servers.length} servers`}
-          aria-label="Search new servers"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
+      <input
+        type="search"
+        className="mcp-found-search"
+        placeholder="Search the MCP Registry"
+        aria-label="Search the MCP Registry"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      {wanted && !search && <small className="shell-hint" role="status">Searching the MCP Registry…</small>}
+      {search?.error && (
+        <div role="alert">
+          <small className="shell-hint">{search.error}</small>{' '}
+          {!search.cursor && <button type="button" className="settings-secondary" onClick={() => setRetry((n) => n + 1)}>Retry</button>}
+        </div>
       )}
       {FOUND_CATEGORIES.map(([id, label]) => {
         const servers = matching.filter((s) => s.category === id);
         if (!servers.length) return null;
         return (
-          <Group key={id} title={label} summary={`${servers.length}`}>
-            {servers.slice(0, SHOWN_PER_CATEGORY).map((server) => (
+          <Group key={`${wanted ? 'search' : 'recent'}-${id}`} title={label} summary={`${servers.length}`} startOpen={!!wanted}>
+            {(wanted ? servers : servers.slice(0, SHOWN_PER_CATEGORY)).map((server) => (
               <div className="agent-row" key={server.id}>
                 <PluginIcon
                   title={server.title}
@@ -98,13 +139,18 @@ export function McpDiscover({ onAdd, onOpenUrl }: { onAdd: (draft: McpServer) =>
                 <button type="button" className="settings-secondary" onClick={() => onAdd(draftFor(server))}>Add…</button>
               </div>
             ))}
-            {servers.length > SHOWN_PER_CATEGORY && (
+            {!wanted && servers.length > SHOWN_PER_CATEGORY && (
               <small className="shell-hint">Showing the newest {SHOWN_PER_CATEGORY}. Search to find others.</small>
             )}
           </Group>
         );
       })}
-      {state.servers.length > 0 && matching.length === 0 && <small className="shell-hint">Nothing matches.</small>}
+      {search && !search.error && matching.length === 0 && !search.cursor && <small className="shell-hint" role="status">No matching MCP servers.</small>}
+      {search?.cursor && (
+        <button type="button" className="settings-secondary" disabled={search.loadingMore} onClick={() => void loadMore()}>
+          {search.loadingMore ? 'Loading…' : 'Load more results'}
+        </button>
+      )}
     </>
   );
 }

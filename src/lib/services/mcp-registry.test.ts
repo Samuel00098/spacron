@@ -4,7 +4,7 @@ const invoke = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 
 import { get } from '$lib/stores/storeCompat';
-import { checkRegistry, draftFor, foundServer, isCheckDue, mcpRegistry } from './mcp-registry';
+import { checkRegistry, draftFor, foundServer, isCheckDue, mcpRegistry, searchRegistry } from './mcp-registry';
 
 const entry = (server: Record<string, unknown>, status = 'active') => ({
   server: { name: 'com.example/tool', description: 'Search your database', ...server },
@@ -58,5 +58,21 @@ describe('MCP Registry entries', () => {
     expect(get(mcpRegistry).servers).toHaveLength(1);
     expect(isCheckDue(get(mcpRegistry), now + 1000)).toBe(false);
     expect(isCheckDue(get(mcpRegistry), now + 25 * 60 * 60 * 1000)).toBe(true);
+  });
+
+  it('searches the registry independently of the recent feed and keeps pagination and icons', async () => {
+    invoke.mockResolvedValueOnce({ ok: true, status: 200, body: JSON.stringify({
+      servers: [{ ...hosted, server: { ...hosted.server, icons: [{ src: 'https://example.com/icon.png' }] } }],
+      metadata: { nextCursor: 'next+page' },
+    }) });
+    const before = get(mcpRegistry);
+    const page = await searchRegistry('  example/tool  ', 'previous+page');
+    const params = new URL(invoke.mock.lastCall![1].url).searchParams;
+    expect(params.get('search')).toBe('example/tool');
+    expect(params.get('cursor')).toBe('previous+page');
+    expect(params.get('version')).toBe('latest');
+    expect(params.has('updated_since')).toBe(false);
+    expect(page).toMatchObject({ cursor: 'next+page', servers: [{ iconUrl: 'https://example.com/icon.png' }] });
+    expect(get(mcpRegistry)).toBe(before);
   });
 });
