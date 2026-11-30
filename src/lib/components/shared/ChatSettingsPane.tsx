@@ -18,7 +18,7 @@ import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 import Dropdown from '$lib/components/shared/Dropdown.tsx';
 import { AgentBrandMark } from './useAgentBrand';
 import {
-  CHAT_CAPABLE_AGENTS,
+  canShowTerminalChat,
   agentLaunchView,
   agentLaunchViewByAgent,
   type AgentLaunchView,
@@ -59,7 +59,12 @@ import {
 } from '$lib/stores/settings';
 import type { ChatAccessMode } from '$lib/types/chat';
 import { effectiveAgentMode } from '$lib/services/agent-permissions';
-import { getAgentDisplayName } from '$lib/stores/terminal';
+import { getAgentRoster } from '$lib/stores/runs';
+import { customAgents, removedPresetAgents } from '$lib/stores/customAgents';
+import { acpDisabledCommands, acpExplicitCommands, acpRegistryEnabled } from '$lib/stores/acpRegistry';
+import { PANEL_POLL_INTERVAL_MS, refreshUsage, usageState } from '$lib/stores/usage';
+import { structuredChatAgentFor } from '$lib/services/structured-chat/panes';
+import { structuredAccessFor } from '$lib/services/structured-chat/defaults';
 import './ChatSettingsPane.css';
 
 function searchKey(value: string): string {
@@ -343,7 +348,32 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
   const defaultArgs = useStore(agentDefaultArgs);
   const defaultEnv = useStore(agentDefaultEnv);
 
-  const agentName = (preset: string) => CHAT_AGENT_NAMES[preset] ?? getAgentDisplayName(preset) ?? preset;
+  useStore(usageState);
+  useStore(customAgents);
+  useStore(removedPresetAgents);
+  useStore(acpExplicitCommands);
+  useStore(acpDisabledCommands);
+  useStore(acpRegistryEnabled);
+  useEffect(() => {
+    void refreshUsage();
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void refreshUsage();
+    }, PANEL_POLL_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const agents = getAgentRoster().map(({ command, name }) => {
+    const structured = Boolean(structuredChatAgentFor(command));
+    const hasChat = structured || canShowTerminalChat(command);
+    const view = hasChat ? launchByAgent[command] ?? launchView : 'terminal';
+    const access = structured && view === 'chat' ? structuredAccessFor(command) : null;
+    const permission = access
+      ? { ask: 'Asks for approval', auto: 'Auto', 'full-access': 'Full access' }[access]
+      : MODE_LABEL[effectiveAgentMode(command, permissionMode, {
+        agentCmdOverrides: cmdOverrides, agentDefaultArgs: defaultArgs, agentDefaultEnv: defaultEnv,
+      })];
+    return { command, name: CHAT_AGENT_NAMES[command] ?? name, hasChat, permission, view };
+  });
   const setAgentView = (preset: string, view: AgentLaunchView) => agentLaunchViewByAgent.set({ ...launchByAgent, [preset]: view });
 
   return (
@@ -362,21 +392,21 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
         </Row>
       </Card>
 
-      <Card title="Default launch mode per agent" subtitle="Default view for supported agents.">
-        {CHAT_CAPABLE_AGENTS.map((preset) => (
-          <div key={preset} className="settings-control-row chat-settings-agent" data-settings-key={searchKey(agentName(preset))}>
+      <Card title="Default launch mode per agent" subtitle="Default view for installed agents.">
+        {agents.map(({ command: preset, name, hasChat, view }) => (
+          <div key={preset} className="settings-control-row chat-settings-agent" data-settings-key={searchKey(name)}>
             <div className="settings-control-copy chat-settings-agent-name">
-              <span className="chat-settings-agent-mark"><AgentBrandMark command={preset} name={agentName(preset)} /></span>
-              <span>{agentName(preset)}</span>
+              <span className="chat-settings-agent-mark"><AgentBrandMark command={preset} name={name} /></span>
+              <span>{name}</span>
             </div>
             <div className="settings-control">
-              <Segmented<AgentLaunchView>
+              {hasChat ? <Segmented<AgentLaunchView>
                 size="sm"
-                label={`${agentName(preset)} opens in`}
-                value={launchByAgent[preset] ?? launchView}
+                label={`${name} opens in`}
+                value={view}
                 options={[{ value: 'chat', label: 'Chat' }, { value: 'terminal', label: 'CLI' }]}
                 onChange={(view) => setAgentView(preset, view)}
-              />
+              /> : <span className="chat-settings-muted">CLI</span>}
             </div>
           </div>
         ))}
@@ -435,15 +465,15 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
         <Row title="Suggested follow-ups" detail="Ask the active agent model for a next-message suggestion in chats and bots. Press Right Arrow in an empty composer to accept.">
           <Toggle label="Toggle suggested follow-ups" checked={followUpSuggestions} onChange={chatFollowUpSuggestions.set} />
         </Row>
-        <Row title="Permissions for new chats" detail="Inherits permissions configured under Settings → Agents.">
+        <Row title="Permissions for new sessions" detail="Chat permissions follow Default access for new chats. CLI permissions come from Settings → Agents.">
           <button type="button" className="chat-settings-link" onClick={onOpenAgents}>Settings → Agents</button>
         </Row>
-        {CHAT_CAPABLE_AGENTS.map((preset) => (
+        {agents.map(({ command: preset, name, permission }) => (
           <div key={`perm-${preset}`} className="settings-control-row chat-settings-perm">
-            <div className="settings-control-copy"><span>{agentName(preset)}</span></div>
+            <div className="settings-control-copy"><span>{name}</span></div>
             <div className="settings-control">
               <span className="chat-settings-muted">
-                {MODE_LABEL[effectiveAgentMode(preset, permissionMode, { agentCmdOverrides: cmdOverrides, agentDefaultArgs: defaultArgs, agentDefaultEnv: defaultEnv })]}
+                {permission}
               </span>
             </div>
           </div>
