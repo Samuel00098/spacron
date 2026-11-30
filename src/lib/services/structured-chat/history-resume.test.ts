@@ -216,6 +216,7 @@ describe('history resumes the native conversation under its owner', () => {
     });
 
     await provider.send(12, 'Delegate to Grok');
+    await Promise.resolve();
     const state = provider.get(12)!;
     // Question appears ONLY in the AskCard (approvals), not duplicated as a tool row or assistant prose.
     expect(state.approvals).toHaveLength(1);
@@ -223,5 +224,98 @@ describe('history resumes the native conversation under its owner', () => {
     expect(state.items.filter((i) => i.kind === 'tool')).toHaveLength(0);
     expect(state.items.filter((i) => i.kind === 'assistant')).toHaveLength(0);
     await provider.close(12);
+  });
+
+  it('Antigravity updates thought_level via session/set_config_option and clears effort when switching to a model without thought_level', async () => {
+    const rpc = session();
+    transport.open.mockResolvedValue(rpc);
+    transport.create.mockResolvedValueOnce({
+      sessionId: 'agy-effort-1',
+      configOptions: [
+        {
+          id: 'model',
+          category: 'model',
+          currentValue: 'gemini-4-neon',
+          options: [
+            { value: 'gemini-4-neon', name: 'Gemini 4 Neon' },
+            { value: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
+            { value: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' },
+          ],
+        },
+        {
+          id: 'thought_level',
+          category: 'thought_level',
+          currentValue: 'high',
+          options: [{ value: 'low' }, { value: 'medium' }, { value: 'high' }, { value: 'xhigh' }],
+        },
+      ],
+    });
+    rpc.request.mockImplementation(async (method: string, rawParams: unknown) => {
+      const params = (rawParams ?? {}) as Record<string, unknown>;
+      if (method === 'session/set_config_option' && params.configId === 'thought_level') {
+        return {
+          configOptions: [
+            { id: 'model', category: 'model', currentValue: 'gemini-4-neon', options: [{ value: 'gemini-4-neon', name: 'Gemini 4 Neon' }, { value: 'claude-opus-5-5', name: 'Claude Opus 5.5' }, { value: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' }] },
+            { id: 'thought_level', category: 'thought_level', currentValue: params.value, options: [{ value: 'low' }, { value: 'medium' }, { value: 'high' }, { value: 'xhigh' }] },
+          ],
+        } as any;
+      }
+      if (method === 'session/set_config_option' && params.configId === 'model' && params.value === 'claude-opus-5-5') {
+        return {
+          configOptions: [
+            { id: 'model', category: 'model', currentValue: 'claude-opus-5-5', options: [{ value: 'gemini-4-neon', name: 'Gemini 4 Neon' }, { value: 'claude-opus-5-5', name: 'Claude Opus 5.5' }, { value: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' }] },
+            { id: 'thought_level', category: 'thought_level', currentValue: 'medium', options: [{ value: 'low' }, { value: 'medium' }, { value: 'high' }] },
+          ],
+        } as any;
+      }
+      if (method === 'session/set_config_option' && params.configId === 'model' && params.value === 'gemini-pro-orchestrator-neon') {
+        return {
+          configOptions: [
+            { id: 'model', category: 'model', currentValue: 'gemini-pro-orchestrator-neon', options: [{ value: 'gemini-4-neon', name: 'Gemini 4 Neon' }, { value: 'claude-opus-5-5', name: 'Claude Opus 5.5' }, { value: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' }] },
+          ],
+        } as any;
+      }
+      return { sessionId: 'agy-effort-1' };
+    });
+
+    const provider = createAcpProvider('antigravity');
+    await provider.start(14, '/repo');
+    expect(provider.get(14)).toMatchObject({ model: 'gemini-4-neon', effort: 'high' });
+    expect(provider.get(14)?.models.find((m) => m.id === 'gemini-4-neon')?.efforts).toEqual(['low', 'medium', 'high', 'xhigh']);
+
+    provider.setEffort(14, 'medium');
+    await vi.waitFor(() => expect(provider.get(14)?.effort).toBe('medium'));
+    expect(rpc.request).toHaveBeenCalledWith('session/set_config_option', {
+      sessionId: 'agy-effort-1',
+      configId: 'thought_level',
+      value: 'medium',
+    });
+
+    provider.setModel(14, 'claude-opus-5-5');
+    await vi.waitFor(() => expect(provider.get(14)?.models.find((m) => m.id === 'claude-opus-5-5')?.efforts).toEqual(['low', 'medium', 'high']));
+
+    provider.setModel(14, 'gemini-pro-orchestrator-neon');
+    await vi.waitFor(() => expect(provider.get(14)?.effort).toBeNull());
+    expect(provider.get(14)?.models.find((m) => m.id === 'gemini-pro-orchestrator-neon')?.efforts).toEqual([]);
+    await provider.close(14);
+  });
+
+  it('Antigravity send() resolves while the turn is still running so follow-up messages can be queued mid-turn', async () => {
+    const rpc = session();
+    transport.open.mockResolvedValue(rpc);
+    const { promptAcpNativeSession } = await import('$lib/services/acp-transport');
+    let resolveTurn!: (value: { stopReason: string }) => void;
+    vi.mocked(promptAcpNativeSession).mockImplementationOnce(() => new Promise((resolve) => { resolveTurn = resolve; }));
+
+    const provider = createAcpProvider('antigravity');
+    await provider.start(15, '/repo');
+
+    // Must resolve before the ACP turn finishes so composer `sending` clears.
+    await provider.send(15, 'First message');
+    expect(provider.get(15)?.status).toBe('working');
+
+    resolveTurn({ stopReason: 'end_turn' });
+    await vi.waitFor(() => expect(provider.get(15)?.status).toBe('ready'));
+    await provider.close(15);
   });
 });

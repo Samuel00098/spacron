@@ -1129,11 +1129,12 @@ export default function TerminalChatView({
     // A structured side chat opens its own pane, so it neither waits for this
     // turn nor joins its queue.
     const isSide = structuredMode && !images.length && /^\/(side|btw)(\s|$)/i.test(text);
-    if ((!text && !images.length) || (sending && !isSide) || !isRunning) return;
-    const isCommand = Boolean(agent) && text.startsWith('/') && !images.length;
     // Settings > Chat > "Queue follow-ups": while a turn runs, the message
     // waits here. Ctrl+Enter ("send now") types it into the running turn.
-    if (busy && !options.now && queueFollowUps && !isSide) {
+    const willQueue = busy && !options.now && queueFollowUps && !isSide;
+    if ((!text && !images.length) || (sending && !isSide && !willQueue) || !isRunning) return;
+    const isCommand = Boolean(agent) && text.startsWith('/') && !images.length;
+    if (willQueue) {
       enqueue(sessionId, text, images.map((a) => ({ path: a.path, preview: a.preview })));
       setDraft('');
       setAttachments([]);
@@ -2000,7 +2001,8 @@ export default function TerminalChatView({
   }
   const folderName = root ? root.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? null : null;
   const empty = loaded && items.length === 0 && pending.length === 0 && sentCommands.length === 0 && !spawnReceipts.length && !liveScreen;
-  const canSend = (Boolean(draft.trim()) || attachments.length > 0) && !sending && isRunning;
+  const canQueueNow = busy && queueFollowUps;
+  const canSend = (Boolean(draft.trim()) || attachments.length > 0) && (!sending || canQueueNow) && isRunning;
   // Only a run of tool calls still at the end of the conversation is live.
   const lastBlock = blocks[blocks.length - 1];
   const lastActivity = lastBlock?.type === 'activity' ? lastBlock : null;
@@ -2573,8 +2575,8 @@ export default function TerminalChatView({
               <button
                 type="button"
                 className="terminal-chat-send"
-                title="Send (Enter)"
-                aria-label="Send"
+                title={canQueueNow ? 'Queue follow-up (Enter)' : 'Send (Enter)'}
+                aria-label={canQueueNow ? 'Queue follow-up' : 'Send'}
                 disabled={!canSend}
                 onClick={() => void send()}
               >

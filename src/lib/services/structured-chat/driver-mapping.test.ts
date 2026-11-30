@@ -61,6 +61,57 @@ describe('structured driver event mappings', () => {
     ]);
   });
 
+  it('reads Antigravity v2 model + thought_level configOptions without duplicating legacy effort variants', () => {
+    const models = modelsFrom({
+      models: {
+        availableModels: [
+          { modelId: 'gemini-4-neon-high', name: 'Gemini 4 Neon (High)' },
+          { modelId: 'gemini-4-neon-xhigh', name: 'Gemini 4 Neon (XHigh)' },
+          { modelId: 'gemini-4-neon-medium', name: 'Gemini 4 Neon (Medium)' },
+          { modelId: 'gemini-4-neon-low', name: 'Gemini 4 Neon (Low)' },
+          { modelId: 'claude-opus-5-5-low', name: 'Claude Opus 5.5 (Low)' },
+          { modelId: 'claude-opus-5-5-medium', name: 'Claude Opus 5.5 (Medium)' },
+          { modelId: 'claude-opus-5-5-high', name: 'Claude Opus 5.5 (High)' },
+          { modelId: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' },
+          { modelId: 'gpt-oss-120b-medium', name: 'GPT-OSS 120B (Medium)' },
+        ],
+        currentModelId: 'gemini-4-neon-high',
+      },
+      configOptions: [
+        {
+          id: 'model',
+          category: 'model',
+          type: 'select',
+          currentValue: 'gemini-4-neon',
+          options: [
+            { value: 'gemini-4-neon', name: 'Gemini 4 Neon' },
+            { value: 'claude-opus-5-5', name: 'Claude Opus 5.5' },
+            { value: 'gemini-pro-orchestrator-neon', name: 'Orchestrator (Neon)' },
+            { value: 'gpt-oss-120b-medium', name: 'GPT-OSS 120B (Medium)' },
+          ],
+        },
+        {
+          id: 'thought_level',
+          category: 'thought_level',
+          type: 'select',
+          currentValue: 'high',
+          options: [
+            { value: 'low', name: 'Low' },
+            { value: 'medium', name: 'Medium' },
+            { value: 'high', name: 'High' },
+            { value: 'xhigh', name: 'Extra' },
+          ],
+        },
+      ],
+    });
+    expect(models).toEqual([
+      { id: 'gemini-4-neon', label: 'Gemini 4 Neon', description: null, efforts: ['low', 'medium', 'high', 'xhigh'], defaultEffort: 'high', isDefault: true },
+      { id: 'claude-opus-5-5', label: 'Claude Opus 5.5', description: null, efforts: ['low', 'medium', 'high'], defaultEffort: null, isDefault: false },
+      { id: 'gemini-pro-orchestrator-neon', label: 'Orchestrator (Neon)', description: null, efforts: [], defaultEffort: null, isDefault: false },
+      { id: 'gpt-oss-120b-medium', label: 'GPT-OSS 120B (Medium)', description: null, efforts: [], defaultEffort: null, isDefault: false },
+    ]);
+  });
+
   it('accepts Pi stream deltas with an explicit shared fallback id', () => {
     expect(chatItemForPi({ type: 'message_update', delta: 'hel' }, 'pi-assistant-1')).toEqual({ id: 'pi-assistant-1', kind: 'assistant', text: 'hel' });
   });

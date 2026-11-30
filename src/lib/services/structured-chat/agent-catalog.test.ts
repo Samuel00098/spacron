@@ -93,4 +93,25 @@ describe('agent-catalog', () => {
     const claudeFallback = resolveStructuredAgentModels('claude');
     expect(claudeFallback.map((m) => m.id)).toEqual(['opus', 'sonnet', 'haiku']);
   });
+
+  it('collapses Antigravity effort-suffixed CLI models into base models with reasoningEfforts', () => {
+    h.liveModels.agy = [
+      { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' },
+      { id: 'gemini-4-neon-xhigh', label: 'Gemini 4 Neon (XHigh)' },
+      { id: 'gemini-4-neon-medium', label: 'Gemini 4 Neon (Medium)' },
+      { id: 'gemini-4-neon-low', label: 'Gemini 4 Neon (Low)' },
+      { id: 'gemini-pro-orchestrator-neon', label: 'Orchestrator (Neon)' },
+      { id: 'claude-opus-5-5-low', label: 'Claude Opus 5.5 (Low)' },
+      { id: 'claude-opus-5-5-high', label: 'Claude Opus 5.5 (High)' },
+      { id: 'gpt-oss-120b-medium', label: 'GPT-OSS 120B (Medium)' },
+    ];
+    const resolved = resolveStructuredAgentModels('antigravity');
+    expect(resolved).toEqual([
+      expect.objectContaining({ id: 'gemini-4-neon', label: 'Gemini 4 Neon', reasoningEfforts: ['low', 'medium', 'high', 'xhigh'], defaultReasoningEffort: 'high' }),
+      expect.objectContaining({ id: 'gemini-pro-orchestrator-neon', label: 'Orchestrator (Neon)' }),
+      expect.objectContaining({ id: 'claude-opus-5-5', label: 'Claude Opus 5.5', reasoningEfforts: ['low', 'high'] }),
+      expect.objectContaining({ id: 'gpt-oss-120b-medium', label: 'GPT-OSS 120B (Medium)' }),
+    ]);
+    expect(resolved.find((m) => m.id === 'gpt-oss-120b-medium')?.reasoningEfforts).toBeUndefined();
+  });
 });

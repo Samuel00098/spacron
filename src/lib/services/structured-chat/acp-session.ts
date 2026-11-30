@@ -111,12 +111,36 @@ function permissionConfig(record: Json) {
   return undefined;
 }
 
-/** The reasoning-level select: `effort`, or whatever the agent files under `thought_level` (Grok: `reasoning_effort`). */
+const KNOWN_EFFORT_ORDER = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const;
+const KNOWN_EFFORT_SET = new Set<string>(KNOWN_EFFORT_ORDER);
+
+function sortEffortLevels(levels: readonly string[]): string[] {
+  return [...levels].sort((a, b) => {
+    const ia = KNOWN_EFFORT_ORDER.indexOf(a.toLowerCase() as typeof KNOWN_EFFORT_ORDER[number]);
+    const ib = KNOWN_EFFORT_ORDER.indexOf(b.toLowerCase() as typeof KNOWN_EFFORT_ORDER[number]);
+    if (ia === -1 && ib === -1) return 0;
+    if (ia === -1) return 1;
+    if (ib === -1) return -1;
+    return ia - ib;
+  });
+}
+
+/** The reasoning-level select: `effort`, or whatever the agent files under `thought_level` (Grok: `reasoning_effort`, Antigravity: `thought_level`). */
 function effortOption(value: Json): Json | null {
   const options = configOptionsFrom(value);
   return options.find((option) => configOptionId(option)?.toLowerCase() === 'effort')
     ?? options.find((option) => option.category === 'thought_level')
     ?? null;
+}
+
+function effortChoices(value: Json): { hasOption: boolean; efforts: string[]; current: string | null } {
+  const option = effortOption(value);
+  if (!option) return { hasOption: false, efforts: [], current: null };
+  const raw = Array.isArray(option.options) ? option.options : [];
+  const efforts = raw
+    .map((entry) => str(rec(entry)?.value) ?? str(rec(entry)?.id) ?? str(entry))
+    .filter((entry): entry is string => Boolean(entry));
+  return { hasOption: true, efforts, current: configOptionValue(option) };
 }
 
 /** Parse both legacy ACP model lists and the v2 `configOptions` model select. */
@@ -126,22 +150,81 @@ export function modelsFrom(value: Json): StructuredModel[] {
   const candidates = Array.isArray(value.models)
     ? value.models
     : modelContainer?.availableModels ?? modelContainer?.models ?? rec(value.model)?.models ?? [];
-  const listed: StructuredModel[] = [];
+  const legacyListed: StructuredModel[] = [];
   for (const candidate of Array.isArray(candidates) ? candidates : []) {
     const model = modelFrom(candidate);
-    if (model && !listed.some((existing) => existing.id === model.id)) listed.push(model);
+    if (model && !legacyListed.some((existing) => existing.id === model.id)) legacyListed.push(model);
   }
+
+  const configListed: StructuredModel[] = [];
+  let selectedConfigModel: string | null = null;
   for (const option of configOptions) {
     if (configOptionId(option)?.toLowerCase() !== 'model' && option.category !== 'model') continue;
+    selectedConfigModel ??= configOptionValue(option);
     const values = Array.isArray(option.options) ? option.options : [];
-    for (const value of values) {
-      const model = modelFrom(value);
-      if (model && !listed.some((candidate) => candidate.id === model.id)) {
-        listed.push({ ...model, isDefault: model.isDefault || model.id === configOptionValue(option) });
+    for (const entry of values) {
+      const model = modelFrom(entry);
+      if (model && !configListed.some((candidate) => candidate.id === model.id)) {
+        configListed.push({ ...model, isDefault: model.isDefault || model.id === configOptionValue(option) });
       }
     }
   }
-  return listed;
+
+  const thought = effortChoices(value);
+
+  // When a server exposes the v2 `configOptions` model select (e.g. Antigravity),
+  // use it as the authoritative list rather than duplicating it with the legacy
+  // `models.availableModels` flat effort-suffixed variants. Still mine those
+  // legacy variants for each model's available effort levels.
+  if (configListed.length > 0) {
+    const legacyById = new Map(legacyListed.map((model) => [model.id, model]));
+    const legacyEffortsByBase = new Map<string, string[]>();
+    for (const legacy of legacyListed) {
+      const match = legacy.id.match(/^(.+)-([a-z0-9]+)$/i);
+      if (!match) continue;
+      const [, base, suffix] = match;
+      const level = suffix.toLowerCase();
+      if (!KNOWN_EFFORT_SET.has(level)) continue;
+      const bucket = legacyEffortsByBase.get(base) ?? [];
+      if (!bucket.includes(level)) bucket.push(level);
+      legacyEffortsByBase.set(base, bucket);
+    }
+
+    return configListed.map((model) => {
+      const legacyMatch = legacyById.get(model.id);
+      const isActive = Boolean(selectedConfigModel) && model.id === selectedConfigModel;
+      const legacyEfforts = legacyEffortsByBase.get(model.id) ?? [];
+      const efforts = isActive && thought.hasOption
+        ? thought.efforts
+        : model.efforts.length
+          ? model.efforts
+          : legacyMatch?.efforts.length
+            ? legacyMatch.efforts
+            : legacyEfforts.length
+              ? sortEffortLevels(legacyEfforts)
+              : [];
+      const defaultEffort = isActive && thought.current
+        ? thought.current
+        : model.defaultEffort ?? legacyMatch?.defaultEffort ?? null;
+      return {
+        ...model,
+        description: model.description ?? legacyMatch?.description ?? null,
+        efforts,
+        defaultEffort,
+      };
+    });
+  }
+
+  if (thought.efforts.length > 0) {
+    const activeLegacyId = str(modelContainer?.currentModelId) ?? str(value.currentModelId);
+    return legacyListed.map((model) => {
+      if (model.efforts.length) return model;
+      if (activeLegacyId && model.id !== activeLegacyId) return model;
+      return { ...model, efforts: thought.efforts, defaultEffort: model.defaultEffort ?? thought.current };
+    });
+  }
+
+  return legacyListed;
 }
 
 /** Provider-neutral ACP update mapping; dialects can add fields without changing the view. */
@@ -399,17 +482,40 @@ function makeProvider(agent: string): StructuredChatProvider {
   function applyConfigOptions(sessionId: number, value: unknown): void {
     const record = rec(value);
     if (!record || !Array.isArray(record.configOptions)) return;
-    // A config update names the models only; keep what the full list said of each.
+    // A config update names the models and the active model's thought_level;
+    // keep what the full list already learned for other models, while letting
+    // the server's current thought_level (or its absence) govern the selected one.
     const known = new Map((stores.get(sessionId)?.models ?? []).map((model) => [model.id, model]));
-    const models = modelsFrom(record).map((model) => model.efforts.length ? model : { ...known.get(model.id), ...model, efforts: known.get(model.id)?.efforts ?? [], description: model.description ?? known.get(model.id)?.description ?? null, defaultEffort: model.defaultEffort ?? known.get(model.id)?.defaultEffort ?? null });
     const selected = currentConfigValue(record, 'model');
+    const thought = effortChoices(record);
     const effort = rememberEffortId(sessionId, record);
+    const models = modelsFrom(record).map((model) => {
+      const prev = known.get(model.id);
+      if (selected && model.id === selected) {
+        return {
+          ...prev,
+          ...model,
+          efforts: thought.hasOption ? thought.efforts : [],
+          defaultEffort: thought.hasOption ? (thought.current ?? model.defaultEffort ?? prev?.defaultEffort ?? null) : null,
+          description: model.description ?? prev?.description ?? null,
+        };
+      }
+      return model.efforts.length
+        ? model
+        : {
+            ...prev,
+            ...model,
+            efforts: prev?.efforts ?? [],
+            description: model.description ?? prev?.description ?? null,
+            defaultEffort: model.defaultEffort ?? prev?.defaultEffort ?? null,
+          };
+    });
     const mode = currentConfigValue(record, 'mode');
     const permissions = permissionConfig(record);
     const runtime = sessions.get(sessionId);
     if (runtime) {
       runtime.permissions = permissions;
-      const picker = configOptionsFrom(record).find((option) => option.category === 'model');
+      const picker = configOptionsFrom(record).find((option) => option.category === 'model' || configOptionId(option)?.toLowerCase() === 'model');
       runtime.modelConfigId = picker ? configOptionId(picker) ?? undefined : undefined;
     }
     stores.update(sessionId, (state) => ({
@@ -419,7 +525,7 @@ function makeProvider(agent: string): StructuredChatProvider {
       model: selected && models.some((model) => model.id === selected)
         ? selected
         : state.model && models.some((model) => model.id === state.model) ? state.model : models[0]?.id ?? null,
-      effort: effort ?? state.effort,
+      effort: thought.hasOption ? (effort ?? state.effort) : null,
       mode: mode ?? state.mode,
       availableAccessModes: permissions ? Object.keys(permissions.choices) as StructuredAccess[] : undefined,
     }));
@@ -527,7 +633,7 @@ function makeProvider(agent: string): StructuredChatProvider {
       if (runtime) {
         runtime.sessionId = nativeId;
         runtime.modes = advertisedModes(createdRecord);
-        const picker = configOptionsFrom(createdRecord).find((option) => option.category === 'model');
+        const picker = configOptionsFrom(createdRecord).find((option) => option.category === 'model' || configOptionId(option)?.toLowerCase() === 'model');
         runtime.modelConfigId = picker ? configOptionId(picker) ?? undefined : undefined;
         runtime.permissions = permissionConfig(createdRecord);
         if (runtime.permissions) stores.update(sessionId, {
@@ -537,20 +643,49 @@ function makeProvider(agent: string): StructuredChatProvider {
       // Best effort: a mode the agent doesn't have must never stop the chat.
       await applyAccessMode(sessionId, stores.get(sessionId)?.access ?? 'ask');
       const models = modelsFrom(createdRecord).length ? modelsFrom(createdRecord) : modelsFrom(initialized);
-      const selected = (options.model && models.some((m) => m.id === options.model) ? options.model : null)
-        ?? currentConfigValue(createdRecord, 'model')
+      // Saved records created before v2 configOptions may still carry an
+      // effort-suffixed id (e.g. `gemini-4-neon-high`); split it cleanly.
+      let requestedModel = options.model ?? null;
+      let requestedEffort = options.effort ?? null;
+      if (requestedModel && !models.some((m) => m.id === requestedModel)) {
+        const suffixed = requestedModel.match(/^(.+)-(minimal|low|medium|high|xhigh|max|ultra)$/i);
+        if (suffixed && models.some((m) => m.id === suffixed[1])) {
+          requestedModel = suffixed[1];
+          requestedEffort = requestedEffort ?? suffixed[2].toLowerCase();
+        }
+      }
+      const initialModel = currentConfigValue(createdRecord, 'model')
         ?? str(rec(createdRecord.models)?.currentModelId)
         ?? str(createdRecord.currentModelId)
         ?? models.find((model) => model.isDefault)?.id
         ?? models[0]?.id
         ?? null;
+      const selected = (requestedModel && models.some((m) => m.id === requestedModel) ? requestedModel : null)
+        ?? initialModel;
       const currentEffort = rememberEffortId(sessionId, createdRecord);
-      stores.update(sessionId, { status: 'ready', error: null, models, model: selected, mode: currentConfigValue(createdRecord, 'mode') ?? stores.get(sessionId)?.mode ?? null, threadId: nativeId, effort: options.effort ?? currentEffort });
-      if (options.model && selected === options.model && runtime) {
-        setModel(sessionId, options.model);
-      }
-      if (options.effort && runtime) {
-        void runtime.session.request<Json>('session/set_config_option', { sessionId: runtime.sessionId, configId: effortId(sessionId), value: options.effort }).catch(() => undefined);
+      stores.update(sessionId, {
+        status: 'ready',
+        error: null,
+        models,
+        model: selected,
+        mode: currentConfigValue(createdRecord, 'mode') ?? stores.get(sessionId)?.mode ?? null,
+        threadId: nativeId,
+        effort: requestedEffort ?? currentEffort,
+      });
+      if (runtime) {
+        const applyInitialEffort = () => {
+          if (!requestedEffort) return;
+          void runtime.session.request<Json>('session/set_config_option', {
+            sessionId: runtime.sessionId,
+            configId: effortId(sessionId),
+            value: requestedEffort,
+          }).then((result) => applyConfigOptions(sessionId, result)).catch(() => undefined);
+        };
+        if (requestedModel && selected === requestedModel && requestedModel !== initialModel) {
+          void applyModelChange(sessionId, runtime, requestedModel).then(applyInitialEffort);
+        } else if (requestedEffort && requestedEffort !== currentEffort) {
+          applyInitialEffort();
+        }
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -618,7 +753,11 @@ function makeProvider(agent: string): StructuredChatProvider {
     }
     stores.upsert(sessionId, { id: `user-${Date.now()}`, kind: 'user', text, images: dataUrls.length ? dataUrls : undefined });
     const wire = paneWireText(sessionId, text);
-    await runPrompt(sessionId, runtime, wire.text, acpImageBlocks(dataUrls), () => wire.sent());
+    // ACP `session/prompt` stays open until the entire turn completes. Launch
+    // it in the background after marking the session working so the composer
+    // releases `sending` immediately and allows queuing follow-up messages
+    // mid-turn (matching Codex, Claude, and Pi).
+    void runPrompt(sessionId, runtime, wire.text, acpImageBlocks(dataUrls), () => wire.sent());
   }
 
   async function resumeTurn(sessionId: number): Promise<void> {
@@ -626,7 +765,7 @@ function makeProvider(agent: string): StructuredChatProvider {
     if (!runtime) return;
     activeAssistantIds.delete(sessionId);
     activeReasoningIds.delete(sessionId);
-    await runPrompt(sessionId, runtime, RESUME_TURN_PROMPT, []);
+    void runPrompt(sessionId, runtime, RESUME_TURN_PROMPT, []);
   }
 
   async function interrupt(sessionId: number): Promise<void> {
@@ -636,13 +775,48 @@ function makeProvider(agent: string): StructuredChatProvider {
     try { await runtime.session.notify('session/cancel', { sessionId: runtime.sessionId }); } catch { /* already idle */ }
   }
 
+  async function applyModelChange(
+    sessionId: number,
+    runtime: { session: AcpSession; sessionId: string; modelConfigId?: string },
+    model: string,
+  ): Promise<void> {
+    // Prefer ACP v2 `session/set_config_option` when the server advertised a
+    // `model` config option (e.g. Antigravity), so it returns fresh
+    // `configOptions` including the new model's `thought_level` options.
+    if (runtime.modelConfigId) {
+      try {
+        const result = await runtime.session.request<Json>('session/set_config_option', {
+          sessionId: runtime.sessionId,
+          configId: runtime.modelConfigId,
+          value: model,
+        });
+        applyConfigOptions(sessionId, result);
+        return;
+      } catch {
+        // Fall through to legacy `session/set_model`.
+      }
+    }
+    try {
+      const result = await setAcpSessionModel(runtime.session, runtime.sessionId, model);
+      applyConfigOptions(sessionId, result);
+    } catch {
+      try {
+        const result = await runtime.session.request<Json>('session/set_config_option', {
+          sessionId: runtime.sessionId,
+          configId: runtime.modelConfigId ?? 'model',
+          value: model,
+        });
+        applyConfigOptions(sessionId, result);
+      } catch {
+        // Best-effort: local selection already updated.
+      }
+    }
+  }
+
   function setModel(sessionId: number, model: string): void {
     stores.update(sessionId, { model });
     const runtime = sessions.get(sessionId);
-    if (runtime) void setAcpSessionModel(runtime.session, runtime.sessionId, model)
-      .then((result) => applyConfigOptions(sessionId, result))
-      .catch(() => runtime.session.request<Json>('session/set_config_option', { sessionId: runtime.sessionId, configId: sessions.get(sessionId)?.modelConfigId ?? 'model', value: model })
-        .then((result) => applyConfigOptions(sessionId, result)).catch(() => undefined));
+    if (runtime) void applyModelChange(sessionId, runtime, model);
   }
 
   function setEffort(sessionId: number, effort: string): void {

@@ -85,8 +85,92 @@ function enrichModelEfforts(agent: StructuredChatAgent, model: AgentProviderMode
   if (existing.length > 0) {
     return { ...model, reasoningEfforts: existing };
   }
+  // Antigravity declares each model's effort levels directly via ACP
+  // `thought_level` or suffixed `agy models` variants; inferring OpenAI-style
+  // levels would attach unsupported levels to fixed-effort models like
+  // `gpt-oss-120b-medium`.
+  if (agent === 'antigravity') return model;
   const inferred = reasoningLevelsFor(reasoningProviderFor(agent), model.id).filter((effort) => effort !== 'default');
   return inferred.length > 0 ? { ...model, reasoningEfforts: inferred } : model;
+}
+
+const ANTIGRAVITY_EFFORT_ORDER: readonly ChatReasoningEffort[] = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
+const ANTIGRAVITY_EFFORT_SET = new Set<string>(ANTIGRAVITY_EFFORT_ORDER);
+
+/**
+ * `agy models` (and older cached ACP lists) emit one row per model+effort pair
+ * (`gemini-4-neon-high` / `Gemini 4 Neon (High)`), while `agy acp` v2 exposes
+ * base models (`gemini-4-neon`) plus a `thought_level` select. Collapse multi-
+ * level suffixed families into base models with `reasoningEfforts` so the
+ * structured picker shows reasoning levels before Antigravity boots too.
+ */
+export function collapseAntigravityEfforts(models: AgentProviderModel[]): AgentProviderModel[] {
+  const familyVariants = new Map<string, { effort: ChatReasoningEffort; model: AgentProviderModel }[]>();
+  const directIds = new Set(models.map((m) => m.id));
+
+  for (const model of models) {
+    if ((model.reasoningEfforts?.length ?? 0) > 0) continue;
+    const match = model.id.match(/^(.+)-([a-z0-9]+)$/i);
+    if (!match) continue;
+    const [, base, rawLevel] = match;
+    const effort = rawLevel.toLowerCase() as ChatReasoningEffort;
+    if (!ANTIGRAVITY_EFFORT_SET.has(effort)) continue;
+    const bucket = familyVariants.get(base) ?? [];
+    bucket.push({ effort, model });
+    familyVariants.set(base, bucket);
+  }
+
+  // Only collapse a family when it either has 2+ effort variants OR the base
+  // id itself is already listed (legacy + v2 merged cache). Singletons like
+  // `gpt-oss-120b-medium` stay intact.
+  const collapsible = new Set<string>();
+  for (const [base, variants] of familyVariants.entries()) {
+    if (variants.length > 1 || directIds.has(base)) collapsible.add(base);
+  }
+  if (collapsible.size === 0) return models;
+
+  const emittedBases = new Set<string>();
+  const out: AgentProviderModel[] = [];
+
+  for (const model of models) {
+    const match = model.id.match(/^(.+)-([a-z0-9]+)$/i);
+    const base = match && ANTIGRAVITY_EFFORT_SET.has(match[2].toLowerCase()) ? match[1] : null;
+    const targetBase = collapsible.has(model.id) ? model.id : (base && collapsible.has(base) ? base : null);
+
+    if (!targetBase) {
+      out.push(model);
+      continue;
+    }
+    if (emittedBases.has(targetBase)) continue;
+    emittedBases.add(targetBase);
+
+    const direct = models.find((m) => m.id === targetBase);
+    const variants = familyVariants.get(targetBase) ?? [];
+    const orderedEfforts = ANTIGRAVITY_EFFORT_ORDER.filter((level) => variants.some((v) => v.effort === level));
+    const firstVariant = variants[0]?.model;
+    const rawLabel = direct?.label ?? firstVariant?.label ?? targetBase;
+    const cleanLabel = direct?.label ?? rawLabel.replace(/\s*\((?:minimal|low|medium|high|xhigh|max|ultra)\)\s*$/i, '').trim();
+    const defaultEffort = direct?.defaultReasoningEffort
+      ?? variants.find((v) => v.model.isDefault)?.effort
+      ?? (orderedEfforts.includes('high') && firstVariant?.id.endsWith('-high') ? 'high' : orderedEfforts.includes('medium') ? 'medium' : orderedEfforts[0]);
+
+    out.push({
+      ...(firstVariant ?? direct ?? model),
+      ...(direct ?? {}),
+      id: targetBase,
+      label: cleanLabel || targetBase,
+      reasoningEfforts: direct?.reasoningEfforts?.length ? direct.reasoningEfforts : orderedEfforts,
+      defaultReasoningEffort: defaultEffort,
+      isDefault: Boolean(direct?.isDefault || variants.some((v) => v.model.isDefault)),
+    });
+  }
+
+  return out;
+}
+
+function finalizeAgentModels(agent: StructuredChatAgent, list: AgentProviderModel[]): AgentProviderModel[] {
+  const base = agent === 'antigravity' ? collapseAntigravityEfforts(list) : list;
+  return base.map((model) => enrichModelEfforts(agent, model));
 }
 
 function fromStructuredModel(agent: StructuredChatAgent, model: StructuredModel): AgentProviderModel {
@@ -184,16 +268,16 @@ export function resolveStructuredAgentModels(
   liveState?: StructuredChatState | null,
 ): AgentProviderModel[] {
   if (liveState?.models?.length) {
-    return liveState.models.map((model) => fromStructuredModel(agent, model));
+    return finalizeAgentModels(agent, liveState.models.map((model) => fromStructuredModel(agent, model)));
   }
   const cachedStructured = cachedModelCatalog(agent);
   if (cachedStructured?.length) {
-    return cachedStructured.map((model) => fromStructuredModel(agent, model));
+    return finalizeAgentModels(agent, cachedStructured.map((model) => fromStructuredModel(agent, model)));
   }
   const command = commandForStructuredAgent(agent);
   const peeked = peekLiveAgentProviderModels(command);
   if (peeked?.length) {
-    return peeked.map((model) => enrichModelEfforts(agent, model));
+    return finalizeAgentModels(agent, peeked);
   }
   if (agent === 'claude') {
     return CLAUDE_FALLBACK_MODELS.map((model) => ({ ...model }));
@@ -239,5 +323,5 @@ export async function loadStructuredAgentModels(
   const list = force
     ? await freshLiveAgentProviderModels(command, true)
     : await loadLiveAgentProviderModels(command);
-  return list.map((model) => enrichModelEfforts(agent, model));
+  return finalizeAgentModels(agent, list);
 }
