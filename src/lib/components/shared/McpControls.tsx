@@ -6,6 +6,7 @@ import Dropdown from '$lib/components/shared/Dropdown.tsx';
 import { activeProject, recentWorkspaces } from '$lib/stores/workspace';
 import { agentBrowserTools, claudeMcpOff, mcpProjectOverrides, mcpServers } from '$lib/stores/settings';
 import { mcpExternalOff } from '$lib/stores/mcpExternalOff';
+import { CLI_MCP_AGENTS, listCliMcpServers, setCliMcpServer, type CliMcpAgent, type CliMcpServer } from '$lib/services/agent-mcp-cli';
 import { listClaudeMcpServers, setClaudeMcpServer, type ClaudeMcpServer } from '$lib/services/claude-mcp';
 import { serverKey } from '$lib/services/mcp-servers';
 import { BROWSER_SERVER_KEY } from '$lib/stores/mcpBridge';
@@ -152,6 +153,81 @@ function ClaudeServers({ root, roots, everywhere }: { root: string; roots: strin
   );
 }
 
+type CliLists = Partial<Record<CliMcpAgent, CliMcpServer[]>>;
+
+/** Servers an agent manages itself, switched with that agent's own command. */
+function CliServers({ root, onLoaded }: { root: string; onLoaded: (agents: CliMcpAgent[]) => void }) {
+  const [lists, setLists] = useState<CliLists>({});
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+
+  // Cursor saves its switch per folder, so it is only offered for one project.
+  const agents = CLI_MCP_AGENTS.filter((entry) => !entry.perProject || root);
+
+  useEffect(() => {
+    let live = true;
+    setLists({});
+    setLoading(true);
+    void Promise.all(agents.map(async ({ agent, perProject }) => {
+      // A rejected call means the agent is not installed: leave it out.
+      const list = await listCliMcpServers(agent, perProject ? root : null).catch(() => null);
+      if (live && list) setLists((all) => ({ ...all, [agent]: list }));
+    })).finally(() => { if (live) setLoading(false); });
+    return () => { live = false; };
+  }, [root]);
+
+  useEffect(() => { onLoaded(Object.keys(lists) as CliMcpAgent[]); }, [lists, onLoaded]);
+
+  async function toggle(agent: CliMcpAgent, name: string, on: boolean, cwd: string | null) {
+    setBusy(`${agent}:${name}`);
+    setError('');
+    try {
+      await setCliMcpServer(agent, name, on, cwd);
+      const list = await listCliMcpServers(agent, cwd);
+      setLists((all) => ({ ...all, [agent]: list }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy('');
+    }
+  }
+
+  const rows = agents.flatMap((entry) => (lists[entry.agent] ?? []).map((server) => ({ ...entry, ...server })));
+
+  return (
+    <>
+      <p className="shell-hint" style={{ margin: '18px 0 14px' }}>
+        Inside Antigravity, Copilot and Grok, using their own switch, which applies to every project.
+        {root ? ` Cursor's switch applies to ${folderName(root)} only.` : ' Pick a project to switch Cursor\'s.'}
+      </p>
+      {error && <p className="shell-hint" role="alert">{error}</p>}
+      <div className="agent-list">
+        {rows.length === 0 && <small className="shell-hint">{loading ? 'Asking the agents…' : 'None found.'}</small>}
+        {rows.map((row) => (
+          <div className="agent-row" key={`${row.agent}:${row.name}`}>
+            <div className="agent-meta">
+              <div className="agent-name-row">
+                <span className="agent-name">{row.name}</span>
+                <span className="mcp-catalog-badge">{row.label}</span>
+              </div>
+              <small className="shell-hint">
+                {busy === `${row.agent}:${row.name}` ? 'Saving…' : `${row.on ? 'On' : 'Off'} ${row.perProject ? 'in this project' : 'in all projects'}`}
+              </small>
+            </div>
+            <SwitchButton
+              label={`${row.name} in ${row.label}`}
+              checked={row.on}
+              disabled={busy !== ''}
+              onChange={(on) => void toggle(row.agent, row.name, on, row.perProject ? root : null)}
+            />
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
 /** Every MCP server agents can see, with a switch for each. */
 export function McpControls() {
   const servers = useStore(mcpServers);
@@ -165,6 +241,12 @@ export function McpControls() {
   const [rows, setRows] = useState<Row[]>([]);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  // Agents that answered for themselves, so their files are not listed twice.
+  const [native, setNative] = useState<string>('');
+  const onNative = useCallback((agents: CliMcpAgent[]) => setNative([...agents].sort().join(',')), []);
+  const covered = new Set<string>(CLI_MCP_AGENTS.filter((entry) => native.split(',').includes(entry.agent)).flatMap((entry) => entry.sources));
+  // Entries already switched off from here stay listed so they can be restored.
+  const fileRows = rows.filter((row) => !row.on || !covered.has(row.source.agent ?? row.source.file ?? ''));
 
   const scan = useCallback(async () => {
     const sources = [...GLOBAL_SOURCES, ...(root ? PROJECT_SOURCES : [])];
@@ -298,8 +380,8 @@ export function McpControls() {
       </p>
       {error && <p className="shell-hint" role="alert">{error}</p>}
       <div className="agent-list">
-        {rows.length === 0 && <small className="shell-hint">None found.</small>}
-        {rows.map((row) => (
+        {fileRows.length === 0 && <small className="shell-hint">None found.</small>}
+        {fileRows.map((row) => (
           <div className="agent-row" key={row.id}>
             <div className="agent-meta">
               <div className="agent-name-row">
@@ -312,6 +394,7 @@ export function McpControls() {
           </div>
         ))}
       </div>
+      <CliServers root={root} onLoaded={onNative} />
       {(root || open || roots[0]) && (
         <ClaudeServers key={scope} root={root || open || roots[0]} roots={roots} everywhere={!root} />
       )}

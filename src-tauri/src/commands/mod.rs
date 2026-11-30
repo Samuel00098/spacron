@@ -2,6 +2,7 @@ pub mod about_you;
 pub mod activity_stats;
 pub mod acp;
 pub mod agent_accounts;
+pub mod agent_mcp;
 pub mod agent_models;
 pub mod agent_probe;
 pub mod agent_updates;

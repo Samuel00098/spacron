@@ -557,6 +557,7 @@ pub fn run() {
             commands::lsp::lsp_install_server,
             commands::agent_probe::agent_probe_rules_file,
             commands::agent_probe::agent_probe_local_acp,
+            commands::agent_mcp::agent_mcp_cli,
             commands::agent_models::agent_list_models,
             commands::agent_models::agent_cli_generate_commit_message,
             commands::usage::usage_detect_agents,
