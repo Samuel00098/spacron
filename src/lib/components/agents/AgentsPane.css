@@ -173,6 +173,7 @@
 
 .agents-row-main {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 14px;
   padding: 10px 14px;
@@ -328,6 +329,7 @@
      so a px column was narrower than its own text at larger sizes and the
      pill spilled over its right edge (looking off-centre). */
   width: 12em;
+  min-width: max-content;
 }
 
 .agents-row-state > * {
@@ -425,6 +427,7 @@
      their status badge on the same vertical line as rows that have one.
      Em-based for the same reason as the status column. */
   width: calc(6.5em + 110px);
+  min-width: max-content;
 }
 
 /* Narrow roster: the status and controls drop onto a second line, indented to
@@ -441,6 +444,7 @@
 
   .agents-row-state {
     width: auto;
+    min-width: 0;
     flex-direction: row;
     flex-wrap: wrap;
     align-items: center;
