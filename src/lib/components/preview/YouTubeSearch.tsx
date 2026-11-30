@@ -107,8 +107,17 @@ export default function YouTubeSearch({ active }: { active: boolean }) {
           {results?.map((video) => (
             <button key={video.id} type="button" className="preview-youtube-result"
               aria-pressed={selected?.id === video.id} onClick={() => setSelected(video)}>
-              <span>{video.title}</span>
-              {video.channel && <small>{video.channel}</small>}
+              <img
+                className="preview-youtube-thumbnail"
+                src={`https://i.ytimg.com/vi/${video.id}/mqdefault.jpg`}
+                alt=""
+                loading="lazy"
+                onError={(event) => { event.currentTarget.style.visibility = 'hidden'; }}
+              />
+              <span className="preview-youtube-result-copy">
+                <span>{video.title}</span>
+                {video.channel && <small>{video.channel}</small>}
+              </span>
             </button>
           ))}
         </div>

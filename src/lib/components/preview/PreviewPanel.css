@@ -245,11 +245,26 @@
 
 .preview-youtube-tab .preview-youtube-result {
   display: grid;
+  grid-template-columns: minmax(0, 112px) minmax(0, 1fr);
+  align-items: start;
   width: 100%;
-  gap: 3px;
+  gap: 10px;
   background: transparent;
   text-align: left;
   overflow-wrap: anywhere;
+}
+
+.preview-youtube-thumbnail {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 6px;
+}
+
+.preview-youtube-result-copy {
+  display: grid;
+  gap: 3px;
 }
 
 .preview-youtube-tab .preview-youtube-result:is(:hover, :focus-visible, [aria-pressed="true"]) {
