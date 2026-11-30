@@ -169,6 +169,10 @@ fn now_ms() -> u64 {
 /// What was saved last run: model metadata (returned for `metadata()` to start
 /// from) and the name map (put straight into `vision`).
 pub(super) fn load() -> HashMap<String, Value> {
+    // Nor read it: what this machine has learned would change what tests see.
+    if cfg!(test) {
+        return HashMap::new();
+    }
     let Some(path) = file() else { return HashMap::new() };
     let Ok(text) = std::fs::read_to_string(path) else { return HashMap::new() };
     let Ok(stored) = serde_json::from_str::<Stored>(&text) else { return HashMap::new() };

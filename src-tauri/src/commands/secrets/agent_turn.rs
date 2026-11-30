@@ -906,11 +906,11 @@ mod tests {
         // Realistic sizes: ~1000 catalogue names, a 450-model provider list.
         for i in 0..1000 { vision::learn(&format!("vendor/model-{i}"), i % 2 == 0); }
         let models: Vec<String> = (0..450).map(|i| format!("other/model-{i}-variant")).collect();
-        // First use loads the saved capability file: a one-time cost, not
-        // what opening the picker costs.
+        // First use sets up the shared maps: a one-time cost, not what opening
+        // the picker costs.
         let warm = std::time::Instant::now();
         let _ = answer_models("openrouter", vec!["warm-up".into()], None);
-        println!("first use (loads saved file) took {:?}", warm.elapsed());
+        println!("first use took {:?}", warm.elapsed());
         let started = std::time::Instant::now();
         let answers = answer_models("openrouter", models, None);
         let took = started.elapsed();

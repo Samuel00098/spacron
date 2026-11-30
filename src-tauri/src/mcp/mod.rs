@@ -5473,7 +5473,7 @@ mod tests {
             if name != "spawn_agent" && name != "delegate_task" { continue; }
             let required: Vec<&str> = tool["inputSchema"]["required"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
             assert!(required.contains(&"workspace"), "{name} must require workspace");
-            assert!(tool["description"].as_str().unwrap().contains("ask the user"), "{name} must tell the agent to ask");
+            assert!(tool["description"].as_str().unwrap().to_lowercase().contains("ask the user"), "{name} must tell the agent to ask");
         }
     }
 
