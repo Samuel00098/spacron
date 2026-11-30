@@ -162,6 +162,105 @@
   flex-shrink: 0;
 }
 
+.preview-youtube-tab {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  overflow: auto;
+  overscroll-behavior: none;
+  background: var(--app-surface);
+  color: var(--text-primary);
+  box-sizing: border-box;
+}
+
+.preview-youtube-tab[hidden] {
+  display: none;
+}
+
+.preview-youtube-tab form {
+  display: flex;
+  gap: 8px;
+  width: min(100%, 560px);
+}
+
+.preview-youtube-tab input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--app-surface);
+  color: inherit;
+}
+
+.preview-youtube-tab button {
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--bg-hover);
+  color: inherit;
+  cursor: pointer;
+}
+
+.preview-youtube-tab button:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+.preview-youtube-content {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.preview-youtube-player {
+  display: grid;
+  flex: 2 1 360px;
+  min-width: 0;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.preview-youtube-player iframe {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: 10px;
+  background: #000;
+}
+
+.preview-youtube-player button {
+  justify-self: start;
+}
+
+.preview-youtube-results {
+  flex: 1 1 230px;
+  max-width: 560px;
+  min-width: 0;
+}
+
+.preview-youtube-tab .preview-youtube-result {
+  display: grid;
+  width: 100%;
+  gap: 3px;
+  background: transparent;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.preview-youtube-tab .preview-youtube-result:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  background: var(--bg-hover);
+}
+
+.preview-youtube-result small,
+.preview-youtube-results p {
+  color: var(--text-muted);
+}
+
 /* The address/search field is deliberately a separate bottom row. Keeping it
    out of the crowded control flex line means it cannot collapse or disappear
    when the preview switches between responsive, phone, and tablet widths. */

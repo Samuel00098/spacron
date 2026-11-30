@@ -35,6 +35,7 @@ import {
   goBackPreviewTab,
   goForwardPreviewTab,
   createPreviewBrowserTab,
+  YOUTUBE_PREVIEW_URL,
   previewAddressBarValue,
   selectPreviewBrowserTab,
   closePreviewBrowserTab,
@@ -66,6 +67,7 @@ import { promptBarImage, focusPromptBar, getActiveAgentSessionId, requestTermina
 import { buildElementPrompt, type SelectedElementInfo } from '$lib/services/element-prompt';
 import DesignModePanel from './DesignModePanel';
 import PreviewAnnotationOverlay from './PreviewAnnotationOverlay';
+import YouTubeSearch from './YouTubeSearch';
 import { dispatchPromptToAgent } from '$lib/services/agent-target';
 import {
   browserDefaultPort,
@@ -174,6 +176,7 @@ function transformYouTubeUrl(url: string): string {
 
 function normalizeUrl(url: string): string {
   let trimmed = url.trim();
+  if (trimmed === YOUTUBE_PREVIEW_URL) return trimmed;
   if (!trimmed) return 'about:blank';
   if (trimmed.toLowerCase() === 'about:blank') return 'about:blank';
 
@@ -583,6 +586,7 @@ export default function PreviewPanel() {
   const buildIframeSrc = useCallback(
     (url: string) => {
       const norm = normalizeUrl(url);
+      if (norm === YOUTUBE_PREVIEW_URL) return '';
       if (norm === 'about:blank') {
         return norm;
       }
@@ -1948,6 +1952,17 @@ export default function PreviewPanel() {
             </svg>
           </button>
 
+        <button type="button" className="nav-btn" title="Open YouTube tab" aria-label="Open YouTube tab" onClick={() => {
+          const existing = tabs.find((tab) => tab.url === YOUTUBE_PREVIEW_URL);
+          if (existing) selectPreviewBrowserTab(existing.id);
+          else createPreviewBrowserTab(YOUTUBE_PREVIEW_URL);
+        }}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+            <rect x="2" y="5" width="20" height="14" rx="4" />
+            <path d="m10 9 5 3-5 3z" fill="currentColor" strokeLinejoin="round" />
+          </svg>
+        </button>
+
         {/* Open in system browser button */}
         {isAbsoluteUrl(currentUrlValue) && (
           <button className="nav-btn open-external-btn" onClick={openInBrowser} title="Open in system browser" aria-label="Open in system browser">
@@ -2403,7 +2418,10 @@ export default function PreviewPanel() {
         )}
 
       <div className={`preview-content${deviceMode ? ' is-device' : ''}`} ref={previewContentRef}>
-        {activeIframeSrc ? (
+        {tabs.filter((tab) => tab.url === YOUTUBE_PREVIEW_URL).map((tab) => (
+          <YouTubeSearch key={tab.id} active={tab.id === activeTabId} />
+        ))}
+        {activeIframeSrc || currentUrlValue === YOUTUBE_PREVIEW_URL ? (
           // One tree for both modes: keeping the iframe stack at the same
           // position means switching in and out of device mode re-lays-out the
           // page instead of remounting (and reloading) every tab.
@@ -2463,6 +2481,7 @@ export default function PreviewPanel() {
                         onLoad={() => handleIframeLoad(tab.id)}
                         onError={() => handleIframeError(tab.id)}
                         allow="accelerometer; camera; clipboard-read; clipboard-write; encrypted-media; geolocation; gyroscope; microphone; payment; usb"
+                        referrerPolicy={isYouTubeUrl(tab.url) ? 'strict-origin-when-cross-origin' : undefined}
                         sandbox={buildIframeSandbox(tab.url)}
                         allowFullScreen
                       ></iframe>

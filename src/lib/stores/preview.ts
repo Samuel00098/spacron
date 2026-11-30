@@ -32,6 +32,7 @@ export type PreviewTab = {
 };
 
 export const BLANK_PREVIEW_URL = 'about:blank';
+export const YOUTUBE_PREVIEW_URL = 'about:spacron-youtube';
 
 /** Hide Preview's internal home/root marker from the user-facing address field. */
 export function previewAddressBarValue(url: string): string {
@@ -87,6 +88,7 @@ export function parseLocalFilePreviewUrl(
 
 function derivePreviewTabTitle(url: string) {
   const trimmed = url.trim();
+  if (trimmed === YOUTUBE_PREVIEW_URL) return 'YouTube';
   if (!trimmed || trimmed === '/' || trimmed === 'about:blank') {
     return 'New Tab';
   }
