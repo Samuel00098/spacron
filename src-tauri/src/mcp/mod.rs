@@ -1947,6 +1947,7 @@ fn tool_plugin_creator_guide() -> serde_json::Value {
     })
 }
 
+mod html;
 mod skills;
 
 fn all_tools(presets: &[AgentPreset]) -> Vec<serde_json::Value> {
@@ -1973,6 +1974,7 @@ fn all_tools(presets: &[AgentPreset]) -> Vec<serde_json::Value> {
         tool_generate_media("video"),
         tool_plugin_creator_guide(),
     ];
+    tools.extend(html::tools());
     tools.extend(skills::tools());
     tools
 }
@@ -2408,6 +2410,18 @@ async fn handle_tool_call(
     let tool_name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
 
     match tool_name {
+        name if html::handles(name) => {
+            let args = params.get("arguments").cloned().unwrap_or_default();
+            match html::run(name, args).await {
+                Ok(result) => Json(JsonRpcResponse::success(id, result)),
+                // A tool error, not a protocol one: the agent reads it and fixes the page.
+                Err(error) => {
+                    let mut result = text_content(error);
+                    result["isError"] = serde_json::Value::Bool(true);
+                    Json(JsonRpcResponse::success(id, result))
+                }
+            }
+        }
         name if skills::handles(name) => {
             let skill_id = tool_args(&params)
                 .and_then(|args| args.get("id"))

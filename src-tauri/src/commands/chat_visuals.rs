@@ -21,11 +21,11 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 /// Largest visual page served, as in Orca.
-const MAX_VISUAL_BYTES: u64 = 512 * 1024;
+pub(crate) const MAX_VISUAL_BYTES: u64 = 512 * 1024;
 
 /// Scripts, styles and fonts may load only from these (Orca's allowlist).
 /// `connect-src 'none'`: a visual cannot call out; data must be inline.
-const CSP: &str = "default-src 'none'; \
+pub(crate) const CSP: &str = "default-src 'none'; \
 script-src 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com https://esm.sh; \
 style-src 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com https://esm.sh https://fonts.googleapis.com; \
 font-src data: https://fonts.gstatic.com https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com; \
@@ -39,7 +39,7 @@ struct Server {
 
 static SERVER: OnceLock<Server> = OnceLock::new();
 
-fn visuals_root() -> PathBuf {
+pub(crate) fn visuals_root() -> PathBuf {
     std::env::temp_dir().join("spacron").join("chat-visuals")
 }
 
@@ -148,7 +148,7 @@ var ro=new ResizeObserver(report);ro.observe(document.documentElement);document.
 const CONTRAST_SCRIPT: &str = include_str!("chat_visual_contrast.js");
 
 /// Put the shell right after `<head>` (or first, for a fragment) so it applies before the page's own markup.
-fn wrap_page(html: &str) -> String {
+pub(crate) fn wrap_page(html: &str) -> String {
     let lower = html.to_ascii_lowercase();
     if let Some(head) = lower.find("<head") {
         if let Some(close) = lower[head..].find('>') {

@@ -150,6 +150,18 @@ pub struct BrowserToolsStatus {
     pub output_dir: String,
 }
 
+/// `node`, hidden and with the usual PATH, plus the installed Playwright's
+/// folder, for a script that needs a browser (`mcp/html.rs`).
+pub(crate) fn node_with_playwright() -> Result<(Command, PathBuf), String> {
+    let playwright = install_dir()?.join("node_modules").join("playwright");
+    if !playwright.is_dir() {
+        return Err("Previewing needs Spacron's browser tools. Switch on the Playwright browser in Settings > MCP once, then try again.".into());
+    }
+    let mut cmd = Command::new("node");
+    hide_console(&mut cmd);
+    Ok((cmd, playwright))
+}
+
 fn status() -> Result<BrowserToolsStatus, String> {
     let dir = install_dir()?;
     let found = installed_version(&dir);
