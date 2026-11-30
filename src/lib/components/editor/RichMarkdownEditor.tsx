@@ -264,6 +264,7 @@ function TableOfContents({
   };
 
   const jump = (h: HeadingEntry) => {
+    if (editor.isDestroyed) return;
     const dom = editor.view.nodeDOM(h.pos);
     if (dom instanceof HTMLElement) dom.scrollIntoView({ block: 'start', behavior: 'smooth' });
     editor.chain().setTextSelection(h.pos + 1).focus(undefined, { scrollIntoView: false }).run();
@@ -276,6 +277,7 @@ function TableOfContents({
     let frame = 0;
     const update = () => {
       frame = 0;
+      if (editor.isDestroyed) return;
       const top = scroller.getBoundingClientRect().top + 24;
       let current = -1;
       headings.forEach((h, i) => {
@@ -287,7 +289,7 @@ function TableOfContents({
     const onScroll = () => {
       if (!frame) frame = requestAnimationFrame(update);
     };
-    update();
+    onScroll();
     scroller.addEventListener('scroll', onScroll, { passive: true });
     return () => {
       scroller.removeEventListener('scroll', onScroll);
