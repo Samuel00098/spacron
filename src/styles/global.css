@@ -1960,6 +1960,8 @@ input[type='range']::-webkit-slider-thumb:active {
   .preview-theme-menu,
   .hud-move-menu,
   .hud-options-menu,
+  .standalone-chats-hidden-menu,
+  .bots-sidebar-hidden-menu,
   .project-thread-action-menu,
   .rs-popover,
   .shape-context-menu,

@@ -1,21 +1,175 @@
 /* Bots: sidebar section (next to Chats) and the Bots home panel. */
 
 .bots-sidebar { margin: 12px 0 0; padding: 8px 8px 4px; border-top: 1px solid var(--border); }
-.bots-sidebar-heading { display: flex; align-items: center; justify-content: space-between; padding: 0 6px 6px; color: var(--text-muted); font-size: 12px; font-weight: 600; }
-.bots-sidebar-heading button { display: inline-grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 5px; background: transparent; color: var(--text-muted); cursor: pointer; }
-.bots-sidebar-heading button:hover { background: var(--bg-hover); color: var(--text-primary); }
+.bots-sidebar-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 6px 6px; color: var(--text-muted); font-size: 12px; font-weight: 600; }
+.bots-sidebar-heading-actions { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; }
+.bots-sidebar-heading button,
+.bots-sidebar-row-actions button { display: inline-grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 5px; background: transparent; color: var(--text-muted); cursor: pointer; transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.bots-sidebar-row-actions button { width: 22px; height: 22px; box-shadow: none !important; }
+.bots-sidebar-heading button:hover,
+.bots-sidebar-row-actions button:hover { background: var(--bg-hover); color: var(--text-primary); }
+.bots-sidebar-heading .bots-sidebar-hidden-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: auto;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  box-shadow: none !important;
+  color: var(--text-secondary);
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+.bots-sidebar-heading .bots-sidebar-hidden-btn:hover {
+  background: var(--bg-hover);
+  box-shadow: none !important;
+  color: var(--text-primary);
+}
+.bots-sidebar-heading .bots-sidebar-hidden-btn.open {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent) !important;
+}
+.bots-sidebar-hidden-count { font-variant-numeric: tabular-nums; line-height: 1; }
 .bots-sidebar-heading .bots-sidebar-toggle { display: inline-flex; gap: 5px; justify-content: flex-start; width: auto; padding: 0; font: inherit; }
 .bots-sidebar-toggle svg { transition: transform var(--dur-fast); }
 .bots-sidebar-toggle svg.expanded { transform: rotate(90deg); }
 #bots-sidebar-list[hidden] { display: none; }
 .sidebar-fold-count { margin-left: 4px; opacity: .65; font-variant-numeric: tabular-nums; }
-.bots-sidebar-row { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--text-primary); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.bots-sidebar-row-wrap { display: flex; align-items: center; min-width: 0; border-radius: 6px; }
+.bots-sidebar-row-wrap:hover { background: var(--bg-hover); }
+.bots-sidebar-row-wrap.active { background: color-mix(in srgb, var(--text-primary) 9%, transparent); }
+.bots-sidebar-row { display: flex; align-items: center; gap: 8px; flex: 1 1 0; width: 100%; min-width: 0; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--text-primary); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .bots-sidebar-row span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bots-sidebar-row:hover { background: var(--bg-hover); }
+.bots-sidebar-row-wrap .bots-sidebar-row:hover,
+.bots-sidebar-row-wrap .bots-sidebar-row.active { background: transparent; }
 /* Neutral, not the accent: names stay black or white in every theme colour. */
 .bots-sidebar-row.active { background: color-mix(in srgb, var(--text-primary) 9%, transparent); color: var(--text-primary); }
 /* The icon may still carry the accent. Bot avatars are pictures and keep their own colours. */
 .bots-sidebar-row.active > svg { color: var(--accent); }
+.bots-sidebar-row-actions { display: flex; padding-right: 4px; opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
+.bots-sidebar-row-wrap:hover .bots-sidebar-row-actions,
+.bots-sidebar-row-wrap:focus-within .bots-sidebar-row-actions { opacity: 1; }
+
+/* ── Hidden bots dropdown (portaled to <body>) ───────────────────────────── */
+.bots-sidebar-hidden-menu {
+  z-index: 10000;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--surface-menu);
+  box-shadow: var(--surface-menu-shadow);
+  color: var(--text-primary);
+  transform-origin: top right;
+  animation: bots-hidden-menu-in var(--dur-fast) var(--ease-out);
+}
+.bots-sidebar-hidden-menu.drop-up {
+  transform-origin: bottom right;
+  animation: bots-hidden-menu-in-up var(--dur-fast) var(--ease-out);
+}
+@keyframes bots-hidden-menu-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes bots-hidden-menu-in-up {
+  from { opacity: 0; transform: translateY(4px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.bots-sidebar-hidden-menu-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px 7px;
+  flex-shrink: 0;
+  box-shadow: inset 0 -1px 0 var(--border) !important;
+}
+.bots-sidebar-hidden-menu-title { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-muted); }
+.bots-sidebar-hidden-menu-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.bots-sidebar-hidden-all-btn {
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none !important;
+  color: var(--accent);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.bots-sidebar-hidden-all-btn:hover,
+.bots-sidebar-hidden-all-btn:focus-visible {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: none !important;
+  outline: none;
+}
+.bots-sidebar-hidden-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+.bots-sidebar-hidden-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none !important;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.bots-sidebar-hidden-item:hover,
+.bots-sidebar-hidden-item:focus-visible {
+  background: var(--bg-hover);
+  box-shadow: none !important;
+  color: var(--accent);
+  outline: none;
+}
+.bots-sidebar-hidden-item:focus-visible {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent) !important;
+}
+.bots-sidebar-hidden-item-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--text-muted);
+  transition: color var(--dur-fast) var(--ease-out);
+}
+.bots-sidebar-hidden-item:hover .bots-sidebar-hidden-item-icon,
+.bots-sidebar-hidden-item:focus-visible .bots-sidebar-hidden-item-icon { color: var(--accent); }
+.bots-sidebar-hidden-item-label { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .bots-dot { flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); opacity: .5; }
 .bots-dot.scheduled, .bots-dot.completed { background: var(--success, #3fb950); opacity: 1; }

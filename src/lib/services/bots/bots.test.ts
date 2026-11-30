@@ -409,3 +409,21 @@ it('does not send the follow-up instruction as a message of its own', async () =
     chatFollowUpSuggestions.set(false);
   }
 });
+
+it('persists hidden bot ids without modifying bot definitions or syncing hosts', async () => {
+  const { api } = await setup();
+  const a = api.saveBot({ ...input, name: 'Bot A' });
+  const b = api.saveBot({ ...input, name: 'Bot B' });
+  const syncCountBefore = mock.local.mock.calls.filter((c) => c[0] === 'local_bots_sync').length;
+
+  api.setBotHidden(a.id, true);
+  api.setBotHidden(b.id, true);
+  expect(JSON.parse(localStorage.getItem('spacron_hidden_bots_v1') ?? '[]')).toEqual([a.id, b.id]);
+  expect(mock.local.mock.calls.filter((c) => c[0] === 'local_bots_sync').length).toBe(syncCountBefore);
+
+  api.setBotHidden(a.id, false);
+  expect(JSON.parse(localStorage.getItem('spacron_hidden_bots_v1') ?? '[]')).toEqual([b.id]);
+
+  api.unhideAllBots();
+  expect(JSON.parse(localStorage.getItem('spacron_hidden_bots_v1') ?? '[]')).toEqual([]);
+});

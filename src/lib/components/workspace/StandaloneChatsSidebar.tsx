@@ -1,6 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import { useStore } from '$lib/react/useStore';
-import { selectedStandaloneChatId, showStandaloneStructuredChat, standaloneChatOpen, startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
+import {
+  closeStandaloneChat,
+  selectedStandaloneChatId,
+  showStandaloneStructuredChat,
+  standaloneChatOpen,
+  startStandaloneStructuredChat,
+} from '$lib/stores/chatNavigation';
 import {
   listStandaloneStructuredRecords,
   structuredSessions,
@@ -9,6 +16,12 @@ import {
 import { migrateLegacyStandaloneChats, removeStandaloneStructuredChat } from '$lib/services/structured-chat/standalone-structured';
 import { loadBoolean } from '$lib/utils/storage';
 import './StandaloneChats.css';
+
+const MENU_EDGE_MARGIN = 12;
+const MENU_GAP = 6;
+const MENU_MIN_WIDTH = 216;
+const MENU_MAX_WIDTH = 276;
+const MENU_MAX_HEIGHT = 280;
 
 export default function StandaloneChatsSidebar() {
   const allSessions = useStore(structuredSessions);
@@ -19,11 +32,25 @@ export default function StandaloneChatsSidebar() {
     migrateLegacyStandaloneChats();
   }, []);
 
-  const threads = listStandaloneStructuredRecords(allSessions);
+  const allThreads = listStandaloneStructuredRecords(allSessions, { includeHidden: true });
+  const visibleThreads = allThreads.filter((record) => !record.hidden);
+  const hiddenThreads = allThreads.filter((record) => record.hidden);
+
   const [renaming, setRenaming] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [deleting, setDeleting] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(() => loadBoolean('spacron_chats_collapsed', true));
+  const [hiddenMenuOpen, setHiddenMenuOpen] = useState(false);
+  const [hiddenMenuDropUp, setHiddenMenuDropUp] = useState(false);
+  const [hiddenMenuStyle, setHiddenMenuStyle] = useState<CSSProperties>({});
+
+  const hiddenTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const hiddenMenuRef = useRef<HTMLDivElement | null>(null);
+
+  function expandSection() {
+    setCollapsed(false);
+    try { localStorage.setItem('spacron_chats_collapsed', 'false'); } catch { /* Live toggle still works. */ }
+  }
 
   function toggleCollapsed() {
     setCollapsed((current) => {
@@ -31,6 +58,177 @@ export default function StandaloneChatsSidebar() {
       return !current;
     });
   }
+
+  function hideChat(recordId: string) {
+    const nextVisible = visibleThreads.find((entry) => entry.id !== recordId) ?? null;
+    updateStandaloneStructuredRecord(recordId, { hidden: true });
+    if (renaming === recordId) setRenaming(null);
+    if (deleting === recordId) setDeleting(null);
+    if (open && selectedId === recordId) {
+      if (nextVisible) showStandaloneStructuredChat(nextVisible.id);
+      else closeStandaloneChat();
+    }
+  }
+
+  function unhideChat(recordId: string) {
+    updateStandaloneStructuredRecord(recordId, { hidden: false });
+    if (collapsed) expandSection();
+    if (hiddenThreads.length <= 1) setHiddenMenuOpen(false);
+  }
+
+  function unhideAllChats() {
+    for (const record of hiddenThreads) {
+      updateStandaloneStructuredRecord(record.id, { hidden: false });
+    }
+    if (collapsed) expandSection();
+    setHiddenMenuOpen(false);
+  }
+
+  const updateHiddenMenuPlacement = useCallback(() => {
+    const trigger = hiddenTriggerRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    if (rect.bottom < 0 || rect.top > window.innerHeight || rect.width === 0) {
+      setHiddenMenuOpen(false);
+      return;
+    }
+
+    const viewportW = window.innerWidth;
+    const viewportH = window.innerHeight;
+    const menuWidth = Math.min(MENU_MAX_WIDTH, Math.max(MENU_MIN_WIDTH, Math.min(256, viewportW - MENU_EDGE_MARGIN * 2)));
+    const left = Math.max(MENU_EDGE_MARGIN, Math.min(rect.right - menuWidth, viewportW - menuWidth - MENU_EDGE_MARGIN));
+
+    const spaceBelow = viewportH - rect.bottom - MENU_EDGE_MARGIN - MENU_GAP;
+    const spaceAbove = rect.top - MENU_EDGE_MARGIN - MENU_GAP;
+    const measuredHeight = hiddenMenuRef.current?.scrollHeight ?? 0;
+    const needed = measuredHeight > 0 ? Math.min(MENU_MAX_HEIGHT, measuredHeight) : 180;
+    const openUp = spaceBelow < needed && spaceAbove > spaceBelow;
+    const available = openUp ? spaceAbove : spaceBelow;
+    const maxHeight = Math.max(110, Math.min(MENU_MAX_HEIGHT, Math.floor(available)));
+
+    setHiddenMenuDropUp(openUp);
+    setHiddenMenuStyle(
+      openUp
+        ? {
+            position: 'fixed',
+            left,
+            bottom: viewportH - rect.top + MENU_GAP,
+            width: menuWidth,
+            maxHeight,
+          }
+        : {
+            position: 'fixed',
+            left,
+            top: rect.bottom + MENU_GAP,
+            width: menuWidth,
+            maxHeight,
+          },
+    );
+  }, []);
+
+  useEffect(() => {
+    if (hiddenThreads.length === 0 && hiddenMenuOpen) {
+      setHiddenMenuOpen(false);
+    }
+  }, [hiddenThreads.length, hiddenMenuOpen]);
+
+  useLayoutEffect(() => {
+    if (!hiddenMenuOpen) return;
+    updateHiddenMenuPlacement();
+  }, [hiddenMenuOpen, hiddenThreads.length, updateHiddenMenuPlacement]);
+
+  useEffect(() => {
+    if (!hiddenMenuOpen) return;
+
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (hiddenTriggerRef.current?.contains(target)) return;
+      if (hiddenMenuRef.current?.contains(target)) return;
+      setHiddenMenuOpen(false);
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      setHiddenMenuOpen(false);
+      hiddenTriggerRef.current?.focus();
+    };
+
+    const handleViewportChange = (event: Event) => {
+      if (event.type === 'scroll' && event.target instanceof Node && hiddenMenuRef.current?.contains(event.target)) {
+        return;
+      }
+      updateHiddenMenuPlacement();
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown, true);
+    document.addEventListener('keydown', handleKeyDown, true);
+    window.addEventListener('resize', handleViewportChange);
+    window.addEventListener('scroll', handleViewportChange, true);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown, true);
+      document.removeEventListener('keydown', handleKeyDown, true);
+      window.removeEventListener('resize', handleViewportChange);
+      window.removeEventListener('scroll', handleViewportChange, true);
+    };
+  }, [hiddenMenuOpen, updateHiddenMenuPlacement]);
+
+  const hiddenMenu = hiddenMenuOpen && hiddenThreads.length > 0 && typeof document !== 'undefined'
+    ? createPortal(
+      <div
+        ref={hiddenMenuRef}
+        className={`standalone-chats-hidden-menu${hiddenMenuDropUp ? ' drop-up' : ''}`}
+        role="menu"
+        aria-label="Hidden chats"
+        style={hiddenMenuStyle}
+      >
+        <div className="standalone-chats-hidden-menu-header">
+          <div className="standalone-chats-hidden-menu-title">
+            <span>Hidden chats</span>
+            <span className="standalone-chats-hidden-menu-badge">{hiddenThreads.length}</span>
+          </div>
+          {hiddenThreads.length > 1 && (
+            <button
+              type="button"
+              className="standalone-chats-hidden-all-btn"
+              role="menuitem"
+              onClick={unhideAllChats}
+            >
+              Unhide all
+            </button>
+          )}
+        </div>
+        <div className="standalone-chats-hidden-menu-list">
+          {hiddenThreads.map((record) => {
+            const title = record.title?.trim() || 'New chat';
+            const working = record.lifecycle === 'working';
+            return (
+              <button
+                key={record.id}
+                type="button"
+                className="standalone-chats-hidden-item"
+                role="menuitem"
+                title={`Unhide ${title}`}
+                onClick={() => unhideChat(record.id)}
+              >
+                <span className="standalone-chats-hidden-item-icon" aria-hidden="true">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M2 12s3-8 10-8 10 8 10 8-3 8-10 8-10-8-10-8Z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                </span>
+                {working && <span className="standalone-chat-working" aria-label="Thinking" />}
+                {record.pinned && <span className="standalone-chat-pin" aria-label="Pinned">⌖</span>}
+                <span className="standalone-chats-hidden-item-label">{title}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>,
+      document.body,
+    )
+    : null;
 
   return (
     <section className="standalone-chats-sidebar" aria-label="Chats">
@@ -47,26 +245,49 @@ export default function StandaloneChatsSidebar() {
             <path d="m9 5 7 7-7 7" />
           </svg>
           <span>Chats</span>
-          {collapsed && threads.length > 0 && <span className="sidebar-fold-count">{threads.length}</span>}
+          {collapsed && visibleThreads.length > 0 && <span className="sidebar-fold-count">{visibleThreads.length}</span>}
         </button>
-        <button
-          type="button"
-          onClick={() => {
-            setCollapsed(false);
-            try { localStorage.setItem('spacron_chats_collapsed', 'false'); } catch {}
-            startStandaloneStructuredChat();
-          }}
-          aria-label="New chat"
-          title="New chat"
-        >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-        </button>
+        <div className="standalone-chats-heading-actions">
+          {hiddenThreads.length > 0 && (
+            <button
+              ref={hiddenTriggerRef}
+              type="button"
+              className={`standalone-chats-hidden-btn${hiddenMenuOpen ? ' open' : ''}`}
+              aria-haspopup="menu"
+              aria-expanded={hiddenMenuOpen}
+              aria-label={`Hidden chats (${hiddenThreads.length})`}
+              title={hiddenThreads.length === 1 ? '1 hidden chat · Click to unhide' : `${hiddenThreads.length} hidden chats · Click to unhide`}
+              onClick={() => setHiddenMenuOpen((prev) => !prev)}
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M9.9 4.24A9.1 9.1 0 0 1 12 4c7 0 10 8 10 8a13.2 13.2 0 0 1-1.67 2.68" />
+                <path d="M6.61 6.61A13.5 13.5 0 0 0 2 12s3 8 10 8a9.7 9.7 0 0 0 5.39-1.61" />
+                <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                <line x1="2" y1="2" x2="22" y2="22" />
+              </svg>
+              <span className="standalone-chats-hidden-count">{hiddenThreads.length}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              expandSection();
+              startStandaloneStructuredChat();
+            }}
+            aria-label="New chat"
+            title="New chat"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </button>
+        </div>
       </div>
       <div id="standalone-chats-list" className="standalone-chats-list" hidden={collapsed}>
-        {!threads.length && <p className="standalone-chats-empty">Start a conversation before opening a project.</p>}
-        {threads.map((record) => {
+        {!visibleThreads.length && !hiddenThreads.length && (
+          <p className="standalone-chats-empty">Start a conversation before opening a project.</p>
+        )}
+        {visibleThreads.map((record) => {
           const title = record.title?.trim() || 'New chat';
           const active = open && selectedId === record.id;
           const working = record.lifecycle === 'working';
@@ -130,6 +351,19 @@ export default function StandaloneChatsSidebar() {
                 </button>
                 <button
                   type="button"
+                  aria-label={`Hide ${title}`}
+                  title="Hide chat"
+                  onClick={() => hideChat(record.id)}
+                >
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M9.9 4.24A9.1 9.1 0 0 1 12 4c7 0 10 8 10 8a13.2 13.2 0 0 1-1.67 2.68" />
+                    <path d="M6.61 6.61A13.5 13.5 0 0 0 2 12s3 8 10 8a9.7 9.7 0 0 0 5.39-1.61" />
+                    <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                    <line x1="2" y1="2" x2="22" y2="22" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
                   disabled={working}
                   aria-label={`Delete ${title}`}
                   title={working ? 'Stop the response before deleting' : 'Delete chat'}
@@ -167,6 +401,7 @@ export default function StandaloneChatsSidebar() {
           );
         })}
       </div>
+      {hiddenMenu}
     </section>
   );
 }

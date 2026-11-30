@@ -107,6 +107,8 @@ export interface StructuredSessionRecord {
   standaloneWorkspaceId?: string | null;
   /** Pinned at the top of the Chats sidebar. */
   pinned?: boolean;
+  /** Hidden from the Chats sidebar; can be unhidden from the Chats header menu. */
+  hidden?: boolean;
   restoredMode?: 'native' | 'journal-only' | 'fresh' | null;
   /**
    * Child agents this chat spawned, with their status, reports and timeline.
@@ -1519,16 +1521,19 @@ export function createStandaloneStructuredRecord(opts: {
   return record;
 }
 
-export function listStandaloneStructuredRecords(state?: Record<string, StructuredSessionRecord>): StructuredSessionRecord[] {
+export function listStandaloneStructuredRecords(
+  state?: Record<string, StructuredSessionRecord>,
+  opts?: { includeHidden?: boolean },
+): StructuredSessionRecord[] {
   const all = state ?? get(structuredSessions);
   return Object.values(all)
-    .filter((record) => record.standalone === true && !record.side && !record.archived)
+    .filter((record) => record.standalone === true && !record.side && !record.archived && (opts?.includeHidden || !record.hidden))
     .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt || b.createdAt - a.createdAt);
 }
 
 export function updateStandaloneStructuredRecord(
   recordId: string,
-  patch: Partial<Pick<StructuredSessionRecord, 'title' | 'titleAuto' | 'pinned' | 'provider' | 'preset' | 'model' | 'effort' | 'access' | 'cwd' | 'standaloneWorkspaceId' | 'standalone' | 'projectId' | 'nativeSessionId' | 'forkSourceId' | 'seedContext' | 'lifecycle'>>,
+  patch: Partial<Pick<StructuredSessionRecord, 'title' | 'titleAuto' | 'pinned' | 'hidden' | 'provider' | 'preset' | 'model' | 'effort' | 'access' | 'cwd' | 'standaloneWorkspaceId' | 'standalone' | 'projectId' | 'nativeSessionId' | 'forkSourceId' | 'seedContext' | 'lifecycle'>>,
 ): boolean {
   const existing = get(structuredSessions)[recordId];
   if (!existing) return false;

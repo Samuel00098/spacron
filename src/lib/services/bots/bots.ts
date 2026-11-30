@@ -143,6 +143,8 @@ export const DEFAULT_BOT_SETTINGS: BotSettings = {
 const KEY = 'spacron_bots_v1';
 /** Uploaded pictures live under their own key so a full picture store can never stop a bot from saving. */
 const AVATAR_KEY = 'spacron_bot_avatars_v1';
+/** Bot ids hidden from the sidebar list (display preference on this machine). */
+const HIDDEN_BOTS_KEY = 'spacron_hidden_bots_v1';
 /** Agent CLIs with a headless mode the runner knows (see `agent_command`). */
 const HEADLESS = new Set([
   'claude', 'codex', 'gemini', 'opencode', 'agy', 'pi', 'cursor-agent', 'grok', 'dsh', 'kilo',
@@ -223,9 +225,48 @@ export function suggestBotAvatar(preferred = DEFAULT_AVATAR): string {
   return BOT_AVATARS.find(({ id }) => !used.has(id))?.id ?? preferred;
 }
 
+function loadHiddenBots(): string[] {
+  try {
+    const raw = localStorage.getItem(HIDDEN_BOTS_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string' && id.length > 0) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveHiddenBots(ids: readonly string[]): void {
+  try {
+    localStorage.setItem(HIDDEN_BOTS_KEY, JSON.stringify(ids));
+  } catch {
+    /* storage unavailable: preference stays in memory for this session */
+  }
+}
+
 const initial = load();
 export const bots = writable<Bot[]>(initial.bots);
+export const hiddenBotIds = writable<string[]>(loadHiddenBots());
 export const botSettings = writable<BotSettings>(initial.settings);
+
+export function setBotHidden(botId: string, hidden: boolean): void {
+  hiddenBotIds.update((current) => {
+    const has = current.includes(botId);
+    if (hidden ? has : !has) return current;
+    const next = hidden ? [...current, botId] : current.filter((id) => id !== botId);
+    saveHiddenBots(next);
+    return next;
+  });
+}
+
+export function unhideAllBots(ids?: readonly string[]): void {
+  hiddenBotIds.update((current) => {
+    if (!current.length) return current;
+    const remove = ids ? new Set(ids) : null;
+    const next = remove ? current.filter((id) => !remove.has(id)) : [];
+    saveHiddenBots(next);
+    return next;
+  });
+}
 /** The bot open in the Bots panel. */
 export const selectedBotId = writable<string | null>(null);
 /** Whether the Bots home covers the workspace. Projects stay mounted underneath. */

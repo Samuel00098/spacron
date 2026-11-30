@@ -672,6 +672,17 @@ describe('structured session store', () => {
     expect(updateStandaloneStructuredRecord(created.id, { pinned: true, model: 'gpt-5' })).toBe(true);
     expect(listStandaloneStructuredRecords()[0]).toMatchObject({ id: created.id, pinned: true, model: 'gpt-5' });
 
+    expect(updateStandaloneStructuredRecord(created.id, { hidden: true })).toBe(true);
+    expect(listStandaloneStructuredRecords().map((r) => r.id)).not.toContain(created.id);
+    expect(listStandaloneStructuredRecords(undefined, { includeHidden: true })).toContainEqual(
+      expect.objectContaining({ id: created.id, hidden: true }),
+    );
+    flushSessionStore();
+    const persisted = JSON.parse(env.data.get('spacron_structured_sessions') ?? '{}') as Record<string, { hidden?: boolean }>;
+    expect(persisted[created.id]?.hidden).toBe(true);
+    expect(updateStandaloneStructuredRecord(created.id, { hidden: false })).toBe(true);
+    expect(listStandaloneStructuredRecords().map((r) => r.id)).toContain(created.id);
+
     const migratedCount = migrateLegacyStandaloneRecords(
       [{ id: 'legacy-1', title: 'Old standalone chat', pinned: false, standaloneWorkspaceId: 'ws-1', createdAt: 10, lastActivityAt: 20 }],
       { 'legacy-1': [{ id: 'm1', role: 'user', text: 'Hello', ts: 10 }, { id: 'm2', role: 'assistant', text: 'Hi!', ts: 11 }] },
