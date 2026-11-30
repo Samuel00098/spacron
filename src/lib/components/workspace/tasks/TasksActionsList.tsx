@@ -574,7 +574,7 @@ export default function TasksActionsList({ projectId }: TasksActionsListProps) {
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                       {run.status === 'in_progress' ? (
                         <span className="actions-live-indicator working">
-                          Working
+                          Working (started {formatExactTime(run.runStartedAt || run.createdAt)})
                         </span>
                       ) : run.status === 'queued' ? (
                         <span className="actions-live-indicator queued">
