@@ -272,10 +272,11 @@ function AgentRowView({
   onSignIn: (command: string, name: string) => void;
 }) {
   const remoteControl = useStore(agentRemoteControl);
-  // Only Claude's chat can be handed to its phone app from here.
-  const command = row.command.trim().toLowerCase();
-  const phoneOn = command === 'claude' ? remoteControl?.claude !== false : null;
   const detectedModes = useStore(detectedCliPermissions)[row.command.trim().toLowerCase()];
+  // Claude's chat takes it over its own protocol; any other CLI qualifies when
+  // its --help offers the option, and then it applies to terminal launches.
+  const command = row.command.trim().toLowerCase();
+  const phoneOn = command === 'claude' || detectedModes?.remoteFlag ? remoteControl?.[command] !== false : null;
   const inheritsGlobalMode = isYoloCapable(row.command);
   const yoloCapable = inheritsGlobalMode || Boolean(detectedAgentFullAccessFlag(row.command));
   const effectiveArgs = resolveAgentLaunchArgs(row.command, mode, overrides);
@@ -486,13 +487,13 @@ function AgentRowView({
             </div>
           )}
           {phoneOn !== null && (
-            <div className="agents-row-mode" role="group" aria-label={`Phone control for ${row.name} chats`}>
+            <div className="agents-row-mode" role="group" aria-label={`Phone control for ${row.name}`}>
               <button
                 type="button"
                 className={`agents-row-mode-segment${phoneOn ? ' active' : ''}`}
                 aria-pressed={phoneOn}
-                onClick={() => agentRemoteControl.set({ ...remoteControl, claude: !phoneOn })}
-                title="Control this agent's chats from the Claude app on your phone"
+                onClick={() => agentRemoteControl.set({ ...remoteControl, [command]: !phoneOn })}
+                title={command === 'claude' ? 'Control Claude chats and terminals from the Claude app on your phone' : `Start ${row.name} in a terminal with its remote control on`}
               >
                 {phoneOn ? 'Phone on' : 'Phone off'}
               </button>

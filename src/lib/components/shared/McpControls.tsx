@@ -3,8 +3,8 @@ import { invoke } from '@tauri-apps/api/core';
 import { useStore } from '$lib/react/useStore';
 import { get } from '$lib/stores/storeCompat';
 import Dropdown from '$lib/components/shared/Dropdown.tsx';
-import { activeProject } from '$lib/stores/workspace';
-import { agentBrowserTools, mcpProjectOverrides, mcpServers } from '$lib/stores/settings';
+import { activeProject, recentWorkspaces } from '$lib/stores/workspace';
+import { agentBrowserTools, claudeMcpOff, mcpProjectOverrides, mcpServers } from '$lib/stores/settings';
 import { mcpExternalOff } from '$lib/stores/mcpExternalOff';
 import { listClaudeMcpServers, setClaudeMcpServer, type ClaudeMcpServer } from '$lib/services/claude-mcp';
 import { serverKey } from '$lib/services/mcp-servers';
@@ -12,6 +12,8 @@ import { BROWSER_SERVER_KEY } from '$lib/stores/mcpBridge';
 import {
   listExternalServers,
   overridesFor,
+  projectOverrideKey,
+  setClaudeDisabled,
   removeExternalServer,
   restoreExternalServer,
   withOverride,
@@ -65,8 +67,24 @@ const write = (source: Source, root: string, content: string): Promise<void> => 
 
 const sourceId = (source: Source, root: string) => source.agent ?? `${root}/${source.file}`;
 
+const ALL = 'all';
+const folderName = (path: string) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
+
+/** Every project folder Spacron knows, the open one first. */
+function useProjectRoots(): { roots: string[]; open: string } {
+  const project = useStore(activeProject);
+  const workspaces = useStore(recentWorkspaces);
+  const open = project && !project.id.startsWith('remote:') ? project.root_path : '';
+  const seen = new Map<string, string>();
+  for (const path of [open, ...(workspaces ?? []).flatMap((w) => w.project_paths ?? [])]) {
+    if (path && !path.startsWith('remote:') && !seen.has(projectOverrideKey(path))) seen.set(projectOverrideKey(path), path);
+  }
+  return { roots: [...seen.values()], open };
+}
+
 /** Plugin servers and online connectors, switched with Claude's own setting. */
-function ClaudeServers({ root }: { root: string }) {
+function ClaudeServers({ root, roots, everywhere }: { root: string; roots: string[]; everywhere: boolean }) {
+  const offEverywhere = useStore(claudeMcpOff) ?? [];
   const [list, setList] = useState<ClaudeMcpServer[] | null>(null);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -86,15 +104,26 @@ function ClaudeServers({ root }: { root: string }) {
   }
   const load = () => run('list', async () => setList(await listClaudeMcpServers(root)));
   const toggle = (name: string, on: boolean) => run(name, async () => {
-    await setClaudeMcpServer(root, name, on);
+    if (everywhere) {
+      const content = await invoke<string>('mcp_read_global_agent_config', { agent: 'claude' });
+      const next = setClaudeDisabled(content, roots, name, !on);
+      if (next === null) throw new Error('Could not safely edit the Claude Code config.');
+      await invoke('mcp_write_global_agent_config', { agent: 'claude', content: next });
+    } else {
+      await setClaudeMcpServer(root, name, on);
+    }
+    if (everywhere || on) {
+      claudeMcpOff.set([...offEverywhere.filter((entry) => entry !== name), ...(on ? [] : [name])]);
+    }
     setList((all) => all?.map((server) => (server.name === name ? { ...server, status: on ? 'on' : 'disabled' } : server)) ?? null);
   });
 
   return (
     <>
       <p className="shell-hint" style={{ margin: '18px 0 14px' }}>
-        Everything Claude Code loads in this project, including plugin servers and online connectors.
-        These switches apply to Claude Code in this project only.
+        {everywhere
+          ? 'Plugin servers and online connectors inside Claude Code. A switch here applies to every project.'
+          : `Everything Claude Code loads in ${folderName(root)}. A switch here applies to that project only.`}
       </p>
       <button type="button" className="settings-secondary" disabled={busy !== ''} onClick={() => void load()}>
         {busy === 'list' ? 'Asking Claude…' : list ? 'Refresh' : 'Show Claude Code servers'}
@@ -103,15 +132,20 @@ function ClaudeServers({ root }: { root: string }) {
       {list && (
         <div className="agent-list">
           {list.length === 0 && <small className="shell-hint">None found.</small>}
-          {list.map((server) => (
+          {list.map((server) => {
+            const on = everywhere ? !offEverywhere.includes(server.name) : server.status !== 'disabled';
+            return (
             <div className="agent-row" key={server.name}>
               <div className="agent-meta">
                 <div className="agent-name-row"><span className="agent-name">{server.name}</span></div>
-                <small className="shell-hint">{busy === server.name ? 'Saving…' : server.status === 'disabled' ? 'Off' : server.status.replace('-', ' ')}</small>
+                <small className="shell-hint">
+                  {busy === server.name ? 'Saving…' : everywhere ? (on ? 'Each project decides' : 'Off in all projects') : on ? server.status.replace('-', ' ') : 'Off'}
+                </small>
               </div>
-              <SwitchButton label={`${server.name} in Claude Code`} checked={server.status !== 'disabled'} disabled={busy !== ''} onChange={(on) => void toggle(server.name, on)} />
+              <SwitchButton label={`${server.name} in Claude Code`} checked={on} disabled={busy !== ''} onChange={(next) => void toggle(server.name, next)} />
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </>
@@ -124,8 +158,10 @@ export function McpControls() {
   const browserOn = useStore(agentBrowserTools);
   const overrides = useStore(mcpProjectOverrides);
   const off = useStore(mcpExternalOff);
-  const project = useStore(activeProject);
-  const root = project && !project.id.startsWith('remote:') ? project.root_path : '';
+  const { roots, open } = useProjectRoots();
+  const [picked, setPicked] = useState<string | null>(null);
+  const scope = picked ?? (open || ALL);
+  const root = scope === ALL ? '' : scope;
   const [rows, setRows] = useState<Row[]>([]);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -194,9 +230,27 @@ export function McpControls() {
       <p className="shell-hint" style={{ marginTop: 0, marginBottom: '14px' }}>
         Switch servers off to save memory. Agents already running keep theirs until you restart them.
       </p>
+      <div className="agent-row">
+        <div className="agent-meta">
+          <div className="agent-name-row"><span className="agent-name">Settings for</span></div>
+          <small className="shell-hint">
+            {root ? 'Choose “Default” to follow the all-projects switch.' : 'The switches below apply to every project without its own choice.'}
+          </small>
+        </div>
+        <Dropdown
+          ariaLabel="Which project these switches are for"
+          value={scope}
+          options={[
+            { value: ALL, label: 'All projects' },
+            ...roots.map((path) => ({ value: path, label: path === open ? `${folderName(path)} (open)` : folderName(path) })),
+          ]}
+          onChange={setPicked}
+        />
+      </div>
       <div className="agent-list">
         {managed.map((row) => {
           const override = projectOverrides[row.key];
+          const differing = Object.keys(overrides ?? {}).filter((key) => overrides[key][row.key] !== undefined);
           return (
             <div className="agent-row" key={row.key}>
               <div className="agent-meta">
@@ -205,12 +259,22 @@ export function McpControls() {
                   <span className="mcp-catalog-badge">Spacron</span>
                 </div>
                 <small className="shell-hint">
-                  {(override ?? row.enabled) ? 'On' : 'Off'}{root ? ' in this project' : ''}
+                  {(override ?? row.enabled) ? 'On' : 'Off'}{root ? ` in ${folderName(root)}` : ''}
+                  {!root && differing.length > 0 && ` · ${differing.length} project${differing.length === 1 ? ' has its' : 's have their'} own choice`}
                 </small>
               </div>
-              {root && (
+              {!root && differing.length > 0 && (
+                <button
+                  type="button"
+                  className="settings-secondary"
+                  onClick={() => mcpProjectOverrides.set(differing.reduce((all, path) => withOverride(all, path, row.key, null), overrides))}
+                >
+                  Use this everywhere
+                </button>
+              )}
+              {root ? (
                 <Dropdown
-                  ariaLabel={`${row.name} in ${project?.name}`}
+                  ariaLabel={`${row.name} in ${folderName(root)}`}
                   value={override === undefined ? 'default' : override ? 'on' : 'off'}
                   options={[
                     { value: 'default', label: `Project: default (${row.enabled ? 'on' : 'off'})` },
@@ -221,8 +285,9 @@ export function McpControls() {
                     withOverride(overrides, root, row.key, value === 'default' ? null : value === 'on'),
                   )}
                 />
+              ) : (
+                <SwitchButton label={`${row.name} in all projects`} checked={row.enabled} onChange={row.set} />
               )}
-              <SwitchButton label={`${row.name} everywhere`} checked={row.enabled} onChange={row.set} />
             </div>
           );
         })}
@@ -247,7 +312,9 @@ export function McpControls() {
           </div>
         ))}
       </div>
-      {root && <ClaudeServers root={root} />}
+      {(root || open || roots[0]) && (
+        <ClaudeServers key={scope} root={root || open || roots[0]} roots={roots} everywhere={!root} />
+      )}
     </>
   );
 }

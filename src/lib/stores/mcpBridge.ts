@@ -45,6 +45,7 @@ import { customAgents, removedPresetAgents } from './customAgents';
 import { usageState } from './usage';
 import { agentPreviewBrowser, agentBrowserTools, mcpProjectOverrides, mcpServers, mediaGeneration } from './settings';
 import { applyOverrides, overridesFor } from '$lib/services/mcp-controls';
+import { remoteLaunchFlag } from '$lib/services/remote-launch';
 import { setPreviewBrowserToolsAvailable, setBrowserToolsAvailable } from '$lib/services/orchestrator/brain-tools';
 import { syncChatMcpServers, type AcpMcpServer } from '$lib/services/orchestrator/mcp-client';
 import {
@@ -1533,7 +1534,18 @@ export async function claudeMcpConfigPath(
   }
 }
 
+/** Extra launch arguments for an agent started in a terminal. */
 export async function mcpLaunchFlags(
+  preset: string,
+  projectRoot?: string,
+  sessionId?: number,
+): Promise<string> {
+  const flags = await mcpOnlyLaunchFlags(preset, projectRoot, sessionId);
+  // A box agent is driven from this app, not handed to a phone app.
+  return isRemote() ? flags : `${flags}${remoteLaunchFlag(preset, agentExecutable(preset))}`;
+}
+
+async function mcpOnlyLaunchFlags(
   preset: string,
   projectRoot?: string,
   sessionId?: number,

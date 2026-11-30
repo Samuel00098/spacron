@@ -142,3 +142,24 @@ export function restoreExternalServer(content: string, format: McpConfigFormat, 
   if (!config) return null;
   return `${JSON.stringify({ ...config, [format]: { ...record(config[format]), [name]: JSON.parse(saved) } }, null, 2)}\n`;
 }
+
+/**
+ * Switch a server in Claude Code's own per-project list (`~/.claude.json`) for
+ * several projects at once. `null` when the file cannot be safely rewritten.
+ */
+export function setClaudeDisabled(content: string, roots: string[], name: string, off: boolean): string | null {
+  const config = content.trim() ? parseJson(content) : {};
+  if (!config) return null;
+  const projects: Json = { ...record(config.projects) };
+  for (const root of roots) {
+    const wanted = projectOverrideKey(root);
+    const existing = Object.keys(projects).filter((key) => projectOverrideKey(key) === wanted);
+    if (!existing.length && !off) continue;
+    for (const key of existing.length ? existing : [root.replace(/\\/g, '/')]) {
+      const project = record(projects[key]) ?? {};
+      const list = (Array.isArray(project.disabledMcpServers) ? project.disabledMcpServers : []).filter((entry) => entry !== name);
+      projects[key] = { ...project, disabledMcpServers: off ? [...list, name] : list };
+    }
+  }
+  return `${JSON.stringify({ ...config, projects }, null, 2)}\n`;
+}

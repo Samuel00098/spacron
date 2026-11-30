@@ -20,7 +20,7 @@ import { imageDataUrlsFor, parseImageDataUrl } from './attachments';
 import { prepareStructuredVisuals } from './visuals';
 import { aboutYouEnv } from '$lib/stores/aboutYou';
 import { get } from '$lib/stores/storeCompat';
-import { agentRemoteControl, chatAutoAnswerInline } from '$lib/stores/settings';
+import { agentRemoteControl, chatAutoAnswerInline, claudeMcpOff } from '$lib/stores/settings';
 import { remoteControlWanted, remoteUserText } from './claude-remote';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
 import type { StructuredChatProvider } from './provider';
@@ -262,6 +262,10 @@ async function setRemoteControl(sessionId: number, enabled: boolean): Promise<vo
   }
 }
 
+function offEverywhere(): string[] {
+  try { return get(claudeMcpOff) ?? []; } catch { return []; }
+}
+
 // The Settings switch applies to chats already open.
 let watchingRemoteSetting = false;
 function watchRemoteSetting(): void {
@@ -356,6 +360,10 @@ async function start(sessionId: number, cwd: string, options: { access?: Structu
     if (previous?.fast !== undefined) setFast(sessionId, previous.fast);
     if (previous?.ultracode) setUltracode(sessionId, true);
     if (remoteControlWanted('claude')) void setRemoteControl(sessionId, true);
+    // A project opened after the "all projects" switch was set still gets it.
+    for (const serverName of offEverywhere()) {
+      void control(sessionId, 'mcp_toggle', { serverName, enabled: false }).catch(() => undefined);
+    }
   } catch (error) {
     const reason = runtime?.stderr.text();
     const message = error instanceof Error ? error.message : String(error);

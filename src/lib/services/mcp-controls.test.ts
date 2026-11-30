@@ -6,6 +6,7 @@ import {
   projectOverrideKey,
   removeExternalServer,
   restoreExternalServer,
+  setClaudeDisabled,
   withOverride,
 } from './mcp-controls';
 import { serverKey, type McpServer } from './mcp-servers';
@@ -73,5 +74,22 @@ describe('servers added outside Spacron', () => {
     expect(removeExternalServer('{ // comment\n }', 'mcpServers', 'blender')).toBeNull();
     expect(restoreExternalServer('{ nope', 'mcpServers', 'blender', '{}')).toBeNull();
     expect(removeExternalServer(json, 'mcpServers', 'spacron-mcp')).toBeNull();
+  });
+});
+
+describe('Claude Code servers across projects', () => {
+  const config = JSON.stringify({ theme: 'x', projects: { 'C:/Work/App': { allowedTools: ['a'] } } });
+
+  it('switches a server off in every named project and back on', () => {
+    const off = JSON.parse(setClaudeDisabled(config, ['C:\\Work\\App', 'C:\\Work\\New'], 'plugin:x:y', true)!);
+    expect(off.projects['C:/Work/App']).toEqual({ allowedTools: ['a'], disabledMcpServers: ['plugin:x:y'] });
+    expect(off.projects['C:/Work/New'].disabledMcpServers).toEqual(['plugin:x:y']);
+    expect(off.theme).toBe('x');
+    const on = JSON.parse(setClaudeDisabled(JSON.stringify(off), ['C:/Work/App'], 'plugin:x:y', false)!);
+    expect(on.projects['C:/Work/App'].disabledMcpServers).toEqual([]);
+  });
+
+  it('leaves a file it cannot parse alone', () => {
+    expect(setClaudeDisabled('{ nope', ['/p'], 'a', true)).toBeNull();
   });
 });

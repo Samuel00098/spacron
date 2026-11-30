@@ -294,6 +294,7 @@ function createSettingsState() {
     mcpServers: persistentValue<McpServer[]>('mcpServers', []),
     mcpProjectOverrides: persistentValue<McpProjectOverrides>('mcpProjectOverrides', {}),
     agentRemoteControl: persistentValue<Record<string, boolean>>('agentRemoteControl', {}),
+    claudeMcpOff: persistentValue<string[]>('claudeMcpOff', []),
     // Image/video generation: provider pick and model overrides. See
     // `services/media-generation.ts`; the fallback order lives in Rust.
     mediaGeneration: { ...DEFAULT_MEDIA_GENERATION, ...persistentValue<Partial<MediaGenerationSettings>>('mediaGeneration', {}) },
@@ -415,6 +416,7 @@ const defaults: SettingsValues = {
   mcpServers: [],
   mcpProjectOverrides: {},
   agentRemoteControl: {},
+  claudeMcpOff: [],
   mediaGeneration: DEFAULT_MEDIA_GENERATION,
   keepSystemAwake: false,
   keepAwakeMode: 'off',
@@ -518,6 +520,7 @@ export const useSettingsStore = create<SettingsState>((set, getState) => ({
       mcpServers: 'mcpServers',
       mcpProjectOverrides: 'mcpProjectOverrides',
       agentRemoteControl: 'agentRemoteControl',
+      claudeMcpOff: 'claudeMcpOff',
       mediaGeneration: 'mediaGeneration',
       keepSystemAwake: 'keepSystemAwake',
       keepAwakeMode: 'keepAwakeMode',

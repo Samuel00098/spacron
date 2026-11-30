@@ -271,7 +271,7 @@ fn capture_help(executable: &str) -> Result<String, String> {
 #[tauri::command]
 pub async fn agent_probe_local_acp(
     commands: Vec<String>,
-) -> Vec<(String, Option<String>, Option<String>, bool)> {
+) -> Vec<(String, Option<String>, Option<String>, bool, Option<String>)> {
     tauri::async_runtime::spawn_blocking(move || {
         commands
             .into_iter()
@@ -280,12 +280,29 @@ pub async fn agent_probe_local_acp(
                 let help = capture_help(&executable).ok()?;
                 let acp = acp_help_argument(&help).map(str::to_owned);
                 let (full_access, approval_modes) = permission_help_options(&help);
-                Some((command, acp, full_access.map(str::to_owned), approval_modes))
+                let remote = remote_control_launch_flag(&help).map(str::to_owned);
+                Some((command, acp, full_access.map(str::to_owned), approval_modes, remote))
             })
             .collect()
     })
     .await
     .unwrap_or_default()
+}
+
+/// The launch option that starts a session with remote control, for a CLI whose
+/// `--help` lists one. A name is always attached where the option takes one, so
+/// it can never swallow whatever follows it on the command line.
+fn remote_control_launch_flag(help: &str) -> Option<&'static str> {
+    help.lines().find_map(|line| {
+        let mut words = line.split_whitespace();
+        (words.next()? == "--remote-control").then(|| {
+            if words.next().is_some_and(|next| next.starts_with('[') || next.starts_with('<')) {
+                "--remote-control=Spacron"
+            } else {
+                "--remote-control"
+            }
+        })
+    })
 }
 
 fn permission_help_options(help: &str) -> (Option<&'static str>, bool) {
@@ -984,6 +1001,14 @@ mod tests {
                 probe.evidence.or(probe.error).unwrap_or_default()
             );
         }
+    }
+
+    #[test]
+    fn finds_a_remote_control_launch_option() {
+        let flag = super::remote_control_launch_flag;
+        assert_eq!(flag("  --remote-control [name]   Start with Remote Control"), Some("--remote-control=Spacron"));
+        assert_eq!(flag("  --remote-control    Create a remote connection"), Some("--remote-control"));
+        assert_eq!(flag("  remote-control  Manage the daemon\n  --remote-control-session-name-prefix <p>"), None);
     }
 
     #[test]

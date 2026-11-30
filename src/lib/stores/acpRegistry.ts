@@ -123,13 +123,14 @@ export function setAcpExplicit(command: string, explicit: boolean): void {
 }
 
 
-type CliPermissions = Record<string, { fullAccessFlag: string | null; approvalModes: boolean }>;
+type CliPermissions = Record<string, { fullAccessFlag: string | null; approvalModes: boolean; remoteFlag?: string | null }>;
 type AcpScan = { at: number; signature: string; discovered: Record<string, string>; permissions: CliPermissions };
 
 // The scan runs every candidate CLI's `--help`, which costs seconds of process
 // start-up. Its result is kept across launches so opening the app does not
 // repeat it; installing or removing an agent changes the signature and rescans.
-const SCAN_STORAGE_KEY = 'spacron_acp_scan';
+// Bumped when the scan learns something new, so saved results are not reused.
+const SCAN_STORAGE_KEY = 'spacron_acp_scan_v2';
 const ACP_RESCAN_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const savedScan = loadJson<AcpScan>(SCAN_STORAGE_KEY, { at: 0, signature: '', discovered: {}, permissions: {} });
 
@@ -158,13 +159,13 @@ export async function refreshDiscoveredAcpCommands(candidates: Iterable<string>,
     try {
       const { invoke } = await import('@tauri-apps/api/core');
       const found = commands.length
-        ? await invoke<[string, string | null, string | null, boolean][]>('agent_probe_local_acp', { commands })
+        ? await invoke<[string, string | null, string | null, boolean, string | null][]>('agent_probe_local_acp', { commands })
         : [];
       discoveredAcpCommands.set(Object.fromEntries(found.flatMap(([command, suffix]) =>
         suffix && !builtinAcpLauncher(command) ? [[command, suffix]] : [],
       )));
-      detectedCliPermissions.set(Object.fromEntries(found.map(([command, , fullAccessFlag, approvalModes]) =>
-        [command, { fullAccessFlag, approvalModes }],
+      detectedCliPermissions.set(Object.fromEntries(found.map(([command, , fullAccessFlag, approvalModes, remoteFlag]) =>
+        [command, { fullAccessFlag, approvalModes, remoteFlag }],
       )));
       lastAcpScan = Date.now();
       lastAcpCandidates = signature;

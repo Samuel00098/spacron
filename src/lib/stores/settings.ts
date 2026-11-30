@@ -234,6 +234,8 @@ export const mcpServers = persistentWritable<McpServer[]>('mcpServers', []);
 export const mcpProjectOverrides = persistentWritable<McpProjectOverrides>('mcpProjectOverrides', {});
 /** Agent command -> whether its chats can be driven from the phone. Missing means on. */
 export const agentRemoteControl = persistentWritable<Record<string, boolean>>('agentRemoteControl', {});
+/** Claude Code servers switched off in every project, by Claude's name for them. */
+export const claudeMcpOff = persistentWritable<string[]>('claudeMcpOff', []);
 
 /** Image/video generation provider and models — see `services/media-generation.ts`. */
 export const mediaGeneration = persistentWritable<MediaGenerationSettings>('mediaGeneration', DEFAULT_MEDIA_GENERATION);
