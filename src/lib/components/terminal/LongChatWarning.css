@@ -1,0 +1,45 @@
+/* Laid over the top of the pane, not above it: taking height from the terminal
+   would resize the PTY and make the agent redraw. */
+.long-chat-warning {
+  position: absolute;
+  top: 6px;
+  left: 8px;
+  right: 8px;
+  z-index: 15;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  /* Solid, always: text sits on live terminal output. */
+  background: var(--app-surface, #101010);
+  box-shadow: inset 0 0 0 1px var(--border), 0 8px 24px rgba(0, 0, 0, 0.35);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.long-chat-warning > span {
+  flex: 1 1 220px;
+}
+
+.long-chat-warning button {
+  flex: none;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.long-chat-warning button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text-primary) 18%, transparent);
+}
+
+.long-chat-warning button:disabled {
+  opacity: 0.5;
+  cursor: progress;
+}

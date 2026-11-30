@@ -9,6 +9,7 @@ import { customProviders, saveCustomProvider, deleteCustomProvider, type CustomP
 import { explainError, type ExplainedError } from '$lib/utils/explainError';
 import { jevAgentUsage, type JevAgentUsage } from '$lib/stores/jevAgentTool';
 import { tokenSaver } from '$lib/stores/tokenSaver';
+import { LONG_CHAT_LIMITS, longChatLimit } from '$lib/services/long-chat';
 import {
   READ_ALOUD_ENGINES, READ_ALOUD_MODELS, OPENAI_READ_ALOUD_VOICES, XAI_READ_ALOUD_VOICES,
   ELEVENLABS_DEFAULT_VOICE, readAloudSettings, readAloudModelFor, readAloudVoiceFor,
@@ -2725,6 +2726,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
   const currentAgentStatusHooksEnabled = useStore(agentStatusHooksEnabled);
   const currentAgentAutoGenerateTitles = useStore(agentAutoGenerateTitles);
   const currentTokenSaver = useStore(tokenSaver);
+  const currentLongChatLimit = useStore(longChatLimit);
   const currentAgentCodexOwnServer = useStore(agentCodexOwnServer);
   const currentAgentWarnCodexSharedServer = useStore(agentWarnCodexSharedServer);
   const currentProjectId = useStore(activeProjectId);
@@ -4593,6 +4595,17 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                     detail="Make your subscription last: shorter agent instructions, frugal working habits and no follow-up suggestions. Applies to agents started from now on. Turning off MCP servers you don't use saves more."
                   >
                     <Toggle label="Toggle token saver" checked={currentTokenSaver} onChange={tokenSaver.set} />
+                  </SettingRow>
+                  <SettingRow
+                    title="Long conversation warning"
+                    detail="Warn on an agent pane when its conversation reaches this size, and offer a new chat."
+                  >
+                    <Dropdown
+                      options={LONG_CHAT_LIMITS.map((limit) => ({ value: String(limit), label: limit ? `${limit / 1000}k tokens` : 'Off' }))}
+                      value={String(currentLongChatLimit)}
+                      onChange={(value) => longChatLimit.set(Number(value))}
+                      ariaLabel="Long conversation warning size"
+                    />
                   </SettingRow>
                   <SettingRow
                     title="Agent status hooks"

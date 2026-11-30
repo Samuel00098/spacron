@@ -69,6 +69,7 @@ import { sendStandaloneStructuredMessage } from '$lib/services/structured-chat/s
 import { enqueue } from '$lib/services/terminal-chat-queue';
 import { sendOrchestratorFollowUpWhenReady } from '$lib/services/orchestrator/terminal-lease';
 import ContextHandoffButton from './ContextHandoffButton';
+import LongChatWarning from './LongChatWarning';
 import { SubagentBackButton } from './StructuredChatExtras';
 import { canShowTerminalChat, isTerminalChatView, setTerminalChatView, useTerminalChatView } from '$lib/services/terminal-chat';
 import { appendRunOutput, finalizeRunEntry, activeRunIds } from '$lib/stores/runHistory';
@@ -2118,6 +2119,15 @@ function TerminalPane({
         />
       )}
       <div className="pane-body">
+        {effectiveAgentPreset && (
+          <LongChatWarning
+            sessionId={sessionId}
+            agentName={agentName ?? effectiveAgentPreset}
+            preset={effectiveAgentPreset}
+            structuredAgent={structuredChat}
+            chatActive={chatActive}
+          />
+        )}
         <div className="xterm-container" ref={containerRef}>
           <div className="xterm-fit-host" ref={fitHostRef}></div>
         </div>
