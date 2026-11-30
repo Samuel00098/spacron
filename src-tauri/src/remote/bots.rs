@@ -291,7 +291,8 @@ fn wants_visuals(bot: &BoxBot) -> bool {
 const VISUALS_PROMPT: &str = "\n\nYour answer is shown in a chat that can display interactive visuals (charts, tables, \
 dashboards, small tools) inline. Most answers should be plain text: do not make one for a greeting, a short answer, a yes or no, or a simple list. Only when a visual would explain the result clearly better than text, write ONE complete, self-contained \
 HTML file in the visuals folder of your home folder, under 512 KB, with a new file name each time (letters, digits, \
-. _ - only, ending in .html, for example latency-by-region-7c1e.html), then put this on its own line in your answer, \
+. _ - only, ending in .html, for example latency-by-region-7c1e.html). It then appears above your answer by itself. If you \
+have the html_preview tool, check the page with it before saving. Only to place it somewhere else in your answer, add on its own line, \
 outside any code block: ::spacron-visual{file=\"latency-by-region-7c1e.html\" title=\"Latency by region\"} (file is the bare \
 name, never a path; at most 8 per answer). Put your data, styles and scripts inline; libraries may load only from \
 cdn.jsdelivr.net, unpkg.com, cdnjs.cloudflare.com or esm.sh, and the page cannot make network requests. Make it \
@@ -992,6 +993,13 @@ pub(crate) fn log(args: Value, root: &Path) -> Result<Value, String> {
     if let Some(reply) = agent_reply(&String::from_utf8_lossy(&bytes)) {
         output["reply"] = json!(reply);
     }
+    // Pages the bot saved during this run, so the chat can show them by itself.
+    if let Some(finished) = run.finished_at {
+        let made = visuals_made(&home(root, &run.bot_id).join("visuals"), run.started_at, finished);
+        if !made.is_empty() {
+            output["visuals"] = json!(made);
+        }
+    }
     Ok(output)
 }
 
@@ -1050,6 +1058,24 @@ fn checked_attachments(root: &Path, bot_id: &str, args: &Value) -> Result<Vec<St
         }
         Ok(rel)
     }).collect()
+}
+
+/// Visual pages written between a run's start and end (epoch ms), oldest first.
+fn visuals_made(folder: &Path, started: u64, finished: u64) -> Vec<String> {
+    let mut made: Vec<(u64, String)> = std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let meta = entry.metadata().ok()?;
+            let at = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64;
+            // A second of slack: file times and the run clock are not read together.
+            (meta.is_file() && visual_name_ok(&name) && at + 1000 >= started && at <= finished + 1000).then_some((at, name))
+        })
+        .collect();
+    made.sort();
+    made.into_iter().take(8).map(|(_, name)| name).collect()
 }
 
 /// One bare `.html` name, as the chat's visuals folder allows (letters, digits,
@@ -2001,6 +2027,18 @@ echo 'not json' > new-bots/broken.json; echo '[1,2]' > new-bots/array.json; echo
         assert!(bot_prompt(&b).contains("::spacron-visual{file="));
         b.chat_visuals = false;
         assert!(!bot_prompt(&b).contains("::spacron-visual"));
+    }
+
+    #[test]
+    fn only_pages_saved_during_the_run_are_offered() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["chart.html", "notes.txt", ".hidden.html"] {
+            std::fs::write(dir.path().join(name), "x").unwrap();
+        }
+        let now = now_ms();
+        assert_eq!(visuals_made(dir.path(), now - 5000, now + 5000), vec!["chart.html".to_string()]);
+        assert!(visuals_made(dir.path(), now + 60_000, now + 90_000).is_empty());
+        assert!(visuals_made(&dir.path().join("none"), 0, now).is_empty());
     }
 
     #[test]

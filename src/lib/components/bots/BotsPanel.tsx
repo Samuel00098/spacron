@@ -1,3 +1,4 @@
+import { withSavedVisuals } from '$lib/services/bots/botVisuals';
 import { chatFollowUpSuggestions } from '$lib/stores/settings';
 import { followUpSuggestion, stripFollowUp } from '$lib/services/follow-up-suggestions';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -688,7 +689,7 @@ function BotView({ bot, runs, homeRoot }: { bot: Bot; runs: BotRun[]; homeRoot: 
  * appearance settings. No avatars beside the messages.
  */
 function botChatReply(log: Awaited<ReturnType<typeof fetchBotLog>>): string {
-  if (log.reply !== undefined) return log.reply;
+  if (log.reply !== undefined) return withSavedVisuals(log.reply, log.visuals);
   return log.text.includes('\x1b')
     ? stripTerminalOutput(log.text.replace(/\r\n/g, '\n'))
     : log.text;

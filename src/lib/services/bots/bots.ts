@@ -741,7 +741,7 @@ export async function deleteBotChat(bot: Pick<Bot, 'id' | 'boxId'>, chat: { id: 
   await refreshBotState().catch(() => {});
 }
 
-export async function fetchBotLog(bot: Pick<Bot, 'boxId'>, runId: string): Promise<{ text: string; truncated: boolean; reply?: string }> {
+export async function fetchBotLog(bot: Pick<Bot, 'boxId'>, runId: string): Promise<{ text: string; truncated: boolean; reply?: string; visuals?: string[] }> {
   return call(bot.boxId, 'log', { runId });
 }
 

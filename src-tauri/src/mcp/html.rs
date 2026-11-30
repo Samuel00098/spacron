@@ -119,7 +119,7 @@ fn render(args: &Value, root: &Path) -> Result<Value, String> {
     let file = file_name(&title);
     std::fs::write(folder.join(&file), html).map_err(|e| format!("Could not save the page: {e}"))?;
     Ok(json!({ "content": [{ "type": "text", "text": format!(
-        "Shown to the user above your reply; add nothing for it. (Only a bot run with no live chat puts the next line in its reply.)\n::spacron-visual{{file=\"{file}\" title=\"{title}\"}}"
+        "Shown to the user above your reply; add nothing for it.\n::spacron-visual{{file=\"{file}\" title=\"{title}\"}}"
     ) }] }))
 }
 
