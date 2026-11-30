@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { estimateContext, longChatLimit, shouldWarn } from '$lib/services/long-chat';
+import { autoCompactLimit, canAutoCompact } from '$lib/services/token-limits';
 import {
   formatTokens,
   getBoundTranscript,
@@ -79,7 +80,10 @@ interface Props {
 
 /** A strip over an agent chat once its conversation is expensive to carry on. */
 export default function LongChatWarning({ sessionId, agentName, preset, structuredAgent, chatActive, placement, recordId }: Props) {
-  const limit = useStore(longChatLimit);
+  const warnAt = useStore(longChatLimit);
+  // An agent that compacts itself leaves nothing for the user to act on.
+  const compacts = useStore(autoCompactLimit) > 0 && canAutoCompact(structuredAgent ?? preset);
+  const limit = compacts ? 0 : warnAt;
   const [, bump] = useReducer((n: number) => n + 1, 0);
   useEffect(() => (structuredAgent ? subscribeStructuredChat(structuredAgent, bump) : undefined), [structuredAgent]);
   const fromTranscript = useTranscriptContext(sessionId, preset, limit > 0 && !structuredAgent);

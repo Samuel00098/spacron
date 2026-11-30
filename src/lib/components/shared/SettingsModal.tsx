@@ -10,6 +10,7 @@ import { explainError, type ExplainedError } from '$lib/utils/explainError';
 import { jevAgentUsage, type JevAgentUsage } from '$lib/stores/jevAgentTool';
 import { tokenSaver } from '$lib/stores/tokenSaver';
 import LongChatLimitControl from './LongChatLimitControl';
+import { AUTO_COMPACT_LIMITS, AUTO_COMPACT_MAX_K, AUTO_COMPACT_MIN_K, autoCompactLimit } from '$lib/services/token-limits';
 import {
   READ_ALOUD_ENGINES, READ_ALOUD_MODELS, OPENAI_READ_ALOUD_VOICES, XAI_READ_ALOUD_VOICES,
   ELEVENLABS_DEFAULT_VOICE, readAloudSettings, readAloudModelFor, readAloudVoiceFor,
@@ -4596,8 +4597,22 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                     <Toggle label="Toggle token saver" checked={currentTokenSaver} onChange={tokenSaver.set} />
                   </SettingRow>
                   <SettingRow
+                    title="Auto-compact"
+                    detail="Claude Code and Codex summarise their own conversation as it nears this size, so later replies send less. Applies to agents started from now on."
+                  >
+                    <LongChatLimitControl
+                      store={autoCompactLimit}
+                      presets={AUTO_COMPACT_LIMITS}
+                      minK={AUTO_COMPACT_MIN_K}
+                      maxK={AUTO_COMPACT_MAX_K}
+                      offLabel="Agent default"
+                      startAt={150_000}
+                      name="Auto-compact size"
+                    />
+                  </SettingRow>
+                  <SettingRow
                     title="Long conversation warning"
-                    detail="Warn on an agent pane when its conversation reaches this size, and offer a new chat."
+                    detail="Warn on an agent pane when its conversation reaches this size, and offer a new chat. With Auto-compact set, Claude Code and Codex are not warned."
                   >
                     <LongChatLimitControl />
                   </SettingRow>

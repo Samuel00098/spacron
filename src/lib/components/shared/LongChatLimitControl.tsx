@@ -5,19 +5,39 @@ import { clampLimit, LONG_CHAT_LIMITS, longChatLimit, MAX_LIMIT_K, MIN_LIMIT_K }
 
 const CUSTOM = 'custom';
 
-/** The warning size: a preset, or the user's own number in thousands of tokens. */
-export default function LongChatLimitControl() {
-  const limit = useStore(longChatLimit);
+interface Props {
+  store?: typeof longChatLimit;
+  presets?: readonly number[];
+  minK?: number;
+  maxK?: number;
+  /** What 0 is called. */
+  offLabel?: string;
+  /** Where Custom starts when there is no number yet. */
+  startAt?: number;
+  name?: string;
+}
+
+/** A token size: a preset, or the user's own number in thousands of tokens. */
+export default function LongChatLimitControl({
+  store = longChatLimit,
+  presets = LONG_CHAT_LIMITS,
+  minK = MIN_LIMIT_K,
+  maxK = MAX_LIMIT_K,
+  offLabel = 'Off',
+  startAt = 120_000,
+  name = 'Long conversation warning size',
+}: Props) {
+  const limit = useStore(store);
   const [chosen, setChosen] = useState(false);
   // What is being typed; null shows the saved value.
   const [draft, setDraft] = useState<string | null>(null);
-  const custom = chosen || !(LONG_CHAT_LIMITS as readonly number[]).includes(limit);
+  const custom = chosen || !presets.includes(limit);
 
   // Saved on leaving the field, so "1" on the way to "130" is not clamped.
   const commit = () => {
     if (draft == null) return;
     const next = clampLimit(Number(draft));
-    if (draft.trim() && next != null) longChatLimit.set(next);
+    if (draft.trim() && next != null) store.set(Math.min(maxK * 1000, Math.max(minK * 1000, next)));
     setDraft(null);
   };
 
@@ -27,9 +47,9 @@ export default function LongChatLimitControl() {
         <>
           <input
             type="number"
-            aria-label="Custom warning size in thousands of tokens"
-            min={MIN_LIMIT_K}
-            max={MAX_LIMIT_K}
+            aria-label={`${name}: custom, in thousands of tokens`}
+            min={minK}
+            max={maxK}
             step={10}
             value={draft ?? String(limit ? limit / 1000 : '')}
             onChange={(event) => setDraft(event.target.value)}
@@ -43,18 +63,18 @@ export default function LongChatLimitControl() {
       )}
       <Dropdown
         options={[
-          ...LONG_CHAT_LIMITS.map((value) => ({ value: String(value), label: value ? `${value / 1000}k tokens` : 'Off' })),
+          ...presets.map((value) => ({ value: String(value), label: value ? `${value / 1000}k tokens` : offLabel })),
           { value: CUSTOM, label: 'Custom…' },
         ]}
         value={custom ? CUSTOM : String(limit)}
         onChange={(value) => {
           setDraft(null);
           setChosen(value === CUSTOM);
-          if (value !== CUSTOM) longChatLimit.set(Number(value));
-          // Starting from Off there is no number to edit yet.
-          else if (!limit) longChatLimit.set(120_000);
+          if (value !== CUSTOM) store.set(Number(value));
+          // Starting from 0 there is no number to edit yet.
+          else if (!limit) store.set(startAt);
         }}
-        ariaLabel="Long conversation warning size"
+        ariaLabel={name}
       />
     </div>
   );
