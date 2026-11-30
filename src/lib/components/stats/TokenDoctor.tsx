@@ -31,12 +31,19 @@ export default function TokenDoctor() {
         <div>
           <h4 style={{ margin: 0 }}>Token doctor</h4>
           <p className="stats-panel-sub">
-            Finds what made your Claude Code and Codex sessions expensive. Token saver is {saver ? 'on' : 'off'}.
+            Finds what made your Claude Code and Codex sessions expensive.
           </p>
         </div>
         <div className="stats-actions">
-          <button type="button" className="stats-action-btn" onClick={() => tokenSaver.set(!saver)}>
-            Turn Token saver {saver ? 'off' : 'on'}
+          <span className="stats-panel-sub">Token saver</span>
+          <button
+            type="button"
+            className={`settings-toggle${saver ? ' active' : ''}`}
+            onClick={() => tokenSaver.set(!saver)}
+            aria-label="Toggle token saver"
+            aria-pressed={saver}
+          >
+            <span />
           </button>
           <button type="button" className="stats-action-btn" onClick={run} disabled={busy}>
             {busy ? 'Checking…' : report ? 'Check again' : 'Check my sessions'}
