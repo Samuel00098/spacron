@@ -4,11 +4,24 @@ All notable changes to Spacron will be documented here.
 
 ## [Unreleased]
 
+## [v5.1.27] - 2026-11-30
+
+A release about keeping token usage and busy workspaces under control: trim what agents spend with Token saver and Token doctor, get a heads-up before long chats bloat, hide bots and standalone chats you do not need in the sidebar, and pick Antigravity's reasoning levels or queue follow-ups mid-turn.
+
 ### Added
 
 - **Token saver** — Settings > Agents has a switch that shortens the instructions Spacron gives agents, asks them to read and reply sparingly, and stops asking for follow-up suggestions. Off by default. It also sets Claude Code's and Codex's own limits on tool output and conversation length.
-- **Long conversation warning** — an agent pane says when its conversation has grown large (120k tokens by default) and offers a new chat with a summary, or to keep going. Pick a preset size or type your own. A structured chat whose agent reports no size is estimated from the conversation.
-- **Token doctor** — Settings > Stats shows what made recent Claude Code and Codex sessions expensive, and what to do about it.
+- **Token doctor** — Settings > Stats shows what made recent Claude Code and Codex sessions expensive, and what to do about it, with a matching Token saver switch right in the panel.
+- **Long conversation warning** — an agent pane says when its conversation has grown large (120k tokens by default) and offers a new chat with a summary, or to keep going. Pick a preset size or type your own. A structured chat whose agent reports no size is estimated from the conversation, and Pi and ACP agents report their window sizes directly.
+- **Hide bots and standalone chats in the sidebar** — hide individual bots or standalone chats from the Bots and Chats sidebar sections without deleting them, and restore one or all of them from each section's hidden menu.
+
+### Changed
+
+- **Antigravity reasoning levels in Chat** — Antigravity models expose their declared reasoning effort levels (`thought_level`) cleanly in the model picker instead of repeating suffixed variants, update live via ACP, and clear effort when switching to a fixed-effort model.
+
+### Fixed
+
+- **Queue follow-up messages mid-turn** — when "Queue follow-ups" is on, the Send button stays active as "Queue follow-up" while a turn is running (including in Antigravity chats, whose send now resolves as soon as the turn starts).
 
 ## [v5.1.26] - 2026-11-30
 
