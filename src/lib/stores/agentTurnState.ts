@@ -82,6 +82,46 @@ export function noteAgentLaunched(sessionId: number): void {
   );
 }
 
+/** What a structured chat's provider says about itself. */
+export interface StructuredTurnSnapshot {
+  status: string;
+  approvals: readonly unknown[];
+  stoppedTurn?: { reason: string } | null;
+  items: readonly { kind: string; text: string }[];
+}
+
+/**
+ * A structured chat has no terminal for a prompt or a turn watcher to be seen
+ * in, so its provider's own state is the record. `previous` is null the first
+ * time a pane is read, which clears whatever its terminal left behind (a CLI
+ * switched into chat would otherwise stay "working" for good).
+ */
+export function syncStructuredTurn(
+  sessionId: number,
+  state: StructuredTurnSnapshot,
+  previous: StructuredTurnSnapshot | null,
+): void {
+  const task = taskLine([...state.items].reverse().find((item) => item.kind === 'user')?.text);
+  const ran = previous !== null && (previous.status === 'working' || previous.approvals.length > 0);
+  const phase: AgentTurnPhase | null =
+    state.approvals.length ? 'blocked'
+      : state.status === 'working' ? 'working'
+        : state.status === 'failed' ? 'failed'
+          : ran && state.stoppedTurn?.reason !== 'interrupted'
+            ? (state.stoppedTurn?.reason === 'error' ? 'failed' : 'finished')
+            : ran || previous === null ? 'idle'
+              : null;
+  if (!phase) return;
+  agentTurnStates.update((all) => {
+    const prev = all[sessionId];
+    if (prev?.phase === phase && prev.task === task) return all;
+    return {
+      ...all,
+      [sessionId]: { phase, since: prev?.phase === phase ? prev.since : Date.now(), task },
+    };
+  });
+}
+
 /** Whether each session's most recent watcher end closed a working turn. */
 const lastEndCounted = new Map<number, boolean>();
 

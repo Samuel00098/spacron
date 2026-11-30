@@ -30,6 +30,7 @@ import {
   sessions,
   updateSessionTitle,
 } from '$lib/stores/terminal';
+import { noteAgentLaunched, syncStructuredTurn } from '$lib/stores/agentTurnState';
 import {
   markStructuredChatPane,
   isNewStructuredChatPane,
@@ -314,7 +315,7 @@ export function isVirtualStructuredPane(paneId: number): boolean {
 }
 
 function commandForAgent(agent: StructuredChatAgent): string {
-  return agent === 'antigravity' ? 'agy' : agent === 'cursor' ? 'cursor-agent' : agent;
+  return agent === 'antigravity' ? 'agy' : agent === 'cursor' ? 'cursor-agent' : agent.replace(/^acp:/, '');
 }
 
 function lifecycleOf(state: StructuredChatState | null): StructuredLifecycle {
@@ -339,6 +340,8 @@ function recordState(paneId: number): void {
     return false;
   });
   const added = journal.record(drafts);
+  // The Agent Fleet and everything else that asks "is it working?" reads this.
+  syncStructuredTurn(paneId, state, attachment.last);
   attachment.last = state;
   if (state.status === 'ready' && state.models.length) rememberModelCatalog(attachment.agent, state.models);
   const nativeId = provider?.conversationId?.(paneId) ?? state.threadId ?? record.nativeSessionId;
@@ -501,7 +504,11 @@ function detach(paneId: number): void {
   const record = get(structuredSessions)[attachment.recordId];
   if (!record) return;
   const backToTerminal = get(sessions).some((session) => session.id === paneId && session.isRunning);
-  if (backToTerminal) formerRecords.set(paneId, record.id);
+  if (backToTerminal) {
+    formerRecords.set(paneId, record.id);
+    // The CLI relaunches unprompted; the chat's last phase is not its own.
+    noteAgentLaunched(paneId);
+  }
   patchRecord(record.id, backToTerminal ? { view: 'terminal', lifecycle: 'detached' } : { lifecycle: 'closed' });
 }
 
