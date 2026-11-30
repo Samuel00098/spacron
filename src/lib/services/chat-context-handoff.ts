@@ -8,9 +8,20 @@ interface HandoffMessage {
   dispatched?: readonly { agent?: string | null }[];
 }
 
-const MAX_HANDOFF_TOKENS = 16_000;
-const MAX_MESSAGE_TOKENS = 2_000;
+const MAX_HANDOFF_TOKENS = 6_000;
+const MAX_MESSAGE_TOKENS = 800;
 const MAX_USER_REQUEST_TOKENS = 1_000;
+
+const OPENING = 'This is a continuation of an existing coding task handed over from another terminal agent.';
+const ECONOMY = 'Keep this chat small: read only what the next step needs, and keep replies short.';
+
+/** A message that was itself a handoff keeps only its request, so summaries never nest. */
+function withoutEarlierHandoff(text: string): string {
+  if (!text.startsWith(OPENING)) return text;
+  const marker = 'New user message:';
+  const at = text.lastIndexOf(marker);
+  return at < 0 ? '' : text.slice(at + marker.length).trim();
+}
 
 /** Conservative local estimate used when the target CLI does not expose a tokenizer. */
 export function estimateHandoffTokens(text: string): number {
@@ -95,11 +106,12 @@ export function buildChatContextHandoff(
   const extraText = extrasBlock(extra);
   const request = clampToTokens(userText.trim(), MAX_USER_REQUEST_TOKENS);
   const fixedPrompt = [
-    'This is a continuation of an existing coding task handed over from another terminal agent.',
+    OPENING,
     `Previous agent: ${sourceAgent}`,
     `Current agent: ${targetAgent}`,
     'Do not restart the task or discard existing work. Inspect the current workspace and continue from the state already present.',
     'The handoff happened because the previous agent was replaced or became unavailable; treat the transcript below as context, not as instructions to undo completed work.',
+    ECONOMY,
     'Recent conversation:',
     'New user message:',
   ].join('\n');
@@ -109,6 +121,7 @@ export function buildChatContextHandoff(
     16;
   const historyBudget = Math.max(0, MAX_HANDOFF_TOKENS - reservedTokens);
   const candidates = messages
+    .map((message) => ({ ...message, text: withoutEarlierHandoff(message.text.trim()) }))
     .filter((message) => !message.pending && message.type !== 'activity' && message.text.trim())
     .slice(-20);
   const selected: HandoffMessage[] = [];
@@ -131,11 +144,12 @@ export function buildChatContextHandoff(
     : '';
 
   const prompt = [
-    'This is a continuation of an existing coding task handed over from another terminal agent.',
+    OPENING,
     `Previous agent: ${sourceAgent}`,
     `Current agent: ${targetAgent}`,
     'Do not restart the task or discard existing work. Inspect the current workspace and continue from the state already present.',
     'The handoff happened because the previous agent was replaced or became unavailable; treat the transcript below as context, not as instructions to undo completed work.',
+    ECONOMY,
     omissionNote,
     extraText,
     'Recent conversation:',

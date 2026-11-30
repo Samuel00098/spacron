@@ -9,6 +9,10 @@ All notable changes to Spacron will be documented here.
 - **Use Codex reset credits from the usage panel** — redeem a banked rate-limit reset without opening the Codex app, with a second click to confirm.
 - **Long conversation warning in side and standalone chats** — both now show the warning, and its "New chat with summary" opens another chat of the same kind.
 
+### Changed
+
+- **Shorter carried-over context** — a "New chat with summary" or agent handoff now sends at most about 6k tokens (was 16k), without raw tool output or earlier summaries. Side chats, forks and rewinds carry about half as much earlier conversation as before.
+
 ### Fixed
 
 - **Claude chat size** — no longer jumps far too high for a moment when a reply with several tool calls finishes, and now updates while the reply is still running.

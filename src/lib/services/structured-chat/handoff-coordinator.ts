@@ -222,15 +222,14 @@ async function readSource(request: HandoffRequest): Promise<SourceSnapshot> {
 }
 
 function toHandoffMessages(items: TerminalChatItem[]) {
+  // Tool calls are summed up in the session details; their output is the bulk
+  // of a transcript and the new agent can read the workspace itself.
   return items
-    .filter((item) => item.kind !== 'reasoning')
+    .filter((item) => item.kind !== 'reasoning' && item.kind !== 'tool')
     .map((item) => {
       const role = item.kind === 'user' || item.kind === 'command' ? 'user' : 'assistant';
-      const text = item.kind === 'tool'
-        ? `${item.toolName ? `${item.toolName}: ` : ''}${item.text}${item.toolOutput ? `\nTool output:\n${item.toolOutput.slice(0, 1500)}` : ''}`
-        : item.text;
       const images = item.images?.length ? `\n[${item.images.length} image attachment${item.images.length === 1 ? '' : 's'}]` : '';
-      return { id: item.id, role, text: `${text}${images}` };
+      return { id: item.id, role, text: `${item.text}${images}` };
     });
 }
 

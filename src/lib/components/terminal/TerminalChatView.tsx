@@ -1209,8 +1209,9 @@ export default function TerminalChatView({
       .filter((item) => item.kind !== 'reasoning')
       .map((item) => {
         const role = item.kind === 'user' || item.kind === 'command' ? 'user' : 'assistant';
+        // Tool output is left out: the new agent can read the workspace itself.
         const text = item.kind === 'tool'
-          ? `${item.toolName ? `${item.toolName}: ` : ''}${item.text}${item.toolOutput ? `\nTool output:\n${item.toolOutput}` : ''}`
+          ? `${item.toolName ? `${item.toolName}: ` : ''}${item.text}`
           : item.text;
         const images = item.images?.length ? `\n[${item.images.length} image attachment${item.images.length === 1 ? '' : 's'}]` : '';
         return { id: item.id, role, text: `${text}${images}` };

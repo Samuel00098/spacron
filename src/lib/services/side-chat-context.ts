@@ -13,8 +13,8 @@ const OPEN = '<spacron-side-chat-context>';
 const CLOSE = '</spacron-side-chat-context>';
 const BLOCK = new RegExp(`^${OPEN}[\\s\\S]*?${CLOSE}\\s*`);
 const MAX_MESSAGES = 20;
-const MAX_MESSAGE_CHARS = 8_000;
-const MAX_TOTAL_CHARS = 48_000;
+const MAX_MESSAGE_CHARS = 4_000;
+const MAX_TOTAL_CHARS = 24_000;
 
 interface ContextEntry {
   role?: string;

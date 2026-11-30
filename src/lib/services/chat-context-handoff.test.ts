@@ -35,7 +35,7 @@ describe('chat context handoff', () => {
       'request '.repeat(2_000),
     );
 
-    expect(estimateHandoffTokens(handoff.prompt)).toBeLessThanOrEqual(16_000);
+    expect(estimateHandoffTokens(handoff.prompt)).toBeLessThanOrEqual(6_000);
     expect(handoff.omittedMessages).toBeGreaterThan(0);
   });
 
@@ -51,6 +51,13 @@ describe('chat context handoff', () => {
     expect(result.prompt).toContain('Working directory: /repo');
     expect(result.prompt).toContain('- src/a.ts');
     expect(result.prompt).toContain('Latest user request: fix it');
-    expect(estimateHandoffTokens(result.prompt)).toBeLessThanOrEqual(16_000);
+    expect(estimateHandoffTokens(result.prompt)).toBeLessThanOrEqual(6_000);
+  });
+
+  it('does not nest an earlier handoff inside the next one', () => {
+    const first = buildChatContextHandoff([{ id: 'a', role: 'assistant', text: 'OLD REPLY' }], 'Claude', 'Claude', 'Fix the login');
+    const second = buildChatContextHandoff([{ id: 'u', role: 'user', text: first.prompt }], 'Claude', 'Claude', 'go');
+    expect(second.prompt).toContain('Fix the login');
+    expect(second.prompt).not.toContain('OLD REPLY');
   });
 });
