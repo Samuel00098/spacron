@@ -1,3 +1,4 @@
+import { detectedCliPermissions } from '$lib/stores/acpRegistry';
 import { useEffect, useMemo, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
@@ -31,6 +32,7 @@ import {
   setAgentPermissionMode,
   hasCustomizedYoloAgents,
   isYoloCapable,
+  detectedAgentFullAccessFlag,
   yoloArgsFor,
   yoloEnvFor,
 } from '$lib/services/agent-permissions';
@@ -268,7 +270,9 @@ function AgentRowView({
   onToggleExpand: () => void;
   onSignIn: (command: string, name: string) => void;
 }) {
-  const yoloCapable = isYoloCapable(row.command);
+  const detectedModes = useStore(detectedCliPermissions)[row.command.trim().toLowerCase()];
+  const inheritsGlobalMode = isYoloCapable(row.command);
+  const yoloCapable = inheritsGlobalMode || Boolean(detectedAgentFullAccessFlag(row.command));
   const effectiveArgs = resolveAgentLaunchArgs(row.command, mode, overrides);
   const effectiveCmd = resolveAgentLaunchCommand(row.command, overrides);
   // Which side of the per-row toggle is active. Only shown for CLIs that have a
@@ -293,7 +297,7 @@ function AgentRowView({
   // the "some agents customized" note stays honest, and a later flip of the
   // global toggle still moves this row).
   const setRowMode = (target: 'yolo' | 'manual') => {
-    if (target === mode) {
+    if (inheritsGlobalMode && target === mode) {
       agentDefaultArgs.update((map) => {
         if (!(row.command in map)) return map;
         const next = { ...map };
@@ -446,6 +450,11 @@ function AgentRowView({
         </div>
 
         <div className="agents-row-actions">
+          {!row.hidden && !yoloCapable && detectedModes?.approvalModes && (
+            <span className="agents-row-cmd" title="This CLI advertises its own approval mode setting">
+              Approval modes
+            </span>
+          )}
           {!row.hidden && yoloCapable && (
             <div
               className="agents-row-mode"
@@ -461,7 +470,7 @@ function AgentRowView({
                   className={`agents-row-mode-segment${rowMode === option ? ' active' : ''}`}
                   onClick={() => setRowMode(option)}
                   title={
-                    option === mode
+                    inheritsGlobalMode && option === mode
                       ? `Let ${row.name} follow the global mode (${option})`
                       : `Pin ${row.name} to ${option} (overrides the global mode)`
                   }
@@ -546,7 +555,8 @@ function LaunchEditor({
       .join('\n')
   );
 
-  const yoloFlag = yoloArgsFor(row.command);
+  const yoloFlag = yoloArgsFor(row.command)
+    || (!isYoloCapable(row.command) ? detectedAgentFullAccessFlag(row.command) : null);
   const yoloEnv = yoloEnvFor(row.command);
   const effectiveEnv = resolveAgentLaunchEnv(row.command, mode, overrides);
 
@@ -678,7 +688,7 @@ function LaunchEditor({
             type="text"
             value={args}
             onChange={(e) => setArgs(e.target.value)}
-            placeholder={mode === 'yolo' && yoloFlag ? yoloFlag : 'Follow global mode'}
+            placeholder={mode === 'yolo' && isYoloCapable(row.command) && yoloFlag ? yoloFlag : 'Default launch arguments'}
             spellCheck={false}
           />
         </label>

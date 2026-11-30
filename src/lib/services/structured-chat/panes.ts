@@ -1,3 +1,6 @@
+import { builtinAcpLauncher } from '$lib/services/acp-launchers';
+import { getCustomAgents } from '$lib/stores/customAgents';
+import { getAcpCommandOverride, getDiscoveredAcpCommand, isAcpEnabled, isAcpExplicit } from '$lib/stores/acpRegistry';
 /**
  * Which panes are structured chats (Orca's "Codex Chat" tabs): a pane created
  * the ordinary way, so rooms, splits and closing all work unchanged, whose
@@ -12,7 +15,7 @@ import { onSessionExit } from '$lib/stores/terminal';
 import { closeStructuredChat } from './registry';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
 
-export type StructuredChatAgent = 'codex' | 'claude' | 'opencode' | 'grok' | 'cursor' | 'antigravity' | 'copilot' | 'kimi' | 'hermes' | 'omp' | 'pi';
+export type StructuredChatAgent = 'codex' | 'claude' | 'opencode' | 'grok' | 'cursor' | 'antigravity' | 'copilot' | 'kimi' | 'hermes' | 'omp' | 'pi' | `acp:${string}`;
 
 export const structuredChatPanes = writable<Record<number, StructuredChatAgent>>({});
 /** The CLI preset a pane continues in when it goes back to its terminal. */
@@ -115,6 +118,10 @@ export function structuredChatAgentFor(command: string): StructuredChatAgent | n
   if (name === 'codex' || name === 'claude' || name === 'pi' || name === 'grok' || name === 'agy' || name === 'opencode' || name === 'cursor-agent' || name === 'copilot' || name === 'kimi' || name === 'hermes' || name === 'omp') {
     return name === 'agy' ? 'antigravity' : name === 'cursor-agent' ? 'cursor' : name;
   }
+  const entry = command.trim();
+  if (entry && isAcpEnabled(entry) && (builtinAcpLauncher(entry) || getAcpCommandOverride(entry) || getDiscoveredAcpCommand(entry) || isAcpExplicit(entry) || getCustomAgents().some(
+    (candidate) => candidate.supportsAcp && candidate.command.trim().toLowerCase() === entry.toLowerCase(),
+  ))) return `acp:${entry}`;
   return null;
 }
 
@@ -123,7 +130,7 @@ export function commandForStructuredAgent(agent: StructuredChatAgent): string {
   switch (agent) {
     case 'antigravity': return 'agy';
     case 'cursor': return 'cursor-agent';
-    default: return agent;
+    default: return agent.startsWith('acp:') ? agent.slice(4) : agent;
   }
 }
 

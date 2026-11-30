@@ -50,13 +50,15 @@ describe('agent-catalog', () => {
     h.liveModels = {};
   });
 
-  it('lists all 11 structured agents and sorts installed agents first with favourites pinned', () => {
+  it('includes local ACP agents and sorts installed agents first with favourites pinned', () => {
     const entries = getStructuredAgentEntries({
       installedCommands: new Set(['codex', 'opencode']),
       detected: true,
       favourites: ['opencode'],
     });
-    expect(entries).toHaveLength(STRUCTURED_AGENT_DEFS.length);
+    expect(entries.map((entry) => entry.agent)).toEqual(expect.arrayContaining([
+      ...STRUCTURED_AGENT_DEFS.map((entry) => entry.agent), 'acp:kilo', 'acp:dsh', 'acp:gemini',
+    ]));
     expect(entries[0]).toMatchObject({ agent: 'opencode', installed: true });
     expect(entries[1]).toMatchObject({ agent: 'codex', installed: true });
     const claudeEntry = entries.find((e) => e.agent === 'claude')!;

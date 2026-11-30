@@ -61,7 +61,7 @@ import type { ChatAccessMode } from '$lib/types/chat';
 import { effectiveAgentMode } from '$lib/services/agent-permissions';
 import { getAgentRoster } from '$lib/stores/runs';
 import { customAgents, removedPresetAgents } from '$lib/stores/customAgents';
-import { acpDisabledCommands, acpExplicitCommands, acpRegistryEnabled } from '$lib/stores/acpRegistry';
+import { acpCommandOverrides, acpDisabledCommands, acpExplicitCommands, acpRegistryEnabled, detectedCliPermissions, discoveredAcpCommands } from '$lib/stores/acpRegistry';
 import { PANEL_POLL_INTERVAL_MS, refreshUsage, usageState } from '$lib/stores/usage';
 import { structuredChatAgentFor } from '$lib/services/structured-chat/panes';
 import { structuredAccessFor } from '$lib/services/structured-chat/defaults';
@@ -354,6 +354,9 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
   useStore(acpExplicitCommands);
   useStore(acpDisabledCommands);
   useStore(acpRegistryEnabled);
+  useStore(acpCommandOverrides);
+  useStore(discoveredAcpCommands);
+  useStore(detectedCliPermissions);
   useEffect(() => {
     void refreshUsage();
     const timer = window.setInterval(() => {

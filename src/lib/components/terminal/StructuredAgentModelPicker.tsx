@@ -38,6 +38,7 @@ export interface StructuredAgentModelPickerProps {
   activeLabel?: string | null;
   activeEffort: string | null;
   liveState: StructuredChatState | null;
+  cwd?: string | null;
   toggles?: (ModelToggleSpec & { on: boolean })[];
   disabled?: boolean;
   applying?: boolean;
@@ -52,6 +53,7 @@ export default function StructuredAgentModelPicker({
   activeLabel = null,
   activeEffort,
   liveState,
+  cwd = null,
   toggles = [],
   disabled = false,
   applying = false,
@@ -86,7 +88,7 @@ export default function StructuredAgentModelPicker({
     };
     document.addEventListener('mousedown', onDown, true);
     document.addEventListener('keydown', onKey, true);
-    const raf = requestAnimationFrame(() => searchRef.current?.focus());
+    const raf = requestAnimationFrame(() => searchRef.current?.focus({ preventScroll: true }));
     return () => {
       cancelAnimationFrame(raf);
       document.removeEventListener('mousedown', onDown, true);
@@ -98,16 +100,17 @@ export default function StructuredAgentModelPicker({
     if (disabled) setOpen(false);
   }, [disabled]);
 
-  // Warm the previewed agent's catalog from disk/CLI when opened.
+  const previewInstalled = catalog.some((entry) => entry.agent === previewAgent && entry.installed);
+
+  // Warm the previewed agent's catalog from disk or its local connection.
   const [loadingAgent, setLoadingAgent] = useState<StructuredChatAgent | null>(null);
   useEffect(() => {
     if (!open) return;
-    const entry = catalog.find((item) => item.agent === previewAgent);
-    if (!entry?.installed) return;
+    if (!previewInstalled) return;
     if (previewAgent === activeAgent && liveState?.models?.length) return;
     let cancelled = false;
     setLoadingAgent(previewAgent);
-    void loadStructuredAgentModels(previewAgent).then((list) => {
+    void loadStructuredAgentModels(previewAgent, false, cwd).then((list) => {
       if (!cancelled && list.length) {
         setProbedModels((prev) => ({ ...prev, [previewAgent]: list }));
       }
@@ -115,8 +118,7 @@ export default function StructuredAgentModelPicker({
       if (!cancelled) setLoadingAgent(null);
     });
     return () => { cancelled = true; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, previewAgent, activeAgent, liveState?.models?.length]);
+  }, [open, previewAgent, previewInstalled, activeAgent, liveState?.models?.length, cwd]);
 
   const activeEntry = catalog.find((item) => item.agent === activeAgent) ?? catalog[0];
   const installedAgents = useMemo(() => catalog.filter((item) => item.installed), [catalog]);
@@ -130,7 +132,7 @@ export default function StructuredAgentModelPicker({
   const previewEntry = catalog.find((item) => item.agent === previewAgent) ?? activeEntry;
   const previewModels = useMemo(() => {
     const resolved = resolveStructuredAgentModels(previewAgent, previewAgent === activeAgent ? liveState : null);
-    const list = resolved.length ? resolved : (probedModels[previewAgent] ?? []);
+    const list = probedModels[previewAgent] ?? resolved;
     return sortModelsByFavourite(list, commandForStructuredAgent(previewAgent));
   }, [previewAgent, activeAgent, liveState, probedModels]);
 
@@ -187,7 +189,7 @@ export default function StructuredAgentModelPicker({
     if (!previewEntry?.installed || refreshingAgent) return;
     setRefreshingAgent(previewAgent);
     try {
-      const fresh = await loadStructuredAgentModels(previewAgent, true);
+      const fresh = await loadStructuredAgentModels(previewAgent, true, cwd);
       if (fresh.length) {
         setProbedModels((prev) => ({ ...prev, [previewAgent]: fresh }));
       }

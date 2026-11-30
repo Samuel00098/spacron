@@ -15,6 +15,8 @@
 
 import { writable, get } from '$lib/stores/storeCompat';
 import { isTauriRuntime } from '$lib/utils/tauri';
+import { discoveredAcpCommands, refreshDiscoveredAcpCommands } from './acpRegistry';
+import { getCustomAgents } from './customAgents';
 
 /**
  * Live cadence for every visible usage surface. The footer is always visible
@@ -125,7 +127,10 @@ export interface UsageState {
  * source of truth rather than being re-derived in each caller.
  */
 export function installedAgentCommands(state: UsageState): Set<string> {
-  return new Set(state.detected.filter((d) => d.installed).map((d) => d.command));
+  return new Set([
+    ...state.detected.filter((d) => d.installed).map((d) => d.command),
+    ...Object.keys(get(discoveredAcpCommands)),
+  ]);
 }
 
 /**
@@ -373,6 +378,12 @@ export async function refreshUsage(force = false): Promise<void> {
         loading: false,
         lastFetchedAt: Date.now(),
       });
+      void import('./runs').then(({ getAgentPresetCatalog }) =>
+        refreshDiscoveredAcpCommands([
+          ...getAgentPresetCatalog().map((agent) => agent.command),
+          ...getCustomAgents().map((agent) => agent.command),
+        ], detected.filter((agent) => agent.installed).map((agent) => agent.command)),
+      );
     } catch (err) {
       // A failed refresh must not wipe the numbers already on screen — Rust
       // already falls back to its last good reading per provider, so the worst

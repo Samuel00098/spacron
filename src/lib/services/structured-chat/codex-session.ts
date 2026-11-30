@@ -72,6 +72,8 @@ export interface StructuredApproval {
 }
 
 export interface StructuredChatState {
+  availableAccessModes?: StructuredAccess[];
+  availableCommands?: { name: string; description: string }[];
   status: 'starting' | 'ready' | 'working' | 'failed' | 'closed';
   error: string | null;
   stoppedTurn?: StructuredStoppedTurn | null;

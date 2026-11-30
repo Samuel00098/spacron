@@ -31,6 +31,8 @@
  * bare in yolo mode.
  */
 
+import { get } from '$lib/stores/storeCompat';
+import { detectedCliPermissions } from '$lib/stores/acpRegistry';
 import { agentExecutable } from './orchestrator/agent-rules-file';
 
 export type AgentPermissionMode = 'yolo' | 'manual';
@@ -78,6 +80,13 @@ export function isYoloCapable(command: string | null | undefined): boolean {
   return YOLO_EXECUTABLES.has(agentExecutable(command));
 }
 
+// Detected flags are available for an explicit per-agent choice. They do not
+// expand the scope of an existing global Full access setting.
+export function detectedAgentFullAccessFlag(command: string): string | null {
+  const reports = get(detectedCliPermissions);
+  return (reports[command.trim().toLowerCase()] ?? reports[agentExecutable(command)])?.fullAccessFlag ?? null;
+}
+
 /** The yolo flag string for a launch command, or '' when none exists. */
 export function yoloArgsFor(command: string | null | undefined): string {
   if (!command) return '';
@@ -114,11 +123,12 @@ export function effectiveAgentMode(
   mode: AgentPermissionMode,
   overrides: AgentLaunchOverrides = {}
 ): AgentEffectiveMode {
-  if (!isYoloCapable(command)) return 'custom';
+  const detectedFlag = isYoloCapable(command) ? null : detectedAgentFullAccessFlag(command);
+  if (!isYoloCapable(command) && !detectedFlag) return 'custom';
 
   const args = resolveAgentLaunchArgs(command, mode, overrides);
   const env = resolveAgentLaunchEnv(command, mode, overrides);
-  const yoloFlag = yoloArgsFor(command);
+  const yoloFlag = yoloArgsFor(command) || detectedFlag;
   const yoloEnv = yoloEnvFor(command);
 
   const flagMatches = yoloFlag ? args === yoloFlag : args === '';
@@ -152,7 +162,7 @@ export function setAgentPermissionMode(
   }
 ): void {
   const executable = agentExecutable(command);
-  const flag = YOLO_AGENT_ARGS[executable];
+  const flag = YOLO_AGENT_ARGS[executable] ?? (YOLO_AGENT_ENV[executable] ? null : detectedAgentFullAccessFlag(command));
   const env = YOLO_AGENT_ENV[executable];
   // Only touch the mechanism this CLI actually uses, so the override maps stay
   // free of meaningless keys (e.g. an env entry for a flag-only CLI). Yolo
@@ -160,7 +170,7 @@ export function setAgentPermissionMode(
   const argsValue = target === 'yolo' ? flag : '';
   stores.agentDefaultArgs.update((map) => {
     const next = { ...map };
-    if (flag) next[command] = argsValue;
+    if (flag) next[command] = argsValue ?? '';
     else delete next[command];
     return next;
   });

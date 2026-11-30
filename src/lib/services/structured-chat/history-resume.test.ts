@@ -20,7 +20,7 @@ vi.mock('$lib/stores/settings', () => ({
   chatFollowUpSuggestions: { subscribe: (fn: (v: boolean) => void) => { fn(false); return () => {}; } },
 }));
 
-import { createAcpProvider } from './acp-session';
+import { createAcpProvider, probeLocalAcpModels } from './acp-session';
 import type { AcpServerRequest } from '$lib/services/acp-transport';
 import { piProvider } from './pi-session';
 
@@ -59,6 +59,48 @@ describe('history resumes the native conversation under its owner', () => {
     expect(transport.create).not.toHaveBeenCalled();
     expect(provider.get(1)).toMatchObject({ status: 'ready', threadId: 'saved-session' });
     await provider.close(1);
+  });
+
+  it('uses the Copilot permission selector and receives commands advertised during startup', async () => {
+    const rpc = session();
+    rpc.request.mockImplementation(async (method) => {
+      if (method === 'session/load') {
+        const notify = rpc.onNotification.mock.calls[0][0];
+        notify({ params: { update: { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'context', description: 'Show context' }] } } });
+      }
+      return { sessionId: 'saved-session', configOptions: [{ id: 'allow_all', category: 'permissions', options: [{ value: 'off' }, { value: 'auto' }, { value: 'on' }] }] };
+    });
+    transport.open.mockResolvedValue(rpc);
+    const provider = createAcpProvider('copilot');
+    await provider.start(10, '/repo', { resumeId: 'saved-session', access: 'auto' });
+    expect(rpc.request).toHaveBeenCalledWith('session/set_config_option', { sessionId: 'saved-session', configId: 'allow_all', value: 'auto' });
+    expect(provider.get(10)?.availableCommands).toEqual([{ name: '/context', description: 'Show context' }]);
+    await provider.close(10);
+  });
+
+  it('opens a registered ACP command through the shared structured adapter', async () => {
+    const rpc = session();
+    transport.open.mockResolvedValue(rpc);
+    const provider = createAcpProvider('acp:example-agent --acp "two words"');
+    await provider.start(11, '/repo', { resumeId: 'saved-session' });
+    expect(transport.open).toHaveBeenCalledWith('example-agent', ['--acp', 'two words'], '/repo', expect.any(Object));
+    expect(provider.get(11)?.status).toBe('ready');
+    await provider.close(11);
+  });
+
+  it('reads the local ACP model catalog without starting a turn', async () => {
+    const rpc = session();
+    transport.open.mockResolvedValueOnce(rpc);
+    transport.create.mockResolvedValueOnce({
+      sessionId: 'model-catalog',
+      configOptions: [{ id: 'model', category: 'model', options: [{ value: 'model-a', name: 'Model A' }] }],
+    });
+    expect(await probeLocalAcpModels('acp:kilo', '/repo')).toEqual([
+      expect.objectContaining({ id: 'model-a', label: 'Model A' }),
+    ]);
+    expect(transport.open).toHaveBeenCalledWith('kilo', ['acp'], '/repo', expect.any(Object));
+    expect(rpc.request).not.toHaveBeenCalled();
+    expect(rpc.close).toHaveBeenCalledOnce();
   });
 
   it('reports a failed ACP resume without creating a replacement session', async () => {

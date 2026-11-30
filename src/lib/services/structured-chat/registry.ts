@@ -40,7 +40,14 @@ const buildProviders = () => new Map<string, StructuredChatProvider>([
 ]);
 
 export function structuredChatProvider(agent: string | null | undefined): StructuredChatProvider | null {
-  return agent ? providers().get(agent) ?? null : null;
+  if (!agent) return null;
+  const map = providers();
+  const existing = map.get(agent);
+  if (existing) return existing;
+  if (!agent.startsWith('acp:')) return null;
+  const provider = createAcpProvider(agent);
+  registerStructuredChatProvider(provider);
+  return provider;
 }
 
 export function providerCapabilities(agent: string | null | undefined): StructuredProviderCapabilities | null {

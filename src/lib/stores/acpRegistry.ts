@@ -1,5 +1,7 @@
+import { builtinAcpLauncher } from '$lib/services/acp-launchers';
 import { get, writable } from '$lib/stores/storeCompat';
 import { loadJson } from '$lib/utils/storage';
+import { getCustomAgents } from './customAgents';
 
 const STORAGE_KEY = 'spacron_acp_registry_settings';
 
@@ -118,4 +120,52 @@ export function setAcpExplicit(command: string, explicit: boolean): void {
   acpExplicitCommands.update((commands) => explicit
     ? (commands.includes(normalized) ? commands : [...commands, normalized])
     : commands.filter((entry) => entry !== normalized));
+}
+
+
+export const discoveredAcpCommands = writable<Record<string, string>>({});
+export const detectedCliPermissions = writable<Record<string, { fullAccessFlag: string | null; approvalModes: boolean }>>({});
+const ACP_RESCAN_INTERVAL_MS = 10 * 60 * 1000;
+let lastAcpScan = 0;
+let lastAcpCandidates = '';
+let acpScan: Promise<void> | null = null;
+
+export function getDiscoveredAcpCommand(command: string): string | null {
+  const normalized = normalizeCommand(command);
+  if (isAcpExplicit(normalized) || getCustomAgents().some((agent) =>
+    agent.supportsAcp && normalizeCommand(agent.command) === normalized)) return null;
+  const suffix = get(discoveredAcpCommands)[normalized];
+  return suffix ? `${command.trim()} ${suffix}` : null;
+}
+
+export async function refreshDiscoveredAcpCommands(candidates: Iterable<string>, installed: string[]): Promise<void> {
+  if (acpScan) return;
+  const commands = [...new Set([...candidates].map(normalizeCommand))]
+    .sort();
+  const signature = JSON.stringify([commands, [...installed].sort()]);
+  if (signature === lastAcpCandidates && Date.now() - lastAcpScan < ACP_RESCAN_INTERVAL_MS) return;
+
+  acpScan = (async () => {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      const found = commands.length
+        ? await invoke<[string, string | null, string | null, boolean][]>('agent_probe_local_acp', { commands })
+        : [];
+      discoveredAcpCommands.set(Object.fromEntries(found.flatMap(([command, suffix]) =>
+        suffix && !builtinAcpLauncher(command) ? [[command, suffix]] : [],
+      )));
+      detectedCliPermissions.set(Object.fromEntries(found.map(([command, , fullAccessFlag, approvalModes]) =>
+        [command, { fullAccessFlag, approvalModes }],
+      )));
+      lastAcpScan = Date.now();
+      lastAcpCandidates = signature;
+    } catch (error) {
+      console.warn('Could not scan local ACP commands:', error);
+    }
+  })();
+  try {
+    await acpScan;
+  } finally {
+    acpScan = null;
+  }
 }

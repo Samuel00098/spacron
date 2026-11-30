@@ -1,3 +1,6 @@
+import { getAgentPresetCatalog } from '$lib/stores/runs';
+import { customAgents, getCustomAgents } from '$lib/stores/customAgents';
+import { acpDisabledCommands, acpExplicitCommands, acpRegistryEnabled, acpCommandOverrides, discoveredAcpCommands, getExplicitAcpCommands } from '$lib/stores/acpRegistry';
 /**
  * Unified Agent -> Model -> Reasoning catalog for structured chats (standalone
  * and in-project). Reads live provider catalogs, persisted structured catalogs,
@@ -18,8 +21,8 @@ import {
 import type { AgentProviderModel } from '$lib/services/agent-provider-catalogue';
 import { reasoningLevelsFor } from '$lib/services/orchestrator/reasoning-levels';
 import type { ChatReasoningEffort } from '$lib/types/chat';
-import { cachedModelCatalog } from './model-catalog';
-import { commandForStructuredAgent, type StructuredChatAgent } from './panes';
+import { cachedModelCatalog, rememberModelCatalog } from './model-catalog';
+import { commandForStructuredAgent, structuredChatAgentFor, type StructuredChatAgent } from './panes';
 import type { StructuredChatState, StructuredModel } from './provider';
 
 export interface StructuredAgentDef {
@@ -118,7 +121,16 @@ export function getStructuredAgentEntries(opts?: {
     return idx === -1 ? favourites.length : idx;
   };
 
-  return STRUCTURED_AGENT_DEFS
+  const registered = new Map([...getAgentPresetCatalog(), ...getCustomAgents()].map((entry) => [entry.command, entry.name]));
+  for (const command of getExplicitAcpCommands()) {
+    if (!registered.has(command)) registered.set(command, command);
+  }
+  const custom = [...registered].flatMap(([command, name]) => {
+    if (STRUCTURED_AGENT_DEFS.some((entry) => entry.command.toLowerCase() === command.toLowerCase())) return [];
+    const agent = structuredChatAgentFor(command);
+    return agent?.startsWith('acp:') ? [{ agent, command, name }] : [];
+  });
+  return [...STRUCTURED_AGENT_DEFS, ...custom]
     .map((def, index) => {
       const installed = detected ? installedSet.has(def.command.toLowerCase()) : true;
       return {
@@ -142,11 +154,17 @@ export function getStructuredAgentEntries(opts?: {
 export function useStructuredAgentCatalog(): StructuredAgentEntry[] {
   const usage = useStore(usageState);
   const favourites = useStore(favouriteAgentCommands);
+  const registered = useStore(customAgents);
+  const explicit = useStore(acpExplicitCommands);
+  const disabled = useStore(acpDisabledCommands);
+  const acpEnabled = useStore(acpRegistryEnabled);
+  const discovered = useStore(discoveredAcpCommands);
+  const overrides = useStore(acpCommandOverrides);
   return useMemo(() => {
     const installedCommands = installedAgentCommands(usage);
     const detected = haveAgentDetection(usage);
     return getStructuredAgentEntries({ installedCommands, detected, favourites });
-  }, [usage, favourites]);
+  }, [usage, favourites, registered, explicit, disabled, acpEnabled, discovered, overrides]);
 }
 
 /** Pick the best installed default structured agent for a fresh chat. */
@@ -183,11 +201,40 @@ export function resolveStructuredAgentModels(
   return [];
 }
 
-/** Trigger or force-refresh a CLI probe for the given structured agent. */
+const localModelProbes = new Map<string, Promise<AgentProviderModel[]>>();
+
+async function loadLocalAcpModels(agent: StructuredChatAgent, force: boolean, cwd?: string | null): Promise<AgentProviderModel[]> {
+  const known = cachedModelCatalog(agent);
+  if (!force && known?.length) return known.map((model) => fromStructuredModel(agent, model));
+  const running = localModelProbes.get(agent);
+  if (running) return running;
+
+  const probe = (async () => {
+    try {
+      const { probeLocalAcpModels } = await import('./acp-session');
+      const directory = cwd && cwd !== '.' ? cwd : await (await import('@tauri-apps/api/path')).tempDir();
+      const models = await probeLocalAcpModels(agent, directory);
+      if (models.length) rememberModelCatalog(agent, models);
+      return models.map((model) => fromStructuredModel(agent, model));
+    } catch {
+      return [];
+    }
+  })();
+  localModelProbes.set(agent, probe);
+  try {
+    return await probe;
+  } finally {
+    localModelProbes.delete(agent);
+  }
+}
+
+/** Trigger or force-refresh the model list offered by an installed agent. */
 export async function loadStructuredAgentModels(
   agent: StructuredChatAgent,
   force = false,
+  cwd?: string | null,
 ): Promise<AgentProviderModel[]> {
+  if (agent.startsWith('acp:')) return loadLocalAcpModels(agent, force, cwd);
   const command = commandForStructuredAgent(agent);
   const list = force
     ? await freshLiveAgentProviderModels(command, true)

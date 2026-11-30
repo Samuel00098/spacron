@@ -1032,7 +1032,7 @@ export default function TerminalChatView({
         const sourceItemId = itemsRef.current[itemsRef.current.length - 1]?.id ?? null;
         const result = await runStructuredCommand(structuredAgent, sessionId, text, {
           lastUserMessage,
-          agentCommands: (root && agent ? get(agentCommands)[agentCommandsKey(agent, root)] ?? [] : []).map((c) => c.name),
+          agentCommands: (structuredState?.availableCommands ?? (root && agent ? get(agentCommands)[agentCommandsKey(agent, root)] ?? [] : [])).map((c) => c.name),
           lazyStart,
           pendingModel,
           pendingEffort,
@@ -1269,7 +1269,7 @@ export default function TerminalChatView({
   // The agent's own slash commands, as it publishes them. A structured chat
   // reports them from its session; otherwise the agent is asked.
   const publishedCommands = useStore(agentCommands);
-  const ownCommands = agent && root ? publishedCommands[agentCommandsKey(agent, root)] : undefined;
+  const ownCommands = structuredState?.availableCommands ?? (agent && root ? publishedCommands[agentCommandsKey(agent, root)] : undefined);
   const [askingCommands, setAskingCommands] = useState(false);
   useEffect(() => {
     if (!agent || !root || slash == null || structuredMode || !canProbeCommands(agent)) return undefined;
@@ -1298,13 +1298,13 @@ export default function TerminalChatView({
     // rows add the "opens in terminal" knowledge and fill missing prose.
     // The agent's published list wins. While it is still being asked, show
     // nothing made up; the built-in catalog is only for agents that publish none.
-    const live = ownCommands?.length ? ownCommands : liveBuiltins;
+    const live = ownCommands ?? liveBuiltins;
     const cliRows: SlashCommand[] = live.length
       ? live.map((entry) => {
         const known = curated.find((c) => c.name === entry.name);
         return { ...known, name: entry.name, description: entry.description || known?.description || '' };
       })
-      : askingCommands ? [] : curated;
+      : askingCommands || structuredState?.availableCommands ? [] : curated;
     // A structured chat runs these as session operations (see
     // structured-chat/commands.ts); they replace the CLI's rows of the same
     // name, and rows that only open a TUI screen have no place without one.
@@ -1323,7 +1323,7 @@ export default function TerminalChatView({
       ...custom.filter((sk) => sk.kind === 'skill').map((skill) => ({ kind: 'skill' as const, skill })),
       ...custom.filter((sk) => sk.kind === 'command').map((skill) => ({ kind: 'skill' as const, skill })),
     ];
-  }, [slash, dollar?.query, agent, skills, structuredMode, ownCommands, askingCommands]);
+  }, [slash, dollar?.query, agent, skills, structuredMode, ownCommands, askingCommands, structuredState?.availableCommands]);
 
   useEffect(() => {
     if (!mention || !root) {
@@ -1657,7 +1657,8 @@ export default function TerminalChatView({
   const permissionMode: ChatPermissionMode = lazyStart && pendingAccess
     ? pendingAccess
     : picks.permission ?? reported.permission ?? sessionPermissionMode(sessionId);
-  const permissionModes = agent ? permissionModesFor(agent, structuredMode) : [];
+  const permissionModes = structuredState?.availableAccessModes
+    ?? (structuredAgent?.startsWith('acp:') ? ['ask' as const] : agent ? permissionModesFor(agent, structuredMode) : []);
   const context = structuredMode
     ? structuredState?.contextUsed != null
       ? { used: structuredState.contextUsed, window: structuredState.contextWindow, estimated: false, breakdown: structuredState.contextBreakdown ?? null }
@@ -2473,6 +2474,7 @@ export default function TerminalChatView({
                 activeLabel={currentModel?.label ?? null}
                 activeEffort={currentEffort ?? null}
                 liveState={structuredState}
+                cwd={root}
                 toggles={modelToggles}
                 disabled={optionsLocked}
                 applying={relaunching}

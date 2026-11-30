@@ -268,6 +268,81 @@ fn capture_help(executable: &str) -> Result<String, String> {
     Ok(text)
 }
 
+#[tauri::command]
+pub async fn agent_probe_local_acp(
+    commands: Vec<String>,
+) -> Vec<(String, Option<String>, Option<String>, bool)> {
+    tauri::async_runtime::spawn_blocking(move || {
+        commands
+            .into_iter()
+            .filter_map(|command| {
+                let executable = extract_executable(&command)?;
+                let help = capture_help(&executable).ok()?;
+                let acp = acp_help_argument(&help).map(str::to_owned);
+                let (full_access, approval_modes) = permission_help_options(&help);
+                Some((command, acp, full_access.map(str::to_owned), approval_modes))
+            })
+            .collect()
+    })
+    .await
+    .unwrap_or_default()
+}
+
+fn permission_help_options(help: &str) -> (Option<&'static str>, bool) {
+    let mut full_access = None;
+    let mut approval_modes = false;
+    for line in help.lines() {
+        let line = line.trim_start();
+        if !line.starts_with('-') {
+            continue;
+        }
+        let options: Vec<_> = line
+            .split(|ch: char| ch.is_whitespace() || matches!(ch, ',' | '=' | '[' | ']'))
+            .take_while(|part| part.is_empty() || part.starts_with('-'))
+            .collect();
+        full_access = full_access.or_else(|| {
+            [
+                "--dangerously-bypass-approvals-and-sandbox",
+                "--dangerously-skip-permissions",
+                "--dangerously-allow-all",
+                "--yolo",
+            ]
+            .into_iter()
+            .find(|flag| options.contains(flag))
+        });
+        approval_modes |= options.contains(&"--approval-mode")
+            || options.contains(&"--permission-mode");
+    }
+    (full_access, approval_modes)
+}
+
+fn acp_help_argument(help: &str) -> Option<&'static str> {
+    let mut legacy = false;
+    let mut subcommand = false;
+    for line in help.lines() {
+        let line = line.trim_start();
+        let words: Vec<_> = line
+            .split(|ch: char| ch.is_whitespace() || matches!(ch, ',' | '=' | '[' | ']'))
+            .filter(|word| !word.is_empty())
+            .collect();
+        let option = words.first().is_some_and(|word| word.starts_with('-'));
+        if option && words.contains(&"--acp") {
+            return Some("--acp");
+        }
+        legacy |= option && words.contains(&"--experimental-acp");
+        subcommand |= words.first() == Some(&"acp")
+            && (line.to_ascii_lowercase().contains("agent client protocol")
+                || words.get(1).is_some_and(|word| ["server", "start", "run", "serve"].contains(word)));
+    }
+    if legacy {
+        Some("--experimental-acp")
+    } else if subcommand {
+        Some("acp")
+    } else {
+        None
+    }
+}
+
 /// The process PATH followed by the current registry `Path` (Windows), each
 /// directory once. See [`which`] for why the registry is merged in.
 fn search_dirs() -> Vec<PathBuf> {
@@ -909,5 +984,13 @@ mod tests {
                 probe.evidence.or(probe.error).unwrap_or_default()
             );
         }
+    }
+
+    #[test]
+    fn reads_documented_acp_launch_arguments() {
+        assert_eq!(super::acp_help_argument("  --acp    launch ACP"), Some("--acp"));
+        assert_eq!(super::acp_help_argument("  --experimental-acp    launch ACP"), Some("--experimental-acp"));
+        assert_eq!(super::acp_help_argument("  acp    start Agent Client Protocol server"), Some("acp"));
+        assert_eq!(super::acp_help_argument("See the --acp compatibility issue"), None);
     }
 }

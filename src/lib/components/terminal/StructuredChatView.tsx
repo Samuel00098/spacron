@@ -667,7 +667,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
   const current = models.find((m) => m.id === state?.model) ?? null;
   const modelLabel = current?.label ?? (state?.status === 'starting' ? 'Loading models…' : 'Default model');
   const capabilities = providerCapabilities(agent);
-  const supportedAccess = capabilities?.supportedAccessModes ?? (['ask', 'auto', 'full-access'] as StructuredAccess[]);
+  const supportedAccess = state?.availableAccessModes ?? capabilities?.supportedAccessModes ?? (['ask', 'auto', 'full-access'] as StructuredAccess[]);
   const subagents = useMemo(() => {
     return agent ? getStructuredSubagents(agent, sessionId) : (state?.subagents ?? []);
   }, [agent, sessionId, state?.subagents]);
@@ -809,12 +809,12 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
     if (slash == null) return [];
     // The chat runs its own commands itself; everything else the CLI owns is
     // offered too and sent through, so `/init` or `/goal` reach the agent.
-    const cliRows = slashCommandsFor(agent as Parameters<typeof slashCommandsFor>[0]).filter((command) => !command.opensInTerminal);
+    const cliRows = state?.availableCommands ?? slashCommandsFor(agent as Parameters<typeof slashCommandsFor>[0]).filter((command) => !command.opensInTerminal);
     const commandRows: SlashCommand[] = [
       ...STRUCTURED_COMMANDS,
-      ...STRUCTURED_PASSTHROUGH,
+      ...(state?.availableCommands ? [] : STRUCTURED_PASSTHROUGH),
       ...cliRows.filter((command) => !STRUCTURED_COMMANDS.some((own) => own.name === command.name)
-        && !STRUCTURED_PASSTHROUGH.some((own) => own.name === command.name)),
+        && (state?.availableCommands || !STRUCTURED_PASSTHROUGH.some((own) => own.name === command.name))),
     ];
     const builtins = rankByName(commandRows, slash, (command) => command.name.slice(1))
       .map((command) => ({ kind: 'command' as const, command }));
@@ -824,7 +824,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
       ...custom.filter((skill) => skill.kind === 'skill').map((skill) => ({ kind: 'skill' as const, skill })),
       ...custom.filter((skill) => skill.kind === 'command').map((skill) => ({ kind: 'skill' as const, skill })),
     ];
-  }, [slash, dollar?.query, agent, skills]);
+  }, [slash, dollar?.query, agent, skills, state?.availableCommands]);
 
   const [fileMatches, setFileMatches] = useState<string[]>([]);
   useEffect(() => {
@@ -901,7 +901,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
       if (text.startsWith('/')) {
         setAttachments([]);
         const lastUser = [...items].reverse().find((item) => item.kind === 'user')?.text ?? null;
-        const result = await runStructuredCommand(agent, sessionId, text, { lastUserMessage: lastUser });
+        const result = await runStructuredCommand(agent, sessionId, text, { lastUserMessage: lastUser, agentCommands: state?.availableCommands?.map((command) => command.name) });
         if (result.handled) {
           if (result.defer === 'compact') setPendingCompact(true);
           if (result.output) addRow('output', result.output);

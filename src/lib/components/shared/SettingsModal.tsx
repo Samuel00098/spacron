@@ -162,14 +162,16 @@ import {
   acpDisabledCommands,
   acpExplicitCommands,
   acpCommandOverrides,
+  discoveredAcpCommands,
   setAcpCommandEnabled,
-  setAcpExplicit,
   setAcpCommandOverride,
 } from '$lib/stores/acpRegistry';
 import { getAgentRoster } from '$lib/stores/runs';
+import { refreshUsage, usageState } from '$lib/stores/usage';
 import { favouriteAgentCommands, toggleFavouriteAgent } from '$lib/stores/agentFavourites';
 import { getAntigravityRuntimeStatus, installAntigravityRuntime, type AntigravityRuntimeStatus } from '$lib/services/antigravity-runtime';
-import { isNativeAcpCommand } from '$lib/services/acp-capabilities';
+import { structuredChatAgentFor } from '$lib/services/structured-chat/panes';
+import { builtinAcpLauncher } from '$lib/services/acp-launchers';
 import { commandForAcpDistribution, fetchAcpRegistry, type AcpRegistryAgent } from '$lib/services/acp-registry';
 import { agentBinaryStatus, agentBinaryInstall, type AgentBinaryStatus } from '$lib/services/agent-binary';
 import { activeTheme } from '$lib/stores/theme';
@@ -2157,7 +2159,7 @@ function AntigravityRuntimeRow() {
       const next = await installAntigravityRuntime();
       setStatus(next);
       if (next.path) setAcpCommandOverride('agy', next.path);
-      setNote(next.path ? `Installed ${next.version}. Chat will launch ${next.path}.` : `Installed ${next.version}.`);
+      setNote(`Installed ${next.version}.`);
     } catch (error) {
       setNote(error instanceof Error ? error.message : String(error));
     } finally {
@@ -2169,13 +2171,13 @@ function AntigravityRuntimeRow() {
   const detail = status === null
     ? 'Checking for the installed runtime…'
     : installed
-      ? `v${status.version} · ${status.path}`
+      ? `v${status.version} installed`
       : status.supported
         ? `Not installed · v${status.version}`
         : 'Google publishes no runtime for this platform';
 
   return (
-    <SettingRow title="Antigravity runtime" detail={detail}>
+    <SettingRow title="Antigravity runtime" detail={`Connects Spacron Chat to Antigravity. ${detail}`}>
       <div style={{ display: 'flex', gap: '12px', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
         {note && <span className="shell-hint" style={{ maxWidth: '320px' }}>{note}</span>}
         <button
@@ -2516,17 +2518,23 @@ export default function SettingsModal({ onclose }: SettingsModalProps) {
   }, [loadLocalModels]);
 
   const $customAgents = useStore(customAgents);
-  const $acpExplicitCommands = useStore(acpExplicitCommands);
+  useStore(acpExplicitCommands);
   const $acpCommandOverrides = useStore(acpCommandOverrides);
   // Every launchable agent not already listed above as a custom ACP agent. Any
   // of them can be declared ACP here — that is how a preset like Claude Code or
   // Antigravity reaches the native ACP transport — and each gets the Chat
   // enable switch whether it is native ACP or only declared so.
-  const acpRoster = useMemo(
-    () => getAgentRoster().filter((agent) => !$customAgents.some((custom) => custom.supportsAcp && custom.command === agent.command)),
-    [$customAgents],
-  );
   const acpRegistryOn = useStore(acpRegistryEnabled);
+  const discoveredAcp = useStore(discoveredAcpCommands);
+  const [localAcpAgent, setLocalAcpAgent] = useState('');
+  const localAcpCandidates = getAgentRoster().filter(({ command }) => {
+    const key = command.trim().toLowerCase();
+    return key !== 'agy' && (Boolean($acpCommandOverrides[key])
+      || (!discoveredAcp[key] && !builtinAcpLauncher(command) && !structuredChatAgentFor(command)));
+  });
+  const localAcpEntry = localAcpCandidates.find(({ command }) => command === localAcpAgent) ?? localAcpCandidates[0];
+  const localAcpKey = localAcpEntry?.command.trim().toLowerCase() ?? '';
+  useStore(usageState);
   const disabledAcpCommands = useStore(acpDisabledCommands);
 
   const [newAgentName, setNewAgentName] = useState('');
@@ -4803,45 +4811,64 @@ export default function SettingsModal({ onclose }: SettingsModalProps) {
                       </div>
                     </SettingRow>
                   ))}
+                </Section>}
+
+                <Section title="Local ACP">
+                  <SettingRow
+                    title="Discover local ACP agents"
+                    detail="Checks installed agents for ACP periodically and adds compatible agents to Chat."
+                  >
+                    <Toggle
+                      label="Enable local ACP agents"
+                      checked={acpRegistryOn}
+                      onChange={(enabled) => {
+                        acpRegistryEnabled.set(enabled);
+                        if (enabled) void refreshUsage();
+                      }}
+                    />
+                  </SettingRow>
                   <AntigravityRuntimeRow />
-                  {acpRoster.map((agent) => {
-                    const normalized = agent.command.trim().toLowerCase();
-                    const native = isNativeAcpCommand(agent.command);
-                    const explicit = $acpExplicitCommands.includes(normalized);
-                    return (
-                      <SettingRow
-                        key={`acp-roster-${agent.command}`}
-                        title={agent.name}
-                        detail={native ? `${agent.command} · ACP by name` : agent.command}
-                      >
-                        <div style={{ display: 'flex', gap: '16px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                          <FavouriteStar command={agent.command} name={agent.name} />
-                          <input
-                            type="text"
-                            style={{ minWidth: '240px', padding: '6px 8px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--surface-2)', color: 'var(--text-primary)', fontSize: '12px' }}
-                            value={$acpCommandOverrides[normalized] ?? ''}
-                            placeholder="Local ACP command (e.g. agy_acp_server)"
-                            aria-label={`ACP command for ${agent.name}`}
-                            title="The command Chat launches for this agent over ACP. Clear it to use the agent's own ACP entry point."
-                            onChange={(event) => setAcpCommandOverride(agent.command, event.target.value)}
-                          />
-                          {!native && (
-                            <Toggle
-                              label={`Treat ${agent.name} as an ACP agent`}
-                              checked={explicit}
-                              onChange={(enabled) => setAcpExplicit(agent.command, enabled)}
+                  {localAcpEntry ? (
+                    <>
+                      <SettingRow title="Configure a local ACP command" detail="For agents that need a manual Chat entry point.">
+                        <Dropdown
+                          ariaLabel="Agent for a local ACP command"
+                          value={localAcpEntry.command}
+                          onChange={setLocalAcpAgent}
+                          options={localAcpCandidates.map(({ command, name }) => ({ value: command, label: name }))}
+                        />
+                      </SettingRow>
+                      <SettingRow title="Local ACP command" detail={localAcpEntry.name}>
+                        <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                          <form
+                            key={localAcpKey}
+                            style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', minWidth: 0 }}
+                            onSubmit={(event) => {
+                              event.preventDefault();
+                              const command = new FormData(event.currentTarget).get('command');
+                              setAcpCommandOverride(localAcpEntry.command, typeof command === 'string' ? command : '');
+                            }}
+                          >
+                            <input
+                              type="text"
+                              name="command"
+                              style={{ width: 'min(260px, 100%)', padding: '6px 8px', borderRadius: '6px', border: '1px solid var(--border)', background: 'var(--surface-2)', color: 'var(--text-primary)' }}
+                              defaultValue={$acpCommandOverrides[localAcpKey] ?? ''}
+                              placeholder="Enter the agent's ACP launch command"
+                              aria-label={`ACP command for ${localAcpEntry.name}`}
                             />
-                          )}
+                            <button type="submit" className="settings-secondary">Save</button>
+                          </form>
                           <Toggle
-                            label={`Enable ${agent.name} in Chat`}
-                            checked={!disabledAcpCommands.includes(normalized)}
-                            onChange={(enabled) => setAcpCommandEnabled(agent.command, enabled)}
+                            label={`Enable ${localAcpEntry.name} in Chat`}
+                            checked={!disabledAcpCommands.includes(localAcpKey)}
+                            onChange={(enabled) => setAcpCommandEnabled(localAcpEntry.command, enabled)}
                           />
                         </div>
                       </SettingRow>
-                    );
-                  })}
-                </Section>}
+                    </>
+                  ) : <p className="shell-hint">No detected agents need a manual ACP command.</p>}
+                </Section>
               </>
             )}
 

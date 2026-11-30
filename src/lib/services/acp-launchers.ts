@@ -34,6 +34,21 @@ export interface AcpLauncher {
 
 const ACP_LAUNCHERS: readonly AcpLauncher[] = [
   {
+    executables: ['dsh'],
+    command: 'dsh acp',
+    source: 'DeepSeek Harness CLI reference',
+  },
+  {
+    executables: ['gemini'],
+    command: 'gemini --acp',
+    source: 'Gemini CLI ACP mode documentation',
+  },
+  {
+    executables: ['kilo'],
+    command: 'kilo acp',
+    source: 'Kilo CLI command reference',
+  },
+  {
     executables: ['claude', 'claude-code'],
     command: 'npx -y @agentclientprotocol/claude-agent-acp',
     source: 'ACP registry: claude-acp',

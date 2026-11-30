@@ -75,7 +75,8 @@ export async function quickSpawnAgent(command: string, options: QuickLaunchOptio
   // DeepSeek Harness has no terminal UI: it opens its web panel instead, in
   // the worktree the launch asked for (the row's "+" names it) or the sidebar's
   // selected one.
-  if (isDeepSeekHarness(command)) {
+  const view = options.view ?? launchViewFor(command);
+  if (isDeepSeekHarness(command) && view !== 'chat') {
     void openDeepSeekHarnessPanel({ worktreePath: options.worktreePath });
     return null;
   }
@@ -83,7 +84,6 @@ export async function quickSpawnAgent(command: string, options: QuickLaunchOptio
   // Chat launches use the provider protocol, while Terminal launches use the
   // CLI PTY. Both render through the same TerminalChatView; only the backend
   // changes, like Orca's structured Chat UI versus Continue in Terminal.
-  const view = options.view ?? launchViewFor(command);
   if (options.resumeId && !resumeFlagsFor(command, options.resumeId)) {
     showToast('This agent cannot resume that session. No new conversation was started.', 'warning');
     return null;

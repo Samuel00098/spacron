@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { writable, get } from '$lib/stores/storeCompat';
+import { detectedCliPermissions } from '$lib/stores/acpRegistry';
 import {
   isYoloCapable,
   yoloArgsFor,
@@ -156,6 +157,25 @@ describe('agent-permissions', () => {
   });
 
   describe('setAgentPermissionMode', () => {
+    it('requires a per-agent selection before using a newly discovered bypass flag', () => {
+      const prior = get(detectedCliPermissions);
+      const command = 'example-cli';
+      const stores = {
+        agentDefaultArgs: writable<Record<string, string>>({}),
+        agentDefaultEnv: writable<Record<string, Record<string, string>>>({}),
+      };
+      detectedCliPermissions.set({ [command]: { fullAccessFlag: '--yolo', approvalModes: true } });
+      try {
+        expect(resolveAgentLaunchArgs(command, 'yolo')).toBe('');
+        expect(effectiveAgentMode(command, 'yolo')).toBe('manual');
+        setAgentPermissionMode(command, 'yolo', stores);
+        expect(resolveAgentLaunchArgs(command, 'manual', { agentDefaultArgs: get(stores.agentDefaultArgs) })).toBe('--yolo');
+        setAgentPermissionMode(command, 'manual', stores);
+        expect(resolveAgentLaunchArgs(command, 'yolo', { agentDefaultArgs: get(stores.agentDefaultArgs) })).toBe('');
+      } finally {
+        detectedCliPermissions.set(prior);
+      }
+    });
     function stores() {
       return {
         agentDefaultArgs: writable<Record<string, string>>({}),

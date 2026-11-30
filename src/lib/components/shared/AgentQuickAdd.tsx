@@ -1,3 +1,4 @@
+import { acpCommandOverrides, acpDisabledCommands, acpExplicitCommands, acpRegistryEnabled, discoveredAcpCommands } from '$lib/stores/acpRegistry';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useStore } from '$lib/react/useStore';
@@ -8,6 +9,7 @@ import { usageState, installedAgentCommands, haveAgentDetection } from '$lib/sto
 import { agentUpdates } from '$lib/stores/agentUpdates';
 import { quickSpawnAgent } from '$lib/services/quick-spawn';
 import { agentLaunchView, agentLaunchViewByAgent, canShowTerminalChat } from '$lib/services/terminal-chat';
+import { structuredChatAgentFor } from '$lib/services/structured-chat/panes';
 import { loadLiveAgentProviderModels, peekLiveAgentProviderModels, prewarmLiveAgentProviderModels } from '$lib/services/live-agent-models';
 import type { AgentProviderModel } from '$lib/services/agent-provider-catalogue';
 import type { ChatReasoningEffort } from '$lib/types/chat';
@@ -102,6 +104,11 @@ export default function AgentQuickAdd({
 
   const defaultLaunchView = useStore(agentLaunchView);
   const launchViewByAgent = useStore(agentLaunchViewByAgent);
+  useStore(acpCommandOverrides);
+  useStore(acpDisabledCommands);
+  useStore(acpExplicitCommands);
+  useStore(acpRegistryEnabled);
+  useStore(discoveredAcpCommands);
   const project = useStore(activeProject);
   const $customAgents = useStore(customAgents);
   const $removedPresetAgents = useStore(removedPresetAgents);
@@ -302,8 +309,6 @@ export default function AgentQuickAdd({
     };
     close();
     setPrompt('');
-    // Both open the agent's real CLI in a terminal; "chat" just shows that
-    // terminal's chat view (services/terminal-chat.ts).
     void quickSpawnAgent(selectedPreset.command, { ...opts, view: kind });
   }
 
@@ -318,7 +323,8 @@ export default function AgentQuickAdd({
     items[next]?.focus();
   }
 
-  const chatAvailable = selectedPreset ? canShowTerminalChat(selectedPreset.command) : false;
+  const structuredChat = selectedPreset ? structuredChatAgentFor(selectedPreset.command) : null;
+  const chatAvailable = selectedPreset ? Boolean(structuredChat) || canShowTerminalChat(selectedPreset.command) : false;
   // Enter launches the agent's default view from Settings → Chat; Ctrl+Enter the other.
   const agentView = (selectedPreset && launchViewByAgent[selectedPreset.command]) ?? defaultLaunchView;
   const enterView: 'terminal' | 'chat' = agentView === 'chat' && chatAvailable ? 'chat' : 'terminal';
@@ -541,7 +547,7 @@ export default function AgentQuickAdd({
                   onClick={() => launch('chat')}
                   disabled={!chatAvailable}
                   title={chatAvailable
-                    ? `Launch in its terminal, shown as chat (${enterView === 'chat' ? 'Enter' : 'Ctrl+Enter'})`
+                    ? `Launch in chat (${enterView === 'chat' ? 'Enter' : 'Ctrl+Enter'})`
                     : `${selectedPreset.name} has no chat view yet: Spacron can't read its conversation`}
                 >
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>

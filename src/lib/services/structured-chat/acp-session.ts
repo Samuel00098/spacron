@@ -1,3 +1,5 @@
+import { builtinAcpLauncher } from '$lib/services/acp-launchers';
+import { getAcpCommandOverride, getDiscoveredAcpCommand } from '$lib/stores/acpRegistry';
 /** One ACP client for agents whose CLI exposes `session/new`/`session/prompt`. */
 import { paneWireText, stripSideChatContext } from '$lib/services/side-chat-context';
 import {
@@ -87,8 +89,26 @@ function configOptionsFrom(value: Json): Json[] {
 }
 
 function currentConfigValue(value: Json, id: string): string | null {
-  const option = configOptionsFrom(value).find((candidate) => configOptionId(candidate)?.toLowerCase() === id);
+  const option = configOptionsFrom(value).find((candidate) => configOptionId(candidate)?.toLowerCase() === id || candidate.category === id);
   return option ? configOptionValue(option) : null;
+}
+
+function permissionConfig(record: Json) {
+  for (const option of configOptionsFrom(record)) {
+    const id = configOptionId(option);
+    if (!id || (id !== 'allow_all' && option.category !== 'permissions' && option.category !== 'permission')) continue;
+    const choices: Partial<Record<StructuredAccess, string>> = {};
+    for (const entry of Array.isArray(option.options) ? option.options : []) {
+      const value = str(rec(entry)?.value) ?? str(entry);
+      if (!value) continue;
+      const key = value.toLowerCase().replace(/_/g, '-');
+      if (['ask', 'manual', 'supervised'].includes(key) || (id === 'allow_all' && key === 'off')) choices.ask = value;
+      if (['auto', 'assisted', 'accept-edits', 'acceptedits', 'auto-edit'].includes(key)) choices.auto = value;
+      if (['allow-all', 'full-access', 'yolo', 'bypass-permissions', 'bypasspermissions'].includes(key) || (id === 'allow_all' && key === 'on')) choices['full-access'] = value;
+    }
+    if (Object.keys(choices).length) return { id, choices };
+  }
+  return undefined;
 }
 
 /** The reasoning-level select: `effort`, or whatever the agent files under `thought_level` (Grok: `reasoning_effort`). */
@@ -106,9 +126,13 @@ export function modelsFrom(value: Json): StructuredModel[] {
   const candidates = Array.isArray(value.models)
     ? value.models
     : modelContainer?.availableModels ?? modelContainer?.models ?? rec(value.model)?.models ?? [];
-  const listed = (Array.isArray(candidates) ? candidates : []).map(modelFrom).filter((model): model is StructuredModel => model !== null);
+  const listed: StructuredModel[] = [];
+  for (const candidate of Array.isArray(candidates) ? candidates : []) {
+    const model = modelFrom(candidate);
+    if (model && !listed.some((existing) => existing.id === model.id)) listed.push(model);
+  }
   for (const option of configOptions) {
-    if (configOptionId(option)?.toLowerCase() !== 'model') continue;
+    if (configOptionId(option)?.toLowerCase() !== 'model' && option.category !== 'model') continue;
     const values = Array.isArray(option.options) ? option.options : [];
     for (const value of values) {
       const model = modelFrom(value);
@@ -249,6 +273,7 @@ export function autoApproves(access: StructuredAccess, kind: string | null, auto
 
 function capabilitiesForAgent(agent: string): import('./provider').StructuredProviderCapabilities {
   switch (agent) {
+    case 'copilot':
     case 'antigravity':
       return {
         rewind: false,
@@ -262,7 +287,7 @@ function capabilitiesForAgent(agent: string): import('./provider').StructuredPro
         // ACP exposes no subagent RPC here: the provider method is what the
         // registry checks before it claims a child is provider-native.
         subagents: { supported: false, spawn: false, inspectTranscript: false },
-        nativeCommands: false,
+        nativeCommands: agent === 'copilot',
         supportedAccessModes: ['ask', 'auto', 'full-access'],
       };
     case 'opencode':
@@ -310,10 +335,38 @@ function capabilitiesForAgent(agent: string): import('./provider').StructuredPro
   }
 }
 
+function resolveAcpLaunch(agent: string): (typeof ACP_LAUNCHES)[string] {
+  const customCommand = agent.startsWith('acp:') ? agent.slice(4) : null;
+  return ACP_LAUNCHES[agent] ?? (() => {
+    const configured = customCommand ? getAcpCommandOverride(customCommand) ?? builtinAcpLauncher(customCommand)?.command ?? getDiscoveredAcpCommand(customCommand) ?? customCommand : agent;
+    const [command = '', ...args] = Array.from(
+      configured.matchAll(/"([^"]*)"|'([^']*)'|([^\s"']+)/g),
+      (match) => match[1] ?? match[2] ?? match[3],
+    );
+    return { command, args, label: customCommand ?? agent };
+  })();
+}
+
+
+export async function probeLocalAcpModels(agent: string, cwd: string): Promise<StructuredModel[]> {
+  const launch = resolveAcpLaunch(agent);
+  const env = await accountEnvFor(agent, null);
+  const session = await openAgentSession(launch.command, launch.args, cwd, { ...launch.env, ...env });
+  try {
+    const initialized = await withTimeout(initializeAcp(session, ACP_NO_CLIENT_TOOLS), 12_000, 'ACP model discovery could not initialize');
+    const models = modelsFrom(initialized as unknown as Json);
+    if (models.length) return models;
+    const created = await withTimeout(createAcpNativeSession(session, cwd), 15_000, 'ACP model discovery could not open a session');
+    return modelsFrom(created as Json);
+  } finally {
+    await session.close();
+  }
+}
+
 function makeProvider(agent: string): StructuredChatProvider {
-  const launch = ACP_LAUNCHES[agent] ?? { command: agent, args: [], label: agent };
+  const launchLabel = resolveAcpLaunch(agent).label;
   const stores = new StructuredStateStore();
-  const sessions = new Map<number, { session: AcpSession; sessionId: string; cwd: string; modes?: string[] }>();
+  const sessions = new Map<number, { session: AcpSession; sessionId: string; cwd: string; modes?: string[]; permissions?: ReturnType<typeof permissionConfig>; modelConfigId?: string }>();
   const activeAssistantIds = new Map<number, string>();
   const activeReasoningIds = new Map<number, string>();
   let segmentSequence = 0;
@@ -352,6 +405,13 @@ function makeProvider(agent: string): StructuredChatProvider {
     const selected = currentConfigValue(record, 'model');
     const effort = rememberEffortId(sessionId, record);
     const mode = currentConfigValue(record, 'mode');
+    const permissions = permissionConfig(record);
+    const runtime = sessions.get(sessionId);
+    if (runtime) {
+      runtime.permissions = permissions;
+      const picker = configOptionsFrom(record).find((option) => option.category === 'model');
+      runtime.modelConfigId = picker ? configOptionId(picker) ?? undefined : undefined;
+    }
     stores.update(sessionId, (state) => ({
       // ACP config_option_update replaces the complete list, so an empty
       // model select means the server currently exposes no model catalogue.
@@ -361,11 +421,13 @@ function makeProvider(agent: string): StructuredChatProvider {
         : state.model && models.some((model) => model.id === state.model) ? state.model : models[0]?.id ?? null,
       effort: effort ?? state.effort,
       mode: mode ?? state.mode,
+      availableAccessModes: permissions ? Object.keys(permissions.choices) as StructuredAccess[] : undefined,
     }));
   }
 
   async function start(sessionId: number, cwd: string, options: { access?: StructuredAccess; resumeId?: string | null; model?: string | null; effort?: string | null; accountId?: string | null } = {}): Promise<void> {
     if (sessions.has(sessionId)) return;
+    const launch = resolveAcpLaunch(agent);
     stores.set(sessionId, initialStructuredState(options.access, stores.get(sessionId) ?? undefined));
     let stderr: ReturnType<typeof stderrTail> | null = null;
     let exited = false;
@@ -465,6 +527,12 @@ function makeProvider(agent: string): StructuredChatProvider {
       if (runtime) {
         runtime.sessionId = nativeId;
         runtime.modes = advertisedModes(createdRecord);
+        const picker = configOptionsFrom(createdRecord).find((option) => option.category === 'model');
+        runtime.modelConfigId = picker ? configOptionId(picker) ?? undefined : undefined;
+        runtime.permissions = permissionConfig(createdRecord);
+        if (runtime.permissions) stores.update(sessionId, {
+          availableAccessModes: Object.keys(runtime.permissions.choices) as StructuredAccess[],
+        });
       }
       // Best effort: a mode the agent doesn't have must never stop the chat.
       await applyAccessMode(sessionId, stores.get(sessionId)?.access ?? 'ask');
@@ -479,7 +547,7 @@ function makeProvider(agent: string): StructuredChatProvider {
       const currentEffort = rememberEffortId(sessionId, createdRecord);
       stores.update(sessionId, { status: 'ready', error: null, models, model: selected, mode: currentConfigValue(createdRecord, 'mode') ?? stores.get(sessionId)?.mode ?? null, threadId: nativeId, effort: options.effort ?? currentEffort });
       if (options.model && selected === options.model && runtime) {
-        void setAcpSessionModel(runtime.session, runtime.sessionId, options.model);
+        setModel(sessionId, options.model);
       }
       if (options.effort && runtime) {
         void runtime.session.request<Json>('session/set_config_option', { sessionId: runtime.sessionId, configId: effortId(sessionId), value: options.effort }).catch(() => undefined);
@@ -573,7 +641,7 @@ function makeProvider(agent: string): StructuredChatProvider {
     const runtime = sessions.get(sessionId);
     if (runtime) void setAcpSessionModel(runtime.session, runtime.sessionId, model)
       .then((result) => applyConfigOptions(sessionId, result))
-      .catch(() => runtime.session.request<Json>('session/set_config_option', { sessionId: runtime.sessionId, configId: 'model', value: model })
+      .catch(() => runtime.session.request<Json>('session/set_config_option', { sessionId: runtime.sessionId, configId: sessions.get(sessionId)?.modelConfigId ?? 'model', value: model })
         .then((result) => applyConfigOptions(sessionId, result)).catch(() => undefined));
   }
 
@@ -599,6 +667,20 @@ function makeProvider(agent: string): StructuredChatProvider {
   async function applyAccessMode(sessionId: number, access: StructuredAccess): Promise<void> {
     const runtime = sessions.get(sessionId);
     if (!runtime) return;
+    if (runtime.permissions) {
+      const { id, choices } = runtime.permissions;
+      const value = choices[access];
+      if (!value) return;
+      try {
+        const result = await runtime.session.request<Json>('session/set_config_option', {
+          sessionId: runtime.sessionId, configId: id, value,
+        });
+        applyConfigOptions(sessionId, result);
+      } catch {
+        // The client still handles permission requests when the server refuses.
+      }
+      return;
+    }
     const modeId = permissionModeFor(runtime.modes ?? [], access, agent);
     if (!modeId) return;
     try {
@@ -725,6 +807,16 @@ function makeProvider(agent: string): StructuredChatProvider {
     const params = rec(notification.params) ?? notification;
     const update = rec(params.update) ?? params;
     applyConfigOptions(sessionId, update);
+    if (update.sessionUpdate === 'available_commands_update' && Array.isArray(update.availableCommands)) {
+      const availableCommands = update.availableCommands.flatMap((entry) => {
+        const command = rec(entry);
+        const name = str(command?.name)?.trim();
+        return name ? [{ name: '/' + name.replace(/^\//, ''), description: str(command?.description) ?? '' }] : [];
+      });
+      stores.update(sessionId, { availableCommands });
+      return;
+    }
+
     // Only during a turn, so replayed history never raises an old question.
     const workingTurn = stores.get(sessionId)?.status === 'working';
     if (agent === 'antigravity' && workingTurn) {
@@ -805,7 +897,7 @@ function makeProvider(agent: string): StructuredChatProvider {
 
   return {
     agent,
-    label: launch.label,
+    label: launchLabel,
     capabilities: capabilitiesForAgent(agent),
     get: stores.get.bind(stores),
     subscribe: stores.subscribe.bind(stores),

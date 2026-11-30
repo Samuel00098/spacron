@@ -383,7 +383,8 @@ export function permissionDescription(agent: TranscriptAgent, mode: ChatPermissi
 
 export function permissionModesFor(agent: TranscriptAgent, structured = false): ChatPermissionMode[] {
   switch (agent) {
-    case 'antigravity': return structured ? ['ask', 'auto', 'full-access'] : [];
+    case 'antigravity':
+    case 'copilot': return structured ? ['ask', 'auto', 'full-access'] : [];
     case 'claude':
     case 'openclaude': return ['ask', 'accept-edits', 'auto', 'full-access'];
     case 'codex':
