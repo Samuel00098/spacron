@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -46,7 +46,7 @@ impl PiManager {
         if command.is_empty() || args.cwd.trim().is_empty() {
             return Err("Pi command and working directory are required".into());
         }
-        let mut child = Command::new(command)
+        let mut child = crate::commands::agent_probe::quiet_command(command)
             .args(args.args)
             .current_dir(args.cwd)
             .stdin(Stdio::piped())

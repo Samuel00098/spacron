@@ -174,7 +174,7 @@ pub fn find_rules_marker(haystack: &str) -> Option<&'static str> {
 }
 
 /// Build a `Command` that never flashes a console window on Windows.
-fn quiet_command(program: &str) -> Command {
+pub(crate) fn quiet_command(program: &str) -> Command {
     #[allow(unused_mut)]
     let mut cmd = Command::new(program);
     #[cfg(windows)]

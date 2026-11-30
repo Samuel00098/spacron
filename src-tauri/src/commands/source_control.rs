@@ -213,7 +213,7 @@ pub(crate) fn resolve_token(provider: &str) -> Option<String> {
                 return Some(token.trim().to_string());
             }
         }
-        if let Ok(output) = std::process::Command::new("glab").args(["auth", "token"]).output() {
+        if let Ok(output) = super::agent_probe::quiet_command("glab").args(["auth", "token"]).output() {
             if output.status.success() {
                 let token = String::from_utf8_lossy(&output.stdout).trim().to_string();
                 if !token.is_empty() {
@@ -893,7 +893,7 @@ pub async fn source_control_create_pull_request(
         args.push("--draft");
     }
 
-    let output = std::process::Command::new("gh")
+    let output = super::agent_probe::quiet_command("gh")
         .args(&args)
         .current_dir(&repo)
         .output();
