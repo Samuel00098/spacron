@@ -1,16 +1,20 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   describeReset,
   hasNumbers,
   installedProviders,
   peakWindow,
   providerHeadlines,
+  redeemCodexReset,
   resetAtMs,
   severityOf,
   shortWindowLabel,
   type ProviderUsage,
   type UsageWindow,
 } from './usage';
+
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 
 function window(partial: Partial<UsageWindow> = {}): UsageWindow {
   return {
@@ -214,5 +218,19 @@ describe('hasNumbers', () => {
       );
       expect(installedProviders(all)).toHaveLength(all.length);
     });
+  });
+});
+
+describe('redeemCodexReset', () => {
+  it('reuses the idempotency key until Codex answers', async () => {
+    invoke.mockRejectedValueOnce('timeout: no answer').mockResolvedValue('reset');
+
+    await expect(redeemCodexReset('credit-1')).rejects.toBe('timeout: no answer');
+    await expect(redeemCodexReset('credit-1')).resolves.toBe('reset');
+    await redeemCodexReset('credit-1');
+
+    const keys = invoke.mock.calls.map((call) => (call[1] as { idempotencyKey: string }).idempotencyKey);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
   });
 });

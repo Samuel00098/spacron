@@ -398,6 +398,32 @@ export async function refreshUsage(force = false): Promise<void> {
   return inFlight;
 }
 
+export type ResetOutcome = 'reset' | 'nothingToReset' | 'noCredit' | 'alreadyRedeemed';
+
+/**
+ * One idempotency key per unfinished attempt, keyed by credit. Held here rather
+ * than in a component so closing the panel after a timeout and trying again
+ * still reads as the same attempt, and cannot spend a second credit.
+ */
+const resetAttempts = new Map<string, string>();
+
+/**
+ * Spend a banked Codex reset credit, then re-read the meters. `creditId` null
+ * lets Codex pick the next one. This is irreversible: only call it from an
+ * explicit, confirmed user action.
+ */
+export async function redeemCodexReset(creditId: string | null): Promise<ResetOutcome> {
+  const slot = creditId ?? '';
+  const idempotencyKey = resetAttempts.get(slot) ?? crypto.randomUUID();
+  resetAttempts.set(slot, idempotencyKey);
+  const { invoke } = await import('@tauri-apps/api/core');
+  const outcome = await invoke<ResetOutcome>('codex_use_reset_credit', { creditId, idempotencyKey });
+  // Only an answer ends the attempt; a throw above keeps the key for the retry.
+  resetAttempts.delete(slot);
+  await refreshUsage(true);
+  return outcome;
+}
+
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let listenersBound = false;
 

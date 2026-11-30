@@ -336,6 +336,7 @@ pub fn run() {
             commands::chatgpt::chatgpt_login_start,
             commands::chatgpt::chatgpt_login_cancel,
             commands::chatgpt::chatgpt_logout,
+            commands::chatgpt::codex_use_reset_credit,
             commands::agent_updates::agent_updates_check,
             commands::agent_updates::agent_update_install,
             commands::deepseek_harness::deepseek_harness_status,

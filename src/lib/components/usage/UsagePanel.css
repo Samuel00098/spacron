@@ -571,12 +571,24 @@
   color: var(--text-secondary);
 }
 
-.usage-row-credits summary {
-  min-height: 24px;
-  display: flex;
+.usage-row-credits-title {
+  display: block;
+  min-height: 20px;
+}
+
+.usage-row-credit-action {
+  display: inline-flex;
   align-items: center;
-  color: var(--text-secondary);
-  cursor: pointer;
+  gap: 6px;
+}
+
+/* The row's Connect button sets the look; only its inline offset is dropped. */
+.usage-row-credit-action .usage-row-connect {
+  margin-left: 0;
+}
+
+.usage-row-credit-status {
+  margin: 5px 0 0;
 }
 
 .usage-row-credit-list {
@@ -591,6 +603,8 @@
 
 .usage-row-credit-list li {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 8px;
 }

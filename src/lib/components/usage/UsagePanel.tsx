@@ -26,6 +26,7 @@ import {
   type AccountsState,
 } from '$lib/stores/agentAccounts';
 import UsageMeter from './UsageMeter';
+import ResetCredits from './ResetCredits';
 import AccountSwitcher from './AccountSwitcher';
 import { openSettings } from '$lib/stores/layout';
 import './UsagePanel.css';
@@ -71,15 +72,6 @@ function relativeAge(fetchedAt: number, now: number): string {
   if (mins < 1) return 'just now';
   if (mins < 60) return `${mins}m ago`;
   return `${Math.floor(mins / 60)}h ago`;
-}
-
-function describeCreditExpiry(expiresAtIso: string | null, now: number): string {
-  if (!expiresAtIso) return 'no expiry';
-  const at = Date.parse(expiresAtIso);
-  if (Number.isNaN(at)) return 'expiry unavailable';
-  const days = Math.ceil((at - now) / 86_400_000);
-  if (days <= 0) return 'expires now';
-  return `expires in ${days}d`;
 }
 
 function ProviderRow({
@@ -156,25 +148,7 @@ function ProviderRow({
               overage credits, an unmetered model. Rendered under the meters
               rather than instead of them, since both are true at once. */}
           {provider.note && <p className="usage-row-note">{provider.note}</p>}
-          {provider.resetCreditsAvailable != null && (
-            <details className="usage-row-credits">
-              <summary>
-                {provider.resetCreditsAvailable === 0
-                  ? 'No reset credits available'
-                  : `${provider.resetCreditsAvailable} reset credit${provider.resetCreditsAvailable === 1 ? '' : 's'} available`}
-              </summary>
-              {provider.resetCredits.length > 0 && (
-                <ul className="usage-row-credit-list">
-                  {provider.resetCredits.map((credit) => (
-                    <li key={credit.id}>
-                      <span>{credit.resetType ?? 'Rate-limit reset'}</span>
-                      <span>{describeCreditExpiry(credit.expiresAtIso, now)}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </details>
-          )}
+          <ResetCredits provider={provider} now={now} />
         </>
       ) : null : (
         <p className="usage-row-note">
@@ -477,16 +451,7 @@ export default function UsagePanel() {
           ) : (
             <p className="usage-detail-status">{selectedProvider.error ?? selectedProvider.note ?? (selectedProvider.status === 'ok' ? 'No usage data available' : STATUS_NOTE[selectedProvider.status])}</p>
           )}
-          {selectedProvider.resetCreditsAvailable != null && (
-            <details className="usage-row-credits usage-detail-credits">
-              <summary>{selectedProvider.resetCreditsAvailable === 0 ? 'No reset credits available' : `${selectedProvider.resetCreditsAvailable} reset credits`}</summary>
-              {selectedProvider.resetCredits.length > 0 && (
-                <ul className="usage-row-credit-list">
-                  {selectedProvider.resetCredits.map((credit) => <li key={credit.id}><span>{credit.resetType ?? 'Rate-limit reset'}</span><span>{describeCreditExpiry(credit.expiresAtIso, now)}</span></li>)}
-                </ul>
-              )}
-            </details>
-          )}
+          <ResetCredits key={selectedProvider.provider} provider={selectedProvider} now={now} className="usage-detail-credits" />
           {selectedAccounts.length > 0 && (
             <section className="usage-detail-accounts">
               <div className="usage-detail-section-head"><span aria-hidden="true" /><span>Accounts</span><span>{display === 'used' ? 'Used' : 'Left'}</span></div>

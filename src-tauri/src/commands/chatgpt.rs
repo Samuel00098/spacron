@@ -991,6 +991,27 @@ pub fn chatgpt_login_cancel() {
     replace_login(None);
 }
 
+/// Spend one of the selected Codex account's banked rate-limit reset credits,
+/// the same action as "Use" in the Codex app. Returns Codex's outcome:
+/// `reset`, `nothingToReset`, `noCredit` or `alreadyRedeemed`.
+///
+/// `idempotency_key` names one attempt: a retry must send the same key, so a
+/// lost reply cannot spend a second credit. Without a `credit_id`, Codex picks
+/// the next available one.
+#[tauri::command]
+pub async fn codex_use_reset_credit(credit_id: Option<String>, idempotency_key: String) -> Result<String, String> {
+    let mut server = AppServer::start().await?;
+    let mut params = json!({"idempotencyKey": idempotency_key});
+    if let Some(id) = credit_id {
+        params["creditId"] = Value::String(id);
+    }
+    let result = server.request("account/rateLimitResetCredit/consume", params).await?;
+    result["outcome"]
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| "provider_error: Codex did not say whether the reset was used".to_string())
+}
+
 #[tauri::command]
 pub async fn chatgpt_logout() -> Result<(), String> {
     let mut server = AppServer::start().await?;
