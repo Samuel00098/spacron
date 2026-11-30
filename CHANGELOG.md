@@ -2,10 +2,14 @@
 
 All notable changes to Spacron will be documented here.
 
-## [Unreleased]
+## [v5.1.28] - 2026-12-01
+
+A follow-up about long chats: agents can now compact their conversations at a size you choose, the size shown for a Claude chat is now right, new chats carry less of the old conversation with them, side and standalone chats get the long conversation warning too, Codex reset credits can be used from the usage panel, and Claude and Codex chats show when something is still running in the background.
 
 ### Added
 
+- **Auto-compact size** — in Settings, Agents, choose the size (100k or more) at which agents summarise their own conversation. Claude Code and Codex apply it from their next start. In chat view, Pi and agents that offer `/compact` (such as OpenCode, Grok, Antigravity and Copilot) are compacted after a reply that ends over the size. Agents it covers are left out of the long conversation warning.
+- **Background task indicator in Claude and Codex chats** — a card above the message box lists what is still running, even after the reply has ended.
 - **Use Codex reset credits from the usage panel** — redeem a banked rate-limit reset without opening the Codex app, with a second click to confirm.
 - **Long conversation warning in side and standalone chats** — both now show the warning, and its "New chat with summary" opens another chat of the same kind.
 
@@ -16,6 +20,7 @@ All notable changes to Spacron will be documented here.
 ### Fixed
 
 - **Claude chat size** — no longer jumps far too high for a moment when a reply with several tool calls finishes, and now updates while the reply is still running.
+- **One completion card per finished task** — a task whose agent finished and exited at nearly the same moment could be reported twice, and one you cancelled in that instant could be marked finished anyway.
 
 ## [v5.1.27] - 2026-11-30
 
