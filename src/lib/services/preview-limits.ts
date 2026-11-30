@@ -26,3 +26,23 @@ export function previewLimit(url: string): string | null {
     return null;
   }
 }
+
+/**
+ * Whether a page's "I replaced the previous one" applies to the tab's current
+ * history entry. It does not when it replaced a redirect hop that never made it
+ * into history (Brave's `/go/` page does this).
+ */
+export function replacesEntry(current: string | undefined, replace: unknown, from: unknown): boolean {
+  if (replace !== true) return false;
+  if (typeof from !== 'string' || !from) return true;
+  const bare = (url: string) => {
+    try {
+      const parsed = new URL(url);
+      parsed.hash = '';
+      return parsed.href;
+    } catch {
+      return url;
+    }
+  };
+  return bare(from) === bare(current ?? '');
+}

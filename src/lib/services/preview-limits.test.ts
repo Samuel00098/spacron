@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { previewLimit } from './preview-limits';
+import { previewLimit, replacesEntry } from './preview-limits';
 import { unlandedSends } from './terminal-chat';
 
 describe('sites the preview cannot show', () => {
@@ -28,5 +28,19 @@ describe('a sent message is shown once', () => {
   it('still matches by text for a terminal chat', () => {
     expect(unlandedSends([send('hello')], ['something else'], false)).toHaveLength(1);
     expect(unlandedSends([send('hello')], ['hello'], false)).toHaveLength(0);
+  });
+});
+
+describe('redirects in preview history', () => {
+  const results = 'https://search.brave.com/search?q=a';
+
+  it('keeps the search results when the replaced hop was never recorded', () => {
+    expect(replacesEntry(results, true, 'https://search.brave.com/go/v1')).toBe(false);
+  });
+
+  it('replaces the hop when it was recorded, and a same-page replaceState', () => {
+    expect(replacesEntry('https://search.brave.com/go/v1#abc', true, 'https://search.brave.com/go/v1')).toBe(true);
+    expect(replacesEntry(results, true, undefined)).toBe(true);
+    expect(replacesEntry(results, false, results)).toBe(false);
   });
 });

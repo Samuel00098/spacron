@@ -1,5 +1,5 @@
 import RunVerify from './RunVerify';
-import { previewLimit } from '$lib/services/preview-limits';
+import { previewLimit, replacesEntry } from '$lib/services/preview-limits';
 import { registerPreviewBrowser } from '$lib/services/preview-browser-control';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { get } from '$lib/stores/storeCompat';
@@ -1286,7 +1286,8 @@ export default function PreviewPanel() {
 
         const wasDriven = drivenLoadTabsRef.current.delete(sourceTabId);
         if (reported === tabsRef.current.find((tab) => tab.id === sourceTabId)?.url) return; // already accurate
-        if (wasDriven || event.data.replace === true) {
+        const current = tabsRef.current.find((tab) => tab.id === sourceTabId)?.url;
+        if (wasDriven || replacesEntry(current, event.data.replace, event.data.from)) {
           // A page's own `replaceState` adds no history entry, or Back would
           // step through URLs the user never visited. Otherwise: a load we initiated (typed URL, Back/Forward, refresh) landed on a
           // redirected URL — collapse it into the current entry instead of

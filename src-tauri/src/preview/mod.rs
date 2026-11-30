@@ -670,16 +670,25 @@ const NAV_SNIPPET: &str = r#"<script data-spacron-nav-rewrite>
         if (!m) return '';
         return m[1] + '://' + m[2] + (m[3] || '') + location.search + location.hash;
     };
-    const report = (url, replace) => {
+    const report = (url, replace, from) => {
         if (!url) return;
-        try { parent.postMessage({ type: 'forge-preview:location', url: url, replace: replace === true }, '*'); } catch (e) {}
+        try { parent.postMessage({ type: 'forge-preview:location', url: url, replace: replace === true, from: from }, '*'); } catch (e) {}
     };
     const reportInitial = () => {
         const meta = document.querySelector('meta[name="spacron-location"]');
         // A page reached by a redirect (location.replace, meta refresh) takes the
         // old entry's place, or Back would land on the redirect and bounce forward.
         const arrived = window.navigation && window.navigation.activation;
-        report(meta && meta.content ? meta.content : decodeSelf(), Boolean(arrived && arrived.navigationType === 'replace'));
+        const replaced = Boolean(arrived && arrived.navigationType === 'replace');
+        // Which page it replaced: a hop that redirected before it could report
+        // itself was never recorded, and the entry before it must survive.
+        let from = '';
+        try {
+            const old = replaced && arrived.from && arrived.from.url ? new URL(arrived.from.url) : null;
+            const m = old && old.pathname.match(/^\/proxy\/(https?)\/([^/]+)(\/.*)?$/);
+            if (m) from = m[1] + '://' + m[2] + (m[3] || '') + old.search;
+        } catch (e) {}
+        report(meta && meta.content ? meta.content : decodeSelf(), replaced, from);
     };
     const reportDynamic = () => report(decodeSelf());
     if (document.readyState !== 'loading') reportInitial();
