@@ -6,6 +6,8 @@ describe('sites the preview cannot show', () => {
   it('names them, and leaves everything else alone', () => {
     expect(previewLimit('https://medium.com/vibe-coding/x')).toBe('Medium');
     expect(previewLimit('https://www.youtube.com/watch?v=1')).toBe('YouTube');
+    expect(previewLimit('https://search.brave.com/go/v1#abc')).toBe("Brave's result link");
+    expect(previewLimit('https://search.brave.com/search?q=a')).toBeNull();
     for (const fine of ['https://github.com/', 'https://www.youtube.com/embed/1', 'https://notx.com/', 'http://localhost:3000/', '/']) {
       expect(previewLimit(fine)).toBeNull();
     }

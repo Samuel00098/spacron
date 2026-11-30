@@ -61,12 +61,12 @@ const INSTALL_DOCS: Record<string, string> = {
 
 /**
  * A web search for this CLI's install instructions — the honest fallback.
- * Brave Search, the same engine the preview's address bar uses, so every
+ * DuckDuckGo, the same engine the preview's address bar uses, so every
  * search the app opens lands in one place.
  */
 function searchUrlFor(name: string, command: string): string {
   const query = `${name || command} coding CLI install`;
-  return `https://search.brave.com/search?q=${encodeURIComponent(query)}`;
+  return `https://duckduckgo.com/?q=${encodeURIComponent(query)}`;
 }
 
 /**

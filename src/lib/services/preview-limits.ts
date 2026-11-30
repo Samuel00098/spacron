@@ -21,6 +21,8 @@ export function previewLimit(url: string): string | null {
     if (protocol !== 'http:' && protocol !== 'https:') return null;
     // YouTube's embed player is made for frames and does work.
     if (pathname.startsWith('/embed/')) return null;
+    // Brave forwards result clicks through a page that cannot finish in a preview.
+    if (hostname === 'search.brave.com' && pathname.startsWith('/go/')) return "Brave's result link";
     return LIMITED.find(([host]) => host.test(hostname))?.[1] ?? null;
   } catch {
     return null;

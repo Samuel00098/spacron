@@ -180,11 +180,19 @@ function themeTokens(glass = false): Record<string, string> {
     '--radius': v('--bento-radius', '16px'),
     '--font-sans': v('--font-sans', 'system-ui, sans-serif'),
     '--font-mono': v('--terminal-font-family', 'ui-monospace, monospace'),
-    '--chart-1': isColourful(themeAccent) ? themeAccent : light ? '#5345c7' : '#a49aff',
-    '--chart-2': light ? '#08795d' : '#5cdbad',
-    '--chart-3': light ? '#a75b00' : '#ffc76c',
-    '--chart-4': light ? '#03788f' : '#59c8ef',
-    '--chart-5': light ? '#b12d72' : '#f584b3',
+    '--success': '#10b981',
+    '--success-foreground': light ? '#047857' : '#34d399',
+    '--info': '#3b82f6',
+    '--info-foreground': light ? '#1d4ed8' : '#60a5fa',
+    '--warning': light ? '#b45309' : '#fbbf24',
+    '--code-background': tint(6),
+    // The accent leads the charts when it has a hue; the rest follow T3 Code's set.
+    '--chart-1': isColourful(themeAccent) ? themeAccent : light ? '#0d9488' : '#2dd4bf',
+    '--chart-2': light ? '#d97706' : '#fbbf24',
+    '--chart-3': light ? '#9333ea' : '#c084fc',
+    '--chart-4': light ? '#e11d48' : '#fb7185',
+    '--chart-5': light ? '#65a30d' : '#a3e635',
+    '--chart-6': light ? '#0d9488' : '#2dd4bf',
   };
 }
 

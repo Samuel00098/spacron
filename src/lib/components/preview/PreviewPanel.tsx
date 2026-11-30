@@ -207,10 +207,10 @@ function normalizeUrl(url: string): string {
     return 'https://' + trimmed;
   }
 
-  // Search if it doesn't look like a URL. Use Brave Search's server-rendered
+  // Search if it doesn't look like a URL. Use DuckDuckGo's server-rendered
   // results page so the preview gets useful content without depending on a
   // client-side search app or cross-origin result requests.
-  return 'https://search.brave.com/search?q=' + encodeURIComponent(trimmed);
+  return 'https://duckduckgo.com/?q=' + encodeURIComponent(trimmed);
 }
 
 function isAbsoluteUrl(url: string): boolean {
@@ -2577,7 +2577,7 @@ export default function PreviewPanel() {
                   // background proxy is started BEFORE the URL is set. External
                   // pages only render through the proxy; without this the page
                   // stays blank until a later effect happens to start it.
-                  void navigateTo('https://search.brave.com/');
+                  void navigateTo('https://duckduckgo.com/');
                 }}
                 title="Open browser"
               >

@@ -21,7 +21,7 @@ use crate::commands::chat_visuals;
 const DEFAULT_WIDTH: u64 = 728;
 const TIMEOUT: Duration = Duration::from_secs(60);
 
-const LAYOUT_GUIDE: &str = "Self-contained page under 512 KB: inline <style>, <script> and data. Libraries only from cdn.jsdelivr.net, unpkg.com, cdnjs.cloudflare.com or esm.sh; the page cannot make network requests. The chat is about 728px wide (about 360px on a phone), so use fluid widths and fixed pixel heights for charts. Let content set the height: no vh units and no height:100% on html or body. Leave html and body without a background or outer card. Style only with theme variables, each with a fallback: --background, --foreground, --muted, --muted-foreground, --card, --border, --accent, --accent-foreground, --radius, --font-sans, --font-mono, --chart-1 to --chart-5.";
+const LAYOUT_GUIDE: &str = "Self-contained page under 512 KB: inline <style>, <script> and data. Libraries only from cdn.jsdelivr.net, unpkg.com, cdnjs.cloudflare.com or esm.sh; the page cannot make network requests. The chat is about 728px wide (about 360px on a phone), so use fluid widths and fixed pixel heights for charts. Let content set the height: no vh units and no height:100% on html or body. The page sits on the chat's own background: give html, body and the outer element no background color, outer card, border, banner title or side padding, even where other instructions set a page background. A box that needs its own background gets 16px padding and var(--radius) corners. Keep it quiet: few borders, no decorative headings. Style only with theme variables, each with a fallback: --background, --foreground, --muted, --muted-foreground, --card, --secondary, --border, --ring, --primary, --accent, --accent-foreground, --destructive, --warning, --success, --info, --code-background, --radius, --font-sans, --font-mono, --chart-1 to --chart-6.";
 
 pub(super) fn handles(name: &str) -> bool {
     matches!(name, "html_preview" | "html_render")
@@ -119,7 +119,7 @@ fn render(args: &Value, root: &Path) -> Result<Value, String> {
     let file = file_name(&title);
     std::fs::write(folder.join(&file), html).map_err(|e| format!("Could not save the page: {e}"))?;
     Ok(json!({ "content": [{ "type": "text", "text": format!(
-        "Shown to the user above your reply; add nothing for it.\n::spacron-visual{{file=\"{file}\" title=\"{title}\"}}"
+        "Shown to the user above your reply; add nothing for it. (Only a bot run with no live chat puts the next line in its reply.)\n::spacron-visual{{file=\"{file}\" title=\"{title}\"}}"
     ) }] }))
 }
 
