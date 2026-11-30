@@ -522,6 +522,7 @@ export function createVoiceInputSession(
 ): VoiceInputSession {
   const { mode = 'cumulative', gapCapture = 'pre-roll' } = options;
   const continuousGap = gapCapture === 'continuous';
+  const onsetFloor = continuousGap ? 0.004 : VAD_ONSET_MIN_RMS;
   let recognition: BrowserSpeechRecognition | null = null;
   // Results already handed to onResult in 'utterances' mode (webspeech only).
   // The engine re-sends every result on each event; anything before this index
@@ -542,6 +543,8 @@ export function createVoiceInputSession(
   // speechDetected flips only once this reaches VAD_ONSET_FRAMES (see the
   // constant's comment — this is what separates speech from transient noise).
   let onsetRun = 0;
+  let levelOnsetRun = 0;
+  let levelSpeechDetected = false;
   let startTime = 0;
   // When speech onset was confirmed in the current turn (0 = not yet). Used to
   // pick the end-of-turn silence window: a turn that has barely started gets a
@@ -581,44 +584,62 @@ export function createVoiceInputSession(
   // an upgrade, never a dependency. Hysteresis mirrors the gate: higher bar to
   // START a turn than to KEEP it.
   let vadSessionId: number | null = null;
-  let vadProb = 0;
+  let vadProb: number | null = null;
+  let vadResultAt = 0;
+  let vadFeedPending = false;
+  let vadStartGeneration = 0;
+  let vadStarting = false;
   let vadQueue: Float32Array[] = [];
   // ~4 processor buffers (~85 ms each at 48 kHz) per IPC batch keeps traffic
   // around 3 calls/second without adding perceptible endpointing lag.
   const VAD_FLUSH_FRAMES = 4;
   const VAD_ONSET_PROB = 0.55;
   const VAD_RELEASE_PROB = 0.35;
+  const VAD_RESULT_MAX_AGE_MS = 1_000;
 
   function ensureVad(): void {
-    if (!get(smartVadEnabled) || vadSessionId != null) return;
+    if (!get(smartVadEnabled) || vadSessionId != null || vadStarting) return;
+    const generation = ++vadStartGeneration;
+    vadStarting = true;
     invoke<number>('vad_session_start')
       .then((id) => {
         // A stop() may already have torn things down while we were starting.
-        if (!get(smartVadEnabled)) {
+        if (generation !== vadStartGeneration || !get(smartVadEnabled)) {
           void invoke('vad_session_end', { sessionId: id }).catch(() => undefined);
           return;
         }
         vadSessionId = id;
-        vadProb = 0;
+        vadProb = null;
       })
       .catch(() => {
         // Model missing, ORT absent, whatever — level gate carries on.
-        vadSessionId = null;
+        if (generation === vadStartGeneration) vadSessionId = null;
+      })
+      .finally(() => {
+        if (generation === vadStartGeneration) vadStarting = false;
       });
   }
 
   function stopVad(): void {
+    vadStartGeneration += 1;
+    vadStarting = false;
     if (vadSessionId != null) {
       const id = vadSessionId;
       void invoke('vad_session_end', { sessionId: id }).catch(() => undefined);
     }
     vadSessionId = null;
-    vadProb = 0;
+    vadProb = null;
+    vadFeedPending = false;
     vadQueue = [];
   }
 
   function flushVadQueue(): void {
-    if (vadSessionId == null || vadQueue.length === 0) return;
+    if (vadSessionId == null || vadFeedPending || vadQueue.length === 0) return;
+    const id = vadSessionId;
+    const generation = vadStartGeneration;
+    const turnStart = startTime;
+    const submittedAt = Date.now();
+    vadFeedPending = true;
     const batch = vadQueue;
     vadQueue = [];
     const total = batch.reduce((sum, chunk) => sum + chunk.length, 0);
@@ -632,18 +653,23 @@ export function createVoiceInputSession(
       offset += chunk.length;
     }
     invoke<number>('vad_session_feed', {
-      sessionId: vadSessionId,
+      sessionId: id,
       samples: Array.from(pcm),
       sampleRate: captureSampleRate,
     })
       .then((prob) => {
-        if (typeof prob === 'number') vadProb = prob;
+        if (generation === vadStartGeneration && turnStart === startTime && typeof prob === 'number' && Number.isFinite(prob)) {
+          vadProb = prob;
+          vadResultAt = submittedAt;
+        }
       })
       .catch(() => {
         // The backend gave up on this session (model removed mid-dictation,
         // ORT failure): revert to the level gate for the rest of the capture.
-        vadSessionId = null;
-        vadProb = 0;
+        if (generation === vadStartGeneration) stopVad();
+      })
+      .finally(() => {
+        if (generation === vadStartGeneration) vadFeedPending = false;
       });
   }
 
@@ -659,6 +685,8 @@ export function createVoiceInputSession(
   // (the room hasn't changed) and re-base the warmup window.
   function softResetVad() {
     clearSilenceTimer();
+    vadProb = null;
+    vadQueue = [];
     // Seed the new turn with the gap audio so speech that started — or, under
     // 'continuous', ran entirely — while the last turn was transcribing is
     // still in what we send to STT.
@@ -672,6 +700,8 @@ export function createVoiceInputSession(
     gapHadSpeech = false;
     gapVoicedRun = 0;
     onsetRun = 0;
+    levelOnsetRun = 0;
+    levelSpeechDetected = false;
     startTime = Date.now();
   }
 
@@ -694,6 +724,8 @@ export function createVoiceInputSession(
     speechDetected = false;
     speechStartedAt = 0;
     onsetRun = 0;
+    levelOnsetRun = 0;
+    levelSpeechDetected = false;
     noiseFloor = 0;
     listening = false;
     // The Rust VAD session belongs to this capture graph — release it with it.
@@ -728,7 +760,8 @@ export function createVoiceInputSession(
     clearSilenceTimer();
     callbacks.onProcessingStart?.('Transcribing with Google…');
 
-    if (capturedChunks.length === 0 || !speechDetected) {
+    const confirmedSpeech = speechDetected || (continuousGap && stopRequested && levelSpeechDetected);
+    if (capturedChunks.length === 0 || !confirmedSpeech) {
       // Decide from the flags BEFORE anything mutates them: does this finalize
       // end the capture graph, or park it warm for the next turn?
       const graphEnded = !keepWarm || stopRequested || teardownRequested;
@@ -936,7 +969,7 @@ export function createVoiceInputSession(
                   }
                   const gapRms = Math.sqrt(gapSumSquares / Math.max(gapBuffer.length, 1));
                   callbacks.onAudioLevel?.(gapRms);
-                  if (gapRms >= Math.max(VAD_ONSET_MIN_RMS, noiseFloor * VAD_ONSET_MULT)) {
+                  if (gapRms >= Math.max(onsetFloor, noiseFloor * VAD_ONSET_MULT)) {
                     gapVoicedRun += 1;
                     if (gapVoicedRun >= VAD_ONSET_FRAMES) gapHadSpeech = true;
                   } else {
@@ -960,7 +993,9 @@ export function createVoiceInputSession(
             // Smart VAD: every listening buffer also queues for the native
             // detector. The RMS work below stays — it still drives the level
             // meter and the fallback gate.
-            vadQueue.push(new Float32Array(input));
+            if (vadSessionId != null && vadQueue.length < VAD_FLUSH_FRAMES) {
+              vadQueue.push(new Float32Array(input));
+            }
             if (vadQueue.length >= VAD_FLUSH_FRAMES) flushVadQueue();
 
             let sumSquares = 0;
@@ -969,11 +1004,17 @@ export function createVoiceInputSession(
             }
             const rms = Math.sqrt(sumSquares / Math.max(input.length, 1));
             callbacks.onAudioLevel?.(rms);
+            const levelOnset = rms >= Math.max(onsetFloor, noiseFloor * VAD_ONSET_MULT);
+            if (continuousGap && !levelSpeechDetected) {
+              // An explicit Stop can flush quiet audio that Silero missed.
+              levelOnsetRun = levelOnset ? levelOnsetRun + 1 : 0;
+              levelSpeechDetected = levelOnsetRun >= VAD_ONSET_FRAMES;
+            }
 
             // Skip the first 150ms (mic startup artifacts) but still adapt the
             // noise floor so we start with a sensible estimate.
             if (Date.now() - startTime < 150) {
-              noiseFloor = noiseFloor * 0.9 + rms * 0.1;
+              if (!continuousGap || !levelOnset) noiseFloor = noiseFloor * 0.9 + rms * 0.1;
               return;
             }
 
@@ -991,13 +1032,13 @@ export function createVoiceInputSession(
             // has a higher bar than release (hysteresis) to avoid chatter.
             const threshold = speechDetected
               ? Math.max(VAD_ABS_FLOOR, noiseFloor * VAD_RELEASE_MULT)
-              : Math.max(VAD_ONSET_MIN_RMS, noiseFloor * VAD_ONSET_MULT);
+              : Math.max(onsetFloor, noiseFloor * VAD_ONSET_MULT);
 
             // When the native detector is live it OWNS the decision: Silero's
             // speech probability with hysteresis replaces the loudness compare,
             // which is what makes clicks/fans/fans-of-noise stop counting as
             // turns. The level gate remains as instant fallback.
-            const active = vadSessionId != null
+            const active = vadProb != null && Date.now() - vadResultAt <= VAD_RESULT_MAX_AGE_MS
               ? vadProb >= (speechDetected ? VAD_RELEASE_PROB : VAD_ONSET_PROB)
               : rms >= threshold;
 
@@ -1021,7 +1062,7 @@ export function createVoiceInputSession(
             onsetRun = 0;
 
             // No speech — blend noise floor toward the ambient level.
-            noiseFloor = noiseFloor * 0.95 + rms * 0.05;
+            if (!continuousGap || !levelOnset) noiseFloor = noiseFloor * 0.95 + rms * 0.05;
 
             if (speechDetected && !silenceTimer) {
               // Pick the end-of-turn wait from how much has actually been said:

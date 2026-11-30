@@ -809,6 +809,66 @@ describe('createVoiceInputSession', () => {
     vi.useRealTimers();
   });
 
+  it('transcribes quiet dictation on Stop even when smart VAD misses it', async () => {
+    vi.useFakeTimers();
+    smartVadEnabled.set(true);
+    voiceInputProvider.set('google');
+    isProviderApiKeyConfiguredLocal.mockImplementation((provider: string) => provider === 'google');
+    invoke.mockImplementation(async (command: string) => {
+      if (command === 'vad_session_start') return 42;
+      if (command === 'vad_session_feed') return 0;
+      if (command === 'ai_transcribe_audio') return 'quiet words';
+      return undefined;
+    });
+    const onResult = vi.fn();
+    const session = createVoiceInputSession({ onResult }, { gapCapture: 'continuous' });
+    try {
+      await session.start();
+      await vi.advanceTimersByTimeAsync(200);
+      const processor = audioProcessors[0];
+      for (let i = 0; i < 4; i += 1) feedSilence(processor);
+      await vi.advanceTimersByTimeAsync(0);
+      for (let i = 0; i < 3; i += 1) {
+        processor.onaudioprocess?.({
+          inputBuffer: { getChannelData: () => new Float32Array([.005, -.006, .005, -.006]) },
+        });
+      }
+      expect(onResult).not.toHaveBeenCalled();
+      session.stop();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onResult).toHaveBeenCalledWith('quiet words');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('uses the audio level while the native silence detector is stuck', async () => {
+    vi.useFakeTimers();
+    smartVadEnabled.set(true);
+    voiceInputProvider.set('google');
+    isProviderApiKeyConfiguredLocal.mockImplementation((provider: string) => provider === 'google');
+    invoke.mockImplementation(async (command: string) => {
+      if (command === 'vad_session_start') return 42;
+      if (command === 'vad_session_feed') return new Promise(() => {});
+      if (command === 'ai_transcribe_audio') return 'fallback transcript';
+      return undefined;
+    });
+    const onResult = vi.fn();
+    const session = createVoiceInputSession({ onResult });
+    try {
+      await session.start();
+      await vi.advanceTimersByTimeAsync(200);
+      const processor = audioProcessors[0];
+      feedSpeech(processor, 18);
+      feedSilence(processor);
+      await vi.advanceTimersByTimeAsync(1_300);
+      expect(invoke.mock.calls.filter(([command]) => command === 'vad_session_feed')).toHaveLength(1);
+      expect(onResult).toHaveBeenCalledWith('fallback transcript');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   /** Any backend failure reverts dictation to the level gate silently. */
   it('falls back to the level gate when the VAD backend fails', async () => {
     vi.useFakeTimers();
