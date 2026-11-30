@@ -2,6 +2,7 @@ import { useEffect, useReducer, useRef, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { estimateContext, longChatLimit, shouldWarn } from '$lib/services/long-chat';
 import { autoCompactLimit, canAutoCompact } from '$lib/services/token-limits';
+import { offersCompact } from '$lib/services/structured-chat/auto-compact';
 import {
   formatTokens,
   getBoundTranscript,
@@ -81,13 +82,15 @@ interface Props {
 /** A strip over an agent chat once its conversation is expensive to carry on. */
 export default function LongChatWarning({ sessionId, agentName, preset, structuredAgent, chatActive, placement, recordId }: Props) {
   const warnAt = useStore(longChatLimit);
-  // An agent that compacts itself leaves nothing for the user to act on.
-  const compacts = useStore(autoCompactLimit) > 0 && canAutoCompact(structuredAgent ?? preset);
-  const limit = compacts ? 0 : warnAt;
+  const compactAt = useStore(autoCompactLimit);
   const [, bump] = useReducer((n: number) => n + 1, 0);
   useEffect(() => (structuredAgent ? subscribeStructuredChat(structuredAgent, bump) : undefined), [structuredAgent]);
-  const fromTranscript = useTranscriptContext(sessionId, preset, limit > 0 && !structuredAgent);
   const chat = structuredAgent ? getStructuredChat(structuredAgent, sessionId) : null;
+  // A conversation that gets compacted leaves nothing for the user to act on.
+  const compacts = compactAt > 0 && (canAutoCompact(structuredAgent ?? preset)
+    || (Boolean(structuredAgent) && (structuredAgent === 'pi' || offersCompact(chat?.availableCommands))));
+  const limit = compacts ? 0 : warnAt;
+  const fromTranscript = useTranscriptContext(sessionId, preset, limit > 0 && !structuredAgent);
   const history = useStructuredChatHistory(sessionId);
   // A reopened side or standalone chat shows its earlier turns before (or
   // without) a running agent, so they count towards the estimate.

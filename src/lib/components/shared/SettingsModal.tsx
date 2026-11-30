@@ -4598,7 +4598,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                   </SettingRow>
                   <SettingRow
                     title="Auto-compact"
-                    detail="Claude Code and Codex summarise their own conversation as it nears this size, so later replies send less. Applies to agents started from now on."
+                    detail="Agents summarise their own conversation around this size, so later replies send less. Claude Code and Codex use it from their next start. In chat view, Pi and agents with /compact (such as OpenCode, Grok and Copilot) are compacted after a reply that ends over it."
                   >
                     <LongChatLimitControl
                       store={autoCompactLimit}
@@ -4612,7 +4612,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                   </SettingRow>
                   <SettingRow
                     title="Long conversation warning"
-                    detail="Warn on an agent pane when its conversation reaches this size, and offer a new chat. With Auto-compact set, Claude Code and Codex are not warned."
+                    detail="Warn on an agent pane when its conversation reaches this size, and offer a new chat. Agents that Auto-compact covers are not warned."
                   >
                     <LongChatLimitControl />
                   </SettingRow>

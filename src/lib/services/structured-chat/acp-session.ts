@@ -2,6 +2,7 @@ import { builtinAcpLauncher } from '$lib/services/acp-launchers';
 import { getAcpCommandOverride, getDiscoveredAcpCommand } from '$lib/stores/acpRegistry';
 /** One ACP client for agents whose CLI exposes `session/new`/`session/prompt`. */
 import { paneWireText, stripSideChatContext } from '$lib/services/side-chat-context';
+import { autoCompactDue, autoCompactNotice, offersCompact, resetAutoCompact } from './auto-compact';
 import {
   ACP_NO_CLIENT_TOOLS,
   authenticateAcp,
@@ -535,6 +536,7 @@ function makeProvider(agent: string): StructuredChatProvider {
     if (sessions.has(sessionId)) return;
     const launch = resolveAcpLaunch(agent);
     stores.set(sessionId, initialStructuredState(options.access, stores.get(sessionId) ?? undefined));
+    resetAutoCompact(sessionId);
     let stderr: ReturnType<typeof stderrTail> | null = null;
     let exited = false;
     try {
@@ -709,6 +711,9 @@ function makeProvider(agent: string): StructuredChatProvider {
       onSent?.();
       if (sessions.get(sessionId) !== runtime) return;
       const stopReason = result?.stopReason;
+      // Grok sends no usage update; the conversation's size comes back with the turn.
+      const total = rec(result?._meta)?.totalTokens;
+      if (agent === 'grok' && typeof total === 'number' && total > 0) stores.update(sessionId, { contextUsed: total });
       const asked = stopReason === 'cancelled' ? undefined : textAsks.get(sessionId);
       if (!asked) textAsks.delete(sessionId);
       const stoppedTurn = stopReason === 'cancelled'
@@ -728,6 +733,8 @@ function makeProvider(agent: string): StructuredChatProvider {
           ? { error: `Turn stopped (${stopReason.replace(/_/g, ' ')}).` }
           : {}),
       });
+      // Only after a turn that finished cleanly and is waiting on nothing.
+      if (!asked && !stoppedTurn) compactIfDue(sessionId, runtime);
     } catch (error) {
       if (sessions.get(sessionId) !== runtime) return;
       const message = error instanceof Error ? error.message : String(error);
@@ -738,6 +745,15 @@ function makeProvider(agent: string): StructuredChatProvider {
         stoppedTurn: { reason: 'error', detail: message, at: Date.now() },
       });
     }
+  }
+
+  function compactIfDue(sessionId: number, runtime: Parameters<typeof runPrompt>[1]): void {
+    const state = stores.get(sessionId);
+    if (!state || state.status !== 'ready' || state.approvals.length || !offersCompact(state.availableCommands)) return;
+    if (!autoCompactDue(sessionId, state.contextUsed)) return;
+    stores.upsert(sessionId, autoCompactNotice(sessionId, state.contextUsed!));
+    // Marks the chat working at once, so a queued follow-up waits for it.
+    void runPrompt(sessionId, runtime, '/compact', []);
   }
 
   async function send(sessionId: number, text: string, images: string[] = []): Promise<void> {

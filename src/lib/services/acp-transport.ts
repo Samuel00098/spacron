@@ -317,12 +317,12 @@ export async function promptAcpNativeSession(
   sessionId: string,
   text: string,
   images: readonly AcpPromptImage[] = [],
-): Promise<{ stopReason?: string } | undefined> {
+): Promise<{ stopReason?: string; _meta?: Record<string, unknown> } | undefined> {
   const prompt: Record<string, unknown>[] = [];
   if (text.trim()) prompt.push({ type: 'text', text });
   for (const image of images) prompt.push({ type: 'image', mimeType: image.mimeType, data: image.data });
   if (!prompt.length) return;
-  return session.request<{ stopReason?: string }>('session/prompt', { sessionId, prompt });
+  return session.request<{ stopReason?: string; _meta?: Record<string, unknown> }>('session/prompt', { sessionId, prompt });
 }
 
 export async function setAcpSessionModel(

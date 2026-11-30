@@ -12,6 +12,7 @@ import { accountEnvFor } from '$lib/stores/agentAccounts';
 import { askTitle } from './ask';
 import { parsePiDialog, piDialogResponse, type PiDialog } from './pi-questions';
 import { acpImageBlocks, imageDataUrlsFor } from './attachments';
+import { autoCompactDue, autoCompactNotice, resetAutoCompact } from './auto-compact';
 import { prepareStructuredVisuals } from './visuals';
 import { aboutYouEnv } from '$lib/stores/aboutYou';
 import { get } from '$lib/stores/storeCompat';
@@ -33,7 +34,7 @@ function textFrom(value: unknown): string {
 }
 
 const stores = new StructuredStateStore();
-const sessions = new Map<number, { session: AcpSession; requestId: number; responses?: Map<string, (frame: Json) => void>; interrupted?: boolean }>();
+const sessions = new Map<number, { session: AcpSession; requestId: number; responses?: Map<string, (frame: Json) => void>; interrupted?: boolean; unclean?: boolean; failed?: boolean }>();
 
 /** One Pi catalog entry, keyed `provider/id` so equal ids from two providers stay apart. */
 export function piModelRef(row: Json | null): StructuredModel | null {
@@ -76,6 +77,28 @@ function modelListFrom(frame: Json): StructuredModel[] {
     return { id, label: str(row.name) ?? str(row.displayName) ?? id, description: str(row.description), efforts: [], defaultEffort: null, isDefault: row.isDefault === true };
   });
   return models.filter((entry): entry is StructuredModel => entry !== null);
+}
+
+/** Asks Pi to compact once a finished run leaves it over the chosen size. */
+function compactIfDue(sessionId: number, runtime: Parameters<typeof rpcRequest>[0] & { unclean?: boolean; failed?: boolean }): void {
+  const state = stores.get(sessionId);
+  if (!state || runtime.unclean || runtime.failed || state.status !== 'ready' || state.approvals.length) return;
+  if (!autoCompactDue(sessionId, state.contextUsed)) return;
+  stores.upsert(sessionId, autoCompactNotice(sessionId, state.contextUsed!));
+  // Working until Pi answers, so a queued follow-up waits for it.
+  stores.update(sessionId, { status: 'working' });
+  const finish = (error: string | null, used?: number | null) => {
+    if (sessions.get(sessionId)?.session !== runtime.session) return;
+    stores.update(sessionId, { status: 'ready', ...(used !== undefined ? { contextUsed: used } : {}) });
+    if (error) stores.upsert(sessionId, { id: `auto-compact-failed-${Date.now()}`, kind: 'notice', text: `Auto-compact did not work: ${error}` });
+  };
+  void withTimeout(rpcRequest(runtime, 'compact', {}), 300_000, 'Pi did not finish compacting')
+    .then((reply) => {
+      if (reply.success === false) return finish(str(reply.error) ?? 'Pi refused.');
+      const after = rec(reply.data)?.estimatedTokensAfter;
+      finish(null, typeof after === 'number' ? after : null);
+    })
+    .catch((error) => finish(error instanceof Error ? error.message : String(error)));
 }
 
 function nextId(runtime: { requestId: number }): string { runtime.requestId += 1; return `spacron-pi-${Date.now()}-${runtime.requestId}`; }
@@ -124,6 +147,7 @@ export const piProvider: StructuredChatProvider = {
   async start(sessionId, cwd, options = {}) {
     if (sessions.has(sessionId)) return;
     stores.set(sessionId, initialStructuredState(options.access, stores.get(sessionId) ?? undefined));
+    resetAutoCompact(sessionId);
     let tail: ReturnType<typeof stderrTail> | null = null;
     try {
       const accountEnv = await accountEnvFor('pi', options.accountId);
@@ -137,7 +161,7 @@ export const piProvider: StructuredChatProvider = {
       const session = await openAgentSession('pi', args, cwd, { ...accountEnv, ...await prepareStructuredVisuals(sessionId), ...aboutYouEnv() });
       tail = stderrTail(session);
       const stderr = tail;
-      const runtime: { session: AcpSession; requestId: number; responses: Map<string, (frame: Json) => void>; interrupted?: boolean } = { session, requestId: 0, responses: new Map<string, (frame: Json) => void>() };
+      const runtime: { session: AcpSession; requestId: number; responses: Map<string, (frame: Json) => void>; interrupted?: boolean; unclean?: boolean; failed?: boolean } = { session, requestId: 0, responses: new Map<string, (frame: Json) => void>() };
       sessions.set(sessionId, runtime);
       await session.onExit(() => {
         if (sessions.get(sessionId) !== runtime) return;
@@ -204,6 +228,8 @@ export const piProvider: StructuredChatProvider = {
           }));
           return;
         }
+        // A failed reply still settles; a retry that works clears this again.
+        if (type === 'message_end' && rec(frame.message)?.role === 'assistant') runtime.failed = Boolean(rec(frame.message)?.errorMessage);
         const streaming = type === 'message_update' || type === 'assistant_delta' || type === 'text_delta' || type === 'thinking_delta';
         const fallbackId = streaming ? (activeAssistantIds.get(sessionId) ?? `pi-${sessionId}-assistant-${Date.now()}`) : undefined;
         if (streaming && fallbackId) activeAssistantIds.set(sessionId, fallbackId);
@@ -233,11 +259,14 @@ export const piProvider: StructuredChatProvider = {
                 contextUsed: typeof usage.tokens === 'number' ? usage.tokens : null,
                 contextWindow: typeof usage.contextWindow === 'number' ? usage.contextWindow : null,
               });
+              // Only here: the other events can arrive while Pi is still working.
+              if (type === 'agent_settled') compactIfDue(sessionId, runtime);
             })
             .catch(() => {});
         }
         if (type === 'error' || type === 'agent_error') {
           runtime.interrupted = false;
+          runtime.unclean = true;
           const message = textFrom(frame.error ?? frame.message ?? frame) || 'Pi reported an error.';
           stores.update(sessionId, {
             status: 'ready',
@@ -283,6 +312,7 @@ export const piProvider: StructuredChatProvider = {
     const imageBlocks = acpImageBlocks(previews).map((image) => ({ type: 'image', ...image }));
     activeAssistantIds.delete(sessionId);
     runtime.interrupted = false;
+    runtime.unclean = false;
     stores.upsert(sessionId, { id: `user-${Date.now()}`, kind: 'user', text, ...(previews.length ? { images: previews } : {}) });
     stores.update(sessionId, { status: 'working', error: null, stoppedTurn: null });
     const wire = paneWireText(sessionId, text);
@@ -294,6 +324,7 @@ export const piProvider: StructuredChatProvider = {
     if (!runtime) return;
     activeAssistantIds.delete(sessionId);
     runtime.interrupted = false;
+    runtime.unclean = false;
     stores.update(sessionId, { status: 'working', error: null, stoppedTurn: null });
     try {
       await sendRpc(runtime, 'prompt', { message: RESUME_TURN_PROMPT });
@@ -306,6 +337,7 @@ export const piProvider: StructuredChatProvider = {
     const runtime = sessions.get(sessionId);
     if (runtime) {
       runtime.interrupted = true;
+      runtime.unclean = true;
       await sendRpc(runtime, 'abort', {});
     }
   },
