@@ -20,7 +20,8 @@ import { imageDataUrlsFor, parseImageDataUrl } from './attachments';
 import { prepareStructuredVisuals } from './visuals';
 import { aboutYouEnv } from '$lib/stores/aboutYou';
 import { get } from '$lib/stores/storeCompat';
-import { chatAutoAnswerInline } from '$lib/stores/settings';
+import { agentRemoteControl, chatAutoAnswerInline } from '$lib/stores/settings';
+import { remoteControlWanted, remoteUserText } from './claude-remote';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
 import type { StructuredChatProvider } from './provider';
 import type { StructuredAccess, StructuredModel } from './codex-session';
@@ -67,6 +68,9 @@ interface Runtime {
   stderr: ReturnType<typeof stderrTail>;
   exited: boolean;
   interrupted?: boolean;
+  /** Ids of messages sent from here, to tell them from ones typed on the phone. */
+  sentHere: Set<string>;
+  remote?: boolean;
 }
 
 const stores = new StructuredStateStore();
@@ -90,6 +94,8 @@ export function claudeArgs(options: { effort?: string | null; resumeId?: string 
     '--input-format', 'stream-json',
     '--output-format', 'stream-json',
     '--verbose',
+    // Echoes user messages, which is how ones typed on the phone show up here.
+    '--replay-user-messages',
     '--permission-prompt-tool', 'stdio',
     // Lets "Full access" be switched on later in the session; it is not
     // enabled by this flag alone.
@@ -213,6 +219,12 @@ export function chatItemForClaude(frame: Json): TerminalChatItem | null {
   return chatItemsForClaude(frame)[0] ?? null;
 }
 
+function ownMessageId(runtime: Runtime): string {
+  const id = crypto.randomUUID();
+  runtime.sentHere.add(id);
+  return id;
+}
+
 function failControls(runtime: Runtime, error: Error): void {
   for (const pending of runtime.controls.values()) pending.reject(error);
   runtime.controls.clear();
@@ -231,8 +243,40 @@ async function control(sessionId: number, subtype: string, request: Json = {}, t
   }
 }
 
+/** Best effort: a chat works the same when Remote Control cannot be had. */
+async function setRemoteControl(sessionId: number, enabled: boolean): Promise<void> {
+  const runtime = sessions.get(sessionId);
+  if (!runtime || runtime.exited || Boolean(runtime.remote) === enabled) return;
+  runtime.remote = enabled;
+  const name = runtime.cwd.replace(/[\\/]+$/, '').split(/[\\/]/).pop();
+  try {
+    await control(sessionId, 'remote_control', enabled ? { enabled, name: `Spacron · ${name || 'chat'}` } : { enabled });
+  } catch (error) {
+    runtime.remote = !enabled;
+    if (sessions.get(sessionId) !== runtime || runtime.exited) return;
+    const reason = error instanceof Error ? error.message : String(error);
+    console.warn('[claude] Remote Control:', reason);
+    void import('$lib/stores/notification')
+      .then(({ showToast }) => showToast(`Claude phone control is unavailable: ${reason}`, 'warning', 8000))
+      .catch(() => undefined);
+  }
+}
+
+// The Settings switch applies to chats already open.
+let watchingRemoteSetting = false;
+function watchRemoteSetting(): void {
+  if (watchingRemoteSetting) return;
+  watchingRemoteSetting = true;
+  try {
+    agentRemoteControl.subscribe((settings) => {
+      for (const id of sessions.keys()) void setRemoteControl(id, remoteControlWanted('claude', settings));
+    });
+  } catch { /* settings are not available outside the app */ }
+}
+
 async function start(sessionId: number, cwd: string, options: { access?: StructuredAccess; resumeId?: string | null; model?: string | null; effort?: string | null; accountId?: string | null; forkSession?: boolean } = {}): Promise<void> {
   if (sessions.has(sessionId)) return;
+  watchRemoteSetting();
   const previous = stores.get(sessionId);
   stores.set(sessionId, initialStructuredState(options.access, previous ?? undefined));
   const access = options.access ?? previous?.access ?? 'ask';
@@ -257,6 +301,7 @@ async function start(sessionId: number, cwd: string, options: { access?: Structu
       session,
       cwd,
       requestId: 0,
+      sentHere: new Set(),
       // A fork has no id of its own yet: reporting the source's would alias it.
       pendingSessionId: options.forkSession ? null : options.resumeId ?? null,
       controls: new Map(),
@@ -310,6 +355,7 @@ async function start(sessionId: number, cwd: string, options: { access?: Structu
     // A new process starts without the switches this chat had on.
     if (previous?.fast !== undefined) setFast(sessionId, previous.fast);
     if (previous?.ultracode) setUltracode(sessionId, true);
+    if (remoteControlWanted('claude')) void setRemoteControl(sessionId, true);
   } catch (error) {
     const reason = runtime?.stderr.text();
     const message = error instanceof Error ? error.message : String(error);
@@ -342,7 +388,7 @@ async function send(sessionId: number, text: string, images: string[] = []): Pro
     return;
   }
   try {
-    await runtime.session.writeRaw(`${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`);
+    await runtime.session.writeRaw(`${JSON.stringify({ type: 'user', uuid: ownMessageId(runtime), message: { role: 'user', content } })}\n`);
     wire.sent();
   } catch (error) {
     const message = `Couldn't send to Claude: ${error instanceof Error ? error.message : String(error)}`;
@@ -361,7 +407,7 @@ async function resumeTurn(sessionId: number): Promise<void> {
   runtime.interrupted = false;
   stores.update(sessionId, { status: 'working', error: null, stoppedTurn: null });
   try {
-    await runtime.session.writeRaw(`${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: RESUME_TURN_PROMPT }] } })}\n`);
+    await runtime.session.writeRaw(`${JSON.stringify({ type: 'user', uuid: ownMessageId(runtime), message: { role: 'user', content: [{ type: 'text', text: RESUME_TURN_PROMPT }] } })}\n`);
   } catch (error) {
     const message = `Couldn't resume Claude: ${error instanceof Error ? error.message : String(error)}`;
     stores.update(sessionId, { status: 'failed', error: message, stoppedTurn: { reason: 'error', detail: message, at: Date.now() } });
@@ -464,6 +510,21 @@ function onFrame(sessionId: number, frame: AcpNotification | Json): void {
     if (!pending) return;
     if (str(response?.subtype) === 'error') pending.reject(new Error(str(response?.error) ?? str(rec(response?.error)?.message) ?? 'Claude rejected the request'));
     else pending.resolve(rec(response?.response) ?? {});
+    return;
+  }
+  // Answered on the phone (or withdrawn): take the card down here too.
+  if (type === 'control_cancel_request') {
+    const requestId = str(value.request_id);
+    if (!requestId) return;
+    runtime?.permissionInputs.delete(requestId);
+    runtime?.questions.delete(requestId);
+    stores.update(sessionId, (state) => ({ approvals: state.approvals.filter((approval) => String(approval.requestId) !== requestId) }));
+    return;
+  }
+  const typedElsewhere = runtime?.remote ? remoteUserText(value, runtime.sentHere) : null;
+  if (typedElsewhere) {
+    stores.upsert(sessionId, { id: `user-${typedElsewhere.id}`, kind: 'user', text: typedElsewhere.text });
+    stores.update(sessionId, { status: 'working', error: null, stoppedTurn: null });
     return;
   }
   if (type === 'control_request') {

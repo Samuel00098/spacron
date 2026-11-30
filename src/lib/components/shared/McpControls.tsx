@@ -6,6 +6,7 @@ import Dropdown from '$lib/components/shared/Dropdown.tsx';
 import { activeProject } from '$lib/stores/workspace';
 import { agentBrowserTools, mcpProjectOverrides, mcpServers } from '$lib/stores/settings';
 import { mcpExternalOff } from '$lib/stores/mcpExternalOff';
+import { listClaudeMcpServers, setClaudeMcpServer, type ClaudeMcpServer } from '$lib/services/claude-mcp';
 import { serverKey } from '$lib/services/mcp-servers';
 import { BROWSER_SERVER_KEY } from '$lib/stores/mcpBridge';
 import {
@@ -63,6 +64,59 @@ const write = (source: Source, root: string, content: string): Promise<void> => 
   : invoke('fs_write_file', { path: `${root}/${source.file}`, content });
 
 const sourceId = (source: Source, root: string) => source.agent ?? `${root}/${source.file}`;
+
+/** Plugin servers and online connectors, switched with Claude's own setting. */
+function ClaudeServers({ root }: { root: string }) {
+  const [list, setList] = useState<ClaudeMcpServer[] | null>(null);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => { setList(null); setError(''); }, [root]);
+
+  async function run(label: string, work: () => Promise<void>) {
+    setBusy(label);
+    setError('');
+    try {
+      await work();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy('');
+    }
+  }
+  const load = () => run('list', async () => setList(await listClaudeMcpServers(root)));
+  const toggle = (name: string, on: boolean) => run(name, async () => {
+    await setClaudeMcpServer(root, name, on);
+    setList((all) => all?.map((server) => (server.name === name ? { ...server, status: on ? 'on' : 'disabled' } : server)) ?? null);
+  });
+
+  return (
+    <>
+      <p className="shell-hint" style={{ margin: '18px 0 14px' }}>
+        Everything Claude Code loads in this project, including plugin servers and online connectors.
+        These switches apply to Claude Code in this project only.
+      </p>
+      <button type="button" className="settings-secondary" disabled={busy !== ''} onClick={() => void load()}>
+        {busy === 'list' ? 'Asking Claude…' : list ? 'Refresh' : 'Show Claude Code servers'}
+      </button>
+      {error && <p className="shell-hint" role="alert">{error}</p>}
+      {list && (
+        <div className="agent-list">
+          {list.length === 0 && <small className="shell-hint">None found.</small>}
+          {list.map((server) => (
+            <div className="agent-row" key={server.name}>
+              <div className="agent-meta">
+                <div className="agent-name-row"><span className="agent-name">{server.name}</span></div>
+                <small className="shell-hint">{busy === server.name ? 'Saving…' : server.status === 'disabled' ? 'Off' : server.status.replace('-', ' ')}</small>
+              </div>
+              <SwitchButton label={`${server.name} in Claude Code`} checked={server.status !== 'disabled'} disabled={busy !== ''} onChange={(on) => void toggle(server.name, on)} />
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
 
 /** Every MCP server agents can see, with a switch for each. */
 export function McpControls() {
@@ -176,7 +230,6 @@ export function McpControls() {
 
       <p className="shell-hint" style={{ margin: '18px 0 14px' }}>
         Added outside Spacron. Switching one off takes it out of that agent's config and keeps a copy to put back.
-        Servers that come with an agent's own plugins or online connectors are managed in that agent.
       </p>
       {error && <p className="shell-hint" role="alert">{error}</p>}
       <div className="agent-list">
@@ -194,6 +247,7 @@ export function McpControls() {
           </div>
         ))}
       </div>
+      {root && <ClaudeServers root={root} />}
     </>
   );
 }

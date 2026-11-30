@@ -232,6 +232,8 @@ export const agentFailoverCrossProvider = persistentWritable('agentFailoverCross
 export const mcpServers = persistentWritable<McpServer[]>('mcpServers', []);
 /** Per-project on/off switches over the list above (`services/mcp-controls.ts`). */
 export const mcpProjectOverrides = persistentWritable<McpProjectOverrides>('mcpProjectOverrides', {});
+/** Agent command -> whether its chats can be driven from the phone. Missing means on. */
+export const agentRemoteControl = persistentWritable<Record<string, boolean>>('agentRemoteControl', {});
 
 /** Image/video generation provider and models — see `services/media-generation.ts`. */
 export const mediaGeneration = persistentWritable<MediaGenerationSettings>('mediaGeneration', DEFAULT_MEDIA_GENERATION);

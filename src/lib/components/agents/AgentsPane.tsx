@@ -1,3 +1,4 @@
+import { agentRemoteControl } from '$lib/stores/settings';
 import { detectedCliPermissions } from '$lib/stores/acpRegistry';
 import { useEffect, useMemo, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
@@ -270,6 +271,10 @@ function AgentRowView({
   onToggleExpand: () => void;
   onSignIn: (command: string, name: string) => void;
 }) {
+  const remoteControl = useStore(agentRemoteControl);
+  // Only Claude's chat can be handed to its phone app from here.
+  const command = row.command.trim().toLowerCase();
+  const phoneOn = command === 'claude' ? remoteControl?.claude !== false : null;
   const detectedModes = useStore(detectedCliPermissions)[row.command.trim().toLowerCase()];
   const inheritsGlobalMode = isYoloCapable(row.command);
   const yoloCapable = inheritsGlobalMode || Boolean(detectedAgentFullAccessFlag(row.command));
@@ -478,6 +483,19 @@ function AgentRowView({
                   {option === 'yolo' ? 'Full access' : 'Manual'}
                 </button>
               ))}
+            </div>
+          )}
+          {phoneOn !== null && (
+            <div className="agents-row-mode" role="group" aria-label={`Phone control for ${row.name} chats`}>
+              <button
+                type="button"
+                className={`agents-row-mode-segment${phoneOn ? ' active' : ''}`}
+                aria-pressed={phoneOn}
+                onClick={() => agentRemoteControl.set({ ...remoteControl, claude: !phoneOn })}
+                title="Control this agent's chats from the Claude app on your phone"
+              >
+                {phoneOn ? 'Phone on' : 'Phone off'}
+              </button>
             </div>
           )}
           <button

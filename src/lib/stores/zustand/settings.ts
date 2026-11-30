@@ -293,6 +293,7 @@ function createSettingsState() {
     agentFailoverCrossProvider: persistentValue('agentFailoverCrossProvider', true),
     mcpServers: persistentValue<McpServer[]>('mcpServers', []),
     mcpProjectOverrides: persistentValue<McpProjectOverrides>('mcpProjectOverrides', {}),
+    agentRemoteControl: persistentValue<Record<string, boolean>>('agentRemoteControl', {}),
     // Image/video generation: provider pick and model overrides. See
     // `services/media-generation.ts`; the fallback order lives in Rust.
     mediaGeneration: { ...DEFAULT_MEDIA_GENERATION, ...persistentValue<Partial<MediaGenerationSettings>>('mediaGeneration', {}) },
@@ -413,6 +414,7 @@ const defaults: SettingsValues = {
   agentFailoverCrossProvider: true,
   mcpServers: [],
   mcpProjectOverrides: {},
+  agentRemoteControl: {},
   mediaGeneration: DEFAULT_MEDIA_GENERATION,
   keepSystemAwake: false,
   keepAwakeMode: 'off',
@@ -515,6 +517,7 @@ export const useSettingsStore = create<SettingsState>((set, getState) => ({
       agentFailoverCrossProvider: 'agentFailoverCrossProvider',
       mcpServers: 'mcpServers',
       mcpProjectOverrides: 'mcpProjectOverrides',
+      agentRemoteControl: 'agentRemoteControl',
       mediaGeneration: 'mediaGeneration',
       keepSystemAwake: 'keepSystemAwake',
       keepAwakeMode: 'keepAwakeMode',
