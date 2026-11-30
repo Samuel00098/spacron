@@ -1,6 +1,7 @@
 import { get } from '$lib/stores/storeCompat';
 import { chatFollowUpSuggestions } from '$lib/stores/settings';
 import { FOLLOW_UP_INSTRUCTION, stripFollowUp } from './follow-up-suggestions';
+import { tokenSaver } from '$lib/stores/tokenSaver';
 /**
  * The earlier conversation, for an agent that did not take part in it. A side
  * chat or fork shows the copied messages on screen, but unless the provider
@@ -75,7 +76,7 @@ export function clearPaneContext(paneId: number): void {
  */
 export function paneWireText(paneId: number, text: string): { text: string; sent: () => void } {
   const waiting = pending.get(paneId);
-  if (!text.startsWith('/') && get(chatFollowUpSuggestions)) text += FOLLOW_UP_INSTRUCTION;
+  if (!text.startsWith('/') && get(chatFollowUpSuggestions) && !get(tokenSaver)) text += FOLLOW_UP_INSTRUCTION;
   if (!waiting || text.startsWith('/')) return { text, sent: () => {} };
   return {
     text: text.trim() ? withContext(waiting.block, text) : waiting.block,

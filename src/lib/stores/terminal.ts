@@ -31,6 +31,7 @@ import { playNudge } from '$lib/services/nudge';
 import { speakText } from '$lib/services/read-aloud';
 import { showToast } from '$lib/stores/notification';
 import { buildAgentCharter } from '$lib/services/orchestrator/agent-charter';
+import { tokenSaver } from '$lib/stores/tokenSaver';
 import {
   agentExecutable,
   agentReadsRulesFile,
@@ -1585,7 +1586,7 @@ export function sendPromptToSession(sessionId: number, text: string, agentPreset
     }
     const payload =
       session && !session.briefed
-        ? buildAgentCharter(text, { name: session.agentName ?? null })
+        ? buildAgentCharter(text, { name: session.agentName ?? null, saveTokens: get(tokenSaver) })
         : text;
     noteAgentPrompted(sessionId, text);
     void deliverPromptRaw(sessionId, payload);
@@ -2282,7 +2283,7 @@ async function autoBriefSession(id: number, preset: string) {
     }
 
     const name = session.agentName || null;
-    const brief = buildAgentCharter('', { name });
+    const brief = buildAgentCharter('', { name, saveTokens: get(tokenSaver) });
     // Straight to delivery, not `sendAgentPromptDirect`: the charter is setup,
     // not a task, so it must not mark the agent as working.
     await deliverPromptRaw(id, brief);

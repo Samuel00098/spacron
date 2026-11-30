@@ -201,6 +201,7 @@ import {
 } from '$lib/stores/chatThreads';
 import { requestAgentPlacement, defaultAgentPlacement, type AgentLaunchChoice, type AgentPlacement, type AgentPlacementAnswer } from '$lib/stores/agentPlacement';
 import { buildAgentCharter, buildAgentTaskMessage, type AgentRole } from '$lib/services/orchestrator/agent-charter';
+import { tokenSaver } from '$lib/stores/tokenSaver';
 import { parseReviewerVerdict } from '$lib/services/orchestrator/reviewer-verdict';
 import { agentReadsRulesFile } from '$lib/services/orchestrator/agent-rules-file';
 import { getAgentProviderLaunchOptions, isChatAgentProvider, isClaudeProvider, isCodexProvider, isCursorProvider, isMuseProvider, isOpenCodeProvider, isPiProvider } from '$lib/services/agent-provider-catalogue';
@@ -1962,7 +1963,7 @@ function buildLeasedAgentMessage(
   const contextualGoal = projectId ? withAgentTaskPanelContext(goal, projectId) : goal;
   return agentReadsRulesFile(agentCommand)
     ? buildAgentTaskMessage(contextualGoal, { name: name ?? null, role: role ?? null })
-    : buildAgentCharter(contextualGoal, { name: name ?? null, role: role ?? null });
+    : buildAgentCharter(contextualGoal, { name: name ?? null, role: role ?? null, saveTokens: get(tokenSaver) });
 }
 
 function sendGoalToLeasedTask(
@@ -2043,7 +2044,7 @@ function sendBriefToLeasedTask(id: string, sessionId: number, agentCommand: stri
   if (agentReadsRulesFile(agentCommand)) return;
   void (async () => {
     try {
-      const success = await sendOrchestratorGoalWhenReady(sessionId, buildAgentCharter('', { name: name ?? null }), {
+      const success = await sendOrchestratorGoalWhenReady(sessionId, buildAgentCharter('', { name: name ?? null, saveTokens: get(tokenSaver) }), {
         shouldContinue: () => leasedSessionLive(id, sessionId),
       });
       if (!success) {

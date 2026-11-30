@@ -20,6 +20,8 @@
 
 import { backendInvoke } from '$lib/services/backend';
 import { getCustomAgents } from '$lib/stores/customAgents';
+import { get } from '$lib/stores/storeCompat';
+import { TOKEN_SAVER_RULE, tokenSaver } from '$lib/stores/tokenSaver';
 
 // Agents that read a standing rules file at startup, keyed by every form the
 // codebase stores a preset in: the launch command (`agy`, `cursor-agent`) AND
@@ -558,6 +560,8 @@ export interface BriefOptions {
    * Injected into the standing rules file as rule #11.
    */
   customInstructions?: string;
+  /** Token saver: the same guardrails in fewer words, plus frugal habits. */
+  saveTokens?: boolean;
 }
 
 /**
@@ -624,6 +628,23 @@ export function buildStandingBriefBody(opts?: BriefOptions): string {
     // ~/.gemini/antigravity-cli/brain/<conversation>/), outside the project.
     '10. **Where files go** — Save every file you make for the user (documents, reports, plans, comparisons, code, images, exports) inside the project folder you were started in, and name its path in your answer. Never leave one only in storage that belongs to your tool (an artifacts, brain, scratch or session folder under the home or temp folder): if your tool puts it there, also write a copy into the project. If the project has no obvious place for it, use `docs/`. Throwaway working files and the inline visuals of rule 8 stay where they belong.',
   ];
+
+  if (opts?.saveTokens) {
+    // Rules 1-5 are guardrails and the turn report the app depends on, so they
+    // stay word for word. 6-10 are the long ones; the numbers are kept because
+    // other text refers to them.
+    const first = rules.findIndex((rule) => rule.startsWith('6. '));
+    rules.splice(
+      first,
+      rules.length - first,
+      `6. **Shared memory** — Scan \`${memoryDir}INDEX.md\` and open only notes your task touches; they are leads, and the code wins. Add a note (one topic per file, plus an index line) only for what the code cannot tell the next agent.`,
+      '7. **Delegating work** — Do your task yourself. Do not spawn or delegate to other agents unless the user asked or your role is orchestrator/coordinator; otherwise ask first and wait. When allowed, use the Spacron MCP tools `delegate_task` or `spawn_agent`, never a CLI from your shell. Your own sub-agents are for read-only work only.',
+      '8. **Inline visuals** — Only when the user asks for a chart, diagram or mockup and `$SPACRON_CHAT_VISUALS_DIR` is set: use `html_preview` then `html_render` (with `visuals_dir`) if you have them; otherwise write one self-contained `.html` file under 512 KB there, with no network requests, and put `::spacron-visual{file="<name>.html" title="<title>"}` on its own line.',
+      '9. **About the user** — If `$SPACRON_ABOUT_YOU_FILE` is set, read it once. It is private: never copy it anywhere.',
+      '10. **Where files go** — Save files made for the user inside the project folder (`docs/` if nowhere fits) and name the path.',
+      `**Save tokens** — ${TOKEN_SAVER_RULE}`,
+    );
+  }
 
   if (opts?.customInstructions?.trim()) {
     rules.push(
@@ -752,6 +773,7 @@ export async function ensureAgentRulesFiles(
     sharedMemoryDir: mainCheckout ? `${mainCheckout}/.spacron/memory/` : undefined,
     isolated: mainCheckout !== null,
     customInstructions: options?.customInstructions,
+    saveTokens: get(tokenSaver),
   };
   const block = buildManagedBlock(blockOpts);
 

@@ -8,6 +8,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { customProviders, saveCustomProvider, deleteCustomProvider, type CustomProvider } from '$lib/stores/customProviders';
 import { explainError, type ExplainedError } from '$lib/utils/explainError';
 import { jevAgentUsage, type JevAgentUsage } from '$lib/stores/jevAgentTool';
+import { tokenSaver } from '$lib/stores/tokenSaver';
 import {
   READ_ALOUD_ENGINES, READ_ALOUD_MODELS, OPENAI_READ_ALOUD_VOICES, XAI_READ_ALOUD_VOICES,
   ELEVENLABS_DEFAULT_VOICE, readAloudSettings, readAloudModelFor, readAloudVoiceFor,
@@ -2723,6 +2724,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
   const currentAgentWorkspaceTrustOverrides = useStore(agentWorkspaceTrustOverrides);
   const currentAgentStatusHooksEnabled = useStore(agentStatusHooksEnabled);
   const currentAgentAutoGenerateTitles = useStore(agentAutoGenerateTitles);
+  const currentTokenSaver = useStore(tokenSaver);
   const currentAgentCodexOwnServer = useStore(agentCodexOwnServer);
   const currentAgentWarnCodexSharedServer = useStore(agentWarnCodexSharedServer);
   const currentProjectId = useStore(activeProjectId);
@@ -4586,6 +4588,12 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                   <p className="shell-hint" style={{ marginTop: 0, marginBottom: '14px' }}>
                     Manage discovered and authenticated agent CLIs on your PATH.
                   </p>
+                  <SettingRow
+                    title="Token saver"
+                    detail="Make your subscription last: shorter agent instructions, frugal working habits and no follow-up suggestions. Applies to agents started from now on. Turning off MCP servers you don't use saves more."
+                  >
+                    <Toggle label="Toggle token saver" checked={currentTokenSaver} onChange={tokenSaver.set} />
+                  </SettingRow>
                   <SettingRow
                     title="Agent status hooks"
                     detail="Report when Claude Code turns complete or need user input."

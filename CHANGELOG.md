@@ -4,6 +4,10 @@ All notable changes to Spacron will be documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Token saver** — Settings > Agents has a switch that shortens the instructions Spacron gives agents, asks them to read and reply sparingly, and stops asking for follow-up suggestions. Off by default.
+
 ## [v5.1.26] - 2026-11-30
 
 A release about control and a smarter Preview: choose which MCP servers and agent marketplace plugins each agent loads, pick up a chat from your phone, translate pages and watch YouTube inside a Preview that remembers your logins, and let agents check interactive visuals before showing them.
