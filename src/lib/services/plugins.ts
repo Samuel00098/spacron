@@ -133,7 +133,10 @@ export const installedPlugins = stored<InstalledPlugin[]>('spacron.installedPlug
 export function restoreMarketplaces(saved: MarketplaceSource[]): MarketplaceSource[] {
   if (!Array.isArray(saved)) return DEFAULT_MARKETPLACES;
   const defaults = new Set(DEFAULT_MARKETPLACES.map((market) => marketplaceId(market.source)));
-  return [...DEFAULT_MARKETPLACES, ...saved.filter((market) => !defaults.has(marketplaceId(market.source)))];
+  const builtinIds = new Set(DEFAULT_MARKETPLACES.map((market) => market.id));
+  return [...DEFAULT_MARKETPLACES, ...saved.filter((market) =>
+    !builtinIds.has(market.id) && !defaults.has(marketplaceId(market.source)),
+  )];
 }
 
 export const pluginMarketplaces = stored('spacron.pluginMarketplaces', DEFAULT_MARKETPLACES, restoreMarketplaces);

@@ -8,11 +8,16 @@ describe('agent marketplaces', () => {
   it('adds new built-in catalogs without losing user marketplaces or duplicating the same source', async () => {
     const { restoreMarketplaces } = await import('./plugins');
     const custom = { id: 'team', source: 'team/plugins', name: 'Team plugins' };
-    const restored = restoreMarketplaces([custom, { id: 'copilot-copy', source: 'https://github.com/github/awesome-copilot', name: 'Copilot' }]);
+    const restored = restoreMarketplaces([
+      custom,
+      { id: 'copilot-copy', source: 'https://github.com/github/awesome-copilot', name: 'Copilot' },
+      { id: 'cursor-official', source: 'https://cursor.com/marketplace', name: 'Cursor plugins', builtin: true },
+    ]);
     expect(restored.map((market) => market.id)).toEqual([
       'claude-official', 'openai-curated', 'antigravity-official', 'copilot-official', 'cursor-official', 'team',
     ]);
     expect(restored).toContain(custom);
+    expect(restored.find((market) => market.id === 'cursor-official')?.source).toBe('cursor/plugins');
   });
 
   it('copies provider-specific commands only for valid plugin identifiers', async () => {

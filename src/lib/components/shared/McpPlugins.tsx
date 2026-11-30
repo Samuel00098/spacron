@@ -595,12 +595,12 @@ export function MarketplacesTab({
                     <span className="mcp-sheet-status">Downloading…</span>
                   ) : (
                     <button
-                      className={current.provider && plugin.installable ? 'settings-secondary mcp-small-button' : 'mcp-catalog-action'}
+                      className="mcp-catalog-action"
                       aria-label={plugin.installable ? `Install ${plugin.title}` : `${plugin.title} is not hosted on GitHub, so Spacron cannot download it`}
                       disabled={!plugin.installable || !!busy}
                       onClick={() => void download(current, plugin)}
                     >
-                      {current.provider && plugin.installable ? 'Install in Spacron' : <PlusIcon />}
+                      <PlusIcon />
                     </button>
                   )}
                 </div>
