@@ -130,6 +130,20 @@ export function contextUsageFrom(response: unknown): { contextUsed: number; cont
   return { contextUsed: total, contextWindow: typeof r?.maxTokens === 'number' ? r.maxTokens : null, contextBreakdown: breakdown };
 }
 
+/**
+ * The conversation size one `assistant` frame was answered with: the prompt of
+ * that one model call. The `result` frame's usage is no use for this, as it adds
+ * up every call in the turn. Null for a subagent's call, which has its own context.
+ */
+export function promptTokensFrom(frame: unknown): number | null {
+  const value = rec(frame);
+  if (!value || value.type !== 'assistant' || value.parent_tool_use_id) return null;
+  const usage = rec(rec(value.message)?.usage);
+  if (!usage) return null;
+  const used = ['input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens'].reduce((sum, key) => sum + (typeof usage[key] === 'number' ? usage[key] as number : 0), 0);
+  return used > 0 ? used : null;
+}
+
 export function modelFrom(raw: unknown): StructuredModel | null {
   if (typeof raw === 'string') return { id: raw, label: raw, description: null, efforts: [], defaultEffort: null, isDefault: false };
   const row = rec(raw);
@@ -616,10 +630,11 @@ function onFrame(sessionId: number, frame: AcpNotification | Json): void {
     const model = str(value.model);
     if (model && !stores.get(sessionId)?.model) stores.update(sessionId, { model });
   }
-  if (type === 'assistant') stores.update(sessionId, { status: 'working' });
+  if (type === 'assistant') {
+    const used = promptTokensFrom(value);
+    stores.update(sessionId, { status: 'working', ...(used ? { contextUsed: used } : {}) });
+  }
   if (type === 'result') {
-    const usage = rec(value.usage);
-    const used = usage ? ['input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens'].reduce((sum, key) => sum + (typeof usage[key] === 'number' ? usage[key] as number : 0), 0) : null;
     const subtype = str(value.subtype);
     const isError = value.is_error === true || (Boolean(subtype) && subtype !== 'success');
     const errorText = isError
@@ -642,9 +657,8 @@ function onFrame(sessionId: number, frame: AcpNotification | Json): void {
       ...(value.fast_mode_state === 'off' && stores.get(sessionId)?.fast ? { fast: false } : {}),
       // The conversation now exists on disk, so it can be resumed by this id.
       threadId: runtime?.pendingSessionId ?? stores.get(sessionId)?.threadId ?? null,
-      ...(used ? { contextUsed: used } : {}),
     });
-    // The CLI can say what fills the window; best effort, the totals above stay.
+    // The CLI can say what fills the window; best effort, the last call's size stays.
     void control(sessionId, 'get_context_usage', {}, 15_000).then((response) => {
       const usage = contextUsageFrom(response);
       if (usage) stores.update(sessionId, usage);

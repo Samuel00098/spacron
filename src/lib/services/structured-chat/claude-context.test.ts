@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contextUsageFrom } from './claude-session';
+import { contextUsageFrom, promptTokensFrom } from './claude-session';
 
 // Trimmed from a live `get_context_usage` response (Claude CLI, 2026-11-21).
 const live = {
@@ -31,5 +31,13 @@ describe('Claude context usage', () => {
   it('ignores a response without totals', () => {
     expect(contextUsageFrom({})).toBeNull();
     expect(contextUsageFrom(null)).toBeNull();
+  });
+
+  it('sizes the conversation from one model call, not from subagents or the turn total', () => {
+    const usage = { input_tokens: 4, cache_read_input_tokens: 30000, cache_creation_input_tokens: 500, output_tokens: 900 };
+    expect(promptTokensFrom({ type: 'assistant', parent_tool_use_id: null, message: { usage } })).toBe(30504);
+    expect(promptTokensFrom({ type: 'assistant', parent_tool_use_id: 'toolu_1', message: { usage } })).toBeNull();
+    expect(promptTokensFrom({ type: 'result', usage })).toBeNull();
+    expect(promptTokensFrom({ type: 'assistant', message: { usage: { input_tokens: 0 } } })).toBeNull();
   });
 });
