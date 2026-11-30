@@ -4,6 +4,29 @@ All notable changes to Spacron will be documented here.
 
 ## [Unreleased]
 
+## [v5.1.25] - 2026-11-30
+
+A release about working with the agents you actually have installed: settings list them, chats use their own commands and permission modes, and a few that stalled or read wrong now behave.
+
+### Added
+
+- **Send a terminal selection to an agent** — right-click selected terminal text, choose "Send to agent" and pick an open agent chat or terminal.
+- **Local ACP agent discovery** — Spacron checks installed agents for ACP periodically and adds compatible ones to Chat. Settings now asks for a launch command only for agents that need one.
+- **Agents' own commands and permission modes in chat** — where a structured chat's agent publishes its slash commands or permission choices, including Copilot, the composer offers those.
+
+### Changed
+
+- **Chat settings list your installed agents** — launch mode and permissions are shown per installed agent, not for a fixed list. The terminal recipient picker shows provider names.
+- **OpenCode sign-in uses its new console** — OpenCode moved its console, so Spacron waited forever after a successful sign-in. The usage meter now reads the new console; if OpenCode shows as not connected, connect it again. The sign-in window also follows the app's light or dark choice.
+
+### Fixed
+
+- **Kilo chats no longer stay on "Working"** — Kilo stopped processing a turn while its input was quiet, so Spacron now keeps it moving.
+- **Live sessions shows a structured chat's real status** — busy chats read Idle and finished ones could read Working.
+- **Local ACP agents are named properly** in notifications instead of showing an internal id.
+- **No stray console windows on Windows** from Pi and source control helpers.
+- **Scrolling stays inside the agent and model picker**, agent roster controls no longer overlap, and the Markdown outline no longer fails while the editor is not ready.
+
 ## [v5.1.24] - 2026-11-29
 
 A release about agents that bring in other agents: a chat can now show the ones it started, follow their progress and collect their results.
