@@ -284,6 +284,35 @@ describe('structured session store', () => {
     expect(await restoreStructuredSessions('proj')).toBe(0);
   });
 
+  it('makes every chat pane before any agent finishes, and starts the agents together', async () => {
+    fake.set(3, { status: 'ready', error: null, items: [], models: [], model: null, effort: null, access: 'ask', threadId: 'thread-3', approvals: [], contextUsed: null, contextWindow: null });
+    panes.markStructuredChatPane(3, 'codex');
+    await tick();
+    const id = recordForPane(3)!.id;
+    flushSessionStore();
+    const records = JSON.parse(env.data.get('spacron_structured_sessions')!);
+    __resetSessionStoreForTests();
+    panes.structuredChatPanes.set({});
+    fake.states.clear();
+    structuredSessions.set({
+      [id]: records[id],
+      other: { ...records[id], id: 'other', cwd: '/repo/other', nativeSessionId: 'thread-other' },
+    });
+
+    const release: (() => void)[] = [];
+    const hang = () => new Promise<void>((resolve) => { release.push(resolve); });
+    fake.provider.start.mockClear();
+    fake.provider.start.mockImplementationOnce(hang).mockImplementationOnce(hang);
+    const ready = vi.fn(() => Object.keys(get(panes.structuredChatPanes)).length);
+    const restoring = restoreStructuredSessions('proj', ready);
+
+    await vi.waitFor(() => expect(fake.provider.start).toHaveBeenCalledTimes(2));
+    expect(ready).toHaveBeenCalledTimes(1);
+    expect(ready).toHaveReturnedWith(2);
+    release.forEach((resolve) => resolve());
+    await restoring;
+  });
+
   const ready = (patch: Record<string, unknown> = {}) => ({ status: 'ready', error: null, items: [], models: [], model: null, effort: null, access: 'ask', threadId: 't', approvals: [], contextUsed: null, contextWindow: null, ...patch });
 
   it.each([false, true])('recovers a missing Codex rollout while preserving journal history (has message: %s)', async (hasMessage) => {

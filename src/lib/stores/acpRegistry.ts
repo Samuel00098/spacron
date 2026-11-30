@@ -123,11 +123,20 @@ export function setAcpExplicit(command: string, explicit: boolean): void {
 }
 
 
-export const discoveredAcpCommands = writable<Record<string, string>>({});
-export const detectedCliPermissions = writable<Record<string, { fullAccessFlag: string | null; approvalModes: boolean }>>({});
-const ACP_RESCAN_INTERVAL_MS = 10 * 60 * 1000;
-let lastAcpScan = 0;
-let lastAcpCandidates = '';
+type CliPermissions = Record<string, { fullAccessFlag: string | null; approvalModes: boolean }>;
+type AcpScan = { at: number; signature: string; discovered: Record<string, string>; permissions: CliPermissions };
+
+// The scan runs every candidate CLI's `--help`, which costs seconds of process
+// start-up. Its result is kept across launches so opening the app does not
+// repeat it; installing or removing an agent changes the signature and rescans.
+const SCAN_STORAGE_KEY = 'spacron_acp_scan';
+const ACP_RESCAN_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const savedScan = loadJson<AcpScan>(SCAN_STORAGE_KEY, { at: 0, signature: '', discovered: {}, permissions: {} });
+
+export const discoveredAcpCommands = writable<Record<string, string>>(savedScan.discovered ?? {});
+export const detectedCliPermissions = writable<CliPermissions>(savedScan.permissions ?? {});
+let lastAcpScan = savedScan.at ?? 0;
+let lastAcpCandidates = savedScan.signature ?? '';
 let acpScan: Promise<void> | null = null;
 
 export function getDiscoveredAcpCommand(command: string): string | null {
@@ -159,6 +168,14 @@ export async function refreshDiscoveredAcpCommands(candidates: Iterable<string>,
       )));
       lastAcpScan = Date.now();
       lastAcpCandidates = signature;
+      try {
+        localStorage.setItem(SCAN_STORAGE_KEY, JSON.stringify({
+          at: lastAcpScan,
+          signature,
+          discovered: get(discoveredAcpCommands),
+          permissions: get(detectedCliPermissions),
+        }));
+      } catch {}
     } catch (error) {
       console.warn('Could not scan local ACP commands:', error);
     }

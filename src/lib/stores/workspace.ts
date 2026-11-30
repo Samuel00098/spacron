@@ -1349,7 +1349,16 @@ export async function restoreProjectState(projectId: string, rootPath: string) {
         if (generation === restoreProjectStateGeneration) {
           try {
             const { restoreStructuredSessions } = await import('$lib/services/structured-chat/session-store');
-            await restoreStructuredSessions(projectId);
+            // Show the saved stage as soon as the chat panes exist; each chat
+            // shows its own progress while its agent starts.
+            await restoreStructuredSessions(projectId, () => {
+              if (!restoredLayout) return;
+              setTimeout(() => {
+                if (generation !== restoreProjectStateGeneration) return;
+                isProjectSwitching.set(false);
+                useWorkspaceStore.getState().setSwitchingPhase(null);
+              }, 0);
+            });
           } catch (error) {
             console.warn('Could not restore structured chats:', error);
           }

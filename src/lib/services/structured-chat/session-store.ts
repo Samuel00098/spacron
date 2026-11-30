@@ -707,7 +707,12 @@ export function openChatRecords(projectId: string): StructuredSessionRecord[] {
     .sort((a, b) => b.updatedAt - a.updatedAt || b.createdAt - a.createdAt);
 }
 
-export async function restoreStructuredSessions(projectId: string): Promise<number> {
+/**
+ * Reopen a project's chats. Every pane is made first, then the agents start
+ * together, so the wait is the slowest agent rather than the sum of them all.
+ * `onPanesReady` fires between the two: the panes exist and can be shown.
+ */
+export async function restoreStructuredSessions(projectId: string, onPanesReady?: () => void): Promise<number> {
   startSessionStore();
   const linked = new Set(paneRecords.values());
   const latest = new Map<string, StructuredSessionRecord>();
@@ -726,27 +731,43 @@ export async function restoreStructuredSessions(projectId: string): Promise<numb
   const candidates = [...latest.values()].filter((record) => !linked.has(record.id) && !restoring.has(record.id));
   for (const record of candidates) restoring.add(record.id);
   let restored = 0;
+  const failed = (record: StructuredSessionRecord, error: unknown) => {
+    console.warn('Could not restore structured chat', record.id, error);
+    patchRecord(record.id, { lifecycle: 'failed' });
+  };
+  const opened: { record: StructuredSessionRecord; paneId: number }[] = [];
   for (const record of candidates) {
     try {
       const paneId = await createTerminalSession(record.cwd, undefined, projectId, {
         assignPane: false,
         agentPreset: record.preset ?? record.provider,
       });
-      if (paneId === null) continue;
+      if (paneId === null) {
+        restoring.delete(record.id);
+        continue;
+      }
       pendingLinks.set(paneId, record.id);
       markStructuredChatPane(paneId, record.provider, record.preset ?? undefined, 'chat');
       updateSessionTitle(paneId, record.title ?? `${structuredChatProvider(record.provider)?.label ?? 'Agent'} Chat`);
+      opened.push({ record, paneId });
+    } catch (error) {
+      failed(record, error);
+      restoring.delete(record.id);
+    }
+  }
+  onPanesReady?.();
+  await Promise.all(opened.map(async ({ record, paneId }) => {
+    try {
       await openRecordInPane(paneId, record);
       await restoreRecordSubagents(paneId, record);
       for (const id of superseded.get(record.id) ?? []) patchRecord(id, { lifecycle: 'closed' });
       restored += 1;
     } catch (error) {
-      console.warn('Could not restore structured chat', record.id, error);
-      patchRecord(record.id, { lifecycle: 'failed' });
+      failed(record, error);
     } finally {
       restoring.delete(record.id);
     }
-  }
+  }));
   return restored;
 }
 
