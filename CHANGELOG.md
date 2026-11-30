@@ -6,27 +6,35 @@ All notable changes to Spacron will be documented here.
 
 ## [v5.1.26] - 2026-11-30
 
-A release about control: choose which MCP servers each agent loads, pick up a chat from your phone, and use a Preview that remembers your logins.
+A release about control and a smarter Preview: choose which MCP servers and agent marketplace plugins each agent loads, pick up a chat from your phone, translate pages and watch YouTube inside a Preview that remembers your logins, and let agents check interactive visuals before showing them.
 
 ### Added
 
 - **Remote control from your phone** — Claude and Codex chats can be driven from their phone apps, and show "RC on" while they can. **It is on by default**; switch it per agent in Settings > Agents. Codex gives a pairing code from the indicator, and only one Codex chat holds the connection at a time. Agents whose CLI offers a remote-control option get the same switch, applied when they start in a terminal.
 - **MCP servers on and off** — Settings > MCP groups servers by agent and switches them for all projects or one project, including Claude Code's own servers, plugins and connectors, and those managed by Antigravity, Copilot, Grok and Cursor. Cursor saves its switch per project; the other three for every project.
-- **New MCP servers** — Spacron checks the MCP Registry daily and lists new entries by category. Adding one opens a pre-filled form, and nothing is saved until you confirm.
-- **YouTube tab in Preview** — search and play videos, or open one on YouTube.
+- **MCP Registry discovery and search** — Spacron checks the MCP Registry daily and lists new entries by category with logos, and Discover now searches the full registry. Adding one opens a pre-filled form, and nothing is saved until you confirm.
+- **Agent plugin marketplaces and Antigravity import** — Settings > MCP > Plugins adds the Antigravity, Copilot and Cursor catalogs with logos alongside Claude and Codex, installs compatible plugins directly into Spacron, and lists already-installed Antigravity plugins to import.
+- **Translate pages in Preview** — translate any page's text in place and switch back to the original, using an installed agent and model from the picker. Page text is untrusted, so each agent runs with its tools switched off, and agents that cannot be locked down are not offered.
+- **Chat visual preview and render tools** — agents and bots get `html_preview` and `html_render` to inspect a visual in a hidden Edge or Chrome (with a screenshot, content height and console messages) before showing it. Rendered pages and visuals saved during a bot run appear automatically above the reply without a title bar.
+- **YouTube tab in Preview** — search and play videos with thumbnails, or open one on YouTube.
 
 ### Changed
 
 - **Preview remembers your logins** — site cookies now survive a restart, encrypted with a key held in your system keychain, and each site's browser storage is kept separate from other sites'.
+- **Preview searches with DuckDuckGo** — replacing Brave Search, whose result clicks routed through a page that could not finish inside Preview.
 - **Preview says when a site does not work inside it** instead of leaving a broken page.
+- **Refreshed chart colours and layout for visuals** — interactive visuals get updated chart colours, status colour variables (`--success`, `--info`, `--warning`), and cleaner borderless layout guidance.
 - **Projects open faster** — chat agents start together instead of one after another.
 - **First-run setup shows its three steps**, and Run & Verify starts closed.
 
 ### Fixed
 
+- **Preview tabs stay on their own sites** — a link or request without a host now follows the page that made it instead of the last page any tab loaded.
 - **Preview Back and redirects** — Back works after following a link inside a page, search results stay in history, and script redirects stay inside Preview, so sites such as GitHub no longer refuse to load.
+- **Opening a page or sign-in from Settings hands focus to Preview** — Settings steps aside without losing your place when opening a browser tab or OAuth login.
 - **Sent messages appear once** while they are being sent.
 - **Dictation keeps working** when silence detection misses your speech.
+- **Copilot one-off commands work** (for page translation and commit messages).
 - **A running GitHub Actions run reads "Working"** with its start time.
 
 ## [v5.1.25] - 2026-11-30
