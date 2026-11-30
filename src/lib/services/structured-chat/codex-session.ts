@@ -246,6 +246,8 @@ export function chatItemFor(item: Json): TerminalChatItem | null {
         text: '',
         toolName: `mcp__${str(item.server) ?? 'server'}__${str(item.tool) ?? 'tool'}`,
         toolInput: JSON.stringify(item.arguments ?? {}),
+        // The text a tool answered with; `html_render` names its page there.
+        toolOutput: (Array.isArray(rec(item.result)?.content) ? rec(item.result)!.content as unknown[] : []).map((part) => str(rec(part)?.text) ?? '').filter(Boolean).join('\n') || null,
         toolStatus: status === 'inProgress' ? 'running' : status === 'failed' ? 'error' : 'done',
       };
     }

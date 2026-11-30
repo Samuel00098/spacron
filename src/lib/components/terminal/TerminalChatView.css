@@ -2614,3 +2614,22 @@ dialog.chat-visual {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* A visual sits in the reply with no title bar; its buttons appear on hover. */
+.chat-visual:not(.missing) { position: relative; }
+.chat-visual:not(.missing) > .chat-visual-bar {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 1;
+  min-height: 0;
+  padding: 2px;
+  border: 1px solid var(--visual-line);
+  border-radius: 8px;
+  background: var(--visual-surface);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.chat-visual:not(.missing):hover > .chat-visual-bar,
+.chat-visual:not(.missing):focus-within > .chat-visual-bar { opacity: 1; }
+.chat-visual:not(.missing) > .chat-visual-bar > .chat-visual-title { display: none; }

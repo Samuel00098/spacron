@@ -40,7 +40,7 @@ pub(super) fn tools() -> [Value; 2] {
         }),
         json!({
             "name": "html_render",
-            "description": format!("Show a finished HTML visual (chart, diagram, mockup, small tool) in the user's Spacron chat. Preview it first with html_preview. The result gives one line to put in your reply, on its own and outside code blocks; the page appears there. {LAYOUT_GUIDE}"),
+            "description": format!("Show a finished HTML visual (chart, diagram, mockup, small tool) in the user's Spacron chat. Preview it first with html_preview. It appears by itself above your reply: do not add anything for it or describe the page again. {LAYOUT_GUIDE}"),
             "inputSchema": { "type": "object", "properties": {
                 "html": { "type": "string", "description": "The whole page." },
                 "title": { "type": "string", "description": "Short title, up to 120 characters." },
@@ -119,7 +119,7 @@ fn render(args: &Value, root: &Path) -> Result<Value, String> {
     let file = file_name(&title);
     std::fs::write(folder.join(&file), html).map_err(|e| format!("Could not save the page: {e}"))?;
     Ok(json!({ "content": [{ "type": "text", "text": format!(
-        "Saved. Put this line in your reply, on its own and outside any code block; the page appears there:\n::spacron-visual{{file=\"{file}\" title=\"{title}\"}}"
+        "Shown to the user above your reply; add nothing for it.\n::spacron-visual{{file=\"{file}\" title=\"{title}\"}}"
     ) }] }))
 }
 

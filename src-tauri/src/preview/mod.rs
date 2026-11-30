@@ -613,7 +613,13 @@ const NAV_SNIPPET: &str = r#"<script data-spacron-nav-rewrite>
         let u;
         try { u = new URL(href, location.href); } catch (e) { return null; }
         if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
-        if (u.origin === proxyOrigin) return null; // already proxied / same-origin
+        if (u.origin === proxyOrigin) {
+            // `/about` on a proxied page means the same site's `/about`. Left
+            // on the bare proxy it would resolve to whichever site loaded last.
+            if (/^\/(proxy|proxy-ws|local-file)(\/|\?|$)/.test(u.pathname)) return null;
+            const page = location.pathname.match(/^\/proxy\/(https?)\/([^/]+)/);
+            return page ? proxyOrigin + page[0] + u.pathname + u.search + u.hash : null;
+        }
         u = unwrap(u);
         if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
         const scheme = u.protocol.replace(':', '');
@@ -2177,6 +2183,17 @@ fn guess_local_file_mime(path: &std::path::Path) -> String {
     }
 }
 
+/// `path` under the same `/proxy/{scheme}/{host}` as the page in `referer`.
+fn prefixed_like(referer: &str, path: &str) -> Option<String> {
+    let page = url::Url::parse(referer).ok()?;
+    let mut parts = page.path().strip_prefix("/proxy/")?.splitn(3, '/');
+    let (scheme, host) = (parts.next()?, parts.next()?);
+    if (scheme != "http" && scheme != "https") || host.is_empty() || !path.starts_with('/') {
+        return None;
+    }
+    Some(format!("/proxy/{scheme}/{host}{path}"))
+}
+
 async fn proxy_handler(State(state): State<ProxyState>, req: Request<Body>) -> Response<Body> {
     let (mut parts, body) = req.into_parts();
 
@@ -2394,6 +2411,19 @@ async fn proxy_handler(State(state): State<ProxyState>, req: Request<Body>) -> R
                 )
                     .into_response();
             }
+        }
+    }
+
+    // An unprefixed request from a proxied page belongs to that page's site, not
+    // to the shared "last page loaded" slot, which another tab may have taken.
+    if state.external_origin_fallback {
+        let own = parts
+            .headers
+            .get("referer")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| prefixed_like(value, &path));
+        if let Some(location) = own {
+            return (StatusCode::TEMPORARY_REDIRECT, [("location", location)]).into_response();
         }
     }
 
@@ -3767,7 +3797,7 @@ mod tests {
         inject_late, inject_local_location_script, inject_media_script, inject_preview_theme_script,
         inject_viewport_edge_style, inject_ytm_snippet, is_first_party_host,
         is_loopback_host_header, is_ytm_host, local_file_error, preferred_local_proxy_port,
-        preview_error_response, proxy_request_allowed, real_referer, wants_html_error, PreviewManager,
+        prefixed_like, preview_error_response, proxy_request_allowed, real_referer, wants_html_error, PreviewManager,
         INPUT_FLAG, INPUT_SNIPPET, LOCAL_LOCATION_FLAG, MEDIA_FLAG, MEDIA_SNIPPET,
     };
     use axum::http::{HeaderMap, StatusCode};
@@ -3958,6 +3988,14 @@ mod tests {
         assert!(inject_late(headless, MEDIA_FLAG, MEDIA_SNIPPET).starts_with("<p>bare</p>"));
         assert!(inject_late(headless, MEDIA_FLAG, MEDIA_SNIPPET).contains(MEDIA_FLAG));
         assert!(inject_late(headless, INPUT_FLAG, INPUT_SNIPPET).contains(INPUT_FLAG));
+    }
+
+    #[test]
+    fn an_unprefixed_request_stays_with_its_own_page() {
+        let page = "http://127.0.0.1:51381/proxy/https/a.example/docs/x?y=1";
+        assert_eq!(prefixed_like(page, "/style.css?v=2").as_deref(), Some("/proxy/https/a.example/style.css?v=2"));
+        assert_eq!(prefixed_like("http://127.0.0.1:51381/local-file?path=x", "/a"), None);
+        assert_eq!(prefixed_like("http://127.0.0.1:51381/", "/a"), None);
     }
 
     #[test]

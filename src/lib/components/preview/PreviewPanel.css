@@ -2212,29 +2212,8 @@
   color: var(--text-secondary);
 }
 
-/* The chat's agent picker, used in a bar at the top: it opens downwards. */
+/* The dropdown menus open over the page below. */
 .preview-translation {
-  --tc-surface: color-mix(in srgb, var(--text-primary) 5%, transparent);
-  --tc-surface-strong: color-mix(in srgb, var(--text-primary) 8%, transparent);
-  --tc-line: color-mix(in srgb, var(--text-primary) 10%, transparent);
-  --tc-line-strong: color-mix(in srgb, var(--text-primary) 16%, transparent);
   position: relative;
   z-index: 25;
-}
-
-.preview-translation .terminal-chat-menu.structured-agent-popover {
-  top: calc(100% + 8px);
-  bottom: auto;
-  left: 0;
-  right: auto;
-  min-width: min(440px, calc(100vw - 36px));
-}
-
-/* A one-off translation takes no reasoning level. */
-.preview-translation .structured-agent-footer {
-  display: none;
-}
-
-.preview-translation .terminal-chat-pill {
-  border: 1px solid var(--border);
 }

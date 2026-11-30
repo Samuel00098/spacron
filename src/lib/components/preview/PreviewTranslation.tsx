@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
 import Dropdown from '$lib/components/shared/Dropdown.tsx';
-import StructuredAgentModelPicker from '$lib/components/terminal/StructuredAgentModelPicker';
-import { useStructuredAgentCatalog } from '$lib/services/structured-chat/agent-catalog';
+import { loadStructuredAgentModels, useStructuredAgentCatalog } from '$lib/services/structured-chat/agent-catalog';
 import { commandForStructuredAgent, type StructuredChatAgent } from '$lib/services/structured-chat/panes';
 import { translatePreviewTexts, TRANSLATION_AGENTS } from '$lib/services/preview-translation';
 import { loadJson } from '$lib/utils/storage';
-import '$lib/components/terminal/TerminalChatView.css';
 
 const CHOICE_KEY = 'spacron_translate_choice';
 type Choice = { agent: StructuredChatAgent | null; model: string | null; language: string };
@@ -58,6 +56,13 @@ export default function PreviewTranslation({ getTarget, onClose }: {
     try { localStorage.setItem(CHOICE_KEY, JSON.stringify(next)); } catch { /* kept for this visit */ }
     return next;
   });
+  const [models, setModels] = useState<{ id: string; label: string }[]>([]);
+  useEffect(() => {
+    let live = true;
+    setModels([]);
+    if (agent) void loadStructuredAgentModels(agent, false).then((list) => { if (live) setModels(list); }).catch(() => {});
+    return () => { live = false; };
+  }, [agent]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
@@ -114,15 +119,22 @@ export default function PreviewTranslation({ getTarget, onClose }: {
           onChange={(value) => choose({ language: value })}
         />
         {agent && (
-          <StructuredAgentModelPicker
-            activeAgent={agent}
-            activeModel={model}
-            activeEffort={null}
-            liveState={null}
-            agents={TRANSLATION_AGENTS}
-            disabled={busy}
-            onSelect={(next, nextModel) => choose({ agent: next, model: nextModel })}
-          />
+          <>
+            <Dropdown
+              ariaLabel="Agent"
+              value={agent}
+              disabled={busy}
+              options={usable.map((entry) => ({ value: entry.agent, label: entry.name }))}
+              onChange={(value) => choose({ agent: value as StructuredChatAgent, model: null })}
+            />
+            <Dropdown
+              ariaLabel="Model"
+              value={model ?? ''}
+              disabled={busy}
+              options={[{ value: '', label: 'Default model' }, ...models.filter((m) => m.id && m.id !== 'default').map((m) => ({ value: m.id, label: m.label }))]}
+              onChange={(value) => choose({ agent, model: value || null })}
+            />
+          </>
         )}
         <button type="submit" className="settings-primary" disabled={busy || !agent}>Translate</button>
         <button type="button" className="settings-secondary" disabled={busy} onClick={() => void run(true)}>Show original</button>

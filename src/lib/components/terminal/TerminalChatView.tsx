@@ -148,6 +148,7 @@ import { requestHandoffPicker } from '$lib/services/structured-chat/handoff-coor
 import type { StructuredAccess } from '$lib/services/structured-chat/provider';
 import StructuredAgentModelPicker from './StructuredAgentModelPicker';
 import RemoteControlBadge from './RemoteControlBadge';
+import { renderedVisuals } from '$lib/services/rendered-visuals';
 import { FirstRunPrompt } from '$lib/components/workspace/FirstRunGuide';
 import {
   CommandOutput,
@@ -1984,6 +1985,11 @@ export default function TerminalChatView({
   }
 
   const visualsSpot = getSessionVisuals(sessionId);
+  // Pages shown by `html_render`, keyed by the block that carries them.
+  const rendered = renderedVisuals(blocks);
+  const renderedFor = (key: string) => rendered.get(key)?.map((visual) => (
+    <ChatVisual key={visual.file} visual={visual} spot={visualsSpot} onCompose={composeFromVisual} onOpenFile={openPath} />
+  ));
 
   // A visual's "send to agent" button: the request lands in the composer for
   // the user to read and send. Never sent on its own: the page is the agent's
@@ -2162,6 +2168,7 @@ export default function TerminalChatView({
               body = (
                 <div key={key} className="tcr-msg">
                   <div className="terminal-chat-agent">
+                    {renderedFor(key)}
                     {segments.map((segment, i) => (segment.type === 'visual'
                       ? <ChatVisual key={`v-${i}`} visual={segment.visual} spot={visualsSpot} onCompose={composeFromVisual} onOpenFile={openPath} />
                       : <Markdown key={`t-${i}`} text={segment.text} onOpenImage={openViewer} />))}
