@@ -24,6 +24,7 @@ export interface FoundServer {
   description: string;
   category: string;
   website: string | null;
+  iconUrl?: string;
   published: string;
   /** Header or environment variable names the author says it needs. */
   needs: string[];
@@ -111,12 +112,16 @@ export function foundServer(entry: unknown): FoundServer | null {
   const title = text(server.title, 80) || id.split('/').pop()!;
   const description = text(server.description);
   const website = text(server.websiteUrl, 300) || text(rec(server.repository).url, 300);
+  const iconUrl = list(server.icons)
+    .map((icon) => text(icon.src, 2048))
+    .find((src) => /^https:\/\/[^\s]+$/.test(src));
   return {
     id,
     title,
     description,
     category: categorise(`${title} ${description}`),
     website: /^https:\/\//.test(website) ? website : null,
+    iconUrl,
     published: text(meta.publishedAt, 40),
     needs: how.needs,
     connect: how.connect,

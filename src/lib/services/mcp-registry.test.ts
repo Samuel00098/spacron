@@ -13,6 +13,14 @@ const entry = (server: Record<string, unknown>, status = 'active') => ({
 const hosted = entry({ remotes: [{ type: 'streamable-http', url: 'https://example.com/mcp', headers: [{ name: 'Authorization', isRequired: true }] }] });
 
 describe('MCP Registry entries', () => {
+  it('keeps a published HTTPS icon when a registry search result provides one', () => {
+    const found = foundServer(entry({
+      remotes: [{ type: 'streamable-http', url: 'https://example.com/mcp' }],
+      icons: [{ src: 'http://example.com/icon.svg' }, { src: 'https://example.com/icon.png' }],
+    }));
+    expect(found?.iconUrl).toBe('https://example.com/icon.png');
+  });
+
   it('keeps a hosted server, sorted into a category, with what it needs left blank', () => {
     const found = foundServer(hosted)!;
     expect(found).toMatchObject({ title: 'tool', category: 'databases', needs: ['Authorization'] });

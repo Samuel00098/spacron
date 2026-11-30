@@ -591,6 +591,13 @@ async fn fetch_favicon_icon(client: &reqwest::Client, domain: &str) -> FaviconFe
     FaviconFetch::Found(format!("data:{content_type};base64,{encoded}"))
 }
 
+pub(crate) async fn public_site_favicon(client: &reqwest::Client, domain: &str) -> Option<String> {
+    match fetch_favicon_icon(client, domain).await {
+        FaviconFetch::Found(icon) => Some(icon),
+        _ => None,
+    }
+}
+
 /// Discover a tool's real logo from its own site favicon when the curated
 /// catalogues have no match. The curated agent→domain table
 /// ([`FAVICON_DOMAINS`], ported from Orca's agent catalog) is tried first; for

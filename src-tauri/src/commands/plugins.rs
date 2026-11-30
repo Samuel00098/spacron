@@ -1101,7 +1101,7 @@ async fn fetch_image(client: &reqwest::Client, url: &str) -> Option<String> {
     if parsed.scheme() != "https" || crate::commands::http::host_is_blocked(parsed.host_str()?) {
         return None;
     }
-    let res = client.get(url).send().await.ok()?;
+    let mut res = client.get(url).send().await.ok()?;
     if !res.status().is_success() || res.content_length().is_some_and(|n| n as usize > ICON_MAX_BYTES) {
         return None;
     }
@@ -1111,8 +1111,14 @@ async fn fetch_image(client: &reqwest::Client, url: &str) -> Option<String> {
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .to_ascii_lowercase();
-    let bytes = res.bytes().await.ok()?;
-    if bytes.len() < 64 || bytes.len() > ICON_MAX_BYTES {
+    let mut bytes = Vec::new();
+    while let Some(chunk) = res.chunk().await.ok()? {
+        if bytes.len() + chunk.len() > ICON_MAX_BYTES {
+            return None;
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    if bytes.len() < 64 {
         return None;
     }
     let mime = image_mime(&bytes, &content_type, url)?;
@@ -1193,6 +1199,76 @@ async fn website_icon(client: &reqwest::Client, homepage: &str) -> Option<String
 type IconCache = std::sync::Mutex<Option<std::collections::HashMap<String, Option<String>>>>;
 static LISTING_ICONS: IconCache = std::sync::Mutex::new(None);
 
+fn public_icon_address(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(ip) => {
+            let [a, b, _, _] = ip.octets();
+            a != 0 && a < 224 && !ip.is_private() && !ip.is_loopback()
+                && !ip.is_link_local() && !(a == 100 && (64..=127).contains(&b))
+        }
+        std::net::IpAddr::V6(ip) => ip.segments()[0] & 0xe000 == 0x2000,
+    }
+}
+
+struct PublicIconDns;
+
+impl reqwest::dns::Resolve for PublicIconDns {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_owned();
+        Box::pin(async move {
+            let addresses = tokio::net::lookup_host((host.as_str(), 0)).await?
+                .filter(|address| public_icon_address(address.ip()))
+                .collect::<Vec<_>>();
+            if addresses.is_empty() {
+                return Err(std::io::Error::other("No public icon address").into());
+            }
+            Ok(Box::new(addresses.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
+fn public_icon_url(url: &url::Url) -> bool {
+    url.scheme() == "https" && url.port().is_none() && url.username().is_empty() && url.password().is_none()
+        && matches!(url.host(), Some(url::Host::Domain(host)) if host.contains('.') && !crate::commands::http::host_is_blocked(host))
+}
+
+/// Catalog assets and registry icons can reference third-party hosts.
+#[tauri::command]
+pub async fn plugin_public_icon(icon_url: Option<String>, website: Option<String>) -> Option<String> {
+    static CLIENT: std::sync::OnceLock<Option<reqwest::Client>> = std::sync::OnceLock::new();
+    let client = CLIENT.get_or_init(|| reqwest::Client::builder()
+        .timeout(Duration::from_secs(8))
+        .no_proxy()
+        .dns_resolver(std::sync::Arc::new(PublicIconDns))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() < 4 && public_icon_url(attempt.url()) {
+                attempt.follow()
+            } else {
+                attempt.stop()
+            }
+        }))
+        .build()
+        .ok()).as_ref()?;
+    if let Some(icon) = icon_url.as_deref().and_then(|value| url::Url::parse(value).ok()).filter(public_icon_url) {
+        if let Some(data) = fetch_image(client, icon.as_str()).await {
+            return Some(data);
+        }
+    }
+    let site = url::Url::parse(website.as_deref()?).ok()?;
+    if !public_icon_url(&site) {
+        return None;
+    }
+    let host = site.host_str()?;
+    if !host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') {
+        return None;
+    }
+    if host == "github.com" || host == "www.github.com" {
+        let repo = parse_github(site.as_str()).ok()?;
+        return fetch_image(client, &format!("https://github.com/{}.png?size=96", repo.owner)).await;
+    }
+    crate::commands::http::public_site_favicon(client, host).await
+}
+
 /// The icon for one plugin in a marketplace listing, as a data URL: the
 /// plugin's own icon file (a Codex manifest's `interface.composerIcon` or
 /// `logo`), else its website's icon, else its GitHub owner's avatar when the
@@ -1232,6 +1308,7 @@ async fn listing_icon(source: &str, plugin: &str, homepage: Option<String>) -> O
         .find(|e| str_field(e, "name").as_deref() == Some(plugin))?
         .clone();
     let location = entry_location(&market, &entry);
+    let repository = str_field(&entry, "repository").or_else(|| entry.get("repository").and_then(|v| str_field(v, "url")));
     let mut site = homepage.filter(|h| !h.trim().is_empty());
     if let Some(location) = &location {
         for manifest in MANIFESTS {
@@ -1264,7 +1341,12 @@ async fn listing_icon(source: &str, plugin: &str, homepage: Option<String>) -> O
     // Last resort: whoever hosts the plugin. For a plugin in its vendor's own
     // repo that is the vendor; for one in the marketplace's repo it is the
     // marketplace owner, who made it (Anthropic's or OpenAI's own plugins).
-    let owner = location.map(|l| l.owner).unwrap_or(market.owner);
+    let owner = repository
+        .filter(|url| url.starts_with("https://github.com/"))
+        .and_then(|url| parse_github(&url).ok())
+        .or(location)
+        .map(|location| location.owner)
+        .unwrap_or(market.owner);
     fetch_image(&client, &format!("https://github.com/{owner}.png?size=96")).await
 }
 

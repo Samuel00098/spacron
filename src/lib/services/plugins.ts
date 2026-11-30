@@ -55,6 +55,7 @@ export interface MarketplacePlugin {
   author: string | null;
   installable: boolean;
   nativeId?: string;
+  iconUrl?: string | null;
 }
 
 export interface Marketplace {
@@ -368,6 +369,7 @@ export function parseAntigravityCatalog(html: string): Marketplace {
       description: card.querySelector('.mp-card-desc')?.textContent?.trim() || '',
       category: shelf ?? null,
       homepage: null,
+      iconUrl: catalogIconUrl(card.querySelector('img[data-plugin-logo]'), 'https://antigravity.google'),
       author: card.querySelector('.mp-source-badge')?.textContent?.trim() || null,
       installable: false,
     });
@@ -377,6 +379,17 @@ export function parseAntigravityCatalog(html: string): Marketplace {
 }
 
 const cursorPluginPath = /^\/marketplace\/(?!publish$)[a-z0-9_-]+(?:\/[a-z0-9_-]+)?$/i;
+
+function catalogIconUrl(image: Element | null, base: string): string | null {
+  const src = image?.getAttribute('src');
+  if (!src) return null;
+  try {
+    const url = new URL(src, base);
+    return url.protocol === 'https:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
 
 export function parseCursorCatalog(html: string): Marketplace {
   const plugins = new Map<string, MarketplacePlugin>();
@@ -391,6 +404,7 @@ export function parseCursorCatalog(html: string): Marketplace {
       description: card.querySelector('.ui-plugin-item__subtitle')?.textContent?.trim() || '',
       category: null,
       homepage: `https://cursor.com${path}`,
+      iconUrl: catalogIconUrl(card.querySelector('.ui-plugin-item__icon img'), 'https://cursor.com'),
       author: null,
       installable: false,
     });
@@ -427,6 +441,18 @@ export const createPluginFolder = (parent: string | null, name: string, descript
   invoke<PluginSummary>('plugin_create', { parent, name, description });
 
 const listingIcons = new Map<string, Promise<string | null>>();
+const publicIcons = new Map<string, Promise<string | null>>();
+
+export function publicListingIcon(iconUrl?: string | null, website?: string | null): Promise<string | null> {
+  if (!iconUrl && !website) return Promise.resolve(null);
+  const key = JSON.stringify([iconUrl ?? null, website ?? null]);
+  let hit = publicIcons.get(key);
+  if (!hit) {
+    hit = invoke<string | null>('plugin_public_icon', { iconUrl: iconUrl ?? null, website: website ?? null }).catch(() => null);
+    publicIcons.set(key, hit);
+  }
+  return hit;
+}
 /**
  * A marketplace plugin's icon as a data URL (the webview cannot load remote
  * images): its own icon file, else its website's, else its GitHub owner's

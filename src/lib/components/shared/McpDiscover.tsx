@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { Group } from './McpControls';
+import { PluginIcon } from './McpPlugins';
+import { catalogIconFor } from '$lib/services/mcp-catalog';
 import { checkRegistry, draftFor, FOUND_CATEGORIES, mcpRegistry } from '$lib/services/mcp-registry';
 import type { McpServer } from '$lib/services/mcp-servers';
 
@@ -73,6 +75,13 @@ export function McpDiscover({ onAdd, onOpenUrl }: { onAdd: (draft: McpServer) =>
           <Group key={id} title={label} summary={`${servers.length}`}>
             {servers.slice(0, SHOWN_PER_CATEGORY).map((server) => (
               <div className="agent-row" key={server.id}>
+                <PluginIcon
+                  title={server.title}
+                  icon={server.iconUrl ? null : catalogIconFor(server.title, server.website)}
+                  iconUrl={server.iconUrl}
+                  homepage={server.website ?? (server.connect.transport === 'stdio' ? null : server.connect.url)}
+                  small
+                />
                 <div className="agent-meta">
                   <div className="agent-name-row">
                     <span className="agent-name">{server.title}</span>

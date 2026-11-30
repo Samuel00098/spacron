@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
+import { AgentBrandMark } from './useAgentBrand';
 import { useStore } from '$lib/react/useStore';
 import { get } from '$lib/stores/storeCompat';
 import { activeProject } from '$lib/stores/workspace';
@@ -22,6 +23,7 @@ import {
   PLUGIN_GROUPS,
   pluginGroup,
   pluginMarketplaces,
+  publicListingIcon,
   readPluginFolder,
   listingIcon,
   uninstallPlugin,
@@ -50,40 +52,52 @@ const errorText = (e: unknown) => String(e instanceof Error ? e.message : e).rep
 export function PluginIcon({
   title,
   icon,
+  iconUrl,
   homepage,
   listing,
+  small = false,
 }: {
   title: string;
   icon?: string | null;
+  iconUrl?: string | null;
   homepage?: string | null;
   /** Where the plugin is listed, for looking its icon up. */
   listing?: { source: string; plugin: string } | null;
+  small?: boolean;
 }) {
-  const [src, setSrc] = useState<string | null>(icon ?? null);
+  const key = JSON.stringify([icon, iconUrl, homepage, listing?.source, listing?.plugin]);
+  const [loaded, setLoaded] = useState<{ key: string; src: string | null } | null>(null);
+  const [brokenSrc, setBrokenSrc] = useState<string | null>(null);
   const ref = useRef<HTMLSpanElement>(null);
+  const src = (loaded?.key === key ? loaded.src : null) ?? icon;
+  const showImage = src && src !== brokenSrc;
   useEffect(() => {
-    if (icon || !listing || !ref.current) return;
-    // Fetch the homepage icon only once the row scrolls into view: a
-    // marketplace lists hundreds of plugins.
-    const el = ref.current;
+    if ((icon && icon !== brokenSrc) || (!listing && !iconUrl && !homepage) || !ref.current) return;
+    let active = true;
     const observer = new IntersectionObserver((entries) => {
       if (!entries.some((e) => e.isIntersecting)) return;
       observer.disconnect();
-      void listingIcon(listing.source, listing.plugin, homepage).then((data) => data && setSrc(data));
+      const request = listing ? listingIcon(listing.source, listing.plugin, homepage) : publicListingIcon(iconUrl, homepage);
+      void request.then((data) => { if (active) setLoaded({ key, src: data }); });
     });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [icon, homepage, listing?.source, listing?.plugin]);
-  return src ? (
-    <span ref={ref} className="mcp-catalog-icon is-image" aria-hidden="true">
-      <img src={src} alt="" draggable={false} />
-    </span>
-  ) : (
-    <span ref={ref} className="mcp-catalog-icon is-letter" aria-hidden="true">
-      <span className="mcp-catalog-letter">{title.charAt(0).toUpperCase()}</span>
+    observer.observe(ref.current);
+    return () => { active = false; observer.disconnect(); };
+  }, [key, icon, iconUrl, brokenSrc, homepage, listing?.source, listing?.plugin]);
+  return (
+    <span ref={ref} className={`mcp-catalog-icon ${showImage ? 'is-image' : 'is-letter'}${small ? ' is-small' : ''}`} aria-hidden="true">
+      {showImage ? <img src={src} alt="" draggable={false} onError={() => setBrokenSrc(src)} /> :
+        <span className="mcp-catalog-letter">{title.charAt(0).toUpperCase()}</span>}
     </span>
   );
 }
+
+const MARKETPLACE_MARKS: Record<string, string> = {
+  'claude-official': 'claude',
+  'openai-curated': 'codex',
+  'antigravity-official': 'agy',
+  'copilot-official': 'copilot',
+  'cursor-official': 'cursor-agent',
+};
 
 const PlusIcon = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -469,9 +483,10 @@ export function MarketplacesTab({
             key={m.id}
             role="tab"
             aria-selected={m.id === current.id}
-            className={`mcp-pill${m.id === current.id ? ' is-active' : ''}`}
+            className={`mcp-pill mcp-market-pill${m.id === current.id ? ' is-active' : ''}`}
             onClick={() => onSelect(m.id)}
           >
+            {MARKETPLACE_MARKS[m.id] && <AgentBrandMark command={MARKETPLACE_MARKS[m.id]} name={m.name} className="mcp-market-mark" />}
             {m.name}
           </button>
         ))}
@@ -529,9 +544,10 @@ export function MarketplacesTab({
                 >
                   <PluginIcon
                     title={plugin.title}
-                    icon={catalogIconFor(plugin.name)}
-                    homepage={plugin.homepage}
-                    listing={current.provider ? undefined : { source: current.source, plugin: plugin.name }}
+                    icon={plugin.iconUrl ? null : catalogIconFor(plugin.nativeId ? plugin.name.split('@')[0] : plugin.name)}
+                    iconUrl={plugin.iconUrl}
+                    homepage={current.provider === 'cursor' ? null : plugin.homepage}
+                    listing={current.provider === 'antigravity' || current.provider === 'cursor' ? undefined : { source: current.source, plugin: plugin.name }}
                   />
                   <div className="mcp-catalog-text">
                     <div className="mcp-catalog-name">

@@ -700,6 +700,7 @@ pub fn run() {
             commands::deepseek_harness::deepseek_harness_set_user_mcp,
             commands::plugins::plugin_marketplace_fetch,
             commands::plugins::plugin_provider_catalog,
+            commands::plugins::plugin_public_icon,
             commands::plugins::plugin_install_from_marketplace,
             commands::plugins::plugin_install_archive,
             commands::plugins::plugin_read_folder,

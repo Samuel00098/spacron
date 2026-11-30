@@ -361,6 +361,19 @@
   color: var(--text-primary);
 }
 
+.mcp-market-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mcp-market-pill .mcp-market-mark,
+.mcp-market-pill .mcp-market-mark > :is(svg, img) {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+}
+
 .mcp-pill.is-active {
   background: var(--surface-selected);
   color: var(--text-primary);
