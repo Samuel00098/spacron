@@ -487,7 +487,7 @@ function AgentRowView({
             </div>
           )}
           {phoneOn !== null && (
-            <div className="agents-row-mode" role="group" aria-label={`Phone control for ${row.name}`}>
+            <div className="agents-row-mode" role="group" aria-label={`Remote control for ${row.name}`}>
               <button
                 type="button"
                 className={`agents-row-mode-segment${phoneOn ? ' active' : ''}`}
@@ -495,7 +495,7 @@ function AgentRowView({
                 onClick={() => agentRemoteControl.set({ ...remoteControl, [command]: !phoneOn })}
                 title={command === 'claude' ? 'Control Claude chats and terminals from the Claude app on your phone' : `Start ${row.name} in a terminal with its remote control on`}
               >
-                {phoneOn ? 'Phone on' : 'Phone off'}
+                {phoneOn ? 'Remote control on' : 'Remote control off'}
               </button>
             </div>
           )}

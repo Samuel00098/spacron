@@ -257,7 +257,7 @@ async function setRemoteControl(sessionId: number, enabled: boolean): Promise<vo
     const reason = error instanceof Error ? error.message : String(error);
     console.warn('[claude] Remote Control:', reason);
     void import('$lib/stores/notification')
-      .then(({ showToast }) => showToast(`Claude phone control is unavailable: ${reason}`, 'warning', 8000))
+      .then(({ showToast }) => showToast(`Claude remote control is unavailable: ${reason}`, 'warning', 8000))
       .catch(() => undefined);
   }
 }

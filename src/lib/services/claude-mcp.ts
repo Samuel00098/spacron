@@ -17,16 +17,18 @@ async function withClaude<T>(cwd: string, work: (ask: (request: Json) => Promise
   const waiting = new Map<string, { resolve: (value: Json) => void; reject: (error: Error) => void }>();
   let count = 0;
   try {
-    await session.onRawLine((line) => {
-      let response: Json | undefined;
-      try {
-        const frame = JSON.parse(line) as Json;
-        if (frame.type === 'control_response') response = frame.response as Json;
-      } catch { return; }
+    const onFrame = (frame: Json) => {
+      const response = frame.type === 'control_response' ? frame.response as Json | undefined : undefined;
       const pending = response && waiting.get(String(response.request_id));
       if (!response || !pending) return;
       if (response.subtype === 'error') pending.reject(new Error(String(response.error ?? 'Claude rejected the request')));
       else pending.resolve((response.response ?? {}) as Json);
+    };
+    // JSON frames arrive as notifications; the raw channel only carries what
+    // did not parse there. Listen to both, as the chat does.
+    await session.onNotification((frame) => onFrame(frame as unknown as Json));
+    await session.onRawLine((line) => {
+      try { onFrame(JSON.parse(line) as Json); } catch { /* not a frame */ }
     });
     const ask = async (request: Json) => {
       const id = `mcp-${++count}`;
