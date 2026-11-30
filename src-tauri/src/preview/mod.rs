@@ -670,13 +670,16 @@ const NAV_SNIPPET: &str = r#"<script data-spacron-nav-rewrite>
         if (!m) return '';
         return m[1] + '://' + m[2] + (m[3] || '') + location.search + location.hash;
     };
-    const report = (url) => {
+    const report = (url, replace) => {
         if (!url) return;
-        try { parent.postMessage({ type: 'forge-preview:location', url: url }, '*'); } catch (e) {}
+        try { parent.postMessage({ type: 'forge-preview:location', url: url, replace: replace === true }, '*'); } catch (e) {}
     };
     const reportInitial = () => {
         const meta = document.querySelector('meta[name="spacron-location"]');
-        report(meta && meta.content ? meta.content : decodeSelf());
+        // A page reached by a redirect (location.replace, meta refresh) takes the
+        // old entry's place, or Back would land on the redirect and bounce forward.
+        const arrived = window.navigation && window.navigation.activation;
+        report(meta && meta.content ? meta.content : decodeSelf(), Boolean(arrived && arrived.navigationType === 'replace'));
     };
     const reportDynamic = () => report(decodeSelf());
     if (document.readyState !== 'loading') reportInitial();
@@ -2560,6 +2563,28 @@ async fn proxy_local_dev_request(
     })
 }
 
+/// The `Referer` a browser would send to `target`, rebuilt from the proxied page
+/// that linked to it: the whole address on the same site, only the origin on
+/// another, and nothing when leaving https for http.
+fn real_referer(proxied: &str, target: &url::Url) -> Option<String> {
+    let page = url::Url::parse(proxied).ok()?;
+    let rest = page.path().strip_prefix("/proxy/")?;
+    let (scheme, rest) = rest.split_once('/')?;
+    if scheme != "http" && scheme != "https" {
+        return None;
+    }
+    let query = page.query().map(|q| format!("?{q}")).unwrap_or_default();
+    let real = url::Url::parse(&format!("{scheme}://{rest}{query}")).ok()?;
+    if real.scheme() == "https" && target.scheme() == "http" {
+        return None;
+    }
+    Some(if real.origin() == target.origin() {
+        real.to_string()
+    } else {
+        format!("{}/", real.origin().ascii_serialization())
+    })
+}
+
 async fn proxy_external_url(
     client: Client,
     target_url: &str,
@@ -2634,12 +2659,22 @@ async fn proxy_external_url(
     let mut reqwest_req = reqwest::Request::new(method, target.clone());
 
     {
+        let referer = parts
+            .headers
+            .get("referer")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| real_referer(value, &target));
         let headers = reqwest_req.headers_mut();
         // Start with the incoming headers but strip proxy-revealing ones
         *headers = parts.headers.clone();
         headers.remove("host");
         headers.remove("origin");
         headers.remove("referer");
+        // Sites check where a visit came from (search engines warn before
+        // following a result without it), so send what a browser would have.
+        if let Some(value) = referer.and_then(|value| value.parse().ok()) {
+            headers.insert(reqwest::header::REFERER, value);
+        }
         // Fetch-metadata headers describe the *embedding* context (dest=iframe,
         // site=cross-site) — exactly what we're stripping X-Frame-Options to
         // hide. Sites that enforce them (Google login, some Cloudflare setups)
@@ -2728,6 +2763,13 @@ async fn proxy_external_url(
                         .unwrap_or_else(|e| e.into_inner());
                     origins.insert(project_id, Some(origin));
                 }
+            }
+
+            // A bot check cannot be passed from inside the preview.
+            if is_document && res.headers().contains_key("cf-mitigated") {
+                return preview_error_response(
+                    "This site blocks preview browsers with a security check. Open it in your own browser.",
+                );
             }
 
             build_preview_response(
@@ -3715,7 +3757,7 @@ mod tests {
         inject_late, inject_local_location_script, inject_media_script, inject_preview_theme_script,
         inject_viewport_edge_style, inject_ytm_snippet, is_first_party_host,
         is_loopback_host_header, is_ytm_host, local_file_error, preferred_local_proxy_port,
-        preview_error_response, proxy_request_allowed, wants_html_error, PreviewManager,
+        preview_error_response, proxy_request_allowed, real_referer, wants_html_error, PreviewManager,
         INPUT_FLAG, INPUT_SNIPPET, LOCAL_LOCATION_FLAG, MEDIA_FLAG, MEDIA_SNIPPET,
     };
     use axum::http::{HeaderMap, StatusCode};
@@ -3906,6 +3948,16 @@ mod tests {
         assert!(inject_late(headless, MEDIA_FLAG, MEDIA_SNIPPET).starts_with("<p>bare</p>"));
         assert!(inject_late(headless, MEDIA_FLAG, MEDIA_SNIPPET).contains(MEDIA_FLAG));
         assert!(inject_late(headless, INPUT_FLAG, INPUT_SNIPPET).contains(INPUT_FLAG));
+    }
+
+    #[test]
+    fn referer_is_what_a_browser_would_have_sent() {
+        let from = "http://127.0.0.1:51381/proxy/https/search.brave.com/search?q=a";
+        let url = |s: &str| url::Url::parse(s).unwrap();
+        assert_eq!(real_referer(from, &url("https://search.brave.com/x")).as_deref(), Some("https://search.brave.com/search?q=a"));
+        assert_eq!(real_referer(from, &url("https://medium.com/p")).as_deref(), Some("https://search.brave.com/"));
+        assert_eq!(real_referer(from, &url("http://medium.com/p")), None);
+        assert_eq!(real_referer("http://127.0.0.1:51381/local-file?p=x", &url("https://a.com/")), None);
     }
 
     #[test]

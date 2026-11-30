@@ -28,7 +28,7 @@ import {
   formatTokens,
   modelApplyFor,
   readTerminalTranscript,
-  sendMatchKey,
+  sendMatchKey, unlandedSends,
   setTerminalChatView,
   transcriptAgentFor,
   permissionArgs,
@@ -202,7 +202,7 @@ const POLL_MS = 900;
 const POLL_HIDDEN_MS = 4000;
 const READ_TIMEOUT_MS = 8000;
 
-type PendingSend = { id: number; text: string; key: string; seenBefore: number; at: number; images: string[] };
+type PendingSend = { id: number; text: string; key: string; seenBefore: number; usersBefore: number; at: number; images: string[] };
 
 /** An image waiting in the composer: saved to disk (the CLI gets the path) with a preview to show. */
 type Attachment = { id: number; path: string; name: string; preview: string | null; revoke?: string };
@@ -755,12 +755,11 @@ export default function TerminalChatView({
 
   const userKeys = useMemo(() => items.filter((i) => i.kind === 'user').map((i) => sendMatchKey(i.text)), [items]);
 
-  // A pending send disappears once its own row lands in the transcript.
+  // A pending send disappears once its own row lands in the transcript. What is
+  // drawn is worked out during render, so the two are never on screen together.
+  const visiblePending = unlandedSends(pending, userKeys, structuredMode);
   useEffect(() => {
-    if (!pending.length) return;
-    setPending((list) =>
-      list.filter((p) => userKeys.filter((k) => k === p.key || k.startsWith(p.key.slice(0, 60))).length <= p.seenBefore),
-    );
+    if (pending.length && visiblePending.length !== pending.length) setPending(visiblePending);
   }, [userKeys, pending.length]);
 
   const asking = structuredMode ? structuredState?.approvals.find((approval) => approval.questions?.length) : undefined;
@@ -970,7 +969,7 @@ export default function TerminalChatView({
     const key = sendMatchKey(text);
     const seenBefore = userKeys.filter((k) => k === key || k.startsWith(key.slice(0, 60))).length;
     const id = ++pendingIdRef.current;
-    setPending((list) => [...list, { id, text, key, seenBefore, at: Date.now(), images: images.map((a) => a.preview).filter((u): u is string => Boolean(u)) }]);
+    setPending((list) => [...list, { id, text, key, seenBefore, usersBefore: userKeys.length, at: Date.now(), images: images.map((a) => a.preview).filter((u): u is string => Boolean(u)) }]);
     // Settings > Chat > "Scroll to latest when sending"; off keeps the reader's place.
     if (get(chatScrollToLatestOnSend)) stickToBottomRef.current = true;
     setNewMarker(null);
@@ -2200,7 +2199,7 @@ export default function TerminalChatView({
               </Fragment>
             );
           })}
-          {pending.map((p) => <UserTurn key={`pending-${p.id}`} text={p.text} images={p.images} onOpenImage={openViewer} pending />)}
+          {visiblePending.map((p) => <UserTurn key={`pending-${p.id}`} text={p.text} images={p.images} onOpenImage={openViewer} pending />)}
           {liveScreen && (
             <LiveScreenCard
               key={liveScreen.sentId}

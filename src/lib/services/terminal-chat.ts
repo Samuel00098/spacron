@@ -249,6 +249,22 @@ export async function readTerminalTranscript(args: {
 }
 
 /** Normalise text the way both a pending send and its transcript row can be compared. */
+/**
+ * Sent messages that have not shown up in the chat yet. A structured chat adds
+ * the row itself, so any new user row is the answer to the oldest send, however
+ * the agent worded it; a terminal chat can only match on the text.
+ */
+export function unlandedSends<T extends { key: string; seenBefore: number; usersBefore: number }>(
+  pending: T[],
+  userKeys: string[],
+  structured: boolean,
+): T[] {
+  return pending.filter((send, index) => {
+    if (structured && userKeys.length > send.usersBefore + index) return false;
+    return userKeys.filter((key) => key === send.key || key.startsWith(send.key.slice(0, 60))).length <= send.seenBefore;
+  });
+}
+
 export function sendMatchKey(text: string): string {
   // The CLI prefixes each attached image with an "[Image #1]" marker in its
   // transcript row, which the pending send never had — left in, a message with

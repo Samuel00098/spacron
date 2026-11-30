@@ -2036,3 +2036,33 @@
 .run-verify button:disabled { opacity: .5; cursor: default; }
 .run-verify pre { max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .run-verify-draft { display: grid; gap: 8px; margin-top: 8px; }
+
+/* A site that cannot be shown says so in the middle of the preview. */
+.preview-limit-notice {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  text-align: center;
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--bg-primary, #111) 94%, transparent);
+}
+
+.preview-limit-notice p {
+  max-width: 42ch;
+  margin: 6px auto 14px;
+  color: var(--text-muted);
+}
+
+.preview-limit-notice button {
+  min-height: 34px;
+  margin: 0 4px;
+  padding: 4px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+  cursor: pointer;
+}

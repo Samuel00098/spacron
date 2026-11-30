@@ -1,4 +1,5 @@
 import RunVerify from './RunVerify';
+import { previewLimit } from '$lib/services/preview-limits';
 import { registerPreviewBrowser } from '$lib/services/preview-browser-control';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { get } from '$lib/stores/storeCompat';
@@ -106,7 +107,7 @@ type PreviewConsoleLog = {
   timestamp: string;
 };
 
-type TabLoadState = { isLoading: boolean; slowLoad: boolean; iframeError: boolean };
+type TabLoadState = { isLoading: boolean; slowLoad: boolean; iframeError: boolean; silent?: boolean };
 
 const DEFAULT_TAB_LOAD_STATE: TabLoadState = {
   isLoading: false,
@@ -492,6 +493,9 @@ export default function PreviewPanel() {
   // *replaces* the current history entry (so a server redirect collapses into the
   // entry we drove, like a real browser) instead of pushing a new one.
   const drivenLoadTabsRef = useRef<Set<string>>(new Set());
+  // Tabs whose current page has said where it is, and the notice dismissed.
+  const reportedTabsRef = useRef<Set<string>>(new Set());
+  const [dismissedNotice, setDismissedNotice] = useState('');
   const markDrivenLoad = useCallback(() => {
     const id = activeTabRef.current?.id;
     if (id) drivenLoadTabsRef.current.add(id);
@@ -721,7 +725,8 @@ export default function PreviewPanel() {
       if (tabId === activeTabRef.current?.id && !preserveConsoleLogRef.current) {
         clearConsoleLogsStore();
       }
-      updateTabLoadState(tabId, { isLoading: true, iframeError: false, slowLoad: false });
+      reportedTabsRef.current.delete(tabId);
+      updateTabLoadState(tabId, { isLoading: true, iframeError: false, slowLoad: false, silent: false });
       clearLoadFeedbackTimer(tabId);
       loadFeedbackTimersRef.current[tabId] = setTimeout(() => {
         delete loadFeedbackTimersRef.current[tabId];
@@ -1098,6 +1103,14 @@ export default function PreviewPanel() {
 
   const handleIframeLoad = useCallback(
     (tabId: string) => {
+      // The page reports itself before `load`; allow for a late message.
+      setTimeout(() => {
+        // A load that reported nothing must not turn the next click into a replace.
+        drivenLoadTabsRef.current.delete(tabId);
+        const url = tabsRef.current.find((tab) => tab.id === tabId)?.url ?? '';
+        const external = /^https?:/i.test(url) && !parseLocalDevUrl(url) && !url.includes('/embed/');
+        if (external && !reportedTabsRef.current.has(tabId)) updateTabLoadState(tabId, { silent: true });
+      }, 3000);
       // `iframeError` is deliberately not cleared here: a proxy error page is a
       // served 200-ish body, so it fires `load` like any other page. It is
       // cleared when a new load starts (startLoadFeedback) and when a page
@@ -1268,7 +1281,8 @@ export default function PreviewPanel() {
 
         // A page that can report itself is a page that loaded, so retire any
         // error banner left over from a previous failed load of this tab.
-        updateTabLoadState(sourceTabId, { iframeError: false });
+        reportedTabsRef.current.add(sourceTabId);
+        updateTabLoadState(sourceTabId, { iframeError: false, silent: false });
 
         const wasDriven = drivenLoadTabsRef.current.delete(sourceTabId);
         if (reported === tabsRef.current.find((tab) => tab.id === sourceTabId)?.url) return; // already accurate
@@ -2396,6 +2410,23 @@ export default function PreviewPanel() {
             className={`viewport-stage${viewportOverflowsX ? ' is-overflowing-x' : ''}${viewportOverflowsY ? ' is-overflowing-y' : ''}`}
             ref={setStageEl}
           >
+            {(() => {
+              const limited = previewLimit(currentUrlValue);
+              const silent = getActiveTabLoadState().silent;
+              if ((!limited && !silent) || dismissedNotice === currentUrlValue) return null;
+              return (
+                <div className="preview-limit-notice" role="alert">
+                  <div>
+                    <strong>{limited ? `${limited} does not work in this preview` : 'This page could not be shown here'}</strong>
+                    <p>{limited
+                      ? 'The site blocks or breaks inside embedded browsers.'
+                      : 'It may block embedded browsers, or be a file the preview cannot display.'}</p>
+                    <button type="button" onClick={() => void invoke('preview_open_in_browser', { url: currentUrlValue })}>Open in my browser</button>
+                    <button type="button" onClick={() => setDismissedNotice(currentUrlValue)}>Show it anyway</button>
+                  </div>
+                </div>
+              );
+            })()}
             <div
               className={`viewport-sizer${resizingViewport ? ' is-resizing' : ''}`}
               style={
