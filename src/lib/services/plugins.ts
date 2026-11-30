@@ -103,7 +103,7 @@ export const DEFAULT_MARKETPLACES: MarketplaceSource[] = [
   { id: 'openai-curated', source: 'openai/plugins', name: 'Codex plugins', builtin: true },
   { id: 'antigravity-official', source: 'https://antigravity.google/docs/marketplace/', name: 'Antigravity plugins', builtin: true, provider: 'antigravity' },
   { id: 'copilot-official', source: 'github/awesome-copilot', name: 'Copilot plugins', builtin: true, provider: 'copilot' },
-  { id: 'cursor-official', source: 'https://cursor.com/marketplace', name: 'Cursor plugins', builtin: true, provider: 'cursor' },
+  { id: 'cursor-official', source: 'cursor/plugins', name: 'Cursor plugins', builtin: true, provider: 'cursor' },
 ];
 
 // ---------------------------------------------------------------------------
@@ -262,7 +262,7 @@ export async function installPlugin(
   }
 
   progress('Installing skills…');
-  const skillFolders = summary.skills.length
+  const skillFolders = (summary.skills.length || summary.commands.length || summary.agents.length)
     ? await invoke<string[]>('plugin_enable_skills', { pluginId: summary.id, path: summary.path })
     : [];
 
@@ -378,8 +378,6 @@ export function parseAntigravityCatalog(html: string): Marketplace {
   return { name: 'Antigravity plugins', owner: 'Google', plugins: [...plugins.values()] };
 }
 
-const cursorPluginPath = /^\/marketplace\/(?!publish$)[a-z0-9_-]+(?:\/[a-z0-9_-]+)?$/i;
-
 function catalogIconUrl(image: Element | null, base: string): string | null {
   const src = image?.getAttribute('src');
   if (!src) return null;
@@ -391,32 +389,10 @@ function catalogIconUrl(image: Element | null, base: string): string | null {
   }
 }
 
-export function parseCursorCatalog(html: string): Marketplace {
-  const plugins = new Map<string, MarketplacePlugin>();
-  for (const card of catalogMarkup(html).querySelectorAll<HTMLAnchorElement>('a[href^="/marketplace/"]')) {
-    const path = card.getAttribute('href');
-    const title = card.querySelector('.ui-plugin-item__name')?.textContent?.trim();
-    if (!path || !cursorPluginPath.test(path) || !title) continue;
-    const name = path.slice('/marketplace/'.length);
-    plugins.set(name, {
-      name,
-      title,
-      description: card.querySelector('.ui-plugin-item__subtitle')?.textContent?.trim() || '',
-      category: null,
-      homepage: `https://cursor.com${path}`,
-      iconUrl: catalogIconUrl(card.querySelector('.ui-plugin-item__icon img'), 'https://cursor.com'),
-      author: null,
-      installable: false,
-    });
-  }
-  if (!plugins.size) throw new Error('Cursor did not return a readable plugin catalog.');
-  return { name: 'Cursor plugins', owner: 'Cursor', plugins: [...plugins.values()] };
-}
-
 export async function fetchMarketplaceListing(market: MarketplaceSource): Promise<Marketplace> {
-  if (market.provider === 'antigravity' || market.provider === 'cursor') {
+  if (market.provider === 'antigravity') {
     const html = await invoke<string>('plugin_provider_catalog', { provider: market.provider });
-    return market.provider === 'antigravity' ? parseAntigravityCatalog(html) : parseCursorCatalog(html);
+    return parseAntigravityCatalog(html);
   }
   return fetchMarketplace(market.source);
 }

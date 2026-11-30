@@ -221,7 +221,7 @@ export function InstallReview({
       <ul className="mcp-sheet-list">
         <li>
           <strong>{servers.length} MCP server{servers.length === 1 ? '' : 's'}</strong>
-          {servers.length ? ' for every agent and the chat:' : ''}
+          {servers.length ? ' shared with compatible agents and Spacron chat:' : ''}
           {servers.length > 0 && (
             <ul className="mcp-sheet-servers">
               {Object.entries(summary.mcpServers).map(([key, spec]) => (
@@ -247,7 +247,7 @@ export function InstallReview({
           </li>
         )}
         {summary.claudeOnly.length > 0 && (
-          <li className="is-muted">Also has {summary.claudeOnly.join(', ')}, which only Claude Code can run.</li>
+          <li className="is-muted">Spacron skips provider-specific components such as {summary.claudeOnly.join(', ')}.</li>
         )}
       </ul>
       {summary.variables.length > 0 && (
@@ -310,7 +310,7 @@ export function AddMarketplacePanel({ onDone, onCancel }: { onDone: (m: Marketpl
       <h4 className="mcp-sheet-title">Add a marketplace</h4>
       <p className="mcp-sheet-desc">
         A GitHub repository that lists plugins in <code>.claude-plugin/marketplace.json</code> (Claude Code) or{' '}
-        <code>.agents/plugins/marketplace.json</code> (Codex), or a GitHub Copilot marketplace manifest.
+        <code>.agents/plugins/marketplace.json</code> (Codex), or a supported Cursor, Antigravity, or GitHub Copilot marketplace manifest.
       </p>
       <div className="mcp-catalog-panel-row">
         <input
@@ -499,20 +499,35 @@ export function MarketplacesTab({
               className="settings-secondary mcp-small-button"
               onClick={() => {
                 setError('');
-                void openPluginListing(current.source).catch((e) => setError(errorText(e)));
+                const url = current.provider === 'cursor' ? 'https://cursor.com/marketplace' : current.source;
+                void openPluginListing(url).catch((e) => setError(errorText(e)));
               }}
             >
               Open full catalog
+            </button>
+          )}
+          {current.provider === 'antigravity' && (
+            <button
+              className="settings-secondary mcp-small-button"
+              onClick={async () => {
+                setError('');
+                try {
+                  const picked = await pickPluginSource('folder');
+                  if (picked) onReview(picked.summary, picked.origin);
+                } catch (e) {
+                  setError(errorText(e));
+                }
+              }}
+            >
+              Import plugin folder
             </button>
           )}
           <button className="settings-secondary mcp-small-button" onClick={() => setListing((l) => { const n = { ...l }; delete n[current.id]; return n; })}>Refresh</button>
           {!current.builtin && <button className="settings-secondary mcp-small-button" onClick={() => removeMarket(current)}>Remove marketplace</button>}
         </span>
       </div>
-      {current.provider === 'cursor' ? (
-        <p className="mcp-sheet-desc">Open a listing on Cursor’s marketplace to install it through Cursor.</p>
-      ) : current.provider ? (
-        <p className="mcp-sheet-desc">Copy a plugin’s install command and run it in a terminal to install it for {current.provider === 'antigravity' ? 'Antigravity' : 'GitHub Copilot'}.</p>
+      {current.provider === 'antigravity' ? (
+        <p className="mcp-sheet-desc">Copy a command to install in Antigravity. Import the plugin folder to share compatible MCP servers and skills in Spacron.</p>
       ) : (
         <p className="mcp-market-warning">Only install plugins you trust: a plugin can run programs and reach services on your behalf.</p>
       )}
@@ -528,11 +543,11 @@ export function MarketplacesTab({
               </h4>
               <div className="mcp-catalog-grid">
                   {group.plugins.map((plugin) => {
-            const isInstalled = !current.provider && isPluginInstalled(plugin.name, installed, servers);
+            const pluginName = plugin.nativeId ? plugin.name.split('@')[0] : plugin.name;
+            const isInstalled = isPluginInstalled(pluginName, installed, servers);
             const nativeCommand = nativePluginInstallCommand(current, plugin, data);
-            const cursorListing = current.provider === 'cursor' ? plugin.homepage : null;
             const commandCopied = copied?.market === current.id && copied.plugin === plugin.name;
-            const canDownload = !current.provider && plugin.installable && !isInstalled && !busy;
+            const canDownload = plugin.installable && !isInstalled && !busy;
             return (
               <div className="mcp-catalog-item" key={plugin.name}>
                 <div
@@ -544,10 +559,10 @@ export function MarketplacesTab({
                 >
                   <PluginIcon
                     title={plugin.title}
-                    icon={plugin.iconUrl ? null : catalogIconFor(plugin.nativeId ? plugin.name.split('@')[0] : plugin.name)}
+                    icon={plugin.iconUrl ? null : catalogIconFor(pluginName)}
                     iconUrl={plugin.iconUrl}
-                    homepage={current.provider === 'cursor' ? null : plugin.homepage}
-                    listing={current.provider === 'antigravity' || current.provider === 'cursor' ? undefined : { source: current.source, plugin: plugin.name }}
+                    homepage={plugin.homepage}
+                    listing={current.provider === 'antigravity' ? undefined : { source: current.source, plugin: plugin.name }}
                   />
                   <div className="mcp-catalog-text">
                     <div className="mcp-catalog-name">
@@ -555,18 +570,9 @@ export function MarketplacesTab({
                     </div>
                     <div className="mcp-catalog-desc">{plugin.description}</div>
                   </div>
-                  {cursorListing ? (
-                    <button
-                      className="settings-secondary mcp-small-button"
-                      aria-label={`Open ${plugin.title} on Cursor’s marketplace`}
-                      onClick={() => {
-                        setError('');
-                        void openPluginListing(cursorListing).catch((e) => setError(errorText(e)));
-                      }}
-                    >
-                      Open listing
-                    </button>
-                  ) : current.provider ? (
+                  {isInstalled ? (
+                    <span className="agents-row-badge" data-tone="ready">Installed</span>
+                  ) : !plugin.installable && nativeCommand ? (
                     <button
                       className="settings-secondary mcp-small-button"
                       disabled={!nativeCommand}
@@ -585,18 +591,16 @@ export function MarketplacesTab({
                     >
                       {commandCopied ? 'Copied' : 'Copy command'}
                     </button>
-                  ) : isInstalled ? (
-                    <span className="agents-row-badge" data-tone="ready">Installed</span>
                   ) : busy === plugin.name ? (
                     <span className="mcp-sheet-status">Downloading…</span>
                   ) : (
                     <button
-                      className="mcp-catalog-action"
+                      className={current.provider && plugin.installable ? 'settings-secondary mcp-small-button' : 'mcp-catalog-action'}
                       aria-label={plugin.installable ? `Install ${plugin.title}` : `${plugin.title} is not hosted on GitHub, so Spacron cannot download it`}
                       disabled={!plugin.installable || !!busy}
                       onClick={() => void download(current, plugin)}
                     >
-                      <PlusIcon />
+                      {current.provider && plugin.installable ? 'Install in Spacron' : <PlusIcon />}
                     </button>
                   )}
                 </div>
@@ -702,7 +706,7 @@ export function YourPluginsTab({
                 </div>
                 <div className="mcp-catalog-desc">
                   {p.serverIds.length} server{p.serverIds.length === 1 ? '' : 's'} · {p.skillFolders.length} skill{p.skillFolders.length === 1 ? '' : 's'}
-                  {p.claudeOnly.length ? ` · ${p.claudeOnly.join(', ')} (Claude Code only)` : ''}
+                  {p.claudeOnly.length ? ` · Skipped: ${p.claudeOnly.join(', ')}` : ''}
                   {p.claudeOnly.some((part) => /command|sub-agent/.test(part)) ? ' · Reinstall to share its commands with every agent' : ''}
                 </div>
               </div>

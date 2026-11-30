@@ -1,4 +1,4 @@
-//! Plugins: folders in the Claude Code / Codex plugin layout, installed from a
+//! Plugins: folders in a supported agent plugin layout, installed from a
 //! marketplace, an archive, a folder, or created from scratch.
 //!
 //! ```text
@@ -26,7 +26,15 @@ use std::time::Duration;
 const MAX_ARCHIVE_BYTES: u64 = 80 * 1024 * 1024;
 const MAX_EXTRACTED_BYTES: u64 = 200 * 1024 * 1024;
 const MAX_FILES: usize = 5000;
-const MANIFESTS: &[&str] = &[".claude-plugin/plugin.json", ".codex-plugin/plugin.json"];
+const MANIFESTS: &[&str] = &[
+    ".claude-plugin/plugin.json",
+    ".codex-plugin/plugin.json",
+    ".cursor-plugin/plugin.json",
+    ".antigravity-plugin/plugin.json",
+    ".github/plugin/plugin.json",
+    ".plugin/plugin.json",
+    "plugin.json",
+];
 /// Prefix of every skill folder Spacron writes into an agent's skill dir, so a
 /// removal only ever deletes folders Spacron owns.
 const SKILL_PREFIX: &str = "spacron-";
@@ -146,6 +154,8 @@ async fn load_marketplace(source: &str) -> Result<(GitHubRef, serde_json::Value)
         ".claude-plugin/marketplace.json",
         ".agents/plugins/marketplace.json",
         ".github/plugin/marketplace.json",
+        ".cursor-plugin/marketplace.json",
+        ".antigravity-plugin/marketplace.json",
         ".plugin/marketplace.json",
         "marketplace.json",
     ] {
@@ -165,7 +175,6 @@ async fn load_marketplace(source: &str) -> Result<(GitHubRef, serde_json::Value)
 pub async fn plugin_provider_catalog(provider: String) -> Result<String, String> {
     let url = match provider.as_str() {
         "antigravity" => "https://antigravity.google/docs/marketplace/",
-        "cursor" => "https://cursor.com/marketplace",
         _ => return Err("Unsupported plugin catalog provider.".into()),
     };
     let client = http()?;
@@ -339,7 +348,7 @@ fn manifest_dir_in_zip(bytes: &[u8]) -> Result<String, String> {
             .map_err(|e| e.to_string())?
             .replace('\\', "/");
         for manifest in MANIFESTS {
-            if let Some(dir) = name.strip_suffix(manifest) {
+            if let Some(dir) = name.strip_suffix(manifest).filter(|dir| dir.is_empty() || dir.ends_with('/')) {
                 let dir = dir.trim_end_matches('/').to_string();
                 if best.as_ref().is_none_or(|b| dir.len() < b.len()) {
                     best = Some(dir);
@@ -347,7 +356,7 @@ fn manifest_dir_in_zip(bytes: &[u8]) -> Result<String, String> {
             }
         }
     }
-    best.ok_or_else(|| "no plugin manifest (.claude-plugin/plugin.json or .codex-plugin/plugin.json) in the archive".into())
+    best.ok_or_else(|| "no supported plugin.json manifest in the archive".into())
 }
 
 // ---------------------------------------------------------------------------
@@ -515,7 +524,7 @@ fn summarize(root: &Path) -> Result<PluginSummary, String> {
     let manifest = MANIFESTS
         .iter()
         .find_map(|m| read_json(&root.join(m)))
-        .ok_or("this folder has no plugin manifest (.claude-plugin/plugin.json or .codex-plugin/plugin.json)")?;
+        .ok_or("this folder has no supported plugin.json manifest")?;
     let id = root.file_name().and_then(|n| n.to_str()).map(slug).unwrap_or_else(|| "plugin".into());
     let name = str_field(&manifest, "name").unwrap_or_else(|| id.clone());
     let interface = manifest.get("interface").cloned().unwrap_or_default();
@@ -524,7 +533,7 @@ fn summarize(root: &Path) -> Result<PluginSummary, String> {
     let mut servers = match manifest.get("mcpServers") {
         Some(serde_json::Value::String(rel)) => safe_relative(rel.trim_start_matches("./")).and_then(|r| read_json(&root.join(r))),
         Some(v @ serde_json::Value::Object(_)) => Some(v.clone()),
-        _ => read_json(&root.join(".mcp.json")),
+        _ => [".mcp.json", "mcp.json", "mcp_config.json"].iter().find_map(|file| read_json(&root.join(file))),
     }
     .unwrap_or_else(|| serde_json::json!({}));
     if let Some(inner) = servers.get("mcpServers").cloned() {
@@ -553,13 +562,16 @@ fn summarize(root: &Path) -> Result<PluginSummary, String> {
     // as skills (see `plugin_enable_skills`); hooks run Claude Code's own
     // lifecycle events and cannot be.
     let mut claude_only = Vec::new();
-    if root.join("hooks").is_dir() || manifest.get("hooks").is_some() {
+    if root.join("hooks").is_dir() || root.join("hooks.json").is_file() || manifest.get("hooks").is_some() {
         claude_only.push("hooks".to_string());
     }
     let commands: Vec<String> = markdown_files(&root.join("commands")).into_iter().map(|(name, _)| name).collect();
     let agents: Vec<String> = markdown_files(&root.join("agents")).into_iter().map(|(name, _)| name).collect();
     if manifest.get("lspServers").is_some() || root.join(".lsp.json").is_file() {
         claude_only.push("language servers".into());
+    }
+    if root.join("rules").is_dir() {
+        claude_only.push("rules".into());
     }
 
     Ok(PluginSummary {
@@ -1455,6 +1467,25 @@ mod tests {
         assert_eq!(summary.skills.len(), 1);
         assert!(summary.mcp_servers.as_object().unwrap().is_empty());
         assert!(summary.commands.is_empty() && summary.agents.is_empty() && summary.claude_only.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn reads_mcp_servers_from_cursor_and_antigravity_packages() {
+        let dir = std::env::temp_dir().join(format!("spacron-provider-plugin-{}", uuid::Uuid::new_v4().simple()));
+        for (agent, manifest, config) in [
+            ("cursor", ".cursor-plugin/plugin.json", "mcp.json"),
+            ("antigravity", ".antigravity-plugin/plugin.json", "mcp_config.json"),
+            ("copilot", "plugin.json", ".mcp.json"),
+        ] {
+            let root = dir.join(agent);
+            std::fs::create_dir_all(root.join(manifest).parent().unwrap()).unwrap();
+            std::fs::write(root.join(manifest), format!(r#"{{"name":"{agent}"}}"#)).unwrap();
+            std::fs::write(root.join(config), r#"{"mcpServers":{"example":{"type":"http","url":"https://example.com/mcp"}}}"#).unwrap();
+            let preview = summarize(&root).unwrap();
+            assert_eq!(preview.name, agent);
+            assert_eq!(preview.mcp_servers["example"]["url"], "https://example.com/mcp");
+        }
         let _ = std::fs::remove_dir_all(dir);
     }
 }
