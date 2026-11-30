@@ -14,10 +14,8 @@
 //! frontend's job (`services/plugins.ts`), so it goes through the same writers
 //! as every other server.
 //!
-//! Marketplaces are GitHub repositories carrying `.claude-plugin/marketplace.json`
-//! (Claude) or `.agents/plugins/marketplace.json` (Codex). Downloads come only
-//! from github.com's own hosts, and archives are extracted with a zip-slip guard
-//! and size caps.
+//! Marketplaces can be GitHub repositories with supported manifests or public
+//! catalog pages from agent providers. Plugin downloads come from GitHub hosts.
 
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -144,16 +142,36 @@ pub struct Marketplace {
 async fn load_marketplace(source: &str) -> Result<(GitHubRef, serde_json::Value), String> {
     let r = parse_github(source)?;
     let client = http()?;
-    for file in [".claude-plugin/marketplace.json", ".agents/plugins/marketplace.json"] {
+    for file in [
+        ".claude-plugin/marketplace.json",
+        ".agents/plugins/marketplace.json",
+        ".github/plugin/marketplace.json",
+        ".plugin/marketplace.json",
+        "marketplace.json",
+    ] {
         if let Some(text) = fetch_text(&client, &raw_url(&r, file)).await {
             let json: serde_json::Value = serde_json::from_str(&text).map_err(|_| format!("{file} in {}/{} is not valid JSON", r.owner, r.repo))?;
             return Ok((r, json));
         }
     }
     Err(format!(
-        "{}/{} has no plugin marketplace (looked for .claude-plugin/marketplace.json and .agents/plugins/marketplace.json).",
+        "{}/{} has no supported plugin marketplace manifest.",
         r.owner, r.repo
     ))
+}
+
+/// Fetch a known provider's public catalog for inert parsing in the frontend.
+#[tauri::command]
+pub async fn plugin_provider_catalog(provider: String) -> Result<String, String> {
+    let url = match provider.as_str() {
+        "antigravity" => "https://antigravity.google/docs/marketplace/",
+        "cursor" => "https://cursor.com/marketplace",
+        _ => return Err("Unsupported plugin catalog provider.".into()),
+    };
+    let client = http()?;
+    fetch_text(&client, url)
+        .await
+        .ok_or_else(|| format!("Could not load the {provider} marketplace."))
 }
 
 fn str_field(v: &serde_json::Value, key: &str) -> Option<String> {

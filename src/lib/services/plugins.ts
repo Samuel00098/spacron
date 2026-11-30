@@ -54,6 +54,7 @@ export interface MarketplacePlugin {
   homepage: string | null;
   author: string | null;
   installable: boolean;
+  nativeId?: string;
 }
 
 export interface Marketplace {
@@ -64,11 +65,12 @@ export interface Marketplace {
 
 export interface MarketplaceSource {
   id: string;
-  /** `owner/repo` (optionally `#ref`) or a github.com link. */
+  /** Repository reference or official catalog URL. */
   source: string;
   name: string;
   /** Shipped with Spacron; can be hidden but not deleted. */
   builtin?: boolean;
+  provider?: 'antigravity' | 'copilot' | 'cursor';
 }
 
 export type PluginOrigin =
@@ -98,17 +100,20 @@ export interface InstalledPlugin {
 export const DEFAULT_MARKETPLACES: MarketplaceSource[] = [
   { id: 'claude-official', source: 'anthropics/claude-plugins-official', name: 'Claude plugins', builtin: true },
   { id: 'openai-curated', source: 'openai/plugins', name: 'Codex plugins', builtin: true },
+  { id: 'antigravity-official', source: 'https://antigravity.google/docs/marketplace/', name: 'Antigravity plugins', builtin: true, provider: 'antigravity' },
+  { id: 'copilot-official', source: 'github/awesome-copilot', name: 'Copilot plugins', builtin: true, provider: 'copilot' },
+  { id: 'cursor-official', source: 'https://cursor.com/marketplace', name: 'Cursor plugins', builtin: true, provider: 'cursor' },
 ];
 
 // ---------------------------------------------------------------------------
 // Persistent state (own keys: the settings store belongs to Settings)
 // ---------------------------------------------------------------------------
 
-function stored<T>(key: string, fallback: T) {
+function stored<T>(key: string, fallback: T, restore: (value: T) => T = (value) => value) {
   let initial = fallback;
   try {
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
-    if (raw) initial = JSON.parse(raw) as T;
+    if (raw) initial = restore(JSON.parse(raw) as T);
   } catch {
     // Unreadable storage: start from the default.
   }
@@ -124,7 +129,13 @@ function stored<T>(key: string, fallback: T) {
 }
 
 export const installedPlugins = stored<InstalledPlugin[]>('spacron.installedPlugins', []);
-export const pluginMarketplaces = stored<MarketplaceSource[]>('spacron.pluginMarketplaces', DEFAULT_MARKETPLACES);
+export function restoreMarketplaces(saved: MarketplaceSource[]): MarketplaceSource[] {
+  if (!Array.isArray(saved)) return DEFAULT_MARKETPLACES;
+  const defaults = new Set(DEFAULT_MARKETPLACES.map((market) => marketplaceId(market.source)));
+  return [...DEFAULT_MARKETPLACES, ...saved.filter((market) => !defaults.has(marketplaceId(market.source)))];
+}
+
+export const pluginMarketplaces = stored('spacron.pluginMarketplaces', DEFAULT_MARKETPLACES, restoreMarketplaces);
 
 // ---------------------------------------------------------------------------
 // Turning a plugin's MCP servers into server rows
@@ -334,6 +345,80 @@ export async function uninstallPlugin(plugin: InstalledPlugin, options: { keepFi
 // ---------------------------------------------------------------------------
 
 export const fetchMarketplace = (source: string) => invoke<Marketplace>('plugin_marketplace_fetch', { source });
+
+const marketplacePart = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/;
+
+function catalogMarkup(html: string): DocumentFragment {
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  return template.content;
+}
+
+export function parseAntigravityCatalog(html: string): Marketplace {
+  const plugins = new Map<string, MarketplacePlugin>();
+  for (const card of catalogMarkup(html).querySelectorAll<HTMLElement>('[data-mp-card][data-plugin-id]')) {
+    const { pluginId, marketplace, shelf } = card.dataset;
+    if (!pluginId || !marketplacePart.test(pluginId) ||
+        (marketplace !== 'antigravity-plugins-official' && marketplace !== 'antigravity-plugins-partners')) continue;
+    const nativeId = `${pluginId}@${marketplace}`;
+    plugins.set(nativeId, {
+      name: nativeId,
+      nativeId,
+      title: card.querySelector('.mp-card-title')?.textContent?.trim() || pluginId,
+      description: card.querySelector('.mp-card-desc')?.textContent?.trim() || '',
+      category: shelf ?? null,
+      homepage: null,
+      author: card.querySelector('.mp-source-badge')?.textContent?.trim() || null,
+      installable: false,
+    });
+  }
+  if (!plugins.size) throw new Error('Antigravity did not return a readable plugin catalog.');
+  return { name: 'Antigravity plugins', owner: 'Google', plugins: [...plugins.values()] };
+}
+
+const cursorPluginPath = /^\/marketplace\/(?!publish$)[a-z0-9_-]+(?:\/[a-z0-9_-]+)?$/i;
+
+export function parseCursorCatalog(html: string): Marketplace {
+  const plugins = new Map<string, MarketplacePlugin>();
+  for (const card of catalogMarkup(html).querySelectorAll<HTMLAnchorElement>('a[href^="/marketplace/"]')) {
+    const path = card.getAttribute('href');
+    const title = card.querySelector('.ui-plugin-item__name')?.textContent?.trim();
+    if (!path || !cursorPluginPath.test(path) || !title) continue;
+    const name = path.slice('/marketplace/'.length);
+    plugins.set(name, {
+      name,
+      title,
+      description: card.querySelector('.ui-plugin-item__subtitle')?.textContent?.trim() || '',
+      category: null,
+      homepage: `https://cursor.com${path}`,
+      author: null,
+      installable: false,
+    });
+  }
+  if (!plugins.size) throw new Error('Cursor did not return a readable plugin catalog.');
+  return { name: 'Cursor plugins', owner: 'Cursor', plugins: [...plugins.values()] };
+}
+
+export async function fetchMarketplaceListing(market: MarketplaceSource): Promise<Marketplace> {
+  if (market.provider === 'antigravity' || market.provider === 'cursor') {
+    const html = await invoke<string>('plugin_provider_catalog', { provider: market.provider });
+    return market.provider === 'antigravity' ? parseAntigravityCatalog(html) : parseCursorCatalog(html);
+  }
+  return fetchMarketplace(market.source);
+}
+
+export const openPluginListing = (url: string) => invoke<void>('preview_open_in_browser', { url });
+
+export function nativePluginInstallCommand(market: MarketplaceSource, plugin: MarketplacePlugin, catalog: Marketplace): string | null {
+  if (market.provider === 'copilot' && marketplacePart.test(plugin.name) && marketplacePart.test(catalog.name)) {
+    return `copilot plugin install ${plugin.name}@${catalog.name}`;
+  }
+  if (market.provider === 'antigravity' && plugin.nativeId &&
+      /^[a-zA-Z0-9][a-zA-Z0-9_-]*@antigravity-plugins-(official|partners)$/.test(plugin.nativeId)) {
+    return `agy plugin install ${plugin.nativeId}`;
+  }
+  return null;
+}
 export const downloadMarketplacePlugin = (source: string, plugin: string) =>
   invoke<PluginSummary>('plugin_install_from_marketplace', { source, plugin });
 export const unpackArchive = (path: string) => invoke<PluginSummary>('plugin_install_archive', { path });

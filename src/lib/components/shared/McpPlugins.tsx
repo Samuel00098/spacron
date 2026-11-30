@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
+import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { useStore } from '$lib/react/useStore';
 import { get } from '$lib/stores/storeCompat';
 import { activeProject } from '$lib/stores/workspace';
@@ -11,10 +12,13 @@ import {
   createPluginFolder,
   downloadMarketplacePlugin,
   fetchMarketplace,
+  fetchMarketplaceListing,
   installPlugin,
   installedPlugins,
   isPluginInstalled,
   marketplaceId,
+  nativePluginInstallCommand,
+  openPluginListing,
   PLUGIN_GROUPS,
   pluginGroup,
   pluginMarketplaces,
@@ -268,9 +272,15 @@ export function AddMarketplacePanel({ onDone, onCancel }: { onDone: (m: Marketpl
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const add = async () => {
+    if (busy) return;
     setBusy(true);
     setError('');
     try {
+      const existing = get(pluginMarketplaces).find((market) => marketplaceId(market.source) === marketplaceId(source));
+      if (existing) {
+        onDone(existing);
+        return;
+      }
       const listing = await fetchMarketplace(source.trim());
       const entry: MarketplaceSource = { id: marketplaceId(source), source: source.trim(), name: listing.name };
       pluginMarketplaces.set([...get(pluginMarketplaces).filter((m) => m.id !== entry.id), entry]);
@@ -286,7 +296,7 @@ export function AddMarketplacePanel({ onDone, onCancel }: { onDone: (m: Marketpl
       <h4 className="mcp-sheet-title">Add a marketplace</h4>
       <p className="mcp-sheet-desc">
         A GitHub repository that lists plugins in <code>.claude-plugin/marketplace.json</code> (Claude Code) or{' '}
-        <code>.agents/plugins/marketplace.json</code> (Codex).
+        <code>.agents/plugins/marketplace.json</code> (Codex), or a GitHub Copilot marketplace manifest.
       </p>
       <div className="mcp-catalog-panel-row">
         <input
@@ -409,10 +419,11 @@ export function MarketplacesTab({
   const [listing, setListing] = useState<Record<string, Marketplace | { error: string }>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [copied, setCopied] = useState<{ market: string; plugin: string } | null>(null);
 
   useEffect(() => {
     if (!current || listing[current.id]) return;
-    fetchMarketplace(current.source)
+    fetchMarketplaceListing(current)
       .then((m) => setListing((l) => ({ ...l, [current.id]: m })))
       .catch((e) => setListing((l) => ({ ...l, [current.id]: { error: errorText(e) } })));
   }, [current, listing]);
@@ -468,11 +479,28 @@ export function MarketplacesTab({
       <div className="mcp-market-meta">
         <span className="shell-hint">{current.source}</span>
         <span className="mcp-market-meta-actions">
+          {(current.provider === 'antigravity' || current.provider === 'cursor') && (
+            <button
+              className="settings-secondary mcp-small-button"
+              onClick={() => {
+                setError('');
+                void openPluginListing(current.source).catch((e) => setError(errorText(e)));
+              }}
+            >
+              Open full catalog
+            </button>
+          )}
           <button className="settings-secondary mcp-small-button" onClick={() => setListing((l) => { const n = { ...l }; delete n[current.id]; return n; })}>Refresh</button>
           {!current.builtin && <button className="settings-secondary mcp-small-button" onClick={() => removeMarket(current)}>Remove marketplace</button>}
         </span>
       </div>
-      <p className="mcp-market-warning">Only install plugins you trust: a plugin can run programs and reach services on your behalf.</p>
+      {current.provider === 'cursor' ? (
+        <p className="mcp-sheet-desc">Open a listing on Cursor’s marketplace to install it through Cursor.</p>
+      ) : current.provider ? (
+        <p className="mcp-sheet-desc">Copy a plugin’s install command and run it in a terminal to install it for {current.provider === 'antigravity' ? 'Antigravity' : 'GitHub Copilot'}.</p>
+      ) : (
+        <p className="mcp-market-warning">Only install plugins you trust: a plugin can run programs and reach services on your behalf.</p>
+      )}
       {error && <p className="mcp-catalog-error">{error}</p>}
       {!data && <p className="mcp-catalog-empty">Loading {current.name}…</p>}
       {data && 'error' in data && <p className="mcp-catalog-error">{data.error}</p>}
@@ -485,21 +513,25 @@ export function MarketplacesTab({
               </h4>
               <div className="mcp-catalog-grid">
                   {group.plugins.map((plugin) => {
-            const isInstalled = isPluginInstalled(plugin.name, installed, servers);
+            const isInstalled = !current.provider && isPluginInstalled(plugin.name, installed, servers);
+            const nativeCommand = nativePluginInstallCommand(current, plugin, data);
+            const cursorListing = current.provider === 'cursor' ? plugin.homepage : null;
+            const commandCopied = copied?.market === current.id && copied.plugin === plugin.name;
+            const canDownload = !current.provider && plugin.installable && !isInstalled && !busy;
             return (
               <div className="mcp-catalog-item" key={plugin.name}>
                 <div
-                  className={`mcp-catalog-row${!isInstalled && plugin.installable && !busy ? ' is-clickable' : ''}`}
+                  className={`mcp-catalog-row${canDownload ? ' is-clickable' : ''}`}
                   onClick={(event) => {
                     if ((event.target as HTMLElement).closest('button, input, a, label')) return;
-                    if (!isInstalled && plugin.installable && !busy) void download(current, plugin);
+                    if (canDownload) void download(current, plugin);
                   }}
                 >
                   <PluginIcon
                     title={plugin.title}
                     icon={catalogIconFor(plugin.name)}
                     homepage={plugin.homepage}
-                    listing={{ source: current.source, plugin: plugin.name }}
+                    listing={current.provider ? undefined : { source: current.source, plugin: plugin.name }}
                   />
                   <div className="mcp-catalog-text">
                     <div className="mcp-catalog-name">
@@ -507,7 +539,37 @@ export function MarketplacesTab({
                     </div>
                     <div className="mcp-catalog-desc">{plugin.description}</div>
                   </div>
-                  {isInstalled ? (
+                  {cursorListing ? (
+                    <button
+                      className="settings-secondary mcp-small-button"
+                      aria-label={`Open ${plugin.title} on Cursor’s marketplace`}
+                      onClick={() => {
+                        setError('');
+                        void openPluginListing(cursorListing).catch((e) => setError(errorText(e)));
+                      }}
+                    >
+                      Open listing
+                    </button>
+                  ) : current.provider ? (
+                    <button
+                      className="settings-secondary mcp-small-button"
+                      disabled={!nativeCommand}
+                      aria-label={commandCopied ? `Install command copied for ${plugin.title}` : `Copy install command for ${plugin.title}`}
+                      onClick={async () => {
+                        if (!nativeCommand) return;
+                        setError('');
+                        setCopied(null);
+                        try {
+                          await writeText(nativeCommand);
+                          setCopied({ market: current.id, plugin: plugin.name });
+                        } catch (e) {
+                          setError(errorText(e));
+                        }
+                      }}
+                    >
+                      {commandCopied ? 'Copied' : 'Copy install'}
+                    </button>
+                  ) : isInstalled ? (
                     <span className="agents-row-badge" data-tone="ready">Installed</span>
                   ) : busy === plugin.name ? (
                     <span className="mcp-sheet-status">Downloading…</span>

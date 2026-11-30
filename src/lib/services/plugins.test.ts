@@ -4,6 +4,30 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 
 const { fillVariables, marketplaceId, pluginServerRow } = await import('./plugins');
 
+describe('agent marketplaces', () => {
+  it('adds new built-in catalogs without losing user marketplaces or duplicating the same source', async () => {
+    const { restoreMarketplaces } = await import('./plugins');
+    const custom = { id: 'team', source: 'team/plugins', name: 'Team plugins' };
+    const restored = restoreMarketplaces([custom, { id: 'copilot-copy', source: 'https://github.com/github/awesome-copilot', name: 'Copilot' }]);
+    expect(restored.map((market) => market.id)).toEqual([
+      'claude-official', 'openai-curated', 'antigravity-official', 'copilot-official', 'cursor-official', 'team',
+    ]);
+    expect(restored).toContain(custom);
+  });
+
+  it('copies provider-specific commands only for valid plugin identifiers', async () => {
+    const { DEFAULT_MARKETPLACES, nativePluginInstallCommand } = await import('./plugins');
+    const antigravity = DEFAULT_MARKETPLACES.find((market) => market.provider === 'antigravity')!;
+    const copilot = DEFAULT_MARKETPLACES.find((market) => market.provider === 'copilot')!;
+    const plugin = { name: 'firebase', title: 'Firebase', description: '', category: null, homepage: null, author: null, installable: false };
+    const catalog = { name: 'awesome-copilot', owner: 'GitHub', plugins: [plugin] };
+    expect(nativePluginInstallCommand(antigravity, { ...plugin, nativeId: 'firebase@antigravity-plugins-official' }, catalog))
+      .toBe('agy plugin install firebase@antigravity-plugins-official');
+    expect(nativePluginInstallCommand(copilot, plugin, catalog)).toBe('copilot plugin install firebase@awesome-copilot');
+    expect(nativePluginInstallCommand(copilot, { ...plugin, name: 'bad&name' }, catalog)).toBeNull();
+  });
+});
+
 describe('plugin servers', () => {
   it('reads every transport spelling plugins use', () => {
     expect(pluginServerRow('p', 'a', { type: 'http', url: 'https://a.dev/mcp' }, 'a')).toMatchObject({ transport: 'http', url: 'https://a.dev/mcp', pluginId: 'p' });
