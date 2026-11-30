@@ -160,7 +160,7 @@ function ClaudeServers({ root, roots, everywhere }: { root: string; roots: strin
 }
 
 /** A drop-down section. Its content is built on first opening, then kept. */
-function Group({ title, summary, startOpen = false, children }: { title: string; summary: string; startOpen?: boolean; children: ReactNode }) {
+export function Group({ title, summary, startOpen = false, children }: { title: string; summary: string; startOpen?: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(startOpen);
   const [opened, setOpened] = useState(startOpen);
   return (

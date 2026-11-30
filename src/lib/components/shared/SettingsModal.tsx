@@ -141,6 +141,7 @@ import BrowserToolsDetails from './BrowserToolsDetails';
 import SettingsDetailsToggle from './SettingsDetailsToggle';
 import { McpCatalog } from './McpCatalog';
 import { McpControls } from './McpControls';
+import { McpDiscover } from './McpDiscover';
 import { ServerIcon } from './McpPlugins';
 import { useStore } from '$lib/react/useStore';
 import { isTauriRuntime } from '$lib/utils/tauri';
@@ -386,6 +387,7 @@ const settingsSearchEntries: SettingsSearchEntry[] = [
   { id: 'mcp-controls', tab: 'mcp', section: 'On and off', label: 'Turn MCP servers on or off', keywords: 'mcp disable enable per project memory blender unreal' },
   { id: 'mcp-builtin', tab: 'mcp', section: 'Built in', label: 'Built-in servers', keywords: 'mcp spacron playwright browser tools' },
   { id: 'mcp-catalog', tab: 'mcp', section: 'Plugins', label: 'Plugins', keywords: 'mcp catalog plugins marketplace install github notion linear figma supabase stripe vercel sentry' },
+  { id: 'mcp-new', tab: 'mcp', section: 'New servers', label: 'Discover new MCP servers', keywords: 'mcp registry discover daily new categories' },
   { id: 'mcp-servers', tab: 'mcp', section: 'Your servers', label: 'Add an MCP server', keywords: 'mcp model context protocol remote hosted stdio integration linear notion github' },
   { id: 'usage-stats', tab: 'stats', section: 'Usage', label: 'Usage', keywords: 'model tokens spending statistics cost', target: 'section' },
   { id: 'keyboard-shortcuts', tab: 'shortcuts', section: 'Keyboard shortcuts', label: 'Keyboard shortcuts', keywords: 'hotkeys keymap', target: 'section' },
@@ -1506,6 +1508,19 @@ function McpSettingsPane() {
           onOpenUrl={openExternalUrl}
           onAddCustomServer={() => {
             startAdd();
+            requestAnimationFrame(() =>
+              document.querySelector('[data-settings-section="your-servers"]')?.scrollIntoView({ block: 'start', behavior: 'smooth' }),
+            );
+          }}
+        />
+      </Section>
+
+      <Section title="New servers">
+        <McpDiscover
+          onOpenUrl={openExternalUrl}
+          onAdd={(found) => {
+            startEdit(found);
+            setEditingId('new');
             requestAnimationFrame(() =>
               document.querySelector('[data-settings-section="your-servers"]')?.scrollIntoView({ block: 'start', behavior: 'smooth' }),
             );

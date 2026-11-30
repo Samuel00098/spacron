@@ -605,6 +605,11 @@ export function initMcpBridge(): void {
   // The chat uses the same MCP servers the agents get (Settings > MCP).
   mcpServers.subscribe((servers) => syncChatMcpServers(servers ?? []));
 
+  // A daily look at the MCP Registry for Settings > MCP > New servers.
+  void import('$lib/services/mcp-registry')
+    .then(({ startRegistryWatch }) => { if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) startRegistryWatch(); })
+    .catch((e) => console.warn('[mcp] Could not start the registry check:', e));
+
   // Plugin skills: re-copied once per launch, so agents installed since a
   // plugin was (and earlier copies) get the current set. Loaded lazily; it
   // only matters once the app is up.
