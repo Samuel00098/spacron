@@ -77,7 +77,7 @@ import { hasTurnSignalListener } from '$lib/services/orchestrator/agent-hook-sig
 import { useStore } from '$lib/react/useStore';
 import { registerTerminalScreen } from '$lib/services/terminal-screen';
 import { noteTerminalInput } from '$lib/services/terminal-chat-commands';
-import { structuredChatPanes, useStructuredChatPane, structuredChatPreset } from '$lib/services/structured-chat/panes';
+import { commandForStructuredAgent, structuredChatPanes, useStructuredChatPane, structuredChatPreset } from '$lib/services/structured-chat/panes';
 import { recordForPane, startSessionStore } from '$lib/services/structured-chat/session-store';
 import { canContinueInChat, continueInChat, continueInTerminal } from '$lib/services/structured-chat/switch';
 import {
@@ -1045,17 +1045,27 @@ function TerminalPane({
     const structured = get(structuredChatPanes);
     const terminals = [...new Map([...get(allProjectSessions), ...get(sessions)].map((session) => [session.id, session])).values()]
       .filter((session) => session.isRunning && !session.hidden && (session.agentPreset || structured[session.id]));
-    const targets: TerminalSelectionTarget[] = terminals.map((session) => ({
-      id: session.id,
-      label: getSessionLabel(session, terminals),
-      view: structured[session.id] || isTerminalChatView(session.id) ? 'Chat' : 'Terminal',
-    }));
+    const targets: TerminalSelectionTarget[] = terminals.map((session) => {
+      const chatAgent = structured[session.id];
+      const command = session.agentPreset ?? (chatAgent ? commandForStructuredAgent(chatAgent) : '');
+      const provider = getAgentDisplayName(command) || command;
+      const name = session.agentName?.trim();
+      return {
+        id: session.id,
+        label: name && name.toLowerCase() !== provider.toLowerCase() ? `${provider} · ${name}` : provider,
+        view: chatAgent || isTerminalChatView(session.id) ? 'Chat' : 'Terminal',
+      };
+    });
     for (const key of Object.keys(structured)) {
       const id = Number(key);
       if (id >= 0) continue;
       const record = recordForPane(id);
       if (!record?.standalone || record.archived) continue;
-      targets.push({ id, label: record.title || getAgentDisplayName(record.provider) || record.provider, view: 'Chat' });
+      const command = commandForStructuredAgent(structured[id]);
+      const provider = getAgentDisplayName(command) || command;
+      const title = record.title?.trim();
+      const label = title && title.toLowerCase() !== provider.toLowerCase() ? `${provider} · ${title}` : provider;
+      targets.push({ id, label, view: 'Chat' });
     }
     return targets;
   }
