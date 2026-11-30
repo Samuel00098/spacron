@@ -147,6 +147,7 @@ import { modelCatalogNote, modelCatalogStatus, selectedModelIssue } from '$lib/s
 import { requestHandoffPicker } from '$lib/services/structured-chat/handoff-coordinator';
 import type { StructuredAccess } from '$lib/services/structured-chat/provider';
 import StructuredAgentModelPicker from './StructuredAgentModelPicker';
+import RemoteControlBadge from './RemoteControlBadge';
 import {
   CommandOutput,
   CommandRow,
@@ -2464,6 +2465,7 @@ export default function TerminalChatView({
               </button>
             )}
             <span className="terminal-chat-bar-spacer" />
+            {structuredMode && <RemoteControlBadge agent={structuredAgent} sessionId={sessionId} state={structuredState} />}
             {structuredMode && <AgentModeChip mode={structuredState?.mode ?? null} />}
             {context && <ContextRing usage={context} />}
             {/* A project chat stays on its own agent; only a standalone chat picks one. */}
