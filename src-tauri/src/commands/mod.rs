@@ -70,6 +70,7 @@ pub mod terminal;
 pub mod thread_pr;
 pub mod theme;
 pub mod usage;
+pub mod token_doctor;
 pub mod usage_stats;
 pub mod vad;
 pub mod web_session;

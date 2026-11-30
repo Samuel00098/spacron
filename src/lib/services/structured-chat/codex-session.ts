@@ -29,6 +29,7 @@ import type { StructuredChatProvider, StructuredSubagentSession } from './provid
 import { imageDataUrlsFor } from './attachments';
 import { prepareStructuredVisuals } from './visuals';
 import { aboutYouEnv } from '$lib/stores/aboutYou';
+import { tokenSaverArgs } from '$lib/services/token-limits';
 import { RESUME_TURN_PROMPT } from './state';
 
 export type StructuredAccess = 'ask' | 'auto' | 'full-access';
@@ -324,7 +325,7 @@ export async function startCodexChat(sessionId: number, cwd: string, opts: { acc
     // Without this Codex offers its question tool only in Plan mode. A `-c` key,
     // not `--enable`, so a Codex that doesn't know the feature still starts.
     const args = [...launch.args, '-c', 'features.default_mode_request_user_input=true', ...mcpArgs];
-    const session = await openAcpSession(launch.command, args, cwd, { ...launch.env, ...accountEnv, ...await prepareStructuredVisuals(sessionId), ...aboutYouEnv() });
+    const session = await openAcpSession(launch.command, [...args, ...tokenSaverArgs('codex')], cwd, { ...launch.env, ...accountEnv, ...await prepareStructuredVisuals(sessionId), ...aboutYouEnv() });
     runtime.session = session;
     const tail = stderrTail(session);
     runtime.unlisten.push(

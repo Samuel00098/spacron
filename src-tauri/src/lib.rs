@@ -581,6 +581,7 @@ pub fn run() {
             commands::usage_stats::stats_refresh,
             commands::usage_stats::stats_get_snapshot,
             commands::usage_stats::stats_get_overview,
+            commands::token_doctor::token_doctor_report,
             commands::activity_stats::activity_record_spawn,
             commands::activity_stats::activity_record_turn,
             commands::activity_stats::activity_get_summary,

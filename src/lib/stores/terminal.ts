@@ -68,6 +68,7 @@ import {
 } from './mcpBridge';
 import { attachTurnSignals, nativeTurnSignalFlags, prepareStatusChannel } from '$lib/services/orchestrator/agent-hook-signals';
 import { aboutYouEnv } from '$lib/stores/aboutYou';
+import { tokenSaverEnv, tokenSaverFlags } from '$lib/services/token-limits';
 import { readTerminalScreen } from '$lib/services/terminal-screen';
 import { getActiveWorktreePath } from '$lib/stores/projectWorktrees';
 import { allProjectSettings, projectConfigFor } from '$lib/stores/projectSettings';
@@ -2025,7 +2026,7 @@ export async function relaunchRestoredAgentSession(
   const launchCommand = resolveAgentLaunchCommand(agentPreset, launchOverrides);
   const launchArgs = resolveAgentLaunchArgs(agentPreset, get(agentPermissionMode), launchOverrides);
   const resume = resumeArgs.trim();
-  const launchLine = `${launchCommand}${resume ? ` ${resume}` : ''}${launchArgs ? ` ${launchArgs}` : ''}${platformLaunchFlags(agentPreset, undefined, get(agentCodexOwnServer))}${mcpFlags}`;
+  const launchLine = `${launchCommand}${resume ? ` ${resume}` : ''}${launchArgs ? ` ${launchArgs}` : ''}${platformLaunchFlags(agentPreset, undefined, get(agentCodexOwnServer))}${tokenSaverFlags(agentPreset)}${mcpFlags}`;
 
   agentLaunchStartLengths.set(id, getSessionOutputLength(id));
   suppressAgentDetection.add(id);
@@ -2051,7 +2052,7 @@ export async function relaunchAgentInSession(id: number, agentPreset: string, ar
     agentCmdOverrides: get(agentCmdOverrides),
     agentDefaultArgs: get(agentDefaultArgs),
   });
-  const launchLine = `${launchCommand}${args.trim() ? ` ${args.trim()}` : ''}${platformLaunchFlags(agentPreset, undefined, get(agentCodexOwnServer))}${mcpFlags}`;
+  const launchLine = `${launchCommand}${args.trim() ? ` ${args.trim()}` : ''}${platformLaunchFlags(agentPreset, undefined, get(agentCodexOwnServer))}${tokenSaverFlags(agentPreset)}${mcpFlags}`;
   agentLaunchStartLengths.set(id, getSessionOutputLength(id));
   suppressAgentDetection.add(id);
   try {
@@ -2856,7 +2857,7 @@ export async function spawnAgentPreset(
   }
   const visualsEnv: Record<string, string> = visuals ? { SPACRON_CHAT_VISUALS_DIR: visuals.dir } : {};
   // What the user wrote about themselves, as a file the brief tells the agent to read.
-  const effectiveEnv = { ...accountEnv, ...launchEnv, ...deepSeekEnv, ...visualsEnv, ...aboutYouEnv() };
+  const effectiveEnv = { ...accountEnv, ...launchEnv, ...deepSeekEnv, ...visualsEnv, ...aboutYouEnv(), ...tokenSaverEnv(command) };
 
   const sessionId = await createTerminalSession(cwd, undefined, opts?.projectId, {
     assignPane: false,
@@ -2898,7 +2899,7 @@ export async function spawnAgentPreset(
   // The CLI's own "turn finished" hook, where it has one (Codex's `notify`), so
   // the end of a turn does not hinge on the agent remembering to report it.
   const nativeSignalFlags = await nativeTurnSignalFlags(command);
-  const launchLine = `${launchCommand}${launchArgs ? ` ${launchArgs}` : ''}${runtimeArgs ? ` ${runtimeArgs}` : ''}${platformLaunchFlags(command, undefined, get(agentCodexOwnServer))}${mcpFlags}${nativeSignalFlags}`;
+  const launchLine = `${launchCommand}${launchArgs ? ` ${launchArgs}` : ''}${runtimeArgs ? ` ${runtimeArgs}` : ''}${platformLaunchFlags(command, undefined, get(agentCodexOwnServer))}${tokenSaverFlags(command)}${mcpFlags}${nativeSignalFlags}`;
 
   if (deepSeek) {
     deepSeek.markDeepSeekWorkerSession(sessionId);

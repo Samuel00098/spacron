@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import TokenDoctor from './TokenDoctor';
 import { useStore } from '$lib/react/useStore';
 import { get } from '$lib/stores/storeCompat';
 import {
@@ -875,6 +876,8 @@ export default function UsageStatsPane() {
           />
         </div>
       </div>
+
+      <TokenDoctor />
 
       <section className="settings-card">
         <div className="stats-toolbar">

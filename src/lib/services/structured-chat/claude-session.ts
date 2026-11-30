@@ -19,6 +19,7 @@ import { accountEnvFor } from '$lib/stores/agentAccounts';
 import { imageDataUrlsFor, parseImageDataUrl } from './attachments';
 import { prepareStructuredVisuals } from './visuals';
 import { aboutYouEnv } from '$lib/stores/aboutYou';
+import { tokenSaverEnv } from '$lib/services/token-limits';
 import { get } from '$lib/stores/storeCompat';
 import { agentRemoteControl, chatAutoAnswerInline, claudeMcpOff } from '$lib/stores/settings';
 import { remoteControlWanted, remoteUserText } from './claude-remote';
@@ -301,7 +302,7 @@ async function start(sessionId: number, cwd: string, options: { access?: Structu
     } catch {
       // Best-effort: Claude still starts if MCP config preparation is unavailable.
     }
-    const session = await openAgentSession('claude', claudeArgs({ effort: targetEffort, resumeId: options.resumeId ?? null, access, forkSession: options.forkSession, mcpConfigPath }), cwd, { ...mcpEnv, ...accountEnv, ...await prepareStructuredVisuals(sessionId), ...aboutYouEnv() });
+    const session = await openAgentSession('claude', claudeArgs({ effort: targetEffort, resumeId: options.resumeId ?? null, access, forkSession: options.forkSession, mcpConfigPath }), cwd, { ...mcpEnv, ...accountEnv, ...await prepareStructuredVisuals(sessionId), ...aboutYouEnv(), ...tokenSaverEnv('claude') });
     runtime = {
       session,
       cwd,

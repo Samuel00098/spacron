@@ -6,7 +6,8 @@ All notable changes to Spacron will be documented here.
 
 ### Added
 
-- **Token saver** — Settings > Agents has a switch that shortens the instructions Spacron gives agents, asks them to read and reply sparingly, and stops asking for follow-up suggestions. Off by default.
+- **Token saver** — Settings > Agents has a switch that shortens the instructions Spacron gives agents, asks them to read and reply sparingly, and stops asking for follow-up suggestions. Off by default. It also sets Claude Code's and Codex's own limits on tool output and conversation length.
+- **Token doctor** — Settings > Stats shows what made recent Claude Code and Codex sessions expensive, and what to do about it.
 
 ## [v5.1.26] - 2026-11-30
 
