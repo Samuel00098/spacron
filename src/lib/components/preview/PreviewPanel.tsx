@@ -843,22 +843,36 @@ export default function PreviewPanel() {
     [navigateTo],
   );
 
-  const goBack = useCallback(() => {
-    if (!canGoBack) return;
+  // A link clicked inside the page moves the frame without changing the `src`
+  // we gave it. Going back to the address that `src` still names would then
+  // change nothing, so the frame has to be sent there directly. `replace` is
+  // allowed across origins and adds no entry to the app window's own history.
+  const stepHistory = useCallback((step: -1 | 1) => {
+    const tab = activeTabRef.current;
+    const url = tab?.history[tab.historyIndex + step];
+    if (!url) return;
+    const iframe = getActiveIframeElement();
+    const src = buildIframeSrc(url);
+    const unchanged = Boolean(src) && iframe?.getAttribute('src') === src;
     markDrivenLoad();
-    goBackPreviewTab();
-    // The address bar is mirrored from `currentUrlValue` by the sync effect
-    // below; setting it here is redundant (and previously wrote the store
-    // object itself into the field).
+    // The address bar is mirrored from `currentUrlValue` by the sync effect.
+    if (step < 0) goBackPreviewTab();
+    else goForwardPreviewTab();
     startLoadFeedback();
-  }, [canGoBack, startLoadFeedback, markDrivenLoad]);
+    if (!unchanged) return;
+    let origin: string | null = null;
+    try {
+      const parsed = new URL(normalizeUrl(url));
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') origin = parsed.origin;
+    } catch { /* not an absolute URL */ }
+    // The cookie partition goes first, as for any other load.
+    void invoke('preview_set_active_origin', { origin })
+      .catch((err) => console.error('Failed to set preview cookie partition:', err))
+      .then(() => iframe?.contentWindow?.location.replace(src));
+  }, [buildIframeSrc, getActiveIframeElement, markDrivenLoad, startLoadFeedback]);
 
-  const goForward = useCallback(() => {
-    if (!canGoForward) return;
-    markDrivenLoad();
-    goForwardPreviewTab();
-    startLoadFeedback();
-  }, [canGoForward, startLoadFeedback, markDrivenLoad]);
+  const goBack = useCallback(() => { if (canGoBack) stepHistory(-1); }, [canGoBack, stepHistory]);
+  const goForward = useCallback(() => { if (canGoForward) stepHistory(1); }, [canGoForward, stepHistory]);
 
   const refresh = useCallback(() => {
     const activeIframe = getActiveIframeElement();
@@ -1258,8 +1272,9 @@ export default function PreviewPanel() {
 
         const wasDriven = drivenLoadTabsRef.current.delete(sourceTabId);
         if (reported === tabsRef.current.find((tab) => tab.id === sourceTabId)?.url) return; // already accurate
-        if (wasDriven) {
-          // A load we initiated (typed URL, Back/Forward, refresh) landed on a
+        if (wasDriven || event.data.replace === true) {
+          // A page's own `replaceState` adds no history entry, or Back would
+          // step through URLs the user never visited. Otherwise: a load we initiated (typed URL, Back/Forward, refresh) landed on a
           // redirected URL — collapse it into the current entry instead of
           // pushing a duplicate, the way a real browser hides redirect sources.
           replaceCurrentNavigation(reported, sourceTabId);

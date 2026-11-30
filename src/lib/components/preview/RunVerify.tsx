@@ -52,7 +52,7 @@ ${result.output || 'No output captured.'}
 Explain the cause, fix the issue, and rerun the relevant checks.`);
     setTarget('');
   };
-  return <details className="run-verify" open>
+  return <details className="run-verify">
     <summary>Run &amp; Verify</summary>
     <div className="run-verify-controls">
       <label>Dev server<input value={run} onChange={(event) => setRun(event.target.value)} placeholder="npm run dev" /></label>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { get } from '$lib/stores/storeCompat';
 import { activeProject, openProject, recentWorkspaces } from '$lib/stores/workspace';
@@ -11,7 +11,24 @@ import { openAgentInstallDocs } from '$lib/services/agent-install';
 import { structuredChatAgentFor } from '$lib/services/structured-chat/panes';
 import { structuredChatProvider } from '$lib/services/structured-chat/registry';
 import { firstRunAgentPane, firstRunGuide, finishFirstRunGuide } from '$lib/stores/firstRunGuide';
+import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
 import './FirstRunGuide.css';
+
+const STEPS = ['Open a project', 'Choose an agent', 'Ask something'];
+
+/** Where the user is in setup, shown the same way at every step. */
+function FirstRunSteps({ current }: { current: number }) {
+  return (
+    <ol className="first-run-steps" aria-label={`Setup, step ${current + 1} of ${STEPS.length}`}>
+      {STEPS.map((label, index) => (
+        <li key={label} className={index === current ? 'current' : index < current ? 'done' : ''} aria-current={index === current ? 'step' : undefined}>
+          <span aria-hidden="true">{index < current ? '✓' : index + 1}</span>
+          {label}
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 export function FirstRunWelcome() {
   const stage = useStore(firstRunGuide);
@@ -34,19 +51,21 @@ export function FirstRunWelcome() {
   }
 
   return (
-    <>
+    <div className="first-run-card first-run-welcome">
+      <span className="first-run-logo" aria-hidden="true" />
       <strong className="stage-empty-title">{showGuide ? 'Welcome to Spacron' : 'Spacron'}</strong>
       <span className="stage-empty-copy">
         {showGuide
           ? 'Open a project folder to start your first agent chat.'
           : 'Open a project folder or select one from the left sidebar to start working.'}
       </span>
+      {showGuide && <FirstRunSteps current={0} />}
       <button type="button" className="stage-empty-agent-btn" onClick={() => void chooseProject()} disabled={opening}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" /></svg>
         Open project
       </button>
       {showGuide && <button type="button" className="first-run-skip" onClick={finishFirstRunGuide}>Skip setup</button>}
-    </>
+    </div>
   );
 }
 
@@ -83,7 +102,8 @@ export function FirstRunAgentPicker() {
   }
 
   return (
-    <section className="first-run-agent" aria-label="First agent chat">
+    <section className="first-run-card first-run-agent" aria-label="First agent chat">
+      <FirstRunSteps current={1} />
       <div>
         <strong>Choose an agent</strong>
         <p>{agents.length
@@ -92,14 +112,27 @@ export function FirstRunAgentPicker() {
             ? 'Install an agent with chat support, then check again.'
             : usage.loading ? 'Checking for installed agents…' : 'Check for installed agents to get started.'}</p>
       </div>
+      {agents.length > 0 && (
+        <div className="first-run-agents" role="radiogroup" aria-label="Agent">
+          {agents.map((agent) => (
+            <button
+              key={agent.command}
+              type="button"
+              role="radio"
+              aria-checked={agent.command === selected}
+              className="first-run-agent-tile"
+              disabled={starting}
+              onClick={() => setCommand(agent.command)}
+            >
+              <AgentBrandMark command={agent.command} name={agent.name} />
+              {agent.name}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="first-run-actions">
         {agents.length > 0 ? (
-          <>
-            <select aria-label="Agent" value={selected} onChange={(event) => setCommand(event.target.value)} disabled={starting}>
-              {agents.map((agent) => <option key={agent.command} value={agent.command}>{agent.name}</option>)}
-            </select>
-            <button type="button" onClick={() => void startChat()} disabled={starting}>{starting ? 'Opening chat…' : 'Open chat'}</button>
-          </>
+          <button type="button" className="first-run-primary" onClick={() => void startChat()} disabled={starting}>{starting ? 'Opening chat…' : 'Open chat'}</button>
         ) : (
           <>
             <button type="button" onClick={() => openInstallHelp('codex', 'Codex')}>Set up Codex</button>
@@ -110,5 +143,49 @@ export function FirstRunAgentPicker() {
         <button type="button" className="first-run-skip" onClick={finishFirstRunGuide}>Skip setup</button>
       </div>
     </section>
+  );
+}
+
+/**
+ * The last step, inside the chat the guide opened. Setup is finished once that
+ * agent has actually answered, or when the user skips it.
+ */
+export function FirstRunPrompt({ sessionId, status, error, answered, onUseExample }: {
+  sessionId: number;
+  status: string | undefined;
+  error: string | null | undefined;
+  /** Whether the chat holds a reply from the agent. */
+  answered: boolean;
+  onUseExample: (prompt: string) => void;
+}) {
+  const active = useStore(firstRunAgentPane) === sessionId;
+  const turn = useRef(false);
+
+  useEffect(() => {
+    if (!active) {
+      turn.current = false;
+    } else if (status === 'working') {
+      turn.current = true;
+    } else if (turn.current && status === 'ready') {
+      turn.current = false;
+      if (!error && answered) finishFirstRunGuide();
+    }
+  }, [active, status, error, answered]);
+
+  if (!active || status === 'working') return null;
+  return (
+    <div className="first-run-card first-run-prompt">
+      <FirstRunSteps current={2} />
+      <strong>Send your first prompt</strong>
+      <p>Ask for a quick overview of this project, or write your own question.</p>
+      <div className="first-run-actions">
+        {status === 'ready' && (
+          <button type="button" className="first-run-primary" onClick={() => onUseExample('Give me a quick overview of this project. Please keep it read-only.')}>
+            Use example prompt
+          </button>
+        )}
+        <button type="button" className="first-run-skip" onClick={finishFirstRunGuide}>Skip setup</button>
+      </div>
+    </div>
   );
 }

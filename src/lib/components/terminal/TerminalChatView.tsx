@@ -148,6 +148,7 @@ import { requestHandoffPicker } from '$lib/services/structured-chat/handoff-coor
 import type { StructuredAccess } from '$lib/services/structured-chat/provider';
 import StructuredAgentModelPicker from './StructuredAgentModelPicker';
 import RemoteControlBadge from './RemoteControlBadge';
+import { FirstRunPrompt } from '$lib/components/workspace/FirstRunGuide';
 import {
   CommandOutput,
   CommandRow,
@@ -2218,6 +2219,18 @@ export default function TerminalChatView({
               <Dots />
               <span>Applying the new settings in {agentLabel}</span>
             </div>
+          )}
+          {structuredMode && (
+            <FirstRunPrompt
+              sessionId={sessionId}
+              status={structuredState?.status}
+              error={structuredState?.error}
+              answered={(structuredState?.items ?? []).some((item) => item.kind === 'assistant' && Boolean(item.text?.trim()))}
+              onUseExample={(prompt) => {
+                setDraft((current) => current.trim() ? current : prompt);
+                requestAnimationFrame(() => textareaRef.current?.focus());
+              }}
+            />
           )}
           {busy && !relaunching && !screenPrompt && (
             <div className="terminal-chat-working">

@@ -643,6 +643,21 @@ const NAV_SNIPPET: &str = r#"<script data-spacron-nav-rewrite>
         form.action = proxyOrigin + '/proxy/' + scheme + '/' + u.host + u.pathname;
     }, true);
 
+    // A script can leave without a click or a form submit (`location.href = …`,
+    // a "Sign in with GitHub" button, a meta refresh), and the destination then
+    // refuses to be framed. The Navigation API sees all of those. Form posts are
+    // left alone: re-issuing one as a plain navigation would drop its body.
+    if (window.navigation) {
+        window.navigation.addEventListener('navigate', (event) => {
+            if (!event.cancelable || event.defaultPrevented || event.formData || event.downloadRequest !== null) return;
+            const proxied = toProxy(event.destination.url);
+            if (!proxied) return;
+            event.preventDefault();
+            const replace = event.navigationType === 'replace';
+            setTimeout(() => window.location[replace ? 'replace' : 'assign'](proxied), 0);
+        });
+    }
+
     // Report the page's *real* (external) URL to the app shell so the address bar
     // and Back/Forward history track navigation like a real browser. The iframe is
     // cross-origin to the app shell, so the parent cannot read our location
@@ -789,10 +804,10 @@ const BRIDGE_SNIPPET: &str = r#"<script data-spacron-proxy-bridge>
         if (!mm) return '';
         return mm[1] + '://' + mm[2] + (mm[3] || '') + location.search + location.hash;
     };
-    const reportLocation = () => {
+    const reportLocation = (replace) => {
         const url = decodeSelf();
         if (!url) return;
-        try { parent.postMessage({ type: 'forge-preview:location', url: url }, '*'); } catch (e) {}
+        try { parent.postMessage({ type: 'forge-preview:location', url: url, replace: replace }, '*'); } catch (e) {}
     };
     ['pushState', 'replaceState'].forEach((fn) => {
         const orig = history[fn];
@@ -800,7 +815,7 @@ const BRIDGE_SNIPPET: &str = r#"<script data-spacron-proxy-bridge>
         history[fn] = function (state, title, url) {
             try { const r = toProxyPath(url); if (r !== null) url = r; } catch (e) {}
             const out = orig.call(this, state, title, url);
-            reportLocation();
+            reportLocation(fn === 'replaceState');
             return out;
         };
     });
