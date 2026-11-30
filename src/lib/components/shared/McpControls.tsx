@@ -223,8 +223,7 @@ export function McpControls() {
   const overrides = useStore(mcpProjectOverrides);
   const off = useStore(mcpExternalOff);
   const { roots, open } = useProjectRoots();
-  const [picked, setPicked] = useState<string | null>(null);
-  const scope = picked ?? (open || ALL);
+  const [scope, setPicked] = useState(ALL);
   const root = scope === ALL ? '' : scope;
   const [rows, setRows] = useState<Row[]>([]);
   const [busy, setBusy] = useState('');
