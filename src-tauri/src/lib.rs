@@ -733,14 +733,21 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building forge application")
-        .run(|_app, event| {
+        .run(|app, event| {
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Opened { urls } = &event {
-                commands::launch::opened(_app, urls.clone());
+                commands::launch::opened(app, urls.clone());
+            }
+            if let tauri::RunEvent::ExitRequested { .. } = &event {
+                use tauri::Manager;
+                app.state::<state::AppState>().preview_manager.flush_cookies();
             }
             // Best-effort: wipe the ephemeral clipboard-pasted-image scratch dir on
-            // exit so screenshots pasted this session don't linger on disk.
+            // exit so screenshots pasted this session don't linger on disk, and
+            // flush any freshly-set preview login cookies so they survive restarts.
             if let tauri::RunEvent::Exit = event {
+                use tauri::Manager;
+                app.state::<state::AppState>().preview_manager.flush_cookies();
                 let _ = commands::file_system::clear_pasted_images();
                 // No `dsh web` server may outlive the app.
                 commands::deepseek_harness::shutdown_all();

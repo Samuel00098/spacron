@@ -5747,6 +5747,7 @@ dependencies = [
  "rcgen",
  "regex",
  "reqwest",
+ "ring",
  "rusqlite",
  "rustls-pki-types",
  "rustls-platform-verifier 0.5.3",

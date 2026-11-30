@@ -12,7 +12,7 @@ use cookies::{PartitionedJars, PersistentJar};
 use futures_util::{SinkExt, StreamExt};
 use reqwest::Client;
 use std::collections::HashMap;
-use std::net::{SocketAddr, TcpListener};
+use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::async_runtime;
@@ -804,6 +804,112 @@ const BRIDGE_SNIPPET: &str = r#"<script data-spacron-proxy-bridge>
             return out;
         };
     });
+    // Partition Web Storage (localStorage / sessionStorage) by external site
+    // origin so a stable proxy port preserves each site's tokens across
+    // restarts without allowing one proxied site to read another site's keys.
+    try {
+        const storagePrefix = '__spacron_s|' + realScheme + '://' + realHost + '|';
+        const SP = window.Storage && window.Storage.prototype;
+        if (SP) {
+            const origGet = SP.getItem;
+            const origSet = SP.setItem;
+            const origRemove = SP.removeItem;
+            const origClear = SP.clear;
+            const origKey = SP.key;
+            const origLenDesc = Object.getOwnPropertyDescriptor(SP, 'length');
+            const bindings = [];
+            const bindStorage = (propName) => {
+                let raw;
+                try { raw = window[propName]; } catch (e) { return; }
+                if (!raw) return;
+                const keys = () => {
+                    const len = origLenDesc && origLenDesc.get ? origLenDesc.get.call(raw) : 0;
+                    const out = [];
+                    for (let i = 0; i < len; i++) {
+                        const k = origKey.call(raw, i);
+                        if (typeof k === 'string' && k.startsWith(storagePrefix)) {
+                            out.push(k.slice(storagePrefix.length));
+                        }
+                    }
+                    return out;
+                };
+                const api = {
+                    getItem(k) { return origGet.call(raw, storagePrefix + String(k)); },
+                    setItem(k, v) { return origSet.call(raw, storagePrefix + String(k), String(v)); },
+                    removeItem(k) { return origRemove.call(raw, storagePrefix + String(k)); },
+                    clear() {
+                        const mine = keys();
+                        for (let i = 0; i < mine.length; i++) origRemove.call(raw, storagePrefix + mine[i]);
+                    },
+                    key(i) {
+                        const mine = keys();
+                        const idx = Number(i) | 0;
+                        return (idx >= 0 && idx < mine.length) ? mine[idx] : null;
+                    },
+                    getLength() { return keys().length; },
+                };
+                const carrier = Object.create(SP);
+                const proxy = new Proxy(carrier, {
+                    get(_t, prop) {
+                        if (prop === 'length') return api.getLength();
+                        if (prop === 'getItem') return api.getItem;
+                        if (prop === 'setItem') return api.setItem;
+                        if (prop === 'removeItem') return api.removeItem;
+                        if (prop === 'clear') return api.clear;
+                        if (prop === 'key') return api.key;
+                        if (typeof prop === 'symbol') return Reflect.get(raw, prop);
+                        const val = api.getItem(prop);
+                        return val === null ? undefined : val;
+                    },
+                    set(_t, prop, value) {
+                        if (typeof prop === 'symbol') return false;
+                        api.setItem(prop, value);
+                        return true;
+                    },
+                    has(_t, prop) {
+                        if (typeof prop === 'symbol') return prop in raw;
+                        if (prop in SP) return true;
+                        return api.getItem(prop) !== null;
+                    },
+                    deleteProperty(_t, prop) {
+                        if (typeof prop !== 'symbol') api.removeItem(prop);
+                        return true;
+                    },
+                    ownKeys() { return keys(); },
+                    getOwnPropertyDescriptor(_t, prop) {
+                        if (typeof prop === 'symbol') return undefined;
+                        const val = api.getItem(prop);
+                        if (val === null) return undefined;
+                        return { value: val, writable: true, enumerable: true, configurable: true };
+                    },
+                });
+                bindings.push({ raw, proxy, api });
+                Object.defineProperty(window, propName, { configurable: true, enumerable: true, get() { return proxy; } });
+            };
+            bindStorage('localStorage');
+            bindStorage('sessionStorage');
+            if (bindings.length > 0) {
+                const matchApi = (ctx) => {
+                    for (let i = 0; i < bindings.length; i++) {
+                        if (ctx === bindings[i].proxy || ctx === bindings[i].raw) return bindings[i].api;
+                    }
+                    return null;
+                };
+                SP.getItem = function (k) { const a = matchApi(this); return a ? a.getItem(k) : origGet.call(this, k); };
+                SP.setItem = function (k, v) { const a = matchApi(this); return a ? a.setItem(k, v) : origSet.call(this, k, v); };
+                SP.removeItem = function (k) { const a = matchApi(this); return a ? a.removeItem(k) : origRemove.call(this, k); };
+                SP.clear = function () { const a = matchApi(this); if (a) return a.clear(); return origClear.call(this); };
+                SP.key = function (i) { const a = matchApi(this); return a ? a.key(i) : origKey.call(this, i); };
+                if (origLenDesc && origLenDesc.get) {
+                    Object.defineProperty(SP, 'length', {
+                        configurable: true,
+                        enumerable: origLenDesc.enumerable,
+                        get() { const a = matchApi(this); return a ? a.getLength() : origLenDesc.get.call(this); },
+                    });
+                }
+            }
+        }
+    } catch (e) {}
 })();
 </script>"#;
 
@@ -902,6 +1008,12 @@ pub struct PreviewManager {
     partition_clients: Arc<Mutex<HashMap<String, Client>>>,
 }
 
+/// Preferred stable port for the shared external preview proxy so
+/// `localStorage` and `IndexedDB` state for logged-in sites survives app
+/// restarts. Adjacent to `DEFAULT_MCP_PORT` (51379); falls back to an OS-assigned
+/// free port when already bound (e.g. by a second Spacron instance).
+const DEFAULT_PREVIEW_PROXY_PORT: u16 = 51381;
+
 impl PreviewManager {
     pub fn new(
         active_project_id: Arc<std::sync::RwLock<Option<String>>>,
@@ -955,7 +1067,8 @@ impl PreviewManager {
             }
         }
 
-        let proxy_port = get_free_port().ok_or_else(|| "Could not find a free port".to_string())?;
+        let (std_listener, proxy_port) = bind_preferred_or_free(Some(DEFAULT_PREVIEW_PROXY_PORT))
+            .ok_or_else(|| "Could not find a free port".to_string())?;
         *self.proxy_port.lock().unwrap_or_else(|e| e.into_inner()) = Some(proxy_port);
 
         let (tx, rx) = oneshot::channel::<()>();
@@ -981,13 +1094,11 @@ impl PreviewManager {
             .layer(axum::middleware::from_fn(require_loopback_host))
             .with_state(state);
 
-        let addr = SocketAddr::from(([127, 0, 0, 1], proxy_port));
-
         async_runtime::spawn(async move {
-            let listener = match tokio::net::TcpListener::bind(addr).await {
+            let listener = match tokio::net::TcpListener::from_std(std_listener) {
                 Ok(l) => l,
                 Err(e) => {
-                    eprintln!("Failed to bind preview server: {}", e);
+                    eprintln!("Failed to attach preview server listener: {}", e);
                     return;
                 }
             };
@@ -1027,7 +1138,9 @@ impl PreviewManager {
             }
         }
 
-        let proxy_port = get_free_port().ok_or_else(|| "Could not find a free port".to_string())?;
+        let preferred = preferred_local_proxy_port(&key);
+        let (std_listener, proxy_port) = bind_preferred_or_free(Some(preferred))
+            .ok_or_else(|| "Could not find a free port".to_string())?;
         self.local_dev_proxy_ports
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -1052,13 +1165,12 @@ impl PreviewManager {
             .fallback(any(proxy_handler))
             .layer(axum::middleware::from_fn(require_loopback_host))
             .with_state(state);
-        let addr = SocketAddr::from(([127, 0, 0, 1], proxy_port));
 
         async_runtime::spawn(async move {
-            let listener = match tokio::net::TcpListener::bind(addr).await {
+            let listener = match tokio::net::TcpListener::from_std(std_listener) {
                 Ok(l) => l,
                 Err(e) => {
-                    eprintln!("Failed to bind local dev preview server: {}", e);
+                    eprintln!("Failed to attach local dev preview listener: {}", e);
                     return;
                 }
             };
@@ -1071,6 +1183,12 @@ impl PreviewManager {
         Ok(proxy_port)
     }
 
+    /// Flush any newly updated preview login cookies to disk immediately (called
+    /// on proxy stop and on application exit).
+    pub fn flush_cookies(&self) {
+        self.cookie_jars.flush_all();
+    }
+
     pub fn stop_proxy(&self) -> Result<(), String> {
         let mut shutdown_tx = self.shutdown_tx.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(tx) = shutdown_tx.take() {
@@ -1078,7 +1196,7 @@ impl PreviewManager {
         }
         *self.proxy_port.lock().unwrap_or_else(|e| e.into_inner()) = None;
         // Don't leave freshly-set login cookies riding on the 3s debounce.
-        self.cookie_jars.flush_all();
+        self.flush_cookies();
         Ok(())
     }
 
@@ -1243,11 +1361,24 @@ fn describe_request_error(err: &reqwest::Error) -> String {
     message
 }
 
-fn get_free_port() -> Option<u16> {
-    TcpListener::bind("127.0.0.1:0")
-        .and_then(|listener| listener.local_addr())
-        .map(|addr| addr.port())
-        .ok()
+fn bind_preferred_or_free(preferred: Option<u16>) -> Option<(TcpListener, u16)> {
+    let listener = preferred
+        .and_then(|port| TcpListener::bind(("127.0.0.1", port)).ok())
+        .or_else(|| TcpListener::bind("127.0.0.1:0").ok())?;
+    listener.set_nonblocking(true).ok()?;
+    let port = listener.local_addr().ok()?.port();
+    Some((listener, port))
+}
+
+/// Deterministic preferred proxy port for a local dev `(host:port)` pair so
+/// `localStorage` and auth tokens keep the same origin across restarts.
+fn preferred_local_proxy_port(key: &str) -> u16 {
+    let mut hash: u32 = 0x811c_9dc5;
+    for byte in key.as_bytes() {
+        hash ^= u32::from(*byte);
+        hash = hash.wrapping_mul(0x0100_0193);
+    }
+    52000 + (hash % 8000) as u16
 }
 
 /// `axum::serve` wrapper that disables Nagle on every accepted connection.
@@ -3564,14 +3695,16 @@ mod tests {
     }
 
     use super::{
-        consent_form_params, encode_dir_for_base_href, get_ws_target_from_proxy_path,
-        html_escape_attr, inject_bridge_snippet, inject_late, inject_local_location_script,
-        inject_input_script, inject_media_script, inject_ytm_snippet, is_first_party_host, is_ytm_host,
-        inject_preview_theme_script, inject_viewport_edge_style, local_file_error, preview_error_response,
-        is_loopback_host_header, proxy_request_allowed, wants_html_error,
+        bind_preferred_or_free, consent_form_params, cookies, encode_dir_for_base_href,
+        get_ws_target_from_proxy_path, html_escape_attr, inject_bridge_snippet, inject_input_script,
+        inject_late, inject_local_location_script, inject_media_script, inject_preview_theme_script,
+        inject_viewport_edge_style, inject_ytm_snippet, is_first_party_host,
+        is_loopback_host_header, is_ytm_host, local_file_error, preferred_local_proxy_port,
+        preview_error_response, proxy_request_allowed, wants_html_error, PreviewManager,
         INPUT_FLAG, INPUT_SNIPPET, LOCAL_LOCATION_FLAG, MEDIA_FLAG, MEDIA_SNIPPET,
     };
     use axum::http::{HeaderMap, StatusCode};
+    use std::sync::Arc;
 
     #[test]
     fn loopback_host_header_accepts_only_this_machine() {
@@ -3647,6 +3780,59 @@ mod tests {
         let injected = inject_ytm_snippet(html);
         assert!(injected.contains("<style data-spacron-ytm-chrome>"));
         assert_eq!(inject_ytm_snippet(&injected), injected);
+    }
+
+    #[test]
+    fn preferred_proxy_port_is_stable_and_falls_back_when_busy() {
+        // Reserve an ephemeral port, then verify bind_preferred_or_free succeeds
+        // cleanly when preferred is free and falls back when occupied.
+        let (blocker, occupied_port) = bind_preferred_or_free(None).expect("bind blocker");
+        let (fallback, actual_port) = bind_preferred_or_free(Some(occupied_port)).expect("fallback");
+        assert_ne!(actual_port, occupied_port);
+        drop(blocker);
+        drop(fallback);
+
+        let (rebound, rebound_port) = bind_preferred_or_free(Some(occupied_port)).expect("rebind");
+        assert_eq!(rebound_port, occupied_port);
+        drop(rebound);
+    }
+
+    #[test]
+    fn local_dev_preferred_ports_are_deterministic_and_in_safe_range() {
+        let p3000 = preferred_local_proxy_port("localhost:3000");
+        assert_eq!(p3000, preferred_local_proxy_port("localhost:3000"));
+        assert!((52000..60000).contains(&p3000));
+        assert_ne!(p3000, preferred_local_proxy_port("localhost:5173"));
+    }
+
+    #[test]
+    fn bridge_snippet_partitions_web_storage_by_site_origin() {
+        let html = "<!doctype html><html><head></head><body></body></html>";
+        let injected = inject_bridge_snippet(html);
+        assert!(injected.contains("__spacron_s|"));
+        assert!(injected.contains("bindStorage('localStorage')"));
+        assert!(injected.contains("bindStorage('sessionStorage')"));
+    }
+
+    #[test]
+    fn preview_manager_flush_cookies_writes_dirty_jars_immediately() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let active_project = Arc::new(std::sync::RwLock::new(None));
+        let mgr = PreviewManager::new(active_project, tmp.path().to_path_buf());
+        let jar = mgr.cookie_jars.get("https://github.com");
+        let val = reqwest::header::HeaderValue::from_static("user_session=abc; Max-Age=86400");
+        <cookies::PersistentJar as reqwest::cookie::CookieStore>::set_cookies(
+            &jar,
+            &mut [val].iter(),
+            &url::Url::parse("https://github.com/").unwrap(),
+        );
+        mgr.flush_cookies();
+
+        let reloaded = cookies::PartitionedJars::new(tmp.path().join("preview-cookies"));
+        let persisted = reloaded
+            .get("https://github.com")
+            .cookie_header_for(&url::Url::parse("https://github.com/settings").unwrap());
+        assert_eq!(persisted.as_deref(), Some("user_session=abc"));
     }
 
     #[test]

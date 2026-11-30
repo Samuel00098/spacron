@@ -101,6 +101,8 @@ futures-util = "0.3.32"
 sha2 = "0.10"
 url = "2"
 percent-encoding = "2"
+# Already in the lockfile transitively; promoted for AEAD encryption of preview cookie jars.
+ring = "0.17"
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 rusqlite = { version = "0.43", features = ["bundled"] }
 ignore = "0.4"

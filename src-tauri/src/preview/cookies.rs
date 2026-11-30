@@ -3,30 +3,124 @@
 //! The proxy's upstream client owns the cookies for proxied external sites (the
 //! browser can't — every proxied site shares the loopback proxy origin, so
 //! site-scoped Set-Cookie headers would be rejected as domain mismatches).
-//! reqwest's built-in `Jar` is memory-only *and* the proxy listens on a fresh
-//! ephemeral port each run, so before this jar existed every login died with
-//! the app session. `PersistentJar` implements the same `reqwest::cookie::
-//! CookieStore` contract on top of `cookie_store::CookieStore`, loads from disk
-//! at startup, and is flushed back by a debounced saver task.
+//! reqwest's built-in `Jar` is memory-only, so before this jar existed every
+//! login died with the app session. `PersistentJar` implements the same
+//! `reqwest::cookie::CookieStore` contract on top of `cookie_store::CookieStore`,
+//! loads from disk at startup, and is flushed back by a debounced saver task as
+//! well as on app exit.
 //!
 //! Only *persistent* cookies (ones with an expiry / Max-Age — i.e. "remember
 //! me" logins) are written to disk; session cookies evaporate on restart,
-//! matching real browser behavior. The file is plain JSON in the app config
-//! dir, readable only by the user's own account.
+//! matching real browser behavior. Files are encrypted with ChaCha20-Poly1305
+//! using a 256-bit key held in the OS keychain (`com.samue.spacron`), and
+//! created owner-only (`0o600` on Unix / user-profile ACL on Windows).
 
 use std::collections::HashMap;
-use std::io::BufReader;
+use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(not(test))]
+use std::sync::OnceLock;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use base64::Engine as _;
 use reqwest::header::HeaderValue;
+use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, CHACHA20_POLY1305, NONCE_LEN};
+use ring::rand::{SecureRandom, SystemRandom};
+
+const SEAL_MAGIC_V1: &[u8; 12] = b"SPACRON_CK1\0";
+#[cfg(not(test))]
+const KEYCHAIN_SERVICE: &str = "com.samue.spacron";
+#[cfg(not(test))]
+const KEYCHAIN_COOKIES_KEY_ACCOUNT: &str = "preview-cookies-master-key";
+
+/// AEAD cipher backed by a 256-bit key (held in the OS keychain at runtime)
+/// so persisted login cookies are not stored in plaintext JSON on disk.
+pub struct CookieSealKey {
+    key: LessSafeKey,
+    rng: SystemRandom,
+}
+
+impl CookieSealKey {
+    pub fn from_bytes(raw: &[u8; 32]) -> Result<Self, &'static str> {
+        let unbound = UnboundKey::new(&CHACHA20_POLY1305, raw).map_err(|_| "invalid AEAD key")?;
+        Ok(Self {
+            key: LessSafeKey::new(unbound),
+            rng: SystemRandom::new(),
+        })
+    }
+
+    #[cfg(not(test))]
+    fn load_or_create_keychain() -> Option<Arc<Self>> {
+        static CACHED: OnceLock<Option<Arc<CookieSealKey>>> = OnceLock::new();
+        CACHED
+            .get_or_init(|| {
+                let entry =
+                    keyring::Entry::new(KEYCHAIN_SERVICE, KEYCHAIN_COOKIES_KEY_ACCOUNT).ok()?;
+                match entry.get_password() {
+                    Ok(encoded) => {
+                        let bytes = base64::engine::general_purpose::STANDARD
+                            .decode(encoded.trim())
+                            .ok()?;
+                        let arr: [u8; 32] = bytes.try_into().ok()?;
+                        Self::from_bytes(&arr).ok().map(Arc::new)
+                    }
+                    Err(keyring::Error::NoEntry) => {
+                        let rng = SystemRandom::new();
+                        let mut key_bytes = [0u8; 32];
+                        rng.fill(&mut key_bytes).ok()?;
+                        let encoded =
+                            base64::engine::general_purpose::STANDARD.encode(key_bytes);
+                        if entry.set_password(&encoded).is_err() {
+                            return None;
+                        }
+                        Self::from_bytes(&key_bytes).ok().map(Arc::new)
+                    }
+                    Err(_) => None,
+                }
+            })
+            .clone()
+    }
+
+    fn seal(&self, plaintext: &[u8]) -> Option<Vec<u8>> {
+        let mut nonce_bytes = [0u8; NONCE_LEN];
+        self.rng.fill(&mut nonce_bytes).ok()?;
+        let nonce = Nonce::assume_unique_for_key(nonce_bytes);
+        let mut buf = plaintext.to_vec();
+        self.key
+            .seal_in_place_append_tag(nonce, Aad::from(SEAL_MAGIC_V1.as_slice()), &mut buf)
+            .ok()?;
+        let mut out = Vec::with_capacity(SEAL_MAGIC_V1.len() + NONCE_LEN + buf.len());
+        out.extend_from_slice(SEAL_MAGIC_V1);
+        out.extend_from_slice(&nonce_bytes);
+        out.extend_from_slice(&buf);
+        Some(out)
+    }
+
+    fn open(&self, blob: &[u8]) -> Option<Vec<u8>> {
+        if !blob.starts_with(SEAL_MAGIC_V1) || blob.len() < SEAL_MAGIC_V1.len() + NONCE_LEN {
+            return None;
+        }
+        let (nonce_slice, cipher_slice) = blob[SEAL_MAGIC_V1.len()..].split_at(NONCE_LEN);
+        let nonce_arr: [u8; NONCE_LEN] = nonce_slice.try_into().ok()?;
+        let mut buf = cipher_slice.to_vec();
+        let plain = self
+            .key
+            .open_in_place(
+                Nonce::assume_unique_for_key(nonce_arr),
+                Aad::from(SEAL_MAGIC_V1.as_slice()),
+                &mut buf,
+            )
+            .ok()?;
+        Some(plain.to_vec())
+    }
+}
 
 pub struct PersistentJar {
     store: RwLock<cookie_store::CookieStore>,
     path: PathBuf,
+    seal_key: Option<Arc<CookieSealKey>>,
     dirty: AtomicBool,
     saver_started: AtomicBool,
 }
@@ -34,15 +128,35 @@ pub struct PersistentJar {
 impl PersistentJar {
     /// Load the jar from `path` (an empty jar when the file is missing or
     /// unreadable — a corrupt cookie file must never break the preview).
+    #[cfg(test)]
     pub fn load(path: PathBuf) -> Arc<Self> {
-        let store = std::fs::File::open(&path)
+        Self::load_with_seal_key(path, None)
+    }
+
+    pub fn load_with_seal_key(path: PathBuf, seal_key: Option<Arc<CookieSealKey>>) -> Arc<Self> {
+        let mut migrated_plaintext = false;
+        let store = std::fs::read(&path)
             .ok()
-            .and_then(|file| cookie_store::serde::json::load(BufReader::new(file)).ok())
+            .and_then(|bytes| {
+                if bytes.starts_with(SEAL_MAGIC_V1) {
+                    let decrypted = seal_key.as_ref()?.open(&bytes)?;
+                    cookie_store::serde::json::load(Cursor::new(decrypted)).ok()
+                } else {
+                    // Migrate legacy plaintext cookie files seamlessly onto the
+                    // sealed format on the next save/flush.
+                    let loaded = cookie_store::serde::json::load(Cursor::new(bytes)).ok()?;
+                    if seal_key.is_some() {
+                        migrated_plaintext = true;
+                    }
+                    Some(loaded)
+                }
+            })
             .unwrap_or_default();
         Arc::new(PersistentJar {
             store: RwLock::new(store),
             path,
-            dirty: AtomicBool::new(false),
+            seal_key,
+            dirty: AtomicBool::new(migrated_plaintext),
             saver_started: AtomicBool::new(false),
         })
     }
@@ -79,15 +193,26 @@ impl PersistentJar {
                 }
             }
         };
+        let payload = match &self.seal_key {
+            Some(seal) => match seal.seal(&json) {
+                Some(sealed) => sealed,
+                None => {
+                    eprintln!("Failed to encrypt preview cookies");
+                    return;
+                }
+            },
+            None => json,
+        };
         if let Some(parent) = self.path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
         // Write via a temp file + rename so a crash mid-write can't leave a
-        // truncated JSON that silently drops every stored login on next start.
+        // truncated file that silently drops every stored login on next start.
         // The file holds live session tokens, so on Unix it's created 0o600
         // (owner-only) instead of inheriting the umask; the rename preserves
         // that mode. On Windows the app config dir's DACL is already scoped to
-        // the user profile.
+        // the user profile, and payloads are additionally AEAD-sealed with the
+        // keychain master key.
         let tmp = self.path.with_extension("json.tmp");
         let write_tmp = || -> std::io::Result<()> {
             use std::io::Write;
@@ -99,7 +224,7 @@ impl PersistentJar {
                 opts.mode(0o600);
             }
             let mut file = opts.open(&tmp)?;
-            file.write_all(&json)?;
+            file.write_all(&payload)?;
             file.sync_all()
         };
         if let Err(err) = write_tmp().and_then(|()| {
@@ -190,13 +315,23 @@ pub const DEFAULT_PARTITION: &str = "\u{0}default";
 /// platform. Only persistent cookies are written (see [`PersistentJar`]).
 pub struct PartitionedJars {
     dir: PathBuf,
+    seal_key: Option<Arc<CookieSealKey>>,
     jars: RwLock<HashMap<String, Arc<PersistentJar>>>,
 }
 
 impl PartitionedJars {
     pub fn new(dir: PathBuf) -> Arc<Self> {
+        #[cfg(not(test))]
+        let seal_key = CookieSealKey::load_or_create_keychain();
+        #[cfg(test)]
+        let seal_key = None;
+        Self::new_with_seal_key(dir, seal_key)
+    }
+
+    pub fn new_with_seal_key(dir: PathBuf, seal_key: Option<Arc<CookieSealKey>>) -> Arc<Self> {
         Arc::new(PartitionedJars {
             dir,
+            seal_key,
             jars: RwLock::new(HashMap::new()),
         })
     }
@@ -226,7 +361,10 @@ impl PartitionedJars {
         if let Some(jar) = jars.get(partition) {
             return jar.clone();
         }
-        let jar = PersistentJar::load(self.dir.join(Self::file_name(partition)));
+        let jar = PersistentJar::load_with_seal_key(
+            self.dir.join(Self::file_name(partition)),
+            self.seal_key.clone(),
+        );
         jar.ensure_saver();
         jars.insert(partition.to_string(), jar.clone());
         jar
@@ -363,5 +501,70 @@ mod tests {
             .cookies(&url::Url::parse("https://example.com/").unwrap())
             .is_none());
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn sealed_cookies_are_encrypted_on_disk_and_survive_reload() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = tmp.path().join("cookies.json");
+        let seal = Arc::new(CookieSealKey::from_bytes(&[7u8; 32]).unwrap());
+
+        let jar = PersistentJar::load_with_seal_key(path.clone(), Some(seal.clone()));
+        set_cookie(
+            &jar,
+            "https://claude.ai/",
+            "sessionKey=sk-ant-sid01-supersecret; Path=/; Max-Age=86400",
+        );
+        jar.flush_if_dirty();
+
+        let disk_bytes = std::fs::read(&path).unwrap();
+        assert!(disk_bytes.starts_with(SEAL_MAGIC_V1));
+        assert!(
+            !String::from_utf8_lossy(&disk_bytes).contains("sk-ant-sid01-supersecret"),
+            "cookie secret must not appear in plaintext on disk"
+        );
+
+        // Reloading with the matching key restores the cookie cleanly.
+        let reloaded = PersistentJar::load_with_seal_key(path.clone(), Some(seal));
+        let header = reloaded
+            .cookies(&url::Url::parse("https://claude.ai/chats").unwrap())
+            .expect("sealed cookie survived reload");
+        assert_eq!(header.to_str().unwrap(), "sessionKey=sk-ant-sid01-supersecret");
+
+        // Reloading with a wrong key fails closed (empty jar, no crash).
+        let wrong_seal = Arc::new(CookieSealKey::from_bytes(&[9u8; 32]).unwrap());
+        let tampered = PersistentJar::load_with_seal_key(path, Some(wrong_seal));
+        assert!(tampered
+            .cookies(&url::Url::parse("https://claude.ai/chats").unwrap())
+            .is_none());
+    }
+
+    #[test]
+    fn legacy_plaintext_cookie_file_migrates_to_sealed_on_flush() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = tmp.path().join("cookies.json");
+
+        // Write unencrypted JSON first (legacy version).
+        let legacy = PersistentJar::load(path.clone());
+        set_cookie(&legacy, "https://github.com/", "user_session=gh-legacy-token; Max-Age=86400");
+        legacy.flush_if_dirty();
+        assert!(!std::fs::read(&path).unwrap().starts_with(SEAL_MAGIC_V1));
+
+        // Loading with a seal key reads it and marks dirty so flush seals it.
+        let seal = Arc::new(CookieSealKey::from_bytes(&[42u8; 32]).unwrap());
+        let migrated = PersistentJar::load_with_seal_key(path.clone(), Some(seal.clone()));
+        assert_eq!(
+            migrated
+                .cookies(&url::Url::parse("https://github.com/").unwrap())
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "user_session=gh-legacy-token"
+        );
+        migrated.flush_if_dirty();
+
+        let disk_bytes = std::fs::read(&path).unwrap();
+        assert!(disk_bytes.starts_with(SEAL_MAGIC_V1));
+        assert!(!String::from_utf8_lossy(&disk_bytes).contains("gh-legacy-token"));
     }
 }
