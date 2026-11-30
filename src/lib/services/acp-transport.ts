@@ -44,6 +44,15 @@ export interface AcpSession {
 
 let nextRequestId = 0;
 
+/**
+ * `kilo acp` stops processing a turn while its stdin is quiet: the model stream
+ * opens and `session/prompt` never answers (Kilo 7.8.40 on Windows, seen
+ * 2026-11-30; `kilo run` and `opencode acp` were fine). A blank line each second
+ * is ignored by its JSON-RPC reader and keeps the turn moving.
+ */
+const STALLS_ON_QUIET_STDIN = /(?:^|[\\/\s"])kilo(?:code)?(?:\.(?:cmd|exe|bat|ps1))?"?\s(?:.*\s)?acp(?:\s|$)/i;
+const STDIN_KEEPALIVE_MS = 1000;
+
 export async function openAcpSession(command: string, args: string[], cwd: string, env: Record<string, string> = {}, rawArgs?: string): Promise<AcpSession> {
   const { call, subscribe } = chatTransport();
   // Fields inside `args` keep their Rust (snake_case) names: Tauri only renames
@@ -51,17 +60,23 @@ export async function openAcpSession(command: string, args: string[], cwd: strin
   // `cmd.exe` started as an idle shell with no command.
   const { id } = await call<{ id: number }>('acp_start', { args: { command, args, cwd, env, raw_args: rawArgs ?? null } });
   let closed = false;
+  const needsKeepalive = STALLS_ON_QUIET_STDIN.test(rawArgs ?? [command, ...args].join(' '));
   return {
     id,
     async request<T>(method: string, params: Record<string, unknown>) {
       if (closed) throw new Error('ACP session is closed');
       const requestId = `spacron-${Date.now()}-${++nextRequestId}`;
+      const keepalive = needsKeepalive && method === 'session/prompt'
+        ? setInterval(() => {
+            if (!closed) void call('acp_write_raw', { id, text: '\n' }).catch(() => undefined);
+          }, STDIN_KEEPALIVE_MS)
+        : undefined;
       const response = await call<Record<string, unknown>>('acp_request', {
         id,
         requestId,
         method,
         params,
-      });
+      }).finally(() => clearInterval(keepalive));
       if (response.error) {
         const error = response.error as { message?: string };
         throw new Error(error.message ?? 'ACP request failed');
