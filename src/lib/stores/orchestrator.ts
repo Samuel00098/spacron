@@ -1637,8 +1637,11 @@ async function completeLeasedTask(
   outcome: AgentTurnOutcome,
   opts?: { notify?: boolean; exitCode?: number | null }
 ): Promise<void> {
-  const task = get(orchestratorTasks).find((t) => t.id === taskId);
-  if (!task || task.status !== 'in-progress' || task.assignedSessionId !== sessionId) return;
+  const leased = () => get(orchestratorTasks).find(
+    (t) => t.id === taskId && t.status === 'in-progress' && t.assignedSessionId === sessionId,
+  );
+  const task = leased();
+  if (!task) return;
 
   // Capture the agent's actual changed paths before releasing its lease. Use
   // its isolated worktree when present so unrelated project edits aren't
@@ -1676,6 +1679,10 @@ async function completeLeasedTask(
     logTaskActivity(taskId, 'info', outcome.reason);
     if (await handOverTask(taskId, reading, 'mid-turn')) return;
   }
+
+  // Another signal may have completed the task, or the user cancelled it, while
+  // we were waiting above. Only the first one gets to record it.
+  if (!leased()) return;
 
   const blocked = outcome.kind === 'blocked' || outcome.kind === 'limited';
   const declaredFailure = outcome.kind === 'failed';

@@ -179,6 +179,7 @@ vi.mock('$lib/stores/layout', () => ({
   sanitiseActiveView,
   layout: inertStore(),
   rightSidebarTab: inertStore(),
+  rightSidebarVisible: inertStore(),
   terminalRoomOpen: inertStore(),
 }));
 vi.mock('$lib/stores/editor', () => {
@@ -1393,10 +1394,8 @@ describe('orchestrator chat actions', () => {
     const tasks = get(orchestratorTasks);
     expect(tasks).toHaveLength(2);
     expect(tasks.every((t) => t.status === 'in-progress')).toBe(true);
-    // Each unnamed spawn is given a distinct human assistant name.
-    expect(tasks[0].name).toBeTruthy();
-    expect(tasks[1].name).toBeTruthy();
-    expect(tasks[0].name).not.toBe(tasks[1].name);
+    // An unnamed spawn goes by its provider until a task names it.
+    expect(tasks.map((t) => t.name)).toEqual(['claude', 'claude']);
 
     // Drive the readiness-gated brief sends to completion (output grows past the
     // ready threshold, then the settle + max-wait windows elapse).
@@ -3064,8 +3063,8 @@ it('keeps the assistant offer in the next turn context', async () => {
     expect(sessionExitListeners).toHaveLength(1);
     sessionExitListeners[0]({ sessionId: 42, projectId: 'project-1', code: 17 });
 
+    await vi.waitFor(() => expect(get(mod.orchestratorTasks)[0].status).toBe('failed'));
     const updated = get(mod.orchestratorTasks)[0];
-    expect(updated.status).toBe('failed');
     expect(updated.failureReason).toContain('17');
     expect(updated.assignedSessionId).toBeNull();
 
@@ -3099,8 +3098,7 @@ it('keeps the assistant offer in the next turn context', async () => {
     expect(sessionExitListeners).toHaveLength(1);
     sessionExitListeners[0]({ sessionId: 42, projectId: 'project-1', code: 0 });
 
-    const updated = get(mod.orchestratorTasks)[0];
-    expect(updated.status).toBe('complete');
+    await vi.waitFor(() => expect(get(mod.orchestratorTasks)[0].status).toBe('complete'));
     expect(mod.getAgentOutputRefs('project-1')[0]?.status).toBe('exited');
     expect(get(reloadedTasks.tasks).find((entry) => entry.id === panelTask.id)?.status).toBe('doing');
 
@@ -3136,12 +3134,15 @@ it('keeps the assistant offer in the next turn context', async () => {
     mod.orchestratorTasks.set([{ ...task, status: 'in-progress', assignedSessionId: 42, startedAt: 1, promptSentAt: 2 }]);
 
     getTerminalProjectState.mockReturnValue({ sessions: [{ id: 42, isRunning: false, ownerTaskId: task.id, lastExitCode: 17 }] });
+    // Twice at once, as when two completion signals race: still one card.
+    sessionExitListeners[0]({ sessionId: 42, projectId: 'project-1', code: 17 });
     sessionExitListeners[0]({ sessionId: 42, projectId: 'project-1', code: 17 });
 
-    const updated = get(mod.orchestratorTasks)[0];
-    expect(updated.status).toBe('failed');
+    await vi.waitFor(() => expect(get(mod.orchestratorTasks)[0].status).toBe('failed'));
 
     const chat = get(mod.chatMessages)['project-1'] ?? [];
+    await vi.advanceTimersByTimeAsync(50);
+    expect((get(mod.chatMessages)['project-1'] ?? []).filter((m) => !!m.completion)).toHaveLength(1);
     const card = chat.find((m) => !!m.completion);
     expect(card).toBeDefined();
     expect(card?.completion).toMatchObject({ status: 'failed', agentName: 'claude' });
