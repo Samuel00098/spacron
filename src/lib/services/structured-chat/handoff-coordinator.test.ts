@@ -8,6 +8,10 @@ const state = vi.hoisted(() => ({
   createChat: vi.fn(),
   sendChat: vi.fn(),
   getChat: vi.fn(),
+  newStandalone: vi.fn(),
+  sendStandalone: vi.fn(),
+  updateRecord: vi.fn(),
+  addSide: vi.fn(),
 }));
 
 vi.mock('$lib/stores/notification', () => ({ showToast: vi.fn() }));
@@ -39,12 +43,42 @@ vi.mock('$lib/services/terminal-chat', () => ({
   getBoundTranscript: () => null,
 }));
 vi.mock('$lib/services/terminal-screen', () => ({ readTerminalScreen: () => null }));
-vi.mock('./panes', () => ({
+vi.mock('$lib/stores/chatNavigation', () => ({ showStandaloneStructuredChat: vi.fn() }));
+vi.mock('./standalone-structured', () => ({
+  createDraftStandaloneStructuredChat: state.newStandalone,
+  virtualPaneForStandaloneRecord: () => -7,
+  sendStandaloneStructuredMessage: state.sendStandalone,
+  removeStandaloneStructuredChat: vi.fn(async () => true),
+}));
+vi.mock('./side-chats', async () => {
+  const { writable } = await import('$lib/stores/storeCompat');
+  return {
+    sideChats: writable({ list: [{ paneId: -3, parentPaneId: 1, projectId: null }], show: null }),
+    addSideChat: state.addSide,
+    removeSideChat: vi.fn(),
+  };
+});
+vi.mock('./defaults', () => ({ structuredAccessFor: () => 'ask' }));
+vi.mock('./panes', async () => {
+  const { writable } = await import('$lib/stores/storeCompat');
+  return {
+  structuredChatHistory: writable({ [-5]: [{ id: 'h', kind: 'user', text: 'plan the launch' }], [-3]: [] }),
   markStructuredChatPane: vi.fn(),
   forgetStructuredChatPane: vi.fn(),
   structuredChatAgentFor: (command: string) => command === 'cursor-agent' ? 'cursor' : null,
-}));
-vi.mock('./session-store', () => ({ linkHandoffLineage: vi.fn() }));
+  };
+});
+vi.mock('./session-store', async () => {
+  const { writable } = await import('$lib/stores/storeCompat');
+  const source = { id: 'old', provider: 'cursor', preset: 'cursor-agent', cwd: '/scratch/a', standaloneWorkspaceId: 'w1', access: 'ask', model: 'm', effort: null, standalone: true };
+  return {
+    linkHandoffLineage: vi.fn(),
+    allocateVirtualStructuredPaneId: () => -9,
+    recordForPane: (paneId: number) => paneId === -3 ? source : paneId === -9 ? { id: 'side-new' } : null,
+    structuredSessions: writable({ old: source }),
+    updateStandaloneStructuredRecord: state.updateRecord,
+  };
+});
 vi.mock('./registry', () => ({
   closeStructuredChat: vi.fn(async () => {}),
   getStructuredChat: () => null,
@@ -171,5 +205,34 @@ describe('handing over a past session from Agent History', () => {
     state.ready.mockResolvedValue('timeout');
     expect(await handOffFromHistory(source, target, 'terminal', 'ctx')).toBe(false);
     expect(state.kill).toHaveBeenCalled();
+  });
+});
+
+describe('new chat from a chat that is not a project pane', () => {
+  const beside = { ...request, sourcePreset: 'cursor-agent', targetCommand: 'cursor-agent', targetName: 'Cursor', mode: 'chat' as const };
+
+  beforeEach(() => {
+    state.createChat.mockReset();
+    state.spawn.mockReset();
+    state.getChat.mockReset();
+  });
+
+  it('opens a standalone chat in the same folder, even from one not started', async () => {
+    state.newStandalone.mockReturnValue({ id: 'new', provider: 'cursor' });
+    const done = await initiateHandoff({ ...beside, sourceSessionId: -5, placement: 'standalone', sourceRecordId: 'old' });
+    expect(done).toBe(true);
+    expect(state.updateRecord).toHaveBeenCalledWith('new', expect.objectContaining({ cwd: '/scratch/a', standaloneWorkspaceId: 'w1' }));
+    expect(state.sendStandalone).toHaveBeenCalledWith('new', expect.stringContaining('plan the launch'));
+    expect(state.createChat).not.toHaveBeenCalled();
+    expect(state.spawn).not.toHaveBeenCalled();
+  });
+
+  it('opens another side chat rather than a project pane', async () => {
+    state.getChat.mockReturnValue({ status: 'ready' });
+    const done = await initiateHandoff({ ...beside, sourceSessionId: -3, placement: 'side' });
+    expect(done).toBe(true);
+    expect(state.addSide).toHaveBeenCalledWith({ paneId: -9, parentPaneId: 1, projectId: null });
+    expect(state.updateRecord).toHaveBeenCalledWith('side-new', expect.objectContaining({ side: true }));
+    expect(state.createChat).not.toHaveBeenCalled();
   });
 });

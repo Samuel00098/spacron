@@ -1,7 +1,9 @@
 import { useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { showToast } from '$lib/stores/notification';
+import LongChatWarning from '$lib/components/terminal/LongChatWarning';
 import TerminalChatView from '$lib/components/terminal/TerminalChatView';
+import { getAgentDisplayName } from '$lib/stores/terminal';
 import { useStore } from '$lib/react/useStore';
 import { closeStandaloneChat, selectedStandaloneChatId, showStandaloneStructuredChat } from '$lib/stores/chatNavigation';
 import { commandForStructuredAgent } from '$lib/services/structured-chat/panes';
@@ -74,12 +76,24 @@ export default function StandaloneChatPanel() {
   const isLive = boundPane !== null
     && (liveRecord?.lifecycle === 'ready' || liveRecord?.lifecycle === 'working' || liveRecord?.lifecycle === 'starting');
 
+  const preset = record.preset ?? commandForStructuredAgent(record.provider);
+
   return (
     <section className="chat-mode-panel standalone-structured-panel" aria-label="Chat">
+      <LongChatWarning
+        key={`warning:${record.id}`}
+        sessionId={virtualPaneId}
+        agentName={getAgentDisplayName(preset) ?? preset}
+        preset={preset}
+        structuredAgent={record.provider}
+        chatActive
+        placement="standalone"
+        recordId={record.id}
+      />
       <TerminalChatView
         key={record.id}
         sessionId={virtualPaneId}
-        agentPreset={record.preset ?? commandForStructuredAgent(record.provider)}
+        agentPreset={preset}
         cwd={record.cwd !== '.' ? record.cwd : null}
         onRevealFolder={() => {
           const workspaceId = record.standaloneWorkspaceId;

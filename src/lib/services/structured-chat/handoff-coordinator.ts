@@ -27,8 +27,10 @@ import { applyLaunchView, readTerminalTranscript, transcriptAgentFor, getBoundTr
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
 import { readTerminalScreen } from '$lib/services/terminal-screen';
 import { buildChatContextHandoff, type ChatHandoffExtras } from '$lib/services/chat-context-handoff';
-import { markStructuredChatPane, structuredChatAgentFor, forgetStructuredChatPane } from './panes';
-import { linkHandoffLineage } from './session-store';
+import { markStructuredChatPane, structuredChatAgentFor, forgetStructuredChatPane, structuredChatHistory } from './panes';
+import { allocateVirtualStructuredPaneId, linkHandoffLineage, recordForPane, structuredSessions, updateStandaloneStructuredRecord } from './session-store';
+import { addSideChat, removeSideChat, sideChats } from './side-chats';
+import { showStandaloneStructuredChat } from '$lib/stores/chatNavigation';
 import { closeStructuredChat, getStructuredChat, sendStructuredChat, structuredChatProvider } from './registry';
 import { structuredAccessFor } from './defaults';
 
@@ -42,7 +44,13 @@ export interface HandoffRequest {
   targetCommand: string;
   targetName: string;
   mode: HandoffMode;
+  /** Where the new chat opens when the source is not a project pane: beside it, as the same kind of chat. */
+  placement?: HandoffPlacement;
+  /** The source's saved chat: one reopened from disk is on no pane until it is sent to. */
+  sourceRecordId?: string;
 }
+
+export type HandoffPlacement = 'side' | 'standalone';
 
 export interface PaneHandoff {
   request: HandoffRequest;
@@ -174,11 +182,15 @@ async function readSource(request: HandoffRequest): Promise<SourceSnapshot> {
 
   const structuredAgent = sourcePreset ? structuredChatAgentFor(sourcePreset) : null;
   const live = structuredAgent ? getStructuredChat(structuredAgent, id) : null;
-  if (live) {
+  // A side or standalone chat reopened from disk keeps its earlier turns here,
+  // and has no pane or transcript to read them from instead.
+  const earlier = request.placement ? get(structuredChatHistory)[id] ?? [] : [];
+  if (live || earlier.length) {
+    const items = [...earlier, ...(live?.items ?? [])];
     return {
-      items: live.items,
-      unfinishedTurn: live.status === 'working',
-      extras: { ...base, model: live.model, effort: live.effort, access: live.access, ...summariseItems(live.items) },
+      items,
+      unfinishedTurn: live?.status === 'working',
+      extras: { ...base, model: live?.model, effort: live?.effort, access: live?.access, ...summariseItems(items) },
     };
   }
 
@@ -267,6 +279,24 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 class HandoffError extends Error {}
 
+function sourceRecord(request: HandoffRequest) {
+  return recordForPane(request.sourceSessionId)
+    ?? (request.sourceRecordId ? get(structuredSessions)[request.sourceRecordId] ?? null : null);
+}
+
+async function whenReady(provider: NonNullable<ReturnType<typeof structuredChatProvider>>, id: number, name: string): Promise<void> {
+  const startedAt = Date.now();
+  for (;;) {
+    const state = provider.get(id);
+    if (state?.status === 'ready') return;
+    if (!state || state.status === 'failed' || state.status === 'closed') {
+      throw new HandoffError(state?.error || `${name} could not start.`);
+    }
+    if (Date.now() - startedAt > START_TIMEOUT_MS) throw new HandoffError(`${name} did not become ready in time.`);
+    await sleep(250);
+  }
+}
+
 async function deliverToStructuredChat(request: HandoffRequest, prompt: string, cwd: string): Promise<number> {
   const agent = structuredChatAgentFor(request.targetCommand);
   const provider = agent ? structuredChatProvider(agent) : null;
@@ -287,16 +317,7 @@ async function deliverToStructuredChat(request: HandoffRequest, prompt: string, 
     markStructuredChatPane(id, agent, request.targetCommand);
     updateSessionTitle(id, `${provider.label} Chat`);
     await provider.start(id, cwd, { access: structuredAccessFor(request.targetCommand) });
-    const startedAt = Date.now();
-    for (;;) {
-      const state = provider.get(id);
-      if (state?.status === 'ready') break;
-      if (!state || state.status === 'failed' || state.status === 'closed') {
-        throw new HandoffError(state?.error || `${request.targetName} could not start.`);
-      }
-      if (Date.now() - startedAt > START_TIMEOUT_MS) throw new HandoffError(`${request.targetName} did not become ready in time.`);
-      await sleep(250);
-    }
+    await whenReady(provider, id, request.targetName);
     const sending = sendStructuredChat(agent, id, prompt);
     setRecord(request.sourceSessionId, { status: 'delivering' });
     await sending;
@@ -307,6 +328,83 @@ async function deliverToStructuredChat(request: HandoffRequest, prompt: string, 
     return id;
   } catch (error) {
     await cleanup();
+    throw error;
+  }
+}
+
+async function deliverToStandaloneChat(request: HandoffRequest, prompt: string): Promise<number> {
+  const source = sourceRecord(request);
+  if (!source) throw new HandoffError('This chat is no longer available.');
+  const standalone = await import('./standalone-structured');
+  const next = standalone.createDraftStandaloneStructuredChat({ provider: source.provider, model: source.model, effort: source.effort });
+  // The same folder, so the files the summary talks about are still there.
+  const inFolder = source.cwd !== '.' && source.standaloneWorkspaceId;
+  updateStandaloneStructuredRecord(next.id, {
+    preset: source.preset,
+    access: source.access,
+    ...(inFolder ? { cwd: source.cwd, standaloneWorkspaceId: source.standaloneWorkspaceId } : {}),
+  });
+  showStandaloneStructuredChat(next.id);
+  const id = standalone.virtualPaneForStandaloneRecord(next.id);
+  setRecord(request.sourceSessionId, { targetSessionId: id, status: 'delivering' });
+  try {
+    await standalone.sendStandaloneStructuredMessage(next.id, prompt);
+    const error = structuredChatProvider(next.provider)?.get(id)?.error;
+    if (error) throw new HandoffError(error);
+    return id;
+  } catch (error) {
+    await standalone.removeStandaloneStructuredChat(next.id).catch(() => {});
+    showStandaloneStructuredChat(source.id);
+    throw error;
+  }
+}
+
+async function deliverToSideChat(request: HandoffRequest, prompt: string): Promise<number> {
+  const source = sourceRecord(request);
+  const chat = get(sideChats).list.find((entry) => entry.paneId === request.sourceSessionId);
+  const agent = structuredChatAgentFor(request.targetCommand);
+  const provider = agent ? structuredChatProvider(agent) : null;
+  if (!source || !chat || !agent || !provider) throw new HandoffError('This side chat is no longer available.');
+  const virtual = Boolean(source.standalone) || request.sourceSessionId < 0 || !chat.projectId;
+  const id = virtual
+    ? allocateVirtualStructuredPaneId()
+    : await createTerminalSession(source.cwd, undefined, chat.projectId ?? undefined, {
+        assignPane: false,
+        hidden: true,
+        agentPreset: request.targetCommand,
+      });
+  if (id === null) throw new HandoffError(`Couldn't open a side chat for ${request.targetName}.`);
+  setRecord(request.sourceSessionId, { targetSessionId: id });
+  try {
+    markStructuredChatPane(id, agent, request.targetCommand, 'chat');
+    const record = recordForPane(id);
+    if (record) {
+      updateStandaloneStructuredRecord(record.id, {
+        side: true,
+        standalone: Boolean(source.standalone),
+        projectId: chat.projectId,
+        cwd: source.cwd,
+      });
+    }
+    await provider.start(id, source.cwd, {
+      access: source.access ?? structuredAccessFor(request.targetCommand),
+      model: source.model,
+      effort: source.effort,
+    });
+    await whenReady(provider, id, request.targetName);
+    addSideChat({ paneId: id, parentPaneId: chat.parentPaneId, projectId: chat.projectId });
+    setRecord(request.sourceSessionId, { status: 'delivering' });
+    await sendStructuredChat(agent, id, prompt);
+    const after = provider.get(id);
+    if (!after || after.error || after.status === 'failed' || after.status === 'closed') {
+      throw new HandoffError(after?.error || `${request.targetName} rejected the handoff.`);
+    }
+    return id;
+  } catch (error) {
+    removeSideChat(id);
+    await closeStructuredChat(agent, id).catch(() => {});
+    forgetStructuredChatPane(id);
+    if (!virtual) await killSession(id).catch(() => {});
     throw error;
   }
 }
@@ -338,14 +436,18 @@ export async function initiateHandoff(request: HandoffRequest): Promise<boolean>
     [id]: { request, status: 'pending', error: null, targetSessionId: null, startedAt: Date.now(), updatedAt: Date.now() },
   }));
   try {
-    const cwd = getSessionRoot(id) ?? get(activeProject)?.root_path ?? '.';
+    const cwd = getSessionRoot(id) ?? (request.placement ? sourceRecord(request)?.cwd : null) ?? get(activeProject)?.root_path ?? '.';
     const source = await readSource(request);
     const prompt = buildHandoffPrompt(request, source);
     setRecord(id, { status: 'starting' });
     const mode: HandoffMode = request.mode === 'chat' && structuredChatAgentFor(request.targetCommand) ? 'chat' : 'terminal';
-    const targetId = mode === 'chat'
-      ? await deliverToStructuredChat(request, prompt, cwd)
-      : await deliverToTerminal(request, prompt, cwd);
+    const targetId = request.placement === 'standalone'
+      ? await deliverToStandaloneChat(request, prompt)
+      : request.placement === 'side'
+        ? await deliverToSideChat(request, prompt)
+        : mode === 'chat'
+          ? await deliverToStructuredChat(request, prompt, cwd)
+          : await deliverToTerminal(request, prompt, cwd);
     setRecord(id, { status: 'delivered', targetSessionId: targetId, error: null });
     linkHandoffLineage(id, request.sourceAgentName, targetId);
     showToast(`Conversation handed off to ${request.targetName}.`, 'info', 5000);

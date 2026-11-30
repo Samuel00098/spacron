@@ -7,8 +7,8 @@ import {
   readTerminalTranscript,
   transcriptAgentFor,
 } from '$lib/services/terminal-chat';
-import { initiateHandoff, isHandoffInProgress, usePaneHandoff } from '$lib/services/structured-chat/handoff-coordinator';
-import type { StructuredChatAgent } from '$lib/services/structured-chat/panes';
+import { initiateHandoff, isHandoffInProgress, usePaneHandoff, type HandoffPlacement } from '$lib/services/structured-chat/handoff-coordinator';
+import { useStructuredChatHistory, type StructuredChatAgent } from '$lib/services/structured-chat/panes';
 import { getStructuredChat, subscribeStructuredChat } from '$lib/services/structured-chat/registry';
 import { get } from '$lib/stores/storeCompat';
 import { remoteTarget } from '$lib/stores/remoteWorkspace';
@@ -71,19 +71,27 @@ interface Props {
   structuredAgent: StructuredChatAgent | null;
   /** Whether the pane shows a chat now; the new chat opens the same way. */
   chatActive: boolean;
+  /** Set for a side or standalone chat, which is not a project pane. */
+  placement?: HandoffPlacement;
+  /** That chat's saved record. */
+  recordId?: string;
 }
 
-/** A strip over an agent pane once its conversation is expensive to carry on. */
-export default function LongChatWarning({ sessionId, agentName, preset, structuredAgent, chatActive }: Props) {
+/** A strip over an agent chat once its conversation is expensive to carry on. */
+export default function LongChatWarning({ sessionId, agentName, preset, structuredAgent, chatActive, placement, recordId }: Props) {
   const limit = useStore(longChatLimit);
   const [, bump] = useReducer((n: number) => n + 1, 0);
   useEffect(() => (structuredAgent ? subscribeStructuredChat(structuredAgent, bump) : undefined), [structuredAgent]);
   const fromTranscript = useTranscriptContext(sessionId, preset, limit > 0 && !structuredAgent);
   const chat = structuredAgent ? getStructuredChat(structuredAgent, sessionId) : null;
+  const history = useStructuredChatHistory(sessionId);
+  // A reopened side or standalone chat shows its earlier turns before (or
+  // without) a running agent, so they count towards the estimate.
+  const earlier = placement ? history : [];
   const estimated = Boolean(structuredAgent) && chat?.contextUsed == null;
   const used = !structuredAgent
     ? fromTranscript
-    : chat ? chat.contextUsed ?? estimateContext(chat.items) : null;
+    : chat?.contextUsed ?? (chat || earlier.length ? estimateContext([...earlier, ...(chat?.items ?? [])]) : null);
   usePaneHandoff(sessionId);
 
   // Cleared or compacted: the next time it grows past the limit is news again.
@@ -103,7 +111,7 @@ export default function LongChatWarning({ sessionId, agentName, preset, structur
       <button
         type="button"
         disabled={isHandoffInProgress(sessionId)}
-        title="Opens a new pane with this agent and a short summary. This one stays open."
+        title={`Opens a new ${placement ? 'chat' : 'pane'} with this agent and a short summary. This one stays ${placement === 'standalone' ? 'in your chats' : 'open'}.`}
         onClick={() => {
           keep();
           void initiateHandoff({
@@ -113,6 +121,8 @@ export default function LongChatWarning({ sessionId, agentName, preset, structur
             targetCommand: preset,
             targetName: agentName,
             mode: chatActive ? 'chat' : 'terminal',
+            placement,
+            sourceRecordId: recordId,
           });
         }}
       >

@@ -4,6 +4,11 @@ All notable changes to Spacron will be documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Use Codex reset credits from the usage panel** — redeem a banked rate-limit reset without opening the Codex app, with a second click to confirm.
+- **Long conversation warning in side and standalone chats** — both now show the warning, and its "New chat with summary" opens another chat of the same kind.
+
 ## [v5.1.27] - 2026-11-30
 
 A release about keeping token usage and busy workspaces under control: trim what agents spend with Token saver and Token doctor, get a heads-up before long chats bloat, hide bots and standalone chats you do not need in the sidebar, and pick Antigravity's reasoning levels or queue follow-ups mid-turn.
