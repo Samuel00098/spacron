@@ -1,3 +1,4 @@
+import type { McpProjectOverrides } from '$lib/services/mcp-controls';
 import { create } from 'zustand';
 import type { McpServer } from '$lib/services/mcp-servers';
 import type { ChatAccessMode } from '$lib/types/chat';
@@ -291,6 +292,7 @@ function createSettingsState() {
     // rather than an assumption, and every hop lands in the activity log.
     agentFailoverCrossProvider: persistentValue('agentFailoverCrossProvider', true),
     mcpServers: persistentValue<McpServer[]>('mcpServers', []),
+    mcpProjectOverrides: persistentValue<McpProjectOverrides>('mcpProjectOverrides', {}),
     // Image/video generation: provider pick and model overrides. See
     // `services/media-generation.ts`; the fallback order lives in Rust.
     mediaGeneration: { ...DEFAULT_MEDIA_GENERATION, ...persistentValue<Partial<MediaGenerationSettings>>('mediaGeneration', {}) },
@@ -410,6 +412,7 @@ const defaults: SettingsValues = {
   agentFailoverHeadroomPercent: 4,
   agentFailoverCrossProvider: true,
   mcpServers: [],
+  mcpProjectOverrides: {},
   mediaGeneration: DEFAULT_MEDIA_GENERATION,
   keepSystemAwake: false,
   keepAwakeMode: 'off',
@@ -511,6 +514,7 @@ export const useSettingsStore = create<SettingsState>((set, getState) => ({
       agentFailoverHeadroomPercent: 'agentFailoverHeadroomPercent',
       agentFailoverCrossProvider: 'agentFailoverCrossProvider',
       mcpServers: 'mcpServers',
+      mcpProjectOverrides: 'mcpProjectOverrides',
       mediaGeneration: 'mediaGeneration',
       keepSystemAwake: 'keepSystemAwake',
       keepAwakeMode: 'keepAwakeMode',

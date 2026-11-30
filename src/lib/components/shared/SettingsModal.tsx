@@ -140,6 +140,7 @@ import ComputerUseDetails from './ComputerUseDetails';
 import BrowserToolsDetails from './BrowserToolsDetails';
 import SettingsDetailsToggle from './SettingsDetailsToggle';
 import { McpCatalog } from './McpCatalog';
+import { McpControls } from './McpControls';
 import { ServerIcon } from './McpPlugins';
 import { useStore } from '$lib/react/useStore';
 import { isTauriRuntime } from '$lib/utils/tauri';
@@ -382,6 +383,7 @@ const settingsSearchEntries: SettingsSearchEntry[] = [
   { id: 'source-control-github', tab: 'source-control', section: 'Source control provider', label: 'Source control', keywords: 'git github provider clone publish' },
   { id: 'source-control-signin', tab: 'source-control', section: 'GitHub sign-in', label: 'GitHub sign-in', keywords: 'github sign in oauth gh cli personal access token' },
   { id: 'linear-task-provider', tab: 'source-control', section: 'Task providers', label: 'Linear', keywords: 'task providers issue tracker team project personal api key', target: 'section' },
+  { id: 'mcp-controls', tab: 'mcp', section: 'On and off', label: 'Turn MCP servers on or off', keywords: 'mcp disable enable per project memory blender unreal' },
   { id: 'mcp-builtin', tab: 'mcp', section: 'Built in', label: 'Built-in servers', keywords: 'mcp spacron playwright browser tools' },
   { id: 'mcp-catalog', tab: 'mcp', section: 'Plugins', label: 'Plugins', keywords: 'mcp catalog plugins marketplace install github notion linear figma supabase stripe vercel sentry' },
   { id: 'mcp-servers', tab: 'mcp', section: 'Your servers', label: 'Add an MCP server', keywords: 'mcp model context protocol remote hosted stdio integration linear notion github' },
@@ -1466,6 +1468,10 @@ function McpSettingsPane() {
 
   return (
     <>
+      <Section title="On and off">
+        <McpControls />
+      </Section>
+
       <Section title="Built in">
         <p className="shell-hint" style={{ marginTop: 0, marginBottom: '14px' }}>
           Core tool servers provided automatically by Spacron.

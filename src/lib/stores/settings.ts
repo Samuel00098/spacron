@@ -1,3 +1,4 @@
+import type { McpProjectOverrides } from '$lib/services/mcp-controls';
 import { writable, derived, get } from '$lib/stores/storeCompat';
 import { useSettingsStore } from './zustand/settings';
 import type { McpServer } from '$lib/services/mcp-servers';
@@ -229,6 +230,8 @@ export const agentFailoverCrossProvider = persistentWritable('agentFailoverCross
  * `agentBrowserTools` respectively. See `services/mcp-servers.ts`.
  */
 export const mcpServers = persistentWritable<McpServer[]>('mcpServers', []);
+/** Per-project on/off switches over the list above (`services/mcp-controls.ts`). */
+export const mcpProjectOverrides = persistentWritable<McpProjectOverrides>('mcpProjectOverrides', {});
 
 /** Image/video generation provider and models — see `services/media-generation.ts`. */
 export const mediaGeneration = persistentWritable<MediaGenerationSettings>('mediaGeneration', DEFAULT_MEDIA_GENERATION);

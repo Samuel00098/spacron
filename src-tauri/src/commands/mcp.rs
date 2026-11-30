@@ -32,6 +32,13 @@ fn global_agent_config_path(agent: &str) -> Result<PathBuf, String> {
         "grok" => ".grok/config.toml",
         // Pi CLI: user-scoped config (`pi mcp`), loaded regardless of folder trust.
         "pi" => ".pi/agent/mcp.json",
+        // Read and edited only by Settings > MCP's on/off switches.
+        "claude" => ".claude.json",
+        "gemini" => ".gemini/settings.json",
+        "antigravity-ide" => ".gemini/antigravity/mcp_config.json",
+        "cursor" => ".cursor/mcp.json",
+        "copilot" => ".copilot/mcp-config.json",
+        "opencode" => ".config/opencode/opencode.json",
         other => return Err(format!("No global MCP config path is known for '{other}'")),
     };
     dirs::home_dir()

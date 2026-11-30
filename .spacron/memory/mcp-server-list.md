@@ -56,3 +56,7 @@ Gotchas worth keeping:
   feature.
 
 Related: [[orchestrator-emulator-tools]].
+
+One exception to rule 1: Settings > MCP > "On and off" removes a user's own
+entry from an agent config, only when they click its switch, and keeps it to put
+back (`services/mcp-controls.ts`). The config writers must still never do this.

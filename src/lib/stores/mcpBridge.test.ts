@@ -1456,3 +1456,25 @@ describe('Grok, Pi, Kilo, and structured chat MCP helpers', () => {
     expect(JSON.parse(call![1].content).mcpServers['spacron-mcp']).toEqual({ type: 'sse', url: URL });
   });
 });
+
+describe('per-project MCP switches', () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+  });
+
+  it('leaves a server switched off for this project out of project and global configs only there', async () => {
+    const tool = { id: 't', name: 'Tool', transport: 'stdio', command: 'tool', enabled: true };
+    const { ensureMcpConfigs } = await mockModule({}, { servers: [tool] });
+    const { mcpProjectOverrides } = await import('./settings');
+    mcpProjectOverrides.set({ 'c:/work/repo': { 'spacron-tool': false } });
+
+    await ensureMcpConfigs('C:/work/repo');
+    expect(JSON.parse(written('C:/work/repo/.mcp.json')!).mcpServers['spacron-tool']).toBeUndefined();
+    expect(writtenGlobal('codex')).not.toContain('spacron-tool');
+
+    invokeMock.mockClear();
+    await ensureMcpConfigs('C:/work/other');
+    expect(JSON.parse(written('C:/work/other/.mcp.json')!).mcpServers['spacron-tool']).toBeDefined();
+    expect(writtenGlobal('codex')).toContain('spacron-tool');
+  });
+});

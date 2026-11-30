@@ -1,0 +1,215 @@
+import { useCallback, useEffect, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { useStore } from '$lib/react/useStore';
+import { get } from '$lib/stores/storeCompat';
+import Dropdown from '$lib/components/shared/Dropdown.tsx';
+import { activeProject } from '$lib/stores/workspace';
+import { agentBrowserTools, mcpProjectOverrides, mcpServers } from '$lib/stores/settings';
+import { mcpExternalOff } from '$lib/stores/mcpExternalOff';
+import { serverKey } from '$lib/services/mcp-servers';
+import { BROWSER_SERVER_KEY } from '$lib/stores/mcpBridge';
+import {
+  listExternalServers,
+  overridesFor,
+  removeExternalServer,
+  restoreExternalServer,
+  withOverride,
+  type McpConfigFormat,
+} from '$lib/services/mcp-controls';
+
+interface Source {
+  label: string;
+  format: McpConfigFormat;
+  /** A home-folder config Rust knows by name, or a file inside the project. */
+  agent?: string;
+  file?: string;
+}
+
+const GLOBAL_SOURCES: Source[] = [
+  { label: 'Claude Code', agent: 'claude', format: 'mcpServers' },
+  { label: 'Codex', agent: 'codex', format: 'toml' },
+  { label: 'Gemini CLI', agent: 'gemini', format: 'mcpServers' },
+  { label: 'Antigravity CLI', agent: 'agy', format: 'mcpServers' },
+  { label: 'Antigravity IDE', agent: 'antigravity-ide', format: 'mcpServers' },
+  { label: 'Cursor', agent: 'cursor', format: 'mcpServers' },
+  { label: 'Copilot', agent: 'copilot', format: 'mcpServers' },
+  { label: 'OpenCode', agent: 'opencode', format: 'mcp' },
+  { label: 'Grok', agent: 'grok', format: 'toml' },
+  { label: 'Droid', agent: 'droid', format: 'mcpServers' },
+  { label: 'Pi', agent: 'pi', format: 'mcpServers' },
+];
+
+const PROJECT_SOURCES: Source[] = [
+  { label: 'This project (.mcp.json)', file: '.mcp.json', format: 'mcpServers' },
+  { label: 'This project (Cursor)', file: '.cursor/mcp.json', format: 'mcpServers' },
+  { label: 'This project (Gemini)', file: '.gemini/settings.json', format: 'mcpServers' },
+  { label: 'This project (OpenCode)', file: 'opencode.json', format: 'mcp' },
+];
+
+interface Row {
+  id: string;
+  name: string;
+  summary: string;
+  source: Source;
+  on: boolean;
+}
+
+const read = (source: Source, root: string): Promise<string> => source.agent
+  ? invoke<string>('mcp_read_global_agent_config', { agent: source.agent })
+  : invoke<string>('fs_read_file', { path: `${root}/${source.file}` });
+
+const write = (source: Source, root: string, content: string): Promise<void> => source.agent
+  ? invoke('mcp_write_global_agent_config', { agent: source.agent, content })
+  : invoke('fs_write_file', { path: `${root}/${source.file}`, content });
+
+const sourceId = (source: Source, root: string) => source.agent ?? `${root}/${source.file}`;
+
+/** Every MCP server agents can see, with a switch for each. */
+export function McpControls() {
+  const servers = useStore(mcpServers);
+  const browserOn = useStore(agentBrowserTools);
+  const overrides = useStore(mcpProjectOverrides);
+  const off = useStore(mcpExternalOff);
+  const project = useStore(activeProject);
+  const root = project && !project.id.startsWith('remote:') ? project.root_path : '';
+  const [rows, setRows] = useState<Row[]>([]);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+
+  const scan = useCallback(async () => {
+    const sources = [...GLOBAL_SOURCES, ...(root ? PROJECT_SOURCES : [])];
+    const found = await Promise.all(sources.map(async (source) => {
+      const content = await read(source, root).catch(() => '');
+      return listExternalServers(content, source.format).map((server): Row => ({
+        id: `${sourceId(source, root)}::${server.name}`, ...server, source, on: true,
+      }));
+    }));
+    const on = found.flat();
+    const present = new Set(on.map((row) => row.id));
+    const saved = Object.entries((get(mcpExternalOff) ?? {})).filter(([id]) => !present.has(id)).flatMap(([id, entry]): Row[] => {
+      const source = sources.find((candidate) => id === `${sourceId(candidate, root)}::${entry.name}`);
+      return source ? [{ id, name: entry.name, summary: entry.summary, source, on: false }] : [];
+    });
+    setRows([...on, ...saved].sort((a, b) => a.name.localeCompare(b.name) || a.source.label.localeCompare(b.source.label)));
+  }, [root]);
+
+  useEffect(() => { void scan(); }, [scan]);
+
+  async function toggle(row: Row, on: boolean) {
+    setBusy(row.id);
+    setError('');
+    try {
+      const content = await read(row.source, root).catch((e) => {
+        if (on) return '';
+        throw e;
+      });
+      if (on) {
+        const entry = (get(mcpExternalOff) ?? {})[row.id];
+        const next = entry ? restoreExternalServer(content, row.source.format, row.name, entry.saved) : null;
+        if (next === null) throw new Error(`Could not safely edit the ${row.source.label} config.`);
+        await write(row.source, root, next);
+        mcpExternalOff.update(({ [row.id]: _restored, ...rest }) => rest);
+      } else {
+        const removed = removeExternalServer(content, row.source.format, row.name);
+        if (!removed) throw new Error(`Could not safely edit the ${row.source.label} config.`);
+        // Saved before the file changes, so a failed write can never lose it.
+        mcpExternalOff.update((all) => ({ ...all, [row.id]: { name: row.name, summary: row.summary, saved: removed.saved } }));
+        await write(row.source, root, removed.content);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      await scan();
+      setBusy('');
+    }
+  }
+
+  const projectOverrides = overridesFor(overrides, root);
+  const managed = [
+    { key: BROWSER_SERVER_KEY, name: 'Playwright browser', enabled: browserOn, set: (on: boolean) => agentBrowserTools.set(on) },
+    ...servers.map((server) => ({
+      key: serverKey(server),
+      name: server.name || 'Unnamed server',
+      enabled: server.enabled,
+      set: (on: boolean) => mcpServers.set(servers.map((s) => (s.id === server.id ? { ...s, enabled: on } : s))),
+    })),
+  ];
+
+  return (
+    <>
+      <p className="shell-hint" style={{ marginTop: 0, marginBottom: '14px' }}>
+        Switch servers off to save memory. Agents already running keep theirs until you restart them.
+      </p>
+      <div className="agent-list">
+        {managed.map((row) => {
+          const override = projectOverrides[row.key];
+          return (
+            <div className="agent-row" key={row.key}>
+              <div className="agent-meta">
+                <div className="agent-name-row">
+                  <span className="agent-name">{row.name}</span>
+                  <span className="mcp-catalog-badge">Spacron</span>
+                </div>
+                <small className="shell-hint">
+                  {(override ?? row.enabled) ? 'On' : 'Off'}{root ? ' in this project' : ''}
+                </small>
+              </div>
+              {root && (
+                <Dropdown
+                  ariaLabel={`${row.name} in ${project?.name}`}
+                  value={override === undefined ? 'default' : override ? 'on' : 'off'}
+                  options={[
+                    { value: 'default', label: `Project: default (${row.enabled ? 'on' : 'off'})` },
+                    { value: 'on', label: 'Project: on' },
+                    { value: 'off', label: 'Project: off' },
+                  ]}
+                  onChange={(value) => mcpProjectOverrides.set(
+                    withOverride(overrides, root, row.key, value === 'default' ? null : value === 'on'),
+                  )}
+                />
+              )}
+              <SwitchButton label={`${row.name} everywhere`} checked={row.enabled} onChange={row.set} />
+            </div>
+          );
+        })}
+      </div>
+
+      <p className="shell-hint" style={{ margin: '18px 0 14px' }}>
+        Added outside Spacron. Switching one off takes it out of that agent's config and keeps a copy to put back.
+        Servers that come with an agent's own plugins or online connectors are managed in that agent.
+      </p>
+      {error && <p className="shell-hint" role="alert">{error}</p>}
+      <div className="agent-list">
+        {rows.length === 0 && <small className="shell-hint">None found.</small>}
+        {rows.map((row) => (
+          <div className="agent-row" key={row.id}>
+            <div className="agent-meta">
+              <div className="agent-name-row">
+                <span className="agent-name">{row.name}</span>
+                <span className="mcp-catalog-badge">{row.source.label}</span>
+              </div>
+              <small className="shell-hint">{row.summary}</small>
+            </div>
+            <SwitchButton label={`${row.name} in ${row.source.label}`} checked={row.on} disabled={busy !== ''} onChange={(on) => void toggle(row, on)} />
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function SwitchButton({ label, checked, disabled, onChange }: { label: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      className={`settings-toggle${checked ? ' active' : ''}`}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+    >
+      <span />
+    </button>
+  );
+}

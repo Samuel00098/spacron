@@ -43,7 +43,8 @@ import {
 import { getAgentRoster } from './runs';
 import { customAgents, removedPresetAgents } from './customAgents';
 import { usageState } from './usage';
-import { agentPreviewBrowser, agentBrowserTools, mcpServers, mediaGeneration } from './settings';
+import { agentPreviewBrowser, agentBrowserTools, mcpProjectOverrides, mcpServers, mediaGeneration } from './settings';
+import { applyOverrides, overridesFor } from '$lib/services/mcp-controls';
 import { setPreviewBrowserToolsAvailable, setBrowserToolsAvailable } from '$lib/services/orchestrator/brain-tools';
 import { syncChatMcpServers, type AcpMcpServer } from '$lib/services/orchestrator/mcp-client';
 import {
@@ -626,6 +627,11 @@ export function initMcpBridge(): void {
     if (seenBoxInfo) scheduleMcpConfigResync();
     seenBoxInfo = true;
   });
+  let seenOverrides = false;
+  mcpProjectOverrides.subscribe(() => {
+    if (seenOverrides) scheduleMcpConfigResync();
+    seenOverrides = true;
+  });
   let seenBrowser = false;
   agentBrowserTools.subscribe(() => {
     if (seenBrowser) scheduleMcpConfigResync();
@@ -948,7 +954,7 @@ async function playwrightArgv(projectRoot: string | null | undefined): Promise<{
  * means the removal can never delete a `playwright` server the user configured
  * themselves.
  */
-const BROWSER_SERVER_KEY = 'spacron-playwright';
+export const BROWSER_SERVER_KEY = 'spacron-playwright';
 
 /** The `{ command, args }` shape every CLI here uses except opencode. */
 async function playwrightStdioEntry(projectRoot: string | null | undefined) {
@@ -1014,9 +1020,18 @@ export const BROWSER_STARTUP_TIMEOUT_MS = BROWSER_STARTUP_TIMEOUT_SEC * 1000;
 export const BROWSER_TOOL_TIMEOUT_MS = 180_000;
 
 /** Whether the user has opted into giving agents a browser. Off by default. */
-function wantsBrowserTools(): boolean {
+/** This project's on/off switches (Settings > MCP), or none outside a project. */
+function projectOverrides(projectRoot: string | null | undefined): Record<string, boolean> {
   try {
-    return get(agentBrowserTools) === true;
+    return overridesFor(get(mcpProjectOverrides), projectRoot);
+  } catch {
+    return {};
+  }
+}
+
+function wantsBrowserTools(projectRoot?: string | null): boolean {
+  try {
+    return projectOverrides(projectRoot)[BROWSER_SERVER_KEY] ?? get(agentBrowserTools) === true;
   } catch {
     // Store not initialised (tests, non-browser contexts). Treat as off: adding
     // a browser nobody asked for is worse than omitting one they did.
@@ -1065,11 +1080,11 @@ export async function botBrowserEntry(onThisPc: boolean, visible = false): Promi
  * other server is as `userServers()` gives it. Global configs on this
  * computer (Codex, Droid, Antigravity) keep using `userServers()`.
  */
-function projectServers(): McpServer[] {
-  const proxied = userServers();
+function projectServers(projectRoot?: string | null): McpServer[] {
+  const proxied = applyOverrides(userServers(), projectOverrides(projectRoot), serverKey);
   if (!isRemote()) return proxied;
   const byId = new Map(proxied.map((s) => [s.id, s]));
-  const list = rawUserServers().map((s) => {
+  const list = applyOverrides(rawUserServers(), projectOverrides(projectRoot), serverKey).map((s) => {
     const boxUrl = s.oauth ? boxProxyUrl(serverKey(s)) : null;
     return boxUrl ? { ...s, transport: 'http' as const, url: boxUrl, oauth: false, headers: undefined } : byId.get(s.id) ?? s;
   });
@@ -1118,23 +1133,26 @@ interface GlobalTarget {
   write(agent: string, content: string): Promise<void>;
   servers(): McpServer[];
   browser(): Promise<{ command: string; args: string[] }>;
+  browserOn(): boolean;
 }
 
-function globalTargets(): GlobalTarget[] {
+function globalTargets(projectRoot?: string): GlobalTarget[] {
   const local: GlobalTarget = {
     kind: 'local',
     read: (agent) => invoke<string>('mcp_read_global_agent_config', { agent }),
     write: (agent, content) => invoke('mcp_write_global_agent_config', { agent, content }),
-    servers: () => userServers(),
+    servers: () => applyOverrides(userServers(), projectOverrides(projectRoot), serverKey),
     browser: () => playwrightStdioEntry(null),
+    browserOn: () => wantsBrowserTools(projectRoot),
   };
   if (!isRemote()) return [local];
   const box: GlobalTarget = {
     kind: 'box',
     read: (agent) => backendInvoke<string>('box_global_agent_config_read', { agent }),
     write: (agent, content) => backendInvoke('box_global_agent_config_write', { agent, content }),
-    servers: () => projectServers(),
+    servers: () => projectServers(projectRoot),
     browser: () => botBrowserEntry(false),
+    browserOn: () => wantsBrowserTools(projectRoot),
   };
   return [local, box];
 }
@@ -1225,14 +1243,14 @@ export async function structuredAcpMcpServers(
       list.push({ type: 'sse', name: SPACRON_OWN_KEY, url: sseUrl, headers: [] });
     }
 
-    if (wantsBrowserTools()) {
+    if (wantsBrowserTools(projectRoot)) {
       const browser = await playwrightStdioEntry(projectRoot).catch(() => null);
       if (browser?.command) {
         list.push({ name: BROWSER_SERVER_KEY, command: browser.command, args: browser.args, env: [] });
       }
     }
 
-    for (const { key, server } of enabledServers(projectServers())) {
+    for (const { key, server } of enabledServers(projectServers(projectRoot))) {
       if (server.transport === 'stdio' && server.command?.trim()) {
         list.push({
           name: key,
@@ -1346,7 +1364,7 @@ export async function injectMcpConfigForAgent(
 
   switch (agentExecutable(preset)) {
     case 'codex':
-      await injectCodexConfig(httpUrl);
+      await injectCodexConfig(httpUrl, projectRoot);
       break;
     case 'gemini':
       await injectGeminiConfig(projectRoot, httpUrl);
@@ -1356,7 +1374,7 @@ export async function injectMcpConfigForAgent(
       await injectOpencodeConfig(projectRoot, httpUrl);
       break;
     case 'droid':
-      await injectDroidConfig(httpUrl);
+      await injectDroidConfig(httpUrl, projectRoot);
       break;
     case 'cursor':
     case 'cursor-agent':
@@ -1376,13 +1394,13 @@ export async function injectMcpConfigForAgent(
       await injectDevinConfig(projectRoot, httpUrl);
       break;
     case 'agy':
-      await injectAntigravityConfig(httpUrl);
+      await injectAntigravityConfig(httpUrl, projectRoot);
       break;
     case 'grok':
-      await injectGrokConfig(httpUrl);
+      await injectGrokConfig(httpUrl, projectRoot);
       break;
     case 'pi':
-      await injectPiConfig(httpUrl);
+      await injectPiConfig(httpUrl, projectRoot);
       break;
     case 'copilot':
     case 'qodercli':
@@ -1497,8 +1515,8 @@ export async function claudeMcpConfigPath(
     const servers: Record<string, unknown> = { 'spacron-mcp': { type: 'sse', url } };
     // This file is rewritten on every launch, so an omitted entry is already a
     // removed one — no delete branch needed here, unlike the merging writers.
-    if (wantsBrowserTools()) servers[BROWSER_SERVER_KEY] = await playwrightStdioEntry(projectRoot ?? null);
-    for (const { key, server } of enabledServers(projectServers())) {
+    if (wantsBrowserTools(projectRoot)) servers[BROWSER_SERVER_KEY] = await playwrightStdioEntry(projectRoot ?? null);
+    for (const { key, server } of enabledServers(projectServers(projectRoot))) {
       servers[key] = standardEntry(server);
     }
     const content = JSON.stringify({ mcpServers: servers }, null, 2);
@@ -1523,7 +1541,7 @@ export async function mcpLaunchFlags(
   if (agentExecutable(preset) === 'codex') {
     if (!isRemote()) return ''; // On this computer Codex reads ~/.codex/config.toml.
     try {
-      return codexServerFlags(enabledServers(projectServers()), await getMcpHttpUrl().catch(() => null));
+      return codexServerFlags(enabledServers(projectServers(projectRoot)), await getMcpHttpUrl().catch(() => null));
     } catch {
       return '';
     }
@@ -1563,11 +1581,11 @@ export async function ensureMcpConfigs(projectRoot: string): Promise<void> {
       injectKiroConfig(projectRoot, httpUrl),
       injectAmpConfig(projectRoot, httpUrl),
       injectDevinConfig(projectRoot, httpUrl),
-      injectCodexConfig(httpUrl),
-      injectDroidConfig(httpUrl),
-      injectAntigravityConfig(httpUrl),
-      injectGrokConfig(httpUrl),
-      injectPiConfig(httpUrl),
+      injectCodexConfig(httpUrl, projectRoot),
+      injectDroidConfig(httpUrl, projectRoot),
+      injectAntigravityConfig(httpUrl, projectRoot),
+      injectGrokConfig(httpUrl, projectRoot),
+      injectPiConfig(httpUrl, projectRoot),
       injectDeepSeekServers(),
       syncBoxAgentsConfig(sseUrl, httpUrl),
     ]);
@@ -1754,9 +1772,9 @@ async function injectProjectMcpJson(
 
     const servers = (config['mcpServers'] as Record<string, unknown>) ?? {};
     servers['spacron-mcp'] = { type: 'sse', url: mcpUrl };
-    if (wantsBrowserTools()) servers[BROWSER_SERVER_KEY] = await playwrightStdioEntry(projectRoot);
+    if (wantsBrowserTools(projectRoot)) servers[BROWSER_SERVER_KEY] = await playwrightStdioEntry(projectRoot);
     else delete servers[BROWSER_SERVER_KEY];
-    for (const [key, entry] of Object.entries(mergeMap(projectServers(), Object.keys(servers), standardEntry))) {
+    for (const [key, entry] of Object.entries(mergeMap(projectServers(projectRoot), Object.keys(servers), standardEntry))) {
       if (entry === null) delete servers[key];
       else servers[key] = entry;
     }
@@ -1831,14 +1849,14 @@ async function injectCursorConfig(
   httpUrl: string,
 ): Promise<void> {
   if (!projectRoot) return;
-  const browser = wantsBrowserTools() ? await playwrightStdioEntry(projectRoot) : null;
+  const browser = wantsBrowserTools(projectRoot) ? await playwrightStdioEntry(projectRoot) : null;
   await mergeJsonMcpConfig(
     `${projectRoot}/.cursor/mcp.json`,
     'mcpServers',
     (keys) => ({
       'spacron-mcp': { type: 'http', url: httpUrl },
       [BROWSER_SERVER_KEY]: browser,
-      ...mergeMap(projectServers(), keys, standardEntry),
+      ...mergeMap(projectServers(projectRoot), keys, standardEntry),
     }),
     'Cursor',
   );
@@ -1856,14 +1874,14 @@ async function injectGeminiConfig(
   httpUrl: string,
 ): Promise<void> {
   if (!projectRoot) return;
-  const browser = wantsBrowserTools() ? await playwrightStdioEntry(projectRoot) : null;
+  const browser = wantsBrowserTools(projectRoot) ? await playwrightStdioEntry(projectRoot) : null;
   await mergeJsonMcpConfig(
     `${projectRoot}/.gemini/settings.json`,
     'mcpServers',
     (keys) => ({
       'spacron-mcp': { type: 'http', url: httpUrl },
       [BROWSER_SERVER_KEY]: browser,
-      ...mergeMap(projectServers(), keys, standardEntry),
+      ...mergeMap(projectServers(projectRoot), keys, standardEntry),
     }),
     'Gemini CLI',
   );
@@ -1880,14 +1898,14 @@ async function injectOpencodeConfig(
   httpUrl: string,
 ): Promise<void> {
   if (!projectRoot) return;
-  const browser = wantsBrowserTools() ? await playwrightOpencodeEntry(projectRoot) : null;
+  const browser = wantsBrowserTools(projectRoot) ? await playwrightOpencodeEntry(projectRoot) : null;
   await mergeJsonMcpConfig(
     `${projectRoot}/opencode.json`,
     'mcp',
     (keys) => ({
       'spacron-mcp': { type: 'remote', url: httpUrl, enabled: true },
       [BROWSER_SERVER_KEY]: browser,
-      ...mergeMap(projectServers(), keys, opencodeEntry),
+      ...mergeMap(projectServers(projectRoot), keys, opencodeEntry),
     }),
     'opencode',
   );
@@ -1896,14 +1914,14 @@ async function injectOpencodeConfig(
 /** Qwen Code — project `.qwen/settings.json`. See `qwenEntry` for its keys. */
 async function injectQwenConfig(projectRoot: string | undefined, httpUrl: string): Promise<void> {
   if (!projectRoot) return;
-  const browser = wantsBrowserTools() ? await playwrightStdioEntry(projectRoot) : null;
+  const browser = wantsBrowserTools(projectRoot) ? await playwrightStdioEntry(projectRoot) : null;
   await mergeJsonMcpConfig(
     `${projectRoot}/.qwen/settings.json`,
     'mcpServers',
     (keys) => ({
       'spacron-mcp': { httpUrl },
       [BROWSER_SERVER_KEY]: browser,
-      ...mergeMap(projectServers(), keys, qwenEntry),
+      ...mergeMap(projectServers(projectRoot), keys, qwenEntry),
     }),
     'Qwen Code',
   );
@@ -1912,14 +1930,14 @@ async function injectQwenConfig(projectRoot: string | undefined, httpUrl: string
 /** Kiro CLI — project `.kiro/settings/mcp.json`, merged over the user file. */
 async function injectKiroConfig(projectRoot: string | undefined, httpUrl: string): Promise<void> {
   if (!projectRoot) return;
-  const browser = wantsBrowserTools() ? await playwrightStdioEntry(projectRoot) : null;
+  const browser = wantsBrowserTools(projectRoot) ? await playwrightStdioEntry(projectRoot) : null;
   await mergeJsonMcpConfig(
     `${projectRoot}/.kiro/settings/mcp.json`,
     'mcpServers',
     (keys) => ({
       'spacron-mcp': { url: httpUrl },
       [BROWSER_SERVER_KEY]: browser,
-      ...mergeMap(projectServers(), keys, untypedEntry),
+      ...mergeMap(projectServers(projectRoot), keys, untypedEntry),
     }),
     'Kiro CLI',
   );
@@ -1932,14 +1950,14 @@ async function injectKiroConfig(projectRoot: string | undefined, httpUrl: string
  */
 async function injectAmpConfig(projectRoot: string | undefined, httpUrl: string): Promise<void> {
   if (!projectRoot) return;
-  const browser = wantsBrowserTools() ? await playwrightStdioEntry(projectRoot) : null;
+  const browser = wantsBrowserTools(projectRoot) ? await playwrightStdioEntry(projectRoot) : null;
   await mergeJsonMcpConfig(
     `${projectRoot}/.amp/settings.json`,
     'amp.mcpServers',
     (keys) => ({
       'spacron-mcp': { url: httpUrl },
       [BROWSER_SERVER_KEY]: browser,
-      ...mergeMap(projectServers(), keys, untypedEntry),
+      ...mergeMap(projectServers(projectRoot), keys, untypedEntry),
     }),
     'Amp',
   );
@@ -1952,14 +1970,14 @@ async function injectAmpConfig(projectRoot: string | undefined, httpUrl: string)
  */
 async function injectDevinConfig(projectRoot: string | undefined, httpUrl: string): Promise<void> {
   if (!projectRoot) return;
-  const browser = wantsBrowserTools() ? await playwrightStdioEntry(projectRoot) : null;
+  const browser = wantsBrowserTools(projectRoot) ? await playwrightStdioEntry(projectRoot) : null;
   await mergeJsonMcpConfig(
     `${projectRoot}/.devin/config.local.json`,
     'mcpServers',
     (keys) => ({
       'spacron-mcp': { url: httpUrl, transport: 'http' },
       [BROWSER_SERVER_KEY]: browser ? { ...browser, transport: 'stdio' } : null,
-      ...mergeMap(projectServers(), keys, devinEntry),
+      ...mergeMap(projectServers(projectRoot), keys, devinEntry),
     }),
     'Devin CLI',
   );
@@ -1998,7 +2016,7 @@ async function injectAntigravityConfigInto(httpUrl: string, target: GlobalTarget
     }
     const servers = (config['mcpServers'] as Record<string, unknown>) ?? {};
     servers['spacron-mcp'] = { serverUrl: httpUrl, disabled: false };
-    if (wantsBrowserTools()) servers[BROWSER_SERVER_KEY] = await target.browser();
+    if (target.browserOn()) servers[BROWSER_SERVER_KEY] = await target.browser();
     else delete servers[BROWSER_SERVER_KEY];
     for (const [key, entry] of Object.entries(mergeMap(target.servers(), Object.keys(servers), antigravityEntry))) {
       if (entry === null) delete servers[key];
@@ -2012,8 +2030,8 @@ async function injectAntigravityConfigInto(httpUrl: string, target: GlobalTarget
 }
 
 /** Antigravity: this computer's global config, and the connected box's. */
-async function injectAntigravityConfig(httpUrl: string): Promise<void> {
-  for (const target of globalTargets()) await injectAntigravityConfigInto(httpUrl, target);
+async function injectAntigravityConfig(httpUrl: string, projectRoot?: string): Promise<void> {
+  for (const target of globalTargets(projectRoot)) await injectAntigravityConfigInto(httpUrl, target);
 }
 
 /**
@@ -2037,7 +2055,7 @@ async function injectDroidConfigInto(httpUrl: string, target: GlobalTarget): Pro
 
     const servers = (config['mcpServers'] as Record<string, unknown>) ?? {};
     servers['spacron-mcp'] = { type: 'http', url: httpUrl, disabled: false };
-    if (wantsBrowserTools()) servers[BROWSER_SERVER_KEY] = await target.browser();
+    if (target.browserOn()) servers[BROWSER_SERVER_KEY] = await target.browser();
     else delete servers[BROWSER_SERVER_KEY];
     for (const [key, entry] of Object.entries(mergeMap(target.servers(), Object.keys(servers), droidEntry))) {
       if (entry === null) delete servers[key];
@@ -2052,8 +2070,8 @@ async function injectDroidConfigInto(httpUrl: string, target: GlobalTarget): Pro
 }
 
 /** Droid: this computer's global config, and the connected box's. */
-async function injectDroidConfig(httpUrl: string): Promise<void> {
-  for (const target of globalTargets()) await injectDroidConfigInto(httpUrl, target);
+async function injectDroidConfig(httpUrl: string, projectRoot?: string): Promise<void> {
+  for (const target of globalTargets(projectRoot)) await injectDroidConfigInto(httpUrl, target);
 }
 
 /**
@@ -2176,7 +2194,7 @@ async function injectCodexConfigInto(httpUrl: string, target: GlobalTarget): Pro
       `${content.trimEnd()}\n\n[mcp_servers.spacron-mcp]\nurl = "${httpUrl}"\n` +
       `tool_timeout_sec = ${MEDIA_TOOL_TIMEOUT_SEC}\n`;
 
-    if (wantsBrowserTools()) {
+    if (target.browserOn()) {
       // TOML wants the argv split into `command` + `args`, unlike opencode's
       // single array. Codex's config is global, so no project sign-in. Paths
       // may hold backslashes: JSON string escaping is valid TOML escaping.
@@ -2205,8 +2223,8 @@ async function injectCodexConfigInto(httpUrl: string, target: GlobalTarget): Pro
 }
 
 /** Codex: this computer's global config, and the connected box's. */
-async function injectCodexConfig(httpUrl: string): Promise<void> {
-  for (const target of globalTargets()) await injectCodexConfigInto(httpUrl, target);
+async function injectCodexConfig(httpUrl: string, projectRoot?: string): Promise<void> {
+  for (const target of globalTargets(projectRoot)) await injectCodexConfigInto(httpUrl, target);
 }
 
 /**
@@ -2228,7 +2246,7 @@ async function injectGrokConfigInto(httpUrl: string, target: GlobalTarget): Prom
     content =
       `${content.trimEnd()}\n\n[mcp_servers.spacron-mcp]\nurl = ${JSON.stringify(httpUrl)}\nenabled = true\n`;
 
-    if (wantsBrowserTools()) {
+    if (target.browserOn()) {
       const argv = await target.browser();
       const args = argv.args.map((a) => JSON.stringify(a)).join(', ');
       content +=
@@ -2246,8 +2264,8 @@ async function injectGrokConfigInto(httpUrl: string, target: GlobalTarget): Prom
 }
 
 /** Grok: this computer's global config, and the connected box's. */
-async function injectGrokConfig(httpUrl: string): Promise<void> {
-  for (const target of globalTargets()) await injectGrokConfigInto(httpUrl, target);
+async function injectGrokConfig(httpUrl: string, projectRoot?: string): Promise<void> {
+  for (const target of globalTargets(projectRoot)) await injectGrokConfigInto(httpUrl, target);
 }
 
 /**
@@ -2269,7 +2287,7 @@ async function injectPiConfigInto(httpUrl: string, target: GlobalTarget): Promis
 
     const servers = (config['mcpServers'] as Record<string, unknown>) ?? {};
     servers['spacron-mcp'] = { url: httpUrl };
-    if (wantsBrowserTools()) servers[BROWSER_SERVER_KEY] = await target.browser();
+    if (target.browserOn()) servers[BROWSER_SERVER_KEY] = await target.browser();
     else delete servers[BROWSER_SERVER_KEY];
     for (const [key, entry] of Object.entries(mergeMap(target.servers(), Object.keys(servers), untypedEntry))) {
       if (entry === null) delete servers[key];
@@ -2284,6 +2302,6 @@ async function injectPiConfigInto(httpUrl: string, target: GlobalTarget): Promis
 }
 
 /** Pi: this computer's global config, and the connected box's. */
-async function injectPiConfig(httpUrl: string): Promise<void> {
-  for (const target of globalTargets()) await injectPiConfigInto(httpUrl, target);
+async function injectPiConfig(httpUrl: string, projectRoot?: string): Promise<void> {
+  for (const target of globalTargets(projectRoot)) await injectPiConfigInto(httpUrl, target);
 }
