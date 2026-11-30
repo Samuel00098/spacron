@@ -251,6 +251,7 @@ async function setRemoteControl(sessionId: number, enabled: boolean): Promise<vo
   const name = runtime.cwd.replace(/[\\/]+$/, '').split(/[\\/]/).pop();
   try {
     await control(sessionId, 'remote_control', enabled ? { enabled, name: `Spacron · ${name || 'chat'}` } : { enabled });
+    if (sessions.get(sessionId) === runtime) stores.update(sessionId, { remoteControl: enabled });
   } catch (error) {
     runtime.remote = !enabled;
     if (sessions.get(sessionId) !== runtime || runtime.exited) return;

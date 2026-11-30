@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import './McpControls.css';
 import { invoke } from '@tauri-apps/api/core';
 import { useStore } from '$lib/react/useStore';
 import { get } from '$lib/stores/storeCompat';
@@ -33,7 +34,7 @@ const GLOBAL_SOURCES: Source[] = [
   { label: 'Claude Code', agent: 'claude', format: 'mcpServers' },
   { label: 'Codex', agent: 'codex', format: 'toml' },
   { label: 'Gemini CLI', agent: 'gemini', format: 'mcpServers' },
-  { label: 'Antigravity CLI', agent: 'agy', format: 'mcpServers' },
+  { label: 'Antigravity', agent: 'agy', format: 'mcpServers' },
   { label: 'Antigravity IDE', agent: 'antigravity-ide', format: 'mcpServers' },
   { label: 'Cursor', agent: 'cursor', format: 'mcpServers' },
   { label: 'Copilot', agent: 'copilot', format: 'mcpServers' },
@@ -90,8 +91,6 @@ function ClaudeServers({ root, roots, everywhere }: { root: string; roots: strin
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
 
-  useEffect(() => { setList(null); setError(''); }, [root]);
-
   async function run(label: string, work: () => Promise<void>) {
     setBusy(label);
     setError('');
@@ -104,6 +103,7 @@ function ClaudeServers({ root, roots, everywhere }: { root: string; roots: strin
     }
   }
   const load = () => run('list', async () => setList(await listClaudeMcpServers(root)));
+  useEffect(() => { void load(); }, []);
   const toggle = (name: string, on: boolean) => run(name, async () => {
     if (everywhere) {
       const content = await invoke<string>('mcp_read_global_agent_config', { agent: 'claude' });
@@ -119,56 +119,78 @@ function ClaudeServers({ root, roots, everywhere }: { root: string; roots: strin
     setList((all) => all?.map((server) => (server.name === name ? { ...server, status: on ? 'on' : 'disabled' } : server)) ?? null);
   });
 
+  const row = (server: ClaudeMcpServer) => {
+    const on = everywhere ? !offEverywhere.includes(server.name) : server.status !== 'disabled';
+    return (
+      <div className="agent-row" key={server.name}>
+        <div className="agent-meta">
+          <div className="agent-name-row"><span className="agent-name">{server.name.replace(/^(plugin:|claude\.ai )/, '')}</span></div>
+          <small className="shell-hint">
+            {busy === server.name ? 'Saving…' : everywhere ? (on ? 'Each project decides' : 'Off in all projects') : on ? server.status.replace('-', ' ') : 'Off'}
+          </small>
+        </div>
+        <SwitchButton label={`${server.name} in Claude Code`} checked={on} disabled={busy !== ''} onChange={(next) => void toggle(server.name, next)} />
+      </div>
+    );
+  };
+  const kinds: [string, ClaudeMcpServer[]][] = [
+    ['Plugin servers', (list ?? []).filter((s) => s.name.startsWith('plugin:'))],
+    ['Online connectors', (list ?? []).filter((s) => s.name.startsWith('claude.ai '))],
+    ['Other servers', (list ?? []).filter((s) => !/^(plugin:|claude\.ai |spacron-)/.test(s.name))],
+  ];
+
   return (
     <>
-      <p className="shell-hint" style={{ margin: '18px 0 14px' }}>
+      <p className="shell-hint">
         {everywhere
-          ? 'Plugin servers and online connectors inside Claude Code. A switch here applies to every project.'
-          : `Everything Claude Code loads in ${folderName(root)}. A switch here applies to that project only.`}
+          ? 'A switch here applies to every project.'
+          : `A switch here applies to ${folderName(root)} only.`}
       </p>
       <button type="button" className="settings-secondary" disabled={busy !== ''} onClick={() => void load()}>
-        {busy === 'list' ? 'Asking Claude…' : list ? 'Refresh' : 'Show Claude Code servers'}
+        {busy === 'list' ? 'Asking Claude…' : 'Refresh'}
       </button>
       {error && <p className="shell-hint" role="alert">{error}</p>}
-      {list && (
-        <div className="agent-list">
-          {list.length === 0 && <small className="shell-hint">None found.</small>}
-          {list.map((server) => {
-            const on = everywhere ? !offEverywhere.includes(server.name) : server.status !== 'disabled';
-            return (
-            <div className="agent-row" key={server.name}>
-              <div className="agent-meta">
-                <div className="agent-name-row"><span className="agent-name">{server.name}</span></div>
-                <small className="shell-hint">
-                  {busy === server.name ? 'Saving…' : everywhere ? (on ? 'Each project decides' : 'Off in all projects') : on ? server.status.replace('-', ' ') : 'Off'}
-                </small>
-              </div>
-              <SwitchButton label={`${server.name} in Claude Code`} checked={on} disabled={busy !== ''} onChange={(next) => void toggle(server.name, next)} />
-            </div>
-            );
-          })}
-        </div>
-      )}
+      {kinds.filter(([, servers]) => servers.length > 0).map(([title, servers]) => (
+        <Group key={title} title={title} summary={`${servers.length}`}>
+          {servers.map(row)}
+        </Group>
+      ))}
     </>
+  );
+}
+
+/** A drop-down section. Its content is built on first opening, then kept. */
+function Group({ title, summary, startOpen = false, children }: { title: string; summary: string; startOpen?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(startOpen);
+  const [opened, setOpened] = useState(startOpen);
+  return (
+    <div className="mcp-group">
+      <button type="button" className="mcp-group-head" aria-expanded={open} onClick={() => { setOpen(!open); setOpened(true); }}>
+        <span className="mcp-group-chevron" aria-hidden="true">›</span>
+        <span className="mcp-group-title">{title}</span>
+        <small className="shell-hint">{summary}</small>
+        <small className="mcp-group-action">{open ? 'Hide' : 'Show details'}</small>
+      </button>
+      {opened && <div className="mcp-group-body agent-list" hidden={!open}>{children}</div>}
+    </div>
   );
 }
 
 type CliLists = Partial<Record<CliMcpAgent, CliMcpServer[]>>;
 
 /** Servers an agent manages itself, switched with that agent's own command. */
-function CliServers({ root, onLoaded }: { root: string; onLoaded: (agents: CliMcpAgent[]) => void }) {
+function useCliServers(root: string) {
   const [lists, setLists] = useState<CliLists>({});
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
 
-  // Cursor saves its switch per folder, so it is only offered for one project.
-  const agents = CLI_MCP_AGENTS.filter((entry) => !entry.perProject || root);
-
   useEffect(() => {
     let live = true;
     setLists({});
     setLoading(true);
+    // Cursor saves its switch per folder, so it is only asked about one project.
+    const agents = CLI_MCP_AGENTS.filter((entry) => !entry.perProject || root);
     void Promise.all(agents.map(async ({ agent, perProject }) => {
       // A rejected call means the agent is not installed: leave it out.
       const list = await listCliMcpServers(agent, perProject ? root : null).catch(() => null);
@@ -176,8 +198,6 @@ function CliServers({ root, onLoaded }: { root: string; onLoaded: (agents: CliMc
     })).finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
   }, [root]);
-
-  useEffect(() => { onLoaded(Object.keys(lists) as CliMcpAgent[]); }, [lists, onLoaded]);
 
   async function toggle(agent: CliMcpAgent, name: string, on: boolean, cwd: string | null) {
     setBusy(`${agent}:${name}`);
@@ -193,39 +213,7 @@ function CliServers({ root, onLoaded }: { root: string; onLoaded: (agents: CliMc
     }
   }
 
-  const rows = agents.flatMap((entry) => (lists[entry.agent] ?? []).map((server) => ({ ...entry, ...server })));
-
-  return (
-    <>
-      <p className="shell-hint" style={{ margin: '18px 0 14px' }}>
-        Inside Antigravity, Copilot and Grok, using their own switch, which applies to every project.
-        {root ? ` Cursor's switch applies to ${folderName(root)} only.` : ' Pick a project to switch Cursor\'s.'}
-      </p>
-      {error && <p className="shell-hint" role="alert">{error}</p>}
-      <div className="agent-list">
-        {rows.length === 0 && <small className="shell-hint">{loading ? 'Asking the agents…' : 'None found.'}</small>}
-        {rows.map((row) => (
-          <div className="agent-row" key={`${row.agent}:${row.name}`}>
-            <div className="agent-meta">
-              <div className="agent-name-row">
-                <span className="agent-name">{row.name}</span>
-                <span className="mcp-catalog-badge">{row.label}</span>
-              </div>
-              <small className="shell-hint">
-                {busy === `${row.agent}:${row.name}` ? 'Saving…' : `${row.on ? 'On' : 'Off'} ${row.perProject ? 'in this project' : 'in all projects'}`}
-              </small>
-            </div>
-            <SwitchButton
-              label={`${row.name} in ${row.label}`}
-              checked={row.on}
-              disabled={busy !== ''}
-              onChange={(on) => void toggle(row.agent, row.name, on, row.perProject ? root : null)}
-            />
-          </div>
-        ))}
-      </div>
-    </>
-  );
+  return { lists, loading, busy, error, toggle };
 }
 
 /** Every MCP server agents can see, with a switch for each. */
@@ -241,10 +229,9 @@ export function McpControls() {
   const [rows, setRows] = useState<Row[]>([]);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const cli = useCliServers(root);
   // Agents that answered for themselves, so their files are not listed twice.
-  const [native, setNative] = useState<string>('');
-  const onNative = useCallback((agents: CliMcpAgent[]) => setNative([...agents].sort().join(',')), []);
-  const covered = new Set<string>(CLI_MCP_AGENTS.filter((entry) => native.split(',').includes(entry.agent)).flatMap((entry) => entry.sources));
+  const covered = new Set<string>(CLI_MCP_AGENTS.filter((entry) => cli.lists[entry.agent]).flatMap((entry) => entry.sources));
   // Entries already switched off from here stay listed so they can be restored.
   const fileRows = rows.filter((row) => !row.on || !covered.has(row.source.agent ?? row.source.file ?? ''));
 
@@ -307,6 +294,13 @@ export function McpControls() {
     })),
   ];
 
+  const claudeRoot = root || open || roots[0];
+  const labels = [...new Set([
+    ...(claudeRoot ? ['Claude Code'] : []),
+    ...CLI_MCP_AGENTS.filter((entry) => cli.lists[entry.agent]?.length).map((entry) => entry.label),
+    ...fileRows.map((row) => row.source.label),
+  ])];
+
   return (
     <>
       <p className="shell-hint" style={{ marginTop: 0, marginBottom: '14px' }}>
@@ -329,17 +323,15 @@ export function McpControls() {
           onChange={setPicked}
         />
       </div>
-      <div className="agent-list">
+
+      <Group title="Spacron servers" summary={`${managed.filter((row) => projectOverrides[row.key] ?? row.enabled).length} of ${managed.length} on`}>
         {managed.map((row) => {
           const override = projectOverrides[row.key];
           const differing = Object.keys(overrides ?? {}).filter((key) => overrides[key][row.key] !== undefined);
           return (
             <div className="agent-row" key={row.key}>
               <div className="agent-meta">
-                <div className="agent-name-row">
-                  <span className="agent-name">{row.name}</span>
-                  <span className="mcp-catalog-badge">Spacron</span>
-                </div>
+                <div className="agent-name-row"><span className="agent-name">{row.name}</span></div>
                 <small className="shell-hint">
                   {(override ?? row.enabled) ? 'On' : 'Off'}{root ? ` in ${folderName(root)}` : ''}
                   {!root && differing.length > 0 && ` · ${differing.length} project${differing.length === 1 ? ' has its' : 's have their'} own choice`}
@@ -373,31 +365,57 @@ export function McpControls() {
             </div>
           );
         })}
-      </div>
+      </Group>
 
-      <p className="shell-hint" style={{ margin: '18px 0 14px' }}>
-        Added outside Spacron. Switching one off takes it out of that agent's config and keeps a copy to put back.
+      <p className="shell-hint" style={{ margin: '18px 0 8px' }}>
+        Each agent's own servers and plugins. {cli.loading ? 'Still asking some agents…' : ''}
       </p>
-      {error && <p className="shell-hint" role="alert">{error}</p>}
-      <div className="agent-list">
-        {fileRows.length === 0 && <small className="shell-hint">None found.</small>}
-        {fileRows.map((row) => (
-          <div className="agent-row" key={row.id}>
-            <div className="agent-meta">
-              <div className="agent-name-row">
-                <span className="agent-name">{row.name}</span>
-                <span className="mcp-catalog-badge">{row.source.label}</span>
+      {(error || cli.error) && <p className="shell-hint" role="alert">{error || cli.error}</p>}
+      {labels.map((label) => {
+        const files = fileRows.filter((row) => row.source.label === label);
+        const entry = CLI_MCP_AGENTS.find((candidate) => candidate.label === label);
+        const own = (entry && cli.lists[entry.agent]) || [];
+        const total = files.length + own.length;
+        const on = files.filter((row) => row.on).length + own.filter((server) => server.on).length;
+        const claude = label === 'Claude Code';
+        return (
+          <Group
+            key={`${scope}:${label}`}
+            title={label}
+            summary={claude ? 'plugins, connectors and servers' : `${on} of ${total} on`}
+          >
+            {entry && own.map((server) => {
+              const id = `${entry.agent}:${server.name}`;
+              return (
+                <div className="agent-row" key={id}>
+                  <div className="agent-meta">
+                    <div className="agent-name-row"><span className="agent-name">{server.name}</span></div>
+                    <small className="shell-hint">
+                      {cli.busy === id ? 'Saving…' : `${server.on ? 'On' : 'Off'} ${entry.perProject ? 'in this project' : 'in all projects'}`}
+                    </small>
+                  </div>
+                  <SwitchButton
+                    label={`${server.name} in ${label}`}
+                    checked={server.on}
+                    disabled={cli.busy !== ''}
+                    onChange={(next) => void cli.toggle(entry.agent, server.name, next, entry.perProject ? root : null)}
+                  />
+                </div>
+              );
+            })}
+            {files.map((row) => (
+              <div className="agent-row" key={row.id}>
+                <div className="agent-meta">
+                  <div className="agent-name-row"><span className="agent-name">{row.name}</span></div>
+                  <small className="shell-hint">{row.summary}</small>
+                </div>
+                <SwitchButton label={`${row.name} in ${label}`} checked={row.on} disabled={busy !== ''} onChange={(next) => void toggle(row, next)} />
               </div>
-              <small className="shell-hint">{row.summary}</small>
-            </div>
-            <SwitchButton label={`${row.name} in ${row.source.label}`} checked={row.on} disabled={busy !== ''} onChange={(on) => void toggle(row, on)} />
-          </div>
-        ))}
-      </div>
-      <CliServers root={root} onLoaded={onNative} />
-      {(root || open || roots[0]) && (
-        <ClaudeServers key={scope} root={root || open || roots[0]} roots={roots} everywhere={!root} />
-      )}
+            ))}
+            {claude && claudeRoot && <ClaudeServers root={claudeRoot} roots={roots} everywhere={!root} />}
+          </Group>
+        );
+      })}
     </>
   );
 }

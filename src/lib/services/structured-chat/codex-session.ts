@@ -1,3 +1,5 @@
+import { agentRemoteControl } from '$lib/stores/settings';
+import { get as readStoreValue } from '$lib/stores/storeCompat';
 /**
  * Structured Codex chat: the user's Codex driven over its app-server protocol
  * (JSON-RPC on stdio), with no terminal. Orca's "Codex Chat" tabs work this
@@ -97,6 +99,8 @@ export interface StructuredChatState {
   contextWindow: number | null;
   /** Per-category tokens, only where the agent reports them (Claude's `get_context_usage`). */
   contextBreakdown?: { name: string; tokens: number }[] | null;
+  /** This chat can be driven from the agent's phone app right now. */
+  remoteControl?: boolean;
 }
 
 interface Runtime {
@@ -339,7 +343,8 @@ export async function startCodexChat(sessionId: number, cwd: string, opts: { acc
       }),
     );
     void tail.dispose.then((off) => runtime.unlisten.push(off));
-    await session.request('initialize', { clientInfo: { name: 'spacron', title: 'Spacron', version: '5.1.4' } });
+    // `experimentalApi` is what makes the `remoteControl/*` methods available.
+    await session.request('initialize', { clientInfo: { name: 'spacron', title: 'Spacron', version: '5.1.4' }, capabilities: { experimentalApi: true } });
     await session.notify('initialized', {});
     const listed = await session.request<{ data?: Json[] }>('model/list', { limit: 100, includeHidden: false });
     const models = (listed.data ?? []).map(toModel).filter((m): m is StructuredModel => m != null);
@@ -367,9 +372,57 @@ export async function startCodexChat(sessionId: number, cwd: string, opts: { acc
     // A pick made here wins; otherwise show the tier Codex started on.
     const fast = states.get(sessionId)?.fast ?? (started.serviceTier === 'priority' || started.serviceTier === 'fast' ? true : undefined);
     update(sessionId, { status: 'ready', models, model, effort, fast, threadId });
+    watchCodexRemoteSetting();
+    void setCodexRemoteControl(sessionId, codexRemoteSetting());
   } catch (error) {
     update(sessionId, { status: 'failed', error: error instanceof Error ? error.message : String(error) });
   }
+}
+
+/** `undefined` when the setting cannot be read: then Codex is left as it is. */
+function codexRemoteSetting(settings?: Record<string, boolean> | null): boolean | undefined {
+  try {
+    return (settings ?? readStoreValue(agentRemoteControl))?.codex !== false;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Best effort. Codex saves this for the whole computer and lets only one of its
+ * processes hold the connection, so a second chat reports `errored` and simply
+ * shows no indicator.
+ */
+async function setCodexRemoteControl(sessionId: number, enabled: boolean | undefined): Promise<void> {
+  const session = runtimes.get(sessionId)?.session;
+  if (!session || enabled === undefined) return;
+  try {
+    const result = await session.request<Json>(enabled ? 'remoteControl/enable' : 'remoteControl/disable', {});
+    update(sessionId, { remoteControl: str(result?.status) === 'connected' });
+  } catch (error) {
+    console.warn('[codex] Remote control:', error);
+  }
+}
+
+let watchingCodexRemote = false;
+function watchCodexRemoteSetting(): void {
+  if (watchingCodexRemote) return;
+  watchingCodexRemote = true;
+  try {
+    agentRemoteControl.subscribe((settings) => {
+      for (const id of runtimes.keys()) void setCodexRemoteControl(id, codexRemoteSetting(settings));
+    });
+  } catch { /* settings are not available outside the app */ }
+}
+
+/** A code to enter on the phone, from the chat that holds the connection. */
+export async function codexPairingCode(sessionId: number): Promise<string> {
+  const session = runtimes.get(sessionId)?.session;
+  if (!session) throw new Error('Codex is not running in this chat.');
+  const result = await session.request<Json>('remoteControl/pairing/start', { manualCode: true });
+  const code = str(result?.manualPairingCode) ?? str(result?.pairingCode);
+  if (!code) throw new Error('Codex did not return a pairing code.');
+  return code;
 }
 
 function toModel(raw: Json): StructuredModel | null {
@@ -670,6 +723,9 @@ function onNotification(sessionId: number, n: AcpNotification) {
       });
       break;
     }
+    case 'remoteControl/status/changed':
+      update(sessionId, { remoteControl: str(p.status) === 'connected' });
+      break;
     case 'turn/started':
       runtimes.get(sessionId)!.turnId = str(rec(p.turn)?.id);
       update(sessionId, { status: 'working' });

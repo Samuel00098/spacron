@@ -1,3 +1,5 @@
+import { codexPairingCode } from '$lib/services/structured-chat/codex-session';
+import { showToast } from '$lib/stores/notification';
 import { chatFollowUpSuggestions } from '$lib/stores/settings';
 import { turnFollowUp, stripFollowUp } from '$lib/services/follow-up-suggestions';
 /**
@@ -1618,6 +1620,25 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
                 <span className="terminal-chat-pill-label">Sub-agents{displaySubagents.length > 0 ? ` (${displaySubagents.length})` : ''}</span>
               </button>
               <span className="terminal-chat-bar-spacer" />
+              {state?.remoteControl && state.status !== 'failed' && state.status !== 'closed' && (
+                <button
+                  type="button"
+                  className="terminal-chat-pill"
+                  style={{ fontSize: '11px', color: 'var(--accent, #3b82f6)' }}
+                  title={agent === 'codex' ? 'Remote control is on. Click for a code to pair your phone.' : 'Remote control is on: this chat is in your Claude app.'}
+                  onClick={() => {
+                    if (agent !== 'codex') {
+                      showToast('Remote control is on. Open the Claude app on your phone to find this chat.', 'info', 6000);
+                      return;
+                    }
+                    void codexPairingCode(sessionId)
+                      .then((code) => showToast(`Codex pairing code: ${code}`, 'info', 60000))
+                      .catch((error) => showToast(error instanceof Error ? error.message : String(error), 'warning', 8000));
+                  }}
+                >
+                  ● RC on
+                </button>
+              )}
               {state?.restoredMode && (
                 <span
                   className="terminal-chat-pill"

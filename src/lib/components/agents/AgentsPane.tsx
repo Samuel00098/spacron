@@ -276,7 +276,7 @@ function AgentRowView({
   // Claude's chat takes it over its own protocol; any other CLI qualifies when
   // its --help offers the option, and then it applies to terminal launches.
   const command = row.command.trim().toLowerCase();
-  const phoneOn = command === 'claude' || detectedModes?.remoteFlag ? remoteControl?.[command] !== false : null;
+  const phoneOn = command === 'claude' || command === 'codex' || detectedModes?.remoteFlag ? remoteControl?.[command] !== false : null;
   const inheritsGlobalMode = isYoloCapable(row.command);
   const yoloCapable = inheritsGlobalMode || Boolean(detectedAgentFullAccessFlag(row.command));
   const effectiveArgs = resolveAgentLaunchArgs(row.command, mode, overrides);
@@ -493,7 +493,11 @@ function AgentRowView({
                 className={`agents-row-mode-segment${phoneOn ? ' active' : ''}`}
                 aria-pressed={phoneOn}
                 onClick={() => agentRemoteControl.set({ ...remoteControl, [command]: !phoneOn })}
-                title={command === 'claude' ? 'Control Claude chats and terminals from the Claude app on your phone' : `Start ${row.name} in a terminal with its remote control on`}
+                title={command === 'claude'
+                  ? 'Control Claude chats and terminals from the Claude app on your phone'
+                  : command === 'codex'
+                    ? 'Codex remote control for this computer. One chat at a time holds the connection.'
+                    : `Start ${row.name} in a terminal with its remote control on`}
               >
                 {phoneOn ? 'Remote control on' : 'Remote control off'}
               </button>
