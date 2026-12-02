@@ -2073,6 +2073,36 @@ input[type='range']::-webkit-slider-thumb:active {
 :root.has-bg-media.wallpaper-panels-clear {
   --wallpaper-glass-surface: transparent;
   --wallpaper-glass-filter: none;
+  --clear-panel-ink-edge: #080b12;
+  --clear-panel-muted: #e2e8f0;
+  --clear-panel-muted-rgb: 226, 232, 240;
+}
+
+:root.has-bg-media.wallpaper-panels-clear.light-theme {
+  --clear-panel-ink-edge: #fff;
+  --clear-panel-muted: #1e293b;
+  --clear-panel-muted-rgb: 30, 41, 59;
+}
+
+/* Outline the glyphs when the glass no longer provides a contrast surface. */
+html:root.has-bg-media.wallpaper-panels-clear :is(
+  .room-panel, .left-utility-panel, .right-utility-panel, .room-dock,
+  .chat-mode-panel, .bots-layer, .standalone-chat-layer, .inbox-panel, .project-hud,
+  .floating-prompt-bar, .titlebar, .settings-page :is(.settings-sidebar, .settings-panel)
+) {
+  --text-muted: var(--clear-panel-muted) !important;
+  --text-muted-rgb: var(--clear-panel-muted-rgb) !important;
+  text-shadow:
+    -1px 0 0 var(--clear-panel-ink-edge),
+     1px 0 0 var(--clear-panel-ink-edge),
+     0 -1px 0 var(--clear-panel-ink-edge),
+     0 1px 0 var(--clear-panel-ink-edge);
+}
+
+/* xterm's canvas glyphs do not inherit text-shadow. */
+html:root.has-bg-media.wallpaper-panels-clear .room-panel .terminal-pane .xterm-screen canvas {
+  filter: drop-shadow(0 1px 0 var(--clear-panel-ink-edge))
+          drop-shadow(0 -1px 0 var(--clear-panel-ink-edge));
 }
 
 html:root.has-bg-media .app-shell .room-panel,
