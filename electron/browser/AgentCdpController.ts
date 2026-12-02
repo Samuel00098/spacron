@@ -181,12 +181,15 @@ export class AgentCdpController {
 
     if (ctx.forceNewTab) {
       const existingIds = new Set(this.browser.listTabs({ includeBot: true }).map((t) => t.id));
-      this.browser.requestOpenPreview(initialUrl || 'about:blank', {
+      // Mount the `<webview>` on `about:blank` first so `dom-ready` fires locally in ~30ms
+      // (avoiding a network timeout race on `waitForGuestTab` and preventing double-navigation
+      // when `toolNavigate` immediately drives the attached tab to `initialUrl`).
+      this.browser.requestOpenPreview('about:blank', {
         partition: ctx.partition,
         newTab: true,
         agentName,
       });
-      const attachedId = await this.browser.waitForGuestTab(2500, {
+      const attachedId = await this.browser.waitForGuestTab(5000, {
         excludeIds: existingIds,
         partition: ctx.partition,
       });
@@ -528,20 +531,21 @@ export class AgentCdpController {
     }
     if (action === 'new') {
       const url = typeof args.url === 'string' ? args.url : 'about:blank';
+      const initialMountUrl = isolated ? 'about:blank' : url;
       const existingIds = new Set(allTabs.map((t) => t.id));
       if (isolated ? tabs.length === 0 : existingIds.size === 0) {
-        this.browser.requestOpenPreview(url, {
+        this.browser.requestOpenPreview(initialMountUrl, {
           partition: ctx.partition,
           newTab: Boolean(ctx.partition),
           ...(isolated ? { agentName } : {}),
         });
       } else {
-        this.browser.requestNewTab(url, {
+        this.browser.requestNewTab(initialMountUrl, {
           partition: ctx.partition,
           ...(isolated ? { agentName } : {}),
         });
       }
-      const attachedId = await this.browser.waitForGuestTab(2000, {
+      const attachedId = await this.browser.waitForGuestTab(isolated ? 5000 : 2000, {
         excludeIds: existingIds,
         partition: ctx.partition,
       });

@@ -259,13 +259,25 @@ so put the full result in your final answer.",
         "You are \"{name}\", a Spacron bot running unattended. \
 Your current folder is your own home folder and it persists between runs: anything kept there (for example a \
 NOTES.md file) is still there next time. {access} Nobody is watching this run, so do not wait for input or ask \
-questions; do the work and finish with a short summary of what you did.{writing}{files}{visuals}\n\nYour job:\n{instructions}",
+questions; do the work and finish with a short summary of what you did.{writing}{files}{browser}{visuals}\n\nYour job:\n{instructions}",
         name = bot.name.trim(),
         instructions = bot.instructions.trim(),
         writing = WRITING_PROMPT,
         files = if bot.access != Access::Research { FILES_PROMPT } else { "" },
+        browser = browser_prompt(bot),
         visuals = if wants_visuals(bot) { VISUALS_PROMPT } else { "" },
     ) + &project_prompt(bot)
+}
+
+fn browser_prompt(bot: &BoxBot) -> &'static str {
+    if !bot.browser {
+        return "";
+    }
+    if bot.browser_visible {
+        "\n\nYou have a live web browser through the browser_* tools (browser_navigate, browser_snapshot, browser_click, browser_type, browser_take_screenshot, browser_tabs). The user turned on \"Show the browser while it works\" so they can watch you browse in Spacron's side browser. Whenever the user or your job asks you to use the browser, open a website, or search in the browser, use browser_navigate and the other browser_* tools instead of a text-only web search tool."
+    } else {
+        "\n\nYou have a web browser through the browser_* tools (browser_navigate, browser_snapshot, browser_click, browser_type, browser_take_screenshot, browser_tabs). Whenever the user or your job asks you to use the browser, open a website, or interact with web pages, use browser_navigate and the other browser_* tools."
+    }
 }
 
 const FILES_PROMPT: &str = "\n\nWhenever you create or update a file for the user, always list the file(s) in your final answer as clickable Markdown links using the full path (for example [report.md](full/path/to/report.md)), so the user can click to open them directly in Spacron's editor.";
@@ -524,7 +536,14 @@ fn bot_agent_command(agent: &str, prompt: &str, model: Option<&str>) -> Result<V
 /// for its `/mcp` twin (same port and token), and a server that needs custom
 /// headers is skipped: Codex cannot carry them (the desktop's agent launcher
 /// skips the same ones).
-fn codex_mcp_flags(path: &Path) -> Vec<String> {
+///
+/// Headless `codex exec` runs with approval policy `never` unless it has full
+/// access, which would reject every MCP call with "MCP tool call requires
+/// approval, but approval policy is never". Each server this bot was explicitly
+/// given therefore gets `default_tools_approval_mode = "approve"`, while any
+/// tools disabled by the bot's switches (`desktop_*`, `browser_*`, box launch
+/// tools) are listed in `disabled_tools`.
+fn codex_mcp_flags(bot: &BoxBot, path: &Path) -> Vec<String> {
     let Some(servers) = std::fs::read_to_string(path).ok()
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
         .and_then(|v| v.get("mcpServers").and_then(|s| s.as_object()).cloned()) else { return Vec::new() };
@@ -538,7 +557,7 @@ fn codex_mcp_flags(path: &Path) -> Vec<String> {
         if key.is_empty() || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
             continue;
         }
-        if let Some(command) = server.get("command").and_then(Value::as_str).filter(|c| !c.trim().is_empty()) {
+        let configured = if let Some(command) = server.get("command").and_then(Value::as_str).filter(|c| !c.trim().is_empty()) {
             add(key, "command", toml(command.trim()));
             let args: Vec<String> = server.get("args").and_then(Value::as_array).into_iter().flatten()
                 .filter_map(Value::as_str).map(toml).collect();
@@ -550,12 +569,44 @@ fn codex_mcp_flags(path: &Path) -> Vec<String> {
             if !env.is_empty() {
                 add(key, "env", format!("{{ {} }}", env.join(", ")));
             }
+            true
         } else if let Some(url) = server.get("url").and_then(Value::as_str).filter(|u| !u.trim().is_empty()) {
             if server.get("headers").and_then(Value::as_object).is_some_and(|h| !h.is_empty()) {
                 continue;
             }
             let url = if key == SPACRON_TOOLS_KEY { url.replacen("/sse?", "/mcp?", 1) } else { url.to_string() };
             add(key, "url", toml(url.trim()));
+            true
+        } else {
+            false
+        };
+        if !configured {
+            continue;
+        }
+        add(key, "default_tools_approval_mode", toml("approve"));
+        let mut denied: Vec<&'static str> = Vec::new();
+        if key == SPACRON_TOOLS_KEY {
+            if !bot.computer_use {
+                denied.extend(PC_DESKTOP_TOOLS);
+            }
+            if !bot.browser {
+                denied.extend(crate::mcp::browser_cdp::CDP_BROWSER_TOOLS);
+            }
+        } else if key == BOX_TOOLS_KEY {
+            if !bot.computer_use {
+                denied.extend(BOX_DESKTOP_TOOLS);
+            }
+            if bot.access != Access::Full {
+                for &tool in FULL_ONLY_TOOLS {
+                    if !denied.contains(&tool) {
+                        denied.push(tool);
+                    }
+                }
+            }
+        }
+        if key == SPACRON_TOOLS_KEY || key == BOX_TOOLS_KEY {
+            let list = denied.iter().map(|t| toml(t)).collect::<Vec<_>>().join(", ");
+            add(key, "disabled_tools", format!("[{list}]"));
         }
     }
     flags
@@ -810,7 +861,7 @@ pub(crate) fn bot_command(bot: &BoxBot, prompt: &str, mcp: Option<(&Path, &[Stri
             // Events on stdout, so the chat shows the answer (see `codex_events`).
             flags.push("--json".into());
             if let Some((path, _)) = mcp {
-                flags.extend(codex_mcp_flags(path));
+                flags.extend(codex_mcp_flags(bot, path));
             }
         }
         "gemini" => {
@@ -1727,14 +1778,24 @@ mod tests {
             "keyed": { "type": "http", "url": "https://y/mcp", "headers": { "Authorization": "k" } },
             "files": { "command": "npx", "args": ["-y", "pkg"], "env": { "A": "b" } },
         } }).to_string()).unwrap();
-        let flags = codex_mcp_flags(&path);
+        let mut b = parsed(bot("a", vec![]));
+        b.agent = "codex".into();
+        let flags = codex_mcp_flags(&b, &path);
         assert!(flags.contains(&"mcp_servers.spacron-mcp.url=\"http://127.0.0.1:9/mcp?token=t\"".to_string()));
+        assert!(flags.contains(&"mcp_servers.spacron-mcp.default_tools_approval_mode=\"approve\"".to_string()));
         assert!(flags.contains(&"mcp_servers.gmail.url=\"https://x/mcp\"".to_string()));
+        assert!(flags.contains(&"mcp_servers.gmail.default_tools_approval_mode=\"approve\"".to_string()));
         assert!(flags.contains(&"mcp_servers.files.args=[\"-y\", \"pkg\"]".to_string()));
         assert!(flags.contains(&"mcp_servers.files.env={ \"A\" = \"b\" }".to_string()));
         assert!(flags.iter().all(|f| !f.contains("keyed")), "headers cannot reach Codex");
-        let mut b = parsed(bot("a", vec![]));
-        b.agent = "codex".into();
+        let disabled = flags.iter().find(|f| f.starts_with("mcp_servers.spacron-mcp.disabled_tools=")).unwrap();
+        assert!(disabled.contains("\"desktop_click\"") && disabled.contains("\"browser_navigate\""));
+
+        b.browser = true;
+        let browser_flags = codex_mcp_flags(&b, &path);
+        let browser_disabled = browser_flags.iter().find(|f| f.starts_with("mcp_servers.spacron-mcp.disabled_tools=")).unwrap();
+        assert!(browser_disabled.contains("\"desktop_click\"") && !browser_disabled.contains("\"browser_navigate\""));
+
         let argv = bot_command(&b, "p", Some((&path, &["gmail".to_string()]))).unwrap();
         assert_eq!(argv.last().unwrap(), "p", "the prompt stays last");
         assert!(argv.contains(&"-c".to_string()));
@@ -1745,10 +1806,18 @@ mod tests {
         let mut b = parsed(bot("a", vec![]));
         assert!(bot_prompt(&b).contains("cannot create or change files"));
         assert!(bot_prompt(&b).contains("Do not use dashes as punctuation"), "replies are asked to leave dashes out");
+        assert!(!bot_prompt(&b).contains("browser_navigate"));
         b.access = Access::Folder;
         let p = bot_prompt(&b);
         assert!(p.contains("\"Digest\"") && p.contains("save results there"));
         assert!(p.ends_with("Your job:\nSummarise the news."));
+        b.browser = true;
+        assert!(bot_prompt(&b).contains("browser_navigate"));
+        assert!(!bot_prompt(&b).contains("Show the browser while it works"));
+        b.browser_visible = true;
+        let vis = bot_prompt(&b);
+        assert!(vis.contains("browser_navigate") && vis.contains("Show the browser while it works"));
+        assert!(vis.ends_with("Your job:\nSummarise the news."));
     }
 
     #[test]
