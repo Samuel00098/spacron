@@ -618,12 +618,37 @@ export function initMcpBridge(): void {
   // When a structured chat or coding agent invokes `browser_navigate` before the
   // Browser panel has mounted a `<webview>` tab, open the in-app Browser panel
   // automatically so the user can watch the agent browse live.
+  // Visible bots (`spacron-bot-*` partitions) open in their own global Bot Browser
+  // side pane so they never disturb any project's Browser room or tabs.
   const electronBridge = getElectronBridge();
   if (electronBridge) {
     electronBridge.listen('browser:agent-open-preview', (raw) => {
-      const payload = raw as { url?: string; partition?: string; newTab?: boolean } | null;
-      const targetUrl = typeof payload?.url === 'string' && payload.url.trim() ? payload.url.trim() : 'about:blank';
-      const partition = typeof payload?.partition === 'string' && payload.partition.trim() ? payload.partition.trim() : undefined;
+      const payload = raw as {
+        url?: string;
+        partition?: string;
+        newTab?: boolean;
+        agentName?: string;
+      } | null;
+      const targetUrl =
+        typeof payload?.url === 'string' && payload.url.trim()
+          ? payload.url.trim()
+          : 'about:blank';
+      const partition =
+        typeof payload?.partition === 'string' && payload.partition.trim()
+          ? payload.partition.trim()
+          : undefined;
+      const agentName =
+        typeof payload?.agentName === 'string' && payload.agentName.trim()
+          ? payload.agentName.trim()
+          : undefined;
+      if (partition && partition.startsWith('spacron-bot-')) {
+        void import('./botBrowser')
+          .then(({ openBotBrowserTab }) =>
+            openBotBrowserTab(targetUrl, { partition, botName: agentName }),
+          )
+          .catch(() => {});
+        return;
+      }
       void import('./preview')
         .then(({ openUrlInPreviewPanel }) =>
           openUrlInPreviewPanel(targetUrl, {
@@ -632,6 +657,14 @@ export function initMcpBridge(): void {
             partition,
           }),
         )
+        .catch(() => {});
+    });
+    electronBridge.listen('browser:tab-closed', (raw) => {
+      const payload = raw as { tabId?: string } | null;
+      const tabId = typeof payload?.tabId === 'string' ? payload.tabId : '';
+      if (!tabId.startsWith('bot-tab-')) return;
+      void import('./botBrowser')
+        .then(({ closeBotBrowserTab }) => closeBotBrowserTab(tabId))
         .catch(() => {});
     });
   }

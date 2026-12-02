@@ -1,0 +1,260 @@
+import { useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useStore } from '$lib/react/useStore';
+import { getElectronBridge } from '$lib/platform/bridge';
+import { activeTheme } from '$lib/stores/theme';
+import {
+  activeBotBrowserTabId,
+  botBrowserTabs,
+  botBrowserWidth,
+  closeAllBotBrowserTabs,
+  closeBotBrowserTab,
+  navigateBotBrowserTab,
+  openBotBrowserTab,
+  selectBotBrowserTab,
+  setBotBrowserOpen,
+  setBotBrowserWidth,
+  updateBotBrowserTabLoading,
+  updateBotBrowserTabNav,
+} from '$lib/stores/botBrowser';
+import ElectronBrowserHost from '$lib/components/preview/ElectronBrowserHost';
+import './BotBrowserPane.css';
+
+interface BotBrowserPaneProps {
+  visible: boolean;
+}
+
+export default function BotBrowserPane({ visible }: BotBrowserPaneProps) {
+  const tabs = useStore(botBrowserTabs);
+  const activeId = useStore(activeBotBrowserTabId);
+  const width = useStore(botBrowserWidth);
+  const theme = useStore(activeTheme);
+  const activeTab = tabs.find((t) => t.id === activeId) ?? tabs[0] ?? null;
+
+  const [urlDraft, setUrlDraft] = useState(activeTab?.url ?? '');
+  const [urlFocused, setUrlFocused] = useState(false);
+  const [resizing, setResizing] = useState(false);
+  const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
+
+  const pageTheme: 'light' | 'dark' =
+    theme?.type ??
+    (typeof document !== 'undefined' && document.documentElement.classList.contains('light-theme')
+      ? 'light'
+      : 'dark');
+
+  useEffect(() => {
+    if (!urlFocused) {
+      setUrlDraft(activeTab?.url === 'about:blank' ? '' : (activeTab?.url ?? ''));
+    }
+  }, [activeTab?.id, activeTab?.url, urlFocused]);
+
+  useEffect(() => {
+    if (!resizing) return;
+    const onMove = (e: PointerEvent) => {
+      const drag = dragRef.current;
+      if (!drag) return;
+      const delta = drag.startX - e.clientX;
+      setBotBrowserWidth(drag.startWidth + delta);
+    };
+    const onUp = () => {
+      dragRef.current = null;
+      setResizing(false);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, [resizing]);
+
+  const handleResizeStart = (e: ReactPointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    dragRef.current = { startX: e.clientX, startWidth: width };
+    setResizing(true);
+  };
+
+  const handleUrlSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!activeTab) return;
+    navigateBotBrowserTab(activeTab.id, urlDraft);
+    setUrlFocused(false);
+  };
+
+  const handleBack = () => {
+    if (!activeTab) return;
+    void getElectronBridge()?.browser.goBack(activeTab.id).catch(() => {});
+  };
+
+  const handleForward = () => {
+    if (!activeTab) return;
+    void getElectronBridge()?.browser.goForward(activeTab.id).catch(() => {});
+  };
+
+  const handleReload = () => {
+    if (!activeTab) return;
+    const bridge = getElectronBridge();
+    if (!bridge) return;
+    if (activeTab.isLoading) {
+      void bridge.browser.stop(activeTab.id).catch(() => {});
+    } else {
+      void bridge.browser.reload(activeTab.id).catch(() => {});
+    }
+  };
+
+  const hostTabs = tabs.map((t) => ({
+    id: t.id,
+    url: t.url,
+    title: t.title,
+    navNonce: t.navNonce,
+    partition: t.partition,
+  }));
+
+  return (
+    <aside
+      className={`bot-browser-dock${visible ? ' is-visible' : ' is-hidden'}${resizing ? ' is-resizing' : ''}`}
+      style={{ '--bot-browser-width': `${width}px` } as React.CSSProperties}
+      aria-label="Bot Browser"
+      aria-hidden={!visible || undefined}
+      inert={!visible ? true : undefined}
+    >
+      <div
+        className="bot-browser-resize-handle"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize Bot Browser"
+        onPointerDown={handleResizeStart}
+      />
+
+      <div className="bot-browser-surface">
+        <header className="bot-browser-header">
+          <div className="bot-browser-heading">
+            <span className="bot-browser-dot" aria-hidden="true" />
+            <span className="bot-browser-title">Bot Browser</span>
+            <span className="bot-browser-badge" title="Separate temporary session — does not share cookies or tabs with your projects">
+              Isolated
+            </span>
+          </div>
+          <div className="bot-browser-header-actions">
+            {tabs.length > 1 && (
+              <button
+                type="button"
+                className="bot-browser-action-btn"
+                title="Close all bot browser tabs"
+                onClick={closeAllBotBrowserTabs}
+              >
+                Close all
+              </button>
+            )}
+            <button
+              type="button"
+              className="bot-browser-icon-btn"
+              aria-label="Hide Bot Browser"
+              title="Hide side browser (bot keeps running)"
+              onClick={() => setBotBrowserOpen(false)}
+            >
+              ×
+            </button>
+          </div>
+        </header>
+
+        <div className="bot-browser-tabs" role="tablist" aria-label="Bot browser tabs">
+          {tabs.map((tab) => {
+            const isActive = tab.id === activeTab?.id;
+            return (
+              <div
+                key={tab.id}
+                role="tab"
+                aria-selected={isActive}
+                className={`bot-browser-tab${isActive ? ' is-active' : ''}`}
+                onClick={() => selectBotBrowserTab(tab.id)}
+              >
+                {tab.botName && <span className="bot-browser-tab-bot">{tab.botName}</span>}
+                <span className="bot-browser-tab-label" title={tab.url}>
+                  {tab.isLoading ? 'Loading…' : tab.title}
+                </span>
+                <button
+                  type="button"
+                  className="bot-browser-tab-close"
+                  aria-label={`Close ${tab.title}`}
+                  title="Close tab"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    closeBotBrowserTab(tab.id);
+                  }}
+                >
+                  ×
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        <form className="bot-browser-toolbar" onSubmit={handleUrlSubmit}>
+          <button
+            type="button"
+            className="bot-browser-nav-btn"
+            aria-label="Back"
+            title="Back"
+            disabled={!activeTab?.canGoBack}
+            onClick={handleBack}
+          >
+            ←
+          </button>
+          <button
+            type="button"
+            className="bot-browser-nav-btn"
+            aria-label="Forward"
+            title="Forward"
+            disabled={!activeTab?.canGoForward}
+            onClick={handleForward}
+          >
+            →
+          </button>
+          <button
+            type="button"
+            className="bot-browser-nav-btn"
+            aria-label={activeTab?.isLoading ? 'Stop' : 'Reload'}
+            title={activeTab?.isLoading ? 'Stop' : 'Reload'}
+            disabled={!activeTab}
+            onClick={handleReload}
+          >
+            {activeTab?.isLoading ? '✕' : '↻'}
+          </button>
+          <input
+            type="text"
+            className="bot-browser-url"
+            value={urlDraft}
+            placeholder="Waiting for bot navigation…"
+            aria-label="Bot browser address"
+            onFocus={() => setUrlFocused(true)}
+            onBlur={() => setUrlFocused(false)}
+            onChange={(e) => setUrlDraft(e.target.value)}
+          />
+        </form>
+
+        <div className="bot-browser-stage">
+          {resizing && <div className="bot-browser-drag-shield" />}
+          <ElectronBrowserHost
+            scope="bot"
+            tabs={hostTabs}
+            activeTabId={activeTab?.id ?? null}
+            inspectMode={false}
+            pageTheme={pageTheme}
+            deviceMode={false}
+            viewportSize={{ width: 1280, height: 800 }}
+            onTabNavigated={(tabId, url, title) => updateBotBrowserTabNav(tabId, url, title)}
+            onTabLoadingChange={(tabId, isLoading, nav) =>
+              updateBotBrowserTabLoading(tabId, isLoading, nav)
+            }
+            onNewTabRequested={(url, partition, agentName) => {
+              if (!partition) return;
+              openBotBrowserTab(url, { partition, botName: agentName });
+            }}
+          />
+        </div>
+      </div>
+    </aside>
+  );
+}

@@ -1,6 +1,7 @@
 import { createElement, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { getElectronBridge, type SpacronBrowserTabInfo } from '$lib/platform/bridge';
 import type { SelectedElementInfo } from '$lib/services/element-prompt';
+import { isBotPartition } from '$lib/stores/botBrowser';
 import { pushConsoleLog } from '$lib/stores/previewConsole';
 
 export interface ElectronBrowserTabInput {
@@ -21,6 +22,8 @@ export interface ElectronBrowserHostProps {
   viewportSize: { width: number; height: number };
   zoomFactor?: number;
   partition?: string;
+  /** Isolates project Browser tabs from global Bot Browser tabs when both hosts are mounted. */
+  scope?: 'project' | 'bot';
   onTabNavigated?: (tabId: string, url: string, title?: string) => void;
   onTabLoadingChange?: (
     tabId: string,
@@ -31,7 +34,7 @@ export interface ElectronBrowserHostProps {
     tabId: string,
     error: { errorCode: number; errorDescription: string; url: string },
   ) => void;
-  onNewTabRequested?: (url: string, partition?: string) => void;
+  onNewTabRequested?: (url: string, partition?: string, agentName?: string) => void;
   onDesignSelect?: (info: SelectedElementInfo, screenshotDataUrl: string | null) => void;
   onDesignCancel?: () => void;
 }
@@ -49,6 +52,7 @@ const DEFAULT_PARTITION = 'persist:spacron-browser';
 interface WebviewTabProps {
   tab: ElectronBrowserTabInput;
   isActive: boolean;
+  allowActivate: boolean;
   partition: string;
   inspectMode: boolean;
   deviceMode: boolean;
@@ -62,6 +66,7 @@ interface WebviewTabProps {
 function ElectronWebviewTab({
   tab,
   isActive,
+  allowActivate,
   partition,
   inspectMode,
   deviceMode,
@@ -82,6 +87,8 @@ function ElectronWebviewTab({
   pageThemeRef.current = pageTheme;
   const isActiveRef = useRef(isActive);
   isActiveRef.current = isActive;
+  const allowActivateRef = useRef(allowActivate);
+  allowActivateRef.current = allowActivate;
   const inspectModeRef = useRef(inspectMode);
   inspectModeRef.current = inspectMode;
   const onWebviewUnsupportedRef = useRef(onWebviewUnsupported);
@@ -115,7 +122,7 @@ function ElectronWebviewTab({
           .attachTab(tab.id, wcId, {
             url: desiredUrl,
             partition,
-            activate: isActiveRef.current,
+            activate: allowActivateRef.current && isActiveRef.current,
           })
           .then((info) => {
             void bridge.browser.setPageTheme?.(tab.id, pageThemeRef.current).catch(() => {});
@@ -266,6 +273,7 @@ export default function ElectronBrowserHost({
   viewportSize,
   zoomFactor = 1,
   partition = DEFAULT_PARTITION,
+  scope = 'project',
   onTabNavigated,
   onTabLoadingChange,
   onTabLoadError,
@@ -273,14 +281,17 @@ export default function ElectronBrowserHost({
   onDesignSelect,
   onDesignCancel,
 }: ElectronBrowserHostProps) {
-  const [agentControl, setAgentControl] = useState<{
-    tabId: string;
-    ownerAgent: { sessionId: string; name: string } | null;
-  } | null>(null);
+  const [agentControls, setAgentControls] = useState<
+    Record<string, { sessionId: string; name: string }>
+  >({});
   const [webviewUnsupported, setWebviewUnsupported] = useState(false);
 
   const lastReportedUrlRef = useRef<Map<string, string>>(new Map());
   const lastActiveTabIdRef = useRef<string | null>(null);
+  const tabIdsRef = useRef<Set<string>>(new Set());
+  tabIdsRef.current = new Set(tabs.map((t) => t.id));
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
   const callbacksRef = useRef({
     onTabNavigated,
     onTabLoadingChange,
@@ -298,8 +309,10 @@ export default function ElectronBrowserHost({
     onDesignCancel,
   };
 
-  // Notify BrowserManager when active tab changes (for DevTools & Agent CDP).
+  // Notify BrowserManager when active project tab changes (for DevTools & Agent CDP).
+  // Bot-scoped hosts never touch BrowserManager's project `activeTabId`.
   useEffect(() => {
+    if (scope === 'bot') return;
     const bridge = getElectronBridge();
     if (!bridge) return;
     if (activeTabId && lastActiveTabIdRef.current !== activeTabId) {
@@ -308,7 +321,7 @@ export default function ElectronBrowserHost({
     } else if (!activeTabId) {
       lastActiveTabIdRef.current = null;
     }
-  }, [activeTabId]);
+  }, [activeTabId, scope]);
 
   // Subscribe to Electron browser events (navigation, console, new-tab, design-select, agent-control).
   useEffect(() => {
@@ -318,7 +331,7 @@ export default function ElectronBrowserHost({
     const unsubs = [
       bridge.listen('browser:tab-updated', (raw) => {
         const info = raw as SpacronBrowserTabInfo;
-        if (!info?.id) return;
+        if (!info?.id || !tabIdsRef.current.has(info.id)) return;
         callbacksRef.current.onTabLoadingChange?.(info.id, Boolean(info.isLoading), {
           canGoBack: Boolean(info.canGoBack),
           canGoForward: Boolean(info.canGoForward),
@@ -335,7 +348,7 @@ export default function ElectronBrowserHost({
           errorDescription?: string;
           url?: string;
         };
-        if (!err?.tabId) return;
+        if (!err?.tabId || !tabIdsRef.current.has(err.tabId)) return;
         callbacksRef.current.onTabLoadError?.(err.tabId, {
           errorCode: err.errorCode ?? -1,
           errorDescription: err.errorDescription ?? 'ERR_FAILED',
@@ -343,74 +356,93 @@ export default function ElectronBrowserHost({
         });
       }),
       bridge.listen('browser:new-tab-requested', (raw) => {
-        const payload = raw as { url?: string; partition?: string };
-        if (payload?.url) callbacksRef.current.onNewTabRequested?.(payload.url, payload.partition);
-      }),
-      bridge.listen('browser:console', (raw) => {
-        const entry = raw as {
-          level?: 'log' | 'info' | 'warn' | 'error' | 'debug';
-          message?: string;
-          url?: string;
-          timestamp?: string;
-        };
-        if (entry?.message) {
-          pushConsoleLog({
-            level: entry.level ?? 'log',
-            message: entry.message,
-            url: entry.url,
-            timestamp: entry.timestamp ?? new Date().toISOString(),
-          });
-        }
-      }),
-      bridge.listen('browser:design-select', (raw) => {
-        const data = raw as {
-          selector: string;
-          tag: string;
-          text: string;
-          html: string;
-          styles: Record<string, string>;
-          attributes: Record<string, string>;
-          classes?: string[];
-          ancestorPath?: string[];
-          breadcrumbs?: string[];
-          page?: { url: string; title: string };
-          rect?: { x: number; y: number; width: number; height: number };
-          screenshotDataUrl?: string;
-        };
-        if (!data?.selector) return;
-        const info: SelectedElementInfo = {
-          selector: data.selector,
-          tag: data.tag,
-          text: data.text,
-          html: data.html,
-          styles: data.styles,
-          attributes: data.attributes,
-          classes: data.classes,
-          ancestorPath: data.ancestorPath ?? data.breadcrumbs,
-          page: data.page,
-          rect: data.rect ?? { x: 0, y: 0, width: 1, height: 1 },
-        };
-        callbacksRef.current.onDesignSelect?.(info, data.screenshotDataUrl ?? null);
-      }),
-      bridge.listen('browser:design-cancel', () => {
-        callbacksRef.current.onDesignCancel?.();
+        const payload = raw as { url?: string; partition?: string; agentName?: string };
+        if (!payload?.url) return;
+        const botScoped = isBotPartition(payload.partition);
+        if (scopeRef.current === 'bot' ? !botScoped : botScoped) return;
+        callbacksRef.current.onNewTabRequested?.(payload.url, payload.partition, payload.agentName);
       }),
       bridge.listen('browser:agent-control', (raw) => {
         const payload = raw as {
           tabId: string;
           ownerAgent: { sessionId: string; name: string } | null;
         };
-        setAgentControl(payload?.ownerAgent ? payload : null);
+        if (!payload?.tabId || !tabIdsRef.current.has(payload.tabId)) return;
+        setAgentControls((prev) => {
+          if (!payload.ownerAgent) {
+            if (!(payload.tabId in prev)) return prev;
+            const next = { ...prev };
+            delete next[payload.tabId];
+            return next;
+          }
+          return { ...prev, [payload.tabId]: payload.ownerAgent };
+        });
       }),
     ];
+
+    if (scope !== 'bot') {
+      unsubs.push(
+        bridge.listen('browser:console', (raw) => {
+          const entry = raw as {
+            tabId?: string;
+            level?: 'log' | 'info' | 'warn' | 'error' | 'debug';
+            message?: string;
+            url?: string;
+            timestamp?: string;
+          };
+          if (entry?.tabId && !tabIdsRef.current.has(entry.tabId)) return;
+          if (entry?.message) {
+            pushConsoleLog({
+              level: entry.level ?? 'log',
+              message: entry.message,
+              url: entry.url,
+              timestamp: entry.timestamp ?? new Date().toISOString(),
+            });
+          }
+        }),
+        bridge.listen('browser:design-select', (raw) => {
+          const data = raw as {
+            selector: string;
+            tag: string;
+            text: string;
+            html: string;
+            styles: Record<string, string>;
+            attributes: Record<string, string>;
+            classes?: string[];
+            ancestorPath?: string[];
+            breadcrumbs?: string[];
+            page?: { url: string; title: string };
+            rect?: { x: number; y: number; width: number; height: number };
+            screenshotDataUrl?: string;
+          };
+          if (!data?.selector) return;
+          const info: SelectedElementInfo = {
+            selector: data.selector,
+            tag: data.tag,
+            text: data.text,
+            html: data.html,
+            styles: data.styles,
+            attributes: data.attributes,
+            classes: data.classes,
+            ancestorPath: data.ancestorPath ?? data.breadcrumbs,
+            page: data.page,
+            rect: data.rect ?? { x: 0, y: 0, width: 1, height: 1 },
+          };
+          callbacksRef.current.onDesignSelect?.(info, data.screenshotDataUrl ?? null);
+        }),
+        bridge.listen('browser:design-cancel', () => {
+          callbacksRef.current.onDesignCancel?.();
+        }),
+      );
+    }
 
     return () => {
       for (const u of unsubs) u();
     };
-  }, []);
+  }, [scope]);
 
-  const showAgentBanner =
-    agentControl?.ownerAgent && (!activeTabId || agentControl.tabId === activeTabId);
+  const activeOwnerAgent = activeTabId ? agentControls[activeTabId] ?? null : null;
+  const showAgentBanner = Boolean(activeTabId && activeOwnerAgent);
 
   return (
     <div
@@ -428,6 +460,7 @@ export default function ElectronBrowserHost({
           key={tab.id}
           tab={tab}
           isActive={tab.id === activeTabId}
+          allowActivate={scope !== 'bot'}
           partition={tab.partition || partition}
           inspectMode={inspectMode}
           pageTheme={pageTheme}
@@ -463,7 +496,7 @@ export default function ElectronBrowserHost({
         </div>
       )}
 
-      {showAgentBanner && agentControl?.ownerAgent && (
+      {showAgentBanner && activeOwnerAgent && activeTabId && (
         <div
           className="electron-agent-control-badge"
           style={{
@@ -493,10 +526,10 @@ export default function ElectronBrowserHost({
               display: 'inline-block',
             }}
           />
-          <span>{agentControl.ownerAgent.name} is browsing this tab</span>
+          <span>{activeOwnerAgent.name} is browsing this tab</span>
           <button
             type="button"
-            onClick={() => void getElectronBridge()?.browser.pauseAgentControl(agentControl.tabId)}
+            onClick={() => void getElectronBridge()?.browser.pauseAgentControl(activeTabId)}
             style={{
               background: 'rgba(99, 102, 241, 0.25)',
               color: '#c7d2fe',

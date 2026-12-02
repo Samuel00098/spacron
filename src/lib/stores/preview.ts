@@ -579,20 +579,9 @@ export async function openUrlInPreviewPanel(
     openInPreviewTab(url);
   }
   // A closed Preview opens at the side, so a link never takes the stage from
-  // what you were doing. One already on the stage stays where you put it —
-  // except when Bots covers the stage and a visible bot opens a live tab, where
-  // docking puts the Browser panel right beside Bots.
+  // what you were doing. One already on the stage stays where you put it.
   const layout = useLayoutStore.getState();
-  let botsCoveringStage = false;
-  if (options.inApp && options.newTab && layout.previewVisible && !layout.previewDocked) {
-    try {
-      const { botsOpen } = await import('$lib/services/bots/bots');
-      botsCoveringStage = get(botsOpen);
-    } catch {
-      botsCoveringStage = false;
-    }
-  }
-  if (!layout.previewVisible || botsCoveringStage) layout.setPreviewDocked(true);
+  if (!layout.previewVisible) layout.setPreviewDocked(true);
   useLayoutStore.getState().revealPreview();
   if (fromSettings && typeof window !== 'undefined') {
     // Let Settings release its focus trap and Preview mount before focusing the address bar.

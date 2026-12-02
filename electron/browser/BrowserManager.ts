@@ -52,6 +52,11 @@ const DESIGN_WORLD_ID = 777;
 const DESIGN_PICK_PREFIX = '__SPACRON_DESIGN_PICK__:';
 const DESIGN_CANCEL_TOKEN = '__SPACRON_DESIGN_CANCEL__';
 const DEFAULT_PARTITION = 'persist:spacron-browser';
+const BOT_PARTITION_PREFIX = 'spacron-bot-';
+
+function isBotPartition(partition?: string | null): boolean {
+  return Boolean(partition && partition.startsWith(BOT_PARTITION_PREFIX));
+}
 
 const OAUTH_HOST_RE =
   /(accounts\.google\.com|github\.com\/login|login\.microsoftonline\.com|appleid\.apple\.com|auth0\.com|okta\.com|clerk\.|supabase\.co\/auth|oauth|signin|sign-in|authorize)/i;
@@ -258,13 +263,23 @@ export class BrowserManager {
     return this.activeTabId;
   }
 
-  listTabs(opts?: { includeHidden?: boolean; hiddenOwnerAgentId?: string }): BrowserTabInfo[] {
+  listTabs(opts?: {
+    includeHidden?: boolean;
+    hiddenOwnerAgentId?: string;
+    includeBot?: boolean;
+    partition?: string;
+  }): BrowserTabInfo[] {
     return Array.from(this.tabs.values())
       .filter((t) => {
         if (opts?.hiddenOwnerAgentId) {
           return Boolean(t.hidden) && t.ownerAgent?.sessionId === opts.hiddenOwnerAgentId;
         }
-        return opts?.includeHidden ? true : !t.hidden;
+        if (opts?.partition) {
+          return !t.hidden && t.partition === opts.partition;
+        }
+        if (!opts?.includeHidden && t.hidden) return false;
+        if (!opts?.includeBot && isBotPartition(t.partition)) return false;
+        return true;
       })
       .map((t) => this.serializeTab(t));
   }
@@ -463,7 +478,7 @@ export class BrowserManager {
 
     const existing = this.tabs.get(tabId);
     if (existing && existing.wc === wc) {
-      if (opts?.activate) this.activeTabId = tabId;
+      if (opts?.activate && !isBotPartition(partition)) this.activeTabId = tabId;
       return this.serializeTab(existing);
     }
 
@@ -495,7 +510,7 @@ export class BrowserManager {
     this.tabs.set(tabId, tab);
     this.wireWebContents(tab);
 
-    if (opts?.activate || !this.activeTabId) {
+    if (!isBotPartition(partition) && (opts?.activate || !this.activeTabId)) {
       this.activeTabId = tabId;
     }
 
@@ -511,7 +526,7 @@ export class BrowserManager {
 
   private firstVisibleTabId(): string | null {
     for (const [id, tab] of this.tabs) {
-      if (!tab.hidden) return id;
+      if (!tab.hidden && !isBotPartition(tab.partition)) return id;
     }
     return null;
   }
@@ -533,18 +548,23 @@ export class BrowserManager {
     this.guestAttachWaiters = remaining;
   }
 
-  requestOpenPreview(url: string, opts?: { partition?: string; newTab?: boolean }): void {
+  requestOpenPreview(
+    url: string,
+    opts?: { partition?: string; newTab?: boolean; agentName?: string },
+  ): void {
     this.emitToShell('browser:agent-open-preview', {
       url,
       ...(opts?.partition ? { partition: opts.partition } : {}),
       ...(opts?.newTab ? { newTab: true } : {}),
+      ...(opts?.agentName ? { agentName: opts.agentName } : {}),
     });
   }
 
-  requestNewTab(url: string, opts?: { partition?: string }): void {
+  requestNewTab(url: string, opts?: { partition?: string; agentName?: string }): void {
     this.emitToShell('browser:new-tab-requested', {
       url,
       ...(opts?.partition ? { partition: opts.partition } : {}),
+      ...(opts?.agentName ? { agentName: opts.agentName } : {}),
     });
   }
 
@@ -710,7 +730,7 @@ export class BrowserManager {
       void view.webContents.loadURL(opts.url).catch(() => {});
     }
 
-    if (opts?.activate !== false || !this.activeTabId) {
+    if (!isBotPartition(partition) && (opts?.activate !== false || !this.activeTabId)) {
       this.selectTab(id);
     }
 

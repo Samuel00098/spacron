@@ -30,6 +30,7 @@ import {
 } from '$lib/services/bots/bots';
 import { BOT_NOTIFY_MODES, botNotifyModes, setBotNotifyMode, type BotNotifyMode } from '$lib/services/bots/botNotify';
 import { botAutoArchive, botChats, botTimeline, newBotChat, setBotAutoArchive, setBotChatArchived, splitChats, type BotChat as ChatThread } from '$lib/services/bots/botChats';
+import { botBrowserOpen, botBrowserTabs, setBotBrowserOpen } from '$lib/stores/botBrowser';
 import { BOT_AVATARS, DEFAULT_AVATAR, avatarUrl, resizeAvatar } from '$lib/services/bots/avatars';
 import { Dots, Markdown, RichContext, UserTurn, contrastVars, type RichContextValue } from '$lib/components/terminal/TerminalChatView';
 import { MessageActions, markPointerMessage, clearPointerMessage } from '$lib/components/terminal/TerminalChatRich';
@@ -165,6 +166,7 @@ export default function BotsPanel() {
           <p>Chat with your bots or give them a job to run on a schedule.</p>
         </div>
         {selected !== NEW_BOT && <button type="button" className="bots-primary" onClick={() => selectedBotId.set(NEW_BOT)}>+ New bot</button>}
+        <BotBrowserToggle />
         <CloseButton />
       </header>
       {stateError && <p role="alert" className="bots-error">Could not load runs: {stateError}</p>}
@@ -172,6 +174,24 @@ export default function BotsPanel() {
         ? <BotEditor onDone={(id) => selectedBotId.set(id)} />
         : <div className="bots-body"><BotList bots={mine} /></div>}
     </section>
+  );
+}
+
+function BotBrowserToggle() {
+  const tabs = useStore(botBrowserTabs);
+  const open = useStore(botBrowserOpen);
+  if (tabs.length === 0) return null;
+  return (
+    <button
+      type="button"
+      className={`bots-browser-toggle${open ? ' is-open' : ''}`}
+      aria-pressed={open}
+      title={open ? 'Hide Bot Browser side pane' : 'Show Bot Browser side pane'}
+      onClick={() => setBotBrowserOpen(!open)}
+    >
+      <span className="bots-browser-toggle-dot" aria-hidden="true" />
+      Browser ({tabs.length})
+    </button>
   );
 }
 
@@ -524,7 +544,7 @@ function BotEditor({ bot, runs = [], onDone }: { bot?: Bot; runs?: BotRun[]; onD
                   <input type="checkbox" checked={browserVisible} onChange={(e) => setBrowserVisible(e.target.checked)} />
                   <span className="bots-option-text">
                     <span className="bots-option-title">Show the browser while it works</span>
-                    <span className="bots-option-desc">Opens a live tab in Spacron’s Browser panel so you can watch the bot click and type. Leave it off to run hidden in the background.</span>
+                    <span className="bots-option-desc">Opens a dedicated live browser beside Bots (separate from your project tabs) so you can watch the bot click and type. Leave it off to run hidden in the background.</span>
                   </span>
                 </label>}
                 <label className="bots-option">
@@ -672,6 +692,7 @@ function BotView({ bot, runs, homeRoot }: { bot: Bot; runs: BotRun[]; homeRoot: 
           <button type="button" role="tab" aria-selected={tab === 'chat'} onClick={() => setTab('chat')}>Chat</button>
           <button type="button" role="tab" aria-selected={tab === 'about'} onClick={() => setTab('about')}>About</button>
         </div>
+        <BotBrowserToggle />
         <CloseButton />
       </header>
       {tab === 'chat'

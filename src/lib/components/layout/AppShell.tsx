@@ -51,7 +51,9 @@ import TasksPanel from '$lib/components/workspace/TasksPanelLazy.tsx';
 import ChatModePanel from '$lib/components/workspace/ChatModePanel.tsx';
 import StandaloneChatPanel from '$lib/components/workspace/StandaloneChatPanel.tsx';
 import BotsPanel from '$lib/components/bots/BotsPanel';
+import BotBrowserPane from '$lib/components/bots/BotBrowserPane';
 import { botsOpen, closeBots, startBotWatcher } from '$lib/services/bots/bots';
+import { botBrowserOpen, botBrowserTabs, botBrowserWidth } from '$lib/stores/botBrowser';
 import { closeStandaloneChat, standaloneChatOpen } from '$lib/stores/chatNavigation';
 import { speakText } from '$lib/services/read-aloud';
 import PreviewPanel from '$lib/components/preview/PreviewPanelLazy.tsx';
@@ -633,6 +635,11 @@ export default function AppShell() {
   );
   const currentInteractionMode = useStore(interactionMode);
   const botsLayerOpen = useStore(botsOpen);
+  const $botBrowserTabs = useStore(botBrowserTabs);
+  const $botBrowserOpen = useStore(botBrowserOpen);
+  const $botBrowserWidth = useStore(botBrowserWidth);
+  const botBrowserMounted = $botBrowserTabs.length > 0;
+  const botBrowserVisible = botsLayerOpen && $botBrowserOpen && botBrowserMounted;
   const standaloneLayerOpen = useStore(standaloneChatOpen);
   useEffect(() => {
     if (botsLayerOpen && get(standaloneChatOpen)) closeStandaloneChat();
@@ -4168,7 +4175,22 @@ export default function AppShell() {
                   )}
                   {/* Bots live outside every project, so they cover the
                       workspace rather than a room; rooms stay mounted. */}
-                  {botsLayerOpen && <div className="bots-layer"><BotsPanel /></div>}
+                  {botsLayerOpen && (
+                    <div
+                      className={`bots-layer${botBrowserVisible ? ' with-bot-browser' : ''}`}
+                      style={
+                        botBrowserVisible
+                          ? ({ '--bot-browser-width': `${$botBrowserWidth}px` } as React.CSSProperties)
+                          : undefined
+                      }
+                    >
+                      <BotsPanel />
+                    </div>
+                  )}
+                  {/* Dedicated Bot Browser side pane: stays mounted while bot tabs exist
+                      so switching projects never unmounts a running bot's webview or
+                      disturbs any project's own Browser room or tabs. */}
+                  {botBrowserMounted && <BotBrowserPane visible={botBrowserVisible} />}
                   {standaloneLayerOpen && <div className="standalone-chat-layer"><StandaloneChatPanel /></div>}
                 </main>
 

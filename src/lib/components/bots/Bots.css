@@ -367,6 +367,34 @@
   box-shadow: var(--surface-outline);
 }
 .bots-layer > .bots-panel { flex: 1; min-width: 0; }
+.bots-panel .bots-browser-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.bots-panel .bots-browser-toggle:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+.bots-panel .bots-browser-toggle.is-open {
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  color: var(--text-primary);
+}
+.bots-panel .bots-browser-toggle-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
 .bots-panel .bots-close { flex-shrink: 0; width: 30px; height: 30px; padding: 0; background: transparent; color: var(--text-muted); font-size: 22px; line-height: 1; }
 .bots-panel-close { display: flex; justify-content: flex-end; padding: 16px 20px 0; }
 

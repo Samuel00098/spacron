@@ -180,10 +180,11 @@ export class AgentCdpController {
     }
 
     if (ctx.forceNewTab) {
-      const existingIds = new Set(this.browser.listTabs().map((t) => t.id));
+      const existingIds = new Set(this.browser.listTabs({ includeBot: true }).map((t) => t.id));
       this.browser.requestOpenPreview(initialUrl || 'about:blank', {
         partition: ctx.partition,
         newTab: true,
+        agentName,
       });
       const attachedId = await this.browser.waitForGuestTab(2500, {
         excludeIds: existingIds,
@@ -197,7 +198,7 @@ export class AgentCdpController {
       const tab = this.browser.createTab({
         url: 'about:blank',
         partition: ctx.partition,
-        activate: true,
+        activate: false,
         ownerAgent: { sessionId: agentId, name: agentName },
       });
       this.agentTabBindings.set(agentId, tab.id);
@@ -509,8 +510,10 @@ export class AgentCdpController {
     }
 
     const isolated = Boolean(ctx.forceNewTab && ctx.partition);
-    const allTabs = this.browser.listTabs();
-    const tabs = isolated ? allTabs.filter((t) => t.partition === ctx.partition) : allTabs;
+    const allTabs = this.browser.listTabs({ includeBot: true });
+    const tabs = isolated
+      ? this.browser.listTabs({ partition: ctx.partition })
+      : this.browser.listTabs();
     const bound = this.agentTabBindings.get(agentId) ?? null;
 
     if (action === 'list') {
@@ -526,10 +529,17 @@ export class AgentCdpController {
     if (action === 'new') {
       const url = typeof args.url === 'string' ? args.url : 'about:blank';
       const existingIds = new Set(allTabs.map((t) => t.id));
-      if (existingIds.size === 0) {
-        this.browser.requestOpenPreview(url, { partition: ctx.partition, newTab: Boolean(ctx.partition) });
+      if (isolated ? tabs.length === 0 : existingIds.size === 0) {
+        this.browser.requestOpenPreview(url, {
+          partition: ctx.partition,
+          newTab: Boolean(ctx.partition),
+          ...(isolated ? { agentName } : {}),
+        });
       } else {
-        this.browser.requestNewTab(url, { partition: ctx.partition });
+        this.browser.requestNewTab(url, {
+          partition: ctx.partition,
+          ...(isolated ? { agentName } : {}),
+        });
       }
       const attachedId = await this.browser.waitForGuestTab(2000, {
         excludeIds: existingIds,
@@ -552,7 +562,7 @@ export class AgentCdpController {
       const tab = this.browser.createTab({
         url,
         partition: ctx.partition,
-        activate: true,
+        activate: !isolated,
         ownerAgent: { sessionId: agentId, name: agentName },
       });
       this.agentTabBindings.set(agentId, tab.id);
@@ -562,7 +572,9 @@ export class AgentCdpController {
       const index = Number(args.index ?? 0);
       const target = tabs[index];
       if (!target) throw new Error(`Tab index ${index} out of range`);
-      this.browser.selectTab(target.id);
+      if (!isolated) {
+        this.browser.selectTab(target.id);
+      }
       this.agentTabBindings.set(agentId, target.id);
       this.browser.setTabAgentControl(target.id, { sessionId: agentId, name: agentName });
       return { content: [{ type: 'text', text: `Selected tab ${index}: ${target.url}` }] };
