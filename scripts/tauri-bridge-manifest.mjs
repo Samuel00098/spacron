@@ -1,7 +1,9 @@
 // Builds the latest.json that already-installed Tauri builds poll, so they can
 // update into the Electron app. Usage: <tag> <dir of .sig files> <output>
+import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const [tag, sigDir, output] = process.argv.slice(2);
 if (!tag || !sigDir || !output) {
@@ -44,5 +46,12 @@ for (const [pattern, keys] of targets) {
   for (const key of keys) platforms[key] = { signature, url };
 }
 
-writeFileSync(output, `${JSON.stringify({ version, platforms }, null, 2)}\n`);
+// The update card in installed builds lists the release's changes from here.
+const notes = execFileSync(
+  process.execPath,
+  [fileURLToPath(new URL('./release-notes.js', import.meta.url)), tag],
+  { encoding: 'utf8' },
+).trim();
+
+writeFileSync(output, `${JSON.stringify({ version, notes, platforms }, null, 2)}\n`);
 console.log(`wrote ${output} with ${Object.keys(platforms).length} platform keys`);
