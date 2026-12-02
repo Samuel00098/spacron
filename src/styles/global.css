@@ -2037,7 +2037,7 @@ input[type='range']::-webkit-slider-thumb:active {
 
    Readability rests on three things together, so do not drop one:
    - the blur, which turns any image behind a panel into soft colour fields;
-   - the fill, `--app-surface` at the Settings "Panel opacity" (0–100%, light
+   - the fill, `--app-surface` at the Settings "Panel opacity" (5–100%, light
      up to 10 points more solid; see `applyWallpaperGlass`);
    - the text palette, pinned per mode, never sampled from the image.
 
@@ -2070,22 +2070,27 @@ input[type='range']::-webkit-slider-thumb:active {
   }
 }
 
-:root.has-bg-media.wallpaper-panels-clear {
-  --wallpaper-glass-surface: transparent;
+:root.has-bg-media.wallpaper-panels-minimum {
+  --wallpaper-glass-surface: rgba(var(--app-surface-rgb), var(--wallpaper-glass-dark, 0.05));
   --wallpaper-glass-filter: none;
   --clear-panel-ink-edge: #080b12;
+  --clear-panel-ink-halo: rgb(0 0 0 / 50%);
   --clear-panel-muted: #e2e8f0;
   --clear-panel-muted-rgb: 226, 232, 240;
 }
 
-:root.has-bg-media.wallpaper-panels-clear.light-theme {
+:root.has-bg-media.wallpaper-panels-minimum.light-theme {
+  --wallpaper-glass-surface:
+    linear-gradient(135deg, rgb(255 255 255 / 5%), transparent),
+    rgba(var(--app-surface-rgb), var(--wallpaper-glass-light, 0.10));
   --clear-panel-ink-edge: #fff;
+  --clear-panel-ink-halo: rgb(255 255 255 / 65%);
   --clear-panel-muted: #1e293b;
   --clear-panel-muted-rgb: 30, 41, 59;
 }
 
-/* Outline the glyphs when the glass no longer provides a contrast surface. */
-html:root.has-bg-media.wallpaper-panels-clear :is(
+/* Keep the glyph edges sharp with a close halo at minimum opacity. */
+html:root.has-bg-media.wallpaper-panels-minimum :is(
   .room-panel, .left-utility-panel, .right-utility-panel, .room-dock,
   .chat-mode-panel, .bots-layer, .standalone-chat-layer, .inbox-panel, .project-hud,
   .floating-prompt-bar, .titlebar, .settings-page :is(.settings-sidebar, .settings-panel)
@@ -2096,11 +2101,12 @@ html:root.has-bg-media.wallpaper-panels-clear :is(
     -1px 0 0 var(--clear-panel-ink-edge),
      1px 0 0 var(--clear-panel-ink-edge),
      0 -1px 0 var(--clear-panel-ink-edge),
-     0 1px 0 var(--clear-panel-ink-edge);
+     0 1px 0 var(--clear-panel-ink-edge),
+     0 0 2px var(--clear-panel-ink-halo);
 }
 
 /* xterm's canvas glyphs do not inherit text-shadow. */
-html:root.has-bg-media.wallpaper-panels-clear .room-panel .terminal-pane .xterm-screen canvas {
+html:root.has-bg-media.wallpaper-panels-minimum .room-panel .terminal-pane .xterm-screen canvas {
   filter: drop-shadow(0 1px 0 var(--clear-panel-ink-edge))
           drop-shadow(0 -1px 0 var(--clear-panel-ink-edge));
 }

@@ -273,17 +273,16 @@ describe('custom-image glass', () => {
     background.applyWallpaperGlass(60);
     expect(dom.property('--wallpaper-glass-dark')).toBe('0.60');
     expect(dom.property('--wallpaper-glass-light')).toBe('0.70');
-    background.applyWallpaperGlass(5);
-    expect(dom.property('--wallpaper-glass-dark')).toBe('0.05');
-    expect(dom.property('--wallpaper-glass-light')).toBe('0.10');
-    expect(dom.hasClass('wallpaper-panels-clear')).toBe(false);
-    background.applyWallpaperGlass(-5);
-    expect(dom.property('--wallpaper-glass-dark')).toBe('0.00');
-    expect(dom.property('--wallpaper-glass-light')).toBe('0.00');
-    expect(dom.hasClass('wallpaper-panels-clear')).toBe(true);
+    expect(dom.hasClass('wallpaper-panels-minimum')).toBe(false);
+    for (const opacity of [0, 5]) {
+      background.applyWallpaperGlass(opacity);
+      expect(dom.property('--wallpaper-glass-dark')).toBe('0.05');
+      expect(dom.property('--wallpaper-glass-light')).toBe('0.10');
+      expect(dom.hasClass('wallpaper-panels-minimum')).toBe(true);
+    }
     // The top of the slider is a fully solid panel in both modes.
     background.applyWallpaperGlass(100);
-    expect(dom.hasClass('wallpaper-panels-clear')).toBe(false);
+    expect(dom.hasClass('wallpaper-panels-minimum')).toBe(false);
     expect(dom.property('--wallpaper-glass-dark')).toBe('1.00');
     expect(dom.property('--wallpaper-glass-light')).toBe('1.00');
     background.applyWallpaperGlass(95);

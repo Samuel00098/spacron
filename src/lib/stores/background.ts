@@ -1,6 +1,6 @@
 import { get, writable } from '$lib/stores/storeCompat';
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
-import { backgroundImageEnabled, interfaceTransparency, backgroundImageBlur, backgroundGlassOpacity } from './settings';
+import { backgroundImageEnabled, interfaceTransparency, backgroundImageBlur, backgroundGlassOpacity, MIN_PANEL_OPACITY } from './settings';
 import { showToast } from './notification';
 import { useBackgroundStore } from './zustand/background';
 import { useThemeStore } from './zustand/theme';
@@ -268,16 +268,17 @@ export function applyInterfaceFrost(transparency: number): void {
 }
 
 /**
- * How solid the glass panels are over a custom image (0–100%). Light mode
- * adds up to 10 points of tint for text contrast. At zero both modes are clear.
+ * How solid the glass panels are over a custom image. Light mode adds
+ * up to 10 points of tint for text contrast.
  */
 export function applyWallpaperGlass(percent: number): void {
   if (typeof document === 'undefined') return;
-  const p = Math.min(100, Math.max(0, Number.isFinite(percent) ? percent : 60)) / 100;
+  const opacity = Math.min(100, Math.max(MIN_PANEL_OPACITY, Number.isFinite(percent) ? percent : 60));
+  const p = opacity / 100;
   const root = document.documentElement;
   root.style.setProperty('--wallpaper-glass-dark', p.toFixed(2));
   root.style.setProperty('--wallpaper-glass-light', Math.min(1, p * 2, p + 0.1).toFixed(2));
-  root.classList.toggle('wallpaper-panels-clear', p === 0);
+  root.classList.toggle('wallpaper-panels-minimum', opacity === MIN_PANEL_OPACITY);
 }
 
 // Keep the live glass surfaces in sync as the Settings slider changes. The

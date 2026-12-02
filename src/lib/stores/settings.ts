@@ -1121,7 +1121,8 @@ export const backgroundImageEnabled = persistentWritable<boolean>('backgroundIma
 export const backgroundImageOpacity = persistentWritable<number>('backgroundImageOpacity', 100);
 export const backgroundImageBlur = persistentWritable<number>('backgroundImageBlur', 0);
 // How solid the frosted panels are while a custom background image is showing,
-// 0–100 percent. At zero the panels have no tint or backdrop blur.
+// At the minimum the panels retain a faint tint and drop the backdrop blur.
+export const MIN_PANEL_OPACITY = 5;
 export const backgroundGlassOpacity = persistentWritable<number>('backgroundGlassOpacity', 60);
 
 // Whole-app colour grading, in percent (100 = untouched). Applied as one CSS

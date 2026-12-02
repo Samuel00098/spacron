@@ -41,6 +41,7 @@ import {
   agentFailoverHeadroomPercent,
   backgroundImageBlur,
   backgroundGlassOpacity,
+  MIN_PANEL_OPACITY,
   uiVibrancy,
   uiContrast,
   backgroundImageEnabled,
@@ -2760,7 +2761,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
   const currentAppearance = useStore(appearance);
   const bgEnabled = useStore(backgroundImageEnabled);
   const bgBlur = useStore(backgroundImageBlur);
-  const glassOpacity = useStore(backgroundGlassOpacity);
+  const glassOpacity = Math.max(MIN_PANEL_OPACITY, useStore(backgroundGlassOpacity));
   const vibrancy = useStore(uiVibrancy);
   const contrast = useStore(uiContrast);
   const shortcuts = useStore(userShortcuts);
@@ -4021,8 +4022,8 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                   <SettingRow title="Blur" detail={`${bgBlur}px`}>
                     <input type="range" min="0" max="24" step="1" value={bgBlur} onChange={(event) => backgroundImageBlur.set(Number(event.target.value))} disabled={!bgPresent} />
                   </SettingRow>
-                  <SettingRow title="Panel opacity" detail={glassOpacity === 0 ? '0% · Clear, with no tint or blur' : glassOpacity === 100 ? '100% · Panels hide the wallpaper behind them' : `${glassOpacity}% · Lower to reveal more wallpaper`}>
-                    <input type="range" min="0" max="100" step="5" value={glassOpacity} onChange={(event) => backgroundGlassOpacity.set(Number(event.target.value))} disabled={!bgPresent || !bgEnabled} aria-label="Panel opacity" />
+                  <SettingRow title="Panel opacity" detail={glassOpacity === MIN_PANEL_OPACITY ? `${glassOpacity}% · Faint tint with sharp wallpaper` : glassOpacity === 100 ? '100% · Panels hide the wallpaper behind them' : `${glassOpacity}% · Lower to reveal more wallpaper`}>
+                    <input type="range" min={MIN_PANEL_OPACITY} max="100" step="5" value={glassOpacity} onChange={(event) => backgroundGlassOpacity.set(Number(event.target.value))} disabled={!bgPresent || !bgEnabled} aria-label="Panel opacity" />
                   </SettingRow>
                 </Section>
               </>
