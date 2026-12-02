@@ -141,7 +141,7 @@ function AboutYouSection() {
       It stays on this computer and is never written into your projects.
     </div>
     <textarea
-      className="agent-input"
+      className="agent-input about-you-input"
       aria-label="About you"
       placeholder={'For example:\nI am Alex, I run a small online shop and I am learning to code.\nKeep answers short and practical, and explain jargon.\nI work in Central European Time.'}
       value={draft}
@@ -149,7 +149,7 @@ function AboutYouSection() {
       rows={6}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={() => { if (changed) save(); }}
-      style={{ width: '100%', minHeight: '120px', resize: 'vertical', fontFamily: 'inherit', lineHeight: 1.5, boxSizing: 'border-box' }}
+      style={{ minHeight: '120px', resize: 'vertical', fontFamily: 'inherit', lineHeight: 1.5, boxSizing: 'border-box' }}
     />
     <div className="settings-action-row">
       <button type="button" className="settings-primary" disabled={!changed} onClick={save}>Save</button>
