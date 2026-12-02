@@ -269,15 +269,18 @@ questions; do the work and finish with a short summary of what you did.{writing}
     ) + &project_prompt(bot)
 }
 
-fn browser_prompt(bot: &BoxBot) -> &'static str {
+fn browser_prompt(bot: &BoxBot) -> String {
     if !bot.browser {
-        return "";
+        return String::new();
     }
-    if bot.browser_visible {
+    let introduction = if bot.browser_visible {
         "\n\nYou have a live web browser through the browser_* tools (browser_navigate, browser_snapshot, browser_click, browser_type, browser_take_screenshot, browser_tabs). The user turned on \"Show the browser while it works\" so they can watch you browse in Spacron's side browser. Whenever the user or your job asks you to use the browser, open a website, or search in the browser, use browser_navigate and the other browser_* tools instead of a text-only web search tool."
     } else {
         "\n\nYou have a web browser through the browser_* tools (browser_navigate, browser_snapshot, browser_click, browser_type, browser_take_screenshot, browser_tabs). Whenever the user or your job asks you to use the browser, open a website, or interact with web pages, use browser_navigate and the other browser_* tools."
-    }
+    };
+    format!(
+        "{introduction}\n\nAfter navigation or a page-changing action, use browser_snapshot to check the current page and verify the result. Use element refs from the latest snapshot. If a ref is stale or an element cannot be found, snapshot again and use the current ref for the intended control. Use browser_tabs with action=list when a link opens another tab or the active tab is unclear.\n\nIf you land on a wrong page or an error page, check the URL and the error before choosing a recovery. Use browser_navigate_back if the previous page was useful. If the error is in a disposable tab you opened for this job, list tabs and close that specific tab with browser_tabs action=close and its index, then select the working tab or navigate to the corrected URL. Close only tabs you opened for this job. Get a fresh snapshot after recovery. Retry only after correcting the URL, tab, or element ref, or after a transient condition has cleared. For an action with side effects, check whether it already succeeded before attempting it again. Respect access denials and report the blocker if recovery fails."
+    )
 }
 
 const FILES_PROMPT: &str = "\n\nWhenever you create or update a file for the user, always list the file(s) in your final answer as clickable Markdown links using the full path (for example [report.md](full/path/to/report.md)), so the user can click to open them directly in Spacron's editor.";
@@ -1812,11 +1815,18 @@ mod tests {
         assert!(p.contains("\"Digest\"") && p.contains("save results there"));
         assert!(p.ends_with("Your job:\nSummarise the news."));
         b.browser = true;
-        assert!(bot_prompt(&b).contains("browser_navigate"));
-        assert!(!bot_prompt(&b).contains("Show the browser while it works"));
+        let hidden = bot_prompt(&b);
+        assert!(hidden.contains("browser_navigate"));
+        assert!(!hidden.contains("Show the browser while it works"));
         b.browser_visible = true;
         let vis = bot_prompt(&b);
         assert!(vis.contains("browser_navigate") && vis.contains("Show the browser while it works"));
+        for prompt in [&hidden, &vis] {
+            assert!(prompt.contains("browser_navigate_back"));
+            assert!(prompt.contains("browser_tabs action=close and its index"));
+            assert!(prompt.contains("Close only tabs you opened for this job"));
+            assert!(prompt.contains("Get a fresh snapshot after recovery"));
+        }
         assert!(vis.ends_with("Your job:\nSummarise the news."));
     }
 
