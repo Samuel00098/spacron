@@ -31,6 +31,7 @@ export default function TitleBar() {
 
   // Reactive store reads — the React equivalent of `$store`.
   const workspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
+  const activeProjectId = useWorkspaceStore((s) => s.activeProjectId);
   const showWorkspaceTools = Boolean(workspaceId);
   const sidebarVisible = useLayoutStore((s) => s.sidebarVisible);
   const rightSidebarOpen = useStore(rightSidebarVisible);
@@ -66,6 +67,10 @@ export default function TitleBar() {
   function toggleRightSidebar() {
     if (rightSidebarOpen) {
       closeRightSidebar();
+    } else if (!activeProjectId) {
+      // No project open: open the right sidebar without auto-activating a project-only tool.
+      rightSidebarVisible.set(true);
+      useLayoutStore.getState().setRightDrawerTool(null);
     } else {
       openRightSidebar();
     }
@@ -155,37 +160,31 @@ export default function TitleBar() {
       <div className="titlebar-right" data-tauri-drag-region>
         <Automations />
 
-        {showWorkspaceTools && (
-          <>
-            {/* Right utility drawer toggle. Keep the currently selected tool
-                intact when closing and reopen the default drawer tool when
-                the drawer is summoned from the titlebar. */}
-            <button
-              className={`icon-btn sidebar-toggle-btn${rightSidebarOpen ? ' active' : ''}`}
-              onClick={toggleRightSidebar}
-              aria-label={rightSidebarOpen ? 'Hide right sidebar' : 'Show right sidebar'}
-              aria-pressed={rightSidebarOpen}
-              title={rightSidebarOpen ? `Hide right sidebar (${rightSidebarKey})` : `Show right sidebar (${rightSidebarKey})`}
-            >
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <rect x="3" y="4" width="18" height="16" rx="2" />
-                <path d="M15 4v16" />
-                <path d="M17 8h1M17 12h1M17 16h1" />
-              </svg>
-            </button>
-
-          </>
-        )}
+        {/* Right utility drawer toggle: always available even with no project
+            open (project-only surfaces are grayed out in the picker). */}
+        <button
+          className={`icon-btn sidebar-toggle-btn${rightSidebarOpen ? ' active' : ''}`}
+          onClick={toggleRightSidebar}
+          aria-label={rightSidebarOpen ? 'Hide right sidebar' : 'Show right sidebar'}
+          aria-pressed={rightSidebarOpen}
+          title={rightSidebarOpen ? `Hide right sidebar (${rightSidebarKey})` : `Show right sidebar (${rightSidebarKey})`}
+        >
+          <svg
+            width="15"
+            height="15"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <path d="M15 4v16" />
+            <path d="M17 8h1M17 12h1M17 16h1" />
+          </svg>
+        </button>
 
         {/* Agent usage is a changing readout rather than a fixed-size titlebar
             action, so it lives in the unified left-sidebar status banner. */}

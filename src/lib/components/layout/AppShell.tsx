@@ -50,10 +50,16 @@ import ToolboxPanel from '$lib/components/toolbox/ToolboxPanelLazy.tsx';
 import TasksPanel from '$lib/components/workspace/TasksPanelLazy.tsx';
 import ChatModePanel from '$lib/components/workspace/ChatModePanel.tsx';
 import StandaloneChatPanel from '$lib/components/workspace/StandaloneChatPanel.tsx';
+import StandaloneBrowserPane from '$lib/components/workspace/StandaloneBrowserPane';
 import BotsPanel from '$lib/components/bots/BotsPanel';
 import BotBrowserPane from '$lib/components/bots/BotBrowserPane';
 import { botsOpen, closeBots, startBotWatcher } from '$lib/services/bots/bots';
 import { botBrowserOpen, botBrowserTabs, botBrowserWidth } from '$lib/stores/botBrowser';
+import {
+  standaloneBrowserOpen,
+  standaloneBrowserTabs,
+  standaloneBrowserWidth,
+} from '$lib/stores/standaloneBrowser';
 import { closeStandaloneChat, standaloneChatOpen } from '$lib/stores/chatNavigation';
 import { speakText } from '$lib/services/read-aloud';
 import PreviewPanel from '$lib/components/preview/PreviewPanelLazy.tsx';
@@ -641,6 +647,12 @@ export default function AppShell() {
   const botBrowserMounted = $botBrowserTabs.length > 0;
   const botBrowserVisible = botsLayerOpen && $botBrowserOpen && botBrowserMounted;
   const standaloneLayerOpen = useStore(standaloneChatOpen);
+  const $standaloneBrowserTabs = useStore(standaloneBrowserTabs);
+  const $standaloneBrowserOpen = useStore(standaloneBrowserOpen);
+  const $standaloneBrowserWidth = useStore(standaloneBrowserWidth);
+  const standaloneBrowserMounted = $standaloneBrowserTabs.length > 0;
+  const standaloneBrowserVisible =
+    standaloneLayerOpen && $standaloneBrowserOpen && standaloneBrowserMounted;
   useEffect(() => {
     if (botsLayerOpen && get(standaloneChatOpen)) closeStandaloneChat();
   }, [botsLayerOpen]);
@@ -1497,7 +1509,10 @@ export default function AppShell() {
         return true;
       case 'toggleRightSidebar':
         if (rightSidebarOpen) closeRightSidebar();
-        else openRightSidebar();
+        else if (!activeProjectIdValue) {
+          rightSidebarVisible.set(true);
+          useLayoutStore.getState().setRightDrawerTool(null);
+        } else openRightSidebar();
         return true;
       case 'newWorkspace':
         withTransition(() => {
@@ -1988,10 +2003,21 @@ export default function AppShell() {
     return { id: `rtab-${rightTabSeqRef.current}`, surface, previewTabId };
   }
 
+  const PROJECT_FREE_RIGHT_SURFACES: ReadonlySet<RightSurfaceId> = new Set<RightSurfaceId>([
+    'preview',
+    'toolbox',
+    'http',
+    'db',
+    'mobile',
+  ]);
+  const isProjectOnlySurface = (surface: RightSurfaceId): boolean =>
+    !PROJECT_FREE_RIGHT_SURFACES.has(surface);
+
   /** Point the layout stores at a tab's surface. */
   function applyRightTab(tab: RightSidebarTabItem) {
     // A side chat has no layout store behind it.
     if (tab.surface === 'sidechat') return;
+    if (activeProjectIdValue == null && isProjectOnlySurface(tab.surface)) return;
     if (tab.surface === 'preview' && layoutState.previewVisible && !layoutState.previewDocked) return;
     if (tab.surface === 'preview') {
       if (tab.previewTabId && get(previewTabs).some((p) => p.id === tab.previewTabId)) {
@@ -2007,8 +2033,10 @@ export default function AppShell() {
   }
 
   function activateRightTab(tab: RightSidebarTabItem) {
-    closeBots();
-    if (tab.surface !== 'sidechat') closeStandaloneChat();
+    if (isProjectOnlySurface(tab.surface)) {
+      closeBots();
+      if (tab.surface !== 'sidechat') closeStandaloneChat();
+    }
     setActiveRightTabId(tab.id);
     applyRightTab(tab);
   }
@@ -2017,6 +2045,7 @@ export default function AppShell() {
   function openRightSurfaceTab(surface: RightSurfaceId) {
     // Side chats open only from /side in an agent chat, which adds the tab.
     if (surface === 'sidechat') return;
+    if (activeProjectIdValue == null && isProjectOnlySurface(surface)) return;
     if (surface === 'preview' && layoutState.previewVisible && !layoutState.previewDocked) return;
     setSurfaceMenuAnchor(null);
     let previewTabId: string | undefined;
@@ -2059,6 +2088,7 @@ export default function AppShell() {
 
   /** The stores moved to `surface` on their own: select or add its tab. */
   function followStoreSurface(surface: RightSurfaceId) {
+    if (activeProjectIdValue == null && isProjectOnlySurface(surface)) return;
     if (activeRightTab?.surface === surface) return;
     const previewId = surface === 'preview' ? get(activePreviewTabId) : undefined;
     const existing =
@@ -2222,12 +2252,13 @@ export default function AppShell() {
     return rightSurfaces.map((surface) => {
       const inRoom = surface.id === 'preview' && layoutState.previewVisible && !layoutState.previewDocked;
       const available = surfaceAvailable(surface) && !inRoom;
+      const needsProjectBlocked = !available && surface.needsProject && surface.id !== 'sidechat';
       return (
         <li key={surface.id} role="none">
           <button
             type="button"
             role="menuitem"
-            className={itemClass}
+            className={`${itemClass}${needsProjectBlocked ? ' is-project-only' : ''}`}
             onClick={() => openRightSurfaceTab(surface.id)}
             disabled={!available}
             title={inRoom ? 'Browser is open in the main room' : available ? `${surface.title} (${surface.shortcut})` : surface.id === 'sidechat' ? `${surface.title}: type /side in an agent chat` : `${surface.title} — open a project first`}
@@ -2235,7 +2266,11 @@ export default function AppShell() {
           >
             <span className="right-surface-icon" aria-hidden="true">{surface.icon}</span>
             <span className="right-surface-label">{surface.title}</span>
-            <kbd className="right-surface-key" aria-hidden="true">{surface.shortcut}</kbd>
+            {needsProjectBlocked ? (
+              <span className="right-surface-req" aria-hidden="true">Project</span>
+            ) : (
+              <kbd className="right-surface-key" aria-hidden="true">{surface.shortcut}</kbd>
+            )}
           </button>
         </li>
       );
@@ -4191,7 +4226,24 @@ export default function AppShell() {
                       so switching projects never unmounts a running bot's webview or
                       disturbs any project's own Browser room or tabs. */}
                   {botBrowserMounted && <BotBrowserPane visible={botBrowserVisible} />}
-                  {standaloneLayerOpen && <div className="standalone-chat-layer"><StandaloneChatPanel /></div>}
+                  {standaloneLayerOpen && (
+                    <div
+                      className={`standalone-chat-layer${standaloneBrowserVisible ? ' with-standalone-browser' : ''}`}
+                      style={
+                        standaloneBrowserVisible
+                          ? ({ '--standalone-browser-width': `${$standaloneBrowserWidth}px` } as React.CSSProperties)
+                          : undefined
+                      }
+                    >
+                      <StandaloneChatPanel />
+                    </div>
+                  )}
+                  {/* Dedicated Standalone Chat Browser side pane: stays mounted while
+                      tabs exist so switching projects or Bots never unmounts it or
+                      disturbs any project's own Browser room or tabs. */}
+                  {standaloneBrowserMounted && (
+                    <StandaloneBrowserPane visible={standaloneBrowserVisible} />
+                  )}
                 </main>
 
                 {renderRightUtilityPanel()}

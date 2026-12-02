@@ -83,6 +83,15 @@ pub struct BotBrowserContext {
     pub browser_visible: bool,
 }
 
+/// Dedicated browser routing context carried on `spacron-mcp` URLs for
+/// standalone (outside-of-project) chats so their browser tabs open in the
+/// dedicated Standalone Chat Browser side pane instead of any project's Preview.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StandaloneBrowserContext {
+    pub owner_id: String,
+    pub label: Option<String>,
+}
+
 /// Who is calling, as established by the presented token.
 #[derive(Clone, Debug, Default)]
 pub struct Caller {
@@ -91,6 +100,8 @@ pub struct Caller {
     pub session_id: Option<u32>,
     /// Present when a local bot connects using its per-run `spacron-mcp` URL.
     pub bot: Option<BotBrowserContext>,
+    /// Present when a standalone chat agent connects using its dedicated browser URL.
+    pub standalone_browser: Option<StandaloneBrowserContext>,
 }
 
 /// Per-launch agent tokens: token → the session it is bound to.
@@ -202,6 +213,7 @@ pub type PendingSends = Arc<DashMap<String, PendingSend>>;
 struct SseSession {
     tx: mpsc::UnboundedSender<serde_json::Value>,
     bot: Option<BotBrowserContext>,
+    standalone_browser: Option<StandaloneBrowserContext>,
 }
 
 type SseSessions = Arc<DashMap<String, SseSession>>;
@@ -2171,6 +2183,7 @@ async fn sse_handler(
         SseSession {
             tx: msg_tx,
             bot: caller.bot,
+            standalone_browser: caller.standalone_browser,
         },
     );
 
@@ -2343,6 +2356,9 @@ async fn message_handler(
     if caller.bot.is_none() {
         caller.bot = session.bot;
     }
+    if caller.standalone_browser.is_none() {
+        caller.standalone_browser = session.standalone_browser;
+    }
     let tx = session.tx;
 
     // A JSON-RPC notification (no `id`) must not be answered at all — a client
@@ -2492,6 +2508,17 @@ async fn handle_tool_call(
                     hidden: !bot.browser_visible,
                     partition: Some(partition),
                     force_new_tab: bot.browser_visible,
+                }
+            } else if let Some(standalone) = &caller.standalone_browser {
+                browser_cdp::BrowserCallOptions {
+                    agent_id: format!("standalone-{}", standalone.owner_id),
+                    agent_name: standalone
+                        .label
+                        .clone()
+                        .unwrap_or_else(|| "Chat".to_string()),
+                    hidden: false,
+                    partition: Some(format!("spacron-chat-{}", standalone.owner_id)),
+                    force_new_tab: true,
                 }
             } else {
                 let agent_name = if let Some(sid) = caller.session_id {
@@ -3952,11 +3979,20 @@ fn authorize(
         .unwrap_or("");
 
     let bot = parse_bot_context(query);
+    let standalone_browser = if bot.is_none() {
+        parse_standalone_browser_context(query)
+    } else {
+        None
+    };
 
     // The app-wide token first, in constant time — it is the common path and
     // the one an attacker would try to guess.
     if ct_eq(presented.as_bytes(), state.token.as_bytes()) {
-        return Ok(Caller { session_id: None, bot });
+        return Ok(Caller {
+            session_id: None,
+            bot,
+            standalone_browser,
+        });
     }
 
     // Then the per-launch tokens. A plain map lookup: these are 128-bit random
@@ -3965,7 +4001,11 @@ fn authorize(
     // already has to guess the key can use.
     if let Ok(map) = state.agent_tokens.lock() {
         if let Some(bound) = map.get(presented) {
-            return Ok(Caller { session_id: *bound, bot });
+            return Ok(Caller {
+                session_id: *bound,
+                bot,
+                standalone_browser,
+            });
         }
     }
 
@@ -4006,9 +4046,32 @@ fn parse_bot_context(query: &AuthQuery) -> Option<BotBrowserContext> {
     })
 }
 
+fn parse_standalone_browser_context(query: &AuthQuery) -> Option<StandaloneBrowserContext> {
+    if query.browser_scope.as_deref() != Some("standalone") {
+        return None;
+    }
+    let owner_id = query
+        .browser_owner
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| valid_bot_token(id))
+        .unwrap_or("default");
+    let label = query
+        .browser_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .map(|n| n.chars().take(80).collect());
+    Some(StandaloneBrowserContext {
+        owner_id: owner_id.to_string(),
+        label,
+    })
+}
+
 /// The `?token=…` every route requires, plus the `?sessionId=…` that
-/// `POST /message` uses to find the SSE stream awaiting the reply, and
-/// optional `?botId=…&botRunId=…&botName=…&botBrowser=…` for local bots.
+/// `POST /message` uses to find the SSE stream awaiting the reply, optional
+/// `?botId=…&botRunId=…&botName=…&botBrowser=…` for local bots, and optional
+/// `?browserScope=standalone&browserOwner=…&browserName=…` for standalone chats.
 #[derive(Deserialize, Default)]
 struct AuthQuery {
     token: Option<String>,
@@ -4022,6 +4085,12 @@ struct AuthQuery {
     bot_name: Option<String>,
     #[serde(rename = "botBrowser")]
     bot_browser: Option<String>,
+    #[serde(rename = "browserScope")]
+    browser_scope: Option<String>,
+    #[serde(rename = "browserOwner")]
+    browser_owner: Option<String>,
+    #[serde(rename = "browserName")]
+    browser_name: Option<String>,
 }
 
 /// Bind the server's listener, returning it together with the port it holds.
@@ -4720,7 +4789,7 @@ mod tests {
             &state,
             Caller {
                 session_id: Some(1),
-                bot: None,
+                ..Default::default()
             },
         )
         .await;
@@ -4781,7 +4850,7 @@ mod tests {
         let (state, seen) = state_with_reports("shared");
         let caller = Caller {
             session_id: Some(9),
-            bot: None,
+            ..Default::default()
         };
         let Json(resp) = handle_tool_call(
             Some(serde_json::json!(1)),
@@ -4832,7 +4901,7 @@ mod tests {
             &state,
             Caller {
                 session_id: Some(3),
-                bot: None,
+                ..Default::default()
             },
         )
         .await;
@@ -4852,7 +4921,7 @@ mod tests {
             &state,
             Caller {
                 session_id: Some(1),
-                bot: None,
+                ..Default::default()
             },
         )
         .await;
@@ -5560,7 +5629,7 @@ mod tests {
             Some(serde_json::json!(1)),
             Some(serde_json::json!({ "name": "list_agents" })),
             state,
-            Caller { session_id: None, bot: None },
+            Caller { session_id: None, ..Default::default() },
         )
         .await;
         let text = resp.result.unwrap()["content"][0]["text"].as_str().unwrap().to_string();
@@ -5582,7 +5651,7 @@ mod tests {
             Some(serde_json::json!(1)),
             report_call("done", Some("Added the retry backoff; 12 tests pass.")),
             &state,
-            Caller { session_id: Some(1), bot: None },
+            Caller { session_id: Some(1), ..Default::default() },
         )
         .await;
         let agent = &listed_agents(&state).await[0];
@@ -5599,7 +5668,7 @@ mod tests {
             Some(serde_json::json!(1)),
             report_call("needs_input", Some("Which database?")),
             &state,
-            Caller { session_id: Some(1), bot: None },
+            Caller { session_id: Some(1), ..Default::default() },
         )
         .await;
         assert_eq!(listed_agents(&state).await[0]["status"], "blocked");
@@ -5618,7 +5687,7 @@ mod tests {
             Some(serde_json::json!(1)),
             report_call("done", Some("x")),
             &state,
-            Caller { session_id: None, bot: None },
+            Caller { session_id: None, ..Default::default() },
         )
         .await;
         assert_eq!(listed_agents(&state).await[0]["status"], "unknown");
@@ -5673,7 +5742,7 @@ mod tests {
             Some(serde_json::json!(1)),
             Some(serde_json::json!({ "name": "spawn_agent", "arguments": { "preset": "claude" } })),
             &state,
-            Caller { session_id: None, bot: None },
+            Caller { session_id: None, ..Default::default() },
         )
         .await;
         assert!(resp.error.is_some());
@@ -5717,6 +5786,7 @@ mod tests {
                 allow_browser: false,
                 browser_visible: false,
             }),
+            standalone_browser: None,
         };
         let Json(resp) = handle_tool_call(
             Some(serde_json::json!(1)),
@@ -5728,5 +5798,23 @@ mod tests {
         let result = resp.result.unwrap();
         assert_eq!(result["isError"], true);
         assert!(result["content"][0]["text"].as_str().unwrap().contains("disabled for this bot"));
+    }
+
+    #[test]
+    fn standalone_browser_query_params_parse_owner_and_name() {
+        let mut query = q(Some("secret"));
+        assert!(parse_standalone_browser_context(&query).is_none());
+
+        query.browser_scope = Some("standalone".into());
+        query.browser_owner = Some("chat_abc-1".into());
+        query.browser_name = Some("Codex".into());
+        let ctx = parse_standalone_browser_context(&query).unwrap();
+        assert_eq!(ctx.owner_id, "chat_abc-1");
+        assert_eq!(ctx.label.as_deref(), Some("Codex"));
+
+        // Invalid owner falls back safely to "default".
+        query.browser_owner = Some("../bad".into());
+        let fallback = parse_standalone_browser_context(&query).unwrap();
+        assert_eq!(fallback.owner_id, "default");
     }
 }

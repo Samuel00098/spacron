@@ -294,7 +294,7 @@ function watchRemoteSetting(): void {
   } catch { /* settings are not available outside the app */ }
 }
 
-async function start(sessionId: number, cwd: string, options: { access?: StructuredAccess; resumeId?: string | null; model?: string | null; effort?: string | null; accountId?: string | null; forkSession?: boolean } = {}): Promise<void> {
+async function start(sessionId: number, cwd: string, options: { access?: StructuredAccess; resumeId?: string | null; model?: string | null; effort?: string | null; accountId?: string | null; forkSession?: boolean; standaloneBrowser?: { ownerId: string; label?: string } } = {}): Promise<void> {
   if (sessions.has(sessionId)) return;
   watchRemoteSetting();
   const previous = stores.get(sessionId);
@@ -308,7 +308,11 @@ async function start(sessionId: number, cwd: string, options: { access?: Structu
     let mcpEnv: Record<string, string> = {};
     try {
       const { claudeMcpConfigPath, BROWSER_STARTUP_TIMEOUT_MS, BROWSER_TOOL_TIMEOUT_MS } = await import('$lib/stores/mcpBridge');
-      mcpConfigPath = await claudeMcpConfigPath(cwd, sessionId > 0 ? sessionId : undefined);
+      mcpConfigPath = await claudeMcpConfigPath(
+        cwd,
+        sessionId > 0 ? sessionId : undefined,
+        options.standaloneBrowser ? { standaloneBrowser: options.standaloneBrowser } : undefined,
+      );
       mcpEnv = {
         MCP_TIMEOUT: String(BROWSER_STARTUP_TIMEOUT_MS),
         MCP_TOOL_TIMEOUT: String(BROWSER_TOOL_TIMEOUT_MS),

@@ -23,7 +23,7 @@ export interface ElectronBrowserHostProps {
   zoomFactor?: number;
   partition?: string;
   /** Isolates project Browser tabs from global Bot Browser tabs when both hosts are mounted. */
-  scope?: 'project' | 'bot';
+  scope?: 'project' | 'bot' | 'standalone';
   onTabNavigated?: (tabId: string, url: string, title?: string) => void;
   onTabLoadingChange?: (
     tabId: string,
@@ -310,9 +310,9 @@ export default function ElectronBrowserHost({
   };
 
   // Notify BrowserManager when active project tab changes (for DevTools & Agent CDP).
-  // Bot-scoped hosts never touch BrowserManager's project `activeTabId`.
+  // Dedicated (bot/standalone) hosts never touch BrowserManager's project `activeTabId`.
   useEffect(() => {
-    if (scope === 'bot') return;
+    if (scope !== 'project') return;
     const bridge = getElectronBridge();
     if (!bridge) return;
     if (activeTabId && lastActiveTabIdRef.current !== activeTabId) {
@@ -359,7 +359,9 @@ export default function ElectronBrowserHost({
         const payload = raw as { url?: string; partition?: string; agentName?: string };
         if (!payload?.url) return;
         const botScoped = isBotPartition(payload.partition);
-        if (scopeRef.current === 'bot' ? !botScoped : botScoped) return;
+        const standaloneScoped = Boolean(payload.partition?.startsWith('spacron-chat-'));
+        const targetScope = botScoped ? 'bot' : standaloneScoped ? 'standalone' : 'project';
+        if (scopeRef.current !== targetScope) return;
         callbacksRef.current.onNewTabRequested?.(payload.url, payload.partition, payload.agentName);
       }),
       bridge.listen('browser:agent-control', (raw) => {
@@ -380,7 +382,7 @@ export default function ElectronBrowserHost({
       }),
     ];
 
-    if (scope !== 'bot') {
+    if (scope === 'project') {
       unsubs.push(
         bridge.listen('browser:console', (raw) => {
           const entry = raw as {
@@ -460,7 +462,7 @@ export default function ElectronBrowserHost({
           key={tab.id}
           tab={tab}
           isActive={tab.id === activeTabId}
-          allowActivate={scope !== 'bot'}
+          allowActivate={scope === 'project'}
           partition={tab.partition || partition}
           inspectMode={inspectMode}
           pageTheme={pageTheme}

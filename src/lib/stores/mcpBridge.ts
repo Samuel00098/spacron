@@ -649,6 +649,14 @@ export function initMcpBridge(): void {
           .catch(() => {});
         return;
       }
+      if (partition && partition.startsWith('spacron-chat-')) {
+        void import('./standaloneBrowser')
+          .then(({ openStandaloneBrowserTab }) =>
+            openStandaloneBrowserTab(targetUrl, { partition, chatName: agentName }),
+          )
+          .catch(() => {});
+        return;
+      }
       void import('./preview')
         .then(({ openUrlInPreviewPanel }) =>
           openUrlInPreviewPanel(targetUrl, {
@@ -662,10 +670,17 @@ export function initMcpBridge(): void {
     electronBridge.listen('browser:tab-closed', (raw) => {
       const payload = raw as { tabId?: string } | null;
       const tabId = typeof payload?.tabId === 'string' ? payload.tabId : '';
-      if (!tabId.startsWith('bot-tab-')) return;
-      void import('./botBrowser')
-        .then(({ closeBotBrowserTab }) => closeBotBrowserTab(tabId))
-        .catch(() => {});
+      if (tabId.startsWith('bot-tab-')) {
+        void import('./botBrowser')
+          .then(({ closeBotBrowserTab }) => closeBotBrowserTab(tabId))
+          .catch(() => {});
+        return;
+      }
+      if (tabId.startsWith('chat-tab-')) {
+        void import('./standaloneBrowser')
+          .then(({ closeStandaloneBrowserTab }) => closeStandaloneBrowserTab(tabId))
+          .catch(() => {});
+      }
     });
   }
 
@@ -1275,14 +1290,46 @@ function codexServerArgv(servers: Array<{ key: string; server: McpServer }>, spa
   return argv;
 }
 
+export interface StandaloneBrowserTag {
+  ownerId: string;
+  label?: string;
+}
+
+/**
+ * Tag a `spacron-mcp` URL so browser tool calls from a Standalone Chat session
+ * route into the dedicated Standalone Chat Browser side pane instead of any
+ * project's Preview room or tabs.
+ */
+export function withStandaloneBrowserQuery(
+  url: string,
+  tag?: StandaloneBrowserTag | null,
+): string {
+  if (!tag) return url;
+  const cleanOwner =
+    tag.ownerId
+      .trim()
+      .replace(/[^A-Za-z0-9_-]/g, '-')
+      .slice(0, 64) || 'default';
+  const sep = url.includes('?') ? '&' : '?';
+  const nameParam = tag.label?.trim()
+    ? `&browserName=${encodeURIComponent(tag.label.trim().slice(0, 80))}`
+    : '';
+  return `${url}${sep}browserScope=standalone&browserOwner=${encodeURIComponent(cleanOwner)}${nameParam}`;
+}
+
 /**
  * Pass Spacron's server to the app-server directly. A managed Codex account
  * can use a different config directory from the one synced on project open.
  * Remote sessions also need the configured third-party servers passed in.
  */
-export async function codexMcpArgsForStructured(): Promise<string[]> {
+export async function codexMcpArgsForStructured(opts?: {
+  standaloneBrowser?: StandaloneBrowserTag;
+}): Promise<string[]> {
   try {
-    const httpUrl = await getMcpHttpUrl().catch(() => null);
+    const rawHttpUrl = await getMcpHttpUrl().catch(() => null);
+    const httpUrl = rawHttpUrl
+      ? withStandaloneBrowserQuery(rawHttpUrl, opts?.standaloneBrowser)
+      : null;
     return codexServerArgv(isRemote() ? enabledServers(projectServers()) : [], httpUrl);
   } catch {
     return [];
@@ -1301,12 +1348,19 @@ export async function codexMcpArgsForStructured(): Promise<string[]> {
 export async function structuredAcpMcpServers(
   projectRoot?: string | null,
   agentCapabilities?: Record<string, unknown> | null,
+  opts?: { standaloneBrowser?: StandaloneBrowserTag },
 ): Promise<AcpMcpServer[]> {
   try {
-    const [httpUrl, sseUrl] = await Promise.all([
+    const [rawHttpUrl, rawSseUrl] = await Promise.all([
       getMcpHttpUrl().catch(() => null),
       getMcpUrl().catch(() => null),
     ]);
+    const httpUrl = rawHttpUrl
+      ? withStandaloneBrowserQuery(rawHttpUrl, opts?.standaloneBrowser)
+      : null;
+    const sseUrl = rawSseUrl
+      ? withStandaloneBrowserQuery(rawSseUrl, opts?.standaloneBrowser)
+      : null;
     const caps = agentCapabilities && typeof agentCapabilities === 'object' ? agentCapabilities : null;
     const rawMcp = caps ? (caps.mcpCapabilities ?? caps.mcp) : undefined;
     const mcpCaps = rawMcp && typeof rawMcp === 'object' ? rawMcp as Record<string, unknown> : null;
@@ -1432,23 +1486,29 @@ function sectionKeys(config: Record<string, unknown>, section: string): string[]
 export async function injectMcpConfigForAgent(
   preset: string,
   projectRoot?: string,
+  opts?: { standaloneBrowser?: StandaloneBrowserTag },
 ): Promise<void> {
   const sseUrl = await getMcpUrl();
   const httpUrl = await getMcpHttpUrl();
+  // Only workspace-local config files carry standalone browser tags; global
+  // CLI configs (~/.codex, ~/.factory, ~/.gemini, ~/.grok, ~/.pi) stay untagged
+  // so regular project agents never inherit standalone browser routing.
+  const localSseUrl = withStandaloneBrowserQuery(sseUrl, opts?.standaloneBrowser);
+  const localHttpUrl = withStandaloneBrowserQuery(httpUrl, opts?.standaloneBrowser);
 
   // Claude Code's own file. Harmless for the others, which ignore it.
-  await injectProjectMcpJson(projectRoot, sseUrl);
+  await injectProjectMcpJson(projectRoot, localSseUrl);
 
   switch (agentExecutable(preset)) {
     case 'codex':
       await injectCodexConfig(httpUrl, projectRoot);
       break;
     case 'gemini':
-      await injectGeminiConfig(projectRoot, httpUrl);
+      await injectGeminiConfig(projectRoot, localHttpUrl);
       break;
     case 'opencode':
     case 'kilo':
-      await injectOpencodeConfig(projectRoot, httpUrl);
+      await injectOpencodeConfig(projectRoot, localHttpUrl);
       break;
     case 'droid':
       await injectDroidConfig(httpUrl, projectRoot);
@@ -1456,19 +1516,19 @@ export async function injectMcpConfigForAgent(
     case 'cursor':
     case 'cursor-agent':
     case 'agent':
-      await injectCursorConfig(projectRoot, httpUrl);
+      await injectCursorConfig(projectRoot, localHttpUrl);
       break;
     case 'qwen':
-      await injectQwenConfig(projectRoot, httpUrl);
+      await injectQwenConfig(projectRoot, localHttpUrl);
       break;
     case 'kiro-cli':
-      await injectKiroConfig(projectRoot, httpUrl);
+      await injectKiroConfig(projectRoot, localHttpUrl);
       break;
     case 'amp':
-      await injectAmpConfig(projectRoot, httpUrl);
+      await injectAmpConfig(projectRoot, localHttpUrl);
       break;
     case 'devin':
-      await injectDevinConfig(projectRoot, httpUrl);
+      await injectDevinConfig(projectRoot, localHttpUrl);
       break;
     case 'agy':
       await injectAntigravityConfig(httpUrl, projectRoot);
@@ -1551,6 +1611,7 @@ async function writeRemoteLaunchConfig(projectRoot: string, sessionId: number | 
 export async function claudeMcpConfigPath(
   projectRoot?: string,
   sessionId?: number,
+  opts?: { standaloneBrowser?: StandaloneBrowserTag },
 ): Promise<string | null> {
   if (isRemote() && !projectRoot) return null;
 
@@ -1582,6 +1643,7 @@ export async function claudeMcpConfigPath(
     // nothing would leave the agent retrying a dead endpoint on every tool call.
     url = url ?? (await getMcpUrl());
     if (!url) return null;
+    url = withStandaloneBrowserQuery(url, opts?.standaloneBrowser);
 
     // Warm the HTTP URL cache so signed-in user servers resolve through
     // Spacron's proxy even before any other writer ran (e.g. standalone chat).

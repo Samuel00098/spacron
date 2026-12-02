@@ -153,7 +153,11 @@ export const piProvider: StructuredChatProvider = {
       const accountEnv = await accountEnvFor('pi', options.accountId);
       try {
         const { injectMcpConfigForAgent } = await import('$lib/stores/mcpBridge');
-        await injectMcpConfigForAgent('pi', cwd);
+        await injectMcpConfigForAgent(
+          'pi',
+          cwd,
+          options.standaloneBrowser ? { standaloneBrowser: options.standaloneBrowser } : undefined,
+        );
       } catch {
         // Best-effort: Pi still starts if MCP config sync is unavailable.
       }

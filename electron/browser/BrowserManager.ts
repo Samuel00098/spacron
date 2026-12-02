@@ -53,9 +53,14 @@ const DESIGN_PICK_PREFIX = '__SPACRON_DESIGN_PICK__:';
 const DESIGN_CANCEL_TOKEN = '__SPACRON_DESIGN_CANCEL__';
 const DEFAULT_PARTITION = 'persist:spacron-browser';
 const BOT_PARTITION_PREFIX = 'spacron-bot-';
+const STANDALONE_CHAT_PARTITION_PREFIX = 'spacron-chat-';
 
-function isBotPartition(partition?: string | null): boolean {
-  return Boolean(partition && partition.startsWith(BOT_PARTITION_PREFIX));
+function isDedicatedPartition(partition?: string | null): boolean {
+  return Boolean(
+    partition &&
+      (partition.startsWith(BOT_PARTITION_PREFIX) ||
+        partition.startsWith(STANDALONE_CHAT_PARTITION_PREFIX)),
+  );
 }
 
 const OAUTH_HOST_RE =
@@ -278,7 +283,7 @@ export class BrowserManager {
           return !t.hidden && t.partition === opts.partition;
         }
         if (!opts?.includeHidden && t.hidden) return false;
-        if (!opts?.includeBot && isBotPartition(t.partition)) return false;
+        if (!opts?.includeBot && isDedicatedPartition(t.partition)) return false;
         return true;
       })
       .map((t) => this.serializeTab(t));
@@ -478,7 +483,7 @@ export class BrowserManager {
 
     const existing = this.tabs.get(tabId);
     if (existing && existing.wc === wc) {
-      if (opts?.activate && !isBotPartition(partition)) this.activeTabId = tabId;
+      if (opts?.activate && !isDedicatedPartition(partition)) this.activeTabId = tabId;
       return this.serializeTab(existing);
     }
 
@@ -510,7 +515,7 @@ export class BrowserManager {
     this.tabs.set(tabId, tab);
     this.wireWebContents(tab);
 
-    if (!isBotPartition(partition) && (opts?.activate || !this.activeTabId)) {
+    if (!isDedicatedPartition(partition) && (opts?.activate || !this.activeTabId)) {
       this.activeTabId = tabId;
     }
 
@@ -526,7 +531,7 @@ export class BrowserManager {
 
   private firstVisibleTabId(): string | null {
     for (const [id, tab] of this.tabs) {
-      if (!tab.hidden && !isBotPartition(tab.partition)) return id;
+      if (!tab.hidden && !isDedicatedPartition(tab.partition)) return id;
     }
     return null;
   }
@@ -730,7 +735,7 @@ export class BrowserManager {
       void view.webContents.loadURL(opts.url).catch(() => {});
     }
 
-    if (!isBotPartition(partition) && (opts?.activate !== false || !this.activeTabId)) {
+    if (!isDedicatedPartition(partition) && (opts?.activate !== false || !this.activeTabId)) {
       this.selectTab(id);
     }
 

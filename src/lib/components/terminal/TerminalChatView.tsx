@@ -329,6 +329,9 @@ export default function TerminalChatView({
   onEnsureStarted,
   onCreateProjectFromChat,
   onCloseStandalone,
+  standaloneBrowserCount,
+  standaloneBrowserOpen,
+  onToggleStandaloneBrowser,
   showParentBackBar = false,
 }: {
   sessionId: number;
@@ -356,6 +359,9 @@ export default function TerminalChatView({
   onEnsureStarted?: () => Promise<number | null>;
   onCreateProjectFromChat?: () => void;
   onCloseStandalone?: () => void;
+  standaloneBrowserCount?: number;
+  standaloneBrowserOpen?: boolean;
+  onToggleStandaloneBrowser?: () => void;
   /** Render the back-to-parent bar inside the chat header when no pane titlebar wraps it. */
   showParentBackBar?: boolean;
 }) {
@@ -2061,8 +2067,19 @@ export default function TerminalChatView({
           <AgentBrandMark command={agentPreset} name={agentLabel} className="terminal-chat-watermark-mark" />
         </div>
       )}
-      {standalone && ((userTurns.length > 0 && onCreateProjectFromChat) || onCloseStandalone) && (
+      {standalone && ((userTurns.length > 0 && onCreateProjectFromChat) || onToggleStandaloneBrowser || onCloseStandalone) && (
         <div className="standalone-structured-header">
+          {onToggleStandaloneBrowser && (
+            <button
+              type="button"
+              className={`standalone-structured-browser-btn${standaloneBrowserOpen ? ' is-open' : ''}`}
+              aria-pressed={Boolean(standaloneBrowserOpen)}
+              title={standaloneBrowserOpen ? 'Hide Chat Browser' : 'Show Chat Browser'}
+              onClick={onToggleStandaloneBrowser}
+            >
+              Browser{standaloneBrowserCount ? ` (${standaloneBrowserCount})` : ''}
+            </button>
+          )}
           {userTurns.length > 0 && onCreateProjectFromChat && (
             <button
               type="button"

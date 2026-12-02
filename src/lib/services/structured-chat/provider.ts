@@ -92,7 +92,19 @@ export interface StructuredChatProvider {
   get(sessionId: number): StructuredChatState | null;
   subscribe(listener: () => void): () => void;
   /** `accountId` launches under that managed account (or `default` for the CLI's own home) instead of the selected one. */
-  start(sessionId: number, cwd: string, options?: { access?: StructuredAccess; resumeId?: string | null; model?: string | null; effort?: string | null; accountId?: string | null; forkSession?: boolean }): Promise<void>;
+  start(
+    sessionId: number,
+    cwd: string,
+    options?: {
+      access?: StructuredAccess;
+      resumeId?: string | null;
+      model?: string | null;
+      effort?: string | null;
+      accountId?: string | null;
+      forkSession?: boolean;
+      standaloneBrowser?: { ownerId: string; label?: string };
+    },
+  ): Promise<void>;
   send(sessionId: number, text: string, images?: string[]): Promise<void>;
   interrupt(sessionId: number): Promise<void>;
   setModel(sessionId: number, model: string): void;

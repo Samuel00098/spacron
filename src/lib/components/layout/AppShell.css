@@ -3548,8 +3548,22 @@
 
 .app-shell .right-surface-item:disabled {
   color: var(--text-muted, var(--text-secondary));
-  opacity: 0.55;
-  cursor: default;
+  opacity: 0.42;
+  filter: grayscale(0.6);
+  cursor: not-allowed;
+}
+
+.app-shell .right-surface-req {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--text-primary) 12%, transparent);
+  color: var(--text-muted, var(--text-secondary));
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
 }
 
 .app-shell .right-surface-icon {
@@ -3657,8 +3671,23 @@
 }
 
 .right-surface-menu .right-surface-menu-item:disabled {
-  opacity: 0.45;
-  cursor: default;
+  color: var(--text-muted, var(--text-secondary));
+  opacity: 0.42;
+  filter: grayscale(0.6);
+  cursor: not-allowed;
+}
+
+.right-surface-menu .right-surface-req {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--text-primary) 12%, transparent);
+  color: var(--text-muted, var(--text-secondary));
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
 }
 
 .right-surface-menu .right-surface-icon {

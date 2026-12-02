@@ -6,6 +6,14 @@ import TerminalChatView from '$lib/components/terminal/TerminalChatView';
 import { getAgentDisplayName } from '$lib/stores/terminal';
 import { useStore } from '$lib/react/useStore';
 import { closeStandaloneChat, selectedStandaloneChatId, showStandaloneStructuredChat } from '$lib/stores/chatNavigation';
+import {
+  openOrShowStandaloneBrowser,
+  setStandaloneBrowserOpen,
+  STANDALONE_CHAT_PARTITION_PREFIX,
+  standaloneBrowserOpen,
+  standaloneBrowserTabs,
+} from '$lib/stores/standaloneBrowser';
+import { isElectronRuntime } from '$lib/platform/bridge';
 import { commandForStructuredAgent } from '$lib/services/structured-chat/panes';
 import {
   findPaneForRecord,
@@ -34,6 +42,8 @@ import './StandaloneChats.css';
 export default function StandaloneChatPanel() {
   const allSessions = useStore(structuredSessions);
   const selectedId = useStore(selectedStandaloneChatId);
+  const chatBrowserTabs = useStore(standaloneBrowserTabs);
+  const chatBrowserOpen = useStore(standaloneBrowserOpen);
 
   useEffect(() => {
     migrateLegacyStandaloneChats();
@@ -112,6 +122,25 @@ export default function StandaloneChatPanel() {
         onEnsureStarted={() => ensureStandaloneRecordStarted(record.id)}
         onCreateProjectFromChat={() => beginProjectFromStructuredChat(record.id)}
         onCloseStandalone={closeStandaloneChat}
+        standaloneBrowserCount={chatBrowserTabs.length}
+        standaloneBrowserOpen={chatBrowserOpen && chatBrowserTabs.length > 0}
+        onToggleStandaloneBrowser={
+          isElectronRuntime()
+            ? () => {
+                if (chatBrowserOpen && chatBrowserTabs.length > 0) {
+                  setStandaloneBrowserOpen(false);
+                } else {
+                  const ownerId = (record.standaloneWorkspaceId || record.id)
+                    .replace(/[^A-Za-z0-9_-]/g, '-')
+                    .slice(0, 64);
+                  openOrShowStandaloneBrowser({
+                    partition: `${STANDALONE_CHAT_PARTITION_PREFIX}${ownerId || 'default'}`,
+                    chatName: record.title?.trim() || 'Chat',
+                  });
+                }
+              }
+            : undefined
+        }
       />
     </section>
   );

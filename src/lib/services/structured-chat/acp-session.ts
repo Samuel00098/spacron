@@ -532,7 +532,7 @@ function makeProvider(agent: string): StructuredChatProvider {
     }));
   }
 
-  async function start(sessionId: number, cwd: string, options: { access?: StructuredAccess; resumeId?: string | null; model?: string | null; effort?: string | null; accountId?: string | null } = {}): Promise<void> {
+  async function start(sessionId: number, cwd: string, options: { access?: StructuredAccess; resumeId?: string | null; model?: string | null; effort?: string | null; accountId?: string | null; standaloneBrowser?: { ownerId: string; label?: string } } = {}): Promise<void> {
     if (sessions.has(sessionId)) return;
     const launch = resolveAcpLaunch(agent);
     stores.set(sessionId, initialStructuredState(options.access, stores.get(sessionId) ?? undefined));
@@ -544,7 +544,11 @@ function makeProvider(agent: string): StructuredChatProvider {
       let mcpEnv: Record<string, string> = {};
       try {
         const { injectMcpConfigForAgent, BROWSER_STARTUP_TIMEOUT_MS, BROWSER_TOOL_TIMEOUT_MS } = await import('$lib/stores/mcpBridge');
-        await injectMcpConfigForAgent(launch.command, cwd);
+        await injectMcpConfigForAgent(
+          launch.command,
+          cwd,
+          options.standaloneBrowser ? { standaloneBrowser: options.standaloneBrowser } : undefined,
+        );
         mcpEnv = {
           MCP_TIMEOUT: String(BROWSER_STARTUP_TIMEOUT_MS),
           MCP_TOOL_TIMEOUT: String(BROWSER_TOOL_TIMEOUT_MS),
@@ -580,7 +584,11 @@ function makeProvider(agent: string): StructuredChatProvider {
       let mcpServers: unknown[] = [];
       try {
         const { structuredAcpMcpServers } = await import('$lib/stores/mcpBridge');
-        mcpServers = await structuredAcpMcpServers(cwd, initialized.agentCapabilities);
+        mcpServers = await structuredAcpMcpServers(
+          cwd,
+          initialized.agentCapabilities,
+          options.standaloneBrowser ? { standaloneBrowser: options.standaloneBrowser } : undefined,
+        );
       } catch {
         mcpServers = [];
       }

@@ -289,7 +289,7 @@ export function accessPolicy(access: StructuredAccess, cwd: string, outsideProje
 // â”€â”€ Lifecycle â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 /** Start (or reuse) the Codex app server behind a structured chat pane. */
-export async function startCodexChat(sessionId: number, cwd: string, opts: { access?: StructuredAccess; resumeId?: string | null; model?: string | null; effort?: string | null; accountId?: string | null } = {}): Promise<void> {
+export async function startCodexChat(sessionId: number, cwd: string, opts: { access?: StructuredAccess; resumeId?: string | null; model?: string | null; effort?: string | null; accountId?: string | null; standaloneBrowser?: { ownerId: string; label?: string } } = {}): Promise<void> {
   const existing = states.get(sessionId);
   if (existing && existing.status !== 'failed' && existing.status !== 'closed') return;
   states.set(sessionId, {
@@ -327,7 +327,9 @@ export async function startCodexChat(sessionId: number, cwd: string, opts: { acc
       await injectMcpConfigForAgent('codex', cwd).catch((error) => {
         console.warn('Could not sync Codex MCP configuration:', error);
       });
-      mcpArgs = await codexMcpArgsForStructured();
+      mcpArgs = await codexMcpArgsForStructured(
+        opts.standaloneBrowser ? { standaloneBrowser: opts.standaloneBrowser } : undefined,
+      );
     } catch {
       // Best-effort: Codex still starts if MCP config sync is unavailable.
     }

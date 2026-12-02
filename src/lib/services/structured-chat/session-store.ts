@@ -628,7 +628,17 @@ async function openRecordInPane(paneId: number, record: StructuredSessionRecord)
   const access = accessFor(record);
   const history = journalFor(record).snapshot().items;
   setStructuredChatHistory(paneId, history);
-  const options = { access, accountId: record.accountId ?? 'default' };
+  const standaloneBrowser = record.standalone
+    ? {
+        ownerId: record.standaloneWorkspaceId || record.id,
+        label: record.title?.trim() || 'Chat',
+      }
+    : undefined;
+  const options = {
+    access,
+    accountId: record.accountId ?? 'default',
+    ...(standaloneBrowser ? { standaloneBrowser } : {}),
+  };
   clearPaneContext(paneId);
   const forkSource = record.nativeSessionId ? null : record.forkSourceId ?? null;
   let resumeId = record.nativeSessionId ?? forkSource;
