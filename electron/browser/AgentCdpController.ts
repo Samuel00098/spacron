@@ -150,7 +150,11 @@ export class AgentCdpController {
     const agentId = ctx.agentId || 'default';
     const agentName = ctx.agentName || 'Agent';
 
-    if (ctx.tabId && this.browser.getTabWebContents(ctx.tabId)) {
+    if (
+      ctx.tabId &&
+      this.browser.getTabWebContents(ctx.tabId) &&
+      (!ctx.partition || this.browser.getTabPartition(ctx.tabId) === ctx.partition)
+    ) {
       this.agentTabBindings.set(agentId, ctx.tabId);
       this.browser.setTabAgentControl(ctx.tabId, { sessionId: agentId, name: agentName });
       return ctx.tabId;
@@ -504,12 +508,16 @@ export class AgentCdpController {
       throw new Error(`Unknown browser_tabs action: ${action}`);
     }
 
-    const tabs = this.browser.listTabs();
+    const isolated = Boolean(ctx.forceNewTab && ctx.partition);
+    const allTabs = this.browser.listTabs();
+    const tabs = isolated ? allTabs.filter((t) => t.partition === ctx.partition) : allTabs;
+    const bound = this.agentTabBindings.get(agentId) ?? null;
+
     if (action === 'list') {
-      const active = this.browser.getActiveTabId();
+      const current = isolated ? bound : this.browser.getActiveTabId();
       const lines = tabs.map(
         (t, idx) =>
-          `${idx}: ${t.id === active ? '(current) ' : ''}[${t.title || 'Untitled'}](${t.url})${t.ownerAgent ? ` [${t.ownerAgent.name}]` : ''}`,
+          `${idx}: ${t.id === current ? '(current) ' : ''}[${t.title || 'Untitled'}](${t.url})${t.ownerAgent ? ` [${t.ownerAgent.name}]` : ''}`,
       );
       return {
         content: [{ type: 'text', text: lines.length ? lines.join('\n') : 'No open browser tabs.' }],
@@ -517,7 +525,7 @@ export class AgentCdpController {
     }
     if (action === 'new') {
       const url = typeof args.url === 'string' ? args.url : 'about:blank';
-      const existingIds = new Set(tabs.map((t) => t.id));
+      const existingIds = new Set(allTabs.map((t) => t.id));
       if (existingIds.size === 0) {
         this.browser.requestOpenPreview(url, { partition: ctx.partition, newTab: Boolean(ctx.partition) });
       } else {
@@ -555,17 +563,23 @@ export class AgentCdpController {
       const target = tabs[index];
       if (!target) throw new Error(`Tab index ${index} out of range`);
       this.browser.selectTab(target.id);
-      this.agentTabBindings.set(ctx.agentId || 'default', target.id);
+      this.agentTabBindings.set(agentId, target.id);
+      this.browser.setTabAgentControl(target.id, { sessionId: agentId, name: agentName });
       return { content: [{ type: 'text', text: `Selected tab ${index}: ${target.url}` }] };
     }
     if (action === 'close') {
       const target =
         typeof args.index === 'number'
           ? tabs[args.index]
-          : tabs.find((t) => t.id === this.browser.getActiveTabId());
+          : isolated
+            ? tabs.find((t) => t.id === bound)
+            : tabs.find((t) => t.id === this.browser.getActiveTabId());
       if (!target) throw new Error('No tab to close');
       this.browser.closeTab(target.id);
       this.tabStates.delete(target.id);
+      if (this.agentTabBindings.get(agentId) === target.id) {
+        this.agentTabBindings.delete(agentId);
+      }
       return { content: [{ type: 'text', text: `Closed tab ${target.id}` }] };
     }
     throw new Error(`Unknown browser_tabs action: ${action}`);
