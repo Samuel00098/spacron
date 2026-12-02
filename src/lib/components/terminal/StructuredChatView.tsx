@@ -131,6 +131,8 @@ const ContextRing = ({ usage }: { usage: { used: number; window: number; estimat
     {Math.round((usage.used / Math.max(usage.window, 1)) * 100)}%
   </span>
 );
+const EMPTY_ITEMS: TerminalChatItem[] = [];
+
 const Activity = ({ items }: { items: TerminalChatItem[]; live?: boolean }) => <div className="terminal-chat-activity">{items.map((item) => <div key={item.id}>{item.toolName ? `${item.toolName}: ${item.toolOutput ?? item.toolInput ?? ''}` : item.text}</div>)}</div>;
 
 type ModelChoice = { value: string; label: string; hint?: string };
@@ -435,11 +437,11 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
   // The conversation from before the chat took over (the terminal CLI's
   // transcript), then the live one.
   const history = useStructuredChatHistory(sessionId);
-  const live = state?.items ?? [];
+  const live = state?.items ?? EMPTY_ITEMS;
   const rawItems = useMemo(() => (history.length ? [...history, ...live] : live), [history, live]);
   const items = useMemo(() => rawItems.map((item) => item.kind === 'assistant' || item.kind === 'user' ? { ...item, text: stripFollowUp(item.text ?? '') } : item), [rawItems]);
   const suggestionsEnabled = useStore(chatFollowUpSuggestions);
-  const lastResponse = [...rawItems].reverse().find((item) => item.kind === 'assistant' || item.kind === 'user');
+  const lastResponse = useMemo(() => [...rawItems].reverse().find((item) => item.kind === 'assistant' || item.kind === 'user'), [rawItems]);
   const [dismissedSuggestion, setDismissedSuggestion] = useState<string | null>(null);
   const followUp = state?.status === 'ready' && suggestionsEnabled && !attachments.length && lastResponse?.kind === 'assistant' && dismissedSuggestion !== lastResponse.id ? turnFollowUp(rawItems) : '';
   const asking = state?.approvals.find((approval) => approval.questions?.length);
@@ -736,9 +738,9 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
     });
   }, [pendingCompact, working, ready, agent, sessionId]);
 
-  function addRow(kind: LocalRow['kind'], text: string) {
+  const addRow = useCallback((kind: LocalRow['kind'], text: string) => {
     setRows((list) => [...list, { id: `${kind}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, kind, text }]);
-  }
+  }, []);
 
   function quoteIntoComposer(text: string) {
     setDraft((current) => `${current.trim() ? `${current.replace(/\s+$/, '')}\n\n` : ''}${quoteAsBlockquote(text)}\n\n`);
@@ -764,7 +766,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
    * in-flight marker outlives a crash: on the next start a message that may
    * never have arrived is offered again instead of disappearing.
    */
-  async function deliver(text: string, sentAttachments: ComposerAttachment[] = []) {
+  const deliver = useCallback(async (text: string, sentAttachments: ComposerAttachment[] = []) => {
     if (!agent) return;
     setPendingSend({ text, images: sentAttachments.flatMap(({ preview }) => preview ? [preview] : []) });
     setFailedSend(null);
@@ -780,7 +782,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
       // Cleared either way: a failure already has its own "Not sent" row.
       try { localStorage.removeItem(inflightSendKey); } catch { /* nothing saved */ }
     }
-  }
+  }, [agent, inflightSendKey, sessionId]);
 
   const prompts = useMemo(() => promptHistoryOf(items), [items]);
 
@@ -1019,7 +1021,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
     answerApproval(approval.requestId, approval.title, decision, option);
   }
 
-  function rewriteDraft(text: string) {
+  const rewriteDraft = useCallback((text: string) => {
     setDraft(text);
     requestAnimationFrame(() => {
       const el = textareaRef.current;
@@ -1028,15 +1030,15 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
       el.setSelectionRange(text.length, text.length);
       setCaret(text.length);
     });
-  }
+  }, []);
 
-  async function forkHere() {
+  const forkHere = useCallback(async () => {
     const forked = await forkStructuredSession(sessionId);
     if (forked) addRow('receipt', `Forked into “${forked.title}”. Resume it with /resume ${forked.id}.`);
     else addRow('error', 'Could not fork this conversation.');
-  }
+  }, [addRow, sessionId]);
 
-  async function rewindTo(item: TerminalChatItem) {
+  const rewindTo = useCallback(async (item: TerminalChatItem) => {
     const ok = await rewindStructuredSession(sessionId, { turnId: item.id });
     if (!ok) {
       addRow('error', 'Could not rewind this conversation.');
@@ -1044,7 +1046,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
     }
     rewriteDraft(item.text);
     addRow('receipt', 'Rewound to before this message; it is back in the composer. Files on disk are unchanged.');
-  }
+  }, [addRow, rewriteDraft, sessionId]);
 
   const lastBlock = diffBlocks[diffBlocks.length - 1];
   const access = state?.access ?? 'ask';
@@ -1080,6 +1082,87 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
     return () => clearInterval(timer);
   }, [working]);
   const elapsed = working && turnStart ? Math.max(0, Math.round((clock - turnStart) / 1000)) : null;
+
+  // Draft and caret updates are frequent. Reuse the rendered transcript while
+  // its messages and actions are unchanged.
+  const transcript = useMemo(() => diffBlocks.map((block, index) => {
+    const key = blockKeyOf(block);
+    const marker = newMarker === key ? <NewMessagesLine key={`new-${key}`} /> : null;
+    const rollup = turnDiffs ? turnRollups.get(index) : undefined;
+    const files = rollup ? rollupChanges(rollup) : [];
+    const changes = files.length ? (
+      <TurnChanges
+        key={`changes-${key}`}
+        files={files}
+        changesFor={(path) => rollup!.filter((item) => item.toolStatus !== 'running').flatMap((item) => fileChangesFor(item)).filter((change: FileChange) => change.path === path)}
+        onOpen={openPath}
+      />
+    ) : null;
+    let body: React.ReactNode;
+    if (block.type === 'user') {
+      body = (
+        <div key={key} className="tcr-msg user" data-turn-id={block.item.id}>
+          <UserTurn text={block.item.text} images={block.item.images ?? []} onOpenImage={openViewer} />
+          <MessageActions
+            align="end"
+            text={block.item.text}
+            time={itemTime(block.item.time)}
+            canResend={ready && !working && !pendingSend}
+            onResend={async (text) => {
+              if (!ready || working || pendingSend) return false;
+              if (scrollOnSend) stickRef.current = true;
+              await deliver(text);
+            }}
+            onRewind={canRewind && index === lastUserIndex ? () => void rewindTo(block.item) : undefined}
+          />
+        </div>
+      );
+    } else if (block.type === 'assistant') {
+      const segments = splitReply(block.item.text);
+      body = (
+        <div key={key} className="tcr-msg">
+          <div className="terminal-chat-agent">
+            {segments.map((segment, segmentIndex) => segment.type === 'visual' ? (
+              <ChatVisual
+                key={`${key}-visual-${segmentIndex}`}
+                visual={segment.visual}
+                spot={visualsSpot}
+                onCompose={composeFromVisual}
+              />
+            ) : (
+              <Markdown key={`${key}-text-${segmentIndex}`} text={segment.text} onOpenImage={openViewer} />
+            ))}
+          </div>
+          <MessageActions
+            text={visualReplyText(segments)}
+            replyId={`structured:${sessionId}:${block.item.id}`}
+            time={itemTime(block.item.time)}
+            onFork={canFork && index === lastAssistantIndex ? () => void forkHere() : undefined}
+          />
+        </div>
+      );
+    } else if (block.type === 'notice') {
+      body = <div key={key} className="terminal-chat-notice">{block.item.text}</div>;
+    } else {
+      const prs = pullRequests ? [...new Set(block.items.flatMap(openedPullRequests))] : [];
+      body = (
+        <div key={key} className="terminal-chat-agent">
+          <Activity items={block.items} live={working && block === lastBlock} />
+          {prs.map((url) => <PullRequestCard key={url} url={url} ciLines={ciLines} />)}
+        </div>
+      );
+    }
+    // One keyed Fragment whether or not a marker or changes row is present. Switching
+    // between a bare element and a nested array made React remount the message each
+    // time a changes row appeared or went, which dropped the pointer's hover and
+    // made its timestamp blink off until the pointer moved again.
+    return <Fragment key={key}>{marker}{body}{changes}</Fragment>;
+  }), [
+    diffBlocks, newMarker, turnDiffs, turnRollups, openPath, openViewer,
+    ready, working, pendingSend, scrollOnSend, deliver, canRewind, lastUserIndex,
+    rewindTo, visualsSpot, composeFromVisual, sessionId, canFork,
+    lastAssistantIndex, forkHere, pullRequests, lastBlock, ciLines,
+  ]);
 
   return (
     <RichContext.Provider value={richContext}>
@@ -1152,79 +1235,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
                 )}
               </div>
             )}
-            {diffBlocks.map((block, index) => {
-              const key = blockKeyOf(block);
-              const marker = newMarker === key ? <NewMessagesLine key={`new-${key}`} /> : null;
-              const rollup = turnDiffs ? turnRollups.get(index) : undefined;
-              const files = rollup ? rollupChanges(rollup) : [];
-              const changes = files.length ? (
-                <TurnChanges
-                  key={`changes-${key}`}
-                  files={files}
-                  changesFor={(path) => rollup!.filter((item) => item.toolStatus !== 'running').flatMap((item) => fileChangesFor(item)).filter((change: FileChange) => change.path === path)}
-                  onOpen={openPath}
-                />
-              ) : null;
-              let body: React.ReactNode;
-              if (block.type === 'user') {
-                body = (
-                  <div key={key} className="tcr-msg user" data-turn-id={block.item.id}>
-                    <UserTurn text={block.item.text} images={block.item.images ?? []} onOpenImage={openViewer} />
-                    <MessageActions
-                      align="end"
-                      text={block.item.text}
-                      time={itemTime(block.item.time)}
-                      canResend={ready && !working && !pendingSend}
-                      onResend={async (text) => {
-                        if (!ready || working || pendingSend) return false;
-                        if (scrollOnSend) stickRef.current = true;
-                        await deliver(text);
-                      }}
-                      onRewind={canRewind && index === lastUserIndex ? () => void rewindTo(block.item) : undefined}
-                    />
-                  </div>
-                );
-              } else if (block.type === 'assistant') {
-                const segments = splitReply(block.item.text);
-                body = (
-                  <div key={key} className="tcr-msg">
-                    <div className="terminal-chat-agent">
-                      {segments.map((segment, segmentIndex) => segment.type === 'visual' ? (
-                        <ChatVisual
-                          key={`${key}-visual-${segmentIndex}`}
-                          visual={segment.visual}
-                          spot={visualsSpot}
-                          onCompose={composeFromVisual}
-                        />
-                      ) : (
-                        <Markdown key={`${key}-text-${segmentIndex}`} text={segment.text} onOpenImage={openViewer} />
-                      ))}
-                    </div>
-                    <MessageActions
-                      text={visualReplyText(segments)}
-                      replyId={`structured:${sessionId}:${block.item.id}`}
-                      time={itemTime(block.item.time)}
-                      onFork={canFork && index === lastAssistantIndex ? () => void forkHere() : undefined}
-                    />
-                  </div>
-                );
-              } else if (block.type === 'notice') {
-                body = <div key={key} className="terminal-chat-notice">{block.item.text}</div>;
-              } else {
-                const prs = pullRequests ? [...new Set(block.items.flatMap(openedPullRequests))] : [];
-                body = (
-                  <div key={key} className="terminal-chat-agent">
-                    <Activity items={block.items} live={working && block === lastBlock} />
-                    {prs.map((url) => <PullRequestCard key={url} url={url} ciLines={ciLines} />)}
-                  </div>
-                );
-              }
-              // One keyed Fragment whether or not a marker or changes row is present. Switching
-            // between a bare element and a nested array made React remount the message each
-            // time a changes row appeared or went, which dropped the pointer's hover and
-            // made its timestamp blink off until the pointer moved again.
-            return <Fragment key={key}>{marker}{body}{changes}</Fragment>;
-            })}
+            {transcript}
             {pendingSend && <UserTurn text={pendingSend.text} images={pendingSend.images} onOpenImage={openViewer} pending />}
             {failedSend && (
               <div className="tcr-command-notice" role="alert">
