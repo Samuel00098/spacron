@@ -2,6 +2,35 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.2.0] - 2026-12-02
+
+A release about what Spacron runs on. The desktop app now ships in Electron, with the same Rust core running beside it as a local background process, so the in-app browser is a real Chromium tab on every platform. Alongside the move: minimized panels get a dock in the workspace, web links open in the built-in browser, and first-run setup has been tidied up. Existing Windows (setup.exe), macOS and Linux installs are offered this version through the updater as before; read the notes under Changed and Removed first.
+
+### Added
+
+- **Workspace dock for minimized panels** — panels you minimize now wait in a dock in the workspace instead of the title bar.
+
+### Changed
+
+- **Electron desktop app** — the window, menus, notifications, clipboard, shortcuts and updater now run on Electron. The Rust backend runs as a separate local process that accepts only a secret generated at each launch, and that secret is never handed to the interface.
+- **In-app browser** — Preview tabs are now Chromium views inside the app, and agents drive them from within Spacron without opening a remote debugging port. One "In-app browser" switch in Settings now covers terminal agents, chats and the built-in chat.
+- **Web links open in the built-in browser** — links clicked in Spacron stay in the app.
+- **Codex progress is separate from the final reply** — in Codex chats, progress updates are no longer shown as part of the answer.
+- **Different installers on Linux and macOS** — packages are built by a new pipeline, so file names differ from earlier releases. On macOS the app is not signed with an Apple Developer certificate, so macOS may ask you to allow it, and later updates may need to be downloaded by hand.
+
+### Removed
+
+- **Windows MSI installer** — Windows now ships as a setup.exe only. If you installed from the MSI, uninstall it and run the new setup.
+- **Explorer and file manager "Open with Spacron" entries** — the new installers do not register the right-click menu entries or file associations, including opening `.spacron` project files from the file manager.
+
+### Fixed
+
+- **First-run setup** — the agent picker is centred, its icons are held to size, and the flow around it is cleaner.
+- **Browser preview in light mode** — controls are easier to read.
+- **Wallpaper in appearance settings** — the wallpaper you picked is now shown as selected.
+- **Restored project names** — the message shown when a project is restored names the project instead of part of its ID.
+- **Startup worktree cleanup** — only checkouts Git has registered are offered for cleanup, not leftover folders from interrupted setups.
+
 ## [v5.1.28] - 2026-12-01
 
 A follow-up about long chats: agents can now compact their conversations at a size you choose, the size shown for a Claude chat is now right, new chats carry less of the old conversation with them, side and standalone chats get the long conversation warning too, Codex reset credits can be used from the usage panel, and Claude and Codex chats show when something is still running in the background.
