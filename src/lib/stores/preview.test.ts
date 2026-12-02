@@ -29,6 +29,7 @@ import {
 import { get } from '$lib/stores/storeCompat';
 import { browserOpenLinksIn, browserOpenLinksInBackground } from './settings';
 import { useLayoutStore } from './zustand/layout';
+import * as runtime from '$lib/platform/bridge';
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
@@ -52,6 +53,20 @@ describe('browser link preferences', () => {
     await openUrlInPreviewPanel('https://example.com/');
     expect(invoke).toHaveBeenCalledWith('preview_open_in_browser', { url: 'https://example.com/' });
     expect(get(previewTabs)).toHaveLength(1);
+  });
+
+  it('opens links in the Electron preview even with a saved system browser preference', async () => {
+    const electron = vi.spyOn(runtime, 'isElectronRuntime').mockReturnValue(true);
+    try {
+      browserOpenLinksIn.set('external');
+      proxyPort.set(12345);
+      await openUrlInPreviewPanel('https://example.com/');
+      expect(invoke).not.toHaveBeenCalledWith('preview_open_in_browser', expect.anything());
+      expect(get(currentUrl)).toBe('https://example.com/');
+      expect(useLayoutStore.getState().previewVisible).toBe(true);
+    } finally {
+      electron.mockRestore();
+    }
   });
 
   it('opens a background tab without replacing the active page', async () => {

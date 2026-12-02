@@ -32,6 +32,7 @@ import {
 import { loadThemes } from '$lib/stores/theme';
 import { initDefaultCommands } from '$lib/stores/commandpalette';
 import { requestNotificationPermission } from '$lib/stores/notification';
+import { openUrlInPreviewPanel } from '$lib/stores/preview';
 import { loadCustomProviders } from '$lib/stores/customProviders';
 import { initJevAgentTool } from '$lib/stores/jevAgentTool';
 import { maybeAutoReconnectRemote, hydrateRemoteTokens } from '$lib/stores/remoteWorkspace';
@@ -106,7 +107,13 @@ export default function App() {
     const registration = listen('mcp:opening-browser', () => {
       useLayoutStore.getState().dismissSettingsForBrowser();
     }).catch(() => undefined);
-    return () => { void registration.then((unlisten) => unlisten?.()); };
+    const browserLinks = listen<string>('app:open-web-link', ({ payload }) => {
+      void openUrlInPreviewPanel(payload, { inApp: true });
+    }).catch(() => undefined);
+    return () => {
+      void registration.then((unlisten) => unlisten?.());
+      void browserLinks.then((unlisten) => unlisten?.());
+    };
   }, []);
   const isAgentSpawnOpen = useStore(agentSpawnOpen);
   // The old Spawn Agents dialog is gone: the "spawn agent" shortcut opens the

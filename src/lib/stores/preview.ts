@@ -1,6 +1,7 @@
 import { writable, get } from '$lib/stores/storeCompat';
 import { showToast } from './notification';
 import { browserOpenLinksIn, browserOpenLinksInBackground, browserPreferredHost } from './settings';
+import { isElectronRuntime } from '$lib/platform/bridge';
 
 export const targetPort = writable<number>(5173);
 export const proxyPort = writable<number | null>(null);
@@ -554,7 +555,7 @@ export async function openUrlInPreviewPanel(url: string, options: { inApp?: bool
   const { useLayoutStore } = await import('./zustand/layout');
   const fromSettings = useLayoutStore.getState().settingsOpen;
   if (fromSettings) useLayoutStore.getState().dismissSettingsForBrowser();
-  if (!options.inApp && get(browserOpenLinksIn) === 'external') {
+  if (!isElectronRuntime() && !options.inApp && get(browserOpenLinksIn) === 'external') {
     const { invoke } = await import('@tauri-apps/api/core');
     await invoke('preview_open_in_browser', { url });
     return;

@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react';
 import { useStore } from '$lib/react/useStore';
+import { isElectronRuntime } from '$lib/platform/bridge';
 import {
   browserDefaultPort,
   browserPreferredHost,
@@ -311,15 +312,17 @@ export default function BrowserSettingsSection() {
       </Section>
 
       <Section title="Link routing & Tabs">
-        <SettingRow
-          title="Open web links in"
-          detail="Where links clicked in terminal sessions or agent chats are opened."
-        >
-          <SettingSelect value={openLinksIn} onChange={(value) => browserOpenLinksIn.set(value as BrowserLinkRouting)} ariaLabel="Open web links in" options={[
-            { value: 'preview', label: 'Built-in Preview Browser' },
-            { value: 'external', label: 'System Default Browser' },
-          ]} />
-        </SettingRow>
+        {!isElectronRuntime() && (
+          <SettingRow
+            title="Open web links in"
+            detail="Where links clicked in terminal sessions or agent chats are opened."
+          >
+            <SettingSelect value={openLinksIn} onChange={(value) => browserOpenLinksIn.set(value as BrowserLinkRouting)} ariaLabel="Open web links in" options={[
+              { value: 'preview', label: 'Built-in Preview Browser' },
+              { value: 'external', label: 'System Default Browser' },
+            ]} />
+          </SettingRow>
+        )}
 
         <SettingRow
           title="Open in background"
