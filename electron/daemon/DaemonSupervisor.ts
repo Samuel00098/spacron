@@ -1,6 +1,7 @@
 import { ChildProcess, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { request, type IncomingMessage } from 'node:http';
 import path from 'node:path';
 import readline from 'node:readline';
 import WebSocket from 'ws';
@@ -21,6 +22,27 @@ export interface DaemonEventCallbacks {
 }
 
 export class DaemonRpcError extends Error {}
+
+async function postAcpPrompt(url: string, headers: Record<string, string>, body: string): Promise<Response> {
+  // session/prompt returns after the whole turn, potentially minutes after the
+  // last notification. Node fetch can time out waiting for the response headers.
+  const incoming = await new Promise<IncomingMessage>((resolve, reject) => {
+    const req = request(url, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Length': Buffer.byteLength(body) },
+      agent: false,
+      timeout: 0,
+    }, resolve);
+    req.once('error', reject);
+    req.end(body);
+  });
+  const chunks: Buffer[] = [];
+  for await (const chunk of incoming) chunks.push(chunk);
+  return new Response(new Uint8Array(Buffer.concat(chunks)), {
+    status: incoming.statusCode,
+    headers: { 'Content-Type': incoming.headers['content-type'] ?? '' },
+  });
+}
 
 export class DaemonSupervisor {
   private proc: ChildProcess | null = null;
@@ -252,14 +274,15 @@ export class DaemonSupervisor {
       throw new Error('Spacron daemon is not running');
     }
 
-    const res = await fetch(`http://127.0.0.1:${this.port}/rpc/${encodeURIComponent(cmd)}`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${this.token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(args ?? {}),
-    });
+    const url = `http://127.0.0.1:${this.port}/rpc/${encodeURIComponent(cmd)}`;
+    const headers = {
+      Authorization: `Bearer ${this.token}`,
+      'Content-Type': 'application/json',
+    };
+    const body = JSON.stringify(args ?? {});
+    const res = cmd === 'acp_request' && args?.method === 'session/prompt'
+      ? await postAcpPrompt(url, headers, body)
+      : await fetch(url, { method: 'POST', headers, body });
 
     const contentType = res.headers.get('content-type') || '';
     if (!res.ok) {
