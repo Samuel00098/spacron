@@ -78,6 +78,7 @@ import {
 import { openFile } from '$lib/stores/editor';
 import { getAgentRoster } from '$lib/stores/runs';
 import { firstRunAgentPane, finishFirstRunGuide } from '$lib/stores/firstRunGuide';
+import { FirstRunPromptCard } from '$lib/components/workspace/FirstRunGuide';
 import { enqueue, moveQueued, removeQueued, shiftQueue, updateQueued, useQueue } from '$lib/services/terminal-chat-queue';
 import ImageViewer, { type ViewerImage } from '$lib/components/shared/ImageViewer';
 import { ChatVisual, splitReply, visualReplyText } from './ChatVisual';
@@ -1129,17 +1130,10 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
         >
           <div className="terminal-chat-thread" ref={(el) => { if (el !== threadEl) setThreadEl(el); }}>
             {guideActive && state?.status === 'ready' && (
-              <div className="tcr-empty">
-                <strong>Send your first prompt</strong>
-                <span>Ask for a quick overview of this project, or write your own question.</span>
-                <div className="first-run-actions">
-                  <button type="button" onClick={() => {
-                    setDraft((current) => current.trim() ? current : 'Give me a quick overview of this project. Please keep it read-only.');
-                    requestAnimationFrame(() => textareaRef.current?.focus());
-                  }}>Use example prompt</button>
-                  <button type="button" className="first-run-skip" onClick={finishFirstRunGuide}>Skip setup</button>
-                </div>
-              </div>
+              <FirstRunPromptCard onUseExample={(prompt) => {
+                setDraft((current) => current.trim() ? current : prompt);
+                requestAnimationFrame(() => textareaRef.current?.focus());
+              }} />
             )}
             {state?.status === 'starting' && !items.length && (
               <div className="terminal-chat-working"><Dots /><span>Starting {label}</span></div>

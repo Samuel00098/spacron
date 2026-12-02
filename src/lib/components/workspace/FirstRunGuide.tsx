@@ -15,6 +15,7 @@ import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
 import './FirstRunGuide.css';
 
 const STEPS = ['Open a project', 'Choose an agent', 'Ask something'];
+const EXAMPLE_PROMPT = 'Give me a quick overview of this project. Please keep it read-only.';
 
 /** Where the user is in setup, shown the same way at every step. */
 function FirstRunSteps({ current }: { current: number }) {
@@ -52,14 +53,14 @@ export function FirstRunWelcome() {
 
   return (
     <div className="first-run-card first-run-welcome">
+      {showGuide && <FirstRunSteps current={0} />}
       <span className="first-run-logo" aria-hidden="true" />
-      <strong className="stage-empty-title">{showGuide ? 'Welcome to Spacron' : 'Spacron'}</strong>
+      <h2>{showGuide ? 'Welcome to Spacron' : 'Spacron'}</h2>
       <span className="stage-empty-copy">
         {showGuide
           ? 'Open a project folder to start your first agent chat.'
           : 'Open a project folder or select one from the left sidebar to start working.'}
       </span>
-      {showGuide && <FirstRunSteps current={0} />}
       <button type="button" className="stage-empty-agent-btn" onClick={() => void chooseProject()} disabled={opening}>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" /></svg>
         Open project
@@ -105,7 +106,7 @@ export function FirstRunAgentPicker() {
     <section className="first-run-card first-run-agent" aria-label="First agent chat">
       <FirstRunSteps current={1} />
       <div>
-        <strong>Choose an agent</strong>
+        <h2>Choose an agent</h2>
         <p>{agents.length
           ? 'Open a chat to ask your first question about this project.'
           : detected
@@ -125,7 +126,7 @@ export function FirstRunAgentPicker() {
               onClick={() => setCommand(agent.command)}
             >
               <AgentBrandMark command={agent.command} name={agent.name} />
-              {agent.name}
+              <span className="first-run-agent-name">{agent.name}</span>
             </button>
           ))}
         </div>
@@ -173,19 +174,26 @@ export function FirstRunPrompt({ sessionId, status, error, answered, onUseExampl
   }, [active, status, error, answered]);
 
   if (!active || status === 'working') return null;
+  return <FirstRunPromptCard onUseExample={status === 'ready' ? onUseExample : undefined} />;
+}
+
+export function FirstRunPromptCard({ onUseExample }: { onUseExample?: (prompt: string) => void }) {
   return (
-    <div className="first-run-card first-run-prompt">
+    <section className="first-run-card first-run-prompt" aria-label="First prompt">
       <FirstRunSteps current={2} />
-      <strong>Send your first prompt</strong>
-      <p>Ask for a quick overview of this project, or write your own question.</p>
+      <div>
+        <h2>Send your first prompt</h2>
+        <p>Start with a project overview or type your own question in the chat box.</p>
+      </div>
+      {onUseExample && <blockquote>{EXAMPLE_PROMPT}</blockquote>}
       <div className="first-run-actions">
-        {status === 'ready' && (
-          <button type="button" className="first-run-primary" onClick={() => onUseExample('Give me a quick overview of this project. Please keep it read-only.')}>
-            Use example prompt
+        {onUseExample && (
+          <button type="button" className="first-run-primary" onClick={() => onUseExample(EXAMPLE_PROMPT)}>
+            Add example to chat
           </button>
         )}
         <button type="button" className="first-run-skip" onClick={finishFirstRunGuide}>Skip setup</button>
       </div>
-    </div>
+    </section>
   );
 }
