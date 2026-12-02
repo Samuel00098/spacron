@@ -31,10 +31,23 @@
   text-align: center;
 }
 
+.first-run-agent-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  padding: 16px;
+  pointer-events: none;
+}
+
 .first-run-agent {
   width: min(680px, 100%);
-  margin: 0 auto 12px;
+  max-height: 100%;
+  overflow: auto;
   padding: 20px clamp(12px, 3vw, 24px);
+  pointer-events: auto;
 }
 
 .first-run-prompt {

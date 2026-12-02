@@ -103,47 +103,49 @@ export function FirstRunAgentPicker() {
   }
 
   return (
-    <section className="first-run-card first-run-agent" aria-label="First agent chat">
-      <FirstRunSteps current={1} />
-      <div>
-        <h2>Choose an agent</h2>
-        <p>{agents.length
-          ? 'Open a chat to ask your first question about this project.'
-          : detected
-            ? 'Install an agent with chat support, then check again.'
-            : usage.loading ? 'Checking for installed agents…' : 'Check for installed agents to get started.'}</p>
-      </div>
-      {agents.length > 0 && (
-        <div className="first-run-agents" role="radiogroup" aria-label="Agent">
-          {agents.map((agent) => (
-            <button
-              key={agent.command}
-              type="button"
-              role="radio"
-              aria-checked={agent.command === selected}
-              className="first-run-agent-tile"
-              disabled={starting}
-              onClick={() => setCommand(agent.command)}
-            >
-              <AgentBrandMark command={agent.command} name={agent.name} />
-              <span className="first-run-agent-name">{agent.name}</span>
-            </button>
-          ))}
+    <div className="first-run-agent-overlay">
+      <section className="first-run-card first-run-agent" aria-label="First agent chat">
+        <FirstRunSteps current={1} />
+        <div>
+          <h2>Choose an agent</h2>
+          <p>{agents.length
+            ? 'Open a chat to ask your first question about this project.'
+            : detected
+              ? 'Install an agent with chat support, then check again.'
+              : usage.loading ? 'Checking for installed agents…' : 'Check for installed agents to get started.'}</p>
         </div>
-      )}
-      <div className="first-run-actions">
-        {agents.length > 0 ? (
-          <button type="button" className="first-run-primary" onClick={() => void startChat()} disabled={starting}>{starting ? 'Opening chat…' : 'Open chat'}</button>
-        ) : (
-          <>
-            <button type="button" onClick={() => openInstallHelp('codex', 'Codex')}>Set up Codex</button>
-            <button type="button" onClick={() => openInstallHelp('claude', 'Claude Code')}>Set up Claude</button>
-            <button type="button" onClick={() => void refreshUsage(true)} disabled={usage.loading}>Check again</button>
-          </>
+        {agents.length > 0 && (
+          <div className="first-run-agents" role="radiogroup" aria-label="Agent">
+            {agents.map((agent) => (
+              <button
+                key={agent.command}
+                type="button"
+                role="radio"
+                aria-checked={agent.command === selected}
+                className="first-run-agent-tile"
+                disabled={starting}
+                onClick={() => setCommand(agent.command)}
+              >
+                <AgentBrandMark command={agent.command} name={agent.name} />
+                <span className="first-run-agent-name">{agent.name}</span>
+              </button>
+            ))}
+          </div>
         )}
-        <button type="button" className="first-run-skip" onClick={finishFirstRunGuide}>Skip setup</button>
-      </div>
-    </section>
+        <div className="first-run-actions">
+          {agents.length > 0 ? (
+            <button type="button" className="first-run-primary" onClick={() => void startChat()} disabled={starting}>{starting ? 'Opening chat…' : 'Open chat'}</button>
+          ) : (
+            <>
+              <button type="button" onClick={() => openInstallHelp('codex', 'Codex')}>Set up Codex</button>
+              <button type="button" onClick={() => openInstallHelp('claude', 'Claude Code')}>Set up Claude</button>
+              <button type="button" onClick={() => void refreshUsage(true)} disabled={usage.loading}>Check again</button>
+            </>
+          )}
+          <button type="button" className="first-run-skip" onClick={finishFirstRunGuide}>Skip setup</button>
+        </div>
+      </section>
+    </div>
   );
 }
 
