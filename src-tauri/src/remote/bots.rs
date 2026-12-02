@@ -121,6 +121,12 @@ pub(crate) struct BoxBot {
     /// or this PC's screen through Spacron's own tools.
     #[serde(default)]
     pub computer_use: bool,
+    /// May open and drive web pages (Playwright on a box, in-app Chromium on this PC).
+    #[serde(default)]
+    pub browser: bool,
+    /// On this PC: open a visible tab in Spacron's Browser panel instead of running hidden.
+    #[serde(default)]
+    pub browser_visible: bool,
     /// May answer with interactive visuals (`::spacron-visual{…}`): HTML pages
     /// written to `visuals/` in its home. Needs file access, so a bot that
     /// cannot write files never gets the instructions.
@@ -574,6 +580,9 @@ fn connector_rules<'a>(bot: &BoxBot, keys: &'a [String]) -> ConnectorRules<'a> {
         if !bot.computer_use {
             rules.deny.extend(desktop.iter().map(|&t| (key, t)));
         }
+        if key == SPACRON_TOOLS_KEY && !bot.browser {
+            rules.deny.extend(crate::mcp::browser_cdp::CDP_BROWSER_TOOLS.iter().map(|&t| (key, t)));
+        }
         // Starting programs and agents is for full access only.
         if key == BOX_TOOLS_KEY && bot.access != Access::Full {
             rules.allow.extend(BOX_TOOLS.iter()
@@ -739,6 +748,13 @@ pub(crate) fn bot_command(bot: &BoxBot, prompt: &str, mcp: Option<(&Path, &[Stri
                     };
                     if !bot.computer_use {
                         denied.extend(desktop.iter().map(|t| format!("mcp__{key}__{t}")));
+                    }
+                    if key == SPACRON_TOOLS_KEY && !bot.browser {
+                        denied.extend(
+                            crate::mcp::browser_cdp::CDP_BROWSER_TOOLS
+                                .iter()
+                                .map(|t| format!("mcp__{key}__{t}")),
+                        );
                     }
                     if key == BOX_TOOLS_KEY && bot.access != Access::Full {
                         // Starting programs is running commands: full access only.
@@ -1276,6 +1292,19 @@ async fn execute(root: &Path, bot: &BoxBot, run_id: &str, prompt: &str, log_path
         }
     }
     let result = spawn_headless(&argv, &cwd, log_path, &env, limit, Some(signal)).await;
+    if bot.browser {
+        if let Some(host) = crate::rpc::host::daemon_host() {
+            let _ = host
+                .call_shell(
+                    "browser.agentCloseSession",
+                    json!({
+                        "agentId": format!("bot-run-{run_id}"),
+                        "closeHidden": true,
+                    }),
+                )
+                .await;
+        }
+    }
     if let Some(guard) = config_guard {
         guard.restore();
     }
@@ -1283,6 +1312,28 @@ async fn execute(root: &Path, bot: &BoxBot, run_id: &str, prompt: &str, log_path
         let _ = std::fs::remove_file(path);
     }
     result
+}
+
+/// Tag `spacron-mcp`'s URL with this bot run's identity and browser mode so
+/// the MCP server can gate `browser_*` tools per bot and route local browser
+/// calls to an isolated hidden offscreen window (or visible Browser panel tab).
+fn with_bot_mcp_query(url: &str, bot: &BoxBot, run_id: &str) -> String {
+    let browser_mode = if !bot.browser {
+        "off"
+    } else if bot.browser_visible {
+        "visible"
+    } else {
+        "hidden"
+    };
+    let sep = if url.contains('?') { '&' } else { '?' };
+    let encoded_name = percent_encoding::utf8_percent_encode(
+        bot.name.trim(),
+        percent_encoding::NON_ALPHANUMERIC,
+    );
+    format!(
+        "{url}{sep}botId={}&botRunId={}&botBrowser={browser_mode}&botName={encoded_name}",
+        bot.id, run_id
+    )
 }
 
 /// Whether this `opencode run` knows `--standalone`.
@@ -1304,12 +1355,17 @@ fn run_mcp_config(root: &Path, bot: &BoxBot, run_id: &str) -> Option<(PathBuf, V
     let text = std::fs::read_to_string(dir(root).join("mcp.json")).ok()?;
     let value: Value = serde_json::from_str(&text).ok()?;
     let servers = value.get("mcpServers")?.as_object()?;
-    let picked: serde_json::Map<String, Value> = servers.iter()
+    let mut picked: serde_json::Map<String, Value> = servers.iter()
         .filter(|(key, _)| bot.mcp_keys.as_ref().is_none_or(|keys| keys.iter().any(|k| k == *key)))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     if picked.is_empty() {
         return None;
+    }
+    if let Some(own) = picked.get_mut(SPACRON_TOOLS_KEY).and_then(Value::as_object_mut) {
+        if let Some(url) = own.get("url").and_then(Value::as_str).map(str::to_owned) {
+            own.insert("url".into(), Value::String(with_bot_mcp_query(&url, bot, run_id)));
+        }
     }
     let keys: Vec<String> = picked.keys().cloned().collect();
     let body = super::box_proxy::resolve(&json!({ "mcpServers": picked }).to_string());
@@ -1543,12 +1599,17 @@ mod tests {
         b.computer_use = false;
         let full = bot_command(&b, "p", Some((Path::new("/m.json"), &keys))).unwrap();
         assert!(full.contains(&"--disallowedTools".to_string()) && full.iter().any(|a| a == "mcp__spacron-box__desktop_click"));
-        // On this PC, Spacron's own desktop tools follow the same switch.
+        // On this PC, Spacron's own desktop and browser tools follow their switches.
         let pc = vec!["spacron-mcp".to_string()];
         b.access = Access::Folder;
         let off = bot_command(&b, "p", Some((Path::new("/m.json"), &pc))).unwrap();
         assert!(off.iter().any(|a| a == "mcp__spacron-mcp__desktop_click") && off.contains(&"mcp__spacron-mcp".to_string()));
+        assert!(off.iter().any(|a| a == "mcp__spacron-mcp__browser_navigate"));
         b.computer_use = true;
+        let computer_only = bot_command(&b, "p", Some((Path::new("/m.json"), &pc))).unwrap();
+        assert!(!computer_only.iter().any(|a| a == "mcp__spacron-mcp__desktop_click"));
+        assert!(computer_only.iter().any(|a| a == "mcp__spacron-mcp__browser_navigate"));
+        b.browser = true;
         assert!(!bot_command(&b, "p", Some((Path::new("/m.json"), &pc))).unwrap().contains(&"--disallowedTools".to_string()));
     }
 
@@ -1570,6 +1631,7 @@ mod tests {
         assert!(allow.contains(&"mcp(spacron-linear/*)".to_string()) && allow.contains(&"mcp(spacron-box/list_agents)".to_string()));
         assert!(!allow.iter().any(|r| r == "mcp(spacron-box/*)" || r.ends_with("/spawn_agent)")), "limited bots cannot start agents");
         assert!(rules(&research, "deny").contains(&"mcp(spacron-mcp/desktop_click)".to_string()));
+        assert!(rules(&research, "deny").contains(&"mcp(spacron-mcp/browser_navigate)".to_string()));
         assert!(!research.iter().any(|a| a == "--mode" || a == "--dangerously-skip-permissions"));
         assert_eq!(research[research.len() - 2..], ["--print".to_string(), "p".to_string()]);
 
@@ -1578,6 +1640,7 @@ mod tests {
 
         b.access = Access::Full;
         b.computer_use = true;
+        b.browser = true;
         let full = run(&b);
         assert!(full.contains(&"--dangerously-skip-permissions".to_string()) && !full.contains(&"--settings".to_string()));
     }
@@ -1624,9 +1687,10 @@ mod tests {
         assert!(pair(&run(&b, "dsh"), "--permission-mode", "workspace-write"));
         assert_eq!(permission(&b)["edit"], "allow");
 
-        // Full access, with computer use.
+        // Full access, with computer use and browser.
         b.access = Access::Full;
         b.computer_use = true;
+        b.browser = true;
         assert!(pair(&run(&b, "grok"), "--permission-mode", "bypassPermissions"));
         assert!(!run(&b, "pi").contains(&"--tools".to_string()));
         assert!(pair(&run(&b, "dsh"), "--permission-mode", "danger-full-access"));
@@ -2057,5 +2121,48 @@ echo 'not json' > new-bots/broken.json; echo '[1,2]' > new-bots/array.json; echo
         for bad in ["visuals/../secret.html", "visuals/a/b.html", "visuals/.x.html", "visuals/chart-1.js", "visuals/gone.html", "visuals/"] {
             assert!(ask(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn run_mcp_config_tags_spacron_mcp_url_with_bot_browser_mode() {
+        let dir = tempfile::tempdir().unwrap();
+        let bots_dir = super::dir(dir.path());
+        std::fs::create_dir_all(&bots_dir).unwrap();
+        std::fs::write(
+            bots_dir.join("mcp.json"),
+            json!({
+                "mcpServers": {
+                    "spacron-mcp": { "type": "sse", "url": "http://127.0.0.1:43123/sse?token=abc" }
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let mut b = parsed(bot("b1", vec![]));
+        b.name = "Digest Bot".into();
+        b.connectors = true;
+        b.mcp_keys = Some(vec!["spacron-mcp".into()]);
+
+        let read_url = |b: &BoxBot, run_id: &str| {
+            let (path, _) = run_mcp_config(dir.path(), b, run_id).unwrap();
+            let text = std::fs::read_to_string(&path).unwrap();
+            let _ = std::fs::remove_file(&path);
+            serde_json::from_str::<Value>(&text).unwrap()["mcpServers"]["spacron-mcp"]["url"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+
+        let off = read_url(&b, "run-1");
+        assert!(off.contains("token=abc&botId=b1&botRunId=run-1&botBrowser=off&botName=Digest%20Bot"), "{off}");
+
+        b.browser = true;
+        let hidden = read_url(&b, "run-2");
+        assert!(hidden.contains("botBrowser=hidden"), "{hidden}");
+
+        b.browser_visible = true;
+        let visible = read_url(&b, "run-3");
+        assert!(visible.contains("botBrowser=visible"), "{visible}");
     }
 }

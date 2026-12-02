@@ -589,13 +589,16 @@ function registerDaemonShellHandlers(supervisor: DaemonSupervisor): void {
       tabId: typeof params.tabId === 'string' ? params.tabId : undefined,
       reuseActiveTab:
         typeof params.reuseActiveTab === 'boolean' ? params.reuseActiveTab : undefined,
+      hidden: typeof params.hidden === 'boolean' ? params.hidden : undefined,
+      partition: typeof params.partition === 'string' && params.partition ? params.partition : undefined,
+      forceNewTab: typeof params.forceNewTab === 'boolean' ? params.forceNewTab : undefined,
     };
     return agentCdp.callTool(tool, args, ctx);
   });
 
   supervisor.registerShellHandler('browser.agentCloseSession', (params) => {
     const agentId = String(params.agentId || params.conversation || 'default');
-    agentCdp?.releaseAgent(agentId);
+    agentCdp?.releaseAgent(agentId, { closeHidden: Boolean(params.closeHidden) });
     return { ok: true };
   });
 

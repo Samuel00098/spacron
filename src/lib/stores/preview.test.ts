@@ -115,6 +115,25 @@ describe('browser link preferences', () => {
     await openUrlInPreviewPanel('https://second.example/');
     expect(get(previewTabs)).toHaveLength(2);
   });
+
+  it('opens an isolated new tab with its own partition without overwriting the current tab', async () => {
+    proxyPort.set(7234);
+    await openUrlInPreviewPanel('https://user-page.example/');
+    expect(get(previewTabs)).toHaveLength(1);
+
+    await openUrlInPreviewPanel(BLANK_PREVIEW_URL, {
+      inApp: true,
+      newTab: true,
+      partition: 'spacron-bot-run-1',
+    });
+    const tabs = get(previewTabs);
+    expect(tabs).toHaveLength(2);
+    expect(tabs[0].url).toBe('https://user-page.example/');
+    expect(tabs[0].partition).toBeUndefined();
+    expect(tabs[1].url).toBe(BLANK_PREVIEW_URL);
+    expect(tabs[1].partition).toBe('spacron-bot-run-1');
+    expect(get(activePreviewTabId)).toBe(tabs[1].id);
+  });
 });
 
 /**

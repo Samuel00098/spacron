@@ -26,6 +26,8 @@ export type PreviewTab = {
   loadUrl?: string;
   history: string[];
   historyIndex: number;
+  /** Optional isolated Electron browser session partition (e.g. for visible bot runs). */
+  partition?: string;
   mediaPlaybackState?: {
     currentTime: number;
     paused: boolean;
@@ -117,7 +119,7 @@ function derivePreviewTabTitle(url: string) {
   }
 }
 
-function createPreviewTab(url = '/'): PreviewTab {
+function createPreviewTab(url = '/', partition?: string): PreviewTab {
   return {
     id: createTabId(),
     title: derivePreviewTabTitle(url),
@@ -125,6 +127,7 @@ function createPreviewTab(url = '/'): PreviewTab {
     loadUrl: url,
     history: [url],
     historyIndex: 0,
+    ...(partition ? { partition } : {}),
   };
 }
 
@@ -276,8 +279,8 @@ export function goForwardPreviewTab() {
   }
 }
 
-export function createPreviewBrowserTab(url = '/') {
-  const nextTab = createPreviewTab(url);
+export function createPreviewBrowserTab(url = '/', partition?: string) {
+  const nextTab = createPreviewTab(url, partition);
   previewTabs.update((tabs) => [...tabs, nextTab]);
   activePreviewTabId.set(nextTab.id);
   setCurrentUrlStore(url);
@@ -549,9 +552,13 @@ function openInPreviewTab(url: string) {
 /**
  * Route a clicked web link using the saved browser preferences.
  */
-export async function openUrlInPreviewPanel(url: string, options: { inApp?: boolean } = {}): Promise<void> {
+export async function openUrlInPreviewPanel(
+  url: string,
+  options: { inApp?: boolean; newTab?: boolean; partition?: string } = {},
+): Promise<void> {
   url = url.trim();
-  if (!/^https?:\/\//i.test(url)) return;
+  const isBlankAllowed = Boolean(options.inApp && options.newTab && url === BLANK_PREVIEW_URL);
+  if (!isBlankAllowed && !/^https?:\/\//i.test(url)) return;
   const { useLayoutStore } = await import('./zustand/layout');
   const fromSettings = useLayoutStore.getState().settingsOpen;
   if (fromSettings) useLayoutStore.getState().dismissSettingsForBrowser();
@@ -562,15 +569,30 @@ export async function openUrlInPreviewPanel(url: string, options: { inApp?: bool
   }
   await ensureProxyRunning();
   if (!options.inApp && !fromSettings && get(browserOpenLinksInBackground)) {
-    const tab = createPreviewTab(url);
+    const tab = createPreviewTab(url, options.partition);
     previewTabs.update((tabs) => [...tabs, tab]);
     return;
   }
-  openInPreviewTab(url);
+  if (options.newTab || options.partition) {
+    createPreviewBrowserTab(url, options.partition);
+  } else {
+    openInPreviewTab(url);
+  }
   // A closed Preview opens at the side, so a link never takes the stage from
-  // what you were doing. One already on the stage stays where you put it.
+  // what you were doing. One already on the stage stays where you put it —
+  // except when Bots covers the stage and a visible bot opens a live tab, where
+  // docking puts the Browser panel right beside Bots.
   const layout = useLayoutStore.getState();
-  if (!layout.previewVisible) layout.setPreviewDocked(true);
+  let botsCoveringStage = false;
+  if (options.inApp && options.newTab && layout.previewVisible && !layout.previewDocked) {
+    try {
+      const { botsOpen } = await import('$lib/services/bots/bots');
+      botsCoveringStage = get(botsOpen);
+    } catch {
+      botsCoveringStage = false;
+    }
+  }
+  if (!layout.previewVisible || botsCoveringStage) layout.setPreviewDocked(true);
   useLayoutStore.getState().revealPreview();
   if (fromSettings && typeof window !== 'undefined') {
     // Let Settings release its focus trap and Preview mount before focusing the address bar.

@@ -309,11 +309,19 @@ pub(super) fn tools() -> Vec<Value> {
     ]
 }
 
+#[derive(Clone, Debug, Default)]
+pub(super) struct BrowserCallOptions {
+    pub agent_id: String,
+    pub agent_name: String,
+    pub hidden: bool,
+    pub partition: Option<String>,
+    pub force_new_tab: bool,
+}
+
 pub(super) async fn run(
     name: &str,
     mut args: Value,
-    caller_session: Option<u32>,
-    agent_name: Option<String>,
+    opts: BrowserCallOptions,
     host: &HostHandle,
 ) -> Result<Value, String> {
     if name == "browser_navigate" {
@@ -328,18 +336,21 @@ pub(super) async fn run(
         obj.remove("filename");
     }
 
-    let agent_id = caller_session
-        .map(|id| format!("agent-{id}"))
-        .unwrap_or_else(|| "mcp-default".to_string());
+    let mut payload = json!({
+        "tool": name,
+        "args": args,
+        "agentId": opts.agent_id,
+        "agentName": opts.agent_name,
+    });
+    if opts.hidden {
+        payload["hidden"] = json!(true);
+    }
+    if let Some(partition) = opts.partition {
+        payload["partition"] = json!(partition);
+    }
+    if opts.force_new_tab {
+        payload["forceNewTab"] = json!(true);
+    }
 
-    host.call_shell(
-        "browser.agentCallTool",
-        json!({
-            "tool": name,
-            "args": args,
-            "agentId": agent_id,
-            "agentName": agent_name.unwrap_or_else(|| "Agent".to_string()),
-        }),
-    )
-    .await
+    host.call_shell("browser.agentCallTool", payload).await
 }

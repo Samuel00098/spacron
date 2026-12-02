@@ -2693,6 +2693,7 @@ export default function PreviewPanel() {
                           url: srcForTab(t) || 'about:blank',
                           title: t.title,
                           navNonce: electronNavNonces[t.id] ?? 0,
+                          partition: t.partition,
                         }))}
                       activeTabId={currentUrlValue === YOUTUBE_PREVIEW_URL ? null : activeTabId}
                       inspectMode={inspectMode}
@@ -2763,8 +2764,8 @@ export default function PreviewPanel() {
                           silent: false,
                         });
                       }}
-                      onNewTabRequested={(url) => {
-                        createPreviewBrowserTab(url);
+                      onNewTabRequested={(url, partition) => {
+                        createPreviewBrowserTab(url, partition);
                       }}
                       onDesignSelect={(info, screenshotDataUrl) => {
                         setInspectMode(false);

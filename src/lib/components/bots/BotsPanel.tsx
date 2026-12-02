@@ -516,7 +516,7 @@ function BotEditor({ bot, runs = [], onDone }: { bot?: Bot; runs?: BotRun[]; onD
                   <span className="bots-option-text">
                     <span className="bots-option-title">Use a web browser</span>
                     <span className="bots-option-desc">{host === LOCAL_HOST
-                      ? 'Opens and uses real pages (sign-ups, forms, sites without an API) in a hidden browser on this PC. Web search works without it.'
+                      ? 'Opens and uses real pages (sign-ups, forms, sites without an API) in Spacron’s built-in browser, isolated and hidden in the background. Web search works without it.'
                       : `Opens and uses real pages in a hidden browser on the box. The box needs Node, and a browser installed once with "${boxOs === 'linux' ? 'npx playwright install --with-deps chromium' : 'npx playwright install chromium'}".`}</span>
                   </span>
                 </label>
@@ -524,7 +524,7 @@ function BotEditor({ bot, runs = [], onDone }: { bot?: Bot; runs?: BotRun[]; onD
                   <input type="checkbox" checked={browserVisible} onChange={(e) => setBrowserVisible(e.target.checked)} />
                   <span className="bots-option-text">
                     <span className="bots-option-title">Show the browser while it works</span>
-                    <span className="bots-option-desc">Opens a real browser window on this PC so you can watch the bot click and type. Leave it off to run hidden in the background.</span>
+                    <span className="bots-option-desc">Opens a live tab in Spacron’s Browser panel so you can watch the bot click and type. Leave it off to run hidden in the background.</span>
                   </span>
                 </label>}
                 <label className="bots-option">

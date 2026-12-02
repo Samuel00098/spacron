@@ -73,12 +73,24 @@ pub struct AgentReport {
     pub detail: String,
 }
 
+/// Per-run browser context carried on `spacron-mcp` URLs written for a local bot.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BotBrowserContext {
+    pub bot_id: String,
+    pub run_id: Option<String>,
+    pub bot_name: Option<String>,
+    pub allow_browser: bool,
+    pub browser_visible: bool,
+}
+
 /// Who is calling, as established by the presented token.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Caller {
     /// The PTY session this token was bound to. `None` for the app-wide token,
     /// which every agent shares and which therefore identifies nobody.
     pub session_id: Option<u32>,
+    /// Present when a local bot connects using its per-run `spacron-mcp` URL.
+    pub bot: Option<BotBrowserContext>,
 }
 
 /// Per-launch agent tokens: token → the session it is bound to.
@@ -186,7 +198,13 @@ pub type PendingSends = Arc<DashMap<String, PendingSend>>;
 /// every response has to travel back down the client's `GET /sse` stream. This
 /// map is what connects the two halves — without it a POST handler has no way to
 /// reach the stream the client is actually listening on.
-type SseSessions = Arc<DashMap<String, mpsc::UnboundedSender<serde_json::Value>>>;
+#[derive(Clone)]
+struct SseSession {
+    tx: mpsc::UnboundedSender<serde_json::Value>,
+    bot: Option<BotBrowserContext>,
+}
+
+type SseSessions = Arc<DashMap<String, SseSession>>;
 
 /// Removes an SSE session from the registry when its stream is dropped, so a
 /// disconnected client doesn't leave a sender behind that nothing ever reads.
@@ -1947,7 +1965,7 @@ fn tool_plugin_creator_guide() -> serde_json::Value {
     })
 }
 
-mod browser_cdp;
+pub(crate) mod browser_cdp;
 
 pub fn set_browser_control_enabled(enabled: bool) {
     browser_cdp::set_enabled(enabled);
@@ -2137,9 +2155,10 @@ async fn sse_handler(
     headers: HeaderMap,
     Query(query): Query<AuthQuery>,
 ) -> Response {
-    if let Err(rejection) = authorize(&state, &headers, &query) {
-        return rejection;
-    }
+    let caller = match authorize(&state, &headers, &query) {
+        Ok(caller) => caller,
+        Err(rejection) => return rejection,
+    };
 
     let rx = state.notify_tx.subscribe();
 
@@ -2147,7 +2166,13 @@ async fn sse_handler(
     // and pushes the JSON-RPC response into it; the stream below drains it.
     let session_id = uuid::Uuid::new_v4().simple().to_string();
     let (msg_tx, msg_rx) = mpsc::unbounded_channel::<serde_json::Value>();
-    state.sse_sessions.insert(session_id.clone(), msg_tx);
+    state.sse_sessions.insert(
+        session_id.clone(),
+        SseSession {
+            tx: msg_tx,
+            bot: caller.bot,
+        },
+    );
 
     // The client POSTs wherever this endpoint event points, so carrying the token
     // here means /message stays authenticated with no client-side config. The
@@ -2302,19 +2327,23 @@ async fn message_handler(
     Query(query): Query<AuthQuery>,
     Json(req): Json<JsonRpcRequest>,
 ) -> Response {
-    let caller = match authorize(&state, &headers, &query) {
+    let mut caller = match authorize(&state, &headers, &query) {
         Ok(caller) => caller,
         Err(rejection) => return rejection,
     };
 
-    let sse_tx = query
+    let sse_session = query
         .session_id
         .as_ref()
         .and_then(|sid| state.sse_sessions.get(sid).map(|e| e.value().clone()));
 
-    let Some(tx) = sse_tx else {
+    let Some(session) = sse_session else {
         return dispatch_message(state, req, caller).await.into_response();
     };
+    if caller.bot.is_none() {
+        caller.bot = session.bot;
+    }
+    let tx = session.tx;
 
     // A JSON-RPC notification (no `id`) must not be answered at all — a client
     // that receives a response it never asked for treats it as a protocol error.
@@ -2383,9 +2412,14 @@ async fn dispatch_message(
             if crate::commands::jev::agent_tool_enabled() {
                 tools.push(crate::commands::jev::mcp_tool_schema());
             }
-            // Expose the in-app Chromium CDP browser tools directly on `spacron-mcp`
-            // when enabled in Settings → Agents → Browser (toggling pings `tools/list_changed`).
-            if crate::rpc::host::daemon_host().is_some() && browser_cdp::is_enabled() {
+            // Expose the in-app Chromium CDP browser tools directly on `spacron-mcp`.
+            // Local bots use their own per-bot "Use a web browser" switch; regular
+            // agents follow Settings → Agents → Browser (toggling pings `tools/list_changed`).
+            let expose_browser = match &caller.bot {
+                Some(bot) => bot.allow_browser && crate::rpc::host::daemon_host().is_some(),
+                None => crate::rpc::host::daemon_host().is_some() && browser_cdp::is_enabled(),
+            };
+            if expose_browser {
                 tools.extend(browser_cdp::tools());
             }
             Json(JsonRpcResponse::success(id, serde_json::json!({ "tools": tools })))
@@ -2421,7 +2455,13 @@ async fn handle_tool_call(
 
     match tool_name {
         name if browser_cdp::handles(name) => {
-            if !browser_cdp::is_enabled() {
+            if let Some(bot) = &caller.bot {
+                if !bot.allow_browser {
+                    let mut result = text_content("Web browser access is disabled for this bot.");
+                    result["isError"] = serde_json::Value::Bool(true);
+                    return Json(JsonRpcResponse::success(id, result));
+                }
+            } else if !browser_cdp::is_enabled() {
                 let mut result = text_content("In-app browser control is off in Settings > Agents > Browser.");
                 result["isError"] = serde_json::Value::Bool(true);
                 return Json(JsonRpcResponse::success(id, result));
@@ -2432,18 +2472,51 @@ async fn handle_tool_call(
                 return Json(JsonRpcResponse::success(id, result));
             };
             let args = params.get("arguments").cloned().unwrap_or_default();
-            let agent_name = if let Some(sid) = caller.session_id {
-                state
-                    .registry
-                    .lock()
-                    .await
-                    .iter()
-                    .find(|(_, entry)| entry.session_id == sid)
-                    .map(|(name, _)| name.clone())
+            let opts = if let Some(bot) = &caller.bot {
+                let agent_id = bot
+                    .run_id
+                    .as_deref()
+                    .map(|run_id| format!("bot-run-{run_id}"))
+                    .unwrap_or_else(|| format!("bot-{}", bot.bot_id));
+                let partition = bot
+                    .run_id
+                    .as_deref()
+                    .map(|run_id| format!("spacron-bot-{run_id}"))
+                    .unwrap_or_else(|| format!("spacron-bot-{}", bot.bot_id));
+                browser_cdp::BrowserCallOptions {
+                    agent_id,
+                    agent_name: bot
+                        .bot_name
+                        .clone()
+                        .unwrap_or_else(|| format!("Bot {}", bot.bot_id)),
+                    hidden: !bot.browser_visible,
+                    partition: Some(partition),
+                    force_new_tab: bot.browser_visible,
+                }
             } else {
-                None
+                let agent_name = if let Some(sid) = caller.session_id {
+                    state
+                        .registry
+                        .lock()
+                        .await
+                        .iter()
+                        .find(|(_, entry)| entry.session_id == sid)
+                        .map(|(name, _)| name.clone())
+                } else {
+                    None
+                };
+                browser_cdp::BrowserCallOptions {
+                    agent_id: caller
+                        .session_id
+                        .map(|sid| format!("agent-{sid}"))
+                        .unwrap_or_else(|| "mcp-default".to_string()),
+                    agent_name: agent_name.unwrap_or_else(|| "Agent".to_string()),
+                    hidden: false,
+                    partition: None,
+                    force_new_tab: false,
+                }
             };
-            match browser_cdp::run(name, args, caller.session_id, agent_name, &host).await {
+            match browser_cdp::run(name, args, opts, &host).await {
                 Ok(result) => Json(JsonRpcResponse::success(id, result)),
                 Err(error) => {
                     let mut result = text_content(error);
@@ -3878,10 +3951,12 @@ fn authorize(
         .or_else(|| bearer_token(headers))
         .unwrap_or("");
 
+    let bot = parse_bot_context(query);
+
     // The app-wide token first, in constant time — it is the common path and
     // the one an attacker would try to guess.
     if ct_eq(presented.as_bytes(), state.token.as_bytes()) {
-        return Ok(Caller { session_id: None });
+        return Ok(Caller { session_id: None, bot });
     }
 
     // Then the per-launch tokens. A plain map lookup: these are 128-bit random
@@ -3890,20 +3965,63 @@ fn authorize(
     // already has to guess the key can use.
     if let Ok(map) = state.agent_tokens.lock() {
         if let Some(bound) = map.get(presented) {
-            return Ok(Caller { session_id: *bound });
+            return Ok(Caller { session_id: *bound, bot });
         }
     }
 
     Err((StatusCode::UNAUTHORIZED, "invalid or missing token").into_response())
 }
 
+fn valid_bot_token(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+fn parse_bot_context(query: &AuthQuery) -> Option<BotBrowserContext> {
+    let bot_id = query.bot_id.as_deref().map(str::trim).filter(|id| valid_bot_token(id))?;
+    let run_id = query
+        .bot_run_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| valid_bot_token(id))
+        .map(String::from);
+    let bot_name = query
+        .bot_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .map(|n| n.chars().take(80).collect());
+    let (allow_browser, browser_visible) = match query.bot_browser.as_deref() {
+        Some("hidden") => (true, false),
+        Some("visible") => (true, true),
+        _ => (false, false),
+    };
+    Some(BotBrowserContext {
+        bot_id: bot_id.to_string(),
+        run_id,
+        bot_name,
+        allow_browser,
+        browser_visible,
+    })
+}
+
 /// The `?token=…` every route requires, plus the `?sessionId=…` that
-/// `POST /message` uses to find the SSE stream awaiting the reply.
+/// `POST /message` uses to find the SSE stream awaiting the reply, and
+/// optional `?botId=…&botRunId=…&botName=…&botBrowser=…` for local bots.
 #[derive(Deserialize, Default)]
 struct AuthQuery {
     token: Option<String>,
     #[serde(rename = "sessionId")]
     session_id: Option<String>,
+    #[serde(rename = "botId")]
+    bot_id: Option<String>,
+    #[serde(rename = "botRunId")]
+    bot_run_id: Option<String>,
+    #[serde(rename = "botName")]
+    bot_name: Option<String>,
+    #[serde(rename = "botBrowser")]
+    bot_browser: Option<String>,
 }
 
 /// Bind the server's listener, returning it together with the port it holds.
@@ -4228,7 +4346,7 @@ mod tests {
     fn q(token: Option<&str>) -> AuthQuery {
         AuthQuery {
             token: token.map(String::from),
-            session_id: None,
+            ..Default::default()
         }
     }
 
@@ -4602,6 +4720,7 @@ mod tests {
             &state,
             Caller {
                 session_id: Some(1),
+                bot: None,
             },
         )
         .await;
@@ -4662,6 +4781,7 @@ mod tests {
         let (state, seen) = state_with_reports("shared");
         let caller = Caller {
             session_id: Some(9),
+            bot: None,
         };
         let Json(resp) = handle_tool_call(
             Some(serde_json::json!(1)),
@@ -4712,6 +4832,7 @@ mod tests {
             &state,
             Caller {
                 session_id: Some(3),
+                bot: None,
             },
         )
         .await;
@@ -4731,6 +4852,7 @@ mod tests {
             &state,
             Caller {
                 session_id: Some(1),
+                bot: None,
             },
         )
         .await;
@@ -5438,7 +5560,7 @@ mod tests {
             Some(serde_json::json!(1)),
             Some(serde_json::json!({ "name": "list_agents" })),
             state,
-            Caller { session_id: None },
+            Caller { session_id: None, bot: None },
         )
         .await;
         let text = resp.result.unwrap()["content"][0]["text"].as_str().unwrap().to_string();
@@ -5460,7 +5582,7 @@ mod tests {
             Some(serde_json::json!(1)),
             report_call("done", Some("Added the retry backoff; 12 tests pass.")),
             &state,
-            Caller { session_id: Some(1) },
+            Caller { session_id: Some(1), bot: None },
         )
         .await;
         let agent = &listed_agents(&state).await[0];
@@ -5477,7 +5599,7 @@ mod tests {
             Some(serde_json::json!(1)),
             report_call("needs_input", Some("Which database?")),
             &state,
-            Caller { session_id: Some(1) },
+            Caller { session_id: Some(1), bot: None },
         )
         .await;
         assert_eq!(listed_agents(&state).await[0]["status"], "blocked");
@@ -5496,7 +5618,7 @@ mod tests {
             Some(serde_json::json!(1)),
             report_call("done", Some("x")),
             &state,
-            Caller { session_id: None },
+            Caller { session_id: None, bot: None },
         )
         .await;
         assert_eq!(listed_agents(&state).await[0]["status"], "unknown");
@@ -5551,10 +5673,60 @@ mod tests {
             Some(serde_json::json!(1)),
             Some(serde_json::json!({ "name": "spawn_agent", "arguments": { "preset": "claude" } })),
             &state,
-            Caller { session_id: None },
+            Caller { session_id: None, bot: None },
         )
         .await;
         assert!(resp.error.is_some());
         assert_eq!(*spawned.lock().unwrap(), 0);
+    }
+
+    #[test]
+    fn bot_query_params_parse_hidden_visible_and_off_modes() {
+        let mut query = q(Some("secret"));
+        query.bot_id = Some("bot_1".into());
+        query.bot_run_id = Some("run-42".into());
+        query.bot_name = Some("Digest Bot".into());
+        query.bot_browser = Some("hidden".into());
+        let ctx = parse_bot_context(&query).unwrap();
+        assert_eq!(ctx.bot_id, "bot_1");
+        assert_eq!(ctx.run_id.as_deref(), Some("run-42"));
+        assert_eq!(ctx.bot_name.as_deref(), Some("Digest Bot"));
+        assert!(ctx.allow_browser);
+        assert!(!ctx.browser_visible);
+
+        query.bot_browser = Some("visible".into());
+        let visible = parse_bot_context(&query).unwrap();
+        assert!(visible.allow_browser);
+        assert!(visible.browser_visible);
+
+        query.bot_browser = Some("off".into());
+        let off = parse_bot_context(&query).unwrap();
+        assert!(!off.allow_browser);
+        assert!(!off.browser_visible);
+    }
+
+    #[tokio::test]
+    async fn bot_with_browser_off_is_denied_browser_tools() {
+        let state = state_with_token("t");
+        let caller = Caller {
+            session_id: None,
+            bot: Some(BotBrowserContext {
+                bot_id: "bot-1".into(),
+                run_id: Some("run-1".into()),
+                bot_name: Some("Quiet Bot".into()),
+                allow_browser: false,
+                browser_visible: false,
+            }),
+        };
+        let Json(resp) = handle_tool_call(
+            Some(serde_json::json!(1)),
+            Some(serde_json::json!({ "name": "browser_navigate", "arguments": { "url": "https://example.com" } })),
+            &state,
+            caller,
+        )
+        .await;
+        let result = resp.result.unwrap();
+        assert_eq!(result["isError"], true);
+        assert!(result["content"][0]["text"].as_str().unwrap().contains("disabled for this bot"));
     }
 }

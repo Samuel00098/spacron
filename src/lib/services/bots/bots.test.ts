@@ -2,6 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 
 const mock = vi.hoisted(() => ({
   tauri: true,
+  electron: true,
   shared: {} as Record<string, string[]>,
   local: vi.fn(async (_cmd: string, _args?: unknown): Promise<unknown> => ({ runId: 'local-run' })),
   box: vi.fn(async (_cmd: string, _args?: unknown): Promise<unknown> => ({ runId: 'box-run' })),
@@ -30,6 +31,7 @@ vi.mock('$lib/stores/mcpBridge', () => ({
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mock.local }));
 vi.mock('$lib/services/backend', () => ({ backendInvoke: mock.box }));
 vi.mock('$lib/utils/tauri', () => ({ isTauriRuntime: () => mock.tauri }));
+vi.mock('$lib/platform/bridge', () => ({ isElectronRuntime: () => mock.electron }));
 vi.mock('$lib/services/box-signins', () => ({ sharedWith: (id: string) => mock.shared[id] ?? [] }));
 
 beforeEach(() => {
@@ -37,6 +39,7 @@ beforeEach(() => {
   mock.local.mockClear();
   mock.box.mockClear();
   mock.tauri = true;
+  mock.electron = true;
   mock.shared = {};
   const data = new Map<string, string>();
   vi.stubGlobal('localStorage', { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => data.set(k, v) });
@@ -232,7 +235,26 @@ const servers = [
   { id: '2', name: 'Gmail', transport: 'http', url: 'https://gmailmcp.googleapis.com/mcp/v1', enabled: true, oauth: true, catalogId: 'gmail' },
 ];
 
-it('each bot sends only its own connectors, plus the browser when it wants one', async () => {
+it('each bot sends only its own connectors, plus Spacron in-app browser on Electron PC', async () => {
+  const { api, settings } = await setup();
+  (settings.mcpServers as unknown as Settable<unknown[]>).set(servers);
+  api.updateBotSettings({ spacronTools: false });
+  api.saveBot({ ...input, mcpKeys: ['spacron-gmail'], browser: true, browserVisible: true });
+  await api.syncHost('local');
+  const { args } = lastSync(mock.local, 'local_bots_sync');
+  const sent = (args!.bots as { mcpKeys: string[]; connectors: boolean; browser: boolean; browserVisible: boolean }[])[0];
+  expect(sent.mcpKeys).toEqual(['spacron-gmail', 'spacron-mcp']);
+  expect(sent.connectors).toBe(true);
+  expect(sent.browser).toBe(true);
+  expect(sent.browserVisible).toBe(true);
+  const cfg = JSON.parse(args!.mcpConfig as string).mcpServers;
+  expect(cfg['spacron-mcp']).toEqual({ type: 'sse', url: 'http://127.0.0.1:7777/sse' });
+  expect(cfg['spacron-playwright']).toBeUndefined();
+  expect(cfg['spacron-playwright-visible']).toBeUndefined();
+});
+
+it('falls back to Playwright on non-Electron local runtimes', async () => {
+  mock.electron = false;
   const { api, settings } = await setup();
   (settings.mcpServers as unknown as Settable<unknown[]>).set(servers);
   api.saveBot({ ...input, mcpKeys: ['spacron-gmail'], browser: true });
@@ -240,7 +262,6 @@ it('each bot sends only its own connectors, plus the browser when it wants one',
   const { args } = lastSync(mock.local, 'local_bots_sync');
   const sent = (args!.bots as { mcpKeys: string[]; connectors: boolean }[])[0];
   expect(sent.mcpKeys).toEqual(['spacron-gmail', 'spacron-playwright']);
-  expect(sent.connectors).toBe(true);
   const cfg = JSON.parse(args!.mcpConfig as string).mcpServers;
   expect(cfg['spacron-playwright']).toEqual({ command: 'node', args: ['--headless'] });
 });

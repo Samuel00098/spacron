@@ -32,6 +32,9 @@ interface ManagedTab {
   wc: WebContents;
   /** Non-null only for fallback WebContentsView tabs (e.g. headless agent tabs). DOM `<webview>` tabs have `view: null`. */
   view: WebContentsView | null;
+  /** Non-null only for hidden offscreen bot browser tabs (never shown in the Browser panel). */
+  hiddenWindow?: BrowserWindow | null;
+  hidden?: boolean;
   partition: string;
   url: string;
   pendingUrl: string | null;
@@ -218,6 +221,7 @@ export class BrowserManager {
   private wiredWebContents = new WeakSet<WebContents>();
   private guestAttachWaiters: Array<{
     excludeIds?: Set<string>;
+    partition?: string;
     resolve: (tabId: string | null) => void;
     timer: ReturnType<typeof setTimeout>;
   }> = [];
@@ -254,8 +258,23 @@ export class BrowserManager {
     return this.activeTabId;
   }
 
-  listTabs(): BrowserTabInfo[] {
-    return Array.from(this.tabs.values()).map((t) => this.serializeTab(t));
+  listTabs(opts?: { includeHidden?: boolean; hiddenOwnerAgentId?: string }): BrowserTabInfo[] {
+    return Array.from(this.tabs.values())
+      .filter((t) => {
+        if (opts?.hiddenOwnerAgentId) {
+          return Boolean(t.hidden) && t.ownerAgent?.sessionId === opts.hiddenOwnerAgentId;
+        }
+        return opts?.includeHidden ? true : !t.hidden;
+      })
+      .map((t) => this.serializeTab(t));
+  }
+
+  isTabHidden(tabId: string): boolean {
+    return Boolean(this.tabs.get(tabId)?.hidden);
+  }
+
+  getTabPartition(tabId: string): string | null {
+    return this.tabs.get(tabId)?.partition ?? null;
   }
 
   private ensurePartitionConfigured(partition: string): void {
@@ -293,6 +312,7 @@ export class BrowserManager {
   }
 
   private emitTabUpdate(t: ManagedTab, eventName = 'browser:tab-updated'): void {
+    if (t.hidden) return;
     this.emitToShell(eventName, this.serializeTab(t));
   }
 
@@ -305,7 +325,14 @@ export class BrowserManager {
     const partition = tab.partition;
 
     // Handle OAuth popups as real shared-session BrowserWindows; regular target=_blank opens a tab in Spacron.
+    // Hidden background bot tabs never open visible popups or touch the shell UI.
     wc.setWindowOpenHandler(({ url, disposition }) => {
+      if (tab.hidden) {
+        if (url && /^https?:\/\//i.test(url) && !wc.isDestroyed()) {
+          void wc.loadURL(url).catch(() => {});
+        }
+        return { action: 'deny' };
+      }
       const isPopup = disposition === 'new-window' || OAUTH_HOST_RE.test(url);
       if (isPopup) {
         return {
@@ -324,7 +351,7 @@ export class BrowserManager {
           },
         };
       }
-      this.emitToShell('browser:new-tab-requested', { sourceTabId: id, url });
+      this.emitToShell('browser:new-tab-requested', { sourceTabId: id, url, partition });
       return { action: 'deny' };
     });
 
@@ -370,16 +397,19 @@ export class BrowserManager {
       if (!isMainFrame || errorCode === -3 /* ERR_ABORTED */) return;
       tab.isLoading = false;
       tab.pendingUrl = null;
-      this.emitToShell('browser:load-error', {
-        tabId: id,
-        errorCode,
-        errorDescription,
-        url: validatedURL,
-      });
+      if (!tab.hidden) {
+        this.emitToShell('browser:load-error', {
+          tabId: id,
+          errorCode,
+          errorDescription,
+          url: validatedURL,
+        });
+      }
       this.emitTabUpdate(tab);
     });
 
     wc.on('console-message', ({ message, level, lineNumber, sourceId }) => {
+      if (tab.hidden) return;
       if (message === DESIGN_CANCEL_TOKEN) {
         tab.designMode = false;
         void this.applyDesignMode(tab, false);
@@ -409,7 +439,7 @@ export class BrowserManager {
       if (current && current.wc === wc) {
         this.tabs.delete(id);
         if (this.activeTabId === id) {
-          this.activeTabId = this.tabs.keys().next().value ?? null;
+          this.activeTabId = this.firstVisibleTabId();
         }
       }
     });
@@ -479,11 +509,21 @@ export class BrowserManager {
     return info;
   }
 
+  private firstVisibleTabId(): string | null {
+    for (const [id, tab] of this.tabs) {
+      if (!tab.hidden) return id;
+    }
+    return null;
+  }
+
   private resolveGuestAttachWaiters(tabId: string): void {
     if (this.guestAttachWaiters.length === 0) return;
+    const attached = this.tabs.get(tabId);
     const remaining: typeof this.guestAttachWaiters = [];
     for (const waiter of this.guestAttachWaiters) {
-      if (waiter.excludeIds?.has(tabId)) {
+      const excluded = waiter.excludeIds?.has(tabId);
+      const partitionMismatch = waiter.partition && attached?.partition !== waiter.partition;
+      if (excluded || partitionMismatch) {
         remaining.push(waiter);
       } else {
         clearTimeout(waiter.timer);
@@ -493,27 +533,41 @@ export class BrowserManager {
     this.guestAttachWaiters = remaining;
   }
 
-  requestOpenPreview(url: string): void {
-    this.emitToShell('browser:agent-open-preview', { url });
+  requestOpenPreview(url: string, opts?: { partition?: string; newTab?: boolean }): void {
+    this.emitToShell('browser:agent-open-preview', {
+      url,
+      ...(opts?.partition ? { partition: opts.partition } : {}),
+      ...(opts?.newTab ? { newTab: true } : {}),
+    });
   }
 
-  requestNewTab(url: string): void {
-    this.emitToShell('browser:new-tab-requested', { url });
+  requestNewTab(url: string, opts?: { partition?: string }): void {
+    this.emitToShell('browser:new-tab-requested', {
+      url,
+      ...(opts?.partition ? { partition: opts.partition } : {}),
+    });
   }
 
   waitForGuestTab(
     timeoutMs: number,
-    opts?: { excludeIds?: Set<string> },
+    opts?: { excludeIds?: Set<string>; partition?: string },
   ): Promise<string | null> {
     // Check if a matching attached guest tab already exists.
     for (const [id, tab] of this.tabs) {
-      if (tab.view === null && !tab.wc.isDestroyed() && !opts?.excludeIds?.has(id)) {
+      if (
+        !tab.hidden &&
+        tab.view === null &&
+        !tab.wc.isDestroyed() &&
+        !opts?.excludeIds?.has(id) &&
+        (!opts?.partition || tab.partition === opts.partition)
+      ) {
         return Promise.resolve(id);
       }
     }
     return new Promise((resolve) => {
       const waiter = {
         excludeIds: opts?.excludeIds,
+        partition: opts?.partition,
         resolve,
         timer: setTimeout(() => {
           this.guestAttachWaiters = this.guestAttachWaiters.filter((w) => w !== waiter);
@@ -524,6 +578,68 @@ export class BrowserManager {
     });
   }
 
+  /**
+   * Create a hidden offscreen Chromium window for background bot runs.
+   * Never attaches to `mainWindow`, never touches `activeTabId`, and never emits
+   * shell UI events — while still having a real 1280×800 compositor surface so
+   * CDP layout, clicks, accessibility snapshots, and screenshots work reliably.
+   */
+  createHiddenTab(opts?: {
+    id?: string;
+    url?: string;
+    partition?: string;
+    ownerAgent?: { sessionId: string; name: string } | null;
+  }): BrowserTabInfo {
+    const id = opts?.id || `hidden-tab-${this.nextId++}`;
+    const existing = this.tabs.get(id);
+    if (existing && !existing.wc.isDestroyed()) {
+      return this.serializeTab(existing);
+    }
+
+    const partition = opts?.partition || `spacron-bot-ephemeral-${this.nextId}`;
+    this.ensurePartitionConfigured(partition);
+    const win = new BrowserWindow({
+      width: 1280,
+      height: 800,
+      show: false,
+      useContentSize: true,
+      backgroundColor: '#ffffff',
+      webPreferences: {
+        offscreen: true,
+        partition,
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        backgroundThrottling: false,
+      },
+    });
+
+    const initialUrl = opts?.url || 'about:blank';
+    const tab: ManagedTab = {
+      id,
+      wc: win.webContents,
+      view: null,
+      hiddenWindow: win,
+      hidden: true,
+      partition,
+      url: initialUrl,
+      pendingUrl: initialUrl !== 'about:blank' ? initialUrl : null,
+      title: 'Background Tab',
+      isLoading: false,
+      designMode: false,
+      ownerAgent: opts?.ownerAgent ?? null,
+      devToolsOpen: false,
+    };
+    this.tabs.set(id, tab);
+    this.wireWebContents(tab);
+
+    if (opts?.url && opts.url !== 'about:blank') {
+      void win.webContents.loadURL(opts.url).catch(() => {});
+    }
+
+    return this.serializeTab(tab);
+  }
+
   detachGuestTab(tabId: string): boolean {
     const tab = this.tabs.get(tabId);
     if (!tab) return false;
@@ -532,7 +648,7 @@ export class BrowserManager {
     }
     this.tabs.delete(tabId);
     if (this.activeTabId === tabId) {
-      this.activeTabId = this.tabs.keys().next().value ?? null;
+      this.activeTabId = this.firstVisibleTabId();
     }
     return true;
   }
@@ -672,7 +788,15 @@ export class BrowserManager {
   closeTab(tabId: string): boolean {
     const tab = this.tabs.get(tabId);
     if (!tab) return false;
-    if (tab.view) {
+    if (tab.hiddenWindow) {
+      if (!tab.hiddenWindow.isDestroyed()) {
+        try {
+          tab.hiddenWindow.destroy();
+        } catch {
+          // ignore
+        }
+      }
+    } else if (tab.view) {
       this.detachView(tab.view);
       if (!tab.wc.isDestroyed()) {
         try {
@@ -686,11 +810,12 @@ export class BrowserManager {
     this.tabs.delete(tabId);
 
     if (this.activeTabId === tabId) {
-      const next = this.tabs.keys().next().value ?? null;
-      this.activeTabId = next;
+      this.activeTabId = this.firstVisibleTabId();
       this.syncActiveViewLayout();
     }
-    this.emitToShell('browser:tab-closed', { tabId });
+    if (!tab.hidden) {
+      this.emitToShell('browser:tab-closed', { tabId });
+    }
     return true;
   }
 
@@ -908,8 +1033,10 @@ export class BrowserManager {
     const tab = this.tabs.get(tabId);
     if (!tab) return;
     tab.ownerAgent = ownerAgent;
-    this.emitToShell('browser:agent-control', { tabId, ownerAgent });
-    this.emitTabUpdate(tab);
+    if (!tab.hidden) {
+      this.emitToShell('browser:agent-control', { tabId, ownerAgent });
+      this.emitTabUpdate(tab);
+    }
   }
 
   async captureScreenshot(opts?: {

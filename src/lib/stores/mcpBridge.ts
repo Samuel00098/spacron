@@ -621,10 +621,17 @@ export function initMcpBridge(): void {
   const electronBridge = getElectronBridge();
   if (electronBridge) {
     electronBridge.listen('browser:agent-open-preview', (raw) => {
-      const payload = raw as { url?: string } | null;
+      const payload = raw as { url?: string; partition?: string; newTab?: boolean } | null;
       const targetUrl = typeof payload?.url === 'string' && payload.url.trim() ? payload.url.trim() : 'about:blank';
+      const partition = typeof payload?.partition === 'string' && payload.partition.trim() ? payload.partition.trim() : undefined;
       void import('./preview')
-        .then(({ openUrlInPreviewPanel }) => openUrlInPreviewPanel(targetUrl, { inApp: true }))
+        .then(({ openUrlInPreviewPanel }) =>
+          openUrlInPreviewPanel(targetUrl, {
+            inApp: true,
+            newTab: Boolean(payload?.newTab),
+            partition,
+          }),
+        )
         .catch(() => {});
     });
   }

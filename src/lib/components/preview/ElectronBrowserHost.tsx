@@ -8,6 +8,7 @@ export interface ElectronBrowserTabInput {
   url: string;
   title?: string;
   navNonce?: number;
+  partition?: string;
 }
 
 export interface ElectronBrowserHostProps {
@@ -30,7 +31,7 @@ export interface ElectronBrowserHostProps {
     tabId: string,
     error: { errorCode: number; errorDescription: string; url: string },
   ) => void;
-  onNewTabRequested?: (url: string) => void;
+  onNewTabRequested?: (url: string, partition?: string) => void;
   onDesignSelect?: (info: SelectedElementInfo, screenshotDataUrl: string | null) => void;
   onDesignCancel?: () => void;
 }
@@ -342,8 +343,8 @@ export default function ElectronBrowserHost({
         });
       }),
       bridge.listen('browser:new-tab-requested', (raw) => {
-        const payload = raw as { url?: string };
-        if (payload?.url) callbacksRef.current.onNewTabRequested?.(payload.url);
+        const payload = raw as { url?: string; partition?: string };
+        if (payload?.url) callbacksRef.current.onNewTabRequested?.(payload.url, payload.partition);
       }),
       bridge.listen('browser:console', (raw) => {
         const entry = raw as {
@@ -427,7 +428,7 @@ export default function ElectronBrowserHost({
           key={tab.id}
           tab={tab}
           isActive={tab.id === activeTabId}
-          partition={partition}
+          partition={tab.partition || partition}
           inspectMode={inspectMode}
           pageTheme={pageTheme}
           deviceMode={deviceMode}

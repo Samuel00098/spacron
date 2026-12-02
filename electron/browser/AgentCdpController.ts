@@ -58,6 +58,12 @@ export interface AgentToolContext {
   agentName?: string;
   tabId?: string;
   reuseActiveTab?: boolean;
+  /** Run in a hidden offscreen Chromium window (background bot runs). */
+  hidden?: boolean;
+  /** Isolated Electron session partition (e.g. per-run bot partition). */
+  partition?: string;
+  /** Open a dedicated new tab instead of reusing the user's active tab. */
+  forceNewTab?: boolean;
 }
 
 export class AgentCdpController {
@@ -85,11 +91,41 @@ export class AgentCdpController {
     this.browser.setTabAgentControl(tabId, { sessionId: agentId, name: agentName });
   }
 
-  releaseAgent(agentId: string): void {
+  releaseAgent(agentId: string, opts?: { closeHidden?: boolean }): void {
     const tabId = this.agentTabBindings.get(agentId);
     if (tabId) {
       this.browser.setTabAgentControl(tabId, null);
       this.agentTabBindings.delete(agentId);
+    }
+    if (opts?.closeHidden) {
+      const hiddenTabs = this.browser.listTabs({ hiddenOwnerAgentId: agentId });
+      const partitionsToClear = new Set<string>();
+      for (const tab of hiddenTabs) {
+        if (tab.partition && !tab.partition.startsWith('persist:')) {
+          partitionsToClear.add(tab.partition);
+        }
+        const wc = this.browser.getTabWebContents(tab.id);
+        if (wc && !wc.isDestroyed() && wc.debugger.isAttached()) {
+          try {
+            wc.debugger.detach();
+          } catch {
+            // ignore
+          }
+        }
+        this.tabStates.delete(tab.id);
+        this.browser.closeTab(tab.id);
+      }
+      if (tabId && this.browser.isTabHidden(tabId)) {
+        const partition = this.browser.getTabPartition(tabId);
+        if (partition && !partition.startsWith('persist:')) {
+          partitionsToClear.add(partition);
+        }
+        this.tabStates.delete(tabId);
+        this.browser.closeTab(tabId);
+      }
+      for (const partition of partitionsToClear) {
+        void this.browser.clearBrowsingData(partition).catch(() => {});
+      }
     }
   }
 
@@ -127,6 +163,42 @@ export class AgentCdpController {
       }
       this.browser.setTabAgentControl(bound, { sessionId: agentId, name: agentName });
       return bound;
+    }
+
+    if (ctx.hidden) {
+      const tab = this.browser.createHiddenTab({
+        url: 'about:blank',
+        partition: ctx.partition,
+        ownerAgent: { sessionId: agentId, name: agentName },
+      });
+      this.agentTabBindings.set(agentId, tab.id);
+      return tab.id;
+    }
+
+    if (ctx.forceNewTab) {
+      const existingIds = new Set(this.browser.listTabs().map((t) => t.id));
+      this.browser.requestOpenPreview(initialUrl || 'about:blank', {
+        partition: ctx.partition,
+        newTab: true,
+      });
+      const attachedId = await this.browser.waitForGuestTab(2500, {
+        excludeIds: existingIds,
+        partition: ctx.partition,
+      });
+      if (attachedId && this.browser.getTabWebContents(attachedId)) {
+        this.agentTabBindings.set(agentId, attachedId);
+        this.browser.setTabAgentControl(attachedId, { sessionId: agentId, name: agentName });
+        return attachedId;
+      }
+      const tab = this.browser.createTab({
+        url: 'about:blank',
+        partition: ctx.partition,
+        activate: true,
+        ownerAgent: { sessionId: agentId, name: agentName },
+      });
+      this.agentTabBindings.set(agentId, tab.id);
+      this.browser.setTabAgentControl(tab.id, { sessionId: agentId, name: agentName });
+      return tab.id;
     }
 
     // Check whether another agent already owns the active tab.
@@ -322,11 +394,7 @@ export class AgentCdpController {
         return await this.toolTabs(args, ctx);
       }
       if (tool === 'browser_close') {
-        const bound = this.agentTabBindings.get(ctx.agentId || 'default');
-        if (bound) {
-          this.browser.setTabAgentControl(bound, null);
-          this.agentTabBindings.delete(ctx.agentId || 'default');
-        }
+        this.releaseAgent(ctx.agentId || 'default', { closeHidden: Boolean(ctx.hidden) });
         return { content: [{ type: 'text', text: 'Released browser tab.' }] };
       }
 
@@ -388,6 +456,54 @@ export class AgentCdpController {
 
   private async toolTabs(args: Record<string, unknown>, ctx: AgentToolContext) {
     const action = String(args.action || 'list');
+    const agentId = ctx.agentId || 'default';
+    const agentName = ctx.agentName || 'Agent';
+
+    if (ctx.hidden) {
+      const tabs = this.browser.listTabs({ hiddenOwnerAgentId: agentId });
+      const current = this.agentTabBindings.get(agentId) ?? null;
+      if (action === 'list') {
+        const lines = tabs.map(
+          (t, idx) =>
+            `${idx}: ${t.id === current ? '(current) ' : ''}[${t.title || 'Untitled'}](${t.url})`,
+        );
+        return {
+          content: [{ type: 'text', text: lines.length ? lines.join('\n') : 'No open browser tabs.' }],
+        };
+      }
+      if (action === 'new') {
+        const url = typeof args.url === 'string' ? args.url : 'about:blank';
+        const tab = this.browser.createHiddenTab({
+          url,
+          partition: ctx.partition,
+          ownerAgent: { sessionId: agentId, name: agentName },
+        });
+        this.agentTabBindings.set(agentId, tab.id);
+        return { content: [{ type: 'text', text: `Opened tab ${tab.id} at ${tab.url}` }] };
+      }
+      if (action === 'select') {
+        const index = Number(args.index ?? 0);
+        const target = tabs[index];
+        if (!target) throw new Error(`Tab index ${index} out of range`);
+        this.agentTabBindings.set(agentId, target.id);
+        return { content: [{ type: 'text', text: `Selected tab ${index}: ${target.url}` }] };
+      }
+      if (action === 'close') {
+        const target =
+          typeof args.index === 'number'
+            ? tabs[args.index]
+            : tabs.find((t) => t.id === current);
+        if (!target) throw new Error('No tab to close');
+        this.browser.closeTab(target.id);
+        this.tabStates.delete(target.id);
+        if (this.agentTabBindings.get(agentId) === target.id) {
+          this.agentTabBindings.delete(agentId);
+        }
+        return { content: [{ type: 'text', text: `Closed tab ${target.id}` }] };
+      }
+      throw new Error(`Unknown browser_tabs action: ${action}`);
+    }
+
     const tabs = this.browser.listTabs();
     if (action === 'list') {
       const active = this.browser.getActiveTabId();
@@ -403,16 +519,19 @@ export class AgentCdpController {
       const url = typeof args.url === 'string' ? args.url : 'about:blank';
       const existingIds = new Set(tabs.map((t) => t.id));
       if (existingIds.size === 0) {
-        this.browser.requestOpenPreview(url);
+        this.browser.requestOpenPreview(url, { partition: ctx.partition, newTab: Boolean(ctx.partition) });
       } else {
-        this.browser.requestNewTab(url);
+        this.browser.requestNewTab(url, { partition: ctx.partition });
       }
-      const attachedId = await this.browser.waitForGuestTab(2000, { excludeIds: existingIds });
+      const attachedId = await this.browser.waitForGuestTab(2000, {
+        excludeIds: existingIds,
+        partition: ctx.partition,
+      });
       if (attachedId && this.browser.getTabWebContents(attachedId)) {
-        this.agentTabBindings.set(ctx.agentId || 'default', attachedId);
+        this.agentTabBindings.set(agentId, attachedId);
         this.browser.setTabAgentControl(attachedId, {
-          sessionId: ctx.agentId || 'default',
-          name: ctx.agentName || 'Agent',
+          sessionId: agentId,
+          name: agentName,
         });
         if (url && url !== 'about:blank') {
           const currentUrl = this.browser.getTabWebContents(attachedId)?.getURL() || '';
@@ -424,10 +543,11 @@ export class AgentCdpController {
       }
       const tab = this.browser.createTab({
         url,
+        partition: ctx.partition,
         activate: true,
-        ownerAgent: { sessionId: ctx.agentId || 'default', name: ctx.agentName || 'Agent' },
+        ownerAgent: { sessionId: agentId, name: agentName },
       });
-      this.agentTabBindings.set(ctx.agentId || 'default', tab.id);
+      this.agentTabBindings.set(agentId, tab.id);
       return { content: [{ type: 'text', text: `Opened tab ${tab.id} at ${tab.url}` }] };
     }
     if (action === 'select') {

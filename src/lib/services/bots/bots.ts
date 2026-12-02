@@ -30,6 +30,7 @@ import { nextOccurrence, type Schedule } from '$lib/services/automations/schedul
 import { sharedWith } from '$lib/services/box-signins';
 import { catalogIconFor } from '$lib/services/mcp-catalog';
 import { isTauriRuntime } from '$lib/utils/tauri';
+import { isElectronRuntime } from '$lib/platform/bridge';
 import { BOT_AVATARS, DEFAULT_AVATAR, isBuiltInAvatar } from './avatars';
 import { BOT_TEMPLATES } from './templates';
 import { botNotifyModes, replyPreview, shouldAnnounce } from './botNotify';
@@ -449,6 +450,7 @@ export function botConnectorNames(bot: Pick<Bot, 'boxId' | 'mcpKeys' | 'connecto
 export async function botMcpConfig(host: string, withBrowser = false, withComputer = false, withVisibleBrowser = false): Promise<string | null> {
   const servers = (get(mcpServers) ?? []) as McpServer[];
   const entries: Record<string, unknown> = {};
+  const localInAppBrowser = host === LOCAL_HOST && isElectronRuntime();
   if (host === LOCAL_HOST) {
     let usable = servers.filter((s) => !s.oauth);
     try {
@@ -456,8 +458,8 @@ export async function botMcpConfig(host: string, withBrowser = false, withComput
       usable = withSignInProxy(servers, await getMcpHttpUrl());
     } catch { /* No sign-in proxy: keep the connectors that need none. */ }
     for (const { key, server } of enabledServers(usable)) entries[key] = standardEntry(server);
-    // Computer use on this PC is Spacron's own desktop tools, served by spacron-mcp.
-    if (get(botSettings).spacronTools || withComputer) {
+    // Computer use and (in Electron) built-in web browsing on this PC are served by spacron-mcp.
+    if (get(botSettings).spacronTools || withComputer || (localInAppBrowser && withBrowser)) {
       try {
         const { getMcpUrl } = await import('$lib/stores/mcpBridge');
         const url = await getMcpUrl();
@@ -474,7 +476,7 @@ export async function botMcpConfig(host: string, withBrowser = false, withComput
     // The box's own tools, resolved by the runner to its live address.
     if (get(botSettings).spacronTools || withComputer) entries[BOX_TOOLS_KEY] = { type: 'http', url: 'spacron-box-mcp://' };
   }
-  if (withBrowser) {
+  if (withBrowser && !localInAppBrowser) {
     try {
       const { botBrowserEntry } = await import('$lib/stores/mcpBridge');
       entries[SPACRON_BROWSER_KEY] = await botBrowserEntry(host === LOCAL_HOST);
@@ -488,7 +490,16 @@ export async function botMcpConfig(host: string, withBrowser = false, withComput
 function keysFor(b: Bot): string[] | null {
   if (b.mcpKeys === undefined) return null;
   const computer = b.computerUse ? [b.boxId === LOCAL_HOST ? SPACRON_OWN_KEY : BOX_TOOLS_KEY] : [];
-  return [...new Set([...b.mcpKeys, ...(b.browser ? [b.browserVisible && b.boxId === LOCAL_HOST ? SPACRON_BROWSER_VISIBLE_KEY : SPACRON_BROWSER_KEY] : []), ...computer])];
+  const browserKey = b.browser
+    ? [
+        b.boxId === LOCAL_HOST && isElectronRuntime()
+          ? SPACRON_OWN_KEY
+          : b.browserVisible && b.boxId === LOCAL_HOST
+            ? SPACRON_BROWSER_VISIBLE_KEY
+            : SPACRON_BROWSER_KEY,
+      ]
+    : [];
+  return [...new Set([...b.mcpKeys, ...browserKey, ...computer])];
 }
 
 // ── saving ──────────────────────────────────────────────────────────────────
@@ -656,6 +667,8 @@ async function sendHost(host: string): Promise<void> {
     enabled: b.enabled, occurrences: upcomingBotRuns(b, now), access: b.access,
     connectors: b.connectors || b.browser || b.computerUse, mcpKeys: keysFor(b), canCreateBots: b.canCreateBots,
     computerUse: b.computerUse,
+    browser: b.browser,
+    browserVisible: b.browser && b.boxId === LOCAL_HOST && Boolean(b.browserVisible),
     projectDir: b.projectDir ?? null,
     chatVisuals: get(botChatVisuals),
     // What the user wrote about themselves (Settings > Bots), then the Bot Builder's lists.
