@@ -198,9 +198,9 @@ async fn run_turn(
     })
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn cursor_chat_complete(
-    state: tauri::State<'_, crate::state::AppState>,
+    state: crate::rpc::State<'_, crate::state::AppState>,
     cwd: String,
     model: Option<String>,
     system_prompt: String,

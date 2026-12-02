@@ -5,6 +5,16 @@ export default defineConfig({
   resolve: {
     alias: {
       $lib: resolve('./src/lib'),
+      '@tauri-apps/api/core': resolve('./src/lib/platform/shims/core.ts'),
+      '@tauri-apps/api/event': resolve('./src/lib/platform/shims/event.ts'),
+      '@tauri-apps/api/window': resolve('./src/lib/platform/shims/window.ts'),
+      '@tauri-apps/api/app': resolve('./src/lib/platform/shims/app.ts'),
+      '@tauri-apps/api/path': resolve('./src/lib/platform/shims/path.ts'),
+      '@tauri-apps/plugin-dialog': resolve('./src/lib/platform/shims/dialog.ts'),
+      '@tauri-apps/plugin-clipboard-manager': resolve('./src/lib/platform/shims/clipboard.ts'),
+      '@tauri-apps/plugin-notification': resolve('./src/lib/platform/shims/notification.ts'),
+      '@tauri-apps/plugin-updater': resolve('./src/lib/platform/shims/updater.ts'),
+      '@tauri-apps/plugin-process': resolve('./src/lib/platform/shims/process.ts'),
     },
   },
   test: {

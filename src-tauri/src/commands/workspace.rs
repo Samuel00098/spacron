@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, MutexGuard, OnceLock};
-use tauri::State;
+use crate::rpc::State;
 
 pub(crate) fn sanitize_git_error(stderr: &str) -> String {
     stderr
@@ -221,7 +221,7 @@ fn validate_project_folder_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn workspace_open_project(path: String, state: State<AppState>) -> Result<Project, String> {
     let root_path =
         std::fs::canonicalize(PathBuf::from(&path)).map_err(|_| "Invalid path".to_string())?;
@@ -237,7 +237,7 @@ pub fn workspace_open_project(path: String, state: State<AppState>) -> Result<Pr
 /// the target to already sit inside an open project root), this deliberately creates
 /// a directory *outside* every existing root and registers it as a new root in one
 /// step, so a user can spin up a project from nothing without first opening a folder.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn workspace_create_project(
     parent: String,
     name: String,
@@ -279,7 +279,7 @@ pub fn workspace_create_project(
 
 // Async so a slow or retried folder rename runs off the main thread instead of
 // freezing the webview.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_rename_project(
     project_id: String,
     new_name: String,
@@ -309,24 +309,24 @@ pub fn workspace_rename_project(
         .rename_project(&project_id, new_name)
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn workspace_get_active(state: State<AppState>) -> Option<Project> {
     state.workspace_manager.get_active_project()
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn workspace_list_projects(state: State<AppState>) -> Vec<Project> {
     state.workspace_manager.list_projects().into_iter().filter(|project| !project.id.starts_with("chat-")).collect()
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn workspace_get_recent(
     state: State<AppState>,
 ) -> Vec<crate::workspace::project::RecentProject> {
     state.workspace_manager.get_recent_projects()
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_commit(
     project_id: String,
     message: String,
@@ -438,7 +438,7 @@ pub fn workspace_git_commit(
     }
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_push(project_id: String, state: State<AppState>) -> Result<String, String> {
     let projects = state.workspace_manager.list_projects();
     let project = projects
@@ -502,7 +502,7 @@ pub fn workspace_git_push(project_id: String, state: State<AppState>) -> Result<
     }
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_pull(project_id: String, state: State<AppState>) -> Result<(), String> {
     let projects = state.workspace_manager.list_projects();
     let project = projects
@@ -541,17 +541,17 @@ pub fn workspace_git_pull(project_id: String, state: State<AppState>) -> Result<
     }
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn workspace_detect_port(path: String, fallback_port: Option<u16>, state: State<AppState>) -> u16 {
     let fallback_port = fallback_port.filter(|port| *port > 0).unwrap_or(5173);
     let root = match std::fs::canonicalize(std::path::PathBuf::from(&path)) {
         Ok(r) => crate::commands::clean_path_buf(r),
-        Err(_) => return 5173,
+        Err(_) => return fallback_port,
     };
     // Only read files that belong to an open project
     let projects = state.workspace_manager.list_projects();
     if !projects.iter().any(|p| root.starts_with(&p.root_path)) {
-        return 5173;
+        return fallback_port;
     }
 
     // 1. Try to read package.json (cap at 1MB to prevent DoS on malformed projects)
@@ -676,10 +676,10 @@ pub struct SearchResult {
 }
 
 /// `async` because this walks the entire project tree and reads every candidate
-/// file into memory. On the main thread (a plain `#[tauri::command]`) that froze
+/// file into memory. On the main thread (a plain `#[spacron_rpc_macro::spacron_command]`) that froze
 /// the whole window for the duration of the scan — seconds on a large repo, and
 /// it scales with the user's project, not ours.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_search_codebase(
     project_path: String,
     query: String,
@@ -836,7 +836,7 @@ pub struct GitStatus {
     pub total_deletions: i32,
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_status(
     project_id: String,
     state: State<AppState>,
@@ -964,7 +964,7 @@ pub fn workspace_git_status(
     })
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_discard_file(
     project_id: String,
     file_path: String,
@@ -1069,7 +1069,7 @@ pub fn workspace_git_discard_file(
     Ok(())
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_discard_all(
     project_id: String,
     confirmation: String,
@@ -1284,7 +1284,7 @@ fn is_valid_branch_name(branch: &str) -> bool {
 /// for one agent. Returns the worktree's absolute path plus branch metadata, or
 /// an error when the project isn't a git repo (the caller then runs the agent in
 /// the project root instead).
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_create_worktree(
     project_id: String,
     branch: String,
@@ -1384,7 +1384,7 @@ pub fn workspace_git_create_worktree(
 
 /// Remove an agent worktree (and optionally delete its branch). Refuses to touch
 /// anything outside the project's managed worktree area as a safety guard.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_remove_worktree(
     project_id: String,
     worktree_path: String,
@@ -1450,7 +1450,7 @@ pub fn workspace_git_remove_worktree(
 /// Renames are confined to the `spacron/` prefix for the same reason the sweep
 /// is — it keeps every guard that keys off the prefix (sweep, brand, detection)
 /// honest, and stops a rename from ever colliding with the user's own branches.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_rename_worktree(
     project_id: String,
     worktree_path: String,
@@ -1529,7 +1529,7 @@ pub fn workspace_git_rename_worktree(
 
 /// List worktree directories currently on disk in the project's managed area.
 /// Used by the frontend to detect orphaned worktrees that outlived their sessions.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_list_worktrees(
     project_id: String,
     state: State<AppState>,
@@ -1577,7 +1577,7 @@ pub fn workspace_git_list_worktrees(
 }
 
 /// Run `git worktree prune` to clean stale metadata in `.git/worktrees/`.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_prune_worktrees(
     project_id: String,
     state: State<AppState>,
@@ -1776,7 +1776,7 @@ fn parse_deleted_branches(stdout: &str) -> Vec<String> {
 /// base — where `-d` refuses purely because it measures against HEAD.
 ///
 /// `dry_run` fills `deleted` with what would go and touches nothing.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_sweep_agent_branches(
     project_id: String,
     skip: Option<Vec<String>>,
@@ -1983,7 +1983,7 @@ pub struct MergeWorktreeResult {
     pub merged_commit: String,
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_merge_worktree(
     project_id: String,
     worktree_path: String,
@@ -2134,7 +2134,7 @@ pub fn workspace_git_merge_worktree(
 /// Check whether a worktree has any changes relative to its base commit.
 /// Checks both uncommitted working-tree changes and committed differences not
 /// yet in the base branch. Used to decide whether to show a merge prompt.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_worktree_has_changes(
     project_id: String,
     worktree_path: String,
@@ -2194,7 +2194,7 @@ pub fn workspace_git_worktree_has_changes(
 
 /// Live status for an agent worktree: number of changed files (staged, unstaged,
 /// and untracked) plus the current branch. Used to surface review-readiness.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_worktree_status(
     worktree_path: String,
     state: State<AppState>,
@@ -2272,7 +2272,7 @@ pub struct WorktreeDelta {
 /// This is the reconciler's signal, and it deliberately asks git rather than
 /// trusting app state: it stays correct across finished turns, cleared threads,
 /// restarts, and agents that keep working after their turn was marked done.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_worktree_delta(
     project_id: String,
     worktree_path: String,
@@ -2425,7 +2425,7 @@ pub struct SnapshotWorktreeResult {
 /// the user's main checkout, which is the auto-staging behaviour and is off by
 /// default. Freezing work is not a reason to push it past the review wall, so
 /// this touches the worktree's own branch and nothing else.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_snapshot_worktree(
     project_id: String,
     worktree_path: String,
@@ -2455,7 +2455,7 @@ pub fn workspace_git_snapshot_worktree(
     Ok(SnapshotWorktreeResult { committed, head })
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_stage_worktree(
     project_id: String,
     worktree_path: String,
@@ -2675,7 +2675,7 @@ fn index_mismatch_paths(stderr: &str) -> Option<Vec<String>> {
     (!paths.is_empty()).then_some(paths)
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_diff(
     project_id: String,
     file_path: Option<String>,
@@ -2782,7 +2782,7 @@ pub fn workspace_git_diff(
 /// Resolve a merge conflict in `file_path` by collapsing each conflict block to
 /// a single side. `resolution` is "ours", "theirs", or "both". The file is
 /// rewritten and staged with `git add` so Git treats the conflict as handled.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_resolve_conflict(
     project_id: String,
     file_path: String,
@@ -2903,7 +2903,7 @@ pub struct GitLogEntry {
     pub subject: Option<String>,
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_log(
     project_id: String,
     state: State<AppState>,
@@ -3055,7 +3055,7 @@ fn parse_upstream_track(track: &str) -> (usize, usize) {
     (ahead, behind)
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_branches(
     project_id: String,
     state: State<AppState>,
@@ -3144,7 +3144,7 @@ pub fn workspace_git_branches(
     })
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_checkout(
     project_id: String,
     branch: String,
@@ -3168,7 +3168,7 @@ pub fn workspace_git_checkout(
     }
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_branch_create(
     project_id: String,
     name: String,
@@ -3199,7 +3199,7 @@ pub fn workspace_git_branch_create(
     }
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_branch_delete(
     project_id: String,
     name: String,
@@ -3334,7 +3334,7 @@ fn stage_paths_at(root: &std::path::Path, paths: &[String]) -> Result<(), String
 }
 
 /// Stage exactly these paths. Replaces the blanket `git add -A`.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_stage_paths(
     project_id: String,
     paths: Vec<String>,
@@ -3364,7 +3364,7 @@ fn unstage_paths_at(root: &std::path::Path, paths: &[String]) -> Result<(), Stri
 }
 
 /// Remove exactly these paths from the index, leaving the working tree alone.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_unstage_paths(
     project_id: String,
     paths: Vec<String>,
@@ -3426,7 +3426,7 @@ fn apply_patch_at(root: &std::path::Path, patch: &str, reverse: bool) -> Result<
 ///
 /// `reverse` un-applies it, which is how unstaging a hunk works: the patch comes
 /// from `git diff --cached` and is reversed back out of the index.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_apply_patch(
     project_id: String,
     patch: String,
@@ -3472,7 +3472,7 @@ fn commit_staged_at(root: &std::path::Path, message: &str, amend: bool) -> Resul
 
 /// Commit whatever is in the index. No implicit add — the caller decides what
 /// is staged, which is the whole point of the staged/unstaged split.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_commit_staged(
     project_id: String,
     message: String,
@@ -3583,7 +3583,7 @@ fn diff_split_at(
     })
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_diff_split(
     project_id: String,
     file_path: Option<String>,
@@ -3741,7 +3741,7 @@ fn resolve_diff_base(
 /// canonicalises what it is given, and the caller's copy of the root need not
 /// canonicalise back to the stored one (symlinks, or a differently-cased drive
 /// letter on Windows). `None` uses the stored root directly and cannot miss.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_worktree_diff_stat(
     project_id: String,
     worktree_path: Option<String>,
@@ -3775,7 +3775,7 @@ fn staged_paths_at(root: &std::path::Path) -> Result<Vec<String>, String> {
 
 /// Paths currently in the index, so the UI can split Changes into staged and
 /// unstaged without re-deriving it from porcelain codes on the frontend.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_git_staged_paths(
     project_id: String,
     repo_path: Option<String>,
@@ -3785,7 +3785,7 @@ pub fn workspace_git_staged_paths(
     staged_paths_at(&root)
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn workspace_set_active(
     project_id: Option<String>,
     state: State<AppState>,
@@ -3794,7 +3794,7 @@ pub fn workspace_set_active(
     Ok(())
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn workspace_clear_recent(state: State<AppState>) -> Result<(), String> {
     state.workspace_manager.clear_recent_projects();
     Ok(())
@@ -3862,7 +3862,7 @@ pub struct DailyNoteSummary {
     pub done: Vec<String>,
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn workspace_get_recent_daily_notes(
     state: State<AppState>,
 ) -> Result<Vec<DailyNoteSummary>, String> {
@@ -3921,7 +3921,7 @@ pub struct ProjectInspectResult {
     pub github_owner: Option<String>,
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn project_inspect_any(path: String) -> Result<ProjectInspectResult, String> {
     let p = PathBuf::from(path.trim());
     if !p.is_dir() {

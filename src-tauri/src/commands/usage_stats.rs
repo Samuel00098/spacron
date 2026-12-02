@@ -925,7 +925,7 @@ async fn ensure_model_rates(config_dir: &Path) {
         }
     };
     if loaded_at.is_some() {
-        tauri::async_runtime::spawn(refresh);
+        crate::rpc::runtime::spawn(refresh);
     } else {
         refresh.await;
     }
@@ -4657,8 +4657,8 @@ fn build_recent_sessions(
 // ---------------------------------------------------------------------------
 
 /// The current scan state — cheap, call on mount.
-#[tauri::command]
-pub fn stats_get_scan_state(state: tauri::State<'_, AppState>) -> ScanState {
+#[spacron_rpc_macro::spacron_command]
+pub fn stats_get_scan_state(state: crate::rpc::State<'_, AppState>) -> ScanState {
     let store = load_store(&state.config_dir);
     scan_state_of(&store, false)
 }
@@ -4668,8 +4668,8 @@ pub fn stats_get_scan_state(state: tauri::State<'_, AppState>) -> ScanState {
 ///
 /// Turning it off leaves the ledger on disk untouched: re-enabling should show
 /// the same history back rather than re-reading every session file.
-#[tauri::command]
-pub fn stats_set_enabled(state: tauri::State<'_, AppState>, enabled: bool) -> ScanState {
+#[spacron_rpc_macro::spacron_command]
+pub fn stats_set_enabled(state: crate::rpc::State<'_, AppState>, enabled: bool) -> ScanState {
     let mut store = load_store(&state.config_dir);
     store.enabled = enabled;
     save_store(&state.config_dir, &store);
@@ -4678,9 +4678,9 @@ pub fn stats_set_enabled(state: tauri::State<'_, AppState>, enabled: bool) -> Sc
 
 /// Re-scan. `force` is accepted for symmetry with `usage_fetch_all` but does
 /// nothing yet — the incremental fingerprint check is the whole point.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub async fn stats_refresh(
-    state: tauri::State<'_, AppState>,
+    state: crate::rpc::State<'_, AppState>,
     force: Option<bool>,
 ) -> Result<ScanState, String> {
     let _ = force;
@@ -4694,7 +4694,7 @@ pub async fn stats_refresh(
     save_store(&config_dir, &store);
 
     let home = dirs::home_dir().ok_or_else(|| "Could not find the home directory".to_string())?;
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::rpc::runtime::spawn_blocking(move || {
         let mut store = load_store(&config_dir);
         let (processed, skipped) = run_scan(&mut store, &config_dir, &home);
         store.last_scan_error = scan_error_note(processed, skipped);
@@ -4725,7 +4725,7 @@ async fn store_after_first_scan(config_dir: PathBuf) -> Result<StoreFile, String
         return Ok(store);
     }
     let home = dirs::home_dir().ok_or_else(|| "Could not find the home directory".to_string())?;
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::rpc::runtime::spawn_blocking(move || {
         let mut store = load_store(&config_dir);
         let (processed, skipped) = run_scan(&mut store, &config_dir, &home);
         store.last_scan_error = scan_error_note(processed, skipped);
@@ -4740,9 +4740,9 @@ async fn store_after_first_scan(config_dir: PathBuf) -> Result<StoreFile, String
 /// the source registry (see [`load_provider_sources`]), or `all`. Scope:
 /// `spacron` (managed worktrees only) or `all`. Range: `1d` / `7d` / `30d` / `90d` /
 /// `all`.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub async fn stats_get_snapshot(
-    state: tauri::State<'_, AppState>,
+    state: crate::rpc::State<'_, AppState>,
     provider: Option<String>,
     scope: Option<String>,
     range: Option<String>,
@@ -4775,9 +4775,9 @@ pub async fn stats_get_snapshot(
 
 /// The combined Overview: totals across every provider, a 42-day intensity
 /// heatmap, and one card per provider.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub async fn stats_get_overview(
-    state: tauri::State<'_, AppState>,
+    state: crate::rpc::State<'_, AppState>,
     scope: Option<String>,
     range: Option<String>,
 ) -> Result<Overview, String> {
@@ -5744,7 +5744,7 @@ mod tests {
     fn live_overview_figures() {
         let home = dirs::home_dir().unwrap();
         let config = dirs::config_dir().unwrap().join("spacron");
-        let doc = tauri::async_runtime::block_on(fetch_rate_document()).expect("rates");
+        let doc = crate::rpc::runtime::block_on(fetch_rate_document()).expect("rates");
         install_rates(now_ms(), &doc);
         let mut store = StoreFile::default();
         run_scan(&mut store, &config, &home);
@@ -5791,7 +5791,7 @@ mod tests {
     #[test]
     #[ignore]
     fn live_litellm_rates() {
-        let doc = tauri::async_runtime::block_on(fetch_rate_document()).expect("fetch");
+        let doc = crate::rpc::runtime::block_on(fetch_rate_document()).expect("fetch");
         assert!(install_rates(now_ms(), &doc));
         for model in ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5", "gemini-3.8-flash-n",
                       "gemini-3.8-flash-high", "grok-4.7", "gpt-6-luna", "big-pickle", "gpt-5.4"] {

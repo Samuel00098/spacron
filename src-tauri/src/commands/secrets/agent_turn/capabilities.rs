@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter};
+use crate::rpc::HostHandle;
 
 const REFRESH_EVERY_MS: u64 = 24 * 60 * 60 * 1000;
 pub(super) const UPDATED_EVENT: &str = "model-capabilities-updated";
@@ -218,17 +218,17 @@ pub(super) fn save(models: &HashMap<String, Value>) {
 
 // --- background refresh -----------------------------------------------------------
 
-fn app() -> &'static OnceLock<AppHandle> {
-    static APP: OnceLock<AppHandle> = OnceLock::new();
+fn app() -> &'static OnceLock<HostHandle> {
+    static APP: OnceLock<HostHandle> = OnceLock::new();
     &APP
 }
 
 /// Called once from app setup: remember the handle for events, and refresh
 /// every configured provider that is due, a little after startup so the first
 /// seconds belong to the UI.
-pub fn start(handle: AppHandle) {
+pub fn start(handle: HostHandle) {
     let _ = app().set(handle);
-    tauri::async_runtime::spawn(async {
+    crate::rpc::runtime::spawn(async {
         tokio::time::sleep(Duration::from_secs(15)).await;
         refresh(None, false).await;
     });
@@ -248,7 +248,7 @@ pub fn refresh_soon(provider: &str) {
         return;
     }
     let provider = provider.to_string();
-    tauri::async_runtime::spawn(async move {
+    crate::rpc::runtime::spawn(async move {
         refresh(Some(provider), true).await;
     });
 }

@@ -29,7 +29,7 @@ use std::time::Duration;
 
 use base64::Engine;
 use serde::Serialize;
-use tauri::ipc::Channel;
+use crate::rpc::RpcChannel as Channel;
 
 use crate::commands::mobile::{ios_boot, ios_list_simulators, quiet_command};
 
@@ -470,7 +470,7 @@ fn run_mjpeg(port: u16, channel: Channel<SimEvent>, active: Arc<ActiveSim>) {
 /// Start streaming a booted simulator's screen via serve-sim. Boots the sim
 /// first (idempotent), then starts/attaches the helper and pumps MJPEG frames
 /// over `on_frame`.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn ios_sim_stream_start(udid: String, on_frame: Channel<SimEvent>) -> Result<String, String> {
     gate_stream()?;
     if !crate::commands::mobile_stream::valid_serial(&udid) {
@@ -517,7 +517,7 @@ pub async fn ios_sim_stream_start(udid: String, on_frame: Channel<SimEvent>) -> 
     Ok(stream_id)
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn ios_sim_stream_stop(stream_id: String) -> Result<(), String> {
     if let Some(active) = sims().lock().unwrap().remove(&stream_id) {
         active.stop.store(true, Ordering::SeqCst);
@@ -533,7 +533,7 @@ pub fn ios_sim_stream_stop(stream_id: String) -> Result<(), String> {
 /// Tap at normalized (0–1) screen coordinates. The frontend maps its own
 /// pointer position to normalized space, so the panel works at any display
 /// size and rotation.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn ios_sim_tap(udid: String, x: f32, y: f32) -> Result<(), String> {
     gate_input(&udid)?;
     let x = x.clamp(0.0, 1.0);
@@ -542,7 +542,7 @@ pub async fn ios_sim_tap(udid: String, x: f32, y: f32) -> Result<(), String> {
 }
 
 /// Press one of the six simulator hardware buttons.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn ios_sim_button(udid: String, name: String) -> Result<(), String> {
     gate_input(&udid)?;
     if !BUTTONS.contains(&name.as_str()) {
@@ -553,7 +553,7 @@ pub async fn ios_sim_button(udid: String, name: String) -> Result<(), String> {
 
 /// Type text via the simulator keyboard (US layout; the on-screen field must
 /// have focus, as with serve-sim itself).
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn ios_sim_type(udid: String, text: String) -> Result<(), String> {
     gate_input(&udid)?;
     // Truncate by characters, not bytes: `text[..MAX_TEXT_LEN]` panics when the
@@ -572,7 +572,7 @@ pub async fn ios_sim_type(udid: String, text: String) -> Result<(), String> {
 }
 
 /// Rotate the simulator display.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn ios_sim_rotate(udid: String, orientation: String) -> Result<(), String> {
     gate_input(&udid)?;
     if !ORIENTATIONS.contains(&orientation.as_str()) {
@@ -585,7 +585,7 @@ pub async fn ios_sim_rotate(udid: String, orientation: String) -> Result<(), Str
 }
 
 /// Drive the Duo guest hinge through serve-sim; capture follows the active panel.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn ios_sim_fold(udid: String, angle: u16) -> Result<(), String> {
     gate_input(&udid)?;
     if angle > 180 { return Err("Hinge angle must be between 0 and 180 degrees".into()); }

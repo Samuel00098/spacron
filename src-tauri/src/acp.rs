@@ -154,12 +154,12 @@ impl AcpManager {
     pub fn start(
         self: &Arc<Self>,
         args: AcpStartArgs,
-        app: tauri::AppHandle,
+        host: crate::rpc::HostHandle,
     ) -> Result<AcpStartResult, String> {
         self.start_with(
             args,
             Arc::new(move |name: &str, payload: Value| {
-                drop(tauri::Emitter::emit(&app, name, payload));
+                drop(host.emit(name, payload));
             }),
         )
     }
@@ -352,6 +352,19 @@ impl AcpManager {
             .write_all(format!("{line}\n").as_bytes())
             .map_err(|error| format!("Could not write ACP request: {error}"))?;
         Ok(request)
+    }
+
+    pub fn close_all(&self) {
+        let ids: Vec<u32> = self
+            .processes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .keys()
+            .copied()
+            .collect();
+        for id in ids {
+            let _ = self.close(id);
+        }
     }
 
     pub fn close(&self, id: u32) -> Result<(), String> {

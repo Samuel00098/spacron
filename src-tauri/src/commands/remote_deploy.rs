@@ -629,7 +629,7 @@ pub struct ServerDownloadResult {
 
 /// Whether this machine can already deploy to `platform`, and if not, whether
 /// downloading would fix it. Pure query — never touches the network.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn remote_server_binary_status(platform: String) -> Result<ServerBinaryStatus, String> {
     let platform = DeployPlatform::parse(&platform)?;
     match resolve_server_binary_for(platform) {
@@ -658,7 +658,7 @@ pub fn remote_server_binary_status(platform: String) -> Result<ServerBinaryStatu
 /// arrived intact from that release, not that the release itself is
 /// trustworthy. Both files come from the same TLS origin as the installer the
 /// user already ran, which is the same trust boundary.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn remote_download_server(platform: String) -> Result<ServerDownloadResult, String> {
     let platform = DeployPlatform::parse(&platform)?;
     let dir = download_cache_dir()
@@ -850,7 +850,7 @@ async fn run_scp(source: &Path, dest: &str, args: &RemoteDeployArgs) -> Result<(
 
 /// Deploy the bundled server to a box over SSH. Returns the connection
 /// coordinates (`url` + `token`) the client saves as a remote.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn remote_deploy_vps(args: RemoteDeployArgs) -> Result<RemoteDeployResult, String> {
     validate_host(&args.host)?;
     validate_username(&args.username)?;
@@ -978,7 +978,7 @@ async fn probe_once(command: &str, args: &RemoteDeployArgs) -> Result<String, St
 ///
 /// Read-only and side-effect free: two short-lived ssh execs, nothing written
 /// remotely, no tokens involved beyond the user's own SSH credentials.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn remote_detect_platform(
     args: DetectPlatformArgs,
 ) -> Result<DetectPlatformResult, String> {

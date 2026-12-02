@@ -13,6 +13,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { boxMcpInfo, boxProxyUrl, boxToolsServer } from '$lib/services/box-signins';
 import { backendInvoke } from '$lib/services/backend';
 import { listen } from '@tauri-apps/api/event';
+import { getElectronBridge, isElectronRuntime } from '$lib/platform/bridge';
 import { get } from './storeCompat';
 import { remoteTarget } from './remoteWorkspace';
 import {
@@ -597,17 +598,43 @@ export function initMcpBridge(): void {
   // build time, so one push at startup is all it needs.
   void setMcpAssistantNames(ASSISTANT_NAMES);
 
-  // The chat's browser follows the same switch as the agents' (Settings →
-  // Agents → Browser), so turning it off takes the tools away from both.
-  agentPreviewBrowser.subscribe((on) => setPreviewBrowserToolsAvailable(on === true));
-  agentBrowserTools.subscribe((on) => setBrowserToolsAvailable(on === true));
+  // In Electron mode, the single "In-app browser" switch (`agentPreviewBrowser`)
+  // controls browser access for structured chat, terminal agents (`spacron-mcp`),
+  // and built-in chat (`preview_browser_*` + `browser_*`).
+  agentPreviewBrowser.subscribe((on) => {
+    const enabled = on === true;
+    setPreviewBrowserToolsAvailable(enabled);
+    if (isElectronRuntime()) {
+      setBrowserToolsAvailable(enabled);
+      invoke('mcp_set_browser_control', { enabled }).catch((e) =>
+        console.warn('[mcp] Could not sync in-app browser control to MCP server:', e),
+      );
+    }
+  });
+  agentBrowserTools.subscribe((on) => {
+    if (!isElectronRuntime()) setBrowserToolsAvailable(on === true);
+  });
+
+  // When a structured chat or coding agent invokes `browser_navigate` before the
+  // Browser panel has mounted a `<webview>` tab, open the in-app Browser panel
+  // automatically so the user can watch the agent browse live.
+  const electronBridge = getElectronBridge();
+  if (electronBridge) {
+    electronBridge.listen('browser:agent-open-preview', (raw) => {
+      const payload = raw as { url?: string } | null;
+      const targetUrl = typeof payload?.url === 'string' && payload.url.trim() ? payload.url.trim() : 'about:blank';
+      void import('./preview')
+        .then(({ openUrlInPreviewPanel }) => openUrlInPreviewPanel(targetUrl, { inApp: true }))
+        .catch(() => {});
+    });
+  }
 
   // The chat uses the same MCP servers the agents get (Settings > MCP).
   mcpServers.subscribe((servers) => syncChatMcpServers(servers ?? []));
 
   // A daily look at the MCP Registry for Settings > MCP > New servers.
   void import('$lib/services/mcp-registry')
-    .then(({ startRegistryWatch }) => { if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) startRegistryWatch(); })
+    .then(({ startRegistryWatch }) => { if (typeof window !== 'undefined' && ('__TAURI_INTERNALS__' in window || '__spacronBridge' in window)) startRegistryWatch(); })
     .catch((e) => console.warn('[mcp] Could not start the registry check:', e));
 
   // Plugin skills: re-copied once per launch, so agents installed since a
@@ -1036,6 +1063,10 @@ function projectOverrides(projectRoot: string | null | undefined): Record<string
 }
 
 function wantsBrowserTools(projectRoot?: string | null): boolean {
+  // In Electron mode, `spacron-mcp` natively exposes all `browser_*` tools
+  // backed by the in-app Chromium WebContentsView (CDP), so agents never need
+  // the separate external `spacron-playwright` stdio MCP server.
+  if (isElectronRuntime()) return false;
   try {
     return projectOverrides(projectRoot)[BROWSER_SERVER_KEY] ?? get(agentBrowserTools) === true;
   } catch {

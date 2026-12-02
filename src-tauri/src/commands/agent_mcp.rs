@@ -86,7 +86,7 @@ fn run(agent: &str, args: &[String], cwd: Option<String>) -> Result<String, Stri
     }
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn agent_mcp_cli(
     agent: String,
     action: String,
@@ -94,7 +94,7 @@ pub async fn agent_mcp_cli(
     cwd: Option<String>,
 ) -> Result<String, String> {
     let args = arguments(&agent, &action, name.as_deref())?;
-    tauri::async_runtime::spawn_blocking(move || run(&agent, &args, cwd))
+    crate::rpc::runtime::spawn_blocking(move || run(&agent, &args, cwd))
         .await
         .map_err(|e| e.to_string())?
 }

@@ -1,8 +1,8 @@
 use crate::state::AppState;
 use crate::theme::models::Theme;
-use tauri::State;
+use crate::rpc::State;
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn theme_list(state: State<AppState>) -> Result<Vec<crate::theme::models::ThemeInfo>, String> {
     state
         .theme_registry
@@ -10,7 +10,7 @@ pub fn theme_list(state: State<AppState>) -> Result<Vec<crate::theme::models::Th
         .map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn theme_activate(theme_id: String, state: State<AppState>) -> Result<Theme, String> {
     state
         .theme_registry
@@ -18,7 +18,7 @@ pub fn theme_activate(theme_id: String, state: State<AppState>) -> Result<Theme,
         .map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn theme_get_active(state: State<AppState>) -> Result<Theme, String> {
     state
         .theme_registry

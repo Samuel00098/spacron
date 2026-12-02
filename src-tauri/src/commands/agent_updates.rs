@@ -453,7 +453,7 @@ async fn fetch_dist_tags(
 
 /// Check each command. Commands Spacron cannot update are left out of the
 /// answer entirely, so "no row" means "Spacron cannot update this one".
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn agent_updates_check(commands: Vec<String>) -> Vec<AgentUpdateInfo> {
     let mut seen = HashSet::new();
     let commands: Vec<String> = commands.into_iter().filter(|c| seen.insert(c.clone())).collect();
@@ -545,7 +545,7 @@ fn npm_invocation() -> Result<(PathBuf, Vec<PathBuf>), String> {
 /// window: `npm install -g` for an npm install, the CLI's own update command
 /// for a native one. Everything is re-derived here from the command, so the
 /// frontend cannot steer which package or version gets installed.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn agent_update_install(command: String) -> Result<AgentUpdateResult, String> {
     let install = find_install(&command)
         .await

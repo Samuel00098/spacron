@@ -36,9 +36,9 @@
 
 use std::time::Duration;
 
+use crate::rpc::HostHandle;
 use keyring::{Entry, Error as KeyringError};
 use serde::Serialize;
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
 /// Same service name the API keys and remote tokens use (`commands::secrets`).
 const KEYCHAIN_SERVICE: &str = "com.samue.spacron";
@@ -47,36 +47,6 @@ const KEYCHAIN_SERVICE: &str = "com.samue.spacron";
 /// up. Long enough for a password manager, an email code and a 2FA prompt;
 /// short enough that a forgotten window doesn't poll forever.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5 * 60);
-
-/// Gap between cookie checks while the login window is open. The cookie appears
-/// the instant the vendor's redirect lands, so this only bounds how long the
-/// window lingers after a successful sign-in.
-#[cfg(feature = "tauri-shell")]
-const POLL_INTERVAL: Duration = Duration::from_millis(700);
-
-/// Stops the vendor page rubber-banding past its edges in WebView2, where
-/// `contain` still bounces. A constructed stylesheet, so a page's CSP that
-/// forbids inline `<style>` does not drop it.
-#[cfg(feature = "tauri-shell")]
-const NO_OVERSCROLL_SCRIPT: &str = r#"
-(() => {
-  try {
-    const sheet = new CSSStyleSheet();
-    sheet.replaceSync('*, *::before, *::after { overscroll-behavior: none !important; }');
-    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-  } catch (_) {}
-})();
-"#;
-
-/// The app's explicit light/dark choice. `None` (the app follows the system)
-/// leaves the window following the system too.
-fn window_theme(theme: Option<&str>) -> Option<tauri::Theme> {
-    match theme {
-        Some("light") => Some(tauri::Theme::Light),
-        Some("dark") => Some(tauri::Theme::Dark),
-        _ => None,
-    }
-}
 
 /// A provider whose usage lives behind a website session rather than a CLI
 /// credential file.
@@ -231,7 +201,7 @@ fn entry_for(provider: &str) -> Result<Entry, String> {
 
 /// Read a stored session header.
 ///
-/// Deliberately **not** a `#[tauri::command]` and deliberately not reachable
+/// Deliberately **not** a `#[spacron_rpc_macro::spacron_command]` and deliberately not reachable
 /// from the webview — it returns the raw credential. `commands::secrets`'
 /// `provider_api_key_get` carries the same warning and for the same reason: one
 /// `invoke` away from handing every session cookie to anything running in the
@@ -279,7 +249,7 @@ pub struct WebSessionStatus {
 }
 
 /// Which web-linked providers exist and whether each is connected.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub async fn web_session_list() -> Vec<WebSessionStatus> {
     WEB_SESSIONS
         .iter()
@@ -298,125 +268,63 @@ pub async fn web_session_list() -> Vec<WebSessionStatus> {
 /// Returns `true` once a credential was captured and stored, `false` if the user
 /// closed the window or the wait timed out. Both are ordinary outcomes — closing
 /// the window is how you cancel — so neither is an error.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub async fn web_session_connect(
-    app: AppHandle,
+    app: HostHandle,
     provider: String,
     theme: Option<String>,
 ) -> Result<bool, String> {
     let spec = spec_for(&provider).ok_or_else(|| "Unknown provider".to_string())?;
 
-    let label = format!("spacron-connect-{}", spec.provider);
-    // A second click while the first window is open should focus it, not stack
-    // another login window on top of it.
-    if let Some(existing) = app.get_webview_window(&label) {
-        let _ = existing.set_focus();
+    if app.is_daemon() {
+        let res = app
+            .call_shell_timeout(
+                "webSession.connect",
+                serde_json::json!({
+                    "provider": spec.provider,
+                    "name": spec.name,
+                    "loginUrl": spec.login_url,
+                    "origin": spec.origin,
+                    "theme": theme,
+                    "authCookies": spec.auth_cookies,
+                    "extraCookies": spec.extra_cookies,
+                }),
+                CONNECT_TIMEOUT,
+            )
+            .await?;
+
+        let raw_cookies: Vec<(String, String)> = res
+            .get("cookies")
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|item| {
+                        let name = item.get("name")?.as_str()?.to_string();
+                        let value = item.get("value")?.as_str()?.to_string();
+                        Some((name, value))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        let allowed = retain_allowed(spec, raw_cookies);
+        if allowed.is_empty() {
+            return Ok(false);
+        }
+        let header = build_cookie_header(&allowed);
+        if has_auth_cookie(spec, &header) {
+            store_cookie(&provider, &header)?;
+            return Ok(true);
+        }
         return Ok(false);
     }
 
-    let url: tauri::Url = spec
-        .login_url
-        .parse()
-        .map_err(|_| "Invalid login URL".to_string())?;
-
-    let theme = window_theme(theme.as_deref());
-    let mut builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(url))
-        .title(format!("Sign in to {}", spec.name))
-        .inner_size(520.0, 720.0)
-        .resizable(true)
-        .initialization_script(NO_OVERSCROLL_SCRIPT)
-        // Also what the page sees as `prefers-color-scheme`.
-        .theme(theme);
-    if let Some(theme) = theme {
-        // The app's page colour, so the window doesn't flash white while loading.
-        builder = builder.background_color(match theme {
-            tauri::Theme::Dark => tauri::window::Color(16, 16, 16, 255),
-            _ => tauri::window::Color(248, 250, 252, 255),
-        });
-    }
-    let window = builder
-        .build()
-        .map_err(|err| format!("Could not open the sign-in window: {err}"))?;
-
-    let captured = wait_for_session(&app, spec, &label).await;
-
-    // Close the window whichever way this ended. A left-open login window after
-    // a successful connect reads as "it didn't work".
-    if let Some(window) = app.get_webview_window(&label) {
-        let _ = window.close();
-    } else {
-        let _ = window.close();
-    }
-
-    match captured {
-        Some(header) => {
-            store_cookie(&provider, &header)?;
-            Ok(true)
-        }
-        None => Ok(false),
-    }
-}
-
-/// Poll the login window's cookie jar until a credential shows up, the user
-/// closes the window, or [`CONNECT_TIMEOUT`] elapses.
-async fn wait_for_session(
-    app: &AppHandle,
-    spec: &'static WebSessionSpec,
-    label: &str,
-) -> Option<String> {
-    let origin: tauri::Url = spec.origin.parse().ok()?;
-    let deadline = std::time::Instant::now() + CONNECT_TIMEOUT;
-
-    while std::time::Instant::now() < deadline {
-        tokio::time::sleep(POLL_INTERVAL).await;
-
-        // The user closing the window is a cancel, and it is the only way to
-        // cancel — so check for it before anything else.
-        let Some(window) = app.get_webview_window(label) else {
-            return None;
-        };
-
-        let origin = origin.clone();
-        // Off the calling thread on purpose: reading cookies from a webview
-        // deadlocks on Windows when done synchronously on the wrong thread
-        // (wry#583). The documented fix is an async command plus a separate
-        // thread, which is exactly this.
-        let cookies = tauri::async_runtime::spawn_blocking(move || {
-            window
-                .cookies_for_url(origin)
-                .map(|cookies| {
-                    cookies
-                        .into_iter()
-                        .map(|cookie| {
-                            (cookie.name().to_string(), cookie.value().to_string())
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default()
-        })
-        .await
-        .unwrap_or_default();
-
-        let allowed = retain_allowed(spec, cookies);
-        if allowed.is_empty() {
-            continue;
-        }
-        let header = build_cookie_header(&allowed);
-        // Only stop once a real credential is present. The site sets its
-        // routing and analytics cookies well before the user has signed in, so
-        // "any allowed cookie" would capture a logged-out session and then
-        // report a puzzling 401 later.
-        if has_auth_cookie(spec, &header) {
-            return Some(header);
-        }
-    }
-
-    None
+    Ok(false)
 }
 
 /// Forget a stored session. The vendor's own session is untouched — this only
 /// removes Spacron's copy.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub async fn web_session_disconnect(provider: String) -> Result<(), String> {
     clear_cookie(&provider)
 }

@@ -49,7 +49,7 @@ struct Decision {
 /// OpenRouter, Vercel AI Gateway, or a custom provider that serves
 /// `/systemone`. No key saved, or a source that does not serve Jev, means Jev
 /// is off (`None`) and the caller uses its existing path.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn jev_classify(
     state: String,
     question: String,
@@ -162,7 +162,7 @@ async fn decide_batch(
 /// Whether `provider` can be offered as a Jev source: the three built-in ones
 /// always; a custom provider only when its `/systemone` route exists. Settings
 /// lists only the sources this says yes to.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn jev_source_supported(provider: String) -> bool {
     if builtin_source(&provider).is_some() {
         return true;
@@ -630,7 +630,7 @@ fn record_usage(items: usize, tokens: u64, cost: Option<f64>) {
     }
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn jev_agent_usage() -> JevUsage {
     usage_path()
         .and_then(|p| std::fs::read_to_string(p).ok())

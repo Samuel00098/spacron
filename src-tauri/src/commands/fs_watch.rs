@@ -11,7 +11,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
-use tauri::{AppHandle, Emitter, State};
+use crate::rpc::{HostHandle, State};
 
 use crate::commands::file_system::{project_roots, require_in_roots, require_path};
 use crate::state::AppState;
@@ -133,8 +133,8 @@ fn require_watchable(path: &str, roots: &[PathBuf]) -> Result<(), String> {
     require_in_roots(&resolved, roots)
 }
 
-#[tauri::command]
-pub fn start_fs_watch(app: AppHandle, path: String, state: State<AppState>) -> Result<(), String> {
+#[spacron_rpc_macro::spacron_command]
+pub fn start_fs_watch(app: HostHandle, path: String, state: State<AppState>) -> Result<(), String> {
     // Confine the watch to an open project, the way every `fs_*` command
     // confines its target. Without this the command watched whatever string it
     // was handed, recursively — the one place the local and remote transports
@@ -158,7 +158,7 @@ pub fn start_fs_watch(app: AppHandle, path: String, state: State<AppState>) -> R
     Ok(())
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn stop_fs_watch(path: String) -> Result<(), String> {
     let mut map = watchers()
         .lock()

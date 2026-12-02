@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::sync::LazyLock;
 use std::time::Duration;
-use tauri::State;
+use crate::rpc::State;
 
 use crate::commands::github::{gh_auth_token, read_token};
 use crate::commands::workspace::{check_git_available, git_base, resolve_repo, sanitize_git_error};
@@ -240,7 +240,7 @@ fn http_client() -> reqwest::Client {
 }
 
 /// Get remote repo information and branch context.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn source_control_repo_info(
     project_id: String,
     repo_path: Option<String>,
@@ -294,7 +294,7 @@ pub async fn source_control_repo_info(
 }
 
 /// List issues for the repository.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn source_control_list_issues(
     project_id: String,
     repo_path: Option<String>,
@@ -414,7 +414,7 @@ pub async fn source_control_list_issues(
 }
 
 /// Get detailed issue data including comments timeline.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn source_control_get_issue_details(
     project_id: String,
     repo_path: Option<String>,
@@ -550,7 +550,7 @@ pub async fn source_control_get_issue_details(
 }
 
 /// Create a new issue on GitHub.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn source_control_create_issue(
     project_id: String,
     repo_path: Option<String>,
@@ -633,7 +633,7 @@ pub async fn source_control_create_issue(
 }
 
 /// Update an issue's state (close or reopen).
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn source_control_update_issue_state(
     project_id: String,
     repo_path: Option<String>,
@@ -674,7 +674,7 @@ pub async fn source_control_update_issue_state(
 }
 
 /// Add comment to an issue.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn source_control_add_issue_comment(
     project_id: String,
     repo_path: Option<String>,
@@ -799,7 +799,7 @@ fn parse_pr_json(item: &serde_json::Value) -> WorkItemPR {
 }
 
 /// Create a new Pull Request on GitHub.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn source_control_create_pull_request(
     project_id: String,
     repo_path: Option<String>,
@@ -947,7 +947,7 @@ pub async fn source_control_create_pull_request(
 }
 
 /// List Pull Requests for the repository.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn source_control_list_pull_requests(
     project_id: String,
     repo_path: Option<String>,
@@ -1006,7 +1006,7 @@ pub async fn source_control_list_pull_requests(
 }
 
 /// Get detailed Pull Request data including conversation comments.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn source_control_get_pr_details(
     project_id: String,
     repo_path: Option<String>,
@@ -1147,7 +1147,7 @@ pub async fn source_control_get_pr_details(
 }
 
 /// Fetch changed files and diff patches for a pull request.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn source_control_get_pr_files(
     project_id: String,
     repo_path: Option<String>,
@@ -1211,7 +1211,7 @@ pub async fn source_control_get_pr_files(
 }
 
 /// Fetch CI status / check runs for a pull request's head SHA.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn source_control_get_pr_checks(
     project_id: String,
     repo_path: Option<String>,
@@ -1301,7 +1301,7 @@ pub async fn source_control_get_pr_checks(
 
 /// Merge a Pull Request using squash, rebase, or merge commit.
 /// Verifies expected_head_sha to prevent race conditions.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn source_control_merge_pr(
     project_id: String,
     repo_path: Option<String>,
@@ -1386,7 +1386,7 @@ pub async fn source_control_merge_pr(
 }
 
 /// Post comment on a Pull Request.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn source_control_add_pr_comment(
     project_id: String,
     repo_path: Option<String>,
@@ -1444,7 +1444,7 @@ pub struct WorkflowJob {
 }
 
 /// List workflow runs (GitHub Actions CI/CD).
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn source_control_list_workflow_runs(
     project_id: String,
     repo_path: Option<String>,
@@ -1621,7 +1621,7 @@ pub async fn source_control_list_workflow_runs(
 }
 
 /// Fetch jobs for a workflow run.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn source_control_get_workflow_run_jobs(
     project_id: String,
     repo_path: Option<String>,
@@ -1761,7 +1761,7 @@ pub async fn source_control_get_workflow_run_jobs(
 }
 
 /// Fetch a bounded log excerpt for the current project's job.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn source_control_get_workflow_job_log(
     project_id: String,
     repo_path: Option<String>,
@@ -1826,7 +1826,7 @@ pub async fn source_control_get_workflow_job_log(
 }
 
 /// Re-run a workflow run.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn source_control_rerun_workflow(
     project_id: String,
     repo_path: Option<String>,
@@ -1886,7 +1886,7 @@ pub async fn source_control_rerun_workflow(
 }
 
 /// Cancel an in-progress workflow run.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn source_control_cancel_workflow_run(
     project_id: String,
     repo_path: Option<String>,

@@ -4,7 +4,7 @@ use ignore::WalkBuilder;
 use regex::RegexBuilder;
 use serde::Serialize;
 use std::path::Path;
-use tauri::State;
+use crate::rpc::State;
 
 /// Skip files larger than this; project-wide text search has no business
 /// scanning multi-megabyte blobs (usually generated or binary anyway).
@@ -50,7 +50,7 @@ pub struct SearchResponse {
 ///
 /// `include_glob` is an optional comma-separated list of globs (e.g.
 /// `*.rs, src/**/*.ts`); when present only matching files are scanned.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn search_in_project(
     project_id: String,
     query: String,

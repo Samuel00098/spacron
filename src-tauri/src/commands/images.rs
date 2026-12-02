@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use tauri::{AppHandle, Manager, State};
+use crate::rpc::{HostHandle, State};
 use tokio::sync::watch;
 
 const MAX_REFERENCES: usize = 4;
@@ -35,12 +35,11 @@ pub fn generated_images_dir(config_dir: &Path) -> PathBuf {
 /// Let the webview display generated and pasted images through the asset
 /// protocol. Granted at startup instead of in `tauri.conf.json` because the
 /// generated folder lives under the runtime config dir.
-pub fn allow_image_dirs(app: &AppHandle, config_dir: &Path) {
+pub fn allow_image_dirs(app: &HostHandle, config_dir: &Path) {
     let generated = generated_images_dir(config_dir);
     let _ = std::fs::create_dir_all(&generated);
-    let scope = app.asset_protocol_scope();
-    let _ = scope.allow_directory(&generated, false);
-    let _ = scope.allow_directory(crate::commands::file_system::pasted_images_dir(), false);
+    let _ = app.allow_asset_dir(&generated, false);
+    let _ = app.allow_asset_dir(&crate::commands::file_system::pasted_images_dir(), false);
 }
 
 fn is_image_path(path: &Path) -> bool {
@@ -133,8 +132,8 @@ fn save_named_media(dir: &Path, stem: &str, extension: &str, bytes: &[u8]) -> Re
     Err("too many generated files with the same name".into())
 }
 
-#[tauri::command(async)]
-pub fn download_usage_card(app: AppHandle, png_base64: String) -> Result<String, String> {
+#[spacron_rpc_macro::spacron_command(async)]
+pub fn download_usage_card(app: HostHandle, png_base64: String) -> Result<String, String> {
     if png_base64.len() > 4 * 1024 * 1024 {
         return Err("Usage card is too large to save".into());
     }
@@ -144,7 +143,7 @@ pub fn download_usage_card(app: AppHandle, png_base64: String) -> Result<String,
     if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         return Err("Usage card is not a PNG".into());
     }
-    let dir = app.path().download_dir().map_err(|error| error.to_string())?;
+    let dir = app.download_dir().ok_or_else(|| "Could not locate Downloads directory".to_string())?;
     std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
     let (path, _) = save_named_media(&dir, "spacron-usage", "png", &bytes)?;
     Ok(path.to_string_lossy().into_owned())
@@ -229,7 +228,7 @@ fn rename_image_file(path: &str, name: &str, roots: &[PathBuf]) -> Result<Rename
     Ok(RenamedImageFile { path: destination.to_string_lossy().into_owned(), name })
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn rename_image(state: State<'_, AppState>, path: String, name: String, project_root: Option<String>) -> Result<RenamedImageFile, String> {
     rename_image_file(&path, &name, &allowed_roots(&state.config_dir, project_root.as_deref()))
 }
@@ -264,11 +263,11 @@ fn output_dir(config_dir: &Path, project_root: Option<&str>) -> PathBuf {
 
 /// Let the webview load a project's `generations` folder. Called when a chat
 /// opens on a project, because the asset scope does not survive a restart.
-#[tauri::command]
-pub fn allow_generations_dir(app: AppHandle, project_root: String) -> Result<(), String> {
+#[spacron_rpc_macro::spacron_command]
+pub fn allow_generations_dir(app: HostHandle, project_root: String) -> Result<(), String> {
     if project_root.trim().is_empty() { return Ok(()); }
     let dir = PathBuf::from(project_root).join("generations");
-    app.asset_protocol_scope().allow_directory(&dir, false).map_err(|e| e.to_string())
+    app.allow_asset_dir(&dir, false)
 }
 
 #[derive(Serialize)]
@@ -284,12 +283,12 @@ pub struct GenerationEntry {
 /// Every image in a project's `generations` folder, newest first, for the
 /// Library room. Also grants the folder to the asset protocol so the
 /// thumbnails load. Videos are left out: the Library edits images.
-#[tauri::command]
-pub fn list_generations(app: AppHandle, project_root: String) -> Result<Vec<GenerationEntry>, String> {
+#[spacron_rpc_macro::spacron_command]
+pub fn list_generations(app: HostHandle, project_root: String) -> Result<Vec<GenerationEntry>, String> {
     if project_root.trim().is_empty() { return Ok(Vec::new()); }
     let dir = PathBuf::from(project_root).join("generations");
     let Ok(read) = std::fs::read_dir(&dir) else { return Ok(Vec::new()) };
-    let _ = app.asset_protocol_scope().allow_directory(&dir, false);
+    let _ = app.allow_asset_dir(&dir, false);
     let mut entries: Vec<GenerationEntry> = read
         .filter_map(Result::ok)
         .filter(|entry| is_image_path(&entry.path()))
@@ -391,10 +390,10 @@ async fn generate_on(provider: &str, kind: Kind, model: &str, prompt: &str, refe
 /// none can do it the error lists each provider and why, for the chat to show.
 /// `models` maps a provider id to the model the user picked; absent means the
 /// provider's default.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 #[allow(clippy::too_many_arguments)]
 pub async fn generate_media(
-    app: AppHandle,
+    app: HostHandle,
     state: State<'_, AppState>,
     request_id: String,
     kind: String,
@@ -409,7 +408,7 @@ pub async fn generate_media(
     )
     .await?;
     if let Some(dir) = Path::new(&made.path).parent() {
-        let _ = app.asset_protocol_scope().allow_directory(dir, false);
+        let _ = app.allow_asset_dir(dir, false);
     }
     Ok(made)
 }
@@ -506,7 +505,7 @@ pub async fn generate_and_save(
 /// selection painted on) so it can go to the provider as a reference. It stays
 /// in the temp paste folder on purpose: it is a throwaway copy of an image the
 /// user already has, so it should not pile up next to the generated ones.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn save_edit_mark(png_base64: String) -> Result<String, String> {
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(png_base64.trim())
@@ -520,7 +519,7 @@ pub fn save_edit_mark(png_base64: String) -> Result<String, String> {
     Ok(path.to_string_lossy().into_owned())
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn generate_image_cancel(request_id: String) {
     if let Some(tx) = cancellations().lock().unwrap_or_else(|e| e.into_inner()).get(&request_id) {
         let _ = tx.send(true);
@@ -528,14 +527,14 @@ pub fn generate_image_cancel(request_id: String) {
 }
 
 /// Copy an image the viewer shows to a location the user picked in a save dialog.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn save_image_copy(state: State<'_, AppState>, source: String, destination: String, project_root: Option<String>) -> Result<(), String> {
     let source = confine_media(&source, &allowed_roots(&state.config_dir, project_root.as_deref()))?;
     std::fs::copy(&source, &destination).map(|_| ()).map_err(|e| format!("could not save the image: {e}"))
 }
 
 /// Show an image in the system file manager, selected.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn reveal_image(state: State<'_, AppState>, path: String, project_root: Option<String>) -> Result<(), String> {
     let path = confine_media(&path, &allowed_roots(&state.config_dir, project_root.as_deref()))?;
     #[cfg(windows)]
@@ -561,9 +560,8 @@ pub fn reveal_image(state: State<'_, AppState>, path: String, project_root: Opti
 }
 
 /// The folder generated images are kept in, for the viewer's labels.
-#[tauri::command]
-pub fn generated_images_folder(app: AppHandle) -> String {
-    let state = app.state::<AppState>();
+#[spacron_rpc_macro::spacron_command]
+pub fn generated_images_folder(state: State<AppState>) -> String {
     generated_images_dir(&state.config_dir).to_string_lossy().into_owned()
 }
 

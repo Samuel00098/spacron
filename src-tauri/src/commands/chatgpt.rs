@@ -20,7 +20,7 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter};
+use crate::rpc::HostHandle;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
@@ -213,7 +213,7 @@ pub struct CodexAppServerLaunch {
     env: std::collections::HashMap<String, String>,
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn codex_app_server_launch() -> Result<CodexAppServerLaunch, String> {
     let path = crate::commands::agent_probe::which("codex").ok_or_else(|| {
         "not_installed: the Codex CLI is not installed. Install it with `npm install -g @openai/codex`.".to_string()
@@ -585,7 +585,7 @@ async fn complete_in_cwd_with_access(model: &str, system_prompt: &str, user_text
 /// Native Chat entry point for a selected Codex agent. Unlike the
 /// orchestrator-brain path, this runs in the thread's checkout and keeps the
 /// Codex app-server warm between turns.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn chatgpt_chat_complete(
     cwd: String,
     model: Option<String>,
@@ -870,7 +870,7 @@ pub struct ChatGptStatus {
     error: Option<String>,
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn chatgpt_status() -> ChatGptStatus {
     let mut status = ChatGptStatus { installed: false, signed_in: false, auth_mode: None, email: None, plan: None, error: None };
     if crate::commands::agent_probe::which("codex").is_none() {
@@ -940,8 +940,8 @@ fn replace_login(handle: Option<tokio::task::JoinHandle<()>>) {
 
 /// Start a ChatGPT login. Resolves once Codex has a URL for the user; the
 /// result arrives later as the `chatgpt-login-finished` event.
-#[tauri::command]
-pub async fn chatgpt_login_start(app: AppHandle, device_code: bool) -> Result<ChatGptLoginStart, String> {
+#[spacron_rpc_macro::spacron_command]
+pub async fn chatgpt_login_start(app: HostHandle, device_code: bool) -> Result<ChatGptLoginStart, String> {
     replace_login(None);
     let mut server = AppServer::start().await?;
     let params = if device_code { json!({"type": "chatgptDeviceCode"}) } else { json!({"type": "chatgpt"}) };
@@ -986,7 +986,7 @@ pub async fn chatgpt_login_start(app: AppHandle, device_code: bool) -> Result<Ch
     Ok(start)
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn chatgpt_login_cancel() {
     replace_login(None);
 }
@@ -998,7 +998,7 @@ pub fn chatgpt_login_cancel() {
 /// `idempotency_key` names one attempt: a retry must send the same key, so a
 /// lost reply cannot spend a second credit. Without a `credit_id`, Codex picks
 /// the next available one.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn codex_use_reset_credit(credit_id: Option<String>, idempotency_key: String) -> Result<String, String> {
     let mut server = AppServer::start().await?;
     let mut params = json!({"idempotencyKey": idempotency_key});
@@ -1012,7 +1012,7 @@ pub async fn codex_use_reset_credit(credit_id: Option<String>, idempotency_key: 
         .ok_or_else(|| "provider_error: Codex did not say whether the reset was used".to_string())
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn chatgpt_logout() -> Result<(), String> {
     let mut server = AppServer::start().await?;
     server.request("account/logout", Value::Null).await?;

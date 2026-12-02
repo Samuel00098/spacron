@@ -171,7 +171,7 @@ async fn load_marketplace(source: &str) -> Result<(GitHubRef, serde_json::Value)
 }
 
 /// Fetch a known provider's public catalog for inert parsing in the frontend.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn plugin_provider_catalog(provider: String) -> Result<String, String> {
     let url = match provider.as_str() {
         "antigravity" => "https://antigravity.google/docs/marketplace/",
@@ -192,7 +192,7 @@ pub struct InstalledAntigravityPlugin {
 }
 
 /// Read the current Antigravity account's plugin inventory without modifying it.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn plugin_antigravity_installed() -> Result<Vec<InstalledAntigravityPlugin>, String> {
     let program = super::agent_probe::which("agy")
         .ok_or("Install the Antigravity CLI to list its installed plugins.")?;
@@ -259,7 +259,7 @@ fn join_repo_path(base: &str, rel: &str) -> String {
 }
 
 /// Read a marketplace's plugin list.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn plugin_marketplace_fetch(source: String) -> Result<Marketplace, String> {
     let (market, json) = load_marketplace(&source).await?;
     let plugins = json
@@ -714,7 +714,7 @@ async fn download_folder(location: &GitHubRef, dest: &Path) -> Result<(), String
 }
 
 /// Download one plugin from a marketplace into `<config>/plugins/<marketplace>/<plugin>`.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn plugin_install_from_marketplace(source: String, plugin: String) -> Result<PluginSummary, String> {
     let (market, json) = load_marketplace(&source).await?;
     let entry = json
@@ -752,7 +752,7 @@ pub async fn plugin_install_from_marketplace(source: String, plugin: String) -> 
 }
 
 /// Install a plugin from a `.zip` archive the user picked.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn plugin_install_archive(path: String) -> Result<PluginSummary, String> {
     let meta = std::fs::metadata(&path).map_err(|e| format!("could not open {path}: {e}"))?;
     if meta.len() > MAX_ARCHIVE_BYTES {
@@ -772,7 +772,7 @@ pub fn plugin_install_archive(path: String) -> Result<PluginSummary, String> {
 }
 
 /// Read a plugin folder in place (a folder the user picked, or one being built).
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn plugin_read_folder(path: String) -> Result<PluginSummary, String> {
     let root = PathBuf::from(&path);
     if !root.is_dir() {
@@ -783,7 +783,7 @@ pub fn plugin_read_folder(path: String) -> Result<PluginSummary, String> {
 
 /// Scaffold a new plugin at `<parent>/<name>/` and return its summary. `parent`
 /// is the open project's `plugins/` folder, or Spacron's personal store.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn plugin_create(parent: Option<String>, name: String, description: String) -> Result<PluginSummary, String> {
     let id = slug(&name);
     let parent = parent.map(PathBuf::from).unwrap_or_else(|| plugins_root().join("personal"));
@@ -815,7 +815,7 @@ pub fn plugin_create(parent: Option<String>, name: String, description: String) 
 
 /// Write one of Spacron's own plugins (the Plugin Creator) into
 /// `<config>/plugins/builtin/<id>/` from files the frontend ships, and read it.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn plugin_write_builtin(id: String, files: std::collections::HashMap<String, String>) -> Result<PluginSummary, String> {
     let root = plugins_root().join("builtin").join(slug(&id));
     let _ = std::fs::remove_dir_all(&root);
@@ -832,7 +832,7 @@ pub fn plugin_write_builtin(id: String, files: std::collections::HashMap<String,
 
 /// Delete a plugin Spacron downloaded or unpacked. Folders outside Spacron's
 /// own store (a plugin the user created in their project) are never deleted.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn plugin_delete_files(path: String) -> Result<(), String> {
     let root = plugins_root();
     let target = std::fs::canonicalize(&path).map_err(|e| e.to_string())?;
@@ -1061,7 +1061,7 @@ fn claude_native_dirs() -> Option<(PathBuf, PathBuf)> {
 ///
 /// Everything is named `spacron-<plugin>-…`, which is what makes removal safe.
 /// Replaces any earlier copy. Returns the skill folders written.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn plugin_enable_skills(plugin_id: String, path: String) -> Result<Vec<String>, String> {
     let root = PathBuf::from(&path);
     let manifest = MANIFESTS.iter().find_map(|m| read_json(&root.join(m))).unwrap_or_default();
@@ -1105,7 +1105,7 @@ pub fn plugin_enable_skills(plugin_id: String, path: String) -> Result<Vec<Strin
 }
 
 /// Remove every skill folder Spacron wrote for this plugin.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn plugin_disable_skills(plugin_id: String) -> Result<(), String> {
     let prefix = format!("{SKILL_PREFIX}{}-", slug(&plugin_id));
     let mut bases = agent_skill_cleanup_roots();
@@ -1285,7 +1285,7 @@ fn public_icon_url(url: &url::Url) -> bool {
 }
 
 /// Catalog assets and registry icons can reference third-party hosts.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn plugin_public_icon(icon_url: Option<String>, website: Option<String>) -> Option<String> {
     static CLIENT: std::sync::OnceLock<Option<reqwest::Client>> = std::sync::OnceLock::new();
     let client = CLIENT.get_or_init(|| reqwest::Client::builder()
@@ -1325,7 +1325,7 @@ pub async fn plugin_public_icon(icon_url: Option<String>, website: Option<String
 /// plugin's own icon file (a Codex manifest's `interface.composerIcon` or
 /// `logo`), else its website's icon, else its GitHub owner's avatar when the
 /// plugin lives outside the marketplace's own repo. Cached for the session.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn plugin_listing_icon(source: String, plugin: String, homepage: Option<String>) -> Option<String> {
     let cache_key = format!("{source}\u{0}{plugin}");
     let cached = LISTING_ICONS

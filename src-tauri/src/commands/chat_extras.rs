@@ -18,9 +18,9 @@ const MAX_FILE_RESULTS: usize = 2_000;
 /// project can be reached. Otherwise it searches the whole project, best matches
 /// first; the search honours .gitignore so dependencies don't bury the project,
 /// but a typed folder path still finds what is inside an ignored folder.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn chat_list_files(root: String, query: String, limit: Option<usize>) -> Result<Vec<String>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::rpc::runtime::spawn_blocking(move || {
         let base = Path::new(&root);
         if !base.is_dir() {
             return Err("Folder not found".to_string());
@@ -39,9 +39,9 @@ pub async fn chat_list_files(root: String, query: String, limit: Option<usize>) 
 /// searched for a file ending in the same segments. Ignored folders are searched
 /// too, since rendered output often lives in one. `None` leaves the caller with
 /// its own path, and its error.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn chat_find_file(root: String, path: String) -> Result<Option<String>, String> {
-    tauri::async_runtime::spawn_blocking(move || find_file(Path::new(&root), &path))
+    crate::rpc::runtime::spawn_blocking(move || find_file(Path::new(&root), &path))
         .await
         .map_err(|e| e.to_string())
 }
@@ -203,9 +203,9 @@ pub struct ChatSkill {
 /// from the same folders the CLI reads (Claude Code: `.claude/skills`,
 /// `.claude/commands`, enabled plugins; Codex: `.codex/skills`, `.agents/skills`,
 /// `prompts`; OpenCode: `command` folders).
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn chat_list_skills(agent: String, cwd: String) -> Result<Vec<ChatSkill>, String> {
-    tauri::async_runtime::spawn_blocking(move || Ok(list_skills(&agent, Path::new(&cwd))))
+    crate::rpc::runtime::spawn_blocking(move || Ok(list_skills(&agent, Path::new(&cwd))))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -339,10 +339,10 @@ fn list_skills(agent: &str, cwd: &Path) -> Vec<ChatSkill> {
 /// Asked the way Orca asks: an `initialize` control request over stream-json,
 /// which lists commands without a model turn and, with
 /// `--no-session-persistence`, leaves no conversation behind.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn chat_claude_commands(cwd: String, command: Option<String>) -> Result<Vec<ChatSkill>, String> {
     let program = command.filter(|c| !c.trim().is_empty()).unwrap_or_else(|| "claude".into());
-    tauri::async_runtime::spawn_blocking(move || claude_command_probe(&program, &cwd))
+    crate::rpc::runtime::spawn_blocking(move || claude_command_probe(&program, &cwd))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -457,9 +457,9 @@ fn claude_commands_from(commands: &[Value]) -> Vec<ChatSkill> {
 // ---------------------------------------------------------------------------
 
 /// Font families installed on this machine, for the chat's font picker.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn system_font_families() -> Result<Vec<String>, String> {
-    tauri::async_runtime::spawn_blocking(|| Ok(font_families()))
+    crate::rpc::runtime::spawn_blocking(|| Ok(font_families()))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -707,7 +707,7 @@ const MAX_PREVIEW_HTML: usize = 384 * 1024;
 /// Title, description and image of a web page linked in a reply, from its
 /// `<meta>` tags. Only public http(s) hosts; loopback and private addresses are
 /// refused so a reply can't make the app probe the local network.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn chat_link_preview(url: String) -> Result<LinkPreview, String> {
     let parsed = url::Url::parse(&url).map_err(|_| "Not a link".to_string())?;
     if !matches!(parsed.scheme(), "http" | "https") {
@@ -840,13 +840,13 @@ pub struct PullRequestStatus {
 
 /// A pull request's state and CI checks through the GitHub CLI (`gh pr view`),
 /// using the user's own gh sign-in. Errors when gh is missing or signed out.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn chat_pr_status(url: String) -> Result<PullRequestStatus, String> {
     let parsed = url::Url::parse(&url).map_err(|_| "Not a pull request link".to_string())?;
     if parsed.host_str() != Some("github.com") || !parsed.path().contains("/pull/") {
         return Err("Not a GitHub pull request".to_string());
     }
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::rpc::runtime::spawn_blocking(move || {
         let mut cmd = std::process::Command::new("gh");
         #[cfg(windows)]
         {

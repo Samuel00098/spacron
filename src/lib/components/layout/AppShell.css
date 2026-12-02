@@ -2056,26 +2056,42 @@
   border-color: color-mix(in srgb, var(--accent) 34%, var(--border));
 }
 
-.app-shell .minimized-room-dock {
-  align-self: center;
-  flex: 0 0 auto;
-  max-width: 100%;
-  margin-top: 10px;
-  padding: 2px;
-  border: 1px solid var(--border);
-  border-radius: 13px;
-  background: var(--bg-secondary);
-  box-shadow: var(--depth-shadow-sm);
-}
-
-.app-shell .minimized-room-stack {
+.app-shell .minimized-room-stack,
+.app-shell .rooms-table > .minimized-room-stack {
+  position: fixed;
+  /* The strip scrolls sideways, so it clips vertically too. Pad it so a
+     chip's hover lift and shadow are not cut off, and pull the strip out by
+     the same amount so the chips themselves stay where they were. */
+  left: calc(6px + var(--left-nav-space, 0px));
+  bottom: 6px;
+  z-index: 1200;
   display: flex;
-  gap: 5px;
-  padding: 4px;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  width: fit-content;
+  max-width: max(0px, calc(100vw - var(--left-nav-space, 0px) - var(--right-drawer-space, 0px) - 24px));
+  padding: 8px 6px;
   overflow-x: auto;
   overflow-y: hidden;
-  scrollbar-width: thin;
-  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  scroll-behavior: smooth;
+  pointer-events: auto;
+  transition: left var(--dur-base, 0.2s) var(--ease-out, ease);
+}
+
+.app-shell .minimized-room-stack::-webkit-scrollbar {
+  display: none;
+}
+
+@media (max-width: 480px) {
+  .app-shell .minimized-room-stack,
+  .app-shell .rooms-table > .minimized-room-stack {
+    left: calc(2px + var(--left-nav-space, 0px));
+    bottom: 2px;
+    max-width: calc(100vw - 4px - var(--left-nav-space, 0px));
+  }
 }
 
 .app-shell .minimized-room {
@@ -3180,6 +3196,10 @@
    sibling to negotiate with. */
 .app-shell .left-sidebar .drawer-body {
   flex: 1 1 120px;
+}
+
+.app-shell .rooms-workspace.resizing .minimized-room-stack {
+  transition: none !important;
 }
 
 @media (max-height: 760px) {

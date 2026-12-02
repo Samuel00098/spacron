@@ -264,7 +264,7 @@ fn build_report(claude_roots: &[PathBuf], codex_roots: &[PathBuf]) -> DoctorRepo
     DoctorReport { days: DAYS, agents, sessions }
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn token_doctor_report() -> Result<DoctorReport, String> {
     tokio::task::spawn_blocking(|| {
         build_report(

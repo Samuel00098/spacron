@@ -18,7 +18,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use tauri::State;
+use crate::rpc::State;
 
 use crate::commands::github::{push_with_token, read_token, SIGN_IN_EXPIRED};
 use crate::commands::workspace::{
@@ -320,7 +320,7 @@ async fn open_or_reuse_pull_request(
 }
 
 /// Commit the thread's checkout, push its branch, and open a pull request.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn workspace_git_commit_and_open_pr(
     project_id: String,
     repo_path: Option<String>,

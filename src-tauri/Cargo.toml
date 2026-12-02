@@ -9,41 +9,24 @@
 # load-bearing here: the server depends on this package with
 # `default-features = false` to keep whisper/cmake out of its graph.
 [workspace]
-members = [".", "server", "opener"]
+members = [".", "server", "opener", "rpc-macro", "daemon"]
 resolver = "2"
 
 [package]
 name = "spacron"
 version = "5.1.28"
-description = "A lightweight developer workspace built with Tauri 2, Rust, and React"
+description = "A lightweight developer workspace built with Electron, Rust, and React"
 authors = ["samue"]
 edition = "2021"
 license = "MIT"
 publish = false
-default-run = "spacron"
 
 [lib]
 name = "spacron_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
-
-[build-dependencies]
-tauri-build = { version = "2", features = [] }
-# `build.rs` hands tauri-build a config with `externalBin` emptied so it stops
-# copying the sidecars into cargo's build directory; merging that into the CLI's
-# `TAURI_CONFIG` (when one is set) is JSON work. Already in the tree via
-# tauri-build, so this adds no crate to the lockfile.
-serde_json = "1"
+crate-type = ["rlib"]
 
 [dependencies]
-tauri = { version = "2", features = ["protocol-asset", "image-png"] }
-window-vibrancy = "0.5"
-tauri-plugin-shell = "2"
-tauri-plugin-dialog = "2"
-tauri-plugin-updater = "2"
-tauri-plugin-process = "2"
-tauri-plugin-notification = "2"
-tauri-plugin-clipboard-manager = "2"
-tauri-plugin-single-instance = "2"
+spacron-rpc-macro = { path = "rpc-macro" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
@@ -155,8 +138,7 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 
 
 [features]
-# Whisper local STT is on by default but can be disabled to build without the
-# cmake/whisper.cpp toolchain: `cargo build --no-default-features`.
+# Whisper local STT is on by default.
 default = ["whisper-stt"]
 whisper-stt = ["dep:whisper-rs"]
 
@@ -169,7 +151,7 @@ rcgen = { version = "0.13", features = ["pem", "x509-parser"] }
 
 # Release binary size/perf. `strip` drops debug symbols (large win, no runtime
 # cost); `lto` + single codegen unit shrink and often speed up the binary. Panic
-# unwinding is kept (not "abort") so a panicking Tauri command returns an error
+# unwinding is kept (not "abort") so a panicking command returns an error
 # instead of taking the whole app down. ML inference speed is unaffected — it
 # lives in whisper.cpp / ONNX Runtime, not this crate.
 [profile.release]
@@ -177,28 +159,14 @@ strip = true
 lto = true
 codegen-units = 1
 
-[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
-# The computer-use stop shortcut (Ctrl+Alt+Esc) on macOS and Linux; Windows
-# registers it with its own hook (src/desktop/win.rs).
-tauri-plugin-global-shortcut = "~2.3"
-
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6.2"
 objc2 = "0.6.4"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSBitmapImageRep", "NSImage", "NSImageRep"] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["objc2", "std"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSData", "NSDictionary", "NSError", "NSGeometry", "NSObject", "NSValue"] }
-objc2-web-kit = { version = "0.3.2", default-features = false, features = ["block2", "objc2-app-kit", "objc2-core-foundation", "WKSnapshotConfiguration", "WKWebView"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-cairo-rs = { version = "0.18.5", features = ["png"] }
-# v2_38 gates the media settings used in lib.rs (enable-webrtc & co.); wry
-# already builds webkit2gtk with v2_40, so this adds no new requirement.
-webkit2gtk = { version = "2.0.2", features = ["v2_38"] }
 
 [target.'cfg(windows)'.dependencies]
-tauri-winrt-notification = "0.7.2"
-webview2-com = "0.38.2"
 # Window capture for computer use (src/desktop). Windows-only for now; see
 # docs/computer-use.md for why macOS and Linux come later.
 xcap = "0.9.8"
@@ -221,5 +189,6 @@ windows = { version = "0.61", features = [
     "Win32_System_Threading",
     "Win32_UI_Accessibility",
     "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }

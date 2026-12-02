@@ -98,6 +98,7 @@ import { toggleCommandPalette, registerCommand } from '$lib/stores/commandpalett
 import { showToast } from '$lib/stores/notification';
 import { saveActiveFile, formatActiveFile } from '$lib/stores/editor';
 import { previewTabs, activePreviewTabId, createBlankPreviewBrowserTab, selectPreviewBrowserTab, closePreviewBrowserTab } from '$lib/stores/preview';
+import { getElectronBridge } from '$lib/platform/bridge';
 import { useSettingsStore } from '$lib/stores/zustand/settings';
 import { appearance, matchShortcut, speakAgentCompletions } from '$lib/stores/settings';
 import { toggleFloatingSearch } from '$lib/stores/projectsearch';
@@ -759,6 +760,16 @@ export default function AppShell() {
   const [expandedRoom, setExpandedRoom] = useState<RoomId | null>(null);
   const [stageExpansionMotion, setStageExpansionMotion] = useState<'expanding' | 'collapsing' | null>(null);
   const [minimizedRooms, setMinimizedRooms] = useState<Set<RoomId>>(() => new Set());
+  const [minimizedDevTools, setMinimizedDevTools] = useState<Record<string, string>>({});
+  useEffect(() => getElectronBridge()?.listen('browser:devtools-minimized', (raw) => {
+    const { tabId, title, minimized } = raw as { tabId: string; title: string; minimized: boolean };
+    setMinimizedDevTools((current) => {
+      const next = { ...current };
+      if (minimized) next[tabId] = title;
+      else delete next[tabId];
+      return next;
+    });
+  }), []);
   const [ambientLayout, setAmbientLayout] = useState<AmbientLayout>('gallery');
   // Each ambient layout keeps its own minimize/focus state so switching modes
   // never pollutes another mode's arrangement.
@@ -3699,27 +3710,57 @@ export default function AppShell() {
   }, [handleMinimizedWheel]);
 
   function renderMinimizedRooms() {
-    if (minimizedRooms.size === 0) return null;
-    const orderedMinimized = [
+    const parkedTools = Object.entries(minimizedDevTools);
+    if ((!showLayoutControls || minimizedRooms.size === 0) && parkedTools.length === 0) return null;
+    const orderedMinimized = showLayoutControls ? [
       ...roomOrder.filter((room) => minimizedRooms.has(room)),
       ...Array.from(minimizedRooms).filter((room) => !roomOrder.includes(room)),
-    ];
+    ] : [];
+    // A chip is just its icon; the name shows only where two would look alike
+    // (two agents of the same CLI, or both terminals).
+    const iconKey = (room: RoomId) => {
+      if (isAgentRoomId(room)) return `agent:${getAgentSessionForRoom(room)?.agentPreset ?? ''}`;
+      return room === 'dev-terminal' ? 'terminal' : room;
+    };
+    const shared = new Set(orderedMinimized.map(iconKey).filter((key, i, keys) => keys.indexOf(key) !== i));
     return (
-      <div className="minimized-room-dock" role="group" aria-label="Minimized panels">
-        <div ref={minimizedStackRef} className="minimized-room-stack">
-          {orderedMinimized.map((room) => (
+      <div ref={minimizedStackRef} className="minimized-room-stack" role="group" aria-label="Minimized panels">
+        {orderedMinimized.map((room) => (
+          <button
+            key={room}
+            className="minimized-room"
+            onClick={() => restoreRoom(room)}
+            title={`Restore ${roomTitle(room)}`}
+            aria-label={`Restore ${roomTitle(room)}`}
+          >
+            <span className="minimized-room-icon" aria-hidden="true">{roomIcon(room)}</span>
+            {shared.has(iconKey(room)) && <span className="minimized-room-label">{roomTitle(room)}</span>}
+          </button>
+        ))}
+        {parkedTools.map(([tabId, title]) => {
+          const label = title ? `Restore Developer Tools for ${title}` : 'Restore Developer Tools';
+          return (
             <button
-              key={room}
+              key={`devtools:${tabId}`}
+              type="button"
               className="minimized-room"
-              onClick={() => restoreRoom(room)}
-              title={`Restore ${roomTitle(room)}`}
-              aria-label={`Restore ${roomTitle(room)}`}
+              title={label}
+              aria-label={label}
+              onClick={() => {
+                void getElectronBridge()?.browser.toggleDevTools(tabId).catch(() =>
+                  showToast('Could not restore Developer Tools', 'error'),
+                );
+              }}
             >
-              <span className="minimized-room-icon" aria-hidden="true">{roomIcon(room)}</span>
-              <span className="minimized-room-label">{roomTitle(room)}</span>
+              <span className="minimized-room-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="m8 6-6 6 6 6m8-12 6 6-6 6m-2-15-4 18" />
+                </svg>
+              </span>
+              <span className="minimized-room-label">Developer Tools</span>
             </button>
-          ))}
-        </div>
+          );
+        })}
       </div>
     );
   }
@@ -4134,7 +4175,9 @@ export default function AppShell() {
                 {renderRightUtilityPanel()}
               </div>
 
-              {showLayoutControls && renderMinimizedRooms()}
+              {/* The title bar also restores minimized Developer Tools windows. */}
+              {(showLayoutControls || Object.keys(minimizedDevTools).length > 0) && titleBarSlots.parked &&
+                createPortal(renderMinimizedRooms(), titleBarSlots.parked)}
 
               {titleBarSlots.voice && createPortal(<FloatingPromptBar />, titleBarSlots.voice)}
               {/* The layout actions and Editor/Terminal/Preview launchers; the

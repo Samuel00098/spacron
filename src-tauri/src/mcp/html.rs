@@ -174,6 +174,34 @@ async fn preview(args: &Value) -> Result<Value, String> {
     check_page(html)?;
     let width = args.get("width").and_then(Value::as_u64).unwrap_or(DEFAULT_WIDTH).clamp(240, 1600);
     let appearance = if args.get("appearance").and_then(Value::as_str) == Some("light") { "light" } else { "dark" };
+
+    // Electron mode: render directly via hidden offscreen BrowserWindow (no Playwright install needed).
+    if let Some(host) = crate::rpc::host::daemon_host() {
+        let res = host
+            .call_shell(
+                "browser.renderHtmlOffscreen",
+                json!({
+                    "html": chat_visuals::wrap_page(html),
+                    "width": width,
+                    "height": 800,
+                }),
+            )
+            .await?;
+        let png = res
+            .get("pngBase64")
+            .and_then(Value::as_str)
+            .ok_or("Electron offscreen renderer returned no image")?;
+        let summary = json!({
+            "width": res.get("width").and_then(Value::as_u64).unwrap_or(width),
+            "contentHeight": res.get("height").and_then(Value::as_u64).unwrap_or(800),
+            "consoleMessages": res.get("consoleErrors").cloned().unwrap_or_else(|| json!([])),
+        });
+        return Ok(json!({ "content": [
+            { "type": "text", "text": summary.to_string() },
+            { "type": "image", "data": png, "mimeType": "image/png" }
+        ] }));
+    }
+
     let (mut command, playwright) = crate::commands::browser_tools::node_with_playwright()?;
     command
         .arg("-e")

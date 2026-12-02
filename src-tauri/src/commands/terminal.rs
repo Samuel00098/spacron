@@ -1,9 +1,8 @@
 use crate::pty::session;
 use crate::pty::shell::{self, ShellConfig};
+use crate::rpc::{BinaryChannel, BinaryResponse, RpcChannel, State};
 use crate::state::AppState;
 use std::path::{Path, PathBuf};
-use tauri::ipc::{Channel, Response};
-use tauri::State;
 
 fn resolve_terminal_cwd(cwd: Option<String>, state: &AppState) -> Result<String, String> {
     let raw = match cwd
@@ -40,14 +39,14 @@ fn resolve_terminal_cwd(cwd: Option<String>, state: &AppState) -> Result<String,
 }
 
 /// Create a new terminal session with the specified shell (or auto-detect)
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn terminal_create(
     cols: u16,
     rows: u16,
     cwd: Option<String>,
     shell_program: Option<String>,
-    on_data: Channel<Response>,
-    on_exit: Channel<i32>,
+    on_data: BinaryChannel,
+    on_exit: RpcChannel<i32>,
     env: Option<std::collections::HashMap<String, String>>,
     state: State<AppState>,
 ) -> Result<u32, String> {
@@ -106,26 +105,26 @@ pub fn terminal_create(
 /// Returns the buffered output history; it is deliberately NOT sent over
 /// `on_data` so the frontend can replay it through xterm's gated path (see
 /// `PtySession::attach`).
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn terminal_attach(
     id: u32,
-    on_data: Channel<Response>,
-    on_exit: Channel<i32>,
+    on_data: BinaryChannel,
+    on_exit: RpcChannel<i32>,
     state: State<AppState>,
-) -> Result<Response, String> {
+) -> Result<BinaryResponse, String> {
     let session = state
         .pty_manager
         .get(id)
         .ok_or_else(|| format!("Session not found: {id}"))?;
     let replay = session.attach(Box::new(on_data), Box::new(on_exit))?;
-    Ok(Response::new(replay))
+    Ok(BinaryResponse::new(replay))
 }
 
 /// Identifies this backend process. PTY ids come from a counter that restarts at
 /// 1 on every launch, so a session id saved by the frontend only names the same
 /// shell when it was saved under the same instance — after a relaunch it names
 /// whatever unrelated session happens to hold that number now.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn terminal_instance_id() -> String {
     static ID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     ID.get_or_init(|| {
@@ -139,12 +138,12 @@ pub fn terminal_instance_id() -> String {
 }
 
 /// List available shells on the system
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn terminal_list_shells() -> Result<Vec<ShellConfig>, String> {
     Ok(shell::available_shells())
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn terminal_write(id: u32, data: String, state: State<AppState>) -> Result<(), String> {
     const MAX_WRITE_LEN: usize = 256 * 1024;
     if data.len() > MAX_WRITE_LEN {
@@ -160,7 +159,7 @@ pub fn terminal_write(id: u32, data: String, state: State<AppState>) -> Result<(
     session.write(&data)
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn terminal_resize(
     id: u32,
     rows: u16,
@@ -174,7 +173,7 @@ pub fn terminal_resize(
     session.resize(rows, cols)
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn terminal_close(id: u32, state: State<AppState>) -> Result<(), String> {
     let session = state
         .pty_manager
@@ -185,12 +184,12 @@ pub fn terminal_close(id: u32, state: State<AppState>) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn terminal_list(state: State<AppState>) -> Result<Vec<u32>, String> {
     Ok(state.pty_manager.list_ids())
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn terminal_get_windows_build() -> Result<u32, String> {
     #[cfg(target_os = "windows")]
     {

@@ -137,7 +137,7 @@ fn new_id(name: &str, taken: &[CustomProvider]) -> String {
     id
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn custom_providers_list() -> Vec<CustomProvider> {
     load()
 }
@@ -145,7 +145,7 @@ pub fn custom_providers_list() -> Vec<CustomProvider> {
 /// Add a provider (no `id`) or update one. An `api_key` of `None` keeps the
 /// saved key; an empty one is refused on add, since every custom provider is
 /// key-authenticated.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn custom_provider_save(
     id: Option<String>,
     name: String,
@@ -186,7 +186,7 @@ pub fn custom_provider_save(
     Ok(provider)
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn custom_provider_delete(id: String) -> Result<(), String> {
     let mut list = load();
     let before = list.len();
@@ -230,7 +230,7 @@ fn looks_like_image(bytes: &[u8], content_type: &str) -> Option<&'static str> {
 /// webview's CSP rightly forbids remote images, so the backend fetches the
 /// site's favicon (no key is sent) and hands it over inline. `None` when the
 /// site has none, or for a localhost server; the UI then shows a letter mark.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn custom_provider_icon(id: String) -> Option<String> {
     if let Some(hit) = ICONS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(&id).cloned()) {
         return hit;

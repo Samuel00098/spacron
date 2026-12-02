@@ -41,7 +41,7 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::State;
+use crate::rpc::State;
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::oneshot;
@@ -590,7 +590,7 @@ fn user_mcp_patch_path() -> PathBuf {
 /// Save the user's MCP servers as a dsh patch (`deepSeekMcpPatch` in
 /// `services/mcp-servers.ts` builds it). Empty content removes the file, so a
 /// launch then adds no patch at all.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn deepseek_harness_set_user_mcp(content: String) -> Result<(), String> {
     let path = user_mcp_patch_path();
     if content.trim().is_empty() {
@@ -700,7 +700,7 @@ pub struct DeepSeekHarnessStatus {
     problem: Option<String>,
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn deepseek_harness_status() -> DeepSeekHarnessStatus {
     let install = resolve_install();
     let has_key = !saved_keys().env.is_empty();
@@ -731,7 +731,7 @@ pub struct DeepSeekWorkerFiles {
     user_mcp_patch: Option<String>,
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn deepseek_harness_worker_files() -> Result<DeepSeekWorkerFiles, String> {
     let install = resolve_install()?;
     let files = write_support_files(&saved_keys(), Profile::Headless).await?;
@@ -749,7 +749,7 @@ pub async fn deepseek_harness_worker_files() -> Result<DeepSeekWorkerFiles, Stri
 
 /// Save one task for a worker and return its path. The worker script deletes
 /// the file once it has read it.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn deepseek_harness_write_task(text: String) -> Result<String, String> {
     let dir = patch_dir().join("tasks");
     std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
@@ -821,7 +821,7 @@ fn mcp_warning(failed: &AtomicBool) -> Option<String> {
     })
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn deepseek_harness_web_open(
     root: String,
     mcp_url: String,
@@ -869,7 +869,7 @@ pub async fn deepseek_harness_web_open(
     Ok(panel)
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn deepseek_harness_web_stop(root: String) {
     let key = std::fs::canonicalize(&root)
         .map(|p| crate::commands::clean_path_buf(p).to_string_lossy().into_owned())

@@ -23,7 +23,7 @@ use std::sync::{Mutex, OnceLock};
 
 use notify::RecommendedWatcher;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use crate::rpc::HostHandle;
 
 /// One sentinel line observed on a channel.
 #[derive(Clone, Serialize)]
@@ -119,8 +119,8 @@ fn read_new_lines(path: &PathBuf, offset: &mut u64) -> Vec<String> {
 
 /// Open a signal channel and start tailing it. Returns the path the agent's
 /// hooks should append to.
-#[tauri::command]
-pub fn agent_signal_channel_open(app: AppHandle, channel_id: String) -> Result<String, String> {
+#[spacron_rpc_macro::spacron_command]
+pub fn agent_signal_channel_open(app: HostHandle, channel_id: String) -> Result<String, String> {
     validate_channel_id(&channel_id)?;
 
     let mut map = channels()
@@ -172,7 +172,7 @@ pub fn agent_signal_channel_open(app: AppHandle, channel_id: String) -> Result<S
 }
 
 /// Stop tailing a channel and remove its files.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn agent_signal_channel_close(channel_id: String) -> Result<(), String> {
     validate_channel_id(&channel_id)?;
     let mut map = channels()
@@ -388,7 +388,7 @@ fn sync_antigravity_hook(enabled: bool) -> Option<()> {
 /// written. `None` just means that CLI keeps the fallbacks it already had.
 /// `enabled` mirrors Settings > Agents status hooks; turning it off also takes
 /// Spacron's Antigravity hook back out of the user's file.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn agent_turn_signal_flags(agent: String, enabled: Option<bool>) -> Option<String> {
     let enabled = enabled.unwrap_or(true);
     if agent == "agy" {

@@ -23,8 +23,6 @@
 //! `supported()` is false, the tools are never listed, and every entry point
 //! returns an explanation.
 
-#[cfg(windows)]
-pub mod indicator;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod unix;
 #[cfg(windows)]
@@ -718,7 +716,7 @@ impl DesktopState {
             return;
         }
         let me = self.me.clone();
-        tauri::async_runtime::spawn(async move {
+        crate::rpc::runtime::spawn(async move {
             loop {
                 tokio::time::sleep(Duration::from_secs(1)).await;
                 let Some(state) = me.upgrade() else { return };

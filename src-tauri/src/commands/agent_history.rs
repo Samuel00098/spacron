@@ -177,7 +177,7 @@ fn copy_chat_folder(from: &Path, to: &Path) -> std::io::Result<()> {
 
 /// Make a past Claude Code, Codex or Grok session resumable under another account.
 /// `None` for an account means the CLI's own home.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn agent_history_copy_to_account(
     agent: String,
     log_path: String,
@@ -190,7 +190,7 @@ pub async fn agent_history_copy_to_account(
         "grok" => ("sessions", "GROK_HOME", ".grok"),
         _ => return Err("Only Claude Code, Codex and Grok chats can move between accounts".into()),
     };
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::rpc::runtime::spawn_blocking(move || {
         let homes = session_homes(&agent, env_dir(variable).or_else(|| home().map(|h| h.join(dot))));
         let home_of = |account: &Option<String>| {
             homes
@@ -809,13 +809,13 @@ pub fn list_history(agents: &[String], limit: usize) -> Vec<HistoryRow> {
 }
 
 // --- tauri command (omitted from the scratch crate) ---
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn agent_history_list(query: Option<HistoryQuery>) -> Result<Vec<HistoryRow>, String> {
     let (agents, limit) = match query {
         Some(q) => (q.agents.unwrap_or_default(), q.limit.unwrap_or(DEFAULT_LIMIT)),
         None => (Vec::new(), DEFAULT_LIMIT),
     };
-    tauri::async_runtime::spawn_blocking(move || list_history(&agents, limit))
+    crate::rpc::runtime::spawn_blocking(move || list_history(&agents, limit))
         .await
         .map_err(|e| e.to_string())
 }

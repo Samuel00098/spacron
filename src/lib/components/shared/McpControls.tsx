@@ -5,7 +5,7 @@ import { useStore } from '$lib/react/useStore';
 import { get } from '$lib/stores/storeCompat';
 import Dropdown from '$lib/components/shared/Dropdown.tsx';
 import { activeProject, recentWorkspaces } from '$lib/stores/workspace';
-import { agentBrowserTools, claudeMcpOff, mcpProjectOverrides, mcpServers } from '$lib/stores/settings';
+import { agentPreviewBrowser, claudeMcpOff, mcpProjectOverrides, mcpServers } from '$lib/stores/settings';
 import { mcpExternalOff } from '$lib/stores/mcpExternalOff';
 import { CLI_MCP_AGENTS, listCliMcpServers, setCliMcpServer, type CliMcpAgent, type CliMcpServer } from '$lib/services/agent-mcp-cli';
 import { listClaudeMcpServers, setClaudeMcpServer, type ClaudeMcpServer } from '$lib/services/claude-mcp';
@@ -219,7 +219,7 @@ function useCliServers(root: string) {
 /** Every MCP server agents can see, with a switch for each. */
 export function McpControls() {
   const servers = useStore(mcpServers);
-  const browserOn = useStore(agentBrowserTools);
+  const browserOn = useStore(agentPreviewBrowser);
   const overrides = useStore(mcpProjectOverrides);
   const off = useStore(mcpExternalOff);
   const { roots, open } = useProjectRoots();
@@ -284,7 +284,7 @@ export function McpControls() {
 
   const projectOverrides = overridesFor(overrides, root);
   const managed = [
-    { key: BROWSER_SERVER_KEY, name: 'Playwright browser', enabled: browserOn, set: (on: boolean) => agentBrowserTools.set(on) },
+    { key: BROWSER_SERVER_KEY, name: 'In-app browser', enabled: browserOn, set: (on: boolean) => agentPreviewBrowser.set(on) },
     ...servers.map((server) => ({
       key: serverKey(server),
       name: server.name || 'Unnamed server',

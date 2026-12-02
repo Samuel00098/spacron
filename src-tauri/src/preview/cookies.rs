@@ -169,7 +169,7 @@ impl PersistentJar {
             return;
         }
         let jar = Arc::clone(self);
-        tauri::async_runtime::spawn(async move {
+        crate::rpc::runtime::spawn(async move {
             loop {
                 tokio::time::sleep(Duration::from_secs(3)).await;
                 if jar.dirty.swap(false, Ordering::SeqCst) {

@@ -356,7 +356,7 @@ async fn token_request(endpoint: &str, form: &[(&str, &str)]) -> Result<TokenRes
 }
 
 async fn sign_in_flow(
-    app: &tauri::AppHandle,
+    app: &crate::rpc::HostHandle,
     key: &str,
     resource_text: &str,
     server_name: &str,
@@ -451,13 +451,15 @@ async fn sign_in_flow(
     }
 
     {
-        use tauri::Emitter;
-        use tauri_plugin_shell::ShellExt;
         let _ = app.emit("mcp:opening-browser", ());
-        #[allow(deprecated)]
-        app.shell()
-            .open(authorize.as_str(), None)
-            .map_err(|e| format!("could not open your browser: {e}"))?;
+        if app.is_daemon() {
+            app.call_shell("browser.openSignIn", serde_json::json!({ "url": authorize.as_str() }))
+                .await
+                .map_err(|e| format!("could not open the Spacron sign-in browser: {e}"))?;
+        } else {
+            app.open_external(authorize.as_str())
+                .map_err(|e| format!("could not open your browser: {e}"))?;
+        }
     }
 
     let (tx, mut rx) = watch::channel(false);
@@ -581,9 +583,9 @@ pub fn replace_grants(grants: &HashMap<String, Grant>) -> Result<usize, String> 
 /// user's own, passed back as `client_id` / `client_secret`).
 ///
 /// `scopes`, when given, replaces the scopes the server advertises.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn mcp_oauth_sign_in(
-    app: tauri::AppHandle,
+    app: crate::rpc::HostHandle,
     key: String,
     url: String,
     name: String,
@@ -602,7 +604,7 @@ pub async fn mcp_oauth_sign_in(
 /// Whether a hosted MCP server wants a sign-in: it answers an unauthenticated
 /// initialize with 401. Used when installing a plugin's servers, which carry
 /// no auth hint of their own.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn mcp_oauth_needs_sign_in(url: String) -> Result<bool, String> {
     let parsed = url::Url::parse(url.trim()).map_err(|_| "that is not a valid URL".to_string())?;
     if parsed.scheme() != "https" {
@@ -621,7 +623,7 @@ pub async fn mcp_oauth_needs_sign_in(url: String) -> Result<bool, String> {
     Ok(res.status() == reqwest::StatusCode::UNAUTHORIZED)
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn mcp_oauth_cancel(key: String) {
     if let Some(tx) = cancellations().lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         let _ = tx.send(true);
@@ -630,7 +632,7 @@ pub fn mcp_oauth_cancel(key: String) {
 
 /// Which of `keys` have a saved sign-in. A grant whose access token expired
 /// but can still be refreshed counts as signed in.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn mcp_oauth_status(keys: Vec<String>) -> HashMap<String, bool> {
     keys.into_iter()
         .map(|key| {
@@ -642,7 +644,7 @@ pub fn mcp_oauth_status(keys: Vec<String>) -> HashMap<String, bool> {
         .collect()
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn mcp_oauth_sign_out(key: String) -> Result<(), String> {
     valid_key(&key)?;
     match std::fs::remove_file(grant_path(&key)) {

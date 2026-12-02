@@ -23,7 +23,6 @@ import {
   aiCompletionModelByProvider,
   aiCompletionProvider,
   aiGhostTextEnabled,
-  agentBrowserTools,
   agentPreviewBrowser,
   computerUse,
   agentWorkspaceTrustOverrides,
@@ -138,9 +137,9 @@ import { requestNotificationPermission, showToast } from '$lib/stores/notificati
 import { ChatGptSignIn } from './ChatGptSignIn';
 import { checkForUpdate, installUpdate, pendingUpdate, updateChecking, updateDownloading, updateProgress } from '$lib/stores/updater';
 import { get } from '$lib/stores/storeCompat';
+import { getElectronBridge } from '$lib/platform/bridge';
 import { computerUseSupported } from '$lib/stores/computerUse';
 import ComputerUseDetails from './ComputerUseDetails';
-import BrowserToolsDetails from './BrowserToolsDetails';
 import SettingsDetailsToggle from './SettingsDetailsToggle';
 import { McpCatalog } from './McpCatalog';
 import { McpControls } from './McpControls';
@@ -328,6 +327,7 @@ const settingsSearchEntries: SettingsSearchEntry[] = [
   { id: 'ui-contrast', tab: 'appearance', section: 'Colour', label: 'Contrast', keywords: 'color colour sharp readability' },
   { id: 'custom-background', tab: 'appearance', section: 'Background', label: 'Custom background', keywords: 'wallpaper image' },
   { id: 'background-blur', tab: 'appearance', section: 'Background', label: 'Blur', keywords: 'wallpaper image' },
+  { id: 'browser-search-engine', tab: 'browser', section: 'Search', label: 'Search engine', keywords: 'browser address bar google bing duckduckgo brave' },
   { id: 'browser-port', tab: 'browser', section: 'Dev server & Connection', label: 'Default port', keywords: 'preview port localhost server web' },
   { id: 'browser-host', tab: 'browser', section: 'Dev server & Connection', label: 'Preferred local host', keywords: 'preview localhost 127.0.0.1 ip' },
   { id: 'browser-theme', tab: 'browser', section: 'Appearance & Themes', label: 'Browser color scheme', keywords: 'preview theme dark light color scheme' },
@@ -1419,7 +1419,7 @@ function MediaGenerationSection() {
  */
 function McpSettingsPane() {
   const servers = useStore(mcpServers);
-  const browserOn = useStore(agentBrowserTools);
+  const browserOn = useStore(agentPreviewBrowser);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<McpServer | null>(null);
   const [headersText, setHeadersText] = useState('');
@@ -1493,15 +1493,15 @@ function McpSettingsPane() {
           </div>
           <div className="agent-row">
             <div className="agent-meta">
-              <div className="agent-name-row"><span className="agent-name">Playwright browser</span></div>
+              <div className="agent-name-row"><span className="agent-name">In-app browser</span></div>
               <small className="shell-hint">
-                Allows agents to inspect web pages and verify UI.
+                Lets structured chat, terminal agents, and built-in chat inspect and control Spacron's Chromium browser.
               </small>
             </div>
             <Toggle
-              label="Toggle the Playwright browser server"
+              label="Toggle in-app browser control"
               checked={browserOn}
-              onChange={(on) => agentBrowserTools.set(on)}
+              onChange={(on) => agentPreviewBrowser.set(on)}
             />
           </div>
         </div>
@@ -2721,7 +2721,6 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
   const currentGlobalWorkspaceCleanupRule = useStore(globalWorkspaceCleanupRule);
   const currentPreviewPlacement = useStore(previewPlacement);
   const currentNotifications = useStore(notificationsEnabled);
-  const currentAgentBrowserTools = useStore(agentBrowserTools);
   const currentAgentPreviewBrowser = useStore(agentPreviewBrowser);
   const currentComputerUse = useStore(computerUse);
   const currentAgentWorkspaceTrustOverrides = useStore(agentWorkspaceTrustOverrides);
@@ -2734,8 +2733,6 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
   // Null until the backend answers; the row stays disabled until then.
   const [computerUseAvailable, setComputerUseAvailable] = useState<boolean | null>(null);
   const [computerUseExpanded, setComputerUseExpanded] = useState(false);
-  const [browserDetailsOpen, setBrowserDetailsOpen] = useState(false);
-  const [browserDetailsVisited, setBrowserDetailsVisited] = useState(false);
   useEffect(() => {
     let live = true;
     void computerUseSupported().then((ok) => {
@@ -3232,9 +3229,19 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
   }
 
   async function resetAllSettings() {
+    const electron = getElectronBridge();
+    if (electron) {
+      try {
+        await electron.app.factoryReset();
+      } catch (error) {
+        showToast(`Factory reset could not finish: ${error instanceof Error ? error.message : error}`, 'error');
+      }
+      return;
+    }
+
     let confirmed = false;
     const message =
-      'This will erase all workspaces, projects, settings, and AI keys. This cannot be undone.';
+      'This clears local workspace history and settings. Your agent accounts and project folders are kept.';
     if (isTauriRuntime()) {
       try {
         const { ask } = await import('@tauri-apps/plugin-dialog');
@@ -3266,8 +3273,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
       console.error('Failed to reload themes after reset:', e);
     }
 
-    onclose();
-    showToast('Application reset to factory defaults', 'success');
+    window.location.reload();
   }
 
   return (
@@ -4514,23 +4520,8 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
 
                 <Section title="Browser">
                   <SettingRow
-                    title="Playwright browser"
-                    detail="Give agents a separate Chromium browser for automation."
-                  >
-                    <div className="settings-detail-actions">
-                      <SettingsDetailsToggle expanded={browserDetailsOpen} controls="agent-browser-details" onToggle={() => {
-                        setBrowserDetailsVisited(true);
-                        setBrowserDetailsOpen((open) => !open);
-                      }} />
-                      <Toggle label="Toggle Playwright browser" checked={currentAgentBrowserTools} onChange={agentBrowserTools.set} />
-                    </div>
-                  </SettingRow>
-                  <div id="agent-browser-details" hidden={!browserDetailsOpen}>
-                    {browserDetailsVisited && <BrowserToolsDetails />}
-                  </div>
-                  <SettingRow
                     title="In-app browser"
-                    detail="Let the built-in chat agent control the active Preview tab."
+                    detail="Let structured chat, terminal agents, and built-in chat control Spacron's in-app Chromium browser."
                   >
                     <Toggle label="Toggle in-app browser control" checked={currentAgentPreviewBrowser} onChange={agentPreviewBrowser.set} />
                   </SettingRow>
@@ -5057,7 +5048,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                   <div className="settings-danger-row">
                     <div>
                       <span>Factory reset</span>
-                      <small>Erase all workspaces, settings, and AI keys.</small>
+                      <small>Clear local Spacron data and restart setup. Your agent accounts and project folders are kept.</small>
                     </div>
                     <button className="settings-danger" onClick={resetAllSettings}>Factory Reset</button>
                   </div>

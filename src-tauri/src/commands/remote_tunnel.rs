@@ -147,7 +147,7 @@ async fn serve_control(mut ws: Ws, url: String, token: String, mcp_port: u16) {
 /// The first connection is made here so a failure (old server, busy port, bad
 /// token) is reported to the caller; after that a supervisor keeps it up,
 /// reconnecting with backoff when the link drops.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn remote_tunnel_open_mcp(url: String, token: String, mcp_port: u16) -> Result<(), String> {
     open_reverse(url, token, mcp_port, mcp_port).await
 }
@@ -187,7 +187,7 @@ async fn open_reverse(url: String, token: String, box_port: u16, mcp_port: u16) 
 ///
 /// The grants go from this process straight to the box over its
 /// authenticated socket, so tokens never pass through the web UI.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn remote_share_mcp_grants(url: String, token: String, keys: Vec<String>) -> Result<usize, String> {
     let mut grants = serde_json::Map::new();
     for key in &keys {
@@ -217,7 +217,7 @@ pub async fn remote_share_mcp_grants(url: String, token: String, keys: Vec<Strin
 
 /// Forward a port on the box to a local loopback port and return the local
 /// port. Reuses an existing forward for the same remote and box port.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn remote_tunnel_forward(url: String, token: String, remote_port: u16) -> Result<u16, String> {
     if remote_port == 0 {
         return Err("Port must be 1-65535.".to_string());
@@ -246,7 +246,7 @@ pub async fn remote_tunnel_forward(url: String, token: String, remote_port: u16)
 }
 
 /// Close every tunnel (called when the app leaves the remote workspace).
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn remote_tunnel_close_all() -> Result<(), String> {
     let mut t = tunnels().lock().map_err(|_| "tunnel state poisoned")?;
     if let Some(mcp) = t.mcp.take() {

@@ -8,6 +8,25 @@ import { useEffect, type RefObject } from 'react';
  */
 export const modalOpenCount = { value: 0 };
 
+const modalCountListeners = new Set<(count: number) => void>();
+
+export function subscribeModalOpenCount(cb: (count: number) => void): () => void {
+  modalCountListeners.add(cb);
+  return () => {
+    modalCountListeners.delete(cb);
+  };
+}
+
+function notifyModalCount(): void {
+  for (const cb of Array.from(modalCountListeners)) {
+    try {
+      cb(modalOpenCount.value);
+    } catch {
+      // ignore listener errors
+    }
+  }
+}
+
 /** True while at least one modal dialog is mounted. */
 export function isModalOpen(): boolean {
   return modalOpenCount.value > 0;
@@ -44,6 +63,7 @@ export function useModalFocus(
     const previouslyFocused = document.activeElement as HTMLElement | null;
 
     modalOpenCount.value += 1;
+    notifyModalCount();
 
     // Move focus into the dialog on open (skip the backdrop). Without this the
     // focus stays on whatever was underneath, so the first Tab lands outside.
@@ -83,6 +103,7 @@ export function useModalFocus(
       window.removeEventListener('spacron:reveal-agent-chat', dismissForChat);
       document.removeEventListener('keydown', handleKeydown, true);
       modalOpenCount.value = Math.max(0, modalOpenCount.value - 1);
+      notifyModalCount();
       previouslyFocused?.focus();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

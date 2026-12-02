@@ -1,0 +1,1020 @@
+import { WebContents } from 'electron';
+import { BrowserManager } from './BrowserManager';
+
+interface ConsoleEntry {
+  level: 'error' | 'warning' | 'info' | 'debug';
+  text: string;
+  url?: string;
+  timestamp: number;
+}
+
+interface NetworkEntry {
+  index: number;
+  requestId: string;
+  url: string;
+  method: string;
+  resourceType: string;
+  status?: number;
+  statusText?: string;
+  requestHeaders?: Record<string, string>;
+  requestBody?: string;
+  responseHeaders?: Record<string, string>;
+  failed?: string;
+}
+
+interface TabCdpState {
+  attached: boolean;
+  refs: Map<string, number>; // ref ("e1") -> backendDOMNodeId
+  lastSnapshotText: string;
+  consoleLogs: ConsoleEntry[];
+  networkLog: NetworkEntry[];
+  networkByReqId: Map<string, NetworkEntry>;
+  pendingDialog: { message: string; type: string } | null;
+}
+
+const MAX_CONSOLE_ENTRIES = 500;
+const MAX_NETWORK_ENTRIES = 300;
+const STATIC_RESOURCE_TYPES = new Set(['Image', 'Font', 'Stylesheet', 'Script', 'Media', 'Other']);
+
+const SPECIAL_KEYS: Record<string, { key: string; code: string; windowsVirtualKeyCode: number; text?: string }> = {
+  Enter: { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' },
+  Tab: { key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 },
+  Escape: { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 },
+  Backspace: { key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 },
+  Delete: { key: 'Delete', code: 'Delete', windowsVirtualKeyCode: 46 },
+  ArrowLeft: { key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 },
+  ArrowUp: { key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 },
+  ArrowRight: { key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 },
+  ArrowDown: { key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 },
+  Home: { key: 'Home', code: 'Home', windowsVirtualKeyCode: 36 },
+  End: { key: 'End', code: 'End', windowsVirtualKeyCode: 35 },
+  PageUp: { key: 'PageUp', code: 'PageUp', windowsVirtualKeyCode: 33 },
+  PageDown: { key: 'PageDown', code: 'PageDown', windowsVirtualKeyCode: 34 },
+  Space: { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, text: ' ' },
+};
+
+export interface AgentToolContext {
+  agentId: string;
+  agentName?: string;
+  tabId?: string;
+  reuseActiveTab?: boolean;
+}
+
+export class AgentCdpController {
+  private browser: BrowserManager;
+  private tabStates = new Map<string, TabCdpState>();
+  private agentTabBindings = new Map<string, string>(); // agentId -> tabId
+  private pausedTabs = new Set<string>();
+  private defaultReuseActiveTab = true;
+
+  constructor(browser: BrowserManager) {
+    this.browser = browser;
+  }
+
+  setDefaultReuseActiveTab(reuse: boolean): void {
+    this.defaultReuseActiveTab = reuse;
+  }
+
+  pauseTabForUser(tabId: string): void {
+    this.pausedTabs.add(tabId);
+    this.browser.setTabAgentControl(tabId, null);
+  }
+
+  resumeTabForAgent(tabId: string, agentId: string, agentName: string): void {
+    this.pausedTabs.delete(tabId);
+    this.browser.setTabAgentControl(tabId, { sessionId: agentId, name: agentName });
+  }
+
+  releaseAgent(agentId: string): void {
+    const tabId = this.agentTabBindings.get(agentId);
+    if (tabId) {
+      this.browser.setTabAgentControl(tabId, null);
+      this.agentTabBindings.delete(agentId);
+    }
+  }
+
+  private getOrCreateState(tabId: string): TabCdpState {
+    let state = this.tabStates.get(tabId);
+    if (!state) {
+      state = {
+        attached: false,
+        refs: new Map(),
+        lastSnapshotText: '',
+        consoleLogs: [],
+        networkLog: [],
+        networkByReqId: new Map(),
+        pendingDialog: null,
+      };
+      this.tabStates.set(tabId, state);
+    }
+    return state;
+  }
+
+  private async resolveTabForAgent(ctx: AgentToolContext, initialUrl?: string): Promise<string> {
+    const agentId = ctx.agentId || 'default';
+    const agentName = ctx.agentName || 'Agent';
+
+    if (ctx.tabId && this.browser.getTabWebContents(ctx.tabId)) {
+      this.agentTabBindings.set(agentId, ctx.tabId);
+      this.browser.setTabAgentControl(ctx.tabId, { sessionId: agentId, name: agentName });
+      return ctx.tabId;
+    }
+
+    const bound = this.agentTabBindings.get(agentId);
+    if (bound && this.browser.getTabWebContents(bound)) {
+      if (this.pausedTabs.has(bound)) {
+        throw new Error('User paused agent control on this browser tab. Wait for the user to resume.');
+      }
+      this.browser.setTabAgentControl(bound, { sessionId: agentId, name: agentName });
+      return bound;
+    }
+
+    // Check whether another agent already owns the active tab.
+    const activeId = this.browser.getActiveTabId();
+    const activeOwnedByOther =
+      activeId != null &&
+      Array.from(this.agentTabBindings.entries()).some(
+        ([otherAgent, tid]) => otherAgent !== agentId && tid === activeId,
+      );
+
+    const reuse = ctx.reuseActiveTab ?? this.defaultReuseActiveTab;
+    if (reuse && activeId && !activeOwnedByOther && this.browser.getTabWebContents(activeId)) {
+      this.agentTabBindings.set(agentId, activeId);
+      this.browser.setTabAgentControl(activeId, { sessionId: agentId, name: agentName });
+      return activeId;
+    }
+
+    // If no DOM `<webview>` tab is mounted yet (or another agent owns the active tab),
+    // ask the shell UI to open the Browser panel / a new tab so the user can watch live.
+    const existingIds = new Set(this.browser.listTabs().map((t) => t.id));
+    if (existingIds.size === 0) {
+      this.browser.requestOpenPreview(initialUrl || 'about:blank');
+      const attachedId = await this.browser.waitForGuestTab(2500);
+      if (attachedId && this.browser.getTabWebContents(attachedId)) {
+        this.agentTabBindings.set(agentId, attachedId);
+        this.browser.setTabAgentControl(attachedId, { sessionId: agentId, name: agentName });
+        return attachedId;
+      }
+    } else if (activeOwnedByOther) {
+      this.browser.requestNewTab(initialUrl || 'about:blank');
+      const attachedId = await this.browser.waitForGuestTab(2000, { excludeIds: existingIds });
+      if (attachedId && this.browser.getTabWebContents(attachedId)) {
+        this.agentTabBindings.set(agentId, attachedId);
+        this.browser.setTabAgentControl(attachedId, { sessionId: agentId, name: agentName });
+        return attachedId;
+      }
+    }
+
+    // Fallback: create a managed WebContentsView tab if the Browser panel UI is not mounted.
+    const tab = this.browser.createTab({
+      url: 'about:blank',
+      activate: !activeOwnedByOther,
+      ownerAgent: { sessionId: agentId, name: agentName },
+    });
+    this.agentTabBindings.set(agentId, tab.id);
+    this.browser.setTabAgentControl(tab.id, { sessionId: agentId, name: agentName });
+    return tab.id;
+  }
+
+  private async ensureDebugger(tabId: string): Promise<{ wc: WebContents; state: TabCdpState }> {
+    const wc = this.browser.getTabWebContents(tabId);
+    if (!wc || wc.isDestroyed()) {
+      throw new Error(`Browser tab '${tabId}' is no longer open`);
+    }
+    const state = this.getOrCreateState(tabId);
+
+    if (!wc.debugger.isAttached()) {
+      try {
+        wc.debugger.attach('1.3');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!msg.includes('Already attached')) {
+          throw new Error(`Failed to attach CDP debugger: ${msg}`);
+        }
+      }
+      state.attached = false;
+    }
+
+    if (!state.attached) {
+      state.attached = true;
+      wc.debugger.removeAllListeners('message');
+      wc.debugger.removeAllListeners('detach');
+
+      wc.debugger.on('detach', () => {
+        state.attached = false;
+      });
+
+      wc.debugger.on('message', (_event, method, params) => {
+        this.onCdpEvent(state, method, params as Record<string, unknown>);
+      });
+
+      await Promise.allSettled([
+        wc.debugger.sendCommand('Page.enable'),
+        wc.debugger.sendCommand('DOM.enable'),
+        wc.debugger.sendCommand('Runtime.enable'),
+        wc.debugger.sendCommand('Network.enable'),
+        wc.debugger.sendCommand('Accessibility.enable'),
+        wc.debugger.sendCommand('Log.enable'),
+      ]);
+    }
+
+    return { wc, state };
+  }
+
+  private onCdpEvent(state: TabCdpState, method: string, params: Record<string, unknown>): void {
+    if (method === 'Runtime.consoleAPICalled') {
+      const type = String(params.type || 'log');
+      const level: ConsoleEntry['level'] =
+        type === 'error' || type === 'assert'
+          ? 'error'
+          : type === 'warning'
+            ? 'warning'
+            : type === 'debug' || type === 'trace'
+              ? 'debug'
+              : 'info';
+      const args = Array.isArray(params.args) ? params.args : [];
+      const text = args
+        .map((a: Record<string, unknown>) =>
+          a.value !== undefined ? String(a.value) : String(a.description ?? a.type ?? ''),
+        )
+        .join(' ');
+      state.consoleLogs.push({ level, text, timestamp: Date.now() });
+      if (state.consoleLogs.length > MAX_CONSOLE_ENTRIES) state.consoleLogs.shift();
+    } else if (method === 'Log.entryAdded') {
+      const entry = (params.entry || {}) as Record<string, unknown>;
+      const rawLevel = String(entry.level || 'info');
+      const level: ConsoleEntry['level'] =
+        rawLevel === 'error' ? 'error' : rawLevel === 'warning' ? 'warning' : 'info';
+      state.consoleLogs.push({
+        level,
+        text: String(entry.text || ''),
+        url: typeof entry.url === 'string' ? entry.url : undefined,
+        timestamp: Date.now(),
+      });
+      if (state.consoleLogs.length > MAX_CONSOLE_ENTRIES) state.consoleLogs.shift();
+    } else if (method === 'Page.frameNavigated') {
+      const frame = (params.frame || {}) as Record<string, unknown>;
+      if (!frame.parentId) {
+        state.refs.clear();
+      }
+    } else if (method === 'Page.javascriptDialogOpening') {
+      state.pendingDialog = {
+        message: String(params.message || ''),
+        type: String(params.type || 'alert'),
+      };
+    } else if (method === 'Page.javascriptDialogClosed') {
+      state.pendingDialog = null;
+    } else if (method === 'Network.requestWillBeSent') {
+      const reqId = String(params.requestId || '');
+      const req = (params.request || {}) as Record<string, unknown>;
+      const entry: NetworkEntry = {
+        index: state.networkLog.length + 1,
+        requestId: reqId,
+        url: String(req.url || ''),
+        method: String(req.method || 'GET'),
+        resourceType: String(params.type || 'Other'),
+        requestHeaders: (req.headers || {}) as Record<string, string>,
+        requestBody: typeof req.postData === 'string' ? req.postData : undefined,
+      };
+      state.networkLog.push(entry);
+      state.networkByReqId.set(reqId, entry);
+      if (state.networkLog.length > MAX_NETWORK_ENTRIES) {
+        const dropped = state.networkLog.shift();
+        if (dropped) state.networkByReqId.delete(dropped.requestId);
+      }
+    } else if (method === 'Network.responseReceived') {
+      const reqId = String(params.requestId || '');
+      const resp = (params.response || {}) as Record<string, unknown>;
+      const entry = state.networkByReqId.get(reqId);
+      if (entry) {
+        entry.status = typeof resp.status === 'number' ? resp.status : undefined;
+        entry.statusText = typeof resp.statusText === 'string' ? resp.statusText : undefined;
+        entry.responseHeaders = (resp.headers || {}) as Record<string, string>;
+      }
+    } else if (method === 'Network.loadingFailed') {
+      const reqId = String(params.requestId || '');
+      const entry = state.networkByReqId.get(reqId);
+      if (entry) {
+        entry.failed = String(params.errorText || 'Failed');
+      }
+    }
+  }
+
+  /**
+   * Dispatch a Playwright-compatible `browser_*` tool call directly against
+   * Spacron's in-app Chromium `WebContentsView` via in-process CDP.
+   */
+  async callTool(
+    tool: string,
+    args: Record<string, unknown>,
+    ctx: AgentToolContext,
+  ): Promise<{ content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>; isError?: boolean }> {
+    // Hard security block: never allow arbitrary host/Playwright code execution.
+    if (tool === 'browser_run_code_unsafe') {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: 'browser_run_code_unsafe is disabled for security.' }],
+      };
+    }
+
+    try {
+      if (tool === 'browser_tabs') {
+        return await this.toolTabs(args, ctx);
+      }
+      if (tool === 'browser_close') {
+        const bound = this.agentTabBindings.get(ctx.agentId || 'default');
+        if (bound) {
+          this.browser.setTabAgentControl(bound, null);
+          this.agentTabBindings.delete(ctx.agentId || 'default');
+        }
+        return { content: [{ type: 'text', text: 'Released browser tab.' }] };
+      }
+
+      const initialUrl = tool === 'browser_navigate' && typeof args.url === 'string' ? args.url : undefined;
+      const tabId = await this.resolveTabForAgent(ctx, initialUrl);
+      switch (tool) {
+        case 'browser_navigate':
+          return await this.toolNavigate(tabId, args);
+        case 'browser_navigate_back':
+          return await this.toolNavigateBack(tabId);
+        case 'browser_snapshot':
+          return await this.toolSnapshot(tabId, args);
+        case 'browser_find':
+          return await this.toolFind(tabId, args);
+        case 'browser_take_screenshot':
+          return await this.toolScreenshot(tabId, args);
+        case 'browser_click':
+          return await this.toolClick(tabId, args);
+        case 'browser_hover':
+          return await this.toolHover(tabId, args);
+        case 'browser_type':
+          return await this.toolType(tabId, args);
+        case 'browser_fill_form':
+          return await this.toolFillForm(tabId, args);
+        case 'browser_select_option':
+          return await this.toolSelectOption(tabId, args);
+        case 'browser_press_key':
+          return await this.toolPressKey(tabId, args);
+        case 'browser_drag':
+          return await this.toolDrag(tabId, args);
+        case 'browser_handle_dialog':
+          return await this.toolHandleDialog(tabId, args);
+        case 'browser_wait_for':
+          return await this.toolWaitFor(tabId, args);
+        case 'browser_resize':
+          return await this.toolResize(tabId, args);
+        case 'browser_evaluate':
+          return await this.toolEvaluate(tabId, args);
+        case 'browser_console_messages':
+          return await this.toolConsoleMessages(tabId, args);
+        case 'browser_network_requests':
+          return await this.toolNetworkRequests(tabId, args);
+        case 'browser_network_request':
+          return await this.toolNetworkRequest(tabId, args);
+        default:
+          return {
+            isError: true,
+            content: [{ type: 'text', text: `Unsupported browser tool: ${tool}` }],
+          };
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return {
+        isError: true,
+        content: [{ type: 'text', text: msg }],
+      };
+    }
+  }
+
+  private async toolTabs(args: Record<string, unknown>, ctx: AgentToolContext) {
+    const action = String(args.action || 'list');
+    const tabs = this.browser.listTabs();
+    if (action === 'list') {
+      const active = this.browser.getActiveTabId();
+      const lines = tabs.map(
+        (t, idx) =>
+          `${idx}: ${t.id === active ? '(current) ' : ''}[${t.title || 'Untitled'}](${t.url})${t.ownerAgent ? ` [${t.ownerAgent.name}]` : ''}`,
+      );
+      return {
+        content: [{ type: 'text', text: lines.length ? lines.join('\n') : 'No open browser tabs.' }],
+      };
+    }
+    if (action === 'new') {
+      const url = typeof args.url === 'string' ? args.url : 'about:blank';
+      const existingIds = new Set(tabs.map((t) => t.id));
+      if (existingIds.size === 0) {
+        this.browser.requestOpenPreview(url);
+      } else {
+        this.browser.requestNewTab(url);
+      }
+      const attachedId = await this.browser.waitForGuestTab(2000, { excludeIds: existingIds });
+      if (attachedId && this.browser.getTabWebContents(attachedId)) {
+        this.agentTabBindings.set(ctx.agentId || 'default', attachedId);
+        this.browser.setTabAgentControl(attachedId, {
+          sessionId: ctx.agentId || 'default',
+          name: ctx.agentName || 'Agent',
+        });
+        if (url && url !== 'about:blank') {
+          const currentUrl = this.browser.getTabWebContents(attachedId)?.getURL() || '';
+          if (!currentUrl || currentUrl === 'about:blank') {
+            await this.browser.navigate(attachedId, url).catch(() => {});
+          }
+        }
+        return { content: [{ type: 'text', text: `Opened tab ${attachedId} at ${url}` }] };
+      }
+      const tab = this.browser.createTab({
+        url,
+        activate: true,
+        ownerAgent: { sessionId: ctx.agentId || 'default', name: ctx.agentName || 'Agent' },
+      });
+      this.agentTabBindings.set(ctx.agentId || 'default', tab.id);
+      return { content: [{ type: 'text', text: `Opened tab ${tab.id} at ${tab.url}` }] };
+    }
+    if (action === 'select') {
+      const index = Number(args.index ?? 0);
+      const target = tabs[index];
+      if (!target) throw new Error(`Tab index ${index} out of range`);
+      this.browser.selectTab(target.id);
+      this.agentTabBindings.set(ctx.agentId || 'default', target.id);
+      return { content: [{ type: 'text', text: `Selected tab ${index}: ${target.url}` }] };
+    }
+    if (action === 'close') {
+      const target =
+        typeof args.index === 'number'
+          ? tabs[args.index]
+          : tabs.find((t) => t.id === this.browser.getActiveTabId());
+      if (!target) throw new Error('No tab to close');
+      this.browser.closeTab(target.id);
+      this.tabStates.delete(target.id);
+      return { content: [{ type: 'text', text: `Closed tab ${target.id}` }] };
+    }
+    throw new Error(`Unknown browser_tabs action: ${action}`);
+  }
+
+  private async toolNavigate(tabId: string, args: Record<string, unknown>) {
+    const url = String(args.url || '').trim();
+    if (!url) throw new Error('url is required');
+    const { state } = await this.ensureDebugger(tabId);
+    state.consoleLogs = [];
+    state.networkLog = [];
+    state.networkByReqId.clear();
+    state.refs.clear();
+
+    const info = await this.browser.navigate(tabId, url);
+    await new Promise((r) => setTimeout(r, 250));
+    const snap = await this.buildSnapshot(tabId, { maxNodes: 250 });
+    return {
+      content: [
+        {
+          type: 'text',
+          text: `Navigated to ${info.url}\nTitle: ${info.title}\n\n${snap}`,
+        },
+      ],
+    };
+  }
+
+  private async toolNavigateBack(tabId: string) {
+    const ok = this.browser.goBack(tabId);
+    await new Promise((r) => setTimeout(r, 250));
+    const snap = await this.buildSnapshot(tabId, { maxNodes: 250 });
+    return {
+      content: [{ type: 'text', text: `${ok ? 'Navigated back.' : 'No previous history entry.'}\n\n${snap}` }],
+    };
+  }
+
+  private async buildSnapshot(
+    tabId: string,
+    opts?: { depth?: number; maxNodes?: number },
+  ): Promise<string> {
+    const { wc, state } = await this.ensureDebugger(tabId);
+    const res = (await wc.debugger.sendCommand('Accessibility.getFullAXTree', {
+      depth: opts?.depth,
+    })) as { nodes?: Array<Record<string, unknown>> };
+
+    const nodes = res.nodes || [];
+    const byId = new Map<string, Record<string, unknown>>();
+    for (const n of nodes) {
+      if (typeof n.nodeId === 'string') byId.set(n.nodeId, n);
+    }
+
+    state.refs.clear();
+    let refSeq = 1;
+    const lines: string[] = [];
+    const maxNodes = opts?.maxNodes ?? 600;
+
+    const visit = (nodeId: string, indent: number) => {
+      if (lines.length >= maxNodes) return;
+      const node = byId.get(nodeId);
+      if (!node) return;
+      const ignored = Boolean(node.ignored);
+      const role = String((node.role as Record<string, unknown> | undefined)?.value ?? '');
+      const name = String((node.name as Record<string, unknown> | undefined)?.value ?? '').trim();
+      const val = (node.value as Record<string, unknown> | undefined)?.value;
+      const backendNodeId = typeof node.backendDOMNodeId === 'number' ? node.backendDOMNodeId : null;
+
+      const skipRole =
+        ignored ||
+        role === 'none' ||
+        role === 'generic' ||
+        role === 'InlineTextBox' ||
+        role === 'LayoutTableCell';
+
+      let nextIndent = indent;
+      if (!skipRole && (name || role !== 'StaticText')) {
+        let refTag = '';
+        if (backendNodeId != null) {
+          const ref = `e${refSeq++}`;
+          state.refs.set(ref, backendNodeId);
+          refTag = ` [ref=${ref}]`;
+        }
+        const namePart = name ? ` ${JSON.stringify(name.slice(0, 140))}` : '';
+        const valPart = val !== undefined && String(val) !== name ? ` value=${JSON.stringify(String(val).slice(0, 80))}` : '';
+        lines.push(`${'  '.repeat(Math.min(indent, 12))}- ${role}${namePart}${valPart}${refTag}`);
+        nextIndent = indent + 1;
+      }
+
+      const children = Array.isArray(node.childIds) ? (node.childIds as string[]) : [];
+      for (const cid of children) {
+        visit(cid, nextIndent);
+      }
+    };
+
+    if (nodes.length > 0 && typeof nodes[0].nodeId === 'string') {
+      visit(nodes[0].nodeId, 0);
+    }
+
+    const header = `Page URL: ${wc.getURL()}\nPage Title: ${wc.getTitle()}`;
+    const body = lines.join('\n');
+    const full = `${header}\n${body}`;
+    state.lastSnapshotText = full;
+    return full;
+  }
+
+  private async toolSnapshot(tabId: string, args: Record<string, unknown>) {
+    const depth = typeof args.depth === 'number' ? args.depth : undefined;
+    const text = await this.buildSnapshot(tabId, { depth });
+    return { content: [{ type: 'text', text }] };
+  }
+
+  private async toolFind(tabId: string, args: Record<string, unknown>) {
+    const text = await this.buildSnapshot(tabId);
+    const lines = text.split('\n');
+    let matcher: (line: string) => boolean;
+    if (typeof args.regex === 'string' && args.regex) {
+      const m = /^\/(.*)\/([a-z]*)$/.exec(args.regex);
+      const re = m ? new RegExp(m[1], m[2]) : new RegExp(args.regex);
+      matcher = (l) => re.test(l);
+    } else {
+      const needle = String(args.text || '').toLowerCase();
+      matcher = (l) => l.toLowerCase().includes(needle);
+    }
+
+    const out: string[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (matcher(lines[i])) {
+        const start = Math.max(0, i - 1);
+        const end = Math.min(lines.length - 1, i + 1);
+        for (let j = start; j <= end; j++) {
+          out.push(`${j + 1}: ${lines[j]}`);
+        }
+        out.push('---');
+        if (out.length > 120) break;
+      }
+    }
+    return {
+      content: [{ type: 'text', text: out.length ? out.join('\n') : 'No matching elements found.' }],
+    };
+  }
+
+  private async resolveTargetPoint(
+    wc: WebContents,
+    state: TabCdpState,
+    target: string,
+  ): Promise<{ x: number; y: number; backendNodeId?: number; objectId?: string }> {
+    const cleanRef = target.replace(/^\[?ref=/, '').replace(/\]$/, '').trim();
+    const backendNodeId = state.refs.get(cleanRef);
+
+    if (backendNodeId != null) {
+      await wc.debugger
+        .sendCommand('DOM.scrollIntoViewIfNeeded', { backendNodeId })
+        .catch(() => {});
+      const box = (await wc.debugger.sendCommand('DOM.getBoxModel', {
+        backendNodeId,
+      })) as { model?: { content?: number[] } };
+      const quad = box.model?.content;
+      if (quad && quad.length >= 8) {
+        const x = (quad[0] + quad[2] + quad[4] + quad[6]) / 4;
+        const y = (quad[1] + quad[3] + quad[5] + quad[7]) / 4;
+        const resolved = (await wc.debugger
+          .sendCommand('DOM.resolveNode', { backendNodeId })
+          .catch(() => null)) as { object?: { objectId?: string } } | null;
+        return { x, y, backendNodeId, objectId: resolved?.object?.objectId };
+      }
+    }
+
+    // Fallback: treat target as a CSS selector
+    const evalRes = (await wc.debugger.sendCommand('Runtime.evaluate', {
+      expression: `(() => {
+        const el = document.querySelector(${JSON.stringify(target)});
+        if (!el) return null;
+        el.scrollIntoView({ block: 'center', inline: 'center' });
+        const r = el.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      })()`,
+      returnByValue: true,
+    })) as { result?: { value?: { x: number; y: number } | null } };
+
+    const pt = evalRes.result?.value;
+    if (!pt) {
+      throw new Error(`Element not found for target '${target}'. Take a fresh browser_snapshot first.`);
+    }
+    return pt;
+  }
+
+  private async toolClick(tabId: string, args: Record<string, unknown>) {
+    const { wc, state } = await this.ensureDebugger(tabId);
+    const target = String(args.target || args.ref || '');
+    if (!target) throw new Error('target is required');
+    const pt = await this.resolveTargetPoint(wc, state, target);
+    const button = String(args.button || 'left');
+    const clickCount = args.doubleClick ? 2 : 1;
+
+    await wc.debugger.sendCommand('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: pt.x,
+      y: pt.y,
+    });
+    for (let i = 1; i <= clickCount; i++) {
+      await wc.debugger.sendCommand('Input.dispatchMouseEvent', {
+        type: 'mousePressed',
+        x: pt.x,
+        y: pt.y,
+        button,
+        clickCount: i,
+      });
+      await wc.debugger.sendCommand('Input.dispatchMouseEvent', {
+        type: 'mouseReleased',
+        x: pt.x,
+        y: pt.y,
+        button,
+        clickCount: i,
+      });
+    }
+    await new Promise((r) => setTimeout(r, 150));
+    return { content: [{ type: 'text', text: `Clicked ${target} at (${Math.round(pt.x)}, ${Math.round(pt.y)})` }] };
+  }
+
+  private async toolHover(tabId: string, args: Record<string, unknown>) {
+    const { wc, state } = await this.ensureDebugger(tabId);
+    const target = String(args.target || args.ref || '');
+    const pt = await this.resolveTargetPoint(wc, state, target);
+    await wc.debugger.sendCommand('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: pt.x,
+      y: pt.y,
+    });
+    return { content: [{ type: 'text', text: `Hovered ${target}` }] };
+  }
+
+  private async toolType(tabId: string, args: Record<string, unknown>) {
+    const { wc, state } = await this.ensureDebugger(tabId);
+    const target = String(args.target || args.ref || '');
+    const text = String(args.text ?? '');
+    if (target) {
+      const pt = await this.resolveTargetPoint(wc, state, target);
+      if (pt.backendNodeId != null) {
+        await wc.debugger.sendCommand('DOM.focus', { backendNodeId: pt.backendNodeId }).catch(() => {});
+      }
+      await wc.debugger.sendCommand('Input.dispatchMouseEvent', {
+        type: 'mousePressed',
+        x: pt.x,
+        y: pt.y,
+        button: 'left',
+        clickCount: 1,
+      });
+      await wc.debugger.sendCommand('Input.dispatchMouseEvent', {
+        type: 'mouseReleased',
+        x: pt.x,
+        y: pt.y,
+        button: 'left',
+        clickCount: 1,
+      });
+    }
+
+    if (args.clear) {
+      const modifiers = process.platform === 'darwin' ? 4 : 2; // Meta on macOS, Ctrl on Windows/Linux
+      await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
+        type: 'rawKeyDown',
+        key: 'a',
+        code: 'KeyA',
+        windowsVirtualKeyCode: 65,
+        modifiers,
+      });
+      await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
+        type: 'keyUp',
+        key: 'a',
+        code: 'KeyA',
+        windowsVirtualKeyCode: 65,
+        modifiers,
+      });
+      await this.dispatchKey(wc, 'Backspace');
+    }
+
+    if (args.slowly) {
+      for (const ch of text) {
+        await wc.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', text: ch, key: ch });
+        await wc.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', key: ch });
+      }
+    } else {
+      await wc.debugger.sendCommand('Input.insertText', { text });
+    }
+
+    if (args.submit) {
+      await this.dispatchKey(wc, 'Enter');
+    }
+    return { content: [{ type: 'text', text: `Typed ${text.length} characters into ${target || 'focused element'}` }] };
+  }
+
+  private async toolFillForm(tabId: string, args: Record<string, unknown>) {
+    const fields = Array.isArray(args.fields) ? (args.fields as Array<Record<string, unknown>>) : [];
+    for (const f of fields) {
+      const type = String(f.type || 'textbox');
+      const target = String(f.target || f.ref || '');
+      const value = String(f.value ?? '');
+      if (type === 'combobox') {
+        await this.toolSelectOption(tabId, { target, values: [value] });
+      } else if (type === 'checkbox' || type === 'radio') {
+        await this.toolClick(tabId, { target });
+      } else {
+        await this.toolType(tabId, { target, text: value });
+      }
+    }
+    return { content: [{ type: 'text', text: `Filled ${fields.length} form field(s).` }] };
+  }
+
+  private async toolSelectOption(tabId: string, args: Record<string, unknown>) {
+    const { wc, state } = await this.ensureDebugger(tabId);
+    const target = String(args.target || args.ref || '');
+    const values = Array.isArray(args.values) ? args.values.map(String) : [];
+    const pt = await this.resolveTargetPoint(wc, state, target);
+    if (!pt.objectId) throw new Error(`Could not resolve select element '${target}'`);
+    await wc.debugger.sendCommand('Runtime.callFunctionOn', {
+      objectId: pt.objectId,
+      functionDeclaration: `function(vals) {
+        const set = new Set(vals);
+        for (const opt of Array.from(this.options || [])) {
+          opt.selected = set.has(opt.value) || set.has(opt.text);
+        }
+        this.dispatchEvent(new Event('input', { bubbles: true }));
+        this.dispatchEvent(new Event('change', { bubbles: true }));
+      }`,
+      arguments: [{ value: values }],
+    });
+    return { content: [{ type: 'text', text: `Selected option(s) ${values.join(', ')} on ${target}` }] };
+  }
+
+  private async dispatchKey(wc: WebContents, keyName: string) {
+    const special = SPECIAL_KEYS[keyName];
+    if (special) {
+      await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
+        type: 'rawKeyDown',
+        key: special.key,
+        code: special.code,
+        windowsVirtualKeyCode: special.windowsVirtualKeyCode,
+        text: special.text,
+      });
+      if (special.text) {
+        await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
+          type: 'char',
+          text: special.text,
+          key: special.key,
+        });
+      }
+      await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
+        type: 'keyUp',
+        key: special.key,
+        code: special.code,
+        windowsVirtualKeyCode: special.windowsVirtualKeyCode,
+      });
+      return;
+    }
+    await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
+      type: 'keyDown',
+      key: keyName,
+      text: keyName.length === 1 ? keyName : undefined,
+    });
+    await wc.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', key: keyName });
+  }
+
+  private async toolPressKey(tabId: string, args: Record<string, unknown>) {
+    const { wc } = await this.ensureDebugger(tabId);
+    const key = String(args.key || '');
+    if (!key) throw new Error('key is required');
+    await this.dispatchKey(wc, key);
+    return { content: [{ type: 'text', text: `Pressed key ${key}` }] };
+  }
+
+  private async toolDrag(tabId: string, args: Record<string, unknown>) {
+    const { wc, state } = await this.ensureDebugger(tabId);
+    const start = await this.resolveTargetPoint(wc, state, String(args.startTarget || args.startRef || ''));
+    const end = await this.resolveTargetPoint(wc, state, String(args.endTarget || args.endRef || ''));
+    await wc.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: start.x, y: start.y });
+    await wc.debugger.sendCommand('Input.dispatchMouseEvent', {
+      type: 'mousePressed',
+      x: start.x,
+      y: start.y,
+      button: 'left',
+      clickCount: 1,
+    });
+    const steps = 8;
+    for (let i = 1; i <= steps; i++) {
+      const x = start.x + ((end.x - start.x) * i) / steps;
+      const y = start.y + ((end.y - start.y) * i) / steps;
+      await wc.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, buttons: 1 });
+    }
+    await wc.debugger.sendCommand('Input.dispatchMouseEvent', {
+      type: 'mouseReleased',
+      x: end.x,
+      y: end.y,
+      button: 'left',
+      clickCount: 1,
+    });
+    return { content: [{ type: 'text', text: 'Completed drag operation.' }] };
+  }
+
+  private async toolHandleDialog(tabId: string, args: Record<string, unknown>) {
+    const { wc } = await this.ensureDebugger(tabId);
+    await wc.debugger.sendCommand('Page.handleJavaScriptDialog', {
+      accept: Boolean(args.accept),
+      promptText: typeof args.promptText === 'string' ? args.promptText : undefined,
+    });
+    return { content: [{ type: 'text', text: args.accept ? 'Accepted dialog.' : 'Dismissed dialog.' }] };
+  }
+
+  private async toolWaitFor(tabId: string, args: Record<string, unknown>) {
+    const { wc } = await this.ensureDebugger(tabId);
+    if (typeof args.time === 'number' && args.time > 0) {
+      const secs = args.time;
+      await new Promise((r) => setTimeout(r, Math.min(secs * 1000, 30_000)));
+      return { content: [{ type: 'text', text: `Waited ${secs}s.` }] };
+    }
+    const want = typeof args.text === 'string' ? args.text : null;
+    const gone = typeof args.textGone === 'string' ? args.textGone : null;
+    const deadline = Date.now() + 15_000;
+    while (Date.now() < deadline) {
+      const res = (await wc.debugger.sendCommand('Runtime.evaluate', {
+        expression: 'document.body ? document.body.innerText : ""',
+        returnByValue: true,
+      })) as { result?: { value?: string } };
+      const body = res.result?.value ?? '';
+      if (want && body.includes(want)) {
+        return { content: [{ type: 'text', text: `Found text: ${want}` }] };
+      }
+      if (gone && !body.includes(gone)) {
+        return { content: [{ type: 'text', text: `Text disappeared: ${gone}` }] };
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    throw new Error('Timed out waiting for page condition');
+  }
+
+  private async toolResize(tabId: string, args: Record<string, unknown>) {
+    const width = Number(args.width || 1280);
+    const height = Number(args.height || 800);
+    this.browser.setDeviceEmulation(tabId, { enabled: true, width, height, deviceScaleFactor: 1, mobile: width < 600 });
+    return { content: [{ type: 'text', text: `Resized viewport to ${width}x${height}` }] };
+  }
+
+  private async toolEvaluate(tabId: string, args: Record<string, unknown>) {
+    const { wc, state } = await this.ensureDebugger(tabId);
+    const fn = String(args.function || '');
+    if (!fn) throw new Error('function is required');
+    const target = typeof args.target === 'string' ? args.target : typeof args.ref === 'string' ? args.ref : '';
+
+    let result: { result?: { value?: unknown; description?: string }; exceptionDetails?: { text?: string } };
+    if (target) {
+      const pt = await this.resolveTargetPoint(wc, state, target);
+      if (!pt.objectId) throw new Error(`Could not resolve element '${target}'`);
+      result = (await wc.debugger.sendCommand('Runtime.callFunctionOn', {
+        objectId: pt.objectId,
+        functionDeclaration: fn,
+        returnByValue: true,
+        awaitPromise: true,
+      })) as typeof result;
+    } else {
+      result = (await wc.debugger.sendCommand('Runtime.evaluate', {
+        expression: `(${fn})()`,
+        returnByValue: true,
+        awaitPromise: true,
+      })) as typeof result;
+    }
+
+    if (result.exceptionDetails) {
+      throw new Error(result.exceptionDetails.text || 'Evaluation threw an exception');
+    }
+    const text =
+      result.result?.value !== undefined
+        ? JSON.stringify(result.result.value, null, 2)
+        : String(result.result?.description ?? 'undefined');
+    return { content: [{ type: 'text', text }] };
+  }
+
+  private async toolScreenshot(tabId: string, args: Record<string, unknown>) {
+    const { wc } = await this.ensureDebugger(tabId);
+    const format = args.type === 'jpeg' ? 'jpeg' : 'png';
+    const res = (await wc.debugger.sendCommand('Page.captureScreenshot', {
+      format,
+      captureBeyondViewport: Boolean(args.fullPage),
+    })) as { data?: string };
+    if (!res.data) throw new Error('Failed to capture screenshot');
+    return {
+      content: [
+        { type: 'image', data: res.data, mimeType: format === 'jpeg' ? 'image/jpeg' : 'image/png' },
+        { type: 'text', text: `Captured ${format.toUpperCase()} screenshot of ${wc.getURL()}` },
+      ],
+    };
+  }
+
+  private async toolConsoleMessages(tabId: string, args: Record<string, unknown>) {
+    const { state } = await this.ensureDebugger(tabId);
+    const level = String(args.level || 'info');
+    const rank: Record<string, number> = { error: 0, warning: 1, info: 2, debug: 3 };
+    const maxRank = rank[level] ?? 2;
+    const filtered = state.consoleLogs.filter((l) => (rank[l.level] ?? 2) <= maxRank);
+    const lines = filtered.map((l) => `[${l.level.toUpperCase()}] ${l.text}`);
+    return {
+      content: [{ type: 'text', text: lines.length ? lines.join('\n') : 'No console messages.' }],
+    };
+  }
+
+  private async toolNetworkRequests(tabId: string, args: Record<string, unknown>) {
+    const { state } = await this.ensureDebugger(tabId);
+    const includeStatic = Boolean(args.static);
+    const filterRe = typeof args.filter === 'string' && args.filter ? new RegExp(args.filter) : null;
+    const filtered = state.networkLog.filter((r) => {
+      if (!includeStatic && STATIC_RESOURCE_TYPES.has(r.resourceType) && (r.status ?? 200) < 400) {
+        return false;
+      }
+      if (filterRe && !filterRe.test(r.url)) return false;
+      return true;
+    });
+    const lines = filtered.map(
+      (r) => `${r.index}. [${r.method}] ${r.url} => ${r.failed ? `FAILED (${r.failed})` : r.status ?? 'pending'}`,
+    );
+    return {
+      content: [{ type: 'text', text: lines.length ? lines.join('\n') : 'No network requests recorded.' }],
+    };
+  }
+
+  private async toolNetworkRequest(tabId: string, args: Record<string, unknown>) {
+    const { wc, state } = await this.ensureDebugger(tabId);
+    const index = Number(args.index || 0);
+    const entry = state.networkLog.find((r) => r.index === index);
+    if (!entry) throw new Error(`Network request #${index} not found`);
+
+    let responseBody: string | undefined;
+    try {
+      const body = (await wc.debugger.sendCommand('Network.getResponseBody', {
+        requestId: entry.requestId,
+      })) as { body?: string; base64Encoded?: boolean };
+      responseBody = body.base64Encoded ? `[base64, ${(body.body || '').length} chars]` : body.body;
+    } catch {
+      // body may not be available
+    }
+
+    const part = typeof args.part === 'string' ? args.part : null;
+    if (part === 'request-headers') {
+      return { content: [{ type: 'text', text: JSON.stringify(entry.requestHeaders ?? {}, null, 2) }] };
+    }
+    if (part === 'request-body') {
+      return { content: [{ type: 'text', text: entry.requestBody ?? '' }] };
+    }
+    if (part === 'response-headers') {
+      return { content: [{ type: 'text', text: JSON.stringify(entry.responseHeaders ?? {}, null, 2) }] };
+    }
+    if (part === 'response-body') {
+      return { content: [{ type: 'text', text: responseBody ?? '' }] };
+    }
+
+    return {
+      content: [
+        {
+          type: 'text',
+          text: JSON.stringify(
+            {
+              url: entry.url,
+              method: entry.method,
+              status: entry.status,
+              requestHeaders: entry.requestHeaders,
+              requestBody: entry.requestBody,
+              responseHeaders: entry.responseHeaders,
+              responseBody: responseBody?.slice(0, 16_000),
+            },
+            null,
+            2,
+          ),
+        },
+      ],
+    };
+  }
+}

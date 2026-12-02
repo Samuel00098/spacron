@@ -124,6 +124,16 @@ function migrateLegacySettings() {
     localStorage.setItem('forge_migration_chatgptDefault_v1', '1');
   }
 
+  // Electron's native in-app Chromium browser replaces external Playwright, so
+  // enable in-app browser control once for existing installs (a deliberate
+  // turn-off afterwards sticks).
+  if (!localStorage.getItem('forge_migration_inAppBrowserOn_v1')) {
+    if (localStorage.getItem('forge_setting_agentPreviewBrowser') === 'false') {
+      persistValue('agentPreviewBrowser', true);
+    }
+    localStorage.setItem('forge_migration_inAppBrowserOn_v1', '1');
+  }
+
   // Shortcut audit migration: move defaults off F9 (OEM/Fn hijack on Windows
   // laptops), off Ctrl+Alt+<letter> (AltGr on Windows), and off Ctrl+Shift+B
   // (reassigned to Toggle Right Sidebar), and prune retired shortcuts. Only
@@ -246,6 +256,7 @@ function createSettingsState() {
     browserDefaultPort: persistentValue('browserDefaultPort', 3000),
     browserPreferredHost: persistentValue<'localhost' | '127.0.0.1'>('browserPreferredHost', 'localhost'),
     browserThemeMode: persistentValue<'system' | 'light' | 'dark'>('browserThemeMode', 'system'),
+    browserSearchEngine: persistentValue<import('$lib/services/browser-search').BrowserSearchEngine>('browserSearchEngine', 'default'),
     browserOpenLinksIn: persistentValue<'preview' | 'external'>('browserOpenLinksIn', 'preview'),
     browserOpenLinksInBackground: persistentValue('browserOpenLinksInBackground', false),
     browserDesignModeAutoScreenshot: persistentValue('browserDesignModeAutoScreenshot', true),
@@ -272,7 +283,7 @@ function createSettingsState() {
     agentWorktrees: persistentValue('agentWorktrees', true),
     autoStageAgentChanges: persistentValue('autoStageAgentChanges', false),
     agentBrowserTools: persistentValue('agentBrowserTools', false),
-    agentPreviewBrowser: persistentValue('agentPreviewBrowser', false),
+    agentPreviewBrowser: persistentValue('agentPreviewBrowser', true),
     // Computer use (stores/settings.ts): same trap as above. Undeclared, the
     // switch and the blocked-apps list reset on every launch.
     computerUse: persistentValue('computerUse', false),
@@ -385,6 +396,7 @@ const defaults: SettingsValues = {
   browserDefaultPort: 3000,
   browserPreferredHost: 'localhost' as const,
   browserThemeMode: 'system' as const,
+  browserSearchEngine: 'default' as const,
   browserOpenLinksIn: 'preview' as const,
   browserOpenLinksInBackground: false,
   browserDesignModeAutoScreenshot: true,
@@ -402,7 +414,7 @@ const defaults: SettingsValues = {
   agentWorktrees: true,
   autoStageAgentChanges: false,
   agentBrowserTools: false,
-  agentPreviewBrowser: false,
+  agentPreviewBrowser: true,
   computerUse: false,
   computerUseBlockedApps: [],
   agentWorkspaceTrustOverrides: {},
@@ -489,6 +501,7 @@ export const useSettingsStore = create<SettingsState>((set, getState) => ({
       browserDefaultPort: 'browserDefaultPort',
       browserPreferredHost: 'browserPreferredHost',
       browserThemeMode: 'browserThemeMode',
+      browserSearchEngine: 'browserSearchEngine',
       browserOpenLinksIn: 'browserOpenLinksIn',
       browserOpenLinksInBackground: 'browserOpenLinksInBackground',
       browserDesignModeAutoScreenshot: 'browserDesignModeAutoScreenshot',

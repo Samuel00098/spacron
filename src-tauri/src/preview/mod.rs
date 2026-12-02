@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::async_runtime;
+use crate::rpc::runtime as async_runtime;
 use tokio::sync::oneshot;
 use tokio_tungstenite::connect_async;
 use url::form_urlencoded;

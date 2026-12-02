@@ -49,7 +49,7 @@ fn own_bundle(path: &str) -> Result<PathBuf, String> {
     if ok { Ok(p) } else { Err("Not a Spacron send bundle.".into()) }
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn project_send_prepare(root: String) -> Result<SendBundle, String> {
     let root = PathBuf::from(root);
     if git(&root, &["rev-parse", "--git-dir"]).is_err() {
@@ -69,7 +69,7 @@ pub fn project_send_prepare(root: String) -> Result<SendBundle, String> {
     Ok(SendBundle { bundle_path: bundle_str, size, origin_url, branch, uncommitted })
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn project_send_read_chunk(path: String, offset: u64, length: u64) -> Result<String, String> {
     use std::io::{Read, Seek, SeekFrom};
     let path = own_bundle(&path)?;
@@ -81,7 +81,7 @@ pub fn project_send_read_chunk(path: String, offset: u64, length: u64) -> Result
     Ok(STANDARD.encode(buf))
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn project_send_cleanup(path: String) -> Result<(), String> {
     let path = own_bundle(&path)?;
     let _ = std::fs::remove_file(path);

@@ -145,7 +145,7 @@ pub(crate) async fn connect_upstream(
 ///
 /// The frontend rewrites the socket URL onto `ws://127.0.0.1:<port>` keeping the
 /// original path and query, then connects as before.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub async fn remote_relay_start(url: String) -> Result<u16, String> {
     remote_relay_start_with_config(url, None).await
 }
@@ -195,7 +195,7 @@ async fn remote_relay_start_with_config(
         }),
         _ => None,
     };
-    tauri::async_runtime::spawn(async move {
+    crate::rpc::runtime::spawn(async move {
         loop {
             let Ok((mut inbound, _)) = listener.accept().await else {
                 break; // listener died; the relay is gone
@@ -203,7 +203,7 @@ async fn remote_relay_start_with_config(
             let target = upstream.clone();
             let tls_config = tls_config.clone();
             let scheme = scheme.clone();
-            tauri::async_runtime::spawn(async move {
+            crate::rpc::runtime::spawn(async move {
                 match connect_upstream(&scheme, &target, tls_config.as_ref()).await {
                     Ok(mut outbound) => {
                         // The loopback leg; `connect_upstream` sets the same

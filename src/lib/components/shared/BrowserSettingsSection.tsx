@@ -1,10 +1,12 @@
 import { useState, useCallback } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { isElectronRuntime } from '$lib/platform/bridge';
+import { browserSearchEngines, resolveBrowserSearchEngine, type BrowserSearchEngine } from '$lib/services/browser-search';
 import {
   browserDefaultPort,
   browserPreferredHost,
   browserThemeMode,
+  browserSearchEngine,
   browserOpenLinksIn,
   browserOpenLinksInBackground,
   browserDesignModeAutoScreenshot,
@@ -100,6 +102,7 @@ export default function BrowserSettingsSection() {
   const defaultPort = useStore(browserDefaultPort);
   const preferredHost = useStore(browserPreferredHost);
   const themeMode = useStore(browserThemeMode);
+  const searchEngine = useStore(browserSearchEngine);
   const openLinksIn = useStore(browserOpenLinksIn);
   const openLinksInBackground = useStore(browserOpenLinksInBackground);
   const autoScreenshot = useStore(browserDesignModeAutoScreenshot);
@@ -138,6 +141,7 @@ export default function BrowserSettingsSection() {
     browserDefaultPort.set(3000);
     browserPreferredHost.set('localhost');
     browserThemeMode.set('system');
+    browserSearchEngine.set('default');
     browserOpenLinksIn.set('preview');
     browserOpenLinksInBackground.set(false);
     browserDesignModeAutoScreenshot.set(true);
@@ -154,6 +158,19 @@ export default function BrowserSettingsSection() {
 
   return (
     <>
+      <Section title="Search">
+        <SettingRow title="Search engine" detail="Used when you search from the browser address bar.">
+          <SettingSelect
+            ariaLabel="Search engine"
+            value={searchEngine}
+            onChange={(value) => browserSearchEngine.set(value as BrowserSearchEngine)}
+            options={[
+              { value: 'default', label: `Default (${resolveBrowserSearchEngine('default', isElectronRuntime()).label})` },
+              ...Object.entries(browserSearchEngines).map(([value, { label }]) => ({ value, label })),
+            ]}
+          />
+        </SettingRow>
+      </Section>
       <Section title="Dev server & Connection">
         <SettingRow
           title="Default port"

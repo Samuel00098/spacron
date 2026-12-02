@@ -1130,7 +1130,7 @@ pub struct DetectedAgent {
 /// `force` bypasses the probe memo (see [`PROBE_TTL`]) — the panel's manual
 /// Refresh/Rescan buttons pass it so a just-fixed sign-in is reflected
 /// immediately rather than up to a minute later.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub async fn usage_detect_agents(force: Option<bool>) -> Vec<DetectedAgent> {
     let force = force.unwrap_or(false);
     let detections = PROVIDERS.iter().map(|spec| detect_one(spec, force));
@@ -2927,6 +2927,7 @@ fn antigravity_summary_windows(body: &Value, now: i64) -> Vec<(String, UsageWind
             .collect(),
         _ => body["buckets"].as_array().map(|b| vec![(None, b)]).unwrap_or_default(),
     };
+    let mut family_order = HashMap::new();
     let mut out = Vec::new();
     for (group, buckets) in groups {
         for bucket in buckets {
@@ -2941,7 +2942,10 @@ fn antigravity_summary_windows(body: &Value, now: i64) -> Vec<(String, UsageWind
                 Some("weekly") => ("Weekly".to_string(), Some(10_080)),
                 _ => (bucket["displayName"].as_str().unwrap_or("Quota").trim().to_string(), None),
             };
-            let label = format!("{} · {name}", antigravity_family(id, group));
+            let family = antigravity_family(id, group);
+            let next_family = family_order.len();
+            let family_index = *family_order.entry(family.clone()).or_insert(next_family);
+            let label = format!("{family} · {name}");
             let mut window = UsageWindow::new(&label, (1.0 - remaining.clamp(0.0, 1.0)) * 100.0);
             if let Some(m) = minutes {
                 window = window.with_window(m);
@@ -2958,10 +2962,11 @@ fn antigravity_summary_windows(body: &Value, now: i64) -> Vec<(String, UsageWind
             if !idle {
                 window = window.with_reset(reset.map(|r| Value::String(r.to_string())).as_ref());
             }
-            out.push((id.to_string(), window));
+            out.push((family_index, id.to_string(), window));
         }
     }
-    out
+    out.sort_by_key(|(family_index, _, window)| (*family_index, window.window_minutes.unwrap_or(u64::MAX)));
+    out.into_iter().map(|(_, id, window)| (id, window)).collect()
 }
 
 /// `fetchAvailableModels` (older accounts) → the most-used reading per family.
@@ -3136,7 +3141,7 @@ fn last_good(provider: &str, account: Option<&str>) -> Option<ProviderUsage> {
 /// `force` skips the freshness cache — it backs the panel's manual refresh, so
 /// a user who just hit a limit can see it immediately rather than up to a
 /// minute later.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub async fn usage_fetch_all(force: Option<bool>) -> Vec<ProviderUsage> {
     let force = force.unwrap_or(false);
     let ttl = if force { Duration::ZERO } else { CACHE_TTL };
@@ -3191,7 +3196,7 @@ pub struct AccountUsage {
 /// Concurrent across accounts, and it shares [`fetch_one`]'s per-account cache,
 /// so the failover watch adds no extra network traffic over the panel's own
 /// poll for whichever account happens to be selected.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub async fn usage_fetch_accounts(force: Option<bool>) -> Vec<AccountUsage> {
     use crate::commands::agent_accounts as accounts;
 
@@ -3329,7 +3334,7 @@ mod web_provider_tests {
     fn live_antigravity_meter() {
         let spec = PROVIDERS.iter().find(|s| s.provider == "antigravity").unwrap();
         let client = reqwest::Client::builder().timeout(FETCH_TIMEOUT).build().unwrap();
-        let usage = tauri::async_runtime::block_on(fetch_antigravity(&client, spec));
+        let usage = crate::rpc::runtime::block_on(fetch_antigravity(&client, spec));
         println!("status {:?} error {:?}", usage.status, usage.error);
         for w in &usage.windows {
             println!("  {} {:.1}% used, window {:?}, resets {:?}", w.label, w.used_percent, w.window_minutes, w.resets_at_iso);
@@ -3354,16 +3359,17 @@ mod web_provider_tests {
         let body: Value = serde_json::from_str(
             r#"{"groups":[
               {"displayName":"Gemini Models","buckets":[
-                {"bucketId":"gemini-5h","window":"5h","remainingFraction":0.75,"resetTime":"2026-11-19T14:37:28Z"},
-                {"bucketId":"gemini-weekly","window":"weekly","remainingFraction":0.5,"resetTime":"2026-11-25T13:25:46Z"}]},
+                {"bucketId":"gemini-weekly","window":"weekly","remainingFraction":0.5,"resetTime":"2026-11-25T13:25:46Z"},
+                {"bucketId":"gemini-5h","window":"5h","remainingFraction":0.75,"resetTime":"2026-11-19T14:37:28Z"}]},
               {"displayName":"Claude and GPT models","buckets":[
+                {"bucketId":"3p-weekly","window":"weekly","remainingFraction":0.4},
                 {"bucketId":"3p-5h","window":"5h","remainingFraction":1,"resetTime":"2026-11-19T14:38:49Z"},
                 {"bucketId":"3p-off","window":"5h","remainingFraction":1,"disabled":true}]}]}"#,
         )
         .unwrap();
         let windows = antigravity_summary_windows(&body, now);
         let labels: Vec<_> = windows.iter().map(|(_, w)| w.label.as_str()).collect();
-        assert_eq!(labels, ["Gemini · 5-hour", "Gemini · Weekly", "Claude & GPT · 5-hour"]);
+        assert_eq!(labels, ["Gemini · 5-hour", "Gemini · Weekly", "Claude & GPT · 5-hour", "Claude & GPT · Weekly"]);
         assert_eq!(windows[0].1.used_percent, 25.0);
         assert_eq!(windows[1].1.window_minutes, Some(10_080));
         // An untouched bucket's reset is just "one window from now".

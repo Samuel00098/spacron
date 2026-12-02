@@ -42,7 +42,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::collections::HashMap;
 
 use super::mobile_stream::StreamEvent;
-use tauri::ipc::Channel;
+use crate::rpc::RpcChannel as Channel;
 
 /// `ImageFormat.ImgFormat.PNG`. PNG is the shipped choice: it costs ~7% of the
 /// frame rate versus raw RGB888 at 720 but is ~9x smaller on the wire (81 KB
@@ -696,7 +696,7 @@ async fn device_size(active: &Arc<ActiveGrpcStream>) -> Option<(u32, u32)> {
 /// gRPC latency rather than adb's. Fire-and-forget: if it fails the first
 /// input event simply resolves it then.
 pub fn prime_device_size(active: Arc<ActiveGrpcStream>) {
-    tauri::async_runtime::spawn(async move {
+    crate::rpc::runtime::spawn(async move {
         let _ = device_size(&active).await;
     });
 }

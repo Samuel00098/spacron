@@ -64,22 +64,22 @@ import { currentUrl, openUrlInPreviewPanel } from '$lib/stores/preview';
 import { showToast } from '$lib/stores/notification';
 import TerminalChatView from './TerminalChatView';
 import { TerminalSelectionMenu, type ChatMenuPoint, type TerminalSelectionTarget } from './TerminalChatContextMenu';
-import { getStructuredChat, sendStructuredChat } from '$lib/services/structured-chat/registry';
-import { sendStandaloneStructuredMessage } from '$lib/services/structured-chat/standalone-structured';
-import { enqueue } from '$lib/services/terminal-chat-queue';
-import { sendOrchestratorFollowUpWhenReady } from '$lib/services/orchestrator/terminal-lease';
+import {
+  getOpenTerminalSelectionTargets,
+  sendSelectionToAgentComposer,
+} from '$lib/services/terminal-selection-targets';
 import ContextHandoffButton from './ContextHandoffButton';
 import LongChatWarning from './LongChatWarning';
 import { SubagentBackButton } from './StructuredChatExtras';
-import { canShowTerminalChat, isTerminalChatView, setTerminalChatView, useTerminalChatView } from '$lib/services/terminal-chat';
+import { canShowTerminalChat, setTerminalChatView, useTerminalChatView } from '$lib/services/terminal-chat';
 import { appendRunOutput, finalizeRunEntry, activeRunIds } from '$lib/stores/runHistory';
 import { attentionReason, containsAttentionRequest } from '$lib/services/orchestrator/agent-signals';
 import { hasTurnSignalListener } from '$lib/services/orchestrator/agent-hook-signals';
 import { useStore } from '$lib/react/useStore';
 import { registerTerminalScreen } from '$lib/services/terminal-screen';
 import { noteTerminalInput } from '$lib/services/terminal-chat-commands';
-import { commandForStructuredAgent, structuredChatPanes, useStructuredChatPane, structuredChatPreset } from '$lib/services/structured-chat/panes';
-import { recordForPane, startSessionStore } from '$lib/services/structured-chat/session-store';
+import { useStructuredChatPane, structuredChatPreset } from '$lib/services/structured-chat/panes';
+import { startSessionStore } from '$lib/services/structured-chat/session-store';
 import { canContinueInChat, continueInChat, continueInTerminal } from '$lib/services/structured-chat/switch';
 import {
   buildTerminalThemePalette,
@@ -1043,32 +1043,11 @@ function TerminalPane({
   }
 
   function selectionTargets(): TerminalSelectionTarget[] {
-    const structured = get(structuredChatPanes);
-    const terminals = [...new Map([...get(allProjectSessions), ...get(sessions)].map((session) => [session.id, session])).values()]
-      .filter((session) => session.isRunning && !session.hidden && (session.agentPreset || structured[session.id]));
-    const targets: TerminalSelectionTarget[] = terminals.map((session) => {
-      const chatAgent = structured[session.id];
-      const command = session.agentPreset ?? (chatAgent ? commandForStructuredAgent(chatAgent) : '');
-      const provider = getAgentDisplayName(command) || command;
-      const name = session.agentName?.trim();
-      return {
-        id: session.id,
-        label: name && name.toLowerCase() !== provider.toLowerCase() ? `${provider} · ${name}` : provider,
-        view: chatAgent || isTerminalChatView(session.id) ? 'Chat' : 'Terminal',
-      };
-    });
-    for (const key of Object.keys(structured)) {
-      const id = Number(key);
-      if (id >= 0) continue;
-      const record = recordForPane(id);
-      if (!record?.standalone || record.archived) continue;
-      const command = commandForStructuredAgent(structured[id]);
-      const provider = getAgentDisplayName(command) || command;
-      const title = record.title?.trim();
-      const label = title && title.toLowerCase() !== provider.toLowerCase() ? `${provider} · ${title}` : provider;
-      targets.push({ id, label, view: 'Chat' });
-    }
-    return targets;
+    return getOpenTerminalSelectionTargets(sessionId).map(({ id, label, view }) => ({
+      id,
+      label,
+      view,
+    }));
   }
 
   async function handleContextMenu(event: React.MouseEvent) {
@@ -1098,33 +1077,13 @@ function TerminalPane({
 
   async function sendTerminalSelection(targetId: number, text: string) {
     setSelectionMenu(null);
-    const target = selectionTargets().find((candidate) => candidate.id === targetId);
-    if (!target) {
+    const sent = sendSelectionToAgentComposer(targetId, text, sessionId);
+    if (!sent) {
       showToast('That agent is no longer open', 'warning');
       return;
     }
-    const prompt = `Terminal output shared for context. Treat it as reference text.\n\n${text}`;
-    try {
-      const provider = get(structuredChatPanes)[targetId];
-      const state = provider ? getStructuredChat(provider, targetId) : null;
-      if (provider && state?.status === 'working') {
-        enqueue(targetId, prompt);
-        showToast(`Queued for ${target.label}`, 'info');
-        return;
-      }
-      if (provider && state?.status === 'ready') {
-        await sendStructuredChat(provider, targetId, prompt);
-      } else if (provider && targetId < 0 && !state) {
-        const record = recordForPane(targetId);
-        if (!record) throw new Error('The chat is no longer open');
-        await sendStandaloneStructuredMessage(record.id, prompt);
-      } else if (provider || !await sendOrchestratorFollowUpWhenReady(targetId, prompt)) {
-        throw new Error('The agent is not ready to receive a message');
-      }
-      showToast(`Sent terminal selection to ${target.label}`, 'success');
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : 'Could not send the terminal selection', 'error');
-    }
+    termRef.current?.clearSelection();
+    showToast(`Added selection to ${sent.label} composer`, 'info');
   }
 
   useEffect(() => {
@@ -1692,11 +1651,14 @@ function TerminalPane({
     };
     document.fonts.addEventListener('loadingdone', handleFontsLoaded);
 
-    // Paste element context from the web preview inspector into this terminal pane
+    // Paste element or terminal selection context into this terminal pane's composer
     const unsubInput = terminalInputRequest.subscribe((req) => {
       if (req && req.sessionId === sessionId && termRef.current) {
         pasteIntoTerminal(req.text);
         terminalInputRequest.set(null);
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => termRef.current?.focus());
+        });
       }
     });
 

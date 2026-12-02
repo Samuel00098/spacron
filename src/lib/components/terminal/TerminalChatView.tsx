@@ -1825,7 +1825,14 @@ export default function TerminalChatView({
           });
         }
         terminalChatInputRequest.set(null);
-        requestAnimationFrame(() => textareaRef.current?.focus());
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            const el = textareaRef.current;
+            if (!el) return;
+            el.focus();
+            el.setSelectionRange(el.value.length, el.value.length);
+          });
+        });
       }
     });
     return () => unsub();

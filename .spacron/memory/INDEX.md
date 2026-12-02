@@ -107,6 +107,7 @@ short enough that it says what the note is *about*, never what it says.
 
 ## Build, release & repo hygiene
 
+- [electron-migration](electron-migration.md) — Electron shell + `spacron-daemon` RPC/WS bridge, Vite shims, WebContentsView airspace, and in-process CDP agent browser invariants
 - [lost-uncommitted-work](lost-uncommitted-work.md) — recovering uncommitted work wiped by a dropped stash (dangling commit → patch)
 
 - [drive-the-real-app-at-any-size](drive-the-real-app-at-any-size.md) — how to screenshot the desktop app with a project open at a chosen size, and why viewport breakpoints under 960px are dead

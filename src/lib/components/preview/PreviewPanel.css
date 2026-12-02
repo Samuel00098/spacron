@@ -35,13 +35,23 @@
   align-items: center;
   gap: 6px;
   overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scroll-snap-type: x proximity;
-  scrollbar-width: none;
+  overflow-y: hidden;
+  overscroll-behavior: none;
+  /* Allow Chromium to use the custom scrollbar size despite the global color rule. */
+  scrollbar-color: auto;
 }
 
 .preview-panel .preview-tab-list::-webkit-scrollbar {
+  height: 2px;
+}
+
+.preview-panel .preview-tab-list::-webkit-scrollbar-button {
   display: none;
+}
+
+.preview-panel .preview-tab-list::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: var(--border);
 }
 
 .preview-panel .preview-tab {
@@ -54,7 +64,6 @@
   padding: 0 8px 0 10px;
   border-radius: 8px;
   border: 1px solid transparent;
-  scroll-snap-align: start;
   background: color-mix(in srgb, var(--bg-primary) 70%, transparent);
   color: var(--text-secondary);
   cursor: pointer;
@@ -581,12 +590,9 @@
   flex-shrink: 0;
 }
 
-.preview-panel .protocol-badge.dev  { background: var(--accent-light); color: var(--preview-accent-ink); }
 .preview-panel .protocol-badge.http { background: rgba(251,191,36,0.15); color: var(--warning); }
-.preview-panel .protocol-badge.https { background: rgba(74,222,128,0.15); color: var(--success); }
 
 .preview-panel[data-preview-theme-mode='light'] .protocol-badge.http { color: #854d0e; }
-.preview-panel[data-preview-theme-mode='light'] .protocol-badge.https { color: #166534; }
 
 .preview-panel .address-input {
   flex: 1;

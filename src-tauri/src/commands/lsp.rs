@@ -5,8 +5,8 @@ use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::thread;
-use tauri::ipc::Channel;
-use tauri::State;
+use crate::rpc::RpcChannel as Channel;
+use crate::rpc::State;
 
 /// Result of probing whether a language server is installed for a language.
 #[derive(Serialize)]
@@ -57,7 +57,7 @@ fn path_to_file_uri(path: &std::path::Path) -> String {
 }
 
 /// Probe whether a language server is available for the given language.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn lsp_check_server(language: String) -> ServerStatus {
     match registry::lookup(&language) {
         Some(def) => {
@@ -84,7 +84,7 @@ pub fn lsp_check_server(language: String) -> ServerStatus {
 /// connection details. The frontend connects CodeMirror's `WebSocketTransport`
 /// to `ws://127.0.0.1:{port}/lsp?token={token}`; the bridge then spawns the
 /// server and pipes LSP messages over the socket.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn lsp_start(
     root: String,
     language: String,
@@ -118,7 +118,7 @@ pub fn lsp_start(
 /// command (e.g. `npm install -g …`). Output lines stream over `on_output`; the
 /// process exit code arrives on `on_done` (0 = success). The command is a fixed,
 /// trusted constant per language — never user-supplied.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn lsp_install_server(
     language: String,
     on_output: Channel<String>,

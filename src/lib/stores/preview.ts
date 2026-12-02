@@ -1,9 +1,9 @@
 import { writable, get } from '$lib/stores/storeCompat';
 import { showToast } from './notification';
-import { browserOpenLinksIn, browserOpenLinksInBackground, browserPreferredHost } from './settings';
+import { browserDefaultPort, browserOpenLinksIn, browserOpenLinksInBackground, browserPreferredHost } from './settings';
 import { isElectronRuntime } from '$lib/platform/bridge';
 
-export const targetPort = writable<number>(5173);
+export const targetPort = writable<number>(get(browserDefaultPort));
 export const proxyPort = writable<number | null>(null);
 export const proxyStarted = writable<boolean>(false);
 export const isConnecting = writable<boolean>(false);
@@ -447,9 +447,9 @@ export async function loadProxyState() {
   try {
     const { invoke } = await import('@tauri-apps/api/core');
     const activeProxyPort = await invoke<number | null>('preview_get_proxy_port');
-    const activeTargetPort = await invoke<number>('preview_get_target_port');
-    
-    targetPort.set(activeTargetPort);
+    if (!isElectronRuntime()) {
+      targetPort.set(await invoke<number>('preview_get_target_port'));
+    }
     if (activeProxyPort) {
       proxyPort.set(activeProxyPort);
     } else {

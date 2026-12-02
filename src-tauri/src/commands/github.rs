@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use base64::Engine;
 use keyring::{Entry, Error as KeyringError};
-use tauri::{AppHandle, Emitter, State};
+use crate::rpc::{HostHandle, State};
 
 use crate::commands::workspace::{classify_push_error, git_base, sanitize_git_error};
 use crate::state::AppState;
@@ -61,7 +61,7 @@ fn token_entry() -> Result<Entry, String> {
 }
 
 /// Save (or, when empty, clear) the GitHub personal access token in the keychain.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn github_token_set(token: String) -> Result<(), String> {
     let token = token.trim().to_string();
     let entry = token_entry()?;
@@ -86,7 +86,7 @@ pub fn github_token_set(token: String) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn github_token_exists() -> Result<bool, String> {
     let entry = token_entry()?;
     match entry.get_password() {
@@ -96,7 +96,7 @@ pub fn github_token_exists() -> Result<bool, String> {
     }
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn github_token_delete() -> Result<(), String> {
     let _ = clear_github_meta();
     let entry = token_entry()?;
@@ -179,7 +179,7 @@ pub struct GithubAuthOptions {
     pub gh_cli_available: bool,
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn github_auth_options() -> GithubAuthOptions {
     GithubAuthOptions {
         oauth_available: github_client_id().is_some(),
@@ -217,7 +217,7 @@ fn parse_device_code_response(body: &serde_json::Value) -> Result<OAuthStart, St
 /// Begin "Sign in with GitHub": ask GitHub for a device code and show it to the
 /// user, who approves it in their browser. The frontend then polls
 /// `github_oauth_poll` until approval.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn github_oauth_start() -> Result<OAuthStart, String> {
     let client_id = github_client_id().ok_or_else(|| {
         "GitHub sign-in isn't configured. Register an OAuth App with Device Flow enabled and set SPACRON_GITHUB_CLIENT_ID."
@@ -292,7 +292,7 @@ fn classify_poll_body(body: &serde_json::Value) -> Result<PollStatus, String> {
 /// downstream (`push_with_token`, `workspace_clone_repo`) picks it up without
 /// change. The frontend drives the polling cadence and must respect
 /// `expires_in` from `github_oauth_start` — it must never poll forever.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn github_oauth_poll(device_code: String) -> Result<OAuthPollOutcome, String> {
     let client_id = github_client_id().ok_or_else(|| {
         "GitHub sign-in isn't configured. Register an OAuth App with Device Flow enabled and set SPACRON_GITHUB_CLIENT_ID."
@@ -413,7 +413,7 @@ async fn fetch_user_identity(token: &str) -> Result<(String, Vec<String>), Strin
 
 /// The currently signed-in user, if any. Tokens saved before metadata existed
 /// (older PAT installs) are backfilled with login + scopes on first call.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn github_signed_in_user() -> Result<Option<GithubIdentity>, String> {
     // A stored identity (OAuth / gh-cli) is authoritative.
     if let Some(meta) = read_github_meta() {
@@ -468,7 +468,7 @@ pub struct GithubRepo {
 
 /// The signed-in user's repositories, most recently updated first, following
 /// at most two pages (~200 repos).
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn github_list_repos() -> Result<Vec<GithubRepo>, String> {
     let token = read_token()?;
     let client = reqwest::Client::builder()
@@ -565,7 +565,7 @@ fn gh_user_login() -> Option<String> {
 
 /// One-click sign-in that pulls the token from the user's existing `gh auth`
 /// session straight into the keychain.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn github_cli_sign_in() -> Result<GithubIdentity, String> {
     let token = gh_auth_token()?.ok_or_else(|| {
         "No GitHub CLI sign-in found. Run `gh auth login` in a terminal first.".to_string()
@@ -722,7 +722,7 @@ pub struct CreateRepoResult {
 /// Create a new repository on the authenticated user's GitHub account, wire it up
 /// as `origin` for the project, and push the current branch (creating an initial
 /// commit if the project has none yet).
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn workspace_github_create_repo(
     project_id: String,
     name: String,
@@ -932,12 +932,12 @@ fn parse_repo_ref(input: &str) -> Result<RepoRef, String> {
 /// per-invocation HTTP header via `GIT_CONFIG_*`, so private repos work without
 /// the credential ever reaching `.git/config`, the command line, or a process
 /// listing. Without a token this still clones public repos.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn workspace_clone_repo(
     url: String,
     parent: String,
     clone_id: Option<String>,
-    app: AppHandle,
+    app: HostHandle,
     state: State<AppState>,
 ) -> Result<Project, String> {
     let repo = parse_repo_ref(&url)?;
@@ -1151,7 +1151,7 @@ pub struct SourceControlIdentity {
 }
 
 /// Save (or, when empty, clear) a source control personal access token.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn source_control_token_set(provider: String, token: String) -> Result<(), String> {
     let provider = provider.trim().to_lowercase();
     let token = token.trim().to_string();
@@ -1177,7 +1177,7 @@ pub fn source_control_token_set(provider: String, token: String) -> Result<(), S
     Ok(())
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn source_control_token_exists(provider: String) -> Result<bool, String> {
     let provider = provider.trim().to_lowercase();
     let entry = sc_entry(&provider)?;
@@ -1188,7 +1188,7 @@ pub fn source_control_token_exists(provider: String) -> Result<bool, String> {
     }
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn source_control_token_delete(provider: String) -> Result<(), String> {
     let provider = provider.trim().to_lowercase();
     let _ = sc_clear_meta(&provider);
@@ -1227,7 +1227,7 @@ fn sc_clear_meta(provider: &str) -> Result<(), String> {
 }
 
 /// The signed-in user for a provider, or null when no token is saved.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn source_control_signed_in_user(provider: String) -> Result<Option<SourceControlIdentity>, String> {
     let provider = provider.trim().to_lowercase();
     if let Some(meta) = sc_read_meta(&provider) {
@@ -1250,7 +1250,7 @@ pub fn source_control_signed_in_user(provider: String) -> Result<Option<SourceCo
 }
 
 /// Which sign-in methods are available for a provider.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn source_control_auth_options(provider: String) -> Result<SourceControlAuthOptions, String> {
     let _ = provider.trim().to_lowercase();
     Ok(SourceControlAuthOptions {

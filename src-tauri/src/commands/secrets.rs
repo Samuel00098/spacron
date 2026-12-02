@@ -882,9 +882,23 @@ fn delete_keychain_entry(entry: Entry, description: &str) -> Result<(), String> 
     }
 }
 
+#[spacron_rpc_macro::spacron_command]
+pub fn prepare_factory_reset(
+    state: crate::rpc::State<'_, crate::state::AppState>,
+) -> Result<(), String> {
+    for id in state.pty_manager.list_ids() {
+        if let Some(session) = state.pty_manager.remove(id) {
+            let _ = session.close();
+        }
+    }
+    state.acp_manager.close_all();
+    super::deepseek_harness::shutdown_all();
+    Ok(())
+}
+
 /// Read a provider's API key out of the OS keychain.
 ///
-/// Deliberately **not** a `#[tauri::command]`, and deliberately not `pub`: this
+/// Deliberately **not** a `#[spacron_rpc_macro::spacron_command]`, and deliberately not `pub`: this
 /// returns the raw secret, so exposing it on the IPC surface would let anything
 /// running in the WebView read every provider key with one `invoke`. It carried
 /// the attribute before without being listed in `generate_handler!` — harmless in
@@ -932,7 +946,7 @@ pub(crate) fn provider_api_key_get(provider: String) -> Result<Option<String>, S
     }
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn provider_api_key_exists(provider: String) -> Result<bool, String> {
     if !is_key_provider(&provider) {
         return Err("Unknown provider".to_string());
@@ -944,7 +958,7 @@ pub fn provider_api_key_exists(provider: String) -> Result<bool, String> {
     Ok(provider_api_key_get(provider)?.is_some())
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn provider_api_key_set(provider: String, api_key: String) -> Result<(), String> {
     if !is_key_provider(&provider) {
         return Err("Unknown provider".to_string());
@@ -970,7 +984,7 @@ pub fn provider_api_key_set(provider: String, api_key: String) -> Result<(), Str
     }
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn provider_api_key_delete(provider: String) -> Result<(), String> {
     if !is_key_provider(&provider) {
         return Err("Unknown provider".to_string());
@@ -1002,7 +1016,7 @@ fn remote_token_entry(id: &str) -> Result<Entry, String> {
 /// `token.<TOKEN>` subprotocol, so there is no Rust-side request to authenticate
 /// with it. The renderer keeps it in session memory only — it is never written
 /// back to localStorage.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn remote_token_set(id: String, token: String) -> Result<(), String> {
     let entry = remote_token_entry(&id)?;
     let token = token.trim().to_string();
@@ -1018,7 +1032,7 @@ pub fn remote_token_set(id: String, token: String) -> Result<(), String> {
     }
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn remote_token_get(id: String) -> Result<Option<String>, String> {
     let entry = remote_token_entry(&id)?;
     match entry.get_password() {
@@ -1035,7 +1049,7 @@ pub fn remote_token_get(id: String) -> Result<Option<String>, String> {
     }
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn remote_token_delete(id: String) -> Result<(), String> {
     let entry = remote_token_entry(&id)?;
     match entry.delete_credential() {
@@ -1631,7 +1645,7 @@ async fn run_completion(
     }
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn ai_refine_prompt(
     text: String,
     provider: String,
@@ -1708,7 +1722,7 @@ pub async fn ai_refine_prompt(
     Ok(content)
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn ai_transcribe_audio(
     audio_bytes: Vec<u8>,
     mime_type: String,
@@ -2020,7 +2034,7 @@ pub async fn ai_transcribe_audio(
 /// need a longer reply — the orchestrator's recovery pass uses this after a
 /// reasoning model spent its default budget thinking — and is still subject to
 /// the reasoning-headroom ceiling.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn ai_complete(
     system_prompt: String,
     user_text: String,
@@ -2083,7 +2097,7 @@ pub async fn ai_complete(
     Ok(content)
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn ai_generate_commit_message(
     diff: String,
     provider: String,
@@ -2135,7 +2149,7 @@ pub async fn ai_generate_commit_message(
 /// provider's response into `ModelInfo` and filters by `purpose` (chat, stt,
 /// or tts) so the picker only shows usable options. Returns an empty list
 /// rather than erroring when a provider simply has no matching models.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn list_provider_models(
     provider: String,
     api_key: String,
@@ -2468,7 +2482,7 @@ const OPENAI_REALTIME_VOICES: &[&str] = &[
 ///
 /// GPT-Live owns the spoken conversation and emits client delegation events;
 /// Spacron supplies the existing orchestrator as the delegated backend.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn openai_live_connect(
     offer_sdp: String,
     model: String,
@@ -2547,7 +2561,7 @@ pub async fn openai_live_connect(
 /// sidesteps the webview CSP, which doesn't allow `connect-src` to OpenAI. The
 /// subsequent audio + event traffic flows peer-to-peer over WebRTC, which the
 /// CSP does not govern.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn openai_realtime_connect(
     offer_sdp: String,
     model: String,
@@ -2653,7 +2667,7 @@ pub async fn openai_realtime_connect(
 /// token as a `xai-client-secret.<token>` subprotocol. Minting it here keeps
 /// the long-lived xAI API key out of the renderer; the token the renderer does
 /// see expires in minutes and only grants a realtime session.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn xai_realtime_client_secret() -> Result<String, String> {
     let api_key = resolve_api_key("xai", "")?;
     let client = shared_http_client(Duration::from_secs(30))?;
@@ -2702,7 +2716,7 @@ pub async fn xai_realtime_client_secret() -> Result<String, String> {
 /// itself and presents this token as an `ai-gateway-auth.<token>` subprotocol,
 /// so the long-lived gateway key never leaves Rust. The token is bound to one
 /// model, so the model id is part of the request.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn vercel_realtime_client_secret(model: String) -> Result<String, String> {
     let model = model.trim().to_string();
     if !model_id_is_safe(&model) {
@@ -2741,7 +2755,7 @@ pub async fn vercel_realtime_client_secret(model: String) -> Result<String, Stri
     Ok(token.to_string())
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn check_local_provider_online(
     provider: String,
     base_url: String,

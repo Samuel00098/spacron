@@ -397,7 +397,7 @@ fn cursor_accounts() -> Vec<AgentAccount> {
 }
 
 /// Store the API key behind an added Cursor account.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub async fn usage_set_account_key(provider: String, account_id: String, key: String) -> Result<(), String> {
     if provider != CURSOR {
         return Err("Only Cursor accounts take an API key".to_string());
@@ -540,7 +540,7 @@ fn find_label(json: &Value, keys: &[&str]) -> Option<String> {
 }
 
 /// Every account Spacron knows about, per provider.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub async fn usage_list_accounts() -> Vec<AgentAccount> {
     let mut accounts = Vec::new();
 
@@ -599,7 +599,7 @@ pub async fn usage_list_accounts() -> Vec<AgentAccount> {
 /// Switch which account a provider uses. Takes effect for the next agent
 /// launched and for the next meter reading; running sessions keep the account
 /// they started with, because their environment was fixed at spawn.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub async fn usage_select_account(provider: String, account_id: String) -> Result<(), String> {
     if provider != CURSOR && provider_spec(&provider).is_none() {
         return Err("Unknown provider".to_string());
@@ -626,7 +626,7 @@ pub async fn usage_select_account(provider: String, account_id: String) -> Resul
 /// This creates a *directory*, nothing more. The account becomes real when the
 /// user runs the CLI's own login with [`usage_account_env`] applied and the CLI
 /// writes its credential there.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub async fn usage_add_account(provider: String, label: String) -> Result<String, String> {
     if provider != CURSOR && provider_spec(&provider).is_none() {
         return Err("Unknown provider".to_string());
@@ -679,7 +679,7 @@ pub async fn usage_add_account(provider: String, label: String) -> Result<String
 /// Remove a managed account: deletes the directory the CLI wrote its credential
 /// into. The default account is refused — that is the user's own `~` and not
 /// ours to delete.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub async fn usage_remove_account(provider: String, account_id: String) -> Result<(), String> {
     if provider != CURSOR && provider_spec(&provider).is_none() {
         return Err("Unknown provider".to_string());
@@ -728,7 +728,7 @@ pub async fn usage_remove_account(provider: String, account_id: String) -> Resul
 /// account the user works as, and a handover is not the user changing their
 /// mind. An unknown or credential-less id falls back to the selection rather
 /// than failing the launch, because a launch must never be blocked by this.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub async fn usage_account_env(
     provider: String,
     account_id: Option<String>,

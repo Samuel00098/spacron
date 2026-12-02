@@ -98,7 +98,7 @@ pub struct HttpResponsePayload {
     ok: bool,
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn http_send_request(
     method: String,
     url: String,
@@ -747,7 +747,7 @@ async fn fetch_catalogue_svg(client: &reqwest::Client, file: &str) -> Result<Str
 /// catalogue first, LobeHub's AI-brand icon set second, and the tool's own site
 /// favicon third. Errors only when all tiers come up empty (the UI then keeps its
 /// letter glyph).
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn fetch_agent_logo(command: String, name: String) -> Result<AgentLogo, String> {
     // The tool name is the command's first token, path stripped ("/usr/bin/aider
     // --flag" → "aider"); pair it with the FULL display name as a second query.

@@ -2,7 +2,7 @@
 use super::*;
 use serde_json::Value;
 use std::collections::HashSet;
-use tauri::{AppHandle, Emitter};
+use crate::rpc::HostHandle;
 use tokio::sync::watch;
 
 mod capabilities;
@@ -114,7 +114,7 @@ pub(super) fn remember_metadata(provider: &str, base: Option<&str>, payload: &Va
     }
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn ai_agent_capabilities(provider: String, model: String, base_url: Option<String>) -> Value {
     // Codex runs as a text model here, so the transport uses its text tool
     // mode; images go in as `localImage` inputs (see `send_chatgpt_turn`).
@@ -133,7 +133,7 @@ pub fn ai_agent_capabilities(provider: String, model: String, base_url: Option<S
 /// vision (the same answer the chat's own requests use, `accepts_images`),
 /// and reasoning as the provider's list published it (`null` when it did not
 /// say — the frontend's built-in rules answer then). One call per list.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 // `async` so Tauri runs it off the main thread (a sync command blocks the UI
 // for as long as it runs); nothing in it waits on the network.
 pub async fn ai_models_capabilities(provider: String, models: Vec<String>, base_url: Option<String>) -> HashMap<String, Value> {
@@ -171,7 +171,7 @@ fn answer_models(provider: &str, models: Vec<String>, base_url: Option<&str>) ->
 /// Fetch model lists now (Settings, or after signing in to a provider that
 /// has no key to save). `provider` = one provider, or every configured one.
 /// Returns the providers that were refreshed.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn ai_refresh_model_capabilities(provider: Option<String>) -> Vec<String> {
     capabilities::refresh(provider, true).await
 }
@@ -185,7 +185,7 @@ fn ensure_public_catalogue_soon() {
     if vision::catalogue_known() {
         return;
     }
-    tauri::async_runtime::spawn(async {
+    crate::rpc::runtime::spawn(async {
         if ensure_public_catalogue().await {
             capabilities::announce_all();
         }
@@ -235,7 +235,7 @@ fn cancellations() -> &'static Mutex<HashMap<String, watch::Sender<bool>>> {
     MAP.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn ai_agent_cancel(request_id: String) {
     if let Some(tx) = cancellations().lock().unwrap_or_else(|e| e.into_inner()).get(&request_id) {
         let _ = tx.send(true);
@@ -689,8 +689,8 @@ struct AgentDelta<'a> {
     delta: &'a str,
 }
 
-#[tauri::command]
-pub async fn ai_agent_turn(app: AppHandle, request: AgentRequest) -> Result<AgentResponse, String> {
+#[spacron_rpc_macro::spacron_command]
+pub async fn ai_agent_turn(app: HostHandle, request: AgentRequest) -> Result<AgentResponse, String> {
     if request.request_id.is_empty() { return Err("Missing request id".into()); }
     let (tx, mut rx) = watch::channel(false);
     {
@@ -709,7 +709,7 @@ pub async fn ai_agent_turn(app: AppHandle, request: AgentRequest) -> Result<Agen
     result
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn ai_agent_probe(provider: String, model: String, base_url: Option<String>) -> Result<String, String> {
     let mut r = AgentRequest {
         request_id: uuid::Uuid::new_v4().to_string(), provider, model, base_url, session_id: None,

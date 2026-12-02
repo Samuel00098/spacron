@@ -167,7 +167,7 @@ fn extract_archive(bytes: &[u8], dest: &Path) -> Result<(), String> {
 }
 
 /// Status of one agent's managed binary install.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn agent_binary_status(agent_id: String, version: String) -> AgentBinaryStatus {
     let supported = platform_key() != "";
     let dest = agent_dir(&agent_id, &version);
@@ -184,7 +184,7 @@ pub fn agent_binary_status(agent_id: String, version: String) -> AgentBinaryStat
 }
 
 /// Download, verify and install one agent's binary distribution.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub async fn agent_binary_install(
     agent_id: String,
     version: String,

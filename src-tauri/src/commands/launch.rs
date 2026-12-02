@@ -17,7 +17,7 @@ static OPENED: Mutex<(bool, Vec<LaunchTarget>)> = Mutex::new((false, Vec::new())
 
 /// What the app was launched to open: paths on the command line ("Open with",
 /// or `spacron <path>` in a terminal), plus anything macOS has sent since.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn app_launch_paths() -> Vec<LaunchTarget> {
     let cwd = std::env::current_dir().unwrap_or_default();
     let mut targets = launch_targets_from_args(std::env::args_os().skip(1), &cwd);
@@ -26,29 +26,6 @@ pub fn app_launch_paths() -> Vec<LaunchTarget> {
         targets.append(&mut opened.1);
     }
     targets
-}
-
-/// Files and folders opened through Finder.
-#[cfg(target_os = "macos")]
-pub fn opened(app: &tauri::AppHandle, urls: Vec<url::Url>) {
-    use tauri::{Emitter, Manager};
-    let paths = urls.iter().filter_map(|url| url.to_file_path().ok());
-    let targets = launch_targets_from_args(paths.map(PathBuf::into_os_string), Path::new("/"));
-    if targets.is_empty() {
-        return;
-    }
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
-    if let Ok(mut opened) = OPENED.lock() {
-        if opened.0 {
-            let _ = app.emit("app:open-paths", targets);
-        } else {
-            opened.1.extend(targets);
-        }
-    }
 }
 
 /// What a command line (without the executable itself) asks to open. Relative

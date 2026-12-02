@@ -1,6 +1,6 @@
 use crate::state::AppState;
 use std::path::PathBuf;
-use tauri::State;
+use crate::rpc::{HostHandle, State};
 
 /// Image formats users are allowed to set as a background.
 const ALLOWED_EXT: &[&str] = &[
@@ -43,8 +43,8 @@ fn max_media_bytes(ext: &str) -> u64 {
 /// Copy a user-selected image/video into the app's data dir and return the stored
 /// file path for the frontend to load through Tauri's asset protocol.
 /// Any previously stored background is replaced.
-#[tauri::command]
-pub fn background_image_set(src_path: String, state: State<AppState>) -> Result<String, String> {
+#[spacron_rpc_macro::spacron_command]
+pub fn background_image_set(src_path: String, state: State<AppState>, app: HostHandle) -> Result<String, String> {
     let src = PathBuf::from(&src_path);
 
     let ext = src
@@ -82,23 +82,25 @@ pub fn background_image_set(src_path: String, state: State<AppState>) -> Result<
     let direct_dest = dir.join(format!("background.{ext}"));
 
     std::fs::copy(&src, &direct_dest).map_err(|e| format!("Failed to save background: {e}"))?;
-    let final_dest = direct_dest;
-
-    Ok(final_dest.to_string_lossy().to_string())
+    app.allow_asset_file(&direct_dest)?;
+    Ok(direct_dest.to_string_lossy().to_string())
 }
 
 /// Return the stored background path, or `None` if none is set.
-#[tauri::command]
-pub fn background_image_get(state: State<AppState>) -> Result<Option<String>, String> {
+#[spacron_rpc_macro::spacron_command]
+pub fn background_image_get(state: State<AppState>, app: HostHandle) -> Result<Option<String>, String> {
     let dir = backgrounds_dir(&state);
     match find_existing(&dir) {
-        Some(path) => Ok(Some(path.to_string_lossy().to_string())),
+        Some(path) => {
+            app.allow_asset_file(&path)?;
+            Ok(Some(path.to_string_lossy().to_string()))
+        }
         None => Ok(None),
     }
 }
 
 /// Delete the stored background image.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn background_image_clear(state: State<AppState>) -> Result<(), String> {
     let dir = backgrounds_dir(&state);
     if let Some(path) = find_existing(&dir) {

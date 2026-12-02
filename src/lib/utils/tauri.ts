@@ -1,13 +1,20 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { isElectronRuntime } from '$lib/platform/bridge';
+
+export { isElectronRuntime };
 
 export function isTauriRuntime(): boolean {
-  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  return (
+    typeof window !== 'undefined' &&
+    ('__TAURI_INTERNALS__' in window || '__spacronBridge' in window)
+  );
 }
 
 // Wry reports drop coordinates relative to the webview. WebView2 uses
-// physical pixels, while WKWebView and WebKitGTK report logical coordinates.
+// physical pixels, while WKWebView, WebKitGTK, and Electron report logical CSS coordinates.
 export async function dropPositionToCss(pos: { x: number; y: number }): Promise<{ x: number; y: number } | null> {
   if (!isTauriRuntime()) return null;
+  if (isElectronRuntime()) return pos;
   if (!/Windows/i.test(navigator.userAgent)) return pos;
   try {
     const scale = await getCurrentWindow().scaleFactor();
@@ -17,13 +24,9 @@ export async function dropPositionToCss(pos: { x: number; y: number }): Promise<
   }
 }
 
-// True on the Linux desktop webview (WebKitGTK). Its CSS View Transitions
-// implementation is unreliable and regularly leaves elements that carry a
-// `view-transition-name` (e.g. the room dock) stuck hidden after a transition —
-// which is what made the dock and floating bar vanish on layout/agent changes.
-// Callers use this to fall back to an instant DOM update on Linux while keeping
-// the animated transitions on Windows (WebView2) and macOS (WKWebView).
+// Legacy Linux WebKitGTK View Transitions guard; Chromium (Electron) does not need it.
 export function isWebkitGtk(): boolean {
+  if (isElectronRuntime()) return false;
   return typeof navigator !== 'undefined' &&
     typeof navigator.userAgent === 'string' &&
     navigator.userAgent.includes('Linux') &&

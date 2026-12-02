@@ -143,7 +143,7 @@ fn quiet_command(executable: &Path) -> Command {
     command
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn workspace_open_with_app(app: String, path: String) -> Result<(), String> {
     let app = ExternalApp::parse(&app)?;
     let path = PathBuf::from(path)

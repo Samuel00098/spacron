@@ -1,0 +1,294 @@
+use crate::rpc::host::{DaemonHost, WsOutFrame};
+use crate::rpc::registry::RpcRegistry;
+use crate::rpc::{RpcContext, RpcOutput};
+use axum::body::Body;
+use axum::extract::ws::{Message, WebSocket};
+use axum::extract::{Path, Query, State, WebSocketUpgrade};
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::Router;
+use futures_util::{SinkExt, StreamExt};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+#[derive(Clone)]
+struct ServerState {
+    token: Arc<String>,
+    ctx: Arc<RpcContext>,
+    daemon: Arc<DaemonHost>,
+    registry: Arc<RpcRegistry>,
+}
+
+fn verify_token(expected: &str, candidate: &str) -> bool {
+    let a = expected.as_bytes();
+    let b = candidate.as_bytes();
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn check_auth(headers: &HeaderMap, query_token: Option<&str>, expected: &str) -> bool {
+    if let Some(auth) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()) {
+        if let Some(bearer) = auth.strip_prefix("Bearer ").or_else(|| auth.strip_prefix("bearer ")) {
+            return verify_token(expected, bearer.trim());
+        }
+    }
+    if let Some(tok) = query_token {
+        return verify_token(expected, tok);
+    }
+    false
+}
+
+/// Build the Axum loopback router for `spacron-daemon`.
+pub fn build_router(
+    token: String,
+    ctx: Arc<RpcContext>,
+    daemon: Arc<DaemonHost>,
+    registry: Arc<RpcRegistry>,
+) -> Router {
+    let state = ServerState {
+        token: Arc::new(token),
+        ctx,
+        daemon,
+        registry,
+    };
+
+    Router::new()
+        .route("/health", get(health_handler))
+        .route("/rpc/{cmd}", post(rpc_handler))
+        .route("/ws", get(ws_handler))
+        .route("/asset", get(asset_handler))
+        .with_state(state)
+}
+
+async fn health_handler() -> impl IntoResponse {
+    (StatusCode::OK, axum::Json(json!({ "ok": true })))
+}
+
+async fn rpc_handler(
+    State(state): State<ServerState>,
+    Path(cmd): Path<String>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    if !check_auth(&headers, None, &state.token) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            axum::Json(json!({ "error": "Unauthorized" })),
+        )
+            .into_response();
+    }
+
+    let args: Value = if body.is_empty() {
+        json!({})
+    } else {
+        match serde_json::from_slice(&body) {
+            Ok(v) => v,
+            Err(e) => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    axum::Json(json!({ "error": format!("Invalid JSON arguments: {e}") })),
+                )
+                    .into_response();
+            }
+        }
+    };
+
+    match state.registry.call(&cmd, state.ctx.clone(), args).await {
+        Ok(RpcOutput::Json(val)) => (StatusCode::OK, axum::Json(val)).into_response(),
+        Ok(RpcOutput::Binary(bytes)) => Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "application/octet-stream")
+            .body(Body::from(bytes))
+            .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response()),
+        Err(err) => (
+            StatusCode::BAD_REQUEST,
+            axum::Json(json!({ "error": err })),
+        )
+            .into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct TokenQuery {
+    token: Option<String>,
+}
+
+async fn ws_handler(
+    State(state): State<ServerState>,
+    headers: HeaderMap,
+    Query(query): Query<TokenQuery>,
+    ws: WebSocketUpgrade,
+) -> Response {
+    if !check_auth(&headers, query.token.as_deref(), &state.token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    ws.max_message_size(64 * 1024 * 1024)
+        .on_upgrade(move |socket| handle_ws(socket, state))
+}
+
+async fn handle_ws(socket: WebSocket, state: ServerState) {
+    let (mut sink, mut stream) = socket.split();
+    let mut rx = state.daemon.subscribe();
+
+    // Forward daemon events, channel frames, and reverse-RPC requests to Electron.
+    let send_task = tokio::spawn(async move {
+        loop {
+            match rx.recv().await {
+                Ok(frame) => {
+                    let msg = match frame {
+                        WsOutFrame::Event { event, payload } => {
+                            let text = json!({
+                                "type": "event",
+                                "event": event,
+                                "payload": payload,
+                            })
+                            .to_string();
+                            Message::Text(text.into())
+                        }
+                        WsOutFrame::ChannelJson {
+                            channel_id,
+                            payload,
+                        } => {
+                            let text = json!({
+                                "type": "channel_json",
+                                "channelId": channel_id,
+                                "payload": payload,
+                            })
+                            .to_string();
+                            Message::Text(text.into())
+                        }
+                        WsOutFrame::ChannelBinary { channel_id, bytes } => {
+                            // Binary envelope: [1u8][id_len: u8][id_utf8][raw_bytes]
+                            let id_bytes = channel_id.as_bytes();
+                            let id_len = id_bytes.len().min(255);
+                            let mut buf = Vec::with_capacity(2 + id_len + bytes.len());
+                            buf.push(1u8);
+                            buf.push(id_len as u8);
+                            buf.extend_from_slice(&id_bytes[..id_len]);
+                            buf.extend_from_slice(&bytes);
+                            Message::Binary(buf.into())
+                        }
+                        WsOutFrame::ShellRpcRequest { id, method, params } => {
+                            let text = json!({
+                                "type": "shell_rpc_req",
+                                "id": id,
+                                "method": method,
+                                "params": params,
+                            })
+                            .to_string();
+                            Message::Text(text.into())
+                        }
+                    };
+                    if sink.send(msg).await.is_err() {
+                        break;
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                    eprintln!("[spacron-daemon] WS broadcast lagged by {skipped} frames");
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    });
+
+    // Read reverse-RPC responses (and optional ping/pong) from Electron.
+    while let Some(Ok(msg)) = stream.next().await {
+        match msg {
+            Message::Text(text) => {
+                if let Ok(val) = serde_json::from_str::<Value>(&text) {
+                    if val.get("type").and_then(Value::as_str) == Some("shell_rpc_res") {
+                        if let Some(id) = val.get("id").and_then(Value::as_str) {
+                            let ok = val.get("ok").and_then(Value::as_bool).unwrap_or(false);
+                            if ok {
+                                let res = val.get("result").cloned().unwrap_or(Value::Null);
+                                state.daemon.resolve_shell_rpc(id, Ok(res));
+                            } else {
+                                let err = val
+                                    .get("error")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("Shell RPC failed")
+                                    .to_string();
+                                state.daemon.resolve_shell_rpc(id, Err(err));
+                            }
+                        }
+                    }
+                }
+            }
+            Message::Close(_) => break,
+            _ => {}
+        }
+    }
+
+    send_task.abort();
+}
+
+async fn asset_handler(
+    State(state): State<ServerState>,
+    headers: HeaderMap,
+    Query(params): Query<HashMap<String, String>>,
+) -> Response {
+    let token = params.get("token").map(String::as_str);
+    if !check_auth(&headers, token, &state.token) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+
+    let Some(raw_path) = params.get("path") else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+
+    let Some(allowed_path) = state.daemon.asset_scope.is_allowed(&PathBuf::from(raw_path)) else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
+
+    let bytes = match tokio::fs::read(&allowed_path).await {
+        Ok(b) => b,
+        Err(_) => return StatusCode::NOT_FOUND.into_response(),
+    };
+
+    let mime = guess_mime(&allowed_path);
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, mime)
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(Body::from(bytes))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+fn guess_mime(path: &std::path::Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("webp") => "image/webp",
+        Some("avif") => "image/avif",
+        Some("gif") => "image/gif",
+        Some("svg") => "image/svg+xml",
+        Some("ico") => "image/x-icon",
+        Some("mp4") => "video/mp4",
+        Some("webm") => "video/webm",
+        Some("mov") => "video/quicktime",
+        Some("mp3") => "audio/mpeg",
+        Some("wav") => "audio/wav",
+        Some("ogg") => "audio/ogg",
+        Some("pdf") => "application/pdf",
+        Some("html" | "htm") => "text/html; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("js" | "mjs") => "application/javascript; charset=utf-8",
+        Some("json") => "application/json",
+        _ => "application/octet-stream",
+    }
+}

@@ -15,7 +15,17 @@
     "isolatedModules": true,
     "paths": {
       "$lib": ["./src/lib"],
-      "$lib/*": ["./src/lib/*"]
+      "$lib/*": ["./src/lib/*"],
+      "@tauri-apps/api/core": ["./src/lib/platform/shims/core.ts"],
+      "@tauri-apps/api/event": ["./src/lib/platform/shims/event.ts"],
+      "@tauri-apps/api/window": ["./src/lib/platform/shims/window.ts"],
+      "@tauri-apps/api/app": ["./src/lib/platform/shims/app.ts"],
+      "@tauri-apps/api/path": ["./src/lib/platform/shims/path.ts"],
+      "@tauri-apps/plugin-dialog": ["./src/lib/platform/shims/dialog.ts"],
+      "@tauri-apps/plugin-clipboard-manager": ["./src/lib/platform/shims/clipboard.ts"],
+      "@tauri-apps/plugin-notification": ["./src/lib/platform/shims/notification.ts"],
+      "@tauri-apps/plugin-updater": ["./src/lib/platform/shims/updater.ts"],
+      "@tauri-apps/plugin-process": ["./src/lib/platform/shims/process.ts"]
     }
   },
   "include": ["src/*.d.ts", "src/**/*.d.ts", "src/**/*.ts", "src/**/*.tsx"],

@@ -224,8 +224,8 @@ fn summarise(store: &StoreFile) -> ActivitySummary {
 // ---------------------------------------------------------------------------
 
 /// Record one agent session starting. Called once per session by the webview.
-#[tauri::command]
-pub fn activity_record_spawn(state: tauri::State<'_, AppState>, provider: String) {
+#[spacron_rpc_macro::spacron_command]
+pub fn activity_record_spawn(state: crate::rpc::State<'_, AppState>, provider: String) {
     let mut store = load_store(&state.config_dir);
     touch_tracking_since(&mut store);
     store
@@ -238,9 +238,9 @@ pub fn activity_record_spawn(state: tauri::State<'_, AppState>, provider: String
 
 /// Record one finished turn. `outcome` is the `AgentTurnOutcome` kind
 /// (`finished` / `blocked` / `failed`); anything else counts as finished.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn activity_record_turn(
-    state: tauri::State<'_, AppState>,
+    state: crate::rpc::State<'_, AppState>,
     provider: String,
     duration_ms: i64,
     outcome: Option<String>,
@@ -262,15 +262,15 @@ pub fn activity_record_turn(
     save_store(&state.config_dir, &store);
 }
 
-#[tauri::command]
-pub fn activity_get_summary(state: tauri::State<'_, AppState>) -> ActivitySummary {
+#[spacron_rpc_macro::spacron_command]
+pub fn activity_get_summary(state: crate::rpc::State<'_, AppState>) -> ActivitySummary {
     summarise(&load_store(&state.config_dir))
 }
 
 /// Clear every recorded total. The one destructive command here, so it is
 /// explicit and never called on a schema mismatch.
-#[tauri::command]
-pub fn activity_reset(state: tauri::State<'_, AppState>) -> ActivitySummary {
+#[spacron_rpc_macro::spacron_command]
+pub fn activity_reset(state: crate::rpc::State<'_, AppState>) -> ActivitySummary {
     let store = StoreFile::default();
     save_store(&state.config_dir, &store);
     summarise(&store)

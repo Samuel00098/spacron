@@ -7,7 +7,7 @@
 
 use crate::mcp::{AgentPreset, McpServer};
 use std::path::PathBuf;
-use tauri::State;
+use crate::rpc::State;
 
 /// Absolute path of an agent CLI's *global* MCP config.
 ///
@@ -50,7 +50,7 @@ fn global_agent_config_path(agent: &str) -> Result<PathBuf, String> {
 ///
 /// Returning empty rather than erroring keeps the caller's merge logic to one
 /// path: parse-or-start-fresh, whether or not the user has the CLI installed.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn mcp_read_global_agent_config(agent: String) -> Result<String, String> {
     let path = global_agent_config_path(&agent)?;
     match std::fs::read_to_string(&path) {
@@ -61,7 +61,7 @@ pub fn mcp_read_global_agent_config(agent: String) -> Result<String, String> {
 }
 
 /// Write an agent's global MCP config, creating the parent directory if needed.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn mcp_write_global_agent_config(agent: String, content: String) -> Result<(), String> {
     if content.len() > 1024 * 1024 {
         return Err("Refusing to write an implausibly large MCP config".to_string());
@@ -77,7 +77,7 @@ pub fn mcp_write_global_agent_config(agent: String, content: String) -> Result<(
 /// Record a project trust decision in the native store used by supported CLIs.
 /// This is intentionally separate from permission settings: it only permits
 /// project-local hooks/settings to load without an interactive trust prompt.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn agent_workspace_trust(agent: String, workspace_path: String) -> Result<(), String> {
     let workspace = std::fs::canonicalize(&workspace_path)
         .map_err(|e| format!("Could not resolve project folder: {e}"))?;
@@ -166,7 +166,7 @@ pub fn agent_workspace_trust(agent: String, workspace_path: String) -> Result<()
 ///
 /// It now lives once, under the app config dir. The caller contributes no part
 /// of the path, so this cannot be steered elsewhere.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn mcp_write_launch_config(
     content: String,
     state: State<crate::state::AppState>,
@@ -186,7 +186,7 @@ pub fn mcp_write_launch_config(
 
 /// Register a running agent with the MCP server so other agents can discover
 /// and message it by name.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn mcp_register_agent(
     handle: State<'_, McpServer>,
     session_id: u32,
@@ -204,7 +204,7 @@ pub async fn mcp_register_agent(
 
 /// Mirror the frontend's turn tracker into the MCP server, so `list_agents`
 /// can tell one agent whether another is working, blocked or done.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn mcp_set_agent_status(
     handle: State<'_, McpServer>,
     session_id: u32,
@@ -216,7 +216,7 @@ pub fn mcp_set_agent_status(
 }
 
 /// Unregister an agent by session id (called when the agent's terminal exits).
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn mcp_unregister_agent(
     handle: State<'_, McpServer>,
     session_id: u32,
@@ -227,7 +227,7 @@ pub async fn mcp_unregister_agent(
 
 /// Get the port the MCP server is listening on, so the frontend can write
 /// MCP config files for launched agents.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn mcp_server_port(handle: State<'_, McpServer>) -> Result<u16, String> {
     Ok(handle.get()?.port)
 }
@@ -243,7 +243,7 @@ pub fn mcp_server_port(handle: State<'_, McpServer>) -> Result<u16, String> {
 /// Returned as a whole URL, like [`mcp_server_url`], so a caller cannot
 /// assemble it wrongly — and returned *with* the bare token so the caller can
 /// bind it once the session exists.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn mcp_open_agent_channel(handle: State<'_, McpServer>) -> Result<AgentChannel, String> {
     let handle = handle.get()?;
     let token = handle.mint_agent_token();
@@ -270,7 +270,7 @@ pub struct AgentChannel {
 ///
 /// Returns `false` for a token this server did not mint, which is the guard
 /// that stops an arbitrary string being claimed as an agent's identity.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn mcp_bind_agent_channel(
     handle: State<'_, McpServer>,
     token: String,
@@ -280,7 +280,7 @@ pub fn mcp_bind_agent_channel(
 }
 
 /// Drop a token whose launch never happened.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn mcp_close_agent_channel(
     handle: State<'_, McpServer>,
     token: String,
@@ -293,7 +293,7 @@ pub fn mcp_close_agent_channel(
 ///
 /// Returned whole rather than as port + token so callers can't assemble it
 /// wrongly and silently produce a config that fails to authenticate.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn mcp_server_url(handle: State<'_, McpServer>) -> Result<String, String> {
     let handle = handle.get()?;
     Ok(format!(
@@ -308,7 +308,7 @@ pub fn mcp_server_url(handle: State<'_, McpServer>) -> Result<String, String> {
 /// transport, and several others (Gemini CLI, droid, opencode, Cursor) prefer
 /// it. Handing one of them the `/sse` URL under an `http` transport type, or
 /// vice versa, produces a connection failure that surfaces as an auth prompt.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn mcp_server_http_url(handle: State<'_, McpServer>) -> Result<String, String> {
     let handle = handle.get()?;
     Ok(format!(
@@ -324,7 +324,7 @@ pub fn mcp_server_http_url(handle: State<'_, McpServer>) -> Result<String, Strin
 /// waiting for the composer to settle, and pressing Enter with confirmation —
 /// none of which Rust can observe. They block until this comes back, so a
 /// delivery that silently failed is reported as a failure instead of a success.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn mcp_deliver_respond(
     handle: State<'_, McpServer>,
     request_id: String,
@@ -346,7 +346,7 @@ pub fn mcp_deliver_respond(
 /// the server has no other way to learn where the project lives — the frontend
 /// owns that. Called on project open and on switch; passing `None` (no project)
 /// makes `delegate_task` refuse rather than guess.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn mcp_set_project_root(
     handle: State<'_, McpServer>,
     root: Option<String>,
@@ -358,7 +358,7 @@ pub async fn mcp_set_project_root(
 /// Write (or clear) a structured-chat subagent's report file so a waiting
 /// `delegate_task` / `check_task` call receives the child's result even when
 /// the child answered in chat without writing `.spacron/reports/<name>.md`.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn mcp_write_worker_report(
     handle: State<'_, McpServer>,
     name: String,
@@ -379,7 +379,7 @@ pub async fn mcp_write_worker_report(
 ///
 /// Pushed on startup and again whenever the roster changes; the notify ping
 /// makes connected clients re-read `tools/list`.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn mcp_set_agent_presets(
     handle: State<'_, McpServer>,
     presets: Vec<AgentPreset>,
@@ -409,7 +409,7 @@ pub async fn mcp_set_agent_presets(
 ///
 /// An empty list leaves the server on its uuid fallback, which is what the
 /// startup window before the first push looks like.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn mcp_set_assistant_names(
     handle: State<'_, McpServer>,
     names: Vec<String>,
@@ -426,7 +426,7 @@ pub async fn mcp_set_assistant_names(
 /// Publish Settings > Media generation to the MCP server, so an agent's
 /// `generate_image` / `generate_video` call uses the provider and models the
 /// user picked. Pushed on startup and on every change.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn mcp_set_media_settings(
     handle: State<'_, McpServer>,
     settings: crate::mcp::MediaSettings,
@@ -443,7 +443,7 @@ pub async fn mcp_set_media_settings(
 /// the two cannot drift apart. The name is checked against the allowlist here
 /// rather than trusted from the caller, because `name` reaches this command
 /// straight from a model's tool call.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn mcp_call_emulator_tool(
     name: String,
     args: serde_json::Value,
@@ -460,7 +460,7 @@ pub async fn mcp_call_emulator_tool(
 /// Whether computer use can run on this platform at all (Windows only for now).
 /// The Settings row uses it to explain itself instead of offering a switch that
 /// would do nothing.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn mcp_computer_use_supported() -> bool {
     crate::desktop::supported()
 }
@@ -470,7 +470,7 @@ pub fn mcp_computer_use_supported() -> bool {
 /// Off by default and pushed on startup. Turning it off withdraws every grant
 /// and declines any open permission dialog; either way connected agents are
 /// told to re-read `tools/list`, so the tools appear or vanish without a restart.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn mcp_set_computer_use(handle: State<'_, McpServer>, enabled: bool) -> Result<(), String> {
     let handle = handle.get()?;
     handle.desktop.set_enabled(enabled);
@@ -483,16 +483,28 @@ pub fn mcp_set_computer_use(handle: State<'_, McpServer>, enabled: bool) -> Resu
 /// Off by default and pushed on startup, like computer use: while off the
 /// `jev_classify` tool is not listed at all, and connected agents are told to
 /// re-read `tools/list` whenever it changes.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn mcp_set_jev_tool(handle: State<'_, McpServer>, enabled: bool, provider: String) -> Result<(), String> {
     crate::commands::jev::set_agent_tool(enabled, provider);
     handle.get()?.notify_tools_changed();
     Ok(())
 }
 
+/// The user's `In-app browser` switch (Settings → Agents → Browser).
+///
+/// While off, all in-app Chromium CDP `browser_*` tools are hidden from
+/// `tools/list` and blocked if called; toggling it notifies connected agents
+/// via `notifications/tools/list_changed`.
+#[spacron_rpc_macro::spacron_command]
+pub fn mcp_set_browser_control(handle: State<'_, McpServer>, enabled: bool) -> Result<(), String> {
+    crate::mcp::set_browser_control_enabled(enabled);
+    handle.get()?.notify_tools_changed();
+    Ok(())
+}
+
 /// The user's answer to a computer-use permission dialog. The agent's tool call
 /// is blocked on this (see `desktop::DesktopState::ensure`).
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn mcp_desktop_grant_respond(
     handle: State<'_, McpServer>,
     request_id: String,
@@ -509,7 +521,7 @@ pub fn mcp_desktop_grant_respond(
 /// the turn) and that screenshots come back as a file path, because the
 /// orchestrator's providers cannot see images. `name` comes straight from a
 /// model's tool call, so it is checked against the tool list here.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn mcp_call_desktop_tool(
     handle: State<'_, McpServer>,
     chat_id: String,
@@ -547,20 +559,20 @@ pub struct ToolText {
 
 /// A chat turn ended (finished, failed or was cancelled): its computer-use
 /// grants end with it.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn mcp_desktop_end_chat_turn(handle: State<'_, McpServer>, chat_id: String) -> Result<(), String> {
     handle.get()?.desktop.end_chat_turn(&chat_id);
     Ok(())
 }
 
 /// Every computer-use permission currently granted, for Settings.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn mcp_desktop_grants(handle: State<'_, McpServer>) -> Result<Vec<crate::desktop::GrantSummary>, String> {
     Ok(handle.get()?.desktop.active_grants())
 }
 
 /// Withdraw every permission one agent or chat holds.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn mcp_desktop_revoke(handle: State<'_, McpServer>, caller: String) -> Result<(), String> {
     handle.get()?.desktop.revoke(&caller);
     Ok(())
@@ -574,7 +586,7 @@ pub struct DesktopActivity {
 }
 
 /// Recent computer-use actions (newest first) and where the full log lives.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn mcp_desktop_activity(handle: State<'_, McpServer>) -> Result<DesktopActivity, String> {
     Ok(DesktopActivity {
         entries: handle.get()?.desktop.recent_activity(),
@@ -584,7 +596,7 @@ pub fn mcp_desktop_activity(handle: State<'_, McpServer>) -> Result<DesktopActiv
 
 /// Apps (image names such as `slack.exe`) the user never wants agents to see
 /// or control, on top of the built-in list.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn mcp_desktop_set_blocked_apps(handle: State<'_, McpServer>, apps: Vec<String>) -> Result<(), String> {
     handle.get()?.desktop.set_blocked_apps(apps);
     Ok(())

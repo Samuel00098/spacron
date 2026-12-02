@@ -58,17 +58,17 @@ describe('zustand settings boot rehydration', () => {
     expect(s.agentBrowserTools).toBe(false);
   });
 
-  it('persists in-app browser control independently of Playwright', async () => {
+  it('persists in-app browser control independently of legacy Playwright key', async () => {
     const storage = stubWebStorage();
     const { useSettingsStore } = await import('./settings');
-    expect(useSettingsStore.getState().agentPreviewBrowser).toBe(false);
+    expect(useSettingsStore.getState().agentPreviewBrowser).toBe(true);
 
-    useSettingsStore.getState().__set('agentPreviewBrowser', true);
-    expect(storage.get('forge_setting_agentPreviewBrowser')).toBe('true');
+    useSettingsStore.getState().__set('agentPreviewBrowser', false);
+    expect(storage.get('forge_setting_agentPreviewBrowser')).toBe('false');
     vi.resetModules();
 
     const { useSettingsStore: reloaded } = await import('./settings');
-    expect(reloaded.getState().agentPreviewBrowser).toBe(true);
+    expect(reloaded.getState().agentPreviewBrowser).toBe(false);
     expect(reloaded.getState().agentBrowserTools).toBe(false);
   });
 
@@ -207,6 +207,7 @@ describe('browser and Orca design mode settings', () => {
     expect(s.browserDefaultPort).toBe(3000);
     expect(s.browserPreferredHost).toBe('localhost');
     expect(s.browserThemeMode).toBe('system');
+    expect(s.browserSearchEngine).toBe('default');
     expect(s.browserOpenLinksIn).toBe('preview');
     expect(s.browserDesignModeAutoScreenshot).toBe(true);
     expect(s.browserDesignModeIncludeStyles).toBe(true);
@@ -219,6 +220,7 @@ describe('browser and Orca design mode settings', () => {
     const storage = stubWebStorage();
     storage.set('forge_setting_browserDefaultPort', JSON.stringify(5173));
     storage.set('forge_setting_browserThemeMode', JSON.stringify('dark'));
+    storage.set('forge_setting_browserSearchEngine', JSON.stringify('duckduckgo'));
     storage.set('forge_setting_browserDesignModeAutoScreenshot', JSON.stringify(false));
     storage.set('forge_setting_browserDesignModeMaxHtmlLength', JSON.stringify(3000));
 
@@ -226,6 +228,7 @@ describe('browser and Orca design mode settings', () => {
     const s = useSettingsStore.getState();
     expect(s.browserDefaultPort).toBe(5173);
     expect(s.browserThemeMode).toBe('dark');
+    expect(s.browserSearchEngine).toBe('duckduckgo');
     expect(s.browserDesignModeAutoScreenshot).toBe(false);
     expect(s.browserDesignModeMaxHtmlLength).toBe(3000);
   });
@@ -236,9 +239,11 @@ describe('browser and Orca design mode settings', () => {
     const { useSettingsStore } = await import('./settings');
     useSettingsStore.getState().updateSetting('browserDefaultPort', 8080);
     useSettingsStore.getState().updateSetting('browserThemeMode', 'light');
+    useSettingsStore.getState().updateSetting('browserSearchEngine', 'brave');
 
     expect(storage.get('forge_setting_browserDefaultPort')).toBe('8080');
     expect(storage.get('forge_setting_browserThemeMode')).toBe('"light"');
+    expect(storage.get('forge_setting_browserSearchEngine')).toBe('"brave"');
   });
 });
 

@@ -2,7 +2,7 @@ use crate::state::AppState;
 use keyring::{Entry, Error as KeyringError};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use tauri::State;
+use crate::rpc::State;
 
 // Same service the AI key vault uses, so all of Spacron's secrets live under one
 // keychain service. Env vaults are namespaced by project id in the account.
@@ -60,13 +60,13 @@ fn to_vec(map: BTreeMap<String, String>) -> Vec<EnvVar> {
 }
 
 /// Read a project's stored environment variables (sorted by key).
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn env_vault_get(project_id: String) -> Result<Vec<EnvVar>, String> {
     Ok(to_vec(read_vault(&project_id)?))
 }
 
 /// Replace a project's environment variables with `vars`.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn env_vault_set(project_id: String, vars: Vec<EnvVar>) -> Result<(), String> {
     let mut map = BTreeMap::new();
     for v in vars {
@@ -85,7 +85,7 @@ pub fn env_vault_set(project_id: String, vars: Vec<EnvVar>) -> Result<(), String
 }
 
 /// Merge the project's root `.env` file into the vault and return the result.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn env_vault_import_dotenv(
     project_id: String,
     state: State<AppState>,

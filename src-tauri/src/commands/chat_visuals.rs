@@ -191,7 +191,7 @@ async fn ensure_server() -> Result<&'static Server, String> {
         return SERVER.get().ok_or_else(|| "visuals server unavailable".to_string());
     }
     let app = Router::new().route("/v/{secret}/{key}/{file}", get(serve_visual));
-    tauri::async_runtime::spawn(async move {
+    crate::rpc::runtime::spawn(async move {
         let _ = axum::serve(listener, app).await;
     });
     SERVER.get().ok_or_else(|| "visuals server unavailable".to_string())
@@ -207,7 +207,7 @@ pub struct ChatVisualsSpot {
 }
 
 /// Make (or reuse) the scratch folder for one chat and return where its pages are served.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn chat_visuals_prepare(key: String) -> Result<ChatVisualsSpot, String> {
     if !is_safe_key(&key) {
         return Err("Invalid chat key".into());
@@ -224,7 +224,7 @@ pub async fn chat_visuals_prepare(key: String) -> Result<ChatVisualsSpot, String
 /// Put one page into a chat's folder, for chats whose agent runs somewhere the
 /// page cannot be written directly (a bot's reply is fetched from its home, which
 /// may be on a box). Same name rules and size cap as a page the agent writes.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn chat_visuals_write(key: String, file: String, content: String) -> Result<(), String> {
     if !is_safe_key(&key) || !is_safe_visual_file(&file) {
         return Err("Invalid visual".into());

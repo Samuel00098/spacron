@@ -82,7 +82,7 @@ async fn failure(provider: &str, response: reqwest::Response) -> String {
 }
 
 /// Speak `text` with `provider`'s `voice`, returning the audio to play.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn read_aloud_speak(
     provider: String,
     model: Option<String>,
@@ -282,7 +282,7 @@ fn decode_minimax_audio(hex: &str) -> Result<Vec<u8>, String> {
 }
 
 /// Account voices from providers with a voice list endpoint.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn read_aloud_voices(provider: String) -> Result<Vec<SpeechVoice>, String> {
     let client = shared_http_client(Duration::from_secs(20))?;
     if provider == "fish" {
@@ -393,7 +393,7 @@ fn catalog_voice(voice: &Value, name_field: &str) -> Option<SpeechVoice> {
 }
 
 /// Discover text-to-speech models using the provider's stored credential.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn read_aloud_provider_models(provider: String) -> Result<Vec<SpeechModel>, String> {
     let client = shared_http_client(Duration::from_secs(20))?;
     let (vendor, request) = match provider.as_str() {
@@ -483,7 +483,7 @@ fn elevenlabs_speech_model(model: &Value) -> Option<SpeechModel> {
 }
 
 /// OpenRouter's public catalog includes format and voice support per model.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn read_aloud_openrouter_models() -> Result<Vec<SpeechModel>, String> {
     let client = shared_http_client(Duration::from_secs(20))?;
     let response = client.get(format!("{OPENROUTER_SPEECH_URL}/models"))

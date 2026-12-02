@@ -268,11 +268,11 @@ fn capture_help(executable: &str) -> Result<String, String> {
     Ok(text)
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn agent_probe_local_acp(
     commands: Vec<String>,
 ) -> Vec<(String, Option<String>, Option<String>, bool, Option<String>)> {
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::rpc::runtime::spawn_blocking(move || {
         commands
             .into_iter()
             .filter_map(|command| {
@@ -761,7 +761,7 @@ fn scan_program_bytes(executable: &str) -> Option<(String, &'static str)> {
 /// Probe a launch command for rules-file support. Never fails the caller: a
 /// binary we cannot find or run comes back as `ran: false`, which the UI reports
 /// as "couldn't check" rather than "does not read rules files".
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn agent_probe_rules_file(command: String) -> AgentRulesProbe {
     let Some(executable) = extract_executable(&command) else {
         return AgentRulesProbe::failed(String::new(), "No launch command to check");

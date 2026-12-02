@@ -16,7 +16,7 @@ fn about_you_path() -> Option<PathBuf> {
 }
 
 /// Save (or, for empty text, remove) the file. Returns its path when there is one.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn about_you_sync(text: String) -> Option<String> {
     let path = about_you_path()?;
     let clean: String = text.trim().chars().take(MAX_CHARS).collect();

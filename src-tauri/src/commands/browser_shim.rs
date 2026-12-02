@@ -96,7 +96,7 @@ fn current_triple() -> String {
 /// Path to the browser shim for the frontend to put in an agent's `BROWSER`.
 ///
 /// Returns `null` when there is no shim on this machine.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn browser_shim_path() -> Option<String> {
     resolve_browser_shim().map(|p| p.to_string_lossy().to_string())
 }

@@ -1,0 +1,226 @@
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
+
+type EventCallback = (payload: unknown) => void;
+type ChannelCallback = (payload: unknown) => void;
+
+const eventListeners = new Map<string, Set<EventCallback>>();
+const channelListeners = new Map<string, ChannelCallback>();
+
+ipcRenderer.on('spacron:event', (_e, eventName: string, payload: unknown) => {
+  const set = eventListeners.get(eventName);
+  if (!set) return;
+  for (const cb of Array.from(set)) {
+    try {
+      cb(payload);
+    } catch (err) {
+      console.error(`[spacronBridge] listener error for '${eventName}':`, err);
+    }
+  }
+});
+
+ipcRenderer.on('spacron:channel-json', (_e, channelId: string, payload: unknown) => {
+  const cb = channelListeners.get(channelId);
+  if (cb) {
+    try {
+      cb(payload);
+    } catch (err) {
+      console.error(`[spacronBridge] channel listener error for '${channelId}':`, err);
+    }
+  }
+});
+
+ipcRenderer.on('spacron:channel-binary', (_e, channelId: string, bytes: Uint8Array) => {
+  const cb = channelListeners.get(channelId);
+  if (cb) {
+    try {
+      // Deliver an ArrayBuffer slice matching Tauri's Channel<ArrayBuffer> contract.
+      const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+      cb(ab);
+    } catch (err) {
+      console.error(`[spacronBridge] binary channel listener error for '${channelId}':`, err);
+    }
+  }
+});
+
+let nextChannelSeq = 1;
+
+const bridge = {
+  runtime: 'electron' as const,
+  platform: process.platform,
+
+  async invoke<T = unknown>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+    const res = (await ipcRenderer.invoke('spacron:rpc', cmd, args ?? {})) as
+      | { kind: 'json'; value: T }
+      | { kind: 'binary'; bytes: Uint8Array }
+      | { kind: 'error'; message: string };
+    if (res.kind === 'error') throw new Error(`RPC '${cmd}': ${res.message}`);
+    if (res && res.kind === 'binary') {
+      const b = res.bytes;
+      return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as unknown as T;
+    }
+    return (res as { kind: 'json'; value: T }).value;
+  },
+
+  listen(eventName: string, cb: EventCallback): () => void {
+    let set = eventListeners.get(eventName);
+    if (!set) {
+      set = new Set();
+      eventListeners.set(eventName, set);
+    }
+    set.add(cb);
+    return () => {
+      set?.delete(cb);
+      if (set && set.size === 0) eventListeners.delete(eventName);
+    };
+  },
+
+  emitLocal(eventName: string, payload?: unknown): void {
+    ipcRenderer.send('spacron:emit-local', eventName, payload ?? null);
+  },
+
+  registerChannel(cb: ChannelCallback): { id: string; dispose: () => void } {
+    const id = `ch_${Date.now()}_${nextChannelSeq++}`;
+    channelListeners.set(id, cb);
+    return {
+      id,
+      dispose: () => {
+        channelListeners.delete(id);
+      },
+    };
+  },
+
+  convertFileSrc(filePath: string): string {
+    return `spacron-asset://local/?path=${encodeURIComponent(filePath)}`;
+  },
+
+  getPathForFile(file: File): string {
+    try {
+      return webUtils.getPathForFile(file);
+    } catch {
+      return '';
+    }
+  },
+
+  window: {
+    minimize: () => ipcRenderer.invoke('spacron:window:minimize'),
+    unminimize: () => ipcRenderer.invoke('spacron:window:unminimize'),
+    maximize: () => ipcRenderer.invoke('spacron:window:maximize'),
+    unmaximize: () => ipcRenderer.invoke('spacron:window:unmaximize'),
+    toggleMaximize: () => ipcRenderer.invoke('spacron:window:toggleMaximize'),
+    isMaximized: () => ipcRenderer.invoke('spacron:window:isMaximized') as Promise<boolean>,
+    isFocused: () => ipcRenderer.invoke('spacron:window:isFocused') as Promise<boolean>,
+    isMinimized: () => ipcRenderer.invoke('spacron:window:isMinimized') as Promise<boolean>,
+    isVisible: () => ipcRenderer.invoke('spacron:window:isVisible') as Promise<boolean>,
+    show: () => ipcRenderer.invoke('spacron:window:show'),
+    hide: () => ipcRenderer.invoke('spacron:window:hide'),
+    close: () => ipcRenderer.invoke('spacron:window:close'),
+    destroy: () => ipcRenderer.invoke('spacron:window:destroy'),
+    setCloseInterceptor: (enabled: boolean) =>
+      ipcRenderer.invoke('spacron:window:setCloseInterceptor', enabled),
+    setIcon: (iconBytes: Uint8Array) => ipcRenderer.invoke('spacron:window:setIcon', iconBytes),
+    setFocus: () => ipcRenderer.invoke('spacron:window:setFocus'),
+    setTitle: (title: string) => ipcRenderer.invoke('spacron:window:setTitle', title),
+    setSize: (width: number, height: number) =>
+      ipcRenderer.invoke('spacron:window:setSize', width, height),
+    setPosition: (x: number, y: number) =>
+      ipcRenderer.invoke('spacron:window:setPosition', x, y),
+    innerSize: () =>
+      ipcRenderer.invoke('spacron:window:innerSize') as Promise<{ width: number; height: number }>,
+    scaleFactor: () => ipcRenderer.invoke('spacron:window:scaleFactor') as Promise<number>,
+    theme: () => ipcRenderer.invoke('spacron:window:theme') as Promise<'light' | 'dark'>,
+    startDragging: () => ipcRenderer.invoke('spacron:window:startDragging'),
+    currentMonitor: () => ipcRenderer.invoke('spacron:window:currentMonitor'),
+    primaryMonitor: () => ipcRenderer.invoke('spacron:window:primaryMonitor'),
+  },
+
+  app: {
+    getVersion: () => ipcRenderer.invoke('spacron:app:getVersion') as Promise<string>,
+    homeDir: () => ipcRenderer.invoke('spacron:app:homeDir') as Promise<string>,
+    tempDir: () => ipcRenderer.invoke('spacron:app:tempDir') as Promise<string>,
+    relaunch: () => ipcRenderer.invoke('spacron:app:relaunch'),
+    factoryReset: () => ipcRenderer.invoke('spacron:app:factoryReset'),
+    exit: (code?: number) => ipcRenderer.invoke('spacron:app:exit', code ?? 0),
+  },
+
+  dialog: {
+    open: (options?: Record<string, unknown>) =>
+      ipcRenderer.invoke('spacron:dialog:open', options ?? {}),
+    save: (options?: Record<string, unknown>) =>
+      ipcRenderer.invoke('spacron:dialog:save', options ?? {}),
+    ask: (message: string, options?: Record<string, unknown>) =>
+      ipcRenderer.invoke('spacron:dialog:ask', message, options ?? {}) as Promise<boolean>,
+    message: (message: string, options?: Record<string, unknown>) =>
+      ipcRenderer.invoke('spacron:dialog:message', message, options ?? {}),
+  },
+
+  clipboard: {
+    readText: () => ipcRenderer.invoke('spacron:clipboard:readText') as Promise<string>,
+    writeText: (text: string) => ipcRenderer.invoke('spacron:clipboard:writeText', text),
+    readImage: () =>
+      ipcRenderer.invoke('spacron:clipboard:readImage') as Promise<{
+        rgba: Uint8Array;
+        width: number;
+        height: number;
+      } | null>,
+    writeImage: (pngBytes: Uint8Array) =>
+      ipcRenderer.invoke('spacron:clipboard:writeImage', pngBytes),
+  },
+
+  notification: {
+    show: (title: string, body: string) =>
+      ipcRenderer.invoke('spacron:notification:show', title, body),
+  },
+
+  updater: {
+    check: () => ipcRenderer.invoke('spacron:updater:check'),
+    downloadAndInstall: () => ipcRenderer.invoke('spacron:updater:downloadAndInstall'),
+  },
+
+  // Native Chromium in-app browser controls (Phase 3 & 4)
+  browser: {
+    attachTab: (
+      tabId: string,
+      webContentsId: number,
+      opts?: { url?: string; partition?: string; activate?: boolean },
+    ) => ipcRenderer.invoke('spacron:browser:attachTab', tabId, webContentsId, opts ?? {}),
+    detachTab: (tabId: string) => ipcRenderer.invoke('spacron:browser:detachTab', tabId),
+    createTab: (opts?: Record<string, unknown>) =>
+      ipcRenderer.invoke('spacron:browser:createTab', opts ?? {}),
+    listTabs: () => ipcRenderer.invoke('spacron:browser:listTabs'),
+    selectTab: (tabId: string) => ipcRenderer.invoke('spacron:browser:selectTab', tabId),
+    closeTab: (tabId: string) => ipcRenderer.invoke('spacron:browser:closeTab', tabId),
+    navigate: (tabId: string, url: string) =>
+      ipcRenderer.invoke('spacron:browser:navigate', tabId, url),
+    goBack: (tabId: string) => ipcRenderer.invoke('spacron:browser:goBack', tabId),
+    goForward: (tabId: string) => ipcRenderer.invoke('spacron:browser:goForward', tabId),
+    reload: (tabId: string, ignoreCache?: boolean) =>
+      ipcRenderer.invoke('spacron:browser:reload', tabId, Boolean(ignoreCache)),
+    stop: (tabId: string) => ipcRenderer.invoke('spacron:browser:stop', tabId),
+    setBounds: (bounds: { x: number; y: number; width: number; height: number }) =>
+      ipcRenderer.invoke('spacron:browser:setBounds', bounds),
+    setVisible: (visible: boolean) => ipcRenderer.invoke('spacron:browser:setVisible', visible),
+    freeze: () =>
+      ipcRenderer.invoke('spacron:browser:freeze') as Promise<{ dataUrl: string | null }>,
+    unfreeze: () => ipcRenderer.invoke('spacron:browser:unfreeze'),
+    setZoomFactor: (tabId: string, factor: number) =>
+      ipcRenderer.invoke('spacron:browser:setZoomFactor', tabId, factor),
+    setPageTheme: (tabId: string, theme: 'light' | 'dark') =>
+      ipcRenderer.invoke('spacron:browser:setPageTheme', tabId, theme),
+    setDeviceEmulation: (tabId: string, params: Record<string, unknown>) =>
+      ipcRenderer.invoke('spacron:browser:setDeviceEmulation', tabId, params),
+    toggleDevTools: (tabId: string, mode?: 'bottom' | 'right' | 'detach') =>
+      ipcRenderer.invoke('spacron:browser:toggleDevTools', tabId, mode ?? 'detach'),
+    setDesignMode: (tabId: string, enabled: boolean) =>
+      ipcRenderer.invoke('spacron:browser:setDesignMode', tabId, enabled),
+    captureScreenshot: (opts?: Record<string, unknown>) =>
+      ipcRenderer.invoke('spacron:browser:captureScreenshot', opts ?? {}),
+    clearBrowsingData: (partition?: string) =>
+      ipcRenderer.invoke('spacron:browser:clearBrowsingData', partition),
+    pauseAgentControl: (tabId: string) =>
+      ipcRenderer.invoke('spacron:browser:pauseAgentControl', tabId),
+    callAgentTool: (tool: string, args: Record<string, unknown>, ctx?: Record<string, unknown>) =>
+      ipcRenderer.invoke('spacron:browser:callAgentTool', tool, args, ctx ?? {}),
+  },
+};
+
+contextBridge.exposeInMainWorld('__spacronBridge', bridge);

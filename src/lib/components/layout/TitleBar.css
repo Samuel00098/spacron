@@ -836,3 +836,56 @@
 @media (max-width: 680px) {
   .titlebar .titlebar-center { display: flex; padding: 0 4px; }
 }
+
+/* Minimized panels: chips after the sidebar toggle. They share the left half
+   and scroll sideways when there are many, so the centre never moves. */
+.titlebar .titlebar-left { min-width: 120px; }
+.titlebar .titlebar-parked-slot {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+.app-shell .titlebar .titlebar-parked-slot .minimized-room-stack {
+  position: static;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 0 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.app-shell .titlebar .titlebar-parked-slot .minimized-room {
+  flex-shrink: 0;
+  justify-content: center;
+  min-width: 28px;
+  height: 26px;
+  min-height: 0;
+  padding: 0 7px;
+  gap: 6px;
+  border-radius: 7px;
+  font-size: 12px;
+  box-shadow: none;
+  transform: none;
+}
+
+/* Electron frameless window drag regions (mirrors Tauri's data-tauri-drag-region) */
+[data-tauri-drag-region] {
+  -webkit-app-region: drag;
+}
+[data-tauri-drag-region] button,
+[data-tauri-drag-region] input,
+[data-tauri-drag-region] select,
+[data-tauri-drag-region] textarea,
+[data-tauri-drag-region] a,
+[data-tauri-drag-region] [role='button'] {
+  -webkit-app-region: no-drag;
+}

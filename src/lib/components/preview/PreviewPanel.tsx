@@ -7,7 +7,7 @@ import { get } from '$lib/stores/storeCompat';
 import { invoke } from '@tauri-apps/api/core';
 import { useStore } from '$lib/react/useStore';
 import { useAction } from '$lib/react/useAction';
-import { clampHorizontalScroll } from '$lib/actions/clampHorizontalScroll';
+import { scrollPreviewTabs } from '$lib/actions/scrollPreviewTabs';
 import { copyPngToClipboard, copyTextToClipboard } from '$lib/utils/clipboard';
 import {
   targetPort,
@@ -67,12 +67,16 @@ import {
 import { promptBarImage, focusPromptBar, getActiveAgentSessionId, requestTerminalInput } from '$lib/stores/terminal';
 import { buildElementPrompt, type SelectedElementInfo } from '$lib/services/element-prompt';
 import DesignModePanel from './DesignModePanel';
+import ElectronBrowserHost from './ElectronBrowserHost';
 import PreviewAnnotationOverlay from './PreviewAnnotationOverlay';
+import { getElectronBridge, isElectronRuntime } from '$lib/platform/bridge';
+import { resolveBrowserSearchEngine } from '$lib/services/browser-search';
 import YouTubeSearch from './YouTubeSearch';
 import { dispatchPromptToAgent } from '$lib/services/agent-target';
 import {
   browserDefaultPort,
   browserThemeMode,
+  browserSearchEngine,
   browserDesignModeAutoScreenshot,
   browserDesignModeIncludeStyles,
   browserDesignModeIncludeHtml,
@@ -110,7 +114,13 @@ type PreviewConsoleLog = {
   timestamp: string;
 };
 
-type TabLoadState = { isLoading: boolean; slowLoad: boolean; iframeError: boolean; silent?: boolean };
+type TabLoadState = {
+  isLoading: boolean;
+  slowLoad: boolean;
+  iframeError: boolean;
+  errorDescription?: string;
+  silent?: boolean;
+};
 
 const DEFAULT_TAB_LOAD_STATE: TabLoadState = {
   isLoading: false,
@@ -181,8 +191,11 @@ function normalizeUrl(url: string): string {
   if (!trimmed) return 'about:blank';
   if (trimmed.toLowerCase() === 'about:blank') return 'about:blank';
 
-  // Auto-transform YouTube watch links to embed format to allow loading in iframe
-  trimmed = transformYouTubeUrl(trimmed);
+  // Auto-transform YouTube watch links to embed format only in iframe mode;
+  // Electron's native Chromium WebContentsView loads YouTube pages directly.
+  if (!isElectronRuntime()) {
+    trimmed = transformYouTubeUrl(trimmed);
+  }
 
   // If it has a protocol already, return it
   if (/^https?:\/\//i.test(trimmed)) {
@@ -203,14 +216,12 @@ function normalizeUrl(url: string): string {
 
   if (isLocal) {
     return 'http://' + trimmed;
-  } else if (hasDot || firstSegment === 'localhost') {
+  } else if (hasDot && !/\s/.test(firstSegment)) {
     return 'https://' + trimmed;
   }
 
-  // Search if it doesn't look like a URL. Use DuckDuckGo's server-rendered
-  // results page so the preview gets useful content without depending on a
-  // client-side search app or cross-origin result requests.
-  return 'https://duckduckgo.com/?q=' + encodeURIComponent(trimmed);
+  const search = resolveBrowserSearchEngine(get(browserSearchEngine), isElectronRuntime());
+  return search.query + encodeURIComponent(trimmed);
 }
 
 function isAbsoluteUrl(url: string): boolean {
@@ -396,6 +407,10 @@ export default function PreviewPanel() {
   const previewContentRef = useRef<HTMLDivElement>(null);
   const elementCaptureRef = useRef(0);
   const viewportFrameRef = useRef<HTMLDivElement>(null);
+  const [viewportFrameSize, setViewportFrameSize] = useState<{ width: number; height: number }>({
+    width: 800,
+    height: 600,
+  });
   const consoleBodyRef = useRef<HTMLDivElement>(null);
   const [screenshotting, setScreenshotting] = useState(false);
   const [clearingData, setClearingData] = useState(false);
@@ -403,6 +418,7 @@ export default function PreviewPanel() {
   // becomes a port when committed (Enter or blur).
   const [tempPort, setTempPort] = useState(String(port));
   const [inputUrl, setInputUrl] = useState(() => previewAddressBarValue(currentUrlValue));
+  const [addressFocused, setAddressFocused] = useState(false);
   const [inspectMode, setInspectMode] = useState(false);
   const [annotateMode, setAnnotateMode] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
@@ -451,6 +467,10 @@ export default function PreviewPanel() {
   const [preserveConsoleLog, setPreserveConsoleLog] = useProjectPanelState('preview.preserveConsoleLog', preserveConsoleSetting);
   useEffect(() => setPreserveConsoleLog(preserveConsoleSetting), [preserveConsoleSetting, setPreserveConsoleLog]);
   const [tabLoadState, setTabLoadState] = useState<Record<string, TabLoadState>>({});
+  const [electronNavState, setElectronNavState] = useState<
+    Record<string, { canGoBack: boolean; canGoForward: boolean }>
+  >({});
+  const [electronNavNonces, setElectronNavNonces] = useState<Record<string, number>>({});
 
   useEffect(() => {
     if (viewportPreferencesSeeded) return;
@@ -473,11 +493,19 @@ export default function PreviewPanel() {
   // tab cancelled another tab's pending "still loading" feedback.
   const loadFeedbackTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
-  const tabListRef = useAction<HTMLDivElement>(clampHorizontalScroll);
+  const tabListRef = useAction<HTMLDivElement>(scrollPreviewTabs);
 
   const activeTab = useMemo(() => (tabs || []).find((tab) => tab.id === activeTabId) ?? null, [tabs, activeTabId]);
-  const canGoBack = (activeTab?.historyIndex ?? 0) > 0;
-  const canGoForward = activeTab ? activeTab.historyIndex < activeTab.history.length - 1 : false;
+  const electronMode = isElectronRuntime();
+  const activeElectronNav = activeTab ? electronNavState[activeTab.id] : undefined;
+  const canGoBack = electronMode
+    ? Boolean(activeElectronNav?.canGoBack)
+    : (activeTab?.historyIndex ?? 0) > 0;
+  const canGoForward = electronMode
+    ? Boolean(activeElectronNav?.canGoForward)
+    : activeTab
+      ? activeTab.historyIndex < activeTab.history.length - 1
+      : false;
 
   // Keep latest mutable snapshots available to stable callbacks without
   // re-creating those callbacks on every render (mirrors the Svelte version's
@@ -608,6 +636,19 @@ export default function PreviewPanel() {
         const fileUrl = new URL(norm);
         return proxyPortValue ? `http://127.0.0.1:${proxyPortValue}${fileUrl.pathname}${fileUrl.search}${fileUrl.hash}` : '';
       }
+      // In Electron, native Chromium WebContentsView loads http(s) URLs directly
+      // without the legacy iframe reverse proxy.
+      if (electronMode) {
+        if (isAbsoluteUrl(norm)) {
+          return norm;
+        }
+        if (proxyStartedValue) {
+          const host = preferredLocalHostValue || 'localhost';
+          const normalizedPath = norm.startsWith('/') ? norm : `/${norm}`;
+          return `http://${host}:${port}${normalizedPath}`;
+        }
+        return '';
+      }
       const localDev = parseLocalDevUrl(norm);
       if (localDev) {
         return buildLocalProxyUrl(localDev.path, localDev);
@@ -631,7 +672,15 @@ export default function PreviewPanel() {
       // Not in dev mode and no external URL — show placeholder
       return '';
     },
-    [buildLocalProxyUrl, buildExternalProxyUrl, proxyPortValue, proxyStartedValue],
+    [
+      buildLocalProxyUrl,
+      buildExternalProxyUrl,
+      electronMode,
+      port,
+      preferredLocalHostValue,
+      proxyPortValue,
+      proxyStartedValue,
+    ],
   );
 
   // ── Cookie-partition handshake ──────────────────────────────────────────
@@ -648,9 +697,14 @@ export default function PreviewPanel() {
   // that instant rather than blanking, so nothing flickers or reloads.
   const desiredUrl = activeTab ? (activeTab.loadUrl ?? activeTab.url) : '';
   const [committedNavigation, setCommittedNavigation] = useState<{ tabId: string; url: string } | null>(null);
-  const committedUrl = committedNavigation?.tabId === activeTabId ? committedNavigation.url : desiredUrl;
+  const committedUrl = electronMode
+    ? desiredUrl
+    : committedNavigation?.tabId === activeTabId
+      ? committedNavigation.url
+      : desiredUrl;
 
   useEffect(() => {
+    if (electronMode) return;
     let cancelled = false;
     (async () => {
       // Absolute http(s) URLs carry a real origin; about:blank, local-file
@@ -678,7 +732,7 @@ export default function PreviewPanel() {
     return () => {
       cancelled = true;
     };
-  }, [desiredUrl, activeTabId]);
+  }, [desiredUrl, activeTabId, electronMode]);
 
   // Background tabs keep their own URL: their src never changes here, so they
   // are not reloaded by a partition switch. They do share the foreground
@@ -698,16 +752,16 @@ export default function PreviewPanel() {
   const activeIframeSrc = activeTab ? buildIframeSrc(committedUrl || desiredUrl) : '';
 
   const showYoutubeHomepageWarning =
+    !electronMode &&
     !proxyStartedValue &&
     (currentUrlValue.includes('youtube.com') || currentUrlValue.includes('youtu.be')) &&
     !currentUrlValue.includes('/embed/');
 
-  const protocolBadge = useMemo(() => {
-    const norm = normalizeUrl(currentUrlValue);
-    if (norm.startsWith('https://')) return 'HTTPS';
-    if (norm.startsWith('http://')) return 'HTTP';
-    return 'DEV';
-  }, [currentUrlValue]);
+  const localDevAddress = parseLocalDevUrl(currentUrlValue) !== null;
+  const showHttpBadge = !localDevAddress && normalizeUrl(currentUrlValue).startsWith('http://');
+  const displayedInputUrl = localDevAddress && !addressFocused && inputUrl === previewAddressBarValue(currentUrlValue)
+    ? inputUrl.replace(/^https?:\/\//i, '')
+    : inputUrl;
 
   /** Clear one tab's slow-load timer, or every tab's when called with no id. */
   const clearLoadFeedbackTimer = useCallback((tabId?: string) => {
@@ -820,22 +874,34 @@ export default function PreviewPanel() {
       if (localDev) {
         await clearProxyTarget();
         await setPreferredLocalHost(localDev.host);
-        await ensureLocalDevProxy(localDev.port, localDev.host);
+        if (!electronMode) {
+          await ensureLocalDevProxy(localDev.port, localDev.host);
+        }
         if (portRef.current !== localDev.port) {
           await setTargetPort(localDev.port);
         }
       } else {
         await setPreferredLocalHost(null);
-        // Ensure the background proxy is running BEFORE updating the store and
-        // triggering the iframe src binding, so buildIframeSrc sees the port set.
-        await ensureProxyRunning();
+        // In legacy iframe mode, ensure the background proxy is running BEFORE
+        // updating the store so buildIframeSrc sees the port set. Electron loads
+        // external URLs directly in Chromium WebContentsView.
+        if (!electronMode) {
+          await ensureProxyRunning();
+        }
       }
       markDrivenLoad();
+      const targetTabId = activeTabRef.current?.id;
+      if (electronMode && targetTabId) {
+        setElectronNavNonces((prev) => ({
+          ...prev,
+          [targetTabId]: (prev[targetTabId] ?? 0) + 1,
+        }));
+      }
       navigatePreviewTab(normalized);
       setInputUrl(previewAddressBarValue(normalized));
       startLoadFeedback();
     },
-    [startLoadFeedback, markDrivenLoad],
+    [electronMode, startLoadFeedback, markDrivenLoad],
   );
 
   const handleNavigate = useCallback(
@@ -882,10 +948,31 @@ export default function PreviewPanel() {
       .then(() => iframe?.contentWindow?.location.replace(src));
   }, [buildIframeSrc, getActiveIframeElement, markDrivenLoad, startLoadFeedback]);
 
-  const goBack = useCallback(() => { if (canGoBack) stepHistory(-1); }, [canGoBack, stepHistory]);
-  const goForward = useCallback(() => { if (canGoForward) stepHistory(1); }, [canGoForward, stepHistory]);
+  const goBack = useCallback(() => {
+    const eb = getElectronBridge();
+    if (eb && activeTabRef.current?.id) {
+      void eb.browser.goBack(activeTabRef.current.id);
+      return;
+    }
+    if (canGoBack) stepHistory(-1);
+  }, [canGoBack, stepHistory]);
+
+  const goForward = useCallback(() => {
+    const eb = getElectronBridge();
+    if (eb && activeTabRef.current?.id) {
+      void eb.browser.goForward(activeTabRef.current.id);
+      return;
+    }
+    if (canGoForward) stepHistory(1);
+  }, [canGoForward, stepHistory]);
 
   const refresh = useCallback(() => {
+    const eb = getElectronBridge();
+    if (eb && activeTabRef.current?.id) {
+      startLoadFeedback(activeTabRef.current.id);
+      void eb.browser.reload(activeTabRef.current.id, false);
+      return;
+    }
     const activeIframe = getActiveIframeElement();
     if (activeIframe) {
       markDrivenLoad();
@@ -895,6 +982,12 @@ export default function PreviewPanel() {
   }, [getActiveIframeElement, startLoadFeedback, markDrivenLoad]);
 
   const hardReload = useCallback(() => {
+    const eb = getElectronBridge();
+    if (eb && activeTabRef.current?.id) {
+      startLoadFeedback(activeTabRef.current.id);
+      void eb.browser.reload(activeTabRef.current.id, true);
+      return;
+    }
     const activeIframe = getActiveIframeElement();
     if (!activeIframe) return;
     markDrivenLoad();
@@ -987,10 +1080,28 @@ export default function PreviewPanel() {
     setSelectedElementScreenshot(null);
     if (next) {
       setAnnotateMode(false);
-      void ensureProxyRunning();
+      if (!electronMode) {
+        void ensureProxyRunning();
+      }
     }
     postInspectorState();
-  }, [postInspectorState]);
+  }, [electronMode, postInspectorState]);
+
+  // Keep the Draw annotation canvas matched 1:1 with the live viewport frame size.
+  useEffect(() => {
+    if (!annotateMode) return;
+    const el = viewportFrameRef.current;
+    if (!el) return;
+    const sync = () => {
+      const w = Math.max(1, Math.round(el.clientWidth));
+      const h = Math.max(1, Math.round(el.clientHeight));
+      setViewportFrameSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+    };
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [annotateMode, deviceMode]);
 
   // Alt+D shortcut to toggle Design Mode
   useEffect(() => {
@@ -1025,6 +1136,21 @@ export default function PreviewPanel() {
   const captureElementScreenshot = useCallback(
     async (info: SelectedElementInfo): Promise<string | null> => {
       try {
+        const eb = getElectronBridge();
+        if (eb && activeTabRef.current?.id) {
+          const pad = 8;
+          const r = info.rect;
+          const res = await eb.browser.captureScreenshot({
+            tabId: activeTabRef.current.id,
+            rect: {
+              x: Math.max(0, Math.round(r.x - pad)),
+              y: Math.max(0, Math.round(r.y - pad)),
+              width: Math.max(1, Math.round(r.width + pad * 2)),
+              height: Math.max(1, Math.round(r.height + pad * 2)),
+            },
+          });
+          return res?.pngBase64 ? `data:image/png;base64,${res.pngBase64}` : null;
+        }
         // Find the iframe that is showing the active tab
         const activeIframe = getActiveIframeElement();
         if (!activeIframe) return null;
@@ -1066,6 +1192,18 @@ export default function PreviewPanel() {
 
   const captureViewportScreenshot = useCallback(async () => {
     try {
+      const eb = getElectronBridge();
+      if (eb && activeTabRef.current?.id) {
+        const res = await eb.browser.captureScreenshot({ tabId: activeTabRef.current.id });
+        if (!res?.pngBase64) return null;
+        return {
+          dataUrl: `data:image/png;base64,${res.pngBase64}`,
+          x: 0,
+          y: 0,
+          width: 1,
+          height: 1,
+        };
+      }
       const target = getActiveIframeElement();
       const frame = viewportFrameRef.current?.getBoundingClientRect();
       if (!target || !frame || !frame.width || !frame.height) return null;
@@ -1162,6 +1300,38 @@ export default function PreviewPanel() {
   useEffect(() => registerPreviewBrowser(async (action, signal) => {
     signal.throwIfAborted();
     const tab = activeTabRef.current;
+    const bridge = getElectronBridge();
+    if (bridge) {
+      if (!tab) throw new Error('Open a page in Preview first.');
+      const tool =
+        action.action === 'snapshot'
+          ? 'browser_snapshot'
+          : action.action === 'click'
+            ? 'browser_click'
+            : 'browser_type';
+      const args =
+        action.action === 'snapshot'
+          ? {}
+          : action.action === 'click'
+            ? { target: action.selector }
+            : { target: action.selector, text: action.text, clear: true };
+      const res = await bridge.browser.callAgentTool(tool, args, {
+        agentId: 'spacron-preview-chat',
+        agentName: 'Spacron Chat',
+        tabId: tab.id,
+        reuseActiveTab: true,
+      });
+      signal.throwIfAborted();
+      const text = (res.content ?? [])
+        .filter((item) => item.type === 'text' && typeof item.text === 'string')
+        .map((item) => item.text as string)
+        .join('\n');
+      if (res.isError) {
+        throw new Error(text || `Browser action '${tool}' failed.`);
+      }
+      return text.slice(0, 16_000);
+    }
+
     const frame = tab && iframeElementsRef.current[tab.id]?.contentWindow;
     const origin = tab && expectedOriginForTab(tab.id);
     if (!tab || !frame || !origin) throw new Error('Open a page in Preview first.');
@@ -1954,17 +2124,6 @@ export default function PreviewPanel() {
             </svg>
           </button>
 
-        <button type="button" className="nav-btn" title="Open YouTube tab" aria-label="Open YouTube tab" onClick={() => {
-          const existing = tabs.find((tab) => tab.url === YOUTUBE_PREVIEW_URL);
-          if (existing) selectPreviewBrowserTab(existing.id);
-          else createPreviewBrowserTab(YOUTUBE_PREVIEW_URL);
-        }}>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
-            <rect x="2" y="5" width="20" height="14" rx="4" />
-            <path d="m10 9 5 3-5 3z" fill="currentColor" strokeLinejoin="round" />
-          </svg>
-        </button>
-
         {/* Open in system browser button */}
         {isAbsoluteUrl(currentUrlValue) && (
           <button className="nav-btn open-external-btn" onClick={openInBrowser} title="Open in system browser" aria-label="Open in system browser">
@@ -1980,10 +2139,12 @@ export default function PreviewPanel() {
 
       <div className="preview-address-row">
         <form className="address-bar" onSubmit={handleNavigate}>
-          <span className={`protocol-badge ${protocolBadge.toLowerCase()}`}>{protocolBadge}</span>
+          {showHttpBadge && <span className="protocol-badge http">HTTP</span>}
           <input
             type="text"
-            value={inputUrl}
+            value={displayedInputUrl}
+            onFocus={() => setAddressFocused(true)}
+            onBlur={() => setAddressFocused(false)}
             onChange={(e) => setInputUrl(e.target.value)}
             placeholder="Enter URL or search…"
             className="address-input"
@@ -2086,6 +2247,20 @@ export default function PreviewPanel() {
               </button>
               <button className={`browser-tools-item${inspectMode ? ' active' : ''}`} role="menuitemcheckbox" aria-checked={inspectMode} onClick={() => { toggleInspectMode(); setShowBrowserToolsMenu(false); }}><span>⌖</span><span>Design Mode<small>Pick an element and describe what to change</small></span>{inspectMode && <span className="preview-theme-check">✓</span>}</button>
               <button className={`browser-tools-item${showConsole ? ' active' : ''}`} role="menuitemcheckbox" aria-checked={showConsole} onClick={() => { setShowConsole((open) => !open); setShowBrowserToolsMenu(false); }}><span>›_</span><span>Developer console<small>{consoleCounts.errors} errors · {consoleCounts.warnings} warnings</small></span>{showConsole && <span className="preview-theme-check">✓</span>}</button>
+              {isElectronRuntime() && (
+                <button
+                  type="button"
+                  className="browser-tools-item"
+                  role="menuitem"
+                  onClick={() => {
+                    if (activeTabId) void getElectronBridge()?.browser.toggleDevTools(activeTabId);
+                    setShowBrowserToolsMenu(false);
+                  }}
+                >
+                  <span aria-hidden="true">⌘</span>
+                  <span>Chromium DevTools<small>Inspect DOM, Network, and Sources natively</small></span>
+                </button>
+              )}
 <div className="browser-tools-divider" /><div className="browser-tools-subhead">Viewport</div>
         <div className="nav-group viewport-nav">
           {/* Fill the pane (no viewport emulation) */}
@@ -2250,6 +2425,7 @@ export default function PreviewPanel() {
             className={`proxy-btn${proxyStartedValue ? ' running' : ''}`}
             onClick={toggleProxy}
             disabled={isConnectingValue}
+            aria-label={isConnectingValue ? 'Connecting local dev preview' : proxyStartedValue ? 'Stop local dev preview' : 'Start local dev preview'}
             title={proxyStartedValue ? 'Stop local dev preview' : 'Start local dev preview on this port'}
           >
             {isConnectingValue ? (
@@ -2260,19 +2436,13 @@ export default function PreviewPanel() {
                 <span className="proxy-btn-text">Connecting</span>
               </>
             ) : proxyStartedValue ? (
-              <>
-                <svg width="8" height="8" viewBox="0 0 8 8">
-                  <circle cx="4" cy="4" r="4" fill="currentColor" />
-                </svg>
-                <span className="proxy-btn-text">Dev: On</span>
-              </>
+              <svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24">
+                <rect x="4" y="4" width="16" height="16" rx="2" fill="currentColor" />
+              </svg>
             ) : (
-              <>
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <polygon points="5 3 19 12 5 21 5 3" fill="currentColor" />
-                </svg>
-                <span className="proxy-btn-text">Dev: Off</span>
-              </>
+              <svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <polygon points="5 3 19 12 5 21 5 3" fill="currentColor" />
+              </svg>
             )}
           </button>
         </div>
@@ -2315,11 +2485,20 @@ export default function PreviewPanel() {
       {getActiveTabLoadState().slowLoad && (
         <div className="preview-status-banner">
           <span>
-            {currentUrlValue.startsWith('http://localhost') ||
-            currentUrlValue.startsWith('http://127.0.0.1') ||
-            currentUrlValue.startsWith('http://0.0.0.0')
-              ? `Waiting for your local dev server on port ${port} to finish responding.`
-              : 'The preview is still loading through the embedded proxy.'}
+            {(() => {
+              const localDev = parseLocalDevUrl(currentUrlValue);
+              if (
+                localDev ||
+                currentUrlValue.startsWith('http://localhost') ||
+                currentUrlValue.startsWith('http://127.0.0.1') ||
+                currentUrlValue.startsWith('http://0.0.0.0')
+              ) {
+                return `Waiting for your local dev server on port ${localDev?.port ?? port} to finish responding.`;
+              }
+              return electronMode
+                ? 'Still loading page…'
+                : 'The preview is still loading through the embedded proxy.';
+            })()}
           </span>
         </div>
       )}
@@ -2328,9 +2507,24 @@ export default function PreviewPanel() {
 
       {getActiveTabLoadState().iframeError && (
         <div className="preview-status-banner error">
-          <span>{parseLocalDevUrl(currentUrlValue)
-            ? `This tab could not connect. Start the dev server for ${currentUrlValue}, confirm its port, then reload this tab.`
-            : 'This tab could not load the page. Check the address and your connection, then reload. If the website blocks embedded browsers, use Open in browser.'}</span>
+          <span>
+            {(() => {
+              const localDev = parseLocalDevUrl(currentUrlValue);
+              const errCode = getActiveTabLoadState().errorDescription;
+              if (localDev) {
+                return `This tab could not connect. Start the dev server for ${currentUrlValue} (port ${localDev.port}), then reload this tab.`;
+              }
+              if (electronMode) {
+                return `This tab could not load the page${errCode ? ` (${errCode})` : ''}. Check the address and your connection, then reload.`;
+              }
+              return 'This tab could not load the page. Check the address and your connection, then reload. If the website blocks embedded browsers, use Open in browser.';
+            })()}
+          </span>
+          {electronMode && (
+            <button type="button" className="banner-open-btn" onClick={refresh}>
+              Reload
+            </button>
+          )}
         </div>
       )}
 
@@ -2416,7 +2610,8 @@ export default function PreviewPanel() {
         </div>
       )}
 
-      {!showYoutubeHomepageWarning &&
+      {!electronMode &&
+        !showYoutubeHomepageWarning &&
         isAbsoluteUrl(currentUrlValue) &&
         (currentUrlValue.includes('google.com') || currentUrlValue.includes('google.co')) && (
           <div className="google-warning-banner">
@@ -2448,6 +2643,9 @@ export default function PreviewPanel() {
             ref={setStageEl}
           >
             {(() => {
+              // Native Chromium WebContentsView in Electron does not suffer from
+              // X-Frame-Options / frame-ancestors embedding blocks.
+              if (electronMode) return null;
               const limited = previewLimit(currentUrlValue);
               const silent = getActiveTabLoadState().silent;
               if ((!limited && !silent) || dismissedNotice === currentUrlValue) return null;
@@ -2486,31 +2684,127 @@ export default function PreviewPanel() {
                 }
               >
                 <div className="preview-frame-stack">
-                  {(tabs || []).map((tab) => {
-                    const tabSrc = srcForTab(tab);
-                    if (!tabSrc) return null;
-                    return (
-                      <iframe
-                        key={tab.id}
-                        ref={(node) => setIframeElement(tab.id, node)}
-                        src={tabSrc}
-                        aria-label="Browser"
-                        className={`preview-iframe${tab.id === activeTabId ? ' is-active' : ''}`}
-                        onLoad={() => handleIframeLoad(tab.id)}
-                        onError={() => handleIframeError(tab.id)}
-                        allow="accelerometer; camera; clipboard-read; clipboard-write; encrypted-media; geolocation; gyroscope; microphone; payment; usb"
-                        referrerPolicy={isYouTubeUrl(tab.url) ? 'strict-origin-when-cross-origin' : undefined}
-                        sandbox={buildIframeSandbox(tab.url)}
-                        allowFullScreen
-                      ></iframe>
-                    );
-                  })}
+                  {electronMode ? (
+                    <ElectronBrowserHost
+                      tabs={(tabs || [])
+                        .filter((t) => t.url !== YOUTUBE_PREVIEW_URL)
+                        .map((t) => ({
+                          id: t.id,
+                          url: srcForTab(t) || 'about:blank',
+                          title: t.title,
+                          navNonce: electronNavNonces[t.id] ?? 0,
+                        }))}
+                      activeTabId={currentUrlValue === YOUTUBE_PREVIEW_URL ? null : activeTabId}
+                      inspectMode={inspectMode}
+                      pageTheme={effectivePreviewTheme}
+                      overlayBlocked={
+                        annotateMode ||
+                        showHistory ||
+                        showBrowserToolsMenu ||
+                        showTranslation ||
+                        Boolean(selectedElementInfo)
+                      }
+                      deviceMode={deviceMode}
+                      viewportSize={viewportSize}
+                      onTabNavigated={(tabId, url) => {
+                        if (tabId === activeTabId && url && url !== currentUrlValue) {
+                          commitInternalNavigation(url);
+                        }
+                      }}
+                      onTabLoadingChange={(tabId, isLoadingNow, nav) => {
+                        setElectronNavState((prev) => {
+                          const existing = prev[tabId];
+                          if (
+                            existing &&
+                            existing.canGoBack === nav.canGoBack &&
+                            existing.canGoForward === nav.canGoForward
+                          ) {
+                            return prev;
+                          }
+                          return { ...prev, [tabId]: nav };
+                        });
+                        if (isLoadingNow) {
+                          setTabLoadState((prev) => {
+                            if (prev[tabId]?.isLoading) return prev;
+                            return {
+                              ...prev,
+                              [tabId]: {
+                                ...(prev[tabId] ?? DEFAULT_TAB_LOAD_STATE),
+                                isLoading: true,
+                                slowLoad: false,
+                                iframeError: false,
+                                errorDescription: undefined,
+                                silent: false,
+                              },
+                            };
+                          });
+                          if (!loadFeedbackTimersRef.current[tabId]) {
+                            loadFeedbackTimersRef.current[tabId] = setTimeout(() => {
+                              delete loadFeedbackTimersRef.current[tabId];
+                              setTabLoadState((prev) => {
+                                const state = prev[tabId] ?? DEFAULT_TAB_LOAD_STATE;
+                                if (!state.isLoading) return prev;
+                                return { ...prev, [tabId]: { ...state, slowLoad: true } };
+                              });
+                            }, 3500);
+                          }
+                        } else {
+                          clearLoadFeedbackTimer(tabId);
+                          updateTabLoadState(tabId, { isLoading: false, slowLoad: false });
+                        }
+                      }}
+                      onTabLoadError={(tabId, err) => {
+                        clearLoadFeedbackTimer(tabId);
+                        updateTabLoadState(tabId, {
+                          isLoading: false,
+                          slowLoad: false,
+                          iframeError: true,
+                          errorDescription: err.errorDescription,
+                          silent: false,
+                        });
+                      }}
+                      onNewTabRequested={(url) => {
+                        createPreviewBrowserTab(url);
+                      }}
+                      onDesignSelect={(info, screenshotDataUrl) => {
+                        setInspectMode(false);
+                        inspectModeRef.current = false;
+                        setSelectedElementScreenshot(screenshotDataUrl);
+                        setSelectedElementInfo(info);
+                      }}
+                      onDesignCancel={() => {
+                        setInspectMode(false);
+                        inspectModeRef.current = false;
+                      }}
+                    />
+                  ) : (
+                    (tabs || []).map((tab) => {
+                      const tabSrc = srcForTab(tab);
+                      if (!tabSrc) return null;
+                      return (
+                        <iframe
+                          key={tab.id}
+                          ref={(node) => setIframeElement(tab.id, node)}
+                          src={tabSrc}
+                          aria-label="Browser"
+                          style={{ colorScheme: effectivePreviewTheme }}
+                          className={`preview-iframe${tab.id === activeTabId ? ' is-active' : ''}`}
+                          onLoad={() => handleIframeLoad(tab.id)}
+                          onError={() => handleIframeError(tab.id)}
+                          allow="accelerometer; camera; clipboard-read; clipboard-write; encrypted-media; geolocation; gyroscope; microphone; payment; usb"
+                          referrerPolicy={isYouTubeUrl(tab.url) ? 'strict-origin-when-cross-origin' : undefined}
+                          sandbox={buildIframeSandbox(tab.url)}
+                          allowFullScreen
+                        ></iframe>
+                      );
+                    })
+                  )}
                 </div>
 
                 {annotateMode && (
                   <PreviewAnnotationOverlay
-                    viewportWidth={deviceMode ? viewportSize.width : (viewportFrameRef.current?.clientWidth || 800)}
-                    viewportHeight={deviceMode ? viewportSize.height : (viewportFrameRef.current?.clientHeight || 600)}
+                    viewportWidth={deviceMode ? viewportSize.width : viewportFrameSize.width}
+                    viewportHeight={deviceMode ? viewportSize.height : viewportFrameSize.height}
                     captureUnderlyingScreenshot={captureViewportScreenshot}
                     onClose={() => setAnnotateMode(false)}
                   />
@@ -2566,18 +2860,22 @@ export default function PreviewPanel() {
             </div>
             <h3>Browser</h3>
             <p>
-              Built for previewing your <strong>local dev server</strong> (port {port}). You can also open external pages, but many full
-              websites block embedding and won't load here, because this isn't a full web browser.
+              {electronMode ? (
+                <>
+                  Preview your <strong>local dev server</strong> (port {port}) or browse any website directly inside Spacron.
+                </>
+              ) : (
+                <>
+                  Built for previewing your <strong>local dev server</strong> (port {port}). You can also open external pages, but many full
+                  websites block embedding and won't load here, because this isn't a full web browser.
+                </>
+              )}
             </p>
             <div className="placeholder-actions">
               <button
                 className="action-btn web-btn"
                 onClick={() => {
-                  // Route through navigateTo (not raw navigatePreviewTab) so the
-                  // background proxy is started BEFORE the URL is set. External
-                  // pages only render through the proxy; without this the page
-                  // stays blank until a later effect happens to start it.
-                  void navigateTo('https://duckduckgo.com/');
+                  void navigateTo(resolveBrowserSearchEngine(get(browserSearchEngine), electronMode).home);
                 }}
                 title="Open browser"
               >
@@ -2594,13 +2892,15 @@ export default function PreviewPanel() {
                 Local Dev ({port})
               </button>
             </div>
-            <p className="placeholder-note">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="10" />
-                <path d="M12 16v-4M12 8h.01" />
-              </svg>
-              Local &amp; development previews work best
-            </p>
+            {!electronMode && (
+              <p className="placeholder-note">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="10" />
+                  <path d="M12 16v-4M12 8h.01" />
+                </svg>
+                Local &amp; development previews work best
+              </p>
+            )}
           </div>
         )}
 

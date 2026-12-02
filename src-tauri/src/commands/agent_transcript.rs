@@ -95,9 +95,9 @@ pub struct TranscriptResult {
     pub permission: Option<String>,
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn agent_transcript_read(query: TranscriptQuery) -> Result<TranscriptResult, String> {
-    tauri::async_runtime::spawn_blocking(move || read_transcript(&query))
+    crate::rpc::runtime::spawn_blocking(move || read_transcript(&query))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -108,9 +108,9 @@ const MAX_PREVIEW_BYTES: u64 = 15 * 1024 * 1024;
 /// A `data:` URL preview of an image the user attached in the chat composer
 /// (the app's asset protocol is scoped to wallpapers, so a file path cannot be
 /// shown directly). Images only, size-capped; anything else is refused.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn chat_image_preview(path: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::rpc::runtime::spawn_blocking(move || {
         use base64::Engine;
         let p = PathBuf::from(&path);
         let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
@@ -146,9 +146,9 @@ pub struct SubagentQuery {
 
 /// A Claude Code subagent's own transcript, which it writes beside the parent
 /// conversation at `<project>/<session>/subagents/agent-<id>.jsonl`.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn agent_subagent_transcript_read(query: SubagentQuery) -> Result<TranscriptResult, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::rpc::runtime::spawn_blocking(move || {
         let safe = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
         if !safe(&query.session_id) || !safe(&query.agent_id) {
             return Err("Invalid subagent id".to_string());

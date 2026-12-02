@@ -33,7 +33,7 @@
 
 use crate::state::AppState;
 use std::path::PathBuf;
-use tauri::State;
+use crate::rpc::State;
 
 /// Accept only characters that are unambiguously safe in a single path segment.
 /// Rejects separators, `..`, and anything empty or over-long, so a validated
@@ -68,8 +68,8 @@ fn state_path(state: &State<AppState>, project_id: &str, key: &str) -> Result<Pa
     Ok(project_dir(state, project_id)?.join(key))
 }
 
-// Every command below touches the disk, so all three are `#[tauri::command(async)]`
-// — a plain `#[tauri::command]` runs on the main thread, which is the window's
+// Every command below touches the disk, so all three are `#[spacron_rpc_macro::spacron_command(async)]`
+// — a plain `#[spacron_rpc_macro::spacron_command]` runs on the main thread, which is the window's
 // message pump, and a stalled write (or the `remove_dir_all` in
 // `project_state_clear`) freezes the whole window while it waits. Same reasoning
 // and same fix as `commands::file_system`; these were missed for the same reason.
@@ -84,7 +84,7 @@ fn state_path(state: &State<AppState>, project_id: &str, key: &str) -> Result<Pa
 
 /// Read one app-private state file. `None` when it has never been written —
 /// callers treat that as "no saved state" and fall back to their defaults.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn project_state_read(
     project_id: String,
     key: String,
@@ -99,7 +99,7 @@ pub fn project_state_read(
 }
 
 /// Write one app-private state file, creating the project's directory on demand.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn project_state_write(
     project_id: String,
     key: String,
@@ -117,7 +117,7 @@ pub fn project_state_write(
 /// Drop every app-private file for a project. Called when the user removes a
 /// project from the workspace, so closing a project doesn't leave its
 /// bookkeeping behind forever.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn project_state_clear(project_id: String, state: State<AppState>) -> Result<(), String> {
     let dir = project_dir(&state, &project_id)?;
     match std::fs::remove_dir_all(&dir) {

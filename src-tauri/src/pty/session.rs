@@ -277,15 +277,12 @@ impl PtySession {
     }
 
     pub fn close(&self) -> Result<(), String> {
-        {
-            let mut killer = self.killer.lock().map_err(|e| e.to_string())?;
-            // Best-effort direct kill; if the shell is already gone this errors
-            // and the tree walk below still catches whatever survives.
-            let _ = killer.kill();
-        }
+        // Snapshot the descendants before the shell exits and they get reparented.
         if let Some(pid) = self.pid {
             Self::kill_process_tree(pid);
         }
+        let mut killer = self.killer.lock().map_err(|e| e.to_string())?;
+        let _ = killer.kill();
         Ok(())
     }
 
@@ -363,16 +360,15 @@ impl PtySession {
     }
 }
 
-// Tauri IPC adapters: the local (in-app) transport delivers PTY output through a
-// `Channel`. These let `commands::terminal` keep passing channels straight into
-// the transport-agnostic PTY core — it just boxes them as sinks.
-impl DataSink for tauri::ipc::Channel<tauri::ipc::Response> {
+// Shell-agnostic IPC adapters: both Tauri channels and daemon WebSocket binary
+// frames flow through `BinaryChannel` / `RpcChannel<i32>`.
+impl DataSink for crate::rpc::BinaryChannel {
     fn send_data(&self, bytes: &[u8]) -> bool {
-        self.send(tauri::ipc::Response::new(bytes.to_vec())).is_ok()
+        self.send_bytes(bytes.to_vec()).is_ok()
     }
 }
 
-impl ExitSink for tauri::ipc::Channel<i32> {
+impl ExitSink for crate::rpc::RpcChannel<i32> {
     fn send_exit(&self, code: i32) -> bool {
         self.send(code).is_ok()
     }

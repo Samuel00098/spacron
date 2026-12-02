@@ -76,7 +76,7 @@ fn with_sessions<T>(
     f(map)
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn vad_session_start() -> Result<i64, String> {
     let path = vad_model_path();
     if !path.exists() {
@@ -94,7 +94,7 @@ pub fn vad_session_start() -> Result<i64, String> {
 /// probability across the 32 ms windows this feed completed. Fewer than 512
 /// samples of new audio returns the neutral 0.0 — the caller keeps its previous
 /// reading.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn vad_session_feed(
     session_id: i64,
     samples: Vec<i16>,
@@ -155,7 +155,7 @@ pub fn vad_session_feed(
     })
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn vad_session_end(session_id: i64) -> Result<(), String> {
     with_sessions(|map| {
         map.remove(&session_id);

@@ -671,7 +671,7 @@ fn start_reaper(state: Arc<McpClients>) {
     if state.reaper_started.swap(true, Ordering::SeqCst) {
         return;
     }
-    tauri::async_runtime::spawn(async move {
+    crate::rpc::runtime::spawn(async move {
         loop {
             tokio::time::sleep(Duration::from_secs(60)).await;
             let slots: Vec<(String, Arc<Mutex<Option<Connection>>>)> =
@@ -726,9 +726,9 @@ async fn with_connection<T>(
 }
 
 /// The server's tools (cached per connection).
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn mcp_client_list_tools(
-    state: tauri::State<'_, Arc<McpClients>>,
+    state: crate::rpc::State<'_, Arc<McpClients>>,
     server_id: String,
     spec: McpServerSpec,
 ) -> Result<Vec<McpToolInfo>, String> {
@@ -738,9 +738,9 @@ pub async fn mcp_client_list_tools(
 
 /// Call one tool. Whether the call is allowed is decided by the chat's
 /// approval policy before this runs.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn mcp_client_call_tool(
-    state: tauri::State<'_, Arc<McpClients>>,
+    state: crate::rpc::State<'_, Arc<McpClients>>,
     server_id: String,
     spec: McpServerSpec,
     tool: String,
@@ -762,8 +762,8 @@ pub async fn mcp_client_call_tool(
 }
 
 /// Forget a server's connection (removed or edited in settings).
-#[tauri::command]
-pub async fn mcp_client_close(state: tauri::State<'_, Arc<McpClients>>, server_id: String) -> Result<(), String> {
+#[spacron_rpc_macro::spacron_command]
+pub async fn mcp_client_close(state: crate::rpc::State<'_, Arc<McpClients>>, server_id: String) -> Result<(), String> {
     state.close(&server_id).await;
     Ok(())
 }

@@ -1428,7 +1428,7 @@ export function clearAllStores() {
   paneAssignments.set([null]);
   activePaneIndex.set(0);
 
-  targetPort.set(5173);
+  targetPort.set(get(browserDefaultPort));
   proxyPort.set(null);
   proxyStarted.set(false);
   resetPreviewTabsState();

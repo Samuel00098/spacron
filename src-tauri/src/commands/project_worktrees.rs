@@ -31,7 +31,7 @@ use crate::state::AppState;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, UNIX_EPOCH};
-use tauri::State;
+use crate::rpc::State;
 
 /// Folder under `.spacron/` that holds user worktrees.
 const TREES_DIR: &str = "trees";
@@ -803,12 +803,12 @@ fn project_root(state: &State<AppState>, project_id: &str) -> Result<PathBuf, St
     Ok(root)
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn project_worktree_list(project_id: String, state: State<AppState>) -> Result<Vec<ProjectWorktree>, String> {
     list_worktrees(&project_root(&state, &project_id)?)
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn project_worktree_review_metadata(
     project_id: String,
     worktree_path: Option<String>,
@@ -827,12 +827,12 @@ pub fn project_worktree_review_metadata(
     review_metadata(&root, worktree_path.as_deref())
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn project_worktree_bases(project_id: String, state: State<AppState>) -> Result<WorktreeBases, String> {
     Ok(list_bases(&project_root(&state, &project_id)?))
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 #[allow(clippy::too_many_arguments)]
 pub fn project_worktree_create(
     project_id: String,
@@ -847,7 +847,7 @@ pub fn project_worktree_create(
     create_worktree(&root, CreateOptions { name, branch, base_ref, note, parent, skip_fetch: false })
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn project_worktree_delete(
     project_id: String,
     worktree_path: String,
@@ -863,7 +863,7 @@ pub fn project_worktree_delete(
     }
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn project_worktree_update(
     project_id: String,
     worktree_path: String,

@@ -94,7 +94,7 @@ impl LspBridge {
         // `TcpListener::from_std` must run inside the async runtime (it registers
         // with the reactor), so the already-bound socket is handed to the task
         // rather than converted here.
-        tauri::async_runtime::spawn(async move {
+        crate::rpc::runtime::spawn(async move {
             let listener = match tokio::net::TcpListener::from_std(std_listener) {
                 Ok(l) => l,
                 Err(e) => {

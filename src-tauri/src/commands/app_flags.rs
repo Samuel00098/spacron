@@ -10,7 +10,7 @@
 use crate::state::AppState;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use tauri::State;
+use crate::rpc::State;
 
 fn flags_path(state: &State<AppState>) -> PathBuf {
     state.config_dir.join("app_flags.json")
@@ -24,13 +24,13 @@ fn read_flags(path: &PathBuf) -> BTreeMap<String, String> {
 }
 
 /// Read a durable flag, or `None` if it has never been set.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn app_flag_get(key: String, state: State<AppState>) -> Option<String> {
     read_flags(&flags_path(&state)).get(&key).cloned()
 }
 
 /// Write a durable flag, flushing it to disk immediately.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn app_flag_set(key: String, value: String, state: State<AppState>) -> Result<(), String> {
     let path = flags_path(&state);
     if let Some(parent) = path.parent() {

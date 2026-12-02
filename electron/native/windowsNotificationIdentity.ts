@@ -1,10 +1,23 @@
-import { app, shell } from 'electron';
+import { app, shell, type BrowserWindow } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const APP_ID = 'com.samue.spacron';
-const DEV_APP_ID = `${APP_ID}.development`;
+// Explorer can retain the original Electron branding for an existing taskbar group.
+const DEV_APP_ID = `${APP_ID}.dev`;
 const DEV_TOAST_ACTIVATOR = '{B8574027-1C68-4DB3-B5F5-D6682A5B1109}';
+
+export function configureWindowsTaskbarIdentity(window: BrowserWindow, appRoot: string): void {
+  if (process.platform !== 'win32') return;
+
+  const packaged = app.isPackaged;
+  window.setAppDetails({
+    appId: packaged ? APP_ID : DEV_APP_ID,
+    appIconPath: packaged ? process.execPath : path.join(appRoot, 'src-tauri', 'icons', 'icon.ico'),
+    relaunchDisplayName: packaged ? 'Spacron' : 'Spacron (Development)',
+    relaunchCommand: packaged ? `"${process.execPath}"` : `"${process.execPath}" "${appRoot}"`,
+  });
+}
 
 export function configureWindowsNotificationIdentity(appRoot: string): void {
   if (process.platform !== 'win32') return;

@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{OnceLock, Mutex, Arc};
 use std::collections::{HashMap, HashSet};
 use serde::{Serialize, Deserialize};
-use tauri::{AppHandle, Emitter};
+use crate::rpc::HostHandle;
 use futures_util::StreamExt;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -118,7 +118,7 @@ fn file_present(path: &Path) -> bool {
     path.exists() && path.metadata().map(|m| m.len() > 0).unwrap_or(false)
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn list_downloadable_models() -> Result<Vec<ModelInfo>, String> {
     let models_dir = get_models_dir();
     let mut list = vec![
@@ -229,8 +229,8 @@ pub async fn list_downloadable_models() -> Result<Vec<ModelInfo>, String> {
     Ok(list)
 }
 
-#[tauri::command]
-pub async fn download_model(app_handle: AppHandle, model_id: String) -> Result<(), String> {
+#[spacron_rpc_macro::spacron_command]
+pub async fn download_model(app_handle: HostHandle, model_id: String) -> Result<(), String> {
     // 1. Guard against duplicate active downloads
     {
         let mut active = active_downloads().lock().map_err(|_| "Failed to lock active downloads")?;
@@ -421,7 +421,7 @@ pub async fn download_model(app_handle: AppHandle, model_id: String) -> Result<(
 }
 
 async fn download_file_inner(
-    app_handle: &AppHandle,
+    app_handle: &HostHandle,
     model_id: &str,
     cancel_token: &AtomicBool,
     url: &str,
@@ -525,7 +525,7 @@ async fn download_file_inner(
     Ok(())
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn cancel_download(model_id: String) -> Result<(), String> {
     // Signal cancellation by setting the cancel token
     if let Ok(tokens) = active_cancel_tokens().lock() {
@@ -537,7 +537,7 @@ pub async fn cancel_download(model_id: String) -> Result<(), String> {
     Err("No active download found for this model".to_string())
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn delete_model(model_id: String) -> Result<(), String> {
     // Drop any cached whisper context so a re-download reloads fresh weights.
     #[cfg(feature = "whisper-stt")]
@@ -581,7 +581,7 @@ pub async fn delete_model(model_id: String) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn get_model_path(model_id: String) -> Result<String, String> {
     let models_dir = get_models_dir();
     let filename = match model_id.as_str() {
@@ -629,7 +629,7 @@ fn wav_to_f32_pcm(wav_bytes: &[u8]) -> Result<Vec<f32>, String> {
 
 /// Warm up the local speech model as a dictation starts. A model that is not
 /// installed is not an error here: transcribing reports that properly.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn local_stt_preload(model_id: String) -> Result<(), String> {
     if model_id.starts_with("whisper") {
         #[cfg(feature = "whisper-stt")]
@@ -658,7 +658,7 @@ pub async fn local_stt_preload(model_id: String) -> Result<(), String> {
     .map_err(|e| format!("Preload task failed: {e}"))?
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn local_stt_transcribe(
     audio_bytes: Vec<u8>,
     model_id: String,

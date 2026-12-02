@@ -10,7 +10,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
-use tauri::State;
+use crate::rpc::State;
 use crate::state::AppState;
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -631,9 +631,9 @@ fn probe(command: &str) -> AgentModelProbe {
     }
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn agent_list_models(command: String) -> AgentModelProbe {
-    tauri::async_runtime::spawn_blocking(move || probe(&command))
+    crate::rpc::runtime::spawn_blocking(move || probe(&command))
         .await
         .unwrap_or_else(|error| AgentModelProbe::failed(format!("Model probe failed: {error}")))
 }
@@ -697,7 +697,7 @@ fn clean_commit_output(raw: &str) -> String {
     text
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn agent_cli_generate_commit_message(
     project_id: Option<String>,
     worktree_path: Option<String>,
@@ -727,7 +727,7 @@ pub async fn agent_cli_generate_commit_message(
         None
     };
 
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::rpc::runtime::spawn_blocking(move || {
         let norm_agent = agent.trim().to_lowercase();
         let program = match norm_agent.as_str() {
             "antigravity" | "agy" => "agy",

@@ -233,13 +233,13 @@ fn extract_archive(bytes: &[u8], dest: &Path) -> Result<(), String> {
 }
 
 /// What Chat should launch for Antigravity, if a managed copy is installed.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn antigravity_runtime_status() -> AntigravityRuntimeStatus {
     status()
 }
 
 /// Download, verify and install the Antigravity ACP runtime for this platform.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn antigravity_runtime_install() -> Result<AntigravityRuntimeStatus, String> {
     let archive = archive_for_platform()
         .ok_or_else(|| "Google publishes no Antigravity ACP runtime for this platform".to_string())?;

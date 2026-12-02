@@ -140,7 +140,7 @@ pub struct OnnxRuntimeStatus {
 ///
 /// A zero-byte file counts as absent: an interrupted write should present as
 /// "not installed" and be re-fetched, not as a library that fails to load.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub async fn onnx_runtime_status() -> OnnxRuntimeStatus {
     let path = installed_path();
     let size = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
@@ -162,7 +162,7 @@ pub async fn onnx_runtime_status() -> OnnxRuntimeStatus {
 /// requires, and it means the SHA-512 is checked against the complete
 /// bytes before a single one reaches disk — a streaming extract-then-verify
 /// would have to unpack an unverified native library first.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub async fn onnx_runtime_download() -> Result<OnnxRuntimeStatus, String> {
     // A model download and a first dictation can both ask at once.
     static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -307,7 +307,7 @@ fn extract_library(archive: &[u8], wanted: &str) -> Result<Vec<u8>, String> {
 }
 
 /// Remove an installed library, so a corrupt one can be re-fetched.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub async fn onnx_runtime_remove() -> Result<OnnxRuntimeStatus, String> {
     let path = installed_path();
     if path.exists() {

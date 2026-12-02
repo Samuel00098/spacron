@@ -2,15 +2,35 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
 
-const host = process.env.TAURI_DEV_HOST;
-
 export default defineConfig({
   plugins: [react({ include: '**/*.tsx' })],
   publicDir: 'static',
   resolve: {
-    alias: {
-      $lib: resolve('./src/lib'),
-    },
+    alias: [
+      { find: '$lib', replacement: resolve('./src/lib') },
+      { find: '@tauri-apps/api/core', replacement: resolve('./src/lib/platform/shims/core.ts') },
+      { find: '@tauri-apps/api/event', replacement: resolve('./src/lib/platform/shims/event.ts') },
+      { find: '@tauri-apps/api/window', replacement: resolve('./src/lib/platform/shims/window.ts') },
+      { find: '@tauri-apps/api/app', replacement: resolve('./src/lib/platform/shims/app.ts') },
+      { find: '@tauri-apps/api/path', replacement: resolve('./src/lib/platform/shims/path.ts') },
+      { find: '@tauri-apps/plugin-dialog', replacement: resolve('./src/lib/platform/shims/dialog.ts') },
+      {
+        find: '@tauri-apps/plugin-clipboard-manager',
+        replacement: resolve('./src/lib/platform/shims/clipboard.ts'),
+      },
+      {
+        find: '@tauri-apps/plugin-notification',
+        replacement: resolve('./src/lib/platform/shims/notification.ts'),
+      },
+      {
+        find: '@tauri-apps/plugin-updater',
+        replacement: resolve('./src/lib/platform/shims/updater.ts'),
+      },
+      {
+        find: '@tauri-apps/plugin-process',
+        replacement: resolve('./src/lib/platform/shims/process.ts'),
+      },
+    ],
     extensions: ['.ts', '.tsx', '.js'],
   },
   clearScreen: false,
@@ -80,8 +100,7 @@ export default defineConfig({
   server: {
     port: 1420,
     strictPort: true,
-    host: host || false,
-    hmr: host ? { protocol: 'ws', host, port: 1421 } : undefined,
+    host: false,
     // NOTE: COOP/COEP (cross-origin isolation) headers are intentionally NOT set
     // here. They would let Kokoro TTS run multi-threaded WASM (SharedArrayBuffer),
     // but cross-origin isolation BLOCKS cross-origin iframes that don't send their

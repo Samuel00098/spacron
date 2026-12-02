@@ -174,8 +174,16 @@ fn status() -> Result<BrowserToolsStatus, String> {
     })
 }
 
-#[tauri::command]
-pub fn browser_tools_status() -> Result<BrowserToolsStatus, String> {
+#[spacron_rpc_macro::spacron_command]
+pub fn browser_tools_status(app: crate::rpc::HostHandle) -> Result<BrowserToolsStatus, String> {
+    if app.is_daemon() {
+        return Ok(BrowserToolsStatus {
+            version: PLAYWRIGHT_MCP_VERSION,
+            cli_path: Some("electron-cdp".to_string()),
+            installed_version: None,
+            output_dir: output_dir("agents").display().to_string(),
+        });
+    }
     status()
 }
 
@@ -231,7 +239,7 @@ fn hide_console(cmd: &mut Command) {
 }
 
 /// Install (or reinstall) the pinned version. Needs Node and npm on PATH.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn browser_tools_install() -> Result<BrowserToolsStatus, String> {
     let dir = install_dir()?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
@@ -447,7 +455,7 @@ fn start_reaper(state: Arc<BrowserSessions>) {
     if state.reaper_started.swap(true, Ordering::SeqCst) {
         return;
     }
-    tauri::async_runtime::spawn(async move {
+    crate::rpc::runtime::spawn(async move {
         loop {
             tokio::time::sleep(Duration::from_secs(60)).await;
             let slots: Vec<(String, Arc<Mutex<Option<Session>>>)> =
@@ -510,9 +518,10 @@ fn check_url(url: &str) -> Result<(), String> {
 /// Run one Playwright tool in the chat conversation's browser, starting it if
 /// needed. `name` comes from a model's tool call, so it is checked against the
 /// allowlist here as well as in the frontend.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn browser_call_tool(
-    state: tauri::State<'_, Arc<BrowserSessions>>,
+    app: crate::rpc::HostHandle,
+    state: crate::rpc::State<'_, Arc<BrowserSessions>>,
     conversation: String,
     name: String,
     args: serde_json::Value,
@@ -537,6 +546,46 @@ pub async fn browser_call_tool(
     // server's output dir is where results belong.
     if let Some(map) = args.as_object_mut() {
         map.remove("filename");
+    }
+
+    // Electron mode: route directly to Spacron's in-app Chromium WebContentsView via CDP.
+    if app.is_daemon() {
+        let result = app
+            .call_shell(
+                "browser.agentCallTool",
+                serde_json::json!({
+                    "tool": name,
+                    "args": args,
+                    "agentId": format!("chat-{}", sanitize(&conversation)),
+                    "agentName": "Spacron Chat",
+                }),
+            )
+            .await?;
+        let mut text = String::new();
+        let mut images = Vec::new();
+        let out = output_dir(&format!("chat-{}", sanitize(&conversation)));
+        for (index, item) in result.get("content").and_then(|c| c.as_array()).into_iter().flatten().enumerate() {
+            match item.get("type").and_then(|t| t.as_str()) {
+                Some("text") => {
+                    if !text.is_empty() {
+                        text.push('\n');
+                    }
+                    text.push_str(item.get("text").and_then(|t| t.as_str()).unwrap_or(""));
+                }
+                Some("image") => {
+                    if let Some(path) = save_image(&out, index, item) {
+                        images.push(path);
+                    }
+                }
+                _ => {}
+            }
+        }
+        return Ok(BrowserCallResult {
+            images,
+            page_url: page_url(&text),
+            is_error: result.get("isError").and_then(|v| v.as_bool()).unwrap_or(false),
+            text,
+        });
     }
     let state = state.inner().clone();
     start_reaper(state.clone());
@@ -604,8 +653,20 @@ pub async fn browser_call_tool(
 }
 
 /// Close a conversation's browser (conversation deleted, or the user asked).
-#[tauri::command]
-pub async fn browser_close_session(state: tauri::State<'_, Arc<BrowserSessions>>, conversation: String) -> Result<(), String> {
+#[spacron_rpc_macro::spacron_command]
+pub async fn browser_close_session(
+    app: crate::rpc::HostHandle,
+    state: crate::rpc::State<'_, Arc<BrowserSessions>>,
+    conversation: String,
+) -> Result<(), String> {
+    if app.is_daemon() {
+        let _ = app
+            .call_shell(
+                "browser.agentCloseSession",
+                serde_json::json!({ "agentId": format!("chat-{}", sanitize(&conversation)) }),
+            )
+            .await;
+    }
     state.close(&conversation).await;
     Ok(())
 }
@@ -647,7 +708,7 @@ pub struct BrowserToolsCheck {
 /// Start the server exactly the way agents will, complete the handshake, list
 /// its tools, and stop it. Surfaces the failure an agent would otherwise only
 /// experience as "no browser tools", with no reason given.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn browser_tools_check() -> Result<BrowserToolsCheck, String> {
     let via = if status()?.cli_path.is_some() { "installed" } else { "npx" };
     let started = Instant::now();
@@ -699,13 +760,13 @@ pub struct BrowserSignIn {
     pub exists: bool,
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn browser_sign_in_state(project_root: String) -> Result<BrowserSignIn, String> {
     let path = state_path(&project_root)?;
     Ok(BrowserSignIn { exists: path.is_file(), path: path.display().to_string() })
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn browser_forget_sign_in(project_root: String) -> Result<(), String> {
     let path = state_path(&project_root)?;
     if path.is_file() {
@@ -749,7 +810,7 @@ const [url, out] = process.argv.slice(1);
 /// Open a browser for the user to sign in to whatever this project's agents
 /// should be signed in to. Returns when the user closes it. Needs the pinned
 /// install (it uses the Playwright library that ships with it).
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn browser_sign_in(project_root: String, start_url: String) -> Result<BrowserSignIn, String> {
     let start = if start_url.trim().is_empty() { "about:blank".to_string() } else { start_url.trim().to_string() };
     check_url(&start)?;

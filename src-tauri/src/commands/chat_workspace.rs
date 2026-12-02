@@ -1,7 +1,7 @@
 use crate::state::AppState;
 use crate::workspace::project::Project;
 use std::path::{Path, PathBuf};
-use tauri::{Manager, State};
+use crate::rpc::{HostHandle, State};
 
 fn chat_root(config_dir: &Path, workspace_id: &str) -> Result<PathBuf, String> {
     if workspace_id.is_empty() || workspace_id.len() > 128
@@ -82,9 +82,9 @@ fn named_chat_root(config_dir: &Path, shelf: &Path, workspace_id: &str, name: &s
     Err("Too many chat folders share this name".into())
 }
 
-#[tauri::command(async)]
-pub fn chat_workspace_open(workspace_id: String, name: Option<String>, app: tauri::AppHandle, state: State<AppState>) -> Result<Project, String> {
-    let shelf = app.path().document_dir().ok().map(|dir| dir.join("Spacron Chats"));
+#[spacron_rpc_macro::spacron_command(async)]
+pub fn chat_workspace_open(workspace_id: String, name: Option<String>, app: HostHandle, state: State<AppState>) -> Result<Project, String> {
+    let shelf = app.document_dir().map(|dir| dir.join("Spacron Chats"));
     let root = match (name, shelf) {
         (Some(name), Some(shelf)) => named_chat_root(&state.config_dir, &shelf, &workspace_id, &name)?,
         _ => chat_root(&state.config_dir, &workspace_id)?,
@@ -92,12 +92,10 @@ pub fn chat_workspace_open(workspace_id: String, name: Option<String>, app: taur
     Ok(state.workspace_manager.register_chat_workspace(&workspace_id, root))
 }
 
-#[tauri::command(async)]
-pub fn chat_workspace_reveal(workspace_id: String, app: tauri::AppHandle, state: State<AppState>) -> Result<(), String> {
-    use tauri_plugin_shell::ShellExt;
+#[spacron_rpc_macro::spacron_command(async)]
+pub fn chat_workspace_reveal(workspace_id: String, app: HostHandle, state: State<AppState>) -> Result<(), String> {
     let root = chat_root(&state.config_dir, &workspace_id)?;
-    #[allow(deprecated)]
-    app.shell().open(root.to_string_lossy().as_ref(), None).map_err(|e| format!("Could not open chat files: {e}"))
+    app.open_external(root.to_string_lossy().as_ref()).map_err(|e| format!("Could not open chat files: {e}"))
 }
 
 fn copy_chat_files(source: &Path, target: &Path, root: &Path, files: &mut Vec<String>) -> Result<(), String> {
@@ -134,7 +132,7 @@ fn copy_chat_files(source: &Path, target: &Path, root: &Path, files: &mut Vec<St
     Ok(())
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn chat_workspace_export(workspace_id: String, project_id: String, state: State<AppState>) -> Result<Vec<String>, String> {
     let source = chat_root(&state.config_dir, &workspace_id)?;
     let project = state.workspace_manager.list_projects().into_iter().find(|p| p.id == project_id && !p.id.starts_with("chat-"))

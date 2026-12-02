@@ -2,7 +2,7 @@
 /// needs for getUserMedia. On Linux, calling getUserMedia without the
 /// PulseAudio (or PipeWire) GStreamer plugin segfaults the web process.
 /// This check lets the frontend decide whether it's safe to use the mic.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn check_audio_safe() -> bool {
     gstreamer_plugin_exists(&AUDIO_BRIDGE_PLUGINS)
 }
@@ -12,7 +12,7 @@ pub fn check_audio_safe() -> bool {
 /// webview delegates all decoding to GStreamer — without the right plugins
 /// the video element shows a "no compatible source" error even when MSE
 /// and EME are enabled in WebKit settings.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn check_gstreamer_codecs() -> bool {
     gstreamer_plugin_exists(&VIDEO_CODEC_PLUGINS)
 }

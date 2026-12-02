@@ -180,7 +180,7 @@ async fn run_turn(
     })
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn opencode_chat_complete(
     cwd: String,
     model: Option<String>,

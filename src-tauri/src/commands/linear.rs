@@ -99,7 +99,7 @@ async fn identity(key: &str) -> Result<Identity, String> {
     Ok(response.viewer)
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn linear_connect(api_key: String) -> Result<Identity, String> {
     let key = api_key.trim();
     if key.is_empty() {
@@ -112,7 +112,7 @@ pub async fn linear_connect(api_key: String) -> Result<Identity, String> {
     Ok(viewer)
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn linear_account() -> Result<Option<Identity>, String> {
     match saved_key()? {
         Some(key) => identity(&key).await.map(Some),
@@ -120,7 +120,7 @@ pub async fn linear_account() -> Result<Option<Identity>, String> {
     }
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn linear_disconnect() -> Result<(), String> {
     match keychain_entry()?.delete_credential() {
         Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
@@ -160,7 +160,7 @@ pub enum ScopeKind {
     Project,
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn linear_scopes(kind: ScopeKind) -> Result<Vec<Scope>, String> {
     let key = required_key()?;
     let collection = match kind {
@@ -208,7 +208,7 @@ struct Issues {
     issues: Connection<IssueSummary>,
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn linear_issues(
     kind: ScopeKind,
     scope_id: String,
@@ -249,7 +249,7 @@ struct Issue {
     issue: Option<IssueDetail>,
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn linear_issue(id: String) -> Result<IssueDetail, String> {
     let key = required_key()?;
     let data: Issue = graphql(

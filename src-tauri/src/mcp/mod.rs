@@ -689,7 +689,7 @@ pub fn start(
     // that never answers cannot leak senders. The ceiling is generous — a
     // delivery waits on a CLI reaching its prompt.
     let sweep_sends = pending_sends.clone();
-    tauri::async_runtime::spawn(async move {
+    crate::rpc::runtime::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(10));
         loop {
             interval.tick().await;
@@ -726,7 +726,7 @@ pub fn start(
         .route("/proxy/{key}", axum::routing::any(proxy_handler))
         .with_state(server_state);
 
-    tauri::async_runtime::spawn(async move {
+    crate::rpc::runtime::spawn(async move {
         // The port is already ours; this only hands the socket to tokio's
         // reactor, so a failure here is not a bind race and cannot be one.
         if let Err(e) = std_listener.set_nonblocking(true) {
@@ -1947,6 +1947,11 @@ fn tool_plugin_creator_guide() -> serde_json::Value {
     })
 }
 
+mod browser_cdp;
+
+pub fn set_browser_control_enabled(enabled: bool) {
+    browser_cdp::set_enabled(enabled);
+}
 mod html;
 mod skills;
 
@@ -2378,6 +2383,11 @@ async fn dispatch_message(
             if crate::commands::jev::agent_tool_enabled() {
                 tools.push(crate::commands::jev::mcp_tool_schema());
             }
+            // Expose the in-app Chromium CDP browser tools directly on `spacron-mcp`
+            // when enabled in Settings → Agents → Browser (toggling pings `tools/list_changed`).
+            if crate::rpc::host::daemon_host().is_some() && browser_cdp::is_enabled() {
+                tools.extend(browser_cdp::tools());
+            }
             Json(JsonRpcResponse::success(id, serde_json::json!({ "tools": tools })))
         }
 
@@ -2410,6 +2420,38 @@ async fn handle_tool_call(
     let tool_name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
 
     match tool_name {
+        name if browser_cdp::handles(name) => {
+            if !browser_cdp::is_enabled() {
+                let mut result = text_content("In-app browser control is off in Settings > Agents > Browser.");
+                result["isError"] = serde_json::Value::Bool(true);
+                return Json(JsonRpcResponse::success(id, result));
+            }
+            let Some(host) = crate::rpc::host::daemon_host() else {
+                let mut result = text_content("In-app CDP browser is only available in Electron mode.");
+                result["isError"] = serde_json::Value::Bool(true);
+                return Json(JsonRpcResponse::success(id, result));
+            };
+            let args = params.get("arguments").cloned().unwrap_or_default();
+            let agent_name = if let Some(sid) = caller.session_id {
+                state
+                    .registry
+                    .lock()
+                    .await
+                    .iter()
+                    .find(|(_, entry)| entry.session_id == sid)
+                    .map(|(name, _)| name.clone())
+            } else {
+                None
+            };
+            match browser_cdp::run(name, args, caller.session_id, agent_name, &host).await {
+                Ok(result) => Json(JsonRpcResponse::success(id, result)),
+                Err(error) => {
+                    let mut result = text_content(error);
+                    result["isError"] = serde_json::Value::Bool(true);
+                    Json(JsonRpcResponse::success(id, result))
+                }
+            }
+        }
         name if html::handles(name) => {
             let args = params.get("arguments").cloned().unwrap_or_default();
             match html::run(name, args).await {

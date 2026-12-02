@@ -18,7 +18,7 @@ where
     F: FnOnce() -> Result<T, String> + Send + 'static,
     T: Send + 'static,
 {
-    tauri::async_runtime::spawn_blocking(work)
+    crate::rpc::runtime::spawn_blocking(work)
         .await
         .map_err(|e| format!("Device command failed to run: {e}"))?
 }
@@ -114,7 +114,7 @@ pub struct DeviceToolsState {
 
 /// Read what the Tools panel shows. Each field is best-effort: a value that
 /// cannot be read stays `None` rather than failing the whole call.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn device_tools_state(platform: String, target: String) -> Result<DeviceToolsState, String> {
     check_serial(&target)?;
     blocking(move || {
@@ -164,7 +164,7 @@ fn parse_resumed_package(dump: &str) -> Option<String> {
 // ---------------------------------------------------------------------------
 
 /// `action`: "terminate", "launch" or "relaunch".
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn device_app_action(platform: String, target: String, app: String, action: String) -> Result<(), String> {
     check_serial(&target)?;
     check_app_id(&app)?;
@@ -201,7 +201,7 @@ pub async fn device_app_action(platform: String, target: String, app: String, ac
     .await
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn device_open_url(platform: String, target: String, url: String) -> Result<(), String> {
     check_serial(&target)?;
     check_url(&url)?;
@@ -221,7 +221,7 @@ pub async fn device_open_url(platform: String, target: String, url: String) -> R
 // Emulator settings
 // ---------------------------------------------------------------------------
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn device_set_appearance(platform: String, target: String, dark: bool) -> Result<(), String> {
     check_serial(&target)?;
     blocking(move || {
@@ -250,7 +250,7 @@ const IOS_CONTENT_SIZES: &[&str] = &[
 ];
 
 /// Android: `size` is a font scale like "1.15". iOS: a content size category.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn device_set_text_size(platform: String, target: String, size: String) -> Result<(), String> {
     check_serial(&target)?;
     blocking(move || {
@@ -269,7 +269,7 @@ pub async fn device_set_text_size(platform: String, target: String, size: String
     .await
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn device_set_reduce_motion(platform: String, target: String, on: bool) -> Result<(), String> {
     check_serial(&target)?;
     blocking(move || {
@@ -297,7 +297,7 @@ pub async fn device_set_reduce_motion(platform: String, target: String, on: bool
 }
 
 /// Android only: Wi-Fi and mobile data together.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn device_set_network(target: String, on: bool) -> Result<(), String> {
     check_serial(&target)?;
     blocking(move || {
@@ -310,7 +310,7 @@ pub async fn device_set_network(target: String, on: bool) -> Result<(), String> 
 }
 
 /// Android only: "Show layout bounds" (outline every view).
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn device_set_layout_bounds(target: String, on: bool) -> Result<(), String> {
     check_serial(&target)?;
     blocking(move || {
@@ -327,7 +327,7 @@ pub async fn device_set_layout_bounds(target: String, on: bool) -> Result<(), St
 // Location & permissions
 // ---------------------------------------------------------------------------
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn device_set_location(platform: String, target: String, lat: f64, lng: f64) -> Result<(), String> {
     check_serial(&target)?;
     if !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lng) {
@@ -364,7 +364,7 @@ fn android_permission(name: &str) -> Option<&'static str> {
 const IOS_PRIVACY_SERVICES: &[&str] =
     &["camera", "microphone", "location", "contacts", "calendar", "photos", "reminders", "motion"];
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn device_set_permission(
     platform: String,
     target: String,
@@ -395,7 +395,7 @@ pub async fn device_set_permission(
 /// Take a full-resolution screenshot and save it as a PNG under
 /// `Pictures/Spacron Screenshots` (falling back to the home folder). Returns
 /// the saved path.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn device_save_screenshot(platform: String, target: String, name: String) -> Result<String, String> {
     check_serial(&target)?;
     blocking(move || {

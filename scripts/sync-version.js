@@ -15,18 +15,12 @@ if (!changelog.includes(`[${version}]`) && !changelog.includes(`[v${version}]`))
   process.exit(1);
 }
 
-// tauri.conf.json
-const tauriConf = resolve(root, 'src-tauri/tauri.conf.json');
-const conf = JSON.parse(readFileSync(tauriConf, 'utf8'));
-conf.version = version;
-writeFileSync(tauriConf, JSON.stringify(conf, null, 2) + '\n');
-
-// Keep the bundled server and opener on the same release as the desktop app.
-for (const manifest of ['src-tauri/Cargo.toml', 'src-tauri/server/Cargo.toml', 'src-tauri/opener/Cargo.toml']) {
+// Keep the bundled server, opener, and daemon on the same release as the desktop app.
+for (const manifest of ['src-tauri/Cargo.toml', 'src-tauri/server/Cargo.toml', 'src-tauri/opener/Cargo.toml', 'src-tauri/daemon/Cargo.toml']) {
   const cargoToml = resolve(root, manifest);
   const cargo = readFileSync(cargoToml, 'utf8');
   const updated = cargo.replace(/^version = ".*"/m, `version = "${version}"`);
   writeFileSync(cargoToml, updated);
 }
 
-console.log(`synced version ${version} → tauri.conf.json and all workspace Cargo manifests`);
+console.log(`synced version ${version} → all workspace Cargo manifests`);

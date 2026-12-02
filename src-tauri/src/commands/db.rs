@@ -2,7 +2,7 @@ use crate::state::AppState;
 use rusqlite::{types::ValueRef, Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use tauri::State;
+use crate::rpc::State;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct DbQueryResult {
@@ -14,7 +14,7 @@ pub struct DbQueryResult {
 
 /// `async`: an arbitrary user query can run for an unbounded time, and on the
 /// main thread that blocks the entire UI until the database returns.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn db_list_tables(path: String, state: State<AppState>) -> Result<Vec<String>, String> {
     let p = Path::new(&path);
     super::file_system::require_in_project(p, &state)?;
@@ -36,7 +36,7 @@ pub fn db_list_tables(path: String, state: State<AppState>) -> Result<Vec<String
     Ok(tables)
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn db_execute_query(
     path: String,
     query: String,

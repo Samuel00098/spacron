@@ -43,8 +43,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
 use serde::Serialize;
-use tauri::ipc::Channel;
-use tauri::State;
+use crate::rpc::RpcChannel as Channel;
+use crate::rpc::State;
 
 use crate::commands::emulator_grpc;
 use crate::commands::mobile::{adb_program, quiet_command};
@@ -588,7 +588,7 @@ fn stream_session(
 /// Start a live H.264 stream for `serial`. Returns the stream id immediately;
 /// progress and the first frames arrive over `on_frame`. One stream per
 /// device — starting again replaces the previous one.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn mobile_stream_start(
     serial: String,
     on_frame: Channel<StreamEvent>,
@@ -603,7 +603,7 @@ pub async fn mobile_stream_start(
     let stream_id = format!("android:{serial}:{seq}");
     for previous in take_streams_for(&serial) {
         // Blocking: killing and reaping the adb child spawns a subprocess.
-        let _ = tauri::async_runtime::spawn_blocking(move || previous.teardown()).await;
+        let _ = crate::rpc::runtime::spawn_blocking(move || previous.teardown()).await;
     }
     // A previous start may have been the gRPC kind; that registry is separate.
     emulator_grpc::stop_streams_for(&serial);
@@ -624,7 +624,7 @@ pub async fn mobile_stream_start(
         emulator_grpc::prime_device_size(active.clone());
         let max_side = emulator_grpc::resolve_max_side(max_side);
         let task_id = stream_id.clone();
-        tauri::async_runtime::spawn(async move {
+        crate::rpc::runtime::spawn(async move {
             let outcome =
                 emulator_grpc::run_grpc_stream(active.clone(), endpoint, max_side, on_frame.clone())
                     .await;
@@ -669,7 +669,7 @@ pub async fn mobile_stream_start(
 /// `async` on purpose — the teardown kills and reaps a child and shells out to
 /// `adb forward --remove`, which on a synchronous command would run on the UI
 /// thread and freeze the window for as long as adb takes to answer.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn mobile_stream_stop(stream_id: String) -> Result<(), String> {
     // gRPC streams live in their own registry and need no blocking teardown —
     // flipping the flag makes the pump loop drop the HTTP/2 body on its next
@@ -679,7 +679,7 @@ pub async fn mobile_stream_stop(stream_id: String) -> Result<(), String> {
     }
     let active = streams().lock().unwrap().remove(&stream_id);
     if let Some(active) = active {
-        let _ = tauri::async_runtime::spawn_blocking(move || active.teardown()).await;
+        let _ = crate::rpc::runtime::spawn_blocking(move || active.teardown()).await;
     }
     Ok(())
 }
@@ -808,7 +808,7 @@ fn send_control(serial: &str, messages: &[Vec<u8>]) -> Result<bool, String> {
 /// Inject a touch event through the live stream. `action` is 0 = down, 1 = up,
 /// 2 = move, 3 = cancel; `x`/`y` are in the coordinate space of a `width` ×
 /// `height` frame. Returns `false` when no control channel is available.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn mobile_input_touch(
     serial: String,
     action: u8,
@@ -843,7 +843,7 @@ pub async fn mobile_input_touch(
 }
 
 /// Inject a key press (down then up) through the live stream.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn mobile_input_key(serial: String, keycode: i32, metastate: Option<u32>) -> Result<bool, String> {
     if !valid_serial(&serial) {
         return Err("Invalid device serial.".to_string());
@@ -865,7 +865,7 @@ pub async fn mobile_input_key(serial: String, keycode: i32, metastate: Option<u3
 }
 
 /// Type text into the focused field through the live stream.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn mobile_input_text(serial: String, text: String) -> Result<bool, String> {
     if !valid_serial(&serial) {
         return Err("Invalid device serial.".to_string());

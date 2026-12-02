@@ -1,0 +1,991 @@
+import { BrowserWindow, WebContents, WebContentsView, nativeImage, session, webContents } from 'electron';
+
+export interface BrowserBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface BrowserTabInfo {
+  id: string;
+  url: string;
+  title: string;
+  favicon?: string;
+  isLoading: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  partition: string;
+  ownerAgent?: { sessionId: string; name: string } | null;
+}
+
+export interface DeviceEmulationParams {
+  enabled: boolean;
+  width?: number;
+  height?: number;
+  deviceScaleFactor?: number;
+  mobile?: boolean;
+}
+
+interface ManagedTab {
+  id: string;
+  wc: WebContents;
+  /** Non-null only for fallback WebContentsView tabs (e.g. headless agent tabs). DOM `<webview>` tabs have `view: null`. */
+  view: WebContentsView | null;
+  partition: string;
+  url: string;
+  pendingUrl: string | null;
+  title: string;
+  favicon?: string;
+  isLoading: boolean;
+  designMode: boolean;
+  ownerAgent: { sessionId: string; name: string } | null;
+  devToolsOpen: boolean;
+  devToolsWindow?: BrowserWindow;
+  devToolsMinimized?: boolean;
+}
+
+const DESIGN_WORLD_ID = 777;
+const DESIGN_PICK_PREFIX = '__SPACRON_DESIGN_PICK__:';
+const DESIGN_CANCEL_TOKEN = '__SPACRON_DESIGN_CANCEL__';
+const DEFAULT_PARTITION = 'persist:spacron-browser';
+
+const OAUTH_HOST_RE =
+  /(accounts\.google\.com|github\.com\/login|login\.microsoftonline\.com|appleid\.apple\.com|auth0\.com|okta\.com|clerk\.|supabase\.co\/auth|oauth|signin|sign-in|authorize)/i;
+
+function buildDesignModeScript(enable: boolean): string {
+  if (!enable) {
+    return `(() => {
+      if (window.__spacronDesignCleanup) {
+        window.__spacronDesignCleanup();
+        delete window.__spacronDesignCleanup;
+      }
+    })();`;
+  }
+  return `(() => {
+    if (window.__spacronDesignCleanup) window.__spacronDesignCleanup();
+    const prevCursor = document.documentElement.style.cursor;
+    document.documentElement.style.cursor = 'crosshair';
+
+    const host = document.createElement('div');
+    host.id = '__spacron-design-overlay-host';
+    host.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647;';
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;border:2px solid #6366f1;background:rgba(99,102,241,0.14);border-radius:3px;pointer-events:none;transition:all 30ms ease;display:none;box-sizing:border-box;';
+    const tag = document.createElement('div');
+    tag.style.cssText = 'position:fixed;background:#1e1b4b;color:#e0e7ff;font:600 11px/1.3 ui-monospace,SFMono-Regular,Menlo,monospace;padding:2px 7px;border-radius:4px;white-space:nowrap;pointer-events:none;box-shadow:0 2px 8px rgba(0,0,0,0.4);display:none;';
+    host.appendChild(box);
+    host.appendChild(tag);
+    (document.documentElement || document.body).appendChild(host);
+
+    const cssSelector = (el) => {
+      if (!el || el.nodeType !== 1) return '';
+      if (el.id) return '#' + CSS.escape(el.id);
+      const parts = [];
+      let cur = el;
+      while (cur && cur.nodeType === 1 && parts.length < 5) {
+        let part = cur.tagName.toLowerCase();
+        if (cur.id) { parts.unshift('#' + CSS.escape(cur.id)); break; }
+        const cls = Array.from(cur.classList || []).slice(0, 2).map(c => '.' + CSS.escape(c)).join('');
+        if (cls) part += cls;
+        parts.unshift(part);
+        cur = cur.parentElement;
+      }
+      return parts.join(' > ');
+    };
+
+    const breadcrumbs = (el) => {
+      const out = [];
+      let cur = el;
+      while (cur && cur.nodeType === 1 && out.length < 8) {
+        let label = cur.tagName.toLowerCase();
+        if (cur.id) label += '#' + cur.id;
+        else if (cur.classList && cur.classList.length) label += '.' + cur.classList[0];
+        out.unshift(label);
+        cur = cur.parentElement;
+      }
+      return out;
+    };
+
+    let current = null;
+    const updateHover = (x, y) => {
+      const target = document.elementFromPoint(x, y);
+      if (!target || host.contains(target)) return;
+      current = target;
+      const r = target.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) {
+        box.style.display = 'none';
+        tag.style.display = 'none';
+        return;
+      }
+      box.style.display = 'block';
+      box.style.left = r.left + 'px';
+      box.style.top = r.top + 'px';
+      box.style.width = r.width + 'px';
+      box.style.height = r.height + 'px';
+      tag.style.display = 'block';
+      tag.textContent = target.tagName.toLowerCase() + (target.id ? '#' + target.id : '') + ' ' + Math.round(r.width) + '×' + Math.round(r.height);
+      tag.style.left = Math.max(4, Math.min(window.innerWidth - 180, r.left)) + 'px';
+      tag.style.top = (r.top > 26 ? r.top - 24 : r.bottom + 4) + 'px';
+    };
+
+    const onMove = (e) => updateHover(e.clientX, e.clientY);
+
+    const swallowPress = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      updateHover(e.clientX, e.clientY);
+    };
+
+    const onClick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      const target = document.elementFromPoint(e.clientX, e.clientY);
+      const el = (target && !host.contains(target) ? target : current);
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const cs = window.getComputedStyle(el);
+      const styleKeys = [
+        'display','position','width','height','margin','padding','color','backgroundColor',
+        'fontFamily','fontSize','fontWeight','lineHeight','border','borderRadius','boxShadow',
+        'flexDirection','justifyContent','alignItems','gap','gridTemplateColumns','opacity','zIndex'
+      ];
+      const styles = {};
+      for (const k of styleKeys) styles[k] = cs[k];
+      const attributes = {};
+      for (const attr of Array.from(el.attributes || [])) {
+        attributes[attr.name] = attr.value;
+      }
+      const classes = Array.from(el.classList || []);
+      const ancestorPath = breadcrumbs(el);
+      // Hide highlight box before main process captures the element screenshot.
+      box.style.display = 'none';
+      tag.style.display = 'none';
+      const payload = {
+        selector: cssSelector(el),
+        tag: el.tagName.toLowerCase(),
+        text: (el.innerText || el.textContent || '').trim().slice(0, 500),
+        html: (el.outerHTML || '').slice(0, 12000),
+        styles,
+        attributes,
+        classes,
+        ancestorPath,
+        breadcrumbs: ancestorPath,
+        page: { url: window.location.href, title: document.title || '' },
+        rect: {
+          x: Math.max(0, Math.round(r.left)),
+          y: Math.max(0, Math.round(r.top)),
+          width: Math.max(1, Math.round(r.width)),
+          height: Math.max(1, Math.round(r.height)),
+        },
+      };
+      console.info(${JSON.stringify(DESIGN_PICK_PREFIX)} + JSON.stringify(payload));
+    };
+
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        console.info(${JSON.stringify(DESIGN_CANCEL_TOKEN)});
+      }
+    };
+
+    document.addEventListener('mousemove', onMove, true);
+    document.addEventListener('pointerdown', swallowPress, true);
+    document.addEventListener('mousedown', swallowPress, true);
+    document.addEventListener('click', onClick, true);
+    document.addEventListener('keydown', onKeyDown, true);
+    window.__spacronDesignCleanup = () => {
+      document.removeEventListener('mousemove', onMove, true);
+      document.removeEventListener('pointerdown', swallowPress, true);
+      document.removeEventListener('mousedown', swallowPress, true);
+      document.removeEventListener('click', onClick, true);
+      document.removeEventListener('keydown', onKeyDown, true);
+      document.documentElement.style.cursor = prevCursor;
+      host.remove();
+    };
+  })();`;
+}
+
+export class BrowserManager {
+  private mainWindow: BrowserWindow;
+  private emitToShell: (event: string, payload: unknown) => void;
+  private getWindowIcon?: () => Electron.NativeImage | undefined;
+  private tabs = new Map<string, ManagedTab>();
+  private configuredPartitions = new Set<string>();
+  private wiredWebContents = new WeakSet<WebContents>();
+  private guestAttachWaiters: Array<{
+    excludeIds?: Set<string>;
+    resolve: (tabId: string | null) => void;
+    timer: ReturnType<typeof setTimeout>;
+  }> = [];
+  private activeTabId: string | null = null;
+  private bounds: BrowserBounds = { x: 0, y: 0, width: 0, height: 0 };
+  private visible = false;
+  private frozen = false;
+  private nextId = 1;
+
+  constructor(
+    mainWindow: BrowserWindow,
+    emitToShell: (event: string, payload: unknown) => void,
+    getWindowIcon?: () => Electron.NativeImage | undefined,
+  ) {
+    this.mainWindow = mainWindow;
+    this.emitToShell = emitToShell;
+    this.getWindowIcon = getWindowIcon;
+    // Configure the default browser partition's Chrome User-Agent immediately
+    // so the very first `<webview>` request never sends an `Electron/...` UA.
+    this.ensurePartitionConfigured(DEFAULT_PARTITION);
+  }
+
+  getTabWebContents(tabId: string): WebContents | null {
+    const tab = this.tabs.get(tabId);
+    if (!tab || tab.wc.isDestroyed()) return null;
+    return tab.wc;
+  }
+
+  getTabView(tabId: string): WebContentsView | null {
+    return this.tabs.get(tabId)?.view ?? null;
+  }
+
+  getActiveTabId(): string | null {
+    return this.activeTabId;
+  }
+
+  listTabs(): BrowserTabInfo[] {
+    return Array.from(this.tabs.values()).map((t) => this.serializeTab(t));
+  }
+
+  private ensurePartitionConfigured(partition: string): void {
+    if (this.configuredPartitions.has(partition)) return;
+    this.configuredPartitions.add(partition);
+    try {
+      const sess = session.fromPartition(partition);
+      const chromeUa = sess
+        .getUserAgent()
+        .replace(/\s+(?:Electron|Spacron)\/\S+/gi, '')
+        .trim();
+      if (chromeUa) {
+        sess.setUserAgent(chromeUa);
+      }
+    } catch {
+      // ignore session UA errors
+    }
+  }
+
+  private serializeTab(t: ManagedTab): BrowserTabInfo {
+    const wc = t.wc;
+    const alive = !wc.isDestroyed();
+    const reportedUrl = t.pendingUrl ?? (alive ? wc.getURL() || t.url : t.url);
+    return {
+      id: t.id,
+      url: reportedUrl,
+      title: alive ? wc.getTitle() || t.title : t.title,
+      favicon: t.favicon,
+      isLoading: t.isLoading,
+      canGoBack: alive ? wc.navigationHistory.canGoBack() : false,
+      canGoForward: alive ? wc.navigationHistory.canGoForward() : false,
+      partition: t.partition,
+      ownerAgent: t.ownerAgent,
+    };
+  }
+
+  private emitTabUpdate(t: ManagedTab, eventName = 'browser:tab-updated'): void {
+    this.emitToShell(eventName, this.serializeTab(t));
+  }
+
+  private wireWebContents(tab: ManagedTab): void {
+    const wc = tab.wc;
+    if (this.wiredWebContents.has(wc)) return;
+    this.wiredWebContents.add(wc);
+
+    const id = tab.id;
+    const partition = tab.partition;
+
+    // Handle OAuth popups as real shared-session BrowserWindows; regular target=_blank opens a tab in Spacron.
+    wc.setWindowOpenHandler(({ url, disposition }) => {
+      const isPopup = disposition === 'new-window' || OAUTH_HOST_RE.test(url);
+      if (isPopup) {
+        return {
+          action: 'allow',
+          overrideBrowserWindowOptions: {
+            width: 540,
+            height: 720,
+            icon: this.getWindowIcon?.(),
+            autoHideMenuBar: true,
+            webPreferences: {
+              partition,
+              contextIsolation: true,
+              nodeIntegration: false,
+              sandbox: true,
+            },
+          },
+        };
+      }
+      this.emitToShell('browser:new-tab-requested', { sourceTabId: id, url });
+      return { action: 'deny' };
+    });
+
+    wc.on('did-start-loading', () => {
+      tab.isLoading = true;
+      this.emitTabUpdate(tab);
+    });
+
+    wc.on('did-stop-loading', () => {
+      tab.isLoading = false;
+      tab.pendingUrl = null;
+      tab.url = wc.getURL() || tab.url;
+      tab.title = wc.getTitle() || tab.title;
+      if (tab.designMode) {
+        void this.applyDesignMode(tab, true);
+      }
+      this.emitTabUpdate(tab);
+    });
+
+    wc.on('did-navigate', (_e, url) => {
+      tab.pendingUrl = null;
+      tab.url = url;
+      this.emitTabUpdate(tab);
+    });
+
+    wc.on('did-navigate-in-page', (_e, url) => {
+      tab.pendingUrl = null;
+      tab.url = url;
+      this.emitTabUpdate(tab);
+    });
+
+    wc.on('page-title-updated', (_e, title) => {
+      tab.title = title;
+      this.emitTabUpdate(tab);
+    });
+
+    wc.on('page-favicon-updated', (_e, favicons) => {
+      tab.favicon = favicons[0];
+      this.emitTabUpdate(tab);
+    });
+
+    wc.on('did-fail-load', (_e, errorCode, errorDescription, validatedURL, isMainFrame) => {
+      if (!isMainFrame || errorCode === -3 /* ERR_ABORTED */) return;
+      tab.isLoading = false;
+      tab.pendingUrl = null;
+      this.emitToShell('browser:load-error', {
+        tabId: id,
+        errorCode,
+        errorDescription,
+        url: validatedURL,
+      });
+      this.emitTabUpdate(tab);
+    });
+
+    wc.on('console-message', ({ message, level, lineNumber, sourceId }) => {
+      if (message === DESIGN_CANCEL_TOKEN) {
+        tab.designMode = false;
+        void this.applyDesignMode(tab, false);
+        this.emitToShell('browser:design-cancel', { tabId: id });
+        return;
+      }
+      if (message.startsWith(DESIGN_PICK_PREFIX)) {
+        const raw = message.slice(DESIGN_PICK_PREFIX.length);
+        void this.handleDesignPick(tab, raw);
+        return;
+      }
+
+      const levelName = level === 'warning' ? 'warn' : level === 'info' ? 'log' : level;
+
+      this.emitToShell('browser:console', {
+        tabId: id,
+        level: levelName,
+        message,
+        line: lineNumber,
+        url: sourceId,
+        timestamp: new Date().toISOString(),
+      });
+    });
+
+    wc.once('destroyed', () => {
+      const current = this.tabs.get(id);
+      if (current && current.wc === wc) {
+        this.tabs.delete(id);
+        if (this.activeTabId === id) {
+          this.activeTabId = this.tabs.keys().next().value ?? null;
+        }
+      }
+    });
+  }
+
+  /**
+   * Registers an existing DOM `<webview>` guest WebContents so Design Mode,
+   * Draw Mode screenshots, OAuth popups, DevTools, and Agent CDP work natively
+   * without a floating OS overlay.
+   */
+  attachGuestWebContents(
+    tabId: string,
+    webContentsId: number,
+    opts?: { url?: string; partition?: string; activate?: boolean },
+  ): BrowserTabInfo | null {
+    const wc = webContents.fromId(webContentsId);
+    if (!wc || wc.isDestroyed()) return null;
+
+    const partition = opts?.partition || DEFAULT_PARTITION;
+    this.ensurePartitionConfigured(partition);
+
+    const existing = this.tabs.get(tabId);
+    if (existing && existing.wc === wc) {
+      if (opts?.activate) this.activeTabId = tabId;
+      return this.serializeTab(existing);
+    }
+
+    // If a fallback WebContentsView existed under this id, detach and close it.
+    if (existing?.view) {
+      this.detachView(existing.view);
+      if (!existing.wc.isDestroyed()) {
+        try {
+          existing.wc.close();
+        } catch {
+          // ignore
+        }
+      }
+    }
+
+    const tab: ManagedTab = {
+      id: tabId,
+      wc,
+      view: null,
+      partition,
+      url: wc.getURL() || opts?.url || 'about:blank',
+      pendingUrl: null,
+      title: wc.getTitle() || 'New Tab',
+      isLoading: wc.isLoading(),
+      designMode: existing?.designMode ?? false,
+      ownerAgent: existing?.ownerAgent ?? null,
+      devToolsOpen: wc.isDevToolsOpened(),
+    };
+    this.tabs.set(tabId, tab);
+    this.wireWebContents(tab);
+
+    if (opts?.activate || !this.activeTabId) {
+      this.activeTabId = tabId;
+    }
+
+    if (tab.designMode) {
+      void this.applyDesignMode(tab, true);
+    }
+
+    const info = this.serializeTab(tab);
+    this.emitTabUpdate(tab);
+    this.resolveGuestAttachWaiters(tabId);
+    return info;
+  }
+
+  private resolveGuestAttachWaiters(tabId: string): void {
+    if (this.guestAttachWaiters.length === 0) return;
+    const remaining: typeof this.guestAttachWaiters = [];
+    for (const waiter of this.guestAttachWaiters) {
+      if (waiter.excludeIds?.has(tabId)) {
+        remaining.push(waiter);
+      } else {
+        clearTimeout(waiter.timer);
+        waiter.resolve(tabId);
+      }
+    }
+    this.guestAttachWaiters = remaining;
+  }
+
+  requestOpenPreview(url: string): void {
+    this.emitToShell('browser:agent-open-preview', { url });
+  }
+
+  requestNewTab(url: string): void {
+    this.emitToShell('browser:new-tab-requested', { url });
+  }
+
+  waitForGuestTab(
+    timeoutMs: number,
+    opts?: { excludeIds?: Set<string> },
+  ): Promise<string | null> {
+    // Check if a matching attached guest tab already exists.
+    for (const [id, tab] of this.tabs) {
+      if (tab.view === null && !tab.wc.isDestroyed() && !opts?.excludeIds?.has(id)) {
+        return Promise.resolve(id);
+      }
+    }
+    return new Promise((resolve) => {
+      const waiter = {
+        excludeIds: opts?.excludeIds,
+        resolve,
+        timer: setTimeout(() => {
+          this.guestAttachWaiters = this.guestAttachWaiters.filter((w) => w !== waiter);
+          resolve(null);
+        }, timeoutMs),
+      };
+      this.guestAttachWaiters.push(waiter);
+    });
+  }
+
+  detachGuestTab(tabId: string): boolean {
+    const tab = this.tabs.get(tabId);
+    if (!tab) return false;
+    if (tab.view) {
+      return this.closeTab(tabId);
+    }
+    this.tabs.delete(tabId);
+    if (this.activeTabId === tabId) {
+      this.activeTabId = this.tabs.keys().next().value ?? null;
+    }
+    return true;
+  }
+
+  createTab(opts?: {
+    id?: string;
+    url?: string;
+    partition?: string;
+    activate?: boolean;
+    ownerAgent?: { sessionId: string; name: string } | null;
+  }): BrowserTabInfo {
+    const id = opts?.id || `tab-${this.nextId++}`;
+    const existing = this.tabs.get(id);
+    if (existing) {
+      const currentLiveUrl = existing.wc.isDestroyed()
+        ? existing.url
+        : existing.wc.getURL() || existing.url;
+      if (
+        opts?.url &&
+        opts.url !== 'about:blank' &&
+        (!currentLiveUrl || currentLiveUrl === 'about:blank')
+      ) {
+        void this.navigate(id, opts.url);
+      }
+      if (opts?.activate !== false) this.selectTab(id);
+      return this.serializeTab(existing);
+    }
+
+    const partition = opts?.partition || DEFAULT_PARTITION;
+    this.ensurePartitionConfigured(partition);
+    const view = new WebContentsView({
+      webPreferences: {
+        partition,
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        backgroundThrottling: false,
+      },
+    });
+
+    const initialUrl = opts?.url || 'about:blank';
+    const tab: ManagedTab = {
+      id,
+      wc: view.webContents,
+      view,
+      partition,
+      url: initialUrl,
+      pendingUrl: initialUrl !== 'about:blank' ? initialUrl : null,
+      title: 'New Tab',
+      isLoading: false,
+      designMode: false,
+      ownerAgent: opts?.ownerAgent ?? null,
+      devToolsOpen: false,
+    };
+    this.tabs.set(id, tab);
+    this.wireWebContents(tab);
+
+    if (opts?.url && opts.url !== 'about:blank') {
+      void view.webContents.loadURL(opts.url).catch(() => {});
+    }
+
+    if (opts?.activate !== false || !this.activeTabId) {
+      this.selectTab(id);
+    }
+
+    this.emitTabUpdate(tab, 'browser:tab-created');
+    return this.serializeTab(tab);
+  }
+
+  private async handleDesignPick(tab: ManagedTab, rawJson: string): Promise<void> {
+    try {
+      const info = JSON.parse(rawJson) as {
+        selector: string;
+        tag: string;
+        text: string;
+        html: string;
+        styles: Record<string, string>;
+        attributes: Record<string, string>;
+        classes?: string[];
+        ancestorPath?: string[];
+        breadcrumbs: string[];
+        page?: { url: string; title: string };
+        rect: { x: number; y: number; width: number; height: number };
+      };
+      let screenshotDataUrl: string | undefined;
+      try {
+        // Give Chromium a paint tick after hiding the highlight box so the
+        // element capture is clean.
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        if (!tab.wc.isDestroyed()) {
+          const pad = 8;
+          const r = info.rect;
+          const full = await tab.wc.capturePage({
+            x: Math.max(0, r.x - pad),
+            y: Math.max(0, r.y - pad),
+            width: Math.max(1, r.width + pad * 2),
+            height: Math.max(1, r.height + pad * 2),
+          });
+          if (!full.isEmpty()) {
+            screenshotDataUrl = full.toDataURL();
+          }
+        }
+      } catch {
+        // ignore screenshot failure
+      }
+      tab.designMode = false;
+      void this.applyDesignMode(tab, false);
+      this.emitToShell('browser:design-select', {
+        tabId: tab.id,
+        ...info,
+        screenshotDataUrl,
+      });
+    } catch {
+      // ignore malformed payload
+    }
+  }
+
+  selectTab(tabId: string): BrowserTabInfo | null {
+    const next = this.tabs.get(tabId);
+    if (!next) return null;
+
+    const changed = this.activeTabId !== tabId;
+    if (this.activeTabId && changed) {
+      const prev = this.tabs.get(this.activeTabId);
+      if (prev?.view) this.detachView(prev.view);
+    }
+
+    this.activeTabId = tabId;
+    this.syncActiveViewLayout();
+    const info = this.serializeTab(next);
+    if (changed) {
+      this.emitToShell('browser:active-tab-changed', info);
+    }
+    return info;
+  }
+
+  closeTab(tabId: string): boolean {
+    const tab = this.tabs.get(tabId);
+    if (!tab) return false;
+    if (tab.view) {
+      this.detachView(tab.view);
+      if (!tab.wc.isDestroyed()) {
+        try {
+          tab.wc.closeDevTools();
+        } catch {
+          // ignore
+        }
+        tab.wc.close();
+      }
+    }
+    this.tabs.delete(tabId);
+
+    if (this.activeTabId === tabId) {
+      const next = this.tabs.keys().next().value ?? null;
+      this.activeTabId = next;
+      this.syncActiveViewLayout();
+    }
+    this.emitToShell('browser:tab-closed', { tabId });
+    return true;
+  }
+
+  async navigate(tabId: string, url: string): Promise<BrowserTabInfo> {
+    let tab = this.tabs.get(tabId);
+    if (!tab) {
+      this.createTab({ id: tabId, url, activate: true });
+      tab = this.tabs.get(tabId)!;
+    } else if (!tab.wc.isDestroyed()) {
+      const normalized = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url) ? url : `https://${url}`;
+      tab.url = normalized;
+      tab.pendingUrl = normalized;
+      try {
+        await tab.wc.loadURL(normalized);
+      } catch (err) {
+        const code = (err as { code?: string; errno?: number } | null)?.code;
+        if (code !== 'ERR_ABORTED') throw err;
+      }
+    }
+    return this.serializeTab(tab);
+  }
+
+  goBack(tabId: string): boolean {
+    const tab = this.tabs.get(tabId);
+    if (!tab || tab.wc.isDestroyed() || !tab.wc.navigationHistory.canGoBack()) return false;
+    tab.wc.navigationHistory.goBack();
+    return true;
+  }
+
+  goForward(tabId: string): boolean {
+    const tab = this.tabs.get(tabId);
+    if (!tab || tab.wc.isDestroyed() || !tab.wc.navigationHistory.canGoForward()) return false;
+    tab.wc.navigationHistory.goForward();
+    return true;
+  }
+
+  reload(tabId: string, ignoreCache = false): void {
+    const tab = this.tabs.get(tabId);
+    if (!tab || tab.wc.isDestroyed()) return;
+    if (ignoreCache) tab.wc.reloadIgnoringCache();
+    else tab.wc.reload();
+  }
+
+  stop(tabId: string): void {
+    const tab = this.tabs.get(tabId);
+    if (!tab || tab.wc.isDestroyed()) return;
+    tab.wc.stop();
+  }
+
+  setBounds(bounds: BrowserBounds): void {
+    this.bounds = {
+      x: Math.round(bounds.x),
+      y: Math.round(bounds.y),
+      width: Math.max(0, Math.round(bounds.width)),
+      height: Math.max(0, Math.round(bounds.height)),
+    };
+    this.syncActiveViewLayout();
+  }
+
+  setVisible(visible: boolean): void {
+    this.visible = visible;
+    this.syncActiveViewLayout();
+  }
+
+  async freeze(): Promise<{ dataUrl: string | null }> {
+    let dataUrl: string | null = null;
+    const active = this.activeTabId ? this.tabs.get(this.activeTabId) : null;
+    if (active && !active.wc.isDestroyed() && active.view && this.visible && !this.frozen) {
+      try {
+        const img = await active.wc.capturePage();
+        dataUrl = img.toDataURL();
+      } catch {
+        // ignore capture error
+      }
+    }
+    this.frozen = true;
+    this.syncActiveViewLayout();
+    return { dataUrl };
+  }
+
+  unfreeze(): void {
+    this.frozen = false;
+    this.syncActiveViewLayout();
+  }
+
+  setZoomFactor(tabId: string, factor: number): void {
+    const tab = this.tabs.get(tabId);
+    if (!tab || tab.wc.isDestroyed()) return;
+    tab.wc.setZoomFactor(Math.max(0.25, Math.min(3.0, factor)));
+  }
+
+  async setPageTheme(tabId: string, theme: 'light' | 'dark'): Promise<void> {
+    const tab = this.tabs.get(tabId);
+    if (!tab || tab.wc.isDestroyed()) return;
+    const debuggerSession = tab.wc.debugger;
+    if (!debuggerSession.isAttached()) debuggerSession.attach('1.3');
+    await debuggerSession.sendCommand('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-color-scheme', value: theme }],
+    });
+  }
+
+  setDeviceEmulation(tabId: string, params: DeviceEmulationParams): void {
+    const tab = this.tabs.get(tabId);
+    if (!tab || tab.wc.isDestroyed()) return;
+    if (!params.enabled) {
+      tab.wc.disableDeviceEmulation();
+      return;
+    }
+    tab.wc.enableDeviceEmulation({
+      screenPosition: params.mobile ? 'mobile' : 'desktop',
+      screenSize: { width: params.width || 390, height: params.height || 844 },
+      viewPosition: { x: 0, y: 0 },
+      deviceScaleFactor: params.deviceScaleFactor ?? 2,
+      viewSize: { width: params.width || 390, height: params.height || 844 },
+      scale: 1,
+    });
+  }
+
+  toggleDevTools(tabId: string, mode: 'bottom' | 'right' | 'detach' = 'detach'): boolean {
+    const tab = this.tabs.get(tabId);
+    if (!tab || tab.wc.isDestroyed()) return false;
+    const detached = tab.devToolsWindow;
+    if (detached && !detached.isDestroyed() && tab.devToolsMinimized) {
+      if (detached.isMinimized()) detached.restore();
+      detached.show();
+      detached.focus();
+      return true;
+    }
+    if (tab.wc.isDevToolsOpened()) {
+      tab.wc.closeDevTools();
+      tab.devToolsOpen = false;
+      return false;
+    }
+    const wc = tab.wc;
+    if (mode === 'detach') {
+      const title = 'Spacron Developer Tools';
+      const toolsWindow = new BrowserWindow({
+        parent: this.mainWindow,
+        title,
+        icon: this.getWindowIcon?.(),
+        autoHideMenuBar: true,
+        skipTaskbar: true,
+        show: false,
+        width: 1000,
+        height: 720,
+      });
+      tab.devToolsWindow = toolsWindow;
+      const setMinimized = (value: boolean) => {
+        if (value === Boolean(tab.devToolsMinimized)) return;
+        tab.devToolsMinimized = value;
+        this.emitToShell('browser:devtools-minimized', { tabId, title: tab.title, minimized: value });
+      };
+      const dispose = () => {
+        if (tab.devToolsWindow !== toolsWindow) return;
+        tab.devToolsWindow = undefined;
+        tab.devToolsOpen = false;
+        setMinimized(false);
+        wc.removeListener('devtools-closed', dispose);
+        wc.removeListener('destroyed', dispose);
+        toolsWindow.removeListener('closed', onWindowClosed);
+        setImmediate(() => {
+          if (!toolsWindow.isDestroyed()) toolsWindow.destroy();
+        });
+      };
+      const onWindowClosed = () => {
+        if (!wc.isDestroyed() && wc.isDevToolsOpened()) wc.closeDevTools();
+        dispose();
+      };
+      wc.once('devtools-closed', dispose);
+      wc.once('destroyed', dispose);
+      toolsWindow.once('closed', onWindowClosed);
+      toolsWindow.on('minimize', () => {
+        toolsWindow.hide();
+        setMinimized(true);
+      });
+      toolsWindow.on('restore', () => setMinimized(false));
+      toolsWindow.on('page-title-updated', (event) => event.preventDefault());
+      toolsWindow.webContents.once('did-finish-load', () => {
+        if (!toolsWindow.isDestroyed()) {
+          toolsWindow.setTitle(title);
+          toolsWindow.show();
+        }
+      });
+      wc.setDevToolsWebContents(toolsWindow.webContents);
+      wc.openDevTools({ mode, title });
+    } else {
+      wc.openDevTools({ mode });
+    }
+    tab.devToolsOpen = true;
+    return true;
+  }
+
+  async setDesignMode(tabId: string, enabled: boolean): Promise<void> {
+    const tab = this.tabs.get(tabId);
+    if (!tab) return;
+    tab.designMode = enabled;
+    await this.applyDesignMode(tab, enabled);
+  }
+
+  private async applyDesignMode(tab: ManagedTab, enabled: boolean): Promise<void> {
+    if (tab.wc.isDestroyed()) return;
+    try {
+      await tab.wc.executeJavaScriptInIsolatedWorld(DESIGN_WORLD_ID, [
+        { code: buildDesignModeScript(enabled) },
+      ]);
+    } catch {
+      // page might still be navigating
+    }
+  }
+
+  setTabAgentControl(
+    tabId: string,
+    ownerAgent: { sessionId: string; name: string } | null,
+  ): void {
+    const tab = this.tabs.get(tabId);
+    if (!tab) return;
+    tab.ownerAgent = ownerAgent;
+    this.emitToShell('browser:agent-control', { tabId, ownerAgent });
+    this.emitTabUpdate(tab);
+  }
+
+  async captureScreenshot(opts?: {
+    tabId?: string;
+    rect?: { x: number; y: number; width: number; height: number };
+  }): Promise<{ pngBase64: string; width: number; height: number }> {
+    const targetId = opts?.tabId || this.activeTabId;
+    const tab = targetId ? this.tabs.get(targetId) : null;
+
+    let img: Electron.NativeImage;
+    if (tab && !tab.wc.isDestroyed() && (!tab.view || (this.visible && !this.frozen))) {
+      img = opts?.rect ? await tab.wc.capturePage(opts.rect) : await tab.wc.capturePage();
+    } else if (!this.mainWindow.isDestroyed()) {
+      img = opts?.rect
+        ? await this.mainWindow.webContents.capturePage(opts.rect)
+        : await this.mainWindow.webContents.capturePage();
+    } else {
+      img = nativeImage.createEmpty();
+    }
+
+    const size = img.getSize();
+    return {
+      pngBase64: img.toPNG().toString('base64'),
+      width: size.width,
+      height: size.height,
+    };
+  }
+
+  async clearBrowsingData(partition = DEFAULT_PARTITION): Promise<void> {
+    const sess = session.fromPartition(partition);
+    await Promise.all([sess.clearStorageData(), sess.clearCache()]);
+  }
+
+  private detachView(view: WebContentsView): void {
+    try {
+      if (!this.mainWindow.isDestroyed()) {
+        this.mainWindow.contentView.removeChildView(view);
+      }
+    } catch {
+      // already detached
+    }
+  }
+
+  private syncActiveViewLayout(): void {
+    if (this.mainWindow.isDestroyed()) return;
+    const active = this.activeTabId ? this.tabs.get(this.activeTabId) : null;
+
+    for (const tab of this.tabs.values()) {
+      if (tab !== active && tab.view) {
+        this.detachView(tab.view);
+      }
+    }
+
+    if (!active || !active.view) return;
+
+    const shouldShow =
+      this.visible && !this.frozen && this.bounds.width > 0 && this.bounds.height > 0;
+    if (!shouldShow) {
+      this.detachView(active.view);
+      return;
+    }
+
+    try {
+      const children = this.mainWindow.contentView.children;
+      if (!children.includes(active.view)) {
+        this.mainWindow.contentView.addChildView(active.view);
+      }
+      active.view.setBounds(this.bounds);
+    } catch {
+      // window closing
+    }
+  }
+
+  destroyAll(): void {
+    for (const tabId of Array.from(this.tabs.keys())) {
+      this.closeTab(tabId);
+    }
+  }
+}

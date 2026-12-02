@@ -1,0 +1,62 @@
+appId: com.samue.spacron
+productName: Spacron
+copyright: Copyright © Spacron
+
+directories:
+  output: release
+  buildResources: src-tauri/icons
+
+files:
+  - dist/**
+  - dist-electron/**
+  - package.json
+
+extraResources:
+  - from: static
+    to: static
+  - from: src-tauri/target/release
+    to: bin
+    filter:
+      - spacron-daemon
+      - spacron-daemon.exe
+      - spacron-server
+      - spacron-server.exe
+      - spacron-open
+      - spacron-open.exe
+
+publish:
+  - provider: github
+    owner: Samuel00098
+    repo: spacron-releases
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: src-tauri/icons/icon.ico
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  perMachine: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  installerIcon: src-tauri/icons/icon.ico
+  uninstallerIcon: src-tauri/icons/icon.ico
+  installerHeaderIcon: src-tauri/icons/icon.ico
+
+mac:
+  category: public.app-category.developer-tools
+  target:
+    - dmg
+    - zip
+  icon: src-tauri/icons/icon.icns
+
+linux:
+  category: Development
+  target:
+    - AppImage
+    - deb
+    - rpm
+  icon: src-tauri/icons/icon.png

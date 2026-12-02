@@ -33,7 +33,7 @@ where
     F: FnOnce() -> Result<T, String> + Send + 'static,
     T: Send + 'static,
 {
-    tauri::async_runtime::spawn_blocking(work)
+    crate::rpc::runtime::spawn_blocking(work)
         .await
         .map_err(|e| format!("Device command failed to run: {e}"))?
 }
@@ -147,7 +147,7 @@ fn missing_tool(tool: &str, err: std::io::Error) -> String {
 // ---------------------------------------------------------------------------
 
 /// The host OS: "macos", "windows", "linux", … . Used to gate the iOS panel.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub fn mobile_platform() -> String {
     std::env::consts::OS.to_string()
 }
@@ -180,7 +180,7 @@ fn tool_present(program: &str, version_args: &[&str]) -> bool {
 }
 
 /// Report whether `adb` and `emulator` are available on PATH.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn android_check() -> AndroidTools {
     blocking(|| {
         Ok(AndroidTools {
@@ -193,7 +193,7 @@ pub async fn android_check() -> AndroidTools {
 }
 
 /// List attached devices and running emulators (`adb devices -l`).
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn android_list_devices() -> Result<Vec<AndroidDevice>, String> {
     blocking(list_devices).await
 }
@@ -260,7 +260,7 @@ fn android_avd_name(serial: &str) -> Option<String> {
 }
 
 /// List installed AVDs available to launch (`emulator -list-avds`).
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn android_list_avds() -> Result<Vec<String>, String> {
     blocking(|| {
         let out = quiet_command(&emulator_program())
@@ -281,7 +281,7 @@ pub async fn android_list_avds() -> Result<Vec<String>, String> {
 }
 
 /// Read installed emulator metadata without booting devices or querying their shells.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn android_avd_details() -> Result<std::collections::BTreeMap<String, Vec<String>>, String> {
     blocking(|| {
         let home = std::env::var_os("ANDROID_AVD_HOME").map(PathBuf::from)
@@ -328,7 +328,7 @@ pub async fn android_avd_details() -> Result<std::collections::BTreeMap<String, 
 /// Boot an AVD without opening its graphical window. Spacron shows the device
 /// through its in-app emulator stream, so a separate Emulator window is not
 /// needed. The process remains detached and available to adb/gRPC as usual.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn android_launch_avd(name: String) -> Result<(), String> {
     blocking(move || {
         if name.is_empty() || name.len() > 200 || !name.chars().all(|c| c.is_alphanumeric() || "._-".contains(c)) {
@@ -358,7 +358,7 @@ pub async fn android_launch_avd(name: String) -> Result<(), String> {
 }
 
 /// ADB becoming online precedes Android completing boot.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn android_boot_ready(serial: String) -> Result<bool, String> {
     blocking(move || {
         check_serial(&serial)?;
@@ -387,7 +387,7 @@ const FRAME_MAX_SIDE: u32 = 900;
 /// Capture the device screen, downscale it, and return it as a base64 JPEG plus
 /// the original device dimensions. `exec-out` avoids Windows newline mangling of
 /// the raw PNG; the JPEG re-encode keeps the streamed payload small.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn android_screencap(serial: String) -> Result<AndroidFrame, String> {
     blocking(move || screencap(&serial)).await
 }
@@ -468,13 +468,13 @@ fn adb_shell(serial: &str, args: &[&str]) -> Result<(), String> {
 /// best. When a live stream is running, `mobile_stream::mobile_input_touch`
 /// injects over scrcpy's control socket instead and is ~100× faster; this
 /// remains the fallback for the snapshot-polling mirror and for MCP callers.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn android_tap(serial: String, x: i32, y: i32) -> Result<(), String> {
     blocking(move || adb_shell(&serial, &["input", "tap", &x.to_string(), &y.to_string()])).await
 }
 
 /// Inject a swipe between two device coordinates over `duration_ms`.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn android_swipe(
     serial: String,
     x1: i32,
@@ -501,13 +501,13 @@ pub async fn android_swipe(
 }
 
 /// Inject a hardware key event by Android keycode (e.g. 4 = BACK, 3 = HOME).
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn android_key(serial: String, keycode: i32) -> Result<(), String> {
     blocking(move || adb_shell(&serial, &["input", "keyevent", &keycode.to_string()])).await
 }
 
 /// Type a string of text into the focused field.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn android_text(serial: String, text: String) -> Result<(), String> {
     // `adb shell input text <arg>` is interpreted by the *device's* shell, so any
     // metacharacter in `text` (`;`, `$`, backtick, `|`, newline, …) would be
@@ -529,7 +529,7 @@ pub async fn android_text(serial: String, text: String) -> Result<(), String> {
 ///
 /// Auto-rotate is locked off so the requested orientation sticks instead of
 /// being overridden by the accelerometer a moment later.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn android_rotate(serial: String, rotation: i32) -> Result<(), String> {
     blocking(move || {
         let rotation = rotation.clamp(0, 3);
@@ -576,13 +576,13 @@ fn read_display_state(serial: &str) -> Result<AndroidDisplayState, String> {
     })
 }
 
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn android_display_state(serial: String) -> Result<AndroidDisplayState, String> {
     blocking(move || read_display_state(&serial)).await
 }
 
 /// Change the actual emulator hinge posture, rather than resizing the framebuffer.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn android_fold(serial: String, folded: bool) -> Result<(), String> {
     check_serial(&serial)?;
     if !serial.starts_with("emulator-") {
@@ -603,7 +603,7 @@ pub async fn android_fold(serial: String, folded: bool) -> Result<(), String> {
 }
 
 /// Apply a reversible display-size override to an emulator, leaving physical devices untouched.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn android_preview_resolution(serial: String, width: u32, height: u32) -> Result<(), String> {
     check_serial(&serial)?;
     if !serial.starts_with("emulator-") { return Err("Resolution overrides require an Android emulator".into()); }
@@ -621,7 +621,7 @@ pub async fn android_preview_resolution(serial: String, width: u32, height: u32)
 ///
 /// A plain text call — no screen capture — so MCP input tools can convert
 /// normalized (0–1) coordinates to pixels without decoding a frame. Not a
-/// `#[tauri::command]`: the panel already gets dimensions from the streamed
+/// `#[spacron_rpc_macro::spacron_command]`: the panel already gets dimensions from the streamed
 /// frame; only the MCP server needs this.
 pub async fn android_screen_size(serial: &str) -> Result<(u32, u32), String> {
     check_serial(serial)?;
@@ -650,7 +650,7 @@ pub async fn android_screen_size(serial: &str) -> Result<(u32, u32), String> {
 
 /// Power off a running Android emulator by serial (`adb emu kill`). No-op-safe:
 /// adb reports an error if the serial is not an emulator, which surfaces here.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn android_emu_kill(serial: String) -> Result<(), String> {
     check_serial(&serial)?;
     let out = quiet_command(&adb_program())
@@ -667,7 +667,7 @@ pub async fn android_emu_kill(serial: String) -> Result<(), String> {
 /// agents can read what an app actually logged. `filter` (optional,
 /// case-insensitive substring) is applied here in Rust rather than in a device
 /// shell, so no shell metacharacter from the caller ever reaches the device.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn android_logcat(
     serial: String,
     lines: Option<i32>,
@@ -720,7 +720,7 @@ fn require_macos() -> Result<(), String> {
 }
 
 /// Whether iOS simulator tooling can run here (macOS + `xcrun simctl` present).
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn ios_available() -> bool {
     if cfg!(not(target_os = "macos")) {
         return false;
@@ -733,7 +733,7 @@ pub async fn ios_available() -> bool {
 }
 
 /// List available simulators grouped from `xcrun simctl list devices --json`.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn ios_list_simulators() -> Result<Vec<IosSimulator>, String> {
     require_macos()?;
     let out = quiet_command("xcrun")
@@ -797,7 +797,7 @@ fn simctl(args: &[&str]) -> Result<(), String> {
 }
 
 /// Boot a simulator by UDID without launching an external simulator window.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn ios_boot(udid: String) -> Result<(), String> {
     check_serial(&udid)?;
     // `boot` errors if already booted; treat that as success.
@@ -810,14 +810,14 @@ pub async fn ios_boot(udid: String) -> Result<(), String> {
 }
 
 /// Shut down a simulator by UDID.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn ios_shutdown(udid: String) -> Result<(), String> {
     check_serial(&udid)?;
     simctl(&["shutdown", &udid])
 }
 
 /// Open the Simulator app window (without booting a specific device).
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn ios_open_simulator() -> Result<(), String> {
     require_macos()?;
     quiet_command("open")
@@ -828,7 +828,7 @@ pub async fn ios_open_simulator() -> Result<(), String> {
 }
 
 /// Capture a booted simulator's screen as base64 PNG (view-only mirror).
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn ios_screenshot(udid: String) -> Result<String, String> {
     require_macos()?;
     check_serial(&udid)?;

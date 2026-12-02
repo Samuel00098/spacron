@@ -1,0 +1,839 @@
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  ClipboardItem as ElectronClipboardItem,
+  dialog,
+  ipcMain,
+  nativeImage,
+  nativeTheme,
+  net,
+  Notification,
+  protocol,
+  screen,
+  shell,
+} from 'electron';
+import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { DaemonRpcError, DaemonSupervisor } from './daemon/DaemonSupervisor';
+import { configureWindowsNotificationIdentity, configureWindowsTaskbarIdentity } from './native/windowsNotificationIdentity';
+import { applyPendingFactoryReset, factoryResetMarker, hasPendingFactoryReset } from './native/factoryReset';
+import { DesktopIndicator, DesktopIndicatorState } from './native/desktopIndicator';
+import { setComputerUseStopShortcut, unregisterAllShortcuts } from './native/shortcuts';
+import { connectWebSession, WebSessionConnectParams } from './native/webSession';
+import {
+  checkForAppUpdate,
+  downloadAndInstallAppUpdate,
+  relaunchApp,
+} from './native/updater';
+import { BrowserBounds, BrowserManager, DeviceEmulationParams } from './browser/BrowserManager';
+import { AgentCdpController, AgentToolContext } from './browser/AgentCdpController';
+import { renderHtmlOffscreen, OffscreenRenderParams } from './browser/OffscreenHtmlRenderer';
+
+// Register spacron-asset:// as a privileged scheme before app ready so <img>,
+// <video>, and fetch() inside the React shell can load allowlisted local assets
+// without ever exposing the daemon's bearer token to the renderer.
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'spacron-app',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      stream: true,
+      corsEnabled: true,
+    },
+  },
+  {
+    scheme: 'spacron-asset',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      stream: true,
+      bypassCSP: false,
+    },
+  },
+]);
+
+app.setName('Spacron');
+
+const APP_ROOT = path.resolve(__dirname, '..');
+configureWindowsNotificationIdentity(APP_ROOT);
+const STATIC_DIR = app.isPackaged
+  ? path.join(process.resourcesPath, 'static')
+  : path.join(APP_ROOT, 'static');
+const DEV_SERVER_URL = process.env.SPACRON_DEV_URL || 'http://localhost:1420';
+
+function getSystemAppIcon(): Electron.NativeImage | undefined {
+  const lightOs = !nativeTheme.shouldUseDarkColors;
+  const candidates = [
+    path.join(STATIC_DIR, lightOs ? 'icon-dark.png' : 'icon.png'),
+    path.join(STATIC_DIR, 'icon.png'),
+    path.join(APP_ROOT, 'src-tauri', 'icons', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
+  ];
+  for (const candidate of candidates) {
+    if (!fs.existsSync(candidate)) continue;
+    const img = nativeImage.createFromPath(candidate);
+    if (!img.isEmpty()) return img;
+  }
+  return undefined;
+}
+
+function applyNativeIcon(img: Electron.NativeImage | undefined): void {
+  if (!img || img.isEmpty()) return;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setIcon(img);
+  }
+  if (process.platform === 'darwin') {
+    app.dock?.setIcon(img);
+  }
+}
+
+let mainWindow: BrowserWindow | null = null;
+let daemon: DaemonSupervisor | null = null;
+let browserManager: BrowserManager | null = null;
+let agentCdp: AgentCdpController | null = null;
+let desktopIndicator: DesktopIndicator | null = null;
+let allowWindowClose = false;
+let hasCloseRequestedListeners = false;
+let gotInstanceLock = true;
+let resetting = false;
+let restartForFactoryReset = false;
+
+function emitToRenderer(event: string, payload: unknown): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('spacron:event', event, payload);
+  }
+}
+
+// The reset startup must also hold the profile lock in development.
+if (app.isPackaged || hasPendingFactoryReset(app.getPath('userData'))) {
+  const gotLock = app.requestSingleInstanceLock();
+  gotInstanceLock = gotLock;
+  if (!gotLock) {
+    app.quit();
+  } else {
+    app.on('second-instance', (_event, argv, workingDirectory) => {
+      if (mainWindow) {
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.show();
+        mainWindow.focus();
+      }
+      const targets = argv
+        .slice(1)
+        .filter((a) => !a.startsWith('-'))
+        .map((p) => path.resolve(workingDirectory, p));
+      if (targets.length > 0) {
+        emitToRenderer(
+          'app:open-paths',
+          targets.map((folder) => ({ folder, file: null })),
+        );
+      }
+    });
+  }
+}
+
+let factoryResetError: unknown;
+if (gotInstanceLock) {
+  try {
+    applyPendingFactoryReset(app.getPath('userData'), app.getPath('appData'));
+  } catch (error) {
+    factoryResetError = error;
+  }
+}
+
+function showNativeNotification(title: string, body: string): void {
+  if (!Notification.isSupported()) return;
+  const n = new Notification({ title, body, icon: getSystemAppIcon() });
+  n.on('click', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+  n.show();
+}
+
+function serializeDisplay(d: Electron.Display) {
+  return {
+    name: d.label || null,
+    scaleFactor: d.scaleFactor,
+    size: {
+      width: Math.round(d.bounds.width * d.scaleFactor),
+      height: Math.round(d.bounds.height * d.scaleFactor),
+    },
+    position: {
+      x: Math.round(d.bounds.x * d.scaleFactor),
+      y: Math.round(d.bounds.y * d.scaleFactor),
+    },
+    workArea: {
+      size: {
+        width: Math.round(d.workArea.width * d.scaleFactor),
+        height: Math.round(d.workArea.height * d.scaleFactor),
+      },
+      position: {
+        x: Math.round(d.workArea.x * d.scaleFactor),
+        y: Math.round(d.workArea.y * d.scaleFactor),
+      },
+    },
+  };
+}
+
+function registerIpcHandlers(): void {
+  // ── Core Rust daemon RPC bridge ──────────────────────────────────────────
+  ipcMain.handle('spacron:rpc', async (_e, cmd: string, args: Record<string, unknown>) => {
+    if (cmd === 'prepare_factory_reset' || cmd === 'factory_reset_credentials') throw new Error('Factory reset requires native confirmation.');
+    if (!daemon) throw new Error('Spacron daemon is not running');
+    try {
+      return await daemon.invoke(cmd, args);
+    } catch (error) {
+      if (error instanceof DaemonRpcError) return { kind: 'error', message: error.message };
+      throw error;
+    }
+  });
+
+  ipcMain.on('spacron:emit-local', (_e, eventName: string, payload: unknown) => {
+    emitToRenderer(eventName, payload);
+  });
+
+  // ── Window controls ──────────────────────────────────────────────────────
+  ipcMain.handle('spacron:window:minimize', () => mainWindow?.minimize());
+  ipcMain.handle('spacron:window:unminimize', () => {
+    if (mainWindow?.isMinimized()) mainWindow.restore();
+  });
+  ipcMain.handle('spacron:window:maximize', () => mainWindow?.maximize());
+  ipcMain.handle('spacron:window:unmaximize', () => mainWindow?.unmaximize());
+  ipcMain.handle('spacron:window:toggleMaximize', () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMaximized()) mainWindow.unmaximize();
+    else mainWindow.maximize();
+  });
+  ipcMain.handle('spacron:window:isMaximized', () => mainWindow?.isMaximized() ?? false);
+  ipcMain.handle('spacron:window:isFocused', () => mainWindow?.isFocused() ?? false);
+  ipcMain.handle('spacron:window:isMinimized', () => mainWindow?.isMinimized() ?? false);
+  ipcMain.handle('spacron:window:isVisible', () => mainWindow?.isVisible() ?? false);
+  ipcMain.handle('spacron:window:show', () => mainWindow?.show());
+  ipcMain.handle('spacron:window:hide', () => mainWindow?.hide());
+  ipcMain.handle('spacron:window:close', () => mainWindow?.close());
+  ipcMain.handle('spacron:window:destroy', () => {
+    allowWindowClose = true;
+    mainWindow?.destroy();
+  });
+  ipcMain.handle('spacron:window:setCloseInterceptor', (_e, enabled: boolean) => {
+    hasCloseRequestedListeners = Boolean(enabled);
+  });
+  ipcMain.handle('spacron:window:setIcon', (_e, iconBytes: Uint8Array) => {
+    try {
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      const img = nativeImage.createFromBuffer(Buffer.from(iconBytes));
+      if (!img.isEmpty()) {
+        applyNativeIcon(img);
+      }
+    } catch {
+      // Ignore invalid/unsupported icon buffers (e.g. SVG on some platforms)
+    }
+  });
+  ipcMain.handle('spacron:window:setFocus', () => mainWindow?.focus());
+  ipcMain.handle('spacron:window:setTitle', (_e, title: string) => mainWindow?.setTitle(title));
+  ipcMain.handle('spacron:window:setSize', (_e, width: number, height: number) => {
+    mainWindow?.setContentSize(Math.round(width), Math.round(height));
+  });
+  ipcMain.handle('spacron:window:setPosition', (_e, x: number, y: number) => {
+    mainWindow?.setPosition(Math.round(x), Math.round(y));
+  });
+  ipcMain.handle('spacron:window:innerSize', () => {
+    if (!mainWindow) return { width: 1280, height: 800 };
+    const [w, h] = mainWindow.getContentSize();
+    const scale = screen.getDisplayMatching(mainWindow.getBounds()).scaleFactor || 1;
+    return { width: Math.round(w * scale), height: Math.round(h * scale) };
+  });
+  ipcMain.handle('spacron:window:scaleFactor', () => {
+    if (!mainWindow) return 1;
+    return screen.getDisplayMatching(mainWindow.getBounds()).scaleFactor || 1;
+  });
+  ipcMain.handle('spacron:window:theme', () =>
+    nativeTheme.shouldUseDarkColors ? 'dark' : 'light',
+  );
+  ipcMain.handle('spacron:window:startDragging', () => {
+    // Handled natively by CSS `-webkit-app-region: drag` in Electron.
+  });
+  ipcMain.handle('spacron:window:currentMonitor', () => {
+    if (!mainWindow) return serializeDisplay(screen.getPrimaryDisplay());
+    return serializeDisplay(screen.getDisplayMatching(mainWindow.getBounds()));
+  });
+  ipcMain.handle('spacron:window:primaryMonitor', () =>
+    serializeDisplay(screen.getPrimaryDisplay()),
+  );
+
+  // ── App & Paths ──────────────────────────────────────────────────────────
+  ipcMain.handle('spacron:app:getVersion', () => app.getVersion());
+  ipcMain.handle('spacron:app:homeDir', () => os.homedir());
+  ipcMain.handle('spacron:app:tempDir', () => os.tmpdir());
+  ipcMain.handle('spacron:app:relaunch', () => relaunchApp());
+  ipcMain.handle('spacron:app:factoryReset', async (event) => {
+    const win = mainWindow;
+    if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame || resetting) return;
+    resetting = true;
+    try {
+      const { response } = await dialog.showMessageBox(win, {
+        type: 'warning',
+        title: 'Factory reset',
+        message: 'Reset Spacron and restart setup?',
+        detail: 'This closes running agents and terminals and clears workspace history, chats, settings, and preview browser data. Your agent accounts, saved sign-ins, and project folders are kept.',
+        buttons: ['Cancel', 'Erase and restart'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      });
+      if (response !== 1) return;
+      if (!app.hasSingleInstanceLock() && !app.requestSingleInstanceLock()) {
+        throw new Error('Close the other Spacron instance before resetting.');
+      }
+      if (!daemon) throw new Error('The Spacron background service is unavailable.');
+      await daemon.invoke('prepare_factory_reset', {});
+      fs.writeFileSync(factoryResetMarker(app.getPath('userData')), '');
+      restartForFactoryReset = true;
+      // Let the IPC reply complete before quitting destroys the renderer.
+      setImmediate(() => app.quit());
+    } finally {
+      if (!restartForFactoryReset) resetting = false;
+    }
+  });
+  ipcMain.handle('spacron:app:exit', (_e, code: number) => app.exit(code));
+
+  // ── Dialogs ──────────────────────────────────────────────────────────────
+  ipcMain.handle('spacron:dialog:open', async (_e, opts: Record<string, unknown>) => {
+    const props: Array<'openFile' | 'openDirectory' | 'multiSelections' | 'showHiddenFiles'> = [];
+    if (opts.directory) props.push('openDirectory');
+    else props.push('openFile');
+    if (opts.multiple) props.push('multiSelections');
+
+    const filters = Array.isArray(opts.filters)
+      ? (opts.filters as Array<{ name: string; extensions: string[] }>)
+      : undefined;
+
+    const result = await dialog.showOpenDialog(mainWindow!, {
+      title: typeof opts.title === 'string' ? opts.title : undefined,
+      defaultPath: typeof opts.defaultPath === 'string' ? opts.defaultPath : undefined,
+      filters,
+      properties: props,
+    });
+    if (result.canceled || result.filePaths.length === 0) return null;
+    return opts.multiple ? result.filePaths : result.filePaths[0];
+  });
+
+  ipcMain.handle('spacron:dialog:save', async (_e, opts: Record<string, unknown>) => {
+    const filters = Array.isArray(opts.filters)
+      ? (opts.filters as Array<{ name: string; extensions: string[] }>)
+      : undefined;
+    const result = await dialog.showSaveDialog(mainWindow!, {
+      title: typeof opts.title === 'string' ? opts.title : undefined,
+      defaultPath: typeof opts.defaultPath === 'string' ? opts.defaultPath : undefined,
+      filters,
+    });
+    return result.canceled ? null : result.filePath ?? null;
+  });
+
+  ipcMain.handle(
+    'spacron:dialog:ask',
+    async (_e, message: string, opts: Record<string, unknown>) => {
+      const okLabel = typeof opts.okLabel === 'string' ? opts.okLabel : 'OK';
+      const cancelLabel = typeof opts.cancelLabel === 'string' ? opts.cancelLabel : 'Cancel';
+      const res = await dialog.showMessageBox(mainWindow!, {
+        type: opts.kind === 'warning' ? 'warning' : opts.kind === 'error' ? 'error' : 'question',
+        title: typeof opts.title === 'string' ? opts.title : 'Spacron',
+        message,
+        buttons: [okLabel, cancelLabel],
+        defaultId: 0,
+        cancelId: 1,
+      });
+      return res.response === 0;
+    },
+  );
+
+  ipcMain.handle(
+    'spacron:dialog:message',
+    async (_e, message: string, opts: Record<string, unknown>) => {
+      await dialog.showMessageBox(mainWindow!, {
+        type: opts.kind === 'error' ? 'error' : opts.kind === 'warning' ? 'warning' : 'info',
+        title: typeof opts.title === 'string' ? opts.title : 'Spacron',
+        message,
+      });
+    },
+  );
+
+  // ── Clipboard ────────────────────────────────────────────────────────────
+  ipcMain.handle('spacron:clipboard:readText', () => clipboard.readText());
+  ipcMain.handle('spacron:clipboard:writeText', (_e, text: string) => clipboard.writeText(text));
+  ipcMain.handle('spacron:clipboard:readImage', async () => {
+    try {
+      const items = await clipboard.read();
+      for (const item of items) {
+        const mime = item.types.find((t) => t === 'image/png' || t.startsWith('image/'));
+        if (!mime) continue;
+        const blob = await item.getType(mime);
+        if (!(blob instanceof Blob)) continue;
+        const buf = Buffer.from(await blob.arrayBuffer());
+        const img = nativeImage.createFromBuffer(buf);
+        if (img.isEmpty()) continue;
+        const { width, height } = img.getSize();
+        const bitmap = img.toBitmap(); // BGRA on Windows/Linux, convert to RGBA
+        const rgba = new Uint8Array(bitmap.length);
+        for (let i = 0; i < bitmap.length; i += 4) {
+          rgba[i] = bitmap[i + 2];
+          rgba[i + 1] = bitmap[i + 1];
+          rgba[i + 2] = bitmap[i];
+          rgba[i + 3] = bitmap[i + 3];
+        }
+        return { rgba, width, height };
+      }
+    } catch {
+      // clipboard has no image
+    }
+    return null;
+  });
+  ipcMain.handle('spacron:clipboard:writeImage', async (_e, pngBytes: Uint8Array) => {
+    const copy = new Uint8Array(pngBytes);
+    const blob = new Blob([copy.buffer], { type: 'image/png' });
+    await clipboard.write([new ElectronClipboardItem({ 'image/png': blob })]);
+  });
+
+  // ── Notifications ────────────────────────────────────────────────────────
+  ipcMain.handle('spacron:notification:show', (_e, title: string, body: string) => {
+    showNativeNotification(title, body);
+  });
+
+  // ── Updater ──────────────────────────────────────────────────────────────
+  ipcMain.handle('spacron:updater:check', () => checkForAppUpdate());
+  ipcMain.handle('spacron:updater:downloadAndInstall', () =>
+    downloadAndInstallAppUpdate((ev) => emitToRenderer('updater:progress', ev)),
+  );
+
+  // ── Native Chromium In-App Browser (Phase 3 & 4) ─────────────────────────
+  ipcMain.handle(
+    'spacron:browser:attachTab',
+    (
+      _e,
+      tabId: string,
+      webContentsId: number,
+      opts?: { url?: string; partition?: string; activate?: boolean },
+    ) => browserManager?.attachGuestWebContents(tabId, webContentsId, opts) ?? null,
+  );
+  ipcMain.handle('spacron:browser:detachTab', (_e, tabId: string) =>
+    browserManager?.detachGuestTab(tabId) ?? false,
+  );
+  ipcMain.handle('spacron:browser:createTab', (_e, opts: Record<string, unknown>) =>
+    browserManager?.createTab(opts as Parameters<BrowserManager['createTab']>[0]),
+  );
+  ipcMain.handle('spacron:browser:listTabs', () => browserManager?.listTabs() ?? []);
+  ipcMain.handle('spacron:browser:selectTab', (_e, tabId: string) =>
+    browserManager?.selectTab(tabId),
+  );
+  ipcMain.handle('spacron:browser:closeTab', (_e, tabId: string) =>
+    browserManager?.closeTab(tabId),
+  );
+  ipcMain.handle('spacron:browser:navigate', (_e, tabId: string, url: string) =>
+    browserManager?.navigate(tabId, url),
+  );
+  ipcMain.handle('spacron:browser:goBack', (_e, tabId: string) => browserManager?.goBack(tabId));
+  ipcMain.handle('spacron:browser:goForward', (_e, tabId: string) =>
+    browserManager?.goForward(tabId),
+  );
+  ipcMain.handle('spacron:browser:reload', (_e, tabId: string, ignoreCache: boolean) =>
+    browserManager?.reload(tabId, ignoreCache),
+  );
+  ipcMain.handle('spacron:browser:stop', (_e, tabId: string) => browserManager?.stop(tabId));
+  ipcMain.handle('spacron:browser:setBounds', (_e, bounds: BrowserBounds) =>
+    browserManager?.setBounds(bounds),
+  );
+  ipcMain.handle('spacron:browser:setVisible', (_e, visible: boolean) =>
+    browserManager?.setVisible(visible),
+  );
+  ipcMain.handle('spacron:browser:freeze', () => browserManager?.freeze() ?? { dataUrl: null });
+  ipcMain.handle('spacron:browser:unfreeze', () => browserManager?.unfreeze());
+  ipcMain.handle('spacron:browser:setZoomFactor', (_e, tabId: string, factor: number) =>
+    browserManager?.setZoomFactor(tabId, factor),
+  );
+  ipcMain.handle('spacron:browser:setPageTheme', (_e, tabId: string, theme: unknown) => {
+    if (theme === 'light' || theme === 'dark') return browserManager?.setPageTheme(tabId, theme);
+  });
+  ipcMain.handle(
+    'spacron:browser:setDeviceEmulation',
+    (_e, tabId: string, params: DeviceEmulationParams) =>
+      browserManager?.setDeviceEmulation(tabId, params),
+  );
+  ipcMain.handle(
+    'spacron:browser:toggleDevTools',
+    (_e, tabId: string, mode: 'bottom' | 'right' | 'detach') =>
+      browserManager?.toggleDevTools(tabId, mode),
+  );
+  ipcMain.handle('spacron:browser:setDesignMode', (_e, tabId: string, enabled: boolean) =>
+    browserManager?.setDesignMode(tabId, enabled),
+  );
+  ipcMain.handle('spacron:browser:captureScreenshot', (_e, opts: Record<string, unknown>) =>
+    browserManager?.captureScreenshot(opts as Parameters<BrowserManager['captureScreenshot']>[0]),
+  );
+  ipcMain.handle('spacron:browser:clearBrowsingData', (_e, partition?: string) =>
+    browserManager?.clearBrowsingData(partition),
+  );
+  ipcMain.handle('spacron:browser:pauseAgentControl', (_e, tabId: string) =>
+    agentCdp?.pauseTabForUser(tabId),
+  );
+  ipcMain.handle(
+    'spacron:browser:callAgentTool',
+    (_e, tool: string, args: Record<string, unknown>, ctx: AgentToolContext) => {
+      if (!agentCdp) throw new Error('In-app browser CDP controller is not initialized');
+      return agentCdp.callTool(tool, args, ctx);
+    },
+  );
+}
+
+function registerDaemonShellHandlers(supervisor: DaemonSupervisor): void {
+  supervisor.registerShellHandler('browser.openSignIn', async (params) => {
+    const url = new URL(String(params.url ?? ''));
+    if (url.protocol !== 'https:') throw new Error('Invalid sign-in URL');
+    const win = new BrowserWindow({
+      width: 760,
+      height: 780,
+      parent: mainWindow ?? undefined,
+      title: 'Spacron sign-in',
+      icon: getSystemAppIcon(),
+      autoHideMenuBar: true,
+      webPreferences: {
+        partition: `spacron-sign-in-${randomUUID()}`,
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+      },
+    });
+    try {
+      await win.loadURL(url.href);
+    } catch {
+      if (!win.isDestroyed()) win.close();
+      throw new Error('Could not load the sign-in page');
+    }
+    return { ok: true };
+  });
+
+  supervisor.registerShellHandler('shell.openExternal', async (params) => {
+    const target = String(params.target || '');
+    if (!target) return;
+    if (/^https?:\/\//i.test(target)) {
+      await shell.openExternal(target);
+    } else {
+      await shell.openPath(target);
+    }
+    return { ok: true };
+  });
+
+  supervisor.registerShellHandler('notification.show', (params) => {
+    showNativeNotification(String(params.title || 'Spacron'), String(params.body || ''));
+    return { ok: true };
+  });
+
+  supervisor.registerShellHandler('webSession.connect', async (params) => {
+    return connectWebSession(params as unknown as WebSessionConnectParams, getSystemAppIcon());
+  });
+
+  supervisor.registerShellHandler('desktop.indicator', (params) => {
+    if (!params || Object.keys(params).length === 0 || !params.bounds) {
+      desktopIndicator?.update(null);
+    } else {
+      desktopIndicator?.update(params as unknown as DesktopIndicatorState);
+    }
+    return { ok: true };
+  });
+
+  supervisor.registerShellHandler('desktop.stopShortcut', (params) => {
+    setComputerUseStopShortcut(Boolean(params.enabled), () => {
+      void daemon?.invoke('mcp_desktop_revoke', { id: '__stop_shortcut__' }).catch(() => {});
+    });
+    return { ok: true };
+  });
+
+  supervisor.registerShellHandler('browser.clearBrowsingData', async (params) => {
+    await browserManager?.clearBrowsingData(
+      typeof params.partition === 'string' ? params.partition : undefined,
+    );
+    return { ok: true };
+  });
+
+  supervisor.registerShellHandler('browser.captureScreenshot', async (params) => {
+    if (!browserManager) throw new Error('BrowserManager not initialized');
+    const x = typeof params.x === 'number' ? Math.max(0, Math.round(params.x)) : undefined;
+    const y = typeof params.y === 'number' ? Math.max(0, Math.round(params.y)) : undefined;
+    const width = typeof params.width === 'number' ? Math.round(params.width) : undefined;
+    const height = typeof params.height === 'number' ? Math.round(params.height) : undefined;
+    const rect =
+      x !== undefined && y !== undefined && width && height
+        ? { x, y, width, height }
+        : undefined;
+    return browserManager.captureScreenshot({ rect });
+  });
+
+  // Phase 4: Agent browser CDP calls routed from spacron-mcp & orchestrator via Rust daemon!
+  supervisor.registerShellHandler('browser.agentCallTool', async (params) => {
+    if (!agentCdp) throw new Error('In-app browser CDP controller is not initialized');
+    const tool = String(params.tool || '');
+    const args = (params.args && typeof params.args === 'object'
+      ? params.args
+      : {}) as Record<string, unknown>;
+    const ctx: AgentToolContext = {
+      agentId: String(params.agentId || params.conversation || 'default'),
+      agentName: typeof params.agentName === 'string' ? params.agentName : undefined,
+      tabId: typeof params.tabId === 'string' ? params.tabId : undefined,
+      reuseActiveTab:
+        typeof params.reuseActiveTab === 'boolean' ? params.reuseActiveTab : undefined,
+    };
+    return agentCdp.callTool(tool, args, ctx);
+  });
+
+  supervisor.registerShellHandler('browser.agentCloseSession', (params) => {
+    const agentId = String(params.agentId || params.conversation || 'default');
+    agentCdp?.releaseAgent(agentId);
+    return { ok: true };
+  });
+
+  // Phase 4: Offscreen HTML renderer replacing node_with_playwright() for html_preview / html_render
+  supervisor.registerShellHandler('browser.renderHtmlOffscreen', async (params) => {
+    return renderHtmlOffscreen(params as unknown as OffscreenRenderParams);
+  });
+}
+
+async function createMainWindow(): Promise<void> {
+  const isMac = process.platform === 'darwin';
+  const appIcon = getSystemAppIcon();
+  const win = new BrowserWindow({
+    title: 'Spacron',
+    icon: appIcon,
+    width: 1280,
+    height: 820,
+    minWidth: 960,
+    minHeight: 640,
+    frame: false,
+    titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
+    vibrancy: isMac ? 'under-window' : undefined,
+    backgroundColor: '#101014',
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webviewTag: true,
+    },
+  });
+
+  configureWindowsTaskbarIdentity(win, APP_ROOT);
+
+  // Security guard for DOM-embedded Chromium <webview> browser tabs:
+  // strip any preload script, enforce sandbox + contextIsolation + webSecurity,
+  // and restrict initial URLs to http(s) or about:blank.
+  win.webContents.on('will-attach-webview', (event, webPreferences, params) => {
+    delete webPreferences.preload;
+    webPreferences.nodeIntegration = false;
+    webPreferences.contextIsolation = true;
+    webPreferences.sandbox = true;
+    webPreferences.webSecurity = true;
+    const src = (params.src || '').trim();
+    if (src && src !== 'about:blank' && !/^https?:\/\//i.test(src)) {
+      event.preventDefault();
+    }
+  });
+
+  // Links that bypass the renderer's click handler still belong in Preview.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) emitToRenderer('app:open-web-link', url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (event, url) => {
+    if (!/^https?:\/\//i.test(url)) return;
+    if (!app.isPackaged && new URL(url).origin === new URL(DEV_SERVER_URL).origin) return;
+    event.preventDefault();
+    emitToRenderer('app:open-web-link', url);
+  });
+
+  mainWindow = win;
+  allowWindowClose = false;
+  hasCloseRequestedListeners = false;
+  browserManager = new BrowserManager(win, emitToRenderer, getSystemAppIcon);
+  agentCdp = new AgentCdpController(browserManager);
+  desktopIndicator = new DesktopIndicator(STATIC_DIR);
+
+  win.on('close', (e) => {
+    if (allowWindowClose || !hasCloseRequestedListeners) return;
+    e.preventDefault();
+    emitToRenderer('window:close-requested', {});
+  });
+
+  win.on('ready-to-show', () => {
+    win.show();
+  });
+
+  win.on('resize', () => {
+    emitToRenderer('window:resized', {});
+  });
+  win.on('focus', () => {
+    emitToRenderer('window:focus-changed', { focused: true });
+  });
+  win.on('blur', () => {
+    emitToRenderer('window:focus-changed', { focused: false });
+  });
+
+  nativeTheme.on('updated', () => {
+    applyNativeIcon(getSystemAppIcon());
+    emitToRenderer('window:theme-changed', {
+      theme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light',
+    });
+  });
+
+  win.on('closed', () => {
+    browserManager?.destroyAll();
+    desktopIndicator?.destroy();
+    mainWindow = null;
+  });
+
+  if (app.isPackaged) {
+    await win.loadURL('spacron-app://app/index.html');
+  } else {
+    await win.loadURL(DEV_SERVER_URL);
+  }
+}
+
+app.whenReady().then(async () => {
+  if (!gotInstanceLock) return;
+  if (factoryResetError) {
+    const code = (factoryResetError as NodeJS.ErrnoException).code;
+    if (process.platform === 'win32' && ['EPERM', 'EBUSY', 'EACCES'].includes(code ?? '')) {
+      const { response } = await dialog.showMessageBox({
+        type: 'warning',
+        title: 'Factory reset paused',
+        message: 'Windows could not clear a Spacron data folder.',
+        detail: 'Quit any other Spacron window, including the old Tauri app, and close any agent or terminal using that folder. Then choose Retry.\n\n' + String(factoryResetError),
+        buttons: ['Quit', 'Retry'],
+        cancelId: 0,
+        defaultId: 0,
+        noLink: true,
+      });
+      if (response === 1) {
+        restartAfterFactoryReset();
+        return;
+      }
+    } else {
+      dialog.showErrorBox('Factory reset could not finish', String(factoryResetError));
+    }
+    app.exit(1);
+    return;
+  }
+  if (process.platform === 'darwin') {
+    const dockIcon = getSystemAppIcon();
+    if (dockIcon) app.dock?.setIcon(dockIcon);
+  }
+
+  // Serve built Vite frontend (`dist/`) under `spacron-app://app/...` in packaged
+  // builds so root-relative paths (`/assets/...`, `/icon.png`) resolve cleanly.
+  const distRoot = path.resolve(APP_ROOT, 'dist');
+  protocol.handle('spacron-app', async (request) => {
+    try {
+      const url = new URL(request.url);
+      let rel = decodeURIComponent(url.pathname).replace(/^\/+/, '');
+      if (!rel || rel.endsWith('/')) rel = `${rel}index.html`;
+      const candidate = path.resolve(distRoot, rel);
+      const safePath =
+        candidate === distRoot || candidate.startsWith(distRoot + path.sep)
+          ? fs.existsSync(candidate) && fs.statSync(candidate).isFile()
+            ? candidate
+            : path.join(distRoot, 'index.html')
+          : null;
+      if (!safePath || !fs.existsSync(safePath)) {
+        return new Response('Not found', { status: 404 });
+      }
+      return net.fetch(pathToFileURL(safePath).toString());
+    } catch {
+      return new Response('Bad request', { status: 400 });
+    }
+  });
+
+  // Proxy spacron-asset://local/?path=... directly to spacron-daemon with the
+  // main-process bearer token (the renderer never sees the secret).
+  protocol.handle('spacron-asset', async (request) => {
+    try {
+      const url = new URL(request.url);
+      const filePath = url.searchParams.get('path') || '';
+      if (!filePath || !daemon) {
+        return new Response('Not found', { status: 404 });
+      }
+      return await daemon.fetchAsset(filePath);
+    } catch {
+      return new Response('Bad request', { status: 400 });
+    }
+  });
+
+  daemon = new DaemonSupervisor({
+    onEvent: (event, payload) => emitToRenderer(event, payload),
+    onChannelJson: (channelId, payload) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('spacron:channel-json', channelId, payload);
+      }
+    },
+    onChannelBinary: (channelId, bytes) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('spacron:channel-binary', channelId, bytes);
+      }
+    },
+  });
+
+  registerDaemonShellHandlers(daemon);
+  registerIpcHandlers();
+
+  await daemon.start({
+    isPackaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    appRoot: APP_ROOT,
+  });
+
+  await createMainWindow();
+});
+
+app.on('activate', () => {
+  if (BrowserWindow.getAllWindows().length === 0) {
+    void createMainWindow();
+  }
+});
+
+function restartAfterFactoryReset(): void {
+  if (!app.isPackaged && process.env.SPACRON_DEV_RESTART === '1') {
+    app.exit(42);
+    return;
+  }
+  app.relaunch({ args: app.isPackaged ? [] : [APP_ROOT] });
+  app.exit(0);
+}
+
+let quitting = false;
+app.on('before-quit', (e) => {
+  if (quitting) return;
+  quitting = true;
+  e.preventDefault();
+  unregisterAllShortcuts();
+  desktopIndicator?.destroy();
+  browserManager?.destroyAll();
+  void (daemon?.stop() ?? Promise.resolve()).finally(() => {
+    if (restartForFactoryReset) {
+      restartAfterFactoryReset();
+      return;
+    }
+    app.exit(0);
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') {
+    app.quit();
+  }
+});

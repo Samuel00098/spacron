@@ -60,7 +60,7 @@ fn status_of(active: bool) -> KeepAwakeStatus {
 /// `async` so the acquire — which spawns a thread on Windows and a child process
 /// elsewhere — never runs on the window's message pump. See
 /// `.spacron/memory/main-thread-tauri-commands.md`.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn keep_awake_set(active: bool) -> Result<KeepAwakeStatus, String> {
     let mut hold = HOLD.lock().map_err(|_| "keep-awake lock poisoned".to_string())?;
     if active == hold.is_some() {
@@ -79,7 +79,7 @@ pub fn keep_awake_set(active: bool) -> Result<KeepAwakeStatus, String> {
 }
 
 /// Whether an inhibitor is currently held, and how this platform holds one.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn keep_awake_status() -> KeepAwakeStatus {
     let active = HOLD.lock().map(|h| h.is_some()).unwrap_or(false);
     status_of(active)

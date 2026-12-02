@@ -41,7 +41,7 @@ impl PiManager {
         *next
     }
 
-    pub fn start(self: &Arc<Self>, args: PiStartArgs, app: tauri::AppHandle) -> Result<PiStartResult, String> {
+    pub fn start(self: &Arc<Self>, args: PiStartArgs, host: crate::rpc::HostHandle) -> Result<PiStartResult, String> {
         let command = args.command.trim();
         if command.is_empty() || args.cwd.trim().is_empty() {
             return Err("Pi command and working directory are required".into());
@@ -64,27 +64,27 @@ impl PiManager {
         });
         self.processes.lock().map_err(|_| "Pi manager unavailable")?.insert(id, Arc::clone(&process));
 
-        let stderr_app = app.clone();
+        let stderr_host = host.clone();
         thread::Builder::new().name(format!("spacron-pi-stderr-{id}")).spawn(move || {
             for line in BufReader::new(stderr).lines().map_while(Result::ok) {
                 if !line.trim().is_empty() {
-                    let _ = tauri::Emitter::emit(&stderr_app, &format!("pi://{id}/stderr"), json!({ "text": line }));
+                    let _ = stderr_host.emit(&format!("pi://{id}/stderr"), json!({ "text": line }));
                 }
             }
         }).map_err(|error| format!("Could not start Pi stderr reader: {error}"))?;
 
-        let reader_app = app.clone();
+        let reader_host = host.clone();
         let manager = Arc::clone(self);
         thread::Builder::new().name(format!("spacron-pi-reader-{id}")).spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
                 if let Ok(record) = serde_json::from_str::<Value>(&line) {
-                    let _ = tauri::Emitter::emit(&reader_app, &format!("pi://{id}/event"), record);
+                    let _ = reader_host.emit(&format!("pi://{id}/event"), record);
                 }
             }
             if let Ok(mut processes) = manager.processes.lock() {
                 processes.remove(&id);
             }
-            let _ = tauri::Emitter::emit(&reader_app, &format!("pi://{id}/exit"), json!({}));
+            let _ = reader_host.emit(&format!("pi://{id}/exit"), json!({}));
         }).map_err(|error| format!("Could not start Pi reader: {error}"))?;
 
         Ok(PiStartResult { id })

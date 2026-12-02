@@ -271,7 +271,7 @@ async fn run_turn(
 /// The frontend assembles the full conversation context into `user_text` and
 /// passes it here. Each call spawns one `claude -p` process, streams the
 /// response, and returns the final text plus any session id the CLI reported.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn claude_chat_complete(
     cwd: String,
     model: Option<String>,
@@ -307,7 +307,7 @@ pub async fn claude_chat_complete(
 /// so the CLI creates a forked session and reports its new session id via the
 /// `init` system message. The returned session id can be stored on a thread so
 /// subsequent turns resume the forked conversation.
-#[tauri::command]
+#[spacron_rpc_macro::spacron_command]
 pub async fn claude_fork_session(
     cwd: String,
     session_id: String,

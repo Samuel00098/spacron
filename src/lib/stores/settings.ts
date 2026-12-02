@@ -4,6 +4,7 @@ import { useSettingsStore } from './zustand/settings';
 import type { McpServer } from '$lib/services/mcp-servers';
 import type { ChatAccessMode as ChatAccessModeType } from '$lib/types/chat';
 import { DEFAULT_MEDIA_GENERATION, type MediaGenerationSettings } from '$lib/services/media-generation';
+import type { BrowserSearchEngine } from '$lib/services/browser-search';
 
 export type { ChatAccessModeType as ChatAccessMode };
 
@@ -133,6 +134,7 @@ export type BrowserLinkRouting = 'preview' | 'external';
 export const browserDefaultPort = persistentWritable<number>('browserDefaultPort', 3000);
 export const browserPreferredHost = persistentWritable<'localhost' | '127.0.0.1'>('browserPreferredHost', 'localhost');
 export const browserThemeMode = persistentWritable<BrowserThemeMode>('browserThemeMode', 'system');
+export const browserSearchEngine = persistentWritable<BrowserSearchEngine>('browserSearchEngine', 'default');
 export const browserOpenLinksIn = persistentWritable<BrowserLinkRouting>('browserOpenLinksIn', 'preview');
 export const browserOpenLinksInBackground = persistentWritable<boolean>('browserOpenLinksInBackground', false);
 
@@ -177,7 +179,7 @@ export const autoStageAgentChanges = persistentWritable('autoStageAgentChanges',
 // the server itself is `npx @playwright/mcp@latest`, which needs Node on PATH and
 // downloads a browser on first run. None of that should happen to a user who
 // never asked for it, so this is opt-in rather than opt-out.
-export const agentPreviewBrowser = persistentWritable('agentPreviewBrowser', false);
+export const agentPreviewBrowser = persistentWritable('agentPreviewBrowser', true);
 export const agentBrowserTools = persistentWritable('agentBrowserTools', false);
 // Computer use (docs/computer-use.md): agents may ask to see the user's desktop
 // windows. OFF by default, and while off the tools are not even listed to
@@ -1227,7 +1229,7 @@ export function resetSettingsToDefault() {
   agentWorktrees.set(true);
   autoStageAgentChanges.set(false);
   agentBrowserTools.set(false);
-  agentPreviewBrowser.set(false);
+  agentPreviewBrowser.set(true);
   chatFollowUpSuggestions.set(false);
   keepSystemAwake.set(false);
   autoSettleEnabled.set(true);

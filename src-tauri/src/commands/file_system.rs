@@ -1,7 +1,7 @@
 use crate::state::AppState;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use tauri::State;
+use crate::rpc::State;
 
 /// Resolve a (possibly new) path to its best canonical form and verify it
 /// falls inside one of the currently open project roots.
@@ -218,7 +218,7 @@ pub struct FileEntry {
 }
 
 /// Every command in this module does blocking disk I/O, so they are all declared
-/// `#[tauri::command(async)]` — Tauri runs a plain `#[tauri::command]` on the
+/// `#[spacron_rpc_macro::spacron_command(async)]` — Tauri runs a plain `#[spacron_rpc_macro::spacron_command]` on the
 /// main thread, where a single large read, a recursive copy, or a `remove_dir_all`
 /// over `node_modules` freezes the whole window (including dragging it) until it
 /// finishes. `async` moves them onto the async runtime instead. Same reasoning as
@@ -228,7 +228,7 @@ pub struct FileEntry {
 /// Concurrency is safe here: each command re-checks project confinement itself
 /// and the operations touch independent paths. Two writes racing on one file was
 /// already possible from the frontend and is unchanged by this.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn fs_read_dir(path: String, state: State<AppState>) -> Result<Vec<FileEntry>, String> {
     read_dir(&path, &project_roots(&state))
 }
@@ -276,7 +276,7 @@ pub fn read_dir(path: &str, roots: &[PathBuf]) -> Result<Vec<FileEntry>, String>
     Ok(entries)
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn fs_create_file(path: String, state: State<AppState>) -> Result<(), String> {
     create_file(&path, &project_roots(&state))
 }
@@ -291,7 +291,7 @@ pub fn create_file(path: &str, roots: &[PathBuf]) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn fs_create_dir(path: String, state: State<AppState>) -> Result<(), String> {
     create_dir(&path, &project_roots(&state))
 }
@@ -302,7 +302,7 @@ pub fn create_dir(path: &str, roots: &[PathBuf]) -> Result<(), String> {
     std::fs::create_dir_all(&p).map_err(|e| sanitize_io_error(e, path))
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn fs_rename(from: String, to: String, state: State<AppState>) -> Result<(), String> {
     rename(&from, &to, &project_roots(&state))
 }
@@ -315,7 +315,7 @@ pub fn rename(from: &str, to: &str, roots: &[PathBuf]) -> Result<(), String> {
     std::fs::rename(&from_path, &to_path).map_err(|e| format!("Failed to rename: {}", e.kind()))
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn fs_delete(path: String, state: State<AppState>) -> Result<(), String> {
     delete(&path, &project_roots(&state))
 }
@@ -330,7 +330,7 @@ pub fn delete(path: &str, roots: &[PathBuf]) -> Result<(), String> {
     }
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn fs_copy(from: String, to: String, state: State<AppState>) -> Result<(), String> {
     copy(&from, &to, &project_roots(&state))
 }
@@ -581,7 +581,7 @@ mod tests {
     }
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn fs_read_file(path: String, state: State<AppState>) -> Result<String, String> {
     read_file(&path, &project_roots(&state))
 }
@@ -596,10 +596,8 @@ pub fn read_file(path: &str, roots: &[PathBuf]) -> Result<String, String> {
 }
 
 /// Open a project document in its system-associated application.
-#[tauri::command(async)]
-pub fn fs_open_document(path: String, app: tauri::AppHandle, state: State<AppState>) -> Result<(), String> {
-    use tauri_plugin_shell::ShellExt;
-
+#[spacron_rpc_macro::spacron_command(async)]
+pub fn fs_open_document(path: String, app: crate::rpc::HostHandle, state: State<AppState>) -> Result<(), String> {
     let document = require_path(&path)?;
     require_in_roots(&document, &project_roots(&state))?;
     let extension = document.extension().and_then(|ext| ext.to_str()).unwrap_or_default();
@@ -607,11 +605,10 @@ pub fn fs_open_document(path: String, app: tauri::AppHandle, state: State<AppSta
         return Err("Choose a DOCX or PDF file in an open project.".to_string());
     }
 
-    #[allow(deprecated)]
-    app.shell().open(document.to_string_lossy().into_owned(), None).map_err(|e| e.to_string())
+    app.open_external(document.to_string_lossy().as_ref())
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn fs_read_binary(path: String, state: State<AppState>) -> Result<Vec<u8>, String> {
     read_binary(&path, &project_roots(&state))
 }
@@ -629,23 +626,22 @@ pub fn read_binary(path: &str, roots: &[PathBuf]) -> Result<Vec<u8>, String> {
 /// editor can play audio and video without reading the whole file into
 /// memory (and with seeking, which needs range requests). Only files inside
 /// the open projects; the scope grows one file at a time.
-#[tauri::command(async)]
-pub fn fs_allow_media(path: String, app: tauri::AppHandle, state: State<AppState>) -> Result<(), String> {
-    use tauri::Manager;
+#[spacron_rpc_macro::spacron_command(async)]
+pub fn fs_allow_media(path: String, app: crate::rpc::HostHandle, state: State<AppState>) -> Result<(), String> {
     let p = require_path(&path)?;
     require_in_roots(&p, &project_roots(&state))?;
     if !p.is_file() {
         return Err("Not a file".to_string());
     }
-    app.asset_protocol_scope().allow_file(&p).map_err(|e| e.to_string())
+    app.allow_asset_file(&p)
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn fs_write_file(path: String, content: String, state: State<AppState>) -> Result<(), String> {
     write_file(&path, &content, &project_roots(&state))
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn save_document_file(filename: String, content: String) -> Result<String, String> {
     let directory = dirs::document_dir()
         .or_else(|| dirs::home_dir().map(|home| home.join("Documents")))
@@ -707,7 +703,7 @@ fn write_lock() -> &'static std::sync::Mutex<()> {
     &LOCK
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn fs_write_file_checked(path: String, content: String, expected_content: Option<String>, state: State<AppState>) -> Result<(), String> {
     write_file_checked(&path, &content, expected_content.as_deref(), &project_roots(&state))
 }
@@ -747,7 +743,7 @@ fn write_file_unlocked(path: &str, content: &str, roots: &[PathBuf]) -> Result<(
     std::fs::write(&file_path, content).map_err(|e| sanitize_io_error(e, path))
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn fs_write_binary(path: String, data: Vec<u8>, state: State<AppState>) -> Result<(), String> {
     write_binary(&path, &data, &project_roots(&state))
 }
@@ -782,7 +778,7 @@ pub fn pasted_images_dir() -> PathBuf {
 /// root: the destination directory is fixed and app-controlled, and only the
 /// *filename* comes from the caller — reduced to a bare name so a crafted value
 /// can't traverse out of the scratch dir.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn save_pasted_image(name: String, data: Vec<u8>) -> Result<String, String> {
     if data.len() > 100 * 1024 * 1024 {
         return Err("Image too large to save (limit 100 MB)".to_string());
@@ -814,7 +810,7 @@ pub fn save_pasted_image(name: String, data: Vec<u8>) -> Result<String, String> 
 /// Delete the pasted-image scratch directory. Called on app exit so ephemeral
 /// clipboard pastes don't accumulate across sessions. A missing dir is not an
 /// error — nothing was pasted this run.
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn clear_pasted_images() -> Result<(), String> {
     let dir = pasted_images_dir();
     if dir.exists() {
@@ -824,7 +820,7 @@ pub fn clear_pasted_images() -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn fs_get_file_info(path: String, state: State<AppState>) -> Result<FileEntry, String> {
     get_file_info(&path, &project_roots(&state))
 }
@@ -857,7 +853,7 @@ pub fn get_file_info(path: &str, roots: &[PathBuf]) -> Result<FileEntry, String>
     })
 }
 
-#[tauri::command(async)]
+#[spacron_rpc_macro::spacron_command(async)]
 pub fn fs_glob_files(root_path: String, pattern: String, match_anywhere: bool, max: usize, ignored_only: Option<bool>, state: State<AppState>) -> Result<Vec<String>, String> {
     if ignored_only.unwrap_or(false) {
         return glob_ignored_files(&root_path, &pattern, match_anywhere, max, &project_roots(&state));
