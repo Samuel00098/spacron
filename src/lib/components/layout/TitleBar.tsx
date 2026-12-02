@@ -37,7 +37,7 @@ export default function TitleBar() {
   const shortcuts = useSettingsStore((s) => s.userShortcuts);
   const leftSidebarKey = formatShortcutLabel(findShortcutKeys(shortcuts, 'toggleSidebar'));
   const rightSidebarKey = formatShortcutLabel(findShortcutKeys(shortcuts, 'toggleRightSidebar'));
-  const { setLayout, setMenu, setVoice, setParked } = useTitleBarSlots.getState();
+  const { setLayout, setMenu, setVoice } = useTitleBarSlots.getState();
 
   async function minimize() {
     await win?.minimize();
@@ -140,8 +140,6 @@ export default function TitleBar() {
           </div>
         )}
 
-        {/* Minimized panels, portaled in by AppShell. */}
-        <div className="titlebar-parked-slot" ref={setParked} />
       </div>
 
       {/* Centre: the Split / Focus control and the layout menu, portaled in by

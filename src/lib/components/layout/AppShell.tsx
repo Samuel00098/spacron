@@ -3704,27 +3704,22 @@ export default function AppShell() {
       ...roomOrder.filter((room) => minimizedRooms.has(room)),
       ...Array.from(minimizedRooms).filter((room) => !roomOrder.includes(room)),
     ];
-    // A chip is just its icon; the name shows only where two would look alike
-    // (two agents of the same CLI, or both terminals).
-    const iconKey = (room: RoomId) => {
-      if (isAgentRoomId(room)) return `agent:${getAgentSessionForRoom(room)?.agentPreset ?? ''}`;
-      return room === 'dev-terminal' ? 'terminal' : room;
-    };
-    const shared = new Set(orderedMinimized.map(iconKey).filter((key, i, keys) => keys.indexOf(key) !== i));
     return (
-      <div ref={minimizedStackRef} className="minimized-room-stack" aria-label="Minimized rooms">
-        {orderedMinimized.map((room) => (
-          <button
-            key={room}
-            className="minimized-room"
-            onClick={() => restoreRoom(room)}
-            title={`Restore ${roomTitle(room)}`}
-            aria-label={`Restore ${roomTitle(room)}`}
-          >
-            <span className="minimized-room-icon" aria-hidden="true">{roomIcon(room)}</span>
-            {shared.has(iconKey(room)) && <span className="minimized-room-label">{roomTitle(room)}</span>}
-          </button>
-        ))}
+      <div className="minimized-room-dock" role="group" aria-label="Minimized panels">
+        <div ref={minimizedStackRef} className="minimized-room-stack">
+          {orderedMinimized.map((room) => (
+            <button
+              key={room}
+              className="minimized-room"
+              onClick={() => restoreRoom(room)}
+              title={`Restore ${roomTitle(room)}`}
+              aria-label={`Restore ${roomTitle(room)}`}
+            >
+              <span className="minimized-room-icon" aria-hidden="true">{roomIcon(room)}</span>
+              <span className="minimized-room-label">{roomTitle(room)}</span>
+            </button>
+          ))}
+        </div>
       </div>
     );
   }
@@ -4139,8 +4134,7 @@ export default function AppShell() {
                 {renderRightUtilityPanel()}
               </div>
 
-              {/* Minimized panels wait in the title bar, so they take no height from the workspace. */}
-              {showLayoutControls && titleBarSlots.parked && createPortal(renderMinimizedRooms(), titleBarSlots.parked)}
+              {showLayoutControls && renderMinimizedRooms()}
 
               {titleBarSlots.voice && createPortal(<FloatingPromptBar />, titleBarSlots.voice)}
               {/* The layout actions and Editor/Terminal/Preview launchers; the
