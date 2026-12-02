@@ -181,10 +181,24 @@ jobs:
       # Two cargo invocations on purpose: building the daemon together with the
       # server would unify features and link whisper.cpp into the server that
       # gets deployed to remote machines.
+      # Windows must not build under Git Bash: its /usr/bin/link shadows MSVC's
+      # link.exe once the vcvars environment of the ARM64 leg is in place.
+      - name: Build Rust sidecars (Windows)
+        if: startsWith(matrix.os, 'windows')
+        shell: pwsh
+        run: |
+          cargo build --locked --release --manifest-path src-tauri/Cargo.toml --target $env:TRIPLE -p spacron-daemon
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --locked --release --manifest-path src-tauri/Cargo.toml --target $env:TRIPLE -p spacron-server -p spacron-open
+
       - name: Build Rust sidecars
+        if: matrix.os != 'windows' && matrix.os != 'windows-arm64'
         run: |
           cargo build --locked --release --manifest-path src-tauri/Cargo.toml --target "$TRIPLE" -p spacron-daemon
           cargo build --locked --release --manifest-path src-tauri/Cargo.toml --target "$TRIPLE" -p spacron-server -p spacron-open
+
+      - name: Stage Rust sidecars
+        run: |
           ext=""
           [[ "$TRIPLE" == *windows* ]] && ext=".exe"
           mkdir -p src-tauri/target/release

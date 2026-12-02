@@ -16,6 +16,9 @@ cross-compiling a linked probe on an x64 box) is:
 clang-cl then rejects gguf.cpp's `try` ("exceptions disabled"). MSVC tolerated
 that silently, which is why the x64 build never showed it.
 
+In CI, run that cargo build from pwsh, not Git Bash: inside the vcvars env rustc
+takes `link.exe` from PATH, and Git's `/usr/bin/link` comes first under bash.
+
 Only compile + link was proven; nothing has run on ARM hardware yet.
 
 Related: [[release-flow]]
