@@ -134,7 +134,7 @@ export function isViewerPath(path: string): boolean {
 /** Read an image, audio or video file into an editor entry. Audio and video
  *  stream from disk over the asset protocol where possible (no size limit,
  *  and seeking works); otherwise, and for images, the bytes become a blob. */
-async function loadViewerFile(path: string): Promise<EditorFile> {
+export async function loadViewerFile(path: string): Promise<EditorFile> {
   if (isDocumentPath(path)) {
     const bytes = await invoke<number[]>('fs_read_binary', { path });
     const kind = extOf(path) === 'pdf' ? 'pdf' : 'docx';
@@ -163,7 +163,7 @@ function createObjectUrl(bytes: number[], mimeType: string): string {
   return URL.createObjectURL(blob);
 }
 
-function revokeEditorAsset(file: EditorFile | undefined) {
+export function revokeEditorAsset(file: EditorFile | undefined) {
   if (file && file.kind !== 'text' && file.imageSrc?.startsWith('blob:')) {
     URL.revokeObjectURL(file.imageSrc);
   }

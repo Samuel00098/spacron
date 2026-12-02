@@ -1,11 +1,10 @@
 import { botChatReply } from '$lib/services/bots/botVisuals';
 import { chatFollowUpSuggestions } from '$lib/stores/settings';
 import { followUpSuggestion, stripFollowUp } from '$lib/services/follow-up-suggestions';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useStore } from '$lib/react/useStore';
 import { projects } from '$lib/stores/workspace';
-import { jumpToLine, openFile } from '$lib/stores/editor';
 import { get } from '$lib/stores/storeCompat';
 import { isModalOpen } from '$lib/react/useModalFocus';
 import { activeConnection, activeRemoteId, connectRemote, connectionStatus, remoteConnections, remoteTarget } from '$lib/stores/remoteWorkspace';
@@ -63,6 +62,8 @@ const SCHEDULES: { value: BotSchedule; label: string }[] = [
   { value: 'weekdays', label: 'Weekdays' },
   { value: 'weekly', label: 'Every week' },
 ];
+
+const ChatFileViewer = lazy(() => import('$lib/components/workspace/ChatFileViewer'));
 
 export function BotIcon({ size = 18 }: { size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -838,10 +839,16 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
     setDraft((cur) => (cur.trim() ? `${cur.trim()}\n${text}` : text));
     requestAnimationFrame(() => textarea.current?.focus());
   }
+  const [file, setFile] = useState<{ path: string; label: string; line?: number } | null>(null);
+  const fileRequest = useRef(0);
+  useLayoutEffect(() => {
+    setFile(null);
+    return () => { fileRequest.current++; };
+  }, [active?.id]);
   const botHomeDir = homeRoot ? `${homeRoot.replace(/[\\/]+$/, '')}/${bot.id}` : '';
   const openBotFile = useCallback(async (rawPath: string, line?: number) => {
     if (bot.boxId !== LOCAL_HOST) {
-      showToast('Files on a remote box cannot be opened in the local editor yet.', 'info');
+      showToast('File preview is available for bots running on this PC.', 'info');
       return;
     }
     let cleaned = rawPath.trim();
@@ -851,6 +858,7 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
       try { cleaned = decodeURIComponent(cleaned); } catch { /* keep raw */ }
     }
     if (!cleaned) return;
+    const request = ++fileRequest.current;
     let target = cleaned;
     if (!/^([A-Za-z]:[\\/]|\/)/.test(cleaned)) {
       const rel = cleaned.replace(/^\.[\\/]+/, '');
@@ -863,10 +871,8 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
         target = homeCandidate || projectCandidate;
       }
     }
-    if (!target) return;
-    if (await openFile(target)) {
-      if (line && line > 0) jumpToLine.set({ path: target, line });
-      closeBots();
+    if (target && request === fileRequest.current) {
+      setFile({ path: target, label: cleaned, line });
     }
   }, [bot.boxId, bot.projectDir, botHomeDir]);
   const richContext = useMemo<RichContextValue>(() => ({
@@ -906,6 +912,17 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
         ...(appearance.fontSize == null ? {} : { '--tc-font-size': `${appearance.fontSize}px` }),
       } as React.CSSProperties}
     >
+      {file && (
+        <Suspense fallback={null}>
+          <ChatFileViewer
+            key={JSON.stringify([file.path, file.line])}
+            {...file}
+            readOnly
+            onClose={() => { fileRequest.current++; setFile(null); }}
+            onOpenFile={(path) => void openBotFile(path)}
+          />
+        </Suspense>
+      )}
       <div className="bots-chat-bar">
         {archivedCount > 0 && <button type="button" className="bots-chat-bar-btn" aria-pressed={showArchived} onClick={() => setShowArchived((v) => !v)}>
           {showArchived ? 'Hide archived' : `Archived (${archivedCount})`}

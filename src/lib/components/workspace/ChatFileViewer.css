@@ -25,6 +25,13 @@
   background: var(--major-panel-surface, var(--bg-secondary));
   outline: none;
 }
+/* Bots and standalone chats keep the reader inside their own chat surface. */
+html:root .app-shell .terminal-chat-view > aside.chat-file-viewer {
+  width: min(100%, clamp(320px, 48%, 620px));
+  border-radius: inherit;
+  background: rgb(var(--app-surface-rgb, var(--bg-primary-rgb))) !important;
+  box-shadow: -8px 0 24px rgb(0 0 0 / 18%);
+}
 .app-shell .chat-file-viewer-header {
   display: flex;
   align-items: center;

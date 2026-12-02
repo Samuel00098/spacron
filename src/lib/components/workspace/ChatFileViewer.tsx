@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { invoke, convertFileSrc } from '@tauri-apps/api/core';
 import { EditorState, type Extension } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine, drawSelection } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { syntaxHighlighting, bracketMatching, indentOnInput } from '@codemirror/language';
 import { customTheme, customHighlightStyle, loadLanguageExtension } from '$lib/components/editor/CodeEditor';
-import { detectLanguage } from '$lib/stores/editor';
+import { detectLanguage, isViewerPath, loadViewerFile, revokeEditorAsset } from '$lib/stores/editor';
 import { copyTextToClipboard } from '$lib/utils/clipboard';
 import { showToast } from '$lib/stores/notification';
 import { isTauriRuntime } from '$lib/utils/tauri';
@@ -14,6 +14,11 @@ import ChatDocument from './ChatDocument';
 import './ChatFileViewer.css';
 
 type ViewMode = 'preview' | 'code' | 'edit';
+type ViewerFile = Awaited<ReturnType<typeof loadViewerFile>>;
+
+const DocumentViewer = lazy(() => import('$lib/components/editor/DocumentViewer'));
+const ImageViewer = lazy(() => import('$lib/components/editor/ImageViewer'));
+const MediaViewer = lazy(() => import('$lib/components/editor/MediaViewer'));
 
 /**
  * Side viewer for a file the chat wrote (or a path a reply named), the way
@@ -22,11 +27,13 @@ type ViewMode = 'preview' | 'code' | 'edit';
  * source editor; Save writes only if the file still holds what was loaded, so
  * a change made elsewhere meanwhile is never overwritten.
  */
-export default function ChatFileViewer({ path, label, onClose, onOpenInEditor, onOpenFile }: {
+export default function ChatFileViewer({ path, label, line, readOnly = false, onClose, onOpenInEditor, onOpenFile }: {
   /** Absolute path of the file to show. */
   path: string;
   /** Path as the conversation names it (relative to its root). */
   label: string;
+  line?: number;
+  readOnly?: boolean;
   onClose: () => void;
   onOpenInEditor?: () => void;
   /** A link inside a rendered document pointing at another file (absolute path). */
@@ -35,9 +42,11 @@ export default function ChatFileViewer({ path, label, onClose, onOpenInEditor, o
   const language = detectLanguage(path);
   const name = path.replace(/\\/g, '/').split('/').pop() || path;
   const previewable = language === 'markdown' || language === 'html';
-  const restingMode: ViewMode = previewable ? 'preview' : 'code';
+  const binaryPreview = readOnly && isViewerPath(path);
+  const restingMode: ViewMode = previewable && !line ? 'preview' : 'code';
   const [mode, setMode] = useState<ViewMode>(restingMode);
   const [content, setContent] = useState<string | null>(null);
+  const [asset, setAsset] = useState<ViewerFile>();
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [dirty, setDirty] = useState(false);
@@ -57,15 +66,36 @@ export default function ChatFileViewer({ path, label, onClose, onOpenInEditor, o
   }, [path, restingMode]);
 
   useEffect(() => {
-    if (language === 'image') { setContent(''); setError(null); return; }
     let cancelled = false;
+    let loadedAsset: ViewerFile | undefined;
+    setAsset(undefined);
     setContent(null);
     setError(null);
-    invoke<string>('fs_read_file', { path })
-      .then((text) => { if (!cancelled) setContent(text); })
-      .catch((reason) => { if (!cancelled) setError(String(reason ?? 'unknown error')); });
-    return () => { cancelled = true; };
-  }, [path, language, reloadKey]);
+    const load = async () => {
+      try {
+        if (binaryPreview) {
+          const file = await loadViewerFile(path);
+          if (cancelled) revokeEditorAsset(file);
+          else {
+            loadedAsset = file;
+            setAsset(file);
+          }
+        } else if (language === 'image') {
+          setContent('');
+        } else {
+          const text = await invoke<string>('fs_read_file', { path });
+          if (!cancelled) setContent(text);
+        }
+      } catch (reason) {
+        if (!cancelled) setError(String(reason ?? 'unknown error'));
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+      revokeEditorAsset(loadedAsset);
+    };
+  }, [path, language, reloadKey, binaryPreview]);
 
   // Source view and editor share one CodeMirror setup with the editor's own
   // theme. The editor is built once per entry into Edit, from the content at
@@ -113,6 +143,10 @@ export default function ChatFileViewer({ path, label, onClose, onOpenInEditor, o
         }),
       });
       editorRef.current = view;
+      if (line && line > 0) {
+        const position = view.state.doc.line(Math.min(line, view.state.doc.lines)).from;
+        view.dispatch({ selection: { anchor: position }, effects: EditorView.scrollIntoView(position, { y: 'center' }) });
+      }
       if (editing) view.focus();
     };
     build([]);
@@ -126,7 +160,7 @@ export default function ChatFileViewer({ path, label, onClose, onOpenInEditor, o
     };
     // `content` changes only re-render the read-only view (after a save or
     // reload); the editor deliberately ignores them while open.
-  }, [mode, language, loaded, editing ? null : content]);
+  }, [mode, language, line, loaded, editing ? null : content]);
 
   useEffect(() => { rootRef.current?.focus(); }, [path]);
 
@@ -177,6 +211,18 @@ export default function ChatFileViewer({ path, label, onClose, onOpenInEditor, o
   let body: ReactNode;
   if (error) {
     body = <div className="chat-file-viewer-message">{/not found|cannot find|no such file|os error 2/i.test(error) ? 'This file no longer exists.' : `Could not open this file: ${error}`}</div>;
+  } else if (binaryPreview) {
+    body = (
+      <Suspense fallback={<div className="chat-file-viewer-message">Loading…</div>}>
+        {asset?.kind === 'pdf' || asset?.kind === 'docx' ? (
+          <DocumentViewer kind={asset.kind} data={asset.documentData} path={path} />
+        ) : asset?.kind === 'image' && asset.imageSrc ? (
+          <ImageViewer src={asset.imageSrc} path={path} mimeType={asset.mimeType} size={asset.size} />
+        ) : asset?.kind === 'audio' || asset?.kind === 'video' ? (
+          <MediaViewer kind={asset.kind} src={asset.imageSrc} path={path} mimeType={asset.mimeType} size={asset.size} />
+        ) : <div className="chat-file-viewer-message">Loading…</div>}
+      </Suspense>
+    );
   } else if (language === 'image') {
     body = isTauriRuntime()
       ? <div className="chat-file-viewer-image"><img src={convertFileSrc(path)} alt={name} /></div>
@@ -192,7 +238,7 @@ export default function ChatFileViewer({ path, label, onClose, onOpenInEditor, o
     body = <div ref={codeRef} className={`chat-file-viewer-code${editing ? ' editing' : ''}`} />;
   }
 
-  const canEdit = language !== 'image' && content !== null && !error;
+  const canEdit = !readOnly && language !== 'image' && content !== null && !error;
 
   return (
     <aside
@@ -236,7 +282,7 @@ export default function ChatFileViewer({ path, label, onClose, onOpenInEditor, o
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7" /><path d="M20 4v7h-7" /></svg>
             </button>
           )}
-          {language !== 'image' && (
+          {!binaryPreview && language !== 'image' && (
             <button type="button" onClick={copy} disabled={content === null} title="Copy contents" aria-label="Copy contents">
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2" /></svg>
             </button>
