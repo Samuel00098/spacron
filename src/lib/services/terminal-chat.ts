@@ -54,7 +54,7 @@ export function canShowTerminalChat(preset: string | null | undefined): boolean 
 export interface TerminalChatItem {
   id: string;
   /** `command` is a slash command the user ran; `command-output` is what it printed. */
-  kind: 'user' | 'assistant' | 'reasoning' | 'tool' | 'notice' | 'command' | 'command-output';
+  kind: 'user' | 'assistant' | 'progress' | 'reasoning' | 'tool' | 'notice' | 'command' | 'command-output';
   text: string;
   toolName?: string | null;
   toolInput?: string | null;

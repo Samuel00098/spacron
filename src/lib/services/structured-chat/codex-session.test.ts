@@ -60,6 +60,15 @@ it('keeps a command that outlives its turn listed until Codex reports it finishe
 
   send('item/completed', { item: { ...command, status: 'completed', exitCode: 0 } });
   expect(codexProvider.get(124)?.backgroundTasks).toEqual([]);
+
+  const update = { type: 'agentMessage', id: 'progress-1', phase: 'commentary', text: '' };
+  send('item/started', { item: update });
+  send('item/agentMessage/delta', { itemId: update.id, delta: 'I’m here.' });
+  expect(codexProvider.get(124)?.items.find((item) => item.id === update.id)).toMatchObject({ kind: 'progress', text: 'I’m here.' });
+  send('item/completed', { item: { ...update, phase: undefined } });
+  send('item/agentMessage/delta', { itemId: 'final-1', delta: 'Hello!' });
+  send('item/completed', { item: { type: 'agentMessage', id: 'final-1', phase: 'final_answer', text: 'Hello!' } });
+  expect(codexProvider.get(124)?.items.filter((item) => item.kind === 'assistant')).toMatchObject([{ id: 'final-1', text: 'Hello!' }]);
   await codexProvider.close(124);
 });
 

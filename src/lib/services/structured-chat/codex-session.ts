@@ -216,7 +216,7 @@ export function chatItemFor(item: Json): TerminalChatItem | null {
       return { id, kind: 'user', text, ...(images.length ? { images } : {}) };
     }
     case 'agentMessage':
-      return { id, kind: 'assistant', text: str(item.text) ?? '' };
+      return { id, kind: item.phase === 'commentary' ? 'progress' : 'assistant', text: str(item.text) ?? '' };
     case 'reasoning': {
       const summary = Array.isArray(item.summary) ? item.summary.filter((s): s is string => typeof s === 'string') : [];
       return { id, kind: 'reasoning', text: summary.join('\n\n') };
@@ -710,6 +710,10 @@ function onNotification(sessionId: number, n: AcpNotification) {
       const item = rec(p.item);
       const chat = item ? chatItemFor(item) : null;
       const runtime = runtimes.get(sessionId);
+      if (item?.type === 'agentMessage' && item.phase == null && chat
+        && states.get(sessionId)?.items.some((entry) => entry.id === chat.id && entry.kind === 'progress')) {
+        chat.kind = 'progress';
+      }
       if (item && runtime) trackCommand(sessionId, runtime, method, item);
       if (chat?.kind === 'user' && runtime?.suppressNextUserMessage) {
         if (method === 'item/completed') runtime.suppressNextUserMessage = false;
@@ -728,6 +732,11 @@ function onNotification(sessionId: number, n: AcpNotification) {
             upsertItem(sessionId, { ...user, images: previews });
           }
         });
+      } else if (chat?.kind === 'progress' && !chat.text) {
+        // The empty start item supplies the phase before any text deltas arrive.
+        // A completion without text can also classify an item that already streamed.
+        const text = states.get(sessionId)?.items.find((entry) => entry.id === chat.id)?.text ?? '';
+        upsertItem(sessionId, { ...chat, text });
       } else if (chat && (chat.text || (chat.kind !== 'assistant' && chat.kind !== 'reasoning'))) {
         upsertItem(sessionId, chat);
       }

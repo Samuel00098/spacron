@@ -347,7 +347,7 @@ fn account_provider(program: &str) -> String {
 /// any hook lines into the log, and all of that used to show as the bot's reply.
 fn codex_events(log: &str) -> Option<(String, Option<String>)> {
     let mut structured = false;
-    let mut parts = Vec::new();
+    let mut reply = String::new();
     let mut error = None;
     for line in log.lines().filter(|line| line.trim_start().starts_with('{')) {
         let Ok(event) = serde_json::from_str::<Value>(line) else { continue };
@@ -355,9 +355,11 @@ fn codex_events(log: &str) -> Option<(String, Option<String>)> {
         match kind {
             "item.completed" => {
                 structured = true;
-                if event["item"]["type"] == "agent_message" {
-                    if let Some(text) = event["item"]["text"].as_str() {
-                        parts.push(text.to_owned());
+                let item = &event["item"];
+                if item["type"] == "agent_message" && item["phase"] != "commentary" {
+                    if let Some(text) = item["text"].as_str().filter(|text| !text.trim().is_empty()) {
+                        // Exec JSON can omit phases. The last agent message is the reply.
+                        reply = text.to_owned();
                     }
                 }
             }
@@ -377,7 +379,7 @@ fn codex_events(log: &str) -> Option<(String, Option<String>)> {
             _ => {}
         }
     }
-    structured.then(|| (parts.join("\n\n"), error))
+    structured.then_some((reply, error))
 }
 
 /// The agent's own answer from a run log, when the agent writes structured
@@ -1718,7 +1720,9 @@ mod tests {
             "{\"type\":\"thread.started\",\"thread_id\":\"t\"}\n",
             "hook: SessionStart\n",
             "{\"type\":\"item.completed\",\"item\":{\"id\":\"i0\",\"type\":\"reasoning\",\"text\":\"thinking\"}}\n",
+            "{\"type\":\"item.completed\",\"item\":{\"id\":\"progress\",\"type\":\"agent_message\",\"text\":\"I’m here.\"}}\n",
             "{\"type\":\"item.completed\",\"item\":{\"id\":\"i1\",\"type\":\"agent_message\",\"text\":\"Hello there.\"}}\n",
+            "{\"type\":\"item.completed\",\"item\":{\"id\":\"update\",\"type\":\"agent_message\",\"phase\":\"commentary\",\"text\":\"Finished.\"}}\n",
             "{\"type\":\"turn.completed\"}\n",
         );
         assert_eq!(agent_reply(ok).as_deref(), Some("Hello there."));

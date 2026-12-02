@@ -90,6 +90,7 @@ function itemEventType(item: TerminalChatItem, isNew: boolean): StructuredEventT
     case 'command':
       return 'user.message';
     case 'assistant':
+    case 'progress':
     case 'command-output':
       return 'assistant.text';
     case 'reasoning':
@@ -107,7 +108,7 @@ function itemEventType(item: TerminalChatItem, isNew: boolean): StructuredEventT
 }
 
 function sameItem(a: TerminalChatItem, b: TerminalChatItem): boolean {
-  return a.text === b.text &&
+  return a.text === b.text && a.kind === b.kind &&
     a.toolStatus === b.toolStatus &&
     a.toolOutput === b.toolOutput &&
     a.toolName === b.toolName &&

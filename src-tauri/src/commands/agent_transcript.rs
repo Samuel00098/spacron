@@ -1106,7 +1106,8 @@ fn parse_codex(path: &Path) -> Parsed {
                                 .filter_map(|b| b.get("text").and_then(Value::as_str))
                                 .collect::<Vec<_>>()
                                 .join("\n");
-                            parsed.push_text("assistant", id, text, time);
+                            let kind = if p["phase"] == "commentary" { "progress" } else { "assistant" };
+                            parsed.push_text(kind, id, text, time);
                         }
                     }
                     "reasoning" => {

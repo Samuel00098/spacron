@@ -71,8 +71,9 @@ export function ToolRun({ items, live, context }: { items: TerminalChatItem[]; l
   const tools = items.filter((i) => i.kind === 'tool');
   const failed = tools.filter((i) => i.toolStatus === 'error').length;
   const last = items[items.length - 1];
-  const running = live && (last.kind === 'reasoning' || (last.toolStatus ?? 'running') === 'running');
-  const sentence = runSentence(tools, running) ?? (running ? 'Thinking' : 'Thought');
+  const running = live && (last.kind !== 'tool' || (last.toolStatus ?? 'running') === 'running');
+  const sentence = runSentence(tools, running) ?? (items.some((item) => item.kind === 'progress')
+    ? 'Progress updates' : running ? 'Thinking' : 'Thought');
   const glyph: ToolGlyph = tools.length ? runGlyph(tools) : 'brain';
   // While the run is live, its newest line shows under the header so you can
   // follow along without opening it.
@@ -88,15 +89,15 @@ export function ToolRun({ items, live, context }: { items: TerminalChatItem[]; l
       </button>
       {current && (
         <div className="tcr-run-current">
-          {current.kind === 'reasoning'
-            ? <ReasoningLine text={current.text} live />
+          {current.kind === 'reasoning' || current.kind === 'progress'
+            ? <ReasoningLine item={current} live />
             : <ToolLineRow item={current} live context={context} />}
         </div>
       )}
       {open && (
         <div className="tcr-run-lines">
-          {items.map((item) => (item.kind === 'reasoning'
-            ? <ReasoningLine key={item.id} text={item.text} live={live && item === last} />
+          {items.map((item) => (item.kind === 'reasoning' || item.kind === 'progress'
+            ? <ReasoningLine key={item.id} item={item} live={live && item === last} />
             : <ToolLineRow key={item.id} item={item} live={live} context={context} />))}
         </div>
       )}
@@ -104,13 +105,14 @@ export function ToolRun({ items, live, context }: { items: TerminalChatItem[]; l
   );
 }
 
-function ReasoningLine({ text, live }: { text: string; live: boolean }) {
+function ReasoningLine({ item, live }: { item: TerminalChatItem; live: boolean }) {
   const [open, setOpen] = useState(false);
+  const { text } = item;
   return (
     <div className={`tcr-line reasoning${open ? ' open' : ''}`}>
       <button type="button" className="tcr-line-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <ToolGlyphIcon glyph="brain" />
-        <span className={`tcr-line-verb${live ? ' shimmer' : ''}`}>{live ? 'Thinking' : 'Thought'}</span>
+        <span className={`tcr-line-verb${live ? ' shimmer' : ''}`}>{item.kind === 'progress' ? 'Update' : live ? 'Thinking' : 'Thought'}</span>
         {!open && <span className="tcr-line-context">{firstLine(text)}</span>}
       </button>
       {open && <div className="tcr-line-body"><div className="terminal-chat-reasoning">{text}</div></div>}
