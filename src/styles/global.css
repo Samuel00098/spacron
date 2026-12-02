@@ -2037,8 +2037,8 @@ input[type='range']::-webkit-slider-thumb:active {
 
    Readability rests on three things together, so do not drop one:
    - the blur, which turns any image behind a panel into soft colour fields;
-   - the fill, `--app-surface` at the Settings "Panel opacity" (30–100%, light
-     10 points more solid; 100 is fully solid — see `applyWallpaperGlass`);
+   - the fill, `--app-surface` at the Settings "Panel opacity" (0–100%, light
+     up to 10 points more solid; see `applyWallpaperGlass`);
    - the text palette, pinned per mode, never sampled from the image.
 
    Menus, popovers and dialogs are deliberately NOT glass: they open over busy
@@ -2068,6 +2068,11 @@ input[type='range']::-webkit-slider-thumb:active {
   :root.has-bg-media.light-theme {
     --wallpaper-glass-surface: rgba(var(--app-surface-rgb), 0.9);
   }
+}
+
+:root.has-bg-media.wallpaper-panels-clear {
+  --wallpaper-glass-surface: transparent;
+  --wallpaper-glass-filter: none;
 }
 
 html:root.has-bg-media .app-shell .room-panel,
@@ -2211,14 +2216,6 @@ html:root.has-bg-media .app-shell .rooms-table.layout-switching :is(.room-panel,
   -webkit-backdrop-filter: none;
 }
 
-/* Temporary room appearance for the launch check. */
-html:root .app-shell .rooms-table .room-panel,
-html:root.has-bg-media .app-shell .rooms-table .room-panel,
-html:root.has-bg-media .app-shell .rooms-table .room-panel::before {
-  background: transparent !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
 
 /* ── Chrome that sits straight on the image ─────────────────────────────────
    The voice button, minimized-room chips and the Split/Focus counter have no

@@ -1121,8 +1121,7 @@ export const backgroundImageEnabled = persistentWritable<boolean>('backgroundIma
 export const backgroundImageOpacity = persistentWritable<number>('backgroundImageOpacity', 100);
 export const backgroundImageBlur = persistentWritable<number>('backgroundImageBlur', 0);
 // How solid the frosted panels are while a custom background image is showing,
-// 30–90 (percent). Lower lets more of the image through; the text palette and
-// the panels' backdrop blur keep labels readable across the whole range.
+// 0–100 percent. At zero the panels have no tint or backdrop blur.
 export const backgroundGlassOpacity = persistentWritable<number>('backgroundGlassOpacity', 60);
 
 // Whole-app colour grading, in percent (100 = untouched). Applied as one CSS

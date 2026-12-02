@@ -4021,8 +4021,8 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                   <SettingRow title="Blur" detail={`${bgBlur}px`}>
                     <input type="range" min="0" max="24" step="1" value={bgBlur} onChange={(event) => backgroundImageBlur.set(Number(event.target.value))} disabled={!bgPresent} />
                   </SettingRow>
-                  <SettingRow title="Panel opacity" detail={glassOpacity === 100 ? '100% · Panels hide the wallpaper behind them' : `${glassOpacity}% · Lower to reveal more wallpaper`}>
-                    <input type="range" min="30" max="100" step="5" value={glassOpacity} onChange={(event) => backgroundGlassOpacity.set(Number(event.target.value))} disabled={!bgPresent || !bgEnabled} aria-label="Panel opacity" />
+                  <SettingRow title="Panel opacity" detail={glassOpacity === 0 ? '0% · Clear, with no tint or blur' : glassOpacity === 100 ? '100% · Panels hide the wallpaper behind them' : `${glassOpacity}% · Lower to reveal more wallpaper`}>
+                    <input type="range" min="0" max="100" step="5" value={glassOpacity} onChange={(event) => backgroundGlassOpacity.set(Number(event.target.value))} disabled={!bgPresent || !bgEnabled} aria-label="Panel opacity" />
                   </SettingRow>
                 </Section>
               </>
