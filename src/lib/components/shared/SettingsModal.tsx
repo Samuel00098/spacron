@@ -180,7 +180,7 @@ import { builtinAcpLauncher } from '$lib/services/acp-launchers';
 import { commandForAcpDistribution, fetchAcpRegistry, type AcpRegistryAgent } from '$lib/services/acp-registry';
 import { agentBinaryStatus, agentBinaryInstall, type AgentBinaryStatus } from '$lib/services/agent-binary';
 import { activeTheme } from '$lib/stores/theme';
-import { chooseBackgroundImage, removeBackgroundImage, backgroundImagePresent } from '$lib/stores/background';
+import { chooseBackgroundImage, removeBackgroundImage, backgroundImagePresent, backgroundImageAssetUrl } from '$lib/stores/background';
 import { getAvailableShells, type ShellInfo } from '$lib/services/pty-bridge';
 import {
   detectRulesFileSupport,
@@ -2656,6 +2656,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
 
   const currentActiveTheme = useStore(activeTheme);
   const bgPresent = useStore(backgroundImagePresent);
+  const bgAssetUrl = useStore(backgroundImageAssetUrl);
   const pageRef = useRef<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
 
@@ -3993,6 +3994,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                 <Section title="Background">
                   <SettingRow title="Custom background" detail="Display a custom image behind the interface.">
                     <div className="bg-actions">
+                      {bgAssetUrl && <img className="bg-preview" src={bgAssetUrl} alt="Selected wallpaper" />}
                       <button className="bg-btn" onClick={chooseBackgroundImage}>
                         {bgPresent ? 'Change…' : 'Choose…'}
                       </button>
@@ -4013,7 +4015,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                   <SettingRow title="Blur" detail={`${bgBlur}px`}>
                     <input type="range" min="0" max="24" step="1" value={bgBlur} onChange={(event) => backgroundImageBlur.set(Number(event.target.value))} disabled={!bgPresent} />
                   </SettingRow>
-                  <SettingRow title="Panel opacity" detail={`${glassOpacity}% · lower increases translucency`}>
+                  <SettingRow title="Panel opacity" detail={glassOpacity === 100 ? '100% · Panels hide the wallpaper behind them' : `${glassOpacity}% · Lower to reveal more wallpaper`}>
                     <input type="range" min="30" max="100" step="5" value={glassOpacity} onChange={(event) => backgroundGlassOpacity.set(Number(event.target.value))} disabled={!bgPresent || !bgEnabled} aria-label="Panel opacity" />
                   </SettingRow>
                 </Section>

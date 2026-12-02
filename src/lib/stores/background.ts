@@ -27,7 +27,7 @@ function syncWritable<T>(key: string, defaultValue: T): import('$lib/stores/stor
 
 export const backgroundImagePresent = syncWritable<boolean>('backgroundImagePresent', false);
 
-let currentAssetUrl: string | null = null;
+export const backgroundImageAssetUrl = writable<string | null>(null);
 let backgroundAppearanceVersion = 0;
 
 /**
@@ -61,7 +61,7 @@ export function isLegacyVideoBackground(filePath: string): boolean {
 }
 
 function setCurrent(filePath: string | null, cacheToken = `${Date.now()}`) {
-  currentAssetUrl = filePath ? withCacheToken(convertFileSrc(filePath), cacheToken) : null;
+  backgroundImageAssetUrl.set(filePath ? withCacheToken(convertFileSrc(filePath), cacheToken) : null);
   backgroundImagePresent.set(filePath !== null);
 }
 
@@ -126,7 +126,7 @@ export async function removeBackgroundImage(): Promise<void> {
 }
 
 export function hasBackgroundImage(): boolean {
-  return currentAssetUrl !== null;
+  return get(backgroundImageAssetUrl) !== null;
 }
 
 /** The active theme's own wallpaper, when it declares one. */
@@ -146,7 +146,7 @@ function activeThemeBackground(): string | null {
  * same: **a background the user chose outranks the theme's.**
  */
 export function userBackgroundActive(): boolean {
-  return get(backgroundImageEnabled) && currentAssetUrl !== null;
+  return get(backgroundImageEnabled) && hasBackgroundImage();
 }
 
 export function applyBackgroundImage(): void {
@@ -160,7 +160,7 @@ export function applyBackgroundImage(): void {
   const themeType = theme?.type ?? 'dark';
 
   if (active) {
-    root.style.setProperty('--user-bg-image', `url("${currentAssetUrl}")`);
+    root.style.setProperty('--user-bg-image', `url("${get(backgroundImageAssetUrl)}")`);
     root.classList.add('has-bg-image');
   } else {
     // No custom wallpaper. A preset theme can own the background via
