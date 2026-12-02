@@ -1130,7 +1130,8 @@ export async function restoreProjectState(projectId: string, rootPath: string) {
         const toastLabel = hadEditorFiles || hadTerminalPanes ? 'Restored' : 'Started';
         const { showToast } = await import('./notification');
         if (generation !== restoreProjectStateGeneration) return;
-        showToast(`${toastLabel} ${projectId.slice(0, 8)}`, 'info', 2000);
+        const projectName = get(projects).get(projectId)?.name || rootPath.split(/[\\/]+/).filter(Boolean).pop();
+        showToast(`${toastLabel} ${projectName || 'project'}`, 'info', 2000);
       }
 
       if (generation !== restoreProjectStateGeneration) return;
