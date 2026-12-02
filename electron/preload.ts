@@ -181,7 +181,7 @@ const bridge = {
     attachTab: (
       tabId: string,
       webContentsId: number,
-      opts?: { url?: string; partition?: string; activate?: boolean; pageTheme?: 'light' | 'dark' },
+      opts?: { url?: string; partition?: string; activate?: boolean },
     ) => ipcRenderer.invoke('spacron:browser:attachTab', tabId, webContentsId, opts ?? {}),
     detachTab: (tabId: string) => ipcRenderer.invoke('spacron:browser:detachTab', tabId),
     createTab: (opts?: Record<string, unknown>) =>

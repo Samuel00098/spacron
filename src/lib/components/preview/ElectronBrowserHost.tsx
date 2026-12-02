@@ -77,12 +77,12 @@ function ElectronWebviewTab({
   onWebviewUnsupported,
 }: WebviewTabProps) {
   const webviewRef = useRef<ElectronWebviewElement | null>(null);
+  const initialUrlRef = useRef<string>(tab.url?.trim() || 'about:blank');
   const lastCommandRef = useRef<{ url: string; navNonce: number }>({
-    url: tab.url?.trim() || 'about:blank',
+    url: initialUrlRef.current,
     navNonce: tab.navNonce ?? 0,
   });
   const attachedWcIdRef = useRef<number | null>(null);
-  const readyRef = useRef(false);
   const pageThemeRef = useRef(pageTheme);
   pageThemeRef.current = pageTheme;
   const isActiveRef = useRef(isActive);
@@ -100,15 +100,8 @@ function ElectronWebviewTab({
     const bridge = getElectronBridge();
     if (!wv || !bridge) return;
 
-    // If the running Electron main process predates `webviewTag: true` (e.g. Vite HMR
-    // reloaded the renderer without restarting Electron), `<webview>` is a plain unknown
-    // HTMLElement without `getWebContentsId`.
-    if (typeof (wv as unknown as Record<string, unknown>).getWebContentsId !== 'function') {
-      onWebviewUnsupportedRef.current?.();
-      return;
-    }
-
     const attachIfReady = () => {
+      if (typeof wv.getWebContentsId !== 'function') return;
       try {
         const wcId = wv.getWebContentsId();
         if (!wcId) return;
@@ -123,20 +116,15 @@ function ElectronWebviewTab({
             url: desiredUrl,
             partition,
             activate: allowActivateRef.current && isActiveRef.current,
-            pageTheme: pageThemeRef.current,
           })
-          .then(async (info) => {
-            if (!info) throw new Error('Browser guest is not ready');
-            // Give pages the correct media preference before their first script runs.
-            await bridge.browser.setPageTheme?.(tab.id, pageThemeRef.current).catch(() => {});
-            if (attachedWcIdRef.current !== wcId) return;
-            readyRef.current = true;
-            const targetUrl = lastCommandRef.current.url;
+          .then((info) => {
+            void bridge.browser.setPageTheme?.(tab.id, pageThemeRef.current).catch(() => {});
             if (
-              targetUrl !== 'about:blank' &&
-              (targetUrl !== desiredUrl || !info.url || info.url === 'about:blank')
+              desiredUrl &&
+              desiredUrl !== 'about:blank' &&
+              (!info?.url || info.url === 'about:blank')
             ) {
-              void bridge.browser.navigate(tab.id, targetUrl).catch(() => {});
+              void bridge.browser.navigate(tab.id, desiredUrl).catch(() => {});
             }
             if (isActiveRef.current && inspectModeRef.current) {
               void bridge.browser.setDesignMode(tab.id, true);
@@ -153,14 +141,20 @@ function ElectronWebviewTab({
 
     wv.addEventListener('did-attach', attachIfReady);
     wv.addEventListener('dom-ready', attachIfReady);
+    const checkWebviewSupport = () => {
+      if (typeof wv.getWebContentsId !== 'function') onWebviewUnsupportedRef.current?.();
+    };
+    // A renderer mounted early can see the element before Electron upgrades it.
+    if (document.readyState === 'complete') checkWebviewSupport();
+    else window.addEventListener('load', checkWebviewSupport, { once: true });
     // In case did-attach/dom-ready already fired before effect ran:
     attachIfReady();
 
     return () => {
+      window.removeEventListener('load', checkWebviewSupport);
       wv.removeEventListener('did-attach', attachIfReady);
       wv.removeEventListener('dom-ready', attachIfReady);
       attachedWcIdRef.current = null;
-      readyRef.current = false;
       void bridge.browser.detachTab(tab.id).catch(() => {});
     };
   }, [tab.id, partition]);
@@ -188,9 +182,9 @@ function ElectronWebviewTab({
     if (targetUrl === 'about:blank') return;
 
     const bridge = getElectronBridge();
-    if (readyRef.current && bridge) {
+    if (attachedWcIdRef.current && bridge) {
       void bridge.browser.navigate(tab.id, targetUrl).catch(() => {});
-    } else if (!bridge && webviewRef.current) {
+    } else if (webviewRef.current) {
       const wv = webviewRef.current;
       try {
         if (typeof wv.loadURL === 'function') {
@@ -241,7 +235,7 @@ function ElectronWebviewTab({
     },
     partition,
     allowpopups: '',
-    src: 'about:blank',
+    src: initialUrlRef.current,
     className: `electron-browser-webview${isActive ? ' is-active' : ''}`,
     style: {
       position: 'absolute',
@@ -296,8 +290,6 @@ export default function ElectronBrowserHost({
   const lastActiveTabIdRef = useRef<string | null>(null);
   const tabIdsRef = useRef<Set<string>>(new Set());
   tabIdsRef.current = new Set(tabs.map((t) => t.id));
-  const requestedUrlsRef = useRef(new Map<string, string>());
-  requestedUrlsRef.current = new Map(tabs.map((t) => [t.id, t.url]));
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
   const callbacksRef = useRef({
@@ -344,8 +336,6 @@ export default function ElectronBrowserHost({
           canGoBack: Boolean(info.canGoBack),
           canGoForward: Boolean(info.canGoForward),
         });
-        const requestedUrl = requestedUrlsRef.current.get(info.id);
-        if (info.url === 'about:blank' && requestedUrl && requestedUrl !== 'about:blank') return;
         if (info.url && info.url !== lastReportedUrlRef.current.get(info.id)) {
           lastReportedUrlRef.current.set(info.id, info.url);
           callbacksRef.current.onTabNavigated?.(info.id, info.url, info.title);

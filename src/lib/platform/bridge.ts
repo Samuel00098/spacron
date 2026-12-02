@@ -88,7 +88,7 @@ export interface SpacronBridge {
     attachTab(
       tabId: string,
       webContentsId: number,
-      opts?: { url?: string; partition?: string; activate?: boolean; pageTheme?: 'light' | 'dark' },
+      opts?: { url?: string; partition?: string; activate?: boolean },
     ): Promise<SpacronBrowserTabInfo | null>;
     detachTab(tabId: string): Promise<boolean>;
     createTab(opts?: Record<string, unknown>): Promise<SpacronBrowserTabInfo>;
