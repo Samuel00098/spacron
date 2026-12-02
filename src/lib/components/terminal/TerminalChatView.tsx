@@ -1,7 +1,8 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { dropPositionToCss, isTauriRuntime } from '$lib/utils/tauri';
 import { revealAgentChat } from '$lib/services/reveal-agent-chat';
-import { Fragment, Suspense, createContext, lazy, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import ChatFileViewer from '$lib/components/workspace/ChatFileViewer';
 import { invoke } from '@tauri-apps/api/core';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
@@ -194,7 +195,6 @@ export const RichContext = createContext<RichContextValue | null>(null);
 
 /** Usage-limit stops already continued, so a reset sends "continue" once. */
 const continuedLimits = new Set<string>();
-const ChatFileViewer = lazy(() => import('$lib/components/workspace/ChatFileViewer'));
 
 /** A path from a tool call or Markdown link, made absolute against the pane's folder. */
 function resolvePath(root: string | null, path: string): string {
@@ -1538,11 +1538,12 @@ export default function TerminalChatView({
     });
   }
 
-  const [chatFile, setChatFile] = useState<{ path: string; label: string; line?: number } | null>(null);
+  const [chatFile, setChatFile] = useState<{ path: string; label: string; line?: number; resolving?: boolean } | null>(null);
   const chatFileRequest = useRef(0);
   const openPath = useCallback((path: string, line?: number) => {
     const resolved = resolvePath(root, path);
     const request = standalone ? ++chatFileRequest.current : 0;
+    if (standalone) setChatFile({ path: resolved, label: path, line, resolving: Boolean(root) });
     void (async () => {
       // A reply often names a file without its folder: find it in the project.
       const found = root
@@ -2069,15 +2070,13 @@ export default function TerminalChatView({
       onMouseUp={(e) => e.stopPropagation()}
     >
       {standalone && chatFile && (
-        <Suspense fallback={null}>
-          <ChatFileViewer
-            key={JSON.stringify([chatFile.path, chatFile.line])}
-            {...chatFile}
-            readOnly
-            onClose={() => { chatFileRequest.current++; setChatFile(null); }}
-            onOpenFile={openPath}
-          />
-        </Suspense>
+        <ChatFileViewer
+          key={JSON.stringify([chatFile.path, chatFile.line])}
+          {...chatFile}
+          readOnly
+          onClose={() => { chatFileRequest.current++; setChatFile(null); }}
+          onOpenFile={openPath}
+        />
       )}
       {/* The agent's mark lives only here, large and faint behind the thread.
           A standalone chat keeps a plain background. */}

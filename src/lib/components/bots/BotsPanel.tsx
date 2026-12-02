@@ -1,7 +1,8 @@
 import { botChatReply } from '$lib/services/bots/botVisuals';
 import { chatFollowUpSuggestions } from '$lib/stores/settings';
 import { followUpSuggestion, stripFollowUp } from '$lib/services/follow-up-suggestions';
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import ChatFileViewer from '$lib/components/workspace/ChatFileViewer';
 import { invoke } from '@tauri-apps/api/core';
 import { useStore } from '$lib/react/useStore';
 import { projects } from '$lib/stores/workspace';
@@ -62,8 +63,6 @@ const SCHEDULES: { value: BotSchedule; label: string }[] = [
   { value: 'weekdays', label: 'Weekdays' },
   { value: 'weekly', label: 'Every week' },
 ];
-
-const ChatFileViewer = lazy(() => import('$lib/components/workspace/ChatFileViewer'));
 
 export function BotIcon({ size = 18 }: { size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -839,12 +838,13 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
     setDraft((cur) => (cur.trim() ? `${cur.trim()}\n${text}` : text));
     requestAnimationFrame(() => textarea.current?.focus());
   }
-  const [file, setFile] = useState<{ path: string; label: string; line?: number } | null>(null);
+  const [file, setFile] = useState<{ path: string; label: string; line?: number; resolving?: boolean } | null>(null);
   const fileRequest = useRef(0);
+  const currentChatId = chats.find((chat) => chat.current)?.id;
   useLayoutEffect(() => {
     setFile(null);
     return () => { fileRequest.current++; };
-  }, [active?.id]);
+  }, [currentChatId]);
   const botHomeDir = homeRoot ? `${homeRoot.replace(/[\\/]+$/, '')}/${bot.id}` : '';
   const openBotFile = useCallback(async (rawPath: string, line?: number) => {
     if (bot.boxId !== LOCAL_HOST) {
@@ -865,6 +865,7 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
       const homeCandidate = botHomeDir ? `${botHomeDir}/${rel}` : '';
       const projectCandidate = bot.projectDir ? `${bot.projectDir.replace(/[\\/]+$/, '')}/${rel}` : '';
       if (homeCandidate && projectCandidate) {
+        setFile({ path: homeCandidate, label: cleaned, line, resolving: true });
         const inHome = await invoke('fs_get_file_info', { path: homeCandidate }).then(() => true, () => false);
         target = inHome ? homeCandidate : projectCandidate;
       } else {
@@ -873,6 +874,8 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
     }
     if (target && request === fileRequest.current) {
       setFile({ path: target, label: cleaned, line });
+    } else if (!target) {
+      showToast('This bot has no folder to resolve the file link.', 'error');
     }
   }, [bot.boxId, bot.projectDir, botHomeDir]);
   const richContext = useMemo<RichContextValue>(() => ({
@@ -913,15 +916,13 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
       } as React.CSSProperties}
     >
       {file && (
-        <Suspense fallback={null}>
-          <ChatFileViewer
-            key={JSON.stringify([file.path, file.line])}
-            {...file}
-            readOnly
-            onClose={() => { fileRequest.current++; setFile(null); }}
-            onOpenFile={(path) => void openBotFile(path)}
-          />
-        </Suspense>
+        <ChatFileViewer
+          key={JSON.stringify([file.path, file.line])}
+          {...file}
+          readOnly
+          onClose={() => { fileRequest.current++; setFile(null); }}
+          onOpenFile={(path) => void openBotFile(path)}
+        />
       )}
       <div className="bots-chat-bar">
         {archivedCount > 0 && <button type="button" className="bots-chat-bar-btn" aria-pressed={showArchived} onClick={() => setShowArchived((v) => !v)}>

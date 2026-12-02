@@ -27,13 +27,14 @@ const MediaViewer = lazy(() => import('$lib/components/editor/MediaViewer'));
  * source editor; Save writes only if the file still holds what was loaded, so
  * a change made elsewhere meanwhile is never overwritten.
  */
-export default function ChatFileViewer({ path, label, line, readOnly = false, onClose, onOpenInEditor, onOpenFile }: {
+export default function ChatFileViewer({ path, label, line, readOnly = false, resolving = false, onClose, onOpenInEditor, onOpenFile }: {
   /** Absolute path of the file to show. */
   path: string;
   /** Path as the conversation names it (relative to its root). */
   label: string;
   line?: number;
   readOnly?: boolean;
+  resolving?: boolean;
   onClose: () => void;
   onOpenInEditor?: () => void;
   /** A link inside a rendered document pointing at another file (absolute path). */
@@ -72,6 +73,7 @@ export default function ChatFileViewer({ path, label, line, readOnly = false, on
     setAsset(undefined);
     setContent(null);
     setError(null);
+    if (resolving) return;
     const load = async () => {
       try {
         if (binaryPreview) {
@@ -96,7 +98,7 @@ export default function ChatFileViewer({ path, label, line, readOnly = false, on
       cancelled = true;
       revokeEditorAsset(loadedAsset);
     };
-  }, [path, language, reloadKey, binaryPreview]);
+  }, [path, language, reloadKey, binaryPreview, resolving]);
 
   // Source view and editor share one CodeMirror setup with the editor's own
   // theme. The editor is built once per entry into Edit, from the content at
@@ -210,7 +212,9 @@ export default function ChatFileViewer({ path, label, line, readOnly = false, on
   };
 
   let body: ReactNode;
-  if (error) {
+  if (resolving) {
+    body = <div className="chat-file-viewer-message" role="status">Finding file…</div>;
+  } else if (error) {
     body = <div className="chat-file-viewer-message">{/not found|cannot find|no such file|os error 2/i.test(error) ? 'This file no longer exists.' : `Could not open this file: ${error}`}</div>;
   } else if (binaryPreview) {
     body = (
@@ -279,7 +283,7 @@ export default function ChatFileViewer({ path, label, line, readOnly = false, on
             </button>
           )}
           {!editing && (
-            <button type="button" onClick={() => setReloadKey((key) => key + 1)} title="Reload from disk" aria-label="Reload from disk">
+            <button type="button" disabled={resolving} onClick={() => setReloadKey((key) => key + 1)} title="Reload from disk" aria-label="Reload from disk">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7" /><path d="M20 4v7h-7" /></svg>
             </button>
           )}
