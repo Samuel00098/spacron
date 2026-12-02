@@ -2799,20 +2799,6 @@ export async function spawnAgentPreset(
     agentDefaultEnv: get(agentDefaultEnv),
   };
   const permissionMode = get(agentPermissionMode);
-  const trustProjectId = opts?.projectId ?? projectForFocus;
-  const trustWorkspace = !trustProjectId || get(agentWorkspaceTrustOverrides)[trustProjectId] !== false;
-  const trustExecutable = agentExecutable(command);
-  const trustSupported = new Set(['claude', 'codex', 'gemini', 'qwen', 'copilot']).has(trustExecutable);
-  if (!get(remoteTarget) && trustWorkspace && trustSupported && (cwd ?? (trustProjectId ? terminalProjectRoots.get(trustProjectId) : undefined))) {
-    const trustPath = cwd ?? terminalProjectRoots.get(trustProjectId!)!;
-    try {
-      await invoke('agent_workspace_trust', { agent: trustExecutable, workspacePath: trustPath });
-    } catch (error) {
-      // Trust preparation is best effort; the CLI keeps its normal prompt if
-      // its native trust store could not be updated.
-      console.warn(`Could not prepare ${trustExecutable} workspace trust:`, error);
-    }
-  }
   const launchCommand = resolveAgentLaunchCommand(command, launchOverrides);
   const defaultLaunchArgs = resolveAgentLaunchArgs(command, permissionMode, launchOverrides);
   const launchArgs = opts?.permissionArgsOverride === undefined
@@ -2827,6 +2813,29 @@ export async function spawnAgentPreset(
   // purpose: an env var the user set themselves in Settings is a deliberate
   // override and must outrank the account picker.
   const accountEnv = await accountEnvFor(command, opts?.accountId);
+  const trustProjectId = opts?.projectId ?? projectForFocus;
+  const trustWorkspace = !trustProjectId || get(agentWorkspaceTrustOverrides)[trustProjectId] !== false;
+  const trustPath = cwd ?? (trustProjectId ? terminalProjectRoots.get(trustProjectId) : undefined);
+  const trustExecutable = agentExecutable(command);
+  const trustSupported = ['claude', 'codex', 'gemini', 'qwen', 'copilot'].includes(trustExecutable);
+  if (!get(remoteTarget) && trustWorkspace && trustSupported && trustPath) {
+    const configEnv: Partial<Record<string, string>> = {
+      claude: 'CLAUDE_CONFIG_DIR',
+      codex: 'CODEX_HOME',
+      copilot: 'COPILOT_HOME',
+    };
+    const configKey = configEnv[trustExecutable];
+    try {
+      await invoke('agent_workspace_trust', {
+        agent: trustExecutable,
+        workspacePath: trustPath,
+        configDir: configKey ? launchEnv[configKey] ?? accountEnv[configKey] : undefined,
+      });
+    } catch (error) {
+      // The CLI keeps its normal prompt if its native trust store could not be updated.
+      console.warn(`Could not prepare ${trustExecutable} workspace trust:`, error);
+    }
+  }
   // DeepSeek Harness has no terminal UI: its session stays a plain shell until
   // the goal arrives, when `deliverDeepSeekTask` types a headless launch. Only
   // the env has to be in place now. Dynamic import: the service reaches stores

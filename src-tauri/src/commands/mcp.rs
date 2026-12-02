@@ -78,7 +78,7 @@ pub fn mcp_write_global_agent_config(agent: String, content: String) -> Result<(
 /// This is intentionally separate from permission settings: it only permits
 /// project-local hooks/settings to load without an interactive trust prompt.
 #[spacron_rpc_macro::spacron_command]
-pub fn agent_workspace_trust(agent: String, workspace_path: String) -> Result<(), String> {
+pub fn agent_workspace_trust(agent: String, workspace_path: String, config_dir: Option<String>) -> Result<(), String> {
     let workspace = std::fs::canonicalize(&workspace_path)
         .map_err(|e| format!("Could not resolve project folder: {e}"))?;
     let mut path_key = workspace.to_string_lossy().to_string();
@@ -90,13 +90,19 @@ pub fn agent_workspace_trust(agent: String, workspace_path: String) -> Result<()
         path_key = dos.to_string();
     }
     let home = dirs::home_dir().ok_or_else(|| "Could not resolve the user's home directory".to_string())?;
+    let config_home = |env_key| {
+        config_dir.as_ref().map(PathBuf::from)
+            .or_else(|| std::env::var_os(env_key).map(PathBuf::from))
+            .filter(|path| !path.as_os_str().is_empty())
+            .map(|path| workspace.join(path))
+    };
     let (file, kind) = match agent.as_str() {
-        "claude" => (home.join(".claude.json"), "claude"),
-        "codex" => (home.join(".codex/config.toml"), "codex"),
+        "claude" => (config_home("CLAUDE_CONFIG_DIR").unwrap_or_else(|| home.clone()).join(".claude.json"), "claude"),
+        "codex" => (config_home("CODEX_HOME").unwrap_or_else(|| home.join(".codex")).join("config.toml"), "codex"),
         "gemini" => (home.join(".gemini/trustedFolders.json"), "gemini"),
         "qwen" => (home.join(".qwen/trustedFolders.json"), "qwen"),
         "copilot" => {
-            let copilot_home = std::env::var_os("COPILOT_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".copilot"));
+            let copilot_home = config_home("COPILOT_HOME").unwrap_or_else(|| home.join(".copilot"));
             (copilot_home.join("config.json"), "copilot")
         }
         _ => return Ok(()),
