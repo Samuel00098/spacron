@@ -219,7 +219,7 @@ export default function ChatFileViewer({ path, label, line, readOnly = false, on
         ) : asset?.kind === 'image' && asset.imageSrc ? (
           <ImageViewer src={asset.imageSrc} path={path} mimeType={asset.mimeType} size={asset.size} />
         ) : asset?.kind === 'audio' || asset?.kind === 'video' ? (
-          <MediaViewer kind={asset.kind} src={asset.imageSrc} path={path} mimeType={asset.mimeType} size={asset.size} />
+          <MediaViewer kind={asset.kind} src={asset.imageSrc ?? null} path={path} mimeType={asset.mimeType} size={asset.size} />
         ) : <div className="chat-file-viewer-message">Loading…</div>}
       </Suspense>
     );
