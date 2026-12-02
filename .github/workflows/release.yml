@@ -1,5 +1,10 @@
 name: Release
 
+# Builds the Electron app for every platform and publishes it to the public
+# spacron-releases repo. The GitHub release stays a draft until all five legs
+# have uploaded, so a failed leg never becomes the "latest" release that
+# installed copies poll.
+
 on:
   push:
     tags:
@@ -8,131 +13,121 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to publish, for example 5.0.0 or v5.0.0'
+        description: Existing version tag to build
         required: true
         type: string
 
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  RELEASES_REPO: Samuel00098/spacron-releases
+  # The tag only ever reaches scripts through the environment, never by
+  # expression interpolation into a shell line.
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+
 jobs:
-  # Create the release in spacron-releases before the matrix builds run,
-  # because tauri-action requires the release to already exist in the target repo
-  # to avoid target_commitish validation errors (since the build commit does not
-  # exist in the releases repo).
   prepare:
-    runs-on: ubuntu-latest
-    outputs:
-      tag: ${{ steps.resolve.outputs.tag }}
-      notes: ${{ steps.notes.outputs.body }}
+    runs-on: ubuntu-22.04
     steps:
-      - name: Resolve and validate release tag
-        id: resolve
-        env:
-          TAG_CANDIDATE: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+      - name: Validate tag
         run: |
-          # Strict validation: the tag is used by bash below and the job env
-          # holds RELEASE_TOKEN plus the updater signing key, so anything that
-          # isn't a clean semver tag aborts before it ever reaches a shell.
-          # `inputs.tag` and `github.ref_name` are NEVER interpolated into bash
-          # directly — the value crosses into the shell only via this env var
-          # after the regex passes.
-          if [[ ! "$TAG_CANDIDATE" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Invalid release tag: '$TAG_CANDIDATE' (expected <major>.<minor>.<patch> with an optional v prefix)" >&2
+          if [[ ! "$RELEASE_TAG" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Refusing to release from an unexpected tag name" >&2
             exit 1
           fi
-          echo "tag=$TAG_CANDIDATE" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+          persist-credentials: false
 
-      # This version's CHANGELOG section: the release body, and the notes the
-      # app shows on its title bar before installing the update.
-      - name: Extract release notes
-        id: notes
-        env:
-          TAG: ${{ steps.resolve.outputs.tag }}
+      - name: Check the tag matches package.json
         run: |
-          node scripts/release-notes.js "$TAG" > release-notes.md
-          delimiter="NOTES_$(openssl rand -hex 16)"
-          {
-            echo "body<<$delimiter"
-            cat release-notes.md
-            echo "$delimiter"
-          } >> "$GITHUB_OUTPUT"
+          version="$(node -p 'require("./package.json").version')"
+          if [[ "${RELEASE_TAG#v}" != "$version" ]]; then
+            echo "Tag does not match package.json version $version" >&2
+            exit 1
+          fi
 
-      - name: Create release in spacron-releases
+      - name: Create draft release
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-          TAG: ${{ steps.resolve.outputs.tag }}
         run: |
-          # Check if the release already exists in spacron-releases
-          if gh release view "$TAG" --repo Samuel00098/spacron-releases >/dev/null 2>&1; then
-            echo "Release $TAG already exists in spacron-releases, continuing."
+          node scripts/release-notes.js "$RELEASE_TAG" > "$RUNNER_TEMP/notes.md"
+          if draft="$(gh release view "$RELEASE_TAG" --repo "$RELEASES_REPO" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            if [[ "$draft" != "true" ]]; then
+              echo "$RELEASE_TAG is already published; refusing to overwrite it" >&2
+              exit 1
+            fi
           else
-            echo "Creating release $TAG in spacron-releases..."
-            gh release create "$TAG" \
-              --repo Samuel00098/spacron-releases \
-              --title "Spacron $TAG" \
-              --notes-file release-notes.md \
-              --target main
+            gh release create "$RELEASE_TAG" --repo "$RELEASES_REPO" --target main --draft \
+              --title "Spacron $RELEASE_TAG" --notes-file "$RUNNER_TEMP/notes.md"
           fi
 
   release:
     needs: prepare
-    permissions:
-      contents: write
     strategy:
       fail-fast: false
       matrix:
         include:
-          - platform: windows-latest  # GitHub hosted — free for public repos
+          - platform: windows-latest
             os: windows
-            args: ''
-            rust-targets: ''
-
-          # Windows on ARM (Snapdragon etc.), cross-compiled on the x64 runner.
-          # NSIS only: WiX 3 cannot produce an ARM64 .msi.
+            arch: x64
+            triple: x86_64-pc-windows-msvc
           - platform: windows-latest
             os: windows-arm64
-            args: '--target aarch64-pc-windows-msvc --bundles nsis'
-            rust-targets: 'aarch64-pc-windows-msvc'
-
-          - platform: macos-26       # macOS Apple Silicon (arm64)
+            arch: arm64
+            triple: aarch64-pc-windows-msvc
+          - platform: macos-26
             os: macos
-            args: '--target aarch64-apple-darwin'
-            rust-targets: 'aarch64-apple-darwin'
-
-          - platform: ubuntu-22.04   # Linux x86_64
+            arch: arm64
+            triple: aarch64-apple-darwin
+          - platform: ubuntu-22.04
             os: linux
-            args: ''
-            rust-targets: ''
-
-          # Linux on 64-bit ARM, built natively on GitHub's ARM runner (free for
-          # public repos). Also publishes the aarch64 server that the VPS
-          # wizard's "Linux (ARM)" platform downloads.
+            arch: x64
+            triple: x86_64-unknown-linux-gnu
           - platform: ubuntu-22.04-arm
-            os: linux-arm64
-            args: ''
-            rust-targets: ''
+            os: linux
+            arch: arm64
+            triple: aarch64-unknown-linux-gnu
 
     runs-on: ${{ matrix.platform }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TRIPLE: ${{ matrix.triple }}
+      ARCH: ${{ matrix.arch }}
+      MACOSX_DEPLOYMENT_TARGET: '11.0'
 
     steps:
-      # Actions are pinned to full commit SHAs (not mutable tags) so a
-      # compromise of an action's repo can't change what this workflow runs.
-      # Update deliberately: bump to the new tag's SHA after review.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      # Actions are pinned to full commit SHAs (not mutable tags). Update
+      # deliberately: bump to the new tag's SHA after review.
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
         with:
-          # Workflow dispatch runs from the branch containing this workflow;
-          # release artifacts must instead be built from the requested tag.
-          ref: ${{ needs.prepare.outputs.tag }}
+          ref: ${{ env.RELEASE_TAG }}
+          persist-credentials: false
 
       - name: Install Linux dependencies
-        if: startsWith(matrix.os, 'linux')
+        if: matrix.os == 'linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            libappindicator3-dev \
-            librsvg2-dev \
-            patchelf
+          sudo apt-get install -y cmake libclang-dev libdbus-1-dev pkg-config rpm
+
+      # electron-builder only ships an x86 fpm, so ARM needs the system one.
+      - name: Install fpm for Linux ARM64
+        if: matrix.os == 'linux' && matrix.arch == 'arm64'
+        run: |
+          sudo apt-get install -y ruby ruby-dev build-essential
+          sudo gem install --no-document fpm
+          echo "USE_SYSTEM_FPM=true" >> "$GITHUB_ENV"
 
       # Windows on ARM is cross-compiled on the x64 runner (native ARM runners
       # are not free for this private repo). whisper.cpp's ggml refuses MSVC for
@@ -167,89 +162,123 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         with:
-          node-version: 20
-          cache: 'npm'
+          node-version: 22
+          cache: npm
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c  # stable branch
         with:
-          targets: ${{ matrix.rust-targets }}
+          targets: ${{ matrix.triple }}
 
       - name: Cache Rust
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # v2
         with:
-          workspaces: './src-tauri -> target'
+          workspaces: ./src-tauri -> target
 
-      - name: Install frontend dependencies
+      - name: Install dependencies
         run: npm ci
 
-      - name: Build and release
-        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5  # v0
+      # Two cargo invocations on purpose: building the daemon together with the
+      # server would unify features and link whisper.cpp into the server that
+      # gets deployed to remote machines.
+      - name: Build Rust sidecars
+        run: |
+          cargo build --locked --release --manifest-path src-tauri/Cargo.toml --target "$TRIPLE" -p spacron-daemon
+          cargo build --locked --release --manifest-path src-tauri/Cargo.toml --target "$TRIPLE" -p spacron-server -p spacron-open
+          ext=""
+          [[ "$TRIPLE" == *windows* ]] && ext=".exe"
+          mkdir -p src-tauri/target/release
+          for bin in spacron-daemon spacron-server spacron-open; do
+            cp "src-tauri/target/$TRIPLE/release/$bin$ext" src-tauri/target/release/
+          done
+
+      - name: Package Windows installer
+        if: startsWith(matrix.os, 'windows')
+        run: |
+          npm run dist:electron -- --win "nsis:$ARCH" --publish never \
+            '-c.nsis.include=src-tauri/windows/electron-tauri-upgrade.nsh' \
+            '-c.nsis.oneClick=true' \
+            '-c.nsis.allowToChangeInstallationDirectory=false' \
+            '-c.nsis.artifactName=Spacron-Setup-${version}-${arch}.${ext}'
+          # Both Windows legs would otherwise upload a latest.yml; ARM64 reads
+          # its own channel (electron/native/updater.ts).
+          if [[ "$ARCH" == "arm64" ]]; then mv release/latest.yml release/latest-arm64.yml; fi
+
+      # No Apple Developer certificate: ad-hoc signing is the minimum Apple
+      # silicon will launch. Users still have to clear Gatekeeper on first run.
+      - name: Package macOS app
+        if: matrix.os == 'macos'
+        run: |
+          npm run dist:electron -- --mac --arm64 --publish never \
+            '-c.mac.identity=-' '-c.mac.hardenedRuntime=false'
+          # What already-installed Tauri builds download and unpack.
+          COPYFILE_DISABLE=1 tar -czf release/Spacron_aarch64.app.tar.gz -C release/mac-arm64 Spacron.app
+
+      - name: Package Linux packages
+        if: matrix.os == 'linux'
+        run: |
+          npm run dist:electron -- --linux "--$ARCH" --publish never \
+            '-c.linux.artifactName=Spacron-${version}-linux-${arch}.${ext}'
+
+      # Installed Tauri builds only accept downloads carrying a Tauri updater
+      # signature, so the files they fetch are signed with the same key.
+      - name: Sign for existing Tauri installs
         env:
-          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          # Pin npm explicitly so tauri-action never auto-detects another package manager
-          tauriScript: npm run tauri
-          # Publish the release to the separate public releases repo
-          owner: Samuel00098
-          repo: spacron-releases
-          tagName: ${{ needs.prepare.outputs.tag }}
-          releaseName: "Spacron ${{ needs.prepare.outputs.tag }}"
-          releaseBody: ${{ needs.prepare.outputs.notes }}
-          releaseDraft: false
-          prerelease: false
-          includeUpdaterJson: true
-          args: ${{ matrix.args }}
+        run: |
+          shopt -s nullglob
+          files=(release/*.exe release/*.AppImage release/*.deb release/*.rpm release/*.app.tar.gz)
+          [[ ${#files[@]} -gt 0 ]] || { echo "Nothing to sign" >&2; exit 1; }
+          for file in "${files[@]}"; do
+            npm exec --yes --package=@tauri-apps/cli@2.11.2 -- tauri signer sign "$file" > /dev/null
+            [[ -s "$file.sig" ]] || { echo "No signature for $file" >&2; exit 1; }
+          done
 
-      # Publish this leg's headless server as its own release asset.
-      #
-      # Why it has to be here rather than in a build job of its own: an
-      # installer only ever carries the sidecar for the OS it was built on, so
-      # a Windows install had no way to deploy to a Linux VPS without a local
-      # Rust + zig cross-build. The wizard's "Get the Linux server" button
-      # downloads this asset instead (see `remote_download_server`), and one
-      # asset per matrix leg is exactly the set of platforms it can offer.
-      #
-      # No second cargo build: tauri's `beforeBuildCommand` already produced
-      # `binaries/spacron-server-<target triple>` during the step above. This
-      # only names, hashes and uploads it.
-      - name: Publish spacron-server artifact
-        shell: bash
+      - name: Upload to the draft release
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-          TAG: ${{ needs.prepare.outputs.tag }}
-          # The leg's build target; empty means the host. A cross leg (Windows
-          # ARM64 on the x64 runner) must publish the ARM64 server, not a second
-          # copy of the host's.
-          TARGET_TRIPLE: ${{ matrix.rust-targets }}
         run: |
-          set -euo pipefail
-          # `tr -d '\r'` because this runs under Git Bash on the Windows leg,
-          # where rustc's output is CRLF and the stray CR would corrupt the
-          # asset name.
-          triple="${TARGET_TRIPLE:-$(rustc -vV | sed -n 's/^host: //p' | tr -d '\r')}"
+          shopt -s nullglob
+          files=(release/*.exe release/*.dmg release/*.zip release/*.AppImage release/*.deb release/*.rpm \
+            release/*.app.tar.gz release/*.sig release/*.blockmap release/latest*.yml)
+          gh release upload "$RELEASE_TAG" "${files[@]}" --repo "$RELEASES_REPO" --clobber
+
+      # The in-app VPS wizard downloads these by target triple.
+      - name: Publish spacron-server artifact
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
           ext=""
-          case "$triple" in *windows*) ext=".exe" ;; esac
-          asset="spacron-server-${triple}${ext}"
-          dir="src-tauri/binaries"
-          if [ ! -f "$dir/$asset" ]; then
-            echo "Expected $dir/$asset to exist after the build." >&2
-            ls -la "$dir" || true
-            exit 1
+          [[ "$TRIPLE" == *windows* ]] && ext=".exe"
+          name="spacron-server-$TRIPLE$ext"
+          cp "src-tauri/target/$TRIPLE/release/spacron-server$ext" "$name"
+          if command -v sha256sum > /dev/null; then
+            sha256sum "$name" | cut -d' ' -f1 > "$name.sha256"
+          else
+            shasum -a 256 "$name" | cut -d' ' -f1 > "$name.sha256"
           fi
-          # The client refuses to deploy a download whose digest doesn't match,
-          # so the sidecar file is not optional. macOS has no sha256sum.
-          (
-            cd "$dir"
-            if command -v sha256sum >/dev/null 2>&1; then
-              sha256sum "$asset" | cut -d' ' -f1 > "$asset.sha256"
-            else
-              shasum -a 256 "$asset" | cut -d' ' -f1 > "$asset.sha256"
-            fi
-          )
-          # --clobber so re-running a release replaces the assets instead of
-          # failing on the second attempt.
-          gh release upload "$TAG" "$dir/$asset" "$dir/$asset.sha256" \
-            --repo Samuel00098/spacron-releases --clobber
+          gh release upload "$RELEASE_TAG" "$name" "$name.sha256" --repo "$RELEASES_REPO" --clobber
+
+  publish:
+    needs: release
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+          persist-credentials: false
+
+      - name: Assemble latest.json for existing Tauri installs
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          gh release download "$RELEASE_TAG" --repo "$RELEASES_REPO" --pattern '*.sig' --dir "$RUNNER_TEMP/sigs"
+          node scripts/tauri-bridge-manifest.mjs "$RELEASE_TAG" "$RUNNER_TEMP/sigs" latest.json
+          gh release upload "$RELEASE_TAG" latest.json --repo "$RELEASES_REPO" --clobber
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: gh release edit "$RELEASE_TAG" --repo "$RELEASES_REPO" --draft=false --latest

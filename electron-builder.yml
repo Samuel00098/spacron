@@ -55,6 +55,7 @@ mac:
 
 linux:
   category: Development
+  maintainer: Samuel00098 <Samuel00098@users.noreply.github.com>
   target:
     - AppImage
     - deb

@@ -11,7 +11,7 @@ jobs:
   # Dependency auditing, split out of the build matrix on purpose: it is
   # platform-independent (it reads lockfiles, it does not compile the app), so
   # running it once is enough, and as its own job it reports in ~2 minutes
-  # instead of waiting behind a three-platform Tauri build.
+  # instead of waiting behind a multi-platform app build.
   #
   # The policy files this job enforces are `src-tauri/.cargo/audit.toml`
   # (triaged advisory exceptions) and `src-tauri/deny.toml` (licences and crate
@@ -27,7 +27,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install Rust stable
@@ -43,7 +43,7 @@ jobs:
 
       # Reads package-lock.json directly — no `npm ci` needed, which is why this
       # job stays fast. `--omit=dev` because a vulnerability in vitest or the
-      # Tauri CLI is not something a user of the shipped app can be reached
+      # build tooling is not something a user of the shipped app can be reached
       # through; those get picked up by Dependabot instead of blocking a build.
       - name: Audit npm dependencies
         run: npm audit --omit=dev --audit-level=high
@@ -112,10 +112,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            libappindicator3-dev \
-            librsvg2-dev \
-            patchelf
+            cmake \
+            libclang-dev \
+            libdbus-1-dev \
+            pkg-config
 
       # Windows on ARM is cross-compiled on the x64 runner (native ARM runners
       # are not free for this private repo). whisper.cpp's ggml refuses MSVC for
@@ -150,7 +150,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install Rust stable
@@ -205,5 +205,10 @@ jobs:
         if: ${{ !matrix.cross }}
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
-      - name: Build Tauri app
-        run: npm run tauri build -- --debug --no-bundle ${{ matrix.args }}
+      - name: Typecheck and bundle Electron
+        run: |
+          npm run check:electron
+          npm run build:electron
+
+      - name: Build Rust daemon
+        run: cargo build --manifest-path src-tauri/Cargo.toml -p spacron-daemon ${{ matrix.args }}

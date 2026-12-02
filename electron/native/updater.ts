@@ -13,6 +13,12 @@ let configured = false;
 function ensureConfigured(): void {
   if (configured) return;
   configured = true;
+  // Both Windows builds ship from one release, so ARM64 reads its own feed.
+  if (process.platform === 'win32' && process.arch === 'arm64') {
+    autoUpdater.channel = 'latest-arm64';
+    // Setting a channel switches downgrades on; keep them off.
+    autoUpdater.allowDowngrade = false;
+  }
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = true;
 }

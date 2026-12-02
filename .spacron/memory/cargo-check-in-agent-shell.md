@@ -9,7 +9,7 @@ Fix without disabling the sandbox: point CMake at the install directly
 (PowerShell; check the version with `vswhere -all -products *`):
 
 ```powershell
-$env:CMAKE_GENERATOR_INSTANCE = "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools,version=17.14.37314.3"
+$env:CMAKE_GENERATOR_INSTANCE = "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools,version=17.14.37906.3"
 cargo check
 ```
 
