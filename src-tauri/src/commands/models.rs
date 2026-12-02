@@ -667,6 +667,9 @@ pub async fn local_stt_transcribe(
     // spelled right. Parakeet has no conditioning input and ignores it.
     initial_prompt: Option<String>,
 ) -> Result<String, String> {
+    #[cfg(not(feature = "whisper-stt"))]
+    let _ = initial_prompt;
+
     if model_id.starts_with("parakeet") {
         let models_dir = get_models_dir();
         let encoder = models_dir.join(PARAKEET_FILES[0].1);

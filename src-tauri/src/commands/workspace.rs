@@ -1557,6 +1557,22 @@ pub fn workspace_git_list_worktrees(
         }
     }
 
+    if results.is_empty() {
+        return Ok(results);
+    }
+
+    // Managed folders can contain interrupted setup or other files that Git
+    // has never registered. Only registered checkouts are cleanup candidates.
+    let porcelain = git_read(root_path, &["worktree", "list", "--porcelain", "-z"])
+        .ok_or_else(|| "Could not list registered Git worktrees".to_string())?;
+    let registered: std::collections::HashSet<_> = porcelain
+        .split('\0')
+        .filter_map(|field| field.strip_prefix("worktree "))
+        .filter_map(|path| std::fs::canonicalize(path).ok())
+        .collect();
+    results.retain(|path| {
+        std::fs::canonicalize(path).is_ok_and(|canonical| registered.contains(&canonical))
+    });
     Ok(results)
 }
 

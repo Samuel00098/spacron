@@ -51,11 +51,13 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 /// Gap between cookie checks while the login window is open. The cookie appears
 /// the instant the vendor's redirect lands, so this only bounds how long the
 /// window lingers after a successful sign-in.
+#[cfg(feature = "tauri-shell")]
 const POLL_INTERVAL: Duration = Duration::from_millis(700);
 
 /// Stops the vendor page rubber-banding past its edges in WebView2, where
 /// `contain` still bounces. A constructed stylesheet, so a page's CSP that
 /// forbids inline `<style>` does not drop it.
+#[cfg(feature = "tauri-shell")]
 const NO_OVERSCROLL_SCRIPT: &str = r#"
 (() => {
   try {
