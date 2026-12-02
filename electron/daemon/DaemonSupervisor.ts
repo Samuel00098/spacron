@@ -280,9 +280,16 @@ export class DaemonSupervisor {
       'Content-Type': 'application/json',
     };
     const body = JSON.stringify(args ?? {});
-    const res = cmd === 'acp_request' && args?.method === 'session/prompt'
-      ? await postAcpPrompt(url, headers, body)
-      : await fetch(url, { method: 'POST', headers, body });
+    let res: Response;
+    try {
+      res = cmd === 'acp_request' && args?.method === 'session/prompt'
+        ? await postAcpPrompt(url, headers, body)
+        : await fetch(url, { method: 'POST', headers, body });
+    } catch (error) {
+      const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+      const detail = cause instanceof Error ? cause.message : String(cause);
+      throw new DaemonRpcError(`Connection to the Spacron daemon failed during '${cmd}': ${detail}`, { cause: error });
+    }
 
     const contentType = res.headers.get('content-type') || '';
     if (!res.ok) {

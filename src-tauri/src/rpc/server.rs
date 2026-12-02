@@ -1,9 +1,9 @@
 use crate::rpc::host::{DaemonHost, WsOutFrame};
 use crate::rpc::registry::RpcRegistry;
 use crate::rpc::{RpcContext, RpcOutput};
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::extract::ws::{Message, WebSocket};
-use axum::extract::{Path, Query, State, WebSocketUpgrade};
+use axum::extract::{DefaultBodyLimit, FromRequest, Path, Query, Request, State, WebSocketUpgrade};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -22,6 +22,10 @@ struct ServerState {
     daemon: Arc<DaemonHost>,
     registry: Arc<RpcRegistry>,
 }
+
+const RPC_BODY_LIMIT: usize = 2 * 1024 * 1024;
+// Clipboard bytes travel as JSON integers, taking up to four bytes each.
+const PASTED_IMAGE_RPC_BODY_LIMIT: usize = 64 * 1024 * 1024;
 
 fn verify_token(expected: &str, candidate: &str) -> bool {
     let a = expected.as_bytes();
@@ -77,16 +81,33 @@ async fn health_handler() -> impl IntoResponse {
 async fn rpc_handler(
     State(state): State<ServerState>,
     Path(cmd): Path<String>,
-    headers: HeaderMap,
-    body: axum::body::Bytes,
+    mut request: Request,
 ) -> Response {
-    if !check_auth(&headers, None, &state.token) {
+    if !check_auth(request.headers(), None, &state.token) {
         return (
             StatusCode::UNAUTHORIZED,
             axum::Json(json!({ "error": "Unauthorized" })),
         )
             .into_response();
     }
+
+    let image_upload = cmd == "save_pasted_image";
+    let limit = if image_upload { PASTED_IMAGE_RPC_BODY_LIMIT } else { RPC_BODY_LIMIT };
+    DefaultBodyLimit::max(limit).apply(&mut request);
+    let body = match Bytes::from_request(request, &state).await {
+        Ok(body) => body,
+        Err(error) => {
+            let too_large = error.status() == StatusCode::PAYLOAD_TOO_LARGE;
+            let (status, message) = if too_large && image_upload {
+                (StatusCode::PAYLOAD_TOO_LARGE, "Pasted image is too large to upload. Try a smaller image.")
+            } else if too_large {
+                (StatusCode::PAYLOAD_TOO_LARGE, "RPC request is too large.")
+            } else {
+                (StatusCode::BAD_REQUEST, "Could not read RPC request body.")
+            };
+            return (status, axum::Json(json!({ "error": message }))).into_response();
+        }
+    };
 
     let args: Value = if body.is_empty() {
         json!({})
