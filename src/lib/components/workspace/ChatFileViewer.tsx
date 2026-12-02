@@ -41,6 +41,7 @@ export default function ChatFileViewer({ path, label, line, readOnly = false, on
 }) {
   const language = detectLanguage(path);
   const name = path.replace(/\\/g, '/').split('/').pop() || path;
+  const showLabel = label !== name && (!readOnly || !/^(?:[A-Za-z]:|[\\/])/.test(label));
   const previewable = language === 'markdown' || language === 'html';
   const binaryPreview = readOnly && isViewerPath(path);
   const restingMode: ViewMode = previewable && !line ? 'preview' : 'code';
@@ -257,8 +258,8 @@ export default function ChatFileViewer({ path, label, line, readOnly = false, on
       <header className="chat-file-viewer-header">
         <ChatFileGlyph />
         <div className="chat-file-viewer-title">
-          <strong title={name}>{name}{editing && dirty ? <span className="chat-file-viewer-dirty" aria-label="Unsaved changes"> ●</span> : null}</strong>
-          {label !== name && <span title={label}>{label}</span>}
+          <strong title={path}>{name}{editing && dirty ? <span className="chat-file-viewer-dirty" aria-label="Unsaved changes"> ●</span> : null}</strong>
+          {showLabel && <span title={label}>{label}</span>}
         </div>
         {editing ? (
           <div className="chat-file-viewer-edit-actions">

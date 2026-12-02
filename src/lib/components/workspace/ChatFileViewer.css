@@ -25,12 +25,33 @@
   background: var(--major-panel-surface, var(--bg-secondary));
   outline: none;
 }
-/* Bots and standalone chats keep the reader inside their own chat surface. */
-html:root .app-shell .terminal-chat-view > aside.chat-file-viewer {
-  width: min(100%, clamp(320px, 48%, 620px));
-  border-radius: inherit;
-  background: rgb(var(--app-surface-rgb, var(--bg-primary-rgb))) !important;
-  box-shadow: -8px 0 24px rgb(0 0 0 / 18%);
+/* Reserve space for the reader so the transcript and composer reflow together. */
+.app-shell .terminal-chat-view.has-chat-file {
+  --chat-file-viewer-width: min(620px, 46%);
+  padding-inline-end: var(--chat-file-viewer-width);
+}
+.app-shell .terminal-chat-view > .chat-file-viewer {
+  background: var(--app-surface, #101010);
+}
+.app-shell .terminal-chat-view > .chat-file-viewer .chat-file-viewer-header {
+  min-height: 52px;
+  background: var(--tc-surface);
+}
+.app-shell .terminal-chat-view > .chat-file-viewer .chat-file-viewer-actions button:last-child {
+  background: var(--tc-surface-strong);
+  color: var(--text-primary);
+}
+#app#app .terminal-chat-view > .chat-file-viewer .cm-editor :is(.cm-content, .cm-gutterElement, .cm-line, .cm-line span) {
+  font-family: var(--terminal-font-family, ui-monospace, monospace) !important;
+  font-size: 13px !important;
+}
+/* When the remaining chat column is narrow, give the file the full pane. */
+@container (max-width: 380px) {
+  .has-chat-file > :not(.chat-file-viewer) { visibility: hidden; }
+  .app-shell .terminal-chat-view.has-chat-file > .chat-file-viewer {
+    width: 100%;
+    border-left: 0;
+  }
 }
 .app-shell .chat-file-viewer-header {
   display: flex;

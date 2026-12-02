@@ -2034,7 +2034,7 @@ export default function TerminalChatView({
     <RichContext.Provider value={richContext}>
     <div
       ref={viewRef}
-      className="terminal-chat-view"
+      className={`terminal-chat-view${standalone && chatFile ? ' has-chat-file' : ''}`}
       onMouseOver={(event) => {
         const target = event.target instanceof Element ? event.target.closest('[title]') as HTMLElement | null : null;
         if (!target || !event.currentTarget.contains(target)) return;

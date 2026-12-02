@@ -893,7 +893,7 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
   return (
     <RichContext.Provider value={richContext}>
     <div
-      className={`terminal-chat-view structured-chat-view bots-structured-chat${dragging ? ' bots-dropping' : ''}`}
+      className={`terminal-chat-view structured-chat-view bots-structured-chat${file ? ' has-chat-file' : ''}${dragging ? ' bots-dropping' : ''}`}
       onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true); } }}
       onDragLeave={(e) => { if (e.currentTarget === e.target) setDragging(false); }}
       onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); setDragging(false); addFiles(e.dataTransfer.files); }}
