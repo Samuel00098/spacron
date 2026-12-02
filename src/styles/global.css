@@ -1177,7 +1177,7 @@ input:where(:not([type='range'])):focus {
    end of this file); the floating panels take the same opacity from the
    Settings "Panel opacity" slider. No veil: the blur already separates them. */
 :root.has-bg-media {
-  --panel-tint-rgb: var(--app-surface-rgb);
+  --panel-tint-rgb: var(--wallpaper-tint-rgb, var(--app-surface-rgb));
   --panel-tint: var(--wallpaper-glass-dark, 0.6);
   --panel-veil: transparent;
 }
@@ -2032,14 +2032,12 @@ input[type='range']::-webkit-slider-thumb:active {
 /* ══ Custom-image glass ═════════════════════════════════════════════════════
    With the user's own background image showing (`html.has-bg-media`, set by
    `applyBackgroundImage`), every panel is frosted glass over the image instead
-   of the flat --app-surface fill, in both modes. Only the ink changes between
-   light and dark (the has-bg-media text palettes above).
+   of the flat --app-surface fill, in both modes.
 
    Readability rests on three things together, so do not drop one:
    - the blur, which turns any image behind a panel into soft colour fields;
-   - the fill, `--app-surface` at the Settings "Panel opacity" (5–100%, light
-     up to 10 points more solid; see `applyWallpaperGlass`);
-   - the text palette, pinned per mode, never sampled from the image.
+   - the fill, tinted by the wallpaper at the configured panel opacity;
+   - the text palette, chosen by the active appearance mode.
 
    Menus, popovers and dialogs are deliberately NOT glass: they open over busy
    panel content, where a second translucent layer would put text over text.
@@ -2050,12 +2048,13 @@ input[type='range']::-webkit-slider-thumb:active {
    staying below the off-stage / layout-switching rules in AppShell.css, which
    must keep switching the blur OFF for hidden and moving panes. */
 :root.has-bg-media {
-  --wallpaper-glass-surface: rgba(var(--app-surface-rgb), var(--wallpaper-glass-dark, 0.6));
+  --wallpaper-panel-rgb: var(--wallpaper-tint-rgb, var(--app-surface-rgb));
+  --wallpaper-glass-surface: rgba(var(--wallpaper-panel-rgb), var(--wallpaper-glass-dark, 0.6));
   --wallpaper-glass-filter: blur(28px) saturate(140%);
 }
 
 :root.has-bg-media.light-theme {
-  --wallpaper-glass-surface: rgba(var(--app-surface-rgb), var(--wallpaper-glass-light, 0.7));
+  --wallpaper-glass-surface: rgba(var(--wallpaper-panel-rgb), var(--wallpaper-glass-light, 0.7));
   --wallpaper-glass-filter: blur(28px) saturate(160%);
 }
 
@@ -2071,25 +2070,24 @@ input[type='range']::-webkit-slider-thumb:active {
 }
 
 :root.has-bg-media.wallpaper-panels-minimum {
-  --wallpaper-glass-surface: rgba(var(--app-surface-rgb), var(--wallpaper-glass-dark, 0.05));
+  --wallpaper-minimum-opacity: var(--wallpaper-glass-dark, 0.05);
+  --wallpaper-glass-surface: linear-gradient(145deg,
+    rgba(var(--wallpaper-panel-rgb), max(var(--wallpaper-minimum-opacity), var(--wallpaper-reading-tint, 0.17))),
+    rgba(var(--wallpaper-panel-rgb), var(--wallpaper-minimum-opacity)));
   --wallpaper-glass-filter: none;
-  --clear-panel-ink-edge: #080b12;
-  --clear-panel-ink-halo: rgb(0 0 0 / 50%);
+  --clear-panel-shadow: 0 1px 2px rgb(0 0 0 / 52%);
   --clear-panel-muted: #e2e8f0;
   --clear-panel-muted-rgb: 226, 232, 240;
 }
 
 :root.has-bg-media.wallpaper-panels-minimum.light-theme {
-  --wallpaper-glass-surface:
-    linear-gradient(135deg, rgb(255 255 255 / 5%), transparent),
-    rgba(var(--app-surface-rgb), var(--wallpaper-glass-light, 0.10));
-  --clear-panel-ink-edge: #fff;
-  --clear-panel-ink-halo: rgb(255 255 255 / 65%);
+  --wallpaper-minimum-opacity: var(--wallpaper-glass-light, 0.10);
+  --clear-panel-shadow: none;
   --clear-panel-muted: #1e293b;
   --clear-panel-muted-rgb: 30, 41, 59;
 }
 
-/* Keep the glyph edges sharp with a close halo at minimum opacity. */
+/* Keep the glyph edges sharp at minimum opacity. */
 html:root.has-bg-media.wallpaper-panels-minimum :is(
   .room-panel, .left-utility-panel, .right-utility-panel, .room-dock,
   .chat-mode-panel, .bots-layer, .standalone-chat-layer, .inbox-panel, .project-hud,
@@ -2097,18 +2095,12 @@ html:root.has-bg-media.wallpaper-panels-minimum :is(
 ) {
   --text-muted: var(--clear-panel-muted) !important;
   --text-muted-rgb: var(--clear-panel-muted-rgb) !important;
-  text-shadow:
-    -1px 0 0 var(--clear-panel-ink-edge),
-     1px 0 0 var(--clear-panel-ink-edge),
-     0 -1px 0 var(--clear-panel-ink-edge),
-     0 1px 0 var(--clear-panel-ink-edge),
-     0 0 2px var(--clear-panel-ink-halo);
+  text-shadow: var(--clear-panel-shadow);
 }
 
 /* xterm's canvas glyphs do not inherit text-shadow. */
-html:root.has-bg-media.wallpaper-panels-minimum .room-panel .terminal-pane .xterm-screen canvas {
-  filter: drop-shadow(0 1px 0 var(--clear-panel-ink-edge))
-          drop-shadow(0 -1px 0 var(--clear-panel-ink-edge));
+html:root.has-bg-media.wallpaper-panels-minimum:not(.light-theme) .room-panel .terminal-pane .xterm-screen canvas {
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 52%));
 }
 
 html:root.has-bg-media .app-shell .room-panel,

@@ -165,9 +165,10 @@ export async function loadThemes() {
 }
 
 export async function switchTheme(themeId: string, showNotification = true) {
-  userThemeVersion++;
+  const version = ++userThemeVersion;
   try {
     const theme = await invoke<Theme>('theme_activate', { themeId });
+    if (version !== userThemeVersion) return;
     activeTheme.set(theme);
     currentPresetTheme.set(null);
     if (typeof window !== 'undefined') {
@@ -415,14 +416,7 @@ export function applyThemeToCSS(theme: Theme | null) {
   // an older build before handling other theme/background combinations. A
   // user-selected wallpaper is still allowed in either appearance mode.
   if (isMonochromePresetTheme(theme)) {
-    if (userBackgroundActive()) {
-      applyBackgroundImage();
-    } else {
-      root.style.removeProperty('--user-bg-image');
-      root.classList.remove('has-bg-image', 'has-bg-media');
-      applyBackgroundAppearance(0);
-    }
-    applyInterfaceFrost(get(interfaceTransparency));
+    applyBackgroundImage();
   } else {
     // Apply a custom/theme background for non-monochrome themes, but never over
     // one the user chose.
@@ -484,9 +478,6 @@ export function applyThemeToCSS(theme: Theme | null) {
       });
     }
   }
-
-  // Plain themes never need image-derived foreground colours.
-  if (isMonochromePresetTheme(theme)) applyForegroundPalette(null, theme.type);
 
   if (isInitialLoad) {
     root.classList.add('theme-initialized');

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { get } from './storeCompat';
+import { analyseImage } from '$lib/utils/imageAnalysis';
 
 /**
  * Precedence between the user's own wallpaper and a preset theme's built-in one.
@@ -97,6 +98,31 @@ const THEMED = {
 };
 
 describe('user background vs theme background', () => {
+  it('tints the same wallpaper differently after switching appearance', async () => {
+    vi.mocked(analyseImage).mockResolvedValue({
+      avgR: 20, avgG: 130, avgB: 140, luminance: 0.2, dominantHue: 185, isDark: true,
+    });
+    try {
+      const { settings, theme } = await bootWith('/home/me/wallpaper.png');
+      settings.backgroundImageEnabled.set(true);
+      theme.switchPresetTheme('forge-light', false);
+      await Promise.resolve();
+      expect(dom.hasClass('light-theme')).toBe(true);
+      expect(dom.property('--wallpaper-tint-rgb')).toBe('204, 226, 228');
+
+      theme.switchPresetTheme('forge-dark', false);
+      await Promise.resolve();
+      expect(dom.hasClass('dark-theme')).toBe(true);
+      expect(dom.property('--wallpaper-tint-rgb')).toBe('18, 45, 47');
+
+      settings.backgroundImageEnabled.set(false);
+      theme.switchPresetTheme('forge-light', false);
+      expect(dom.property('--wallpaper-tint-rgb')).toBeUndefined();
+    } finally {
+      vi.mocked(analyseImage).mockResolvedValue(null);
+    }
+  });
+
   it.each(['forge-light', 'forge-dark'])('keeps the user wallpaper available in %s', async (id) => {
     const { background, settings, theme } = await bootWith('/home/me/wallpaper.png');
     settings.backgroundImageEnabled.set(true);

@@ -4,7 +4,7 @@ import { backgroundImageEnabled, interfaceTransparency, backgroundImageBlur, bac
 import { showToast } from './notification';
 import { useBackgroundStore } from './zustand/background';
 import { useThemeStore } from './zustand/theme';
-import { analyseImage } from '$lib/utils/imageAnalysis';
+import { analyseImage, type ImageAnalysisResult } from '$lib/utils/imageAnalysis';
 import { applyForegroundPalette } from './theme';
 
 function syncWritable<T>(key: string, defaultValue: T): import('$lib/stores/storeCompat').Writable<T> {
@@ -158,9 +158,10 @@ export function applyBackgroundImage(): void {
   const active = userBackgroundActive();
   const version = ++backgroundAppearanceVersion;
   const themeType = theme?.type ?? 'dark';
+  const customImageUrl = active ? get(backgroundImageAssetUrl) : null;
 
-  if (active) {
-    root.style.setProperty('--user-bg-image', `url("${get(backgroundImageAssetUrl)}")`);
+  if (customImageUrl) {
+    root.style.setProperty('--user-bg-image', `url("${customImageUrl}")`);
     root.classList.add('has-bg-image');
   } else {
     // No custom wallpaper. A preset theme can own the background via
@@ -194,15 +195,33 @@ export function applyBackgroundImage(): void {
   applyBackgroundAppearance(active ? get(backgroundImageBlur) : (theme?.backgroundBlur ?? 0));
   applyForegroundPalette(null, themeType);
 
-  // Custom-image panels keep their theme palette. Only the preset wallpaper
-  // uses sampled colours, and a later toggle/theme change invalidates the work.
-  if (!active && theme?.backgroundImage) {
-    analyseImage(theme.backgroundImage).then((analysis) => {
-      if (version !== backgroundAppearanceVersion || userBackgroundActive()) return;
-      if (useThemeStore.getState().activeTheme !== theme) return;
-      applyForegroundPalette(analysis, themeType);
+  root.style.removeProperty('--wallpaper-tint-rgb');
+  root.style.removeProperty('--wallpaper-reading-tint');
+  const imageUrl = customImageUrl ?? activeThemeBackground();
+  if (imageUrl) {
+    analyseImage(imageUrl).then((analysis) => {
+      if (version !== backgroundAppearanceVersion || useThemeStore.getState().activeTheme !== theme) return;
+      if (customImageUrl) {
+        if (!analysis) return;
+        const { tint, readingTint } = getWallpaperPalette(analysis, themeType);
+        root.style.setProperty('--wallpaper-tint-rgb', tint);
+        root.style.setProperty('--wallpaper-reading-tint', readingTint);
+      } else {
+        applyForegroundPalette(analysis, themeType);
+      }
     });
   }
+}
+
+function getWallpaperPalette(analysis: ImageAnalysisResult, theme: 'light' | 'dark') {
+  const light = theme === 'light';
+  const base = light ? 250 : 18;
+  const weight = light ? 0.2 : 0.24;
+  const tint = [analysis.avgR, analysis.avgG, analysis.avgB]
+    .map((channel) => Math.round(base + (channel - base) * weight)).join(', ');
+  const contrastNeeded = light ? 1 - analysis.luminance : analysis.luminance;
+  const readingTint = (0.05 + contrastNeeded * 0.25).toFixed(3);
+  return { tint, readingTint };
 }
 
 let frostTimeout: any = null;

@@ -53,6 +53,7 @@ protocol.registerSchemesAsPrivileged([
       standard: true,
       secure: true,
       supportFetchAPI: true,
+      corsEnabled: true,
       stream: true,
       bypassCSP: false,
     },
@@ -771,7 +772,14 @@ app.whenReady().then(async () => {
       if (!filePath || !daemon) {
         return new Response('Not found', { status: 404 });
       }
-      return await daemon.fetchAsset(filePath);
+      const response = await daemon.fetchAsset(filePath);
+      const origin = request.headers.get('origin');
+      const rendererOrigin = app.isPackaged ? 'spacron-app://app' : new URL(DEV_SERVER_URL).origin;
+      const headers = new Headers(response.headers);
+      headers.append('Vary', 'Origin');
+      // Allow the app to read wallpaper pixels through a canvas.
+      if (origin === rendererOrigin) headers.set('Access-Control-Allow-Origin', rendererOrigin);
+      return new Response(response.body, { status: response.status, headers });
     } catch {
       return new Response('Bad request', { status: 400 });
     }
