@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type PointerEvent as React
 import { useStore } from '$lib/react/useStore';
 import { getElectronBridge } from '$lib/platform/bridge';
 import { activeTheme } from '$lib/stores/theme';
+import { browserThemeMode } from '$lib/stores/settings';
 import {
   activeStandaloneBrowserTabId,
   closeAllStandaloneBrowserTabs,
@@ -29,6 +30,7 @@ export default function StandaloneBrowserPane({ visible }: StandaloneBrowserPane
   const activeId = useStore(activeStandaloneBrowserTabId);
   const width = useStore(standaloneBrowserWidth);
   const theme = useStore(activeTheme);
+  const themeMode = useStore(browserThemeMode);
   const activeTab = tabs.find((t) => t.id === activeId) ?? tabs[0] ?? null;
 
   const [urlDraft, setUrlDraft] = useState(activeTab?.url ?? '');
@@ -36,7 +38,7 @@ export default function StandaloneBrowserPane({ visible }: StandaloneBrowserPane
   const [resizing, setResizing] = useState(false);
   const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
 
-  const pageTheme: 'light' | 'dark' =
+  const pageTheme: 'light' | 'dark' = themeMode !== 'system' ? themeMode :
     theme?.type ??
     (typeof document !== 'undefined' && document.documentElement.classList.contains('light-theme')
       ? 'light'

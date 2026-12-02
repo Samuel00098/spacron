@@ -77,12 +77,12 @@ function ElectronWebviewTab({
   onWebviewUnsupported,
 }: WebviewTabProps) {
   const webviewRef = useRef<ElectronWebviewElement | null>(null);
-  const initialUrlRef = useRef<string>(tab.url?.trim() || 'about:blank');
   const lastCommandRef = useRef<{ url: string; navNonce: number }>({
-    url: initialUrlRef.current,
+    url: tab.url?.trim() || 'about:blank',
     navNonce: tab.navNonce ?? 0,
   });
   const attachedWcIdRef = useRef<number | null>(null);
+  const readyRef = useRef(false);
   const pageThemeRef = useRef(pageTheme);
   pageThemeRef.current = pageTheme;
   const isActiveRef = useRef(isActive);
@@ -123,15 +123,20 @@ function ElectronWebviewTab({
             url: desiredUrl,
             partition,
             activate: allowActivateRef.current && isActiveRef.current,
+            pageTheme: pageThemeRef.current,
           })
-          .then((info) => {
-            void bridge.browser.setPageTheme?.(tab.id, pageThemeRef.current).catch(() => {});
+          .then(async (info) => {
+            if (!info) throw new Error('Browser guest is not ready');
+            // Give pages the correct media preference before their first script runs.
+            await bridge.browser.setPageTheme?.(tab.id, pageThemeRef.current).catch(() => {});
+            if (attachedWcIdRef.current !== wcId) return;
+            readyRef.current = true;
+            const targetUrl = lastCommandRef.current.url;
             if (
-              desiredUrl &&
-              desiredUrl !== 'about:blank' &&
-              (!info?.url || info.url === 'about:blank')
+              targetUrl !== 'about:blank' &&
+              (targetUrl !== desiredUrl || !info.url || info.url === 'about:blank')
             ) {
-              void bridge.browser.navigate(tab.id, desiredUrl).catch(() => {});
+              void bridge.browser.navigate(tab.id, targetUrl).catch(() => {});
             }
             if (isActiveRef.current && inspectModeRef.current) {
               void bridge.browser.setDesignMode(tab.id, true);
@@ -155,6 +160,7 @@ function ElectronWebviewTab({
       wv.removeEventListener('did-attach', attachIfReady);
       wv.removeEventListener('dom-ready', attachIfReady);
       attachedWcIdRef.current = null;
+      readyRef.current = false;
       void bridge.browser.detachTab(tab.id).catch(() => {});
     };
   }, [tab.id, partition]);
@@ -182,9 +188,9 @@ function ElectronWebviewTab({
     if (targetUrl === 'about:blank') return;
 
     const bridge = getElectronBridge();
-    if (attachedWcIdRef.current && bridge) {
+    if (readyRef.current && bridge) {
       void bridge.browser.navigate(tab.id, targetUrl).catch(() => {});
-    } else if (webviewRef.current) {
+    } else if (!bridge && webviewRef.current) {
       const wv = webviewRef.current;
       try {
         if (typeof wv.loadURL === 'function') {
@@ -235,7 +241,7 @@ function ElectronWebviewTab({
     },
     partition,
     allowpopups: '',
-    src: initialUrlRef.current,
+    src: 'about:blank',
     className: `electron-browser-webview${isActive ? ' is-active' : ''}`,
     style: {
       position: 'absolute',
@@ -290,6 +296,8 @@ export default function ElectronBrowserHost({
   const lastActiveTabIdRef = useRef<string | null>(null);
   const tabIdsRef = useRef<Set<string>>(new Set());
   tabIdsRef.current = new Set(tabs.map((t) => t.id));
+  const requestedUrlsRef = useRef(new Map<string, string>());
+  requestedUrlsRef.current = new Map(tabs.map((t) => [t.id, t.url]));
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
   const callbacksRef = useRef({
@@ -336,6 +344,8 @@ export default function ElectronBrowserHost({
           canGoBack: Boolean(info.canGoBack),
           canGoForward: Boolean(info.canGoForward),
         });
+        const requestedUrl = requestedUrlsRef.current.get(info.id);
+        if (info.url === 'about:blank' && requestedUrl && requestedUrl !== 'about:blank') return;
         if (info.url && info.url !== lastReportedUrlRef.current.get(info.id)) {
           lastReportedUrlRef.current.set(info.id, info.url);
           callbacksRef.current.onTabNavigated?.(info.id, info.url, info.title);

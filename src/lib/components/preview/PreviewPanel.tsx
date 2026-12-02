@@ -70,7 +70,7 @@ import DesignModePanel from './DesignModePanel';
 import ElectronBrowserHost from './ElectronBrowserHost';
 import PreviewAnnotationOverlay from './PreviewAnnotationOverlay';
 import { getElectronBridge, isElectronRuntime } from '$lib/platform/bridge';
-import { resolveBrowserSearchEngine } from '$lib/services/browser-search';
+import { browserAddressTarget, resolveBrowserSearchEngine } from '$lib/services/browser-search';
 import YouTubeSearch from './YouTubeSearch';
 import { dispatchPromptToAgent } from '$lib/services/agent-target';
 import {
@@ -207,21 +207,7 @@ function normalizeUrl(url: string): string {
     return trimmed;
   }
 
-  // Check if it looks like an absolute domain/IP
-  const firstSegment = trimmed.split('/')[0];
-  const isLocal = /^(localhost|127\.0\.0\.1|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3})(:|\/|$)/i.test(
-    firstSegment,
-  );
-  const hasDot = firstSegment.includes('.');
-
-  if (isLocal) {
-    return 'http://' + trimmed;
-  } else if (hasDot && !/\s/.test(firstSegment)) {
-    return 'https://' + trimmed;
-  }
-
-  const search = resolveBrowserSearchEngine(get(browserSearchEngine), isElectronRuntime());
-  return search.query + encodeURIComponent(trimmed);
+  return browserAddressTarget(trimmed, get(browserSearchEngine), isElectronRuntime()) ?? 'about:blank';
 }
 
 function isAbsoluteUrl(url: string): boolean {
@@ -459,7 +445,6 @@ export default function PreviewPanel() {
   const maxHtmlLengthSetting = useStore(browserDesignModeMaxHtmlLength);
   const consoleAutoOpenSetting = useStore(browserConsoleAutoOpenOnError);
   const preserveConsoleSetting = useStore(browserConsolePreserveLog);
-  const globalBrowserTheme = useStore(browserThemeMode);
   const consoleLogs = useStore(previewConsoleLogs);
   const [showConsole, setShowConsole] = useProjectPanelState('preview.showConsole', false);
   const [consoleFilter, setConsoleFilter] = useProjectPanelState<ConsoleFilter>('preview.consoleFilter', 'all');
@@ -484,9 +469,7 @@ export default function PreviewPanel() {
     appThemeValue?.type ??
     (typeof document !== 'undefined' && document.documentElement.classList.contains('light-theme') ? 'light' : 'dark');
   const effectivePreviewTheme: 'light' | 'dark' =
-    previewThemeMode === 'system'
-      ? (globalBrowserTheme === 'system' ? appThemeMode : globalBrowserTheme)
-      : previewThemeMode;
+    previewThemeMode === 'system' ? appThemeMode : previewThemeMode;
   const previewThemeLabel = previewThemeMode === 'system' ? `Follow app (${effectivePreviewTheme})` : previewThemeMode;
 
   // One slow-load timer per tab: a single shared timer meant navigating in one

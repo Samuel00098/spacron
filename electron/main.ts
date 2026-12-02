@@ -421,7 +421,7 @@ function registerIpcHandlers(): void {
       _e,
       tabId: string,
       webContentsId: number,
-      opts?: { url?: string; partition?: string; activate?: boolean },
+      opts?: Parameters<BrowserManager['attachGuestWebContents']>[2],
     ) => browserManager?.attachGuestWebContents(tabId, webContentsId, opts) ?? null,
   );
   ipcMain.handle('spacron:browser:detachTab', (_e, tabId: string) =>

@@ -13,3 +13,18 @@ export function resolveBrowserSearchEngine(engine: BrowserSearchEngine, electron
   }
   return electron ? browserSearchEngines.google : browserSearchEngines.duckduckgo;
 }
+
+export function browserAddressTarget(input: string, engine: BrowserSearchEngine, electron: boolean): string | null {
+  const value = input.trim();
+  if (!value) return null;
+  if (/^https?:\/\//i.test(value)) return value;
+  if (/^about:blank$/i.test(value)) return 'about:blank';
+  const host = value.split(/[/?#]/, 1)[0];
+  if (!/\s/.test(host)) {
+    if (/^(?:localhost|127\.0\.0\.1|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|\[::1\])(?::\d+)?$/i.test(host)) {
+      return 'http://' + value;
+    }
+    if (/^[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)+\.?(?::\d+)?$/u.test(host)) return 'https://' + value;
+  }
+  return resolveBrowserSearchEngine(engine, electron).query + encodeURIComponent(value);
+}

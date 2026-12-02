@@ -470,11 +470,11 @@ export class BrowserManager {
    * Draw Mode screenshots, OAuth popups, DevTools, and Agent CDP work natively
    * without a floating OS overlay.
    */
-  attachGuestWebContents(
+  async attachGuestWebContents(
     tabId: string,
     webContentsId: number,
-    opts?: { url?: string; partition?: string; activate?: boolean },
-  ): BrowserTabInfo | null {
+    opts?: { url?: string; partition?: string; activate?: boolean; pageTheme?: 'light' | 'dark' },
+  ): Promise<BrowserTabInfo | null> {
     const wc = webContents.fromId(webContentsId);
     if (!wc || wc.isDestroyed()) return null;
 
@@ -522,6 +522,11 @@ export class BrowserManager {
     if (tab.designMode) {
       void this.applyDesignMode(tab, true);
     }
+
+    if (opts?.pageTheme === 'light' || opts?.pageTheme === 'dark') {
+      await this.setPageTheme(tabId, opts.pageTheme).catch(() => {});
+    }
+    if (this.tabs.get(tabId) !== tab || wc.isDestroyed()) return null;
 
     const info = this.serializeTab(tab);
     this.emitTabUpdate(tab);

@@ -1,4 +1,6 @@
 import { writable, get } from '$lib/stores/storeCompat';
+import { browserAddressTarget } from '$lib/services/browser-search';
+import { browserSearchEngine } from '$lib/stores/settings';
 
 export const BOT_PARTITION_PREFIX = 'spacron-bot-';
 export const DEFAULT_BOT_BROWSER_WIDTH = 500;
@@ -102,14 +104,7 @@ export function selectBotBrowserTab(tabId: string): void {
 }
 
 export function normalizeBotUrl(input: string): string | null {
-  const trimmed = input.trim();
-  if (!trimmed) return null;
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  if (trimmed === 'about:blank') return trimmed;
-  if (/^localhost(:\d+)?(\/|$)/i.test(trimmed) || /^127\.0\.0\.1(:\d+)?(\/|$)/.test(trimmed)) {
-    return `http://${trimmed}`;
-  }
-  return `https://${trimmed}`;
+  return browserAddressTarget(input, get(browserSearchEngine), true);
 }
 
 export function navigateBotBrowserTab(tabId: string, rawUrl: string): void {

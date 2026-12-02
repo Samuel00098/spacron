@@ -1,4 +1,6 @@
 import { writable, get } from '$lib/stores/storeCompat';
+import { browserAddressTarget } from '$lib/services/browser-search';
+import { browserSearchEngine } from '$lib/stores/settings';
 
 export const STANDALONE_CHAT_PARTITION_PREFIX = 'spacron-chat-';
 export const DEFAULT_STANDALONE_BROWSER_WIDTH = 500;
@@ -117,14 +119,7 @@ export function selectStandaloneBrowserTab(tabId: string): void {
 }
 
 export function normalizeStandaloneUrl(input: string): string | null {
-  const trimmed = input.trim();
-  if (!trimmed) return null;
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  if (trimmed === 'about:blank') return trimmed;
-  if (/^localhost(:\d+)?(\/|$)/i.test(trimmed) || /^127\.0\.0\.1(:\d+)?(\/|$)/.test(trimmed)) {
-    return `http://${trimmed}`;
-  }
-  return `https://${trimmed}`;
+  return browserAddressTarget(input, get(browserSearchEngine), true);
 }
 
 export function navigateStandaloneBrowserTab(tabId: string, rawUrl: string): void {
