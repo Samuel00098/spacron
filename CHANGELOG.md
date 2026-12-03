@@ -2,6 +2,21 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.2.4] - 2026-12-03
+
+This patch improves switching between Chat and Terminal, agent startup, and account sign-in.
+
+### Changed
+
+- **Switch views after the current turn** — a requested switch between Chat and Terminal waits for the agent to finish. Closing the pane cancels the pending switch.
+- **Agent sign-in instructions** — the README explains how to sign in under Settings → AI Providers → Accounts and where credentials are stored.
+
+### Fixed
+
+- **Recover from a failed view switch** — Spacron tries to reopen the previous view on the same conversation if the destination fails to start, and reports when recovery fails.
+- **Sign in to the requested account** — opening a provider login uses the account you picked even if the selected account changes while sign-in opens.
+- **Agent startup checks** — Spacron reports a missing CLI command even if the readiness poll runs late. Claude can still start if its turn-signal channel returns no path.
+
 ## [v5.2.3] - 2026-12-03
 
 A fix release for Windows: Source Control no longer hangs on "Committing...", and the app and taskbar icons now follow the Windows system theme.
