@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { READ_ALOUD_ENGINES, readAloudModelFor, readAloudVoiceFor } from './readAloud';
+import { BOT_SPEECH_ENGINES, READ_ALOUD_ENGINES, localSpeechUrl, readAloudModelFor, readAloudVoiceFor } from './readAloud';
 
 describe('cloud speech defaults', () => {
   it.each([
@@ -11,6 +11,26 @@ describe('cloud speech defaults', () => {
     expect(readAloudModelFor(settings)).toBe(model);
     expect(readAloudVoiceFor(settings)).toBe(voice);
   });
+});
+
+describe('free Edge TTS and local Kokoro engines', () => {
+  it('registers Edge and Kokoro for Read aloud and bot voice-overs', () => {
+    expect(READ_ALOUD_ENGINES.some((entry) => entry.id === 'edge')).toBe(true);
+    expect(READ_ALOUD_ENGINES.some((entry) => entry.id === 'kokoro')).toBe(true);
+    expect(BOT_SPEECH_ENGINES.map((entry) => entry.id)).toEqual(expect.arrayContaining(['edge', 'kokoro']));
+    expect(readAloudVoiceFor({ engine: 'edge', voices: {} })).toBe('en-US-EmmaMultilingualNeural');
+    expect(readAloudVoiceFor({ engine: 'kokoro', voices: {} })).toBe('af_heart');
+    expect(readAloudVoiceFor({ engine: 'edge', voices: { edge: 'en-GB-SoniaNeural' } })).toBe('en-GB-SoniaNeural');
+    expect(readAloudVoiceFor({ engine: 'kokoro', voices: { kokoro: 'bf_emma' } })).toBe('bf_emma');
+  });
+});
+
+it('offers local speech engines in both pickers and keeps server settings per engine', () => {
+  expect(BOT_SPEECH_ENGINES.map(({ id }) => id)).toEqual(expect.arrayContaining(['ollama', 'lmstudio', 'local']));
+  const settings = { engine: 'ollama' as const, voices: {}, speechUrls: { local: 'http://localhost:9001/v1' } };
+  expect(readAloudModelFor(settings)).toBe('phonon');
+  expect(localSpeechUrl(settings, 'ollama')).toBe('http://127.0.0.1:11434/v1');
+  expect(localSpeechUrl(settings, 'local')).toBe('http://localhost:9001/v1');
 });
 
 describe('Fish Audio voices follow the speech model', () => {

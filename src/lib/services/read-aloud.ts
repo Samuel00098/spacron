@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { marked, type Token } from 'marked';
 import { get, writable } from '$lib/stores/storeCompat';
 import { showToast } from '$lib/stores/notification';
-import { readAloudSettings, readAloudModelFor, readAloudVoiceFor, type CloudReadAloudEngine } from '$lib/stores/readAloud';
+import { readAloudSettings, isLocalSpeechEngine, localSpeechUrl, readAloudModelFor, readAloudVoiceFor, type BackendReadAloudEngine } from '$lib/stores/readAloud';
 
 /**
  * Read a chat reply aloud on request: with the OS's built-in voices (the Web
@@ -176,11 +176,12 @@ function audioUrl(base64: string, mimeType: string): string {
  * the first request the reading runs without gaps. The first piece is kept
  * short so speech starts quickly.
  */
-async function readCloud(engine: CloudReadAloudEngine, model: string, voice: string, text: string, mine: number): Promise<void> {
+async function readCloud(engine: BackendReadAloudEngine, model: string, voice: string, text: string, mine: number, baseUrl?: string): Promise<void> {
   const opening = speechChunks(text, engine === 'groq' ? 180 : 240);
-  const pieces = opening.length > 1 ? [opening[0], ...speechChunks(opening.slice(1).join(' '), engine === 'groq' ? 180 : 900)] : opening;
+  const nextChunkSize = engine === 'groq' ? 180 : engine === 'kokoro' ? 360 : 900;
+  const pieces = opening.length > 1 ? [opening[0], ...speechChunks(opening.slice(1).join(' '), nextChunkSize)] : opening;
   const fetchPiece = (piece: string) =>
-    invoke<{ audio: string; mimeType: string }>('read_aloud_speak', { provider: engine, model, voice, text: piece });
+    invoke<{ audio: string; mimeType: string }>('read_aloud_speak', { provider: engine, model, voice, text: piece, ...(baseUrl !== undefined ? { baseUrl } : {}) });
   let pending = fetchPiece(pieces[0]);
   for (let index = 0; index < pieces.length; index++) {
     let clip: { audio: string; mimeType: string };
@@ -245,5 +246,5 @@ function playReadAloud(messageId: string, text: string): void {
   readAloudMessageId.set(messageId);
   const settings = get(readAloudSettings);
   if (settings.engine === 'system') readSystem(speechChunks(text), mine);
-  else void readCloud(settings.engine, readAloudModelFor(settings), readAloudVoiceFor(settings), text, mine);
+  else void readCloud(settings.engine, readAloudModelFor(settings), readAloudVoiceFor(settings), text, mine, isLocalSpeechEngine(settings.engine) ? localSpeechUrl(settings, settings.engine) : undefined);
 }

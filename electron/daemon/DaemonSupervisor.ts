@@ -329,14 +329,14 @@ export class DaemonSupervisor {
     }
   }
 
-  async fetchAsset(filePath: string): Promise<Response> {
+  async fetchAsset(filePath: string, range: string | null = null): Promise<Response> {
     if (!this.port) {
       return new Response('Daemon not running', { status: 503 });
     }
     return fetch(
       `http://127.0.0.1:${this.port}/asset?path=${encodeURIComponent(filePath)}`,
       {
-        headers: { Authorization: `Bearer ${this.token}` },
+        headers: { Authorization: `Bearer ${this.token}`, ...(range ? { Range: range } : {}) },
       },
     );
   }

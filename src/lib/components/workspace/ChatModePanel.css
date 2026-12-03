@@ -2178,8 +2178,6 @@
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
   animation: chat-agent-model-pop 0.13s ease;
-  mask-image: linear-gradient(to bottom, transparent 0%, black 12px, black calc(100% - 12px), transparent 100%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 12px, black calc(100% - 12px), transparent 100%);
 }
 :root.light-theme .chat-agent-model-menu {
   background: var(--major-panel-surface);
@@ -2198,6 +2196,7 @@
   /* The provider and model lists never bounce past their ends: `none` (not
      `contain`) also stops the webview's elastic overscroll. */
   overscroll-behavior: none;
+  overflow-anchor: none;
   padding: 6px;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;

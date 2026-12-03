@@ -566,7 +566,9 @@ function registerDaemonShellHandlers(supervisor: DaemonSupervisor): void {
 
   supervisor.registerShellHandler('desktop.stopShortcut', (params) => {
     setComputerUseStopShortcut(Boolean(params.enabled), () => {
-      void daemon?.invoke('mcp_desktop_revoke', { id: '__stop_shortcut__' }).catch(() => {});
+      void daemon?.invoke('mcp_desktop_stop', {}).catch((error) => {
+        console.error('[computer-use] Stop shortcut failed:', error);
+      });
     });
     return { ok: true };
   });
@@ -805,7 +807,7 @@ app.whenReady().then(async () => {
       if (!filePath || !daemon) {
         return new Response('Not found', { status: 404 });
       }
-      const response = await daemon.fetchAsset(filePath);
+      const response = await daemon.fetchAsset(filePath, request.headers.get('range'));
       const origin = request.headers.get('origin');
       const rendererOrigin = app.isPackaged ? 'spacron-app://app' : new URL(DEV_SERVER_URL).origin;
       const headers = new Headers(response.headers);

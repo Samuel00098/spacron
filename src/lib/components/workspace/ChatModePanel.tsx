@@ -7,7 +7,7 @@ import DOMPurify from 'dompurify';
 import { get } from '$lib/stores/storeCompat';
 import { activeProject, activeWorkspace } from '$lib/stores/workspace';
 import { useStore } from '$lib/react/useStore';
-import { stopChatTurn, sendChatMessage, enqueueChatMessage, resendEditedChatMessage, hasResumableTurn, resumeOrchestratorTurn, dismissResumableTurn, orchestratorTasks, resolveProjectFilePath, chatMessageQueues, removeQueuedChatMessage, steerQueuedChatMessage, editImageInThread, type QueuedChatMessage } from '$lib/stores/orchestrator';
+import { stopChatTurn, sendChatMessage, enqueueChatMessage, resendEditedChatMessage, hasResumableTurn, resumeOrchestratorTurn, dismissResumableTurn, orchestratorTasks, chatMessageQueues, removeQueuedChatMessage, steerQueuedChatMessage, editImageInThread, type QueuedChatMessage } from '$lib/stores/orchestrator';
 import {
   chatThreadState,
   chatTurnTicker,
@@ -104,6 +104,7 @@ import { groupChatToolActivity, toolGroupIsWorking } from '$lib/services/chat-to
 import { readAloudMessageId, readAloudSupported, stopReadAloud, toggleReadAloud } from '$lib/services/read-aloud';
 import './ChatModePanel.css';
 import './ChatFileViewer.css';
+import { CHAT_MARKDOWN_URI_REGEXP, parseChatFileLink, resolveChatFilePath } from '$lib/services/chat-markdown-links';
 
 // The viewer pulls in CodeMirror; load it the first time a file is opened.
 const ChatFileViewer = lazy(() => import('./ChatFileViewer'));
@@ -233,8 +234,9 @@ function MessageBody({ text, pending }: { text: string; pending?: boolean }) {
 // delegated handler opens them in the editor.
 
 /** Repo-relative path with at least one directory and an extension. */
-const CHAT_FILE_PATH_RE = /((?:[\w@.-]+\/)+[\w@.-]+\.[A-Za-z0-9]{1,6})(?=[.,;:!?)]*[\s)]|$)/g;
+const CHAT_FILE_PATH_RE = /((?:(?:[A-Za-z]:)?[\\/])?(?:[\w@.-]+[\\/])+[\w@.-]+\.[A-Za-z0-9]+)(?=[.,;:!?)]*[\s)]|$)/g;
 const CHAT_FILE_PATH_TEST_RE = new RegExp(CHAT_FILE_PATH_RE.source);
+const CHAT_INLINE_FILENAME_RE = /^([\w@. -]+\.[A-Za-z0-9]+)$/;
 
 /** Wrap path-like text tokens in clickable spans. Idempotent per DOM subtree. */
 function linkifyProjectPaths(root: HTMLElement): void {
@@ -247,7 +249,9 @@ function linkifyProjectPaths(root: HTMLElement): void {
       // common way models mention written files.
       if (!parent || parent.closest('a, pre, button, .chat-mode-file-link')) return NodeFilter.FILTER_REJECT;
       CHAT_FILE_PATH_TEST_RE.lastIndex = 0;
-      return CHAT_FILE_PATH_TEST_RE.test(node.nodeValue ?? '') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+      const text = node.nodeValue ?? '';
+      return CHAT_FILE_PATH_TEST_RE.test(text) || (parent.closest('code') && CHAT_INLINE_FILENAME_RE.test(text))
+        ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
     },
   });
   const nodes: Text[] = [];
@@ -257,7 +261,8 @@ function linkifyProjectPaths(root: HTMLElement): void {
     const fragment = document.createDocumentFragment();
     let cursor = 0;
     CHAT_FILE_PATH_RE.lastIndex = 0;
-    for (const match of value.matchAll(CHAT_FILE_PATH_RE)) {
+    const filename = node.parentElement?.closest('code') ? CHAT_INLINE_FILENAME_RE.exec(value) : null;
+    for (const match of filename ? [filename] : value.matchAll(CHAT_FILE_PATH_RE)) {
       const start = match.index ?? 0;
       const path = match[1];
       if (start > cursor) fragment.appendChild(document.createTextNode(value.slice(cursor, start)));
@@ -288,11 +293,13 @@ async function openPathInEditor(path: string): Promise<void> {
 }
 
 /** Paths a reply names open through `onOpenFile` (the chat's file viewer). */
-export function ChatMarkdownBody({ text, pending, onOpenFile }: { text: string; pending?: boolean; onOpenFile?: (path: string) => void }) {
+export function ChatMarkdownBody({ text, pending, onOpenFile }: { text: string; pending?: boolean; onOpenFile?: (path: string, line?: number) => void }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const html = useMemo(() => {
     try {
-      return DOMPurify.sanitize(marked.parse(text || '', { gfm: true, breaks: true }) as string);
+      return DOMPurify.sanitize(marked.parse(text || '', { gfm: true, breaks: true }) as string, {
+        ALLOWED_URI_REGEXP: CHAT_MARKDOWN_URI_REGEXP,
+      });
     } catch (error) {
       console.error('Failed to render chat Markdown:', error);
       return DOMPurify.sanitize(text || '');
@@ -330,11 +337,12 @@ export function ChatMarkdownBody({ text, pending, onOpenFile }: { text: string; 
       ref={containerRef}
       className="chat-mode-message-markdown"
       onClick={onOpenFile ? (event: ReactMouseEvent<HTMLDivElement>) => {
-        const link = (event.target as HTMLElement | null)?.closest?.('[data-chat-file-path]') as HTMLElement | null;
-        const path = link?.dataset.chatFilePath?.trim();
-        if (!path) return;
+        const link = (event.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-chat-file-path], a[href]');
+        const href = link?.getAttribute('href');
+        const file = parseChatFileLink(link?.dataset.chatFilePath ?? href ?? '');
+        if (!file) return;
         event.preventDefault();
-        onOpenFile(path);
+        onOpenFile(file.path, file.line);
       } : undefined}
       onKeyDown={onOpenFile ? (event: ReactKeyboardEvent<HTMLDivElement>) => {
         if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -729,14 +737,14 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
   }, [messages]);
   // The file open in the side viewer: `label` is the path as the conversation
   // names it, `path` the absolute file under this chat's root.
-  const [viewerFile, setViewerFile] = useState<{ path: string; label: string } | null>(null);
+  const [viewerFile, setViewerFile] = useState<{ path: string; label: string; line?: number } | null>(null);
   const viewerRoot = thread?.worktree?.path ?? project?.root_path ?? '';
-  const openFileInViewer = useCallback((path: string) => {
+  const openFileInViewer = useCallback((path: string, line?: number) => {
     if (!viewerRoot && !/^(?:[a-zA-Z]:)?[\\/]/.test(path)) {
       showToast('No folder to open this file from.', 'warning', 3000);
       return;
     }
-    setViewerFile({ path: resolveProjectFilePath(path, viewerRoot), label: path });
+    setViewerFile({ path: resolveChatFilePath(viewerRoot, path), label: path, line });
   }, [viewerRoot]);
   useEffect(() => { setViewerFile(null); }, [thread?.id, project?.id]);
   const readingMessageId = useStore(readAloudMessageId);
@@ -1948,8 +1956,10 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
       {viewerFile && (
         <Suspense fallback={null}>
           <ChatFileViewer
+            key={JSON.stringify([viewerFile.path, viewerFile.line])}
             path={viewerFile.path}
             label={viewerFile.label}
+            line={viewerFile.line}
             onClose={() => setViewerFile(null)}
             onOpenInEditor={standalone ? undefined : () => void openPathInEditor(viewerFile.path)}
             onOpenFile={openAbsoluteInViewer}

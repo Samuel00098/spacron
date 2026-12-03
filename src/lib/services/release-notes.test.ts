@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { releaseHighlights } from './release-notes';
 
@@ -19,5 +20,13 @@ describe('release notes', () => {
   it('shows nothing for the old placeholder notes', () => {
     expect(releaseHighlights('See the changelog for what is new in this release.').items).toEqual([]);
     expect(releaseHighlights(null).items).toEqual([]);
+  });
+
+  it('extracts plain-text highlights from the GitHub release feed', () => {
+    const html = '<h3>Fixed</h3><ul><li><strong>Agent startup</strong> — handles <code>PATH</code> &amp; timeouts.</li><li>Another fix</li></ul>';
+    expect(releaseHighlights(html, 1)).toEqual({
+      items: [{ title: 'Agent startup', text: 'handles PATH & timeouts.' }],
+      more: 1,
+    });
   });
 });

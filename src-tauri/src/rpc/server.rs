@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 #[derive(Clone)]
 struct ServerState {
@@ -271,18 +272,56 @@ async fn asset_handler(
         return StatusCode::FORBIDDEN.into_response();
     };
 
-    let bytes = match tokio::fs::read(&allowed_path).await {
-        Ok(b) => b,
+    let mut file = match tokio::fs::File::open(&allowed_path).await {
+        Ok(file) => file,
         Err(_) => return StatusCode::NOT_FOUND.into_response(),
     };
 
-    let mime = guess_mime(&allowed_path);
-    Response::builder()
-        .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, mime)
-        .header(header::CACHE_CONTROL, "no-store")
-        .body(Body::from(bytes))
+    let size = match file.metadata().await {
+        Ok(metadata) if metadata.is_file() => metadata.len(),
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    let mut response = Response::builder()
+        .header(header::CONTENT_TYPE, guess_mime(&allowed_path))
+        .header(header::ACCEPT_RANGES, "bytes")
+        .header(header::CACHE_CONTROL, "no-store");
+    let length = if let Some(range) = headers.get(header::RANGE) {
+        let Some((start, end)) = range.to_str().ok().and_then(|value| asset_range(value, size)) else {
+            return (StatusCode::RANGE_NOT_SATISFIABLE, [(header::CONTENT_RANGE, format!("bytes */{size}"))]).into_response();
+        };
+        if file.seek(std::io::SeekFrom::Start(start)).await.is_err() {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+        response = response.status(StatusCode::PARTIAL_CONTENT)
+            .header(header::CONTENT_RANGE, format!("bytes {start}-{end}/{size}"));
+        end - start + 1
+    } else {
+        size
+    };
+    let chunks = futures_util::stream::try_unfold(file.take(length), |mut reader| async move {
+        let mut chunk = vec![0; 64 * 1024];
+        let read = reader.read(&mut chunk).await?;
+        if read == 0 {
+            return Ok::<_, std::io::Error>(None);
+        }
+        chunk.truncate(read);
+        Ok(Some((Bytes::from(chunk), reader)))
+    });
+    response.header(header::CONTENT_LENGTH, length)
+        .body(Body::from_stream(chunks))
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+fn asset_range(value: &str, size: u64) -> Option<(u64, u64)> {
+    let last = size.checked_sub(1)?;
+    let (start, end) = value.strip_prefix("bytes=")?.split_once('-')?;
+    if start.is_empty() {
+        let suffix = end.parse::<u64>().ok()?;
+        return (suffix > 0).then(|| (size.saturating_sub(suffix), last));
+    }
+    let start = start.parse::<u64>().ok()?;
+    let end = if end.is_empty() { last } else { end.parse::<u64>().ok()?.min(last) };
+    (start <= end).then_some((start, end))
 }
 
 fn guess_mime(path: &std::path::Path) -> &'static str {
@@ -299,12 +338,19 @@ fn guess_mime(path: &std::path::Path) -> &'static str {
         Some("gif") => "image/gif",
         Some("svg") => "image/svg+xml",
         Some("ico") => "image/x-icon",
-        Some("mp4") => "video/mp4",
+        Some("mp4" | "m4v") => "video/mp4",
         Some("webm") => "video/webm",
         Some("mov") => "video/quicktime",
+        Some("ogv") => "video/ogg",
+        Some("mkv") => "video/x-matroska",
+        Some("avi") => "video/x-msvideo",
         Some("mp3") => "audio/mpeg",
         Some("wav") => "audio/wav",
-        Some("ogg") => "audio/ogg",
+        Some("ogg" | "oga" | "opus") => "audio/ogg",
+        Some("m4a") => "audio/mp4",
+        Some("aac") => "audio/aac",
+        Some("flac") => "audio/flac",
+        Some("weba") => "audio/webm",
         Some("pdf") => "application/pdf",
         Some("html" | "htm") => "text/html; charset=utf-8",
         Some("css") => "text/css; charset=utf-8",

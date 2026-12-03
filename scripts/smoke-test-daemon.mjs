@@ -95,6 +95,22 @@ async function run() {
   const opened = await rpc('workspace_open_project', { path: root });
   console.log(`Opened project: ${opened.name} (${opened.id})`);
 
+  const assetPath = path.join(root, 'package.json');
+  await rpc('fs_allow_media', { path: assetPath });
+  const assetUrl = `http://127.0.0.1:${port}/asset?path=${encodeURIComponent(assetPath)}`;
+  const assetHeaders = { Authorization: `Bearer ${token}` };
+  const asset = await fetch(assetUrl, { headers: assetHeaders });
+  if (!asset.ok) throw new Error(`Asset request failed: ${asset.status}`);
+  const whole = Buffer.from(await asset.arrayBuffer());
+  const range = await fetch(assetUrl, { headers: { ...assetHeaders, Range: 'bytes=2-8' } });
+  if (range.status !== 206 || range.headers.get('content-range') !== `bytes 2-8/${whole.length}`
+      || !Buffer.from(await range.arrayBuffer()).equals(whole.subarray(2, 9))) {
+    throw new Error('Asset byte range did not match the file');
+  }
+  const invalid = await fetch(assetUrl, { headers: { ...assetHeaders, Range: `bytes=${whole.length}-` } });
+  if (invalid.status !== 416) throw new Error(`Expected 416 for invalid range, got ${invalid.status}`);
+  console.log('Asset streaming and byte ranges OK');
+
   const receivedChunks = [];
   const dataChanId = 'smoke_pty_data';
   const exitChanId = 'smoke_pty_exit';

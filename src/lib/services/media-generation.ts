@@ -52,6 +52,10 @@ export const MEDIA_PROVIDERS: MediaProviderInfo[] = [
   { id: 'replicate', label: 'Replicate', image: true, video: true, imageDefault: 'black-forest-labs/flux-schnell', videoDefault: 'google/veo-3-fast', keyUrl: 'https://replicate.com/account/api-tokens' },
 ];
 
+export function botMediaProviders(kind: MediaKind) {
+  return MEDIA_PROVIDERS.filter((provider) => provider.id !== 'chatgpt' && provider[kind]);
+}
+
 export interface GeneratedMedia {
   path: string;
   name: string;

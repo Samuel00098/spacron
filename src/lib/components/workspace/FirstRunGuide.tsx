@@ -23,8 +23,8 @@ function FirstRunSteps({ current }: { current: number }) {
     <ol className="first-run-steps" aria-label={`Setup, step ${current + 1} of ${STEPS.length}`}>
       {STEPS.map((label, index) => (
         <li key={label} className={index === current ? 'current' : index < current ? 'done' : ''} aria-current={index === current ? 'step' : undefined}>
-          <span aria-hidden="true">{index < current ? '✓' : index + 1}</span>
-          {label}
+          <span className="first-run-step-number" aria-hidden="true">{index < current ? '✓' : index + 1}</span>
+          <span className="first-run-step-label">{label}</span>
         </li>
       ))}
     </ol>

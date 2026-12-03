@@ -426,6 +426,35 @@
 .bots-option-title { color: var(--text-primary); font-weight: 600; }
 .bots-option-desc { color: var(--text-muted); font-size: 12px; line-height: 1.5; }
 .bots-option-desc.bots-warn { color: var(--warning, #d29922); }
+.bots-ability-card {
+  min-width: 0;
+  border-radius: 10px;
+  background: var(--bg-tertiary);
+  box-shadow: var(--surface-outline);
+}
+.bots-panel label.bots-ability-toggle { background: transparent; box-shadow: none; }
+.bots-panel label.bots-ability-toggle:hover { background: var(--bg-hover); }
+.bots-panel label.bots-ability-toggle:has(input:checked) { box-shadow: none; }
+.bots-ability-controls { padding: 12px 14px; border-top: 1px solid var(--border); }
+.bots-ability-label { display: block; margin-bottom: 6px; color: var(--text-muted); font-size: 12px; }
+.bots-voice-model { margin-top: 12px; }
+.bots-voice-model input { margin-bottom: 4px; }
+.bots-media-ability { display: grid; gap: 12px; padding: 12px 14px; }
+.bots-ability-description { margin: 3px 0 0; }
+.bots-media-providers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 10px; }
+.bots-media-providers > div { min-width: 0; }
+.bots-ability-connector {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg-hover);
+  font-size: 12px;
+}
+.bots-ability-connector img { width: 22px; height: 22px; border-radius: 5px; flex: none; }
+.bots-ability-connector strong { display: block; color: var(--text-primary); }
+.bots-ability-connector span { color: var(--text-muted); }
 .bots-editor-main .bots-field-label { margin-top: 20px; }
 .bots-editor-main .bots-identity + label, .bots-editor-main .bots-field-label:first-of-type { margin-top: 0; }
 .bots-editor-main .dropdown, .bots-editor-main .dd-trigger { width: 100%; box-sizing: border-box; }

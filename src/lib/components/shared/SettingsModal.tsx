@@ -1,7 +1,7 @@
 import { GROQ_READ_ALOUD_VOICES, GEMINI_READ_ALOUD_VOICES } from '$lib/stores/readAloud';
+import { useLocalSpeechModels } from '$lib/react/useLocalSpeechModels';
 import { openUrlInPreviewPanel } from '$lib/stores/preview';
 import { useEffect, useMemo, useRef, useState, useCallback, type CSSProperties } from 'react';
-import { createPortal } from 'react-dom';
 import { useModalFocus } from '$lib/react/useModalFocus';
 import packageJson from '../../../../package.json';
 import { invoke } from '@tauri-apps/api/core';
@@ -13,7 +13,8 @@ import LongChatLimitControl from './LongChatLimitControl';
 import { AUTO_COMPACT_LIMITS, AUTO_COMPACT_MAX_K, AUTO_COMPACT_MIN_K, autoCompactLimit } from '$lib/services/token-limits';
 import {
   READ_ALOUD_ENGINES, READ_ALOUD_MODELS, OPENAI_READ_ALOUD_VOICES, XAI_READ_ALOUD_VOICES,
-  ELEVENLABS_DEFAULT_VOICE, readAloudSettings, readAloudModelFor, readAloudVoiceFor,
+  EDGE_READ_ALOUD_VOICES, KOKORO_READ_ALOUD_VOICES,
+  ELEVENLABS_DEFAULT_VOICE, isLocalSpeechEngine, localSpeechUrl, type LocalSpeechEngine, readAloudSettings, readAloudModelFor, readAloudVoiceFor,
   type CloudReadAloudEngine, type ReadAloudEngine, type ReadAloudSettings,
 } from '$lib/stores/readAloud';
 import { previewReadAloud } from '$lib/services/read-aloud';
@@ -348,7 +349,7 @@ const settingsSearchEntries: SettingsSearchEntry[] = [
   { id: 'voice-input', tab: 'voice', section: 'Voice input', label: 'Voice input', keywords: 'speech transcription dictation', target: 'section' },
   { id: 'smart-voice-detection', tab: 'voice', section: 'Voice input', label: 'Smart voice detection', keywords: 'vad speaking silence' },
   { id: 'voice-refinement', tab: 'voice', section: 'Voice refinement', label: 'Voice refinement', keywords: 'transcript cleanup' },
-  { id: 'read-aloud', tab: 'voice', section: 'Read aloud', label: 'Read aloud', keywords: 'agent completion voice tts text to speech elevenlabs openai minimax openrouter grok', target: 'section' },
+  { id: 'read-aloud', tab: 'voice', section: 'Read aloud', label: 'Read aloud', keywords: 'agent completion voice tts text to speech edge microsoft kokoro local offline elevenlabs openai minimax openrouter grok', target: 'section' },
   { id: 'conversation-engine', tab: 'voice', section: 'Conversation engine', label: 'Conversation engine', keywords: 'realtime voice assistant', target: 'section' },
   { id: 'terminal-font-size', tab: 'terminal', section: 'Appearance', label: 'Font size', keywords: 'terminal text' },
   { id: 'terminal-cursor', tab: 'terminal', section: 'Appearance', label: 'Cursor', keywords: 'terminal caret' },
@@ -538,6 +539,7 @@ function StyledSelect<T extends string>({
   const [searchQuery, setSearchQuery] = useState('');
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const selectedLabel = options.find((o) => o.id === value)?.label ?? value;
 
   const close = useCallback(() => setOpen(false), []);
@@ -545,54 +547,32 @@ function StyledSelect<T extends string>({
   useEffect(() => {
     if (!open) {
       setSearchQuery('');
+    } else {
+      searchRef.current?.focus({ preventScroll: true });
     }
   }, [open]);
 
-  // Compute panel position from trigger's rect relative to the settings modal
+  // Measure available space when opening. CSS keeps the menu attached while scrolling.
   const updatePosition = useCallback(() => {
     const trigger = triggerRef.current;
-    if (!trigger) return;
-    
-    const modal = document.querySelector('.settings-modal');
-    if (!modal) return;
-    
-    const modalRect = modal.getBoundingClientRect();
-    const rect = trigger.getBoundingClientRect();
-    
-    const relativeTop = rect.bottom - modalRect.top;
-    // The trigger sizes to its value and sits at the right of its row, so the
-    // panel hangs from the trigger's right edge and may grow leftwards to fit
-    // its longest option — never narrower than the trigger, never past the modal.
-    const relativeRight = modalRect.right - rect.right;
-    const horizontal = {
-      right: relativeRight,
-      width: 'max-content',
-      minWidth: rect.width,
-      maxWidth: Math.min(420, rect.right - modalRect.left - 12),
-    } as const;
+    const viewport = trigger?.closest('.settings-panel') ?? trigger?.closest('.settings-modal');
+    if (!trigger || !viewport) return;
 
-    const spaceBelow = modalRect.bottom - rect.bottom;
-    const spaceAbove = rect.top - modalRect.top;
+    const bounds = viewport.getBoundingClientRect();
+    const topbar = viewport.querySelector(':scope > .settings-topbar')?.getBoundingClientRect();
+    const rect = trigger.getBoundingClientRect();
+    const spaceBelow = bounds.bottom - rect.bottom;
+    const spaceAbove = rect.top - Math.max(bounds.top, topbar?.bottom ?? bounds.top);
     const openDown = spaceBelow >= 200 || spaceBelow >= spaceAbove;
 
-    if (openDown) {
-      setPanelStyle({
-        position: 'absolute',
-        top: relativeTop + 6,
-        ...horizontal,
-        maxHeight: Math.min(240, spaceBelow - 12),
-      });
-    } else {
-      setPanelStyle({
-        position: 'absolute',
-        bottom: modalRect.height - (rect.top - modalRect.top) + 6,
-        ...horizontal,
-        maxHeight: Math.min(240, spaceAbove - 12),
-      });
-    }
+    setPanelStyle({
+      top: openDown ? 'calc(100% + 6px)' : undefined,
+      bottom: openDown ? undefined : 'calc(100% + 6px)',
+      maxWidth: Math.min(420, rect.right - bounds.left - 12),
+      maxHeight: Math.max(0, Math.min(240, (openDown ? spaceBelow : spaceAbove) - 12)),
+    });
   }, []);
 
-  // Open: measure position then show
   const toggle = useCallback(() => {
     if (!open) updatePosition();
     setOpen((v) => !v);
@@ -610,14 +590,13 @@ function StyledSelect<T extends string>({
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape') close();
     }
-    function onScroll() { updatePosition(); }
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
-    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', updatePosition);
     return () => {
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
-      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', updatePosition);
     };
   }, [open, close, updatePosition]);
 
@@ -628,7 +607,7 @@ function StyledSelect<T extends string>({
   }, [options, showSearch, searchQuery]);
 
   const panel = open
-    ? createPortal(
+    ? (
         <div
           ref={panelRef}
           className="sselect-panel"
@@ -649,7 +628,7 @@ function StyledSelect<T extends string>({
                 onChange={(e) => setSearchQuery(e.target.value)}
                 spellCheck="false"
                 autoComplete="off"
-                autoFocus
+                ref={searchRef}
               />
               {searchQuery && (
                 <button type="button" className="model-search-clear" onClick={() => setSearchQuery('')} aria-label="Clear search">×</button>
@@ -677,19 +656,16 @@ function StyledSelect<T extends string>({
                   {renderIcon && (
                     <span className="sselect-icon" aria-hidden="true">{renderIcon(opt.id)}</span>
                   )}
-                  {opt.id === value && (
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                      <polyline points="20 6 9 17 4 12" />
-                    </svg>
-                  )}
-                  <span>{opt.label}</span>
+                  <span className="sselect-option-label">{opt.label}</span>
                   {opt.disabled && <small>Not supported yet</small>}
+                  <svg className="sselect-option-check" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
                 </li>
               ))
             )}
           </ul>
-        </div>,
-        document.querySelector('.settings-modal') || document.body,
+        </div>
       )
     : null;
 
@@ -816,6 +792,13 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 function ReadAloudSection() {
   const settings = useStore(readAloudSettings);
   const speakCompletions = useStore(speakAgentCompletions);
+  const engineDetail = settings.engine === 'system'
+    ? 'Uses the voices built into your computer. Free and offline.'
+    : settings.engine === 'edge'
+      ? 'Uses Microsoft Edge\'s online neural voices. Free, no API key required.'
+      : settings.engine === 'kokoro'
+        ? 'Runs Kokoro 82M locally via ONNX Runtime. Free and offline after a one-time ~120 MB download.'
+        : 'Uses AI-generated speech.';
 
   return (
     <Section title="Read aloud">
@@ -825,21 +808,343 @@ function ReadAloudSection() {
       >
         <Toggle label="Read completions aloud" checked={speakCompletions} onChange={speakAgentCompletions.set} />
       </SettingRow>
-      <SettingRow title="Voice engine" detail={settings.engine === 'system' ? 'Uses the voices built into your computer. Free and offline.' : 'Uses AI-generated speech.'}>
+      <SettingRow title="Voice engine" detail={engineDetail}>
         <SelectField
           value={settings.engine}
           options={[...READ_ALOUD_ENGINES]}
           onChange={(engine: ReadAloudEngine) => readAloudSettings.update((s) => ({ ...s, engine }))}
           ariaLabel="Read aloud voice engine"
-          renderIcon={(id) => id === 'system' ? null : providerIcon(id)}
+          renderIcon={providerIcon}
         />
       </SettingRow>
       {settings.engine === 'system' ? (
         <div className="settings-action-row">
           <button className="settings-secondary" onClick={previewReadAloud}>Test voice</button>
         </div>
+      ) : settings.engine === 'edge' ? (
+        <ReadAloudEdgeSettings settings={settings} />
+      ) : settings.engine === 'kokoro' ? (
+        <ReadAloudKokoroSettings settings={settings} />
+      ) : isLocalSpeechEngine(settings.engine) ? (
+        <ReadAloudLocalSettings key={settings.engine} engine={settings.engine} settings={settings} />
       ) : <ReadAloudCloudSettings key={settings.engine} engine={settings.engine} settings={settings} />}
     </Section>
+  );
+}
+
+function ReadAloudLocalSettings({ engine, settings }: { engine: LocalSpeechEngine; settings: ReadAloudSettings }) {
+  const baseUrl = localSpeechUrl(settings, engine);
+  const { models, status, refresh } = useLocalSpeechModels(engine, baseUrl);
+  const selectedModel = settings.models?.[engine]?.trim() ?? '';
+  const defaultModel = readAloudModelFor({ ...settings, models: undefined }, engine);
+  const [manualModel, setManualModel] = useState(false);
+  const manualOption = '<manual>';
+  const options = [
+    { id: '', label: `Default (${defaultModel})` },
+    ...models.map(({ id, name }) => ({ id, label: name })),
+  ];
+  if (selectedModel && !options.some(({ id }) => id === selectedModel)) {
+    options.push({ id: selectedModel, label: selectedModel });
+  }
+  options.push({ id: manualOption, label: 'Enter model ID' });
+  function saveModel(value: string) {
+    readAloudSettings.update((s) => ({ ...s, models: { ...s.models, [engine]: value } }));
+  }
+  const detail = engine === 'ollama'
+    ? 'Start Ollama and download a speech model, such as phonon.'
+    : engine === 'lmstudio'
+      ? 'Enter the address of your LM Studio speech bridge that serves /v1/audio/speech.'
+      : 'Enter the address of a local OpenAI-compatible speech server.';
+  return <>
+    <SettingRow title="Speech server" detail={detail}>
+      <input aria-label="Speech server URL" placeholder={localSpeechUrl({ ...settings, speechUrls: undefined }, engine) || 'http://127.0.0.1:8880/v1'}
+        value={settings.speechUrls?.[engine] ?? ''} onChange={(e) => {
+          const value = e.target.value;
+          readAloudSettings.update((s) => ({ ...s, speechUrls: { ...s.speechUrls, [engine]: value } }));
+        }} />
+    </SettingRow>
+    <SettingRow title="Speech model" detail={status === 'unavailable'
+      ? 'The model list is unavailable. You can still enter a model ID.'
+      : status === 'ready' && !models.length ? 'The server listed no speech models.' : undefined}>
+      <ModelSelect value={manualModel ? manualOption : selectedModel} models={options} label="Speech model"
+        onChange={(value) => {
+          setManualModel(value === manualOption);
+          if (value !== manualOption) saveModel(value);
+        }} />
+    </SettingRow>
+    {manualModel && <SettingRow title="Model ID">
+      <input aria-label="Speech model ID" value={settings.models?.[engine] ?? ''} onChange={(e) => saveModel(e.target.value)}
+        placeholder={defaultModel} maxLength={160} spellCheck={false} />
+    </SettingRow>}
+    <SettingRow title="Voice" detail="Leave blank to use the server's default voice.">
+      <input aria-label="Speech voice" value={settings.voices[engine] ?? ''} onChange={(e) => {
+        const value = e.target.value;
+        readAloudSettings.update((s) => ({ ...s, voices: { ...s.voices, [engine]: value } }));
+      }} />
+    </SettingRow>
+    <div className="settings-action-row">
+      <button className="settings-secondary" onClick={refresh} disabled={status === 'loading' || !baseUrl}>
+        {status === 'loading' ? 'Refreshing...' : 'Refresh models'}
+      </button>
+      <button className="settings-secondary" onClick={previewReadAloud}>Test voice</button>
+    </div>
+  </>;
+}
+
+function modelPhaseLabel(phase: string): string {
+  switch (phase) {
+    case 'main': return 'Main Model';
+    case 'voices': return 'Voices Package';
+    case 'lexicon': return 'Pronunciation Lexicon';
+    case 'runtime': return 'ONNX Runtime';
+    case 'decoder': return 'Decoder';
+    case 'tokenizer': return 'Tokenizer';
+    case 'preprocessor': return 'Preprocessor';
+    default: return 'Initializing';
+  }
+}
+
+function LocalModelCard({
+  model,
+  progressInfo,
+  onDownload,
+  onCancel,
+  onDelete,
+}: {
+  model: any;
+  progressInfo?: { progress: number; phase: string };
+  onDownload: (id: string) => void;
+  onCancel: (id: string) => void;
+  onDelete: (id: string) => void;
+}) {
+  return (
+    <div className="local-model-card">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <strong>{model.name} <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 'normal' }}>({model.downloaded && model.downloaded_size_bytes ? formatBytes(model.downloaded_size_bytes) : model.size})</span></strong>
+        {model.downloaded ? (
+          <span style={{ background: 'rgba(78, 201, 176, 0.1)', color: 'var(--success)', padding: '2px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 600 }}>Ready / Offline</span>
+        ) : progressInfo ? (
+          <span style={{ color: 'var(--accent)', fontSize: '11px', fontWeight: 600 }}>Downloading...</span>
+        ) : (
+          <span style={{ color: 'var(--text-muted)', fontSize: '11px' }}>Not installed</span>
+        )}
+      </div>
+      <p>{model.description}</p>
+      {progressInfo && (
+        <div style={{ width: '100%', marginTop: '4px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: 'var(--text-muted)', marginBottom: '4px' }}>
+            <span>Phase: {modelPhaseLabel(progressInfo.phase)}</span>
+            <span>{Math.round(progressInfo.progress)}%</span>
+          </div>
+          <div style={{ height: '6px', width: '100%', background: 'var(--bg-active)', borderRadius: '3px', overflow: 'hidden' }}>
+            <div style={{ height: '100%', width: `${progressInfo.progress}%`, background: 'var(--accent)', transition: 'width 0.15s ease' }} />
+          </div>
+        </div>
+      )}
+      <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
+        {model.downloaded ? (
+          <button type="button" className="settings-danger" style={{ padding: '6px 12px', fontSize: '12px', borderRadius: '6px', width: 'auto' }} onClick={() => onDelete(model.id)}>Delete</button>
+        ) : progressInfo ? (
+          <button type="button" className="settings-secondary" style={{ padding: '6px 12px', fontSize: '12px', borderRadius: '6px', width: 'auto' }} onClick={() => onCancel(model.id)}>Cancel</button>
+        ) : (
+          <button type="button" className="settings-primary" style={{ padding: '6px 12px', fontSize: '12px', borderRadius: '6px', width: 'auto' }} onClick={() => onDownload(model.id)}>Download</button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ReadAloudEdgeSettings({ settings }: { settings: ReadAloudSettings }) {
+  const voice = readAloudVoiceFor(settings, 'edge');
+  const [liveVoices, setLiveVoices] = useState<{ id: string; label: string }[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [voicesError, setVoicesError] = useState('');
+  const [refreshTick, setRefreshTick] = useState(0);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let active = true;
+    setLoading(true);
+    setVoicesError('');
+    void invoke<{ id: string; name: string; detail?: string | null }[]>('read_aloud_voices', { provider: 'edge' })
+      .then((list) => {
+        if (active) setLiveVoices(list.map((v) => ({ id: v.id, label: v.name })));
+      })
+      .catch((error) => {
+        if (active) setVoicesError(explainError(error).summary);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, [refreshTick]);
+
+  const baseVoices = liveVoices.length > 0 ? liveVoices : EDGE_READ_ALOUD_VOICES;
+  const voiceOptions = voice && !baseVoices.some((option) => option.id === voice)
+    ? [{ id: voice, label: voice }, ...baseVoices]
+    : baseVoices;
+
+  const setVoice = (next: string) => readAloudSettings.update((s) => ({
+    ...s,
+    voices: { ...s.voices, edge: next },
+  }));
+
+  return (
+    <>
+      <p className="shell-hint">Uses Microsoft Edge&apos;s online read-aloud service (no API key needed; requires internet).</p>
+      <SettingRow
+        title="Voice"
+        detail={voicesError ? `Using built-in voice list (${voicesError})` : undefined}
+      >
+        <div className="read-aloud-controls">
+          <StyledSelect value={voice} options={voiceOptions} onChange={setVoice} ariaLabel="Edge TTS voice" showSearch />
+          <button className="settings-secondary" onClick={() => setRefreshTick((v) => v + 1)} disabled={loading}>
+            {loading ? 'Loading…' : 'Refresh'}
+          </button>
+          <button className="settings-secondary" onClick={previewReadAloud} disabled={!voice}>Test voice</button>
+        </div>
+      </SettingRow>
+    </>
+  );
+}
+
+function ReadAloudKokoroSettings({ settings }: { settings: ReadAloudSettings }) {
+  const voice = readAloudVoiceFor(settings, 'kokoro');
+  const [installed, setInstalled] = useState<boolean | null>(null);
+  const [installedSizeBytes, setInstalledSizeBytes] = useState<number | null>(null);
+  const [progressInfo, setProgressInfo] = useState<{ progress: number; phase: string } | null>(null);
+  const [statusError, setStatusError] = useState('');
+
+  const refreshStatus = useCallback(async () => {
+    if (!isTauriRuntime()) return;
+    try {
+      const models = await invoke<any[]>('list_downloadable_models');
+      const kokoro = models.find((m) => m.id === 'kokoro-tts');
+      setInstalled(Boolean(kokoro?.downloaded));
+      setInstalledSizeBytes(typeof kokoro?.downloaded_size_bytes === 'number' ? kokoro.downloaded_size_bytes : null);
+    } catch (error) {
+      setStatusError(explainError(error).summary);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshStatus();
+  }, [refreshStatus]);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let unlistenProgress: (() => void) | undefined;
+    let unlistenError: (() => void) | undefined;
+    let unlistenCancelled: (() => void) | undefined;
+
+    const setup = async () => {
+      unlistenProgress = await listen<any>('download-progress', (event) => {
+        const { model_id, progress, phase } = event.payload;
+        if (model_id !== 'kokoro-tts') return;
+        if (phase === 'done') {
+          setProgressInfo(null);
+          void refreshStatus();
+          showToast('Kokoro model downloaded and ready', 'success');
+        } else {
+          setProgressInfo({ progress, phase });
+        }
+      });
+      unlistenError = await listen<any>('download-error', (event) => {
+        const { model_id, error } = event.payload;
+        if (model_id !== 'kokoro-tts') return;
+        setProgressInfo(null);
+        setStatusError(String(error));
+        showToast(`Failed to download Kokoro: ${error}`, 'error');
+      });
+      unlistenCancelled = await listen<any>('download-cancelled', (event) => {
+        const { model_id } = event.payload;
+        if (model_id !== 'kokoro-tts') return;
+        setProgressInfo(null);
+        void refreshStatus();
+      });
+    };
+
+    void setup();
+    return () => {
+      if (unlistenProgress) unlistenProgress();
+      if (unlistenError) unlistenError();
+      if (unlistenCancelled) unlistenCancelled();
+    };
+  }, [refreshStatus]);
+
+  const startDownload = async () => {
+    setStatusError('');
+    setProgressInfo({ progress: 0, phase: 'initiating' });
+    try {
+      await invoke('download_model', { modelId: 'kokoro-tts' });
+    } catch (error) {
+      setProgressInfo(null);
+      const summary = explainError(error).summary;
+      setStatusError(summary);
+      showToast(summary, 'error');
+    }
+  };
+
+  const cancelDownload = async () => {
+    try {
+      await invoke('cancel_download', { modelId: 'kokoro-tts' });
+    } catch (error) {
+      showToast(String(error), 'error');
+    }
+  };
+
+  const deleteModel = async () => {
+    try {
+      await invoke('delete_model', { modelId: 'kokoro-tts' });
+      void refreshStatus();
+      showToast('Kokoro model deleted', 'success');
+    } catch (error) {
+      showToast(String(error), 'error');
+    }
+  };
+
+  const setVoice = (next: string) => readAloudSettings.update((s) => ({
+    ...s,
+    voices: { ...s.voices, kokoro: next },
+  }));
+
+  return (
+    <>
+      <SettingRow
+        title="Local model"
+        detail={installed
+          ? `Ready / Offline${installedSizeBytes ? ` (${formatBytes(installedSizeBytes)})` : ''}.`
+          : 'Downloads Kokoro 82M (~120 MB) + ONNX Runtime once into your Spacron models folder.'}
+      >
+        <div className="read-aloud-controls">
+          {installed ? (
+            <button type="button" className="settings-danger" onClick={() => void deleteModel()}>Delete model</button>
+          ) : progressInfo ? (
+            <button type="button" className="settings-secondary" onClick={() => void cancelDownload()}>
+              Cancel ({modelPhaseLabel(progressInfo.phase)} · {Math.round(progressInfo.progress)}%)
+            </button>
+          ) : (
+            <button type="button" className="settings-primary" onClick={() => void startDownload()} disabled={installed === null}>
+              Download Kokoro (~120 MB)
+            </button>
+          )}
+        </div>
+      </SettingRow>
+      {progressInfo && (
+        <div style={{ width: '100%', marginBottom: '8px' }}>
+          <div style={{ height: '6px', width: '100%', background: 'var(--bg-active)', borderRadius: '3px', overflow: 'hidden' }}>
+            <div style={{ height: '100%', width: `${progressInfo.progress}%`, background: 'var(--accent)', transition: 'width 0.15s ease' }} />
+          </div>
+        </div>
+      )}
+      {statusError && <p className="shell-hint">{statusError}</p>}
+      <SettingRow title="Voice">
+        <div className="read-aloud-controls">
+          <StyledSelect value={voice} options={KOKORO_READ_ALOUD_VOICES} onChange={setVoice} ariaLabel="Kokoro voice" showSearch />
+          <button className="settings-secondary" onClick={previewReadAloud} disabled={!installed || !voice}>Test voice</button>
+        </div>
+      </SettingRow>
+    </>
   );
 }
 
@@ -1356,7 +1661,8 @@ function MediaGenerationSection() {
     return (
       <>
         <SettingRow title={kind === 'video' ? 'Video provider' : 'Image provider'} detail="Tried first; the others with a key are used if it is out of credit or not set up.">
-          <SelectField value={chosen} options={options} onChange={(value) => update({ [field]: value } as Partial<MediaGenerationSettings>)} ariaLabel={`${kind} provider`} />
+          <SelectField value={chosen} options={options} onChange={(value) => update({ [field]: value } as Partial<MediaGenerationSettings>)}
+            ariaLabel={`${kind} provider`} renderIcon={(id) => id === 'auto' ? null : providerIcon(id)} />
         </SettingRow>
         {info && info.id !== 'chatgpt' && (
           <SettingRow
@@ -1389,8 +1695,16 @@ function MediaGenerationSection() {
       {providerRow('image')}
       {providerRow('video')}
       {keyProviders.map((p) => (
-        <div key={p.id}>
-          <SettingRow title={`${p.label} API key`} detail={keys[p.id] ? 'Saved' : 'Not saved'}>
+        <SettingRow
+          key={p.id}
+          title={<span className="settings-provider-key-label">
+            <span className="sselect-icon" aria-hidden="true"><ProviderBrandMark id={p.id} label={p.label} /></span>
+            {p.label} API key
+          </span>}
+          searchKey={settingsSearchKey(`${p.label} API key`)}
+          detail={keys[p.id] ? 'Saved' : 'Not saved'}
+        >
+          <div className="settings-provider-key-control">
             <input
               type="password"
               value={keyInput[p.id] ?? ''}
@@ -1398,13 +1712,13 @@ function MediaGenerationSection() {
               onChange={(event) => setKeyInput((current) => ({ ...current, [p.id]: event.target.value }))}
               onKeyDown={(event) => { if (event.key === 'Enter') void saveKey(p.id, keyInput[p.id] ?? ''); }}
             />
-          </SettingRow>
-          <div className="settings-action-row">
-            <button className="settings-primary" onClick={() => void saveKey(p.id, keyInput[p.id] ?? '')} disabled={!(keyInput[p.id] ?? '').trim()}>Save key</button>
-            <button className="settings-secondary" onClick={() => void saveKey(p.id, '')} disabled={!keys[p.id]}>Clear key</button>
-            <button className="settings-link-button" onClick={() => openExternalUrl(p.keyUrl!)}>Get a {p.label} key</button>
+            <div className="settings-provider-key-actions">
+              <button className="settings-primary" onClick={() => void saveKey(p.id, keyInput[p.id] ?? '')} disabled={!(keyInput[p.id] ?? '').trim()}>Save key</button>
+              <button className="settings-secondary" onClick={() => void saveKey(p.id, '')} disabled={!keys[p.id]}>Clear key</button>
+              <button className="settings-link-button" onClick={() => openExternalUrl(p.keyUrl!)}>Get a {p.label} key</button>
+            </div>
           </div>
-        </div>
+        </SettingRow>
       ))}
       {keyError && <p className="shell-hint">{keyError}</p>}
     </Section>
@@ -1856,7 +2170,7 @@ function ModelSelect({
   renderIcon,
 }: {
   value: string;
-  models: AiModelOption[];
+  models: Pick<AiModelOption, 'id' | 'label' | 'supported' | 'supportReason'>[];
   onChange: (value: string) => void;
   label: string;
   renderIcon?: (id: string) => React.ReactNode;
@@ -4126,45 +4440,34 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                     {localModelsLoading && localModels.length === 0 ? (
                       <div style={{ color: 'var(--text-muted)', fontSize: '13px' }}>Loading catalog...</div>
                     ) : (
-                      localModels.filter(m => m.category === 'stt').map(model => {
-                        const progressInfo = downloadProgress[model.id];
-                        return (
-                          <div key={model.id} className="local-model-card">
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                              <strong>{model.name} <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 'normal' }}>({model.downloaded && model.downloaded_size_bytes ? formatBytes(model.downloaded_size_bytes) : model.size})</span></strong>
-                              {model.downloaded ? (
-                                <span style={{ background: 'rgba(78, 201, 176, 0.1)', color: 'var(--success)', padding: '2px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 600 }}>Ready / Offline</span>
-                              ) : progressInfo ? (
-                                <span style={{ color: 'var(--accent)', fontSize: '11px', fontWeight: 600 }}>Downloading...</span>
-                              ) : (
-                                <span style={{ color: 'var(--text-muted)', fontSize: '11px' }}>Not installed</span>
-                              )}
-                            </div>
-                            <p>{model.description}</p>
-                            {progressInfo && (
-                              <div style={{ width: '100%', marginTop: '4px' }}>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: 'var(--text-muted)', marginBottom: '4px' }}>
-                                  <span>Phase: {progressInfo.phase === 'main' ? 'Main Model' : progressInfo.phase === 'voices' ? 'Voices Package' : 'Initializing'}</span>
-                                  <span>{Math.round(progressInfo.progress)}%</span>
-                                </div>
-                                <div style={{ height: '6px', width: '100%', background: 'var(--bg-active)', borderRadius: '3px', overflow: 'hidden' }}>
-                                  <div style={{ height: '100%', width: `${progressInfo.progress}%`, background: 'var(--accent)', transition: 'width 0.15s ease' }} />
-                                </div>
-                              </div>
-                            )}
-                            <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
-                              {model.downloaded ? (
-                                <button type="button" className="settings-danger" style={{ padding: '6px 12px', fontSize: '12px', borderRadius: '6px', width: 'auto' }} onClick={() => handleDeleteModel(model.id)}>Delete</button>
-                              ) : progressInfo ? (
-                                <button type="button" className="settings-secondary" style={{ padding: '6px 12px', fontSize: '12px', borderRadius: '6px', width: 'auto' }} onClick={() => handleCancelDownload(model.id)}>Cancel</button>
-                              ) : (
-                                <button type="button" className="settings-primary" style={{ padding: '6px 12px', fontSize: '12px', borderRadius: '6px', width: 'auto' }} onClick={() => handleDownloadModel(model.id)}>Download</button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })
+                      localModels.filter(m => m.category === 'stt').map(model => (
+                        <LocalModelCard
+                          key={model.id}
+                          model={model}
+                          progressInfo={downloadProgress[model.id]}
+                          onDownload={handleDownloadModel}
+                          onCancel={handleCancelDownload}
+                          onDelete={handleDeleteModel}
+                        />
+                      ))
                     )}
+                  </div>
+                </Section>
+                <Section title="Local Text-to-Speech (TTS)">
+                  <p className="shell-hint">
+                    Offline neural voices for private Read aloud playback.
+                  </p>
+                  <div className="local-models-list">
+                    {localModels.filter(m => m.category === 'tts').map(model => (
+                      <LocalModelCard
+                        key={model.id}
+                        model={model}
+                        progressInfo={downloadProgress[model.id]}
+                        onDownload={handleDownloadModel}
+                        onCancel={handleCancelDownload}
+                        onDelete={handleDeleteModel}
+                      />
+                    ))}
                   </div>
                 </Section>
               </>

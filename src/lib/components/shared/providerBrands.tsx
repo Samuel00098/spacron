@@ -33,6 +33,8 @@ const PROVIDER_ASSETS: Record<string, { file: string; color: string }> = {
   ollama: { file: 'ollama', color: '#F5A524' },
   lmstudio: { file: 'lmstudio', color: '#60A5FA' },
   vercel: { file: 'vercel', color: '#94A3B8' },
+  fal: { file: 'fal', color: 'currentColor' },
+  replicate: { file: 'replicate', color: 'currentColor' },
 };
 
 // These providers genuinely share their public brand with a bundled mark.
@@ -87,6 +89,36 @@ function localMark(): AgentBrand {
   };
 }
 
+const SPEECH_MARKS: Record<string, AgentBrand> = {
+  edge: {
+    color: 'mono',
+    mark: (
+      <svg viewBox="0 0 24 24">
+        <path fill="#f25022" d="M3 3h8v8H3z" />
+        <path fill="#7fba00" d="M13 3h8v8h-8z" />
+        <path fill="#00a4ef" d="M3 13h8v8H3z" />
+        <path fill="#ffb900" d="M13 13h8v8h-8z" />
+      </svg>
+    ),
+  },
+  kokoro: {
+    color: 'var(--text-secondary)',
+    mark: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+        <path d="M4 10v4m4-7v10m4-14v18m4-14v10m4-7v4" />
+      </svg>
+    ),
+  },
+  system: {
+    color: 'var(--text-secondary)',
+    mark: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12" />
+      </svg>
+    ),
+  },
+};
+
 function imageMark(src: string): ReactNode {
   return (
     <img
@@ -122,6 +154,8 @@ export function getProviderBrand(id: string, label: string): AgentBrand {
     return { color: 'mono', mark: imageMark(`/provider-icons/${key}.png`) };
   }
   if (key === 'local') return localMark();
+  const speechKey = key === 'webspeech' ? 'system' : key;
+  if (Object.prototype.hasOwnProperty.call(SPEECH_MARKS, speechKey)) return SPEECH_MARKS[speechKey];
 
   const shared = SHARED_BRANDS[key];
   if (shared) {

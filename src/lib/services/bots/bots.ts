@@ -1,5 +1,7 @@
 import { chatFollowUpSuggestions } from '$lib/stores/settings';
 import { FOLLOW_UP_INSTRUCTION } from '$lib/services/follow-up-suggestions';
+import { BOT_SPEECH_ENGINES, isLocalSpeechEngine, localSpeechUrl, readAloudModelFor, readAloudSettings, readAloudVoiceFor, type BackendReadAloudEngine } from '$lib/stores/readAloud';
+import { botMediaProviders, type MediaProviderId } from '$lib/services/media-generation';
 import { tokenSaver } from '$lib/stores/tokenSaver';
 /**
  * Bots: agents that live outside every project and work for you on a
@@ -82,6 +84,11 @@ export interface Bot {
    * (Windows; you allow each window), or the box's virtual desktop.
    */
   computerUse: boolean;
+  voiceOver?: boolean;
+  imageProvider?: MediaProviderId;
+  videoProvider?: MediaProviderId;
+  voiceOverProvider?: BackendReadAloudEngine;
+  voiceOverModel?: string;
   /**
    * One project folder the bot may also work in (a path on the machine it runs
    * on). With "Work in its folder" it can write there too, so results can land
@@ -211,6 +218,11 @@ function upgrade(b: Bot): Bot {
     browserVisible: b.browserVisible === true && b.boxId === LOCAL_HOST,
     canCreateBots: b.canCreateBots === true,
     computerUse: b.computerUse === true,
+    voiceOver: b.voiceOver === true,
+    imageProvider: botMediaProviders('image').find(({ id }) => id === b.imageProvider)?.id,
+    videoProvider: botMediaProviders('video').find(({ id }) => id === b.videoProvider)?.id,
+    voiceOverProvider: BOT_SPEECH_ENGINES.find(({ id }) => id === b.voiceOverProvider)?.id,
+    voiceOverModel: typeof b.voiceOverModel === 'string' ? b.voiceOverModel.trim() || undefined : undefined,
     avatar: validAvatar(b.avatar) ? b.avatar : DEFAULT_AVATAR,
   };
 }
@@ -499,7 +511,8 @@ function keysFor(b: Bot): string[] | null {
             : SPACRON_BROWSER_KEY,
       ]
     : [];
-  return [...new Set([...b.mcpKeys, ...browserKey, ...computer])];
+  const generation = canUseBotGeneration(b) && (b.voiceOver || b.imageProvider || b.videoProvider) ? [SPACRON_OWN_KEY] : [];
+  return [...new Set([...b.mcpKeys, ...browserKey, ...computer, ...generation])];
 }
 
 // ── saving ──────────────────────────────────────────────────────────────────
@@ -657,6 +670,25 @@ export function syncHost(host: string): Promise<void> {
   return run;
 }
 
+function canUseBotGeneration(bot: Bot) {
+  return bot.boxId === LOCAL_HOST && bot.access !== 'research';
+}
+
+function botSpeechSettings(bot: Bot) {
+  const engine = bot.voiceOverProvider;
+  if (!canUseBotGeneration(bot) || !bot.voiceOver || !engine) return undefined;
+  const settings = get(readAloudSettings);
+  if (isLocalSpeechEngine(engine)) {
+    return {
+      baseUrl: localSpeechUrl(settings, engine),
+      model: bot.voiceOverModel?.trim() || readAloudModelFor(settings, engine),
+      voice: readAloudVoiceFor(settings, engine),
+    };
+  }
+  if (engine === 'edge' || engine === 'kokoro') return { voice: readAloudVoiceFor(settings, engine) };
+  return undefined;
+}
+
 async function sendHost(host: string): Promise<void> {
   if (!isReachable(host)) return;
   const settings = get(botSettings);
@@ -665,8 +697,14 @@ async function sendHost(host: string): Promise<void> {
   const payload = mine.map((b) => ({
     id: b.id, name: b.name, instructions: b.instructions, agent: b.agent, model: b.model ?? null,
     enabled: b.enabled, occurrences: upcomingBotRuns(b, now), access: b.access,
-    connectors: b.connectors || b.browser || b.computerUse, mcpKeys: keysFor(b), canCreateBots: b.canCreateBots,
+    connectors: b.connectors || b.browser || b.computerUse || (canUseBotGeneration(b) && Boolean(b.voiceOver || b.imageProvider || b.videoProvider)), mcpKeys: keysFor(b), canCreateBots: b.canCreateBots,
     computerUse: b.computerUse,
+    voiceOver: host === LOCAL_HOST && b.access !== 'research' && b.voiceOver === true,
+    voiceOverProvider: host === LOCAL_HOST && b.access !== 'research' && b.voiceOver ? b.voiceOverProvider : undefined,
+    speechSettings: botSpeechSettings(b),
+    imageProvider: canUseBotGeneration(b) ? b.imageProvider : undefined,
+    videoProvider: canUseBotGeneration(b) ? b.videoProvider : undefined,
+    voiceOnly: !settings.spacronTools && !b.browser && !b.computerUse && !b.mcpKeys?.includes(SPACRON_OWN_KEY),
     browser: b.browser,
     browserVisible: b.browser && b.boxId === LOCAL_HOST && Boolean(b.browserVisible),
     projectDir: b.projectDir ?? null,
@@ -675,7 +713,7 @@ async function sendHost(host: string): Promise<void> {
     extraContext: [aboutYouContext(get(aboutYou)), b.canCreateBots ? builderContext(host) : ''].filter(Boolean).join('\n\n') || null,
   }));
   const wantsMcp = payload.some((b) => b.connectors);
-  const mcpConfig = wantsMcp ? await botMcpConfig(host, mine.some((b) => b.browser), mine.some((b) => b.computerUse), mine.some((b) => b.browser && b.browserVisible)) : null;
+  const mcpConfig = wantsMcp ? await botMcpConfig(host, mine.some((b) => b.browser), payload.some((b) => b.computerUse || b.voiceOver || b.imageProvider || b.videoProvider), mine.some((b) => b.browser && b.browserVisible)) : null;
   await call(host, 'sync', {
     bots: payload, enabled: settings.enabled, catchUpMinutes: settings.catchUpMinutes,
     maxRunMinutes: settings.maxRunMinutes, mcpConfig,
@@ -967,7 +1005,21 @@ export function startBotWatcher(onNotice: Notice): () => void {
   // Refresh this PC's schedule window on launch, then start watching.
   void syncBots().catch(() => {}).then(tick);
   watcher = setInterval(() => void tick(), 20_000);
-  return () => { if (watcher) clearInterval(watcher); watcher = null; };
+  let speechSync: ReturnType<typeof setTimeout> | undefined;
+  let lastSpeechSettings = get(readAloudSettings);
+  const unsubscribeSpeech = readAloudSettings.subscribe((settings) => {
+    if (lastSpeechSettings === settings) return;
+    lastSpeechSettings = settings;
+    if (!get(bots).some((bot) => canUseBotGeneration(bot) && bot.voiceOver)) return;
+    clearTimeout(speechSync);
+    speechSync = setTimeout(() => { void syncHost(LOCAL_HOST).catch(() => {}); }, 400);
+  });
+  return () => {
+    unsubscribeSpeech();
+    clearTimeout(speechSync);
+    if (watcher) clearInterval(watcher);
+    watcher = null;
+  };
 }
 
 export { BOT_TEMPLATES, BOT_TEMPLATE_CATEGORIES, type BotTemplate } from './templates';

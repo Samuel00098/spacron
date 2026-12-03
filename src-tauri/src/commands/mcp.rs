@@ -584,6 +584,13 @@ pub fn mcp_desktop_revoke(handle: State<'_, McpServer>, caller: String) -> Resul
     Ok(())
 }
 
+/// Withdraw all computer-use permissions when the shell receives the stop shortcut.
+#[spacron_rpc_macro::spacron_command]
+pub fn mcp_desktop_stop(handle: State<'_, McpServer>) -> Result<(), String> {
+    handle.get()?.desktop.stop_by_shortcut();
+    Ok(())
+}
+
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopActivity {

@@ -76,9 +76,16 @@
   color: var(--text-secondary);
 }
 
+.dd-icon > .agent-brand-mark,
+.dd-icon > .agent-brand-mark > :is(svg, img) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
 .dd-menu {
-  /* Position (fixed + coordinates) is set inline by Dropdown.tsx and the element
-     is portaled to <body>, so it escapes any ancestor `overflow` clipping. */
+  box-sizing: border-box;
   transform-origin: top;
   background: rgba(var(--bg-secondary-rgb, 18, 18, 22), 1);
   border: 1px solid color-mix(in srgb, var(--accent) 20%, var(--border));
@@ -94,6 +101,7 @@
      `contain`) also stops the elastic overscroll that showed empty space. */
   overscroll-behavior: none;
   overflow-x: hidden;
+  overflow-anchor: none;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
   animation: dd-pop 0.13s ease;
@@ -106,16 +114,15 @@
   animation: dd-pop-up 0.13s ease;
 }
 
+.dd-menu-in-panel {
+  z-index: 2;
+}
+
 @keyframes dd-pop {
   from { opacity: 0; }
   to   { opacity: 1; }
 }
 @keyframes dd-pop-up {
-  from { opacity: 0; }
-  to   { opacity: 1; }
-}
-
-@keyframes dd-item-in {
   from { opacity: 0; }
   to   { opacity: 1; }
 }
@@ -132,7 +139,6 @@
   font-size: 12px;
   text-align: left;
   cursor: pointer;
-  animation: dd-item-in 0.18s ease both;
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 .dd-item:hover:not(:disabled) {
@@ -172,8 +178,13 @@
   white-space: nowrap;
 }
 .dd-check {
+  visibility: hidden;
   color: var(--accent);
   flex-shrink: 0;
+}
+
+.dd-item.active .dd-check {
+  visibility: visible;
 }
 
 /* ── Flat Settings look ──

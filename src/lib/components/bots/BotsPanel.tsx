@@ -1,10 +1,13 @@
 import { botChatReply } from '$lib/services/bots/botVisuals';
+import { BOT_SPEECH_ENGINES, isLocalSpeechEngine, localSpeechUrl, readAloudModelFor, readAloudSettings, type BackendReadAloudEngine, type LocalSpeechEngine } from '$lib/stores/readAloud';
+import { botMediaProviders } from '$lib/services/media-generation';
 import { chatFollowUpSuggestions } from '$lib/stores/settings';
 import { followUpSuggestion, stripFollowUp } from '$lib/services/follow-up-suggestions';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import ChatFileViewer from '$lib/components/workspace/ChatFileViewer';
 import { invoke } from '@tauri-apps/api/core';
 import { useStore } from '$lib/react/useStore';
+import { useLocalSpeechModels } from '$lib/react/useLocalSpeechModels';
 import { projects } from '$lib/stores/workspace';
 import { get } from '$lib/stores/storeCompat';
 import { isModalOpen } from '$lib/react/useModalFocus';
@@ -18,6 +21,7 @@ import { computerUse as computerUseSetting, mcpServers } from '$lib/stores/setti
 import { computerUseSupported } from '$lib/stores/computerUse';
 import { showToast } from '$lib/stores/notification';
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
+import { ProviderBrandMark } from '$lib/components/shared/providerBrands';
 import Dropdown from '$lib/components/shared/Dropdown';
 import { ACCESS_OPTIONS } from '$lib/components/shared/BotSettingsSection';
 import { boxMcpInfo, sharedSignIns } from '$lib/services/box-signins';
@@ -405,10 +409,34 @@ function ChatHistorySettings({ bot, runs }: { bot: Bot; runs: BotRun[] }) {
   );
 }
 
+function BotSpeechModelPicker({ engine, value, onChange }: { engine: LocalSpeechEngine; value: string; onChange: (value: string) => void }) {
+  const settings = useStore(readAloudSettings);
+  const baseUrl = localSpeechUrl(settings, engine);
+  const defaultModel = readAloudModelFor(settings, engine);
+  const listId = useId();
+  const { models, status: catalog } = useLocalSpeechModels(engine, baseUrl);
+  return <div className="bots-voice-model">
+    <label className="bots-ability-label" htmlFor={`${listId}-input`}>Speech model</label>
+    <input id={`${listId}-input`} list={listId} value={value} onChange={(e) => onChange(e.target.value)}
+      placeholder={`Default (${defaultModel})`} autoComplete="off" maxLength={160} aria-describedby={`${listId}-help`} />
+    <datalist id={listId}>
+      {models.map(({ id, name }) => <option key={id} value={id} label={name === id ? undefined : name} />)}
+    </datalist>
+    <p id={`${listId}-help`} className="bots-option-desc bots-ability-description">
+      {catalog === 'loading' ? 'Looking for speech models…'
+        : catalog === 'unavailable' ? 'The model list is unavailable. You can enter a model ID.'
+        : models.length ? 'Choose a model or enter its ID. Leave blank to use the default.'
+        : 'The server listed no speech models. You can enter a model ID.'}
+    </p>
+  </div>;
+}
+
 function BotEditor({ bot, runs = [], onDone }: { bot?: Bot; runs?: BotRun[]; onDone: (id: string | null) => void }) {
   useStore(customAgents);
   useStore(removedPresetAgents);
   useStore(usageState);
+  useStore(mcpServers);
+  useStore(sharedSignIns);
   const settings = useStore(botSettings);
   const box = useStore(activeConnection);
   const remote = useStore(remoteTarget);
@@ -432,6 +460,11 @@ function BotEditor({ bot, runs = [], onDone }: { bot?: Bot; runs?: BotRun[]; onD
   const [browserVisible, setBrowserVisible] = useState(bot?.browserVisible ?? false);
   const [builder, setBuilder] = useState(bot?.canCreateBots ?? template?.canCreateBots ?? false);
   const [computer, setComputer] = useState(bot?.computerUse ?? template?.computerUse ?? false);
+  const [voiceOver, setVoiceOver] = useState(bot?.voiceOver ?? false);
+  const [imageProvider, setImageProvider] = useState(bot?.imageProvider);
+  const [videoProvider, setVideoProvider] = useState(bot?.videoProvider);
+  const [voiceOverProvider, setVoiceOverProvider] = useState(bot?.voiceOverProvider);
+  const [voiceOverModel, setVoiceOverModel] = useState(bot?.voiceOverModel ?? '');
   const [projectDir, setProjectDir] = useState(bot?.projectDir ?? '');
   const openProjects = useStore(projects);
   const pcComputer = useComputerUseOnThisPc();
@@ -460,7 +493,9 @@ function BotEditor({ bot, runs = [], onDone }: { bot?: Bot; runs?: BotRun[]; onD
   const interactiveAgents = getAgentRoster().filter((entry) => !canRunHeadless(entry.command));
   let next = '';
   try { next = when(nextBotRun({ schedule, time, day, enabled: true })); } catch { /* incomplete time input */ }
-  const missing = template?.connectors?.filter((id) => !connectorChoices(host).some((c) => c.usable && c.catalogId === id)) ?? [];
+  const connectors = connectorChoices(host);
+  const missing = template?.connectors?.filter((id) => !connectors.some((c) => c.usable && c.catalogId === id)) ?? [];
+  const higgsfield = connectors.find((c) => c.usable && keys.includes(c.key) && c.icon === '/mcp-icons/higgsfield.png');
   async function chooseProjectDir() {
     try {
       const { open } = await import('@tauri-apps/plugin-dialog');
@@ -471,14 +506,25 @@ function BotEditor({ bot, runs = [], onDone }: { bot?: Bot; runs?: BotRun[]; onD
   function applyTemplate(t: BotTemplate) {
     setTemplate(t); setName(t.name); setInstructions(t.instructions); setSchedule(t.schedule); setTime(t.time); setDay(t.day);
     setStarterPrompts(t.starterPrompts);
-    setAccess(t.access); setAvatar(suggestBotAvatar(t.avatar)); setBrowser(t.browser ?? false); setBuilder(t.canCreateBots ?? false); setComputer(t.computerUse ?? false); setKeys(templateKeys(t, host));
+    setVoiceOverModel('');
+    setAccess(t.access); setAvatar(suggestBotAvatar(t.avatar)); setBrowser(t.browser ?? false); setBuilder(t.canCreateBots ?? false); setComputer(t.computerUse ?? false); setVoiceOver(false); setVoiceOverProvider(undefined); setImageProvider(undefined); setVideoProvider(undefined); setKeys(templateKeys(t, host));
   }
+  const canGenerateVoiceOver = access !== 'research' && !GLOBAL_MCP_ONLY.has(program);
+  const voiceOverEnabled = host === LOCAL_HOST && canGenerateVoiceOver && voiceOver;
   function submit() {
     setError('');
+    if (voiceOverEnabled && !voiceOverProvider) {
+      setError('Choose a voice-over provider.');
+      return;
+    }
     try {
       const saved = saveBot({
         id: bot?.id, boxId: host, name, instructions, starterPrompts, agent, model: model.trim() || null, schedule, time, day, access,
-        connectors: keys.length > 0, mcpKeys: keys, browser, browserVisible: browser && host === LOCAL_HOST && browserVisible, canCreateBots: builder, computerUse: computer, projectDir: projectDir.trim() || null, avatar, enabled: bot?.enabled ?? true,
+        connectors: keys.length > 0, mcpKeys: keys, browser, browserVisible: browser && host === LOCAL_HOST && browserVisible, canCreateBots: builder, computerUse: computer, voiceOver: voiceOverEnabled, voiceOverProvider,
+        voiceOverModel: voiceOverProvider && isLocalSpeechEngine(voiceOverProvider) ? voiceOverModel.trim() || undefined : undefined,
+        imageProvider: host === LOCAL_HOST && canGenerateVoiceOver ? imageProvider : undefined,
+        videoProvider: host === LOCAL_HOST && canGenerateVoiceOver ? videoProvider : undefined,
+        projectDir: projectDir.trim() || null, avatar, enabled: bot?.enabled ?? true,
         ...(bot?.createdBy ? { createdBy: bot.createdBy } : {}),
       });
       showToast(bot ? `Saved "${saved.name}".` : `"${saved.name}" is ready. Say hi to it.`, 'success');
@@ -531,6 +577,63 @@ function BotEditor({ bot, runs = [], onDone }: { bot?: Bot; runs?: BotRun[]; onD
               {keys.length > 0 && GLOBAL_MCP_ONLY.has(program) && <p className="bots-helper">This agent only reads its own global MCP config, so it gets every connector from Settings &gt; MCP &amp; plugins, not just these.</p>}
               <span className="bots-field-label">Abilities</span>
               <div className="bots-options">
+                {host === LOCAL_HOST && <div className="bots-ability-card">
+                  <label className="bots-option bots-ability-toggle">
+                    <input type="checkbox" checked={voiceOverEnabled} disabled={!canGenerateVoiceOver} onChange={(e) => setVoiceOver(e.target.checked)} />
+                    <span className="bots-option-text">
+                      <span className="bots-option-title">Generate voice-overs</span>
+                      <span className="bots-option-desc">{GLOBAL_MCP_ONLY.has(program)
+                        ? 'This agent does not load per-bot tools.'
+                        : access === 'research'
+                        ? 'Choose an access level that lets the bot write audio files.'
+                        : 'Choose a voice in chat, request a playable sample, or let the bot pick for your script.'}</span>
+                    </span>
+                  </label>
+                  {voiceOverEnabled && <div className="bots-ability-controls">
+                    <span className="bots-ability-label">Voice engine</span>
+                    <Dropdown ariaLabel="Voice-over provider" value={voiceOverProvider ?? ''}
+                      onChange={(value) => {
+                        if (value !== voiceOverProvider) setVoiceOverModel('');
+                        setVoiceOverProvider(value as BackendReadAloudEngine);
+                      }}
+                      placeholder="Choose a TTS provider"
+                      options={BOT_SPEECH_ENGINES.map(({ id, label }) => ({
+                        value: id, label, icon: <ProviderBrandMark id={id} label={label} />,
+                      }))} />
+                    {voiceOverProvider && isLocalSpeechEngine(voiceOverProvider) && (
+                      <BotSpeechModelPicker engine={voiceOverProvider} value={voiceOverModel} onChange={setVoiceOverModel} />
+                    )}
+                  </div>}
+                </div>}
+                {((host === LOCAL_HOST && canGenerateVoiceOver) || higgsfield) && <div className="bots-ability-card bots-media-ability">
+                  <div>
+                    <span className="bots-option-title">Image and video generation</span>
+                    {host === LOCAL_HOST && canGenerateVoiceOver && <p className="bots-option-desc bots-ability-description">Choose backup providers for when the selected model can't generate media. Keys are managed in Settings &gt; AI Providers.</p>}
+                  </div>
+                  {higgsfield && <div className="bots-ability-connector">
+                    <img src={higgsfield.icon} alt="" />
+                    <div>
+                      <strong>Higgsfield enabled</strong>
+                      <span>Ask the bot to use Higgsfield for an image or video.</span>
+                    </div>
+                  </div>}
+                  {host === LOCAL_HOST && canGenerateVoiceOver && <div className="bots-media-providers">
+                    {(['image', 'video'] as const).map((kind) => {
+                      const value = kind === 'image' ? imageProvider : videoProvider;
+                      const setProvider = kind === 'image' ? setImageProvider : setVideoProvider;
+                      const label = kind === 'image' ? 'Image fallback provider' : 'Video fallback provider';
+                      const providers = botMediaProviders(kind);
+                      return <div key={kind}>
+                        <span className="bots-ability-label">{label}</span>
+                        <Dropdown ariaLabel={label} value={value ?? 'model'}
+                          onChange={(id) => setProvider(providers.find((provider) => provider.id === id)?.id)}
+                          options={[{ value: 'model', label: 'No fallback' }, ...providers.map(({ id, label }) => ({
+                            value: id, label, icon: <ProviderBrandMark id={id} label={label} />,
+                          }))]} />
+                      </div>;
+                    })}
+                  </div>}
+                </div>}
                 <label className="bots-option">
                   <input type="checkbox" checked={browser} onChange={(e) => setBrowser(e.target.checked)} />
                   <span className="bots-option-text">
@@ -1218,6 +1321,7 @@ function BotAbout({ bot, runs, homeRoot, active, onEdit }: { bot: Bot; runs: Bot
               <div><dt>Connectors</dt><dd>{connectors.length ? connectors.join(', ') : 'None'}</dd></div>
               <div><dt>Browser</dt><dd>{bot.browser ? 'Enabled' : 'Off'}</dd></div>
               <div><dt>Computer use</dt><dd>{bot.computerUse ? (bot.boxId === LOCAL_HOST ? 'This PC’s screen' : 'Box desktop') : 'Off'}</dd></div>
+              {bot.boxId === LOCAL_HOST && <div><dt>Voice-overs</dt><dd>{bot.voiceOver ? (BOT_SPEECH_ENGINES.find(({ id }) => id === bot.voiceOverProvider)?.label ?? 'On') : 'Off'}</dd></div>}
               {bot.canCreateBots && <div><dt>Can create bots</dt><dd>Enabled</dd></div>}
             </dl>
           </section>

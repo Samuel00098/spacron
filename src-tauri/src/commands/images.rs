@@ -404,7 +404,7 @@ pub async fn generate_media(
     project_root: Option<String>,
 ) -> Result<GeneratedImageFile, String> {
     let made = generate_and_save(
-        &state.config_dir, request_id, &kind, provider, models.unwrap_or_default(), prompt, reference_images, project_root.as_deref(),
+        &state.config_dir, request_id, &kind, provider, models.unwrap_or_default(), prompt, reference_images, project_root.as_deref(), None,
     )
     .await?;
     if let Some(dir) = Path::new(&made.path).parent() {
@@ -425,16 +425,24 @@ pub async fn generate_and_save(
     prompt: String,
     reference_images: Vec<String>,
     project_root: Option<&str>,
+    bot_home: Option<&Path>,
 ) -> Result<GeneratedImageFile, String> {
     let kind = Kind::parse(kind)?;
     let noun = if kind == Kind::Video { "video" } else { "image" };
     let prompt = prompt.trim().to_string();
     if prompt.is_empty() { return Err("a prompt is required".into()); }
     if reference_images.len() > MAX_REFERENCES { return Err(format!("at most {MAX_REFERENCES} reference images")); }
-    let roots = allowed_roots(config_dir, project_root);
+    let roots = match bot_home {
+        Some(home) => vec![home.to_path_buf()],
+        None => allowed_roots(config_dir, project_root),
+    };
     let mut references = Vec::new();
     for raw in &reference_images {
-        let path = confine_image(raw, &roots)?;
+        let input = match bot_home.filter(|_| Path::new(raw).is_relative()) {
+            Some(home) => home.join(raw).to_string_lossy().into_owned(),
+            None => raw.clone(),
+        };
+        let path = confine_image(&input, &roots)?;
         if std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) > MAX_REFERENCE_BYTES {
             return Err(format!("reference image is larger than 20 MB: {raw}"));
         }
@@ -442,19 +450,24 @@ pub async fn generate_and_save(
     }
     let preferred = provider.as_deref().filter(|p| !p.is_empty() && *p != "auto");
 
+    let providers = match bot_home {
+        Some(_) => vec![preferred.filter(|p| media::default_model(p, kind).is_some())
+            .ok_or("Choose a supported fallback provider in Edit bot > Tools and connectors.")?.to_string()],
+        None => provider_order(kind, preferred),
+    };
     let work = async {
         let mut skipped: Vec<String> = Vec::new();
         let mut quota_hit = false;
-        for provider in provider_order(kind, preferred) {
+        for provider in providers {
             let model = models.get(&provider).map(String::as_str).unwrap_or("");
             match generate_on(&provider, kind, model, &prompt, &references).await {
                 Ok((made, suggested_name)) => {
                     // Naming is best effort: a successful generation still arrives
                     // if its naming model is offline or out of quota.
-                    let name = match (kind, suggested_name) {
-                        (Kind::Image, None) => name_generated_image(&provider, &made).await,
-                        (Kind::Video, None) => name_generated_video(&provider, made.revised_prompt.as_deref().unwrap_or(&prompt)).await,
-                        (_, name) => name,
+                    let name = match (bot_home, kind, suggested_name) {
+                        (None, Kind::Image, None) => name_generated_image(&provider, &made).await,
+                        (None, Kind::Video, None) => name_generated_video(&provider, made.revised_prompt.as_deref().unwrap_or(&prompt)).await,
+                        (_, _, name) => name,
                     };
                     return Ok((provider, made, skipped, name));
                 }
@@ -469,6 +482,12 @@ pub async fn generate_and_save(
             }
         }
         let prefix = if quota_hit { "quota" } else { "none_available" };
+        if bot_home.is_some() {
+            return Err(format!(
+                "{prefix}: The bot's selected {noun} provider could not complete the request. Check its key or credits in Settings > AI Providers, or choose another fallback in Edit bot > Tools and connectors.\n{}",
+                skipped.join("\n")
+            ));
+        }
         Err(format!(
             "{prefix}: No provider could make the {noun}. Add a key for another provider in Settings > AI Providers, or wait for your limit to reset.\n{}",
             skipped.iter().map(|line| format!("- {line}")).collect::<Vec<_>>().join("\n")
@@ -484,7 +503,21 @@ pub async fn generate_and_save(
     cancellations().lock().unwrap_or_else(|e| e.into_inner()).remove(&request_id);
     let (provider, made, skipped, suggested_name) = result?;
 
-    let dir = output_dir(config_dir, project_root);
+    let dir = match bot_home {
+        Some(home) => {
+            let dir = home.join("generations");
+            match std::fs::create_dir(&dir) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error.to_string()),
+            }
+            if dir.canonicalize().ok().as_ref() != Some(&dir) {
+                return Err("The bot's generations folder must be inside its home folder.".into());
+            }
+            dir
+        }
+        None => output_dir(config_dir, project_root),
+    };
     std::fs::create_dir_all(&dir).map_err(|e| format!("could not create {}: {e}", dir.display()))?;
     let title = suggested_name.as_deref().filter(|s| !s.trim().is_empty())
         .or(made.revised_prompt.as_deref()).unwrap_or(&prompt);
@@ -537,6 +570,10 @@ pub fn save_image_copy(state: State<'_, AppState>, source: String, destination: 
 #[spacron_rpc_macro::spacron_command]
 pub fn reveal_image(state: State<'_, AppState>, path: String, project_root: Option<String>) -> Result<(), String> {
     let path = confine_media(&path, &allowed_roots(&state.config_dir, project_root.as_deref()))?;
+    reveal_in_folder(&path)
+}
+
+pub(crate) fn reveal_in_folder(path: &Path) -> Result<(), String> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -550,11 +587,11 @@ pub fn reveal_image(state: State<'_, AppState>, path: String, project_root: Opti
     }
     #[cfg(target_os = "macos")]
     {
-        std::process::Command::new("open").arg("-R").arg(&path).spawn().map(|_| ()).map_err(|e| e.to_string())
+        std::process::Command::new("open").arg("-R").arg(path).spawn().map(|_| ()).map_err(|e| e.to_string())
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        let dir = path.parent().unwrap_or(&path);
+        let dir = path.parent().unwrap_or(path);
         std::process::Command::new("xdg-open").arg(dir).spawn().map(|_| ()).map_err(|e| e.to_string())
     }
 }

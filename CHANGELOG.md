@@ -2,6 +2,27 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.2.5] - 2026-12-03
+
+Bots can now create voice-overs and use configured image and video providers. This release also expands chat file previews, keeps dropdowns inside their panels, and improves the first-run screens.
+
+### Added
+
+- **Bot voice-overs** — Enable voice generation per bot and choose its speech provider. The bot can offer available voices, show gender where the provider supplies it, and link playable samples before generating the full script. You can also ask the bot to choose a voice that fits the script.
+- **More speech engines** — Read aloud and bot voice-overs support Microsoft Edge TTS, offline Kokoro, and local speech servers, including Ollama and LM Studio. Local model pickers let you choose the model exposed by the server.
+- **Bot image and video generation** — Bots can use built-in generation when their selected model supports it or use a fallback provider configured for each media type. Naming Higgsfield in a request directs the bot to the connected Higgsfield tools when available.
+- **Chat file previews** — Bots and standalone chats can preview images and play supported audio and video files. Other files can be viewed according to their format or opened externally.
+
+### Changed
+
+- **Simpler setup and provider settings** — The welcome and onboarding cards use the standard panel surface, with numbered steps aligned above their labels. Speech and media provider pickers show provider icons, and API key actions sit below their inputs.
+
+### Fixed
+
+- **Dropdowns stay with their controls** — Menus account for the surrounding panel when deciding where to open and how tall to be. Options scroll inside the menu while it follows its trigger.
+- **Update banner release notes** — The banner can extract highlights from Markdown and GitHub-rendered HTML.
+- **Computer-use stop shortcut** — The Electron shortcut calls the daemon's stop command to revoke active computer-use permission sessions.
+
 ## [v5.2.4] - 2026-12-03
 
 This patch improves switching between Chat and Terminal, agent startup, and account sign-in.

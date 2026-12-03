@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
+import { useDropdownAnchor } from '$lib/react/useDropdownAnchor';
 import './Dropdown.css';
 
 // Premium custom dropdown matching the app's picker language (see
@@ -47,6 +48,20 @@ const MENU_MAX_WIDTH = 420;
  *  inside. */
 const EDGE_MARGIN = 16;
 
+function menuBoundary(root: HTMLElement, selector?: string) {
+  const requested = selector ? root.closest(selector) ?? document.querySelector(selector) : null;
+  let clippedByInnerWrapper = false;
+  for (let parent = root.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+    const { overflowX, overflowY } = getComputedStyle(parent);
+    if (parent.matches('.settings-panel') || (/(auto|scroll)/.test(overflowY) && parent.scrollHeight > parent.clientHeight)) {
+      return { scrollPanel: clippedByInnerWrapper ? null : parent, boundary: parent };
+    }
+    if (parent === requested) break;
+    if (/(hidden|clip)/.test(overflowX) || /(hidden|clip)/.test(overflowY)) clippedByInnerWrapper = true;
+  }
+  return { scrollPanel: null, boundary: requested };
+}
+
 export default function Dropdown({
   options,
   value,
@@ -65,34 +80,29 @@ export default function Dropdown({
   const [menuStyle, setMenuStyle] = useState<CSSProperties>({});
   const rootEl = useRef<HTMLDivElement | null>(null);
   const menuEl = useRef<HTMLDivElement | null>(null);
+  const anchorName = useDropdownAnchor();
 
   const selected = options.find((o) => o.value === value) ?? null;
 
   /**
-   * Position the menu. It is portaled to <body> with `position: fixed` so it can
-   * never be clipped by an ancestor's `overflow` (the room panels that host this
-   * dropdown clip their content), and the available space decides whether it
-   * opens up or down and how tall it can grow before it scrolls.
-   * When `boundarySelector` is provided, the menu stays inside that element's
-   * bounds instead of extending past it (useful inside modals).
+   * Menus in scroll panels share their clipping and move with their trigger.
+   * Elsewhere, the body portal lets pickers open past short room toolbars.
    */
   const updatePlacement = useCallback(() => {
     if (!rootEl.current) return;
     const r = rootEl.current.getBoundingClientRect();
+    const { scrollPanel, boundary } = menuBoundary(rootEl.current, boundarySelector);
 
     // Determine the bounding rect that constrains the menu.
-    const edge = 16;
-    const bottomEdge = 32;
-    let boundTop = edge;
-    let boundBottom = window.innerHeight - bottomEdge;
-    if (boundarySelector) {
-      const boundary = document.querySelector(boundarySelector);
-      if (boundary) {
-        const br = boundary.getBoundingClientRect();
-        boundTop = Math.max(edge, br.top + edge);
-        boundBottom = Math.min(window.innerHeight - bottomEdge, br.bottom - bottomEdge);
-      }
-    }
+    const bounds = boundary?.getBoundingClientRect();
+    const topbar = boundary?.querySelector(':scope > .settings-topbar')?.getBoundingClientRect();
+    const boundTop = Math.max(EDGE_MARGIN, (bounds?.top ?? 0) + EDGE_MARGIN, (topbar?.bottom ?? 0) + 6);
+    const boundBottom = Math.min(window.innerHeight - 32, bounds ? bounds.bottom - 6 : Infinity);
+    const maxWidth = Math.min(
+      MENU_MAX_WIDTH,
+      window.innerWidth - EDGE_MARGIN * 2,
+      bounds ? bounds.width - EDGE_MARGIN * 2 : Infinity,
+    );
 
     // Anchored to the selector itself, above or below it — including in the
     // chat composer, where a menu opens right at the picker that was clicked.
@@ -109,10 +119,12 @@ export default function Dropdown({
     setDropUp(willDropUp);
 
     const available = willDropUp ? above : below;
-    const maxHeight = Math.max(60, Math.min(boundedMenuMaxHeight, available - 8));
+    const maxHeight = Math.max(0, Math.min(boundedMenuMaxHeight, available - (willDropUp ? 6 : 0)));
     const next: CSSProperties = {
-      position: 'fixed',
-      left: r.left,
+      position: scrollPanel ? 'absolute' : 'fixed',
+      left: scrollPanel ? 0 : anchorName ? 'anchor(left)' : r.left,
+      positionAnchor: scrollPanel ? undefined : anchorName,
+      positionVisibility: !scrollPanel && anchorName ? 'anchors-visible' : undefined,
       // The trigger's width is the menu's FLOOR, not its size. An option list is
       // routinely wider than the control that opens it — the mobile panel's
       // resolution picker is a 116px "864p" trigger whose options read
@@ -122,16 +134,18 @@ export default function Dropdown({
       // without ever making a menu narrower than it used to be.
       minWidth: r.width,
       width: 'max-content',
-      maxWidth: Math.max(r.width, Math.min(MENU_MAX_WIDTH, window.innerWidth - EDGE_MARGIN * 2)),
+      maxWidth: Math.max(r.width, maxWidth),
       maxHeight,
     };
-    if (willDropUp) {
-      next.bottom = window.innerHeight - topAnchor + 6;
+    if (scrollPanel) {
+      next[willDropUp ? 'bottom' : 'top'] = 'calc(100% + 6px)';
+    } else if (willDropUp) {
+      next.bottom = anchorName ? 'calc(anchor(top) + 6px)' : window.innerHeight - topAnchor + 6;
     } else {
-      next.top = topBase;
+      next.top = anchorName ? 'calc(anchor(bottom) + 6px)' : topBase;
     }
     setMenuStyle(next);
-  }, [boundarySelector, direction, menuMaxHeight]);
+  }, [anchorName, boundarySelector, direction, menuMaxHeight]);
 
   /**
    * Second placement pass. The menu sizes to its content, so its real width is
@@ -152,13 +166,10 @@ export default function Dropdown({
 
     let minLeft = EDGE_MARGIN;
     let maxRight = window.innerWidth - EDGE_MARGIN;
-    if (boundarySelector) {
-      const boundary = document.querySelector(boundarySelector);
-      if (boundary) {
-        const br = boundary.getBoundingClientRect();
-        minLeft = Math.max(minLeft, br.left + EDGE_MARGIN);
-        maxRight = Math.min(maxRight, br.right - EDGE_MARGIN);
-      }
+    const bounds = menuBoundary(rootEl.current, boundarySelector).boundary?.getBoundingClientRect();
+    if (bounds) {
+      minLeft = Math.max(minLeft, bounds.left + EDGE_MARGIN);
+      maxRight = Math.min(maxRight, bounds.right - EDGE_MARGIN);
     }
 
     let left = anchor.left;
@@ -167,10 +178,10 @@ export default function Dropdown({
     }
     left = Math.max(minLeft, left);
 
-    setMenuStyle((prev) =>
-      typeof prev.left === 'number' && Math.abs(prev.left - left) < 0.5 ? prev : { ...prev, left },
-    );
-  }, [open, menuStyle, boundarySelector]);
+    const offset = Math.round((left - anchor.left) * 2) / 2;
+    const inset = menuStyle.position === 'absolute' ? offset : anchorName ? `calc(anchor(left) + (${offset}px))` : left;
+    setMenuStyle((prev) => prev.left === inset ? prev : { ...prev, left: inset });
+  }, [anchorName, open, menuStyle, boundarySelector]);
 
   function toggle() {
     if (disabled) return;
@@ -226,18 +237,27 @@ export default function Dropdown({
       setOpen(false);
     };
     const reposition = () => updatePlacement();
+    const onScroll = (e: Event) => {
+      const target = e.target;
+      if (target instanceof Node && menuEl.current?.contains(target)) return;
+      const anchor = rootEl.current?.getBoundingClientRect();
+      if (!anchor) return;
+      setMenuStyle((prev) => prev.bottom !== undefined
+        ? { ...prev, left: anchor.left, bottom: window.innerHeight - anchor.top + 6 }
+        : { ...prev, left: anchor.left, top: anchor.bottom + 6 });
+    };
     document.addEventListener('pointerdown', handlePointer, true);
-    window.addEventListener('scroll', reposition, true);
+    if (!anchorName && menuStyle.position !== 'absolute') window.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', reposition);
     return () => {
       document.removeEventListener('pointerdown', handlePointer, true);
-      window.removeEventListener('scroll', reposition, true);
+      window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', reposition);
     };
-  }, [open, updatePlacement]);
+  }, [anchorName, menuStyle.position, open, updatePlacement]);
 
   return (
-    <div className="dropdown" ref={rootEl}>
+    <div className="dropdown" ref={rootEl} style={{ anchorName }}>
       <button
         type="button"
         className={`dd-trigger${open ? ' open' : ''}`}
@@ -273,7 +293,7 @@ export default function Dropdown({
         createPortal(
           <div
             ref={menuEl}
-            className={`dd-menu${dropUp ? ' drop-up' : ''}${menuClassName ? ` ${menuClassName}` : ''}`}
+            className={`dd-menu${dropUp ? ' drop-up' : ''}${menuStyle.position === 'absolute' ? ' dd-menu-in-panel' : ''}${menuClassName ? ` ${menuClassName}` : ''}`}
             role="listbox"
             aria-label={ariaLabel}
             style={menuStyle}
@@ -300,25 +320,24 @@ export default function Dropdown({
                 {option.icon && <span className="dd-icon">{option.icon}</span>}
                 <span className="dd-item-label">{option.label}</span>
                 {option.sublabel && <span className="dd-item-sub">{option.sublabel}</span>}
-                {option.value === value && (
-                  <svg
-                    className="dd-check"
-                    width="13"
-                    height="13"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <polyline points="20 6 9 17 4 12" />
-                  </svg>
-                )}
+                <svg
+                  className="dd-check"
+                  aria-hidden="true"
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
               </button>
             ))}
           </div>,
-          document.body,
+          menuStyle.position === 'absolute' && rootEl.current ? rootEl.current : document.body,
         )}
     </div>
   );

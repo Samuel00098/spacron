@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useDropdownAnchor } from '$lib/react/useDropdownAnchor';
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
 import { get } from '$lib/stores/storeCompat';
 import { favouriteAgentCommands, sortAgentsByFavourite, toggleFavouriteAgent } from '$lib/stores/agentFavourites';
@@ -71,6 +72,7 @@ export default function ChatAgentModelPicker({
   const [menuStyle, setMenuStyle] = useState<React.CSSProperties>({});
   const rootRef = useRef<HTMLDivElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const anchorName = useDropdownAnchor();
 
   // Pinned agents first: the roster is long once ACP agents are installed, and
   // the one you keep reaching for should never be at the bottom of the list.
@@ -133,9 +135,13 @@ export default function ChatAgentModelPicker({
     setMenuStyle({
       position: 'fixed',
       width,
-      left,
+      left: anchorName ? `calc(anchor(left) + (${left - anchor.left}px))` : left,
+      positionAnchor: anchorName,
+      positionVisibility: anchorName ? 'anchors-visible' : undefined,
       maxHeight: Math.max(100, Math.min(280, available - 10)),
-      ...(nextDropUp ? { bottom: window.innerHeight - topAnchor + 6 } : { top: topBase }),
+      ...(nextDropUp
+        ? { bottom: anchorName ? 'calc(anchor(top) + 6px)' : window.innerHeight - topAnchor + 6 }
+        : { top: anchorName ? 'calc(anchor(bottom) + 6px)' : topBase }),
     });
   }
 
@@ -176,20 +182,24 @@ export default function ChatAgentModelPicker({
       if (event.key === 'Escape') setOpen(false);
     };
     const reposition = () => placeMenu();
+    const onScroll = (event: Event) => {
+      if (event.target instanceof Node && menuRef.current?.contains(event.target)) return;
+      reposition();
+    };
     window.addEventListener('mousedown', closeOutside);
     window.addEventListener('keydown', closeEscape);
     window.addEventListener('resize', reposition);
-    window.addEventListener('scroll', reposition, true);
+    if (!anchorName) window.addEventListener('scroll', onScroll, true);
     return () => {
       window.removeEventListener('mousedown', closeOutside);
       window.removeEventListener('keydown', closeEscape);
       window.removeEventListener('resize', reposition);
-      window.removeEventListener('scroll', reposition, true);
+      window.removeEventListener('scroll', onScroll, true);
     };
-  }, [open]);
+  }, [anchorName, open]);
 
   return (
-    <div className="chat-agent-model-picker" ref={rootRef}>
+    <div className="chat-agent-model-picker" ref={rootRef} style={{ anchorName }}>
       <button
         type="button"
         className={`chat-agent-model-trigger${open ? ' open' : ''}`}

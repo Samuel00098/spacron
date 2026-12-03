@@ -84,6 +84,31 @@ const PARAKEET_FILES: &[(&str, &str, &str)] = &[
     ),
 ];
 
+/// Kokoro 82M local TTS files: quantized ONNX model, voice embeddings (.npz),
+/// and Apache-2.0 Misaki US/UK English lexicons (no GPL espeak-ng needed).
+pub(crate) const KOKORO_FILES: &[(&str, &str, &str)] = &[
+    (
+        "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.int8.onnx",
+        "kokoro-v1.0.int8.onnx",
+        "main",
+    ),
+    (
+        "https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin",
+        "kokoro-voices-v1.0.bin",
+        "voices",
+    ),
+    (
+        "https://raw.githubusercontent.com/hexgrad/misaki/main/misaki/data/us_gold.json",
+        "kokoro-us-gold.json",
+        "lexicon",
+    ),
+    (
+        "https://raw.githubusercontent.com/hexgrad/misaki/main/misaki/data/gb_gold.json",
+        "kokoro-gb-gold.json",
+        "lexicon",
+    ),
+];
+
 /// Expected SHA-256 of every model file we download, keyed by its on-disk file
 /// name. Pinned from the upstream HuggingFace repos (an LFS file's `oid` *is* its
 /// SHA-256; the non-LFS `vocab.txt` was hashed directly). Every completed
@@ -199,6 +224,17 @@ pub async fn list_downloadable_models() -> Result<Vec<ModelInfo>, String> {
             downloaded: false,
             downloaded_size_bytes: None,
         },
+        ModelInfo {
+            id: "kokoro-tts".to_string(),
+            name: "Kokoro 82M (Local Read aloud)".to_string(),
+            category: "tts".to_string(),
+            size: "~120 MB".to_string(),
+            description: "Fast, natural offline text-to-speech (28 English voices). Runs locally via ONNX Runtime.".to_string(),
+            url: KOKORO_FILES[0].0.to_string(),
+            filename: KOKORO_FILES[0].1.to_string(),
+            downloaded: false,
+            downloaded_size_bytes: None,
+        },
     ];
 
     for model in &mut list {
@@ -206,6 +242,11 @@ pub async fn list_downloadable_models() -> Result<Vec<ModelInfo>, String> {
         // real total size (some models ship as several files).
         let files: Vec<PathBuf> = if model.id == "parakeet-tdt-v3" {
             PARAKEET_FILES
+                .iter()
+                .map(|(_, filename, _)| models_dir.join(filename))
+                .collect()
+        } else if model.id == "kokoro-tts" {
+            KOKORO_FILES
                 .iter()
                 .map(|(_, filename, _)| models_dir.join(filename))
                 .collect()
@@ -266,6 +307,7 @@ pub async fn download_model(app_handle: HostHandle, model_id: String) -> Result<
             "ggml-large-v3-turbo.bin".to_string()
         ),
         "parakeet-tdt-v3" => (PARAKEET_FILES[0].0.to_string(), PARAKEET_FILES[0].1.to_string()),
+        "kokoro-tts" => (KOKORO_FILES[0].0.to_string(), KOKORO_FILES[0].1.to_string()),
         "silero-vad" => (
             "https://github.com/snakers4/silero-vad/raw/master/src/silero_vad/data/silero_vad.onnx".to_string(),
             crate::commands::vad::SILERO_VAD_FILENAME.to_string()
@@ -298,6 +340,10 @@ pub async fn download_model(app_handle: HostHandle, model_id: String) -> Result<
             for (_, fname, _) in PARAKEET_FILES.iter() {
                 paths.push(models_dir.join(fname));
             }
+        } else if model_id == "kokoro-tts" {
+            for (_, fname, _) in KOKORO_FILES.iter() {
+                paths.push(models_dir.join(fname));
+            }
         }
         paths.into_iter().filter(|p| p.exists()).collect()
     };
@@ -318,24 +364,28 @@ pub async fn download_model(app_handle: HostHandle, model_id: String) -> Result<
                 return Err("Download cancelled".to_string());
             }
 
-            // Parakeet's remaining ONNX files (the encoder is the "main" file above).
-            if model_id_clone == "parakeet-tdt-v3" {
-                for (url, filename, phase) in PARAKEET_FILES.iter().skip(1) {
+            // Remaining files for multi-file ONNX models (the main file was downloaded above).
+            let partner_files = match model_id_clone.as_str() {
+                "parakeet-tdt-v3" => Some(PARAKEET_FILES),
+                "kokoro-tts" => Some(KOKORO_FILES),
+                _ => None,
+            };
+            if let Some(files) = partner_files {
+                for (url, filename, phase) in files.iter().skip(1) {
                     download_file_inner(&app_handle_clone, &model_id_clone, &cancel_token, url, &models_dir.join(filename), phase).await?;
                 }
 
                 // The weights are useless without the ONNX Runtime that executes
                 // them, and nothing in the build ships one — see
                 // `commands/onnx_runtime.rs`. Fetching it here is what makes
-                // "download Parakeet" mean "Parakeet works": the alternative is a
-                // completed download that still cannot transcribe, failing later
-                // with a message about a library the user never asked for.
+                // "download Parakeet/Kokoro" mean it works out of the box: the
+                // alternative is a completed download that still cannot run,
+                // failing later with a message about a library the user never asked for.
                 //
-                // Deliberately not fatal. It is tens of megabytes against ~600 MB
-                // of weights already on disk, and a platform with no prebuilt
+                // Deliberately not fatal. It is tens of megabytes against the
+                // downloaded weights already on disk, and a platform with no prebuilt
                 // runtime (Intel macOS) would otherwise be unable to finish a
-                // download whose model files are all perfectly valid. The weights
-                // stay, and transcription reports what is missing if it is tried.
+                // download whose model files are all perfectly valid.
                 if !crate::commands::onnx_runtime::runtime_present_in(&models_dir) {
                     let _ = app_handle_clone.emit("download-progress", DownloadProgressPayload {
                         model_id: model_id_clone.clone(),
@@ -405,8 +455,13 @@ pub async fn download_model(app_handle: HostHandle, model_id: String) -> Result<
             if !preexisting_finals.contains(&main_final) {
                 let _ = fs::remove_file(&main_final);
             }
-            if model_id_for_cleanup == "parakeet-tdt-v3" {
-                for (_, filename, _) in PARAKEET_FILES.iter() {
+            let cleanup_files = match model_id_for_cleanup.as_str() {
+                "parakeet-tdt-v3" => Some(PARAKEET_FILES),
+                "kokoro-tts" => Some(KOKORO_FILES),
+                _ => None,
+            };
+            if let Some(files) = cleanup_files {
+                for (_, filename, _) in files.iter() {
                     let p = models_dir.join(filename);
                     let _ = fs::remove_file(p.with_extension("downloading"));
                     if !preexisting_finals.contains(&p) {
@@ -562,6 +617,16 @@ pub async fn delete_model(model_id: String) -> Result<(), String> {
             }
             return Ok(());
         }
+        "kokoro-tts" => {
+            crate::commands::kokoro::reset_kokoro();
+            for (_, filename, _) in KOKORO_FILES.iter() {
+                let p = models_dir.join(filename);
+                if p.exists() {
+                    let _ = fs::remove_file(p);
+                }
+            }
+            return Ok(());
+        }
         "silero-vad" => {
             // Drop live VAD sessions — the model file they were built from is going away.
             crate::commands::vad::reset_vad();
@@ -591,6 +656,7 @@ pub async fn get_model_path(model_id: String) -> Result<String, String> {
         "whisper-large-v3-turbo-q5" => "ggml-large-v3-turbo-q5_0.bin",
         "whisper-large-v3-turbo" => "ggml-large-v3-turbo.bin",
         "parakeet-tdt-v3" => PARAKEET_FILES[0].1,
+        "kokoro-tts" => KOKORO_FILES[0].1,
         _ => return Err("Unknown model ID".to_string()),
     };
 

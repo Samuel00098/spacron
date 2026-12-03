@@ -8,7 +8,7 @@
   border: 1px solid var(--border);
   border-radius: 14px;
   color: var(--text-primary);
-  background: var(--bg-secondary);
+  background: var(--major-panel-surface, var(--app-surface));
 }
 
 .first-run-card h2 {
@@ -26,9 +26,24 @@
 
 .first-run-welcome {
   align-items: center;
-  width: min(500px, 100%);
-  padding: 28px 28px 20px;
+  width: min(520px, 100%);
+  padding: 26px clamp(16px, 5vw, 34px) 22px;
+  border-radius: 18px;
+  box-shadow: var(--surface-outline), 0 18px 54px rgb(0 0 0 / 18%);
   text-align: center;
+}
+
+.first-run-welcome h2 {
+  font-size: 22px !important;
+  letter-spacing: -0.025em;
+}
+
+.first-run-welcome .stage-empty-copy {
+  max-width: 34ch;
+}
+
+.first-run-welcome .stage-empty-agent-btn {
+  min-height: 42px;
 }
 
 .first-run-agent-overlay {
@@ -75,11 +90,10 @@
 }
 
 .first-run-steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: 0;
-  padding: 0 0 12px;
+  padding: 0 0 16px;
   border-bottom: 1px solid var(--border);
   list-style: none;
   color: var(--text-muted);
@@ -88,24 +102,43 @@
 
 .first-run-welcome .first-run-steps {
   align-self: stretch;
-  justify-content: center;
 }
 
 .first-run-steps li {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  position: relative;
+  display: grid;
+  grid-template-rows: 30px auto;
+  justify-items: center;
+  align-items: start;
+  gap: 8px;
+  padding-inline: 4px;
+  text-align: center;
 }
 
-.first-run-steps span {
+.first-run-steps li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  inset-block-start: 15px;
+  inset-inline-start: calc(50% + 22px);
+  width: calc(100% - 44px);
+  height: 1px;
+  background: var(--border);
+}
+
+.first-run-step-number {
   display: inline-grid;
   place-items: center;
-  flex: none;
-  width: 20px;
-  height: 20px;
+  box-sizing: border-box;
+  width: 30px;
+  height: 30px;
   border: 1px solid var(--border);
   border-radius: 50%;
-  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.first-run-step-label {
+  line-height: 1.3;
 }
 
 .first-run-steps li.current {
@@ -113,14 +146,18 @@
   font-weight: 600;
 }
 
-.first-run-steps li.current span {
+.first-run-steps li.current .first-run-step-number {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
-.first-run-steps li.done span {
+.first-run-steps li.done .first-run-step-number {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
   color: var(--accent);
+}
+
+.first-run-steps li.done::after {
+  background: color-mix(in srgb, var(--accent) 55%, var(--border));
 }
 
 .first-run-agents {

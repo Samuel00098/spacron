@@ -1,7 +1,5 @@
 /**
- * Turns one CHANGELOG release section, sent as the update's notes
- * (`latest.json`, filled by the release workflow), into the few lines the
- * title bar's update card shows.
+ * Extracts update-card highlights from Markdown or GitHub's rendered HTML.
  */
 
 export interface ReleaseHeadline {
@@ -35,6 +33,19 @@ export function releaseHighlights(notes: string | null | undefined, limit = 6): 
     if (!bullet) continue;
     const led = /^\*\*(.+?)\*\*\s*(?:[—–:-]\s*)?(.*)$/.exec(bullet);
     all.push(led ? { title: plain(led[1]), text: plain(led[2]) } : { title: '', text: plain(bullet) });
+  }
+  if (!all.length && /<li[\s>]/i.test(source) && typeof document !== 'undefined') {
+    const template = document.createElement('template');
+    template.innerHTML = source;
+    for (const item of template.content.querySelectorAll('li')) {
+      const lead = item.firstElementChild;
+      const title = lead?.matches('strong, b') && lead === item.firstChild
+        ? plain(lead.textContent ?? '')
+        : '';
+      if (title) lead?.remove();
+      const body = (item.textContent ?? '').trim();
+      all.push({ title, text: plain(title ? body.replace(/^[—–:-]\s*/, '') : body) });
+    }
   }
   return { items: all.slice(0, limit), more: Math.max(0, all.length - limit) };
 }

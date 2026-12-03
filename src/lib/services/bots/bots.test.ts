@@ -367,6 +367,47 @@ it('computer use adds the desktop tools of the host: Spacron tools on this PC, t
   expect(JSON.parse(box.mcpConfig as string).mcpServers['spacron-box']).toEqual({ type: 'http', url: 'spacron-box-mcp://' });
 });
 
+it('syncs voice-over access only for opted-in local bots that can write files', async () => {
+  const { api } = await setup('box-1');
+  api.updateBotSettings({ spacronTools: false });
+  const voice = api.saveBot({ ...input, connectors: false, mcpKeys: [], voiceOver: true, voiceOverProvider: 'elevenlabs' });
+  const ollama = api.saveBot({ ...input, connectors: false, mcpKeys: [], voiceOver: true, voiceOverProvider: 'ollama' });
+  const studio = api.saveBot({ ...input, connectors: false, mcpKeys: [], voiceOver: true, voiceOverProvider: 'lmstudio', voiceOverModel: 'bridge/tts-custom' });
+  const kokoro = api.saveBot({ ...input, connectors: false, mcpKeys: [], voiceOver: true, voiceOverProvider: 'kokoro' });
+  const research = api.saveBot({ ...input, connectors: false, mcpKeys: [], voiceOver: true, access: 'research' });
+  api.saveBot({ ...input, boxId: 'box-1', connectors: false, mcpKeys: [], voiceOver: true, voiceOverProvider: 'openai' });
+  await api.syncHost('local');
+  const local = lastSync(mock.local, 'local_bots_sync').args!;
+  expect(local.bots).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: voice.id, voiceOver: true, voiceOverProvider: 'elevenlabs', voiceOnly: true, connectors: true, mcpKeys: ['spacron-mcp'] }),
+    expect.objectContaining({ id: ollama.id, voiceOverProvider: 'ollama', speechSettings: { baseUrl: 'http://127.0.0.1:11434/v1', model: 'phonon', voice: '' } }),
+    expect.objectContaining({ id: studio.id, voiceOverProvider: 'lmstudio', speechSettings: { baseUrl: 'http://127.0.0.1:8880/v1', model: 'bridge/tts-custom', voice: '' } }),
+    expect.objectContaining({ id: kokoro.id, voiceOverProvider: 'kokoro', speechSettings: { voice: 'af_heart' } }),
+    expect.objectContaining({ id: research.id, voiceOver: false, connectors: false, mcpKeys: [] }),
+  ]));
+  expect(JSON.parse(local.mcpConfig as string).mcpServers).toHaveProperty('spacron-mcp');
+  await api.syncHost('box-1');
+  expect(lastSync(mock.box, 'box_bots_sync').bots).toEqual([
+    expect.objectContaining({ voiceOver: false, voiceOverProvider: undefined, connectors: false, mcpKeys: [] }),
+  ]);
+});
+
+it('syncs the selected media fallbacks and delivers the native tools without other connectors', async () => {
+  const { api } = await setup('box-1');
+  api.updateBotSettings({ spacronTools: false });
+  const config = { ...input, connectors: false, mcpKeys: [], imageProvider: 'google', videoProvider: 'fal' } as const;
+  api.saveBot({ ...config, mcpKeys: [] });
+  api.saveBot({ ...config, mcpKeys: [], boxId: 'box-1' });
+  await api.syncHost('local');
+  expect(lastSync(mock.local, 'local_bots_sync').args!.bots).toEqual([
+    expect.objectContaining({ imageProvider: 'google', videoProvider: 'fal', connectors: true, voiceOnly: true, mcpKeys: ['spacron-mcp'] }),
+  ]);
+  await api.syncHost('box-1');
+  expect(lastSync(mock.box, 'box_bots_sync').bots).toEqual([
+    expect.objectContaining({ imageProvider: undefined, videoProvider: undefined, connectors: false, mcpKeys: [] }),
+  ]);
+});
+
 it('a builder can only hand out computer use if it has it', async () => {
   const { api } = await setup();
   const spec = { name: 'Clicker', instructions: 'Click things', computerUse: true };

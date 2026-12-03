@@ -595,6 +595,17 @@ pub fn read_file(path: &str, roots: &[PathBuf]) -> Result<String, String> {
     std::fs::read_to_string(&p).map_err(|e| sanitize_io_error(e, path))
 }
 
+/// Show a project file in the system file manager.
+#[spacron_rpc_macro::spacron_command(async)]
+pub fn fs_reveal_file(path: String, state: State<AppState>) -> Result<(), String> {
+    let file = std::fs::canonicalize(require_path(&path)?).map_err(|e| sanitize_io_error(e, &path))?;
+    require_in_roots(&file, &project_roots(&state))?;
+    if !file.is_file() {
+        return Err("Not a file".to_string());
+    }
+    super::images::reveal_in_folder(&crate::commands::clean_path_buf(file))
+}
+
 /// Open a project document in its system-associated application.
 #[spacron_rpc_macro::spacron_command(async)]
 pub fn fs_open_document(path: String, app: crate::rpc::HostHandle, state: State<AppState>) -> Result<(), String> {

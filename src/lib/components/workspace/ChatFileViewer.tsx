@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
-import { invoke, convertFileSrc } from '@tauri-apps/api/core';
+import { invoke } from '@tauri-apps/api/core';
 import { EditorState, type Extension } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine, drawSelection } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
@@ -23,7 +23,8 @@ const MediaViewer = lazy(() => import('$lib/components/editor/MediaViewer'));
 /**
  * Side viewer for a file the chat wrote (or a path a reply named), the way
  * Codex and ChatGPT show a created file: Markdown renders as a document, HTML
- * as a sandboxed page, everything else as highlighted source. Edit swaps in a
+ * as a sandboxed page, supported binary files in their own viewers, and text
+ * as highlighted source. Edit swaps in a
  * source editor; Save writes only if the file still holds what was loaded, so
  * a change made elsewhere meanwhile is never overwritten.
  */
@@ -44,7 +45,7 @@ export default function ChatFileViewer({ path, label, line, readOnly = false, re
   const name = path.replace(/\\/g, '/').split('/').pop() || path;
   const showLabel = label !== name && (!readOnly || !/^(?:[A-Za-z]:|[\\/])/.test(label));
   const previewable = language === 'markdown' || language === 'html';
-  const binaryPreview = readOnly && isViewerPath(path);
+  const binaryPreview = isViewerPath(path);
   const restingMode: ViewMode = previewable && !line ? 'preview' : 'code';
   const [mode, setMode] = useState<ViewMode>(restingMode);
   const [content, setContent] = useState<string | null>(null);
@@ -83,8 +84,6 @@ export default function ChatFileViewer({ path, label, line, readOnly = false, re
             loadedAsset = file;
             setAsset(file);
           }
-        } else if (language === 'image') {
-          setContent('');
         } else {
           const text = await invoke<string>('fs_read_file', { path });
           if (!cancelled) setContent(text);
@@ -108,7 +107,7 @@ export default function ChatFileViewer({ path, label, line, readOnly = false, re
   useEffect(() => {
     const host = codeRef.current;
     const doc = contentRef.current;
-    if (!host || doc === null || (mode !== 'code' && mode !== 'edit') || language === 'image') return;
+    if (!host || doc === null || (mode !== 'code' && mode !== 'edit')) return;
     let view: EditorView | null = null;
     let cancelled = false;
     const build = (extra: Extension[]) => {
@@ -211,11 +210,23 @@ export default function ChatFileViewer({ path, label, line, readOnly = false, re
     );
   };
 
+  const reveal = () => {
+    void invoke('fs_reveal_file', { path }).catch((reason) => {
+      showToast(`Could not show ${name}: ${String(reason)}`, 'error', 4000);
+    });
+  };
+
   let body: ReactNode;
   if (resolving) {
     body = <div className="chat-file-viewer-message" role="status">Finding file…</div>;
   } else if (error) {
-    body = <div className="chat-file-viewer-message">{/not found|cannot find|no such file|os error 2/i.test(error) ? 'This file no longer exists.' : `Could not open this file: ${error}`}</div>;
+    body = <div className="chat-file-viewer-message">{
+      /not found|cannot find|no such file|os error 2/i.test(error)
+        ? 'This file no longer exists.'
+        : /valid utf-8|invalid utf-8|too large/i.test(error)
+          ? 'This file cannot be previewed here. Use Show in folder to open it with another app.'
+          : `Could not open this file: ${error}`
+    }</div>;
   } else if (binaryPreview) {
     body = (
       <Suspense fallback={<div className="chat-file-viewer-message">Loading…</div>}>
@@ -228,10 +239,6 @@ export default function ChatFileViewer({ path, label, line, readOnly = false, re
         ) : <div className="chat-file-viewer-message">Loading…</div>}
       </Suspense>
     );
-  } else if (language === 'image') {
-    body = isTauriRuntime()
-      ? <div className="chat-file-viewer-image"><img src={convertFileSrc(path)} alt={name} /></div>
-      : <div className="chat-file-viewer-message">Images can be previewed in the desktop app.</div>;
   } else if (content === null) {
     body = <div className="chat-file-viewer-message">Loading…</div>;
   } else if (mode === 'preview' && language === 'markdown') {
@@ -243,7 +250,7 @@ export default function ChatFileViewer({ path, label, line, readOnly = false, re
     body = <div ref={codeRef} className={`chat-file-viewer-code${editing ? ' editing' : ''}`} />;
   }
 
-  const canEdit = !readOnly && language !== 'image' && content !== null && !error;
+  const canEdit = !readOnly && !binaryPreview && content !== null && !error;
 
   return (
     <aside
@@ -287,9 +294,14 @@ export default function ChatFileViewer({ path, label, line, readOnly = false, re
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7" /><path d="M20 4v7h-7" /></svg>
             </button>
           )}
-          {!binaryPreview && language !== 'image' && (
+          {!binaryPreview && (
             <button type="button" onClick={copy} disabled={content === null} title="Copy contents" aria-label="Copy contents">
               <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="11" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2" /></svg>
+            </button>
+          )}
+          {!editing && isTauriRuntime() && (
+            <button type="button" onClick={reveal} disabled={resolving} title="Show in folder" aria-label="Show in folder">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
             </button>
           )}
           {onOpenInEditor && !editing && (

@@ -121,6 +121,18 @@ pub(crate) struct BoxBot {
     /// or this PC's screen through Spacron's own tools.
     #[serde(default)]
     pub computer_use: bool,
+    #[serde(default)]
+    pub voice_over: bool,
+    #[serde(default)]
+    pub image_provider: Option<String>,
+    #[serde(default)]
+    pub video_provider: Option<String>,
+    #[serde(default)]
+    pub voice_over_provider: Option<String>,
+    #[serde(default)]
+    pub speech_settings: Option<BotSpeechSettings>,
+    #[serde(default)]
+    pub voice_only: bool,
     /// May open and drive web pages (Playwright on a box, in-app Chromium on this PC).
     #[serde(default)]
     pub browser: bool,
@@ -259,14 +271,26 @@ so put the full result in your final answer.",
         "You are \"{name}\", a Spacron bot running unattended. \
 Your current folder is your own home folder and it persists between runs: anything kept there (for example a \
 NOTES.md file) is still there next time. {access} Nobody is watching this run, so do not wait for input or ask \
-questions; do the work and finish with a short summary of what you did.{writing}{files}{browser}{visuals}\n\nYour job:\n{instructions}",
+questions; do the work and finish with a short summary of what you did.{writing}{files}{browser}{visuals}{media}\n\nYour job:\n{instructions}",
         name = bot.name.trim(),
         instructions = bot.instructions.trim(),
         writing = WRITING_PROMPT,
         files = if bot.access != Access::Research { FILES_PROMPT } else { "" },
         browser = browser_prompt(bot),
         visuals = if wants_visuals(bot) { VISUALS_PROMPT } else { "" },
+        media = media_prompt(bot),
     ) + &project_prompt(bot)
+}
+
+fn media_prompt(bot: &BoxBot) -> String {
+    let mut prompt = String::from("\n\nWhen the user asks to generate an image or video with Higgsfield, call the connected Higgsfield MCP tool directly. The Higgsfield connector takes precedence over built-in generation and the Spacron fallback for that request. If its tools are unavailable or generation fails, explain why before using any other provider, and only switch if the user agrees. For requests without a named provider, use built-in generation when the session exposes it, then use the configured Spacron fallback. Never look for or ask for raw API keys. Link the finished file or the connector's result in your reply.");
+    for (kind, provider) in [("image", &bot.image_provider), ("video", &bot.video_provider)] {
+        match provider {
+            Some(provider) => prompt.push_str(&format!("\nYour {kind} fallback is {provider}. Use the Spacron generate_{kind} tool if needed.")),
+            None => prompt.push_str(&format!("\nFor a request without a named provider, if built-in {kind} generation is unavailable, tell the user to open Edit bot > Tools and connectors and choose a {kind} fallback provider. A fallback needs a local bot with write access and a saved provider key.")),
+        }
+    }
+    prompt
 }
 
 fn browser_prompt(bot: &BoxBot) -> String {
@@ -476,6 +500,9 @@ pub(crate) fn run_prompt_with(bot: &BoxBot, history: &str, message: Option<&str>
     if let Some(m) = message.filter(|m| !m.trim().is_empty()) {
         prompt.push_str("\n\nThe user just sent you this message. Answer them directly, using your job and the conversation as context:\n");
         prompt.push_str(m.trim());
+        if bot.voice_over && bot.access != Access::Research {
+            prompt.push_str("\n\nFor voice-over requests in this chat, you may ask the user to choose a voice despite the unattended-run guidance above. Use list_voice_over_voices to offer a short list from the configured provider, include gender when provided, and offer playable samples or a recommendation tailored to the script. If the user asks for samples, use generate_voice_over with preview set to true and link each sample. If the user has already chosen a voice or asks you to pick, render the full script using that choice.");
+        }
     }
     if !attachments.is_empty() {
         prompt.push_str("\n\nThe user attached these files, saved in your folder (paths relative to it). Open them with your tools; images can be read directly:\n");
@@ -589,6 +616,11 @@ fn codex_mcp_flags(bot: &BoxBot, path: &Path) -> Vec<String> {
         add(key, "default_tools_approval_mode", toml("approve"));
         let mut denied: Vec<&'static str> = Vec::new();
         if key == SPACRON_TOOLS_KEY {
+            if bot.image_provider.is_some() || bot.video_provider.is_some() {
+                add(key, "tool_timeout_sec", "900".into());
+            } else if bot.voice_over && matches!(bot.voice_over_provider.as_deref(), Some("ollama" | "lmstudio" | "local" | "kokoro")) {
+                add(key, "tool_timeout_sec", "150".into());
+            }
             if !bot.computer_use {
                 denied.extend(PC_DESKTOP_TOOLS);
             }
@@ -1312,6 +1344,15 @@ async fn execute(root: &Path, bot: &BoxBot, run_id: &str, prompt: &str, log_path
         let _ = std::fs::create_dir_all(cwd.join("visuals"));
     }
     let run_config = run_mcp_config(root, bot, run_id);
+    let generation_grant = if (bot.voice_over || bot.image_provider.is_some() || bot.video_provider.is_some()) && bot.access != Access::Research
+        && !matches!(program_name(&bot.agent).as_str(), "agy" | "droid")
+        && crate::rpc::host::daemon_host().is_some()
+        && run_config.as_ref().is_some_and(|(_, keys)| keys.iter().any(|key| key == SPACRON_TOOLS_KEY))
+    {
+        GenerationGrant::register(root, bot, run_id)
+    } else {
+        None
+    };
     let mcp = run_config.as_ref().map(|(path, keys)| (path.as_path(), keys.as_slice()));
     let argv = bot_command(bot, prompt, mcp)?;
     // Agents that read servers from a config file get one in their folder for
@@ -1346,6 +1387,7 @@ async fn execute(root: &Path, bot: &BoxBot, run_id: &str, prompt: &str, log_path
         }
     }
     let result = spawn_headless(&argv, &cwd, log_path, &env, limit, Some(signal)).await;
+    drop(generation_grant);
     if bot.browser {
         if let Some(host) = crate::rpc::host::daemon_host() {
             let _ = host
@@ -1366,6 +1408,65 @@ async fn execute(root: &Path, bot: &BoxBot, run_id: &str, prompt: &str, log_path
         let _ = std::fs::remove_file(path);
     }
     result
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct BotSpeechSettings {
+    pub base_url: Option<String>,
+    pub model: Option<String>,
+    pub voice: Option<String>,
+}
+
+#[derive(Clone)]
+pub(crate) struct GenerationAccess {
+    pub(crate) bot_id: String,
+    pub directory: PathBuf,
+    pub voice_only: bool,
+    pub voice_enabled: bool,
+    pub voice_provider: Option<String>,
+    pub speech_settings: Option<BotSpeechSettings>,
+    pub image_provider: Option<String>,
+    pub video_provider: Option<String>,
+}
+
+fn generation_grants() -> &'static Mutex<HashMap<String, GenerationAccess>> {
+    static GRANTS: std::sync::OnceLock<Mutex<HashMap<String, GenerationAccess>>> = std::sync::OnceLock::new();
+    GRANTS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+struct GenerationGrant(String);
+
+impl GenerationGrant {
+    fn register(root: &Path, bot: &BoxBot, run_id: &str) -> Option<Self> {
+        let directory = home(root, &bot.id).canonicalize().ok()?;
+        if !directory.starts_with(root.canonicalize().ok()?) {
+            return None;
+        }
+        generation_grants().lock().ok()?.insert(run_id.to_owned(), GenerationAccess {
+            bot_id: bot.id.clone(), directory, voice_only: bot.voice_only,
+            voice_enabled: bot.voice_over,
+            voice_provider: bot.voice_over_provider.clone(),
+            speech_settings: bot.speech_settings.clone(),
+            image_provider: bot.image_provider.clone(),
+            video_provider: bot.video_provider.clone(),
+        });
+        Some(Self(run_id.to_owned()))
+    }
+}
+
+impl Drop for GenerationGrant {
+    fn drop(&mut self) {
+        if let Ok(mut grants) = generation_grants().lock() {
+            grants.remove(&self.0);
+        }
+    }
+}
+
+pub(crate) fn generation_access(bot_id: &str, run_id: &str) -> Option<GenerationAccess> {
+    generation_grants().lock().ok()?.get(run_id)
+        .filter(|grant| grant.bot_id == bot_id)
+        .cloned()
 }
 
 /// Tag `spacron-mcp`'s URL with this bot run's identity and browser mode so
@@ -1499,6 +1600,23 @@ mod tests {
     }
 
     fn parsed(v: Value) -> BoxBot { serde_json::from_value(v).unwrap() }
+
+    #[test]
+    fn voice_over_grants_are_scoped_to_the_bot_and_live_run() {
+        let root = tempfile::tempdir().unwrap();
+        let bot = parsed(bot("voice-test", vec![]));
+        assert!(!bot.voice_over);
+        let run = uuid::Uuid::new_v4().to_string();
+        let directory = home(root.path(), &bot.id);
+        std::fs::create_dir_all(&directory).unwrap();
+        assert!(generation_access(&bot.id, &run).is_none());
+        let grant = GenerationGrant::register(root.path(), &bot, &run).unwrap();
+        assert_eq!(generation_access(&bot.id, &run).unwrap().directory, directory.canonicalize().unwrap());
+        assert!(generation_access("different-bot", &run).is_none());
+        assert!(generation_access(&bot.id, "different-run").is_none());
+        drop(grant);
+        assert!(generation_access(&bot.id, &run).is_none());
+    }
 
     #[test]
     fn a_project_folder_reaches_each_agent_and_the_prompt() {
@@ -1813,6 +1931,9 @@ mod tests {
         b.access = Access::Folder;
         let p = bot_prompt(&b);
         assert!(p.contains("\"Digest\"") && p.contains("save results there"));
+        assert!(p.contains("choose a video fallback provider"));
+        assert!(p.contains("call the connected Higgsfield MCP tool directly"));
+        assert!(p.contains("takes precedence over built-in generation and the Spacron fallback"));
         assert!(p.ends_with("Your job:\nSummarise the news."));
         b.browser = true;
         let hidden = bot_prompt(&b);

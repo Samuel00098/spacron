@@ -31,7 +31,7 @@ const FISH_MODELS: &[(&str, &str)] = &[
 /// One request's worth of text. The frontend splits longer replies into
 /// sentence-sized pieces well under this, so it is a backstop, not a limit
 /// anybody should meet (OpenAI accepts 4,096 characters).
-const MAX_SPEECH_CHARS: usize = 4_000;
+pub(crate) const MAX_SPEECH_CHARS: usize = 4_000;
 
 /// Delivery the OpenAI model is asked for. `gpt-4o-mini-tts` reads free-text
 /// instructions; this is what makes it sound like a person reading to you
@@ -88,6 +88,7 @@ pub async fn read_aloud_speak(
     model: Option<String>,
     voice: String,
     text: String,
+    base_url: Option<String>,
 ) -> Result<SpeechAudio, String> {
     let text: String = text.trim().chars().take(MAX_SPEECH_CHARS).collect();
     if text.is_empty() {
@@ -95,7 +96,8 @@ pub async fn read_aloud_speak(
     }
     // Only ElevenLabs interpolates the voice into a URL. MiniMax and
     // OpenRouter allow IDs containing spaces, parentheses or colons.
-    if voice.trim().is_empty() || voice.len() > 256 || voice.chars().any(char::is_control)
+    let local = matches!(provider.as_str(), "ollama" | "lmstudio" | "local");
+    if (!local && voice.trim().is_empty()) || voice.len() > 256 || voice.chars().any(char::is_control)
         || (provider == "elevenlabs" && !voice_id_is_safe(&voice))
     {
         return Err("Invalid voice.".into());
@@ -103,6 +105,15 @@ pub async fn read_aloud_speak(
     let model = model.as_deref().filter(|id| !id.is_empty());
     if model.is_some_and(|id| !speech_model_id_is_safe(id)) {
         return Err("Invalid speech model.".into());
+    }
+    if provider == "edge" {
+        return crate::commands::edge_tts::speak(&voice, &text).await;
+    }
+    if provider == "kokoro" {
+        return crate::commands::kokoro::speak(&voice, &text).await;
+    }
+    if local {
+        return local_speech(&provider, base_url.as_deref(), model, &voice, &text).await;
     }
     let client = shared_http_client(Duration::from_secs(60))?;
     let (vendor, request) = match provider.as_str() {
@@ -224,6 +235,79 @@ pub async fn read_aloud_speak(
     Ok(SpeechAudio { audio, mime_type: if provider == "groq" || provider == "google" { "audio/wav" } else { "audio/mpeg" }.into() })
 }
 
+fn local_speech_url(raw: &str) -> Result<reqwest::Url, String> {
+    let error = "Enter a localhost speech server URL in Settings > Voice.";
+    let mut url = reqwest::Url::parse(raw.trim()).map_err(|_| error)?;
+    let loopback = match url.host() {
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        Some(url::Host::Domain("localhost")) => true,
+        _ => false,
+    };
+    if !loopback || !matches!(url.scheme(), "http" | "https") || !url.username().is_empty()
+        || url.password().is_some() || url.query().is_some() || url.fragment().is_some()
+    {
+        return Err(error.into());
+    }
+    if !matches!(url.path().trim_end_matches('/'), "" | "/v1" | "/v1/audio/speech") {
+        return Err(error.into());
+    }
+    url.set_path("/v1/audio/speech");
+    Ok(url)
+}
+
+fn local_speech_defaults(provider: &str) -> Option<(&'static str, &'static str, &'static str, &'static str)> {
+    Some(match provider {
+        "ollama" => ("Ollama", "http://127.0.0.1:11434/v1", "phonon", "pcm"),
+        "lmstudio" => ("LM Studio speech bridge", "http://127.0.0.1:8880/v1", "tts-1", "wav"),
+        "local" => ("Local speech server", "", "tts-1", "wav"),
+        _ => return None,
+    })
+}
+
+fn local_speech_client(timeout: Duration) -> Result<reqwest::Client, String> {
+    reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none())
+        .timeout(timeout).build().map_err(|_| "Could not start the local speech client.".into())
+}
+
+async fn local_speech(provider: &str, base_url: Option<&str>, model: Option<&str>, voice: &str, text: &str) -> Result<SpeechAudio, String> {
+    let (vendor, default_url, default_model, format) = local_speech_defaults(provider).ok_or("Unknown local speech engine.")?;
+    let url = local_speech_url(base_url.unwrap_or(default_url))?;
+    let mut body = json!({ "model": model.unwrap_or(default_model), "input": text, "response_format": format });
+    if !voice.trim().is_empty() {
+        body["voice"] = json!(voice.trim());
+    }
+    let client = local_speech_client(Duration::from_secs(120))?;
+    let mut response = client.post(url).json(&body).send().await
+        .map_err(|err| safe_request_error(&format!("Could not reach {vendor}"), err))?;
+    if matches!(response.status().as_u16(), 404 | 405) {
+        return Err(format!("{vendor} did not find the speech endpoint or model. Check the speech server and model in Settings > Voice."));
+    }
+    if !response.status().is_success() {
+        return Err(failure(vendor, response).await);
+    }
+    let content_type = response.headers().get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok()).unwrap_or_default();
+    if !(content_type.starts_with("audio/") || content_type.starts_with("application/octet-stream")) {
+        return Err(format!("{vendor} returned a response without audio."));
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| "Could not read local speech audio.")? {
+        if bytes.len() + chunk.len() > 64 * 1024 * 1024 {
+            return Err("Local speech audio exceeded 64 MB.".into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    let audio = if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WAVE".as_slice()) && bytes.len() > 44 {
+        STANDARD.encode(bytes)
+    } else if format == "pcm" && !bytes.is_empty() && bytes.len() % 2 == 0 {
+        encode_pcm_wav(&bytes, 24000)?
+    } else {
+        return Err(format!("{vendor} returned unsupported or empty audio. Expected WAV."));
+    };
+    Ok(SpeechAudio { audio, mime_type: "audio/wav".into() })
+}
+
 fn gemini_speech_audio(payload: &Value) -> Result<String, String> {
     if let Some(parts) = payload["candidates"][0]["content"]["parts"].as_array() {
         let audio = parts.iter().find_map(|part| part.get("inlineData")).ok_or("Gemini returned no audio.")?;
@@ -235,15 +319,7 @@ fn gemini_speech_audio(payload: &Value) -> Result<String, String> {
         if !mime.starts_with("audio/L16") && !mime.starts_with("audio/pcm") { return Err("Gemini returned unsupported audio.".into()); }
         let rate = mime.split(';').find_map(|part| part.trim().strip_prefix("rate=").and_then(|rate| rate.parse::<u32>().ok())).unwrap_or(24000);
         if !(8000..=96000).contains(&rate) { return Err("Gemini returned an invalid sample rate.".into()); }
-        let size = u32::try_from(bytes.len()).map_err(|_| "Gemini audio is too large.")?;
-        let mut wav = Vec::with_capacity(bytes.len() + 44);
-        wav.extend_from_slice(b"RIFF"); wav.extend_from_slice(&(size + 36).to_le_bytes());
-        wav.extend_from_slice(b"WAVEfmt "); wav.extend_from_slice(&16u32.to_le_bytes());
-        wav.extend_from_slice(&1u16.to_le_bytes()); wav.extend_from_slice(&1u16.to_le_bytes());
-        wav.extend_from_slice(&rate.to_le_bytes()); wav.extend_from_slice(&(rate * 2).to_le_bytes());
-        wav.extend_from_slice(&2u16.to_le_bytes()); wav.extend_from_slice(&16u16.to_le_bytes());
-        wav.extend_from_slice(b"data"); wav.extend_from_slice(&size.to_le_bytes()); wav.extend_from_slice(&bytes);
-        return Ok(STANDARD.encode(wav));
+        return encode_pcm_wav(&bytes, rate);
     }
 
     let audio = payload["steps"].as_array().into_iter().flatten()
@@ -257,6 +333,18 @@ fn gemini_speech_audio(payload: &Value) -> Result<String, String> {
         return Err("Gemini returned an unsupported audio format; expected WAV.".into());
     }
     Ok(data.to_owned())
+}
+
+fn encode_pcm_wav(bytes: &[u8], rate: u32) -> Result<String, String> {
+    let size = u32::try_from(bytes.len()).ok().filter(|size| *size <= u32::MAX - 36).ok_or("Speech audio is too large.")?;
+    let mut wav = Vec::with_capacity(bytes.len() + 44);
+    wav.extend_from_slice(b"RIFF"); wav.extend_from_slice(&(size + 36).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt "); wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes()); wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&rate.to_le_bytes()); wav.extend_from_slice(&(rate * 2).to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes()); wav.extend_from_slice(&16u16.to_le_bytes());
+    wav.extend_from_slice(b"data"); wav.extend_from_slice(&size.to_le_bytes()); wav.extend_from_slice(bytes);
+    Ok(STANDARD.encode(wav))
 }
 
 fn check_minimax_status(payload: &Value) -> Result<(), String> {
@@ -284,11 +372,20 @@ fn decode_minimax_audio(hex: &str) -> Result<Vec<u8>, String> {
 /// Account voices from providers with a voice list endpoint.
 #[spacron_rpc_macro::spacron_command]
 pub async fn read_aloud_voices(provider: String) -> Result<Vec<SpeechVoice>, String> {
+    if provider == "kokoro" {
+        return Ok(crate::commands::kokoro::list_voices());
+    }
     let client = shared_http_client(Duration::from_secs(20))?;
+    if provider == "edge" {
+        return crate::commands::edge_tts::list_voices(&client).await;
+    }
     if provider == "fish" {
         return fish_voices(&client).await;
     }
     let (vendor, request) = match provider.as_str() {
+        "openai" => return Ok(preset_voices(&["alloy", "ash", "ballad", "cedar", "coral", "echo", "fable", "marin", "nova", "onyx", "sage", "shimmer", "verse"])),
+        "google" => return Ok(preset_voices(&["Kore", "Puck", "Charon", "Fenrir", "Aoede"])),
+        "groq" => return Ok(preset_voices(&["troy", "hannah", "austin"])),
         "elevenlabs" => ("ElevenLabs", client.get(format!("{ELEVENLABS_URL}/voices"))
             .header("xi-api-key", media_api_key("elevenlabs")?)),
         "minimax" => ("MiniMax", client.post(format!("{MINIMAX_URL}/get_voice"))
@@ -341,6 +438,10 @@ pub async fn read_aloud_voices(provider: String) -> Result<Vec<SpeechVoice>, Str
     Ok(voices)
 }
 
+fn preset_voices(ids: &[&str]) -> Vec<SpeechVoice> {
+    ids.iter().map(|id| SpeechVoice { id: (*id).into(), name: (*id).into(), detail: None }).collect()
+}
+
 /// Fish Audio calls voices "models": the account's own first, then popular
 /// public ones, so a new account still has something to pick.
 async fn fish_voices(client: &reqwest::Client) -> Result<Vec<SpeechVoice>, String> {
@@ -389,12 +490,16 @@ async fn fish_speech_models(client: &reqwest::Client) -> Result<Vec<SpeechModel>
 fn catalog_voice(voice: &Value, name_field: &str) -> Option<SpeechVoice> {
     let id = voice["voice_id"].as_str()?.to_owned();
     let name = voice[name_field].as_str().unwrap_or(&id).to_owned();
-    Some(SpeechVoice { id, name, detail: None })
+    let detail = voice["gender"].as_str().filter(|value| !value.trim().is_empty()).map(str::to_owned);
+    Some(SpeechVoice { id, name, detail })
 }
 
 /// Discover text-to-speech models using the provider's stored credential.
 #[spacron_rpc_macro::spacron_command]
-pub async fn read_aloud_provider_models(provider: String) -> Result<Vec<SpeechModel>, String> {
+pub async fn read_aloud_provider_models(provider: String, base_url: Option<String>) -> Result<Vec<SpeechModel>, String> {
+    if let Some((vendor, default_url, _, _)) = local_speech_defaults(&provider) {
+        return local_speech_models(&provider, vendor, base_url.as_deref().unwrap_or(default_url)).await;
+    }
     let client = shared_http_client(Duration::from_secs(20))?;
     let (vendor, request) = match provider.as_str() {
         "openai" => ("OpenAI", client.get("https://api.openai.com/v1/models")
@@ -427,6 +532,37 @@ pub async fn read_aloud_provider_models(provider: String) -> Result<Vec<SpeechMo
     }
     let models = payload.as_array().ok_or("ElevenLabs returned no model list.")?;
     Ok(models.iter().filter_map(elevenlabs_speech_model).collect())
+}
+
+async fn local_speech_models(provider: &str, vendor: &str, base_url: &str) -> Result<Vec<SpeechModel>, String> {
+    use futures_util::{stream, StreamExt};
+
+    let client = local_speech_client(Duration::from_secs(5))?;
+    let mut url = local_speech_url(base_url)?;
+    url.set_path("/v1/models");
+    let payload: Value = client.get(url.clone()).send().await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(|err| safe_request_error(&format!("Could not load {vendor} speech models"), err))?
+        .json().await.map_err(|_| format!("{vendor} returned an unreadable model list."))?;
+    let mut models: Vec<_> = payload["data"].as_array().ok_or("Speech server returned no model list.")?
+        .iter().filter_map(|entry| {
+            let id = entry["id"].as_str().filter(|id| speech_model_id_is_safe(id))?;
+            Some(SpeechModel { id: id.into(), name: entry["name"].as_str().unwrap_or(id).into(), voices: Vec::new() })
+        }).collect();
+    models.sort_by(|a, b| a.id.cmp(&b.id));
+    models.dedup_by(|a, b| a.id == b.id);
+    if provider != "ollama" {
+        return Ok(models);
+    }
+
+    url.set_path("/api/show");
+    Ok(stream::iter(models).map(|model| {
+        let request = client.post(url.clone()).json(&json!({ "model": &model.id }));
+        async move {
+            let info: Value = request.send().await.ok()?.error_for_status().ok()?.json().await.ok()?;
+            info["capabilities"].as_array()?.iter().any(|capability| capability.as_str() == Some("speech")).then_some(model)
+        }
+    }).buffered(6).filter_map(std::future::ready).collect().await)
 }
 
 fn named_speech_model(provider: &str, model: &Value) -> Option<SpeechModel> {
@@ -514,6 +650,58 @@ fn openrouter_mp3_model(model: &Value) -> Option<SpeechModel> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_loopback_speech_endpoints_are_accepted() {
+        assert_eq!(
+            local_speech_url("http://localhost:9001/v1/").unwrap().as_str(),
+            "http://localhost:9001/v1/audio/speech"
+        );
+        assert!(local_speech_url("http://[::1]:9001/v1/audio/speech").is_ok());
+        assert!(local_speech_url("https://example.com/v1").is_err());
+        assert!(local_speech_url("http://localhost:9001/other").is_err());
+        assert!(local_speech_url("http://user@localhost:9001").is_err());
+    }
+
+    #[tokio::test]
+    async fn ollama_pcm_is_returned_as_a_complete_wav() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/v1", listener.local_addr().unwrap());
+        let app = axum::Router::new().route("/v1/audio/speech", axum::routing::post(
+            |axum::Json(body): axum::Json<Value>| async move {
+                assert_eq!(body, json!({"model": "phonon", "input": "Hello", "response_format": "pcm"}));
+                ([(axum::http::header::CONTENT_TYPE, "audio/pcm")], vec![1u8, 0, 2, 0])
+            },
+        ));
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let audio = read_aloud_speak("ollama".into(), None, String::new(), "Hello".into(), Some(url)).await.unwrap();
+        server.abort();
+        let bytes = STANDARD.decode(audio.audio).unwrap();
+        assert_eq!(audio.mime_type, "audio/wav");
+        assert_eq!(&bytes[..4], b"RIFF");
+        assert_eq!(&bytes[40..], &[4, 0, 0, 0, 1, 0, 2, 0]);
+    }
+
+    #[tokio::test]
+    async fn local_voice_picker_filters_ollama_to_speech_models() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/v1", listener.local_addr().unwrap());
+        let app = axum::Router::new()
+            .route("/v1/models", axum::routing::get(|| async {
+                axum::Json(json!({"data": [{"id": "chat:latest"}, {"id": "phonon:latest"}]}))
+            }))
+            .route("/api/show", axum::routing::post(|axum::Json(body): axum::Json<Value>| async move {
+                let capability = if body["model"] == "phonon:latest" { "speech" } else { "completion" };
+                axum::Json(json!({"capabilities": [capability]}))
+            }));
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let models = read_aloud_provider_models("ollama".into(), Some(url.clone())).await.unwrap();
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].id, "phonon:latest");
+        let bridge_models = read_aloud_provider_models("lmstudio".into(), Some(url)).await.unwrap();
+        assert_eq!(bridge_models.len(), 2);
+        server.abort();
+    }
 
     #[test]
     fn discovered_speech_models_exclude_chat_and_transcription() {
