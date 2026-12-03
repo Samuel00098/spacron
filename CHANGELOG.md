@@ -2,6 +2,21 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.2.2] - 2026-12-03
+
+A small polish release on top of v5.2.1: the desktop window now opens maximized at launch, Source Control finishes commits without waiting on history and branch refreshes, Tasks check icons stay anchored while scrolling over translucent panels, and the repository README is updated for the Electron app.
+
+### Changed
+
+- **Window opens maximized on launch** — the main Electron window maximizes once when it first becomes ready to show instead of opening at a smaller default size.
+- **Faster Source Control commits** — after a commit completes, Source Control now waits only for file status and staged paths before unlocking the next commit, letting commit history and branch lists refresh in the background.
+- **Updated repository README** — refreshed `README.md` for the Electron shell and local Rust daemon, current shortcuts, `spacron-releases` installers, workspace tools, and source build commands.
+
+### Fixed
+
+- **Duplicate commits and project-switch refresh stalls in Source Control** — committing now guards against double submissions, disables the Amend toggle while committing or loading history, and resets in-flight refresh flags when switching projects.
+- **Drifting check icons in Tasks** — removed the spin animation on running check glyphs that promoted the SVG onto its own compositor layer and made it drift ahead of adjacent text while scrolling over frosted glass panels, and prevented check status icons from shrinking in tight rows.
+
 ## [v5.2.1] - 2026-12-03
 
 A follow-up to the move to Electron, mostly about bots and chats getting room to work and the desktop shell staying snappy: local bots now browse in the app's own browser, bots and standalone chats each have a browser pane of their own, project agents can either open the browser in the right sidebar or browse silently in the background, files from a chat open in a reading pane beside it, wallpaper panels can be made far clearer, browser page themes stay in sync with light and dark mode, and idle CPU and terminal streaming overhead are trimmed down.

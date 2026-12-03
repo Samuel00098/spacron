@@ -1,6 +1,6 @@
 [package]
 name = "spacron-daemon"
-version = "5.2.1"
+version = "5.2.2"
 description = "Headless local Rust sidecar daemon for Spacron Electron shell"
 authors = ["samue"]
 edition = "2021"
