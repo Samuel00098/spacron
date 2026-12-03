@@ -2,6 +2,23 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.2.6] - 2026-12-03
+
+Spacron adds a shared skills library for agents, supports longer bot messages, and improves icon contrast in Windows Setup.
+
+### Added
+
+- **Install and import shared agent skills** — Open Settings → MCP & Plugins → Skills to install any of the five built-in skills or import a local skill folder. Spacron makes shared skills available to supported agents.
+
+### Changed
+
+- **Longer bot messages** — Bots accept up to 50,000 characters per message. When a prompt exceeds the command-line limit, Spacron passes it through a temporary file in the bot’s workspace.
+
+### Fixed
+
+- **Long messages in saved chat history** — Structured agent chats and standalone chats preserve up to 50,000 characters per user message when the conversation is restored.
+- **Windows Setup icons** — The setup window and its progress banner choose the black icon in light mode and the white icon in dark mode when the installer starts.
+
 ## [v5.2.5] - 2026-12-03
 
 Bots can now create voice-overs and use configured image and video providers. This release also expands chat file previews, keeps dropdowns inside their panels, and improves the first-run screens.
