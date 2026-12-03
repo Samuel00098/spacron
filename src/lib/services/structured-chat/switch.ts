@@ -14,6 +14,7 @@
 import { get } from '$lib/stores/storeCompat';
 import { showToast } from '$lib/stores/notification';
 import {
+  allProjectSessions,
   getSessionAgentStartedAt,
   getSessionRoot,
   relaunchAgentInSession,
@@ -47,6 +48,23 @@ function presetOf(sessionId: number): string | null {
   return get(sessions).find((s) => s.id === sessionId)?.agentPreset ?? structuredChatPreset(sessionId);
 }
 
+/** A requested switch waits only while its original pane still exists. */
+async function waitToSwitch(sessionId: number, target: string, isBusy: () => boolean | Promise<boolean>): Promise<boolean> {
+  const paneExists = () => get(allProjectSessions).some((pane) => pane.id === sessionId && pane.isRunning);
+  let notified = false;
+  while (paneExists()) {
+    const busy = await isBusy();
+    if (!paneExists()) return false;
+    if (!busy) return true;
+    if (!notified) {
+      showToast(`Waiting for the agent to finish before switching to ${target}.`, 'info');
+      notified = true;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 750));
+  }
+  return false;
+}
+
 /** Whether this pane's agent can run as a structured chat. */
 export function canContinueInChat(preset: string | null | undefined): boolean {
   const agent = preset ? structuredChatAgentFor(preset) : null;
@@ -68,6 +86,9 @@ export async function continueInChat(sessionId: number): Promise<boolean> {
   switching.add(sessionId);
   try {
     return await switchToChat(sessionId, preset, agent, provider);
+  } catch (error) {
+    showToast(`Couldn't switch to ${provider.label} chat: ${String(error)}`, 'error', 8000);
+    return true;
   } finally {
     switching.delete(sessionId);
   }
@@ -84,8 +105,9 @@ async function switchToChat(
   // The conversation so far, and its native id, from the CLI's transcript.
   let resumeId: string | null = getBoundTranscript(sessionId);
   const transcriptAgent = transcriptAgentFor(preset);
-  if (transcriptAgent) {
-    try {
+  const ready = await waitToSwitch(sessionId, 'Chat', async () => {
+    let transcriptBusy: boolean | null = null;
+    if (transcriptAgent) {
       const transcript = await readTerminalTranscript({
         sessionId,
         agent: transcriptAgent,
@@ -93,13 +115,21 @@ async function switchToChat(
         sinceMs: getSessionAgentStartedAt(sessionId) ?? 0,
         boundSessionId: resumeId,
         knownRevision: null,
+      }).catch((error) => {
+        // Once a conversation was found, a failed read cannot establish that it ended.
+        if (resumeId) throw error;
+        return null;
       });
-      resumeId = transcript.sessionId ?? resumeId;
-      setStructuredChatHistory(sessionId, transcript.messages);
-    } catch {
-      // No transcript yet: the chat starts empty.
+      if (transcript) {
+        resumeId = transcript.sessionId ?? resumeId;
+        transcriptBusy = transcript.busy;
+        setStructuredChatHistory(sessionId, transcript.messages);
+      }
     }
-  }
+    const executing = get(allProjectSessions).find((pane) => pane.id === sessionId)?.isExecuting;
+    return transcriptBusy === true || Boolean(executing);
+  });
+  if (!ready) return true;
 
   if (!(await quitAgentCli(sessionId))) {
     showToast(`${provider.label} didn't quit in the terminal, so the chat wasn't opened.`, 'warning');
@@ -107,16 +137,22 @@ async function switchToChat(
   }
   setTerminalChatView(sessionId, false);
   markStructuredChatPane(sessionId, agent, preset);
-  await provider.start(sessionId, cwd, { resumeId, access: structuredAccessFor(preset) });
-  const state = provider.get(sessionId);
-  if (!state || state.status === 'failed') {
-    // The CLI has already quit: never leave the pane at a bare shell. Put the
-    // CLI back on the same conversation and say why the chat didn't open.
-    const reason = state?.error ?? `${provider.label} chat could not start.`;
+  try {
+    await provider.start(sessionId, cwd, { resumeId, access: structuredAccessFor(preset) });
+    const state = provider.get(sessionId);
+    if (!state || state.status === 'failed') {
+      throw new Error(state?.error ?? `${provider.label} chat could not start.`);
+    }
+  } catch (error) {
     await provider.close(sessionId).catch(() => undefined);
     forgetStructuredChatPane(sessionId);
-    await relaunchCli(sessionId, preset, resumeId);
-    showToast(`${reason} Back in the terminal on the same conversation.`, 'warning', 8000);
+    const restarted = await relaunchCli(sessionId, preset, resumeId).catch(() => false);
+    const reason = error instanceof Error ? error.message : String(error);
+    showToast(
+      `${restarted ? 'Returned to the terminal.' : 'The terminal agent could not be restarted.'} Chat startup failed (${reason}).`,
+      restarted ? 'warning' : 'error',
+      8000,
+    );
   }
   return true;
 }
@@ -182,19 +218,31 @@ export async function continueInTerminal(sessionId: number): Promise<void> {
   if (switching.has(sessionId)) return;
   switching.add(sessionId);
   try {
+    const ready = await waitToSwitch(sessionId, 'Terminal', () => {
+      const state = provider.get(sessionId);
+      return state?.status === 'working' || state?.status === 'starting'
+        || Boolean(state?.approvals.length || state?.pendingQueue?.length);
+    });
+    if (!ready) return;
     const live = provider.get(sessionId);
     const conversation = savedConversation(sessionId, provider.conversationId?.(sessionId) ?? null, live?.items);
     const access = live?.access ?? structuredAccessFor(preset);
+    const history = get(structuredChatHistory)[sessionId];
     await provider.close(sessionId);
     forgetStructuredChatPane(sessionId);
     const cwd = getSessionRoot(sessionId) ?? '.';
     const backToChat = async (why: string) => {
       // Keep the conversation usable: reopen the chat rather than leave a shell.
+      if (history) setStructuredChatHistory(sessionId, history);
       markStructuredChatPane(sessionId, agent, preset);
       await provider.start(sessionId, cwd, { resumeId: conversation, access });
+      const restored = provider.get(sessionId);
+      if (!restored || restored.status === 'failed') {
+        throw new Error(restored?.error ?? `${provider.label} chat could not reopen.`);
+      }
       showToast(`${why} Staying in the chat.`, 'warning', 8000);
     };
-    if (!(await relaunchCli(sessionId, preset, conversation))) {
+    if (!(await relaunchCli(sessionId, preset, conversation).catch(() => false))) {
       await backToChat(`Couldn't start ${provider.label} in this terminal.`);
       return;
     }
@@ -203,6 +251,8 @@ export async function continueInTerminal(sessionId: number): Promise<void> {
       const said = last.length > 1 ? last[last.length - 2] : null;
       await backToChat(`${provider.label} exited right after starting in the terminal${said && !said.endsWith('>') ? ` ("${said.slice(0, 120)}")` : ''}.`);
     }
+  } catch (error) {
+    showToast(`Couldn't switch to the terminal: ${error instanceof Error ? error.message : String(error)}`, 'error', 8000);
   } finally {
     switching.delete(sessionId);
   }

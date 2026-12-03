@@ -618,18 +618,25 @@ describe('agent launch failure detection', () => {
     setActiveTerminalProject(null);
   });
 
-  it('reports launch-failed when the shell does not recognize the agent command', async () => {
+  it.each([false, true])('reports an unrecognized agent command (delayed poll: %s)', async (delayedPoll) => {
     const sessionId = await createTerminalSession(undefined, undefined, projectId);
     expect(sessionId).not.toBeNull();
     markSessionAgentPreset(sessionId!, 'opencode', true);
 
-    const readiness = waitForAgentReady(sessionId!);
-    // PowerShell rejects the command — wrapped mid-word, as narrow terminals do.
-    feedPtyOutput(
-      sessionId!,
-      "opencode : The term 'opencode' is not recognized as the name of a \r\ncmdlet, function, script file, or operable program.\r\n    + FullyQualifiedErrorId : Co\r\n   mmandNotFoundException\r\n"
-    );
-    expect(await readiness).toBe('launch-failed');
+    vi.useFakeTimers();
+    try {
+      const readiness = waitForAgentReady(sessionId!);
+      // PowerShell wraps the error mid-word in narrow terminals.
+      feedPtyOutput(
+        sessionId!,
+        "opencode : The term 'opencode' is not recognized as the name of a \r\ncmdlet, function, script file, or operable program.\r\n    + FullyQualifiedErrorId : Co\r\n   mmandNotFoundException\r\n"
+      );
+      if (delayedPoll) vi.setSystemTime(Date.now() + 1000);
+      await vi.advanceTimersByTimeAsync(100);
+      await expect(readiness).resolves.toBe('launch-failed');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('stays ready when the CLI takes over the terminal normally', async () => {

@@ -211,7 +211,7 @@ describe('background usage refresh', () => {
       }
       throw new Error(`unexpected ${command}`);
     });
-    vi.stubGlobal('window', { __TAURI_INTERNALS__: { invoke } });
+    vi.stubGlobal('window', { __spacronBridge: { invoke } });
     usageStatsState.set({ ...previous, provider: PROVIDER_ALL, overview });
     try {
       const refresh = scanAndRefresh();
@@ -234,7 +234,7 @@ describe('provider switching', () => {
       if (command !== 'stats_get_snapshot') throw new Error(`unexpected ${command}`);
       return new Promise((resolve) => { pending.set(args.provider!, resolve); });
     });
-    vi.stubGlobal('window', { __TAURI_INTERNALS__: { invoke: invokeMock } });
+    vi.stubGlobal('window', { __spacronBridge: { invoke: invokeMock } });
     usageStatsState.update((s) => ({ ...s, provider: PROVIDER_ALL, overview: { scope: 'all', range: 'all' } as never }));
     try {
       selectStatsProvider('claude');

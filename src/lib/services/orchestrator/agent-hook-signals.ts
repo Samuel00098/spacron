@@ -379,6 +379,9 @@ export async function prepareTurnSignals(command: string): Promise<PreparedTurnS
   const channelId = mintNonce();
   try {
     const path = await invoke<string>('agent_signal_channel_open', { channelId });
+    if (typeof path !== 'string' || !path.trim()) {
+      throw new Error('Agent signal channel did not return a path');
+    }
     const settingsPath = `${path}.settings.json`;
     await backendInvoke('fs_write_file', {
       path: settingsPath,

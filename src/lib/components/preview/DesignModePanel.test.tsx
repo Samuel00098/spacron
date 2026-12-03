@@ -1,6 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import DesignModePanel from './DesignModePanel';
+import type { AgentTarget } from '$lib/services/agent-target';
 import type { SelectedElementInfo } from '$lib/services/element-prompt';
 
 vi.mock('$lib/utils/clipboard', () => ({
@@ -10,6 +12,26 @@ vi.mock('$lib/utils/clipboard', () => ({
 vi.mock('$lib/stores/notification', () => ({
   showToast: vi.fn(),
 }));
+
+vi.mock('$lib/react/useAgentTargets', () => ({ useAgentTargets: () => mockTargets }));
+vi.mock('$lib/services/agent-target', () => ({
+  getActiveAgentTargets: () => mockTargets,
+  resolveDefaultTarget: () => mockTarget,
+}));
+
+afterEach(cleanup);
+
+const mockTarget: AgentTarget = {
+  id: 1,
+  sessionId: 1,
+  name: 'Codex',
+  preset: 'codex',
+  displayName: 'Codex',
+  isChatView: true,
+  isDev: false,
+  lastActivatedAt: 0,
+};
+const mockTargets = [mockTarget];
 
 const mockElement: SelectedElementInfo = {
   selector: 'div.hero > button.cta-btn',
@@ -49,7 +71,7 @@ describe('DesignModePanel (Orca Design Mode)', () => {
     expect(screen.getByText('<button>')).toBeDefined();
     expect(screen.getByText('div.hero > button.cta-btn')).toBeDefined();
     expect(screen.getByText('180 × 48 px')).toBeDefined();
-    expect(screen.getByText('Visual Snapshot')).toBeDefined();
+    expect(screen.getByText('Snapshot')).toBeDefined();
   });
 
   it('renders breadcrumbs / hierarchy correctly', () => {
@@ -107,14 +129,14 @@ describe('DesignModePanel (Orca Design Mode)', () => {
       />
     );
 
-    const stylingChip = screen.getByText('🎨 Styling & Colors');
+    const stylingChip = screen.getByText('Styling & Colors');
     fireEvent.click(stylingChip);
 
     const textarea = screen.getByPlaceholderText(/e\.g\. Change background to indigo/i) as HTMLTextAreaElement;
     expect(textarea.value).toContain('Update the styling and color palette of this element');
   });
 
-  it('calls onSendToAgent with formatted prompt and screenshot on send', () => {
+  it('sends the formatted prompt and screenshot to the selected agent', async () => {
     const handleSend = vi.fn();
     const fakeScreenshot = 'data:image/png;base64,fake';
 
@@ -131,15 +153,16 @@ describe('DesignModePanel (Orca Design Mode)', () => {
     const textarea = screen.getByPlaceholderText(/e\.g\. Change background to indigo/i);
     fireEvent.change(textarea, { target: { value: 'Make this button primary blue with 8px radius' } });
 
-    const sendBtn = screen.getByRole('button', { name: /Send to Agent/i });
+    const sendBtn = screen.getByRole('button', { name: 'Send to Codex' });
     fireEvent.click(sendBtn);
 
-    expect(handleSend).toHaveBeenCalledTimes(1);
-    const [sentPrompt, sentScreenshot] = handleSend.mock.calls[0];
+    await waitFor(() => expect(handleSend).toHaveBeenCalledTimes(1));
+    const [sentPrompt, sentScreenshot, target] = handleSend.mock.calls[0];
     expect(sentPrompt).toContain('Task: Make this button primary blue with 8px radius');
     expect(sentPrompt).toContain('Selected `div.hero > button.cta-btn`');
     expect(sentPrompt).toContain('Computed styles:');
     expect(sentScreenshot).toBe(fakeScreenshot);
+    expect(target).toBe(mockTarget);
   });
 
   it('calls onReselect and onClose callbacks', () => {

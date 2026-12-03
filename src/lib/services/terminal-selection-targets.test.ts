@@ -41,10 +41,10 @@ import {
 function makeSession(overrides: Partial<TerminalSessionInfo>): TerminalSessionInfo {
   return {
     id: 1,
+    projectId: 'proj-1',
     title: 'Terminal',
     cwd: '/repo',
     isRunning: true,
-    shell: 'pwsh',
     lastActivatedAt: 100,
     ...overrides,
   };

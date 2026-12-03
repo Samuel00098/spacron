@@ -2190,7 +2190,7 @@ export async function waitForAgentReady(sessionId: number): Promise<AgentReadine
       waitedMs: Date.now() - startedAt,
     });
     await new Promise<void>((resolve) => setTimeout(resolve, READY_QUIET_MS));
-    return 'ready';
+    return launchFailed() ? 'launch-failed' : 'ready';
   }
 
   while (Date.now() - startedAt < maxWaitMs) {
@@ -2225,6 +2225,7 @@ export async function waitForAgentReady(sessionId: number): Promise<AgentReadine
     if (markerAt !== null && Date.now() - markerAt >= READY_MARKER_SETTLE_MS) break;
   }
 
+  if (markerAt === null && launchFailed()) return 'launch-failed';
   logAgentSend(sessionId, 'ready', {
     preset: session?.agentPreset ?? null,
     mustSeeMarker,

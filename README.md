@@ -33,7 +33,13 @@ The workspace supports split and focus layouts, and minimized panels can be reop
 - **Bots and automations** handle recurring work. Manage project schedules in **Settings → Automations** or use **Bots** for work outside a project. Local bots have a dedicated browser pane.
 - **Agent browsing and notifications** can be configured in Settings. A project agent can browse in the right sidebar or in the background. The **Inbox** keeps completion, failure, and input requests so you can return to them later. [Agent browser guide](docs/agent-browser.md)
 
-Coding agents use the accounts configured for their CLI. **Settings → AI Providers** manages accounts and API keys used by Spacron’s own AI features. **Settings → MCP &amp; plugins** manages tool servers and plugins available to agents. The terminal, editor, browser, and local Git tools are available without an AI connection.
+### Sign in to an agent
+
+1. Install the coding agent’s CLI and open a project in Spacron.
+2. Open **Settings → AI Providers → Accounts**. Choose **Sign in** for the system default account or **Add account** for a separate account, where available.
+3. Complete the provider’s login in the agent terminal or the browser it opens. For a named Cursor account, enter that account’s API key. Return to **Accounts** to select the account for future launches.
+
+Each user signs in with their own provider account. Agent credentials are stored locally outside the project repository. **Settings → AI Providers** also manages keys used by Spacron’s built-in AI features, and **Settings → MCP &amp; plugins** manages agent tools. The terminal, editor, browser, and local Git tools are available without an AI connection.
 
 ## Other workspace tools
 

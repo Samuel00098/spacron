@@ -57,11 +57,13 @@ export default function AgentAccountsSection() {
       showToast(`Could not switch ${providerName} account`, 'error');
       return;
     }
-    const env = await accountEnvFor(provider);
-    if (accountId !== DEFAULT_ACCOUNT_ID && Object.keys(env).length === 0) {
-      // The directory is gone, or this CLI has no config-dir override. Running
-      // the login anyway would write into the default account.
-      showToast(`Spacron can't point ${providerName} at that account`, 'error');
+    let env: Record<string, string>;
+    try {
+      env = await accountEnvFor(provider, accountId);
+    } catch {
+      // Keep the sign-in tied to the chosen account if settings change or its
+      // config directory disappears before the terminal opens.
+      showToast(`Spacron can't open sign-in for that ${providerName} account`, 'error');
       return;
     }
     closeSettings();

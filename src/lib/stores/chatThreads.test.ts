@@ -144,7 +144,7 @@ describe('forkChatThreadFrom', () => {
       threadsByProject: { p1: [source] },
       messagesByThread: { 'source-3': [
         { id: 'm1', threadId: 'source-3', role: 'user', type: 'user', text: 'first', ts: 1 },
-        { id: 'm2', threadId: 'source-3', role: 'assistant', type: 'assistant', text: 'second', ts: 2 },
+        { id: 'm2', threadId: 'source-3', role: 'assistant', type: 'agent', text: 'second', ts: 2 },
       ] },
       activeThreadByProject: { p1: 'source-3' },
     });
@@ -157,7 +157,9 @@ describe('forkChatThreadFrom', () => {
 
 describe('addSideChatToDraft', () => {
   it('quotes the latest answer into the parent composer and leaves both transcripts alone', () => {
-    const message = (id: string, role: 'user' | 'assistant', text: string) => ({ id, threadId: 'side', role, type: role, text, ts: 1 }) as ChatMessage;
+    const message = (id: string, role: 'user' | 'assistant', text: string): ChatMessage => ({
+      id, threadId: 'side', role, type: role === 'assistant' ? 'agent' : 'user', text, ts: 1,
+    });
     chatThreadState.set({
       version: 1,
       threadsByProject: { p1: [

@@ -576,6 +576,7 @@ export async function quitAgentCli(sessionId: number): Promise<boolean> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     writeToSession(sessionId, '\x03');
     await sleep(150);
+    if (shellPromptShowing(sessionId, folder)) return true;
     writeToSession(sessionId, '\x03');
     if (await waitForShellPrompt(sessionId, 8000, folder)) return true;
     if (shellPromptShowing(sessionId, folder)) return true;

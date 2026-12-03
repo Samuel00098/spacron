@@ -1,13 +1,17 @@
-import { describe, expect, it, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, fireEvent } from '@testing-library/react';
 import ContextHandoffButton from './ContextHandoffButton';
 
 vi.mock('$lib/services/structured-chat/handoff-coordinator', () => ({
   isHandoffInProgress: vi.fn((_id: number) => false),
   usePaneHandoff: vi.fn((_id: number) => null),
+  useHandoffPickerRequest: vi.fn((_id: number) => null),
   initiateHandoff: vi.fn(),
   clearPaneHandoff: vi.fn(),
 }));
+
+afterEach(cleanup);
 
 vi.mock('$lib/stores/runs', () => ({
   getAgentRoster: vi.fn(() => [

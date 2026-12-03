@@ -37,6 +37,13 @@ describe('quitting the CLI before a switch', () => {
     expect(pane.writes).toEqual(['\x03', '\x03']);
   });
 
+  it('does not send a second Ctrl+C to the shell when the first quits the CLI', async () => {
+    pane.screen = '> agent is waiting';
+    pane.onWrite = () => { pane.screen = `bye\n${PROMPT}`; };
+    expect(await quitAgentCli(1)).toBe(true);
+    expect(pane.writes).toEqual(['\x03']);
+  });
+
   it('accepts a cmd prompt in another folder than the project root', () => {
     pane.screen = 'C:\\Users\\SMIDS MAN\\worktrees\\feature>';
     expect(shellPromptShowing(1)).toBe(true);
