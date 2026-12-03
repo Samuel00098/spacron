@@ -4,22 +4,25 @@ All notable changes to Spacron will be documented here.
 
 ## [v5.2.1] - 2026-12-03
 
-A follow-up to the move to Electron, mostly about bots and chats getting room to work: local bots now browse in the app's own browser, bots and standalone chats each have a browser pane of their own, files from a chat open in a reading pane beside it, and wallpaper panels can be made far clearer.
+A follow-up to the move to Electron, mostly about bots and chats getting room to work and the desktop shell staying snappy: local bots now browse in the app's own browser, bots and standalone chats each have a browser pane of their own, project agents can either open the browser in the right sidebar or browse silently in the background, files from a chat open in a reading pane beside it, wallpaper panels can be made far clearer, browser page themes stay in sync with light and dark mode, and idle CPU and terminal streaming overhead are trimmed down.
 
 ### Added
 
 - **Browser pane for bots** — local bots use the built-in browser, shown in a Bot Browser pane that is separate from your project's Preview. What a bot does with its tabs stays in its own browser partition.
 - **Browser pane for standalone chats** — standalone chats have their own browser pane, and the right sidebar can now be opened without an open project.
+- **Auto-show toggle for agent browsing** — Settings > Agents > Browser adds a "Show browser in right sidebar" switch (on by default). Leave it on to snap and reveal the browser in the right sidebar whenever a project agent browses, or turn it off to let agents browse silently in a hidden background tab; toggling mid-session moves the agent cleanly between visible and background mode.
 
 ### Changed
 
 - **Chat files open in place** — files opened from a bot or standalone chat now show in a dedicated reading pane next to the conversation.
 - **Clearer wallpaper panels** — panels can be turned down much further, keeping a faint tint at the minimum. Panel tint and reading contrast now adapt to your wallpaper and to light or dark appearance, with sharper text on very clear panels.
-- **Shared browser search settings** — the address bars of the in-app browser panes follow the same search engine setting, and the chosen page theme is applied as navigation starts without holding it up.
+- **Shared browser search settings** — the address bars of the in-app browser panes follow the same search engine setting.
+- **Browser page theme follows light and dark mode** — webview tabs inherit the app's light or dark appearance from creation via `prefers-color-scheme` emulation and `Sec-CH-Prefers-Color-Scheme` request hints on HTTPS and loopback pages, reloading server-rendered search pages (such as Google and Bing, or responses advertising color-scheme hints) when the theme changes without blocking navigation.
+- **Lower idle CPU and smoother terminal streaming** — rapid binary PTY output is batched per channel over an 8 ms / 64 KB window across Electron IPC with fewer buffer copies; File Explorer and Source Control debounce filesystem refreshes and pause polling while the window is hidden; per-second welcome and working timers no longer re-render their parent views; and idle terminal prompt and chat resume polls are skipped.
 
 ### Fixed
 
-- **Long turns in ACP chats** — a prompt that ran for many minutes could time out while the agent was still working; the request now stays open for the whole turn.
+- **Long turns and daemon RPC timeouts** — Electron-to-daemon RPC calls now run over direct `node:http` requests without Undici's 300-second timeout or keep-alive socket resets, keeping long ACP turns and agent updates open until they finish.
 - **Typing in long chats** — the conversation history is no longer redrawn on every keystroke.
 - **Screenshot uploads** — attaching screenshots works again, and the chat panel tint stays steady.
 - **Chat file previews closing** — previews now stay open while their links are being resolved.
