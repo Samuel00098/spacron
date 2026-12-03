@@ -2,6 +2,32 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.2.1] - 2026-12-03
+
+A follow-up to the move to Electron, mostly about bots and chats getting room to work: local bots now browse in the app's own browser, bots and standalone chats each have a browser pane of their own, files from a chat open in a reading pane beside it, and wallpaper panels can be made far clearer.
+
+### Added
+
+- **Browser pane for bots** — local bots use the built-in browser, shown in a Bot Browser pane that is separate from your project's Preview. What a bot does with its tabs stays in its own browser partition.
+- **Browser pane for standalone chats** — standalone chats have their own browser pane, and the right sidebar can now be opened without an open project.
+
+### Changed
+
+- **Chat files open in place** — files opened from a bot or standalone chat now show in a dedicated reading pane next to the conversation.
+- **Clearer wallpaper panels** — panels can be turned down much further, keeping a faint tint at the minimum. Panel tint and reading contrast now adapt to your wallpaper and to light or dark appearance, with sharper text on very clear panels.
+- **Shared browser search settings** — the address bars of the in-app browser panes follow the same search engine setting, and the chosen page theme is applied as navigation starts without holding it up.
+
+### Fixed
+
+- **Long turns in ACP chats** — a prompt that ran for many minutes could time out while the agent was still working; the request now stays open for the whole turn.
+- **Typing in long chats** — the conversation history is no longer redrawn on every keystroke.
+- **Screenshot uploads** — attaching screenshots works again, and the chat panel tint stays steady.
+- **Chat file previews closing** — previews now stay open while their links are being resolved.
+- **Bots and the browser** — Codex bots no longer stop to ask approval for Spacron's tools, bots are told how to handle in-app browser errors, and a race when attaching the first tab is gone.
+- **Folder trust with several accounts** — a folder is now marked as trusted for the agent account you launch with, not only the default one.
+- **Settings layout** — the New agents permission card and the About you fields are inset properly.
+- **Update notes for older installs** — the update manifest read by earlier Tauri builds now carries the release notes.
+
 ## [v5.2.0] - 2026-12-02
 
 A release about what Spacron runs on. The desktop app now ships in Electron, with the same Rust core running beside it as a local background process, so the in-app browser is a real Chromium tab on every platform. Alongside the move: minimized panels get a dock in the workspace, web links open in the built-in browser, and first-run setup has been tidied up. Existing Windows (setup.exe), macOS and Linux installs are offered this version through the updater as before; read the notes under Changed and Removed first.
