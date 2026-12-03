@@ -2,6 +2,18 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.2.3] - 2026-12-03
+
+A fix release for Windows: Source Control no longer hangs on "Committing...", and the app and taskbar icons now follow the Windows system theme.
+
+### Changed
+
+- **Icons follow the Windows system mode** — the window and taskbar icon now track the Windows mode that colours the taskbar, rather than the app mode, and update while Spacron is running when that setting changes. Pinned taskbar shortcuts that point at Spacron are updated to match, and light and dark `.ico` files ship with the app for the purpose. Development launches pick the matching icon too.
+
+### Fixed
+
+- **Source Control stuck on "Committing..." on Windows** — before a commit, the daemon runs `git diff --cached --quiet` to confirm something is staged. That call inherited the daemon's stdin, a pipe with a read permanently pending to detect the app closing, and Git for Windows hung at startup on it. The commit never ran, and the stuck call held the repository's write lock, so later stage and unstage actions queued behind it. The check now runs with null stdin.
+
 ## [v5.2.2] - 2026-12-03
 
 A small polish release on top of v5.2.1: the desktop window now opens maximized at launch, Source Control finishes commits without waiting on history and branch refreshes, Tasks check icons stay anchored while scrolling over translucent panels, and the repository README is updated for the Electron app.
