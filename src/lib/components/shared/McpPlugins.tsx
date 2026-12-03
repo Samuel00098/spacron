@@ -14,8 +14,10 @@ import {
   downloadMarketplacePlugin,
   fetchMarketplace,
   fetchMarketplaceListing,
+  importSharedSkill,
   installPlugin,
   installedPlugins,
+  listBundledSkills,
   isPluginInstalled,
   listAntigravityPlugins,
   marketplaceId,
@@ -26,11 +28,13 @@ import {
   pluginMarketplaces,
   publicListingIcon,
   readPluginFolder,
+  setBundledSkillInstalled,
   listingIcon,
   uninstallPlugin,
   unpackArchive,
   upgradeLegacyPlugins,
   type InstalledPlugin,
+  type BundledSkill,
   type InstalledAntigravityPlugin,
   type Marketplace,
   type MarketplacePlugin,
@@ -701,7 +705,117 @@ const originLabel = (p: InstalledPlugin) =>
   : p.origin.kind === 'archive' ? 'Archive'
   : p.origin.kind === 'folder' ? 'Folder'
   : p.origin.kind === 'created' ? 'Created'
+  : p.origin.kind === 'skill' ? 'Shared skill'
   : 'Built in';
+
+export function SharedSkills() {
+  const skills = useStore(installedPlugins).filter((plugin) => plugin.origin.kind === 'skill');
+  const [catalog, setCatalog] = useState<BundledSkill[] | null>(null);
+  const [catalogError, setCatalogError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const [removing, setRemoving] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void listBundledSkills().then(
+      (entries) => { if (active) setCatalog(entries); },
+      (err) => {
+        if (!active) return;
+        const message = errorText(err);
+        setCatalogError(message.includes('Unknown RPC command: bundled_skills_list')
+          ? 'This build does not have the skill installer yet. Relaunch the development app or update the installed app when the feature is released.'
+          : `Could not load built-in skills. ${message}`);
+      },
+    );
+    return () => { active = false; };
+  }, []);
+
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await action();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function add(directory: boolean) {
+    void run(async () => {
+      const path = await openDialog({
+        directory,
+        multiple: false,
+        title: directory ? 'Choose a folder containing SKILL.md' : 'Choose SKILL.md',
+        filters: directory ? undefined : [{ name: 'Agent skill', extensions: ['md'] }],
+      });
+      if (typeof path !== 'string') return;
+      const skill = await importSharedSkill(path);
+      setNotice(`${skill.title} is ready for new agent sessions.`);
+    });
+  }
+
+  function remove(skill: InstalledPlugin) {
+    void run(async () => {
+      await uninstallPlugin(skill);
+      setRemoving(null);
+      setNotice(`Removed ${skill.title} from shared skills.`);
+    });
+  }
+
+  return <>
+    <p className="shell-hint">Install a built-in skill or import your own. Start a new session with a supported local agent to load it.</p>
+    {catalogError && <p className="shell-hint" role="alert">{catalogError}</p>}
+    {catalog === null && !catalogError && <p className="shell-hint" role="status">Loading built-in skills…</p>}
+    {catalog && <div className="agent-list" aria-label="Built-in skills">
+      {catalog.map((skill) => {
+        const title = skill.id.charAt(0).toUpperCase() + skill.id.slice(1).replace(/-/g, ' ');
+        const installed = skill.installedCopies > 0;
+        return <div className="agent-row" key={skill.id}>
+          <div className="agent-meta">
+            <div className="agent-name-row">
+              <span className="agent-name">{title}</span>
+              {installed && <span className="mcp-catalog-badge">Installed</span>}
+            </div>
+            <small className="shell-hint">{skill.description}</small>
+            {installed && <small className="shell-hint"><code>spacron-mcp-{skill.id}</code></small>}
+          </div>
+          <button type="button" className={installed ? 'settings-secondary' : 'settings-primary'} disabled={busy}
+            aria-label={`${installed ? 'Uninstall' : 'Install'} ${title}`}
+            onClick={() => void run(async () => {
+              setCatalog(await setBundledSkillInstalled(skill.id, !installed));
+              setNotice(installed ? `Uninstalled ${title}.` : `${title} is ready for new agent sessions.`);
+            })}>
+            {installed ? 'Uninstall' : 'Install'}
+          </button>
+        </div>;
+      })}
+    </div>}
+    {skills.length > 0 && <div className="agent-list">
+      {skills.map((skill) => <div className="agent-row" key={skill.id}>
+        <div className="agent-meta">
+          <div className="agent-name-row"><span className="agent-name">{skill.title}</span></div>
+          <small className="shell-hint">{skill.description}</small>
+          {skill.skillFolders[0] && <small className="shell-hint"><code>{skill.skillFolders[0]}</code></small>}
+        </div>
+        {removing === skill.id ? <>
+          <button type="button" className="settings-secondary" disabled={busy} onClick={() => setRemoving(null)}>Cancel</button>
+          <button type="button" className="settings-danger" disabled={busy} onClick={() => remove(skill)}>Confirm removal</button>
+        </> : <button type="button" className="settings-secondary" disabled={busy} aria-label={`Remove ${skill.title}`} onClick={() => setRemoving(skill.id)}>Remove</button>}
+      </div>)}
+    </div>}
+    <div className="settings-action-row" aria-label="Import a custom skill">
+      <button type="button" className="settings-primary" disabled={busy} onClick={() => add(false)}>Add SKILL.md</button>
+      <button type="button" className="settings-secondary" disabled={busy} onClick={() => add(true)}>Add skill folder</button>
+    </div>
+    {notice && <p className="shell-hint" role="status">{notice}</p>}
+    {error && <p className="shell-hint" role="alert">{error}</p>}
+  </>;
+}
 
 export function YourPluginsTab({
   query,
@@ -718,7 +832,7 @@ export function YourPluginsTab({
   // Older installs listed commands and sub-agents as Claude Code only; share
   // them with every agent now.
   useEffect(() => { void upgradeLegacyPlugins(); }, []);
-  const list = installed.filter((p) => !q || `${p.title} ${p.description}`.toLowerCase().includes(q));
+  const list = installed.filter((p) => p.origin.kind !== 'skill' && (!q || `${p.title} ${p.description}`.toLowerCase().includes(q)));
   const hasCreator = installed.some((p) => p.id === PLUGIN_CREATOR_ID);
 
   const reinstall = async (p: InstalledPlugin) => {

@@ -1,5 +1,6 @@
 appId: com.samue.spacron
 productName: Spacron
+beforePack: scripts/windows-installer-theme.cjs
 copyright: Copyright © Spacron
 
 directories:
@@ -37,14 +38,15 @@ win:
   icon: src-tauri/icons/icon.ico
 
 nsis:
+  include: src-tauri/windows/electron-tauri-upgrade.nsh
   oneClick: false
   allowToChangeInstallationDirectory: true
   perMachine: false
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  installerIcon: src-tauri/icons/icon.ico
-  uninstallerIcon: src-tauri/icons/icon.ico
-  installerHeaderIcon: src-tauri/icons/icon.ico
+  installerIcon: static/icon-dark.ico
+  uninstallerIcon: static/icon-dark.ico
+  installerHeaderIcon: static/icon-dark.ico
 
 mac:
   category: public.app-category.developer-tools

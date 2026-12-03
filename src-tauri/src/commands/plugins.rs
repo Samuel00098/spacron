@@ -781,6 +781,110 @@ pub fn plugin_read_folder(path: String) -> Result<PluginSummary, String> {
     summarize(&root)
 }
 
+/// Package a local skill for the same installation and startup sync as plugins.
+#[spacron_rpc_macro::spacron_command]
+pub async fn plugin_import_skill(path: String) -> Result<PluginSummary, String> {
+    crate::rpc::runtime::spawn_blocking(move || import_skill_into(Path::new(&path), &plugins_root().join("skills")))
+        .await.map_err(|error| error.to_string())?
+}
+
+fn import_skill_into(source: &Path, store: &Path) -> Result<PluginSummary, String> {
+    let metadata = skill_source_metadata(source)?;
+    let folder = metadata.is_dir();
+    let markdown = if folder { source.join("SKILL.md") } else { source.to_path_buf() };
+    if markdown.file_name().and_then(|name| name.to_str()) != Some("SKILL.md") {
+        return Err("Choose a SKILL.md file or a folder containing it.".into());
+    }
+    let info = skill_source_metadata(&markdown)?;
+    if !info.is_file() || info.len() > 1024 * 1024 {
+        return Err("SKILL.md must be a file smaller than 1 MB.".into());
+    }
+    let text = std::fs::read_to_string(&markdown).map_err(|error| error.to_string())?;
+    let mut lines = text.trim_start_matches('\u{feff}').lines();
+    if lines.next() != Some("---") || !lines.any(|line| line.trim_end() == "---") {
+        return Err("SKILL.md needs front matter enclosed by --- lines.".into());
+    }
+    let (name, description) = skill_front_matter(text.trim_start_matches('\u{feff}'));
+    let name = name.filter(|value| !value.trim().is_empty()).ok_or("SKILL.md needs a name in its front matter.")?;
+    let description = description.filter(|value| !value.trim().is_empty()).ok_or("SKILL.md needs a description in its front matter.")?;
+    if body_after_front_matter(&text).trim().is_empty() {
+        return Err("SKILL.md needs instructions after its front matter.".into());
+    }
+
+    let suffix = uuid::Uuid::new_v4().simple().to_string();
+    let id = format!("shared-skill-{}", &suffix[..12]);
+    let root = store.join(&id);
+    std::fs::create_dir_all(store).map_err(|error| error.to_string())?;
+    std::fs::create_dir(&root).map_err(|error| error.to_string())?;
+    let result = (|| {
+        let target = root.join("skills").join(kebab(&name));
+        if folder {
+            let mut entries = 1024;
+            let mut bytes = 32 * 1024 * 1024;
+            copy_skill_assets(source, &target, 0, &mut entries, &mut bytes)?;
+        } else {
+            std::fs::create_dir_all(&target).map_err(|error| error.to_string())?;
+        }
+        std::fs::write(target.join("SKILL.md"), &text).map_err(|error| error.to_string())?;
+        let manifest = serde_json::json!({ "name": id, "displayName": name, "description": description });
+        std::fs::write(root.join("plugin.json"), manifest.to_string()).map_err(|error| error.to_string())?;
+        summarize(&root)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_dir_all(&root);
+    }
+    result
+}
+
+fn skill_source_metadata(path: &Path) -> Result<std::fs::Metadata, String> {
+    let metadata = std::fs::symlink_metadata(path)
+        .map_err(|error| format!("Could not read {}: {error}", path.display()))?;
+    #[cfg(windows)]
+    let redirected = {
+        use std::os::windows::fs::MetadataExt;
+        metadata.file_attributes() & 0x400 != 0
+    };
+    #[cfg(not(windows))]
+    let redirected = metadata.file_type().is_symlink();
+    if redirected || (!metadata.is_file() && !metadata.is_dir()) {
+        return Err(format!("Skill folders cannot contain links or special files: {}", path.display()));
+    }
+    Ok(metadata)
+}
+
+fn copy_skill_assets(source: &Path, target: &Path, depth: usize, entries: &mut usize, bytes: &mut u64) -> Result<(), String> {
+    if depth > 12 {
+        return Err("The skill folder is nested too deeply.".into());
+    }
+    std::fs::create_dir_all(target).map_err(|error| error.to_string())?;
+    for entry in std::fs::read_dir(source).map_err(|error| error.to_string())? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        if entry.file_name() == ".git" || (depth == 0 && entry.file_name() == "SKILL.md") {
+            continue;
+        }
+        *entries = entries.checked_sub(1).ok_or("The skill folder contains too many files.")?;
+        let path = entry.path();
+        let metadata = skill_source_metadata(&path)?;
+        let destination = target.join(entry.file_name());
+        if metadata.is_dir() {
+            copy_skill_assets(&path, &destination, depth + 1, entries, bytes)?;
+        } else {
+            use std::io::Read;
+            let mut input = std::fs::File::open(&path).map_err(|error| error.to_string())?.take(*bytes + 1);
+            let mut output = std::fs::File::create(&destination).map_err(|error| error.to_string())?;
+            let written = std::io::copy(&mut input, &mut output).map_err(|error| error.to_string())?;
+            *bytes = bytes.checked_sub(written).ok_or("The skill folder exceeds 32 MB.")?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = 0o600 | (metadata.permissions().mode() & 0o155);
+                std::fs::set_permissions(&destination, std::fs::Permissions::from_mode(mode)).map_err(|error| error.to_string())?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Scaffold a new plugin at `<parent>/<name>/` and return its summary. `parent`
 /// is the open project's `plugins/` folder, or Spacron's personal store.
 #[spacron_rpc_macro::spacron_command]
@@ -878,6 +982,10 @@ pub(crate) fn agent_skill_roots() -> Vec<PathBuf> {
     };
     for root in [
         when(".kiro", &["skills"]),
+        when(".grok", &["skills"]),
+        when(".openclaude", &["skills"]),
+        when(".pi", &["agent", "skills"]),
+        when(".omp", &["agent", "skills"]),
         when(".gemini", &["config", "skills"]),
         when(".gemini", &["antigravity-cli", "skills"]),
         when(".gemini", &["skills"]),
@@ -888,6 +996,22 @@ pub(crate) fn agent_skill_roots() -> Vec<PathBuf> {
     {
         roots.push(root);
     }
+    for spec in crate::commands::agent_accounts::ACCOUNT_PROVIDERS {
+        let configured = std::env::var_os(spec.config_env).filter(|path| !path.is_empty()).map(PathBuf::from);
+        let managed = crate::commands::agent_accounts::managed_ids(spec.provider).into_iter()
+            .filter_map(|id| crate::commands::agent_accounts::config_dir_for(spec, &id))
+            .filter(|base| skill_source_metadata(base).is_ok_and(|metadata| metadata.is_dir()));
+        for base in configured.into_iter().chain(managed) {
+            if spec.provider == "antigravity" {
+                roots.push(base.join("config").join("skills"));
+                roots.push(base.join("antigravity-cli").join("skills"));
+            } else {
+                roots.push(base.join("skills"));
+            }
+        }
+    }
+    roots.sort();
+    roots.dedup();
     roots
 }
 
@@ -1405,6 +1529,31 @@ async fn listing_icon(source: &str, plugin: &str, homepage: Option<String>) -> O
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_skill_import_keeps_assets_and_uses_a_managed_plugin() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("check-release");
+        let store = temp.path().join("store");
+        std::fs::create_dir_all(source.join("references")).unwrap();
+        let markdown = "---\nname: check-release\ndescription: Review the release.\n---\n\nRead references/checklist.md.\n";
+        std::fs::write(source.join("SKILL.md"), markdown).unwrap();
+        std::fs::write(source.join("references/checklist.md"), "Check the version.").unwrap();
+
+        let folder = import_skill_into(&source, &store).unwrap();
+        assert_eq!(folder.title, "check-release");
+        assert!(folder.id.starts_with("shared-skill-"));
+        assert_eq!(folder.skills.len(), 1);
+        assert_eq!(folder.mcp_servers, serde_json::json!({}));
+        let skill = Path::new(&folder.path).join("skills/check-release");
+        assert_eq!(std::fs::read_to_string(skill.join("SKILL.md")).unwrap(), markdown);
+        assert!(skill.join("references/checklist.md").is_file());
+
+        let file = import_skill_into(&source.join("SKILL.md"), &store).unwrap();
+        assert_ne!(file.id, folder.id);
+        assert!(!Path::new(&file.path).join("skills/check-release/references").exists());
+        assert!(import_skill_into(&source.join("references/checklist.md"), &store).is_err());
+    }
 
     #[test]
     fn reads_installed_antigravity_plugin_names_and_locations() {

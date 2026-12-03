@@ -344,7 +344,7 @@ fn cursor_key(account_id: &str) -> Option<String> {
     cursor_key_entry(account_id).ok()?.get_password().ok().filter(|key| !key.is_empty())
 }
 
-fn managed_ids(provider: &str) -> Vec<String> {
+pub(crate) fn managed_ids(provider: &str) -> Vec<String> {
     let mut ids: Vec<String> = managed_root()
         .and_then(|root| std::fs::read_dir(root.join(provider)).ok())
         .into_iter()

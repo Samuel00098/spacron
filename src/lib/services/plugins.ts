@@ -78,6 +78,7 @@ export type PluginOrigin =
   | { kind: 'marketplace'; marketplace: string; source: string }
   | { kind: 'archive' }
   | { kind: 'folder' }
+  | { kind: 'skill' }
   | { kind: 'created' }
   | { kind: 'builtin' };
 
@@ -318,6 +319,28 @@ export async function upgradeLegacyPlugins(): Promise<void> {
 export async function syncPluginSkills(): Promise<void> {
   await resyncPlugins(get(installedPlugins));
 }
+
+export async function importSharedSkill(path: string): Promise<InstalledPlugin> {
+  const summary = await invoke<PluginSummary>('plugin_import_skill', { path });
+  try {
+    const { plugin } = await installPlugin(summary, { kind: 'skill' }, {});
+    return plugin;
+  } catch (error) {
+    await invoke('plugin_disable_skills', { pluginId: summary.id }).catch(() => {});
+    await invoke('plugin_delete_files', { path: summary.path }).catch(() => {});
+    throw error;
+  }
+}
+
+export interface BundledSkill {
+  id: string;
+  description: string;
+  installedCopies: number;
+}
+
+export const listBundledSkills = () => invoke<BundledSkill[]>('bundled_skills_list');
+export const setBundledSkillInstalled = (id: string, installed: boolean) =>
+  invoke<BundledSkill[]>('bundled_skill_set_installed', { id, installed });
 
 async function resyncPlugins(plugins: InstalledPlugin[]): Promise<void> {
   for (const plugin of plugins) {

@@ -60,6 +60,7 @@ export interface PersistedJournal {
 const MAX_TAIL_EVENTS = 400;
 const MAX_ITEMS = 400;
 const MAX_TEXT = 20_000;
+const MAX_USER_TEXT = 50_000;
 const MAX_TOOL_OUTPUT = 8_000;
 const MAX_PERSISTED_CHARS = 1_500_000;
 
@@ -73,7 +74,18 @@ function clip(text: string | null | undefined, max: number): string | null | und
 
 /** The persisted form of an item: bounded text, no image bytes. */
 export function journalItem(item: TerminalChatItem): TerminalChatItem {
-  const out: TerminalChatItem = { ...item, text: clip(item.text, MAX_TEXT) ?? '' };
+  let text = item.text ?? '';
+  if (item.kind === 'user' || item.kind === 'command') {
+    if (text.length > MAX_USER_TEXT) {
+      const characters = Array.from(text);
+      if (characters.length > MAX_USER_TEXT) {
+        text = `${characters.slice(0, MAX_USER_TEXT).join('')}\n[shortened]`;
+      }
+    }
+  } else {
+    text = clip(text, MAX_TEXT) ?? '';
+  }
+  const out: TerminalChatItem = { ...item, text };
   if (item.toolOutput) out.toolOutput = clip(item.toolOutput, MAX_TOOL_OUTPUT);
   if (item.toolInput) out.toolInput = clip(item.toolInput, MAX_TOOL_OUTPUT);
   if (item.images?.length) {

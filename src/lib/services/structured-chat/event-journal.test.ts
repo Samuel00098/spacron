@@ -126,6 +126,14 @@ describe('StructuredEventJournal', () => {
     expect(restored.history(20, page.start).items[19].id).toBe(restored.snapshot().items[29].id);
   });
 
+  it('preserves a 50,000-character user message when chat history is restored', () => {
+    const journal = new StructuredEventJournal('s1', 'codex');
+    const message = user('u1', '🙂'.repeat(50_000));
+    journal.record([{ type: 'user.message', payload: { item: message } }]);
+    const restored = new StructuredEventJournal('s1', 'codex', JSON.parse(JSON.stringify(journal.toJSON())));
+    expect(restored.snapshot().items[0]?.text === message.text).toBe(true);
+  });
+
   it('a clear empties the projection', () => {
     const journal = new StructuredEventJournal('s1', 'codex');
     journal.record([{ type: 'user.message', payload: { item: user('u1', 'hi') } }, { type: 'session.cleared', payload: {} }]);

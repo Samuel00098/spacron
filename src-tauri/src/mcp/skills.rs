@@ -126,17 +126,23 @@ fn managed_file(root: &Path, skill: &Skill) -> Result<Option<PathBuf>, String> {
     Ok(Some(path))
 }
 
+fn verify_skill_root(root: &Path, home: &Path) -> Result<(), String> {
+    if !root.is_absolute() {
+        return Err("Expected an absolute agent skill path.".into());
+    }
+    let ancestors: Vec<_> = root.ancestors()
+        .take_while(|path| *path != home && path.parent().is_some())
+        .collect();
+    for path in ancestors.into_iter().rev() {
+        regular(path, true)?;
+    }
+    Ok(())
+}
+
 fn install(skill: &Skill, home: &Path, roots: &[PathBuf]) -> Result<usize, String> {
     let mut paths = Vec::new();
     for root in roots {
-        let relative = root
-            .strip_prefix(home)
-            .map_err(|_| "Unexpected agent skill path")?;
-        let mut component = home.to_path_buf();
-        for part in relative {
-            component.push(part);
-            regular(&component, true)?;
-        }
+        verify_skill_root(root, home)?;
         if managed_file(root, skill)?.is_none() {
             paths.push(root.join(skill.folder()).join("SKILL.md"));
         }
@@ -169,14 +175,7 @@ fn install(skill: &Skill, home: &Path, roots: &[PathBuf]) -> Result<usize, Strin
 fn uninstall(skill: &Skill, home: &Path, roots: &[PathBuf]) -> Result<usize, String> {
     let mut files = Vec::new();
     for root in roots {
-        let relative = root
-            .strip_prefix(home)
-            .map_err(|_| "Unexpected agent skill path")?;
-        let mut component = home.to_path_buf();
-        for part in relative {
-            component.push(part);
-            regular(&component, true)?;
-        }
+        verify_skill_root(root, home)?;
         if let Some(path) = managed_file(root, skill)? {
             files.push(path);
         }
@@ -189,17 +188,34 @@ fn uninstall(skill: &Skill, home: &Path, roots: &[PathBuf]) -> Result<usize, Str
     Ok(files.len())
 }
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BundledSkill {
+    id: &'static str,
+    description: &'static str,
+    installed_copies: usize,
+}
+
+#[spacron_rpc_macro::spacron_command]
+pub fn bundled_skills_list() -> Vec<BundledSkill> {
+    let roots = crate::commands::plugins::agent_skill_cleanup_roots();
+    SKILLS.iter().map(|skill| BundledSkill {
+        id: skill.id,
+        description: skill.description,
+        installed_copies: roots.iter().filter(|root| matches!(managed_file(root, skill), Ok(Some(_)))).count(),
+    }).collect()
+}
+
+#[spacron_rpc_macro::spacron_command]
+pub fn bundled_skill_set_installed(id: String, installed: bool) -> Result<Vec<BundledSkill>, String> {
+    run(if installed { "install_skill" } else { "uninstall_skill" }, Some(&id))?;
+    Ok(bundled_skills_list())
+}
+
 pub(super) fn run(operation: &str, id: Option<&str>) -> Result<String, String> {
     if operation == "list_skills" {
-        let roots = crate::commands::plugins::agent_skill_cleanup_roots();
-        let entries: Vec<_> = SKILLS.iter().map(|skill| json!({
-            "id": skill.id,
-            "description": skill.description,
-            "installedCopies": roots.iter().filter(|root| matches!(managed_file(root, skill), Ok(Some(_)))).count()
-        })).collect();
-        return serde_json::to_string(&entries).map_err(|error| error.to_string());
+        return serde_json::to_string(&bundled_skills_list()).map_err(|error| error.to_string());
     }
-
     let skill = SKILLS
         .iter()
         .find(|skill| Some(skill.id) == id)

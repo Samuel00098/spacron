@@ -42,7 +42,7 @@ const MAX_RUNS: usize = 300;
 const MAX_LOG_BYTES: usize = 64 * 1024;
 const MAX_INSTRUCTIONS: usize = 20_000;
 const MAX_MCP_CONFIG: usize = 256 * 1024;
-const MAX_MESSAGE: usize = 8_000;
+const MAX_MESSAGE: usize = 50_000;
 /// One attached file, after decoding.
 const MAX_ATTACHMENT_BYTES: usize = 8 * 1024 * 1024;
 const MAX_ATTACHMENTS: usize = 10;
@@ -1011,8 +1011,8 @@ pub(crate) fn run_now(args: Value, root: &Path) -> Result<Value, String> {
     let config: BotsConfig = read_json(&dir(root).join("bots.json"));
     let bot = config.bots.iter().find(|b| b.id == id).cloned().ok_or("This bot has not been synced yet.")?;
     let message = args.get("message").and_then(|v| v.as_str()).map(str::trim).filter(|m| !m.is_empty()).map(str::to_string);
-    if message.as_ref().is_some_and(|m| m.len() > MAX_MESSAGE) {
-        return Err(format!("Keep the message under {MAX_MESSAGE} characters."));
+    if message.as_ref().is_some_and(|m| m.chars().count() > MAX_MESSAGE) {
+        return Err(format!("Keep the message to {MAX_MESSAGE} characters or fewer."));
     }
     if is_running(root, id) {
         return Err("This bot is already running. Stop it or wait for its answer.".into());
@@ -1354,7 +1354,21 @@ async fn execute(root: &Path, bot: &BoxBot, run_id: &str, prompt: &str, log_path
         None
     };
     let mcp = run_config.as_ref().map(|(path, keys)| (path.as_path(), keys.as_slice()));
-    let argv = bot_command(bot, prompt, mcp)?;
+    // Long prompts can exceed Windows (especially batch shims) or Unix
+    // per-argument limits. Give the CLI a short instruction and keep the full
+    // prompt in its workspace for the duration of the run.
+    let prompt_file = if (cfg!(windows) && prompt.encode_utf16().count() > 7_000)
+        || prompt.len() > 100_000
+    {
+        Some(format!(".spacron-run-{run_id}.md"))
+    } else {
+        None
+    };
+    let file_instruction = prompt_file.as_ref().map(|file| {
+        format!("Read the entire file {file} in your working directory. It contains this run's instructions, conversation, and current request. Follow those instructions and answer the current request.")
+    });
+    let argv = bot_command(bot, file_instruction.as_deref().unwrap_or(prompt), mcp)?;
+    let prompt_path = prompt_file.map(|file| cwd.join(file));
     // Agents that read servers from a config file get one in their folder for
     // the run (see `bot_mcp`); Claude and Codex took theirs on the command line.
     let mut argv = argv;
@@ -1386,7 +1400,15 @@ async fn execute(root: &Path, bot: &BoxBot, run_id: &str, prompt: &str, log_path
             argv.insert(at, "--standalone".into());
         }
     }
-    let result = spawn_headless(&argv, &cwd, log_path, &env, limit, Some(signal)).await;
+    let result = async {
+        if let Some(path) = &prompt_path {
+            std::fs::write(path, prompt).map_err(|e| format!("Could not write the bot's long prompt: {e}"))?;
+        }
+        spawn_headless(&argv, &cwd, log_path, &env, limit, Some(signal)).await
+    }.await;
+    if let Some(path) = prompt_path {
+        let _ = std::fs::remove_file(path);
+    }
     drop(generation_grant);
     if bot.browser {
         if let Some(host) = crate::rpc::host::daemon_host() {

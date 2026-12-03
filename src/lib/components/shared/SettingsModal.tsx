@@ -147,7 +147,7 @@ import SettingsDetailsToggle from './SettingsDetailsToggle';
 import { McpCatalog } from './McpCatalog';
 import { McpControls } from './McpControls';
 import { McpDiscover } from './McpDiscover';
-import { ServerIcon } from './McpPlugins';
+import { ServerIcon, SharedSkills } from './McpPlugins';
 import { useStore } from '$lib/react/useStore';
 import { isTauriRuntime } from '$lib/utils/tauri';
 import { keepAwakeState } from '$lib/services/keep-awake';
@@ -395,6 +395,7 @@ const settingsSearchEntries: SettingsSearchEntry[] = [
   { id: 'mcp-controls', tab: 'mcp', section: 'On and off', label: 'Turn MCP servers on or off', keywords: 'mcp disable enable per project memory blender unreal' },
   { id: 'mcp-builtin', tab: 'mcp', section: 'Built in', label: 'Built-in servers', keywords: 'mcp spacron playwright browser tools' },
   { id: 'mcp-catalog', tab: 'mcp', section: 'Plugins', label: 'Plugins', keywords: 'mcp catalog plugins marketplace install github notion linear figma supabase stripe vercel sentry' },
+  { id: 'mcp-skills', tab: 'mcp', section: 'Skills', label: 'Install or import agent skills', keywords: 'skill SKILL.md install built-in import add folder agents' },
   { id: 'mcp-new', tab: 'mcp', section: 'New servers', label: 'Discover new MCP servers', keywords: 'mcp registry discover daily new categories' },
   { id: 'mcp-servers', tab: 'mcp', section: 'Your servers', label: 'Add an MCP server', keywords: 'mcp model context protocol remote hosted stdio integration linear notion github' },
   { id: 'usage-stats', tab: 'stats', section: 'Usage', label: 'Usage', keywords: 'model tokens spending statistics cost', target: 'section' },
@@ -1791,6 +1792,10 @@ function McpSettingsPane() {
 
   return (
     <>
+      <Section title="Skills">
+        <SharedSkills />
+      </Section>
+
       <Section title="On and off">
         <McpControls />
       </Section>

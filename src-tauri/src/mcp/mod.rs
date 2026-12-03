@@ -1997,7 +1997,7 @@ pub fn set_browser_control_enabled(enabled: bool) {
     browser_cdp::set_enabled(enabled);
 }
 mod html;
-mod skills;
+pub(crate) mod skills;
 
 fn all_tools(presets: &[AgentPreset]) -> Vec<serde_json::Value> {
     let mut tools = vec![
