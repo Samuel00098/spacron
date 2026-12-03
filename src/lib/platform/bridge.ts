@@ -88,7 +88,7 @@ export interface SpacronBridge {
     attachTab(
       tabId: string,
       webContentsId: number,
-      opts?: { url?: string; partition?: string; activate?: boolean },
+      opts?: { url?: string; partition?: string; activate?: boolean; pageTheme?: 'light' | 'dark' },
     ): Promise<SpacronBrowserTabInfo | null>;
     detachTab(tabId: string): Promise<boolean>;
     createTab(opts?: Record<string, unknown>): Promise<SpacronBrowserTabInfo>;
@@ -106,6 +106,8 @@ export interface SpacronBridge {
     unfreeze(): Promise<void>;
     setZoomFactor(tabId: string, factor: number): Promise<void>;
     setPageTheme(tabId: string, theme: 'light' | 'dark'): Promise<void>;
+    setDefaultPageTheme?(theme: 'light' | 'dark'): Promise<void>;
+    setAgentBrowserAutoShow?(enabled: boolean): Promise<void>;
     setDeviceEmulation(tabId: string, params: Record<string, unknown>): Promise<void>;
     toggleDevTools(tabId: string, mode?: 'bottom' | 'right' | 'detach'): Promise<boolean>;
     setDesignMode(tabId: string, enabled: boolean): Promise<void>;

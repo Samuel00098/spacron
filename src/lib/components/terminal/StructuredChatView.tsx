@@ -313,6 +313,20 @@ const ACCESS_LABELS: Record<StructuredAccess, { label: string; hint: string }> =
   'full-access': { label: 'Full access', hint: 'No sandbox and no questions' },
 };
 
+function WorkingElapsedLabel({ label, turnStart }: { label: string; turnStart: number | null }) {
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => {
+    setClock(Date.now());
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      setClock(Date.now());
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [turnStart]);
+  const elapsed = turnStart ? Math.max(0, Math.round((clock - turnStart) / 1000)) : null;
+  return <span>{label} is working{elapsed != null ? ` · ${elapsed}s` : ''}</span>;
+}
+
 export default function StructuredChatView({ sessionId, cwd, agentLabel }: { sessionId: number; cwd: string; agentLabel?: string }) {
   const agent = useStructuredChatPane(sessionId);
   const provider = structuredChatProvider(agent);
@@ -1071,17 +1085,10 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
   // How long this turn has been running. Only shown while Orca-style "working"
   // state is observed, so an unknown duration is never guessed.
   const [turnStart, setTurnStart] = useState<number | null>(null);
-  const [clock, setClock] = useState(Date.now());
   useEffect(() => {
     if (working) setTurnStart((start) => start ?? Date.now());
     else setTurnStart(null);
   }, [working]);
-  useEffect(() => {
-    if (!working) return undefined;
-    const timer = setInterval(() => setClock(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [working]);
-  const elapsed = working && turnStart ? Math.max(0, Math.round((clock - turnStart) / 1000)) : null;
 
   // Draft and caret updates are frequent. Reuse the rendered transcript while
   // its messages and actions are unchanged.
@@ -1433,7 +1440,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
             {working && !state?.approvals.length && lastBlock?.type !== 'activity' && (
               <div className="terminal-chat-working">
                 <Dots />
-                <span>{label} is working{elapsed != null ? ` · ${elapsed}s` : ''}</span>
+                <WorkingElapsedLabel label={label} turnStart={turnStart} />
               </div>
             )}
             {state?.status === 'failed' && (

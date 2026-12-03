@@ -34,7 +34,10 @@ ipcRenderer.on('spacron:channel-binary', (_e, channelId: string, bytes: Uint8Arr
   if (cb) {
     try {
       // Deliver an ArrayBuffer slice matching Tauri's Channel<ArrayBuffer> contract.
-      const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+      const ab =
+        bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength
+          ? bytes.buffer
+          : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
       cb(ab);
     } catch (err) {
       console.error(`[spacronBridge] binary channel listener error for '${channelId}':`, err);
@@ -181,7 +184,7 @@ const bridge = {
     attachTab: (
       tabId: string,
       webContentsId: number,
-      opts?: { url?: string; partition?: string; activate?: boolean },
+      opts?: { url?: string; partition?: string; activate?: boolean; pageTheme?: 'light' | 'dark' },
     ) => ipcRenderer.invoke('spacron:browser:attachTab', tabId, webContentsId, opts ?? {}),
     detachTab: (tabId: string) => ipcRenderer.invoke('spacron:browser:detachTab', tabId),
     createTab: (opts?: Record<string, unknown>) =>
@@ -206,6 +209,10 @@ const bridge = {
       ipcRenderer.invoke('spacron:browser:setZoomFactor', tabId, factor),
     setPageTheme: (tabId: string, theme: 'light' | 'dark') =>
       ipcRenderer.invoke('spacron:browser:setPageTheme', tabId, theme),
+    setDefaultPageTheme: (theme: 'light' | 'dark') =>
+      ipcRenderer.invoke('spacron:browser:setDefaultPageTheme', theme),
+    setAgentBrowserAutoShow: (enabled: boolean) =>
+      ipcRenderer.invoke('spacron:browser:setAgentBrowserAutoShow', Boolean(enabled)),
     setDeviceEmulation: (tabId: string, params: Record<string, unknown>) =>
       ipcRenderer.invoke('spacron:browser:setDeviceEmulation', tabId, params),
     toggleDevTools: (tabId: string, mode?: 'bottom' | 'right' | 'detach') =>

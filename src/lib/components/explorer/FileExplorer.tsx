@@ -175,27 +175,53 @@ export default function FileExplorer() {
   useEffect(() => {
     if (!project) return;
     const root = project.root_path;
+    let debounceTimer: number | null = null;
+    let dirtyWhileHidden = false;
+    const runSilent = () => {
+      if (typeof document !== 'undefined' && document.hidden) {
+        dirtyWhileHidden = true;
+        return;
+      }
+      void loadRootDirectory(root, true);
+    };
+    const scheduleRefresh = () => {
+      if (typeof document !== 'undefined' && document.hidden) {
+        dirtyWhileHidden = true;
+        return;
+      }
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => {
+        debounceTimer = null;
+        runSilent();
+      }, 250);
+    };
+    const onVisibility = () => {
+      if (!document.hidden && dirtyWhileHidden) {
+        dirtyWhileHidden = false;
+        void loadRootDirectory(root, true);
+      }
+    };
     void invoke('start_fs_watch', { path: root }).catch(() => {});
     const unlisten = listen<string>('fs-change', (event) => {
       if (event.payload === root) {
-        void loadRootDirectory(root, true);
+        scheduleRefresh();
       }
     });
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility);
+    }
+    const interval = setInterval(() => {
+      runSilent();
+    }, 15000);
     return () => {
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      clearInterval(interval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility);
+      }
       void invoke('stop_fs_watch', { path: root }).catch(() => {});
       void unlisten.then((fn) => fn());
     };
-  }, [project]);
-
-  // Slow backstop poll in case the OS watch misses events or can't be
-  // established (e.g. inotify watch limit on a very large tree). Silent, so it
-  // never flashes; the watcher above is what makes updates feel instant.
-  useEffect(() => {
-    if (!project) return;
-    const interval = setInterval(() => {
-      void loadRootDirectory(project.root_path, true);
-    }, 15000);
-    return () => clearInterval(interval);
   }, [project]);
 
   useEffect(() => {

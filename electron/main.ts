@@ -19,6 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { DaemonRpcError, DaemonSupervisor } from './daemon/DaemonSupervisor';
+import { BinaryChannelBatcher } from './daemon/channelBatcher';
 import { configureWindowsNotificationIdentity, configureWindowsTaskbarIdentity } from './native/windowsNotificationIdentity';
 import { applyPendingFactoryReset, factoryResetMarker, hasPendingFactoryReset } from './native/factoryReset';
 import { DesktopIndicator, DesktopIndicatorState } from './native/desktopIndicator';
@@ -96,6 +97,7 @@ function applyNativeIcon(img: Electron.NativeImage | undefined): void {
 
 let mainWindow: BrowserWindow | null = null;
 let daemon: DaemonSupervisor | null = null;
+let binaryBatcher: BinaryChannelBatcher | null = null;
 let browserManager: BrowserManager | null = null;
 let agentCdp: AgentCdpController | null = null;
 let desktopIndicator: DesktopIndicator | null = null;
@@ -422,7 +424,7 @@ function registerIpcHandlers(): void {
       _e,
       tabId: string,
       webContentsId: number,
-      opts?: { url?: string; partition?: string; activate?: boolean },
+      opts?: { url?: string; partition?: string; activate?: boolean; pageTheme?: 'light' | 'dark' },
     ) => browserManager?.attachGuestWebContents(tabId, webContentsId, opts) ?? null,
   );
   ipcMain.handle('spacron:browser:detachTab', (_e, tabId: string) =>
@@ -462,6 +464,12 @@ function registerIpcHandlers(): void {
   );
   ipcMain.handle('spacron:browser:setPageTheme', (_e, tabId: string, theme: unknown) => {
     if (theme === 'light' || theme === 'dark') return browserManager?.setPageTheme(tabId, theme);
+  });
+  ipcMain.handle('spacron:browser:setDefaultPageTheme', (_e, theme: unknown) => {
+    if (theme === 'light' || theme === 'dark') return browserManager?.setDefaultPageTheme(theme);
+  });
+  ipcMain.handle('spacron:browser:setAgentBrowserAutoShow', (_e, enabled: unknown) => {
+    agentCdp?.setDefaultAgentBrowserAutoShow(enabled !== false);
   });
   ipcMain.handle(
     'spacron:browser:setDeviceEmulation',
@@ -697,6 +705,7 @@ async function createMainWindow(): Promise<void> {
   });
 
   win.on('closed', () => {
+    binaryBatcher?.dispose();
     browserManager?.destroyAll();
     desktopIndicator?.destroy();
     mainWindow = null;
@@ -785,6 +794,12 @@ app.whenReady().then(async () => {
     }
   });
 
+  binaryBatcher = new BinaryChannelBatcher((channelId, bytes) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('spacron:channel-binary', channelId, bytes);
+    }
+  });
+
   daemon = new DaemonSupervisor({
     onEvent: (event, payload) => emitToRenderer(event, payload),
     onChannelJson: (channelId, payload) => {
@@ -793,9 +808,7 @@ app.whenReady().then(async () => {
       }
     },
     onChannelBinary: (channelId, bytes) => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('spacron:channel-binary', channelId, bytes);
-      }
+      binaryBatcher?.push(channelId, bytes);
     },
   });
 
@@ -832,6 +845,7 @@ app.on('before-quit', (e) => {
   quitting = true;
   e.preventDefault();
   unregisterAllShortcuts();
+  binaryBatcher?.dispose();
   desktopIndicator?.destroy();
   browserManager?.destroyAll();
   void (daemon?.stop() ?? Promise.resolve()).finally(() => {

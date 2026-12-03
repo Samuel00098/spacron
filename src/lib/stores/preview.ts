@@ -554,10 +554,10 @@ function openInPreviewTab(url: string) {
  */
 export async function openUrlInPreviewPanel(
   url: string,
-  options: { inApp?: boolean; newTab?: boolean; partition?: string } = {},
+  options: { inApp?: boolean; newTab?: boolean; partition?: string; snapToSidebar?: boolean } = {},
 ): Promise<void> {
   url = url.trim();
-  const isBlankAllowed = Boolean(options.inApp && options.newTab && url === BLANK_PREVIEW_URL);
+  const isBlankAllowed = Boolean(options.inApp && url === BLANK_PREVIEW_URL);
   if (!isBlankAllowed && !/^https?:\/\//i.test(url)) return;
   const { useLayoutStore } = await import('./zustand/layout');
   const fromSettings = useLayoutStore.getState().settingsOpen;
@@ -579,9 +579,10 @@ export async function openUrlInPreviewPanel(
     openInPreviewTab(url);
   }
   // A closed Preview opens at the side, so a link never takes the stage from
-  // what you were doing. One already on the stage stays where you put it.
+  // what you were doing. One already on the stage stays where you put it,
+  // unless an agent explicitly asks to snap it into the right sidebar.
   const layout = useLayoutStore.getState();
-  if (!layout.previewVisible) layout.setPreviewDocked(true);
+  if (options.snapToSidebar || !layout.previewVisible) layout.setPreviewDocked(true);
   useLayoutStore.getState().revealPreview();
   if (fromSettings && typeof window !== 'undefined') {
     // Let Settings release its focus trap and Preview mount before focusing the address bar.
@@ -592,6 +593,16 @@ export async function openUrlInPreviewPanel(
         ?.focus({ preventScroll: true });
     });
   }
+}
+
+export async function revealPreviewInSidebar(): Promise<void> {
+  const { useLayoutStore } = await import('./zustand/layout');
+  const layout = useLayoutStore.getState();
+  if (layout.settingsOpen) layout.dismissSettingsForBrowser();
+  if (!layout.previewVisible || !layout.previewDocked) {
+    layout.setPreviewDocked(true);
+  }
+  useLayoutStore.getState().revealPreview();
 }
 
 /**

@@ -72,6 +72,19 @@ describe('zustand settings boot rehydration', () => {
     expect(reloaded.getState().agentBrowserTools).toBe(false);
   });
 
+  it('defaults agentBrowserAutoShow to true, persists changes, and rehydrates on reload', async () => {
+    const storage = stubWebStorage();
+    const { useSettingsStore } = await import('./settings');
+    expect(useSettingsStore.getState().agentBrowserAutoShow).toBe(true);
+
+    useSettingsStore.getState().__set('agentBrowserAutoShow', false);
+    expect(storage.get('forge_setting_agentBrowserAutoShow')).toBe('false');
+    vi.resetModules();
+
+    const { useSettingsStore: reloaded } = await import('./settings');
+    expect(reloaded.getState().agentBrowserAutoShow).toBe(false);
+  });
+
   it('round-trips a toggle through __set into persisted storage', async () => {
     stubWebStorage();
 

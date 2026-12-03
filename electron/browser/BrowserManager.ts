@@ -1,4 +1,9 @@
-import { BrowserWindow, WebContents, WebContentsView, nativeImage, session, webContents } from 'electron';
+import { app, BrowserWindow, WebContents, WebContentsView, nativeImage, nativeTheme, session, webContents } from 'electron';
+import {
+  PageTheme,
+  applyColorSchemeHeader,
+  responseUsesServerColorSchemeHint,
+} from './pageTheme';
 
 export interface BrowserBounds {
   x: number;
@@ -42,6 +47,11 @@ interface ManagedTab {
   favicon?: string;
   isLoading: boolean;
   designMode: boolean;
+  pageTheme: PageTheme;
+  hasExplicitPageTheme: boolean;
+  serverHintTheme: PageTheme | null;
+  serverUsesColorSchemeHint: boolean;
+  themeReloadTimer?: ReturnType<typeof setTimeout>;
   ownerAgent: { sessionId: string; name: string } | null;
   devToolsOpen: boolean;
   devToolsWindow?: BrowserWindow;
@@ -228,7 +238,10 @@ export class BrowserManager {
   private getWindowIcon?: () => Electron.NativeImage | undefined;
   private tabs = new Map<string, ManagedTab>();
   private configuredPartitions = new Set<string>();
+  private configuredSessions = new WeakSet<Electron.Session>();
+  private pendingMainFrameHints = new Map<number, { theme: PageTheme; usesHint: boolean }>();
   private wiredWebContents = new WeakSet<WebContents>();
+  private defaultPageTheme: PageTheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
   private guestAttachWaiters: Array<{
     excludeIds?: Set<string>;
     partition?: string;
@@ -241,6 +254,16 @@ export class BrowserManager {
   private frozen = false;
   private nextId = 1;
 
+  private onWebContentsCreated = (_event: Electron.Event, wc: WebContents): void => {
+    if (wc.getType() !== 'webview') return;
+    this.ensureSessionConfigured(wc.session);
+    void this.applyEmulatedColorScheme(wc, this.defaultPageTheme);
+    const wcId = wc.id;
+    wc.once('destroyed', () => {
+      this.pendingMainFrameHints.delete(wcId);
+    });
+  };
+
   constructor(
     mainWindow: BrowserWindow,
     emitToShell: (event: string, payload: unknown) => void,
@@ -249,6 +272,7 @@ export class BrowserManager {
     this.mainWindow = mainWindow;
     this.emitToShell = emitToShell;
     this.getWindowIcon = getWindowIcon;
+    app.on('web-contents-created', this.onWebContentsCreated);
     // Configure the default browser partition's Chrome User-Agent immediately
     // so the very first `<webview>` request never sends an `Electron/...` UA.
     this.ensurePartitionConfigured(DEFAULT_PARTITION);
@@ -297,11 +321,51 @@ export class BrowserManager {
     return this.tabs.get(tabId)?.partition ?? null;
   }
 
-  private ensurePartitionConfigured(partition: string): void {
-    if (this.configuredPartitions.has(partition)) return;
-    this.configuredPartitions.add(partition);
+  private findTabByWebContentsId(webContentsId?: number): ManagedTab | null {
+    if (typeof webContentsId !== 'number') return null;
+    for (const tab of this.tabs.values()) {
+      if (!tab.wc.isDestroyed() && tab.wc.id === webContentsId) {
+        return tab;
+      }
+    }
+    return null;
+  }
+
+  private clearThemeReloadTimer(tab: ManagedTab): void {
+    if (tab.themeReloadTimer) {
+      clearTimeout(tab.themeReloadTimer);
+      tab.themeReloadTimer = undefined;
+    }
+  }
+
+  private async applyEmulatedColorScheme(wc: WebContents, theme: PageTheme): Promise<void> {
+    if (wc.isDestroyed()) return;
     try {
-      const sess = session.fromPartition(partition);
+      const debuggerSession = wc.debugger;
+      if (!debuggerSession.isAttached()) {
+        try {
+          debuggerSession.attach('1.3');
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (!msg.includes('Already attached')) {
+            return;
+          }
+        }
+      }
+      if (wc.isDestroyed()) return;
+      await debuggerSession.sendCommand('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-color-scheme', value: theme }],
+      });
+    } catch {
+      // ignore transient errors (e.g. DevTools owns debugger or WebContents destroyed mid-call)
+    }
+  }
+
+  private ensureSessionConfigured(sess: Electron.Session): void {
+    if (this.configuredSessions.has(sess)) return;
+    this.configuredSessions.add(sess);
+
+    try {
       const chromeUa = sess
         .getUserAgent()
         .replace(/\s+(?:Electron|Spacron)\/\S+/gi, '')
@@ -311,6 +375,68 @@ export class BrowserManager {
       }
     } catch {
       // ignore session UA errors
+    }
+
+    sess.webRequest.onBeforeSendHeaders({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
+      try {
+        const tab = this.findTabByWebContentsId(details.webContentsId);
+        const theme = tab?.pageTheme ?? this.defaultPageTheme;
+        const { headers, applied } = applyColorSchemeHeader(
+          details.requestHeaders,
+          details.url,
+          details.resourceType,
+          theme,
+        );
+        if (details.resourceType === 'mainFrame' && applied) {
+          if (tab) {
+            tab.serverHintTheme = theme;
+          } else if (typeof details.webContentsId === 'number') {
+            const existing = this.pendingMainFrameHints.get(details.webContentsId);
+            this.pendingMainFrameHints.set(details.webContentsId, {
+              theme,
+              usesHint: existing?.usesHint ?? false,
+            });
+          }
+        }
+        callback({ requestHeaders: headers });
+      } catch {
+        callback({ requestHeaders: details.requestHeaders });
+      }
+    });
+
+    sess.webRequest.onHeadersReceived({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
+      try {
+        if (details.resourceType === 'mainFrame') {
+          const usesHint = responseUsesServerColorSchemeHint(
+            details.url,
+            details.method,
+            details.responseHeaders,
+          );
+          const tab = this.findTabByWebContentsId(details.webContentsId);
+          if (tab) {
+            tab.serverUsesColorSchemeHint = usesHint;
+          } else if (typeof details.webContentsId === 'number') {
+            const existing = this.pendingMainFrameHints.get(details.webContentsId);
+            this.pendingMainFrameHints.set(details.webContentsId, {
+              theme: existing?.theme ?? this.defaultPageTheme,
+              usesHint,
+            });
+          }
+        }
+      } catch {
+        // ignore header inspection errors
+      }
+      callback({});
+    });
+  }
+
+  private ensurePartitionConfigured(partition: string): void {
+    if (this.configuredPartitions.has(partition)) return;
+    this.configuredPartitions.add(partition);
+    try {
+      this.ensureSessionConfigured(session.fromPartition(partition));
+    } catch {
+      // ignore session errors
     }
   }
 
@@ -376,8 +502,23 @@ export class BrowserManager {
     });
 
     wc.on('did-start-loading', () => {
+      this.clearThemeReloadTimer(tab);
       tab.isLoading = true;
       this.emitTabUpdate(tab);
+    });
+
+    wc.on('did-start-navigation', (details) => {
+      if (details.isMainFrame && !details.isSameDocument) {
+        void this.applyEmulatedColorScheme(wc, tab.pageTheme);
+      }
+    });
+
+    wc.on('dom-ready', () => {
+      void this.applyEmulatedColorScheme(wc, tab.pageTheme);
+    });
+
+    wc.on('devtools-closed', () => {
+      void this.applyEmulatedColorScheme(wc, tab.pageTheme);
     });
 
     wc.on('did-stop-loading', () => {
@@ -455,6 +596,8 @@ export class BrowserManager {
     });
 
     wc.once('destroyed', () => {
+      this.clearThemeReloadTimer(tab);
+      this.pendingMainFrameHints.delete(wc.id);
       const current = this.tabs.get(id);
       if (current && current.wc === wc) {
         this.tabs.delete(id);
@@ -473,22 +616,30 @@ export class BrowserManager {
   attachGuestWebContents(
     tabId: string,
     webContentsId: number,
-    opts?: { url?: string; partition?: string; activate?: boolean },
+    opts?: { url?: string; partition?: string; activate?: boolean; pageTheme?: PageTheme },
   ): BrowserTabInfo | null {
     const wc = webContents.fromId(webContentsId);
     if (!wc || wc.isDestroyed()) return null;
 
     const partition = opts?.partition || DEFAULT_PARTITION;
     this.ensurePartitionConfigured(partition);
+    this.ensureSessionConfigured(wc.session);
 
     const existing = this.tabs.get(tabId);
     if (existing && existing.wc === wc) {
       if (opts?.activate && !isDedicatedPartition(partition)) this.activeTabId = tabId;
+      if (opts?.pageTheme) {
+        void this.setPageTheme(tabId, opts.pageTheme);
+      }
       return this.serializeTab(existing);
     }
 
+    const pendingHint = this.pendingMainFrameHints.get(wc.id);
+    this.pendingMainFrameHints.delete(wc.id);
+
     // If a fallback WebContentsView existed under this id, detach and close it.
     if (existing?.view) {
+      this.clearThemeReloadTimer(existing);
       this.detachView(existing.view);
       if (!existing.wc.isDestroyed()) {
         try {
@@ -509,11 +660,17 @@ export class BrowserManager {
       title: wc.getTitle() || 'New Tab',
       isLoading: wc.isLoading(),
       designMode: existing?.designMode ?? false,
+      pageTheme: opts?.pageTheme ?? existing?.pageTheme ?? this.defaultPageTheme,
+      hasExplicitPageTheme: Boolean(opts?.pageTheme || existing?.hasExplicitPageTheme),
+      serverHintTheme: pendingHint?.theme ?? existing?.serverHintTheme ?? null,
+      serverUsesColorSchemeHint:
+        pendingHint?.usesHint ?? existing?.serverUsesColorSchemeHint ?? false,
       ownerAgent: existing?.ownerAgent ?? null,
       devToolsOpen: wc.isDevToolsOpened(),
     };
     this.tabs.set(tabId, tab);
     this.wireWebContents(tab);
+    void this.applyEmulatedColorScheme(wc, tab.pageTheme);
 
     if (!isDedicatedPartition(partition) && (opts?.activate || !this.activeTabId)) {
       this.activeTabId = tabId;
@@ -555,13 +712,21 @@ export class BrowserManager {
 
   requestOpenPreview(
     url: string,
-    opts?: { partition?: string; newTab?: boolean; agentName?: string },
+    opts?: { partition?: string; newTab?: boolean; agentName?: string; snapToSidebar?: boolean },
   ): void {
     this.emitToShell('browser:agent-open-preview', {
       url,
       ...(opts?.partition ? { partition: opts.partition } : {}),
       ...(opts?.newTab ? { newTab: true } : {}),
       ...(opts?.agentName ? { agentName: opts.agentName } : {}),
+      ...(opts?.snapToSidebar ? { snapToSidebar: true } : {}),
+    });
+  }
+
+  requestRevealPreview(opts?: { agentName?: string; snapToSidebar?: boolean }): void {
+    this.emitToShell('browser:agent-reveal-preview', {
+      ...(opts?.agentName ? { agentName: opts.agentName } : {}),
+      ...(opts?.snapToSidebar ? { snapToSidebar: true } : {}),
     });
   }
 
@@ -623,12 +788,13 @@ export class BrowserManager {
 
     const partition = opts?.partition || `spacron-bot-ephemeral-${this.nextId}`;
     this.ensurePartitionConfigured(partition);
+    const pageTheme = this.defaultPageTheme;
     const win = new BrowserWindow({
       width: 1280,
       height: 800,
       show: false,
       useContentSize: true,
-      backgroundColor: '#ffffff',
+      backgroundColor: pageTheme === 'dark' ? '#121212' : '#ffffff',
       webPreferences: {
         offscreen: true,
         partition,
@@ -652,11 +818,16 @@ export class BrowserManager {
       title: 'Background Tab',
       isLoading: false,
       designMode: false,
+      pageTheme,
+      hasExplicitPageTheme: false,
+      serverHintTheme: null,
+      serverUsesColorSchemeHint: false,
       ownerAgent: opts?.ownerAgent ?? null,
       devToolsOpen: false,
     };
     this.tabs.set(id, tab);
     this.wireWebContents(tab);
+    void this.applyEmulatedColorScheme(tab.wc, tab.pageTheme);
 
     if (opts?.url && opts.url !== 'about:blank') {
       void win.webContents.loadURL(opts.url).catch(() => {});
@@ -668,6 +839,7 @@ export class BrowserManager {
   detachGuestTab(tabId: string): boolean {
     const tab = this.tabs.get(tabId);
     if (!tab) return false;
+    this.clearThemeReloadTimer(tab);
     if (tab.view) {
       return this.closeTab(tabId);
     }
@@ -725,11 +897,16 @@ export class BrowserManager {
       title: 'New Tab',
       isLoading: false,
       designMode: false,
+      pageTheme: this.defaultPageTheme,
+      hasExplicitPageTheme: false,
+      serverHintTheme: null,
+      serverUsesColorSchemeHint: false,
       ownerAgent: opts?.ownerAgent ?? null,
       devToolsOpen: false,
     };
     this.tabs.set(id, tab);
     this.wireWebContents(tab);
+    void this.applyEmulatedColorScheme(tab.wc, tab.pageTheme);
 
     if (opts?.url && opts.url !== 'about:blank') {
       void view.webContents.loadURL(opts.url).catch(() => {});
@@ -813,6 +990,7 @@ export class BrowserManager {
   closeTab(tabId: string): boolean {
     const tab = this.tabs.get(tabId);
     if (!tab) return false;
+    this.clearThemeReloadTimer(tab);
     if (tab.hiddenWindow) {
       if (!tab.hiddenWindow.isDestroyed()) {
         try {
@@ -932,14 +1110,44 @@ export class BrowserManager {
     tab.wc.setZoomFactor(Math.max(0.25, Math.min(3.0, factor)));
   }
 
-  async setPageTheme(tabId: string, theme: 'light' | 'dark'): Promise<void> {
+  async setDefaultPageTheme(theme: PageTheme): Promise<void> {
+    this.defaultPageTheme = theme;
+    for (const tab of this.tabs.values()) {
+      if (!tab.hasExplicitPageTheme) {
+        void this.setPageTheme(tab.id, theme, false);
+      }
+    }
+  }
+
+  async setPageTheme(tabId: string, theme: PageTheme, markExplicit = true): Promise<void> {
     const tab = this.tabs.get(tabId);
     if (!tab || tab.wc.isDestroyed()) return;
-    const debuggerSession = tab.wc.debugger;
-    if (!debuggerSession.isAttached()) debuggerSession.attach('1.3');
-    await debuggerSession.sendCommand('Emulation.setEmulatedMedia', {
-      features: [{ name: 'prefers-color-scheme', value: theme }],
-    });
+    const prevTheme = tab.pageTheme;
+    tab.pageTheme = theme;
+    if (markExplicit) tab.hasExplicitPageTheme = true;
+    this.clearThemeReloadTimer(tab);
+    await this.applyEmulatedColorScheme(tab.wc, theme);
+
+    if (
+      prevTheme !== theme &&
+      !tab.hidden &&
+      tab.serverUsesColorSchemeHint &&
+      tab.serverHintTheme !== theme &&
+      !tab.isLoading
+    ) {
+      tab.themeReloadTimer = setTimeout(() => {
+        tab.themeReloadTimer = undefined;
+        if (
+          !tab.wc.isDestroyed() &&
+          !tab.isLoading &&
+          tab.pageTheme === theme &&
+          tab.serverHintTheme !== theme &&
+          tab.serverUsesColorSchemeHint
+        ) {
+          tab.wc.reloadIgnoringCache();
+        }
+      }, 160);
+    }
   }
 
   setDeviceEmulation(tabId: string, params: DeviceEmulationParams): void {
@@ -1136,6 +1344,8 @@ export class BrowserManager {
   }
 
   destroyAll(): void {
+    app.off('web-contents-created', this.onWebContentsCreated);
+    this.pendingMainFrameHints.clear();
     for (const tabId of Array.from(this.tabs.keys())) {
       this.closeTab(tabId);
     }

@@ -24,6 +24,7 @@ import {
   aiCompletionProvider,
   aiGhostTextEnabled,
   agentPreviewBrowser,
+  agentBrowserAutoShow,
   computerUse,
   agentWorkspaceTrustOverrides,
   agentStatusHooksEnabled,
@@ -360,6 +361,7 @@ const settingsSearchEntries: SettingsSearchEntry[] = [
   { id: 'codex-own-server', tab: 'agents', section: 'Codex', label: 'Run each Codex terminal on its own server', keywords: 'daemon shared app-server console windows isolate' },
   { id: 'codex-shared-server-warning', tab: 'agents', section: 'Codex', label: 'Warn when a Codex tab shares a server', keywords: 'daemon app-server console windows warning' },
   { id: 'browser-tools', tab: 'agents', section: 'Browser', label: 'Browser tools', keywords: 'web agent' },
+  { id: 'agent-browser-auto-show', tab: 'agents', section: 'Browser', label: 'Show browser in right sidebar', keywords: 'browser sidebar background hidden agent watch auto snap' },
   { id: 'orchestrator-skills', tab: 'orchestrator', section: 'Built-in skills', label: 'Built-in skills', keywords: 'orchestrator assistant security engineering debugging review git' },
   { id: 'orchestrator-custom-skills', tab: 'orchestrator', section: 'Your skills', label: 'Add a skill', keywords: 'orchestrator custom instructions playbook prompt' },
   { id: 'orchestrator-learned', tab: 'orchestrator', section: 'What it has learned', label: 'What it has learned', keywords: 'orchestrator memory profile preferences forget' },
@@ -2723,6 +2725,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
   const currentPreviewPlacement = useStore(previewPlacement);
   const currentNotifications = useStore(notificationsEnabled);
   const currentAgentPreviewBrowser = useStore(agentPreviewBrowser);
+  const currentAgentBrowserAutoShow = useStore(agentBrowserAutoShow);
   const currentComputerUse = useStore(computerUse);
   const currentAgentWorkspaceTrustOverrides = useStore(agentWorkspaceTrustOverrides);
   const currentAgentStatusHooksEnabled = useStore(agentStatusHooksEnabled);
@@ -4525,6 +4528,17 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                     detail="Let structured chat, terminal agents, and built-in chat control Spacron's in-app Chromium browser."
                   >
                     <Toggle label="Toggle in-app browser control" checked={currentAgentPreviewBrowser} onChange={agentPreviewBrowser.set} />
+                  </SettingRow>
+                  <SettingRow
+                    title="Show browser in right sidebar"
+                    detail="Automatically snap the browser into the right sidebar when a project agent uses it. Turn off to let agents browse silently in the background."
+                  >
+                    <Toggle
+                      label="Toggle auto-showing agent browser in right sidebar"
+                      checked={currentAgentBrowserAutoShow}
+                      disabled={!currentAgentPreviewBrowser}
+                      onChange={agentBrowserAutoShow.set}
+                    />
                   </SettingRow>
                 </Section>
 

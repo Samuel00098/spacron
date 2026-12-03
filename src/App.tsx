@@ -29,7 +29,8 @@ import {
   saveProjectState,
   activeProjectId,
 } from '$lib/stores/workspace';
-import { loadThemes } from '$lib/stores/theme';
+import { activeTheme, loadThemes } from '$lib/stores/theme';
+import { getElectronBridge } from '$lib/platform/bridge';
 import { initDefaultCommands } from '$lib/stores/commandpalette';
 import { requestNotificationPermission } from '$lib/stores/notification';
 import { openUrlInPreviewPanel } from '$lib/stores/preview';
@@ -53,6 +54,7 @@ import {
   uiContrast,
   applyColorGrading,
   closeBehavior,
+  browserThemeMode,
 } from '$lib/stores/settings';
 import {
   initBackground,
@@ -102,6 +104,19 @@ export default function App() {
   useNativeSystemIcon();
   const isSettingsOpen = useStore(settingsOpen);
   const settingsBrowserHandoff = useLayoutStore((state) => state.settingsBrowserHandoff);
+  const appThemeValue = useStore(activeTheme);
+  const browserThemeModeValue = useStore(browserThemeMode);
+  const resolvedBrowserTheme: 'light' | 'dark' =
+    browserThemeModeValue !== 'system'
+      ? browserThemeModeValue
+      : (appThemeValue?.type ??
+        (typeof document !== 'undefined' && document.documentElement.classList.contains('light-theme')
+          ? 'light'
+          : 'dark'));
+
+  useEffect(() => {
+    void getElectronBridge()?.browser.setDefaultPageTheme?.(resolvedBrowserTheme).catch(() => {});
+  }, [resolvedBrowserTheme]);
   useEffect(() => {
     if (!isTauriRuntime()) return;
     const registration = listen('mcp:opening-browser', () => {

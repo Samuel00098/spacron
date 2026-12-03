@@ -44,7 +44,7 @@ import {
 import { getAgentRoster } from './runs';
 import { customAgents, removedPresetAgents } from './customAgents';
 import { usageState } from './usage';
-import { agentPreviewBrowser, agentBrowserTools, mcpProjectOverrides, mcpServers, mediaGeneration } from './settings';
+import { agentPreviewBrowser, agentBrowserAutoShow, agentBrowserTools, mcpProjectOverrides, mcpServers, mediaGeneration } from './settings';
 import { applyOverrides, overridesFor } from '$lib/services/mcp-controls';
 import { remoteLaunchFlag } from '$lib/services/remote-launch';
 import { setPreviewBrowserToolsAvailable, setBrowserToolsAvailable } from '$lib/services/orchestrator/brain-tools';
@@ -622,12 +622,16 @@ export function initMcpBridge(): void {
   // side pane so they never disturb any project's Browser room or tabs.
   const electronBridge = getElectronBridge();
   if (electronBridge) {
+    agentBrowserAutoShow.subscribe((on) => {
+      void electronBridge.browser.setAgentBrowserAutoShow?.(on === true).catch(() => {});
+    });
     electronBridge.listen('browser:agent-open-preview', (raw) => {
       const payload = raw as {
         url?: string;
         partition?: string;
         newTab?: boolean;
         agentName?: string;
+        snapToSidebar?: boolean;
       } | null;
       const targetUrl =
         typeof payload?.url === 'string' && payload.url.trim()
@@ -663,8 +667,14 @@ export function initMcpBridge(): void {
             inApp: true,
             newTab: Boolean(payload?.newTab),
             partition,
+            snapToSidebar: Boolean(payload?.snapToSidebar),
           }),
         )
+        .catch(() => {});
+    });
+    electronBridge.listen('browser:agent-reveal-preview', () => {
+      void import('./preview')
+        .then(({ revealPreviewInSidebar }) => revealPreviewInSidebar())
         .catch(() => {});
     });
     electronBridge.listen('browser:tab-closed', (raw) => {

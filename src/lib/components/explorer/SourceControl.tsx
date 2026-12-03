@@ -131,6 +131,10 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   const refreshGenerationRef = useRef(0);
   const statusRequestGenerationRef = useRef(0);
   const historyRequestGenerationRef = useRef(0);
+  const refreshInFlightRef = useRef(false);
+  const refreshQueuedSilentRef = useRef(false);
+  const dirtyWhileHiddenRef = useRef(false);
+  const silentRefreshTimerRef = useRef<number | null>(null);
   const projectRef = useRef(project);
   const projectIdRef = useRef(projectId);
   const branchesRef = useRef<GitBranchInfo | null>(branches);
@@ -235,12 +239,45 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   useEffect(() => {
     if (!project) return;
     const root = project.root_path;
-    const unlisten = listen<string>('fs-change', (event) => {
-      if (event.payload === root) {
+    const scheduleSilentRefresh = () => {
+      if (typeof document !== 'undefined' && document.hidden) {
+        dirtyWhileHiddenRef.current = true;
+        return;
+      }
+      if (silentRefreshTimerRef.current !== null) {
+        window.clearTimeout(silentRefreshTimerRef.current);
+      }
+      silentRefreshTimerRef.current = window.setTimeout(() => {
+        silentRefreshTimerRef.current = null;
+        if (typeof document !== 'undefined' && document.hidden) {
+          dirtyWhileHiddenRef.current = true;
+          return;
+        }
+        void refreshAll(true);
+      }, 400);
+    };
+    const onVisibility = () => {
+      if (!document.hidden && dirtyWhileHiddenRef.current) {
+        dirtyWhileHiddenRef.current = false;
         void refreshAll(true);
       }
+    };
+    const unlisten = listen<string>('fs-change', (event) => {
+      if (event.payload === root) {
+        scheduleSilentRefresh();
+      }
     });
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility);
+    }
     return () => {
+      if (silentRefreshTimerRef.current !== null) {
+        window.clearTimeout(silentRefreshTimerRef.current);
+        silentRefreshTimerRef.current = null;
+      }
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility);
+      }
       void unlisten.then((fn) => fn());
     };
   }, [project]);
@@ -248,6 +285,10 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   useEffect(() => {
     if (!projectId) return;
     const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) {
+        dirtyWhileHiddenRef.current = true;
+        return;
+      }
       void refreshAll(true);
     }, 15000);
     return () => clearInterval(interval);
@@ -369,15 +410,32 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   }
 
   async function refreshAll(silent = false) {
+    if (silent && refreshInFlightRef.current) {
+      refreshQueuedSilentRef.current = true;
+      return;
+    }
     const generation = ++refreshGenerationRef.current;
     setErrorMsg(null);
     const id = projectIdRef.current;
-    await Promise.all([
-      fetchStatus(generation, silent),
-      fetchHistory(generation, silent),
-      fetchStagedPaths(generation),
-      id ? refreshBranches(id) : Promise.resolve(),
-    ]);
+    refreshInFlightRef.current = true;
+    try {
+      await Promise.all([
+        fetchStatus(generation, silent),
+        fetchHistory(generation, silent),
+        fetchStagedPaths(generation),
+        id ? refreshBranches(id) : Promise.resolve(),
+      ]);
+    } finally {
+      refreshInFlightRef.current = false;
+      if (refreshQueuedSilentRef.current) {
+        refreshQueuedSilentRef.current = false;
+        if (typeof document === 'undefined' || !document.hidden) {
+          void refreshAll(true);
+        } else {
+          dirtyWhileHiddenRef.current = true;
+        }
+      }
+    }
   }
 
   async function fetchStagedPaths(generation: number) {

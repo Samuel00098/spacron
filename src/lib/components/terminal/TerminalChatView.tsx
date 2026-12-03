@@ -14,6 +14,7 @@ import { buildChatContextHandoff } from '$lib/services/chat-context-handoff';
 import {
   getAgentDisplayName,
   getSessionAgentStartedAt,
+  getSessionOutputProduced,
   getSessionRoot,
   sendAgentPromptDirect,
   spawnAgentPreset,
@@ -718,13 +719,21 @@ export default function TerminalChatView({
     if (confirmed.length) clearSessionPicks(sessionId, confirmed);
   }, [liveModel, liveEffort, reported.permission, picks.model, picks.effort, picks.permission, sessionId]);
 
+  const lastPromptCheckProducedRef = useRef<number>(-1);
+
   // Watch the terminal for a question or approval prompt while the chat is open.
   useEffect(() => {
     if (structuredMode || !isRunning) {
       setScreenPrompt(null);
+      lastPromptCheckProducedRef.current = -1;
       return undefined;
     }
-    const check = () => {
+    lastPromptCheckProducedRef.current = -1;
+    const check = (force = false) => {
+      if (!force && typeof document !== 'undefined' && document.hidden) return;
+      const produced = getSessionOutputProduced(sessionId);
+      if (!force && produced === lastPromptCheckProducedRef.current) return;
+      lastPromptCheckProducedRef.current = produced;
       const prompt = readScreenPrompt(sessionId);
       const key = prompt ? promptKey(prompt) : null;
       if (key !== promptKeyRef.current) {
@@ -733,8 +742,8 @@ export default function TerminalChatView({
         setAnswering(null);
       }
     };
-    check();
-    const timer = setInterval(check, 450);
+    check(true);
+    const timer = setInterval(() => check(false), 450);
     return () => clearInterval(timer);
   }, [sessionId, isRunning, structuredMode]);
 
@@ -743,6 +752,7 @@ export default function TerminalChatView({
     setAnswering(index);
     const problem = await answerScreenPrompt(sessionId, index, text);
     revisionRef.current = null;
+    lastPromptCheckProducedRef.current = -1;
     if (problem) {
       setError(problem);
       setAnswering(null);

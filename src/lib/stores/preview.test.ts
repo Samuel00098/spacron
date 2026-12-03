@@ -21,6 +21,7 @@ import {
   activePreviewTabId,
   currentUrl,
   openUrlInPreviewPanel,
+  revealPreviewInSidebar,
   proxyPort,
   parseLocalPreviewUrl,
   parseLocalFilePreviewUrl,
@@ -133,6 +134,40 @@ describe('browser link preferences', () => {
     expect(tabs[1].url).toBe(BLANK_PREVIEW_URL);
     expect(tabs[1].partition).toBe('spacron-bot-run-1');
     expect(get(activePreviewTabId)).toBe(tabs[1].id);
+  });
+
+  it('allows cold-start about:blank with snapToSidebar without duplicating the initial tab', async () => {
+    proxyPort.set(7234);
+    useLayoutStore.getState().applyLayoutState({ previewVisible: true, previewDocked: false });
+
+    await openUrlInPreviewPanel(BLANK_PREVIEW_URL, {
+      inApp: true,
+      snapToSidebar: true,
+    });
+
+    expect(get(previewTabs)).toHaveLength(1);
+    expect(get(previewTabs)[0].url).toBe(BLANK_PREVIEW_URL);
+    expect(useLayoutStore.getState()).toMatchObject({
+      previewVisible: true,
+      previewDocked: true,
+    });
+  });
+
+  it('snaps Preview back to the right sidebar via revealPreviewInSidebar without altering tabs', async () => {
+    proxyPort.set(7234);
+    await openUrlInPreviewPanel('https://user-page.example/');
+    useLayoutStore.getState().applyLayoutState({ previewVisible: false, previewDocked: false });
+    useLayoutStore.getState().openSettings();
+
+    await revealPreviewInSidebar();
+
+    expect(get(previewTabs).map((t) => t.url)).toEqual(['https://user-page.example/']);
+    expect(useLayoutStore.getState()).toMatchObject({
+      previewVisible: true,
+      previewDocked: true,
+      settingsOpen: false,
+      settingsBrowserHandoff: true,
+    });
   });
 });
 

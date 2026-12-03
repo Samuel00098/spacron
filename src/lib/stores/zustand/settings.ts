@@ -284,6 +284,7 @@ function createSettingsState() {
     autoStageAgentChanges: persistentValue('autoStageAgentChanges', false),
     agentBrowserTools: persistentValue('agentBrowserTools', false),
     agentPreviewBrowser: persistentValue('agentPreviewBrowser', true),
+    agentBrowserAutoShow: persistentValue('agentBrowserAutoShow', true),
     // Computer use (stores/settings.ts): same trap as above. Undeclared, the
     // switch and the blocked-apps list reset on every launch.
     computerUse: persistentValue('computerUse', false),
@@ -415,6 +416,7 @@ const defaults: SettingsValues = {
   autoStageAgentChanges: false,
   agentBrowserTools: false,
   agentPreviewBrowser: true,
+  agentBrowserAutoShow: true,
   computerUse: false,
   computerUseBlockedApps: [],
   agentWorkspaceTrustOverrides: {},
@@ -520,6 +522,7 @@ export const useSettingsStore = create<SettingsState>((set, getState) => ({
       autoStageAgentChanges: 'autoStageAgentChanges',
       agentBrowserTools: 'agentBrowserTools',
       agentPreviewBrowser: 'agentPreviewBrowser',
+      agentBrowserAutoShow: 'agentBrowserAutoShow',
       computerUse: 'computerUse',
       computerUseBlockedApps: 'computerUseBlockedApps',
       agentWorkspaceTrustOverrides: 'agentWorkspaceTrustOverrides',

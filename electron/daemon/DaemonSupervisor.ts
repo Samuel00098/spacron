@@ -23,25 +23,39 @@ export interface DaemonEventCallbacks {
 
 export class DaemonRpcError extends Error {}
 
-async function postAcpPrompt(url: string, headers: Record<string, string>, body: string): Promise<Response> {
-  // session/prompt returns after the whole turn, potentially minutes after the
-  // last notification. Node fetch can time out waiting for the response headers.
+async function postDaemonRpc(
+  url: string,
+  headers: Record<string, string>,
+  body: string,
+): Promise<{ status: number; contentType: string; body: Buffer }> {
+  // Use node:http with timeout: 0 and agent: false instead of Undici fetch(),
+  // avoiding Undici's 300s headers/body timeouts on long RPCs (like
+  // agent_update_install / acp_request) and UND_ERR_SOCKET keep-alive resets.
   const incoming = await new Promise<IncomingMessage>((resolve, reject) => {
-    const req = request(url, {
-      method: 'POST',
-      headers: { ...headers, 'Content-Length': Buffer.byteLength(body) },
-      agent: false,
-      timeout: 0,
-    }, resolve);
+    const req = request(
+      url,
+      {
+        method: 'POST',
+        headers: { ...headers, 'Content-Length': Buffer.byteLength(body) },
+        agent: false,
+        timeout: 0,
+      },
+      resolve,
+    );
     req.once('error', reject);
     req.end(body);
   });
   const chunks: Buffer[] = [];
-  for await (const chunk of incoming) chunks.push(chunk);
-  return new Response(new Uint8Array(Buffer.concat(chunks)), {
-    status: incoming.statusCode,
-    headers: { 'Content-Type': incoming.headers['content-type'] ?? '' },
-  });
+  for await (const chunk of incoming) {
+    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  }
+  const rawCt = incoming.headers['content-type'];
+  const contentType = Array.isArray(rawCt) ? rawCt.join('; ') : rawCt || '';
+  return {
+    status: incoming.statusCode ?? 0,
+    contentType,
+    body: Buffer.concat(chunks),
+  };
 }
 
 export class DaemonSupervisor {
@@ -280,23 +294,20 @@ export class DaemonSupervisor {
       'Content-Type': 'application/json',
     };
     const body = JSON.stringify(args ?? {});
-    let res: Response;
+    let res: { status: number; contentType: string; body: Buffer };
     try {
-      res = cmd === 'acp_request' && args?.method === 'session/prompt'
-        ? await postAcpPrompt(url, headers, body)
-        : await fetch(url, { method: 'POST', headers, body });
+      res = await postDaemonRpc(url, headers, body);
     } catch (error) {
       const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
       const detail = cause instanceof Error ? cause.message : String(cause);
       throw new DaemonRpcError(`Connection to the Spacron daemon failed during '${cmd}': ${detail}`, { cause: error });
     }
 
-    const contentType = res.headers.get('content-type') || '';
-    if (!res.ok) {
+    if (res.status < 200 || res.status >= 300) {
       let message = `RPC '${cmd}' failed (${res.status})`;
-      if (contentType.includes('application/json')) {
+      if (res.contentType.includes('application/json')) {
         try {
-          const errBody = (await res.json()) as { error?: string };
+          const errBody = JSON.parse(res.body.toString('utf8')) as { error?: string };
           if (errBody?.error) message = errBody.error;
         } catch {
           // ignore
@@ -305,13 +316,17 @@ export class DaemonSupervisor {
       throw new DaemonRpcError(message);
     }
 
-    if (contentType.includes('application/octet-stream')) {
-      const ab = await res.arrayBuffer();
-      return { kind: 'binary', bytes: new Uint8Array(ab) };
+    if (res.contentType.includes('application/octet-stream')) {
+      return { kind: 'binary', bytes: new Uint8Array(res.body) };
     }
 
-    const value = await res.json();
-    return { kind: 'json', value };
+    try {
+      const value = JSON.parse(res.body.toString('utf8'));
+      return { kind: 'json', value };
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new DaemonRpcError(`Invalid JSON response from Spacron daemon during '${cmd}': ${detail}`, { cause: error });
+    }
   }
 
   async fetchAsset(filePath: string): Promise<Response> {

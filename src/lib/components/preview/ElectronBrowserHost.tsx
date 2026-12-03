@@ -116,6 +116,7 @@ function ElectronWebviewTab({
             url: desiredUrl,
             partition,
             activate: allowActivateRef.current && isActiveRef.current,
+            pageTheme: pageThemeRef.current,
           })
           .then((info) => {
             void bridge.browser.setPageTheme?.(tab.id, pageThemeRef.current).catch(() => {});

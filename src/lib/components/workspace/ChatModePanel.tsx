@@ -1113,16 +1113,17 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
   // the checkpoint.
   const [resumable, setResumable] = useState(false);
   useEffect(() => {
-    if (!thread?.id) {
+    if (!thread?.id || !thread.agentCheckpoint) {
       setResumable(false);
       return;
     }
     let cancelled = false;
-    const check = () => {
+    const check = (force = false) => {
+      if (!force && typeof document !== 'undefined' && document.hidden) return;
       if (!cancelled) setResumable(hasResumableTurn(thread.id));
     };
-    check();
-    const interval = window.setInterval(check, 1500);
+    check(true);
+    const interval = window.setInterval(() => check(false), 1500);
     return () => {
       cancelled = true;
       window.clearInterval(interval);

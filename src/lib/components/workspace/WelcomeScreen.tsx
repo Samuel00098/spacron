@@ -68,6 +68,46 @@ function projectHue(name: string) {
   return Math.abs(h) % 360;
 }
 
+function WelcomeSubtitle({ greeting }: { greeting: string }) {
+  const [timeString, setTimeString] = useState('');
+  const [dateString, setDateString] = useState('');
+
+  useEffect(() => {
+    const updateTime = () => {
+      const now = new Date();
+      setTimeString(now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+      setDateString(now.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' }));
+    };
+    updateTime();
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      updateTime();
+    }, 1000);
+    const onVisibility = () => {
+      if (!document.hidden) updateTime();
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility);
+    }
+    return () => {
+      window.clearInterval(timer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility);
+      }
+    };
+  }, []);
+
+  return (
+    <div className="brand-subtitle-row">
+      <span className="welcome-kicker">{greeting}</span>
+      <span className="subtitle-divider">•</span>
+      <span className="app-tagline">{dateString}</span>
+      <span className="subtitle-divider">•</span>
+      <span className="app-clock">{timeString}</span>
+    </div>
+  );
+}
+
 export default function WelcomeScreen() {
   const iconSrc = useAppIcon();
   const workspaces = useWorkspaceStore((s) => s.recentWorkspaces);
@@ -79,8 +119,6 @@ export default function WelcomeScreen() {
   const [iconError, setIconError] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renamingName, setRenamingName] = useState('');
-  const [timeString, setTimeString] = useState('');
-  const [dateString, setDateString] = useState('');
 
   const isLight = theme?.type === 'light';
   const hour = new Date().getHours();
@@ -94,12 +132,6 @@ export default function WelcomeScreen() {
       (workspace.project_paths || []).some((path) => path.toLowerCase().includes(q)),
     );
   }, [search, workspaces]);
-
-  function updateTime() {
-    const now = new Date();
-    setTimeString(now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
-    setDateString(now.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' }));
-  }
 
   function removeRecent(event: React.MouseEvent, id: string) {
     event.stopPropagation();
@@ -127,12 +159,6 @@ export default function WelcomeScreen() {
     }
   }
 
-  useEffect(() => {
-    updateTime();
-    const timer = window.setInterval(updateTime, 1000);
-    return () => window.clearInterval(timer);
-  }, []);
-
   return (
     <div className={`welcome${isLight ? ' light' : ''}`}>
       <div className="welcome-centered-container">
@@ -153,13 +179,7 @@ export default function WelcomeScreen() {
               )}
             </div>
           </div>
-          <div className="brand-subtitle-row">
-            <span className="welcome-kicker">{greeting}</span>
-            <span className="subtitle-divider">•</span>
-            <span className="app-tagline">{dateString}</span>
-            <span className="subtitle-divider">•</span>
-            <span className="app-clock">{timeString}</span>
-          </div>
+          <WelcomeSubtitle greeting={greeting} />
         </header>
 
         {/* Centralized Launchpad Row */}
