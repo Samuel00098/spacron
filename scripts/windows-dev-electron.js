@@ -1,9 +1,21 @@
 import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-export async function prepareWindowsDevElectron(executable, iconPath) {
+export async function prepareWindowsDevElectron(executable, appRoot) {
   if (process.platform !== 'win32') return executable;
+
+  // Explorer can fall back to the executable icon for an unpinned dev window.
+  // Windows mode controls the taskbar independently of the app theme.
+  const { stdout } = spawnSync('reg.exe', [
+    'query',
+    'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize',
+    '/v',
+    'SystemUsesLightTheme',
+  ], { encoding: 'utf8', windowsHide: true });
+  const systemIsLight = /\bSystemUsesLightTheme\s+REG_DWORD\s+0x1\b/i.test(stdout ?? '');
+  const iconPath = path.join(appRoot, 'static', systemIsLight ? 'icon-dark.ico' : 'icon.ico');
 
   const { size, mtimeMs } = fs.statSync(executable);
   const icon = fs.readFileSync(iconPath);

@@ -70,10 +70,16 @@ const STATIC_DIR = app.isPackaged
   : path.join(APP_ROOT, 'static');
 const DEV_SERVER_URL = process.env.SPACRON_DEV_URL || 'http://localhost:1420';
 
+function getSystemAppIconName(): string {
+  const systemIsDark = process.platform === 'win32'
+    ? nativeTheme.shouldUseDarkColorsForSystemIntegratedUI
+    : nativeTheme.shouldUseDarkColors;
+  return systemIsDark ? 'icon' : 'icon-dark';
+}
+
 function getSystemAppIcon(): Electron.NativeImage | undefined {
-  const lightOs = !nativeTheme.shouldUseDarkColors;
   const candidates = [
-    path.join(STATIC_DIR, lightOs ? 'icon-dark.png' : 'icon.png'),
+    path.join(STATIC_DIR, `${getSystemAppIconName()}.png`),
     path.join(STATIC_DIR, 'icon.png'),
     path.join(APP_ROOT, 'src-tauri', 'icons', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
   ];
@@ -641,7 +647,22 @@ async function createMainWindow(): Promise<void> {
     },
   });
 
-  configureWindowsTaskbarIdentity(win, APP_ROOT);
+  let iconName = getSystemAppIconName();
+  configureWindowsTaskbarIdentity(win, APP_ROOT, path.join(STATIC_DIR, `${iconName}.ico`));
+
+  function updateSystemIcon() {
+    if (win.isDestroyed()) return;
+    const nextIconName = getSystemAppIconName();
+    if (nextIconName === iconName) return;
+    iconName = nextIconName;
+    applyNativeIcon(getSystemAppIcon());
+    configureWindowsTaskbarIdentity(win, APP_ROOT, path.join(STATIC_DIR, `${iconName}.ico`));
+  }
+
+  if (process.platform === 'win32') {
+    // WM_SETTINGCHANGE also covers changing Windows mode while app mode stays fixed.
+    win.hookWindowMessage(0x001a, () => setImmediate(updateSystemIcon));
+  }
 
   // Security guard for DOM-embedded Chromium <webview> browser tabs:
   // strip any preload script, enforce sandbox + contextIsolation + webSecurity,
@@ -698,14 +719,16 @@ async function createMainWindow(): Promise<void> {
     emitToRenderer('window:focus-changed', { focused: false });
   });
 
-  nativeTheme.on('updated', () => {
-    applyNativeIcon(getSystemAppIcon());
+  const handleThemeUpdated = () => {
+    updateSystemIcon();
     emitToRenderer('window:theme-changed', {
       theme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light',
     });
-  });
+  };
+  nativeTheme.on('updated', handleThemeUpdated);
 
   win.on('closed', () => {
+    nativeTheme.off('updated', handleThemeUpdated);
     binaryBatcher?.dispose();
     browserManager?.destroyAll();
     desktopIndicator?.destroy();

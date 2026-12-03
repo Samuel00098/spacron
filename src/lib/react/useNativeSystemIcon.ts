@@ -1,12 +1,13 @@
 import { useEffect } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { isTauriRuntime } from '$lib/utils/tauri';
+import { isElectronRuntime, isTauriRuntime } from '$lib/utils/tauri';
 import { useSystemIcon } from './useSystemIcon';
 
 export function useNativeSystemIcon() {
   const source = useSystemIcon();
   useEffect(() => {
-    if (!isTauriRuntime()) return;
+    // Electron's main process tracks the OS shell theme directly.
+    if (isElectronRuntime() || !isTauriRuntime()) return;
     const abort = new AbortController();
     // Pass PNG bytes: setIcon's string argument is a filesystem path, not a URL.
     void fetch(source, { signal: abort.signal })

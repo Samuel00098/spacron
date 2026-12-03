@@ -3456,6 +3456,9 @@ fn commit_staged_at(root: &std::path::Path, message: &str, amend: bool) -> Resul
             .args(["diff", "--cached", "--quiet"])
             .current_dir(root)
             .env("GIT_TERMINAL_PROMPT", "0")
+            // The daemon keeps a read pending on its stdin pipe, and Git for
+            // Windows hangs at startup if it inherits that. `.status()` inherits.
+            .stdin(std::process::Stdio::null())
             .status()
             .map_err(|e| format!("Failed to inspect the index: {e}"))?;
         if staged.success() {

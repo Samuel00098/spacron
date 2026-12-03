@@ -75,10 +75,7 @@ async function main() {
   await runStep(process.execPath, [path.join(root, 'scripts', 'build-electron.js')]);
 
   // 3. Resolve (and download if needed) Electron binary, and ensure Windows sandbox ACL
-  const electronPath = await prepareWindowsDevElectron(
-    require('electron'),
-    path.join(root, 'src-tauri', 'icons', 'icon.ico'),
-  );
+  const electronPath = await prepareWindowsDevElectron(require('electron'), root);
   ensureWindowsElectronSandboxAcl(electronPath);
 
   // 4. Start Vite dev server if not already listening on :1420
