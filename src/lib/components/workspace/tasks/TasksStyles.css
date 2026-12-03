@@ -1036,19 +1036,20 @@ html.has-bg-media :is(.work-item-detail-box, .comment-card, .pr-timeline-body) .
 
 .check-glyph-success {
   color: var(--success, #16a34a);
+  flex-shrink: 0;
 }
 
 .check-glyph-failed {
   color: var(--error, #dc2626);
+  flex-shrink: 0;
 }
 
+/* Keep steady without a transform/opacity animation: promoting the SVG to its
+   own compositor layer inside the transparent scroller causes it to drift
+   ahead of the adjacent text while scrolling over the frosted glass panel. */
 .check-glyph-running {
   color: var(--warning, #eab308);
-  animation: spin 1.5s linear infinite;
-}
-
-@keyframes spin {
-  100% { transform: rotate(360deg); }
+  flex-shrink: 0;
 }
 
 /* ─── Comment Stream & Composer ─── */

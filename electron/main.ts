@@ -683,7 +683,8 @@ async function createMainWindow(): Promise<void> {
     emitToRenderer('window:close-requested', {});
   });
 
-  win.on('ready-to-show', () => {
+  win.once('ready-to-show', () => {
+    win.maximize();
     win.show();
   });
 

@@ -132,6 +132,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
   const statusRequestGenerationRef = useRef(0);
   const historyRequestGenerationRef = useRef(0);
   const refreshInFlightRef = useRef(false);
+  const commitInFlightRef = useRef(false);
   const refreshQueuedSilentRef = useRef(false);
   const dirtyWhileHiddenRef = useRef(false);
   const silentRefreshTimerRef = useRef<number | null>(null);
@@ -204,6 +205,8 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
     refreshGenerationRef.current += 1;
     statusRequestGenerationRef.current += 1;
     historyRequestGenerationRef.current += 1;
+    refreshInFlightRef.current = false;
+    refreshQueuedSilentRef.current = false;
     if (projectId) {
       // Don't clear the cached status/history — keep showing the last-known
       // state while a background refresh runs, so the panel never flashes empty.
@@ -409,7 +412,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
     }
   }
 
-  async function refreshAll(silent = false) {
+  async function refreshAll(silent = false, waitForHistoryAndBranches = true) {
     if (silent && refreshInFlightRef.current) {
       refreshQueuedSilentRef.current = true;
       return;
@@ -418,14 +421,13 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
     setErrorMsg(null);
     const id = projectIdRef.current;
     refreshInFlightRef.current = true;
-    try {
-      await Promise.all([
-        fetchStatus(generation, silent),
-        fetchHistory(generation, silent),
-        fetchStagedPaths(generation),
-        id ? refreshBranches(id) : Promise.resolve(),
-      ]);
-    } finally {
+    const changes = Promise.all([fetchStatus(generation, silent), fetchStagedPaths(generation)]);
+    const refresh = Promise.allSettled([
+      changes,
+      fetchHistory(generation, silent),
+      id ? refreshBranches(id) : Promise.resolve(),
+    ]).then(() => {
+      if (generation !== refreshGenerationRef.current) return;
       refreshInFlightRef.current = false;
       if (refreshQueuedSilentRef.current) {
         refreshQueuedSilentRef.current = false;
@@ -435,7 +437,8 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
           dirtyWhileHiddenRef.current = true;
         }
       }
-    }
+    });
+    await (waitForHistoryAndBranches ? refresh : changes);
   }
 
   async function fetchStagedPaths(generation: number) {
@@ -582,7 +585,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
    */
   async function triggerGitCommit() {
     const id = projectIdRef.current;
-    if (!id || !commitMessage.trim()) return;
+    if (!id || !commitMessage.trim() || commitInFlightRef.current) return;
     if (allChangedFiles.length > 0 && selectedCount === 0 && stagedPathsRef.current.size === 0) {
       showToast('Select at least one file to commit.', 'warning');
       return;
@@ -593,6 +596,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
     const toStage = allChangedFiles.filter((f) => wantStaged.has(f) && !alreadyStaged.has(f));
     const toUnstage = allChangedFiles.filter((f) => !wantStaged.has(f) && alreadyStaged.has(f));
 
+    commitInFlightRef.current = true;
     setIsCommitting(true);
     showToast(amendMode ? 'Amending last commit...' : 'Committing changes...', 'info');
     try {
@@ -615,12 +619,10 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
       // for the next commit is wanted, and there is nothing to restore.
       clearCommitGrace();
       setAmendMode(false);
-      await refreshAll();
-      // Reclaim the worktrees of agents that are gone and fully staged; anything
-      // still holding unstaged work is kept. Deliberately *after* refreshAll:
-      // this costs several git round trips per finished agent, and running it
-      // first delayed the commit's visible result by that much. It can move the
-      // index (reclaiming stages any remainder), so refresh again if it acted.
+      // The next commit needs fresh file and index state. History and branch
+      // information can finish loading after the commit button is ready.
+      await refreshAll(false, false);
+      // Cleanup can change the index, so refresh again if it acted.
       void cleanupStaleWorktrees(id).then((attempted) => {
         if (attempted > 0) void refreshAll();
       });
@@ -628,6 +630,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
       console.error(err);
       showToast(String(err) || 'Git commit failed.', 'error');
     } finally {
+      commitInFlightRef.current = false;
       setIsCommitting(false);
     }
   }
@@ -1260,6 +1263,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
                   <input
                     type="checkbox"
                     checked={amendMode}
+                    disabled={isCommitting || isFetchingHistory}
                     onChange={(event) => {
                       const next = event.target.checked;
                       setAmendMode(next);

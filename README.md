@@ -1,180 +1,88 @@
 # Spacron
 
-<p align="center">
-  <img src="static/icon.png" width="80" height="80" alt="Spacron Logo"><br>
-  <strong>One workspace. One goal. A fleet of agents that builds it.</strong>
-</p>
+Spacron is a desktop workspace for building software with AI coding agents. Open a project to get a terminal, code editor, Git tools, and a Chromium browser in one window. Run agents alongside your own work, review their changes, or start a chat without opening a project.
 
-<p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-green" alt="License"></a>
-  <img src="https://img.shields.io/badge/Tauri-2-blue?logo=tauri" alt="Tauri">
-  <img src="https://img.shields.io/badge/Rust-2021-orange?logo=rust" alt="Rust">
-  <img src="https://img.shields.io/badge/React-19-blue?logo=react" alt="React">
-  <img src="https://img.shields.io/badge/TypeScript-5.6-blue?logo=typescript" alt="TypeScript">
-</p>
+The app uses Electron for the desktop shell and browser, React and TypeScript for the interface, and a local Rust daemon for backend services such as terminals and agent sessions.
 
-Spacron is a cross-platform desktop workspace that combines a real PTY terminal grid, a CodeMirror code editor, a hot-reloading web preview proxy, git integration, and a **direct agent fleet** — all unified inside a single keyboard- and voice-driven window. Open Chat mode (`Ctrl+Shift+J`), pick an agent (Claude Code, Codex, Cursor, OpenCode, Muse, Pi, or any registered ACP agent), and talk to it directly. Your message goes to the agent; the agent's reply streams back. Built with Tauri 2 (Rust) and React, it stays lean: no Electron, no Node.js runtime, sub-second startup.
+## Download
 
-**You are always in control.** Everything works exactly the same with zero AI connections configured — terminal, editor, preview, and git are all fully manual. When you do use agents, each one runs through your own CLI with your own auth; Spacron never sees or stores API keys. See **[Doing It Yourself](docs/FEATURES.md#18-doing-it-yourself)**.
+Get Spacron from the [official website](https://spacron.app) or the [latest GitHub release](https://github.com/Samuel00098/spacron-releases/releases/latest). The dedicated [spacron-releases repository](https://github.com/Samuel00098/spacron-releases/releases) hosts current installers. The source repository’s older Soryq releases are historical.
 
----
+| Platform | Installer                                                                                                                            |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Windows  | Run the x64 or ARM64 Setup.exe for your machine. If you installed an earlier version via MSI, uninstall it before running Setup.exe. |
+| macOS    | Open the Apple Silicon (ARM64) DMG and drag Spacron into Applications. macOS may ask you to approve the app on first launch.         |
+| Linux    | Choose an x64 or ARM64 AppImage, DEB, or RPM. For AppImage, make the downloaded file executable before opening it.                   |
 
-## ⚡ Key Features
+See the [changelog](CHANGELOG.md) for release notes and upgrade details.
 
-- **Agent Fleet & Direct Access** — Open Chat mode (`Ctrl+Shift+J`), pick an agent (Claude Code, Codex, Cursor, OpenCode, Muse, Pi, or any registered ACP agent), and talk to it directly. Your message is the agent's prompt; the agent's own streamed reply is the response. There is no planner, no approval gate, and no supervision layer between you and the agent — if you want those, run agents from the terminal instead. Agents run as live tiles through your own CLI; nothing reaches `main` without your explicit commit.
-- **Native agent adapters** — Claude Code (`claude_chat_complete`), Codex (`chatgpt_chat_complete`), Cursor (`cursor_chat_complete`), OpenCode (`opencode_chat_complete`), and Muse (`muse_chat_complete`) all run through Tauri commands on the Rust side, spawning the user's own CLI. Each captures session IDs for resume, supports `--fork-session` for context handover, and never sees or stores API keys — the user's own CLI auth is used directly.
-- **Isolated agent worktrees** — Each agent gets its own git worktree on its own branch off HEAD, under `.spacron/worktrees/`. Work is staged onto the branch; you review the diff and commit when you're ready. Main-repo mode keeps agents in the shared checkout.
-- **Voice-driven everything** — Tap **left Alt** anywhere for a live speech↔speech conversation; press **F9** to dictate into any field (terminals stay verbatim); the floating prompt bar is voice-first with staged prompts and file drag-and-drop.
-- **Generations** — Images and videos generate into `<project>/generations` on your ChatGPT plan or your own API keys (OpenAI, Google/Veo, OpenRouter, fal, Replicate), with an inline image viewer and paint-masked edits.
-- **Remote Workspace** — Attach Spacron to your own VPS/VM over Tailscale or SSH: the workspace (files, terminals, agents) lives on your box and reconnects mid-state from anywhere. No provisioned servers.
-- **Mobile Emulator** — Boot an Android phone AVD (or iOS simulator) and drive it with tap/swipe/type/rotate from the panel — no adb window needed.
-- **Terminal Grid** — Full PTY shell sessions (xterm.js), layouts from single to 9-grid, automatic per-platform shell detection, session roles, command blocks, and working-directory tracking.
-- **Editor & Preview** — CodeMirror 6 with 15+ languages, Vim mode, minimap, format-on-save; a live dev-server preview proxy with WebSocket support, device viewports, a DOM inspector, and an in-panel console.
-- **Tool Rooms** — One-click rooms for the HTTP client, SQLite database explorer, Docker containers, dev toolbox (JWT/JSON/regex/epoch/coder), environment manager, media player, sketch canvas, and project snapshots.
-- **Source Control (multi-provider)** — Choose GitHub, GitLab, Bitbucket, or Other (PAT-only) as your provider. GitHub supports OAuth device flow and gh CLI import; GitLab/Bitbucket/Other accept a personal access token saved to the OS keychain per provider. Sign in once per provider to clone private repos and publish PRs without pasting a token every time.
-- **Git Integration** — Diff, commit, push, discard, and ASCII commit history, all from the sidebar.
-- **Chat Workspace Mode** (`Ctrl+Shift+J`) — Thread-aware conversations per project: persistent threads with durable state, composer with provider/model selection, streaming replies, concurrent prompts, and input requests. Threads can be forked with their agent session context carried over. Every agent turn ends with a completion notification (inbox entry, toast, chime, OS ping) so you're told when work finishes or an agent needs your input — even if you're away from the app.
+## Start with a project
 
----
+1. Choose **Open Project** to open an existing folder or **Create Project** to start a new one.
+2. Use the file explorer and editor to browse, search, and edit code. Open a terminal to run your usual shell commands, development server, or tests.
+3. Open **Browser** and enter the URL printed by your development server. Use the viewport controls to check responsive layouts, or use **Design Mode** to inspect an element and capture context for a change.
+4. Use **Source Control** to inspect diffs, stage changes, commit, and push. Open **Tasks** for the project board and connected issue and pull request views.
 
-## 📦 Installation
+The workspace supports split and focus layouts, and minimized panels can be reopened from the workspace dock. The command palette searches views and actions.
 
-Download the latest build for your platform from the **[official website](https://spacron.app)**.
+## Work with agents
 
-### Windows
-Run the `.exe` setup installer: `x64-setup.exe` for Intel/AMD PCs, `arm64-setup.exe` for Windows on ARM (Snapdragon and other ARM laptops).
+- **Project agents** run from the workspace. Use **Spawn Agent** to launch a supported coding CLI such as Claude Code, Codex, Cursor, or OpenCode. Terminal view exposes the CLI directly. Chat view gives supported agents a conversation interface with streamed replies and attachments.
+- **Git worktrees** let an agent work on a separate checkout and branch. Choose **Main repo** for the shared checkout or **Isolated worktree** for separate files. Review the agent’s diff in **Sessions**, then use **Bring in** to stage its changes in your main checkout for testing and commit. [Worktree guide](docs/local-agent-worktrees.md)
+- **Standalone chats** work without a project open. They have their own browser pane, and linked files can open beside the conversation.
+- **Bots and automations** handle recurring work. Manage project schedules in **Settings → Automations** or use **Bots** for work outside a project. Local bots have a dedicated browser pane.
+- **Agent browsing and notifications** can be configured in Settings. A project agent can browse in the right sidebar or in the background. The **Inbox** keeps completion, failure, and input requests so you can return to them later. [Agent browser guide](docs/agent-browser.md)
 
-### macOS
-Open the Apple Silicon `.dmg` disk image and drag Spacron into Applications.
+Coding agents use the accounts configured for their CLI. **Settings → AI Providers** manages accounts and API keys used by Spacron’s own AI features. **Settings → MCP &amp; plugins** manages tool servers and plugins available to agents. The terminal, editor, browser, and local Git tools are available without an AI connection.
 
-### Linux
-Download the `.AppImage`, make it executable, and run it:
-```bash
-chmod +x Spacron_x86_64.AppImage
-./Spacron_x86_64.AppImage
-```
+## Other workspace tools
 
-Spacron renders through the system WebKitGTK, which plays video/audio via GStreamer. For the YouTube panel (and other media playback) install the codec packages if your distro doesn't ship them:
+| Tool                                       | What you can do                                                                                                                |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| HTTP Client, Database Explorer, Containers | Send HTTP requests, inspect SQLite databases, and manage Docker containers.                                                    |
+| Dev Toolbox, Environment Manager, Sketch   | Work with developer utilities, manage environment files, and sketch ideas on a canvas.                                         |
+| Mobile                                     | View and interact with Android devices and emulators or an iOS Simulator on macOS, with the relevant platform tools installed. |
+| Remote Workspace                           | Connect to a machine you manage for remote files, terminals, and agents.                                                       |
+| Voice and Generations                      | Set up dictation voice in Settings. Generate images and video with a supported provider.                                       |
+| Usage                                      | Review supported agents’ token usage and costs, and use Token Doctor to investigate expensive sessions.                        |
 
-```bash
-# Ubuntu / Debian
-sudo apt install gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
+## Keyboard shortcuts
 
-# Fedora
-sudo dnf install gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-libav
+Customize these defaults in **Settings → Shortcuts**. On macOS, the app displays the platform equivalents.
 
-# Arch
-sudo pacman -S gst-plugins-good gst-plugins-bad gst-libav
-```
+| Action                        | Default         |
+| ----------------------------- | --------------- |
+| Command Palette               | Ctrl+Shift+P    |
+| Open Project / Create Project | Ctrl+O / Ctrl+N |
+| Open Settings                 | Ctrl+,          |
+| Toggle Browser                | Ctrl+Shift+V    |
+| Toggle Tasks                  | Ctrl+Shift+T    |
+| Spawn Agent                   | Ctrl+Shift+A    |
+| Open Sessions                 | Ctrl+Shift+G    |
+| Toggle Terminal / Chat View   | Ctrl+Shift+J    |
+| Dictate                       | Ctrl+Shift+M    |
 
-Spacron ships **signed auto-updates**, so it keeps itself current after install.
+## Develop from source
 
----
+Use Node.js 22, npm, stable Rust, Git, and the native build tools for your OS. On Windows, install the Visual Studio C++ build tools. On macOS, install the Xcode Command Line Tools. On Ubuntu, the release workflow installs CMake, libclang, libdbus development headers, and pkg-config.
 
-## 🚀 Quick Start
-
-1. **Open Spacron.** Use it however you like — type, dictate (tap **left Alt** for a live conversation, **F9** to transcribe), or just use your keyboard.
-2. **Create a Workspace** (`Ctrl+N`) or open an existing code directory (`Ctrl+O`).
-3. **Launch your Dev Server** inside the terminal (e.g., `npm run dev`).
-4. **Activate the Preview Proxy** (`Ctrl+Alt+P`) to launch the live preview split pane with the DOM Inspector.
-5. **Inspect elements** inside the preview and edit code in CodeMirror side-by-side.
-6. **Commit & Push** changes directly from the Git integration in the sidebar.
-7. **Bring in the fleet when you want it** — press `Ctrl+Shift+A` to spawn agents, or open Chat mode (`Ctrl+Shift+J`), pick an agent in the composer, and send your message. Or skip all of it: everything above is fully manual.
-
-> Want the full surface area? Read **[docs/FEATURES.md](docs/FEATURES.md)** — it documents every user-facing feature.
-
----
-
-## 📊 Feature Comparison
-
-| Feature | Spacron | VS Code | Warp |
-|---|---|---|---|
-| **Startup Speed** | **Sub-second (Native)** | 3–5 seconds | Fast |
-| **Workspace Shell** | **Tauri 2 (Rust)** | Electron (Node) | Native (Rust) |
-| **Agent Fleet & Direct Access** | **Yes (direct to agent CLI)** | Extensions | No |
-| **Native agent adapters** | **Claude, Codex, Cursor, OpenCode, Muse** | No | No |
-| **Per-provider source control sign-in** | **GitHub / GitLab / Bitbucket / Other** | Extensions | No |
-| **Isolated agent worktrees** | **Yes, per agent/thread** | No | No |
-| **Voice Control** | **Yes (realtime + dictation)** | No | No |
-| **Multi-pane PTY** | **Yes** | Integrated Tab | Primary focus |
-| **Code Editor** | **CodeMirror 6** | Monaco Editor | None |
-| **Port Preview Proxy** | **Yes + DOM Inspector** | Requires extension | None |
-| **Resource Memory** | **~40–80 MB** | ~400–800+ MB | ~150–350 MB |
-
----
-
-## 🛠️ Build from Source
-
-For detailed instructions on setting up MSVC compiler tools, Apple signing certificates, or Linux webkit libraries, read **[docs/BUILDING.md](docs/BUILDING.md)**.
-
-```bash
+```sh
 git clone https://github.com/Samuel00098/spacron.git
 cd spacron
-npm install
-npm run tauri dev
+npm ci
+npm run dev:electron
 ```
 
----
+The dev command builds the Rust daemon and Electron entry points, starts Vite, and opens the desktop app. The development daemon builds without the optional local Whisper feature.
 
-## 🌳 Isolated Worktrees
+```sh
+npm run check
+npm run check:electron
+npm test
+```
 
-When an agent runs from the terminal, Spacron creates an isolated git worktree on its own branch off HEAD, under `.spacron/worktrees/`:
+The frontend lives in [src/](src/), the desktop shell in [electron/](electron/), and the Rust workspace in [src-tauri/](src-tauri/). See [package.json](package.json) for available scripts, [electron-builder.yml](electron-builder.yml) for packaging, and the [release workflow](.github/workflows/release.yml) for platform dependencies and release targets.
 
-1. **Branch off HEAD** — A new branch (`thread/<slug>-<short id>`) is created from the project's current HEAD commit.
-2. **Separate checkout** — The worktree lives inside the project at `.spacron/worktrees/<branch>`, keeping its own files, index, and working directory while sharing Git history with the main checkout.
-3. **Agent cwd follows** — The agent's terminal and every tool call run inside the isolated worktree path, so the agent never sees or touches files outside its own branch.
-4. **No shared-tree collisions** — Parallel agents and the user can all edit simultaneously without overwriting each other, because each writes to its own checkout.
-5. **Review before merge** — When the agent finishes, its work is staged onto its own branch. The user reviews the diff (`git diff main..<branch>`), runs tests, then commits in Source Control — nothing reaches `main` without explicit approval.
+## License
 
-
-## 🔔 Notifications
-
-Every agent turn in Chat mode ends with a completion notification so you're never left wondering:
-
-- **Done** — Inbox entry (`✅`), success toast, chime, OS ping
-- **Failed** — Inbox entry (`📝`), error toast, chime, OS ping
-- **Needs input** — Inbox entry (`📝`), warning toast, chime, OS ping — raised when an ACP agent pauses waiting for your permission or answer
-
-OS notifications fire even when Spacron is hidden or another app has focus. Everything lands in the inbox panel as a durable row that waits for you when you return.
-
----
-
-## ⌨️ Shortcut Cheat Sheet
-
-Below are Spacron's default keyboard shortcuts. You can customize them in the settings panel (`Ctrl+,`).
-
-| Command | Shortcut | Category |
-|---|---|---|
-| **Command Palette** | `Ctrl+Shift+P` | View |
-| **Open Settings** | `Ctrl+,` | View |
-| **New Workspace** | `Ctrl+N` | Workspace |
-| **Open Folder** | `Ctrl+O` | Workspace |
-| **Toggle Sidebar** | `Ctrl+B` | View |
-| **Toggle Projects** | `Ctrl+K` | View |
-| **Switch Code / Chat Mode** | `Ctrl+Shift+J` | Workspace |
-| **Go to Terminal** | `Ctrl+`` ` ` | View |
-| **Go to Editor** | `Ctrl+E` | View |
-| **Go to Preview** | `Ctrl+Shift+V` | View |
-| **Go to Agent Fleet** | `Ctrl+Shift+G` | View |
-| **Go to HTTP Client** | `Ctrl+Shift+H` | View |
-| **Go to Database** | `Ctrl+Shift+B` | View |
-| **Go to Containers** | `Ctrl+Shift+C` | View |
-| **Go to Dev Toolbox** | `Ctrl+Shift+X` | View |
-| **Environment Manager** | `Ctrl+Shift+E` | View |
-| **Tasks** | `Ctrl+Shift+T` | View |
-| **Search in Files** | `Ctrl+Shift+F` | View |
-| **Save File** | `Ctrl+S` | File |
-| **New Terminal Tab** | `Ctrl+Shift+`` ` | Terminal |
-| **Spawn Agents** | `Ctrl+Shift+A` | Agent |
-| **Launch Voice Mode** | `Ctrl+Shift+M` | Voice |
-| **Transcribe (dictation)** | `F9` | Voice |
-| **Start Preview Proxy** | `Ctrl+Alt+P` | Preview |
-| **Format Document** | `Alt+Shift+F` | Editor |
-
----
-
-## 📄 License
-
-Spacron is open source under the [MIT License](LICENSE). You are free to use, copy, modify, and distribute it, provided the copyright notice and license text are kept with it.
-
-Copyright © 2026 Samuel Solesi
+Spacron is licensed under the [MIT License](LICENSE). Copyright © 2026 Samuel Solesi.
