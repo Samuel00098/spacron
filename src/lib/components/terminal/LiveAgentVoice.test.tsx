@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { invoke } from '@tauri-apps/api/core';
 import LiveAgentVoice from './LiveAgentVoice';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => 'answer') }));
@@ -11,6 +12,9 @@ afterEach(() => {
 });
 
 it('dispatches completed voice requests and releases the microphone without cancelling the task', async () => {
+  vi.stubGlobal('localStorage', {
+    getItem: () => JSON.stringify({ provider: 'custom:voice', model: 'catalog-model', voice: 'StudioVoice' }),
+  });
   const channel = Object.assign(new EventTarget(), { readyState: 'open', send: vi.fn(), onopen: () => {}, onmessage: async (_event: { data: string }) => {} });
   const track = { enabled: true, stop: vi.fn() };
   Object.defineProperty(navigator, 'mediaDevices', {
@@ -32,6 +36,9 @@ it('dispatches completed voice requests and releases the microphone without canc
   render(<LiveAgentVoice disabled={false} agentState={{ busy: false, waitingForApproval: false, reply: '' }} onSend={onSend} />);
   fireEvent.click(screen.getByRole('button', { name: 'Live voice' }));
   await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Listening'));
+  expect(invoke).toHaveBeenCalledWith('openai_realtime_connect', expect.objectContaining({
+    provider: 'custom:voice', model: 'catalog-model', voice: 'StudioVoice',
+  }));
   const complete = (status: string) => channel.onmessage({ data: JSON.stringify({
     type: 'response.done',
     response: { status, output: [{ type: 'function_call', name: 'send_to_agent', call_id: 'task', arguments: '{"text":"Fix the preview"}' }] },
@@ -46,4 +53,29 @@ it('dispatches completed voice requests and releases the microphone without canc
   expect(close).toHaveBeenCalledOnce();
   expect(onSend).toHaveBeenCalledTimes(1);
   Reflect.deleteProperty(navigator, 'mediaDevices');
+});
+
+it('requests a playable sample without capturing the microphone or enabling agent tools', async () => {
+  const channel = { readyState: 'open', send: vi.fn(), onopen: () => {}, onmessage: (_event: { data: string }) => {} };
+  const addTransceiver = vi.fn();
+  const close = vi.fn();
+  vi.stubGlobal('RTCPeerConnection', class {
+    createDataChannel = () => channel;
+    createOffer = async () => ({ sdp: 'offer' });
+    setLocalDescription = async () => {};
+    localDescription = { sdp: 'offer' };
+    addTransceiver = addTransceiver;
+    setRemoteDescription = async () => channel.onopen();
+    close = close;
+  });
+  render(<LiveAgentVoice disabled={false} preview={{ provider: 'openai', model: 'selected-model', voice: 'sage' }} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Play voice test' }));
+  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Playing sample'));
+  expect(addTransceiver).toHaveBeenCalledWith('audio', { direction: 'recvonly' });
+  expect(invoke).toHaveBeenCalledWith('openai_realtime_connect', expect.objectContaining({
+    model: 'selected-model', voice: 'sage', tools: [],
+  }));
+  expect(channel.send).toHaveBeenCalledWith(expect.stringContaining('response.create'));
+  await act(async () => channel.onmessage({ data: '{"type":"output_audio_buffer.stopped"}' }));
+  expect(close).toHaveBeenCalledOnce();
 });

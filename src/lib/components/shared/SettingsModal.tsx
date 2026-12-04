@@ -136,6 +136,8 @@ import type { AgentProviderModel } from '$lib/services/agent-provider-catalogue'
 import { BRAIN_SKILLS, MAX_CUSTOM_SKILL_CHARS, sanitizeCustomSkills, type CustomSkill } from '$lib/services/orchestrator/skills';
 import { FIRM_RULE_USES, clearLearnedProfile, globalOrchestratorProfile, orchestratorProfile, removeProfileEntry } from '$lib/services/orchestrator/evolve';
 import { clearProviderApiKey, listProviderModels, providerApiKeyExists, saveProviderApiKey } from '$lib/services/ai-keychain';
+import LiveAgentVoice from '$lib/components/terminal/LiveAgentVoice';
+import { getLiveVoiceSettings, saveLiveVoiceSettings, type LiveVoiceSettings } from '$lib/services/live-voice-settings';
 import { MEDIA_PROVIDERS, type MediaGenerationSettings, type MediaKind, type MediaProviderInfo } from '$lib/services/media-generation';
 import { requestNotificationPermission, showToast } from '$lib/stores/notification';
 import { ChatGptSignIn } from './ChatGptSignIn';
@@ -351,7 +353,7 @@ const settingsSearchEntries: SettingsSearchEntry[] = [
   { id: 'smart-voice-detection', tab: 'voice', section: 'Voice input', label: 'Smart voice detection', keywords: 'vad speaking silence' },
   { id: 'voice-refinement', tab: 'voice', section: 'Voice refinement', label: 'Voice refinement', keywords: 'transcript cleanup' },
   { id: 'read-aloud', tab: 'voice', section: 'Read aloud', label: 'Read aloud', keywords: 'agent completion voice tts text to speech edge microsoft kokoro local offline elevenlabs openai minimax openrouter grok', target: 'section' },
-  { id: 'conversation-engine', tab: 'voice', section: 'Conversation engine', label: 'Conversation engine', keywords: 'realtime voice assistant', target: 'section' },
+  { id: 'conversation-engine', tab: 'voice', section: 'Live Voice', label: 'Live Voice', keywords: 'realtime voice assistant provider model test', target: 'section' },
   { id: 'terminal-font-size', tab: 'terminal', section: 'Appearance', label: 'Font size', keywords: 'terminal text' },
   { id: 'terminal-cursor', tab: 'terminal', section: 'Appearance', label: 'Cursor', keywords: 'terminal caret' },
   { id: 'terminal-renderer', tab: 'terminal', section: 'Appearance', label: 'Renderer', keywords: 'terminal webgl canvas dom' },
@@ -788,6 +790,67 @@ function Section({ title, children }: { title: string; children: React.ReactNode
       <h3>{title}</h3>
       <div className="settings-card-body">{children}</div>
     </section>
+  );
+}
+
+function LiveVoiceSection() {
+  const custom = useStore(customProviders);
+  const [settings, setSettings] = useState(getLiveVoiceSettings);
+  const [models, setModels] = useState<Awaited<ReturnType<typeof listProviderModels>>>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [refresh, setRefresh] = useState(0);
+
+  function update(next: LiveVoiceSettings) {
+    saveLiveVoiceSettings(next);
+    setSettings(next);
+  }
+
+  useEffect(() => {
+    let current = true;
+    setLoading(true);
+    setModels([]);
+    setError('');
+    void listProviderModels(settings.provider, 'realtime')
+      .then((catalog) => {
+        if (current) setModels(catalog.filter(({ id, supported }) =>
+          supported !== false && (settings.provider !== 'openai' || (/realtime/i.test(id) && !/transcri|whisper/i.test(id))),
+        ));
+      })
+      .catch((failure) => { if (current) setError(String(failure)); })
+      .finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
+  }, [settings.provider, refresh]);
+
+  const modelAvailable = models.some(({ id }) => id === settings.model);
+  return (
+    <Section title="Live Voice">
+      <SettingRow title="Provider">
+        <SelectField<LiveVoiceSettings['provider']>
+          value={settings.provider}
+          options={[{ id: 'openai', label: 'OpenAI' }, ...custom.map(({ id, name }) => ({ id, label: name }))]}
+          onChange={(provider) => update({ provider, model: '', voice: provider === 'openai' ? 'alloy' : '' })}
+          ariaLabel="Live Voice provider"
+        />
+      </SettingRow>
+      <p className="shell-hint">Use an API key saved under AI Providers. Custom providers must support the OpenAI Realtime WebRTC endpoint.</p>
+      <SettingRow title="Model">
+        <SelectField
+          value={modelAvailable ? settings.model : ''}
+          options={[{ id: '', label: loading ? 'Loading models…' : 'Choose a model' }, ...models]}
+          onChange={(model) => update({ ...settings, model })}
+          ariaLabel="Live Voice model"
+        />
+        <button type="button" disabled={loading} onClick={() => setRefresh((value) => value + 1)}>Refresh models</button>
+      </SettingRow>
+      {error && <p role="status" className="shell-hint">{error}</p>}
+      {!loading && !error && models.length === 0 && <p className="shell-hint">The provider returned no Realtime models.</p>}
+      <SettingRow title="Voice">
+        <input aria-label="Live Voice voice ID" value={settings.voice} placeholder="Voice ID from your provider"
+          onChange={(event) => update({ ...settings, voice: event.target.value })} />
+      </SettingRow>
+      <LiveAgentVoice key={JSON.stringify(settings)} disabled={!modelAvailable || !settings.voice.trim()} preview={settings} />
+    </Section>
   );
 }
 
@@ -4510,6 +4573,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
 
             {activeTab === 'voice' && voiceView === 'settings' && (
               <>
+                <LiveVoiceSection />
                 <ReadAloudSection />
                 <Section title="Voice input">
                   <SettingRow title="Provider">
