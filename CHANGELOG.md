@@ -2,6 +2,25 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.2.9] - 2026-12-04
+
+Pull request feedback can now go straight to an agent, and chat replies that edit your files can show you what changed. Spacron is also free to download from its website.
+
+### Added
+
+- **Send PR feedback to an agent** — A pull request's review comments and its failed or timed-out checks each have a **Send to agent** button, which prepares a task with the pull request, its branches and the feedback for you to review before the agent starts.
+- **View changes on a chat reply** — A reply that edited your files directly has a **View changes** section showing the differences for that turn.
+
+### Changed
+
+- **Cleaner task messages** — Chats show the task you gave an agent without the project brief instructions wrapped around it, and chat titles are taken from the task. Task markers now carry the Spacron name.
+- **Free downloads on the website** — The website offers every platform as a free download, with pricing and license key redemption removed.
+
+### Fixed
+
+- **Missing pull request review comments** — Comments on specific lines and written review summaries now appear in the pull request timeline, with the file and line where GitHub provides them.
+- **Opening Spacron after a Windows update** — Setup now launches the installed app directly instead of going through a Start Menu shortcut that an upgrade may have left out of date.
+
 ## [v5.2.8] - 2026-12-04
 
 Reviewing an agent's work now includes running your project's checks on it, before you bring any of it into your own checkout. This release also gives the context usage popover room to breathe.
