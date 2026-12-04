@@ -282,6 +282,45 @@
 }
 
 /* ─── Footer: actions ────────────────────────────── */
+.wrm-check {
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.wrm-check-form {
+  display: flex;
+  gap: 8px;
+}
+
+.wrm-check-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 9px;
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+
+.wrm-check details,
+.wrm-check p {
+  margin: 7px 0 0;
+}
+
+.wrm-check summary {
+  cursor: pointer;
+}
+
+.wrm-check pre {
+  margin: 6px 0 0;
+  max-height: 18vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
 .wrm-foot {
   display: flex;
   align-items: center;

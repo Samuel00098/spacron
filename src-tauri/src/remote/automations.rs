@@ -471,7 +471,7 @@ pub(crate) async fn spawn_headless(
 }
 
 /// Stop an agent and everything it started.
-async fn kill_tree(child: &mut tokio::process::Child) {
+pub(crate) async fn kill_tree(child: &mut tokio::process::Child) {
     if let Some(pid) = child.id() {
         #[cfg(unix)]
         let _ = tokio::process::Command::new("kill").args(["-TERM", "--"]).arg(format!("-{pid}")).status().await;

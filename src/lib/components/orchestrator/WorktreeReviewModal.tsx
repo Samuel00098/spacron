@@ -75,6 +75,15 @@ const STATUS_LABEL: Record<string, string> = {
   untracked: 'U',
 };
 
+interface CheckResult {
+  exit_code: number | null;
+  success: boolean;
+  stdout: string;
+  stderr: string;
+}
+
+const runningChecks = new Set<string>();
+
 export default function WorktreeReviewModal({
   projectId,
   agentName,
@@ -94,6 +103,12 @@ export default function WorktreeReviewModal({
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const commandKey = `spacron.review.check.${projectId}`;
+  const [checkCommand, setCheckCommand] = useState(() => localStorage.getItem(commandKey) ?? '');
+  const [checking, setChecking] = useState(false);
+  const [checkError, setCheckError] = useState('');
+  const [checkResult, setCheckResult] = useState<(CheckResult & { revision: string; command: string }) | null>(null);
+  const [checkStale, setCheckStale] = useState(false);
   /** Pending destructive action awaiting explicit confirmation. */
   const [confirming, setConfirming] = useState<'merge' | 'discard' | null>(null);
 
@@ -141,6 +156,57 @@ export default function WorktreeReviewModal({
     };
   }, [loadStat, live]);
 
+  const readRevision = useCallback(() => invoke<string>('workspace_review_revision', {
+    projectId, worktreePath: repoPath,
+  }), [projectId, repoPath]);
+
+  useEffect(() => {
+    if (!checkResult || checkStale) return;
+    let active = true;
+    let refreshing = false;
+    async function refresh() {
+      if (refreshing) return;
+      refreshing = true;
+      const revision = await readRevision().catch(() => null);
+      refreshing = false;
+      if (active && revision !== checkResult?.revision) setCheckStale(true);
+    }
+    const timer = window.setInterval(() => void refresh(), POLL_MS);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [checkResult, checkStale, readRevision]);
+
+  async function runCheck() {
+    const command = checkCommand.trim();
+    if (!command || busy) return;
+    if (runningChecks.has(repoPath)) {
+      setCheckError('A check is already running for this worktree.');
+      return;
+    }
+    runningChecks.add(repoPath);
+    setChecking(true);
+    setCheckStale(false);
+    setCheckError('');
+    setCheckResult(null);
+    try {
+      localStorage.setItem(commandKey, command);
+      const revision = await readRevision();
+      const result = await invoke<CheckResult>('workspace_run_review_check', {
+        projectId, worktreePath: repoPath, command,
+      });
+      setCheckStale(await readRevision().catch(() => null) !== revision);
+      setCheckResult({ ...result, revision, command });
+      void loadStat();
+    } catch (err) {
+      setCheckError(String(err));
+    } finally {
+      runningChecks.delete(repoPath);
+      setChecking(false);
+    }
+  }
+
   const files = stat?.files ?? [];
   const selectedIndex = useMemo(
     () => files.findIndex((f) => f.path === selected),
@@ -158,6 +224,7 @@ export default function WorktreeReviewModal({
   }
 
   function handleKeyDown(e: React.KeyboardEvent) {
+    if (e.target instanceof HTMLInputElement) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       moveSelection(1);
@@ -171,9 +238,16 @@ export default function WorktreeReviewModal({
     if (e.target === e.currentTarget) onClose();
   }
 
+  function checkBlocksWorktreeAction() {
+    if (!runningChecks.has(repoPath)) return false;
+    showToast('Wait for the worktree check to finish before applying or removing changes.', 'error');
+    return true;
+  }
+
   /** Bring one agent's outstanding work into the checkout — the pane stays
    *  open because the worktree still holds it. */
   async function doBringIn() {
+    if (checkBlocksWorktreeAction()) return;
     setBusy(true);
     try {
       await stageAgentWorktree(projectId, worktree);
@@ -186,6 +260,7 @@ export default function WorktreeReviewModal({
   }
 
   async function doMerge() {
+    if (checkBlocksWorktreeAction()) return;
     setConfirming(null);
     setBusy(true);
     try {
@@ -221,6 +296,7 @@ export default function WorktreeReviewModal({
   }
 
   async function doDiscard() {
+    if (checkBlocksWorktreeAction()) return;
     setConfirming(null);
     setBusy(true);
     try {
@@ -372,6 +448,28 @@ export default function WorktreeReviewModal({
           </div>
         </div>
 
+        <section className="wrm-check" aria-label="Worktree checks">
+          <form className="wrm-check-form" onSubmit={(event) => { event.preventDefault(); void runCheck(); }}>
+            <input aria-label="Project check command" placeholder="Project check command (e.g. npm test)" value={checkCommand} onChange={(event) => setCheckCommand(event.target.value)} disabled={checking} />
+            <button className="wrm-btn" disabled={busy || checking || !checkCommand.trim()}>
+              {checking ? 'Running checks…' : 'Run checks'}
+            </button>
+          </form>
+          {checkError && <p role="alert">{checkError}</p>}
+          {checkResult && (
+            <details>
+              <summary>
+                <span role="status">
+                  {checkStale || checkCommand.trim() !== checkResult.command ? 'Stale · ' : ''}
+                  {checkResult.success ? 'Passed' : `Failed${checkResult.exit_code === null ? '' : ` (exit ${checkResult.exit_code})`}`}
+                </span>
+                {' · View output'}
+              </summary>
+              <pre>{[checkResult.stdout, checkResult.stderr].filter(Boolean).join('\n') || 'The command finished without output.'}</pre>
+            </details>
+          )}
+        </section>
+
         <footer className="wrm-foot">
           <span className="wrm-hint">
             Bring in to test in your main checkout. Merge creates a local commit. Neither action pushes.
@@ -395,7 +493,7 @@ export default function WorktreeReviewModal({
                 <button
                   className={`wrm-btn ${confirming === 'discard' ? 'danger' : 'primary'}`}
                   onClick={() => (confirming === 'merge' ? void doMerge() : void doDiscard())}
-                  disabled={busy}
+                  disabled={busy || checking}
                 >
                   {confirming === 'merge' ? 'Merge' : 'Discard'}
                 </button>
@@ -409,7 +507,7 @@ export default function WorktreeReviewModal({
               <button
                 className="wrm-btn"
                 onClick={() => void doBringIn()}
-                disabled={busy}
+                disabled={busy || checking}
                 title="Apply this agent's changes to your main checkout for local testing. Your main branch is not committed or pushed, and running agents keep their worktrees. Closed, fully brought-in worktrees are cleaned up automatically."
               >
                 Bring in
@@ -417,7 +515,7 @@ export default function WorktreeReviewModal({
               <button
                 className="wrm-btn primary"
                 onClick={() => setConfirming('merge')}
-                disabled={busy}
+                disabled={busy || checking}
                 title={`Create a local merge commit from ${worktree.branch} in the main checkout. Nothing is pushed.`}
               >
                 Merge into {worktree.baseBranch}
@@ -425,7 +523,7 @@ export default function WorktreeReviewModal({
               <button
                 className="wrm-btn danger"
                 onClick={() => setConfirming('discard')}
-                disabled={busy}
+                disabled={busy || checking}
                 title={`Delete the worktree and branch ${worktree.branch}`}
               >
                 Discard

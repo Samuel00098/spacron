@@ -3757,6 +3757,132 @@ pub fn workspace_git_worktree_diff_stat(
     worktree_diff_stat_at(&root, &base)
 }
 
+fn review_worktree(project_id: &str, path: &str, state: &AppState) -> Result<PathBuf, String> {
+    let project = get_project_path(project_id, state)?;
+    let root = std::fs::canonicalize(path)
+        .map(crate::commands::clean_path_buf)
+        .map_err(|_| "The agent worktree could not be opened.".to_string())?;
+    if !root.join(".git").is_file()
+        || !(is_under(&root, &worktree_area(&project))
+            || legacy_worktree_area(&project).is_some_and(|area| is_under(&root, &area)))
+    {
+        return Err("Choose a managed agent worktree to run checks.".into());
+    }
+    Ok(root)
+}
+
+#[spacron_rpc_macro::spacron_command(async)]
+pub fn workspace_review_revision(
+    project_id: String,
+    worktree_path: String,
+    state: State<AppState>,
+) -> Result<String, String> {
+    let root = review_worktree(&project_id, &worktree_path, &state)?;
+    review_revision(&root)
+}
+
+fn review_revision(root: &Path) -> Result<String, String> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+
+    let mut revision = DefaultHasher::new();
+    run_git(root, &["rev-parse", "HEAD"], "read check revision")?.hash(&mut revision);
+    run_git(root, &["diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD", "--"], "read check diff")?
+        .hash(&mut revision);
+    let untracked = run_git(root, &["ls-files", "--others", "--exclude-standard", "-z"], "list untracked files")?;
+    for path in untracked.split_terminator('\0') {
+        path.hash(&mut revision);
+        let file = root.join(path);
+        let metadata = std::fs::symlink_metadata(&file).map_err(|err| err.to_string())?;
+        if metadata.is_symlink() {
+            std::fs::read_link(file).map_err(|err| err.to_string())?.hash(&mut revision);
+        } else if metadata.is_file() {
+            run_git(root, &["hash-object", "--no-filters", "--", path], "hash untracked file")?
+                .hash(&mut revision);
+        }
+    }
+    Ok(format!("{:016x}", revision.finish()))
+}
+
+#[derive(serde::Serialize)]
+pub struct ReviewCheckResult {
+    exit_code: Option<i32>,
+    success: bool,
+    stdout: String,
+    stderr: String,
+}
+
+async fn read_check_output(mut pipe: impl tokio::io::AsyncRead + Unpin) -> std::io::Result<String> {
+    use tokio::io::AsyncReadExt;
+    const LIMIT: usize = 128 * 1024;
+    let mut captured = Vec::new();
+    let mut truncated = false;
+    let mut buffer = [0; 8192];
+    loop {
+        let count = pipe.read(&mut buffer).await?;
+        if count == 0 {
+            break;
+        }
+        let keep = count.min(LIMIT - captured.len());
+        captured.extend_from_slice(&buffer[..keep]);
+        truncated |= keep < count;
+    }
+    let mut output = String::from_utf8_lossy(&captured).into_owned();
+    if truncated {
+        output.push_str("\n[Output truncated]");
+    }
+    Ok(output)
+}
+
+#[spacron_rpc_macro::spacron_command]
+pub async fn workspace_run_review_check(
+    project_id: String,
+    worktree_path: String,
+    command: String,
+    state: State<'_, AppState>,
+) -> Result<ReviewCheckResult, String> {
+    use std::process::Stdio;
+    let root = review_worktree(&project_id, &worktree_path, &state)?;
+    if command.trim().is_empty() {
+        return Err("Enter a project check command first.".into());
+    }
+    #[cfg(windows)]
+    let mut shell = {
+        let mut shell = tokio::process::Command::new("cmd.exe");
+        shell.args(["/D", "/S", "/C"]);
+        shell.raw_arg(format!("\"{command}\""));
+        shell.creation_flags(0x0800_0000);
+        shell
+    };
+    #[cfg(not(windows))]
+    let mut shell = {
+        let mut shell = tokio::process::Command::new("/bin/sh");
+        shell.args(["-c", &command]);
+        shell.process_group(0);
+        shell
+    };
+    let mut child = shell.current_dir(root)
+        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped())
+        .kill_on_drop(true).spawn().map_err(|err| err.to_string())?;
+    let stdout = child.stdout.take().expect("stdout is piped");
+    let stderr = child.stderr.take().expect("stderr is piped");
+    let outcome = tokio::time::timeout(
+        std::time::Duration::from_secs(300),
+        async { tokio::try_join!(child.wait(), read_check_output(stdout), read_check_output(stderr)) },
+    ).await;
+    let (status, stdout, stderr) = match outcome {
+        Ok(Ok(result)) => result,
+        Ok(Err(err)) => {
+            crate::remote::kill_tree(&mut child).await;
+            return Err(err.to_string());
+        }
+        Err(_) => {
+            crate::remote::kill_tree(&mut child).await;
+            return Err("The check timed out after five minutes.".into());
+        }
+    };
+    Ok(ReviewCheckResult { exit_code: status.code(), success: status.success(), stdout, stderr })
+}
+
 fn staged_paths_at(root: &std::path::Path) -> Result<Vec<String>, String> {
     // No HEAD yet: everything in the index is staged, and `diff --cached` has
     // nothing to compare against.
@@ -4521,6 +4647,22 @@ mod tests {
                 .unwrap();
             assert!(status.success());
         }
+    }
+
+    #[test]
+    fn review_revision_detects_edits_that_keep_the_same_diff_counts() {
+        let repo = TestRepo::new();
+        repo.write("tracked.txt", "base\n");
+        repo.commit_all("base");
+        repo.write("tracked.txt", "edit\n");
+        repo.write("new.txt", "first\n");
+        let initial = review_revision(repo.path()).unwrap();
+        assert_eq!(initial, review_revision(repo.path()).unwrap());
+        repo.write("tracked.txt", "same\n");
+        let tracked_edit = review_revision(repo.path()).unwrap();
+        assert_ne!(initial, tracked_edit);
+        repo.write("new.txt", "other\n");
+        assert_ne!(tracked_edit, review_revision(repo.path()).unwrap());
     }
 
     #[test]

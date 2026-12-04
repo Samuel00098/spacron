@@ -348,6 +348,8 @@ pub fn build_registry() -> RpcRegistry {
         crate::commands::workspace::workspace_git_diff_split,
         crate::commands::workspace::workspace_git_staged_paths,
         crate::commands::workspace::workspace_git_worktree_diff_stat,
+        crate::commands::workspace::workspace_review_revision,
+        crate::commands::workspace::workspace_run_review_check,
         crate::commands::workspace::project_inspect_any,
         crate::commands::preview::preview_start_proxy,
         crate::commands::preview::preview_start_local_proxy,
