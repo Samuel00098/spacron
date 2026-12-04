@@ -321,6 +321,13 @@ export class BrowserManager {
     return this.tabs.get(tabId)?.partition ?? null;
   }
 
+  reportAgentPointer(tabId: string, wc: WebContents, x: number, y: number, click: boolean): void {
+    const tab = this.tabs.get(tabId);
+    if (!tab || tab.view || tab.wc !== wc || wc.isDestroyed()) return;
+    const zoom = wc.getZoomFactor();
+    this.emitToShell('browser:agent-pointer', { tabId, x: x * zoom, y: y * zoom, click });
+  }
+
   private findTabByWebContentsId(webContentsId?: number): ManagedTab | null {
     if (typeof webContentsId !== 'number') return null;
     for (const tab of this.tabs.values()) {

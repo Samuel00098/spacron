@@ -3,6 +3,9 @@ import { getElectronBridge, type SpacronBrowserTabInfo } from '$lib/platform/bri
 import type { SelectedElementInfo } from '$lib/services/element-prompt';
 import { isBotPartition } from '$lib/stores/botBrowser';
 import { pushConsoleLog } from '$lib/stores/previewConsole';
+import { useStore } from '$lib/react/useStore';
+import { showAgentBrowserCursor } from '$lib/stores/settings';
+import { AgentBrowserCursor } from './AgentBrowserCursor';
 
 export interface ElectronBrowserTabInput {
   id: string;
@@ -271,6 +274,7 @@ export default function ElectronBrowserHost({
   activeTabId,
   inspectMode,
   pageTheme,
+  overlayBlocked,
   deviceMode,
   viewportSize,
   zoomFactor = 1,
@@ -447,6 +451,8 @@ export default function ElectronBrowserHost({
 
   const activeOwnerAgent = activeTabId ? agentControls[activeTabId] ?? null : null;
   const showAgentBanner = Boolean(activeTabId && activeOwnerAgent);
+  const showCursor = useStore(showAgentBrowserCursor);
+  const activeTab = tabs.find((tab) => tab.id === activeTabId);
 
   return (
     <div
@@ -475,6 +481,13 @@ export default function ElectronBrowserHost({
           onWebviewUnsupported={() => setWebviewUnsupported(true)}
         />
       ))}
+
+      {showCursor && !overlayBlocked && activeTab && (
+        <AgentBrowserCursor
+          key={JSON.stringify([activeTab.id, activeTab.url, activeTab.navNonce])}
+          tabId={activeTab.id}
+        />
+      )}
 
       {webviewUnsupported && (
         <div

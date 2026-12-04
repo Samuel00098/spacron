@@ -1,0 +1,50 @@
+.agent-browser-cursor-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.agent-browser-cursor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 0;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 65%));
+  transition: transform 90ms ease-out, opacity 220ms ease-out;
+}
+
+.agent-browser-cursor[data-visible="true"] {
+  opacity: 1;
+}
+
+.agent-browser-cursor-ripple {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  border: 2px solid #936fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px white;
+  animation: agent-browser-cursor-ripple 380ms ease-out both;
+}
+
+@keyframes agent-browser-cursor-ripple {
+  from { transform: translate(-50%, -50%) scale(0.45); opacity: 1; }
+  to { transform: translate(-50%, -50%) scale(1.25); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-browser-cursor {
+    transition: none;
+  }
+
+  .agent-browser-cursor-ripple {
+    animation-name: agent-browser-cursor-flash;
+  }
+}
+
+@keyframes agent-browser-cursor-flash {
+  from { transform: translate(-50%, -50%); opacity: 1; }
+  to { transform: translate(-50%, -50%); opacity: 0; }
+}

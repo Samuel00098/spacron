@@ -25,6 +25,7 @@ import {
   aiCompletionProvider,
   aiGhostTextEnabled,
   agentPreviewBrowser,
+  showAgentBrowserCursor,
   agentBrowserAutoShow,
   computerUse,
   agentWorkspaceTrustOverrides,
@@ -3044,6 +3045,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
   const currentPreviewPlacement = useStore(previewPlacement);
   const currentNotifications = useStore(notificationsEnabled);
   const currentAgentPreviewBrowser = useStore(agentPreviewBrowser);
+  const currentShowAgentBrowserCursor = useStore(showAgentBrowserCursor);
   const currentAgentBrowserAutoShow = useStore(agentBrowserAutoShow);
   const currentComputerUse = useStore(computerUse);
   const currentAgentWorkspaceTrustOverrides = useStore(agentWorkspaceTrustOverrides);
@@ -4836,6 +4838,12 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                     detail="Let structured chat, terminal agents, and built-in chat control Spacron's in-app Chromium browser."
                   >
                     <Toggle label="Toggle in-app browser control" checked={currentAgentPreviewBrowser} onChange={agentPreviewBrowser.set} />
+                  </SettingRow>
+                  <SettingRow
+                    title="Show agent cursor"
+                    detail="Show where agents and bots move and click inside the browser."
+                  >
+                    <Toggle label="Show agent cursor" checked={currentShowAgentBrowserCursor} onChange={showAgentBrowserCursor.set} />
                   </SettingRow>
                   <SettingRow
                     title="Show browser in right sidebar"

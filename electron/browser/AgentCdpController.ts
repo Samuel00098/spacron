@@ -837,6 +837,24 @@ export class AgentCdpController {
     return pt;
   }
 
+  private async dispatchPointer(
+    tabId: string,
+    wc: WebContents,
+    event: {
+      type: 'mouseMoved' | 'mousePressed' | 'mouseReleased';
+      x: number;
+      y: number;
+      button?: string;
+      buttons?: number;
+      clickCount?: number;
+    },
+  ) {
+    await wc.debugger.sendCommand('Input.dispatchMouseEvent', event);
+    if (event.type !== 'mouseReleased') {
+      this.browser.reportAgentPointer(tabId, wc, event.x, event.y, event.type === 'mousePressed');
+    }
+  }
+
   private async toolClick(tabId: string, args: Record<string, unknown>) {
     const { wc, state } = await this.ensureDebugger(tabId);
     const target = String(args.target || args.ref || '');
@@ -845,20 +863,20 @@ export class AgentCdpController {
     const button = String(args.button || 'left');
     const clickCount = args.doubleClick ? 2 : 1;
 
-    await wc.debugger.sendCommand('Input.dispatchMouseEvent', {
+    await this.dispatchPointer(tabId, wc, {
       type: 'mouseMoved',
       x: pt.x,
       y: pt.y,
     });
     for (let i = 1; i <= clickCount; i++) {
-      await wc.debugger.sendCommand('Input.dispatchMouseEvent', {
+      await this.dispatchPointer(tabId, wc, {
         type: 'mousePressed',
         x: pt.x,
         y: pt.y,
         button,
         clickCount: i,
       });
-      await wc.debugger.sendCommand('Input.dispatchMouseEvent', {
+      await this.dispatchPointer(tabId, wc, {
         type: 'mouseReleased',
         x: pt.x,
         y: pt.y,
@@ -874,7 +892,7 @@ export class AgentCdpController {
     const { wc, state } = await this.ensureDebugger(tabId);
     const target = String(args.target || args.ref || '');
     const pt = await this.resolveTargetPoint(wc, state, target);
-    await wc.debugger.sendCommand('Input.dispatchMouseEvent', {
+    await this.dispatchPointer(tabId, wc, {
       type: 'mouseMoved',
       x: pt.x,
       y: pt.y,
@@ -891,14 +909,14 @@ export class AgentCdpController {
       if (pt.backendNodeId != null) {
         await wc.debugger.sendCommand('DOM.focus', { backendNodeId: pt.backendNodeId }).catch(() => {});
       }
-      await wc.debugger.sendCommand('Input.dispatchMouseEvent', {
+      await this.dispatchPointer(tabId, wc, {
         type: 'mousePressed',
         x: pt.x,
         y: pt.y,
         button: 'left',
         clickCount: 1,
       });
-      await wc.debugger.sendCommand('Input.dispatchMouseEvent', {
+      await this.dispatchPointer(tabId, wc, {
         type: 'mouseReleased',
         x: pt.x,
         y: pt.y,
@@ -1024,8 +1042,8 @@ export class AgentCdpController {
     const { wc, state } = await this.ensureDebugger(tabId);
     const start = await this.resolveTargetPoint(wc, state, String(args.startTarget || args.startRef || ''));
     const end = await this.resolveTargetPoint(wc, state, String(args.endTarget || args.endRef || ''));
-    await wc.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x: start.x, y: start.y });
-    await wc.debugger.sendCommand('Input.dispatchMouseEvent', {
+    await this.dispatchPointer(tabId, wc, { type: 'mouseMoved', x: start.x, y: start.y });
+    await this.dispatchPointer(tabId, wc, {
       type: 'mousePressed',
       x: start.x,
       y: start.y,
@@ -1036,9 +1054,9 @@ export class AgentCdpController {
     for (let i = 1; i <= steps; i++) {
       const x = start.x + ((end.x - start.x) * i) / steps;
       const y = start.y + ((end.y - start.y) * i) / steps;
-      await wc.debugger.sendCommand('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, buttons: 1 });
+      await this.dispatchPointer(tabId, wc, { type: 'mouseMoved', x, y, buttons: 1 });
     }
-    await wc.debugger.sendCommand('Input.dispatchMouseEvent', {
+    await this.dispatchPointer(tabId, wc, {
       type: 'mouseReleased',
       x: end.x,
       y: end.y,

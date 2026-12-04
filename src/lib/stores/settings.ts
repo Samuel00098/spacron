@@ -180,6 +180,7 @@ export const autoStageAgentChanges = persistentWritable('autoStageAgentChanges',
 // downloads a browser on first run. None of that should happen to a user who
 // never asked for it, so this is opt-in rather than opt-out.
 export const agentPreviewBrowser = persistentWritable('agentPreviewBrowser', true);
+export const showAgentBrowserCursor = persistentWritable('showAgentBrowserCursor', true);
 export const agentBrowserAutoShow = persistentWritable('agentBrowserAutoShow', true);
 export const agentBrowserTools = persistentWritable('agentBrowserTools', false);
 // Computer use (docs/computer-use.md): agents may ask to see the user's desktop
@@ -1231,6 +1232,7 @@ export function resetSettingsToDefault() {
   autoStageAgentChanges.set(false);
   agentBrowserTools.set(false);
   agentPreviewBrowser.set(true);
+  showAgentBrowserCursor.set(true);
   agentBrowserAutoShow.set(true);
   chatFollowUpSuggestions.set(false);
   keepSystemAwake.set(false);

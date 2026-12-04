@@ -72,6 +72,20 @@ describe('zustand settings boot rehydration', () => {
     expect(reloaded.getState().agentBrowserTools).toBe(false);
   });
 
+  it('keeps the browser cursor preference across reloads', async () => {
+    const storage = stubWebStorage();
+    const { useSettingsStore } = await import('./settings');
+    expect(useSettingsStore.getState().showAgentBrowserCursor).toBe(true);
+
+    useSettingsStore.getState().__set('showAgentBrowserCursor', false);
+    expect(storage.get('forge_setting_showAgentBrowserCursor')).toBe('false');
+    vi.resetModules();
+
+    const { useSettingsStore: reloaded } = await import('./settings');
+    expect(reloaded.getState().showAgentBrowserCursor).toBe(false);
+    expect(reloaded.getState().agentPreviewBrowser).toBe(true);
+  });
+
   it('defaults agentBrowserAutoShow to true, persists changes, and rehydrates on reload', async () => {
     const storage = stubWebStorage();
     const { useSettingsStore } = await import('./settings');
