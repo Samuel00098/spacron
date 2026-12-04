@@ -15,6 +15,7 @@ import { createVoiceInputSession, downsamplePcmChunks, refineVoiceTranscript } f
 import {
   aiBaseUrlByProvider,
   dictationVocabulary,
+  setVoiceInputModel,
   smartVadEnabled,
   voiceInputModelByProvider,
   voiceInputProvider,
@@ -368,10 +369,13 @@ describe('createVoiceInputSession', () => {
   it.each([
     ['openrouter', 'openai/whisper-1'],
     ['fish', 'transcribe-1-pro'],
+    ['vercel', 'openai/gpt-4o-transcribe'],
+    ['vercel', 'provider/catalog-only-transcription-model'],
   ] as const)('routes model transcription through %s when selected', async (provider, model) => {
     vi.useFakeTimers();
     voiceInputProvider.set(provider);
-    isProviderApiKeyConfiguredLocal.mockImplementation((id: string) => id === 'openrouter');
+    setVoiceInputModel(provider, model);
+    isProviderApiKeyConfiguredLocal.mockImplementation((id: string) => id === provider);
     invoke.mockResolvedValue('ship the fix');
 
     const onResult = vi.fn();

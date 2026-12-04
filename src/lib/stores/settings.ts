@@ -940,12 +940,10 @@ export const currentVoiceInputModel = derived(
   [voiceInputProvider, voiceInputModelByProvider],
   ([$provider, $map]) => {
     if ($provider === 'webspeech') return '';
-    const remembered = $map[$provider];
-    if (remembered && remembered.trim()) {
-      const trimmed = remembered.trim();
-      if ($provider === 'ollama' || $provider === 'lmstudio') return trimmed;
-      if (getVoiceInputModelOptions($provider).some((model) => model.id === trimmed)) return trimmed;
-    }
+    const remembered = $map[$provider]?.trim();
+    // This retired OpenRouter audio model was saved before the dictation picker used STT models.
+    const retired = $provider === 'openrouter' && remembered === 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free';
+    if (remembered && !retired) return remembered;
     return getDefaultVoiceInputModel($provider);
   }
 );

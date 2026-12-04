@@ -3259,17 +3259,19 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
   const voiceInputModels = useMemo(() => {
     const curated = getVoiceInputModelOptions(voiceInput);
     const live = providerSttModels[voiceInput as AiProviderId];
-    if (!live || live.length === 0) return curated;
     const seen = new Set(curated.map((m) => m.id));
     const merged = [...curated];
-    for (const m of live) {
+    for (const m of live ?? []) {
       if (!seen.has(m.id)) {
         merged.push(m);
         seen.add(m.id);
       }
     }
+    if (voiceInputModel && !seen.has(voiceInputModel)) {
+      merged.push({ id: voiceInputModel, label: voiceInputModel, description: '' });
+    }
     return merged;
-  }, [voiceInput, providerSttModels]);
+  }, [voiceInput, voiceInputModel, providerSttModels]);
 
   const refinementModels = useMemo(() => {
     return providerLiveModels[refinementProvider] ?? getProviderDef(refinementProvider).models;
