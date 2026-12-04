@@ -481,17 +481,28 @@ async function readFileOrNull(path: string): Promise<string | null> {
   }
 }
 
+/** Find the shared Git metadata directory for a checkout or linked worktree. */
+export async function gitInfoExcludePath(root: string): Promise<string> {
+  const gitPath = `${root}/.git`;
+  const gitDir = (await readFileOrNull(gitPath))?.match(/^gitdir:[ \t]*(.+)/)?.[1].trim();
+  if (!gitDir) return `${gitPath}/info/exclude`;
+
+  const resolveFrom = (base: string, path: string) =>
+    /^(?:[\\/]|[a-z]:[\\/])/i.test(path) ? path : `${base}/${path}`;
+  const metadata = resolveFrom(root, gitDir);
+  const commonDir = (await readFileOrNull(`${metadata}/commondir`))?.trim();
+  return `${commonDir ? resolveFrom(metadata, commonDir) : metadata}/info/exclude`;
+}
+
 /**
  * Best-effort: keep a Spacron-created rules file out of the user's git surface by
- * adding it to `.git/info/exclude` (local-only, never committed). Skipped when
- * the file pre-existed (it may be intentionally tracked) or when there's no
- * plain `.git/info/exclude` (bare/worktree checkouts) — failures are swallowed.
+ * adding it to Git's local exclude file when it is available.
  */
-async function excludeFromGit(rootPath: string, filename: string): Promise<void> {
+export async function excludeFromGit(rootPath: string, filename: string): Promise<void> {
   try {
-    const excludePath = `${rootPath}/.git/info/exclude`;
+    const excludePath = await gitInfoExcludePath(rootPath);
     const current = await readFileOrNull(excludePath);
-    if (current === null) return; // no .git/info/exclude — not a standard checkout
+    if (current === null) return;
     const lines = current.split(/\r?\n/);
     if (lines.includes(`/${filename}`) || lines.includes(filename)) return;
     const next = current.replace(/\s*$/, '') + `\n/${filename}\n`;
@@ -549,8 +560,8 @@ export async function ensureProjectBrief(
   try {
     const existing = await readFileOrNull(path);
     if (existing !== content) {
-      await backendInvoke('fs_write_file', { path, content });
       if (existing === null) await excludeFromGit(root, PROJECT_BRIEF_PATH);
+      await backendInvoke('fs_write_file', { path, content });
     }
     return root === cwd ? PROJECT_BRIEF_PATH : path;
   } catch (err) {

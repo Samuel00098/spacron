@@ -24,7 +24,7 @@ import {
   setSessionWorktree,
   spawnAgentPreset,
 } from './terminal';
-import { agentExecutable } from '$lib/services/orchestrator/agent-rules-file';
+import { agentExecutable, gitInfoExcludePath } from '$lib/services/orchestrator/agent-rules-file';
 import { isDeepSeekHarness, isDeepSeekWorkerSession } from '$lib/services/deepseek-harness';
 import { deliverTurnSignal } from '$lib/services/orchestrator/agent-hook-signals';
 import { showToast } from './notification';
@@ -1505,6 +1505,8 @@ export async function injectMcpConfigForAgent(
   const localSseUrl = withStandaloneBrowserQuery(sseUrl, opts?.standaloneBrowser);
   const localHttpUrl = withStandaloneBrowserQuery(httpUrl, opts?.standaloneBrowser);
 
+  if (projectRoot) await ensureMcpConfigsIgnored(projectRoot);
+
   // Claude Code's own file. Harmless for the others, which ignore it.
   await injectProjectMcpJson(projectRoot, localSseUrl);
 
@@ -1869,14 +1871,19 @@ function normalizeRule(rule: string): string {
 export async function ensureMcpConfigsIgnored(projectRoot: string): Promise<void> {
   const root = projectRoot?.replace(/[\\/]+$/, '');
   if (!root) return;
-  const excludePath = `${root}/.git/info/exclude`;
-
   try {
+    const excludePath = await gitInfoExcludePath(root);
     let current = '';
     try {
       current = await backendInvoke<string>('fs_read_file', { path: excludePath });
     } catch {
-      // No exclude file (or no .git at all) — a fresh one is still valid.
+      // Initialise a missing exclude file only if Git metadata exists.
+      const gitDir = excludePath.slice(0, -'/info/exclude'.length);
+      try {
+        await backendInvoke<string>('fs_read_file', { path: `${gitDir}/HEAD` });
+      } catch {
+        return;
+      }
     }
 
     const present = new Set(

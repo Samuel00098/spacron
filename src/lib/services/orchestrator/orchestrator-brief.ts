@@ -34,6 +34,7 @@
 
 import { backendInvoke } from '$lib/services/backend';
 import { ORCHESTRATOR_BRIEF_PATH } from './agent-charter';
+import { excludeFromGit } from './agent-rules-file';
 
 /**
  * `ORCHESTRATOR_BRIEF_PATH` and the one-line role brief live in agent-charter.ts
@@ -261,6 +262,7 @@ export async function ensureOrchestratorBrief(rootPath: string): Promise<boolean
   const root = rootPath?.replace(/[\\/]+$/, '');
   if (!root) return false;
 
+  await excludeFromGit(root, ORCHESTRATOR_BRIEF_PATH);
   try {
     await writeIfStale(`${root}/${ORCHESTRATOR_BRIEF_PATH}`, buildOrchestratorBriefBody());
   } catch (err) {
@@ -271,6 +273,7 @@ export async function ensureOrchestratorBrief(rootPath: string): Promise<boolean
   // The skill is Claude Code's discovery surface. A failure here is not fatal —
   // the brief file above is the channel every other agent uses.
   try {
+    await excludeFromGit(root, ORCHESTRATOR_SKILL_PATH);
     await writeIfStale(`${root}/${ORCHESTRATOR_SKILL_PATH}`, buildOrchestratorSkill());
   } catch {
     /* best-effort */

@@ -592,13 +592,14 @@ describe('agent browser tools (Playwright MCP)', () => {
  */
 describe('ensureMcpConfigsIgnored', () => {
   const EXCLUDE = 'C:/work/repo/.git/info/exclude';
+  const gitHead = { 'C:/work/repo/.git/HEAD': 'ref: refs/heads/main\n' };
 
   beforeEach(() => {
     invokeMock.mockReset();
   });
 
   it('excludes every config that carries the token', async () => {
-    const { ensureMcpConfigsIgnored } = await mockModule();
+    const { ensureMcpConfigsIgnored } = await mockModule(gitHead);
     await ensureMcpConfigsIgnored('C:/work/repo');
 
     const content = written(EXCLUDE)!;
@@ -620,7 +621,7 @@ describe('ensureMcpConfigsIgnored', () => {
    * project open, and the bug comes back seconds after anyone hand-fixes it.
    */
   it('excludes the .spacron contents, never the directory, so the memory exception is reachable', async () => {
-    const { ensureMcpConfigsIgnored } = await mockModule();
+    const { ensureMcpConfigsIgnored } = await mockModule(gitHead);
     await ensureMcpConfigsIgnored('C:/work/repo');
 
     const content = written(EXCLUDE)!;
@@ -648,7 +649,7 @@ describe('ensureMcpConfigsIgnored', () => {
   });
 
   it('runs before any config is written, so nothing is ever briefly trackable', async () => {
-    const { ensureMcpConfigs } = await mockModule();
+    const { ensureMcpConfigs } = await mockModule(gitHead);
     await ensureMcpConfigs('C:/work/repo');
 
     const paths = invokeMock.mock.calls
@@ -656,6 +657,34 @@ describe('ensureMcpConfigsIgnored', () => {
       .map(([, args]) => args.path as string);
     expect(paths[0]).toBe(EXCLUDE);
     expect(paths).toContain('C:/work/repo/.mcp.json');
+  });
+
+  it('uses the shared Git exclude before writing configs at agent launch in a worktree', async () => {
+    const root = 'C:/work/repo/.spacron/worktrees/agent';
+    const gitDir = 'C:/work/repo/.git/worktrees/agent';
+    const exclude = `${gitDir}/../../info/exclude`;
+    const { injectMcpConfigForAgent } = await mockModule({
+      [`${root}/.git`]: `gitdir: ${gitDir}\n`,
+      [`${gitDir}/commondir`]: '../..\n',
+      [exclude]: '# existing exclusions\n',
+    });
+
+    await injectMcpConfigForAgent('gemini', root);
+
+    const paths = invokeMock.mock.calls
+      .filter(([cmd]) => cmd === 'fs_write_file')
+      .map(([, args]) => args.path as string);
+    expect(paths[0]).toBe(exclude);
+    expect(written(exclude)).toContain('.gemini/settings.json');
+    expect(paths).toContain(`${root}/.gemini/settings.json`);
+  });
+
+  it('does not create Git metadata in a non-Git folder', async () => {
+    const { ensureMcpConfigsIgnored } = await mockModule();
+
+    await ensureMcpConfigsIgnored('C:/work/repo');
+
+    expect(written(EXCLUDE)).toBeUndefined();
   });
 
   it('deletes the legacy in-project Claude config on project open', async () => {
