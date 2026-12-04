@@ -76,10 +76,10 @@
   overflow: visible;
 }
 
-.christmas-season .titlebar-icon::after {
+.christmas-season :is(.titlebar-icon, .left-sidebar-app-name)::after {
   content: '';
   position: absolute;
-  top: -4px;
+  top: calc(-4px + var(--santa-hat-offset, 0px));
   left: 1px;
   width: 15px;
   height: 9px;
@@ -91,11 +91,11 @@
   pointer-events: none;
 }
 
-.christmas-season .titlebar-icon::before {
+.christmas-season :is(.titlebar-icon, .left-sidebar-app-name)::before {
   content: '';
   position: absolute;
   z-index: 1;
-  top: -3px;
+  top: calc(-3px + var(--santa-hat-offset, 0px));
   left: 1px;
   width: 4px;
   height: 4px;

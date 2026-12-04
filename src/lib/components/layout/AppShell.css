@@ -3341,6 +3341,12 @@
   mask: url('/icon.png') center / contain no-repeat;
 }
 
+.christmas-season .left-sidebar-app-name {
+  /* Anchor the hat to the wordmark so the S icon's mask only clips the logo. */
+  position: relative;
+  --santa-hat-offset: 3px;
+}
+
 .app-shell .left-sidebar-nav {
   gap: 1px;
   padding: 9px 9px 11px;
