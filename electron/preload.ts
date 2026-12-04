@@ -225,6 +225,8 @@ const bridge = {
       ipcRenderer.invoke('spacron:browser:clearBrowsingData', partition),
     pauseAgentControl: (tabId: string) =>
       ipcRenderer.invoke('spacron:browser:pauseAgentControl', tabId),
+    resumeAgentControl: (tabId: string) =>
+      ipcRenderer.invoke('spacron:browser:resumeAgentControl', tabId),
     callAgentTool: (tool: string, args: Record<string, unknown>, ctx?: Record<string, unknown>) =>
       ipcRenderer.invoke('spacron:browser:callAgentTool', tool, args, ctx ?? {}),
   },

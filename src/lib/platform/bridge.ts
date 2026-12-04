@@ -19,6 +19,7 @@ export interface SpacronBrowserTabInfo {
   canGoForward: boolean;
   partition: string;
   ownerAgent?: { sessionId: string; name: string } | null;
+  agentPaused?: boolean;
 }
 
 export interface SpacronBridge {
@@ -118,6 +119,7 @@ export interface SpacronBridge {
     }>;
     clearBrowsingData(partition?: string): Promise<void>;
     pauseAgentControl(tabId: string): Promise<void>;
+    resumeAgentControl(tabId: string): Promise<void>;
     callAgentTool(
       tool: string,
       args: Record<string, unknown>,

@@ -7,6 +7,23 @@ import { useStore } from '$lib/react/useStore';
 import { showAgentBrowserCursor } from '$lib/stores/settings';
 import { AgentBrowserCursor } from './AgentBrowserCursor';
 
+const agentActivityLabels = {
+  thinking: 'Thinking…',
+  scrolling: 'Scrolling…',
+  typing: 'Typing…',
+  clicking: 'Clicking…',
+  waiting: 'Waiting for page…',
+} as const;
+
+type AgentActivity = keyof typeof agentActivityLabels;
+
+interface AgentTabStatus {
+  owner: SpacronBrowserTabInfo['ownerAgent'];
+  paused: boolean;
+  loading: boolean;
+  activity?: AgentActivity;
+}
+
 export interface ElectronBrowserTabInput {
   id: string;
   url: string;
@@ -287,9 +304,7 @@ export default function ElectronBrowserHost({
   onDesignSelect,
   onDesignCancel,
 }: ElectronBrowserHostProps) {
-  const [agentControls, setAgentControls] = useState<
-    Record<string, { sessionId: string; name: string }>
-  >({});
+  const [agentTabs, setAgentTabs] = useState<Record<string, AgentTabStatus>>({});
   const [webviewUnsupported, setWebviewUnsupported] = useState(false);
 
   const lastReportedUrlRef = useRef<Map<string, string>>(new Map());
@@ -338,6 +353,24 @@ export default function ElectronBrowserHost({
       bridge.listen('browser:tab-updated', (raw) => {
         const info = raw as SpacronBrowserTabInfo;
         if (!info?.id || !tabIdsRef.current.has(info.id)) return;
+        setAgentTabs((previous) => {
+          const current = previous[info.id];
+          if (!info.ownerAgent && !info.agentPaused) {
+            if (!current) return previous;
+            const next = { ...previous };
+            delete next[info.id];
+            return next;
+          }
+          return {
+            ...previous,
+            [info.id]: {
+              owner: info.ownerAgent,
+              paused: Boolean(info.agentPaused),
+              loading: info.isLoading,
+              activity: current?.owner?.sessionId === info.ownerAgent?.sessionId ? current?.activity : undefined,
+            },
+          };
+        });
         callbacksRef.current.onTabLoadingChange?.(info.id, Boolean(info.isLoading), {
           canGoBack: Boolean(info.canGoBack),
           canGoForward: Boolean(info.canGoForward),
@@ -370,20 +403,24 @@ export default function ElectronBrowserHost({
         if (scopeRef.current !== targetScope) return;
         callbacksRef.current.onNewTabRequested?.(payload.url, payload.partition, payload.agentName);
       }),
-      bridge.listen('browser:agent-control', (raw) => {
-        const payload = raw as {
-          tabId: string;
-          ownerAgent: { sessionId: string; name: string } | null;
-        };
-        if (!payload?.tabId || !tabIdsRef.current.has(payload.tabId)) return;
-        setAgentControls((prev) => {
-          if (!payload.ownerAgent) {
-            if (!(payload.tabId in prev)) return prev;
-            const next = { ...prev };
-            delete next[payload.tabId];
-            return next;
-          }
-          return { ...prev, [payload.tabId]: payload.ownerAgent };
+      bridge.listen('browser:agent-activity', (raw) => {
+        const event = raw as { tabId: string; activity: AgentActivity } | null;
+        if (!event || !tabIdsRef.current.has(event.tabId) || !Object.prototype.hasOwnProperty.call(agentActivityLabels, event.activity)) return;
+        setAgentTabs((previous) => {
+          const current = previous[event.tabId];
+          if (!current?.owner || current.activity === event.activity) return previous;
+          return { ...previous, [event.tabId]: { ...current, activity: event.activity } };
+        });
+      }),
+      bridge.listen('browser:tab-closed', (raw) => {
+        const event = raw as { tabId?: string } | null;
+        const tabId = event?.tabId;
+        if (!tabId) return;
+        setAgentTabs((previous) => {
+          if (!(tabId in previous)) return previous;
+          const next = { ...previous };
+          delete next[tabId];
+          return next;
         });
       }),
     ];
@@ -449,8 +486,8 @@ export default function ElectronBrowserHost({
     };
   }, [scope]);
 
-  const activeOwnerAgent = activeTabId ? agentControls[activeTabId] ?? null : null;
-  const showAgentBanner = Boolean(activeTabId && activeOwnerAgent);
+  const agentTab = activeTabId ? agentTabs[activeTabId] : undefined;
+  const agentActivity = agentTab?.loading ? 'waiting' : agentTab?.activity ?? 'thinking';
   const showCursor = useStore(showAgentBrowserCursor);
   const activeTab = tabs.find((tab) => tab.id === activeTabId);
 
@@ -513,18 +550,29 @@ export default function ElectronBrowserHost({
         </div>
       )}
 
-      {showAgentBanner && activeOwnerAgent && activeTabId && (
+      {agentTab && activeTabId && (
         <div className="electron-agent-control-badge">
-          <span className="electron-agent-control-dot" aria-hidden="true" />
-          <span className="electron-agent-control-label" title={`${activeOwnerAgent.name} is browsing`}>
-            <strong>{activeOwnerAgent.name}</strong> is browsing
+          <span
+            className="electron-agent-control-dot"
+            data-loading={agentActivity === 'waiting' && !agentTab.paused}
+            data-paused={agentTab.paused}
+            aria-hidden="true"
+          />
+          <span className="electron-agent-control-label" role="status">
+            {agentTab.paused ? <strong>You’re in control</strong> : (
+              <><strong>{agentTab.owner?.name}</strong> · {agentActivityLabels[agentActivity]}</>
+            )}
           </span>
           <button
             type="button"
             className="electron-agent-control-button"
-            onClick={() => void getElectronBridge()?.browser.pauseAgentControl(activeTabId)}
+            onClick={() => {
+              const browser = getElectronBridge()?.browser;
+              if (agentTab.paused) void browser?.resumeAgentControl?.(activeTabId);
+              else void browser?.pauseAgentControl(activeTabId);
+            }}
           >
-            Take over
+            {agentTab.paused ? 'Resume agent' : 'Take over'}
           </button>
         </div>
       )}

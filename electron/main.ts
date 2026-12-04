@@ -499,6 +499,9 @@ function registerIpcHandlers(): void {
   ipcMain.handle('spacron:browser:pauseAgentControl', (_e, tabId: string) =>
     agentCdp?.pauseTabForUser(tabId),
   );
+  ipcMain.handle('spacron:browser:resumeAgentControl', (_e, tabId: string) =>
+    agentCdp?.resumeTabForAgent(tabId),
+  );
   ipcMain.handle(
     'spacron:browser:callAgentTool',
     (_e, tool: string, args: Record<string, unknown>, ctx: AgentToolContext) => {

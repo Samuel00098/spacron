@@ -22,6 +22,7 @@ export interface BrowserTabInfo {
   canGoForward: boolean;
   partition: string;
   ownerAgent?: { sessionId: string; name: string } | null;
+  agentPaused?: boolean;
 }
 
 export interface DeviceEmulationParams {
@@ -53,6 +54,8 @@ interface ManagedTab {
   serverUsesColorSchemeHint: boolean;
   themeReloadTimer?: ReturnType<typeof setTimeout>;
   ownerAgent: { sessionId: string; name: string } | null;
+  agentPaused?: boolean;
+  agentControlEpoch?: number;
   devToolsOpen: boolean;
   devToolsWindow?: BrowserWindow;
   devToolsMinimized?: boolean;
@@ -330,6 +333,13 @@ export class BrowserManager {
     this.emitToShell('browser:agent-address', { tabId, text, duration });
   }
 
+  reportAgentActivity(tabId: string, activity: 'thinking' | 'scrolling' | 'typing' | 'clicking' | 'waiting'): void {
+    const tab = this.tabs.get(tabId);
+    if (tab?.ownerAgent && this.isHostedTab(tabId, tab.wc)) {
+      this.emitToShell('browser:agent-activity', { tabId, activity });
+    }
+  }
+
   reportAgentPointer(
     tabId: string,
     wc: WebContents,
@@ -475,6 +485,7 @@ export class BrowserManager {
       canGoForward: alive ? wc.navigationHistory.canGoForward() : false,
       partition: t.partition,
       ownerAgent: t.ownerAgent,
+      agentPaused: t.agentPaused,
     };
   }
 
@@ -687,6 +698,8 @@ export class BrowserManager {
       serverUsesColorSchemeHint:
         pendingHint?.usesHint ?? existing?.serverUsesColorSchemeHint ?? false,
       ownerAgent: existing?.ownerAgent ?? null,
+      agentPaused: existing?.agentPaused,
+      agentControlEpoch: existing?.agentControlEpoch,
       devToolsOpen: wc.isDevToolsOpened(),
     };
     this.tabs.set(tabId, tab);
@@ -1279,15 +1292,31 @@ export class BrowserManager {
     }
   }
 
+  isAgentPaused(tabId: string): boolean {
+    return Boolean(this.tabs.get(tabId)?.agentPaused);
+  }
+
+  getAgentControlEpoch(tabId: string): number {
+    return this.tabs.get(tabId)?.agentControlEpoch ?? 0;
+  }
+
+  setAgentPaused(tabId: string, paused: boolean): void {
+    const tab = this.tabs.get(tabId);
+    if (!tab || paused === Boolean(tab.agentPaused) || (paused && !tab.ownerAgent)) return;
+    tab.agentPaused = paused;
+    tab.agentControlEpoch = (tab.agentControlEpoch ?? 0) + 1;
+    this.setTabAgentControl(tabId, null);
+  }
+
   setTabAgentControl(
     tabId: string,
     ownerAgent: { sessionId: string; name: string } | null,
   ): void {
     const tab = this.tabs.get(tabId);
-    if (!tab) return;
+    if (!tab || (tab.agentPaused && ownerAgent)) return;
     tab.ownerAgent = ownerAgent;
     if (!tab.hidden) {
-      this.emitToShell('browser:agent-control', { tabId, ownerAgent });
+      this.emitToShell('browser:agent-control', { tabId, ownerAgent, agentPaused: Boolean(tab.agentPaused) });
       this.emitTabUpdate(tab);
     }
   }

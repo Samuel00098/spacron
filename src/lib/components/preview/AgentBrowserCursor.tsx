@@ -21,14 +21,12 @@ export function AgentBrowserCursor({ tabId }: { tabId: string }) {
   const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
   const [ripple, setRipple] = useState<{ x: number; y: number; id: number } | null>(null);
   const [visible, setVisible] = useState(false);
-  const [typing, setTyping] = useState(false);
   const rippleId = useRef(0);
 
   useEffect(() => {
     const bridge = getElectronBridge();
     if (!bridge) return;
 
-    let idleTimer: ReturnType<typeof setTimeout> | undefined;
     const unsubscribe = bridge.listen('browser:agent-pointer', (raw) => {
       const event = raw as AgentPointerEvent | null;
       if (event?.tabId !== tabId || !Number.isFinite(event.x) || !Number.isFinite(event.y)) return;
@@ -36,15 +34,11 @@ export function AgentBrowserCursor({ tabId }: { tabId: string }) {
       const position = { x: event.x, y: event.y };
       setPointer(position);
       setVisible(true);
-      setTyping(event.action === 'type');
       if (event.action === 'click') setRipple({ ...position, id: ++rippleId.current });
-      clearTimeout(idleTimer);
-      idleTimer = setTimeout(() => setVisible(false), 2400);
     });
     const unsubscribeControl = bridge.listen('browser:agent-control', (raw) => {
       const event = raw as { tabId: string; ownerAgent: unknown } | null;
       if (event?.tabId !== tabId || event.ownerAgent) return;
-      clearTimeout(idleTimer);
       setVisible(false);
       setRipple(null);
     });
@@ -52,7 +46,6 @@ export function AgentBrowserCursor({ tabId }: { tabId: string }) {
     return () => {
       unsubscribe();
       unsubscribeControl();
-      clearTimeout(idleTimer);
     };
   }, [tabId]);
 
@@ -73,7 +66,6 @@ export function AgentBrowserCursor({ tabId }: { tabId: string }) {
           style={{ transform: `translate(${pointer.x - 2}px, ${pointer.y - 2}px)` }}
         >
           <BrowserPointerIcon />
-          {typing && <span className="agent-browser-cursor-typing">Typing…</span>}
         </span>
       )}
     </div>
