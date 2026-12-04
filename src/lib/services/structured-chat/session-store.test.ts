@@ -1,3 +1,4 @@
+import { buildProjectBriefMessage } from '$lib/services/orchestrator/agent-charter';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { chatAutoNames } from '$lib/stores/chatViewSettings';
 
@@ -560,7 +561,7 @@ describe('structured session store', () => {
     expect(chat.origin).toBe('chat');
     expect(get(structuredSessions)[chat.id].titleAuto).toBe(true);
 
-    fake.set(11, ready({ items: [{ id: 'u', kind: 'user', text: 'Fix the flaky test\nand rerun it' }] }));
+    fake.set(11, ready({ items: [{ id: 'u', kind: 'user', text: buildProjectBriefMessage('Fix the flaky test\nand rerun it') }] }));
     await tick();
     expect(get(structuredSessions)[chat.id].title).toBe('Fix the flaky test');
     expect(get(structuredSessions)[chat.id].titleAuto).toBe(false);

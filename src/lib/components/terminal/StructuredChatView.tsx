@@ -1,3 +1,4 @@
+import { visibleAgentPrompt } from '$lib/services/orchestrator/agent-charter';
 import { chatFollowUpSuggestions } from '$lib/stores/settings';
 import { turnFollowUp, stripFollowUp } from '$lib/services/follow-up-suggestions';
 /**
@@ -447,7 +448,8 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
   const history = useStructuredChatHistory(sessionId);
   const live = state?.items ?? EMPTY_ITEMS;
   const rawItems = useMemo(() => (history.length ? [...history, ...live] : live), [history, live]);
-  const items = useMemo(() => rawItems.map((item) => item.kind === 'assistant' || item.kind === 'user' ? { ...item, text: stripFollowUp(item.text ?? '') } : item), [rawItems]);
+  const items = useMemo(() => rawItems.map((item) => item.kind === 'user' ? { ...item, text: stripFollowUp(visibleAgentPrompt(item.text)) }
+    : item.kind === 'assistant' ? { ...item, text: stripFollowUp(item.text ?? '') } : item), [rawItems]);
   const suggestionsEnabled = useStore(chatFollowUpSuggestions);
   const lastResponse = useMemo(() => [...rawItems].reverse().find((item) => item.kind === 'assistant' || item.kind === 'user'), [rawItems]);
   const [dismissedSuggestion, setDismissedSuggestion] = useState<string | null>(null);
@@ -633,7 +635,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
       const saved = JSON.parse(raw) as { text?: string; at?: number };
       if (!saved.text || !saved.at || Date.now() - saved.at < 1500) return;
       const arrived = (agent ? getStructuredChat(agent, sessionId)?.items ?? [] : [])
-        .some((item) => item.kind === 'user' && item.text === saved.text);
+        .some((item) => item.kind === 'user' && visibleAgentPrompt(item.text) === saved.text);
       if (!arrived) setUncertainSend(saved.text);
     } catch {
       // Nothing was in flight, or storage is unavailable.
@@ -657,7 +659,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
           {nested.map((item) => (
             <div key={item.id} className={`terminal-chat-nested-item kind-${item.kind}`}>
               {item.kind === 'user' ? (
-                <div className="terminal-chat-user">{item.text}</div>
+                <div className="terminal-chat-user">{visibleAgentPrompt(item.text)}</div>
               ) : item.kind === 'assistant' ? (
                 <Markdown text={item.text} onOpenImage={() => {}} />
               ) : (

@@ -1,3 +1,4 @@
+import { visibleAgentPrompt } from '$lib/services/orchestrator/agent-charter';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { dropPositionToCss, isTauriRuntime } from '$lib/utils/tauri';
 import { revealAgentChat } from '$lib/services/reveal-agent-chat';
@@ -396,7 +397,7 @@ export default function TerminalChatView({
     const text = saved.text;
     const timer = setTimeout(() => {
       const shown = [...structuredHistory, ...(structuredState?.items ?? [])]
-        .some((item) => item.kind === 'user' && item.text.trim() === text.trim());
+        .some((item) => item.kind === 'user' && visibleAgentPrompt(item.text).trim() === text.trim());
       if (!shown) setUncertainSend(text);
     }, 800);
     return () => clearTimeout(timer);
@@ -410,7 +411,8 @@ export default function TerminalChatView({
   const [rawItems, setItems] = useState<TerminalChatItem[]>([]);
   // The follow-up request and suggestion travel inside messages; only the
   // composer reads them (from rawItems).
-  const items = useMemo(() => stripFollowUpItems(rawItems), [rawItems]);
+  const items = useMemo(() => stripFollowUpItems(rawItems).map((item) => item.kind === 'user'
+    ? { ...item, text: visibleAgentPrompt(item.text) } : item), [rawItems]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resumingTurn, setResumingTurn] = useState(false);
@@ -1613,7 +1615,7 @@ export default function TerminalChatView({
 
   const renderNested = useCallback((nested: TerminalChatItem[]) => (
     toBlocks(nested).map((block) => {
-      if (block.type === 'user') return <div key={block.item.id} className="tcr-muted">{firstLine(block.item.text)}</div>;
+      if (block.type === 'user') return <div key={block.item.id} className="tcr-muted">{firstLine(visibleAgentPrompt(block.item.text))}</div>;
       if (block.type === 'notice') return <div key={block.item.id} className="terminal-chat-notice">{block.item.text}</div>;
       if (block.type === 'assistant') return <Markdown key={block.item.id} text={block.item.text} onOpenImage={() => {}} />;
       if (block.type === 'command') return <CommandRow key={block.item.id} text={block.item.text} />;

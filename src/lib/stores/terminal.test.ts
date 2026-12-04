@@ -416,7 +416,7 @@ describe('agent prompt paste-echo detection', () => {
     // only "[Pasted text #N +M lines]". That placeholder must count as the echo.
     const base = '\x1b[2K\x1b[1G> ';
     const withPlaceholder = base + '\x1b[2K\x1b[1G> [Pasted text #1 +6 lines]\x1b[7m \x1b[27m';
-    expect(pasteEchoLanded(base, withPlaceholder, 'SORYQ AGENT BRIEF\nline two\nline three')).toBe(true);
+    expect(pasteEchoLanded(base, withPlaceholder, 'SPACRON AGENT BRIEF\nline two\nline three')).toBe(true);
   });
 
   it('does not fire on a placeholder left over from an earlier paste', () => {
@@ -480,7 +480,7 @@ describe('sendAgentPromptDirect', () => {
     const result = await sendAgentPromptDirect(sessionId!, charter);
 
     expect(result).toBe(true);
-    const pasteWrite = writeSpy.mock.calls.find((call: unknown[]) => typeof call[0] === 'string' && call[0].includes('SORYQ AGENT BRIEF'));
+    const pasteWrite = writeSpy.mock.calls.find((call: unknown[]) => typeof call[0] === 'string' && call[0].includes('SPACRON AGENT BRIEF'));
     expect(pasteWrite).toBeDefined();
     const payload = pasteWrite![0] as string;
     expect(payload).toContain('\x1b[200~');
@@ -598,7 +598,7 @@ describe('sendAgentPromptDirect', () => {
 
       await sendAgentPromptDirect(sessionId!, buildAgentCharter('', { name: 'Rex' }));
 
-      const pasteWrite = writeSpy.mock.calls.find((call: unknown[]) => typeof call[0] === 'string' && call[0].includes('SORYQ AGENT BRIEF'));
+      const pasteWrite = writeSpy.mock.calls.find((call: unknown[]) => typeof call[0] === 'string' && call[0].includes('SPACRON AGENT BRIEF'));
       expect(pasteWrite?.[0]).toContain('\x1b[200~');
       expect(pasteWrite?.[0]).toContain('\x1b[201~');
       expect(pasteWrite?.[0]).toContain('you are Rex');
@@ -725,7 +725,7 @@ describe('unified agent briefing', () => {
 
     // Verify it sent the brief to the PTY
     expect(writeSpy).toHaveBeenCalled();
-    const pastedText = writeSpy.mock.calls.find((call: unknown[]) => typeof call[0] === 'string' && call[0].includes('SORYQ AGENT BRIEF'));
+    const pastedText = writeSpy.mock.calls.find((call: unknown[]) => typeof call[0] === 'string' && call[0].includes('SPACRON AGENT BRIEF'));
     expect(pastedText).toBeDefined();
   });
 
@@ -742,7 +742,7 @@ describe('unified agent briefing', () => {
     await sleep(350);
 
     const calls = writeSpy.mock.calls.map((c: unknown[]) => c[0]);
-    const hasBrief = calls.some((c: unknown) => typeof c === 'string' && c.includes('SORYQ AGENT BRIEF'));
+    const hasBrief = calls.some((c: unknown) => typeof c === 'string' && c.includes('SPACRON AGENT BRIEF'));
     expect(hasBrief).toBe(false);
 
     const session = get(sessions).find(s => s.id === sessionId);
@@ -759,7 +759,7 @@ describe('unified agent briefing', () => {
     writeSpy.mockClear();
 
     const sawBrief = () =>
-      writeSpy.mock.calls.some((c: unknown[]) => typeof c[0] === 'string' && c[0].includes('SORYQ AGENT BRIEF'));
+      writeSpy.mock.calls.some((c: unknown[]) => typeof c[0] === 'string' && c[0].includes('SPACRON AGENT BRIEF'));
     const isBriefed = () => get(sessions).find(s => s.id === sessionId)?.briefed === true;
 
     // Phase one must be allowed to run to COMPLETION before the relaunch, not just
@@ -796,7 +796,7 @@ describe('unified agent briefing', () => {
     // The spawn's own `claude\r` launch write must not re-trigger detection and
     // double-deliver the charter.
     const briefWrites = writeSpy.mock.calls.filter(
-      (c: unknown[]) => typeof c[0] === 'string' && (c[0] as string).includes('SORYQ AGENT BRIEF')
+      (c: unknown[]) => typeof c[0] === 'string' && (c[0] as string).includes('SPACRON AGENT BRIEF')
     );
     expect(briefWrites).toHaveLength(1);
   });
@@ -815,7 +815,7 @@ describe('unified agent briefing', () => {
     await sleep(350);
 
     const brief = writeSpy.mock.calls.find(
-      (c: unknown[]) => typeof c[0] === 'string' && c[0].includes('SORYQ AGENT BRIEF')
+      (c: unknown[]) => typeof c[0] === 'string' && c[0].includes('SPACRON AGENT BRIEF')
     );
     expect(brief).toBeDefined();
     expect(brief![0]).toContain('you are Iris');
@@ -843,7 +843,7 @@ describe('unified agent briefing', () => {
     await sleep(100);
 
     const firstPaste = writeSpy.mock.calls.find(
-      (c: unknown[]) => typeof c[0] === 'string' && c[0].includes('SORYQ AGENT BRIEF')
+      (c: unknown[]) => typeof c[0] === 'string' && c[0].includes('SPACRON AGENT BRIEF')
     );
     expect(firstPaste).toBeDefined();
     expect(firstPaste![0]).toContain('you are Iris');
@@ -856,7 +856,7 @@ describe('unified agent briefing', () => {
     await sleep(100);
 
     const reBriefed = writeSpy.mock.calls.some(
-      (c: unknown[]) => typeof c[0] === 'string' && c[0].includes('SORYQ AGENT BRIEF')
+      (c: unknown[]) => typeof c[0] === 'string' && c[0].includes('SPACRON AGENT BRIEF')
     );
     expect(reBriefed).toBe(false);
     const secondPaste = writeSpy.mock.calls.find(
@@ -881,7 +881,7 @@ describe('unified agent briefing', () => {
     await sleep(350);
 
     const calls = writeSpy.mock.calls.map((c: unknown[]) => c[0]);
-    const hasBrief = calls.some((c: unknown) => typeof c === 'string' && c.includes('SORYQ AGENT BRIEF'));
+    const hasBrief = calls.some((c: unknown) => typeof c === 'string' && c.includes('SPACRON AGENT BRIEF'));
     expect(hasBrief).toBe(false);
 
     const session = get(sessions).find(s => s.id === sessionId);
@@ -972,7 +972,7 @@ describe('rules-file brief delivery', () => {
   /** Whether the standing brief has been pasted into the PTY. */
   const briefWasPasted = (writeSpy: { mock: { calls: unknown[][] } }): boolean =>
     writeSpy.mock.calls.some(
-      (c: unknown[]) => typeof c[0] === 'string' && c[0].includes('SORYQ AGENT BRIEF')
+      (c: unknown[]) => typeof c[0] === 'string' && c[0].includes('SPACRON AGENT BRIEF')
     );
 
   /**
@@ -1026,7 +1026,7 @@ describe('rules-file brief delivery', () => {
     );
     expect(pasted).toBeDefined();
     // The brief lives in the rules file now, so the prompt is not re-wrapped.
-    expect(pasted![0] as string).not.toContain('SORYQ AGENT BRIEF');
+    expect(pasted![0] as string).not.toContain('SPACRON AGENT BRIEF');
   });
 
   it('briefs a typed-launch agent via the registered project root when it has no explicit cwd', async () => {
@@ -1110,7 +1110,7 @@ describe('restored agent sessions', () => {
     await sleep(100);
 
     const calls = writeSpy.mock.calls.map((c: unknown[]) => c[0]);
-    expect(calls.some((c: unknown) => typeof c === 'string' && c.includes('SORYQ AGENT BRIEF'))).toBe(false);
+    expect(calls.some((c: unknown) => typeof c === 'string' && c.includes('SPACRON AGENT BRIEF'))).toBe(false);
 
     const session = get(sessions).find((s) => s.id === sessionId);
     expect(session?.agentPreset).toBe('claude');

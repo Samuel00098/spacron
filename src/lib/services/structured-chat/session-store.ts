@@ -18,6 +18,7 @@
  */
 import type { AskAnswer } from './ask';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
+import { visibleAgentPrompt } from '$lib/services/orchestrator/agent-charter';
 import { buildSideChatContext, clearPaneContext, setPaneContext } from '$lib/services/side-chat-context';
 import { get, writable } from '$lib/stores/storeCompat';
 import { useStore } from '$lib/react/useStore';
@@ -364,11 +365,12 @@ function recordState(paneId: number): void {
   // this existed: those keep the title they were given.
   if (record.titleAuto && get(chatAutoNames) && record.origin === 'chat' && !record.archived) {
     const first = state.items.find((item) => item.kind === 'user' && item.text.trim());
-    const named = first ? first.text.trim().split(/\r?\n/)[0].replace(/^[#>\s]+/, '').slice(0, 60).trim() : '';
+    const prompt = first ? visibleAgentPrompt(first.text) : '';
+    const named = prompt.trim().split(/\r?\n/)[0].replace(/^[#>\s]+/, '').slice(0, 60).trim();
     if (named) {
       patch.title = named;
       patch.titleAuto = false;
-      if ((record.standalone || get(chatModelNames)) && first) void upgradeTitleWithModel(paneId, record.id, named, first.text);
+      if (record.standalone || get(chatModelNames)) void upgradeTitleWithModel(paneId, record.id, named, prompt);
     }
   }
   const changed = added.length > 0 || (Object.keys(patch) as (keyof StructuredSessionRecord)[]).some((key) => patch[key] !== record[key]);
