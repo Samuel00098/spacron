@@ -827,11 +827,10 @@ export class BrowserManager {
     };
     this.tabs.set(id, tab);
     this.wireWebContents(tab);
+    // Always load something, even `about:blank`: DevTools commands sent to a tab
+    // that has never loaded a page do not return.
+    void win.webContents.loadURL(initialUrl).catch(() => {});
     void this.applyEmulatedColorScheme(tab.wc, tab.pageTheme);
-
-    if (opts?.url && opts.url !== 'about:blank') {
-      void win.webContents.loadURL(opts.url).catch(() => {});
-    }
 
     return this.serializeTab(tab);
   }
