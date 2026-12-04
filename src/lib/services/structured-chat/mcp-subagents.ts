@@ -41,13 +41,7 @@ import {
   applyOrchestratorAgentName,
   sendOrchestratorFollowUpWhenReady,
 } from '$lib/services/orchestrator/terminal-lease';
-import {
-  agentHasNativeExtras,
-  agentReadsRulesFile,
-  ensureAgentRulesFiles,
-} from '$lib/services/orchestrator/agent-rules-file';
 import { ensureOrchestratorBrief } from '$lib/services/orchestrator/orchestrator-brief';
-import { allProjectSettings, projectConfigFor } from '$lib/stores/projectSettings';
 import { layoutSnapshot, requestRoomControl } from '$lib/stores/layoutControl';
 import {
   markStructuredChatPane,
@@ -459,7 +453,6 @@ export async function launchStructuredChildChat(opts: {
   preset: string;
   cwd: string | undefined;
   projectId: string | null;
-  projectRoot?: string | null;
   name: string;
   prompt?: string;
   worktree?: WorktreeInfo | null;
@@ -492,19 +485,6 @@ export async function launchStructuredChildChat(opts: {
   updateSessionTitle(childSessionId, opts.name);
 
   if (opts.cwd) {
-    if (agentReadsRulesFile(opts.preset) || agentHasNativeExtras(opts.preset)) {
-      const rootForConfig = opts.projectRoot ?? opts.cwd;
-      const { customInstructions } = projectConfigFor(
-        get(allProjectSettings),
-        rootForConfig,
-        opts.projectId ?? undefined,
-      );
-      try {
-        await ensureAgentRulesFiles(opts.cwd, opts.preset, { customInstructions });
-      } catch (err) {
-        console.warn('[mcp-subagents] Failed to ensure child rules files:', err);
-      }
-    }
     try {
       await ensureOrchestratorBrief(opts.cwd);
     } catch (err) {
@@ -632,7 +612,6 @@ export async function spawnMcpSubagent(
     preset,
     cwd: childCwd,
     projectId,
-    projectRoot: parent.cwd,
     name: chosenName,
     prompt: assignment,
     worktree,

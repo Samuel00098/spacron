@@ -116,7 +116,7 @@ import { sideChatContextFor, withContext } from '$lib/services/side-chat-context
 import { decideChatProviderTransition } from '$lib/services/chat-provider-transition';
 import { getAgentAdapter, disposeAgentAdapter } from '$lib/services/orchestrator/agent-adapter';
 import { agentTurnStates, noteAgentTurnEnded, turnEndWasCounted, type AgentTurnPhase } from '$lib/stores/agentTurnState';
-import { getSessionHeaderSummary } from '$lib/stores/terminal';
+import { getSessionHeaderSummary, prepareSessionBrief } from '$lib/stores/terminal';
 import { requestAmbientLayout, requestRoomControl, layoutSnapshot } from '$lib/stores/layoutControl';
 import {
   leaseOrchestratorTerminal,
@@ -200,10 +200,9 @@ import {
   type ChatThreadStatus,
 } from '$lib/stores/chatThreads';
 import { requestAgentPlacement, defaultAgentPlacement, type AgentLaunchChoice, type AgentPlacement, type AgentPlacementAnswer } from '$lib/stores/agentPlacement';
-import { buildAgentCharter, buildAgentTaskMessage, type AgentRole } from '$lib/services/orchestrator/agent-charter';
+import { buildAgentCharter, buildProjectBriefMessage, type AgentRole } from '$lib/services/orchestrator/agent-charter';
 import { tokenSaver } from '$lib/stores/tokenSaver';
 import { parseReviewerVerdict } from '$lib/services/orchestrator/reviewer-verdict';
-import { agentReadsRulesFile } from '$lib/services/orchestrator/agent-rules-file';
 import { getAgentProviderLaunchOptions, isChatAgentProvider, isClaudeProvider, isCodexProvider, isCursorProvider, isMuseProvider, isOpenCodeProvider, isPiProvider } from '$lib/services/agent-provider-catalogue';
 import { PI_RPC_ARGS } from '$lib/services/chat-provider-adapters';
 import { isAcpChatCommand } from '$lib/services/acp-capabilities';
@@ -1935,14 +1934,6 @@ export function unlinkOrchestratorTask(id: string) {
 
 // ─── Launch ───────────────────────────────────────────────────────────────────
 
-/**
- * The message delivered LIVE to a leased agent's REPL. Agents that read a rules
- * file (Claude Code, Codex, Cursor, OpenCode, Antigravity) already loaded the
- * standing brief from CLAUDE.md / AGENTS.md when the CLI booted — see
- * agent-rules-file.ts — so they receive only the task. Every other agent gets the
- * brief wrapped around the goal (the legacy paste channel). This is the single
- * decision point so dispatch, resend, and resume stay consistent.
- */
 function buildAgentTaskPanelContext(projectId: string): string {
   const lines = getProjectTaskPanelLines(projectId);
   if (!lines.length) return '';
@@ -1960,16 +1951,17 @@ function withAgentTaskPanelContext(goal: string, projectId: string): string {
   return `${goal.trim()}\n\n${panelContext}`;
 }
 
-function buildLeasedAgentMessage(
+async function buildLeasedAgentMessage(
   goal: string,
-  agentCommand: string | null | undefined,
+  sessionId: number,
   name?: string | null,
   projectId?: string,
   role?: AgentRole | null
-): string {
+): Promise<string> {
   const contextualGoal = projectId ? withAgentTaskPanelContext(goal, projectId) : goal;
-  return agentReadsRulesFile(agentCommand)
-    ? buildAgentTaskMessage(contextualGoal, { name: name ?? null, role: role ?? null })
+  const path = await prepareSessionBrief(sessionId);
+  return path
+    ? buildProjectBriefMessage(contextualGoal, { name: name ?? null, role: role ?? null }, path)
     : buildAgentCharter(contextualGoal, { name: name ?? null, role: role ?? null, saveTokens: get(tokenSaver) });
 }
 
@@ -1984,12 +1976,8 @@ function sendGoalToLeasedTask(
 ): void {
   void (async () => {
     try {
-      // Brief delivery is the guardrail that replaced git-worktree isolation.
-      // Rules-file agents already have it from CLAUDE.md / AGENTS.md, so they get
-      // only the task; the rest get the charter-wrapped goal. The stored goal and
-      // the activity log keep the clean task text either way.
       const task = get(orchestratorTasks).find((t) => t.id === id);
-      const message = buildLeasedAgentMessage(goal, agentCommand, task?.name ?? null, task?.projectId, task?.role ?? null);
+      const message = await buildLeasedAgentMessage(goal, sessionId, task?.name ?? null, task?.projectId, task?.role ?? null);
       const responseStart = getSessionOutputLength(sessionId);
       // The dispatch card in Chat shows this agent; no separate transcript message.
       if (chatThreadId) watchChatAgentResponse(id, sessionId, chatThreadId, agentCommand, responseStart, { mark: markTerminalScreen(sessionId), prompt: message }, false);
@@ -2044,14 +2032,11 @@ function sendGoalToLeasedTask(
  * task yet (a persistent/named agent the user will drive later). Without this,
  * such agents never receive the charter — they have no goal to wrap it around.
  */
-function sendBriefToLeasedTask(id: string, sessionId: number, agentCommand: string, name?: string | null): void {
-  // Rules-file agents are already briefed by their CLAUDE.md / AGENTS.md the
-  // moment the CLI boots, so there is nothing to paste — sending the charter here
-  // would just re-deliver the brief they already hold (and into the fragile REPL).
-  if (agentReadsRulesFile(agentCommand)) return;
+function sendBriefToLeasedTask(id: string, sessionId: number, name?: string | null): void {
   void (async () => {
     try {
-      const success = await sendOrchestratorGoalWhenReady(sessionId, buildAgentCharter('', { name: name ?? null, saveTokens: get(tokenSaver) }), {
+      const brief = await buildLeasedAgentMessage('', sessionId, name);
+      const success = await sendOrchestratorGoalWhenReady(sessionId, brief, {
         shouldContinue: () => leasedSessionLive(id, sessionId),
       });
       if (!success) {
@@ -2643,7 +2628,7 @@ export async function launchOrchestratorTask(
         // Manually launched (no auto-run) or spawned without a goal yet — still
         // deliver the standing brief so EVERY freshly-opened agent CLI is briefed,
         // then hand the goal (if any) to the prompt bar for the user to send.
-        sendBriefToLeasedTask(task.id, sessionId, agentCommand, task.name);
+        sendBriefToLeasedTask(task.id, sessionId, task.name);
         if (task.goal) {
           promptBarInput.set(task.goal);
           focusPromptBar();
@@ -2668,13 +2653,11 @@ export function resendOrchestratorGoal(id: string): void {
   if (!task || task.assignedSessionId == null || !task.goal || task.status !== 'in-progress') return;
   const live = getTerminalProjectState(task.projectId).sessions.find((s) => s.id === task.assignedSessionId);
   if (!live?.isRunning || live.ownerTaskId !== task.id) return;
-  // A missed first send means the agent never received the goal — resend exactly
-  // as the initial dispatch would (charter-wrapped for paste agents, task-only for
-  // rules-file agents, whose brief is already in CLAUDE.md / AGENTS.md).
-  resendLeasedOrchestratorGoal(
-    task.assignedSessionId,
-    buildLeasedAgentMessage(task.goal, task.agentPreset, task.name ?? null, task.projectId, task.role ?? null)
-  );
+  const sessionId = task.assignedSessionId;
+  void buildLeasedAgentMessage(task.goal, sessionId, task.name ?? null, task.projectId, task.role ?? null)
+    .then((message) => {
+      if (leasedSessionLive(id, sessionId)) resendLeasedOrchestratorGoal(sessionId, message);
+    });
   patchTask(id, (current) => (current.status === 'in-progress' ? { ...current, promptSentAt: Date.now() } : current));
   logTaskActivity(id, 'follow-up', `Re-sent goal: ${task.goal}`);
   showToast('Re-sent goal to agent', 'info', 2500);
@@ -4351,16 +4334,10 @@ export async function sendFollowUpToAgent(task: OrchestratorTask, prompt: string
   const agentName = getAgentDisplayName(task.agentPreset) ?? task.agentPreset;
   logTaskActivity(task.id, 'dispatch', `Resumed ${agentName}.`);
 
-  // Resuming a blocked task re-leases a FRESH agent CLI (the previous process
-  // exited), so it has no memory of its first-turn brief. A rules-file agent
-  // re-reads CLAUDE.md / AGENTS.md on this fresh boot (the re-lease re-ensures
-  // them), so it just needs the resume prompt; a paste agent needs the charter
-  // wrapped around it, exactly like an initial dispatch. The activity log below
-  // still records the clean prompt, not the message text.
   beforeSend?.(sessionId);
   const sent = await sendOrchestratorFollowUpWhenReady(
     sessionId,
-    buildLeasedAgentMessage(chatMode ? `Original goal: ${task.goal}\n\nPrevious request: ${task.blockedReason ?? ''}\n\nUser reply: ${prompt}` : prompt, task.agentPreset, task.name ?? null, task.projectId),
+    await buildLeasedAgentMessage(chatMode ? `Original goal: ${task.goal}\n\nPrevious request: ${task.blockedReason ?? ''}\n\nUser reply: ${prompt}` : prompt, sessionId, task.name ?? null, task.projectId),
     { shouldContinue: () => leasedSessionLive(task.id, sessionId) }
   );
   if (!sent) return false;
@@ -8345,7 +8322,7 @@ async function executeRoutedOrchestratorPlan(args: {
   }
 
   // ── Pre-spawn: start agent terminals (overlaps the recon above) ────────────
-  // Terminals begin initializing (PTY, shell, CLAUDE.md load) while the recon
+  // Terminals begin initializing while the recon
   // LLM calls run, so agent startup time overlaps with codebase analysis.
   const multiSpawn = result.actions.filter((a) => a.kind === 'spawn').length > 1;
   // Avoid name collisions with EVERY live named agent — including ones spawned
@@ -8535,9 +8512,9 @@ async function executeRoutedOrchestratorPlan(args: {
       sendGoalToLeasedTask(task.id, sessionId, goal, agent, watchTurn, chatMode ? chatThreadId : undefined, contextHandoffId);
     } else {
       // No task yet (persistent/named agent) — deliver the standing brief so every
-      // spawned agent is briefed (a no-op for rules-file agents, already briefed
+      // spawned agent receives the shared brief.
       // via CLAUDE.md / AGENTS.md), then hand off to the user to drive it.
-      sendBriefToLeasedTask(task.id, sessionId, agent, name);
+      sendBriefToLeasedTask(task.id, sessionId, name);
       if (!persistent) {
         promptBarInput.set(goal);
         focusPromptBar();
@@ -8624,7 +8601,7 @@ async function executeRoutedOrchestratorPlan(args: {
         deleteOrchestratorTask(task.id);
         return null;
       }
-      sendBriefToLeasedTask(task.id, sessionId, entry.agent, entry.name);
+      sendBriefToLeasedTask(task.id, sessionId, entry.name);
       const ref = dispatched.find((d) => d.taskId === entry.task.id);
       if (ref) ref.taskId = task.id;
       return { ...entry, task, sessionId };

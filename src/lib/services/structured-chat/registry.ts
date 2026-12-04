@@ -1,3 +1,5 @@
+import { prepareSessionBrief } from '$lib/stores/terminal';
+import { buildAgentCharter, buildProjectBriefMessage } from '$lib/services/orchestrator/agent-charter';
 import { preferredStructuredModel, rememberStructuredModel } from './model-preference';
 import type { StructuredAccess, StructuredChatState } from './codex-session';
 import { codexProvider } from './codex-session';
@@ -28,7 +30,7 @@ let providerMap: Map<string, StructuredChatProvider> | null = null;
 function providers(): Map<string, StructuredChatProvider> {
   if (!providerMap) {
     providerMap = buildProviders();
-    for (const provider of providerMap.values()) applyModelPreference(provider);
+    for (const provider of providerMap.values()) configureProvider(provider);
   }
   return providerMap;
 }
@@ -54,12 +56,52 @@ export function providerCapabilities(agent: string | null | undefined): Structur
   return structuredChatProvider(agent)?.capabilities ?? null;
 }
 
-function applyModelPreference(provider: StructuredChatProvider): void {
+function configureProvider(provider: StructuredChatProvider): void {
   const start = provider.start.bind(provider);
+  const send = provider.send.bind(provider);
+  const close = provider.close.bind(provider);
   const setModel = provider.setModel.bind(provider);
-  provider.start = (sessionId, cwd, options) => start(sessionId, cwd, {
-    ...options, model: options?.model ?? preferredStructuredModel(provider.agent),
-  });
+  const pendingBriefs = new Map<number, { cwd: string; delivery?: Promise<void> }>();
+  provider.start = async (sessionId, cwd, options) => {
+    const pending = { cwd };
+    if (options?.standaloneBrowser) pendingBriefs.delete(sessionId);
+    else pendingBriefs.set(sessionId, pending);
+    try {
+      await start(sessionId, cwd, {
+        ...options, model: options?.model ?? preferredStructuredModel(provider.agent),
+      });
+    } catch (error) {
+      if (pendingBriefs.get(sessionId) === pending) pendingBriefs.delete(sessionId);
+      throw error;
+    }
+  };
+  provider.send = async (sessionId, text, images) => {
+    const pending = pendingBriefs.get(sessionId);
+    if (!pending || text === '/compact') return send(sessionId, text, images);
+    if (pending.delivery) {
+      await pending.delivery;
+      if (pendingBriefs.get(sessionId) === pending) {
+        return send(sessionId, text, images);
+      }
+      return;
+    }
+    pending.delivery = (async () => {
+      const goal = text.trim() || 'Review the attached material.';
+      const path = await prepareSessionBrief(sessionId, pending.cwd);
+      if (pendingBriefs.get(sessionId) !== pending) return;
+      await send(sessionId, path ? buildProjectBriefMessage(goal, {}, path) : buildAgentCharter(goal), images);
+    })();
+    try {
+      await pending.delivery;
+    } catch (error) {
+      pending.delivery = undefined;
+      throw error;
+    }
+  };
+  provider.close = (sessionId) => {
+    pendingBriefs.delete(sessionId);
+    return close(sessionId);
+  };
   provider.setModel = (sessionId, model) => {
     setModel(sessionId, model);
     rememberStructuredModel(provider.agent, model);
@@ -67,7 +109,7 @@ function applyModelPreference(provider: StructuredChatProvider): void {
 }
 
 export function registerStructuredChatProvider(provider: StructuredChatProvider): void {
-  applyModelPreference(provider);
+  configureProvider(provider);
   providers().set(provider.agent, provider);
 }
 

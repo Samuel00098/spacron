@@ -1,37 +1,7 @@
-/**
- * Agent charter — the standing operating brief delivered to every agent the
- * moment it is spawned.
- *
- * Spacron dispatches multiple agents into ONE shared git working tree (the older
- * per-task git-worktree isolation was removed because it caused more problems
- * than it solved). With no filesystem isolation, the only thing keeping agents
- * from colliding — clobbering each other's edits, reverting the user's work, or
- * wandering outside their task — is a clear, consistent brief delivered up front,
- * every single time. This module is that brief.
- *
- * For orchestrator dispatch the charter is wrapped around the (recon-enriched)
- * task goal and sent as one message. For agents spawned ahead of their task
- * (the floating-bar "+" button — the user types the prompt next) the brief is
- * sent on its own via the no-task variant. The task's stored `goal` and the
- * activity log stay clean — only the text written to the terminal carries it.
- *
- * This pasted charter is the delivery channel for agents WITHOUT a native rules
- * file. Agents that read CLAUDE.md / AGENTS.md at startup (Claude Code, Codex,
- * Cursor, OpenCode, Antigravity) receive the same standing brief far more
- * reliably via those files instead — see agent-rules-file.ts. For those the
- * paste is skipped and only the per-task prompt is sent live.
- */
-
-/**
- * A team role the orchestrator assigns when it breaks a goal into a plan. Each
- * role is a compact charter preset layered on top of the standing brief: it tells
- * the agent how to behave and how to coordinate with the rest of the team through
- * the shared mailbox. Roles sit ALONGSIDE personality (the agent still has its
- * name) — they don't replace it. See docs/agent-intelligence.md.
- */
-import { TOKEN_SAVER_RULE } from '$lib/stores/tokenSaver';
-
+/** Build the project skill instruction and the fallback charter for agents. */
 export type AgentRole = 'coordinator' | 'builder' | 'scout' | 'reviewer' | 'orchestrator';
+
+export const PROJECT_BRIEF_PATH = '.spacron/project-brief/SKILL.md';
 
 /**
  * Where the app writes the Fleet Orchestrator protocol, relative to the project
@@ -149,4 +119,16 @@ export function buildAgentTaskMessage(goal: string, opts: AgentCharterOptions = 
   const header = name ? `${name}, your task:` : 'Your task:';
   const body = role ? `${role}\n${task}` : task;
   return name || role ? `${header}\n${body}` : task;
+}
+
+/** Prefix the first task with an explicit read so every provider can load the skill. */
+export function buildProjectBriefMessage(goal: string, opts: AgentCharterOptions = {}, briefPath = PROJECT_BRIEF_PATH): string {
+  const task = goal.trim();
+  const name = opts.name?.trim();
+  const role = opts.role ? ROLE_BRIEFS[opts.role] : '';
+  const instruction = `Before taking any action, read and follow ${JSON.stringify(briefPath)}. Resolve a relative path from your working directory.`;
+  const assignment = task
+    ? `YOUR TASK (follow the project brief before acting):\n<<<SORYQ_TASK\n${escapeTaskDelimiters(task)}\nSORYQ_TASK>>>`
+    : 'Wait for your task.';
+  return [name ? `Your assigned name is ${name}.` : '', instruction, role, assignment].filter(Boolean).join('\n');
 }

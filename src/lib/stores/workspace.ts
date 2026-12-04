@@ -962,9 +962,7 @@ export async function restoreProjectState(projectId: string, rootPath: string) {
 
     clearAllStores();
     setActiveTerminalProject(projectId);
-    // Make this project's root available to the terminal store so agents typed
-    // straight into a shell (no explicit cwd) can still be briefed via their
-    // rules file (CLAUDE.md / AGENTS.md) instead of falling back to the paste.
+    // Agents opened from a shell without an explicit cwd use this project root for the shared skill.
     setTerminalProjectRoot(projectId, rootPath);
 
     // Write each CLI's MCP config immediately so any MCP-capable agent opened in

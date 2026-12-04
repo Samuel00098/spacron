@@ -217,7 +217,9 @@ vi.mock('$lib/stores/agentPlacement', () => ({
   requestAgentPlacement,
   defaultAgentPlacement: () => 'worktree' as const,
 }));
+const prepareSessionBrief = vi.hoisted(() => vi.fn(async (_id: number): Promise<string | null> => '.spacron/project-brief/SKILL.md'));
 vi.mock('$lib/stores/terminal', () => ({
+  prepareSessionBrief,
   sessions,
   getSessionHeaderSummary: () => null,
   activeSessionId: inertStore(),
@@ -263,7 +265,7 @@ import { cleanupStaleWorktrees, trackedWorktrees, reclaimProjectWorktrees, orche
 import * as agentTurns from './agentTurnState';
 import { resetTurnEditsForTests } from '$lib/services/orchestrator/turn-edit-undo';
 import { makeActivityEvent } from '$lib/services/orchestrator/activity-log';
-import { buildAgentCharter, buildAgentTaskMessage } from '$lib/services/orchestrator/agent-charter';
+import { buildAgentCharter, buildProjectBriefMessage } from '$lib/services/orchestrator/agent-charter';
 import { tasks, addTask } from '$lib/stores/tasks';
 import { chatThreadState, createChatThread, resetChatThreadsForTests, updateChatThread } from '$lib/stores/chatThreads';
 import { appendLegacyChatMessage } from '$lib/stores/chatThreads';
@@ -409,13 +411,9 @@ describe('orchestrator terminal leasing', () => {
     expect(get(orchestratorTasks)[0].status).toBe('in-progress');
     expect(get(orchestratorTasks)[0].assignedSessionId).toBe(42);
 
-    // claude reads a rules file, so its standing brief is written to CLAUDE.md /
-    // AGENTS.md when the CLI boots — it is never pasted into the REPL. A manual
-    // (no-goal) launch therefore sends nothing live; the goal just goes to the
-    // prompt bar for the user to send.
     getSessionOutputBuffer.mockReturnValue('booted output................................');
     await vi.advanceTimersByTimeAsync(9300);
-    expect(sendAgentPromptDirect).not.toHaveBeenCalled();
+    expect(sendAgentPromptDirect).toHaveBeenCalledWith(42, buildProjectBriefMessage(''));
   });
 
   it('passes Chat runtime choices through the lease without changing ordinary launches', async () => {
@@ -448,9 +446,7 @@ describe('orchestrator terminal leasing', () => {
     await vi.advanceTimersByTimeAsync(1600);
     await Promise.resolve();
 
-    // claude reads a rules file, so it already holds the standing brief — only the
-    // task goes live (no charter wrap pasted into the REPL).
-    expect(sendAgentPromptDirect).toHaveBeenCalledWith(42, buildAgentTaskMessage(task.goal, { name: null }));
+    expect(sendAgentPromptDirect).toHaveBeenCalledWith(42, buildProjectBriefMessage(task.goal, { name: null }));
     expect(get(orchestratorTasks)[0].promptSentAt).toBeTypeOf('number');
     expect(showToast).toHaveBeenCalledWith('Sent goal to claude', 'info', 3000);
   });
@@ -463,7 +459,7 @@ describe('orchestrator terminal leasing', () => {
     await launchOrchestratorTask(task.id, 'claude', '/repo', true);
     await vi.advanceTimersByTimeAsync(1600);
 
-    expect(sendAgentPromptDirect).toHaveBeenCalledWith(42, buildAgentTaskMessage(task.goal, { name: 'Backend' }));
+    expect(sendAgentPromptDirect).toHaveBeenCalledWith(42, buildProjectBriefMessage(task.goal, { name: 'Backend' }));
     expect(deliverTurnSignal(42, { kind: 'blocked', reason: 'Which database should I use?' })).toBe(true);
     await vi.advanceTimersByTimeAsync(1);
 
@@ -475,11 +471,8 @@ describe('orchestrator terminal leasing', () => {
     expect(setSessionOwnerTask).toHaveBeenCalledWith(42, task.id);
   });
 
-  it('pastes the full charter for agents that do NOT read a rules file', async () => {
-    // `traecli` reads no rules file at all (verified 2026-08-12 — the open-source
-    // trae-agent CLI has no AGENTS.md/CLAUDE.md/.trae-rules loader), so the only
-    // way it gets the standing brief is the legacy REPL paste — the charter
-    // wrapped around the goal.
+  it('pastes the fallback charter when the skill cannot be written', async () => {
+    prepareSessionBrief.mockResolvedValueOnce(null);
     const task = createOrchestratorTask('project-1', 'Fix the terminal lease flow', 'traecli');
     getSessionOutputBuffer.mockReturnValueOnce('').mockReturnValue('booted output................................');
     getTerminalProjectState.mockReturnValue({ sessions: [{ id: 42, isRunning: true, ownerTaskId: task.id }] });
@@ -491,10 +484,7 @@ describe('orchestrator terminal leasing', () => {
     expect(sendAgentPromptDirect).toHaveBeenCalledWith(42, buildAgentCharter(task.goal, { name: null }));
   });
 
-  it('sends only the task message to a rules-file agent like pi', async () => {
-    // pi loads AGENTS.md/CLAUDE.md as context files at startup (verified
-    // 2026-08-12), so re-pasting the charter is redundant — only the goal goes
-    // over the wire, matching the rules-file channel.
+  it('includes the skill in the first task for Pi', async () => {
     const task = createOrchestratorTask('project-1', 'Fix the terminal lease flow', 'pi');
     getSessionOutputBuffer.mockReturnValueOnce('').mockReturnValue('booted output................................');
     getTerminalProjectState.mockReturnValue({ sessions: [{ id: 42, isRunning: true, ownerTaskId: task.id }] });
@@ -503,7 +493,7 @@ describe('orchestrator terminal leasing', () => {
     await vi.advanceTimersByTimeAsync(1600);
     await Promise.resolve();
 
-    expect(sendAgentPromptDirect).toHaveBeenCalledWith(42, buildAgentTaskMessage(task.goal, { name: null }));
+    expect(sendAgentPromptDirect).toHaveBeenCalledWith(42, buildProjectBriefMessage(task.goal, { name: null }));
   });
 
   it('clears stale persisted lease fields for non-in-progress tasks on load', async () => {
@@ -752,9 +742,8 @@ describe('orchestrator terminal leasing', () => {
 
     resendOrchestratorGoal(task.id);
 
-    // A resend re-delivers the goal; claude holds the brief via its rules file, so
-    // only the task is re-sent (no charter wrap).
-    expect(sendAgentPromptDirect).toHaveBeenCalledWith(42, buildAgentTaskMessage(task.goal, { name: null }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sendAgentPromptDirect).toHaveBeenCalledWith(42, buildProjectBriefMessage(task.goal, { name: null }));
     expect(showToast).toHaveBeenCalledWith('Re-sent goal to agent', 'info', 2500);
   });
 
@@ -1402,9 +1391,9 @@ describe('orchestrator chat actions', () => {
     getSessionOutputBuffer.mockReturnValue('booted output................................');
     await vi.advanceTimersByTimeAsync(9300);
 
-    // claude reads a rules file: every spawned CLI is briefed via CLAUDE.md /
-    // AGENTS.md on boot, so NONE of them get the brief pasted into the REPL.
-    expect(sendAgentPromptDirect).not.toHaveBeenCalled();
+    expect(sendAgentPromptDirect).toHaveBeenCalledTimes(2);
+    expect(sendAgentPromptDirect).toHaveBeenCalledWith(42, buildProjectBriefMessage('', { name: 'claude' }));
+    expect(sendAgentPromptDirect).toHaveBeenCalledWith(43, buildProjectBriefMessage('', { name: 'claude' }));
   });
 
   it('asks where to run before spawning, and spawns nothing when dismissed', async () => {
@@ -3027,7 +3016,7 @@ it('keeps the assistant offer in the next turn context', async () => {
     // boot, so only the resume prompt is sent (no charter wrap).
     expect(sendAgentPromptDirect).toHaveBeenCalledWith(
       77,
-      buildAgentTaskMessage('API key is set. Please continue.', { name: 'Backend' })
+      buildProjectBriefMessage('API key is set. Please continue.', { name: 'Backend' })
     );
     const task = get(orchestratorTasks)[0];
     expect(task.status).toBe('in-progress');

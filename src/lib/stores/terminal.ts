@@ -30,13 +30,11 @@ import {
 import { playNudge } from '$lib/services/nudge';
 import { speakText } from '$lib/services/read-aloud';
 import { showToast } from '$lib/stores/notification';
-import { buildAgentCharter } from '$lib/services/orchestrator/agent-charter';
+import { buildProjectBriefMessage, buildAgentCharter } from '$lib/services/orchestrator/agent-charter';
 import { tokenSaver } from '$lib/stores/tokenSaver';
 import {
   agentExecutable,
-  agentReadsRulesFile,
-  agentHasNativeExtras,
-  ensureAgentRulesFiles,
+  ensureProjectBrief,
 } from '$lib/services/orchestrator/agent-rules-file';
 
 /** Mirrors `DEEPSEEK_HARNESS_COMMAND`; the service is imported lazily here. */
@@ -1574,7 +1572,7 @@ function submitAfterPaste(sessionId: number, settleMs = 140, maxWaitMs = 4000) {
   tick();
 }
 
-export function sendPromptToSession(sessionId: number, text: string, agentPreset?: string | null) {
+export function sendPromptToSession(sessionId: number, text: string, agentPreset?: string | null, includeBrief = false) {
   if (!text) return;
   if (agentPreset) {
     const session = findSessionAnyProject(sessionId);
@@ -1585,13 +1583,7 @@ export function sendPromptToSession(sessionId: number, text: string, agentPreset
         if (title) setSessionTaskSummary(sessionId, title);
       }
     }
-    const payload =
-      session && !session.briefed
-        ? buildAgentCharter(text, { name: session.agentName ?? null, saveTokens: get(tokenSaver) })
-        : text;
-    noteAgentPrompted(sessionId, text);
-    void deliverPromptRaw(sessionId, payload);
-    markSessionBriefed(sessionId, true);
+    void sendAgentPromptDirect(sessionId, text, includeBrief);
     return;
   }
   writeToSession(sessionId, `${text}\r`);
@@ -1786,10 +1778,17 @@ async function waitForPasteIngested(sessionId: number, prompt: string): Promise<
   }
 }
 
-export async function sendAgentPromptDirect(sessionId: number, text: string): Promise<boolean> {
+export async function sendAgentPromptDirect(sessionId: number, text: string, includeBrief = false): Promise<boolean> {
   if (!text) return false;
+  const session = findSessionAnyProject(sessionId);
+  const needsBrief = includeBrief || Boolean(session?.agentPreset && !session.briefed);
+  if (needsBrief) markSessionBriefed(sessionId, true);
+  const path = needsBrief ? await prepareSessionBrief(sessionId) : null;
+  const opts = { name: session?.agentName ?? null, saveTokens: get(tokenSaver) };
+  const payload = path ? buildProjectBriefMessage(text, opts, path)
+    : needsBrief ? buildAgentCharter(text, opts) : text;
   noteAgentPrompted(sessionId, text);
-  return deliverPromptRaw(sessionId, text);
+  return deliverPromptRaw(sessionId, payload);
 }
 
 /** Answer an explicit line-input prompt, without TUI paste framing or a task charter. */
@@ -2255,22 +2254,6 @@ async function autoBriefSession(id: number, preset: string) {
   autoBriefInFlight.add(id);
 
   try {
-    // Attempt the file channel for rules-file agents AND for agents that have a
-    // bonus native file (e.g. traecli's .trae/rules) — ensureAgentRulesFiles
-    // returns false for non-members, so the paste fallback below still fires.
-    if (agentReadsRulesFile(preset) || agentHasNativeExtras(preset)) {
-      const root = resolveSessionRoot(id);
-      const owner = terminalSessionProjects.get(id);
-      const projectRoot = owner ? terminalProjectRoots.get(owner) ?? root : root;
-      const config = projectRoot ? projectConfigFor(get(allProjectSettings), projectRoot, owner) : null;
-      if (root && (await ensureAgentRulesFiles(root, preset, { customInstructions: config?.customInstructions }))) {
-        logAgentSend(id, 'briefed-via-rules-file', { preset, root });
-        markSessionBriefed(id, true);
-        return;
-      }
-      logAgentSend(id, 'rules-file-unavailable', { preset, root });
-    }
-
     if ((await waitForAgentReady(id)) === 'launch-failed') {
       return;
     }
@@ -2285,7 +2268,11 @@ async function autoBriefSession(id: number, preset: string) {
     }
 
     const name = session.agentName || null;
-    const brief = buildAgentCharter('', { name, saveTokens: get(tokenSaver) });
+    const path = await prepareSessionBrief(id);
+    const brief = path
+      ? buildProjectBriefMessage('', { name }, path)
+      : buildAgentCharter('', { name, saveTokens: get(tokenSaver) });
+    if (findSessionAnyProject(id)?.briefed) return;
     // Straight to delivery, not `sendAgentPromptDirect`: the charter is setup,
     // not a task, so it must not mark the agent as working.
     await deliverPromptRaw(id, brief);
@@ -2311,6 +2298,16 @@ export function getSessionAgentStartedAt(id: number): number | null {
 /** The directory the session's agent runs in: its own cwd, else its project root. */
 export function getSessionRoot(id: number): string | null {
   return resolveSessionRoot(id);
+}
+
+/** Resolve project settings even when the agent runs in a nested worktree. */
+export function prepareSessionBrief(id: number, cwd?: string): Promise<string | null> {
+  const root = cwd ?? resolveSessionRoot(id);
+  if (!root) return Promise.resolve(null);
+  const owner = terminalSessionProjects.get(id);
+  const projectRoot = owner ? terminalProjectRoots.get(owner) : undefined;
+  const { customInstructions } = projectConfigFor(get(allProjectSettings), projectRoot ?? root, owner);
+  return ensureProjectBrief(root, customInstructions, projectRoot);
 }
 
 export function markSessionAgentPreset(id: number, agentPreset: string | null, briefed?: boolean) {
@@ -2880,23 +2877,12 @@ export async function spawnAgentPreset(
 
   opts?.onSessionCreated?.(sessionId);
 
-  let rulesBriefed = false;
   const briefRoot = cwd ?? resolveSessionRoot(sessionId);
   if (briefRoot) {
-    if (agentReadsRulesFile(command) || agentHasNativeExtras(command)) {
-      const owner = terminalSessionProjects.get(sessionId);
-      const projectRoot = owner ? terminalProjectRoots.get(owner) ?? briefRoot : briefRoot;
-      const { customInstructions } = projectConfigFor(get(allProjectSettings), projectRoot, owner);
-      try { rulesBriefed = await ensureAgentRulesFiles(briefRoot, command, { customInstructions }); }
-      catch (err) { console.error('Failed to ensure agent rules files:', err); }
-    }
-    // Deliberately NOT gated on `agentReadsRulesFile`: the orchestrator protocol
-    // is delivered as a file any agent reads on demand (its one-line role brief
-    // points at it), so it must be present whatever preset was launched.
     try { await ensureOrchestratorBrief(briefRoot); }
     catch (err) { console.error('Failed to ensure orchestrator brief:', err); }
   }
-  markSessionAgentPreset(sessionId, command, opts?.skipAutoBrief || rulesBriefed || undefined);
+  markSessionAgentPreset(sessionId, command, opts?.skipAutoBrief || undefined);
   const displayName = getAgentDisplayName(command) ?? command;
   updateSessionTitle(sessionId, displayName);
   // Appended to the typed command, not the environment: Claude Code discovers

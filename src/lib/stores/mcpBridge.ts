@@ -823,7 +823,6 @@ export function initMcpBridge(): void {
           preset,
           cwd: childCwd ?? lastMcpProjectRoot ?? undefined,
           projectId,
-          projectRoot: lastMcpProjectRoot,
           name,
           prompt,
           worktree,

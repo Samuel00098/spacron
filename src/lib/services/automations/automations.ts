@@ -270,7 +270,7 @@ async function launchTerminalAutomation(a: Automation, run: AutomationRun): Prom
     updateRun(run.id, { status: 'running' });
     // Arm before delivery so fast reports cannot outrun the watcher.
     void watch();
-    sendPromptToSession(sessionId, a.prompt, a.agent);
+    sendPromptToSession(sessionId, a.prompt, a.agent, true);
   } catch (error) { cleanup(); throw error; }
 }
 export function startAutomationScheduler(onError: (message: string) => void, onNotice?: Notice): () => void {

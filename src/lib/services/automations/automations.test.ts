@@ -63,7 +63,7 @@ it('launches an installed terminal-only agent and delivers its prompt', async ()
   await api.runAutomation(api.automationSnapshot().automations.find(a => a.agent === 'gemini')!.id);
   const terminal = await import('$lib/stores/terminal');
   expect(terminal.spawnAgentPreset).toHaveBeenCalledWith('gemini', '/repo', expect.objectContaining({ projectId: 'p', activate: false }));
-  expect(terminal.sendPromptToSession).toHaveBeenCalledWith(42, 'Review changes', 'gemini');
+  expect(terminal.sendPromptToSession).toHaveBeenCalledWith(42, 'Review changes', 'gemini', true);
 });
 it('persists custom agent commands and reloads them', async () => {
   const { api } = await setup();

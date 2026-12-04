@@ -32,7 +32,7 @@ import {
 } from '$lib/stores/projectSettings';
 import { globalWorkspaceCleanupRule } from '$lib/stores/settings';
 import { syncProjectHooksToSnippets } from '$lib/stores/snippets';
-import { ensureAgentRulesFiles } from '$lib/services/orchestrator/agent-rules-file';
+import { ensureProjectBrief } from '$lib/services/orchestrator/agent-rules-file';
 import { createTerminalSession, sendPromptToSession, setActiveSession } from '$lib/stores/terminal';
 import { useLayoutStore } from '$lib/stores/zustand/layout';
 import { setInteractionMode } from '$lib/stores/interactionMode';
@@ -1103,7 +1103,7 @@ export default function ProjectSettingsSection({
             onBlur={() => {
               if (targetProject && allProjectsMap.has(targetProject.id)) {
                 const { customInstructions } = projectConfigFor(get(allProjectSettings), targetProject.root_path, targetProject.id);
-                void ensureAgentRulesFiles(targetProject.root_path, null, { customInstructions });
+                void ensureProjectBrief(targetProject.root_path, customInstructions);
               }
             }}
           />

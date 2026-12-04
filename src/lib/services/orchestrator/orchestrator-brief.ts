@@ -248,7 +248,7 @@ async function writeIfStale(path: string, content: string): Promise<boolean> {
  * Ensure the project carries the current orchestrator protocol.
  *
  * Idempotent and best-effort: called on every agent launch, so it must be cheap
- * and must never block a launch. Unlike `ensureAgentRulesFiles` this is NOT
+ * and must never block a launch. This is NOT
  * gated on `agentReadsRulesFile` — any agent can be handed the orchestrator
  * role, and any agent can read a file.
  *

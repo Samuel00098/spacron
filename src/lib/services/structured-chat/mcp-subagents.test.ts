@@ -16,6 +16,7 @@ vi.mock('$lib/stores/workspace', () => ({}));
 
 vi.mock('$lib/stores/terminal', () => {
   return {
+    prepareSessionBrief: vi.fn(async () => '/project/.spacron/project-brief/SKILL.md'),
     getAgentDisplayName: vi.fn((agent: string) => agent),
     getActiveTerminalProjectId: vi.fn(() => 'test-project'),
     killSession: vi.fn(async () => {}),
@@ -100,7 +101,29 @@ import {
   subscribeAllMcpSubagents,
   subscribeMcpSubagents,
 } from './mcp-subagents';
-import { getStructuredParent, getStructuredSubagents, openStructuredParent, openStructuredSubagent, spawnStructuredSubagent } from './registry';
+import type { StructuredChatProvider } from './provider';
+import { registerStructuredChatProvider, startStructuredChat, sendStructuredChat, closeStructuredChat, getStructuredParent, getStructuredSubagents, openStructuredParent, openStructuredSubagent, spawnStructuredSubagent } from './registry';
+
+it('briefs a structured provider on its first task and sends subsequent tasks as written', async () => {
+  const send = vi.fn(async () => {});
+  const agent = 'test-shared-brief-provider';
+  registerStructuredChatProvider({
+    agent,
+    start: vi.fn(async () => {}),
+    send,
+    close: vi.fn(async () => {}),
+    setModel: vi.fn(),
+  } as unknown as StructuredChatProvider);
+
+  await startStructuredChat(agent, 900, '/worktree');
+  await Promise.all([
+    sendStructuredChat(agent, 900, 'First task', ['image.png']),
+    sendStructuredChat(agent, 900, 'Second task'),
+  ]);
+  expect(send).toHaveBeenNthCalledWith(1, 900, expect.stringContaining('/project/.spacron/project-brief/SKILL.md'), ['image.png']);
+  expect(send).toHaveBeenNthCalledWith(2, 900, 'Second task', []);
+  await closeStructuredChat(agent, 900);
+});
 
 /** Wait for the fire-and-forget persistence write (a lazy import + microtask). */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));

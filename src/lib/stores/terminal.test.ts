@@ -996,34 +996,22 @@ describe('rules-file brief delivery', () => {
     setActiveTerminalProject(null);
   });
 
-  it('briefs a rules-file agent via CLAUDE.md/AGENTS.md and skips the REPL paste', async () => {
-    const sessionId = await spawnAgentPreset('claude', '/repo');
+  it.each(['claude', 'pi', 'cn', 'traecli'])('directs %s to the same shared skill', async (preset) => {
+    const sessionId = await spawnAgentPreset(preset, '/repo');
     expect(sessionId).not.toBeNull();
+    const mockPty = await vi.mocked(openPty).mock.results.at(-1)!.value;
 
-    const callCount = vi.mocked(openPty).mock.results.length;
-    const mockPty = await vi.mocked(openPty).mock.results[callCount - 1].value;
-    const writeSpy = mockPty.write;
-
-    // Wait for the rules files themselves, not a fixed delay — otherwise the
-    // "nothing was pasted" assertion below passes for free if delivery simply
-    // hasn't run yet.
-    await waitFor(
-      () => writtenPathsSoFar().includes('/repo/AGENTS.md') && sessionBriefed(sessionId),
-    );
-
-    // The standing brief was written to rules files, not pasted into the REPL.
-    expect(writtenPathsSoFar()).toContain('/repo/CLAUDE.md');
-    expect(writtenPathsSoFar()).toContain('/repo/AGENTS.md');
-    expect(briefWasPasted(writeSpy)).toBe(false);
-
-    const session = get(sessions).find((s) => s.id === sessionId);
-    expect(session?.briefed).toBe(true);
+    await waitFor(() => sessionBriefed(sessionId));
+    expect(writtenPathsSoFar().filter((path) => !path.includes('/orchestrator'))).toContain('/repo/.spacron/project-brief/SKILL.md');
+    expect(writtenPathsSoFar()).not.toContain('/repo/CLAUDE.md');
+    expect(mockPty.write.mock.calls.some(([text]: [string]) => text.includes('.spacron/project-brief/SKILL.md'))).toBe(true);
+    expect(briefWasPasted(mockPty.write)).toBe(false);
   });
 
-  it('sends the first prompt raw (no charter wrap) once briefed via rules file', async () => {
+  it('sends the first prompt raw (no charter wrap) once the skill has been introduced', async () => {
     const sessionId = await spawnAgentPreset('claude', '/repo');
     expect(sessionId).not.toBeNull();
-    await sleep(50);
+    await waitFor(() => sessionBriefed(sessionId));
 
     const callCount = vi.mocked(openPty).mock.results.length;
     const mockPty = await vi.mocked(openPty).mock.results[callCount - 1].value;
@@ -1059,11 +1047,10 @@ describe('rules-file brief delivery', () => {
 
     markSessionAgentPreset(sessionId!, 'claude');
     await waitFor(
-      () => writtenPathsSoFar().includes('/repo-typed/AGENTS.md') && sessionBriefed(sessionId),
+      () => writtenPathsSoFar().includes('/repo-typed/.spacron/project-brief/SKILL.md') && sessionBriefed(sessionId),
     );
 
-    expect(writtenPathsSoFar()).toContain('/repo-typed/CLAUDE.md');
-    expect(writtenPathsSoFar()).toContain('/repo-typed/AGENTS.md');
+    expect(writtenPathsSoFar()).toContain('/repo-typed/.spacron/project-brief/SKILL.md');
     expect(briefWasPasted(writeSpy)).toBe(false);
 
     const session = get(sessions).find((s) => s.id === sessionId);
@@ -1085,92 +1072,7 @@ describe('rules-file brief delivery', () => {
     expect(briefWasPasted(writeSpy)).toBe(true);
   });
 
-  it('briefs pi via the rules file, not the paste, even with a cwd', async () => {
-    const sessionId = await spawnAgentPreset('pi', '/repo');
-    expect(sessionId).not.toBeNull();
 
-    const callCount = vi.mocked(openPty).mock.results.length;
-    const mockPty = await vi.mocked(openPty).mock.results[callCount - 1].value;
-    const writeSpy = mockPty.write;
-
-    await waitFor(
-      () => writtenPathsSoFar().includes('/repo/AGENTS.md') && sessionBriefed(sessionId),
-    );
-
-    // Pi loads AGENTS.md/CLAUDE.md as context files at startup (verified
-    // 2026-08-12), so the rules file is written and no charter is pasted.
-    expect(writtenPathsSoFar()).toContain('/repo/CLAUDE.md');
-    expect(writtenPathsSoFar()).toContain('/repo/AGENTS.md');
-    expect(briefWasPasted(writeSpy)).toBe(false);
-    const session = get(sessions).find((s) => s.id === sessionId);
-    expect(session?.briefed).toBe(true);
-  });
-
-  it('briefs cn via its Continue rule file, not the paste, even with a cwd', async () => {
-    const sessionId = await spawnAgentPreset('cn', '/repo');
-    expect(sessionId).not.toBeNull();
-
-    const callCount = vi.mocked(openPty).mock.results.length;
-    const mockPty = await vi.mocked(openPty).mock.results[callCount - 1].value;
-    const writeSpy = mockPty.write;
-
-    await waitFor(
-      () =>
-        writtenPathsSoFar().includes('/repo/.continue/rules/spacron-brief.md') &&
-        sessionBriefed(sessionId),
-    );
-
-    // Continue loads markdown rule files from .continue/rules/ (verified
-    // against docs.continue.dev), so the rules file is written and no charter
-    // is pasted.
-    expect(writtenPathsSoFar()).toContain('/repo/.continue/rules/spacron-brief.md');
-    expect(briefWasPasted(writeSpy)).toBe(false);
-    const session = get(sessions).find((s) => s.id === sessionId);
-    expect(session?.briefed).toBe(true);
-  });
-
-  it('falls back to the paste for aider when its config already declares read:', async () => {
-    // .aider.conf.yml pre-exists with its own read list — the file channel
-    // cannot complete without merging the user's YAML, so the paste delivers
-    // the brief instead of silently starving aider.
-    // The describe-level beforeEach restores the default mock afterwards.
-    invokeMock.mockImplementation(async (cmd: unknown, args: unknown) => {
-      const path = (args as { path?: string } | null)?.path ?? '';
-      if (cmd === 'fs_read_file' && path.endsWith('.aider.conf.yml')) {
-        return 'read: [CONVENTIONS.md, house.md]\n';
-      }
-      return undefined;
-    });
-    const sessionId = await spawnAgentPreset('aider', '/repo');
-    expect(sessionId).not.toBeNull();
-
-    const callCount = vi.mocked(openPty).mock.results.length;
-    const mockPty = await vi.mocked(openPty).mock.results[callCount - 1].value;
-    const writeSpy = mockPty.write;
-
-    await waitFor(() => briefWasPasted(writeSpy));
-
-    expect(briefWasPasted(writeSpy)).toBe(true);
-  });
-
-  it('still pastes the brief for non-rules agents (traecli) even with a cwd', async () => {
-    const sessionId = await spawnAgentPreset('traecli', '/repo');
-    expect(sessionId).not.toBeNull();
-
-    const callCount = vi.mocked(openPty).mock.results.length;
-    const mockPty = await vi.mocked(openPty).mock.results[callCount - 1].value;
-    const writeSpy = mockPty.write;
-
-    await waitFor(() => briefWasPasted(writeSpy) && sessionBriefed(sessionId));
-
-    // `traecli` reads no rules file at all (verified 2026-08-12 — the open-source
-    // trae-agent CLI has no AGENTS.md/CLAUDE.md/.trae-rules loader), so it keeps
-    // the paste delivery. The TRAE IDE rule file is still written as a bonus.
-    expect(writtenPathsSoFar()).toContain('/repo/.trae/rules/project_rules.md');
-    expect(briefWasPasted(writeSpy)).toBe(true);
-    const session = get(sessions).find((s) => s.id === sessionId);
-    expect(session?.briefed).toBe(true);
-  });
 });
 
 describe('restored agent sessions', () => {
