@@ -676,6 +676,23 @@ html:root .terminal-pane.chat-view.chat-view .xterm-container.xterm-container {
   min-width: 0;
 }
 
+.terminal-chat-composer-bar:has(> .terminal-chat-live-voice-feedback:not([hidden])) {
+  flex-wrap: wrap;
+}
+
+.terminal-chat-live-voice-feedback {
+  order: 1;
+  flex: 0 0 100%;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+}
+
+.terminal-chat-live-voice-feedback .terminal-chat-live-voice-mute {
+  width: auto;
+  padding-inline: 6px;
+  margin-inline-end: 4px;
+}
+
 .terminal-chat-access {
   flex: none;
   display: inline-flex;

@@ -219,18 +219,36 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
     }
   }
 
-  return <div className={preview ? 'settings-live-voice-test' : 'terminal-chat-composer-bar'} style={{ flexWrap: 'wrap', justifyContent: 'flex-start' }}>
+  const active = phase !== 'idle';
+  const label = active ? 'End voice' : 'Live voice';
+  const toggle = () => active ? call.current?.close() : void start();
+  const status = error || (active ? muted ? 'Mic muted' : phase : '');
+
+  if (preview) return <div className="settings-live-voice-test">
     <audio ref={audio} autoPlay />
-    <button type="button" className={preview ? 'settings-secondary' : 'terminal-chat-icon-btn'} style={preview ? undefined : { width: 'auto', paddingInline: 6 }} disabled={disabled && phase === 'idle'}
-      onClick={() => phase === 'idle' ? void start() : call.current?.close()}>
-      {preview ? (phase === 'idle' ? 'Play voice test' : 'Stop voice test') : (phase === 'idle' ? 'Live voice' : 'End voice')}
+    <button type="button" className="settings-secondary" disabled={disabled && !active} onClick={toggle}>
+      {active ? 'Stop voice test' : 'Play voice test'}
     </button>
-    {!preview && phase !== 'idle' && <button type="button" className="terminal-chat-icon-btn" style={{ width: 'auto', paddingInline: 6 }} disabled={phase === 'Connecting'}
-      onClick={() => {
-        const track = call.current?.track;
-        if (track) { track.enabled = muted; setMuted(!muted); }
-      }}>{muted ? 'Unmute' : 'Mute'}</button>}
-    <span role="status">{error || (phase === 'idle' ? '' : muted ? 'Mic muted' : phase)}</span>
+    <span role="status">{status}</span>
     {caption && <span style={{ flexBasis: '100%', overflowWrap: 'anywhere' }}>{caption}</span>}
   </div>;
+
+  return <>
+    <audio ref={audio} autoPlay />
+    <button type="button" className={`terminal-chat-icon-btn${active ? ' active' : ''}`}
+      title={label} aria-label={label} disabled={disabled && !active} onClick={toggle}>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+        <path d="M3 10v4m4-7v10m5-14v18m5-14v10m4-7v4" />
+      </svg>
+    </button>
+    <div className="terminal-chat-live-voice-feedback" hidden={!status && !caption && !active}>
+      {active && <button type="button" className="terminal-chat-icon-btn terminal-chat-live-voice-mute" disabled={phase === 'Connecting'}
+        onClick={() => {
+          const track = call.current?.track;
+          if (track) { track.enabled = muted; setMuted(!muted); }
+        }}>{muted ? 'Unmute' : 'Mute'}</button>}
+      <span role="status">{status}</span>
+      {caption && <div>{caption}</div>}
+    </div>
+  </>;
 }

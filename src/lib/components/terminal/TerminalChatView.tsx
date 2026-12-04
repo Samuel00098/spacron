@@ -2530,24 +2530,6 @@ export default function TerminalChatView({
             onFocus={() => { setMenuDismissed(null); clearStructuredChatUnread(sessionId); }}
             onKeyDown={onKeyDown}
           />
-          {structuredMode && <LiveAgentVoice
-            key={sessionId}
-            disabled={!isRunning}
-            agentState={{
-              busy,
-              waitingForApproval: Boolean(structuredState?.approvals.length),
-              reply: [...items].reverse().find((item) => item.kind === 'assistant')?.text.slice(-6000) ?? '',
-            }}
-            onSend={async (text) => {
-              if (!isRunning) throw new Error('This agent session is unavailable.');
-              if (busy || sending || structuredState?.approvals.length || queue.length) {
-                enqueue(sessionId, text, []);
-                return 'Queued in chat for the next available turn.';
-              }
-              await deliver(text, []);
-              return 'Sent to the agent. Check agent_status for progress.';
-            }}
-          />}
           <div className="terminal-chat-composer-bar">
             <button
               type="button"
@@ -2673,6 +2655,24 @@ export default function TerminalChatView({
             >
               <DictationIcon phase={dictation} />
             </button>
+            {structuredMode && <LiveAgentVoice
+              key={sessionId}
+              disabled={!isRunning}
+              agentState={{
+                busy,
+                waitingForApproval: Boolean(structuredState?.approvals.length),
+                reply: [...items].reverse().find((item) => item.kind === 'assistant')?.text.slice(-6000) ?? '',
+              }}
+              onSend={async (text) => {
+                if (!isRunning) throw new Error('This agent session is unavailable.');
+                if (busy || sending || structuredState?.approvals.length || queue.length) {
+                  enqueue(sessionId, text, []);
+                  return 'Queued in chat for the next available turn.';
+                }
+                await deliver(text, []);
+                return 'Sent to the agent. Check agent_status for progress.';
+              }}
+            />}
             {busy && !draft.trim() ? (
               <button type="button" className="terminal-chat-send stop" title="Stop (Esc)" aria-label="Stop" onClick={stop}>
                 <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect width="10" height="10" rx="2.2" fill="currentColor" /></svg>
