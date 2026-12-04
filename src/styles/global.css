@@ -2122,7 +2122,7 @@ html:root.has-bg-media :is(.inbox-panel, .project-hud) {
    frost shows through. */
 html:root.has-bg-media :is(
   .terminal-pane.agent-pane,
-  .app-shell .chat-mode-panel .chat-file-viewer,
+  .app-shell .chat-file-viewer,
   .library-panel,
   .env-overlay.embedded .env-modal
 ) {
