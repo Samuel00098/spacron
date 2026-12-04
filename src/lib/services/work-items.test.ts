@@ -18,6 +18,7 @@ import {
   getWorkflowJobLog,
   rerunWorkflow,
   cancelWorkflowRun,
+  workItemsLoadError,
 } from './work-items';
 
 const mockInvoke = vi.fn();
@@ -27,6 +28,23 @@ vi.mock('@tauri-apps/api/core', () => ({
 }));
 
 describe('work-items service', () => {
+  it.each([
+    ['issues', 'GitHub'],
+    ['pull requests', 'GitHub'],
+    ['actions', 'GitHub or GitLab'],
+  ] as const)('explains a missing origin in %s', (feature, host) => {
+    expect(workItemsLoadError("RPC 'source_control': Project has no origin remote configured.", feature))
+      .toBe(`This repository has no origin remote. Connect it to ${host} to view ${feature}.`);
+  });
+
+  it('distinguishes unsupported remotes from authentication errors', () => {
+    expect(workItemsLoadError('Origin remote is not a recognized GitHub repository.', 'pull requests'))
+      .toContain('origin is not on GitHub');
+    expect(workItemsLoadError('Origin remote is not a recognized GitHub or GitLab repository.', 'actions'))
+      .toContain('origin is not on GitHub or GitLab');
+    expect(workItemsLoadError(new Error('No authentication token found.'), 'issues'))
+      .toBe('No authentication token found.');
+  });
   beforeEach(() => {
     vi.clearAllMocks();
   });

@@ -5,6 +5,7 @@ import {
   getWorkflowJobLog,
   rerunWorkflow,
   cancelWorkflowRun,
+  workItemsLoadError,
   type WorkflowRun,
   type WorkflowJob,
 } from '$lib/services/work-items';
@@ -123,7 +124,7 @@ export default function TasksActionsList({ projectId }: TasksActionsListProps) {
       });
       if (request === runRequest.current) setRuns(data);
     } catch (err) {
-      if (request === runRequest.current && mode !== 'poll') setError(errorMessage(err));
+      if (request === runRequest.current && mode !== 'poll') setError(workItemsLoadError(err, 'actions'));
     } finally {
       if (request === runRequest.current) {
         setLoading(false);

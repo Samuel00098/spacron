@@ -312,9 +312,9 @@ pub async fn source_control_list_issues(
     let remote_url = run_git(&repo, &["remote", "get-url", "origin"])
         .map_err(|_| "Project has no origin remote configured.".to_string())?;
 
-    let (provider, owner, repo_name) = parse_remote_url(&remote_url).ok_or_else(|| {
-        "Origin remote is not a recognized GitHub or GitLab repository.".to_string()
-    })?;
+    let (provider, owner, repo_name) = parse_remote_url(&remote_url)
+        .filter(|(provider, _, _)| provider == "github")
+        .ok_or_else(|| "Origin remote is not a recognized GitHub repository.".to_string())?;
 
     let token = resolve_token(&provider).ok_or_else(|| {
         "No authentication token found. Sign in via Settings or GitHub CLI (`gh auth login`).".to_string()
@@ -969,9 +969,9 @@ pub async fn source_control_list_pull_requests(
     let remote_url = run_git(&repo, &["remote", "get-url", "origin"])
         .map_err(|_| "Project has no origin remote configured.".to_string())?;
 
-    let (provider, owner, repo_name) = parse_remote_url(&remote_url).ok_or_else(|| {
-        "Origin remote is not a recognized GitHub repository.".to_string()
-    })?;
+    let (provider, owner, repo_name) = parse_remote_url(&remote_url)
+        .filter(|(provider, _, _)| provider == "github")
+        .ok_or_else(|| "Origin remote is not a recognized GitHub repository.".to_string())?;
 
     let token = resolve_token(&provider).ok_or_else(|| {
         "No authentication token found. Sign in via Settings or GitHub CLI (`gh auth login`).".to_string()
@@ -1474,9 +1474,9 @@ pub async fn source_control_list_workflow_runs(
     let remote_url = run_git(&repo, &["remote", "get-url", "origin"])
         .map_err(|_| "Project has no origin remote configured.".to_string())?;
 
-    let (provider, owner, repo_name) = parse_remote_url(&remote_url).ok_or_else(|| {
-        "Origin remote is not a recognized GitHub or GitLab repository.".to_string()
-    })?;
+    let (provider, owner, repo_name) = parse_remote_url(&remote_url)
+        .filter(|(provider, _, _)| provider == "github" || provider == "gitlab")
+        .ok_or_else(|| "Origin remote is not a recognized GitHub or GitLab repository.".to_string())?;
 
     let token = resolve_token(&provider).ok_or_else(|| {
         if provider == "gitlab" {

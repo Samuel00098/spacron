@@ -9,6 +9,12 @@ npm error EBUSY: resource busy or locked, copyfile 'C:\...\codex.exe' -> 'C:\...
 A running copy of the agent is probably holding its files open. Close its terminals and try again.`;
 
 describe('explainError', () => {
+  it('explains a Fish Audio request failure without displaying RPC details', () => {
+    const raw = "RPC 'read_aloud_voices': Could not reach Fish Audio: error sending request";
+    const error = explainError(raw);
+    expect(error.summary).toBe('Internet connection issue. Could not reach Fish Audio. Check your connection and try again.');
+    expect(error.details).toBe(raw);
+  });
   it('explains a locked-file npm update failure in plain words', () => {
     const e = explainError(CODEX_EBUSY, { subject: 'Codex CLI', action: 'update' });
     expect(e.summary).toBe("Codex CLI couldn't be updated because it's still running.");

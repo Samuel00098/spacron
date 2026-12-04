@@ -46,6 +46,7 @@ import {
   getRepoInfo,
   listIssues,
   listPullRequests,
+  workItemsLoadError,
   type RemoteRepoInfo,
   type WorkItemIssue,
   type WorkItemPR,
@@ -171,9 +172,13 @@ export default function TasksPanel() {
   const [issues, setIssues] = useState<WorkItemIssue[]>([]);
   const [prs, setPrs] = useState<WorkItemPR[]>([]);
   const [loadingItems, setLoadingItems] = useState(false);
-  const [itemsError, setItemsError] = useState<string | null>(null);
+  const [issuesError, setIssuesError] = useState<string | null>(null);
+  const [prsError, setPrsError] = useState<string | null>(null);
+  const [remoteItemsRefresh, setRemoteItemsRefresh] = useState(0);
   const [isNewIssueModalOpen, setIsNewIssueModalOpen] = useState(false);
   const [isNewPRModalOpen, setIsNewPRModalOpen] = useState(false);
+
+  const loadRemoteItems = () => setRemoteItemsRefresh((refresh) => refresh + 1);
 
   useEffect(() => {
     if (!issuesRequest) return;
@@ -182,31 +187,32 @@ export default function TasksPanel() {
     openIssuesRequest.set(false);
   }, [issuesRequest]);
 
-  const loadRemoteItems = async () => {
-    if (!projectId) return;
-    setLoadingItems(true);
-    setItemsError(null);
-    try {
-      const info = await getRepoInfo(projectId);
-      setRepoInfo(info);
-      const [fetchedIssues, fetchedPRs] = await Promise.all([
-        listIssues(projectId, 'all').catch(() => []),
-        listPullRequests(projectId, 'all').catch(() => []),
-      ]);
-      setIssues(fetchedIssues);
-      setPrs(fetchedPRs);
-    } catch (err) {
-      setItemsError(typeof err === 'string' ? err : 'Could not connect to source control');
-    } finally {
-      setLoadingItems(false);
-    }
-  };
-
   useEffect(() => {
-    if (projectId) {
-      void loadRemoteItems();
-    }
-  }, [projectId]);
+    if (!projectId) return;
+    let current = true;
+    setRepoInfo(null);
+    setIssues([]);
+    setPrs([]);
+    setLoadingItems(true);
+    setIssuesError(null);
+    setPrsError(null);
+    void getRepoInfo(projectId).then(
+      (info) => { if (current) setRepoInfo(info); },
+      () => { /* Each tab reports the result of its own request. */ },
+    );
+    void Promise.allSettled([
+      listIssues(projectId, 'all'),
+      listPullRequests(projectId, 'all'),
+    ]).then(([issuesResult, prsResult]) => {
+      if (!current) return;
+      if (issuesResult.status === 'fulfilled') setIssues(issuesResult.value);
+      else setIssuesError(workItemsLoadError(issuesResult.reason, 'issues'));
+      if (prsResult.status === 'fulfilled') setPrs(prsResult.value);
+      else setPrsError(workItemsLoadError(prsResult.reason, 'pull requests'));
+      setLoadingItems(false);
+    });
+    return () => { current = false; };
+  }, [projectId, remoteItemsRefresh]);
 
   const [reviewModalState, setReviewModalState] = useState<{
     isOpen: boolean;
@@ -831,7 +837,7 @@ export default function TasksPanel() {
             <TasksIssuesList
               issues={issues}
               loading={loadingItems}
-              error={itemsError}
+              error={issuesError}
               onSelectIssue={(issue) => setSelectedItem({ type: 'issue', number: issue.number })}
               onAssignToAgent={(t, b, n) => openAgentReviewModal('issue', t, b, n)}
             />
@@ -839,7 +845,7 @@ export default function TasksPanel() {
             <TasksPullRequestsList
               pullRequests={prs}
               loading={loadingItems}
-              error={itemsError}
+              error={prsError}
               onSelectPR={(pr) => setSelectedItem({ type: 'pr', number: pr.number })}
               onAssignToAgent={(t, b, n, hb, bb) => openAgentReviewModal('pr', t, b, n, hb, bb)}
             />

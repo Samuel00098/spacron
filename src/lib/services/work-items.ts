@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { errorText } from '$lib/utils/explainError';
 
 export interface RemoteRepoInfo {
   provider: 'github' | 'gitlab' | 'bitbucket' | 'other';
@@ -110,6 +111,20 @@ export async function getRepoInfo(projectId: string, repoPath?: string): Promise
     projectId,
     repoPath,
   });
+}
+
+export function workItemsLoadError(error: unknown, feature: 'issues' | 'pull requests' | 'actions'): string {
+  const message = errorText(error).trim().replace(/^RPC '[^']+':\s*/, '');
+  if (message.includes('no origin remote configured')) {
+    const host = feature === 'actions' ? 'GitHub or GitLab' : 'GitHub';
+    return `This repository has no origin remote. Connect it to ${host} to view ${feature}.`;
+  }
+  if (message.startsWith('Origin remote is not a recognized GitHub')) {
+    return feature === 'actions'
+      ? 'This repository’s origin is not on GitHub or GitLab. Connect it to either provider to view workflow runs.'
+      : `This repository’s origin is not on GitHub. Connect it to GitHub to view ${feature}.`;
+  }
+  return message || `Could not load ${feature}.`;
 }
 
 export async function listIssues(
