@@ -1266,7 +1266,7 @@ function ReadAloudCloudSettings({ engine, settings }: { engine: CloudReadAloudEn
   }, [engine]);
 
   useEffect(() => {
-    if (engine === 'openai' || engine === 'openrouter' || engine === 'groq' || engine === 'google' || !keyExists || savingKey) return;
+    if (engine === 'openai' || engine === 'openrouter' || engine === 'groq' || engine === 'google' || engine === 'vercel' || !keyExists || savingKey) return;
     let active = true;
     void invoke<{ id: string; name: string; detail?: string | null }[]>('read_aloud_voices', { provider: engine })
       .then((list) => { if (active) setAccountVoices(list.map((v) => ({ id: v.id, label: v.detail ? `${v.name} (${v.detail})` : v.name }))); })
@@ -1323,6 +1323,7 @@ function ReadAloudCloudSettings({ engine, settings }: { engine: CloudReadAloudEn
   const setVoice = (next: string) => readAloudSettings.update((s) => engine === 'openrouter'
     ? { ...s, openRouterVoices: { ...s.openRouterVoices, [model]: next } }
     : engine === 'fish' ? { ...s, fishVoices: { ...s.fishVoices, [model]: next } }
+    : engine === 'vercel' ? { ...s, vercelVoices: { ...s.vercelVoices, [model]: next } }
     : { ...s, voices: { ...s.voices, [engine]: next } });
 
   const saveKey = async (value: string) => {
@@ -1396,8 +1397,13 @@ function ReadAloudCloudSettings({ engine, settings }: { engine: CloudReadAloudEn
       )}
       <SettingRow title="Voice" detail={voicesError || (engine === 'fish' && selectedFishModel ? `Voices for ${selectedFishModel.name}. Each model keeps its own voice.` : undefined)}>
         <div className="read-aloud-controls">
-          <StyledSelect value={voice} options={voiceOptions} onChange={setVoice} ariaLabel="Read aloud voice" showSearch={voiceOptions.length > 10} />
-          <button className="settings-secondary" onClick={previewReadAloud} disabled={!keyExists || savingKey || !voice || selectionUnavailable}>Test voice</button>
+          {engine === 'vercel' ? (
+            <input aria-label="Read aloud voice ID" value={settings.vercelVoices?.[model] ?? ''}
+              placeholder="Model default" maxLength={256} disabled={!model}
+              onChange={(event) => setVoice(event.target.value)} />
+          ) : <StyledSelect value={voice} options={voiceOptions} onChange={setVoice} ariaLabel="Read aloud voice" showSearch={voiceOptions.length > 10} />}
+          <button className="settings-secondary" onClick={previewReadAloud}
+            disabled={!keyExists || savingKey || selectionUnavailable || (engine === 'vercel' ? !model || modelsLoading || Boolean(modelsError) : !voice)}>Test voice</button>
         </div>
       </SettingRow>
       {keyUrl ? (

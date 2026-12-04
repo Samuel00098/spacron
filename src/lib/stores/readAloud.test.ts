@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { BOT_SPEECH_ENGINES, READ_ALOUD_ENGINES, localSpeechUrl, readAloudModelFor, readAloudVoiceFor } from './readAloud';
 
+it('uses the selected Gateway speech model and its own optional voice ID', () => {
+  const model = 'google/gemini-3.8-flash-tts';
+  const settings = {
+    engine: 'vercel' as const,
+    models: { vercel: model },
+    voices: {},
+    vercelVoices: { [model]: 'Kore' },
+  };
+  expect(readAloudModelFor(settings)).toBe(model);
+  expect(readAloudVoiceFor(settings)).toBe('Kore');
+  expect(readAloudVoiceFor({ ...settings, models: { vercel: 'openai/tts-1' } })).toBe('');
+});
+
 describe('cloud speech defaults', () => {
   it.each([
     ['groq', 'canopylabs/orpheus-v1-english', 'troy'],

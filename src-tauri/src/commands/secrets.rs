@@ -122,7 +122,7 @@ const COHERE_MODELS_URL: &str = "https://api.cohere.com/v1/models";
 const OPENCODE_MODELS_URL: &str = "https://opencode.ai/zen/v1/models";
 const OPENCODE_GO_MODELS_URL: &str = "https://opencode.ai/zen/go/v1/models";
 const KILOCODE_MODELS_URL: &str = "https://api.kilo.ai/api/gateway/models";
-const VERCEL_MODELS_URL: &str = "https://ai-gateway.vercel.sh/v1/models";
+pub(crate) const VERCEL_MODELS_URL: &str = "https://ai-gateway.vercel.sh/v1/models";
 pub(crate) const VERCEL_AI_BASE_URL: &str = "https://ai-gateway.vercel.sh/v4/ai";
 const VERCEL_REALTIME_SECRET_URL: &str = "https://ai-gateway.vercel.sh/v1/realtime/client-secrets";
 /// Sent on every gateway /v4/ai request; the value the gateway's own SDK sends.

@@ -14,6 +14,7 @@ export const READ_ALOUD_ENGINES = [
   { id: 'minimax', label: 'MiniMax' },
   { id: 'fish', label: 'Fish Audio' },
   { id: 'openrouter', label: 'OpenRouter' },
+  { id: 'vercel', label: 'Vercel AI Gateway' },
   { id: 'groq', label: 'Groq' },
   { id: 'google', label: 'Gemini' },
   { id: 'xai', label: 'Grok (xAI)' },
@@ -29,7 +30,7 @@ export function isLocalSpeechEngine(engine: ReadAloudEngine): engine is LocalSpe
 }
 
 export const BOT_SPEECH_ENGINES = READ_ALOUD_ENGINES.filter(
-  (engine): engine is Extract<typeof READ_ALOUD_ENGINES[number], { id: BackendReadAloudEngine }> => engine.id !== 'system',
+  (engine): engine is Extract<typeof READ_ALOUD_ENGINES[number], { id: Exclude<BackendReadAloudEngine, 'vercel'> }> => engine.id !== 'system' && engine.id !== 'vercel',
 );
 
 const KEY = 'spacron_read_aloud_v1';
@@ -43,6 +44,7 @@ export interface ReadAloudSettings {
   openRouterVoices?: Record<string, string>;
   /** Fish Audio voice per speech model, so each model keeps its own pick. */
   fishVoices?: Record<string, string>;
+  vercelVoices?: Record<string, string>;
 }
 
 /** OpenAI's gpt-4o-mini-tts voices; Marin and Cedar are its most natural. */
@@ -149,6 +151,7 @@ const DEFAULT_VOICES: Record<ReadAloudEngine, string> = {
   minimax: 'English_expressive_narrator',
   fish: FISH_DEFAULT_VOICE,
   openrouter: 'eve',
+  vercel: '',
   xai: 'eve',
   groq: 'troy',
   google: 'Kore',
@@ -163,6 +166,7 @@ function load(): ReadAloudSettings {
     models: raw.models,
     speechUrls: raw.speechUrls,
     openRouterVoices: raw.openRouterVoices,
+    vercelVoices: raw.vercelVoices,
     fishVoices: typeof raw.fishVoices === 'object' && raw.fishVoices ? raw.fishVoices : undefined,
   };
 }
@@ -188,6 +192,7 @@ export function readAloudVoiceFor(settings: ReadAloudSettings, engine = settings
   if (engine === 'fish') {
     return settings.fishVoices?.[readAloudModelFor(settings, engine)] ?? settings.voices.fish ?? DEFAULT_VOICES.fish;
   }
+  if (engine === 'vercel') return settings.vercelVoices?.[readAloudModelFor(settings, engine)]?.trim() ?? '';
   return settings.voices[engine] ?? DEFAULT_VOICES[engine];
 }
 
@@ -196,5 +201,6 @@ export function readAloudModelFor(settings: ReadAloudSettings, engine: ReadAloud
   if (engine === 'openai' || engine === 'elevenlabs' || engine === 'minimax' || engine === 'groq' || engine === 'google' || engine === 'fish') {
     return settings.models?.[engine] ?? READ_ALOUD_MODELS[engine][0].id;
   }
+  if (engine === 'vercel') return settings.models?.vercel ?? '';
   return engine === 'openrouter' ? settings.models?.openrouter ?? OPENROUTER_DEFAULT_MODEL : '';
 }

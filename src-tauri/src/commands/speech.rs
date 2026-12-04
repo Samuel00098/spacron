@@ -1,7 +1,10 @@
 //! Cloud speech for Read aloud and opt-in agent completion announcements.
 //! Keys stay in the backend.
 
-use super::secrets::{media_api_key, redact_secrets, safe_request_error, shared_http_client};
+use super::secrets::{
+    media_api_key, redact_secrets, safe_request_error, shared_http_client, VERCEL_AI_BASE_URL,
+    VERCEL_MODELS_URL, VERCEL_PROTOCOL_VERSION,
+};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -75,6 +78,9 @@ async fn failure(provider: &str, response: reqwest::Response) -> String {
     let body = response.text().await.unwrap_or_default();
     let preview = redact_secrets(&body.chars().take(240).collect::<String>());
     match status.as_u16() {
+        401 | 403 if provider == "Vercel AI Gateway" => {
+            format!("{provider} rejected the key ({status}). Check it in Settings > AI Providers.")
+        }
         401 | 403 => format!("{provider} rejected the key ({status}). Check it in Settings > Voice > Read aloud."),
         429 => format!("{provider} is rate limiting or out of credit ({status}): {preview}"),
         _ => format!("{provider} could not read this aloud ({status}): {preview}"),
@@ -97,7 +103,7 @@ pub async fn read_aloud_speak(
     // Only ElevenLabs interpolates the voice into a URL. MiniMax and
     // OpenRouter allow IDs containing spaces, parentheses or colons.
     let local = matches!(provider.as_str(), "ollama" | "lmstudio" | "local");
-    if (!local && voice.trim().is_empty()) || voice.len() > 256 || voice.chars().any(char::is_control)
+    if (!local && provider != "vercel" && voice.trim().is_empty()) || voice.len() > 256 || voice.chars().any(char::is_control)
         || (provider == "elevenlabs" && !voice_id_is_safe(&voice))
     {
         return Err("Invalid voice.".into());
@@ -179,6 +185,20 @@ pub async fn read_aloud_speak(
                 "voice_setting": { "voice_id": voice },
                 "audio_setting": { "format": "mp3" },
             }))),
+        "vercel" => {
+            let model = model.ok_or("Choose a Vercel AI Gateway speech model in Settings > Voice.")?;
+            let mut body = json!({ "text": text });
+            if !voice.trim().is_empty() {
+                body["voice"] = json!(voice.trim());
+            }
+            ("Vercel AI Gateway", client
+                .post(format!("{VERCEL_AI_BASE_URL}/speech-model"))
+                .bearer_auth(media_api_key("vercel")?)
+                .header("ai-gateway-protocol-version", VERCEL_PROTOCOL_VERSION)
+                .header("ai-speech-model-specification-version", "4")
+                .header("ai-model-id", model)
+                .json(&body))
+        }
         "openrouter" => ("OpenRouter", client
             .post(OPENROUTER_SPEECH_URL)
             .bearer_auth(media_api_key("openrouter")?)
@@ -211,6 +231,10 @@ pub async fn read_aloud_speak(
     if !response.status().is_success() {
         return Err(failure(vendor, response).await);
     }
+    if provider == "vercel" {
+        let payload: Value = response.json().await.map_err(|_| "Vercel AI Gateway returned unreadable audio.")?;
+        return vercel_speech_audio(&payload);
+    }
     let audio = if provider == "google" {
         let payload: Value = response.json().await.map_err(|_| "Gemini returned unreadable audio.")?;
         gemini_speech_audio(&payload)?
@@ -233,6 +257,22 @@ pub async fn read_aloud_speak(
         STANDARD.encode(bytes)
     };
     Ok(SpeechAudio { audio, mime_type: if provider == "groq" || provider == "google" { "audio/wav" } else { "audio/mpeg" }.into() })
+}
+
+fn vercel_speech_audio(payload: &Value) -> Result<SpeechAudio, String> {
+    let audio = payload["audio"].as_str().filter(|audio| !audio.is_empty())
+        .ok_or("Vercel AI Gateway returned no audio.")?;
+    let bytes = STANDARD.decode(audio).map_err(|_| "Vercel AI Gateway returned invalid audio.")?;
+    let mime_type = match bytes.as_slice() {
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'A', b'V', b'E', ..] => "audio/wav",
+        [b'O', b'g', b'g', b'S', ..] => "audio/ogg",
+        [b'f', b'L', b'a', b'C', ..] => "audio/flac",
+        [_, _, _, _, b'f', b't', b'y', b'p', ..] => "audio/mp4",
+        [b'I', b'D', b'3', ..] => "audio/mpeg",
+        [0xff, sync, ..] if sync & 0xe0 == 0xe0 => "audio/mpeg",
+        _ => return Err("Vercel AI Gateway returned an unsupported audio format.".into()),
+    };
+    Ok(SpeechAudio { audio: audio.into(), mime_type: mime_type.into() })
 }
 
 fn local_speech_url(raw: &str) -> Result<reqwest::Url, String> {
@@ -507,6 +547,8 @@ pub async fn read_aloud_provider_models(provider: String, base_url: Option<Strin
         "groq" => ("Groq", client.get("https://api.groq.com/openai/v1/models")
             .bearer_auth(media_api_key("groq")?)),
         "google" => return google_speech_models(&client).await,
+        "vercel" => ("Vercel AI Gateway", client.get(VERCEL_MODELS_URL)
+            .bearer_auth(media_api_key("vercel")?)),
         "fish" => return fish_speech_models(&client).await,
         "elevenlabs" => ("ElevenLabs", client.get(format!("{ELEVENLABS_URL}/models"))
             .header("xi-api-key", media_api_key("elevenlabs")?)),
@@ -522,6 +564,10 @@ pub async fn read_aloud_provider_models(provider: String, base_url: Option<Strin
         .json()
         .await
         .map_err(|_| format!("{vendor} returned an unreadable model list."))?;
+    if provider == "vercel" {
+        let models = payload["data"].as_array().ok_or("Vercel AI Gateway returned no model list.")?;
+        return Ok(models.iter().filter_map(vercel_speech_model).collect());
+    }
     if provider == "openai" || provider == "groq" {
         let models = payload["data"].as_array().ok_or("Provider returned no model list.")?;
         return Ok(models.iter().filter_map(|model| named_speech_model(&provider, model)).collect());
@@ -563,6 +609,23 @@ async fn local_speech_models(provider: &str, vendor: &str, base_url: &str) -> Re
             info["capabilities"].as_array()?.iter().any(|capability| capability.as_str() == Some("speech")).then_some(model)
         }
     }).buffered(6).filter_map(std::future::ready).collect().await)
+}
+
+fn vercel_speech_model(model: &Value) -> Option<SpeechModel> {
+    let id = model["id"].as_str()?;
+    if model["type"].as_str() != Some("speech") || !speech_model_id_is_safe(id) {
+        return None;
+    }
+    if model["tags"].as_array().is_some_and(|tags| {
+        tags.iter().any(|tag| matches!(tag.as_str(), Some("music" | "sound-effects")))
+    }) {
+        return None;
+    }
+    Some(SpeechModel {
+        id: id.into(),
+        name: model["name"].as_str().unwrap_or(id).into(),
+        voices: Vec::new(),
+    })
 }
 
 fn named_speech_model(provider: &str, model: &Value) -> Option<SpeechModel> {
@@ -650,6 +713,33 @@ fn openrouter_mp3_model(model: &Value) -> Option<SpeechModel> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vercel_catalog_only_lists_models_that_can_read_text() {
+        let speech = json!({ "id": "google/gemini-tts", "type": "speech", "name": "Gemini TTS" });
+        assert_eq!(vercel_speech_model(&speech).unwrap().name, "Gemini TTS");
+        for entry in [
+            json!({ "id": "example/realtime", "type": "realtime" }),
+            json!({ "id": "example/music", "type": "speech", "tags": ["music"] }),
+            json!({ "id": "example/sfx", "type": "speech", "tags": ["sound-effects"] }),
+        ] {
+            assert!(vercel_speech_model(&entry).is_none());
+        }
+    }
+
+    #[test]
+    fn vercel_speech_preserves_the_model_audio_format() {
+        for (bytes, mime) in [
+            (b"RIFF\x00\x00\x00\x00WAVE".as_slice(), "audio/wav"),
+            (b"ID3\x03".as_slice(), "audio/mpeg"),
+        ] {
+            let audio = STANDARD.encode(bytes);
+            let parsed = vercel_speech_audio(&json!({ "audio": audio })).unwrap();
+            assert_eq!(parsed.mime_type, mime);
+            assert_eq!(parsed.audio, audio);
+        }
+        assert!(vercel_speech_audio(&json!({ "audio": "%%%" })).is_err());
+    }
 
     #[test]
     fn only_loopback_speech_endpoints_are_accepted() {
