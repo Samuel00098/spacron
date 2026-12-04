@@ -6,6 +6,25 @@
   overflow: hidden;
 }
 
+/* A short row of lights sits on the composer rim, above the input and actions. */
+.christmas-season :is(.chat-mode-composer, .terminal-chat-composer)::after {
+  content: '';
+  position: absolute;
+  top: -2px;
+  left: 50%;
+  width: 80px;
+  height: 5px;
+  transform: translateX(-50%);
+  background:
+    radial-gradient(circle at 16px center, #e76e79 0 2px, transparent 2.5px),
+    radial-gradient(circle at 28px center, #68bd94 0 2px, transparent 2.5px),
+    radial-gradient(circle at 40px center, #eab66b 0 2px, transparent 2.5px),
+    radial-gradient(circle at 52px center, #68bd94 0 2px, transparent 2.5px),
+    radial-gradient(circle at 64px center, #e76e79 0 2px, transparent 2.5px),
+    linear-gradient(90deg, transparent, #6c967f, transparent) center / 100% 1px no-repeat;
+  pointer-events: none;
+}
+
 .app-shell .zoom-wrapper {
   flex: 1;
   overflow: hidden;

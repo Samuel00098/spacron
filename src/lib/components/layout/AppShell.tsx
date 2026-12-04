@@ -509,6 +509,7 @@ function SidebarContent({ tab, onOpenIssues }: { tab: SidebarTab; onOpenIssues: 
 import { useGlobalTooltips } from '$lib/react/useGlobalTooltips.ts';
 
 export default function AppShell() {
+  const [isChristmasSeason] = useState(() => new Date().getMonth() === 11);
   useGlobalTooltips();
   const isSettingsOpen = useLayoutStore((s) => s.settingsOpen);
 
@@ -4163,7 +4164,7 @@ export default function AppShell() {
   }
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${isChristmasSeason ? ' christmas-season' : ''}`}>
       <TitleBar />
       <MobilePanelFloatingHostLazy />
 
