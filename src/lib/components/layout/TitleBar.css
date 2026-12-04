@@ -26,6 +26,30 @@
   -webkit-backdrop-filter: none;
 }
 
+.christmas-season .titlebar {
+  --festive-panel-opacity: var(--panel-tint, 1);
+  --festive-titlebar-strength: clamp(0.32, calc(1.1 - var(--festive-panel-opacity) * 0.78), 1);
+}
+
+:root.solid-theme:not(.has-bg-media) .christmas-season .titlebar {
+  --festive-panel-opacity: 1;
+}
+
+:root.has-bg-media .christmas-season .titlebar {
+  --festive-panel-opacity: var(--wallpaper-glass-dark, 0.6);
+}
+
+:root.has-bg-media.light-theme .christmas-season .titlebar {
+  --festive-panel-opacity: var(--wallpaper-glass-light, 0.7);
+}
+
+.christmas-season .titlebar::before,
+.christmas-season .titlebar::after,
+.christmas-season .titlebar-icon::before,
+.christmas-season .titlebar-icon::after {
+  opacity: var(--festive-titlebar-strength);
+}
+
 .christmas-season .titlebar::after {
   content: '';
   position: absolute;
