@@ -15,8 +15,7 @@
 
 /* Paint the flakes above the panel fill, with an edge visible over bright wallpaper. */
 .christmas-season :is(.titlebar, .chat-mode-composer, .terminal-chat-composer)::before {
-  left: 50%;
-  transform: translateX(-50%);
+  inset-inline: 0;
   background:
     radial-gradient(circle at 18px 12px, var(--snow-color) 0 1px, var(--snow-edge) 1.4px, transparent 2.1px) 0 0 / 87px 68px,
     radial-gradient(circle at 43px 42px, var(--snow-color) 0 0.8px, var(--snow-edge) 1.1px, transparent 1.8px) 0 0 / 73px 68px,
@@ -29,12 +28,10 @@
 
 .christmas-season .titlebar::before {
   inset-block: 0;
-  width: min(80%, 960px);
 }
 
 .christmas-season :is(.chat-mode-composer, .terminal-chat-composer)::before {
   bottom: 100%;
-  width: min(86%, 500px);
   height: 68px;
 }
 
