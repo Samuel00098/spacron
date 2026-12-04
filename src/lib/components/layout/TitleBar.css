@@ -41,6 +41,40 @@
   pointer-events: none;
 }
 
+.titlebar-snow {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 65px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.titlebar-snow span {
+  --snow-drift: 16px;
+  --snow-opacity: 0.66;
+  position: absolute;
+  top: -4px;
+  border-radius: 50%;
+  background: #f0f8ff;
+  box-shadow: 0 0 1px rgb(40 74 89 / 75%);
+  animation: titlebar-snowfall linear infinite;
+}
+
+.titlebar-snow span:nth-child(even) {
+  --snow-drift: -13px;
+  --snow-opacity: 0.55;
+}
+
+@keyframes titlebar-snowfall {
+  0% { transform: translate(0, 0); opacity: 0; }
+  22%, 58% { opacity: var(--snow-opacity); }
+  100% { transform: translate(var(--snow-drift), 67px); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .titlebar-snow { display: none; }
+}
+
 .christmas-season .titlebar .titlebar-icon {
   position: relative;
   overflow: visible;

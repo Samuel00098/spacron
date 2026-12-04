@@ -4165,7 +4165,7 @@ export default function AppShell() {
 
   return (
     <div className={`app-shell${isChristmasSeason ? ' christmas-season' : ''}`}>
-      <TitleBar />
+      <TitleBar showSnow={isChristmasSeason} />
       <MobilePanelFloatingHostLazy />
 
       <div className="zoom-wrapper">
