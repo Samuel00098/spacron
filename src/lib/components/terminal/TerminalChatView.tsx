@@ -1,4 +1,5 @@
 import { visibleAgentPrompt } from '$lib/services/orchestrator/agent-charter';
+import LiveAgentVoice from './LiveAgentVoice';
 import { HideComposerSnowButton } from '$lib/components/shared/HideComposerSnowButton';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { dropPositionToCss, isTauriRuntime } from '$lib/utils/tauri';
@@ -2529,6 +2530,24 @@ export default function TerminalChatView({
             onFocus={() => { setMenuDismissed(null); clearStructuredChatUnread(sessionId); }}
             onKeyDown={onKeyDown}
           />
+          {structuredMode && <LiveAgentVoice
+            key={sessionId}
+            disabled={!isRunning}
+            agentState={{
+              busy,
+              waitingForApproval: Boolean(structuredState?.approvals.length),
+              reply: [...items].reverse().find((item) => item.kind === 'assistant')?.text.slice(-6000) ?? '',
+            }}
+            onSend={async (text) => {
+              if (!isRunning) throw new Error('This agent session is unavailable.');
+              if (busy || sending || structuredState?.approvals.length || queue.length) {
+                enqueue(sessionId, text, []);
+                return 'Queued in chat for the next available turn.';
+              }
+              await deliver(text, []);
+              return 'Sent to the agent. Check agent_status for progress.';
+            }}
+          />}
           <div className="terminal-chat-composer-bar">
             <button
               type="button"
