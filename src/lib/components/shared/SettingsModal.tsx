@@ -866,7 +866,7 @@ function LiveVoiceSection() {
         />
       </SettingRow>
       <SettingRow title="Model">
-        <div className="settings-live-voice-actions">
+        <div className="settings-live-voice-actions settings-live-voice-model-actions">
           <SelectField
             value={modelAvailable ? settings.model : ''}
             options={[{ id: '', label: loading ? 'Loading models…' : 'Choose a model' }, ...models]}

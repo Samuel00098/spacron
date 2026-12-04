@@ -878,6 +878,15 @@ html:root.has-bg-media.light-theme .settings-modal.settings-page::before {
   min-width: 0;
 }
 
+.settings-live-voice-model-actions {
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+}
+
+.settings-live-voice-model-actions > .sselect {
+  flex: 0 1 auto;
+}
+
 .settings-secondary:disabled,
 .settings-danger:disabled {
   opacity: 0.4;
