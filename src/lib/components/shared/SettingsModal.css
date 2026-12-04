@@ -872,7 +872,6 @@ html:root.has-bg-media.light-theme .settings-modal.settings-page::before {
   width: min(100%, 360px);
 }
 
-.settings-control .settings-live-voice-actions input:not(.model-search-input),
 .settings-live-voice-actions > .sselect {
   flex: 1 1 10rem;
   width: auto;

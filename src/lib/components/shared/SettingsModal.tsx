@@ -800,8 +800,6 @@ function LiveVoiceSection() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
-  const [key, setKey] = useState('');
-  const [savingKey, setSavingKey] = useState(false);
 
   function update(next: LiveVoiceSettings) {
     saveLiveVoiceSettings(next);
@@ -836,31 +834,11 @@ function LiveVoiceSection() {
             ...custom.map(({ id, name }) => ({ id, label: name })),
           ]}
           onChange={(provider) => {
-            setKey('');
             update({ provider, model: '', voice: provider === 'openai' ? 'alloy' : provider === 'xai' ? 'ara' : '' });
           }}
           renderIcon={providerIcon}
           ariaLabel="Live Voice provider"
         />
-      </SettingRow>
-      <SettingRow title="API key">
-        <div className="settings-live-voice-actions">
-          <input type="password" aria-label="Live Voice API key" value={key} onChange={(event) => setKey(event.target.value)}
-            placeholder="Enter or replace API key" autoComplete="off" />
-          <button className="settings-secondary" type="button" disabled={!key.trim() || savingKey}
-            onClick={async () => {
-              setSavingKey(true);
-              try {
-                await saveProviderApiKey(settings.provider, key.trim());
-                setKey('');
-                setRefresh((value) => value + 1);
-              } catch (failure) {
-                setError(String(failure));
-              } finally {
-                setSavingKey(false);
-              }
-            }}>Save key</button>
-        </div>
       </SettingRow>
       <SettingRow title="Model">
         <div className="settings-live-voice-actions">
@@ -873,14 +851,16 @@ function LiveVoiceSection() {
           <button className="settings-secondary" type="button" disabled={loading} onClick={() => setRefresh((value) => value + 1)}>Refresh</button>
         </div>
       </SettingRow>
-      <SettingRow title="Voice">
+      <SettingRow title="Voice" detail="The selected realtime model generates the audio.">
         <input aria-label="Live Voice voice ID" value={settings.voice} placeholder={requiresVoice ? 'Provider voice ID' : 'Provider default'}
           onChange={(event) => update({ ...settings, voice: event.target.value })} />
       </SettingRow>
       <SettingRow title="Preview">
         <LiveAgentVoice key={JSON.stringify(settings)} disabled={!modelAvailable || (requiresVoice && !settings.voice.trim())} preview={settings} />
       </SettingRow>
-      {error && <p role="status" className="shell-hint">{error.replace(/^Error: /, '')}</p>}
+      {error && <p role="status" className="shell-hint">
+        {error.includes('No API key configured') ? 'Save a key for this provider under Settings → AI Providers.' : error.replace(/^Error: /, '')}
+      </p>}
       {!loading && !error && models.length === 0 && <p className="shell-hint">The provider returned no Realtime models.</p>}
     </Section>
   );
