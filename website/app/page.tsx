@@ -188,16 +188,7 @@ const architecturePillars = [
   },
 ];
 
-const licensePoints = [
-  { term: 'Perpetual license', note: 'Pay once, use forever. No subscription, no per-seat tax, no token upcharge.' },
-  { term: 'Per-user key', note: 'One license covers every computer where you are the primary user across Windows, macOS, and Linux.' },
-  { term: '12 months of updates', note: 'Every release for a full year is included; optional renewal keeps you on the newest builds.' },
-  { term: 'Local-first ownership', note: 'Runs directly on your machine with the coding agent subscriptions and API keys you already own.' },
-];
-
 const GENERIC_CHANGELOG_HEADINGS = /^(added|changed|fixed|removed|deprecated|security)$/i;
-
-const checkoutUrl = process.env.SPACRON_CHECKOUT_URL || '/download';
 
 export default async function HomePage() {
   const allEntries = parseChangelog(await getChangelogContent());
@@ -263,7 +254,7 @@ export default async function HomePage() {
         </p>
 
         <div className="hero-actions" data-reveal style={{ ['--reveal-delay' as string]: '.55s' }}>
-          <a href={checkoutUrl} className="btn btn-primary">Buy Spacron · $49</a>
+          <Link href="/download" className="btn btn-primary">Download Spacron</Link>
           <a href="#features" className="btn btn-ghost">Explore the workspace</a>
         </div>
 
@@ -492,40 +483,11 @@ export default async function HomePage() {
         </section>
       )}
 
-      <section className="section" id="pricing">
-        <p className="section-eyebrow" data-reveal>Pricing</p>
-        <h2 className="section-title" data-reveal>One workspace. One license.</h2>
-        <p className="section-lead" data-reveal>
-          Pay once and own Spacron. You already pay for your AI subscriptions: your workspace shouldn&apos;t charge rent
-          on top of them.
-        </p>
-        <div className="pricing" data-reveal="scale">
-          <div className="pricing-card">
-            <div className="pricing-head">
-              <span className="pricing-name">Spacron · Personal</span>
-              <span className="pricing-price">$49<span className="pricing-period">one-time</span></span>
-              <span className="pricing-sub">Perpetual license, per user · Windows (x64 &amp; ARM64), macOS, Linux</span>
-            </div>
-            <ul className="pricing-list">
-              {licensePoints.map((point) => (
-                <li key={point.term}>
-                  <span className="check" aria-hidden="true">✓</span>
-                  <span><strong>{point.term}.</strong> {point.note}</span>
-                </li>
-              ))}
-            </ul>
-            <a href={checkoutUrl} className="btn btn-primary pricing-cta">Buy now · $49</a>
-            <p className="pricing-fineprint">30-day money-back guarantee &middot; your unique license key is emailed after checkout</p>
-            <p className="pricing-redeem"><Link href="/download">Already bought? Redeem your license key &rarr;</Link></p>
-          </div>
-        </div>
-      </section>
-
       <section className="final-cta">
         <h2 data-reveal="scale">One window for your code,<br />your browser, and your agents.</h2>
         <p data-reveal>Download Spacron, connect the coding CLIs you already use, and ship faster on your own machine.</p>
         <div className="hero-actions" data-reveal>
-          <a href={checkoutUrl} className="btn btn-primary">Buy Spacron · $49</a>
+          <Link href="/download" className="btn btn-primary">Download Spacron</Link>
           <Link href="/changelog" className="btn btn-ghost">See what&apos;s new in v{latestVersion}</Link>
         </div>
       </section>

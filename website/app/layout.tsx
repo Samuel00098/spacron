@@ -53,7 +53,6 @@ const faviconThemeHook = `(function(){
 })();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
-  const checkoutUrl = process.env.SPACRON_CHECKOUT_URL || '/download';
   // The desktop preview bridge intentionally decorates these root nodes with
   // its selected theme before React hydrates the preview document.
   return (
@@ -64,7 +63,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <ScrollFX />
         <div className="banner">
           Spacron 5 · Electron + Rust daemon, built-in Chromium browser, shared agent skills, and Bots.{' '}
-          <a href={checkoutUrl}>Buy Spacron · $49 one-time →</a>
+          <a href="https://github.com/Samuel00098/spacron">Open source on GitHub &rarr;</a>
         </div>
         <div className="container">
           <nav className="nav">
@@ -76,10 +75,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <a href="/#agents">Agents</a>
               <a href="/#features">Features</a>
               <a href="/#deck">Workspace</a>
-              <a href="/#pricing">Pricing</a>
               <Link href="/changelog">Changelog</Link>
-              <Link href="/download">Redeem</Link>
-              <a href={checkoutUrl} className="nav-cta">Buy now</a>
+              <Link href="/download" className="nav-cta">Download</Link>
             </div>
           </nav>
           <main>{children}</main>
@@ -92,15 +89,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <div className="footer-links">
                 <a href="/#agents">Agents</a>
                 <a href="/#features">Features</a>
-                <a href="/#pricing">Pricing</a>
                 <Link href="/changelog">Changelog</Link>
-                <Link href="/download">Download &amp; Redeem</Link>
+                <Link href="/download">Download</Link>
                 <a href="https://github.com/Samuel00098/spacron-releases/releases" target="_blank" rel="noreferrer">
                   Releases
                 </a>
               </div>
               <p className="footer-copy">
-                &copy; 2026 Samuel Solesi. All rights reserved.
+                &copy; 2026 Samuel Solesi.
               </p>
             </div>
           </footer>

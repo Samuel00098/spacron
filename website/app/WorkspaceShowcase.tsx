@@ -186,7 +186,7 @@ export default function WorkspaceShowcase() {
                 <div className="pane-head">
                   <div className="browser-url">
                     <span className="url-lock" aria-hidden="true">●</span>
-                    <span>http://localhost:3000/pricing</span>
+                    <span>http://localhost:3000/download</span>
                   </div>
                   <div className="pane-badges">
                     <span className="mode-pill is-on">Design Mode</span>
@@ -198,8 +198,8 @@ export default function WorkspaceShowcase() {
                   <div className="browser-wire">
                     <div className="wire-nav" />
                     <div className="wire-selected">
-                      <span className="wire-tag">&lt;PricingCard /&gt; · 480 × 512</span>
-                      <div className="wire-title">Spacron · Personal · $49</div>
+                      <span className="wire-tag">&lt;DownloadCard /&gt; · 480 × 512</span>
+                      <div className="wire-title">Download Spacron</div>
                       <div className="wire-line" />
                       <div className="wire-line short" />
                     </div>
