@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNotificationStore, type Toast } from '$lib/stores/zustand/notification';
 import './Toasts.css';
 
@@ -57,9 +57,34 @@ export default function Toasts() {
     storeToasts.map((toast) => ({ toast, leaving: false })),
   );
 
+  // Exit timers outlive store updates: a second change inside EXIT_MS must not
+  // cancel them, or the faded-out toast stays in the stack and pushes new ones down.
+  const exitTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+
+  useEffect(() => {
+    for (const { toast, leaving } of items) {
+      const id = toast.id;
+      if (!leaving || exitTimers.current.has(id)) continue;
+      exitTimers.current.set(
+        id,
+        setTimeout(() => {
+          exitTimers.current.delete(id);
+          setItems((cur) => cur.filter((c) => c.toast.id !== id || !c.leaving));
+        }, EXIT_MS),
+      );
+    }
+  }, [items]);
+
+  useEffect(() => {
+    const timers = exitTimers.current;
+    return () => {
+      for (const timer of timers.values()) clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
+
   useEffect(() => {
     const storeById = new Map(storeToasts.map((t) => [t.id, t]));
-    const exitTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
     setItems((prev) => {
       const next: RenderItem[] = [];
@@ -73,14 +98,6 @@ export default function Toasts() {
           seen.add(item.toast.id);
         } else if (!item.leaving) {
           next.push({ toast: item.toast, leaving: true });
-          const id = item.toast.id;
-          exitTimers.set(
-            id,
-            setTimeout(() => {
-              exitTimers.delete(id);
-              setItems((cur) => cur.filter((c) => c.toast.id !== id));
-            }, EXIT_MS),
-          );
         } else {
           next.push(item); // already leaving — keep until its timer removes it
         }
@@ -95,10 +112,6 @@ export default function Toasts() {
 
       return next;
     });
-
-    return () => {
-      for (const timer of exitTimers.values()) clearTimeout(timer);
-    };
   }, [storeToasts]);
 
   return (
