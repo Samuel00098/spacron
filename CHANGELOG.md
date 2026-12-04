@@ -2,6 +2,15 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.2.12] - 2026-12-04
+
+The voice model you pick now stays picked. This release fixes voice settings that hid a saved model, or swapped it for the default, when it was missing from the list in front of you.
+
+### Fixed
+
+- **Dictation transcription models** — a model you chose from your provider's catalog, including a Vercel AI Gateway one, is now the one used for transcription, instead of falling back to the default when it is not in Spacron's built-in list. The retired free Nemotron model on OpenRouter still moves to the default.
+- **Saved models in Voice settings** — the Live Voice, Read Aloud, dictation and transcript refinement model pickers keep showing your saved choice while the provider's list is loading, or when that list does not include it.
+
 ## [v5.2.11] - 2026-12-04
 
 You can now talk to your coding agent. Live voice starts a spoken conversation from a structured agent chat, so you can hand it work, ask how it is going and hear the answer. This release also adds Vercel AI Gateway to Read Aloud and makes connection and source control errors easier to understand.
