@@ -9,10 +9,14 @@ npm error EBUSY: resource busy or locked, copyfile 'C:\...\codex.exe' -> 'C:\...
 A running copy of the agent is probably holding its files open. Close its terminals and try again.`;
 
 describe('explainError', () => {
-  it('explains a Fish Audio request failure without displaying RPC details', () => {
-    const raw = "RPC 'read_aloud_voices': Could not reach Fish Audio: error sending request";
+  it.each([
+    "RPC 'read_aloud_voices': Could not reach Fish Audio: error sending request",
+    "RPC 'list_provider_models': Failed to fetch Google models: error sending request",
+    'Failed to fetch issues: error sending request',
+    'error sending request for url (https://example.com/api)',
+  ])('explains the connection failure in %s', (raw) => {
     const error = explainError(raw);
-    expect(error.summary).toBe('Internet connection issue. Could not reach Fish Audio. Check your connection and try again.');
+    expect(error.summary).toBe('Internet connection issue. Check your connection and try again.');
     expect(error.details).toBe(raw);
   });
   it('explains a locked-file npm update failure in plain words', () => {

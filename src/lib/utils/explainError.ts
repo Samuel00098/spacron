@@ -32,13 +32,13 @@ interface Rule {
 // eslint-disable-next-line no-control-regex
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
 
+export const INTERNET_ISSUE_MESSAGE = 'Internet connection issue. Check your connection and try again.';
+
+export function isRequestConnectionError(message: string): boolean {
+  return /(?:^|:\s*)error sending request(?: for url \(https?:\/\/[^\r\n]+\))?\.?$/i.test(message.trim());
+}
+
 const RULES: Rule[] = [
-  {
-    test: /Could not reach Fish Audio: error sending request/i,
-    explain: () => ({
-      summary: 'Internet connection issue. Could not reach Fish Audio. Check your connection and try again.',
-    }),
-  },
   // ── Files locked or in use ────────────────────────────────────────────────
   {
     test: /\bEBUSY\b|resource busy or locked|being used by another process|os error 32\b/i,
@@ -246,7 +246,6 @@ function clean(raw: string): string {
 /** Whether a message already reads like a sentence meant for a person. */
 function looksFriendly(text: string): boolean {
   if (text.includes('\n') || text.length > 180) return false;
-  if (/\berror sending request\b/i.test(text)) return false;
   // Paths, stack frames, error codes and JSON are signs of a raw dump.
   if (/^(fatal|error\[|thread '|Traceback)|panicked at|[A-Za-z]:\\|\/[\w.-]+\/[\w.-]+\/|\bat \S+ \(|\bE[A-Z]{3,}\b|os error \d+|^\s*[{[]/.test(text)) return false;
   return true;
@@ -277,6 +276,7 @@ export function errorText(error: unknown): string {
  */
 export function explainError(error: unknown, context: ExplainContext = {}): ExplainedError {
   const raw = errorText(error).replace(ANSI, '').trim();
+  if (isRequestConnectionError(raw)) return { summary: INTERNET_ISSUE_MESSAGE, details: raw };
   const text = clean(raw);
   const ctx: Required<ExplainContext> = { subject: context.subject || 'this', action: context.action || '' };
 

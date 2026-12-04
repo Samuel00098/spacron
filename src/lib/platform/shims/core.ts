@@ -1,4 +1,5 @@
 import { getElectronBridge } from '../bridge';
+import { errorText, INTERNET_ISSUE_MESSAGE, isRequestConnectionError } from '../../utils/explainError';
 
 let fallbackChannelId = 1;
 
@@ -61,7 +62,14 @@ export async function invoke<T = unknown>(
   if (!bridge) {
     throw new Error(`Desktop bridge unavailable for command '${cmd}'`);
   }
-  return bridge.invoke<T>(cmd, serializeArgs(args));
+  try {
+    return await bridge.invoke<T>(cmd, serializeArgs(args));
+  } catch (error) {
+    if (isRequestConnectionError(errorText(error))) {
+      throw Object.assign(new Error(INTERNET_ISSUE_MESSAGE), { cause: error });
+    }
+    throw error;
+  }
 }
 
 export function convertFileSrc(filePath: string, _protocol = 'asset'): string {
