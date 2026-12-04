@@ -28,6 +28,7 @@ export default function TitleBar() {
   const iconSrc = useAppIcon();
 
   const [iconError, setIconError] = useState(false);
+  const [isChristmasSeason] = useState(() => new Date().getMonth() === 11);
 
   // Reactive store reads — the React equivalent of `$store`.
   const workspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
@@ -77,12 +78,13 @@ export default function TitleBar() {
   }
 
   return (
-    <div className="titlebar" data-tauri-drag-region>
+    <div className={`titlebar${isChristmasSeason ? ' titlebar-christmas' : ''}`} data-tauri-drag-region>
       {/* Left: brand + sidebar toggle. Grows in step with the right group so the
           centre slot lands on the true middle of the bar (see TitleBar.css). */}
       <div className="titlebar-left" data-tauri-drag-region>
         {/* Brand */}
         <div className="titlebar-brand">
+          {isChristmasSeason && <span className="titlebar-santa-hat" aria-hidden="true" />}
           <div className="titlebar-icon">
             {!iconError ? (
               <img

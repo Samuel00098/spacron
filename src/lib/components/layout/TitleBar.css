@@ -26,6 +26,59 @@
   -webkit-backdrop-filter: none;
 }
 
+.titlebar.titlebar-christmas {
+  background-image:
+    radial-gradient(ellipse at top left, rgb(27 116 83 / 24%), transparent 42%),
+    radial-gradient(ellipse at top right, rgb(165 46 61 / 18%), transparent 36%);
+}
+
+.titlebar-christmas::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  background: linear-gradient(90deg, #47a780, #eab66b 18%, transparent 43%, transparent 62%, #eab66b 86%, #bc5260);
+  pointer-events: none;
+}
+
+.titlebar-christmas .titlebar-brand {
+  position: relative;
+}
+
+.titlebar-santa-hat {
+  position: absolute;
+  z-index: 1;
+  top: -3px;
+  left: 4px;
+  width: 17px;
+  height: 12px;
+  transform: rotate(-24deg);
+  background: linear-gradient(145deg, #ff686e, #bd253d 72%);
+  border-radius: 85% 70% 20% 20% / 100% 100% 20% 20%;
+  pointer-events: none;
+}
+
+.titlebar-santa-hat::before,
+.titlebar-santa-hat::after {
+  content: '';
+  position: absolute;
+  background: #fff4e8;
+}
+
+.titlebar-santa-hat::before {
+  inset: auto -1px -1px;
+  height: 4px;
+  border-radius: 4px;
+}
+
+.titlebar-santa-hat::after {
+  top: -1px;
+  left: -2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+
 /* Brand */
 .titlebar .titlebar-brand {
   display: flex;
