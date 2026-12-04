@@ -1220,6 +1220,13 @@ export class AgentCdpController {
   }
 
   private async toolResize(tabId: string, args: Record<string, unknown>) {
+    const wc = this.browser.getTabWebContents(tabId);
+    if (wc && this.browser.isHostedTab(tabId, wc)) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: 'This tab follows its browser panel size. Resize the panel or select a device preset in Preview to change the viewport.' }],
+      };
+    }
     const width = Number(args.width || 1280);
     const height = Number(args.height || 800);
     this.browser.setDeviceEmulation(tabId, { enabled: true, width, height, deviceScaleFactor: 1, mobile: width < 600 });

@@ -103,6 +103,7 @@ function ElectronWebviewTab({
     navNonce: tab.navNonce ?? 0,
   });
   const attachedWcIdRef = useRef<number | null>(null);
+  const [registeredWcId, setRegisteredWcId] = useState<number | null>(null);
   const pageThemeRef = useRef(pageTheme);
   pageThemeRef.current = pageTheme;
   const isActiveRef = useRef(isActive);
@@ -139,6 +140,7 @@ function ElectronWebviewTab({
             pageTheme: pageThemeRef.current,
           })
           .then((info) => {
+            if (attachedWcIdRef.current === wcId && info) setRegisteredWcId(wcId);
             void bridge.browser.setPageTheme?.(tab.id, pageThemeRef.current).catch(() => {});
             if (
               desiredUrl &&
@@ -231,14 +233,14 @@ function ElectronWebviewTab({
   // Sync Device Emulation when active.
   useEffect(() => {
     const bridge = getElectronBridge();
-    if (!bridge || !attachedWcIdRef.current || !isActive) return;
+    if (!bridge || !registeredWcId || registeredWcId !== attachedWcIdRef.current || !isActive) return;
     void bridge.browser.setDeviceEmulation(tab.id, {
       enabled: deviceMode,
       width: viewportSize.width,
       height: viewportSize.height,
       mobile: deviceMode && viewportSize.width < 600,
     });
-  }, [tab.id, isActive, deviceMode, viewportSize.width, viewportSize.height]);
+  }, [tab.id, registeredWcId, isActive, deviceMode, viewportSize.width, viewportSize.height]);
 
   // Sync Zoom factor when active.
   useEffect(() => {
