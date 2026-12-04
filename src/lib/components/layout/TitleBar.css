@@ -31,12 +31,12 @@
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(circle at 18px 50%, #f4ce87 0 1px, rgb(244 206 135 / 32%) 1.5px, transparent 4px) left bottom / 160px 7px,
-    radial-gradient(circle at 71px 50%, #a0d8b3 0 1px, rgb(160 216 179 / 32%) 1.5px, transparent 4px) left bottom / 160px 7px,
-    radial-gradient(circle at 124px 50%, #e58c92 0 1px, rgb(229 140 146 / 32%) 1.5px, transparent 4px) left bottom / 160px 7px,
-    linear-gradient(90deg, #47a780, #eab66b 18%, transparent 43%, transparent 62%, #eab66b 86%, #bc5260) bottom / 100% 1px no-repeat,
-    radial-gradient(ellipse at top left, rgb(27 116 83 / 24%), transparent 42%),
-    radial-gradient(ellipse at top right, rgb(165 46 61 / 18%), transparent 36%);
+    radial-gradient(circle at 18px 50%, var(--festive-gold) 0 1.9px, var(--festive-edge) 2.5px, transparent 3.6px) left bottom / 160px 9px,
+    radial-gradient(circle at 71px 50%, var(--festive-green) 0 1.9px, var(--festive-edge) 2.5px, transparent 3.6px) left bottom / 160px 9px,
+    radial-gradient(circle at 124px 50%, var(--festive-red) 0 1.9px, var(--festive-edge) 2.5px, transparent 3.6px) left bottom / 160px 9px,
+    linear-gradient(90deg, var(--festive-green), var(--festive-gold) 18%, transparent 43%, transparent 62%, var(--festive-gold) 86%, var(--festive-red)) bottom / 100% 1px no-repeat,
+    radial-gradient(ellipse at top left, color-mix(in srgb, var(--festive-green) 20%, transparent), transparent 42%),
+    radial-gradient(ellipse at top right, color-mix(in srgb, var(--festive-red) 18%, transparent), transparent 36%);
   background-repeat: repeat-x, repeat-x, repeat-x, no-repeat, no-repeat, no-repeat;
   pointer-events: none;
 }

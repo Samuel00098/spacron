@@ -6,6 +6,24 @@
   overflow: hidden;
 }
 
+.christmas-season {
+  --snow-color: #f1faff;
+  --festive-edge: #233b4a;
+  --festive-gold: #ffdc8a;
+  --festive-green: #a6edbf;
+  --festive-red: #ff9ca8;
+  --festive-frost: #d1f3ff;
+}
+
+:root.light-theme .christmas-season {
+  --snow-color: #385c76;
+  --festive-edge: #f8fbff;
+  --festive-gold: #8d5000;
+  --festive-green: #176446;
+  --festive-red: #ab2f48;
+  --festive-frost: #487f97;
+}
+
 .christmas-season :is(.titlebar, .chat-mode-composer, .terminal-chat-composer)::before,
 .christmas-season :is(.chat-mode-composer, .terminal-chat-composer)::after {
   content: '';
@@ -13,15 +31,13 @@
   pointer-events: none;
 }
 
-/* Paint the flakes above the panel fill, with an edge visible over bright wallpaper. */
+/* Give the flakes a contrasting edge over both bright and dark wallpaper. */
 .christmas-season :is(.titlebar, .chat-mode-composer, .terminal-chat-composer)::before {
   inset-inline: 0;
   background:
-    radial-gradient(circle at 18px 12px, var(--snow-color) 0 1.4px, var(--snow-edge) 1.8px, transparent 2.5px) 0 0 / 87px 68px,
-    radial-gradient(circle at 43px 42px, var(--snow-color) 0 1.1px, var(--snow-edge) 1.5px, transparent 2.2px) 0 0 / 73px 68px,
-    radial-gradient(circle at 67px 25px, var(--snow-color) 0 1.6px, var(--snow-edge) 2px, transparent 2.7px) 0 0 / 119px 68px;
-  --snow-color: rgb(234 247 255 / 88%);
-  --snow-edge: rgb(21 45 62 / 70%);
+    radial-gradient(circle at 18px 12px, var(--snow-color) 0 1.8px, var(--festive-edge) 2.3px, transparent 3px) 0 0 / 87px 68px,
+    radial-gradient(circle at 43px 42px, var(--snow-color) 0 1.5px, var(--festive-edge) 2px, transparent 2.7px) 0 0 / 73px 68px,
+    radial-gradient(circle at 67px 25px, var(--snow-color) 0 2px, var(--festive-edge) 2.5px, transparent 3.2px) 0 0 / 119px 68px;
   mask-image: linear-gradient(transparent, #000 27%, #000 75%, transparent);
   animation: christmas-snowfall 10s linear infinite;
 }
@@ -39,15 +55,15 @@
   inset: -1px;
   border-radius: inherit;
   background:
-    radial-gradient(ellipse at center, #f4ce87 0 25%, transparent 65%) right 20px top 7px / 11px 4px no-repeat,
-    radial-gradient(ellipse at center, #f4ce87 0 25%, transparent 65%) right 23px top 4px / 5px 10px no-repeat,
-    radial-gradient(circle, #a0d8b3 0 1px, transparent 2px) right 35px top 6px / 5px 5px no-repeat,
-    radial-gradient(circle, #e58c92 0 1px, transparent 2px) right 10px top 12px / 5px 5px no-repeat,
-    linear-gradient(90deg, transparent 6%, rgb(177 224 224 / 55%) 23%, rgb(224 242 255 / 76%) 47%, transparent 92%) top / 100% 1px no-repeat,
-    linear-gradient(90deg, transparent 9%, rgb(24 54 66 / 48%) 30%, rgb(24 54 66 / 48%) 54%, transparent 87%) 0 1px / 100% 1px no-repeat,
-    radial-gradient(ellipse at 5% 0%, rgb(129 198 190 / 17%), transparent 38%),
-    radial-gradient(ellipse at 98% 0%, rgb(244 206 135 / 13%), transparent 34%),
-    radial-gradient(ellipse at 98% 100%, rgb(152 192 232 / 17%), transparent 39%);
+    radial-gradient(ellipse, var(--festive-gold) 0 35%, var(--festive-edge) 53%, transparent 72%) right 19px top 7px / 15px 6px no-repeat,
+    radial-gradient(ellipse, var(--festive-gold) 0 35%, var(--festive-edge) 53%, transparent 72%) right 23px top 3px / 7px 14px no-repeat,
+    radial-gradient(circle, var(--festive-green) 0 1.6px, var(--festive-edge) 2.3px, transparent 3px) right 37px top 6px / 7px 7px no-repeat,
+    radial-gradient(circle, var(--festive-red) 0 1.6px, var(--festive-edge) 2.3px, transparent 3px) right 9px top 12px / 7px 7px no-repeat,
+    linear-gradient(90deg, transparent 4%, var(--festive-frost) 28%, var(--festive-frost) 64%, transparent 96%) top / 100% 1px no-repeat,
+    linear-gradient(90deg, transparent 6%, var(--festive-edge) 28%, var(--festive-edge) 64%, transparent 94%) 0 1px / 100% 1px no-repeat,
+    radial-gradient(ellipse at 5% 0%, color-mix(in srgb, var(--festive-green) 23%, transparent), transparent 38%),
+    radial-gradient(ellipse at 98% 0%, color-mix(in srgb, var(--festive-gold) 21%, transparent), transparent 34%),
+    radial-gradient(ellipse at 98% 100%, color-mix(in srgb, var(--festive-frost) 23%, transparent), transparent 39%);
 }
 
 @keyframes christmas-snowfall {
