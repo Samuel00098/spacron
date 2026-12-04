@@ -39,9 +39,14 @@
   inset: -1px;
   border-radius: inherit;
   background:
+    radial-gradient(ellipse at center, #f4ce87 0 25%, transparent 65%) right 20px top 7px / 11px 4px no-repeat,
+    radial-gradient(ellipse at center, #f4ce87 0 25%, transparent 65%) right 23px top 4px / 5px 10px no-repeat,
+    radial-gradient(circle, #a0d8b3 0 1px, transparent 2px) right 35px top 6px / 5px 5px no-repeat,
+    radial-gradient(circle, #e58c92 0 1px, transparent 2px) right 10px top 12px / 5px 5px no-repeat,
     linear-gradient(90deg, transparent 6%, rgb(177 224 224 / 55%) 23%, rgb(224 242 255 / 76%) 47%, transparent 92%) top / 100% 1px no-repeat,
     linear-gradient(90deg, transparent 9%, rgb(24 54 66 / 48%) 30%, rgb(24 54 66 / 48%) 54%, transparent 87%) 0 1px / 100% 1px no-repeat,
     radial-gradient(ellipse at 5% 0%, rgb(129 198 190 / 17%), transparent 38%),
+    radial-gradient(ellipse at 98% 0%, rgb(244 206 135 / 13%), transparent 34%),
     radial-gradient(ellipse at 98% 100%, rgb(152 192 232 / 17%), transparent 39%);
 }
 
