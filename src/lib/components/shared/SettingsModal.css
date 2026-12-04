@@ -860,6 +860,25 @@ html:root.has-bg-media.light-theme .settings-modal.settings-page::before {
 }
 
 .settings-primary:disabled,
+.settings-live-voice-actions,
+.settings-live-voice-test {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-live-voice-actions {
+  width: min(100%, 360px);
+}
+
+.settings-control .settings-live-voice-actions input:not(.model-search-input),
+.settings-live-voice-actions > .sselect {
+  flex: 1 1 10rem;
+  width: auto;
+  min-width: 0;
+}
+
 .settings-secondary:disabled,
 .settings-danger:disabled {
   opacity: 0.4;

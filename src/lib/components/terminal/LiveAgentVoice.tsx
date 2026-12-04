@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { getLiveVoiceSettings, type LiveVoiceSettings } from '$lib/services/live-voice-settings';
+import { connectVoiceSocket } from '$lib/services/live-voice-socket';
 
 const tools = [
   {
@@ -49,7 +50,7 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
 
   async function start() {
     const settings = preview ?? getLiveVoiceSettings();
-    if (!settings.model || !settings.voice.trim()) {
+    if (!settings.model || (settings.provider !== 'vercel' && !settings.voice.trim())) {
       setError('Choose a model and voice in Settings → Voice → Live Voice.');
       return;
     }
@@ -58,15 +59,18 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
     setCaption('');
     setMuted(false);
     setPhase('Connecting');
-    let peer: RTCPeerConnection;
+    const socketProvider = settings.provider === 'xai' || settings.provider === 'vercel';
+    let peer: RTCPeerConnection | undefined;
     try {
-      peer = new RTCPeerConnection();
+      if (!socketProvider) peer = new RTCPeerConnection();
     } catch {
       setError('Live voice is unavailable in this window.');
       setPhase('idle');
       return;
     }
-    const channel = peer.createDataChannel('oai-events');
+    const channel = peer?.createDataChannel('oai-events');
+    let socket: ReturnType<typeof connectVoiceSocket> | undefined;
+    let connected = false;
     const player = audio.current;
     let closed = false;
     let stream: MediaStream | undefined;
@@ -76,10 +80,11 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
     let announcement = '';
     let timeout: number | undefined;
     const send = (event: object) => {
-      if (channel.readyState === 'open') channel.send(JSON.stringify(event));
+      if (socket) socket.send(event);
+      else if (channel?.readyState === 'open') channel.send(JSON.stringify(event));
     };
     const flush = () => {
-      if (responding || speaking || playing || !announcement || channel.readyState !== 'open') return;
+      if (responding || speaking || playing || !announcement || !connected) return;
       const text = announcement;
       announcement = '';
       responding = true;
@@ -90,7 +95,8 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
       closed = true;
       window.clearTimeout(timeout);
       stream?.getTracks().forEach((track) => track.stop());
-      peer.close();
+      peer?.close();
+      socket?.close();
       if (player) player.srcObject = null;
       if (closeActiveCall === close) closeActiveCall = undefined;
       call.current = undefined;
@@ -105,17 +111,17 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
     closeActiveCall = close;
     call.current = { close, announce: (message) => { announcement = message; flush(); } };
     timeout = window.setTimeout(() => fail('Live voice could not connect.'), 35000);
-    peer.ontrack = ({ track, streams }) => {
+    if (peer) peer.ontrack = ({ track, streams }) => {
       if (player) {
         player.srcObject = streams[0] ?? new MediaStream([track]);
         void player.play().catch(() => fail('Live voice could not play audio.'));
       }
     };
-    peer.onconnectionstatechange = () => {
-      if (peer.connectionState === 'failed' || peer.connectionState === 'disconnected') fail('Live voice connection lost.');
+    if (peer) peer.onconnectionstatechange = () => {
+      if (peer?.connectionState === 'failed' || peer?.connectionState === 'disconnected') fail('Live voice connection lost.');
     };
-    channel.onclose = () => fail('Live voice connection closed.');
-    channel.onopen = () => {
+    const onOpen = () => {
+      connected = true;
       window.clearTimeout(timeout);
       setPhase(preview ? 'Playing sample' : 'Listening');
       if (preview) {
@@ -123,16 +129,14 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
         send({ type: 'response.create', response: { instructions: 'Say this exact sample aloud and then stop: Hello, this is your Spacron live voice. I am ready when you are.' } });
       } else flush();
     };
-    channel.onmessage = async ({ data }) => {
-      let event;
-      try { event = JSON.parse(data); } catch { return; }
+    const onEvent = async (event: Record<string, any>) => {
+      if (closed || !event) return;
       if (event?.type === 'conversation.item.input_audio_transcription.completed' && typeof event.transcript === 'string') {
         setCaption(event.transcript);
       }
       if (event?.type === 'response.output_audio_transcript.done' && typeof event.transcript === 'string') {
         setCaption(event.transcript);
       }
-      if (!event) return;
       if (event.type === 'response.created') responding = true;
       if (event.type === 'input_audio_buffer.speech_started') speaking = true;
       if (event.type === 'input_audio_buffer.speech_stopped') speaking = false;
@@ -176,23 +180,37 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
       if (responding) send({ type: 'response.create' });
       else flush();
     };
+    if (channel) {
+      channel.onclose = () => fail('Live voice connection closed.');
+      channel.onopen = onOpen;
+      channel.onmessage = ({ data }) => {
+        try { void onEvent(JSON.parse(data)); } catch { /* ignore malformed events */ }
+      };
+    }
     try {
-      if (preview) {
-        peer.addTransceiver('audio', { direction: 'recvonly' });
-      } else {
+      const instructions = preview ? 'You are playing a voice sample.' : 'You are the live voice interface for the coding agent in this chat. When asked to do or change work, call send_to_agent with the request. Use agent_status for progress and results. Never claim work is done without checking. Keep replies short. Approval decisions must be handled by the user in chat.';
+      if (!preview) {
         stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true } });
         if (closed) { stream.getTracks().forEach((track) => track.stop()); return; }
         const track = stream.getAudioTracks()[0];
         call.current!.track = track;
-        peer.addTrack(track, stream);
+        peer?.addTrack(track, stream);
       }
+      if (!peer) {
+        socket = connectVoiceSocket({
+          settings, instructions, tools: preview ? [] : tools, stream,
+          onOpen, onEvent: (event) => void onEvent(event), onError: fail,
+        });
+        return;
+      }
+      if (preview) peer.addTransceiver('audio', { direction: 'recvonly' });
       const offer = await peer.createOffer();
       await peer.setLocalDescription(offer);
       if (closed) return;
       const answer = await invoke<string>('openai_realtime_connect', {
         offerSdp: peer.localDescription?.sdp, model: settings.model, voice: settings.voice.trim(),
         provider: settings.provider, tools: preview ? [] : tools,
-        instructions: preview ? 'You are playing a voice sample.' : 'You are the live voice interface for the coding agent in this chat. When asked to do or change work, call send_to_agent with the request. Use agent_status for progress and results. Never claim work is done without checking. Keep replies short. Approval decisions must be handled by the user in chat.',
+        instructions,
       });
       if (!closed) await peer.setRemoteDescription({ type: 'answer', sdp: answer });
     } catch (failure) {
@@ -201,9 +219,9 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
     }
   }
 
-  return <div className="terminal-chat-composer-bar" style={{ flexWrap: 'wrap', justifyContent: 'flex-start' }}>
+  return <div className={preview ? 'settings-live-voice-test' : 'terminal-chat-composer-bar'} style={{ flexWrap: 'wrap', justifyContent: 'flex-start' }}>
     <audio ref={audio} autoPlay />
-    <button type="button" className="terminal-chat-icon-btn" style={{ width: 'auto', paddingInline: 6 }} disabled={disabled && phase === 'idle'}
+    <button type="button" className={preview ? 'settings-secondary' : 'terminal-chat-icon-btn'} style={preview ? undefined : { width: 'auto', paddingInline: 6 }} disabled={disabled && phase === 'idle'}
       onClick={() => phase === 'idle' ? void start() : call.current?.close()}>
       {preview ? (phase === 'idle' ? 'Play voice test' : 'Stop voice test') : (phase === 'idle' ? 'Live voice' : 'End voice')}
     </button>
