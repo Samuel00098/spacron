@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { getLiveVoiceSettings, liveVoiceRequiresVoice, type LiveVoiceSettings } from '$lib/services/live-voice-settings';
 import { connectVoiceSocket } from '$lib/services/live-voice-socket';
+import { setReadAloudSuppressed } from '$lib/services/read-aloud';
 
 const tools = [
   {
@@ -98,7 +99,10 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
       peer?.close();
       socket?.close();
       if (player) player.srcObject = null;
-      if (closeActiveCall === close) closeActiveCall = undefined;
+      if (closeActiveCall === close) {
+        closeActiveCall = undefined;
+        setReadAloudSuppressed(false);
+      }
       call.current = undefined;
       setCaption('');
       setPhase('idle');
@@ -109,6 +113,7 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
       setError(message);
     };
     closeActiveCall = close;
+    setReadAloudSuppressed(true);
     call.current = { close, announce: (message) => { announcement = message; flush(); } };
     timeout = window.setTimeout(() => fail('Live voice could not connect.'), 35000);
     if (peer) peer.ontrack = ({ track, streams }) => {

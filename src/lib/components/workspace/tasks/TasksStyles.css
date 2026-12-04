@@ -1389,6 +1389,8 @@ html.has-bg-media :is(.work-item-detail-box, .comment-card, .pr-timeline-body) .
 }
 
 .tasks-agent-roster-row {
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;

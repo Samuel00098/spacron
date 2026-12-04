@@ -2,6 +2,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
+import { get } from '$lib/stores/storeCompat';
+import { readAloudSuppressed } from '$lib/services/read-aloud';
 import LiveAgentVoice from './LiveAgentVoice';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => 'answer') }));
@@ -36,6 +38,7 @@ it('dispatches completed voice requests and releases the microphone without canc
   render(<LiveAgentVoice disabled={false} agentState={{ busy: false, waitingForApproval: false, reply: '' }} onSend={onSend} />);
   fireEvent.click(screen.getByRole('button', { name: 'Live voice' }));
   await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Listening'));
+  expect(get(readAloudSuppressed)).toBe(true);
   expect(invoke).toHaveBeenCalledWith('openai_realtime_connect', expect.objectContaining({
     provider: 'custom:voice', model: 'catalog-model', voice: 'StudioVoice',
   }));
@@ -49,6 +52,7 @@ it('dispatches completed voice requests and releases the microphone without canc
   expect(onSend).toHaveBeenCalledExactlyOnceWith('Fix the preview');
   expect(channel.send).toHaveBeenCalledWith(expect.stringContaining('function_call_output'));
   fireEvent.click(screen.getByRole('button', { name: 'End voice' }));
+  expect(get(readAloudSuppressed)).toBe(false);
   expect(track.stop).toHaveBeenCalledOnce();
   expect(close).toHaveBeenCalledOnce();
   expect(onSend).toHaveBeenCalledTimes(1);

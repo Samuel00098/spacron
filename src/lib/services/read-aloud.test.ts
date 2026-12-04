@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
 import { get } from '$lib/stores/storeCompat';
 import { readAloudSettings } from '$lib/stores/readAloud';
-import { previewReadAloud, speakableText, speakText, speechChunks, stopReadAloud } from './read-aloud';
+import { previewReadAloud, setReadAloudSuppressed, speakableText, speakText, speechChunks, stopReadAloud, toggleReadAloud } from './read-aloud';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 
@@ -63,6 +63,37 @@ describe('read aloud', () => {
       stopReadAloud();
       readAloudSettings.set(previous);
       vi.mocked(invoke).mockReset();
+    }
+  });
+
+  it('stops and discards Read Aloud playback during a live call', () => {
+    const previous = get(readAloudSettings);
+    const speak = vi.fn();
+    const cancel = vi.fn();
+    vi.stubGlobal('window', { speechSynthesis: { getVoices: () => [], cancel, speak } });
+    vi.stubGlobal('SpeechSynthesisUtterance', class {
+      constructor(readonly text: string) {}
+    });
+    readAloudSettings.set({ ...previous, engine: 'system' });
+    try {
+      speakText('First completion.');
+      speakText('Queued completion.');
+      cancel.mockClear();
+      setReadAloudSuppressed(true);
+      expect(cancel).toHaveBeenCalledOnce();
+      speak.mock.calls[0][0].onend();
+      toggleReadAloud('message', 'Read this reply.');
+      previewReadAloud();
+      speakText('Completion during the call.');
+      expect(speak).toHaveBeenCalledOnce();
+      setReadAloudSuppressed(false);
+      speakText('Completion after the call.');
+      expect(speak.mock.calls.map(([line]) => line.text)).toEqual(['First completion.', 'Completion after the call.']);
+    } finally {
+      setReadAloudSuppressed(false);
+      stopReadAloud();
+      vi.unstubAllGlobals();
+      readAloudSettings.set(previous);
     }
   });
 });

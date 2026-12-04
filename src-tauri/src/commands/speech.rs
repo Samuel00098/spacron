@@ -422,6 +422,9 @@ pub async fn read_aloud_voices(provider: String) -> Result<Vec<SpeechVoice>, Str
     if provider == "fish" {
         return fish_voices(&client).await;
     }
+    if provider == "google-live" {
+        return google_live_voices(&client).await;
+    }
     let (vendor, request) = match provider.as_str() {
         "openai" => return Ok(preset_voices(&["alloy", "ash", "ballad", "cedar", "coral", "echo", "fable", "marin", "nova", "onyx", "sage", "shimmer", "verse"])),
         "google" => return Ok(preset_voices(&["Kore", "Puck", "Charon", "Fenrir", "Aoede"])),
@@ -525,6 +528,38 @@ fn fish_catalog_voices(payload: &Value, detail: &str) -> Vec<SpeechVoice> {
 async fn fish_speech_models(client: &reqwest::Client) -> Result<Vec<SpeechModel>, String> {
     let voices: Vec<String> = fish_voices(client).await?.into_iter().map(|v| v.id).collect();
     Ok(FISH_MODELS.iter().map(|(id, name)| SpeechModel { id: (*id).into(), name: (*name).into(), voices: voices.clone() }).collect())
+}
+
+async fn google_live_voices(client: &reqwest::Client) -> Result<Vec<SpeechVoice>, String> {
+    let key = media_api_key("google")?;
+    let mut request = client.get("https://generativelanguage.googleapis.com/v1beta/voices")
+        .header("x-goog-api-key", &key)
+        .query(&[("type", "prebuilt")]);
+    let mut voices = Vec::new();
+    let mut page_tokens = std::collections::HashSet::new();
+    loop {
+        let response = request.send().await
+            .map_err(|err| safe_request_error("Could not reach Gemini Live", err))?;
+        if !response.status().is_success() {
+            return Err(failure("Gemini Live", response).await);
+        }
+        let payload: Value = response.json().await.map_err(|_| "Gemini Live returned an unreadable voice list.")?;
+        voices.extend(payload["voices"].as_array().into_iter().flatten().filter_map(|voice| {
+            let id = voice["voiceName"].as_str()
+                .or_else(|| voice["name"].as_str().map(|name| name.trim_start_matches("voices/")))?;
+            let label = voice["displayName"].as_str().unwrap_or(id);
+            Some(SpeechVoice { id: id.into(), name: label.into(), detail: None })
+        }));
+        let Some(token) = payload["nextPageToken"].as_str().filter(|token| !token.is_empty()) else {
+            return Ok(voices);
+        };
+        if !page_tokens.insert(token.to_owned()) {
+            return Err("Gemini Live returned a repeated voice catalog page.".into());
+        }
+        request = client.get("https://generativelanguage.googleapis.com/v1beta/voices")
+            .header("x-goog-api-key", &key)
+            .query(&[("type", "prebuilt"), ("pageToken", token)]);
+    }
 }
 
 fn catalog_voice(voice: &Value, name_field: &str) -> Option<SpeechVoice> {

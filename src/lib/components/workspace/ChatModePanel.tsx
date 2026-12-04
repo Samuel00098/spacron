@@ -103,7 +103,7 @@ import { beginProjectFromChat, projectFromChat } from '$lib/services/standalone-
 import type { OrchestratorTask } from '$lib/services/orchestrator/task-lifecycle';
 import ChatFileGlyph from './ChatFileGlyph';
 import { groupChatToolActivity, toolGroupIsWorking } from '$lib/services/chat-tool-groups';
-import { readAloudMessageId, readAloudSupported, stopReadAloud, toggleReadAloud } from '$lib/services/read-aloud';
+import { readAloudMessageId, readAloudSupported, readAloudSuppressed, stopReadAloud, toggleReadAloud } from '$lib/services/read-aloud';
 import { chatMessagesToBreakdownItems } from '$lib/services/context-breakdown';
 import { ContextBreakdownPanel } from '$lib/components/terminal/ContextBreakdownPopover';
 import './ChatModePanel.css';
@@ -752,7 +752,8 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
   }, [viewerRoot]);
   useEffect(() => { setViewerFile(null); }, [thread?.id, project?.id]);
   const readingMessageId = useStore(readAloudMessageId);
-  const canReadAloud = useMemo(() => readAloudSupported(), []);
+  const readAloudAvailable = useMemo(() => readAloudSupported(), []);
+  const speechSuppressed = useStore(readAloudSuppressed);
   // A read belongs to the conversation on screen; leaving it stops the voice.
   useEffect(() => () => stopReadAloud(), [thread?.id]);
   const openAbsoluteInViewer = useCallback((absolutePath: string) => {
@@ -2315,7 +2316,7 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
                       <button type="button" onClick={() => void copyMessage(message)} title="Copy message" aria-label="Copy message">
                         <CopyIcon />
                       </button>
-                      {message.role === 'assistant' && canReadAloud && message.text.trim() && (
+                      {message.role === 'assistant' && readAloudAvailable && !speechSuppressed && message.text.trim() && (
                         <button type="button" className={readingMessageId === message.id ? 'active' : undefined} onClick={() => toggleReadAloud(message.id, message.text)} title={readingMessageId === message.id ? 'Stop reading' : 'Read aloud'} aria-label={readingMessageId === message.id ? 'Stop reading' : 'Read aloud'} aria-pressed={readingMessageId === message.id}>
                           {readingMessageId === message.id ? <StopSpeakingIcon /> : <PlayReplyIcon />}
                         </button>

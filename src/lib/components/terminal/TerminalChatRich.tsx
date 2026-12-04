@@ -11,7 +11,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { openUrlInPreviewPanel } from '$lib/stores/preview';
 import { copyTextToClipboard } from '$lib/utils/clipboard';
 import { useStore } from '$lib/react/useStore';
-import { readAloudMessageId, readAloudSupported, toggleReadAloud } from '$lib/services/read-aloud';
+import { readAloudMessageId, readAloudSupported, readAloudSuppressed, toggleReadAloud } from '$lib/services/read-aloud';
 import { readAloudSettings } from '$lib/stores/readAloud';
 import { highlightLines, languageForPath } from '$lib/services/chat-highlight';
 import {
@@ -1001,7 +1001,9 @@ export function MessageActions({
 
 function ReplyPlayback({ id, text }: { id: string; text: string }) {
   const reading = useStore(readAloudMessageId) === id;
+  const suppressed = useStore(readAloudSuppressed);
   const { engine } = useStore(readAloudSettings);
+  if (suppressed) return null;
   if (!reading && engine === 'system' && !readAloudSupported()) return null;
   const label = reading ? 'Stop reading' : 'Read reply aloud';
   return (

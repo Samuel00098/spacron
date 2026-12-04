@@ -13,6 +13,7 @@ import { readAloudSettings, isLocalSpeechEngine, localSpeechUrl, readAloudModelF
 
 /** The message being read, or null. Drives the button's Stop state. */
 export const readAloudMessageId = writable<string | null>(null);
+export const readAloudSuppressed = writable(false);
 
 /** Chromium drops utterances that run past ~15 s, so speech goes in short pieces. */
 const MAX_CHUNK = 220;
@@ -140,6 +141,11 @@ export function stopReadAloud(): void {
   readAloudMessageId.set(null);
 }
 
+export function setReadAloudSuppressed(suppressed: boolean): void {
+  readAloudSuppressed.set(suppressed);
+  if (suppressed) stopReadAloud();
+}
+
 function finishReadAloud(mine: number): void {
   if (mine !== session) return;
   const next = pendingAnnouncements.shift();
@@ -215,6 +221,7 @@ async function readCloud(engine: BackendReadAloudEngine, model: string, voice: s
 
 /** Read `markdown` aloud as message `messageId`; pressing it again stops. */
 export function toggleReadAloud(messageId: string, markdown: string): void {
+  if (get(readAloudSuppressed)) return;
   const current = get(readAloudMessageId);
   stopReadAloud();
   if (current === messageId) return;
@@ -225,12 +232,14 @@ export function toggleReadAloud(messageId: string, markdown: string): void {
 
 /** Speak a short sample with the active model and voice. */
 export function previewReadAloud(): void {
+  if (get(readAloudSuppressed)) return;
   stopReadAloud();
   playReadAloud('__preview__', 'Hi! This is how I will sound when I read replies or announce agent completions.');
 }
 
 /** Announce agent results in arrival order with the current read-aloud voice. */
 export function speakText(markdown: string): void {
+  if (get(readAloudSuppressed)) return;
   const text = speakableText(markdown);
   if (!text) return;
   if (get(readAloudMessageId) === '__completion__') {

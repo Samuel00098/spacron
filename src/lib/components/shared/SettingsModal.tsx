@@ -137,7 +137,7 @@ import { BRAIN_SKILLS, MAX_CUSTOM_SKILL_CHARS, sanitizeCustomSkills, type Custom
 import { FIRM_RULE_USES, clearLearnedProfile, globalOrchestratorProfile, orchestratorProfile, removeProfileEntry } from '$lib/services/orchestrator/evolve';
 import { clearProviderApiKey, listProviderModels, providerApiKeyExists, saveProviderApiKey } from '$lib/services/ai-keychain';
 import LiveAgentVoice from '$lib/components/terminal/LiveAgentVoice';
-import { getLiveVoiceSettings, liveVoiceRequiresVoice, saveLiveVoiceSettings, type LiveVoiceSettings } from '$lib/services/live-voice-settings';
+import { getLiveVoiceSettings, liveVoicePresets, liveVoiceRequiresVoice, saveLiveVoiceSettings, type LiveVoiceSettings } from '$lib/services/live-voice-settings';
 import { MEDIA_PROVIDERS, type MediaGenerationSettings, type MediaKind, type MediaProviderInfo } from '$lib/services/media-generation';
 import { requestNotificationPermission, showToast } from '$lib/stores/notification';
 import { ChatGptSignIn } from './ChatGptSignIn';
@@ -800,6 +800,11 @@ function LiveVoiceSection() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
+  const [catalogVoices, setCatalogVoices] = useState<{ provider: string; options: { id: string; label: string }[] }>();
+  const [voiceCatalogFailed, setVoiceCatalogFailed] = useState(false);
+  const [customVoice, setCustomVoice] = useState(false);
+  const voiceCatalog = settings.model && settings.provider === 'xai' ? 'xai'
+    : settings.provider === 'google' && /^gemini-4(?:[.-].*)?-live(?:-|$)/.test(settings.model) ? 'google-live' : '';
 
   function update(next: LiveVoiceSettings) {
     saveLiveVoiceSettings(next);
@@ -822,8 +827,26 @@ function LiveVoiceSection() {
     return () => { current = false; };
   }, [settings.provider, refresh]);
 
+  useEffect(() => {
+    setCatalogVoices(undefined);
+    setVoiceCatalogFailed(false);
+    if (!voiceCatalog) return;
+    let current = true;
+    void invoke<{ id: string; name: string }[]>('read_aloud_voices', { provider: voiceCatalog })
+      .then((voices) => {
+        if (current && voices.length) {
+          setCatalogVoices({ provider: voiceCatalog, options: voices.map(({ id, name }) => ({ id, label: name })) });
+        }
+      })
+      .catch(() => { if (current) setVoiceCatalogFailed(true); });
+    return () => { current = false; };
+  }, [voiceCatalog, refresh]);
+
   const modelAvailable = models.some(({ id }) => id === settings.model);
   const requiresVoice = liveVoiceRequiresVoice(settings.provider);
+  const voiceOptions = catalogVoices?.provider === voiceCatalog
+    ? catalogVoices.options : liveVoicePresets(settings.provider, settings.model);
+  const manualVoice = customVoice || Boolean(settings.voice && !voiceOptions.some(({ id }) => id === settings.voice));
   return (
     <Section title="Live Voice">
       <SettingRow title="Provider">
@@ -835,6 +858,7 @@ function LiveVoiceSection() {
             ...custom.map(({ id, name }) => ({ id, label: name })),
           ]}
           onChange={(provider) => {
+            setCustomVoice(false);
             update({ provider, model: '', voice: provider === 'openai' ? 'alloy' : provider === 'xai' ? 'ara' : '' });
           }}
           renderIcon={providerIcon}
@@ -846,15 +870,40 @@ function LiveVoiceSection() {
           <SelectField
             value={modelAvailable ? settings.model : ''}
             options={[{ id: '', label: loading ? 'Loading models…' : 'Choose a model' }, ...models]}
-            onChange={(model) => update({ ...settings, model })}
+            onChange={(model) => {
+              if (model === settings.model) return;
+              setCustomVoice(false);
+              const presets = liveVoicePresets(settings.provider, model);
+              const voice = settings.provider === 'xai' && model ? 'ara' : requiresVoice ? presets[0]?.id ?? '' : '';
+              update({ ...settings, model, voice });
+            }}
             ariaLabel="Live Voice model"
           />
           <button className="settings-secondary" type="button" disabled={loading} onClick={() => setRefresh((value) => value + 1)}>Refresh</button>
         </div>
       </SettingRow>
-      <SettingRow title="Voice" detail="The model generates the audio. Enter a voice ID supported by the selected model.">
-        <input aria-label="Live Voice voice ID" value={settings.voice} placeholder={requiresVoice ? 'Provider voice ID' : 'Provider default'}
-          onChange={(event) => update({ ...settings, voice: event.target.value })} />
+      <SettingRow title="Voice" detail={voiceCatalog && voiceCatalogFailed
+        ? 'The voice catalog is unavailable. You can use a preset or enter a voice ID.'
+        : 'Choose a voice for the selected live model.'}>
+        <div className="settings-live-voice-actions">
+          {voiceOptions.length > 0 && <StyledSelect
+            value={manualVoice ? '__custom__' : settings.voice}
+            options={[
+              { id: '', label: requiresVoice ? 'Choose a voice' : 'Provider default', disabled: requiresVoice },
+              ...voiceOptions,
+              { id: '__custom__', label: 'Enter voice ID' },
+            ]}
+            showSearch={voiceOptions.length > 10}
+            onChange={(voice) => {
+              setCustomVoice(voice === '__custom__');
+              if (voice !== '__custom__') update({ ...settings, voice });
+            }}
+            ariaLabel="Live Voice voice"
+          />}
+          {(manualVoice || voiceOptions.length === 0) && <input aria-label="Live Voice voice ID" value={settings.voice} disabled={!settings.model}
+            placeholder={requiresVoice ? 'Provider voice ID' : 'Provider default'}
+            onChange={(event) => update({ ...settings, voice: event.target.value })} />}
+        </div>
       </SettingRow>
       <SettingRow title="Preview">
         <LiveAgentVoice key={JSON.stringify(settings)} disabled={!modelAvailable || (requiresVoice && !settings.voice.trim())} preview={settings} />
