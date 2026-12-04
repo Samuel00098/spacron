@@ -889,6 +889,9 @@ pub(crate) fn bot_command(bot: &BoxBot, prompt: &str, mcp: Option<(&Path, &[Stri
             flags.push("--skip-git-repo-check".into());
             // Writable beside the bot's home under the workspace-write sandbox.
             if bot.access == Access::Folder {
+                // That sandbox starts with the network off, and an unattended run
+                // has nobody to approve a way around it.
+                flags.extend(["-c".into(), "sandbox_workspace_write.network_access=true".into()]);
                 if let Some(dir) = bot.project() {
                     flags.extend(["--add-dir".into(), dir.to_string()]);
                 }
@@ -1903,6 +1906,12 @@ mod tests {
         assert_eq!(&codex[..4], ["codex", "exec", "--sandbox", "workspace-write"]);
         assert!(codex.contains(&"--skip-git-repo-check".to_string()), "a bot's home is not a git repo");
         assert_eq!(codex.last().unwrap(), "Summarise the news.", "the prompt stays last");
+        let network = "sandbox_workspace_write.network_access=true".to_string();
+        assert!(codex.windows(2).any(|w| w[0] == "-c" && w[1] == network), "{codex:?}");
+        for access in [Access::Research, Access::Full] {
+            b.access = access;
+            assert!(!bot_command(&b, "p", None).unwrap().contains(&network));
+        }
         b.agent = "gemini".into();
         b.access = Access::Full;
         let gemini = bot_command(&b, "Summarise the news.", None).unwrap();
