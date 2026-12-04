@@ -554,21 +554,22 @@ function openInPreviewTab(url: string) {
  */
 export async function openUrlInPreviewPanel(
   url: string,
-  options: { inApp?: boolean; newTab?: boolean; partition?: string; snapToSidebar?: boolean } = {},
+  options: { inApp?: boolean; newTab?: boolean; partition?: string; snapToSidebar?: boolean; background?: boolean } = {},
 ): Promise<void> {
   url = url.trim();
   const isBlankAllowed = Boolean(options.inApp && url === BLANK_PREVIEW_URL);
   if (!isBlankAllowed && !/^https?:\/\//i.test(url)) return;
   const { useLayoutStore } = await import('./zustand/layout');
-  const fromSettings = useLayoutStore.getState().settingsOpen;
+  // A background open adds the tab without touching what is on screen.
+  const fromSettings = !options.background && useLayoutStore.getState().settingsOpen;
   if (fromSettings) useLayoutStore.getState().dismissSettingsForBrowser();
-  if (!isElectronRuntime() && !options.inApp && get(browserOpenLinksIn) === 'external') {
+  if (!isElectronRuntime() && !options.inApp && !options.background && get(browserOpenLinksIn) === 'external') {
     const { invoke } = await import('@tauri-apps/api/core');
     await invoke('preview_open_in_browser', { url });
     return;
   }
   await ensureProxyRunning();
-  if (!options.inApp && !fromSettings && get(browserOpenLinksInBackground)) {
+  if (options.background || (!options.inApp && !fromSettings && get(browserOpenLinksInBackground))) {
     const tab = createPreviewTab(url, options.partition);
     previewTabs.update((tabs) => [...tabs, tab]);
     return;

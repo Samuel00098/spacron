@@ -31,7 +31,7 @@
  */
 
 import { invoke } from '@tauri-apps/api/core';
-import { agentStatusHooksEnabled } from '$lib/stores/settings';
+import { agentBrowserAutoShow, agentStatusHooksEnabled } from '$lib/stores/settings';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { backendInvoke } from '$lib/services/backend';
 import { get } from '$lib/stores/storeCompat';
@@ -277,7 +277,9 @@ function mintNonce(): string {
 async function showUrlInPreview(url: string): Promise<void> {
   try {
     const { openUrlInPreviewPanel } = await import('$lib/stores/preview');
-    await openUrlInPreviewPanel(url);
+    // "Show browser in right sidebar" off: keep the page as a tab, but do not
+    // bring the panel up for it.
+    await openUrlInPreviewPanel(url, { background: !get(agentBrowserAutoShow) });
   } catch (err) {
     console.error('Could not show an agent URL in the preview panel:', err);
   }
