@@ -1,4 +1,5 @@
 import { visibleAgentPrompt } from '$lib/services/orchestrator/agent-charter';
+import { HideComposerSnowButton } from '$lib/components/shared/HideComposerSnowButton';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { dropPositionToCss, isTauriRuntime } from '$lib/utils/tauri';
 import { revealAgentChat } from '$lib/services/reveal-agent-chat';
@@ -2457,6 +2458,7 @@ export default function TerminalChatView({
           onDragLeave={onComposerDragLeave}
           onDrop={(event) => void onComposerDrop(event)}
         >
+          <HideComposerSnowButton />
           {suggestions.length > 0 && (
             <ComposerMenu
               items={suggestions}

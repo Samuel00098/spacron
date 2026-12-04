@@ -1,4 +1,5 @@
 import { botChatReply } from '$lib/services/bots/botVisuals';
+import { HideComposerSnowButton } from '$lib/components/shared/HideComposerSnowButton';
 import { BOT_SPEECH_ENGINES, isLocalSpeechEngine, localSpeechUrl, readAloudModelFor, readAloudSettings, type BackendReadAloudEngine, type LocalSpeechEngine } from '$lib/stores/readAloud';
 import { botMediaProviders } from '$lib/services/media-generation';
 import { chatFollowUpSuggestions } from '$lib/stores/settings';
@@ -1106,6 +1107,7 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
       <div className="terminal-chat-dock">
         {error && <div className="terminal-chat-error" role="alert"><span>{error}</span></div>}
         <div className="terminal-chat-composer">
+          <HideComposerSnowButton />
           {pending.length > 0 && (
             <div className="terminal-chat-attachments">
               {pending.map((p, index) => (

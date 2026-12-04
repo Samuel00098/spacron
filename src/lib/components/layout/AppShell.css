@@ -75,6 +75,42 @@
     radial-gradient(ellipse at 98% 100%, color-mix(in srgb, var(--festive-frost) 10%, transparent), transparent 34%);
 }
 
+.christmas-season.composer-snow-hidden :is(.chat-mode-composer, .terminal-chat-composer)::before {
+  content: none;
+}
+
+.hide-composer-snow {
+  display: none;
+}
+
+.christmas-season:not(.composer-snow-hidden) .hide-composer-snow {
+  position: absolute;
+  inset-inline-end: 4px;
+  bottom: calc(100% + 42px);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
+  padding-inline: 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.christmas-season .hide-composer-snow:hover {
+  background: color-mix(in srgb, var(--bg-secondary), var(--text-primary) 9%);
+}
+
+.christmas-season .hide-composer-snow:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 @keyframes christmas-snowfall {
   from { background-position: center bottom, 0 0; }
   to { background-position: center bottom, 240px 252px; }

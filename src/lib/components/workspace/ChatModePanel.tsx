@@ -1,4 +1,5 @@
 import ChatTurnChanges from './ChatTurnChanges';
+import { HideComposerSnowButton } from '$lib/components/shared/HideComposerSnowButton';
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { customProviders } from '$lib/stores/customProviders';
 import { invoke } from '@tauri-apps/api/core';
@@ -2493,6 +2494,7 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
             />
           )}
           <form ref={composerRef} className={`chat-mode-composer${isComposerDragOver ? ' drag-over' : ''}`} onSubmit={(event) => { event.preventDefault(); void submit(); }} onDragOver={handleComposerDragOver} onDragLeave={handleComposerDragLeave} onDrop={(event) => void handleComposerDrop(event)}>
+          <HideComposerSnowButton />
           {attachments.length > 0 && (
             <div className="chat-mode-attachment-list" aria-label="Attached files">
               {attachments.map((attachment) => (

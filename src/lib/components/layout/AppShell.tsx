@@ -4,6 +4,7 @@ import { isWebkitGtk, viewTransitionsReliable } from '$lib/utils/tauri';
 import TitleBar from './TitleBar.tsx';
 import { useAction } from '$lib/react/useAction';
 import { useStore } from '$lib/react/useStore';
+import { composerSnowHidden } from '$lib/components/shared/HideComposerSnowButton';
 import { isModalOpen } from '$lib/react/useModalFocus';
 import { get } from '$lib/stores/storeCompat';
 import { useWorkspaceStore } from '$lib/stores/zustand/workspace';
@@ -514,6 +515,7 @@ export default function AppShell() {
     const now = new Date();
     return now.getMonth() === 11 || (now.getMonth() === 0 && now.getDate() <= 5);
   });
+  const hideComposerSnow = useStore(composerSnowHidden);
   useGlobalTooltips();
   const isSettingsOpen = useLayoutStore((s) => s.settingsOpen);
 
@@ -4168,7 +4170,7 @@ export default function AppShell() {
   }
 
   return (
-    <div className={`app-shell${isChristmasSeason ? ' christmas-season' : ''}`}>
+    <div className={`app-shell${isChristmasSeason ? ' christmas-season' : ''}${hideComposerSnow ? ' composer-snow-hidden' : ''}`}>
       <TitleBar />
       <MobilePanelFloatingHostLazy />
 
