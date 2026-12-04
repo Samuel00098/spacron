@@ -2,6 +2,27 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.2.11] - 2026-12-04
+
+You can now talk to your coding agent. Live voice starts a spoken conversation from a structured agent chat, so you can hand it work, ask how it is going and hear the answer. This release also adds Vercel AI Gateway to Read Aloud and makes connection and source control errors easier to understand.
+
+### Added
+
+- **Live voice in agent chats** — a new button beside composer dictation starts a voice call in structured agent chats. Ask for changes or progress out loud, see captions, and mute whenever you need. Requests are queued if the agent is busy, and approvals still happen in the chat.
+- **Live Voice settings** — under Settings → Voice, choose OpenAI, Gemini Live, xAI, Vercel AI Gateway or one of your custom providers, pick a model and a listed voice or your own voice ID, and play a voice test. Keys are managed in AI Providers.
+- **Vercel AI Gateway for Read Aloud** — use a Gateway speech model to read replies, with an optional voice ID.
+
+### Changed
+
+- **One voice at a time** — Read Aloud pauses out of the way during a live voice call, and starting a new call ends the previous one.
+
+### Fixed
+
+- **Internet connection errors** — failed requests now show a clear message asking you to check your connection.
+- **Tasks without a supported remote** — Issues, Pull Requests and Actions now explain when a repository has no origin remote or is hosted somewhere that tab does not support, instead of appearing empty or showing a technical error.
+- **Fish Audio errors** — connection problems now explain what went wrong more clearly.
+- **Review icons** — icons in the review view stay aligned.
+
 ## [v5.2.10] - 2026-12-04
 
 You can now watch an agent work in the browser: where it points, what it types and what it is doing, with a clear way to take over and hand control back.
