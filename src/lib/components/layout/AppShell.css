@@ -7,8 +7,8 @@
 }
 
 .christmas-season {
-  --snow-color: #f1faff;
   --festive-edge: #233b4a;
+  --festive-socket: #afc1cb;
   --festive-gold: #ffdc8a;
   --festive-green: #a6edbf;
   --festive-red: #ff9ca8;
@@ -16,8 +16,8 @@
 }
 
 :root.light-theme .christmas-season {
-  --snow-color: #385c76;
   --festive-edge: #f8fbff;
+  --festive-socket: #405863;
   --festive-gold: #8d5000;
   --festive-green: #176446;
   --festive-red: #ab2f48;
@@ -34,12 +34,13 @@
 /* Give the flakes a contrasting edge over both bright and dark wallpaper. */
 .christmas-season :is(.titlebar, .chat-mode-composer, .terminal-chat-composer)::before {
   inset-inline: 0;
-  background:
-    radial-gradient(circle at 18px 12px, var(--snow-color) 0 1.8px, var(--festive-edge) 2.3px, transparent 3px) 0 0 / 87px 68px,
-    radial-gradient(circle at 43px 42px, var(--snow-color) 0 1.5px, var(--festive-edge) 2px, transparent 2.7px) 0 0 / 73px 68px,
-    radial-gradient(circle at 67px 25px, var(--snow-color) 0 2px, var(--festive-edge) 2.5px, transparent 3.2px) 0 0 / 119px 68px;
+  background-image: url('/christmas-snowflakes.svg');
   mask-image: linear-gradient(transparent, #000 27%, #000 75%, transparent);
-  animation: christmas-snowfall 10s linear infinite;
+  animation: christmas-snowfall 16s linear infinite;
+}
+
+:root.light-theme .christmas-season :is(.titlebar, .chat-mode-composer, .terminal-chat-composer)::before {
+  filter: invert(1);
 }
 
 .christmas-season .titlebar::before {
@@ -57,8 +58,10 @@
   background:
     radial-gradient(ellipse, var(--festive-gold) 0 35%, var(--festive-edge) 53%, transparent 72%) right 19px top 7px / 15px 6px no-repeat,
     radial-gradient(ellipse, var(--festive-gold) 0 35%, var(--festive-edge) 53%, transparent 72%) right 23px top 3px / 7px 14px no-repeat,
-    radial-gradient(circle, var(--festive-green) 0 1.6px, var(--festive-edge) 2.3px, transparent 3px) right 37px top 6px / 7px 7px no-repeat,
-    radial-gradient(circle, var(--festive-red) 0 1.6px, var(--festive-edge) 2.3px, transparent 3px) right 9px top 12px / 7px 7px no-repeat,
+    linear-gradient(var(--festive-socket), var(--festive-socket)) right 39px top 3px / 4px 3px no-repeat,
+    radial-gradient(ellipse, var(--festive-green) 0 46%, var(--festive-edge) 60%, transparent 76%) right 36px top 5px / 10px 12px no-repeat,
+    linear-gradient(var(--festive-socket), var(--festive-socket)) right 11px top 9px / 4px 3px no-repeat,
+    radial-gradient(ellipse, var(--festive-red) 0 46%, var(--festive-edge) 60%, transparent 76%) right 8px top 11px / 10px 12px no-repeat,
     linear-gradient(90deg, transparent 4%, var(--festive-frost) 28%, var(--festive-frost) 64%, transparent 96%) top / 100% 1px no-repeat,
     linear-gradient(90deg, transparent 6%, var(--festive-edge) 28%, var(--festive-edge) 64%, transparent 94%) 0 1px / 100% 1px no-repeat,
     radial-gradient(ellipse at 5% 0%, color-mix(in srgb, var(--festive-green) 23%, transparent), transparent 38%),
@@ -67,7 +70,7 @@
 }
 
 @keyframes christmas-snowfall {
-  to { background-position: 87px 68px, -73px 68px, 119px 136px; }
+  to { background-position: 216px 204px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
