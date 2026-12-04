@@ -43,18 +43,20 @@
   --festive-panel-opacity: var(--wallpaper-glass-light, 0.7);
 }
 
-.christmas-season .titlebar::after {
+.christmas-season .titlebar::before {
   /* Inside the title bar's stacking context, behind its interactive content. */
+  /* Must stay ::before. Electron unions a full-size ::after into the drag
+     region after the buttons' no-drag, which makes every button unclickable. */
   z-index: -1;
 }
 
-.christmas-season .titlebar::after,
+.christmas-season .titlebar::before,
 .christmas-season .titlebar-icon::before,
 .christmas-season .titlebar-icon::after {
   opacity: var(--festive-titlebar-strength);
 }
 
-.christmas-season .titlebar::after {
+.christmas-season .titlebar::before {
   content: '';
   position: absolute;
   inset: 0;
