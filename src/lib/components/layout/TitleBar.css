@@ -26,18 +26,14 @@
   -webkit-backdrop-filter: none;
 }
 
-.christmas-season .titlebar {
-  background-image:
-    radial-gradient(ellipse at top left, rgb(27 116 83 / 24%), transparent 42%),
-    radial-gradient(ellipse at top right, rgb(165 46 61 / 18%), transparent 36%);
-}
-
 .christmas-season .titlebar::after {
   content: '';
   position: absolute;
-  inset: auto 0 0;
-  height: 1px;
-  background: linear-gradient(90deg, #47a780, #eab66b 18%, transparent 43%, transparent 62%, #eab66b 86%, #bc5260);
+  inset: 0;
+  background:
+    linear-gradient(90deg, #47a780, #eab66b 18%, transparent 43%, transparent 62%, #eab66b 86%, #bc5260) bottom / 100% 1px no-repeat,
+    radial-gradient(ellipse at top left, rgb(27 116 83 / 24%), transparent 42%),
+    radial-gradient(ellipse at top right, rgb(165 46 61 / 18%), transparent 36%);
   pointer-events: none;
 }
 
