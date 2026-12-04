@@ -20,7 +20,9 @@ Spacron dresses up for the holidays. This release also shows what is filling a c
 - **Generated configuration stays local** — The agent configuration Spacron generates is added to Git's local exclude file, including in linked worktrees, so it is not committed by accident.
 - **Codex bots with folder access** — Their sandbox now allows network access, so downloads no longer fail during unattended runs.
 - **Background browser tabs** — New hidden tabs load a page immediately, so a background bot's first browser action no longer times out.
-- **Panel opacity in browsers** — Chat and bot browsers follow your panel opacity setting.
+- **Panel opacity in browsers and file views** — Chat and bot browsers, and the file view for bots and standalone chats, follow your panel opacity setting.
+- **Show browser setting for terminal agents** — A link opened by a terminal agent now stays in a background tab when "Show browser in right sidebar" is off, instead of bringing the browser panel into focus.
+- **Notification position** — Dismissed notifications no longer linger invisibly and push new ones down from the top-right corner.
 - **DeepSeek Harness icon** — The agent shows the DeepSeek logo.
 
 ## [v5.2.6] - 2026-12-03
