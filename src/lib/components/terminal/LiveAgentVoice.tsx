@@ -25,7 +25,7 @@ export default function LiveAgentVoice({ disabled, agentState, onSend }: {
   const [muted, setMuted] = useState(false);
   const [error, setError] = useState('');
   const [caption, setCaption] = useState('');
-  const call = useRef<{ close: () => void; track?: MediaStreamTrack; announce?: (text: string) => void }>();
+  const call = useRef<{ close: () => void; track?: MediaStreamTrack; announce?: (text: string) => void } | undefined>(undefined);
   const audio = useRef<HTMLAudioElement>(null);
   const latest = useRef({ agentState, onSend });
   latest.current = { agentState, onSend };
