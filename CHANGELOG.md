@@ -2,6 +2,18 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.2.8] - 2026-12-04
+
+Reviewing an agent's work now includes running your project's checks on it, before you bring any of it into your own checkout. This release also gives the context usage popover room to breathe.
+
+### Added
+
+- **Checks in worktree review** — Enter a command such as `npm test` in an agent's worktree review and run it inside that worktree, then read the result and its output there. Spacron remembers the command for each project, marks a result as stale once the files or the command change, and holds back **Bring in**, **Merge** and **Discard** while a check is running. A check stops after five minutes.
+
+### Fixed
+
+- **Context usage popover spacing** — The popover keeps its own padding, width and height, so the token breakdown is no longer cramped.
+
 ## [v5.2.7] - 2026-12-04
 
 Spacron dresses up for the holidays. This release also shows what is filling a chat's context window, and keeps Spacron's generated agent files out of your repository.
