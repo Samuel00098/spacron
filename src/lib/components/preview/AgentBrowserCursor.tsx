@@ -6,13 +6,14 @@ interface AgentPointerEvent {
   tabId: string;
   x: number;
   y: number;
-  click: boolean;
+  action: 'move' | 'click' | 'type';
 }
 
 export function AgentBrowserCursor({ tabId }: { tabId: string }) {
   const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
   const [ripple, setRipple] = useState<{ x: number; y: number; id: number } | null>(null);
   const [visible, setVisible] = useState(false);
+  const [typing, setTyping] = useState(false);
   const rippleId = useRef(0);
 
   useEffect(() => {
@@ -27,9 +28,10 @@ export function AgentBrowserCursor({ tabId }: { tabId: string }) {
       const position = { x: event.x, y: event.y };
       setPointer(position);
       setVisible(true);
-      if (event.click) setRipple({ ...position, id: ++rippleId.current });
+      setTyping(event.action === 'type');
+      if (event.action === 'click') setRipple({ ...position, id: ++rippleId.current });
       clearTimeout(idleTimer);
-      idleTimer = setTimeout(() => setVisible(false), 1200);
+      idleTimer = setTimeout(() => setVisible(false), 2400);
     });
 
     return () => {
@@ -54,9 +56,10 @@ export function AgentBrowserCursor({ tabId }: { tabId: string }) {
           data-visible={visible}
           style={{ transform: `translate(${pointer.x - 2}px, ${pointer.y - 2}px)` }}
         >
-          <svg width="22" height="24" viewBox="0 0 22 24" fill="none">
+          <svg width="27" height="29" viewBox="0 0 22 24" fill="none">
             <path d="M2 2L19 14L11 15L7 22Z" fill="#6d4ce8" stroke="white" strokeWidth="1.5" strokeLinejoin="round" />
           </svg>
+          {typing && <span className="agent-browser-cursor-typing">Typing…</span>}
         </span>
       )}
     </div>

@@ -851,7 +851,7 @@ export class AgentCdpController {
   ) {
     await wc.debugger.sendCommand('Input.dispatchMouseEvent', event);
     if (event.type !== 'mouseReleased') {
-      this.browser.reportAgentPointer(tabId, wc, event.x, event.y, event.type === 'mousePressed');
+      this.browser.reportAgentPointer(tabId, wc, event.x, event.y, event.type === 'mousePressed' ? 'click' : 'move');
     }
   }
 
@@ -904,8 +904,10 @@ export class AgentCdpController {
     const { wc, state } = await this.ensureDebugger(tabId);
     const target = String(args.target || args.ref || '');
     const text = String(args.text ?? '');
+    let typingPoint: { x: number; y: number } | undefined;
     if (target) {
       const pt = await this.resolveTargetPoint(wc, state, target);
+      typingPoint = pt;
       if (pt.backendNodeId != null) {
         await wc.debugger.sendCommand('DOM.focus', { backendNodeId: pt.backendNodeId }).catch(() => {});
       }
@@ -923,6 +925,23 @@ export class AgentCdpController {
         button: 'left',
         clickCount: 1,
       });
+    }
+
+    if (!typingPoint) {
+      const focused = await wc.debugger.sendCommand('Runtime.evaluate', {
+        expression: `(() => {
+          let element = document.activeElement;
+          while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+          if (!element || element === document.body || element === document.documentElement) return;
+          const rect = element.getBoundingClientRect();
+          return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+        })()`,
+        returnByValue: true,
+      }).catch(() => undefined) as { result?: { value?: { x: number; y: number } } } | undefined;
+      typingPoint = focused?.result?.value;
+    }
+    if (typingPoint) {
+      this.browser.reportAgentPointer(tabId, wc, typingPoint.x, typingPoint.y, 'type');
     }
 
     if (args.clear) {

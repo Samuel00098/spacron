@@ -484,7 +484,7 @@ export default function ElectronBrowserHost({
 
       {showCursor && !overlayBlocked && activeTab && (
         <AgentBrowserCursor
-          key={JSON.stringify([activeTab.id, activeTab.url, activeTab.navNonce])}
+          key={activeTab.id}
           tabId={activeTab.id}
         />
       )}
