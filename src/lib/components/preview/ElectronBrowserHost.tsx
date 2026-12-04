@@ -514,50 +514,17 @@ export default function ElectronBrowserHost({
       )}
 
       {showAgentBanner && activeOwnerAgent && activeTabId && (
-        <div
-          className="electron-agent-control-badge"
-          style={{
-            position: 'absolute',
-            top: 8,
-            right: 12,
-            zIndex: 40,
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
-            padding: '5px 10px',
-            borderRadius: 999,
-            background: 'rgba(15, 23, 42, 0.9)',
-            color: '#e2e8f0',
-            fontSize: 12,
-            fontWeight: 500,
-            boxShadow: '0 4px 14px rgba(0,0,0,0.35)',
-            border: '1px solid rgba(99, 102, 241, 0.5)',
-          }}
-        >
-          <span
-            style={{
-              width: 7,
-              height: 7,
-              borderRadius: '50%',
-              background: '#6366f1',
-              display: 'inline-block',
-            }}
-          />
-          <span>{activeOwnerAgent.name} is browsing this tab</span>
+        <div className="electron-agent-control-badge">
+          <span className="electron-agent-control-dot" aria-hidden="true" />
+          <span className="electron-agent-control-label" title={`${activeOwnerAgent.name} is browsing`}>
+            <strong>{activeOwnerAgent.name}</strong> is browsing
+          </span>
           <button
             type="button"
+            className="electron-agent-control-button"
             onClick={() => void getElectronBridge()?.browser.pauseAgentControl(activeTabId)}
-            style={{
-              background: 'rgba(99, 102, 241, 0.25)',
-              color: '#c7d2fe',
-              border: '1px solid rgba(99, 102, 241, 0.5)',
-              borderRadius: 6,
-              padding: '2px 8px',
-              fontSize: 11,
-              cursor: 'pointer',
-            }}
           >
-            Pause / Take over
+            Take over
           </button>
         </div>
       )}

@@ -161,7 +161,6 @@ export class AgentCdpController {
 
   private async resolveTabForAgent(
     ctx: AgentToolContext,
-    initialUrl?: string,
     isNavigate = false,
   ): Promise<string> {
     const agentId = ctx.agentId || 'default';
@@ -174,6 +173,7 @@ export class AgentCdpController {
       this.browser.getTabWebContents(ctx.tabId) &&
       (!ctx.partition || this.browser.getTabPartition(ctx.tabId) === ctx.partition)
     ) {
+      this.ensureAgentControl(ctx.tabId);
       this.agentTabBindings.set(agentId, ctx.tabId);
       this.browser.setTabAgentControl(ctx.tabId, { sessionId: agentId, name: agentName });
       return ctx.tabId;
@@ -249,7 +249,9 @@ export class AgentCdpController {
       );
 
     const reuse = ctx.reuseActiveTab ?? this.defaultReuseActiveTab;
-    if (reuse && activeId && !activeOwnedByOther && this.browser.getTabWebContents(activeId)) {
+    const activeContents = activeId ? this.browser.getTabWebContents(activeId) : null;
+    if (reuse && activeId && activeContents && !activeOwnedByOther && !this.pausedTabs.has(activeId)
+      && this.browser.isHostedTab(activeId, activeContents)) {
       this.agentTabBindings.set(agentId, activeId);
       this.browser.setTabAgentControl(activeId, { sessionId: agentId, name: agentName });
       this.browser.requestRevealPreview({ agentName, snapToSidebar: true });
@@ -267,7 +269,7 @@ export class AgentCdpController {
         this.browser.setTabAgentControl(attachedId, { sessionId: agentId, name: agentName });
         return attachedId;
       }
-    } else if (activeOwnedByOther) {
+    } else {
       this.browser.requestOpenPreview('about:blank', {
         newTab: true,
         agentName,
@@ -447,9 +449,8 @@ export class AgentCdpController {
         return { content: [{ type: 'text', text: 'Released browser tab.' }] };
       }
 
-      const initialUrl = tool === 'browser_navigate' && typeof args.url === 'string' ? args.url : undefined;
       const isNavigate = tool === 'browser_navigate';
-      const tabId = await this.resolveTabForAgent(ctx, initialUrl, isNavigate);
+      const tabId = await this.resolveTabForAgent(ctx, isNavigate);
       switch (tool) {
         case 'browser_navigate':
           return await this.toolNavigate(tabId, args);
@@ -660,11 +661,28 @@ export class AgentCdpController {
   private async toolNavigate(tabId: string, args: Record<string, unknown>) {
     const url = String(args.url || '').trim();
     if (!url) throw new Error('url is required');
-    const { state } = await this.ensureDebugger(tabId);
+    const { wc, state } = await this.ensureDebugger(tabId);
     state.consoleLogs = [];
     state.networkLog = [];
     state.networkByReqId.clear();
     state.refs.clear();
+
+    if (this.browser.isHostedTab(tabId, wc)) {
+      let text = 'Open page';
+      try {
+        const destination = new URL(/^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`);
+        if (destination.protocol === 'http:' || destination.protocol === 'https:') {
+          text = destination.searchParams.get('q') || `${destination.host}${destination.pathname}`;
+        }
+      } catch {
+        // Keep the navigation tool's normal error handling.
+      }
+      text = text.slice(0, 120);
+      const duration = Math.max(420, Math.min(1100, Array.from(text).length * 35));
+      await this.pauseForVisibleAction(tabId, 160);
+      this.browser.reportAgentNavigation(tabId, text, duration);
+      await this.pauseForVisibleAction(tabId, duration + 160);
+    }
 
     const info = await this.browser.navigate(tabId, url);
     await new Promise((r) => setTimeout(r, 250));
@@ -837,6 +855,15 @@ export class AgentCdpController {
     return pt;
   }
 
+  private ensureAgentControl(tabId: string): void {
+    if (this.pausedTabs.has(tabId)) throw new Error('User paused agent control on this browser tab. Wait for the user to resume.');
+  }
+
+  private async pauseForVisibleAction(tabId: string, duration: number): Promise<void> {
+    await new Promise<void>((resolve) => setTimeout(resolve, duration));
+    this.ensureAgentControl(tabId);
+  }
+
   private async dispatchPointer(
     tabId: string,
     wc: WebContents,
@@ -849,6 +876,7 @@ export class AgentCdpController {
       clickCount?: number;
     },
   ) {
+    if (event.type !== 'mouseReleased') this.ensureAgentControl(tabId);
     await wc.debugger.sendCommand('Input.dispatchMouseEvent', event);
     if (event.type !== 'mouseReleased') {
       this.browser.reportAgentPointer(tabId, wc, event.x, event.y, event.type === 'mousePressed' ? 'click' : 'move');
@@ -868,6 +896,7 @@ export class AgentCdpController {
       x: pt.x,
       y: pt.y,
     });
+    if (this.browser.isHostedTab(tabId, wc)) await this.pauseForVisibleAction(tabId, 210);
     for (let i = 1; i <= clickCount; i++) {
       await this.dispatchPointer(tabId, wc, {
         type: 'mousePressed',
@@ -908,6 +937,10 @@ export class AgentCdpController {
     if (target) {
       const pt = await this.resolveTargetPoint(wc, state, target);
       typingPoint = pt;
+      if (this.browser.isHostedTab(tabId, wc)) {
+        await this.dispatchPointer(tabId, wc, { type: 'mouseMoved', x: pt.x, y: pt.y });
+        await this.pauseForVisibleAction(tabId, 210);
+      }
       if (pt.backendNodeId != null) {
         await wc.debugger.sendCommand('DOM.focus', { backendNodeId: pt.backendNodeId }).catch(() => {});
       }
@@ -963,8 +996,16 @@ export class AgentCdpController {
       await this.dispatchKey(wc, 'Backspace');
     }
 
-    if (args.slowly) {
+    if (this.browser.isHostedTab(tabId, wc) && text && text.length <= 180 && !args.slowly) {
+      const segments = Array.from(new Intl.Segmenter().segment(text), ({ segment }) => segment);
+      const batchSize = Math.max(1, Math.ceil(segments.length / 36));
+      for (let index = 0; index < segments.length; index += batchSize) {
+        await this.pauseForVisibleAction(tabId, 30);
+        await wc.debugger.sendCommand('Input.insertText', { text: segments.slice(index, index + batchSize).join('') });
+      }
+    } else if (args.slowly) {
       for (const ch of text) {
+        this.ensureAgentControl(tabId);
         await wc.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', text: ch, key: ch });
         await wc.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', key: ch });
       }
@@ -1062,6 +1103,8 @@ export class AgentCdpController {
     const start = await this.resolveTargetPoint(wc, state, String(args.startTarget || args.startRef || ''));
     const end = await this.resolveTargetPoint(wc, state, String(args.endTarget || args.endRef || ''));
     await this.dispatchPointer(tabId, wc, { type: 'mouseMoved', x: start.x, y: start.y });
+    const hosted = this.browser.isHostedTab(tabId, wc);
+    if (hosted) await this.pauseForVisibleAction(tabId, 210);
     await this.dispatchPointer(tabId, wc, {
       type: 'mousePressed',
       x: start.x,
@@ -1070,18 +1113,24 @@ export class AgentCdpController {
       clickCount: 1,
     });
     const steps = 8;
-    for (let i = 1; i <= steps; i++) {
-      const x = start.x + ((end.x - start.x) * i) / steps;
-      const y = start.y + ((end.y - start.y) * i) / steps;
-      await this.dispatchPointer(tabId, wc, { type: 'mouseMoved', x, y, buttons: 1 });
+    let point = start;
+    try {
+      for (let i = 1; i <= steps; i++) {
+        if (hosted) await this.pauseForVisibleAction(tabId, 32);
+        const x = start.x + ((end.x - start.x) * i) / steps;
+        const y = start.y + ((end.y - start.y) * i) / steps;
+        await this.dispatchPointer(tabId, wc, { type: 'mouseMoved', x, y, buttons: 1 });
+        point = { x, y };
+      }
+    } finally {
+      await this.dispatchPointer(tabId, wc, {
+        type: 'mouseReleased',
+        x: point.x,
+        y: point.y,
+        button: 'left',
+        clickCount: 1,
+      });
     }
-    await this.dispatchPointer(tabId, wc, {
-      type: 'mouseReleased',
-      x: end.x,
-      y: end.y,
-      button: 'left',
-      clickCount: 1,
-    });
     return { content: [{ type: 'text', text: 'Completed drag operation.' }] };
   }
 

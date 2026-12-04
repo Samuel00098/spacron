@@ -321,6 +321,15 @@ export class BrowserManager {
     return this.tabs.get(tabId)?.partition ?? null;
   }
 
+  isHostedTab(tabId: string, wc: WebContents): boolean {
+    const tab = this.tabs.get(tabId);
+    return Boolean(tab && !tab.hidden && !tab.view && tab.wc === wc && !wc.isDestroyed());
+  }
+
+  reportAgentNavigation(tabId: string, text: string, duration: number): void {
+    this.emitToShell('browser:agent-address', { tabId, text, duration });
+  }
+
   reportAgentPointer(
     tabId: string,
     wc: WebContents,
@@ -328,8 +337,7 @@ export class BrowserManager {
     y: number,
     action: 'move' | 'click' | 'type',
   ): void {
-    const tab = this.tabs.get(tabId);
-    if (!tab || tab.view || tab.wc !== wc || wc.isDestroyed()) return;
+    if (!this.isHostedTab(tabId, wc)) return;
     const zoom = wc.getZoomFactor();
     this.emitToShell('browser:agent-pointer', { tabId, x: x * zoom, y: y * zoom, action });
   }
