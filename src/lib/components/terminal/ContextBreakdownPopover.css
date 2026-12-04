@@ -19,7 +19,9 @@
   color: var(--text-primary);
 }
 
-.ctx-popover {
+/* Both classes, so the shared .terminal-chat-menu rule (loaded later) cannot
+   shrink the padding and size set here. */
+.terminal-chat-menu.ctx-popover {
   --ctx-line: var(--tc-line, color-mix(in srgb, var(--text-primary, #e4e4e7) 10%, transparent));
   --ctx-line-strong: var(--tc-line-strong, color-mix(in srgb, var(--text-primary, #e4e4e7) 18%, transparent));
   --ctx-surface: var(--tc-surface, color-mix(in srgb, var(--text-primary, #e4e4e7) 5%, transparent));
