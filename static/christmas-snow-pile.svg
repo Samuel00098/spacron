@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="18" viewBox="0 0 640 18" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="patch-fill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f6fcff" stop-opacity="0.96"/>
+      <stop offset="55%" stop-color="#dcf2fd" stop-opacity="0.90"/>
+      <stop offset="100%" stop-color="#9acbe5" stop-opacity="0.80"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Subtle translucent back-puff depth layer -->
+  <g fill="#c5e9ff" fill-opacity="0.34">
+    <path d="M22 18 C36 16.5, 48 6.5, 76 5.4 C104 4.3, 122 10.8, 146 9.6 C168 8.5, 178 14.5, 192 18 Z"/>
+    <path d="M274 18 C286 15.8, 296 8.8, 314 9.0 C330 9.2, 338 14.8, 348 18 Z"/>
+    <path d="M424 18 C438 16.2, 452 5.0, 476 5.8 C498 6.5, 510 10.6, 528 9.8 C544 9.0, 552 14.8, 562 18 Z"/>
+  </g>
+
+  <!-- Patch 1: two-lobe fluffy drift (x=14..198) -->
+  <path
+    d="M14 18 C26 17.2, 42 5.4, 68 4.2 C95 3.0, 112 10.4, 138 8.5 C160 6.9, 182 14.6, 198 18 Z"
+    fill="url(#patch-fill)"
+  />
+  <path
+    d="M14 18 C26 17.2, 42 5.4, 68 4.2 C95 3.0, 112 10.4, 138 8.5 C160 6.9, 182 14.6, 198 18"
+    fill="none"
+    stroke="#ffffff"
+    stroke-opacity="0.85"
+    stroke-width="0.9"
+    stroke-linecap="round"
+  />
+
+  <!-- Scattered snow specks in bare frosted gap (x=198..268) -->
+  <g fill="#e6f7ff">
+    <ellipse cx="222" cy="17.1" rx="2.6" ry="0.9" fill-opacity="0.72"/>
+    <ellipse cx="239" cy="17.3" rx="1.6" ry="0.7" fill-opacity="0.62"/>
+    <ellipse cx="253" cy="17.0" rx="2.2" ry="0.8" fill-opacity="0.68"/>
+  </g>
+
+  <!-- Patch 2: smaller irregular low snow puff (x=268..354) -->
+  <path
+    d="M268 18 C280 17.2, 290 10.2, 308 9.8 C326 9.4, 338 15.2, 354 18 Z"
+    fill="url(#patch-fill)"
+  />
+  <path
+    d="M268 18 C280 17.2, 290 10.2, 308 9.8 C326 9.4, 338 15.2, 354 18"
+    fill="none"
+    stroke="#ffffff"
+    stroke-opacity="0.85"
+    stroke-width="0.9"
+    stroke-linecap="round"
+  />
+
+  <!-- Patch 3: cozy twin-puff right-center drift (x=416..568) -->
+  <path
+    d="M416 18 C430 16.8, 444 5.8, 468 5.2 C490 4.6, 502 10.6, 524 8.8 C542 7.4, 554 14.8, 568 18 Z"
+    fill="url(#patch-fill)"
+  />
+  <path
+    d="M416 18 C430 16.8, 444 5.8, 468 5.2 C490 4.6, 502 10.6, 524 8.8 C542 7.4, 554 14.8, 568 18"
+    fill="none"
+    stroke="#ffffff"
+    stroke-opacity="0.85"
+    stroke-width="0.9"
+    stroke-linecap="round"
+  />
+
+  <!-- Pinpoint frost sparkles along crests -->
+  <g fill="#ffffff">
+    <circle cx="67" cy="5.8" r="0.7" fill-opacity="0.92"/>
+    <circle cx="137" cy="10.1" r="0.55" fill-opacity="0.78"/>
+    <circle cx="308" cy="11.4" r="0.6" fill-opacity="0.85"/>
+    <circle cx="468" cy="6.8" r="0.7" fill-opacity="0.92"/>
+    <circle cx="523" cy="10.4" r="0.55" fill-opacity="0.78"/>
+  </g>
+</svg>

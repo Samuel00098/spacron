@@ -13,6 +13,9 @@
   --festive-green: #a6edbf;
   --festive-red: #ff9ca8;
   --festive-frost: #d1f3ff;
+  --festive-snow-image: url('/christmas-snowflakes.svg?v=3');
+  --festive-snow-pile: url('/christmas-snow-pile.svg?v=3');
+  --festive-composer-frost: url('/christmas-composer-frost.svg?v=3');
 }
 
 :root.light-theme .christmas-season {
@@ -22,6 +25,9 @@
   --festive-green: #176446;
   --festive-red: #ab2f48;
   --festive-frost: #487f97;
+  --festive-snow-image: url('/christmas-snowflakes-light.svg?v=3');
+  --festive-snow-pile: url('/christmas-snow-pile-light.svg?v=3');
+  --festive-composer-frost: url('/christmas-composer-frost-light.svg?v=3');
 }
 
 .christmas-season :is(.chat-mode-composer, .terminal-chat-composer)::before,
@@ -31,21 +37,24 @@
   pointer-events: none;
 }
 
-/* Give the flakes a contrasting edge over both bright and dark wallpaper. */
+/* Frost crystals falling onto sculpted snow patches resting along the composer's top edge. */
 .christmas-season :is(.chat-mode-composer, .terminal-chat-composer)::before {
   inset-inline: 0;
-  background-image: url('/christmas-snowflakes.svg');
-  mask-image: linear-gradient(transparent, #000 27%, #000 75%, transparent);
+  bottom: calc(100% - 1px);
+  height: 74px;
+  background-image: var(--festive-snow-pile), var(--festive-snow-image);
+  background-position: center bottom, 0 0;
+  background-size: calc(100% - 24px) 16px, 240px 84px;
+  background-repeat: no-repeat, repeat;
+  mask-image:
+    linear-gradient(transparent, #000 30%, #000 100%),
+    linear-gradient(90deg, transparent, #000 18px, #000 calc(100% - 18px), transparent);
+  mask-composite: intersect;
+  -webkit-mask-image:
+    linear-gradient(transparent, #000 30%, #000 100%),
+    linear-gradient(90deg, transparent, #000 18px, #000 calc(100% - 18px), transparent);
+  -webkit-mask-composite: source-in;
   animation: christmas-snowfall 16s linear infinite;
-}
-
-:root.light-theme .christmas-season :is(.chat-mode-composer, .terminal-chat-composer)::before {
-  filter: invert(1);
-}
-
-.christmas-season :is(.chat-mode-composer, .terminal-chat-composer)::before {
-  bottom: 100%;
-  height: 68px;
 }
 
 .christmas-season :is(.chat-mode-composer, .terminal-chat-composer)::after {
@@ -60,13 +69,15 @@
     radial-gradient(ellipse, var(--festive-red) 0 46%, var(--festive-edge) 60%, transparent 76%) right 8px top 11px / 10px 12px no-repeat,
     linear-gradient(90deg, transparent 4%, var(--festive-frost) 28%, var(--festive-frost) 64%, transparent 96%) top / 100% 1px no-repeat,
     linear-gradient(90deg, transparent 6%, var(--festive-edge) 28%, var(--festive-edge) 64%, transparent 94%) 0 1px / 100% 1px no-repeat,
-    radial-gradient(ellipse at 5% 0%, color-mix(in srgb, var(--festive-green) 23%, transparent), transparent 38%),
-    radial-gradient(ellipse at 98% 0%, color-mix(in srgb, var(--festive-gold) 21%, transparent), transparent 34%),
-    radial-gradient(ellipse at 98% 100%, color-mix(in srgb, var(--festive-frost) 23%, transparent), transparent 39%);
+    var(--festive-composer-frost) 0 0 / 100% 100% no-repeat,
+    radial-gradient(ellipse at 4% 0%, color-mix(in srgb, var(--festive-frost) 10%, transparent), transparent 34%),
+    radial-gradient(ellipse at 96% 0%, color-mix(in srgb, var(--festive-frost) 9%, transparent), transparent 28%),
+    radial-gradient(ellipse at 98% 100%, color-mix(in srgb, var(--festive-frost) 10%, transparent), transparent 34%);
 }
 
 @keyframes christmas-snowfall {
-  to { background-position: 216px 204px; }
+  from { background-position: center bottom, 0 0; }
+  to { background-position: center bottom, 240px 252px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

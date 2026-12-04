@@ -1,16 +1,53 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="216" height="68" viewBox="0 0 216 68">
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="84" viewBox="0 0 240 84">
   <defs>
-    <path id="arms" d="M0-5V5 M-4.33-2.5 4.33 2.5 M-4.33 2.5 4.33-2.5"/>
-    <path id="branches" d="M-1.5-3.6 0-2.5 1.5-3.6 M-1.5 3.6 0 2.5 1.5 3.6 M-3.87-1.27-2.17-1.25-2.37-3.37 M3.87 1.27 2.17 1.25 2.37 3.37 M-3.87 1.27-2.17 1.25-2.37 3.37 M3.87-1.27 2.17-1.25 2.37-3.37"/>
-    <g id="flake" fill="none" stroke-linecap="round" stroke-linejoin="round">
-      <g stroke="#233b4a" stroke-width="2.7"><use href="#arms"/><use href="#branches"/></g>
-      <g stroke="#f1faff" stroke-width="1.25"><use href="#arms"/><use href="#branches"/></g>
+    <g id="dendrite-arm">
+      <path d="M0-1.1V-7.2 M-1.45-3.8 0-2.35 1.45-3.8 M-1.9-5.8 0-4.3 1.9-5.8"/>
+    </g>
+    <g id="dendrite-rays">
+      <use href="#dendrite-arm"/>
+      <use href="#dendrite-arm" transform="rotate(60)"/>
+      <use href="#dendrite-arm" transform="rotate(120)"/>
+      <use href="#dendrite-arm" transform="rotate(180)"/>
+      <use href="#dendrite-arm" transform="rotate(240)"/>
+      <use href="#dendrite-arm" transform="rotate(300)"/>
+    </g>
+    <g id="frost-dendrite" fill="none" stroke="#e8f6ff" stroke-linecap="round" stroke-linejoin="round">
+      <use href="#dendrite-rays" stroke-opacity="0.72" stroke-width="0.45"/>
+      <polygon points="0,-1.15 1.0,-0.58 1.0,0.58 0,1.15 -1.0,0.58 -1.0,-0.58" fill="none" stroke-opacity="0.72" stroke-width="0.38"/>
+    </g>
+
+    <g id="star-arm">
+      <path d="M0-0.75V-4.6 M-0.95-3.0 0-2.1 0.95-3.0"/>
+    </g>
+    <g id="star-rays">
+      <use href="#star-arm"/>
+      <use href="#star-arm" transform="rotate(60)"/>
+      <use href="#star-arm" transform="rotate(120)"/>
+      <use href="#star-arm" transform="rotate(180)"/>
+      <use href="#star-arm" transform="rotate(240)"/>
+      <use href="#star-arm" transform="rotate(300)"/>
+    </g>
+    <g id="frost-star" fill="none" stroke="#e8f6ff" stroke-linecap="round" stroke-linejoin="round">
+      <use href="#star-rays" stroke-opacity="0.60" stroke-width="0.38"/>
     </g>
   </defs>
-  <use href="#flake" transform="translate(17 18) scale(.82)"/>
-  <use href="#flake" transform="translate(48 52) rotate(15) scale(.66)"/>
-  <use href="#flake" transform="translate(81 29) rotate(10) scale(.9)"/>
-  <use href="#flake" transform="translate(118 50) rotate(-15) scale(.75)"/>
-  <use href="#flake" transform="translate(158 13) rotate(15) scale(.67)"/>
-  <use href="#flake" transform="translate(193 41) rotate(-10) scale(.8)"/>
+
+  <!-- 2 hairline frost dendrites -->
+  <use href="#frost-dendrite" transform="translate(36 24) rotate(12)"/>
+  <use href="#frost-dendrite" transform="translate(158 58) rotate(-18) scale(0.92)"/>
+
+  <!-- 3 thin frost stars -->
+  <use href="#frost-star" transform="translate(96 52) rotate(22)"/>
+  <use href="#frost-star" transform="translate(196 20) rotate(-10) scale(0.95)"/>
+  <use href="#frost-star" transform="translate(64 13) rotate(8) scale(0.84)"/>
+
+  <!-- 6 tiny powdery frost-dust crystal specks -->
+  <g fill="#eaf6ff">
+    <circle cx="14" cy="64" r="0.85" fill-opacity="0.58"/>
+    <circle cx="128" cy="22" r="0.7" fill-opacity="0.52"/>
+    <circle cx="72" cy="72" r="0.65" fill-opacity="0.48"/>
+    <circle cx="222" cy="48" r="0.95" fill-opacity="0.62"/>
+    <circle cx="174" cy="75" r="0.6" fill-opacity="0.42"/>
+    <circle cx="212" cy="70" r="0.75" fill-opacity="0.50"/>
+  </g>
 </svg>
