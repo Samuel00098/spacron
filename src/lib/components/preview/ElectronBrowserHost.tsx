@@ -237,6 +237,7 @@ function ElectronWebviewTab({
     partition,
     allowpopups: '',
     src: initialUrlRef.current,
+    'data-blank-page': !tab.url?.trim() || tab.url.trim() === 'about:blank' ? '' : undefined,
     className: `electron-browser-webview${isActive ? ' is-active' : ''}`,
     style: {
       position: 'absolute',

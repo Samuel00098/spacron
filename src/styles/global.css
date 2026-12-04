@@ -2090,7 +2090,7 @@ input[type='range']::-webkit-slider-thumb:active {
 /* Keep the glyph edges sharp at minimum opacity. */
 html:root.has-bg-media.wallpaper-panels-minimum :is(
   .room-panel, .left-utility-panel, .right-utility-panel, .room-dock,
-  .chat-mode-panel, .bots-layer, .standalone-chat-layer, .inbox-panel, .project-hud,
+  .chat-mode-panel, .bots-layer, .standalone-chat-layer, .bot-browser-surface, .inbox-panel, .project-hud,
   .floating-prompt-bar, .titlebar, .settings-page :is(.settings-sidebar, .settings-panel)
 ) {
   --text-muted: var(--clear-panel-muted) !important;
@@ -2107,6 +2107,7 @@ html:root.has-bg-media .app-shell .room-panel,
 html:root.has-bg-media .app-shell .left-utility-panel,
 html:root.has-bg-media .app-shell .right-utility-panel,
 html:root.has-bg-media .app-shell .chat-mode-panel,
+html:root.has-bg-media .app-shell .bot-browser-surface,
 html:root.has-bg-media .app-shell .room-dock,
 html:root.has-bg-media .floating-prompt-shell .floating-prompt-bar:not(.voice-active):not(.transcribing),
 html:root.has-bg-media .app-shell .composer-strip .floating-prompt-bar:not(.voice-active):not(.transcribing),
@@ -2126,6 +2127,18 @@ html:root.has-bg-media :is(
   .env-overlay.embedded .env-modal
 ) {
   background: transparent !important;
+}
+
+html:root.has-bg-media .bot-browser-surface :is(
+  .bot-browser-header, .bot-browser-tabs, .bot-browser-toolbar, .bot-browser-stage
+) {
+  background: transparent;
+}
+
+/* Keep the guest mounted so it can still navigate from an empty tab. */
+html:root.has-bg-media .bot-browser-stage .electron-browser-webview[data-blank-page] {
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 
 /* Settings is a full page laid out like the workspace, over its own copy of
