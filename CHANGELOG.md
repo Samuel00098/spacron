@@ -2,6 +2,26 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.2.10] - 2026-12-04
+
+You can now watch an agent work in the browser: where it points, what it types and what it is doing, with a clear way to take over and hand control back.
+
+### Added
+
+- **Agent cursor in the browser** — A cursor shows where agents and bots move, click and type inside browser panels. Turn it off with **Show agent cursor** in Settings.
+- **Live browser activity** — The browser badge says whether the agent is thinking, scrolling, typing, clicking or waiting for the page, and the address bar types out where it is heading.
+- **Hand the browser back** — After **Take over**, the tab shows that you're in control and offers **Resume agent** when you're ready to hand it back.
+- **Hide the composer snow** — During the festive season, hover above a chat composer to reveal **Hide snow**. It stays hidden until you restart Spacron.
+
+### Changed
+
+- **Paced browser actions** — In a visible browser tab, agents scroll, click, drag, navigate and type short text at a pace you can follow.
+
+### Fixed
+
+- **Browser pages not fitting their panel** — Embedded pages stay sized to their browser panel. An agent that asks to resize a visible tab is told to resize the panel or pick a device preset instead.
+- **Taking over from an agent** — Taking over now stops the agent's actions in that tab, including one already under way, until you resume it.
+
 ## [v5.2.9] - 2026-12-04
 
 Pull request feedback can now go straight to an agent, and chat replies that edit your files can show you what changed. Spacron is also free to download from its website.
