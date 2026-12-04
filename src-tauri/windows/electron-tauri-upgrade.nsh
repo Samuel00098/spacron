@@ -6,6 +6,11 @@
 
   !define MUI_CUSTOMFUNCTION_GUIINIT SpacronSetupIcon
 
+  !macro customInstall
+    ; Upgrades can preserve a stale Start Menu shortcut. Launch the installed app directly.
+    StrCpy $launchLink "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+  !macroend
+
   Function SpacronSetupIcon
     ReadRegDWORD $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Themes\Personalize" "AppsUseLightTheme"
     IfErrors done
