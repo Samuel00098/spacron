@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { get } from '$lib/stores/storeCompat';
 import { invoke } from '@tauri-apps/api/core';
 import { useStore } from '$lib/react/useStore';
+import { useAgentBrowserAddress } from '$lib/react/useAgentBrowserAddress';
 import { useAction } from '$lib/react/useAction';
 import { scrollPreviewTabs } from '$lib/actions/scrollPreviewTabs';
 import { copyPngToClipboard, copyTextToClipboard } from '$lib/utils/clipboard';
@@ -405,6 +406,7 @@ export default function PreviewPanel() {
   const [tempPort, setTempPort] = useState(String(port));
   const [inputUrl, setInputUrl] = useState(() => previewAddressBarValue(currentUrlValue));
   const [addressFocused, setAddressFocused] = useState(false);
+  const agentAddress = useAgentBrowserAddress(addressFocused ? null : activeTabId);
   const [inspectMode, setInspectMode] = useState(false);
   const [annotateMode, setAnnotateMode] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
@@ -2125,7 +2127,7 @@ export default function PreviewPanel() {
           {showHttpBadge && <span className="protocol-badge http">HTTP</span>}
           <input
             type="text"
-            value={displayedInputUrl}
+            value={agentAddress ?? displayedInputUrl}
             onFocus={() => setAddressFocused(true)}
             onBlur={() => setAddressFocused(false)}
             onChange={(e) => setInputUrl(e.target.value)}

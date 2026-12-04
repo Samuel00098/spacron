@@ -26,47 +26,6 @@
   }
 }
 
-.agent-browser-address-layer {
-  position: absolute;
-  inset-inline: 12px;
-  top: 54px;
-}
-
-.agent-browser-address {
-  padding: 8px 12px;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg-secondary);
-  color: var(--text-primary);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 22%);
-  font: 500 13px/1.4 system-ui, sans-serif;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.agent-browser-address-pointer {
-  position: absolute;
-  top: calc(100% - 7px);
-  inset-inline-start: 19px;
-  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 65%));
-  transition: translate 180ms ease-out;
-}
-
-@starting-style {
-  .agent-browser-address-pointer {
-    translate: 40px 20px;
-  }
-}
-
-.agent-browser-address-caret {
-  display: inline-block;
-  height: 1em;
-  margin-inline-start: 2px;
-  border-inline-end: 2px solid var(--accent, #8b6bff);
-  vertical-align: -0.13em;
-}
-
 .electron-agent-control-badge {
   position: absolute;
   inset-block-start: 8px;
@@ -121,8 +80,8 @@
 
 .agent-browser-cursor-typing {
   position: absolute;
-  top: 20px;
-  left: 18px;
+  top: 14px;
+  left: 12px;
   padding: 3px 7px;
   border: 1px solid #dfd4ff;
   border-radius: 999px;
@@ -148,8 +107,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .agent-browser-cursor,
-  .agent-browser-address-pointer {
+  .agent-browser-cursor {
     transition: none;
   }
 

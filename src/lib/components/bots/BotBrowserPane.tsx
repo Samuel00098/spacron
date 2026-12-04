@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { useStore } from '$lib/react/useStore';
+import { useAgentBrowserAddress } from '$lib/react/useAgentBrowserAddress';
 import { getElectronBridge } from '$lib/platform/bridge';
 import { activeTheme } from '$lib/stores/theme';
 import { browserThemeMode } from '$lib/stores/settings';
@@ -34,6 +35,7 @@ export default function BotBrowserPane({ visible }: BotBrowserPaneProps) {
 
   const [urlDraft, setUrlDraft] = useState(activeTab?.url ?? '');
   const [urlFocused, setUrlFocused] = useState(false);
+  const agentAddress = useAgentBrowserAddress(visible && !urlFocused ? activeTab?.id ?? null : null);
   const [resizing, setResizing] = useState(false);
   const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
 
@@ -227,7 +229,7 @@ export default function BotBrowserPane({ visible }: BotBrowserPaneProps) {
           <input
             type="text"
             className="bot-browser-url"
-            value={urlDraft}
+            value={agentAddress ?? urlDraft}
             placeholder="Waiting for bot navigation…"
             aria-label="Bot browser address"
             onFocus={() => setUrlFocused(true)}
