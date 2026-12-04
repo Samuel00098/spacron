@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { getLiveVoiceSettings, type LiveVoiceSettings } from '$lib/services/live-voice-settings';
+import { getLiveVoiceSettings, liveVoiceRequiresVoice, type LiveVoiceSettings } from '$lib/services/live-voice-settings';
 import { connectVoiceSocket } from '$lib/services/live-voice-socket';
 
 const tools = [
@@ -50,7 +50,7 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
 
   async function start() {
     const settings = preview ?? getLiveVoiceSettings();
-    if (!settings.model || (settings.provider !== 'vercel' && !settings.voice.trim())) {
+    if (!settings.model || (liveVoiceRequiresVoice(settings.provider) && !settings.voice.trim())) {
       setError('Choose a model and voice in Settings → Voice → Live Voice.');
       return;
     }
@@ -59,7 +59,7 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
     setCaption('');
     setMuted(false);
     setPhase('Connecting');
-    const socketProvider = settings.provider === 'xai' || settings.provider === 'vercel';
+    const socketProvider = settings.provider === 'xai' || settings.provider === 'vercel' || settings.provider === 'google';
     let peer: RTCPeerConnection | undefined;
     try {
       if (!socketProvider) peer = new RTCPeerConnection();

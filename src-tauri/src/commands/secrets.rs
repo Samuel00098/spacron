@@ -2254,6 +2254,10 @@ pub async fn list_provider_models(
                 match purpose {
                     ModelPurpose::Chat if !supports_generate || !google_is_text_chat_model(&id) => continue,
                     ModelPurpose::Stt if !id.to_ascii_lowercase().contains("chirp") => continue,
+                    ModelPurpose::Realtime if !item["supportedGenerationMethods"]
+                        .as_array().is_some_and(|methods| methods.iter().any(|method| {
+                            method.as_str() == Some("bidiGenerateContent")
+                        })) => continue,
                     _ => {}
                 }
                 let label = item
@@ -2664,6 +2668,30 @@ pub async fn openai_realtime_connect(
         return Err(format!("{who} Realtime returned an invalid SDP answer."));
     }
     Ok(answer_sdp)
+}
+
+/// Keep the Google API key in the daemon and give the renderer a single-use Live token.
+#[spacron_rpc_macro::spacron_command]
+pub async fn google_live_client_token() -> Result<String, String> {
+    let api_key = resolve_api_key("google", "")?;
+    let client = shared_http_client(Duration::from_secs(20))?;
+    let response = client
+        .post("https://generativelanguage.googleapis.com/v1beta/auth_tokens")
+        .header("x-goog-api-key", api_key)
+        .json(&json!({ "uses": 1 }))
+        .send()
+        .await
+        .map_err(|err| safe_request_error("Could not reach Gemini Live", err))?;
+    if !response.status().is_success() {
+        let status = response.status();
+        let body = response.text().await.unwrap_or_default();
+        let preview = redact_secrets(&body.chars().take(200).collect::<String>());
+        return Err(format!("Gemini Live could not create a session token ({status}): {preview}"));
+    }
+    let payload: serde_json::Value = response.json().await
+        .map_err(|_| "Gemini Live returned an unreadable session token.")?;
+    payload["name"].as_str().filter(|name| name.starts_with("auth_tokens/"))
+        .map(str::to_owned).ok_or_else(|| "Gemini Live returned no session token.".into())
 }
 
 /// Mint a short-lived client secret for xAI's Grok Realtime voice API.

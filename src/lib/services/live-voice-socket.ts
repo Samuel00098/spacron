@@ -16,6 +16,8 @@ export function connectVoiceSocket(options: {
 }) {
   const { settings, stream, onEvent, onError } = options;
   const gateway = settings.provider === 'vercel';
+  const gemini = settings.provider === 'google';
+  const inputRate = gemini ? 16000 : rate;
   const context = new AudioContext();
   let socket: WebSocket | undefined;
   let source: MediaStreamAudioSourceNode | undefined;
@@ -26,6 +28,8 @@ export function connectVoiceSocket(options: {
   const playback = new Set<AudioBufferSourceNode>();
   const pendingCalls = new Map<string, VoiceEvent>();
   const toolNames = new Map<string, string>();
+  const geminiToolResponses: VoiceEvent[] = [];
+  let geminiOutputTranscript = '';
 
   function stopPlayback() {
     for (const node of playback) {
@@ -52,7 +56,20 @@ export function connectVoiceSocket(options: {
   }
 
   function send(event: VoiceEvent) {
-    if (!gateway) {
+    if (gemini) {
+      if (event.type === 'response.create' && event.response?.instructions) {
+        write({ realtimeInput: { text: event.response.instructions } });
+      } else if (event.type === 'conversation.item.create' && event.item?.type === 'function_call_output') {
+        const { call_id: id, output } = event.item;
+        const name = toolNames.get(id);
+        if (!name) return;
+        toolNames.delete(id);
+        geminiToolResponses.push({ id, name, response: { result: JSON.parse(output) } });
+        if (!toolNames.size) {
+          write({ toolResponse: { functionResponses: geminiToolResponses.splice(0) } });
+        }
+      }
+    } else if (!gateway) {
       if (event.type === 'response.create' && event.response?.instructions) {
         write({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: event.response.instructions }] } });
         write({ type: 'response.create' });
@@ -98,20 +115,96 @@ export function connectVoiceSocket(options: {
     'response-created': 'response.created',
   };
 
+  function receiveGemini(event: VoiceEvent) {
+    if (event.setupComplete) {
+      startCapture();
+      options.onOpen();
+      return;
+    }
+    for (const id of event.toolCallCancellation?.ids ?? []) toolNames.delete(id);
+    const calls = event.toolCall?.functionCalls ?? [];
+    if (calls.length) {
+      for (const { id, name } of calls) toolNames.set(id, name);
+      onEvent({ type: 'response.done', response: {
+        status: 'completed',
+        output: calls.map(({ id, name, args }: VoiceEvent) => ({
+          type: 'function_call', call_id: id, name, arguments: JSON.stringify(args ?? {}),
+        })),
+      } });
+    }
+    const content = event.serverContent;
+    if (!content) return;
+    if (content.interrupted) {
+      stopPlayback();
+      onEvent({ type: 'output_audio_buffer.cleared' });
+    }
+    if (content.inputTranscription?.text) onEvent({
+      type: 'conversation.item.input_audio_transcription.completed',
+      transcript: content.inputTranscription.text,
+    });
+    if (content.outputTranscription?.text) {
+      geminiOutputTranscript += content.outputTranscription.text;
+      onEvent({ type: 'response.output_audio_transcript.done', transcript: geminiOutputTranscript });
+    }
+    for (const { inlineData } of content.modelTurn?.parts ?? []) {
+      if (inlineData?.mimeType?.startsWith('audio/pcm') && inlineData.data) {
+        responseDone = false;
+        play(inlineData.data);
+      }
+    }
+    if (content.turnComplete) {
+      geminiOutputTranscript = '';
+      responseDone = true;
+      onEvent({ type: 'response.done' });
+      if (!playback.size) onEvent({ type: 'output_audio_buffer.stopped' });
+    }
+  }
+
+  function startCapture() {
+    if (!stream || capture || closed) return;
+    source = context.createMediaStreamSource(stream);
+    capture = context.createScriptProcessor(4096, 1, 1);
+    let streaming = false;
+    capture.onaudioprocess = (event) => {
+      if (!stream.getAudioTracks().some((track) => track.enabled)) {
+        if (gemini && streaming) {
+          streaming = false;
+          write({ realtimeInput: { audioStreamEnd: true } });
+        }
+        return;
+      }
+      const samples = downsamplePcmChunks([event.inputBuffer.getChannelData(0)], context.sampleRate, inputRate);
+      const pcm16 = Int16Array.from(samples, (sample) => Math.max(-1, Math.min(1, sample)) * 32767);
+      const audio = btoa(String.fromCharCode(...new Uint8Array(pcm16.buffer)));
+      streaming = true;
+      if (gemini) write({ realtimeInput: { audio: { data: audio, mimeType: 'audio/pcm;rate=16000' } } });
+      else write({ type: gateway ? 'input-audio-append' : 'input_audio_buffer.append', audio });
+    };
+    source.connect(capture);
+    capture.connect(context.destination);
+  }
+
   void (async () => {
     await context.resume();
-    const secret = await invoke<string>(gateway ? 'vercel_realtime_client_secret' : 'xai_realtime_client_secret',
+    const secret = await invoke<string>(gemini ? 'google_live_client_token' : gateway ? 'vercel_realtime_client_secret' : 'xai_realtime_client_secret',
       gateway ? { model: settings.model } : {});
     if (closed) return;
     const model = encodeURIComponent(settings.model);
-    socket = gateway
+    socket = gemini
+      ? new WebSocket(`wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(secret)}`)
+      : gateway
       ? new WebSocket(`wss://ai-gateway.vercel.sh/v4/ai/realtime-model?ai-model-id=${model}`, ['ai-gateway-realtime.v1', `ai-gateway-auth.${secret}`])
       : new WebSocket(`wss://api.x.ai/v1/realtime?model=${model}`, [`xai-client-secret.${secret}`]);
+    if (gemini) socket.binaryType = 'arraybuffer';
     socket.onclose = () => { if (!closed) onError('The realtime provider closed the connection.'); };
     socket.onerror = () => { if (!closed) onError('Could not connect to the realtime provider.'); };
     socket.onmessage = ({ data }) => {
       try {
-        let event = JSON.parse(data);
+        let event = JSON.parse(data instanceof ArrayBuffer ? new TextDecoder().decode(data) : data);
+        if (gemini) {
+          receiveGemini(event);
+          return;
+        }
         if (gateway) {
           if (event.type === 'function-call-arguments-done') {
             toolNames.set(event.callId, event.name);
@@ -153,6 +246,24 @@ export function connectVoiceSocket(options: {
       const pcm = { type: 'audio/pcm', rate };
       const { instructions, tools } = options;
       const voice = settings.voice.trim();
+      if (gemini) {
+        write({ setup: {
+          model: `models/${settings.model.replace(/^models\//, '')}`,
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            ...(voice ? { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } } : {}),
+          },
+          systemInstruction: { parts: [{ text: instructions }] },
+          inputAudioTranscription: {},
+          outputAudioTranscription: {},
+          ...(tools.length ? { tools: [{
+            functionDeclarations: tools.map(({ type: _type, parameters, ...tool }: VoiceEvent) => ({
+              ...tool, ...(parameters?.properties && Object.keys(parameters.properties).length ? { parametersJsonSchema: parameters } : {}),
+            })),
+          }] } : {}),
+        } });
+        return;
+      }
       if (gateway) {
         write({ type: 'session-update', config: {
           instructions, tools, ...(voice ? { voice } : {}), outputModalities: ['audio'], inputAudioFormat: pcm, outputAudioFormat: pcm,
@@ -165,19 +276,7 @@ export function connectVoiceSocket(options: {
           turn_detection: stream ? { type: 'server_vad' } : null,
         } });
       }
-      if (stream) {
-        source = context.createMediaStreamSource(stream);
-        capture = context.createScriptProcessor(4096, 1, 1);
-        capture.onaudioprocess = (event) => {
-          if (!stream.getAudioTracks().some((track) => track.enabled)) return;
-          const samples = downsamplePcmChunks([event.inputBuffer.getChannelData(0)], context.sampleRate, rate);
-          const pcm16 = Int16Array.from(samples, (sample) => Math.max(-1, Math.min(1, sample)) * 32767);
-          const audio = btoa(String.fromCharCode(...new Uint8Array(pcm16.buffer)));
-          write({ type: gateway ? 'input-audio-append' : 'input_audio_buffer.append', audio });
-        };
-        source.connect(capture);
-        capture.connect(context.destination);
-      }
+      startCapture();
       options.onOpen();
     };
   })().catch((failure) => { if (!closed) onError(String(failure)); });

@@ -6,6 +6,10 @@ export interface LiveVoiceSettings {
   voice: string;
 }
 
+export function liveVoiceRequiresVoice(provider: AiProviderId): boolean {
+  return provider !== 'vercel' && provider !== 'google';
+}
+
 const storageKey = 'spacron_live_voice_settings';
 
 export function getLiveVoiceSettings(): LiveVoiceSettings {

@@ -114,6 +114,7 @@ pub fn build_registry() -> RpcRegistry {
         crate::commands::secrets::check_local_provider_online,
         crate::commands::secrets::openai_realtime_connect,
         crate::commands::secrets::openai_live_connect,
+        crate::commands::secrets::google_live_client_token,
         crate::commands::secrets::xai_realtime_client_secret,
         crate::commands::secrets::vercel_realtime_client_secret,
         crate::commands::models::list_downloadable_models,

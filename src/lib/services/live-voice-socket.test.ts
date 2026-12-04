@@ -9,8 +9,9 @@ afterEach(() => vi.unstubAllGlobals());
 it.each([
   ['xai', 'xai_realtime_client_secret', 'session.update', 'response.create'],
   ['vercel', 'vercel_realtime_client_secret', 'session-update', 'response-create'],
+  ['google', 'google_live_client_token', 'setup', 'realtimeInput'],
 ] as const)('plays a sample through the %s protocol', async (provider, command, setupType, responseType) => {
-  const events: { type: string }[] = [];
+  const events: Record<string, unknown>[] = [];
   const write = vi.fn((payload: string) => events.push(JSON.parse(payload)));
   const close = vi.fn();
   const audioStart = vi.fn();
@@ -34,18 +35,35 @@ it.each([
   });
   const onEvent = vi.fn();
   const transport = connectVoiceSocket({
-    settings: { provider, model: 'account-model', voice: '' },
+    settings: { provider, model: 'account-model', voice: provider === 'google' ? 'Kore' : '' },
     instructions: 'Play a sample.', tools: [], onEvent, onError: vi.fn(),
     onOpen: () => transport.send({ type: 'response.create', response: { instructions: 'Hello' } }),
   });
   await vi.waitFor(() => expect(ws).toBeDefined());
   ws!.onopen!();
   expect(invoke).toHaveBeenCalledWith(command, provider === 'vercel' ? { model: 'account-model' } : {});
-  expect(events[0].type).toBe(setupType);
-  expect(events.at(-1)?.type).toBe(responseType);
-  ws!.onmessage!({ data: JSON.stringify({ type: provider === 'vercel' ? 'audio-delta' : 'response.output_audio.delta', delta: 'AAA=' }) });
+  const receive = (event: object) => ws!.onmessage!({ data: JSON.stringify(event) });
+  if (provider === 'google') {
+    expect(events).toEqual([{ setup: expect.objectContaining({
+      model: 'models/account-model',
+      generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } } },
+    }) }]);
+    receive({ setupComplete: {} });
+    expect(events.at(-1)?.[responseType]).toEqual({ text: 'Hello' });
+    receive({ toolCall: { functionCalls: [{ id: 'call-1', name: 'agent_status' }] } });
+    expect(onEvent).toHaveBeenLastCalledWith({ type: 'response.done', response: {
+      status: 'completed', output: [{ type: 'function_call', call_id: 'call-1', name: 'agent_status', arguments: '{}' }],
+    } });
+    transport.send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: 'call-1', output: '{"busy":false}' } });
+    expect(events.at(-1)).toEqual({ toolResponse: { functionResponses: [{ id: 'call-1', name: 'agent_status', response: { result: { busy: false } } }] } });
+    receive({ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: 'audio/pcm;rate=24000', data: 'AAA=' } }] } } });
+  } else {
+    expect(events[0].type).toBe(setupType);
+    expect(events.at(-1)?.type).toBe(responseType);
+    receive({ type: provider === 'vercel' ? 'audio-delta' : 'response.output_audio.delta', delta: 'AAA=' });
+  }
   expect(audioStart).toHaveBeenCalledOnce();
-  ws!.onmessage!({ data: JSON.stringify({ type: provider === 'vercel' ? 'response-done' : 'response.done' }) });
+  receive(provider === 'google' ? { serverContent: { turnComplete: true } } : { type: provider === 'vercel' ? 'response-done' : 'response.done' });
   node.onended();
   expect(onEvent).toHaveBeenLastCalledWith({ type: 'output_audio_buffer.stopped' });
   transport.close();

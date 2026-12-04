@@ -137,7 +137,7 @@ import { BRAIN_SKILLS, MAX_CUSTOM_SKILL_CHARS, sanitizeCustomSkills, type Custom
 import { FIRM_RULE_USES, clearLearnedProfile, globalOrchestratorProfile, orchestratorProfile, removeProfileEntry } from '$lib/services/orchestrator/evolve';
 import { clearProviderApiKey, listProviderModels, providerApiKeyExists, saveProviderApiKey } from '$lib/services/ai-keychain';
 import LiveAgentVoice from '$lib/components/terminal/LiveAgentVoice';
-import { getLiveVoiceSettings, saveLiveVoiceSettings, type LiveVoiceSettings } from '$lib/services/live-voice-settings';
+import { getLiveVoiceSettings, liveVoiceRequiresVoice, saveLiveVoiceSettings, type LiveVoiceSettings } from '$lib/services/live-voice-settings';
 import { MEDIA_PROVIDERS, type MediaGenerationSettings, type MediaKind, type MediaProviderInfo } from '$lib/services/media-generation';
 import { requestNotificationPermission, showToast } from '$lib/stores/notification';
 import { ChatGptSignIn } from './ChatGptSignIn';
@@ -823,14 +823,15 @@ function LiveVoiceSection() {
   }, [settings.provider, refresh]);
 
   const modelAvailable = models.some(({ id }) => id === settings.model);
-  const requiresVoice = settings.provider !== 'vercel';
+  const requiresVoice = liveVoiceRequiresVoice(settings.provider);
   return (
     <Section title="Live Voice">
       <SettingRow title="Provider">
         <SelectField<LiveVoiceSettings['provider']>
           value={settings.provider}
           options={[
-            { id: 'openai', label: 'OpenAI' }, { id: 'xai', label: 'xAI' }, { id: 'vercel', label: 'Vercel AI Gateway' },
+            { id: 'openai', label: 'OpenAI' }, { id: 'google', label: 'Gemini Live' },
+            { id: 'xai', label: 'xAI' }, { id: 'vercel', label: 'Vercel AI Gateway' },
             ...custom.map(({ id, name }) => ({ id, label: name })),
           ]}
           onChange={(provider) => {
@@ -851,7 +852,7 @@ function LiveVoiceSection() {
           <button className="settings-secondary" type="button" disabled={loading} onClick={() => setRefresh((value) => value + 1)}>Refresh</button>
         </div>
       </SettingRow>
-      <SettingRow title="Voice" detail="The selected realtime model generates the audio.">
+      <SettingRow title="Voice" detail="The model generates the audio. Enter a voice ID supported by the selected model.">
         <input aria-label="Live Voice voice ID" value={settings.voice} placeholder={requiresVoice ? 'Provider voice ID' : 'Provider default'}
           onChange={(event) => update({ ...settings, voice: event.target.value })} />
       </SettingRow>
