@@ -44,6 +44,8 @@ export interface WorkItemComment {
   createdAt: string;
   updatedAt: string;
   htmlUrl: string;
+  path?: string;
+  line?: number;
 }
 
 export interface WorkItemPR {

@@ -381,7 +381,7 @@ function migrateMessage(threadId: string, raw: LegacyChatMessage, index: number,
   const ts = asNumber(raw.ts) ?? now;
   const knownKeys = new Set([
     'id', 'role', 'text', 'ts', 'pending', 'dispatched', 'dispatchedTaskId',
-    'dispatchedAgent', 'reconSummary', 'completion', 'inlineRequest', 'attachments', 'files',
+    'dispatchedAgent', 'reconSummary', 'completion', 'inlineRequest', 'attachments', 'files', 'turnEditSnapshotId',
   ]);
   const legacy = Object.fromEntries(Object.entries(raw).filter(([key]) => !knownKeys.has(key)));
   return {
@@ -399,6 +399,7 @@ function migrateMessage(threadId: string, raw: LegacyChatMessage, index: number,
     completion: copyCompletion(raw.completion),
     inlineRequest: copyInlineRequest(raw.inlineRequest),
     attachments: copyAttachments(raw.attachments),
+    turnEditSnapshotId: asString(raw.turnEditSnapshotId) ?? undefined,
     ...(copyFiles(raw.files) ? { files: copyFiles(raw.files) } : {}),
     ...(Object.keys(legacy).length ? { legacy } : {}),
   };
@@ -626,6 +627,7 @@ function normalizeState(raw: unknown, now = Date.now()): ChatThreadState | null 
           completion: copyCompletion(message.completion),
           inlineRequest: copyInlineRequest(message.inlineRequest),
           attachments: copyAttachments(message.attachments),
+          turnEditSnapshotId: asString(message.turnEditSnapshotId) ?? undefined,
           ...(copyFiles(message.files) ? { files: copyFiles(message.files) } : {}),
           ...(legacy ? { legacy } : {}),
         } satisfies ChatMessage;

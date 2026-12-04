@@ -3020,6 +3020,7 @@ export interface ChatMessage {
   attachments?: ChatAttachment[];
   /** Files this reply's turn created or edited (see ChatFileRef). */
   files?: ChatFileRef[];
+  turnEditSnapshotId?: string;
 }
 
 const CHAT_STORAGE_KEY = 'spacron_orchestrator_chat';
@@ -7908,7 +7909,12 @@ ${output}` };
 
   // Awaited, not fired off: the footer added below tells the user to say
   // "undo", and the record must be readable by the time they can.
-  if (turnEditLog.size) await saveTurnEdits(conversationKey, [...turnEditLog.values()]);
+  const edits = [...turnEditLog.values()];
+  const turnEditSnapshotId = chatThreadId && edits.some(({ original, written }) => original !== written)
+    ? assistantId
+    : undefined;
+  if (edits.length) await saveTurnEdits(conversationKey, edits, turnEditSnapshotId);
+  if (turnEditSnapshotId) patchChat(projectId, assistantId, { turnEditSnapshotId });
   const timingText = formatTurnTiming(turnTiming);
   if (timingText && chatThreadId) {
     appendChat(projectId, { id: msgId(), role: 'assistant', type: 'activity', text: timingText, pending: false, ts: Date.now() }, chatThreadId);

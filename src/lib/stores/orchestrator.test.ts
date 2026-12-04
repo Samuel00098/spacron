@@ -8,6 +8,7 @@ vi.mock('$lib/services/read-aloud', () => ({ speakText: vi.fn() }));
 vi.mock('$lib/services/nudge', () => ({ playNudge: vi.fn() }));
 import { useCommandPaletteStore } from '$lib/stores/zustand/commandpalette';
 import { layoutControlCommand } from '$lib/stores/layoutControl';
+import { loadTurnEditSnapshot } from '$lib/services/orchestrator/turn-edit-undo';
 import { chatDirectAgentMode } from '$lib/stores/chatDirectMode';
 
 // Legacy coverage: the orchestrator's chat routing is still supported when the
@@ -2261,6 +2262,31 @@ describe('orchestrator chat actions', () => {
 
       expect(files.get('/repo/report.md')).toBe('edited by the user');
       expect(threadMessages(thread.id).at(-1)?.text).toBe('Nothing was restored.\nLeft alone: report.md (changed since).');
+    });
+
+    it('keeps each reply snapshot after another turn edits and undoes the same file', async () => {
+      mountFiles({ '/repo/report.md': 'original' });
+      const thread = createChatThread('project-1', { provider: 'deepseek' });
+      let written = 'first';
+      routeOrchestratorRequest.mockImplementation(async (_text, _agents, context) => {
+        await context.toolExecutor({ id: 'read', name: 'read_file', args: { path: 'report.md' } });
+        await context.toolExecutor({ id: 'write', name: 'write_file', args: { path: 'report.md', content: written } });
+        return { reply: 'Written.', actions: [], viaLLM: true };
+      });
+
+      await sendChatMessage('project-1', '/repo', 'Write the first version', fullAccess(thread.id));
+      const first = threadMessages(thread.id).find((message) => message.turnEditSnapshotId)?.turnEditSnapshotId;
+      expect(first).toBeTruthy();
+      written = 'second';
+      await sendChatMessage('project-1', '/repo', 'Write the second version', fullAccess(thread.id));
+      const second = threadMessages(thread.id).filter((message) => message.turnEditSnapshotId).at(-1)?.turnEditSnapshotId;
+      expect(second).toBeTruthy();
+      expect(second).not.toBe(first);
+
+      await sendChatMessage('project-1', '/repo', 'undo', fullAccess(thread.id));
+
+      await expect(loadTurnEditSnapshot(first!)).resolves.toEqual([{ path: 'report.md', original: 'original', written: 'first' }]);
+      await expect(loadTurnEditSnapshot(second!)).resolves.toEqual([{ path: 'report.md', original: 'first', written: 'second' }]);
     });
 
     it('answers "undo" itself when no record survives, instead of handing it to the model', async () => {

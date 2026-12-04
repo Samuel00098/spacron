@@ -69,6 +69,7 @@ export interface TasksAgentReviewModalProps {
   itemBody: string;
   headBranch?: string;
   baseBranch?: string;
+  promptOverride?: string;
   projectId?: string;
   projectRoot?: string;
   onLaunch: (config: {
@@ -91,6 +92,7 @@ export default function TasksAgentReviewModal({
   itemBody,
   headBranch,
   baseBranch,
+  promptOverride,
   projectId,
   projectRoot,
   onLaunch,
@@ -199,7 +201,7 @@ export default function TasksAgentReviewModal({
         : `Work on Issue #${itemNumber}: ${itemTitle}\n\n${
             itemBody ? itemBody.trim() + '\n\n' : ''
           }Please investigate this issue, identify the root cause, implement a fix, and verify with tests.${customSuffix}`;
-    setPrompt(initialPrompt);
+    setPrompt(promptOverride === undefined ? initialPrompt : promptOverride + customSuffix);
 
     // Default worktree selection:
     // 1. If PR has a headBranch and an open worktree matches it, select that
@@ -218,7 +220,7 @@ export default function TasksAgentReviewModal({
       const mainRow = worktreeList.find((w) => w.is_main);
       setSelectedWorktreePath(mainRow?.path || projectRoot || '');
     }
-  }, [isOpen, itemType, itemNumber, itemTitle, itemBody, headBranch, baseBranch, projectId, projectRoot]);
+  }, [isOpen, itemType, itemNumber, itemTitle, itemBody, headBranch, baseBranch, promptOverride, projectId, projectRoot]);
 
   // Keyboard listeners
   useEffect(() => {

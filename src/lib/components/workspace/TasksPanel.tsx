@@ -216,6 +216,7 @@ export default function TasksPanel() {
     itemBody: string;
     headBranch?: string;
     baseBranch?: string;
+    promptOverride?: string;
   }>({
     isOpen: false,
     itemType: 'pr',
@@ -230,7 +231,8 @@ export default function TasksPanel() {
     body: string,
     number: number,
     headBranch?: string,
-    baseBranch?: string
+    baseBranch?: string,
+    promptOverride?: string,
   ) => {
     setReviewModalState({
       isOpen: true,
@@ -240,6 +242,7 @@ export default function TasksPanel() {
       itemBody: body,
       headBranch,
       baseBranch,
+      promptOverride,
     });
   };
 
@@ -822,7 +825,7 @@ export default function TasksPanel() {
               projectId={projectId}
               prNumber={selectedItem.number}
               onBack={() => setSelectedItem(null)}
-              onAssignToAgent={(t, b, n, hb, bb) => openAgentReviewModal('pr', t, b, n, hb, bb)}
+              onAssignToAgent={(t, b, n, hb, bb, prompt) => openAgentReviewModal('pr', t, b, n, hb, bb, prompt)}
             />
           ) : activeTab === 'issues' ? (
             <TasksIssuesList
@@ -1061,6 +1064,7 @@ export default function TasksPanel() {
         itemBody={reviewModalState.itemBody}
         headBranch={reviewModalState.headBranch}
         baseBranch={reviewModalState.baseBranch}
+        promptOverride={reviewModalState.promptOverride}
         projectId={projectId}
         projectRoot={project?.root_path}
         onLaunch={handleLaunchAgentReview}

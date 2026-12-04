@@ -69,6 +69,10 @@ pub struct WorkItemComment {
     pub created_at: String,
     pub updated_at: String,
     pub html_url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<u64>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -540,6 +544,8 @@ pub async fn source_control_get_issue_details(
                         created_at: ccreated,
                         updated_at: cupdated,
                         html_url: curl,
+                        path: None,
+                        line: None,
                     });
                 }
             }
@@ -731,6 +737,8 @@ pub async fn source_control_add_issue_comment(
         created_at,
         updated_at,
         html_url: curl,
+        path: None,
+        line: None,
     })
 }
 
@@ -1109,39 +1117,47 @@ pub async fn source_control_get_pr_details(
     };
 
     let mut comments = Vec::new();
-    if let Ok(comment_res) = client
-        .get(&comments_url)
-        .header("Accept", "application/vnd.github+json")
-        .header("X-GitHub-Api-Version", "2022-11-28")
-        .bearer_auth(&token)
-        .send()
-        .await
-    {
-        if comment_res.status().is_success() {
-            if let Ok(items) = comment_res.json::<Vec<serde_json::Value>>().await {
-                for c in items {
-                    let cid = c.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
-                    let cbody = c.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    let ccreated = c.get("created_at").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    let cupdated = c.get("updated_at").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    let curl = c.get("html_url").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    let cuser = c.get("user");
-                    let cauthor = IssueAuthor {
-                        login: cuser.and_then(|u| u.get("login")).and_then(|v| v.as_str()).unwrap_or("unknown").to_string(),
-                        avatar_url: cuser.and_then(|u| u.get("avatar_url")).and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                    };
-                    comments.push(WorkItemComment {
-                        id: cid,
-                        author: cauthor,
-                        body: cbody,
-                        created_at: ccreated,
-                        updated_at: cupdated,
-                        html_url: curl,
-                    });
-                }
+    for url in [&comments_url, &format!("{pr_url}/comments"), &format!("{pr_url}/reviews")] {
+        let Ok(comment_res) = client
+            .get(url)
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .bearer_auth(&token)
+            .send()
+            .await
+        else {
+            continue;
+        };
+        if !comment_res.status().is_success() {
+            continue;
+        }
+        let Ok(items) = comment_res.json::<Vec<serde_json::Value>>().await else {
+            continue;
+        };
+        for c in items {
+            let body = c.get("body").and_then(|v| v.as_str()).unwrap_or("");
+            if body.trim().is_empty() {
+                continue;
             }
+            let created_at = c.get("created_at").or_else(|| c.get("submitted_at"))
+                .and_then(|v| v.as_str()).unwrap_or("");
+            let user = c.get("user");
+            comments.push(WorkItemComment {
+                id: c.get("id").and_then(|v| v.as_u64()).unwrap_or(0),
+                author: IssueAuthor {
+                    login: user.and_then(|u| u.get("login")).and_then(|v| v.as_str()).unwrap_or("unknown").to_string(),
+                    avatar_url: user.and_then(|u| u.get("avatar_url")).and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                },
+                body: body.to_string(),
+                created_at: created_at.to_string(),
+                updated_at: c.get("updated_at").and_then(|v| v.as_str()).unwrap_or(created_at).to_string(),
+                html_url: c.get("html_url").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                path: c.get("path").and_then(|v| v.as_str()).map(ToString::to_string),
+                line: c.get("line").and_then(|v| v.as_u64()),
+            });
         }
     }
+    comments.sort_by(|a, b| a.created_at.cmp(&b.created_at));
 
     Ok((pr_obj, comments))
 }

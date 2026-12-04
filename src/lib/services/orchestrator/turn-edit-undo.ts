@@ -51,19 +51,24 @@ function durable(): boolean {
   return typeof indexedDB !== 'undefined';
 }
 
-/** Persist this turn's edits, replacing whatever the conversation held before. */
-export async function saveTurnEdits(conversationKey: string, records: TurnEditRecord[]): Promise<void> {
+/** Update the undo slot and optionally keep a separate snapshot for the reply. */
+export async function saveTurnEdits(conversationKey: string, records: TurnEditRecord[], snapshotId?: string): Promise<void> {
   memory.set(conversationKey, records);
+  const snapshotKey = snapshotId ? `snapshot:${snapshotId}` : null;
+  if (snapshotKey) memory.set(snapshotKey, records);
   if (!durable()) return;
   try {
     const db = await open();
     await new Promise<void>((resolve, reject) => {
       const transaction = db.transaction(STORE, 'readwrite');
-      transaction.objectStore(STORE).put(records, conversationKey);
+      const store = transaction.objectStore(STORE);
+      store.put(records, conversationKey);
+      if (snapshotKey) store.put(records, snapshotKey);
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error);
       transaction.onabort = () => reject(transaction.error ?? new Error('Undo record write aborted'));
     });
+    if (snapshotKey) memory.delete(snapshotKey);
   } catch (error) {
     // A turn must not fail because its undo record could not be saved. The
     // in-memory copy still serves this session; only durability is lost.
@@ -88,6 +93,10 @@ export async function loadTurnEdits(conversationKey: string): Promise<TurnEditRe
     console.warn('Could not read the undo record for this conversation:', error);
     return [];
   }
+}
+
+export function loadTurnEditSnapshot(snapshotId: string): Promise<TurnEditRecord[]> {
+  return loadTurnEdits(`snapshot:${snapshotId}`);
 }
 
 /** Drop the record: an undo that has been applied is not offered twice. */

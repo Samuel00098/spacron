@@ -1,3 +1,4 @@
+import ChatTurnChanges from './ChatTurnChanges';
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { customProviders } from '$lib/stores/customProviders';
 import { invoke } from '@tauri-apps/api/core';
@@ -2238,6 +2239,9 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
                       })}
                     </div>
                   ) : null}
+                  {message.turnEditSnapshotId && !message.pending && (
+                    <ChatTurnChanges key={message.turnEditSnapshotId} snapshotId={message.turnEditSnapshotId} />
+                  )}
                   <InlineCard
                     message={message}
                     onOption={message.inlineRequest && !message.inlineRequest.answeredAt

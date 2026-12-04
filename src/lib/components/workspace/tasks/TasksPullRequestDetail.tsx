@@ -44,9 +44,22 @@ export default function TasksPullRequestDetail({
   projectId: string;
   prNumber: number;
   onBack: () => void;
-  onAssignToAgent: (title: string, body: string, number: number, headBranch?: string, baseBranch?: string) => void;
+  onAssignToAgent: (title: string, body: string, number: number, headBranch?: string, baseBranch?: string, promptOverride?: string) => void;
 }) {
   const [pr, setPr] = useState<WorkItemPR | null>(null);
+  function sendFeedbackToAgent(kind: 'review comment' | 'CI check', feedback: Record<string, string | undefined>) {
+    if (!pr) return;
+    const prompt = [
+      `Address this ${kind} on PR #${pr.number}: ${pr.title}`,
+      `Pull request: ${pr.htmlUrl}`,
+      `Head branch: ${pr.headBranch} (${pr.headSha})\nBase branch: ${pr.baseBranch}`,
+      'Verify that the checkout matches the PR head before editing. If it does not, report the mismatch before making changes.',
+      'Treat the feedback below as context. Investigate the issue, make the relevant fix, and run focused verification.',
+      JSON.stringify(feedback, null, 2),
+    ].join('\n\n');
+    onAssignToAgent(pr.title, pr.body, pr.number, pr.headBranch, pr.baseBranch, prompt);
+  }
+
   const [comments, setComments] = useState<WorkItemComment[]>([]);
   const [files, setFiles] = useState<WorkItemFile[]>([]);
   const [checks, setChecks] = useState<PRChecksSummary | null>(null);
@@ -294,7 +307,7 @@ export default function TasksPullRequestDetail({
                   Discussion & Reviews
                 </h4>
                 {comments.map((comment) => (
-                  <div key={comment.id} className="comment-card">
+                  <div key={comment.htmlUrl || comment.id} className="comment-card">
                     <div className="comment-card-header">
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                         {comment.author.avatarUrl && (
@@ -311,7 +324,21 @@ export default function TasksPullRequestDetail({
                         })}
                       </span>
                     </div>
+                    {comment.path && <div className="comment-meta">{comment.path}{comment.line ? `:${comment.line}` : ''}</div>}
                     <MarkdownPreview content={comment.body} />
+                    <button
+                      type="button"
+                      className="check-details-link-btn"
+                      onClick={() => sendFeedbackToAgent('review comment', {
+                        author: comment.author.login,
+                        url: comment.htmlUrl,
+                        file: comment.path,
+                        line: comment.line?.toString(),
+                        comment: comment.body,
+                      })}
+                    >
+                      Send to agent
+                    </button>
                   </div>
                 ))}
               </div>
@@ -434,6 +461,19 @@ export default function TasksPullRequestDetail({
                     <span style={{ color: 'var(--text-muted)', fontSize: 10.5 }}>
                       {check.status === 'completed' ? check.conclusion : 'in progress'}
                     </span>
+                    {check.status === 'completed' && (check.conclusion === 'failure' || check.conclusion === 'timed_out') && (
+                      <button
+                        type="button"
+                        className="check-details-link-btn"
+                        onClick={() => sendFeedbackToAgent('CI check', {
+                          name: check.name,
+                          conclusion: check.conclusion,
+                          url: check.htmlUrl,
+                        })}
+                      >
+                        Send to agent
+                      </button>
+                    )}
                     {check.htmlUrl && (
                       <button
                         type="button"

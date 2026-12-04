@@ -161,6 +161,8 @@ export interface ChatMessage {
   attachments?: ChatAttachment[];
   /** Files this reply's turn created or edited. */
   files?: ChatFileRef[];
+  /** ID of the persisted before/after snapshot for direct edits in this turn. */
+  turnEditSnapshotId?: string;
   /** Fields not understood by the first migration remain recoverable here. */
   legacy?: Record<string, unknown>;
 }

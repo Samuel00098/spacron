@@ -69,7 +69,7 @@ export default function TasksPRTimeline({
   // 3. Comments
   comments.forEach((c) => {
     events.push({
-      id: `comment-${c.id}`,
+      id: `comment-${c.htmlUrl || c.id}`,
       type: 'comment',
       timestamp: c.createdAt,
       title: `${c.author.login} commented`,
