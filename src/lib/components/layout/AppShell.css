@@ -17,9 +17,9 @@
 .christmas-season :is(.titlebar, .chat-mode-composer, .terminal-chat-composer)::before {
   inset-inline: 0;
   background:
-    radial-gradient(circle at 18px 12px, var(--snow-color) 0 1px, var(--snow-edge) 1.4px, transparent 2.1px) 0 0 / 87px 68px,
-    radial-gradient(circle at 43px 42px, var(--snow-color) 0 0.8px, var(--snow-edge) 1.1px, transparent 1.8px) 0 0 / 73px 68px,
-    radial-gradient(circle at 67px 25px, var(--snow-color) 0 1.2px, var(--snow-edge) 1.5px, transparent 2.3px) 0 0 / 119px 68px;
+    radial-gradient(circle at 18px 12px, var(--snow-color) 0 1.4px, var(--snow-edge) 1.8px, transparent 2.5px) 0 0 / 87px 68px,
+    radial-gradient(circle at 43px 42px, var(--snow-color) 0 1.1px, var(--snow-edge) 1.5px, transparent 2.2px) 0 0 / 73px 68px,
+    radial-gradient(circle at 67px 25px, var(--snow-color) 0 1.6px, var(--snow-edge) 2px, transparent 2.7px) 0 0 / 119px 68px;
   --snow-color: rgb(234 247 255 / 88%);
   --snow-edge: rgb(21 45 62 / 70%);
   mask-image: linear-gradient(transparent, #000 27%, #000 75%, transparent);
