@@ -24,7 +24,7 @@
   --festive-frost: #487f97;
 }
 
-.christmas-season :is(.titlebar, .chat-mode-composer, .terminal-chat-composer)::before,
+.christmas-season :is(.chat-mode-composer, .terminal-chat-composer)::before,
 .christmas-season :is(.chat-mode-composer, .terminal-chat-composer)::after {
   content: '';
   position: absolute;
@@ -32,19 +32,15 @@
 }
 
 /* Give the flakes a contrasting edge over both bright and dark wallpaper. */
-.christmas-season :is(.titlebar, .chat-mode-composer, .terminal-chat-composer)::before {
+.christmas-season :is(.chat-mode-composer, .terminal-chat-composer)::before {
   inset-inline: 0;
   background-image: url('/christmas-snowflakes.svg');
   mask-image: linear-gradient(transparent, #000 27%, #000 75%, transparent);
   animation: christmas-snowfall 16s linear infinite;
 }
 
-:root.light-theme .christmas-season :is(.titlebar, .chat-mode-composer, .terminal-chat-composer)::before {
+:root.light-theme .christmas-season :is(.chat-mode-composer, .terminal-chat-composer)::before {
   filter: invert(1);
-}
-
-.christmas-season .titlebar::before {
-  inset-block: 0;
 }
 
 .christmas-season :is(.chat-mode-composer, .terminal-chat-composer)::before {
@@ -74,7 +70,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .christmas-season :is(.titlebar, .chat-mode-composer, .terminal-chat-composer)::before { animation: none; }
+  .christmas-season :is(.chat-mode-composer, .terminal-chat-composer)::before { animation: none; }
 }
 
 .app-shell .zoom-wrapper {
