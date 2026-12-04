@@ -111,6 +111,12 @@
   outline-offset: 2px;
 }
 
+@media (hover: hover) {
+  .hide-composer-snow:not(:hover, :focus-visible) {
+    opacity: 0;
+  }
+}
+
 @keyframes christmas-snowfall {
   from { background-position: center bottom, 0 0; }
   to { background-position: center bottom, 240px 252px; }
