@@ -868,8 +868,12 @@ function LiveVoiceSection() {
       <SettingRow title="Model">
         <div className="settings-live-voice-actions settings-live-voice-model-actions">
           <SelectField
-            value={modelAvailable ? settings.model : ''}
-            options={[{ id: '', label: loading ? 'Loading models…' : 'Choose a model' }, ...models]}
+            value={settings.model}
+            options={[
+              { id: '', label: loading ? 'Loading models…' : 'Choose a model' },
+              ...(!modelAvailable && settings.model ? [{ id: settings.model, label: settings.model }] : []),
+              ...models,
+            ]}
             onChange={(model) => {
               if (model === settings.model) return;
               setCustomVoice(false);
@@ -1424,6 +1428,9 @@ function ReadAloudCloudSettings({ engine, settings }: { engine: CloudReadAloudEn
   const selectionUnavailable = liveModels !== null && (engine === 'openrouter'
     ? !selectedRouterModel?.voices.includes(voice)
     : !modelOptions.some((option) => option.id === model));
+  if (model && modelCatalogCommand && !modelOptions.some((option) => option.id === model)) {
+    modelOptions.unshift({ id: model, label: model });
+  }
   const modelDetail = modelsLoading ? 'Loading speech models…'
     : modelsError || (usingMiniMaxPresets && liveModels ? 'Using built-in MiniMax speech models.'
       : liveModels?.length === 0 ? 'The provider returned no speech models.'
@@ -3274,8 +3281,12 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
   }, [voiceInput, voiceInputModel, providerSttModels]);
 
   const refinementModels = useMemo(() => {
-    return providerLiveModels[refinementProvider] ?? getProviderDef(refinementProvider).models;
-  }, [refinementProvider, providerLiveModels]);
+    const provider = getProviderDef(refinementProvider);
+    const models = providerLiveModels[refinementProvider] ?? provider.models;
+    if (!refinementModel || models.some(({ id }) => id === refinementModel)) return models;
+    const selected = provider.models.find(({ id }) => id === refinementModel);
+    return [selected ?? { id: refinementModel, label: refinementModel, description: '' }, ...models];
+  }, [refinementModel, refinementProvider, providerLiveModels]);
 
   useEffect(() => {
     panelRef.current?.scrollTo({ top: 0 });
