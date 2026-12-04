@@ -2,6 +2,27 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.2.7] - 2026-12-04
+
+Spacron dresses up for the holidays. This release also shows what is filling a chat's context window, and keeps Spacron's generated agent files out of your repository.
+
+### Added
+
+- **Seasonal design** — From 1 December to 5 January, in your computer's local time, Spacron shows Christmas lights in the title bar, a Santa hat on the logo, and falling snow, snow patches and frost around chat composers, with colors for light and dark themes. The date is checked when the window loads, so a window left open across either end of the season changes after a reload or restart.
+- **Context usage breakdown** — Click the context meter in a chat to see how the used space divides up, including which tools account for the most tokens. Values are marked as estimates where the provider does not report them.
+
+### Changed
+
+- **One shared project brief for agents** — Spacron writes its working rules to `.spacron/project-brief/SKILL.md` and points agents to it, instead of maintaining a copy for each agent's own context file.
+
+### Fixed
+
+- **Generated configuration stays local** — The agent configuration Spacron generates is added to Git's local exclude file, including in linked worktrees, so it is not committed by accident.
+- **Codex bots with folder access** — Their sandbox now allows network access, so downloads no longer fail during unattended runs.
+- **Background browser tabs** — New hidden tabs load a page immediately, so a background bot's first browser action no longer times out.
+- **Panel opacity in browsers** — Chat and bot browsers follow your panel opacity setting.
+- **DeepSeek Harness icon** — The agent shows the DeepSeek logo.
+
 ## [v5.2.6] - 2026-12-03
 
 Spacron adds a shared skills library for agents, supports longer bot messages, and improves icon contrast in Windows Setup.
