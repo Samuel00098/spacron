@@ -157,9 +157,9 @@ describe('visibleAgentPrompt', () => {
   });
 
   it('shows the task from saved legacy chat messages', () => {
-    const legacy = buildProjectBriefMessage(goal).replaceAll('SPACRON_TASK', 'SORYQ_TASK');
-    expect(visibleAgentPrompt(legacy.replaceAll('\n', '\r\n'))).toBe(goal.replaceAll('\n', '\r\n'));
-    expect(visibleAgentPrompt(buildAgentCharter(goal).replaceAll('SPACRON', 'SORYQ'))).toBe(goal);
+    const legacy = buildProjectBriefMessage(goal).replace(/SPACRON_TASK/g, 'SORYQ_TASK');
+    expect(visibleAgentPrompt(legacy.replace(/\n/g, '\r\n'))).toBe(goal.replace(/\n/g, '\r\n'));
+    expect(visibleAgentPrompt(buildAgentCharter(goal).replace(/SPACRON/g, 'SORYQ'))).toBe(goal);
   });
 
   it('preserves literal task markers typed in a user message', () => {

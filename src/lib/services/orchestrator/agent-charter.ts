@@ -144,5 +144,5 @@ export function visibleAgentPrompt(text: string): string {
   if (!envelope) return text;
 
   const [, marker, body] = envelope;
-  return body.replaceAll(`< < <${marker}`, `<<<${marker}`).replaceAll(`${marker}> > >`, `${marker}>>>`);
+  return body.split(`< < <${marker}`).join(`<<<${marker}`).split(`${marker}> > >`).join(`${marker}>>>`);
 }
