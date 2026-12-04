@@ -44,6 +44,12 @@
 }
 
 .christmas-season .titlebar::before,
+.christmas-season .titlebar::after {
+  /* Inside the title bar's stacking context, behind its interactive content. */
+  z-index: -1;
+}
+
+.christmas-season .titlebar::before,
 .christmas-season .titlebar::after,
 .christmas-season .titlebar-icon::before,
 .christmas-season .titlebar-icon::after {
