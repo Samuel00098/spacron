@@ -6,23 +6,48 @@
   overflow: hidden;
 }
 
-/* A short row of lights sits on the composer rim, above the input and actions. */
+.christmas-season :is(.chat-mode-composer, .terminal-chat-composer)::before,
 .christmas-season :is(.chat-mode-composer, .terminal-chat-composer)::after {
   content: '';
   position: absolute;
-  top: -2px;
+  pointer-events: none;
+}
+
+/* Keep the snowfall close to the composer, with a soft fade at both edges. */
+.christmas-season :is(.chat-mode-composer, .terminal-chat-composer)::before {
+  bottom: 100%;
   left: 50%;
-  width: 80px;
-  height: 5px;
+  width: min(86%, 500px);
+  height: 68px;
   transform: translateX(-50%);
   background:
-    radial-gradient(circle at 16px center, #e76e79 0 2px, transparent 2.5px),
-    radial-gradient(circle at 28px center, #68bd94 0 2px, transparent 2.5px),
-    radial-gradient(circle at 40px center, #eab66b 0 2px, transparent 2.5px),
-    radial-gradient(circle at 52px center, #68bd94 0 2px, transparent 2.5px),
-    radial-gradient(circle at 64px center, #e76e79 0 2px, transparent 2.5px),
-    linear-gradient(90deg, transparent, #6c967f, transparent) center / 100% 1px no-repeat;
-  pointer-events: none;
+    radial-gradient(circle at 18px 12px, var(--composer-snow) 0 1px, transparent 1.7px) 0 0 / 87px 68px,
+    radial-gradient(circle at 43px 42px, var(--composer-snow) 0 0.8px, transparent 1.4px) 0 0 / 73px 68px,
+    radial-gradient(circle at 67px 25px, var(--composer-snow) 0 1.2px, transparent 1.9px) 0 0 / 119px 68px;
+  --composer-snow: rgb(225 242 255 / 65%);
+  mask-image: linear-gradient(transparent, #000 27%, #000 75%, transparent);
+  animation: composer-snowfall 10s linear infinite;
+}
+
+.christmas-season :is(.chat-mode-composer, .terminal-chat-composer)::after {
+  inset: -1px;
+  border-radius: inherit;
+  background:
+    linear-gradient(90deg, transparent 6%, rgb(177 224 224 / 55%) 23%, rgb(224 242 255 / 76%) 47%, transparent 92%) top / 100% 1px no-repeat,
+    radial-gradient(ellipse at 5% 0%, rgb(129 198 190 / 17%), transparent 38%),
+    radial-gradient(ellipse at 98% 100%, rgb(152 192 232 / 17%), transparent 39%);
+}
+
+:root.light-theme .christmas-season :is(.chat-mode-composer, .terminal-chat-composer)::before {
+  --composer-snow: rgb(88 129 153 / 63%);
+}
+
+@keyframes composer-snowfall {
+  to { background-position: 87px 68px, -73px 68px, 119px 136px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .christmas-season :is(.chat-mode-composer, .terminal-chat-composer)::before { animation: none; }
 }
 
 .app-shell .zoom-wrapper {

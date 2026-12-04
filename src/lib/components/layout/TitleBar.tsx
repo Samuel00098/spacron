@@ -22,21 +22,7 @@ import './TitleBar.css';
 import { useTitleBarSlots } from '$lib/components/layout/titleBarSlots';
 import Automations from '$lib/components/automations/Automations';
 
-const snowflakes = [
-  { left: '4%', size: 3, duration: 8, delay: -3 },
-  { left: '12%', size: 2, duration: 10, delay: -8 },
-  { left: '21%', size: 3, duration: 9, delay: -5 },
-  { left: '29%', size: 2, duration: 8, delay: -7 },
-  { left: '39%', size: 2, duration: 11, delay: -4 },
-  { left: '48%', size: 3, duration: 9, delay: -6 },
-  { left: '57%', size: 2, duration: 10, delay: -2 },
-  { left: '67%', size: 3, duration: 8, delay: -5 },
-  { left: '76%', size: 2, duration: 11, delay: -7 },
-  { left: '86%', size: 3, duration: 9, delay: -2 },
-  { left: '94%', size: 2, duration: 10, delay: -6 },
-];
-
-export default function TitleBar({ showSnow }: { showSnow: boolean }) {
+export default function TitleBar() {
   const win = useMemo(() => (isTauriRuntime() ? getCurrentWindow() : null), []);
 
   const iconSrc = useAppIcon();
@@ -92,16 +78,6 @@ export default function TitleBar({ showSnow }: { showSnow: boolean }) {
 
   return (
     <div className="titlebar" data-tauri-drag-region>
-      {showSnow && (
-        <div className="titlebar-snow" aria-hidden="true">
-          {snowflakes.map(({ left, size, duration, delay }) => (
-            <span
-              key={left}
-              style={{ left, width: size, height: size, animationDuration: `${duration}s`, animationDelay: `${delay}s` }}
-            />
-          ))}
-        </div>
-      )}
       {/* Left: brand + sidebar toggle. Grows in step with the right group so the
           centre slot lands on the true middle of the bar (see TitleBar.css). */}
       <div className="titlebar-left" data-tauri-drag-region>
