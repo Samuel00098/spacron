@@ -124,9 +124,11 @@
   overflow: hidden;
 }
 
-/* Nothing scrolls here while Preview shows, so the app-wide stable scrollbar
-   gutter would only leave an empty strip down the panel's right edge. */
-.app-shell .right-utility-panel .drawer-body:has(> .right-sidebar-preview:not([hidden])) {
+/* Nothing scrolls here while Preview or a tab pane owns its own scroll
+   container, so the app-wide stable scrollbar gutter would only leave an
+   empty strip down the panel's right edge. */
+.app-shell .right-utility-panel .drawer-body:has(> .right-sidebar-preview:not([hidden])),
+.app-shell .right-utility-panel .drawer-body:has(> .right-sidebar-tab-pane:not([hidden])) {
   overflow: hidden;
   scrollbar-gutter: auto;
 }

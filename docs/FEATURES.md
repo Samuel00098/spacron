@@ -301,101 +301,43 @@ Send the staged prompt (or speak, and it is sent along with the staged text) to 
 
 ---
 
-## 6. Preview Panel
+## 6. Browser & Preview Panel
 
-The preview panel loads your running dev server inside a sandboxed iframe, proxied through Spacron's built-in HTTP server. Open it with `Ctrl+Shift+V` or click the globe icon in the sidebar view tabs.
+The built-in **Browser** (`Ctrl+Shift+V`) renders real embedded **Chromium `<webview>` tabs** inside Spacron (powered by Electron's `BrowserManager`), with persistent keychain-encrypted logins and isolated per-site storage. Web links clicked inside Spacron open directly in the in-app browser.
 
-### Proxy System
+### Browser Tabs, Dev Servers & Port Detection
 
-When you start the proxy (`Ctrl+Alt+P` or the Start button in the panel), Spacron:
-
-1. Binds an Axum HTTP server on a random free port (the "proxy port")
-2. Forwards all HTTP requests to your dev server at the configured "target port" (default: 5173)
-3. Injects the inspector script into every HTML response
-4. Transparently proxies WebSocket connections (required for HMR in Vite, webpack-dev-server, etc.)
-
-The proxy automatically tries both `127.0.0.1` and `localhost` as the upstream host, in the order configured by **Preferred Local Host** setting.
-
-### Port Auto-Detection
-
-When you open a project, Spacron reads `package.json` scripts and `vite.config.ts` / `vite.config.js` to determine the most likely dev server port:
-
-| Source | Detected port |
-|---|---|
-| `--port N` or `-p N` in any npm script | N |
-| `port: N` in vite config | N |
-| `next` or `nuxt` in dependencies | 3000 |
-| `astro` in dependencies | 4321 |
-| Fallback | 5173 |
-
-You can override the detected port manually in the preview panel.
-
-### Browser Tabs
-
-The preview panel supports multiple browser-style tabs. Each tab maintains its own:
-- URL and navigation history (back/forward)
-- Load state (loading indicator, slow-load feedback)
-
-Common ports are listed as quick-navigate shortcuts: 3000, 3001, 4173, 4200, 5000, 5173, 6006, 7000, 8000, 8080, 8081, 8888, 9000, and more.
+When you open a project, Spacron reads `package.json` scripts and Vite/framework configs to detect your likely dev server port (`3000`, `4321`, `5173`, etc.) and lists common dev ports for quick navigation. Each tab maintains its own URL, back/forward history, load indicator, and console logs.
 
 ### Device Viewports
 
-Three viewport modes are available via the toolbar:
-
-| Mode | Width |
-|---|---|
-| Responsive | Full panel width |
-| Tablet | 768 px |
-| Mobile | 375 px |
-
-In tablet and mobile modes, the iframe is displayed inside a device-shaped chrome to simulate how your app looks on smaller screens.
+Switch between **Desktop / Responsive**, **Tablet** (`768 px`), and **Mobile** (`375 px`) scaled viewports from the toolbar to check responsive layouts.
 
 ### Theme Sync
 
-The preview can follow the application theme (light/dark) or be overridden per-panel, and the chosen theme is carried into the rendered page through the preview bridge.
+Embedded browser tabs inherit Spacron's light or dark appearance from creation via `prefers-color-scheme` emulation and `Sec-CH-Prefers-Color-Scheme` hints, keeping rendered pages aligned with your app theme.
 
-### DOM Inspector
+### Design Mode & DOM Inspector
 
-Activate the inspector by clicking the crosshair icon in the preview toolbar. While active:
-- The cursor changes to a crosshair
-- Hovering over any element shows a blue highlight overlay with a label
-- Clicking an element sends its full details to the Spacron inspector pane
+Turn on **Design Mode** in the Browser toolbar to inspect elements visually:
+- Hover over any element to see its bounding box and component/tag highlight
+- Click an element to capture its CSS selector, DOM node, computed styles, ancestor path, bounding rect, and screenshot
+- Send the captured visual context straight into an agent prompt without modifying source files
 
-The inspector reports:
-- CSS selector path
-- Tag name
-- Inner text (up to 500 characters)
-- Outer HTML (up to 3000 characters)
-- All HTML attributes
-- CSS classes
-- Computed styles (display, position, color, backgroundColor, font, margin, padding, width, height)
-- Ancestor path (up to 6 levels)
-- Page URL and title
-- Bounding rect (x, y, width, height)
+### Agent Browsing (Sidebar or Background)
 
-The inspector works via a small script injected into every proxied HTML response. It does **not** modify your source files.
+Agents and bots drive the embedded browser via Electron's in-process CDP (`webContents.debugger`) without opening a remote debugging port. Under **Settings → Agents → Browser**, toggle **"In-app browser"** and **"Show browser in right sidebar"**:
+- **On:** Project agents snap and reveal the browser in the right sidebar when browsing
+- **Off:** Project agents browse silently in a hidden background tab
 
-Click **Send to prompt** to hand the inspected element (with a screenshot) to the prompt bar as context for an agent or the orchestrator.
+Bots and Standalone Chats each receive their own dedicated browser pane and isolated browser partition.
 
-### Preview Console
+### Page Translation, YouTube & Screenshot Capture
 
-Click the console button in the preview toolbar to open the in-panel console log. The injected script intercepts `console.log`, `console.info`, `console.warn`, `console.error`, and `console.debug` in the previewed page and forwards each message (with level, text, URL, and timestamp) to the Spacron console pane. Uncaught errors and unhandled promise rejections are also captured. A **Copy** button copies the visible messages; hovering a row reveals a per-row copy button.
-
-### Screenshot
-
-Click the camera icon to capture the current preview as a PNG. The capture mechanism is platform-specific:
-- **Windows**: uses GDI `BitBlt` to copy the screen region matching the preview panel
-- **macOS / Linux**: captures the webview content directly and crops to the panel bounds
-
-The PNG is saved to a location of your choice via the system save dialog.
-
-### Opening in Browser
-
-Click the external-link icon to open the current preview URL in your default system browser.
-
-### External URL Proxy
-
-You can enter any `http://` or `https://` URL in the URL bar to proxy an external site through Spacron. This strips `X-Frame-Options` and `Content-Security-Policy` headers so the page can load in the iframe. External URLs that point to private IP ranges (RFC 1918, loopback, link-local) are blocked.
+- **Translate in place:** Translate any page's text using a supported agent locked down with its tools switched off, and toggle back to the original page anytime.
+- **YouTube tab:** Search and watch videos with thumbnails directly inside Preview.
+- **Screenshot & Console:** Capture PNG screenshots or inspect intercepted page console logs and uncaught errors in-panel.
+- **Open externally:** Hand the current `http(s)` URL to your default OS browser whenever needed.
 
 ---
 
@@ -517,17 +459,17 @@ All shortcuts are configurable. The defaults are:
 | Open Settings | `Ctrl+,` | View |
 | Toggle Projects Sidebar | `Ctrl+K` | View |
 | Toggle Sidebar | `Ctrl+B` | View |
-| Switch Code / Chat Mode | `Ctrl+Shift+J` | Workspace |
+| Toggle Terminal / Chat View | `Ctrl+Shift+J` | Workspace |
 | Create Project | `Ctrl+N` | Workspace |
 | Open Folder | `Ctrl+O` | Workspace |
 | New Terminal Tab | `Ctrl+Shift+\`` | Terminal |
 | Go to Terminal | `Ctrl+\`` | View |
 | Go to Editor | `Ctrl+E` | View |
-| Go to Preview | `Ctrl+Shift+V` | View |
+| Toggle Browser | `Ctrl+Shift+V` | View |
 | Go to Code Review | `Ctrl+Shift+R` | View |
 | Go to HTTP Client | `Ctrl+Shift+H` | View |
-| Go to Tasks | `Ctrl+Shift+T` | View |
-| Go to Agent Fleet | `Ctrl+Shift+G` | View |
+| Toggle Tasks | `Ctrl+Shift+T` | View |
+| Open Sessions / Agent Fleet | `Ctrl+Shift+G` | View |
 | Go to Database Explorer | `Ctrl+Shift+B` | View |
 | Go to Containers | `Ctrl+Shift+C` | View |
 | Go to Dev Toolbox | `Ctrl+Shift+X` | View |
@@ -535,12 +477,9 @@ All shortcuts are configurable. The defaults are:
 | Search in Files | `Ctrl+Shift+F` | View |
 | Environment Manager | `Ctrl+Shift+E` | View |
 | Save File | `Ctrl+S` | File |
-| Spawn Agents | `Ctrl+Shift+A` | Agent |
-| Launch Voice Mode | `Ctrl+Shift+M` | Voice |
-| Transcribe (speech to text) | `F9` | Voice |
+| Spawn Agent | `Ctrl+Shift+A` | Agent |
+| Dictate (speech to text) | `Ctrl+Shift+M` | Voice |
 | Format Document | `Alt+Shift+F` | Editor |
-| Start Preview Proxy | `Ctrl+Alt+P` | Preview |
-| Stop Preview Proxy | `Ctrl+Alt+O` | Preview |
 | Cycle Ambient Layout | `Ctrl+Alt+A` | View |
 | Zoom In | `Ctrl+=` | Window |
 | Zoom Out | `Ctrl+-` | Window |
@@ -552,7 +491,7 @@ All shortcuts are configurable. The defaults are:
 |---|---|---|
 | `Left Alt` (bare tap) | Toggle live voice | Anywhere in the app |
 | `Ctrl+Enter` | Commit changes | Source Control commit message box |
-| `F9` / `Escape` | End dictation and paste | While dictating |
+| `Ctrl+Shift+M` / `Escape` | End dictation and paste | While dictating |
 | `Ctrl+Escape` | Discard dictation without pasting | While dictating |
 | `Enter` | Confirm create or rename | Explorer / other modal inputs |
 | `↑` / `↓` / `Enter` | Switch and confirm agent placement | Agent Placement dialog |
@@ -661,9 +600,23 @@ Roles sit alongside personality: every agent still has a name.
 - **Skills** — Settings > Orchestrator toggles built-in skills off (security, engineering, debugging, review, git) and lets you add your own freeform skill/playbook instructions, injected into the orchestrator's system prompt every turn.
 - **App commands** — the orchestrator can list and run any command-palette command (`list_app_commands` / `run_app_command`). Commands whose ids or names mark them as **risky** always need your approval, in every access mode — Full access included.
 
-### Your own MCP servers
+### MCP Registry, Plugin Marketplaces & Shared Skills
 
-Settings > MCP lets you add MCP servers, which Spacron writes into all agent CLI configs. Every entry Spacron writes is prefixed `spacron-`, and writes reconcile that namespace rather than only adding — a server you renamed or removed is cleaned up, and anything you wrote into those configs by hand is never touched.
+- **MCP Controls & Registry:** Settings → MCP discovers new servers daily from the MCP Registry, searches the full catalog, and toggles servers globally or per project across Claude Code, Codex, Antigravity, Copilot, Grok, and Cursor. Every entry Spacron manages in CLI configs is namespaced (`spacron-`) so hand-edited configs stay untouched.
+- **Agent Plugin Marketplaces:** Browse and install compatible plugins from Claude, Codex, Antigravity, Copilot, and Cursor catalogs (including importing already-installed Antigravity plugins).
+- **Shared Agent Skills:** Under Settings → MCP & Plugins → Skills, install built-in skills or import a local skill folder to share automatically across supported agents.
+
+### Token Saver, Token Doctor, Auto-Compact & Remote Control
+
+- **Token Saver & Token Doctor:** Inspect what made recent Claude Code and Codex sessions expensive in Settings → Stats, redeem Codex reset credits, and toggle **Token Saver** to shorten instructions and cap verbose tool output.
+- **Auto-Compact & Long Chat Warnings:** Choose a token threshold (100k+) at which supported agents automatically summarize long conversations, or use the long-conversation warning to spin up a fresh chat with a concise summary.
+- **Mobile Remote Control:** Claude Code and Codex chats can be driven from their mobile apps (`RC on` indicator, toggleable per agent in Settings → Agents).
+
+### Standalone Chats, Bots & Automations
+
+- **Standalone Chats:** Start conversations without opening a project, complete with a dedicated browser pane, side-by-side file/media preview (`LibraryPanel`), and up to 50,000-character message persistence.
+- **Bots:** Create scheduled or on-demand bots outside any project from **40+ ready-made templates** (PR digests, Gmail inbox triage, calendar planner, Sentry watch, competitor/SEO audits, Desktop operator) or via the conversational **Bot Builder**. Bots support connectors (Gmail, Google Calendar, GitHub, Linear, Sentry, Stripe, PostHog, Canva), a dedicated Bot Browser partition, optional gated Computer Use, voice-overs, and image/video generation.
+- **Project Automations:** Configure recurring repository schedules under Settings → Automations and review outcomes in the **Inbox**.
 
 ### Agent providers and brains
 
@@ -703,27 +656,31 @@ The orchestrator's conversation lives here too: Chat mode is where you steer the
 
 ## 13. Voice & Speech
 
-Spacron is fully voice-driven. There are two distinct speech paths:
+Spacron supports three distinct speech paths:
 
 ### Live voice conversation (speech ⇄ text/brain)
 
-- **Start it anywhere with a bare tap of left Alt** (press and release; cancelled by any modifier or other key). `Ctrl+Shift+M` is a second, explicit entry point.
+- **Start it anywhere with a bare tap of left Alt** (press and release; cancelled by any modifier or other key).
 - Uses a **realtime** speech engine — OpenAI Realtime over WebRTC, or xAI Grok Realtime over WebSocket — where the model owns the mic and speaks directly. Barge-in (interrupting the model) is handled server-side.
 - Voice turns go through the same orchestrator as typed messages, with the same approval cards, plan ticker, and activity log.
 - Engine and voice selection live in Settings > Voice > Conversation engine.
 
 ### Dictation / transcription (speech-to-text only)
 
-Press **`F9`** to dictate. Speak for as long as you like (pauses do **not** end it), then press `F9` or `Escape` to deliver everything at once. `Ctrl+Escape` discards without pasting. Unlike voice mode, dictation never speaks anything back.
+Press **`Ctrl+Shift+M`** to dictate. Speak for as long as you like (pauses do **not** end it), then press `Ctrl+Shift+M` or `Escape` to deliver everything at once. `Ctrl+Escape` discards without pasting. Local offline Whisper and Parakeet models run natively in Rust via ONNX Runtime.
 
-Delivery targets the **box you interact with**: a focused text field (including fields inside dialogs), the active terminal, or an editable field inside the preview — the field you click last is the field it lands in.
+Delivery targets the **box you interact with**: a focused text field (including fields inside dialogs), the active terminal, or an editable field inside the browser — the field you click last is the field it lands in.
 
 Quality features:
 
-- **Smart voice detection** (off by default) — a local Silero VAD model replaces the simple RMS gate for turning detection
+- **Smart voice detection** (off by default) — a local Silero VAD model replaces the simple RMS gate for turn detection
 - **Voice refinement** (on by default) — transcript cleanup strips fillers; text-field dictation additionally gets an AI polish pass. **Terminals are never reworded** — shell commands stay verbatim.
-- **Custom vocabulary** — a comma-separated list in Settings > Voice that both the polish pass and the speech-recognition layer use (the hotword trick that fixes names speech models mangle). Editor symbols are also merged into the recognizer's bias automatically.
+- **Custom vocabulary** — a comma-separated list in Settings > Voice that both the polish pass and the speech-recognition layer use. Editor symbols are also merged into the recognizer's bias automatically.
 - **Voice history** — a durable log of what you dictated.
+
+### Read Aloud & Bot Voice-Overs
+
+On-demand **Read aloud** in chats and configurable **Bot voice-overs** support Microsoft Edge TTS, offline Kokoro, local speech servers (including Ollama and LM Studio with live model pickers), and cloud speech providers (OpenAI, ElevenLabs, Gemini, Groq, xAI). Bots can preview available voices and playable samples before rendering full scripts.
 
 ### The floating prompt bar
 

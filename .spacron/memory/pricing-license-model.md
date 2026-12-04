@@ -35,5 +35,6 @@ subscriptions, so the price is anchored against those, not against free VS Code.
 - No webhook handling (order/license events) on the site.
 - Installers still live in the **public** spacron-releases repo, so the gate
   is bypassable by going to GitHub directly. Making it private also breaks the
-  in-app updater (`tauri.conf.json` endpoint) and the remote-server wizard's
-  binary download, which both read that repo; move all three together.
+  in-app updater (`electron-builder.yml` / `electron/native/updater.ts`) and the
+  remote-server wizard's binary download, which both read that repo; move all
+  three together.

@@ -17,6 +17,7 @@ import { prepareStructuredVisuals } from './visuals';
 import { aboutYouEnv } from '$lib/stores/aboutYou';
 import { get } from '$lib/stores/storeCompat';
 import { chatAutoAnswerInline } from '$lib/stores/settings';
+import type { ContextTokenStats } from '$lib/services/terminal-chat';
 import type { StructuredChatProvider } from './provider';
 import type { StructuredAccess, StructuredModel } from './codex-session';
 import { initialStructuredState, RESUME_TURN_PROMPT, StructuredStateStore } from './state';
@@ -257,11 +258,25 @@ export const piProvider: StructuredChatProvider = {
           // Pi sends no usage on its own; a Pi without this command just reports none.
           void withTimeout(rpcRequest(runtime, 'get_session_stats', {}), 10_000, 'Pi did not report its usage')
             .then((stats) => {
-              const usage = rec(rec(stats.data)?.contextUsage);
+              const data = rec(stats.data);
+              const usage = rec(data?.contextUsage);
               if (!usage) return;
+              const tokensRec = rec(data?.tokens);
+              const costRaw = data?.cost;
+              const costNum = typeof costRaw === 'number' ? costRaw : typeof rec(costRaw)?.total === 'number' ? rec(costRaw)!.total as number : null;
+              const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+              const contextStats: ContextTokenStats | null = tokensRec || costNum != null ? {
+                inputTokens: num(tokensRec?.input),
+                outputTokens: num(tokensRec?.output),
+                cachedTokens: num(tokensRec?.cacheRead),
+                cacheWriteTokens: num(tokensRec?.cacheWrite),
+                sessionTotalTokens: num(tokensRec?.total),
+                cost: costNum != null ? { amount: costNum, currency: 'USD' } : null,
+              } : null;
               stores.update(sessionId, {
                 contextUsed: typeof usage.tokens === 'number' ? usage.tokens : null,
                 contextWindow: typeof usage.contextWindow === 'number' ? usage.contextWindow : null,
+                ...(contextStats ? { contextStats } : {}),
               });
               // Only here: the other events can arrive while Pi is still working.
               if (type === 'agent_settled') compactIfDue(sessionId, runtime);

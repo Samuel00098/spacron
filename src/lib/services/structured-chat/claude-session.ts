@@ -23,7 +23,7 @@ import { tokenSaverEnv } from '$lib/services/token-limits';
 import { get } from '$lib/stores/storeCompat';
 import { agentRemoteControl, chatAutoAnswerInline, claudeMcpOff } from '$lib/stores/settings';
 import { remoteControlWanted, remoteUserText } from './claude-remote';
-import type { TerminalChatItem } from '$lib/services/terminal-chat';
+import type { ContextTokenStats, TerminalChatItem } from '$lib/services/terminal-chat';
 import type { StructuredChatProvider } from './provider';
 import type { StructuredAccess, StructuredModel } from './codex-session';
 import { initialStructuredState, RESUME_TURN_PROMPT, StructuredStateStore } from './state';
@@ -649,7 +649,19 @@ function onFrame(sessionId: number, frame: AcpNotification | Json): void {
   }
   if (type === 'assistant') {
     const used = promptTokensFrom(value);
-    stores.update(sessionId, { status: 'working', ...(used ? { contextUsed: used } : {}) });
+    const usage = !value.parent_tool_use_id ? rec(rec(value.message)?.usage) : null;
+    const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+    const statsPatch: Partial<ContextTokenStats> | null = usage ? {
+      inputTokens: num(usage.input_tokens),
+      cachedTokens: num(usage.cache_read_input_tokens),
+      cacheWriteTokens: num(usage.cache_creation_input_tokens),
+      outputTokens: num(usage.output_tokens),
+    } : null;
+    stores.update(sessionId, (s) => ({
+      status: 'working',
+      ...(used ? { contextUsed: used } : {}),
+      ...(statsPatch ? { contextStats: { ...(s.contextStats ?? {}), ...statsPatch } } : {}),
+    }));
   }
   if (type === 'result') {
     const subtype = str(value.subtype);
@@ -659,7 +671,13 @@ function onFrame(sessionId: number, frame: AcpNotification | Json): void {
       : null;
     const wasInterrupted = Boolean(runtime?.interrupted);
     if (runtime) runtime.interrupted = false;
-    stores.update(sessionId, {
+    const resultUsage = rec(value.usage);
+    const resultSum = resultUsage
+      ? ['input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens', 'output_tokens']
+          .reduce((sum, key) => sum + (typeof resultUsage[key] === 'number' ? resultUsage[key] as number : 0), 0)
+      : 0;
+    const costUsd = typeof value.total_cost_usd === 'number' && Number.isFinite(value.total_cost_usd) ? value.total_cost_usd : null;
+    stores.update(sessionId, (s) => ({
       status: 'ready',
       error: errorText,
       stoppedTurn: wasInterrupted || isError
@@ -671,10 +689,19 @@ function onFrame(sessionId: number, frame: AcpNotification | Json): void {
         : null,
       approvals: [],
       // Claude reports what it really ran: show Fast mode off if it refused.
-      ...(value.fast_mode_state === 'off' && stores.get(sessionId)?.fast ? { fast: false } : {}),
+      ...(value.fast_mode_state === 'off' && s.fast ? { fast: false } : {}),
       // The conversation now exists on disk, so it can be resumed by this id.
-      threadId: runtime?.pendingSessionId ?? stores.get(sessionId)?.threadId ?? null,
-    });
+      threadId: runtime?.pendingSessionId ?? s.threadId ?? null,
+      ...(resultSum > 0 || costUsd != null
+        ? {
+            contextStats: {
+              ...(s.contextStats ?? {}),
+              ...(resultSum > 0 ? { sessionTotalTokens: (s.contextStats?.sessionTotalTokens ?? 0) + resultSum } : {}),
+              ...(costUsd != null ? { cost: { amount: costUsd, currency: 'USD' } } : {}),
+            },
+          }
+        : {}),
+    }));
     // The CLI can say what fills the window; best effort, the last call's size stays.
     void control(sessionId, 'get_context_usage', {}, 15_000).then((response) => {
       const usage = contextUsageFrom(response);

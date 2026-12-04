@@ -923,7 +923,7 @@ html:root .terminal-pane.chat-view.chat-view .xterm-container.xterm-container {
   padding: 0 8px 0 5px;
   border-radius: 999px;
   color: var(--text-muted);
-  cursor: default;
+  cursor: pointer;
   --tc-ring: var(--text-secondary);
 }
 
@@ -1141,8 +1141,9 @@ html:root .terminal-pane.chat-view.chat-view .xterm-container.xterm-container {
 /* ── Model menu: search, list, more, effort bar ─────────────────────────── */
 
 .terminal-chat-menu.model {
-  width: 340px;
+  width: 380px;
   max-width: calc(100vw - 32px);
+  box-sizing: border-box;
   max-height: none;
   overflow: visible;
   overflow-x: hidden !important;
@@ -1226,26 +1227,38 @@ html:root .terminal-pane.chat-view.chat-view .xterm-container.xterm-container {
 .terminal-chat-effort-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 6px;
   margin-top: 6px;
-  padding: 8px 6px 2px 10px;
+  padding: 8px 6px 2px 8px;
   border-top: 1px solid var(--tc-line);
   color: var(--text-muted);
 }
 
-.terminal-chat-effort-bar > span { flex: 1; }
+.terminal-chat-effort-bar > span {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
 
-.terminal-chat-effort-segments { display: flex; gap: 2px; }
+.terminal-chat-effort-segments {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px;
+  min-width: 0;
+}
 
 .terminal-chat-effort-segments button {
   height: 26px;
-  padding: 0 9px;
+  padding: 0 6px;
   border: 0;
   border-radius: 7px;
   background: transparent;
   color: var(--text-secondary);
   box-shadow: none !important;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .terminal-chat-effort-segments button:hover { color: var(--text-primary); background: var(--tc-surface); }

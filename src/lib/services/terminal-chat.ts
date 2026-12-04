@@ -716,13 +716,34 @@ export async function typeSlashCommand(
   writeToSession(sessionId, '\r');
 }
 
+export interface ContextTokenStats {
+  /** Fresh / uncached input tokens (latest turn or reported total). */
+  inputTokens?: number | null;
+  /** Cached input tokens read from prompt cache. */
+  cachedTokens?: number | null;
+  /** Prompt cache creation tokens. */
+  cacheWriteTokens?: number | null;
+  /** Generated output tokens. */
+  outputTokens?: number | null;
+  /** Reasoning / thinking output tokens. */
+  reasoningTokens?: number | null;
+  /** Cumulative tokens across all calls/turns in this session, if reported. */
+  sessionTotalTokens?: number | null;
+  /** Reported cost for the turn or session. */
+  cost?: { amount: number; currency: string } | null;
+}
+
 export interface ContextUsage {
   used: number;
   window: number | null;
   /** The window is inferred from the model rather than reported by the CLI. */
   estimated: boolean;
+  /** The `used` count itself is estimated from visible chat text (agent reported none). */
+  usedEstimated?: boolean;
   /** Per-category tokens, when the agent reports them. */
   breakdown?: { name: string; tokens: number }[] | null;
+  /** Detailed token/cache/output/cost counters, when the agent reports them. */
+  stats?: ContextTokenStats | null;
 }
 
 /**

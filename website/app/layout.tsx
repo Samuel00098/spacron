@@ -8,9 +8,9 @@ const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
 const atkinson = Atkinson_Hyperlegible({ subsets: ['latin'], weight: ['400', '700'], variable: '--font-atkinson' });
 
 export const metadata: Metadata = {
-  title: 'Spacron · One workspace. One goal. A fleet that builds it.',
+  title: 'Spacron · One desktop workspace for every coding agent.',
   description:
-    'A keyboard-driven, local-first desktop workspace where a team of AI agents builds, tests, and reviews your code in parallel: PTY terminal grid, CodeMirror editor, live preview, git integration, and AI orchestration, built with Tauri 2 + React.',
+    'A local-first desktop workspace where coding agents work alongside your terminal, CodeMirror editor, Git worktrees, built-in Chromium browser, and scheduled bots. Powered by Electron, React, and a local Rust daemon.',
   // Black mark on light browser chrome, white mark on dark. faviconThemeHook
   // below overrides this when the Spacron app's Preview supplies its theme.
   icons: {
@@ -21,9 +21,9 @@ export const metadata: Metadata = {
     shortcut: '/favicon.ico',
   },
   openGraph: {
-    title: 'Spacron · Agentic coding workspace',
+    title: 'Spacron · Local-first agentic coding workspace',
     description:
-      'Run a team of AI coding agents in parallel terminals. Terminal, editor, preview, git, and orchestration in one local-first window.',
+      'Run 35+ coding CLIs in Chat or Terminal view, isolate changes in Git worktrees, inspect apps in a real Chromium browser, and schedule bots in one local-first desktop app.',
     type: 'website',
     siteName: 'Spacron',
   },
@@ -63,7 +63,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: faviconThemeHook }} />
         <ScrollFX />
         <div className="banner">
-          Spacron · agents, worktrees, and voice, orchestrated.{' '}
+          Spacron 5 · Electron + Rust daemon, built-in Chromium browser, shared agent skills, and Bots.{' '}
           <a href={checkoutUrl}>Buy Spacron · $49 one-time →</a>
         </div>
         <div className="container">
@@ -73,19 +73,36 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               Spacron
             </Link>
             <div className="nav-links">
+              <a href="/#agents">Agents</a>
               <a href="/#features">Features</a>
+              <a href="/#deck">Workspace</a>
               <a href="/#pricing">Pricing</a>
               <Link href="/changelog">Changelog</Link>
-              <a href="/download">Redeem</a>
+              <Link href="/download">Redeem</Link>
               <a href={checkoutUrl} className="nav-cta">Buy now</a>
             </div>
           </nav>
           <main>{children}</main>
           <footer className="footer">
-            <p>
-              Spacron &middot; &copy; 2026 Samuel Solesi. All rights reserved. &middot;
-              <a href="/download">Redeem your license</a>
-            </p>
+            <div className="footer-inner">
+              <div className="footer-brand">
+                <span className="nav-brand-mark" aria-hidden="true" />
+                <span>Spacron</span>
+              </div>
+              <div className="footer-links">
+                <a href="/#agents">Agents</a>
+                <a href="/#features">Features</a>
+                <a href="/#pricing">Pricing</a>
+                <Link href="/changelog">Changelog</Link>
+                <Link href="/download">Download &amp; Redeem</Link>
+                <a href="https://github.com/Samuel00098/spacron-releases/releases" target="_blank" rel="noreferrer">
+                  Releases
+                </a>
+              </div>
+              <p className="footer-copy">
+                &copy; 2026 Samuel Solesi. All rights reserved.
+              </p>
+            </div>
           </footer>
         </div>
       </body>

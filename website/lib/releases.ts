@@ -5,21 +5,33 @@ type Release = {
   assets: { name?: string; browser_download_url?: string }[];
 };
 
-export type Platform = 'windows' | 'windows-arm64' | 'mac' | 'linux';
+export type Platform = 'windows' | 'windows-arm64' | 'mac' | 'linux' | 'linux-arm64';
 
-export const PLATFORMS: readonly Platform[] = ['windows', 'windows-arm64', 'mac', 'linux'];
+export const PLATFORMS: readonly Platform[] = ['windows', 'windows-arm64', 'mac', 'linux', 'linux-arm64'];
 
-/** The installer file each platform downloads, as Tauri names it for `version`. */
-function assetNameFor(platform: Platform, version: string): string {
+/**
+ * Candidate installer filenames for `platform` and `version`, ordered newest
+ * (Electron / electron-builder, v5.2+) first and legacy Tauri names second.
+ */
+function candidateNamesFor(platform: Platform, version: string): string[] {
   switch (platform) {
     case 'windows':
-      return `Spacron_${version}_x64-setup.exe`;
+      return [`Spacron-Setup-${version}-x64.exe`, `Spacron_${version}_x64-setup.exe`];
     case 'windows-arm64':
-      return `Spacron_${version}_arm64-setup.exe`;
+      return [`Spacron-Setup-${version}-arm64.exe`, `Spacron_${version}_arm64-setup.exe`];
     case 'mac':
-      return `Spacron_${version}_aarch64.dmg`;
+      return [`Spacron-${version}-arm64.dmg`, `Spacron_${version}_aarch64.dmg`];
     case 'linux':
-      return `Spacron_${version}_amd64.AppImage`;
+      return [
+        `Spacron-${version}-linux-x64.AppImage`,
+        `Spacron-${version}-linux-x86_64.AppImage`,
+        `Spacron_${version}_amd64.AppImage`,
+      ];
+    case 'linux-arm64':
+      return [
+        `Spacron-${version}-linux-arm64.AppImage`,
+        `Spacron-${version}-linux-aarch64.AppImage`,
+      ];
   }
 }
 
@@ -33,6 +45,7 @@ const LOOKUP_ORDER: Record<Platform, readonly Platform[]> = {
   'windows-arm64': ['windows-arm64', 'windows'],
   mac: ['mac'],
   linux: ['linux'],
+  'linux-arm64': ['linux-arm64'],
 };
 
 async function recentReleases(): Promise<Release[]> {
@@ -54,10 +67,20 @@ export async function latestDownloadUrl(platform: Platform): Promise<string | nu
   const releases = await recentReleases();
   for (const candidate of LOOKUP_ORDER[platform]) {
     for (const release of releases) {
-      const name = assetNameFor(candidate, release.tag_name.replace(/^v/, ''));
-      const asset = release.assets?.find((a) => a.name === name);
-      if (asset) {
-        return asset.browser_download_url ?? `https://github.com/${REPO}/releases/download/${release.tag_name}/${name}`;
+      const version = release.tag_name.replace(/^v/, '');
+      const names = candidateNamesFor(candidate, version);
+      for (const name of names) {
+        const asset = release.assets?.find((a) => a.name === name);
+        if (asset) {
+          return asset.browser_download_url ?? `https://github.com/${REPO}/releases/download/${release.tag_name}/${name}`;
+        }
+      }
+      // Fallback for macOS DMG naming variations (e.g. Spacron-5.2.6.dmg).
+      if (candidate === 'mac') {
+        const dmg = release.assets?.find((a) => a.name?.endsWith('.dmg'));
+        if (dmg?.name) {
+          return dmg.browser_download_url ?? `https://github.com/${REPO}/releases/download/${release.tag_name}/${dmg.name}`;
+        }
       }
     }
   }

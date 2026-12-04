@@ -24,7 +24,7 @@ import { invoke } from '@tauri-apps/api/core';
 import type { UnlistenFn } from '@tauri-apps/api/event';
 import { openAcpSession, stderrTail, type AcpNotification, type AcpServerRequest, type AcpSession } from '$lib/services/acp-transport';
 import { accountEnvFor } from '$lib/stores/agentAccounts';
-import type { TerminalChatItem } from '$lib/services/terminal-chat';
+import type { ContextTokenStats, TerminalChatItem } from '$lib/services/terminal-chat';
 import type { StructuredChatProvider, StructuredSubagentSession } from './provider';
 import { imageDataUrlsFor } from './attachments';
 import { prepareStructuredVisuals } from './visuals';
@@ -107,6 +107,8 @@ export interface StructuredChatState {
   contextWindow: number | null;
   /** Per-category tokens, only where the agent reports them (Claude's `get_context_usage`). */
   contextBreakdown?: { name: string; tokens: number }[] | null;
+  /** Detailed token/cache/output/cost counters, when the agent reports them. */
+  contextStats?: ContextTokenStats | null;
   /** This chat can be driven from the agent's phone app right now. */
   remoteControl?: boolean;
 }
@@ -803,10 +805,20 @@ function onNotification(sessionId: number, n: AcpNotification) {
     }
     case 'thread/tokenUsage/updated': {
       const usage = rec(p.tokenUsage);
-      const total = rec(usage?.last) ?? rec(usage?.total);
-      const used = typeof total?.totalTokens === 'number' ? total.totalTokens : typeof total?.inputTokens === 'number' ? total.inputTokens : null;
+      const last = rec(usage?.last);
+      const total = rec(usage?.total);
+      const current = last ?? total;
+      const used = typeof current?.totalTokens === 'number' ? current.totalTokens : typeof current?.inputTokens === 'number' ? current.inputTokens : null;
       const window = typeof usage?.modelContextWindow === 'number' ? usage.modelContextWindow : null;
-      update(sessionId, { contextUsed: used, contextWindow: window });
+      const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+      const contextStats: ContextTokenStats | null = current || total ? {
+        inputTokens: num(current?.inputTokens),
+        cachedTokens: num(current?.cachedInputTokens),
+        outputTokens: num(current?.outputTokens),
+        reasoningTokens: num(current?.reasoningOutputTokens),
+        sessionTotalTokens: num(total?.totalTokens),
+      } : null;
+      update(sessionId, { contextUsed: used, contextWindow: window, ...(contextStats ? { contextStats } : {}) });
       break;
     }
     default:

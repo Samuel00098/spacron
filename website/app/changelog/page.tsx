@@ -21,7 +21,7 @@ export default async function ChangelogPage() {
           <article key={entry.version}>
             <h2 id={`v${entry.version}`}>
               <a href={`#v${entry.version}`}>v{entry.version}</a>
-              <span style={{ fontWeight: 400, fontSize: '0.85rem', color: 'var(--text-dim)', marginLeft: '0.75rem' }}>
+              <span style={{ fontWeight: 400, fontSize: '0.85rem', color: 'var(--text-muted)', marginLeft: '0.75rem' }}>
                 {entry.date}
               </span>
             </h2>

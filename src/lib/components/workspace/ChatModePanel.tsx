@@ -102,6 +102,8 @@ import type { OrchestratorTask } from '$lib/services/orchestrator/task-lifecycle
 import ChatFileGlyph from './ChatFileGlyph';
 import { groupChatToolActivity, toolGroupIsWorking } from '$lib/services/chat-tool-groups';
 import { readAloudMessageId, readAloudSupported, stopReadAloud, toggleReadAloud } from '$lib/services/read-aloud';
+import { chatMessagesToBreakdownItems } from '$lib/services/context-breakdown';
+import { ContextBreakdownPanel } from '$lib/components/terminal/ContextBreakdownPopover';
 import './ChatModePanel.css';
 import './ChatFileViewer.css';
 import { CHAT_MARKDOWN_URI_REGEXP, parseChatFileLink, resolveChatFilePath } from '$lib/services/chat-markdown-links';
@@ -768,6 +770,26 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
   // Limits are read from the store the meters already poll; opening the card
   // asks for a refresh rather than starting a second timer.
   const [limitsOpen, setLimitsOpen] = useState(false);
+  const [contextPopoverOpen, setContextPopoverOpen] = useState(false);
+  const contextMeterRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!contextPopoverOpen) return;
+    const onDown = (event: MouseEvent) => {
+      if (!contextMeterRef.current?.contains(event.target as Node)) setContextPopoverOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        setContextPopoverOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDown, true);
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('mousedown', onDown, true);
+      document.removeEventListener('keydown', onKey, true);
+    };
+  }, [contextPopoverOpen]);
   const usage = useStore(usageState);
   const queuedMessages = (thread ? messageQueues[thread.id] ?? [] : []) as QueuedChatMessage[];
   // ACP v2 reports its own context usage and plan. Both are per-thread state, so
@@ -2709,21 +2731,41 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
                 </div>
               )}
               {contextUsage && contextUsage.size > 0 && (
-                <span
-                  className="chat-mode-context-meter"
-                  role="status"
-                  title={`${contextUsage.used.toLocaleString()} of ${contextUsage.size.toLocaleString()} context tokens in use${contextUsage.cost ? ` · ${contextUsage.cost.amount.toFixed(2)} ${contextUsage.cost.currency} this turn` : ''}`}
-                >
-                  <span className="chat-mode-context-meter-track" aria-hidden="true">
-                    <span
-                      className={`chat-mode-context-meter-fill${contextUsage.used / contextUsage.size >= 0.9 ? ' full' : ''}`}
-                      style={{ width: `${Math.min(100, Math.max(2, Math.round((contextUsage.used / contextUsage.size) * 100)))}%` }}
+                <div className="chat-mode-context-meter-wrap" ref={contextMeterRef}>
+                  <button
+                    type="button"
+                    className={`chat-mode-context-meter${contextPopoverOpen ? ' open' : ''}`}
+                    aria-haspopup="dialog"
+                    aria-expanded={contextPopoverOpen}
+                    title={`${contextUsage.used.toLocaleString()} of ${contextUsage.size.toLocaleString()} context tokens in use${contextUsage.cost ? ` · ${contextUsage.cost.amount.toFixed(2)} ${contextUsage.cost.currency} this turn` : ''} — click for breakdown`}
+                    onClick={() => setContextPopoverOpen((v) => !v)}
+                  >
+                    <span className="chat-mode-context-meter-track" aria-hidden="true">
+                      <span
+                        className={`chat-mode-context-meter-fill${contextUsage.used / contextUsage.size >= 0.9 ? ' full' : ''}`}
+                        style={{ width: `${Math.min(100, Math.max(2, Math.round((contextUsage.used / contextUsage.size) * 100)))}%` }}
+                      />
+                    </span>
+                    <span className="chat-mode-context-meter-label">
+                      {formatTokenCount(contextUsage.used)}/{formatTokenCount(contextUsage.size)}
+                    </span>
+                  </button>
+                  {contextPopoverOpen && (
+                    <ContextBreakdownPanel
+                      usage={{
+                        used: contextUsage.used,
+                        window: contextUsage.size,
+                        estimated: false,
+                        stats: contextUsage.cost ? { cost: contextUsage.cost } : null,
+                      }}
+                      items={chatMessagesToBreakdownItems(messages)}
+                      agentLabel={acpAgents.find((a) => a.command === selectedAcpAgent)?.name ?? selectedProvider}
+                      modelLabel={selectedModel}
+                      align="left"
+                      onClose={() => setContextPopoverOpen(false)}
                     />
-                  </span>
-                  <span className="chat-mode-context-meter-label">
-                    {formatTokenCount(contextUsage.used)}/{formatTokenCount(contextUsage.size)}
-                  </span>
-                </span>
+                  )}
+                </div>
               )}
               <ModelCapabilityBadges provider={selectedProvider} model={selectedModel} />
               {modelErrors[selectedProvider] && (

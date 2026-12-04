@@ -198,6 +198,9 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: auto;
+  /* Let Chromium use our thin custom scrollbar instead of a wide OS gutter. */
+  scrollbar-color: auto;
   display: grid;
   /* `min(100%, …)` so a drawer narrower than one card still fits it,
      instead of the card overflowing sideways. */
@@ -205,6 +208,17 @@
   gap: 6px;
   padding: 10px;
   align-content: start;
+}
+
+.fleet-grid::-webkit-scrollbar { width: 4px; }
+.fleet-grid::-webkit-scrollbar-button { display: none; }
+.fleet-grid::-webkit-scrollbar-track { background: transparent; }
+.fleet-grid::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 99px;
+}
+.fleet-grid::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover, rgba(255, 255, 255, 0.25));
 }
 
 /* ─── Card ───────────────────────────────────────── */

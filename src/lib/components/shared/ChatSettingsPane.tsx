@@ -65,6 +65,7 @@ import { acpCommandOverrides, acpDisabledCommands, acpExplicitCommands, acpRegis
 import { PANEL_POLL_INTERVAL_MS, refreshUsage, usageState } from '$lib/stores/usage';
 import { structuredChatAgentFor } from '$lib/services/structured-chat/panes';
 import { structuredAccessFor } from '$lib/services/structured-chat/defaults';
+import { tokenSaver } from '$lib/stores/tokenSaver';
 import './ChatSettingsPane.css';
 
 function searchKey(value: string): string {
@@ -343,6 +344,7 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
   const permissionMode = useStore(agentPermissionMode);
   const defaultAccess = useStore(chatDefaultAccessMode);
   const followUpSuggestions = useStore(chatFollowUpSuggestions);
+  const tokenSaverOn = useStore(tokenSaver);
   const autoAnswerInline = useStore(chatAutoAnswerInline);
   const cmdOverrides = useStore(agentCmdOverrides);
   const defaultArgs = useStore(agentDefaultArgs);
@@ -465,7 +467,14 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
             onChange={chatAutoAnswerInline.set}
           />
         </Row>
-        <Row title="Suggested follow-ups" detail="Ask the active agent model for a next-message suggestion in chats and bots. Press Right Arrow in an empty composer to accept.">
+        <Row
+          title="Suggested follow-ups"
+          detail={
+            tokenSaverOn
+              ? 'Ask the active agent model for a next-message suggestion in chats and bots. Press Right Arrow in an empty composer to accept. Currently paused because Token saver is on in Settings → Agents.'
+              : 'Ask the active agent model for a next-message suggestion in chats and bots. Press Right Arrow in an empty composer to accept. Does not run while Token saver is on.'
+          }
+        >
           <Toggle label="Toggle suggested follow-ups" checked={followUpSuggestions} onChange={chatFollowUpSuggestions.set} />
         </Row>
         <Row title="Permissions for new sessions" detail="Chat permissions follow Default access for new chats. CLI permissions come from Settings → Agents.">

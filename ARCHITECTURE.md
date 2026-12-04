@@ -2,384 +2,295 @@
 
 ## Application Overview
 
-**Spacron** — a native, local-first, keyboard-driven developer workspace where you talk to one orchestrator that drives a fleet of coding agents inside a real IDE (terminal grid + CodeMirror editor + web preview proxy + git + DB tools). Built with Tauri 2 (Rust) + React 19 + TypeScript.
+**Spacron** is a local-first, keyboard-driven desktop workspace for building software with AI coding agents. Open a project to get a PTY terminal grid, CodeMirror 6 editor, Git/worktree review tools, a real embedded Chromium browser, and structured chat or terminal panes for 35+ coding CLIs in one window — or run standalone chats and scheduled **Bots** outside any project.
 
-**Core identity:** "Your machine, your keys, works offline" — the one claim competitors structurally cannot make.
+Spacron runs as an **Electron** desktop shell (`electron/`) with a **React 19 + TypeScript** renderer (`src/`) backed by a local headless **Rust daemon** (`spacron-daemon`, built from `src-tauri/daemon/`).
+
+**Core identity:** "Your machine, your accounts, works locally" — no resold AI keys, no cloud lock-in, and every automated workflow has a manual-first path.
 
 ---
 
 ## 1. Tech Stack
 
 | Layer | Technology | Role |
-|-------|-----------|------|
-| **Desktop shell** | Tauri 2 | System webview, native menus, file I/O, process spawning |
-| **Rust backend** | Rust 2021 | PTY sessions, git operations, preview proxy, theme loading, file watching, worktree management |
+|---|---|---|
+| **Desktop shell** | Electron 45 | Native window, menus, notifications, clipboard, global shortcuts, updater, embedded Chromium `<webview>` browser, in-process CDP |
+| **Rust daemon** | Rust (`spacron-daemon`) | Headless local sidecar for PTY sessions, Git/worktrees, filesystem ops & watching, LSP bridge, MCP server, usage accounting, local ONNX speech models |
+| **Remote server** | Rust (`spacron-server`) | Optional standalone binary deployed to a user-owned VPS for remote workspaces |
 | **Frontend** | React 19 + TypeScript 5.6 | UI, state management, component rendering |
-| **Editor** | CodeMirror 6 | Syntax highlighting (15+ languages), Vim mode, LSP integration |
-| **Terminal** | xterm.js | PTY terminal rendering with WebGL/Canvas renderers |
-| **State (legacy)** | Svelte-like stores (`storeCompat.ts`) | Reactive writable/derived/get (vanilla TS, no Svelte runtime) |
-| **State (modern)** | Zustand 5 | Simpler state slices migrated from legacy stores |
-| **Build** | Vite 8 + `@vitejs/plugin-react` | Dev server, bundling, HMR |
-| **Tauri commands** | `@tauri-apps/api` | IPC bridge to Rust |
+| **Editor** | CodeMirror 6 | Syntax highlighting (15+ languages), Vim mode, LSP diagnostics, multi-cursor, ghost-text completions |
+| **Rich text & canvas** | Tiptap 3 + Excalidraw + Three.js | Notes/reading surfaces, Sketch whiteboard, 3D mobile device viewer |
+| **Terminal** | xterm.js 5 | PTY terminal rendering with Canvas / WebGL renderers |
+| **State (legacy)** | `storeCompat.ts` | Vanilla TS reactive `writable`/`derived`/`get` stores (no Svelte runtime) |
+| **State (modern)** | Zustand 5 | Modern state slices under `src/lib/stores/zustand/` |
+| **Build & packaging** | Vite 8 + esbuild + `electron-builder` | Renderer HMR/bundling, Electron main/preload bundling, cross-platform installers |
+| **IPC & shims** | `preload.ts` + `src/lib/platform/shims/*` | Typed `spacronBridge` over Electron IPC to `spacron-daemon` HTTP/WS RPC |
 
 ---
 
 ## 2. Project Structure
 
-```
+```text
 spacron/
-├── src-tauri/                          # Rust backend (Tauri 2)
+├── electron/                           # Electron desktop shell (TypeScript → dist-electron/)
+│   ├── main.ts                         # Window lifecycle, IPC handlers, custom protocols, daemon wiring
+│   ├── preload.ts                      # Context-isolated `spacronBridge` exposed to renderer
+│   ├── tsconfig.json
+│   ├── browser/
+│   │   ├── BrowserManager.ts           # Embedded Chromium <webview> registry, bounds, partitions, emulation
+│   │   ├── AgentCdpController.ts       # In-process `webContents.debugger` (CDP 1.3) for agent browsing
+│   │   ├── OffscreenHtmlRenderer.ts    # Hidden Chromium renderer for chat/bot HTML visual previews
+│   │   └── pageTheme.ts                # Light/dark theme emulation & Sec-CH-Prefers-Color-Scheme hints
+│   ├── daemon/
+│   │   ├── DaemonSupervisor.ts         # Spawns `spacron-daemon`, passes 256-bit secret via stdin, HTTP/WS RPC
+│   │   └── channelBatcher.ts           # 8 ms / 64 KB binary PTY stream batching across Electron IPC
+│   └── native/
+│       ├── desktopIndicator.ts         # Live recording/status indicator
+│       ├── factoryReset.ts             # Clean state reset markers
+│       ├── shortcuts.ts                # Global shortcuts (including computer-use emergency stop)
+│       ├── updater.ts                  # electron-updater integration against `spacron-releases`
+│       ├── webSession.ts               # Isolated sign-in web sessions
+│       └── windowsNotificationIdentity.ts
+├── src-tauri/                          # Rust Cargo workspace (retained directory name for path stability)
 │   ├── Cargo.toml
-│   ├── tauri.conf.json                 # CSP, bundle config, asset protocol scope
-│   ├── build.rs                        # Stamps a placeholder sidecar; see the memory note
-│   ├── capabilities/
-│   │   └── default.json                # Tauri capabilities (the IPC allowlist)
+│   ├── daemon/src/main.rs              # `spacron-daemon` headless binary (loopback HTTP/WS + stdin EOF exit)
+│   ├── rpc-macro/                      # `#[spacron_command]` proc-macro generating RPC wrappers
+│   ├── server/                         # `spacron-server` binary for remote workspaces
+│   ├── opener/                         # `spacron-open` helper binary
 │   ├── src/
-│   │   ├── main.rs                     # Entry point
-│   │   ├── lib.rs                      # Tauri invoke setup, command registration, init
-│   │   ├── state.rs                    # AppState (managed via tauri::State)
-│   │   ├── error/                      # Unified error types
-│   │   ├── commands/                   # ~40 command modules. The load-bearing ones:
+│   │   ├── lib.rs                      # Library root & graceful daemon shutdown
+│   │   ├── state.rs                    # AppState shared across daemon RPC handlers
+│   │   ├── rpc/                        # RPC router & `registry.rs` (`register_commands!`)
+│   │   ├── commands/                   # ~40 command modules:
 │   │   │   ├── terminal.rs             # PTY session management
-│   │   │   ├── file_system.rs          # File ops + the two-layer path confinement
-│   │   │   ├── fs_watch.rs             # Debounced watching for the file explorer
-│   │   │   ├── workspace.rs            # Git operations, worktree isolation, search
-│   │   │   ├── project_state.rs        # App-private per-project state (config dir)
-│   │   │   ├── agent_signals.rs        # Turn-signal channels (the sentinel files)
-│   │   │   ├── preview.rs              # Web preview proxy management
-│   │   │   ├── remote_deploy.rs        # Provisioning/deploying a remote workspace
-│   │   │   ├── remote_relay.rs         # Relay transport for remote workspaces
-│   │   │   ├── usage_stats.rs          # Token/usage accounting across CLIs
-│   │   │   ├── whisper.rs, parakeet.rs, vad.rs         # Local speech models (ONNX)
-│   │   │   ├── mobile.rs, ios_sim.rs, emulator_grpc.rs # Device panes
+│   │   │   ├── file_system.rs          # File ops + two-layer project path confinement
+│   │   │   ├── fs_watch.rs             # Debounced filesystem watching
+│   │   │   ├── workspace.rs            # Git operations, worktree isolation, codebase search
+│   │   │   ├── project_state.rs        # App-private per-project state
+│   │   │   ├── agent_signals.rs        # Declared turn-signal channels
+│   │   │   ├── preview.rs              # Local preview proxy & port detection
+│   │   │   ├── remote_deploy.rs        # Provisioning/deploying `spacron-server`
+│   │   │   ├── remote_relay.rs         # Loopback relay for remote workspaces
+│   │   │   ├── usage_stats.rs          # Token/usage accounting across agent CLIs
+│   │   │   ├── whisper.rs, parakeet.rs, vad.rs, onnx_runtime.rs  # Local ONNX speech models
+│   │   │   ├── mobile.rs, ios_sim.rs, emulator_grpc.rs           # Android / iOS device streaming
 │   │   │   └── theme.rs                # Theme loading & switching
-│   │   ├── pty/                        # PTY backend
-│   │   │   ├── session.rs              # PTY session lifecycle
-│   │   │   ├── manager.rs              # Session registry
-│   │   │   └── shell.rs                # Shell detection & config
-│   │   ├── workspace/                  # Workspace domain logic
-│   │   │   ├── project.rs              # Project model
-│   │   │   └── manager.rs              # Multi-project orchestration
-│   │   ├── preview/                    # Web preview subsystem (Axum HTTP/WS proxy)
-│   │   │   ├── mod.rs
-│   │   │   └── cookies.rs
-│   │   ├── remote/                     # spacron-server: WS protocol + invoke dispatch
-│   │   ├── mcp/                        # MCP server (report_status, agent tools)
-│   │   ├── theme/                      # Theme system (models, loader, registry)
-│   │   └── lsp/                        # LSP client (bridge, registry, server)
-│   ├── icons/
-│   └── themes/
-├── src/                                # React + TypeScript frontend
+│   │   ├── pty/                        # `portable-pty` session lifecycle, registry, shell detection
+│   │   ├── workspace/                  # Multi-project model & manager
+│   │   ├── preview/                    # Axum loopback HTTP/WS proxy & cookies
+│   │   ├── remote/                     # `spacron-server` WebSocket protocol & bot dispatch
+│   │   ├── mcp/                        # Loopback MCP server (`report_status`, agent tools, browser/computer-use)
+│   │   ├── theme/                      # Theme models, loader, registry
+│   │   └── lsp/                        # Language Server Protocol bridge
+│   └── icons/                          # Platform app icons
+├── src/                                # React 19 + TypeScript frontend
 │   ├── main.tsx                        # React entry point
 │   ├── App.tsx                         # Root component
-│   ├── styles/
-│   │   ├── global.css                  # CSS custom properties, glass system, themes
-│   │   └── themes/                     # Theme style files
+│   ├── styles/                         # `global.css` design tokens, glass/wallpaper system, themes
 │   └── lib/
-│       ├── components/                 # UI components
-│       │   ├── layout/                 # AppShell, StatusBar, TitleBar, ActivityBar
+│       ├── platform/                   # Electron bridge client & zero-Tauri `@tauri-apps/*` shims
+│       ├── components/                 # Feature UI surfaces:
+│       │   ├── layout/                 # AppShell, TitleBar, Workspace Dock, SplitLayoutPicker, UpdateCenter
 │       │   ├── terminal/               # TerminalPane, TerminalPanel, FloatingPromptBar
-│       │   ├── editor/                 # CodeEditor, EditorPanel, EditorTabs
+│       │   ├── editor/                 # CodeEditor (CodeMirror 6), EditorPanel, EditorTabs
 │       │   ├── explorer/               # FileExplorer, FileTree, SourceControl, SearchPanel
-│       │   ├── preview/                # PreviewPanel, MarkdownPreview
-│       │   ├── review/                 # ReviewPanel (diff viewer)
-│       │   ├── orchestrator/           # FleetDashboard, agent cards, completion copy
-│       │   ├── agents/                 # AgentsPane
-│       │   ├── shared/                 # SettingsModal, CommandPalette, Dropdown, Toasts
-│       │   ├── workspace/              # ProjectHUD, TasksPanel, WelcomeScreen
-│       │   ├── sketch/                 # SketchPanel
-│       │   ├── mobile/                 # MobilePanel (emulator / device streaming)
-│       │   ├── stats/, usage/          # UsageStatsPane and friends
-│       │   ├── db/, http/              # DbExplorerPanel, HttpClientPanel
-│       │   ├── problems/               # Diagnostics list
-│       │   ├── toolbox/                # ToolboxPanel, EmbeddedPanel
-│       │   └── containers/             # ContainersPanel
-│       ├── stores/                     # State management
-│       │   ├── storeCompat.ts          # Svelte-compatible writable/derived/get (vanilla TS)
-│       │   ├── orchestrator.ts         # Main orchestrator store (being decomposed)
-│       │   ├── terminal.ts             # PTY session state
-│       │   ├── workspace.ts            # Active projects state
-│       │   ├── remoteWorkspace.ts      # Remote connections; `remoteTarget` is the seam
-│       │   ├── mcpBridge.ts            # MCP config injection per agent CLI
-│       │   ├── settings.ts, editor.ts, preview.ts, theme.ts, layout.ts, ...
-│       │   └── zustand/                # Zustand stores (migration target)
-│       ├── services/                   # Business logic, not UI state
-│       │   ├── backend.ts              # `backendInvoke` - the local/remote transport seam
-│       │   ├── project-state.ts        # App-private state accessors (bare `invoke`)
-│       │   ├── pty-bridge.ts           # PTY IPC helpers
-│       │   ├── pty-bridge-remote.ts    # The same over the remote WebSocket
-│       │   ├── orchestrator-brain.ts   # LLM brain routing user messages -> actions
-│       │   ├── orchestrator/           # Orchestrator service modules
-│       │   │   ├── task-lifecycle.ts     # Task types, state machine, transitions
-│       │   │   ├── terminal-lease.ts     # Terminal session leasing
-│       │   │   ├── worktree-manager.ts   # Git worktree isolation per task
-│       │   │   ├── agent-hook-signals.ts # Declared turn ends (hooks + shell sentinel)
-│       │   │   ├── agent-capabilities.ts # Whether an agent had a way to report
-│       │   │   ├── agent-turn-watch.ts   # Detect agent turn completion
-│       │   │   ├── agent-charter.ts      # Agent standing brief/instructions
-│       │   │   ├── inbox.ts, mailbox.ts, memory.ts, evolve.ts, recon.ts
-│       │   │   └── review-gate.ts        # Human review gate for agent output
-│       │   ├── voice-input.ts          # Voice capture & STT pipeline
-│       │   ├── realtime-voice.ts       # Speech-to-speech realtime engines
-│       │   ├── voice-refinement.ts     # Dictation polish pass
-│       │   ├── transcription-hotkey.ts # F9 dictation lifecycle
-│       │   ├── ai-keychain.ts          # AI provider key management
-│       │   ├── github.ts               # GitHub integration helpers
-│       │   ├── lsp/                    # LSP client (frontend side)
-│       │   ├── completion/             # Ghost text / autocomplete
-│       │   ├── editor/, git/           # Editor and git helpers
-│       │   └── app-flags.ts            # Feature flags
-│       ├── types/                      # TypeScript type definitions
-│       ├── utils/                      # Shared utilities (path, storage, etc.)
-│       └── actions/                    # App action dispatchers
-├── .spacron/memory/                    # Shared agent notes (INDEX.md + one file per topic)
-├── docs/                               # Design specs, plans, research
-│   ├── BUILDING.md                     # Build instructions
-│   ├── SECURITY.md                     # Threat model, IPC boundary, audit procedure
-│   ├── FEATURES.md
-│   ├── remote-workspace.md             # The remote workspace design
-│   ├── redesign-spec.md                # "The Flow" visual redesign spec
-│   ├── redesign-mockup-*.html          # Interactive HTML mockups
-│   └── superpowers/                    # Feature specs and plans
-├── website/                            # Marketing site (Next.js App Router)
-├── scripts/                            # Build/release scripts (ESM)
-├── CHANGELOG.md                        # Rendered by the site's /changelog route
+│       │   ├── preview/                # PreviewPanel, ElectronBrowserHost, DesignModePanel, PreviewTranslation, YouTubeSearch
+│       │   ├── review/                 # Diff viewer & review panel
+│       │   ├── orchestrator/           # FleetDashboard, Sessions/WorktreeReviewModal, InboxPanel, AgentHistoryTab
+│       │   ├── agents/                 # AgentsPane & agent registry controls
+│       │   ├── bots/                   # BotsPanel, BotsSidebar, BotBrowserPane
+│       │   ├── automations/            # Per-project scheduled automations
+│       │   ├── library/                # Side-by-side chat file reading & media preview pane
+│       │   ├── shared/                 # SettingsModal, CommandPalette, McpCatalog/Discover/Controls, SharedSkills, AgentAccountsSection
+│       │   ├── workspace/              # ProjectHUD, TasksPanel (board, GitHub/Linear issues & PRs), WelcomeScreen
+│       │   ├── sketch/                 # Excalidraw whiteboard room
+│       │   ├── mobile/                 # Android emulator / iOS Simulator + Three.js 3D device viewer
+│       │   ├── stats/, usage/          # Usage meters, Token Doctor, Codex reset credits
+│       │   ├── db/, http/, containers/ # SQLite explorer, HTTP client, Docker containers
+│       │   └── toolbox/, problems/     # Dev Toolbox (JWT/JSON/Regex/Epoch/Coder), EnvManager, Diagnostics
+│       ├── stores/                     # `storeCompat.ts` stores + `zustand/` slices
+│       ├── services/
+│       │   ├── backend.ts              # `backendInvoke` seam (local daemon vs remote workspace)
+│       │   ├── structured-chat/        # Claude, Codex, Pi, ACP structured sessions, auto-compact, remote control, side chats
+│       │   ├── orchestrator/           # Task lifecycle, terminal leases, worktrees, charters, review gate, failover, memory
+│       │   ├── bots/                   # Bot runtime, 40+ templates, schedules, connectors, visuals, voice-overs
+│       │   ├── automations/            # Scheduled repo automations
+│       │   ├── voice-input.ts, realtime-voice.ts, voice-refinement.ts, read-aloud.ts, transcription-hotkey.ts
+│       │   ├── media-generation.ts     # Image & video generation provider routing
+│       │   ├── mcp-servers.ts          # MCP server reconciliation & per-agent config management
+│       │   ├── ai-keychain.ts          # OS keychain secret storage
+│       │   └── lsp/, completion/, editor/, git/
+│       ├── types/, utils/, actions/, react/
+├── static/                             # Bundled icons (`icon*.png`, `agent-icons/*.png`), fonts, wallpapers
+├── website/                            # Marketing & licensing site (Next.js 15 App Router)
+├── scripts/                            # ESM build, Electron dev/bundle, release-notes & updater scripts
+├── docs/                               # Guides, security model, feature reference, design specs
+├── .spacron/memory/                    # Shared agent memory index and topic notes
+├── electron-builder.yml                # Cross-platform installer packaging config
 ├── package.json
 ├── vite.config.js
-├── tsconfig.json
-└── README.md
+└── tsconfig.json
 ```
 
 ---
 
-## 3. State Management (Dual System)
+## 3. Process Boundary & Communication Model
 
-### 3.1 `storeCompat.ts` (Legacy — Svelte-compatible, vanilla TS)
+```text
+┌──────────────────────────────────────────────────────────────────────┐
+│  Electron Renderer (React 19 + TypeScript, sandboxed + contextIso)   │
+│  Stores & Services ──► shims/core.ts ──► window.spacronBridge        │
+└───────────────────────────────┬──────────────────────────────────────┘
+                                │ Electron IPC (`spacron:rpc`, `spacron:event`,
+                                │ `spacron:channel-json`, `spacron:channel-binary`)
+┌───────────────────────────────▼──────────────────────────────────────┐
+│  Electron Main Process (`electron/main.ts`)                          │
+│  ├── DaemonSupervisor (direct node:http RPC + WS binary/event hub)   │
+│  ├── BinaryChannelBatcher (8 ms / 64 KB PTY output batching)         │
+│  ├── BrowserManager + AgentCdpController (in-process CDP 1.3)        │
+│  └── Custom protocols (`spacron-app://`, `spacron-asset://`)         │
+└───────────────────────────────┬──────────────────────────────────────┘
+                                │ Loopback HTTP/WS (Bearer 256-bit launch secret)
+                                │ + open stdin pipe (EOF triggers graceful exit)
+┌───────────────────────────────▼──────────────────────────────────────┐
+│  Local Rust Daemon (`spacron-daemon`, `src-tauri/daemon/`)           │
+│  ├── `#[spacron_command]` RPC registry (`src-tauri/src/rpc/`)        │
+│  ├── AppState (Workspace, PTY, LSP, ACP, Pi, Preview, Themes)        │
+│  ├── Loopback MCP Server (`spacron-mcp`)                             │
+│  └── Local ONNX speech runtime (Whisper, Parakeet, Silero VAD)       │
+└──────────────────────────────────────────────────────────────────────┘
+```
 
-The app was originally built with Svelte 5 stores. After the Svelte→React migration, the store API was reimplemented as pure TypeScript in `src/lib/stores/storeCompat.ts`:
+### Key Process Invariants
 
-- **`writable<T>(initial)`** — Creates a reactive container with `.set(val)` / `.update(fn)` / `.subscribe(cb)`.
-- **`get<T>(store)`** — Synchronous one-shot read.
-- **`derived<S, T>(stores, fn)`** — Computes a value from one or more source stores.
-
-These are **not Svelte runes** — they are plain consumer-producer reactive stores. Components subscribe via `useEffect` + unsubscribe callback, or through custom React hooks.
-
-All major stores (`orchestrator.ts`, `terminal.ts`, `workspace.ts`) still use this system.
-
-### 3.2 Zustand Stores (Modern — migration target)
-
-Zustand stores live in `src/lib/stores/zustand/` and follow the standard Zustand `create()` pattern. These are simpler, have no subscription boilerplate, and are gradually replacing legacy stores where appropriate:
-
-- `orchestrator.ts` — Thin wrapper over orchestrator state (chat messages, agent UI state)
-- `settings.ts` — App settings (17KB — settings was migrated early)
-- `layout.ts` — Layout configuration
-- `editor.ts` — Editor state
-- `gitStatus.ts`, `explorer.ts`, `theme.ts`, `notification.ts`, `snapshot.ts`, etc.
-
-**Status:** Both systems coexist. New components should prefer Zustand. Legacy store migration is incremental.
+- **Zero-Tauri frontend shims:** `vite.config.js`, `vitest.config.ts`, and `tsconfig.json` alias `@tauri-apps/*` imports to pure Electron-bridge shims in `src/lib/platform/shims/*` (with safe no-op fallbacks in unit tests). No `@tauri-apps/*` packages are installed.
+- **Per-launch secret & orphan prevention:** `DaemonSupervisor.ts` writes a 256-bit random hex token to `spacron-daemon`'s stdin line 1 and holds stdin open. The daemon never accepts the secret via CLI args, and stdin EOF triggers `spacron_lib::shutdown_daemon` so no daemon outlives a crashed Electron process.
+- **Bearer token never enters the renderer:** The renderer accesses allowlisted local files via the privileged `spacron-asset://local/?path=...` protocol, which Electron's main process proxies to the daemon with the bearer token attached.
+- **Direct HTTP RPC (no Undici timeout):** Electron-to-daemon RPC calls use direct `node:http` requests so long-running ACP/agent turns never trip Undici's 300-second timeout.
+- **Remote workspace seam (`backend.ts`):** `backendInvoke` routes project commands either to the local daemon or across the authenticated WebSocket relay to a user-owned `spacron-server` instance.
 
 ---
 
-## 4. Key Services Architecture
+## 4. State Management (Dual System)
 
-### 4.1 Orchestrator System (`src/lib/services/orchestrator/`)
+### 4.1 `storeCompat.ts` (Legacy — vanilla TS reactive stores)
 
-The orchestrator is the central agent-dispatch system. It manages task state, terminal leases, agent communication, worktree isolation, and the review gate.
+Originally modeled after Svelte stores, reimplemented as plain TypeScript in `src/lib/stores/storeCompat.ts`:
 
-**Data flow:**
-```
-User message → orchestrator-brain.ts (LLM routing)
-  → task-lifecycle.ts (create task, transition state)
-  → terminal-lease.ts (lease a PTY terminal, spawn agent)
-  → worktree-manager.ts (create isolated git worktree)
-  → agent-adapter.ts (deliver goal to agent's terminal)
-  → agent-turn-watch.ts (detect turn completion)
-  → review-gate.ts (human reviews agent output)
-  → completeLeasedTask / transition task
-```
+- `writable<T>(initial)` — reactive container with `.set()`, `.update()`, `.subscribe()`
+- `get<T>(store)` — synchronous one-shot read
+- `derived<S, T>(stores, fn)` — derived reactive values
 
-**Task lifecycle states:**
-```
-todo → in-progress → in-review → complete
-                ↘ blocked
-                ↘ failed
-                ↘ cancelled
-```
+React components subscribe via `src/lib/react/useStore.ts`. Major core stores (`orchestrator.ts`, `terminal.ts`, `workspace.ts`, `settings.ts`) continue to use this layer.
 
-**Key service modules:**
+### 4.2 Zustand 5 (`src/lib/stores/zustand/`)
 
-| Module | Responsibility |
-|--------|---------------|
-| `task-lifecycle.ts` | Task type definitions, state machine transitions, task CRUD |
-| `terminal-lease.ts` | Spawning agent terminals, recording leases, sending goals |
-| `worktree-manager.ts` | Git worktree create/remove/status for per-task isolation |
-| `review-gate.ts` | Human-in-the-loop review before agent changes are finalized |
-| `activity-log.ts` | Structured timeline of agent actions per task |
-| `agent-adapter.ts` | Abstracted I/O channel per agent session |
-| `agent-turn-watch.ts` | Detecting when an agent finishes a turn (output signal analysis) |
-| `evolve.ts` | Task rephrasing and refinement logic |
-| `memory.ts` | Cross-session agent memory |
-| `recon.ts` | Project structure reconnaissance before dispatching an agent |
-| `app-context.ts` | Snapshot of current app state (open files, terminals, preview URL) |
-| `agent-charter.ts` | Standing brief/instructions delivered to each agent on launch |
-| `agent-rules-file.ts` | Management of agent-specific rules files |
-| `agent-names.ts` | Agent naming/labeling utilities |
-| `agent-signals.ts` | Signal definitions for agent lifecycle events |
-
-### 4.2 Orchestrator Brain (`orchestrator-brain.ts`)
-
-The LLM-powered routing layer. Takes a user's natural language message and decides:
-- Which agent (or agents) to dispatch the work to
-- How to phrase the task prompt
-- Whether any app-control action needs to run first (open file, switch view, etc.)
-- How to summarize completed work for the user
-
-Uses the AI provider configured in the app (BYO-key).
-
-### 4.3 Voice Pipeline
-
-Voice is two separate paths, and they deliberately do not share an engine.
-
-**Dictation (F9)** — speech into the focused field, editor or terminal.
-
-| Module | Role |
-|--------|------|
-| `services/transcription-hotkey.ts` | F9 lifecycle: caret capture, retargeting, pause/end semantics |
-| `services/voice-input.ts` | Microphone capture, voice activity detection, turn orchestration |
-| `services/voice-refinement.ts` | The polish pass over dictated prose (never over terminal payloads) |
-| `commands/whisper.rs`, `commands/parakeet.rs` | Local STT models, run natively through ONNX Runtime |
-| `commands/vad.rs` | Silero neural voice detection, in place of the RMS level gate |
-| `commands/onnx_runtime.rs` | Shared ONNX session management for the above |
-
-**Conversation** — speech-to-speech, handled by `services/realtime-voice.ts`, which
-talks to a provider's realtime engine directly.
-
-**Design principle:** local STT runs *natively* (ONNX in Rust), not as WASM in the
-webview. There is no TTS anywhere in the app: the old STT -> brain -> TTS pipeline
-was removed in v2.0, and spoken replies exist only inside a realtime
-speech-to-speech session. See `.spacron/memory/voice-is-realtime-only.md`.
-
-### 4.4 AI Provider System (`ai-keychain.ts`, `agent-access.ts`)
-
-Manages API keys for AI providers (OpenRouter, Anthropic, Google, OpenAI, etc.) and detects agent availability. Supports:
-- BYO-key (user provides their own API key)
-- Local speech models (Whisper/Parakeet via ONNX) for offline dictation
-- Hybrid: cloud LLM + local voice
+Modern slices migrated incrementally to Zustand (`create()`), including `orchestrator.ts`, `settings.ts`, `layout.ts`, `editor.ts`, `gitStatus.ts`, `explorer.ts`, `theme.ts`, `notification.ts`, and `snapshot.ts`. New state slices should prefer Zustand.
 
 ---
 
-## 5. Rust Backend Architecture
+## 5. Core Subsystems
 
-### 5.1 AppState Structure
+### 5.1 Agent Fleet, Structured Chat & Orchestration
 
-```
-AppState (managed via tauri::State)
-├── workspace_manager: WorkspaceManager
-│   ├── projects: DashMap<Uuid, Project>
-│   ├── active_project_id: RwLock<Option<Uuid>>
-│   └── recent_projects: Vec<RecentProjectEntry>
-├── pty_manager: PtyManager
-│   ├── sessions: DashMap<String, PtySession>
-│   └── shell_config: ShellConfig
-├── preview_manager: PreviewManager
-│   ├── proxies: DashMap<String, PreviewProxy>
-│   └── server_handle: Option<ServerHandle>
-├── theme_registry: ThemeRegistry
-│   ├── themes: HashMap<String, Theme>
-│   ├── active_theme: RwLock<String>
-│   └── custom_themes_path: PathBuf
-└── settings: RwLock<AppSettings>
-```
+Spacron ships **35+ coding CLI presets** (`src/lib/stores/runs.ts`), multi-account sign-in per provider (`AgentAccountsSection.tsx`), and two interchangeable views per agent pane (`Ctrl+Shift+J`):
 
-### 5.2 Command Modules
+- **Structured Chat (`src/lib/services/structured-chat/`):** Native protocol adapters for **Claude Code** (`claude-session.ts`), **Codex** (`codex-session.ts`), **Pi** (`pi-session.ts`), and **ACP** agents (`acp-session.ts` — Antigravity, OpenCode, Cursor, Hermes, Grok, Copilot, Kimi, OMP, etc.). Supports live model and reasoning-effort pickers, mid-turn follow-up queueing, background task cards, side chats, inline rendered HTML visuals (`OffscreenHtmlRenderer.ts`), configurable **auto-compact** limits, **Token Saver**, **Token Doctor**, and mobile **Remote Control** (`claude-remote.ts` / Codex RC).
+- **Terminal View (`src/lib/components/terminal/`):** Direct PTY access via xterm.js on the exact same conversation.
+- **Orchestrator & Worktrees (`src/lib/services/orchestrator/`):** Splits goals into sub-tasks with disjoint file charters, runs agents either directly in the main repo or in isolated Git worktrees (`.spacron/worktrees/<branch>`), monitors declared turn completions (`agent-hook-signals.ts`, `report_status`), handles **agent failover** when an account nears quota limits, surfaces completions/inputs in the **Inbox**, and provides **Sessions** diff review with one-click **Bring in** staging.
 
-| Module | Key Commands |
-|--------|-------------|
-| `terminal.rs` | PTY create/resize/write/kill, session lifecycle |
-| `workspace.rs` | Git operations (status, diff, commit, push, fetch, log, branches), worktree isolation, file search, daily notes |
-| `file_system.rs` | Read/write/list/tree, binary detection |
-| `preview.rs` | Preview proxy start/stop, port detection |
-| `theme.rs` | Theme list, activate, get/save |
+### 5.2 Embedded Chromium Browser & Agent Browsing
 
-### 5.3 Agent Worktree Isolation
+`src/lib/components/preview/ElectronBrowserHost.tsx` mounts real Chromium `<webview>` tabs inside the workspace:
 
-Each orchestrator agent can work in its own isolated git worktree (defined in `workspace.rs` and driven from `worktree-manager.ts`):
+- **Persistent encrypted logins & per-site isolation:** Managed in Electron sessions (`persist:spacron-browser`), plus separate browser partitions for Bots (`BotBrowserPane.tsx`) and Standalone Chats.
+- **Design Mode (`DesignModePanel.tsx`):** Inspect any DOM element, capture computed styles and a screenshot, and send structured visual context directly to an agent.
+- **In-process Agent CDP (`electron/browser/AgentCdpController.ts`):** Attaches Electron's in-process `webContents.debugger` (CDP 1.3) — never opening a `--remote-debugging-port` — so project agents and bots can navigate, click, type, and inspect pages visibly in the right sidebar or silently in a background tab.
+- **Theme sync, translation & YouTube:** `electron/browser/pageTheme.ts` keeps `prefers-color-scheme` and `Sec-CH-Prefers-Color-Scheme` aligned with the app theme; `PreviewTranslation.tsx` translates pages in place using a tool-locked agent; `YouTubeSearch.tsx` provides built-in search and playback.
 
-- `workspace_git_create_worktree` — Fork from HEAD into a dedicated branch
-- `workspace_git_remove_worktree` — Clean up the worktree (and optionally delete the branch)
-- `workspace_git_worktree_status` — Live changed-files / branch status
+### 5.3 Standalone Chats, Bots & Automations
 
-Worktrees live in `.spacron/worktrees/<branch>` **inside** the project, so agents never pollute each other's state. They must be inside the project root: terminals and file ops are confined to the open project roots, so a worktree outside can be created but never used as a shell cwd. `.spacron/` is added to `.git/info/exclude` so the checkouts stay out of the user's git status.
+- **Standalone Chats (`standalone-structured.ts`):** Open conversations without a project, with a dedicated browser pane and side-by-side file/media preview (`LibraryPanel.tsx`).
+- **Bots (`src/lib/services/bots/`, `src/lib/components/bots/`):** Scheduled and on-demand agents outside projects, with 40+ templates (`templates.ts`), a conversational **Bot Builder**, OAuth/MCP connectors (Gmail, Google Calendar, GitHub, Linear, Sentry, Stripe, PostHog, Canva), dedicated Bot Browser, gated Computer Use, voice-overs, and image/video generation. Prompts up to 50,000 characters spill safely to temp files when exceeding CLI arg limits.
+- **Project Automations (`src/lib/components/automations/`):** Scheduled recurring tasks bound to a project repo.
 
-### 5.4 PTY Architecture
+### 5.4 MCP Registry, Plugin Marketplaces & Shared Skills
 
-Actor model with async channels. Each terminal tab gets a `PtySession` with its own tokio task for non-blocking I/O. Output is streamed to the frontend via Tauri events. Cross-platform using `portable-pty` with ConPTY fallback on Windows.
+- **MCP Controls & Registry (`McpControls.tsx`, `McpDiscover.tsx`, `McpCatalog.tsx`):** Daily MCP Registry discovery and search, plus per-agent and per-project server toggles across Claude Code, Codex, Antigravity, Copilot, Grok, and Cursor.
+- **Plugins & Shared Skills (`McpPlugins.tsx`):** Install compatible plugins from Claude, Codex, Antigravity, Copilot, and Cursor catalogs, and install/import shared agent skill folders distributed to supported agents.
+
+### 5.5 Voice, Dictation & Speech
+
+Voice is split into three clean paths:
+
+1. **Dictation (`Ctrl+Shift+M`):** `transcription-hotkey.ts`, `voice-input.ts`, and `voice-refinement.ts` capture microphone input into the focused text field, editor, or terminal (terminals stay verbatim; prose fields can run cleanup). Offline STT runs natively in Rust via ONNX Runtime (`whisper.rs`, `parakeet.rs`, `vad.rs` with Silero VAD).
+2. **Realtime Conversation (`Left Alt` tap):** `realtime-voice.ts` connects directly to realtime speech-to-speech engines (OpenAI Realtime WebRTC / xAI Grok Realtime WebSocket).
+3. **Read Aloud & Bot Voice-overs (`read-aloud.ts`, `readAloud.ts`):** On-demand playback and bot narration via Microsoft Edge TTS, offline Kokoro, local speech servers (Ollama / LM Studio), or cloud speech engines (OpenAI, ElevenLabs, Gemini, Groq, xAI).
 
 ---
 
-## 6. Design System
+## 6. Rust Daemon Architecture (`src-tauri/`)
 
-### 6.1 CSS Custom Properties (`src/styles/global.css`)
+### 6.1 AppState (`src-tauri/src/state.rs`)
 
-- **Base:** `--bg-0:#07080b` → `--bg-2:#12141b` (deep slate)
-- **Glass:** `rgba(255,255,255,.04–.065)` surfaces, `22px` blur, `140%` saturate, white rim, deep shadow
-- **Ambient bloom:** Blurred radial-gradient fields behind glass surfaces
-- **Accent palette (semantic):**
-  - `--teal #22d3c7` — orchestrator / builder / primary action
-  - `--sky #60a5fa` — reviewer / info
-  - `--amber #f5b045` — scout / attention
-  - `--green #34d399` — terminal / success / live
-  - `--pink #f472b6` — keywords / accent pop
-- **Typography:** Inter for UI, JetBrains Mono for code/terminal
-- **Roundness:** 4px corners for most UI, 8px for elevated surfaces
+```text
+AppState (Arc<AppState> shared across RPC handlers)
+├── workspace_manager: WorkspaceManager   (open projects, active project, recent list)
+├── pty_manager: Arc<PtyManager>          (DashMap<u32, PtySession>, portable-pty)
+├── lsp_bridge: LspBridge                 (language server sessions)
+├── preview_manager: PreviewManager       (loopback Axum proxy & port detection)
+├── acp_manager: Arc<AcpManager>          (ACP agent subprocess connections)
+├── pi_manager: Arc<PiManager>            (Pi agent sessions)
+├── theme_registry: ThemeRegistry         (built-in + custom JSON themes)
+├── write_rate_limiter: WriteRateLimiter  (1 MB/s per-session PTY write cap)
+└── config_dir: PathBuf                   (OS-standard Spacron config directory)
+```
 
-### 6.2 Theme System
+### 6.2 Command Registration
 
-Themes stored as JSON with color tokens and syntax highlighting rules. Managed via Rust commands (`theme_list`, `theme_activate`, `theme_get_active`, `theme_save`). Users can create custom themes through the ThemeCustomizer panel.
+Every daemon RPC command is annotated with `#[spacron_command]` (`src-tauri/rpc-macro/`) and registered in `src-tauri/src/rpc/registry.rs` (`register_commands!`). Path-bearing commands pass through two-layer confinement in `commands/file_system.rs`.
+
+### 6.3 PTY Streaming
+
+`portable-pty` provides ConPTY on Windows and POSIX `openpty` on macOS/Linux. Each `PtySession` reads output on a dedicated reader thread and streams binary frames over loopback WebSocket to `electron/daemon/channelBatcher.ts`, which batches bursts over an 8 ms / 64 KB window before forwarding to xterm.js in the renderer.
 
 ---
 
-## 7. Redesign Direction: "The Flow"
+## 7. Design System (`src/styles/global.css`)
 
-The app is moving toward **"The Flow"** — a living stream of work replacing the fixed-panel IDE layout (spec'd in `docs/redesign-spec.md`):
-
-- **Default frame = the stream** — Interactive cards (diffs, terminal runs, previews, query results)
-- **Orchestrator as the hero** — Talk/type to direct your agent fleet
-- **Named agent characters** — Personality layer for agents (Ada, Wren, Sol, etc.)
-- **Cards expand → full IDE** — Editor/terminal/preview summoned on demand
-- **Pin cards** — Keep important work in an ambient pinned column
-- **Layout presets** — Focus / Split / Canvas / Preview replace manual window management
-- **Ambient neon bloom** — The signature visual differentiator
-
-**Build phases (post-design-sign-off):**
-1. Shell: AppShell + title bar + rail + layout presets with new tokens
-2. Orchestrator hero: Promote orchestrator/voice/pet to centerpiece
-3. Panels: Port existing panels into card-stream layout
-4. Polish: Pet states, motion (View Transitions API), first-run states
-
-The redesign is driven by the market wedge: **voice-driven + multi-agent + native + BYO-key/local-first + personality** — the combination no competitor fully occupies.
+- **Unified panel surface:** `--app-surface: #101010` in dark mode and `#efefef` in light mode, using flat `1px` hairline outlines (`--surface-outline`) without heavy drop shadows.
+- **Adaptive glass & wallpapers:** Optional custom wallpapers with tunable panel opacity (`MIN_PANEL_OPACITY`), blur, vibrancy, and contrast grading that automatically preserve text legibility.
+- **Typography:** System UI / Inter (`--font-sans`), Manrope Display for display accents, and JetBrains Mono (`--font-mono`) for editor and terminal surfaces.
+- **Layouts & Workspace Dock:** Split and Focus layouts, full-screen room zoom, and a Workspace Dock for minimized panels.
+- **Themes:** JSON theme files managed by `ThemeRegistry` and synced into the embedded Chromium browser via `prefers-color-scheme` emulation.
 
 ---
 
 ## 8. Build & Verification
 
-- **Dev:** `npm run dev` — Vite dev server on port 1420
-- **Type check:** `npm run check` — `tsc --noEmit`
-- **Test:** `npm test` — Vitest runner
-- **Tauri:** `npm run tauri dev` / `npm run tauri build`
-- **Scripts:** Cross-platform build, version sync, changelog generation
+| Task | Command |
+|---|---|
+| Run full desktop app in dev | `npm run dev:electron` (or `npm run dev:app`) |
+| Build Rust daemon (dev, no whisper) | `npm run daemon:build` |
+| Frontend dev server only | `npm run dev` (Vite on port 1420) |
+| Type-check renderer | `npm run check` |
+| Type-check Electron shell | `npm run check:electron` |
+| Build renderer + Electron bundles | `npm run build && npm run build:electron` |
+| Package desktop installer | `npm run dist:electron` |
+| Run unit tests | `npm test` (Vitest) / `cargo test` (from `src-tauri/`) |
+| Live daemon smoke test | `node scripts/smoke-test-daemon.mjs` |
+| Build marketing website | `cd website && npm run build` |
 
 ---
 
 ## 9. Key Architectural Decisions
 
 | Decision | Rationale |
-|----------|-----------|
-| **Tauri 2 over Electron** | 40-80MB vs 400-800MB, native performance, no Node.js runtime |
-| **React 19 over Svelte 5** | Ecosystem maturity, type-safe TSX, wider hiring pool (migrated v0.4.4) |
-| **Dual store system (storeCompat + Zustand)** | Gradual migration from Svelte-flavored stores to Zustand; both coexist |
-| **Service modules over monolithic store** | Decomposed orchestrator into 20+ focused services with individual tests |
-| **Local-first dictation (native ONNX)** | Whisper/Parakeet STT and Silero VAD run natively in Rust, so dictation works offline with no cloud dependency. TTS was removed in v2.0; spoken replies exist only inside a realtime speech-to-speech session |
-| **Git worktree isolation per agent** | Multiple agents edit same repo without conflict (Rust backend + TS service) |
-| **BYO-key architecture** | Users bring their own API keys or run local models; no meter, no subscription |
-| **`storeCompat.ts` custom implementation** | Avoids shipping Svelte runtime just for reactive stores; ~100 LOC vanilla TS |
+|---|---|
+| **Electron shell + local Rust daemon** | Gives Spacron a real embedded Chromium browser, consistent cross-platform rendering, and in-process CDP while keeping PTYs, Git/worktrees, file watching, MCP, and native ONNX speech in fast, memory-safe Rust (migrated in v5.2.0). |
+| **Zero-Tauri frontend shims** | Aliasing `@tauri-apps/*` to `src/lib/platform/shims/*` kept the React codebase clean during the Electron transition with zero `@tauri-apps/*` packages installed. |
+| **In-process CDP (no debug port)** | Driving `<webview>` tabs via `webContents.debugger` avoids exposing a local Chrome remote debugging port to other processes on the machine. |
+| **React 19 + dual stores (`storeCompat` + Zustand)** | Type-safe TSX ecosystem with incremental migration from legacy reactive stores to Zustand without shipping a second framework runtime. |
+| **Local ONNX STT + multi-engine TTS** | Offline Whisper/Parakeet + Silero VAD keep dictation private and responsive; Read Aloud and Bot Voice-overs optionally connect Edge TTS, offline Kokoro, local speech servers, or cloud voices. |
+| **Shared checkout + optional Git worktrees** | Agents can collaborate in the main checkout under disjoint file charters or isolate on `.spacron/worktrees/<branch>` and merge cleanly via Sessions → **Bring in**. |
+| **BYO-account / BYO-key local-first model** | Users run the agent subscriptions and API keys they already pay for; credentials stay in the OS keychain and local provider config. |

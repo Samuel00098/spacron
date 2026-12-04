@@ -118,19 +118,13 @@ import {
   type ChatSkillEntry,
   type ComposerSuggestion,
 } from './TerminalChatRich';
+import { estimateContext } from '$lib/services/long-chat';
+import { ContextRing } from './ContextBreakdownPopover';
 import './TerminalChatRich.css';
 import './TerminalChatView.css';
 
 export const shortEffort = (value: string): string => value.replace(/^x/, 'X').replace(/^./, (letter) => letter.toUpperCase());
 const Dots = () => <span aria-hidden="true">…</span>;
-const ContextRing = ({ usage }: { usage: { used: number; window: number; estimated?: boolean } }) => (
-  <span
-    className="terminal-chat-context"
-    title={`${usage.used.toLocaleString()} of ${usage.window.toLocaleString()} tokens used · ${Math.max(0, usage.window - usage.used).toLocaleString()} free`}
-  >
-    {Math.round((usage.used / Math.max(usage.window, 1)) * 100)}%
-  </span>
-);
 const EMPTY_ITEMS: TerminalChatItem[] = [];
 
 const Activity = ({ items }: { items: TerminalChatItem[]; live?: boolean }) => <div className="terminal-chat-activity">{items.map((item) => <div key={item.id}>{item.toolName ? `${item.toolName}: ${item.toolOutput ?? item.toolInput ?? ''}` : item.text}</div>)}</div>;
@@ -1639,9 +1633,25 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
                   {state.restoredMode === 'native' ? 'Native' : 'Journal'}
                 </span>
               )}
-              {state?.contextUsed != null && state.contextWindow != null && (
-                <ContextRing usage={{ used: state.contextUsed, window: state.contextWindow, estimated: false }} />
-              )}
+              {(() => {
+                const used = state?.contextUsed ?? (rawItems.length > 0 ? estimateContext(rawItems) : 0);
+                if (!used) return null;
+                return (
+                  <ContextRing
+                    usage={{
+                      used,
+                      window: state?.contextWindow ?? null,
+                      estimated: state?.contextUsed == null,
+                      usedEstimated: state?.contextUsed == null,
+                      breakdown: state?.contextBreakdown ?? null,
+                      stats: state?.contextStats ?? null,
+                    }}
+                    items={rawItems}
+                    agentLabel={label}
+                    modelLabel={current?.label ?? state?.model ?? null}
+                  />
+                );
+              })()}
               <ModelMenu
                 modelLabel={modelLabel}
                 title={working ? 'Change the model between turns' : 'Model and reasoning (applies to your next message)'}

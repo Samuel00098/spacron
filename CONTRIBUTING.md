@@ -18,30 +18,38 @@ Open an issue with the `enhancement` label. Describe the problem you're trying t
 
 1. Fork the repo and create a branch from `main`
 2. Make your changes
-3. Make sure `npm run check` passes (TypeScript type-check)
-4. Make sure `cargo test` passes (Rust unit tests)
+3. Make sure `npm run check` and `npm run check:electron` pass (TypeScript type-checks)
+4. Make sure `npm test` (Vitest) and `cargo test` (from `src-tauri/`) pass
 5. Open a pull request with a clear description of what you changed and why
 
 ### Dev setup
 
-**Prerequisites:** Node.js 20+, Rust (stable), and the [Tauri prerequisites](https://tauri.app/start/prerequisites/) for your platform.
+**Prerequisites:** Node.js 22+, npm, stable Rust, Git, and the native C/C++ build tools for your platform:
+- **Windows:** Visual Studio C++ Build Tools (MSVC)
+- **macOS:** Xcode Command Line Tools (`xcode-select --install`)
+- **Linux (Ubuntu/Debian):** `cmake`, `libclang-dev`, `libdbus-1-dev`, `pkg-config`, `build-essential`
 
 ```bash
 git clone https://github.com/Samuel00098/spacron.git
 cd spacron
-npm install
-npm run tauri dev
+npm ci
+npm run dev:electron
 ```
+
+`npm run dev:electron` compiles the local Rust daemon (`spacron-daemon` without optional local Whisper), builds the Electron entry points, starts Vite, and launches the desktop app.
 
 ### Project structure
 
-```
-src/                  # React + TypeScript frontend
-src-tauri/            # Rust backend (Tauri commands)
-src-tauri/src/commands/   # All Tauri IPC commands
-src/lib/components/   # UI components
-src/lib/stores/       # Zustand + writable stores (app state)
-src/lib/services/     # Frontend services (voice, keychain, etc.)
+```text
+electron/                 # Electron main process, preload bridge, browser/CDP, daemon supervisor
+src/                      # React 19 + TypeScript frontend
+src/lib/components/       # UI components (workspace, terminal, editor, preview, bots, settings, ...)
+src/lib/stores/           # Zustand + storeCompat stores (app state)
+src/lib/services/         # Frontend services (structured-chat, orchestrator, bots, voice, keychain, ...)
+src-tauri/                # Rust workspace (`spacron-daemon`, `spacron-server`, `spacron-open`)
+src-tauri/src/commands/   # All `#[spacron_command]` daemon RPC handlers
+src-tauri/src/rpc/        # RPC router and command registry
+website/                  # Next.js marketing & download site
 ```
 
 ## Code style

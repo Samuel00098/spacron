@@ -4,10 +4,11 @@ import { FormEvent, useEffect, useState } from 'react';
 import type { LicensingMode } from '@/lib/license';
 
 const PLATFORMS = [
-  { key: 'windows', label: 'Windows', sub: 'x64 .exe' },
-  { key: 'windows-arm64', label: 'Windows on ARM', sub: 'ARM64 .exe' },
+  { key: 'windows', label: 'Windows', sub: 'x64 Setup.exe' },
+  { key: 'windows-arm64', label: 'Windows on ARM', sub: 'ARM64 Setup.exe' },
   { key: 'mac', label: 'macOS', sub: 'Apple Silicon .dmg' },
-  { key: 'linux', label: 'Linux', sub: '.AppImage' },
+  { key: 'linux', label: 'Linux', sub: 'x64 .AppImage' },
+  { key: 'linux-arm64', label: 'Linux ARM64', sub: 'ARM64 .AppImage' },
 ] as const;
 
 // The key itself is never stored; only the device name and which activation

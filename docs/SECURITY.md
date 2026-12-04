@@ -6,42 +6,46 @@ This document explains what Spacron can and cannot do on your system, how it iso
 
 ## Table of Contents
 
-1. [Capability Model](#1-capability-model)
+1. [Process Isolation & IPC Boundary](#1-process-isolation--ipc-boundary)
 2. [File System Access](#2-file-system-access)
 3. [Terminal Security Model](#3-terminal-security-model)
-4. [Preview Proxy Security](#4-preview-proxy-security)
+4. [Embedded Browser & Preview Proxy Security](#4-embedded-browser--preview-proxy-security)
 5. [No Telemetry](#5-no-telemetry)
 6. [Local Data Storage](#6-local-data-storage)
 7. [Network Access](#7-network-access)
-8. [Content Security Policy](#8-content-security-policy)
+8. [Renderer Isolation & Custom Protocols](#8-renderer-isolation--custom-protocols)
 9. [Remote Workspaces](#9-remote-workspaces)
 10. [The MCP Server](#10-the-mcp-server)
 11. [Auditing a Release](#11-auditing-a-release)
 
 ---
 
-## 1. Capability Model
+## 1. Process Isolation & IPC Boundary
 
-Spacron is built on **Tauri 2**, which uses a capability-based permission system. All communication between the React frontend (running in a sandboxed WebView) and the Rust backend goes through Tauri's IPC channel. The frontend cannot call arbitrary OS APIs directly.
+Spacron runs as a **sandboxed Electron desktop shell** (`electron/`) backed by a local headless **Rust daemon** (`spacron-daemon`, built from `src-tauri/daemon/`).
 
-The plugins loaded at runtime are:
+### Renderer Sandboxing
 
-| Plugin | Purpose |
-|---|---|
-| `tauri-plugin-shell` | Open URLs in the system browser (`preview_open_in_browser`) |
-| `tauri-plugin-dialog` | File/folder picker dialogs for opening projects and saving screenshots |
-| `tauri-plugin-updater` | Signed update checks against the releases repo |
-| `tauri-plugin-process` | Restart after applying an update |
-| `tauri-plugin-notification` | Native desktop notifications |
-| `tauri-plugin-clipboard-manager` | Copy/paste of text and images |
+The main window (`electron/main.ts`) runs the React renderer with:
 
-What a plugin is *loaded* with is not what the frontend can *call*. The window's
-capability set (`src-tauri/capabilities/default.json`) is the authority, and it
-grants no `shell:` or `fs:` permissions at all — `tauri-plugin-shell` is reachable
-only from Rust, and there is no filesystem plugin. Every project file operation
-goes through a custom command instead.
+- `contextIsolation: true`
+- `nodeIntegration: false`
+- `sandbox: true`
 
-Custom Tauri commands (the `invoke_handler` list in `lib.rs`) are therefore the only surface through which the frontend can trigger backend actions. Each command independently validates its inputs before acting.
+The renderer cannot access Node.js APIs or arbitrary OS APIs directly. All backend access passes through the narrow `window.spacronBridge` surface exposed by `electron/preload.ts` over Electron IPC (`spacron:rpc`, `spacron:event`, and typed channel streams).
+
+### Daemon Authentication & Lifecycle
+
+- **Per-launch 256-bit secret:** `electron/daemon/DaemonSupervisor.ts` generates a random 256-bit hex secret at startup and writes it to `spacron-daemon` on stdin line 1 (never via command-line arguments or world-readable files).
+- **Bearer token never enters the renderer:** The renderer never receives the daemon's bearer token. Electron's main process holds the token, authenticates every loopback HTTP/WebSocket RPC call to `spacron-daemon`, and proxies allowlisted local media through the `spacron-asset://local/?path=...` protocol.
+- **Orphan prevention:** Electron keeps `spacron-daemon`'s stdin open for the lifetime of the app; stdin EOF triggers `spacron_lib::shutdown_daemon` so the daemon exits cleanly if the Electron process crashes.
+- **Explicit RPC registry:** Only commands annotated with `#[spacron_command]` and registered in `src-tauri/src/rpc/registry.rs` (`register_commands!`) are reachable over RPC. Each command independently validates its inputs before acting.
+
+### Embedded Browser `<webview>` Hardening
+
+Spacron hosts real Chromium `<webview>` tabs inside the workspace (`ElectronBrowserHost.tsx`). In `electron/main.ts`, `will-attach-webview` strips any preload script, forces `nodeIntegration: false`, `contextIsolation: true`, `sandbox: true`, and `webSecurity: true`, and rejects initial URLs outside `http://`, `https://`, and `about:blank`.
+
+Agent browsing uses Electron's in-process `webContents.debugger` (`electron/browser/AgentCdpController.ts`, CDP 1.3) rather than opening a `--remote-debugging-port` socket on localhost, and deliberately omits arbitrary unsafe code-eval tools.
 
 ---
 
@@ -146,9 +150,11 @@ Terminal sessions start in the current project root (if a project is open) or th
 
 ---
 
-## 4. Preview Proxy Security
+## 4. Embedded Browser & Preview Proxy Security
 
-The preview proxy is an Axum HTTP server that listens on `127.0.0.1` only. It is never exposed on a public interface.
+Spacron's primary in-app browser renders real Chromium `<webview>` tabs inside sandboxed Electron partitions (`persist:spacron-browser` for general Preview, separate isolated partitions for Bots and Standalone Chats, and ephemeral `spacron-sign-in-*` partitions for provider sign-in windows). Persistent site cookies are encrypted with a key stored in the OS keychain, and `will-attach-webview` enforces full web security with no preload bridge.
+
+Where the local Axum preview proxy (`src-tauri/src/preview/`) is used, it listens on `127.0.0.1` only and is never exposed on a public interface.
 
 ### SSRF Protections
 
@@ -256,7 +262,8 @@ them carries usage data.
 - Your own dev server, via the preview proxy, and external URLs you type into the preview URL bar.
 - `git fetch` / `push` / `pull`, delegated to the system `git` binary rather than Spacron's network stack.
 - `preview_open_in_browser` — hands a URL to the OS shell opener; your browser makes the request.
-- **Update checks** against the releases repo. Updates are signed with a minisign key pinned in `tauri.conf.json`; an artifact that does not verify is refused.
+- **Update checks** against `Samuel00098/spacron-releases` via `electron-updater` (`electron/native/updater.ts`). Release workflows also sign bridge artifacts for legacy Tauri installs.
+- **MCP Registry discovery** — periodic reads of the public MCP Registry when browsing or refreshing Discover in Settings → MCP.
 - **Agent logo lookups** (jsDelivr / a favicon service) the first time an unknown agent CLI is shown, cached afterwards.
 
 **Only when you configure them**
@@ -291,15 +298,15 @@ App configuration is stored in the platform-standard config directory:
 
 The config directory is created on first launch. Contents include custom theme JSON files and saved app state.
 
-### localStorage
+### Renderer Storage (`localStorage` & Electron `userData`)
 
-User settings, workspace state, and layout preferences are stored in the WebView's `localStorage`. This data lives inside the Tauri WebView data directory:
+User settings, workspace state, and layout preferences are stored in the renderer's `localStorage` inside Electron's `userData` directory:
 
 | Platform | Path |
 |---|---|
-| Windows | `%APPDATA%\com.samue.spacron\` (WebView2 profile) |
-| macOS | `~/Library/WebKit/com.samue.spacron/` |
-| Linux | `~/.local/share/com.samue.spacron/` |
+| Windows | `%APPDATA%\Spacron\` |
+| macOS | `~/Library/Application Support/Spacron/` |
+| Linux | `~/.config/Spacron/` |
 
 **What is stored in localStorage:**
 - All settings values (font, tab size, shortcuts, zoom, etc.)
@@ -347,50 +354,17 @@ scheme are rejected.
 
 ---
 
-## 8. Content Security Policy
+## 8. Renderer Isolation & Custom Protocols
 
-`tauri.conf.json` holds the authoritative policy; it is reproduced here in
-shortened form, and if the two ever disagree, the config is right.
+Packaged builds serve the React bundle over the custom `spacron-app://app/` scheme registered as a privileged secure origin in `electron/main.ts`, rather than `file://`. Local media assets (wallpapers, generated images, attached screenshots) are served through `spacron-asset://local/?path=...`, which proxies to `spacron-daemon`'s `/asset` endpoint with path allowlisting and without exposing the daemon bearer token to renderer JavaScript.
 
-```
-default-src 'self';
-script-src  'self' https://www.youtube.com https://s.ytimg.com;
-style-src   'self' 'unsafe-inline';
-img-src     'self' data: blob: asset: <asset.localhost> http://127.0.0.1:*
-            <youtube thumbnail hosts>;
-font-src    'self';
-media-src   'self' blob: asset: <asset.localhost> <youtube media hosts>;
-connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:*
-            wss://api.x.ai https://www.googleapis.com <youtube hosts>;
-frame-src   'self' http://127.0.0.1:* https://www.youtube.com
-            https://www.youtube-nocookie.com;
-object-src  'none';
-worker-src  'self' blob:;
-```
+Key boundary rules:
 
-Key points:
-
-- **The app's own scripts come only from the bundle.** The `youtube.com` /
-  `ytimg.com` entries exist for the embedded player, which is the one third-party
-  surface the shell hosts directly.
-- **`connect-src` is a deliberate allowlist, not a wildcard**, and it is why the
-  HTTP Client and every AI-provider call live in Rust rather than in the WebView:
-  widening this directive to reach arbitrary hosts would hand the same reach to
-  any script that ever ran in the shell. The two non-loopback entries are the
-  ones that must be spoken by the WebView itself.
-- **The same rule shapes the remote-workspace client.** `ws://127.0.0.1:*` is the
-  only WebSocket origin permitted, so a remote server — which is not on loopback,
-  and may be `wss://` — is reached through a loopback relay in Rust instead of by
-  widening the policy. See section 9.
-- **External web content is never loaded into the shell's own origin.** It renders
-  inside an iframe served from `http://127.0.0.1:<proxy-port>`, so the proxy's
-  protections apply to it.
-- **`object-src 'none'`** — no plugin content, ever.
-- **Inline styles are permitted** (`'unsafe-inline'`) to support dynamic theming
-  via CSS custom properties. Inline *scripts* are not.
-
-The `asset:` protocol is scoped in `tauri.conf.json` to the wallpaper
-directories only, so it cannot be used to read arbitrary files off disk.
+- **No Node integration in any renderer or webview.** Both the main shell window and every `<webview>` guest run with `sandbox: true`, `contextIsolation: true`, and `nodeIntegration: false`.
+- **Untrusted web pages stay in guest `<webview>` partitions.** External sites and local dev previews never execute inside the privileged shell origin and have no access to `window.spacronBridge`.
+- **Navigation and popup guards.** `setWindowOpenHandler` and `will-navigate` in `electron/main.ts` prevent the shell window itself from navigating away to remote origins, routing external `http(s)` links to the in-app Preview pane instead.
+- **Remote workspaces stay behind the Rust relay.** Remote `spacron-server` connections (including `wss://`) are handled in Rust rather than letting renderer code connect directly to arbitrary remote sockets.
+- **Page translation locks down agent tools.** When translating untrusted web page text inside Preview, the chosen agent is invoked with its tools disabled.
 
 ---
 
@@ -488,53 +462,52 @@ locally, and so the parts that CI *cannot* check have somewhere to live.
 | JS/TS dependencies | `npm audit --omit=dev --audit-level=high` | any high/critical advisory in shipped deps |
 | Rust dependencies | `cargo audit --deny warnings` (from `src-tauri/`) | any advisory — vulnerability, unmaintained, unsound, or yanked |
 | Licences & crate bans | `cargo deny check` (from `src-tauri/`) | a copyleft licence, an unknown licence, or a crate from an unvetted source |
-| Types | `npm run check` | — |
+| Types | `npm run check`, `npm run check:electron` | — |
 | Tests | `npm test`, `cargo test` | — |
 
 `cargo audit` runs with `--deny warnings` rather than the default, so a crate
-merely going unmaintained trips the build. The already-triaged exceptions live in
-`src-tauri/.cargo/audit.toml`, each with the reason it cannot be fixed from here.
-**An advisory is only allowed onto that list if it is reached transitively and no
-available version bump resolves it** — anything we depend on directly gets
-migrated instead. Re-triage the list on every Tauri upgrade; most of it is the
-GTK3 stack and disappears when wry moves to GTK4.
+merely going unmaintained trips the build. Any already-triaged transitive
+exceptions live in `src-tauri/.cargo/audit.toml`, each with the reason it cannot
+be fixed from here. **An advisory is only allowed onto that list if it is
+reached transitively and no available version bump resolves it** — anything we
+depend on directly gets migrated instead.
 
-`cargo deny check` exists mainly for licences: Spacron ships closed-source under
-a paid licence, so a GPL/AGPL crate entering the tree is a legal problem, not
-just a style one. The policy is in `src-tauri/deny.toml`.
+`cargo deny check` enforces licence and crate-source hygiene (`src-tauri/deny.toml`)
+so copyleft or unvetted dependencies do not enter the binary accidentally.
 
 ### Manual — the parts tooling cannot answer
 
 Run these when the surface they cover has changed, and at minimum before a
-release that touches the backend.
+release that touches `electron/` or `src-tauri/`.
 
-1. **The IPC boundary.** `lib.rs` exposes ~216 commands through
-   `generate_handler!`. For each one added or changed since the last release, ask:
-   *if the WebView were fully attacker-controlled, what does this let it do?*
-   The ones that matter take a path or spawn a process — `file_system`,
-   `workspace`, `terminal`/`pty`, `remote_deploy`, `github`, `mcp`. A new command
-   taking a path must go through `require_in_project` (section 2); there is no
-   second confinement layer behind it.
+1. **The RPC boundary.** `src-tauri/src/rpc/registry.rs` (`register_commands!`)
+   exposes every `#[spacron_command]` callable from the Electron shell. For each
+   one added or changed since the last release, ask: *if the renderer were fully
+   attacker-controlled, what does this let it do?* Pay closest attention to
+   commands that take a path or spawn a process — `file_system`, `workspace`,
+   `terminal`/`pty`, `remote_deploy`, `github`, `mcp`. Any new command taking a
+   path must go through `require_in_project` (section 2).
 
-2. **`capabilities/default.json`.** Confirm it still grants no `fs:` or `shell:`
-   permissions. Tauri plugins being *loaded* is not the same as the frontend
-   being able to *call* them, and this file is the only thing keeping that true.
+2. **Electron preload & `<webview>` boundary.** Audit `electron/preload.ts` and
+   `electron/main.ts` (`webPreferences`, `will-attach-webview`, `will-navigate`,
+   `setWindowOpenHandler`, `spacron-asset://` allowlist). Confirm the daemon
+   bearer token never leaks to the renderer and `<webview>` guests never receive
+   a preload script or disabled web security.
 
-3. **Local listeners.** The app binds several loopback sockets — the MCP server,
-   the LSP bridge, the preview proxy, the remote relay, the mobile stream. Each
-   new one needs all three of: bound to `127.0.0.1` (never `0.0.0.0`),
-   authenticated, and rejecting requests that carry an `Origin` header
-   (section 10). The preview proxy is the largest and most exposed of these.
+3. **Local listeners.** The app binds several loopback sockets — the daemon
+   RPC/WS server, the MCP server, the LSP bridge, the preview proxy, the remote
+   relay, and the mobile stream. Each one needs all three of: bound to
+   `127.0.0.1` (never `0.0.0.0`), authenticated, and rejecting requests that
+   carry an `Origin` header (section 10).
 
-4. **Secrets.** API keys, the GitHub token and remote-workspace tokens all belong
-   in the OS keychain, with no plaintext fallback path. Check that no new error
-   string or log line carries a token — errors returned to the frontend are
-   rendered in the UI.
+4. **Secrets.** API keys, the GitHub token, persistent browser encryption keys,
+   and remote-workspace tokens belong in the OS keychain, with no plaintext
+   fallback path. Check that no new error string or log line carries a token —
+   errors returned to the frontend are rendered in the UI.
 
-5. **The update channel.** This is the highest-severity single point in the
-   product: whoever holds `TAURI_SIGNING_PRIVATE_KEY` can ship arbitrary code to
-   every install. Confirm the key exists only as a GitHub Actions secret, that
-   `RELEASE_TOKEN` is fine-grained and scoped to the releases repo alone, and
+5. **The update channel.** Confirm `RELEASE_TOKEN` (and the bridge
+   `TAURI_SIGNING_PRIVATE_KEY`) exist only as GitHub Actions secrets, that
+   `RELEASE_TOKEN` is fine-grained and scoped to `spacron-releases` alone, and
    that the repo still requires review on `main`.
 
 6. **Secret history.** `gitleaks detect` over the full history, plus
@@ -543,11 +516,9 @@ release that touches the backend.
 
 ### Known accepted risks
 
-- **The GTK3 dependency stack** (Linux only) is unmaintained upstream and cannot
-  be replaced until Tauri moves to GTK4. Tracked in `src-tauri/.cargo/audit.toml`.
-- **`script-src` trusts `https://www.youtube.com` and `https://s.ytimg.com`.**
-  The music panel loads YouTube's IFrame Player API into the app's own document,
-  which is the realm that can reach Tauri IPC. This is a deliberate trust
-  delegation to Google, not a defect, but it is the only remote origin permitted
-  to execute code in the privileged realm — so it belongs on this list rather
-  than being invisible.
+- **Unsigned installers (current phase).** macOS builds are ad-hoc signed and
+  Windows/Linux installers are not yet commercial-certificate signed; users may
+  need to approve first launch on macOS.
+- **Computer Use (opt-in).** When explicitly enabled for desktop-operator agents
+  or bots, each desktop-control session requires a blocking user grant dialog
+  and can be revoked immediately with the global stop shortcut.

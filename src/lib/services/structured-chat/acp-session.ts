@@ -22,7 +22,7 @@ import { chooseAntigravityAcpMode } from '$lib/services/acp-permission-modes';
 import { accountEnvFor } from '$lib/stores/agentAccounts';
 import { get } from '$lib/stores/storeCompat';
 import { chatAutoAnswerInline } from '$lib/stores/settings';
-import type { TerminalChatItem } from '$lib/services/terminal-chat';
+import type { ContextTokenStats, TerminalChatItem } from '$lib/services/terminal-chat';
 import type { StructuredAccess, StructuredApproval, StructuredApprovalOption, StructuredChatState, StructuredModel } from './codex-session';
 import { acpAskAnswer, acpAskCard, acpAskSkip, askKindFor, askReplyText, parseAcpQuestions, parseAntigravityAsk, type AcpAskKind, type AcpAskQuestion } from './acp-questions';
 import { allAnswered, askTitle, type AskAnswer, type AskQuestion } from './ask';
@@ -1080,18 +1080,50 @@ function makeProvider(agent: string): StructuredChatProvider {
     // request owns the working state and its result settles the turn.
     if (kind.includes('usage')) {
       const usage = rec(update.usage) ?? update;
-      const used = typeof usage.used === 'number'
-        ? usage.used
-        : typeof usage.totalTokens === 'number'
-          ? usage.totalTokens
-          : typeof usage.inputTokens === 'number' ? usage.inputTokens : null;
+      const num = (...vals: unknown[]): number | null => {
+        for (const v of vals) if (typeof v === 'number' && Number.isFinite(v)) return v;
+        return null;
+      };
+      const used = num(usage.used, usage.totalTokens, usage.inputTokens);
       // ACP's `usage_update` calls the window `size`.
-      const window = typeof usage.size === 'number'
-        ? usage.size
-        : typeof usage.contextWindow === 'number'
-        ? usage.contextWindow
-        : typeof usage.modelContextWindow === 'number' ? usage.modelContextWindow : null;
-      stores.update(sessionId, { contextUsed: used, contextWindow: window });
+      const window = num(usage.size, usage.contextWindow, usage.modelContextWindow);
+      const costRec = rec(usage.cost) ?? rec(update.cost);
+      const cost = costRec && typeof costRec.amount === 'number' && Number.isFinite(costRec.amount) && typeof costRec.currency === 'string'
+        ? { amount: costRec.amount, currency: costRec.currency }
+        : null;
+      const inputTokens = num(usage.inputTokens, usage.input_tokens);
+      const cachedTokens = num(usage.cachedReadTokens, usage.cachedInputTokens, usage.cacheReadTokens, usage.cache_read_input_tokens);
+      const cacheWriteTokens = num(usage.cacheWriteTokens, usage.cacheCreationTokens, usage.cache_creation_input_tokens);
+      const outputTokens = num(usage.outputTokens, usage.output_tokens);
+      const reasoningTokens = num(usage.thoughtTokens, usage.reasoningTokens, usage.reasoningOutputTokens, usage.reasoning_tokens);
+      const hasStats = inputTokens != null || cachedTokens != null || cacheWriteTokens != null || outputTokens != null || reasoningTokens != null || cost != null;
+      const rawCats = Array.isArray(usage.categories) ? usage.categories : Array.isArray(usage.breakdown) ? usage.breakdown : null;
+      const breakdown = rawCats
+        ? rawCats.flatMap((entry) => {
+            const c = rec(entry);
+            return c && typeof c.name === 'string' && typeof c.tokens === 'number' && c.tokens > 0 && (c.kind == null || c.kind === 'used')
+              ? [{ name: c.name, tokens: c.tokens }]
+              : [];
+          })
+        : null;
+      stores.update(sessionId, (s) => ({
+        contextUsed: used,
+        contextWindow: window,
+        ...(breakdown && breakdown.length ? { contextBreakdown: breakdown } : {}),
+        ...(hasStats
+          ? {
+              contextStats: {
+                ...(s.contextStats ?? {}),
+                ...(inputTokens != null ? { inputTokens } : {}),
+                ...(cachedTokens != null ? { cachedTokens } : {}),
+                ...(cacheWriteTokens != null ? { cacheWriteTokens } : {}),
+                ...(outputTokens != null ? { outputTokens } : {}),
+                ...(reasoningTokens != null ? { reasoningTokens } : {}),
+                ...(cost ? { cost } : {}),
+              } satisfies ContextTokenStats,
+            }
+          : {}),
+      }));
     }
     if (kind.includes('error')) stores.update(sessionId, { error: textFrom(update.error ?? update.message ?? update) || 'The agent reported an error.' });
   }

@@ -1,6 +1,6 @@
 # Building Spacron from Source
 
-This guide covers everything you need to build, run, and understand the Spacron codebase.
+This guide covers everything you need to build, run, package, and understand the Spacron desktop app.
 
 ---
 
@@ -9,7 +9,7 @@ This guide covers everything you need to build, run, and understand the Spacron 
 1. [Prerequisites](#1-prerequisites)
 2. [Clone and Install](#2-clone-and-install)
 3. [Development Mode](#3-development-mode)
-4. [Production Build](#4-production-build)
+4. [Production Build & Packaging](#4-production-build--packaging)
 5. [Project Structure](#5-project-structure)
 6. [Architecture Overview](#6-architecture-overview)
 7. [Key Data Flows](#7-key-data-flows)
@@ -23,54 +23,50 @@ This guide covers everything you need to build, run, and understand the Spacron 
 
 | Dependency | Version | Installation |
 |---|---|---|
-| Node.js | 20 LTS or newer | https://nodejs.org |
-| Rust | 1.77+ (stable) | https://rustup.rs |
-| Tauri CLI | v2 (included in `devDependencies`) | `npm install` installs it |
+| Node.js | 22 LTS (with npm) | https://nodejs.org |
+| Rust | Stable (`rustup`) | https://rustup.rs |
+| Git | Any modern version | https://git-scm.com |
 
 ### Windows
 
 | Dependency | Notes |
 |---|---|
-| WebView2 | Usually pre-installed on Windows 11; download from Microsoft if missing |
-| Microsoft C++ Build Tools | Required by Rust; install via Visual Studio Installer |
-| `windows-sys` crate dependencies | Pulled in automatically by `cargo` |
+| Visual Studio C++ Build Tools | Required by Rust (`MSVC` workload via Visual Studio Installer) |
+| LLVM / `clang-cl` (Windows ARM64 release builds only) | Needed when cross-compiling local `whisper.cpp` for `aarch64-pc-windows-msvc` |
 
-Run in an **x64 Native Tools Command Prompt** or ensure MSVC is in your PATH.
+Ensure the MSVC toolchain (`x86_64-pc-windows-msvc`) is your active Rust default.
 
 ### macOS
 
 | Dependency | Notes |
 |---|---|
 | Xcode Command Line Tools | `xcode-select --install` |
-| Rosetta 2 (Apple Silicon only) | `softwareupdate --install-rosetta` |
 
 ### Linux (Ubuntu / Debian)
 
 ```bash
 sudo apt update
 sudo apt install -y \
-  libwebkit2gtk-4.1-dev \
   build-essential \
-  curl \
-  wget \
-  file \
-  libssl-dev \
-  libgtk-3-dev \
-  libayatana-appindicator3-dev \
-  librsvg2-dev
+  cmake \
+  libclang-dev \
+  libdbus-1-dev \
+  pkg-config \
+  rpm
 ```
+
+*(For Linux ARM64 `.deb`/`.rpm` packaging with `electron-builder`, install Ruby + `fpm` and set `USE_SYSTEM_FPM=true`, matching `.github/workflows/release.yml`.)*
 
 ### Linux (Fedora / RHEL)
 
 ```bash
 sudo dnf install -y \
-  webkit2gtk4.1-devel \
-  openssl-devel \
-  curl \
-  wget \
-  file \
-  libappindicator-gtk3-devel \
-  librsvg2-devel
+  gcc-c++ \
+  cmake \
+  clang-devel \
+  dbus-devel \
+  pkgconf-pkg-config \
+  rpm-build
 ```
 
 ---
@@ -80,169 +76,120 @@ sudo dnf install -y \
 ```bash
 git clone https://github.com/Samuel00098/spacron.git
 cd spacron
-npm install
+npm ci
 ```
 
-`npm install` installs both the JavaScript dependencies and pulls in `@tauri-apps/cli` as a dev dependency.
-
-Cargo dependencies are downloaded automatically on the first build. This can take a few minutes on the initial run as the Rust ecosystem packages compile.
+Cargo dependencies are fetched automatically on the first Rust build.
 
 ---
 
 ## 3. Development Mode
 
 ```bash
-npm run tauri dev
+npm run dev:electron
 ```
 
-This command (defined in `tauri.conf.json` as `beforeDevCommand`) runs two processes concurrently:
+(`npm run dev:app` is an alias for the same script.)
 
-1. **Vite dev server** (`npm run dev`) — serves the React frontend on `http://localhost:1420` with hot module replacement
-2. **Tauri dev process** — compiles the Rust backend and opens a native window pointed at the Vite dev server
+`scripts/dev-electron.js` orchestrates the development environment:
 
-Changes to `.tsx`, `.ts`, and CSS files are reflected immediately via HMR without restarting the Rust process. Changes to `.rs` files trigger a Rust recompile and window reload.
+1. Builds the local Rust daemon (`spacron-daemon` via `npm run daemon:build`, with `--no-default-features` so optional local Whisper CMake compilation is skipped during fast dev loops)
+2. Compiles `electron/main.ts` and `electron/preload.ts` into `dist-electron/` (`npm run build:electron`)
+3. Starts the **Vite dev server** (`npm run dev`) on `http://localhost:1420` with React HMR
+4. Launches **Electron**, which spawns `spacron-daemon`, passes a 256-bit launch token over stdin, and opens the main window
 
-### First Build
+Changes to `.tsx`, `.ts`, and `.css` files under `src/` update immediately via Vite HMR. Changes under `electron/` or `src-tauri/` require rebuilding and restarting `npm run dev:electron`.
 
-The first `cargo` compile takes several minutes. Subsequent incremental builds are much faster (typically 5–15 seconds for small changes).
+### Verification & Tests
 
-### Development Tips
-
-- Tauri DevTools can be opened with `F12` or `Ctrl+Shift+I` in dev mode
-- Rust `println!` output appears in the terminal where you ran `npm run tauri dev`
-- Store changes are visible in the browser console inside DevTools
+```bash
+npm run check                  # Renderer TypeScript check (tsc --noEmit)
+npm run check:electron         # Electron shell TypeScript check
+npm test                       # Vitest unit tests
+cargo test --manifest-path src-tauri/Cargo.toml   # Rust unit tests
+node scripts/smoke-test-daemon.mjs                # Live daemon RPC/WS/MCP smoke test
+```
 
 ---
 
-## 4. Production Build
+## 4. Production Build & Packaging
+
+### Build Rust Sidecars (Release)
+
+Release builds compile three Rust binaries from `src-tauri/` and stage them into `src-tauri/target/release/` so `electron-builder` bundles them under `resources/bin/`:
 
 ```bash
-npm run tauri build
+cargo build --locked --release --manifest-path src-tauri/Cargo.toml -p spacron-daemon
+cargo build --locked --release --manifest-path src-tauri/Cargo.toml -p spacron-server -p spacron-open
 ```
 
-This runs `npm run build` (Vite production bundle) then compiles the Rust binary in release mode and bundles the final installer.
+*(Building `spacron-daemon` separately from `spacron-server` prevents Cargo feature unification from linking `whisper.cpp` into the remote server binary.)*
 
-Output artifacts appear in:
+### Package the Electron App
 
-```
-src-tauri/target/release/bundle/
-  ├── msi/          # Windows installer (.msi)
-  ├── nsis/         # Windows installer (.exe, NSIS)
-  ├── dmg/          # macOS disk image
-  ├── macos/        # macOS app bundle (.app)
-  ├── appimage/     # Linux portable app
-  └── deb/          # Debian package
+```bash
+npm run dist:electron
 ```
 
-### Release Build Flags
+This runs:
+1. `npm run build` — Vite production bundle (`dist/`)
+2. `npm run build:electron` — esbuild production bundles (`dist-electron/`)
+3. `electron-builder` — packages installers according to `electron-builder.yml`
 
-By default `tauri build` compiles with `--release`. Symbols are stripped and optimizations are enabled. The output binary is significantly smaller and faster than the dev build.
+Packaged artifacts appear in `release/`:
 
-### Cross-Compilation
+- **Windows:** `Spacron-Setup-<version>-<arch>.exe` (NSIS installer; x64 and ARM64)
+- **macOS:** `Spacron-<version>-arm64.dmg` and `.zip` (Apple Silicon)
+- **Linux:** `Spacron-<version>-linux-<arch>.AppImage`, `.deb`, and `.rpm` (x64 and ARM64)
 
-Cross-compiling between platforms is not currently supported by this project's setup. Build on the target platform.
+See `.github/workflows/release.yml` for the full 5-target release matrix.
 
 ---
 
 ## 5. Project Structure
 
-```
+```text
 spacron/
-├── src-tauri/                  # Rust backend
-│   ├── Cargo.toml              # Rust dependencies
-│   ├── Cargo.lock
-│   ├── tauri.conf.json         # Tauri configuration (window size, CSP, bundle targets)
-│   ├── build.rs                # Tauri build script
-│   ├── capabilities/
-│   │   ├── default.json        # Tauri capability set
-│   │   └── file-system.json    # File system plugin permissions
+├── electron/                     # Electron main process & preload bridge
+│   ├── main.ts                   # Window, IPC handlers, custom protocols, app lifecycle
+│   ├── preload.ts                # Context-isolated `window.spacronBridge`
+│   ├── browser/                  # Embedded Chromium `<webview>` manager, in-process CDP, offscreen renderer
+│   ├── daemon/                   # `DaemonSupervisor` (HTTP/WS RPC) & `BinaryChannelBatcher`
+│   └── native/                   # Updater, global shortcuts, notifications, web sessions
+├── src-tauri/                    # Rust Cargo workspace (`spacron-daemon`, `spacron-server`, `spacron-open`)
+│   ├── Cargo.toml
+│   ├── daemon/src/main.rs        # Headless `spacron-daemon` entrypoint
+│   ├── rpc-macro/                # `#[spacron_command]` macro
+│   ├── server/                   # Remote workspace server (`spacron-server`)
+│   ├── opener/                   # Helper opener binary (`spacron-open`)
+│   ├── icons/                    # Application icons
 │   └── src/
-│       ├── main.rs             # Binary entry point
-│       ├── lib.rs              # Tauri builder, plugin registration, invoke handler
-│       ├── state.rs            # AppState (shared across all Tauri commands)
-│       ├── error.rs            # Unified error types
-│       ├── commands/
-│       │   ├── mod.rs          # Shared helpers (clean_path_buf)
-│       │   ├── file_system.rs  # fs_read_dir, fs_create_file, fs_write_file, etc.
-│       │   ├── terminal.rs     # terminal_create, terminal_write, terminal_resize, etc.
-│       │   ├── workspace.rs    # workspace_open_project, git operations, search
-│       │   ├── preview.rs      # preview_start_proxy, preview_capture_screenshot, etc.
-│       │   └── theme.rs        # theme_list, theme_activate, theme_save
-│       ├── pty/
-│       │   ├── mod.rs
-│       │   ├── session.rs      # PtySession: spawn, write, resize, close
-│       │   ├── manager.rs      # PtyManager: DashMap-based session registry
-│       │   └── shell.rs        # Shell detection (available_shells, detect_shell)
-│       ├── preview/
-│       │   └── mod.rs          # PreviewManager + Axum proxy handler + inspector injection
-│       ├── workspace/
-│       │   ├── mod.rs
-│       │   ├── project.rs      # Project and RecentProject data models
-│       │   ├── manager.rs      # WorkspaceManager
-│       │   └── settings.rs     # Per-project settings persistence
-│       └── theme/
-│           └── mod.rs          # Theme loading and persistence
-│
-├── src/                        # React + TypeScript frontend
-│   ├── main.tsx                # App entry: mounts App.tsx
-│   ├── App.tsx                 # Root component
+│       ├── lib.rs                # Library setup & graceful shutdown
+│       ├── state.rs              # Shared `AppState`
+│       ├── rpc/                  # HTTP/WS RPC router & `registry.rs`
+│       ├── commands/             # All `#[spacron_command]` modules (terminal, fs, workspace, voice, ...)
+│       ├── pty/                  # `portable-pty` session & shell management
+│       ├── preview/              # Axum loopback preview proxy
+│       ├── mcp/                  # Loopback MCP server (`spacron-mcp`)
+│       ├── lsp/                  # Language server bridge
+│       ├── workspace/            # Project & workspace domain models
+│       └── theme/                # Theme loader & registry
+├── src/                          # React 19 + TypeScript renderer
+│   ├── main.tsx
+│   ├── App.tsx
+│   ├── styles/                   # Global tokens, glass/wallpaper CSS, themes
 │   └── lib/
-│       ├── components/
-│       │   ├── layout/
-│       │   │   ├── AppShell.tsx          # Main layout: sidebar + terminal + aux panels
-│       │   │   ├── TitleBar.tsx          # Custom frameless title bar + search
-│       │   │   ├── StatusBar.tsx         # Bottom status bar
-│       │   │   └── SnapshotsPanel.tsx    # Workspace snapshot UI
-│       │   ├── terminal/
-│       │   │   ├── TerminalPanel.tsx     # Terminal panel host + layout picker
-│       │   │   ├── TerminalPane.tsx      # Individual xterm.js instance
-│       │   │   └── FloatingPromptBar.tsx
-│       │   ├── editor/
-│       │   │   ├── EditorPanel.tsx       # Editor host + tabs
-│       │   │   └── CodeEditor.tsx        # CodeMirror 6 wrapper
-│       │   ├── preview/
-│       │   │   └── PreviewPanel.tsx      # Preview iframe + inspector + console
-│       │   ├── explorer/
-│       │   │   ├── FileExplorer.tsx      # File tree
-│       │   │   └── SourceControl.tsx     # Git diff/status/log
-│       │   ├── workspace/
-│       │   │   ├── WelcomeScreen.tsx     # Recent workspaces landing page
-│       │   │   ├── ProjectSwitcher.tsx
-│       │   │   ├── TasksPanel.tsx
-│       │   │   ├── NotesPanel.tsx
-│       │   │   ├── RunHistoryPanel.tsx
-│       │   │   └── ReviewPanel.tsx
-│       │   └── shared/
-│       │       ├── SettingsModal.tsx     # Settings modal
-│       │       └── Toasts.tsx            # Toast notification renderer
-│       ├── stores/
-│       │   ├── settings.ts     # Editor, terminal, shortcut, zoom settings
-│       │   ├── layout.ts       # Panel visibility, sidebar state
-│       │   ├── workspace.ts    # Projects, workspaces, per-project state snapshots
-│       │   ├── terminal.ts     # PTY sessions, grid layout, command blocks
-│       │   ├── editor.ts       # Open files, active file, file cache
-│       │   ├── preview.ts      # Proxy state, preview tabs, current URL
-│       │   ├── theme.ts        # Active theme, custom theme editing
-│       │   ├── presetThemes.ts # Built-in theme definitions
-│       │   ├── notification.ts # Toast queue + desktop notification bridge
-│       │   ├── explorer.ts     # Expanded paths, selected path
-│       │   ├── commandpalette.ts # Search query, palette open state
-│       │   ├── tasks.ts        # Workspace task list
-│       │   ├── notes.ts        # Workspace notes
-│       │   ├── runs.ts         # Quick run command configurations
-│       │   └── snapshot.ts     # Workspace snapshot save/restore
-│       ├── services/
-│       │   └── pty-bridge.ts   # TypeScript wrapper around terminal Tauri commands
-│       └── types/
-│           ├── layout.ts       # LayoutState, ActiveView, SidebarTab types
-│           ├── terminal.ts     # TerminalSessionInfo, GridLayout types
-│           └── workspace.ts    # Project, Workspace, RecentProject types
-│
-├── static/
-│   └── icon.png                # App icon (used in titlebar)
-├── index.html                  # Vite entry HTML
-├── vite.config.ts              # Vite build configuration
-├── tsconfig.json               # TypeScript configuration
+│       ├── platform/             # Electron bridge wrapper & `@tauri-apps/*` shims
+│       ├── components/           # Layout, terminal, editor, preview, explorer, orchestrator, bots, settings, ...
+│       ├── stores/               # `storeCompat.ts` + `zustand/` stores
+│       ├── services/             # Backend transport seam, structured chat, orchestrator, bots, voice, keychain
+│       └── types/, utils/, react/, actions/
+├── static/                       # Icons (`icon*.png`, `agent-icons/*.png`), fonts, wallpapers
+├── website/                      # Next.js 15 marketing & download site
+├── scripts/                      # ESM build, dev, and release scripts
+├── electron-builder.yml
+├── vite.config.js
+├── tsconfig.json
 └── package.json
 ```
 
@@ -252,73 +199,27 @@ spacron/
 
 ### Communication Model
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│  WebView (React + TypeScript)                               │
-│                                                             │
-│  Stores ──► Components ──► invoke("command_name", args)     │
-│     ^                              │                        │
-│     └──────── IPC response ────────┘                        │
-└─────────────────────────────────────────────────────────────┘
-                    │  Tauri IPC (JSON serialization)
-┌─────────────────────────────────────────────────────────────┐
-│  Rust Backend (Tauri + Axum + portable-pty)                 │
-│                                                             │
-│  AppState                                                   │
-│  ├── WorkspaceManager   (project registry)                  │
-│  ├── PtyManager         (DashMap<u32, PtySession>)          │
-│  └── PreviewManager     (Axum proxy + state)                │
-└─────────────────────────────────────────────────────────────┘
+```text
+┌────────────────────────────────────────────────────────────────┐
+│  Electron Renderer (React 19 + TypeScript)                     │
+│  Stores & Services ──► @tauri-apps/* shims ──► spacronBridge   │
+└──────────────────────────────┬─────────────────────────────────┘
+                               │ Electron IPC
+┌──────────────────────────────▼─────────────────────────────────┐
+│  Electron Main Process (`electron/main.ts`)                    │
+│  DaemonSupervisor · BrowserManager · AgentCdpController        │
+└──────────────────────────────┬─────────────────────────────────┘
+                               │ Loopback HTTP/WS (Bearer token)
+┌──────────────────────────────▼─────────────────────────────────┐
+│  Local Rust Daemon (`spacron-daemon`)                          │
+│  AppState: Workspace · PTY · LSP · ACP · Pi · Preview · MCP    │
+└────────────────────────────────────────────────────────────────┘
 ```
 
-### Frontend Stores
-
-Application state in the frontend is managed by store modules in `src/lib/stores/`. The store contract lives in `src/lib/stores/storeCompat.ts`, and React components subscribe through `src/lib/react/useStore.ts`. Stores communicate with the Rust backend through Tauri's `invoke` function.
-
-Stores that need persistence call `localStorage` directly inside a `store.subscribe()` callback, using a `forge_setting_` or `forge_ws_` key prefix.
-
-### Rust Backend — AppState
-
-`AppState` (in `state.rs`) is the single shared state object injected into every Tauri command handler via `tauri::State<AppState>`:
-
-```rust
-pub struct AppState {
-    pub workspace_manager: WorkspaceManager,
-    pub pty_manager: PtyManager,
-    pub preview_manager: PreviewManager,
-    // ...
-}
-```
-
-All fields use `Arc<Mutex<...>>` or `Arc<DashMap<...>>` for safe concurrent access from Tauri's async command handlers.
-
-### PTY Layer
-
-The PTY subsystem uses the `portable-pty` crate, which provides a cross-platform abstraction over:
-- **Windows**: ConPTY (Windows 10 build 1903+)
-- **macOS / Linux**: POSIX PTY (`openpty`)
-
-Each session spawns two threads:
-1. **Reader thread** (`forge-pty-reader`) — reads from the PTY master and sends chunks to the frontend via a Tauri IPC `Channel<Response>`
-2. **Waiter thread** (`forge-pty-waiter`) — waits for the child process to exit and sends the exit code
-
-The 64 KB read buffer in the reader thread allows the terminal to handle large bursts of output (e.g., `cat` on a big file) without blocking.
-
-### Preview Proxy Layer
-
-The preview proxy is an **Axum 0.8 HTTP server** running inside Tauri's async runtime (`tauri::async_runtime::spawn`). It listens on a random free loopback port and:
-
-1. Receives HTTP requests from the WebView iframe
-2. Classifies them as local dev server requests or external URL requests
-3. Forwards them via `reqwest` with appropriate header rewrites
-4. For HTML responses, injects the inspector `<script>` before `</head>`
-5. WebSocket upgrade requests are proxied bidirectionally using `tokio-tungstenite`
-
-The proxy can be started, stopped, and reconfigured (target port, preferred local host) at any time via Tauri commands.
-
-### Theme System
-
-Themes are stored as JSON files in the config directory. The active theme's CSS variables are applied to the `:root` element of the WebView via JavaScript, which allows themes to affect all CSS throughout the app including the CodeMirror editor and xterm.js terminal colors.
+- **Frontend shims:** Vite and TypeScript alias `@tauri-apps/*` imports to `src/lib/platform/shims/*`, which route cleanly through `window.spacronBridge` in Electron.
+- **PTY Layer:** `portable-pty` runs ConPTY on Windows and POSIX `openpty` on macOS/Linux. Reader threads stream binary chunks over WebSocket to `BinaryChannelBatcher` (8 ms / 64 KB window) before writing to xterm.js.
+- **Embedded Browser:** `ElectronBrowserHost.tsx` mounts real Chromium `<webview>` tabs driven by `BrowserManager.ts` and in-process `webContents.debugger` (`AgentCdpController.ts`).
+- **Theme System:** JSON themes live in the config directory and apply CSS variables to `:root`, synced to Chromium tabs via `prefers-color-scheme` emulation.
 
 ---
 
@@ -326,37 +227,32 @@ Themes are stored as JSON files in the config directory. The active theme's CSS 
 
 ### Opening a File
 
-```
+```text
 User clicks file in FileExplorer
-  → explorer store calls invoke("fs_read_file", { path })
-  → Rust: require_in_project() check → read_to_string()
-  → returns file content as String
-  → editor store adds file to openFiles, sets content in fileCache
-  → EditorPanel renders CodeMirror with the content
+  → explorer store invokes "fs_read_file" via spacronBridge
+  → Electron main forwards RPC to spacron-daemon over loopback HTTP
+  → Rust: require_in_project() check → read file
+  → returns file content to renderer → CodeMirror 6 renders file
 ```
 
 ### Creating a Terminal Session
 
-```
+```text
 User opens terminal tab
-  → terminal store calls openPty(cols, rows, { onData, onExit }, cwd, shell)
-  → pty-bridge.ts calls invoke("terminal_create", { cols, rows, cwd, shellProgram, onData, onExit })
-  → Rust: detect_shell() or validate named shell
-  → portable-pty spawns child process
-  → reader thread starts forwarding bytes via onData channel
-  → frontend registers data callback → xterm.js Terminal.write(bytes)
+  → pty-bridge.ts invokes "terminal_create" with channel IDs
+  → Rust: validates shell → portable-pty spawns child process
+  → reader thread streams binary chunks over daemon WS
+  → Electron BinaryChannelBatcher batches bursts → IPC → xterm.js
 ```
 
-### Preview Proxy Request Flow
+### Agent Browser Action
 
-```
-User opens preview, proxy started at port P
-  → iframe loads http://127.0.0.1:P/
-  → Axum proxy_handler receives request
-  → tries http://127.0.0.1:<target>/ then http://localhost:<target>/
-  → reqwest fetches from dev server
-  → if HTML: inject inspector script
-  → return response to iframe
+```text
+Agent calls MCP tool (e.g. browser_navigate / browser_snapshot)
+  → spacron-mcp relays browser tool call to Electron main
+  → AgentCdpController attaches in-process webContents.debugger (CDP 1.3)
+  → navigates/inspects active <webview> tab (or headless view if hidden)
+  → returns structured result to the agent
 ```
 
 ---
@@ -371,36 +267,29 @@ Make sure your Rust toolchain is up to date:
 rustup update stable
 ```
 
-On Windows, ensure the MSVC toolchain (not the GNU toolchain) is active:
+On Windows, verify the MSVC toolchain is active:
 
 ```bash
 rustup default stable-x86_64-pc-windows-msvc
 ```
 
-### "WebView2 not found" on Windows
+### Local Whisper / `whisper-rs-sys` build fails in development
 
-Download and install the WebView2 Evergreen Runtime from:
-https://developer.microsoft.com/en-us/microsoft-edge/webview2/
+Use `npm run daemon:build` (which passes `--no-default-features`), or run `npm run dev:electron` which already builds the daemon without Whisper. For full release builds with local Whisper enabled on Windows, make sure CMake and the Visual Studio C++ Build Tools are installed.
 
 ### PTY sessions not working on Linux
 
-Ensure `DISPLAY` or `WAYLAND_DISPLAY` is set if you are running inside a desktop session. PTY creation does not require a display, but some shells (zsh, bash with readline) may behave differently in a headless context.
+Ensure a desktop session (`DISPLAY` or `WAYLAND_DISPLAY`) is available when launching Electron. PTY creation itself does not require a display, but interactive shells can behave differently if run headless without a TTY environment.
 
-### Preview proxy not connecting
+### TypeScript check fails
 
-1. Confirm your dev server is actually running (`npm run dev`, `cargo run`, etc.)
-2. Check the target port in the preview panel matches the port your server is listening on
-3. Try toggling "Preferred Local Host" between `127.0.0.1` and `localhost` — some servers bind to only one
-4. Check that your dev server is not binding to `0.0.0.0` only (some servers reject `localhost` requests in that case — use `127.0.0.1` in that scenario)
-
-### `npm run check` reports TypeScript errors
+Run both type-checks before opening a PR:
 
 ```bash
 npm run check
+npm run check:electron
 ```
 
-TypeScript checks are run with `tsc --noEmit`. Fix any reported errors before submitting a PR. The checks do not run automatically during `tauri dev` to keep startup fast.
+### Changes in `electron/` or `src-tauri/` did not take effect
 
-### Changing Tauri configuration
-
-If you change `tauri.conf.json`, you must restart the `npm run tauri dev` process for the changes to take effect (a Vite HMR reload is not sufficient for Tauri config changes).
+Vite HMR only hot-reloads renderer files under `src/`. Restart `npm run dev:electron` after modifying Electron main/preload code or Rust daemon code.

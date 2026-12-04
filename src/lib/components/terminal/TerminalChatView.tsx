@@ -27,7 +27,6 @@ import {
   contextUsageFor,
   effortApplyFor,
   applyClaudeSwitch,
-  formatTokens,
   modelApplyFor,
   readTerminalTranscript,
   sendMatchKey, unlandedSends,
@@ -178,7 +177,11 @@ import { agentCommands, agentCommandsKey } from '$lib/services/agent-commands';
 import { canProbeCommands, probeAgentCommands } from '$lib/services/agent-command-probe';
 import { ToolRun } from './TerminalChatToolRun';
 import TerminalChatContextMenu, { type ChatMenuAgent, type ChatMenuPoint } from './TerminalChatContextMenu';
+import { estimateContext } from '$lib/services/long-chat';
+import { ContextRing } from './ContextBreakdownPopover';
 import './TerminalChatView.css';
+
+export { ContextRing };
 import { openUrlInPreviewPanel } from '$lib/stores/preview';
 import { BackgroundTasks } from './BackgroundTasks';
 
@@ -1689,10 +1692,28 @@ export default function TerminalChatView({
     : picks.permission ?? reported.permission ?? sessionPermissionMode(sessionId);
   const permissionModes = structuredState?.availableAccessModes
     ?? (structuredAgent?.startsWith('acp:') ? ['ask' as const] : agent ? permissionModesFor(agent, structuredMode) : []);
-  const context = structuredMode
+  const estimatedContextUsed = useMemo(
+    () => (structuredMode && structuredState?.contextUsed == null && rawItems.length > 0 ? estimateContext(rawItems) : 0),
+    [structuredMode, structuredState?.contextUsed, rawItems],
+  );
+  const context: ContextUsage | null = structuredMode
     ? structuredState?.contextUsed != null
-      ? { used: structuredState.contextUsed, window: structuredState.contextWindow, estimated: false, breakdown: structuredState.contextBreakdown ?? null }
-      : null
+      ? {
+          used: structuredState.contextUsed,
+          window: structuredState.contextWindow,
+          estimated: false,
+          breakdown: structuredState.contextBreakdown ?? null,
+          stats: structuredState.contextStats ?? null,
+        }
+      : estimatedContextUsed > 0
+        ? {
+            used: estimatedContextUsed,
+            window: structuredState?.contextWindow ?? null,
+            estimated: true,
+            usedEstimated: true,
+            stats: structuredState?.contextStats ?? null,
+          }
+        : null
     : agent ? contextUsageFor(agent, currentModelId, reported.used, reported.window) : null;
   // A slash command typed mid-turn would queue as prompt text, so options
   // change between turns.
@@ -2543,7 +2564,14 @@ export default function TerminalChatView({
             <span className="terminal-chat-bar-spacer" />
             {structuredMode && <RemoteControlBadge agent={structuredAgent} sessionId={sessionId} state={structuredState} />}
             {structuredMode && <AgentModeChip mode={structuredState?.mode ?? null} />}
-            {context && <ContextRing usage={context} />}
+            {context && (
+              <ContextRing
+                usage={context}
+                items={rawItems}
+                agentLabel={agentLabel}
+                modelLabel={currentModel?.label ?? currentModelId ?? null}
+              />
+            )}
             {/* A project chat stays on its own agent; only a standalone chat picks one. */}
             {standalone && structuredAgent ? (
               <StructuredAgentModelPicker
@@ -3277,39 +3305,6 @@ function MenuItem({ option, selected, onPick }: { option: MenuOption; selected: 
         </svg>
       )}
     </button>
-  );
-}
-
-/** How much of the model's context window the conversation fills. */
-export function ContextRing({ usage }: { usage: ContextUsage }) {
-  const percent = usage.window ? Math.min(100, (usage.used / usage.window) * 100) : null;
-  const r = 7;
-  const circumference = 2 * Math.PI * r;
-  const tone = percent == null ? '' : percent >= 90 ? ' critical' : percent >= 75 ? ' warn' : '';
-  const title = usage.window
-    ? `Context: ${formatTokens(usage.used)} of ${formatTokens(usage.window)} tokens (${Math.round(percent ?? 0)}%)${usage.estimated ? ', window estimated' : ''}`
-    : `Context: ${formatTokens(usage.used)} tokens`;
-  const detail = usage.breakdown?.length
-    ? `${title}\n${usage.breakdown.map((row) => `${row.name}: ${formatTokens(row.tokens)}`).join('\n')}`
-    : title;
-  return (
-    <div className={`terminal-chat-context${tone}`} title={detail} aria-label={title}>
-      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
-        <circle cx="9" cy="9" r={r} className="track" />
-        {percent != null && (
-          <circle
-            cx="9"
-            cy="9"
-            r={r}
-            className="fill"
-            strokeDasharray={circumference}
-            strokeDashoffset={circumference * (1 - percent / 100)}
-            transform="rotate(-90 9 9)"
-          />
-        )}
-      </svg>
-      <span>{usage.window ? `${formatTokens(usage.used)} / ${formatTokens(usage.window)}` : formatTokens(usage.used)}</span>
-    </div>
   );
 }
 

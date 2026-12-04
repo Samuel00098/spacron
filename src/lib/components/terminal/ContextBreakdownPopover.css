@@ -1,0 +1,327 @@
+/* Clickable token/context usage inspector popover (all chat agents & standalone chats). */
+
+.ctx-ring-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.terminal-chat-context {
+  border: 0;
+  background: transparent;
+  box-shadow: none !important;
+  cursor: pointer;
+  font: inherit;
+}
+
+.terminal-chat-context.open {
+  background: var(--tc-surface-strong);
+  color: var(--text-primary);
+}
+
+.ctx-popover {
+  --ctx-line: var(--tc-line, color-mix(in srgb, var(--text-primary, #e4e4e7) 10%, transparent));
+  --ctx-line-strong: var(--tc-line-strong, color-mix(in srgb, var(--text-primary, #e4e4e7) 18%, transparent));
+  --ctx-surface: var(--tc-surface, color-mix(in srgb, var(--text-primary, #e4e4e7) 5%, transparent));
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: 40;
+  width: 344px;
+  min-width: 300px;
+  max-width: calc(100vw - 32px);
+  max-height: min(460px, calc(100vh - 110px));
+  box-sizing: border-box;
+  overflow-y: auto;
+  overflow-x: hidden !important;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--surface-menu, var(--bg-secondary, #1b1b20));
+  box-shadow: var(--surface-menu-shadow, inset 0 0 0 1px var(--ctx-line-strong)), 0 18px 50px rgba(0, 0, 0, 0.45) !important;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: default;
+}
+
+.ctx-popover.right {
+  left: auto;
+  right: 0;
+}
+
+.ctx-popover-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ctx-popover-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ctx-popover-title-row strong {
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.ctx-popover-meta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  text-align: right;
+}
+
+.ctx-popover-close {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  box-shadow: none !important;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.ctx-popover-close:hover {
+  background: var(--ctx-surface);
+  color: var(--text-primary);
+}
+
+.ctx-popover-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ctx-popover-big {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ctx-popover-window {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.ctx-popover-pct {
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.ctx-popover-pct.warn { color: #e0a43c; }
+.ctx-popover-pct.critical { color: var(--error); }
+
+.ctx-stacked-bar {
+  display: flex;
+  gap: 1.5px;
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--ctx-line-strong);
+}
+
+.ctx-stacked-seg {
+  height: 100%;
+  min-width: 3px;
+  transition: width 220ms var(--ease-out, ease);
+}
+
+.ctx-stacked-seg:first-child { border-top-left-radius: 999px; border-bottom-left-radius: 999px; }
+.ctx-stacked-seg:last-child { border-top-right-radius: 999px; border-bottom-right-radius: 999px; }
+
+/* Category tones */
+.ctx-tone-system { background: #8e9aaf; }
+.ctx-tone-tool-output { background: #e0a43c; }
+.ctx-tone-tools { background: #d47a4a; }
+.ctx-tone-assistant { background: #6aa7e8; }
+.ctx-tone-user { background: #64c496; }
+.ctx-tone-reasoning { background: #b48be8; }
+.ctx-tone-other { background: #737380; }
+
+.ctx-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ctx-line);
+}
+
+.ctx-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.ctx-section-tag {
+  color: var(--text-muted);
+  opacity: 0.8;
+  font-weight: 400;
+}
+
+.ctx-slice-list,
+.ctx-tool-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ctx-slice-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ctx-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.ctx-slice-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+.ctx-slice-tokens {
+  flex: none;
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.ctx-slice-pct {
+  flex: none;
+  min-width: 34px;
+  text-align: right;
+  color: var(--text-muted);
+}
+
+.ctx-tool-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ctx-tool-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  font-family: var(--terminal-font-family, ui-monospace, monospace);
+}
+
+.ctx-tool-calls {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.ctx-tool-bar {
+  flex: none;
+  width: 44px;
+  height: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--ctx-line-strong);
+}
+
+.ctx-tool-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: #e0a43c;
+}
+
+.ctx-tool-tokens {
+  flex: none;
+  min-width: 44px;
+  text-align: right;
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.ctx-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.ctx-stat-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--ctx-surface);
+  font-variant-numeric: tabular-nums;
+}
+
+.ctx-stat-label {
+  color: var(--text-muted);
+}
+
+.ctx-stat-value {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.ctx-popover-note {
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--ctx-line);
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+/* ChatModePanel clickable meter variant */
+.chat-mode-context-meter-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+button.chat-mode-context-meter {
+  border: 0;
+  background: transparent;
+  box-shadow: none !important;
+  cursor: pointer;
+  font: inherit;
+  padding: 3px 6px;
+  border-radius: 8px;
+}
+
+button.chat-mode-context-meter:hover,
+button.chat-mode-context-meter.open {
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+}
