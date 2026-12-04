@@ -509,7 +509,11 @@ function SidebarContent({ tab, onOpenIssues }: { tab: SidebarTab; onOpenIssues: 
 import { useGlobalTooltips } from '$lib/react/useGlobalTooltips.ts';
 
 export default function AppShell() {
-  const [isChristmasSeason] = useState(() => new Date().getMonth() === 11);
+  // 1 December through 5 January, local time.
+  const [isChristmasSeason] = useState(() => {
+    const now = new Date();
+    return now.getMonth() === 11 || (now.getMonth() === 0 && now.getDate() <= 5);
+  });
   useGlobalTooltips();
   const isSettingsOpen = useLayoutStore((s) => s.settingsOpen);
 
