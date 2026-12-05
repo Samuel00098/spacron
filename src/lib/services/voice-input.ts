@@ -299,6 +299,11 @@ const SPOKEN_PUNCTUATION_REPLACEMENTS: Array<[RegExp, string]> = [
 // swept up too so "wait um , okay" doesn't leave a dangling comma behind (the
 // whitespace rules below clean up whatever spacing remains).
 const FILLER_WORD_RE = /\b(?:umm?|uhh?|uhm|erm|ahh?)\b[.,;:!?]?\s*/gi;
+const TRANSCRIPT_CUE_RE = /<\|speaker:\s*\d+\|>|\[(?:background music|music|background noise|applause|laughter|silence|blank_audio)\]/gi;
+
+function stripTranscriptCues(text: string): string {
+  return text.replace(TRANSCRIPT_CUE_RE, ' ').trim();
+}
 
 export function refineVoiceTranscript(input: string, options: VoiceRefineOptions = {}) {
   const {
@@ -308,7 +313,7 @@ export function refineVoiceTranscript(input: string, options: VoiceRefineOptions
     technicalTerms = true,
     capitalizeSentences = false,
   } = options;
-  let text = input.replace(/\r\n?/g, '\n').trim();
+  let text = stripTranscriptCues(input.replace(/\r\n?/g, '\n'));
 
   if (!text) return '';
 
@@ -781,7 +786,7 @@ export function createVoiceInputSession(
     // that never shrank and OOM-killed the WebKitGTK web process on long
     // utterances — so it now runs in the app process alongside Whisper.
     const pcm = downsamplePcmChunks(capturedChunks, captureSampleRate, STT_SAMPLE_RATE);
-    const bytes = pcmToWavBytes([pcm], Math.min(captureSampleRate, STT_SAMPLE_RATE));
+    const sampleRate = Math.min(captureSampleRate, STT_SAMPLE_RATE);
     releaseOrParkGraph();
 
     try {
@@ -812,7 +817,7 @@ export function createVoiceInputSession(
         }
         callbacks.onProcessingStart?.('Transcribing locally…');
         transcript = await invoke<string>('local_stt_transcribe', {
-          audioBytes: Array.from(bytes),
+          audioBytes: Array.from(pcmToWavBytes([pcm], sampleRate)),
           modelId: model,
           initialPrompt: vocabulary,
         });
@@ -829,17 +834,27 @@ export function createVoiceInputSession(
           throw new Error(`${providerDef.label} server URL is missing. Add it in Settings to use voice mode.`);
         }
         const model = get(currentVoiceInputModel) || getDefaultVoiceInputModel(provider);
-        transcript = await invoke<string>('ai_transcribe_audio', {
-          audioBytes: Array.from(bytes),
-          mimeType: 'audio/wav',
-          provider,
-          model,
-          apiKey: '',
-          baseUrl: baseUrl || undefined,
-          vocabulary,
-        });
+        // Bound each upload and model response while keeping one ordered
+        // transcript for the recording.
+        const segmentSamples = sampleRate * 60;
+        const segments: string[] = [];
+        for (let start = 0; start < pcm.length; start += segmentSamples) {
+          const segment = pcm.subarray(start, start + segmentSamples);
+          const result = await invoke<string>('ai_transcribe_audio', {
+            audioBytes: Array.from(pcmToWavBytes([segment], sampleRate)),
+            mimeType: 'audio/wav',
+            provider,
+            model,
+            apiKey: '',
+            baseUrl: baseUrl || undefined,
+            vocabulary,
+          });
+          const cleaned = stripTranscriptCues(result);
+          if (cleaned) segments.push(cleaned);
+        }
+        transcript = segments.join(' ');
       }
-      callbacks.onResult(transcript.trim());
+      callbacks.onResult(stripTranscriptCues(transcript));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       callbacks.onError?.(message || 'Transcription failed.');

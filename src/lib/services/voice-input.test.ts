@@ -652,6 +652,10 @@ describe('createVoiceInputSession', () => {
    * verbatim text.
    */
   describe('refineVoiceTranscript fillers', () => {
+    it('removes model speaker and audio cues while preserving dictated brackets', () => {
+      expect(refineVoiceTranscript('<|speaker:0|> [background music] Use items[0]. [music]')).toBe('Use items[0].');
+    });
+
     it('strips standalone hesitation words by default', () => {
       expect(refineVoiceTranscript('um okay so uh let us start')).toBe('okay so let us start');
       expect(refineVoiceTranscript('Um, hello there')).toBe('hello there');
@@ -698,6 +702,33 @@ describe('createVoiceInputSession', () => {
       expect.objectContaining({ vocabulary: 'Spacron, Parakeet' }),
     );
 
+    vi.useRealTimers();
+  });
+
+  it('transcribes long recordings in order and returns one clean transcript', async () => {
+    vi.useFakeTimers();
+    voiceInputProvider.set('google');
+    isProviderApiKeyConfiguredLocal.mockImplementation((provider: string) => provider === 'google');
+    const results = ['<|speaker:0|> First part.', '[music] Last part.'];
+    invoke.mockImplementation(async (command: string) =>
+      command === 'ai_transcribe_audio' ? results.shift() : undefined,
+    );
+
+    const onResult = vi.fn();
+    const session = createVoiceInputSession({ onResult, onEnd: vi.fn() });
+    await session.start();
+    await vi.advanceTimersByTimeAsync(200);
+    const processor = audioProcessors[0];
+    feedSpeech(processor);
+    const audio = new Float32Array(16_000).fill(0.2);
+    for (let second = 0; second < 61; second += 1) {
+      processor.onaudioprocess?.({ inputBuffer: { getChannelData: () => audio } });
+    }
+    session.stop();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(results).toHaveLength(0);
+    expect(onResult).toHaveBeenCalledExactlyOnceWith('First part. Last part.');
     vi.useRealTimers();
   });
 

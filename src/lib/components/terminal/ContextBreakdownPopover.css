@@ -53,6 +53,35 @@
   right: 0;
 }
 
+/* Use the composer as the containing block so either trigger can sit near
+   an edge of a narrow split pane without clipping the inspector. */
+.terminal-chat-composer .terminal-chat-option.ctx-ring-wrap,
+.chat-mode-composer .chat-mode-context-meter-wrap {
+  position: static;
+}
+
+:is(.terminal-chat-composer, .chat-mode-composer) .terminal-chat-menu.ctx-popover {
+  left: auto;
+  right: 0;
+  width: min(344px, 100%);
+  min-width: 0;
+  max-width: 100%;
+  overscroll-behavior: contain;
+  container-type: inline-size;
+}
+
+@container (max-width: 235px) {
+  .ctx-popover-title-row,
+  .ctx-section-head {
+    flex-wrap: wrap;
+  }
+
+  .ctx-tool-bar { display: none; }
+  .ctx-stats-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+.ctx-popover > * { flex-shrink: 0; }
+
 .ctx-popover-head {
   display: flex;
   flex-direction: column;
