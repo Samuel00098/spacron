@@ -420,15 +420,16 @@ function isImageUrl(val: string | null | undefined): boolean {
 }
 
 const voiceInputProviders: { id: VoiceInputProviderId; label: string }[] = [
-  { id: 'fish', label: 'Fish Audio' },
-  { id: 'webspeech', label: 'System speech' },
-  { id: 'google', label: 'Google Gemini' },
+  { id: 'groq', label: 'Groq (Fast Whisper)' },
   { id: 'openai', label: 'OpenAI' },
+  { id: 'google', label: 'Google Gemini' },
   { id: 'openrouter', label: 'OpenRouter' },
   { id: 'vercel', label: 'Vercel AI Gateway' },
+  { id: 'fish', label: 'Fish Audio' },
+  { id: 'local', label: 'Local Offline (Whisper/Parakeet)' },
   { id: 'ollama', label: 'Ollama' },
   { id: 'lmstudio', label: 'LM Studio' },
-  { id: 'local', label: 'Local Offline (Whisper/Parakeet)' },
+  { id: 'webspeech', label: 'System speech' },
 ];
 
 const accentPresets = [

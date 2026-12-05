@@ -49,10 +49,19 @@ afterEach(() => {
 });
 
 describe('voice refinement provider chain', () => {
-  it('prefers Groq, then local providers, then OpenRouter', () => {
-    expect(buildVoiceProviderOrder('groq')).toEqual(['groq', 'ollama', 'lmstudio', 'openrouter']);
-    expect(buildVoiceProviderOrder('openrouter')).toEqual(['openrouter', 'groq', 'ollama', 'lmstudio']);
-    expect(buildVoiceProviderOrder('lmstudio')).toEqual(['lmstudio', 'groq', 'ollama', 'openrouter']);
+  it('prefers Groq, fast cloud APIs, then local providers, then OpenRouter', () => {
+    expect(buildVoiceProviderOrder('groq')).toEqual([
+      'groq', 'openai', 'google', 'anthropic', 'vercel', 'ollama', 'lmstudio', 'openrouter',
+    ]);
+    expect(buildVoiceProviderOrder('openrouter')).toEqual([
+      'openrouter', 'groq', 'openai', 'google', 'anthropic', 'vercel', 'ollama', 'lmstudio',
+    ]);
+    expect(buildVoiceProviderOrder('lmstudio')).toEqual([
+      'lmstudio', 'groq', 'openai', 'google', 'anthropic', 'vercel', 'ollama', 'openrouter',
+    ]);
+    expect(buildVoiceProviderOrder('groq', 'google')).toEqual([
+      'groq', 'google', 'openai', 'anthropic', 'vercel', 'ollama', 'lmstudio', 'openrouter',
+    ]);
   });
 
   it('falls back to OpenRouter when Groq is unavailable', async () => {

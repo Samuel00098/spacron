@@ -154,6 +154,23 @@ let keyHandlerInstalled = false;
  * dictation yourself.
  */
 let accumulated: string[] = [];
+/** Live non-final text from streaming engines (e.g. Web Speech interim results). */
+let interimText = '';
+/**
+ * Tracks the active dictation span typed live inside an <input> / <textarea>
+ * (including all agent chat composers). As chunks arrive, this exact slice is
+ * updated in place so the user watches words type inside the composer instead
+ * of waiting until the end or reading a separate preview box above it.
+ */
+type LiveDictationSpan = {
+  el: HTMLInputElement | HTMLTextAreaElement;
+  start: number;
+  end: number;
+  text: string;
+  leadingSpace: boolean;
+  trailingSpace: boolean;
+};
+let liveSpan: LiveDictationSpan | null = null;
 /** True once the user has ended the dictation and we're draining the last audio. */
 let finalizing = false;
 /** Guards against double delivery: onEnd can fire more than once during the
@@ -219,6 +236,126 @@ function focusedEditableTarget(): EditableTarget | null {
   return null;
 }
 
+function applyInputRange(
+  el: HTMLInputElement | HTMLTextAreaElement,
+  text: string,
+  start: number,
+  end: number,
+  dispatchChange: boolean,
+): void {
+  el.setRangeText(text, start, end, 'end');
+  // Trigger React's internal value tracker for controlled inputs/textareas
+  try {
+    const proto =
+      typeof HTMLTextAreaElement !== 'undefined' && el instanceof HTMLTextAreaElement
+        ? HTMLTextAreaElement.prototype
+        : typeof HTMLInputElement !== 'undefined' && el instanceof HTMLInputElement
+          ? HTMLInputElement.prototype
+          : undefined;
+    const descriptor = proto ? Object.getOwnPropertyDescriptor(proto, 'value') : undefined;
+    descriptor?.set?.call(el, el.value);
+  } catch {
+    // Prototype descriptor set is a React enhancement; don't let it fail delivery
+  }
+  try {
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    if (dispatchChange) {
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  } catch {
+    // Ignore event dispatch failure in non-standard environments
+  }
+  // Keep the latest dictated words scrolled into view inside tall composers.
+  try {
+    if (typeof el.scrollHeight === 'number' && (el.selectionEnd ?? 0) >= el.value.length) {
+      el.scrollTop = el.scrollHeight;
+    }
+  } catch {
+    // Non-DOM test stubs may not expose scrollTop/scrollHeight
+  }
+}
+
+/**
+ * Remove any live-dictated text currently shown in a field (e.g. on cancel or
+ * when the user retargets dictation to a different box/terminal mid-speech).
+ */
+function revertLiveSpan(): void {
+  const span = liveSpan;
+  liveSpan = null;
+  if (!span || !span.el.isConnected) return;
+  try {
+    if (span.el.value.slice(span.start, span.end) === span.text) {
+      applyInputRange(span.el, '', span.start, span.end, false);
+    }
+  } catch {
+    // Never let a revert failure disrupt teardown
+  }
+}
+
+/**
+ * Write or update the live dictation span directly inside an input/textarea.
+ * Returns true if the span was updated in place.
+ */
+function syncLiveSpan(
+  target: Extract<EditableTarget, { kind: 'input' }>,
+  nextText: string,
+  dispatchChange = false,
+): boolean {
+  const el = target.el;
+  if (!el.isConnected) return false;
+  try {
+    if (liveSpan && liveSpan.el === el) {
+      // Verify our span hasn't been externally overwritten by a manual edit.
+      if (el.value.slice(liveSpan.start, liveSpan.end) === liveSpan.text) {
+        const written = nextText
+          ? `${liveSpan.leadingSpace ? ' ' : ''}${nextText}${liveSpan.trailingSpace ? ' ' : ''}`
+          : '';
+        applyInputRange(el, written, liveSpan.start, liveSpan.end, dispatchChange);
+        liveSpan.end = liveSpan.start + written.length;
+        liveSpan.text = written;
+        return true;
+      }
+      // User edited around/inside the span; stop tracking the stale offsets.
+      liveSpan = null;
+      return false;
+    }
+    if (liveSpan && liveSpan.el !== el) {
+      revertLiveSpan();
+    }
+    if (!nextText) return false;
+    const start = el.selectionStart ?? el.value.length;
+    const end = el.selectionEnd ?? start;
+    const before = el.value.slice(0, start);
+    const after = el.value.slice(end);
+    const leadingSpace = before.length > 0 && !/\s$/.test(before);
+    const trailingSpace = after.length > 0 && !/^\s/.test(after);
+    const written = `${leadingSpace ? ' ' : ''}${nextText}${trailingSpace ? ' ' : ''}`;
+    applyInputRange(el, written, start, end, dispatchChange);
+    liveSpan = {
+      el,
+      start,
+      end: start + written.length,
+      text: written,
+      leadingSpace,
+      trailingSpace,
+    };
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Reflect the current accumulated + interim transcript live inside the active composer/field. */
+function publishLiveComposerText(): void {
+  const combined = [...accumulated, interimText].filter(Boolean).join(' ').trim();
+  const cleaned = combined ? (cleanTranscript(combined, true) ?? '') : '';
+  transcriptionComposerPreview.set(cleaned);
+  const field = liveEditable(targetField);
+  if (field && field.kind === 'input') {
+    syncLiveSpan(field, cleaned, false);
+  }
+}
+
 /**
  * Insert `text` at the caret of the focused editable. Inputs/textareas use
  * `setRangeText` (+ a dispatched input event so React/Vue bindings see it);
@@ -253,26 +390,7 @@ function insertIntoEditable(target: EditableTarget, text: string): boolean | Pro
       const el = target.el;
       const start = el.selectionStart ?? el.value.length;
       const end = el.selectionEnd ?? start;
-      el.setRangeText(text, start, end, 'end');
-      // Trigger React's internal value tracker for controlled inputs/textareas
-      try {
-        const proto =
-          typeof HTMLTextAreaElement !== 'undefined' && el instanceof HTMLTextAreaElement
-            ? HTMLTextAreaElement.prototype
-            : typeof HTMLInputElement !== 'undefined' && el instanceof HTMLInputElement
-              ? HTMLInputElement.prototype
-              : undefined;
-        const descriptor = proto ? Object.getOwnPropertyDescriptor(proto, 'value') : undefined;
-        descriptor?.set?.call(el, el.value);
-      } catch {
-        // Prototype descriptor set is a React enhancement; don't let it fail delivery
-      }
-      try {
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-        el.dispatchEvent(new Event('change', { bubbles: true }));
-      } catch {
-        // Ignore event dispatch failure in non-standard environments
-      }
+      applyInputRange(el, text, start, end, true);
       return true;
     }
     const sel = window.getSelection();
@@ -399,9 +517,16 @@ function retargetDuringCapture(target: EditableTarget | null, el: HTMLElement) {
   if (phase !== 'listening' && !starting) return;
   if (get(interactionMode) === 'chat' && (el.closest?.('.cli-mode-layer') || isXtermHelper(el))) return;
   if (!wasUserDirected(el)) return;
+  const movingOffSpan = liveSpan && (target?.kind !== 'input' || liveSpan.el !== target.el);
+  if (movingOffSpan) {
+    revertLiveSpan();
+  }
   targetField = target;
   targetSessionId = null;
   publishTarget(target, null);
+  if (movingOffSpan && target?.kind === 'input' && (accumulated.length > 0 || interimText)) {
+    publishLiveComposerText();
+  }
 }
 
 function installFocusTracker() {
@@ -563,6 +688,8 @@ function resetToIdle() {
   targetField = null;
   captureStartedAt = 0;
   accumulated = [];
+  interimText = '';
+  liveSpan = null;
   finalizing = false;
   deliveryStarted = false;
   starting = false;
@@ -768,8 +895,14 @@ async function deliver(): Promise<void> {
   const text = cleanTranscript(accumulated.join(' '), allowNewLines) ?? '';
   teardownMic();
   if (!text) {
+    revertLiveSpan();
     resetToIdle();
     return;
+  }
+  // Show the complete drained transcript inside the composer immediately —
+  // never make the user stare at a blank box while AI refinement runs.
+  if (field?.kind === 'input') {
+    syncLiveSpan(field, text, false);
   }
   let finalText = text;
   if (field && get(voiceRefinementEnabled)) {
@@ -792,6 +925,15 @@ async function deliver(): Promise<void> {
     // the capture started, or the one the user deliberately clicked into since.
     // Incidental focus moves never get here — see `retargetDuringCapture`.
     if (field) {
+      if (field.kind === 'input' && liveSpan && liveSpan.el === field.el) {
+        if (!syncLiveSpan(field, finalText, true)) {
+          if (!(await insertIntoEditable(field, finalText))) {
+            showToast('Could not insert the transcript at the cursor.', 'error');
+          }
+        }
+        liveSpan = null;
+        return;
+      }
       if (!(await insertIntoEditable(field, finalText))) {
         showToast('Could not insert the transcript at the cursor.', 'error');
       }
@@ -857,14 +999,21 @@ async function startListening(): Promise<void> {
       onAudioLevel: (rms) => {
         if (phase === 'listening') transcriptionLevel.set(rms);
       },
+      onInterim: (transcript) => {
+        if (finalizing || phase !== 'listening') return;
+        interimText = transcript.trim();
+        publishLiveComposerText();
+      },
       onResult: (transcript) => {
-        // One utterance, not the whole dictation. Bank it and keep the mic live;
-        // `finalizeListening` is the only thing that ends a dictation.
+        // One utterance, not the whole dictation. Bank it, type it live into
+        // the composer/field, and keep the mic live; `finalizeListening` is
+        // the only thing that ends a dictation.
+        interimText = '';
         const piece = transcript.trim();
         if (piece) {
           accumulated.push(piece);
           publishWordCount();
-          transcriptionComposerPreview.set(cleanTranscript(accumulated.join(' '), true) ?? '');
+          publishLiveComposerText();
         }
         // The flush that `stop()` triggers arrives here too — `onEnd` delivers
         // right after, so don't re-arm into a session we're tearing down.
@@ -910,7 +1059,10 @@ async function startListening(): Promise<void> {
       // while the previous utterance was still going through STT was dropped
       // on the floor — the words simply never appeared, with no error.
       gapCapture: 'continuous',
-      shouldPreview: () => get(dictationComposer) != null,
+      // Stream live chunks into any editable input/textarea/composer, not just
+      // one hard-coded composer class, so every agent composer gets live typing.
+      shouldPreview: () => targetField?.kind === 'input' || get(dictationComposer) != null,
+      getContext: () => accumulated.join(' '),
     },
   );
 
@@ -970,6 +1122,7 @@ export function abortTranscription(): void {
   // which fires `onEnd`, and a stale "the graph stopped on its own" reaction
   // would happily deliver the very transcript the user just threw away — or
   // resurrect a dictation they cancelled before the mic ever opened.
+  revertLiveSpan();
   resetToIdle();
   teardownMic();
 }

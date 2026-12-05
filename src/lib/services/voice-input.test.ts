@@ -957,7 +957,7 @@ describe('createVoiceInputSession', () => {
 
     const lastWavByteLength = () => {
       const call = invoke.mock.calls.filter(([cmd]) => cmd === 'ai_transcribe_audio').at(-1);
-      return (call![1] as { audioBytes: number[] }).audioBytes.length;
+      return Buffer.from((call![1] as { audioBase64: string }).audioBase64, 'base64').length;
     };
 
     // --- Turn 1: no pre-roll exists yet; 3 speech buffers is the baseline. ---
@@ -1007,7 +1007,7 @@ describe('createVoiceInputSession', () => {
 
     const lastWavByteLength = () => {
       const call = invoke.mock.calls.filter(([cmd]) => cmd === 'ai_transcribe_audio').at(-1);
-      return (call![1] as { audioBytes: number[] }).audioBytes.length;
+      return Buffer.from((call![1] as { audioBase64: string }).audioBase64, 'base64').length;
     };
 
     await session.start();

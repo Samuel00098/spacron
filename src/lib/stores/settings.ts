@@ -344,7 +344,7 @@ export function isCustomProviderId(id: string | null | undefined): id is CustomP
   return typeof id === 'string' && id.startsWith('custom-');
 }
 
-export type VoiceInputProviderId = 'webspeech' | 'google' | 'openai' | 'openrouter' | 'vercel' | 'fish' | 'ollama' | 'lmstudio' | 'local' | CustomProviderId;
+export type VoiceInputProviderId = 'webspeech' | 'google' | 'openai' | 'groq' | 'openrouter' | 'vercel' | 'fish' | 'ollama' | 'lmstudio' | 'local' | CustomProviderId;
 
 export interface AiModelOption {
   id: string;
@@ -822,7 +822,14 @@ export const vercelVoiceInputModels: AiModelOption[] = [
 ];
 
 export const openAiVoiceInputModels: AiModelOption[] = [
-  { id: 'whisper-1', label: 'Whisper 1', description: 'OpenAI Whisper STT model.' },
+  { id: 'gpt-4o-mini-transcribe', label: 'GPT-4o Mini Transcribe', description: 'Fast, context-aware OpenAI STT.' },
+  { id: 'gpt-4o-transcribe', label: 'GPT-4o Transcribe', description: 'Highest-accuracy OpenAI STT.' },
+  { id: 'whisper-1', label: 'Whisper 1', description: 'Classic OpenAI Whisper STT model.' },
+];
+
+export const groqVoiceInputModels: AiModelOption[] = [
+  { id: 'whisper-large-v3-turbo', label: 'Whisper Large v3 Turbo', description: 'Ultra-fast, accurate Groq STT.' },
+  { id: 'whisper-large-v3', label: 'Whisper Large v3', description: 'Highest-accuracy multilingual Groq STT.' },
 ];
 
 export const localVoiceInputModels: AiModelOption[] = [
@@ -844,6 +851,8 @@ export function getVoiceInputModelOptions(provider: VoiceInputProviderId): AiMod
       return [{ id: 'transcribe-1-pro', label: 'Transcribe 1 Pro', description: 'Speech recognition via Fish Audio.' }];
     case 'openai':
       return openAiVoiceInputModels;
+    case 'groq':
+      return groqVoiceInputModels;
     case 'ollama':
     case 'lmstudio':
       return localVoiceInputModels;
@@ -872,7 +881,9 @@ export function getDefaultVoiceInputModel(provider: VoiceInputProviderId): strin
     case 'fish':
       return 'transcribe-1-pro';
     case 'openai':
-      return 'whisper-1';
+      return 'gpt-4o-mini-transcribe';
+    case 'groq':
+      return 'whisper-large-v3-turbo';
     case 'ollama':
     case 'lmstudio':
       return 'local-stt-model';
@@ -953,7 +964,7 @@ export function setVoiceInputModel(provider: Exclude<VoiceInputProviderId, 'webs
 }
 
 export function voiceInputUsesModelTranscription(provider: VoiceInputProviderId): boolean {
-  return isCustomProviderId(provider) || provider === 'google' || provider === 'openai' || provider === 'openrouter' || provider === 'vercel' || provider === 'fish' || provider === 'ollama' || provider === 'lmstudio' || provider === 'local';
+  return isCustomProviderId(provider) || provider === 'google' || provider === 'openai' || provider === 'groq' || provider === 'openrouter' || provider === 'vercel' || provider === 'fish' || provider === 'ollama' || provider === 'lmstudio' || provider === 'local';
 }
 
 export const currentVoiceAiModel = derived(

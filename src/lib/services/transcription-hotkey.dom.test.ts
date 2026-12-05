@@ -370,7 +370,9 @@ describe('transcription-hotkey targeting', () => {
     captured?.onResult('second part');
     await flush();
 
-    expect(field.value).toBe('');
+    // Words stream live into the field while speaking, and Escape finishes
+    // without duplicating what was already typed.
+    expect(field.value).toBe('first part second part');
 
     press('Escape');
     await flush();
@@ -576,7 +578,8 @@ describe('transcription-hotkey targeting', () => {
     await flush();
 
     expect(h.onStartCount.value).toBe(2); // initial start + the re-arm
-    expect(field.value).toBe('');
+    // First utterance is already typed live in the field; continuing appends to it.
+    expect(field.value).toBe('still speaking');
 
     captured?.onResult('and more');
     await flush();

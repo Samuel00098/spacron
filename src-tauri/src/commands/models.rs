@@ -726,7 +726,8 @@ pub async fn local_stt_preload(model_id: String) -> Result<(), String> {
 
 #[spacron_rpc_macro::spacron_command]
 pub async fn local_stt_transcribe(
-    audio_bytes: Vec<u8>,
+    audio_bytes: Option<Vec<u8>>,
+    audio_base64: Option<String>,
     model_id: String,
     // Hotword biasing: the developer's custom vocabulary as one line. Whisper
     // conditions its decoding on it, so project names/API terms come out
@@ -735,6 +736,20 @@ pub async fn local_stt_transcribe(
 ) -> Result<String, String> {
     #[cfg(not(feature = "whisper-stt"))]
     let _ = initial_prompt;
+
+    let audio_bytes = if let Some(b64) = audio_base64 {
+        let trimmed = b64.trim();
+        if !trimmed.is_empty() {
+            use base64::Engine as _;
+            base64::engine::general_purpose::STANDARD
+                .decode(trimmed)
+                .map_err(|err| format!("Invalid base64 audio payload: {err}"))?
+        } else {
+            audio_bytes.unwrap_or_default()
+        }
+    } else {
+        audio_bytes.unwrap_or_default()
+    };
 
     if model_id.starts_with("parakeet") {
         let models_dir = get_models_dir();

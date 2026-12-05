@@ -354,6 +354,7 @@ describe('transcription-hotkey', () => {
       mode: 'utterances',
       gapCapture: 'continuous',
       shouldPreview: expect.any(Function),
+      getContext: expect.any(Function),
     });
     // Don't leak a live dictation into the next test.
     abortTranscription();

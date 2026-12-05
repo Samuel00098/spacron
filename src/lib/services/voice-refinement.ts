@@ -15,10 +15,35 @@ import { refineVoiceTranscript } from '$lib/services/voice-input';
 import { get } from '$lib/stores/storeCompat';
 import { isProviderApiKeyConfiguredLocal } from '$lib/services/ai-keychain';
 
-const VOICE_FALLBACK_PROVIDERS: AiProviderId[] = ['groq', 'ollama', 'lmstudio', 'openrouter'];
+const VOICE_FALLBACK_PROVIDERS: AiProviderId[] = [
+  'groq',
+  'openai',
+  'google',
+  'anthropic',
+  'vercel',
+  'ollama',
+  'lmstudio',
+  'openrouter',
+];
 
-export function buildVoiceProviderOrder(preferredProvider: AiProviderId): AiProviderId[] {
-  return [preferredProvider, ...VOICE_FALLBACK_PROVIDERS].filter(
+const LLM_CAPABLE_STT_PROVIDERS = new Set<string>([
+  'groq',
+  'openai',
+  'google',
+  'openrouter',
+  'vercel',
+  'ollama',
+  'lmstudio',
+]);
+
+export function buildVoiceProviderOrder(
+  preferredProvider: AiProviderId,
+  activeInputProvider?: string,
+): AiProviderId[] {
+  const active = activeInputProvider && LLM_CAPABLE_STT_PROVIDERS.has(activeInputProvider)
+    ? [activeInputProvider as AiProviderId]
+    : [];
+  return [preferredProvider, ...active, ...VOICE_FALLBACK_PROVIDERS].filter(
     (provider, index, all) => all.indexOf(provider) === index
   );
 }
@@ -64,14 +89,14 @@ async function requestRefinement(provider: string, model: string, baseUrl: strin
  * the transcript hostage — past this we move on and, if nothing answers in
  * time, the mechanical cleanup is delivered instead.
  */
-const REFINE_ATTEMPT_TIMEOUT_MS = 10_000;
+const REFINE_ATTEMPT_TIMEOUT_MS = 5_000;
 
 /**
- * Ceiling on the whole fallback chain. Without it, four providers x several
+ * Ceiling on the whole fallback chain. Without it, several providers x several
  * models each, all timing out, add up to minutes of a pill saying
  * "Transcribing…" over text that was ready the entire time.
  */
-const REFINE_TOTAL_BUDGET_MS = 20_000;
+const REFINE_TOTAL_BUDGET_MS = 9_000;
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -154,11 +179,12 @@ export async function refineVoicePrompt(
   }
 
   const preferredProvider = get(voiceAiProvider);
+  const activeInputProvider = get(voiceInputProvider);
   const rememberedVoiceModels = get(voiceAiModelByProvider);
 
   const deadline = Date.now() + REFINE_TOTAL_BUDGET_MS;
 
-  for (const provider of buildVoiceProviderOrder(preferredProvider)) {
+  for (const provider of buildVoiceProviderOrder(preferredProvider, activeInputProvider)) {
     const local = isLocalProvider(provider);
     const hasApiKey = isProviderApiKeyConfiguredLocal(provider);
     const baseUrl = local ? getProviderBaseUrl(provider) : '';

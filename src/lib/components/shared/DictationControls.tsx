@@ -3,25 +3,21 @@
  * composer shows it when the words are headed for that box, and the title bar's
  * mic shows it otherwise (terminals above all).
  */
-import { useLayoutEffect, useRef, type RefObject } from 'react';
+import type { RefObject } from 'react';
 import { useStore } from '$lib/react/useStore';
-import { dictationComposer, transcriptionActive, transcriptionComposerPreview, transcriptionState } from '$lib/services/transcription-hotkey';
+import { dictationComposer, transcriptionActive, transcriptionState } from '$lib/services/transcription-hotkey';
 import VoiceInputIcon from './VoiceInputIcon';
 import './DictationControls.css';
 
 export type DictationPhase = 'idle' | 'listening' | 'processing';
 
-export function DictationPreview({ textarea }: { textarea: RefObject<HTMLTextAreaElement | null> }) {
-  const phase = useComposerDictation(textarea);
-  const text = useStore(transcriptionComposerPreview);
-  const preview = useRef<HTMLDivElement>(null);
-  const visibleText = phase === 'idle' ? '' : text;
-  useLayoutEffect(() => {
-    if (preview.current) preview.current.scrollTop = preview.current.scrollHeight;
-  }, [visibleText]);
-
-  if (!visibleText) return null;
-  return <div ref={preview} className="dictation-preview" aria-label="Live dictation preview">{visibleText}</div>;
+/**
+ * Live dictation now streams directly inside the target composer textarea
+ * (`transcription-hotkey.ts` live span), so no separate preview box is shown
+ * above or below the composer.
+ */
+export function DictationPreview(_props: { textarea: RefObject<HTMLTextAreaElement | null> }) {
+  return null;
 }
 
 function useAppDictation(): DictationPhase {

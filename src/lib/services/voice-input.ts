@@ -21,6 +21,12 @@ export type VoiceInputCallbacks = {
   onSpeechStart?: () => void;
   onResult: (transcript: string) => void;
   /**
+   * Live non-final words from streaming engines (e.g. Web Speech interim
+   * results), cleared with '' once finalized. Consumers that type directly into
+   * a composer show this inline as the user speaks.
+   */
+  onInterim?: (transcript: string) => void;
+  /**
    * Every finalized turn, fired exactly once per turn — whether the capture
    * graph was parked warm for the next one or torn down.
    *
@@ -68,6 +74,12 @@ export type VoiceInputSessionOptions = {
    */
   gapCapture?: 'pre-roll' | 'continuous';
   shouldPreview?: () => boolean;
+  /**
+   * Optional supplier of the already-transcribed text in the current dictation
+   * session so each streamed chunk can condition on recent context for smooth
+   * punctuation, capitalization, and technical term continuity.
+   */
+  getContext?: () => string;
 };
 
 export type VoiceInputSession = {
@@ -161,7 +173,16 @@ const VAD_MAX_UTTERANCE_MS = 45_000;
 // release gate) can reach this, and it must never listen forever.
 const VAD_HARD_MAX_UTTERANCE_MS = 120_000;
 const DICTATION_HARD_MAX_UTTERANCE_MS = 300_000;
-const DICTATION_PREVIEW_INTERVAL_MS = 15_000;
+// Live in-composer streaming intervals: flush short chunks while speaking so
+// words appear directly inside the composer in near real-time instead of
+// waiting 15 seconds. Cloud APIs handle ~2.4 s chunks rapidly (~250-500 ms);
+// local CPU models use a slightly wider 3.2 s window to stay responsive.
+const DICTATION_PREVIEW_INTERVAL_API_MS = 2_400;
+const DICTATION_PREVIEW_INTERVAL_LOCAL_MS = 3_200;
+// Shorter pause-flush windows when streaming directly into a composer: a brief
+// breath pause (~450 ms) ships the phrase right away so words feel live.
+const DICTATION_PAUSE_SILENCE_MS = 450;
+const DICTATION_PAUSE_SHORT_MS = 650;
 // While the graph is parked warm between turns we keep this many trailing
 // buffers (~1.4 s at 48 kHz) as pre-roll. Without it, anything said in the gap
 // between the assistant finishing and the mic re-arming is simply gone — which
@@ -506,6 +527,80 @@ function pcmToWavBytes(chunks: Float32Array[], sampleRate: number) {
   return new Uint8Array(buffer);
 }
 
+/**
+ * Compact base64 encoding for WAV IPC payloads. Sending `Array.from(uint8)`
+ * serialized every byte as a JSON number (~4x larger and far slower to parse
+ * on both JS and Rust sides).
+ */
+function bytesToBase64(bytes: Uint8Array): string {
+  if (typeof btoa === 'function') {
+    let binary = '';
+    const CHUNK = 0x8000;
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+    }
+    return btoa(binary);
+  }
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
+}
+
+/**
+ * Tracks whether the running backend daemon is an older build that still
+ * requires `audioBytes` instead of `audioBase64` (e.g. after Vite HMR before
+ * rebuilding `spacron-daemon`). Automatically falls back without surfacing an
+ * error to the user.
+ */
+let daemonRequiresAudioBytes = false;
+
+async function invokeSttAudio(
+  command: 'ai_transcribe_audio' | 'local_stt_transcribe',
+  wavBytes: Uint8Array,
+  extraArgs: Record<string, unknown>,
+): Promise<string> {
+  if (daemonRequiresAudioBytes) {
+    return invoke<string>(command, { ...extraArgs, audioBytes: Array.from(wavBytes) });
+  }
+  try {
+    return await invoke<string>(command, { ...extraArgs, audioBase64: bytesToBase64(wavBytes) });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (/Missing required argument ['"]audioBytes['"]/i.test(message)) {
+      daemonRequiresAudioBytes = true;
+      return invoke<string>(command, { ...extraArgs, audioBytes: Array.from(wavBytes) });
+    }
+    throw err;
+  }
+}
+
+/**
+ * When splitting continuous speech on the streaming timer, pick the quietest
+ * buffer in the trailing window (~350-450 ms) so we avoid slicing mid-word.
+ * Returns the index in `chunks` where the next chunk should begin.
+ */
+function findLowEnergySplitIndex(chunks: Float32Array[], sampleRate: number): number {
+  if (chunks.length <= 4) return chunks.length;
+  const approxBufferMs = (chunks[0].length / Math.max(sampleRate, 1)) * 1000;
+  const searchCount = Math.min(
+    Math.max(2, Math.round(400 / Math.max(approxBufferMs, 20))),
+    Math.floor(chunks.length / 3),
+  );
+  if (searchCount < 2) return chunks.length;
+  const startIdx = chunks.length - searchCount;
+  let bestIdx = chunks.length;
+  let bestEnergy = Number.POSITIVE_INFINITY;
+  for (let i = startIdx; i < chunks.length; i += 1) {
+    const buf = chunks[i];
+    let sum = 0;
+    for (let j = 0; j < buf.length; j += 1) sum += buf[j] * buf[j];
+    const energy = sum / Math.max(buf.length, 1);
+    if (energy < bestEnergy) {
+      bestEnergy = energy;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
 function mapRecognitionError(code: string | undefined) {
   switch (code) {
     case 'aborted':
@@ -739,8 +834,19 @@ export function createVoiceInputSession(
     stopVad();
   }
 
-  function autoStopAfterSilence() {
+  function autoStopAfterSilence(preserveBoundary = false) {
     if (stopRequested || transcriptionPending || (!captureStream && !captureContext)) return;
+    // When splitting continuous speech on the live preview timer, leave the
+    // trailing post-dip frames in preRoll so the next chunk starts cleanly
+    // without clipping a word in half.
+    if (preserveBoundary && capturedChunks.length > 4) {
+      const splitAt = findLowEnergySplitIndex(capturedChunks, captureSampleRate);
+      if (splitAt > 0 && splitAt < capturedChunks.length) {
+        const carry = capturedChunks.splice(splitAt);
+        preRoll = [...carry, ...preRoll];
+        gapHadSpeech = true;
+      }
+    }
     // Normal end-of-turn (silence or hard cap). Halt capture via `listening`
     // (NOT `stopRequested`, which is reserved for a real user stop) so
     // finishGoogleTranscription can tell a turn-end apart from an exit and park
@@ -797,6 +903,7 @@ export function createVoiceInputSession(
       // Send only terms explicitly configured for dictation. Models can echo
       // unrelated editor vocabulary as if it had been spoken.
       const vocabulary = get(dictationVocabulary).trim() || undefined;
+      const context = options.getContext?.().trim() || undefined;
       if (provider === 'local') {
         const model = get(currentVoiceInputModel) || getDefaultVoiceInputModel(provider);
         // Parakeet runs on ONNX Runtime, which no build ships: fetch it once.
@@ -810,11 +917,16 @@ export function createVoiceInputSession(
           }
         }
         callbacks.onProcessingStart?.('Transcribing locally…');
-        transcript = await invoke<string>('local_stt_transcribe', {
-          audioBytes: Array.from(pcmToWavBytes([pcm], sampleRate)),
-          modelId: model,
-          initialPrompt: vocabulary,
-        });
+        // Combine custom vocabulary + recent context tail for Whisper conditioning.
+        const initialPrompt = [vocabulary, context?.slice(-200)].filter(Boolean).join('. ') || undefined;
+        transcript = await invokeSttAudio(
+          'local_stt_transcribe',
+          pcmToWavBytes([pcm], sampleRate),
+          {
+            modelId: model,
+            initialPrompt,
+          },
+        );
       } else {
         const providerId = (provider === 'webspeech' ? 'google' : provider) as AiProviderId;
         const providerDef = getProviderDef(providerId);
@@ -835,15 +947,19 @@ export function createVoiceInputSession(
         const segments: string[] = [];
         const transcribeSegment = (start: number) => {
           const segment = pcm.subarray(start, start + segmentSamples);
-          return invoke<string>('ai_transcribe_audio', {
-            audioBytes: Array.from(pcmToWavBytes([segment], sampleRate)),
-            mimeType: 'audio/wav',
-            provider,
-            model,
-            apiKey: '',
-            baseUrl: baseUrl || undefined,
-            vocabulary,
-          });
+          return invokeSttAudio(
+            'ai_transcribe_audio',
+            pcmToWavBytes([segment], sampleRate),
+            {
+              mimeType: 'audio/wav',
+              provider,
+              model,
+              apiKey: '',
+              baseUrl: baseUrl || undefined,
+              vocabulary,
+              context,
+            },
+          );
         };
         for (let start = 0; start < pcm.length; start += segmentSamples * concurrency) {
           const offsets = [start, start + segmentSamples].filter((offset) => offset < pcm.length);
@@ -1035,15 +1151,19 @@ export function createVoiceInputSession(
               return;
             }
 
-            // Prefer a natural pause, but give the composer periodic text
-            // during continuous speech. The warm graph retains the next audio
-            // while the current batch is being transcribed.
-            const hardLimit = options.shouldPreview?.() && speechDetected
-              ? DICTATION_PREVIEW_INTERVAL_MS
+            // Prefer a natural pause, and stream short chunks into the composer
+            // during continuous speech so words appear live as you talk.
+            const liveComposerPreview = Boolean(options.shouldPreview?.());
+            const previewInterval =
+              get(voiceInputProvider) === 'local'
+                ? DICTATION_PREVIEW_INTERVAL_LOCAL_MS
+                : DICTATION_PREVIEW_INTERVAL_API_MS;
+            const hardLimit = liveComposerPreview && speechDetected
+              ? previewInterval
               : continuousGap ? DICTATION_HARD_MAX_UTTERANCE_MS : VAD_HARD_MAX_UTTERANCE_MS;
             if (Date.now() - startTime >= hardLimit) {
               clearSilenceTimer();
-              autoStopAfterSilence();
+              autoStopAfterSilence(liveComposerPreview && speechDetected);
               return;
             }
 
@@ -1090,11 +1210,13 @@ export function createVoiceInputSession(
               // Past the soft cap, stop extending — take the first real pause.
               const spokenMs = speechStartedAt ? Date.now() - speechStartedAt : 0;
               const overSoftCap = Date.now() - startTime >= VAD_MAX_UTTERANCE_MS;
+              const silenceMs = liveComposerPreview ? DICTATION_PAUSE_SILENCE_MS : VAD_SILENCE_MS;
+              const shortSilenceMs = liveComposerPreview ? DICTATION_PAUSE_SHORT_MS : VAD_SILENCE_SHORT_MS;
               const wait = overSoftCap
-                ? VAD_SILENCE_MS
+                ? silenceMs
                 : spokenMs < VAD_SHORT_UTTERANCE_MS
-                  ? VAD_SILENCE_SHORT_MS
-                  : VAD_SILENCE_MS;
+                  ? shortSilenceMs
+                  : silenceMs;
               silenceTimer = setTimeout(() => {
                 silenceTimer = null;
                 autoStopAfterSilence();
@@ -1172,16 +1294,23 @@ export function createVoiceInputSession(
           // the first non-final entry — results finalize left to right, and an
           // interim slot may still be rewritten in place by the next event.
           const pieces: string[] = [];
+          const interimPieces: string[] = [];
           let consumed = finalsEmitted;
+          let hitInterim = false;
           for (let i = finalsEmitted; i < (event?.results?.length ?? 0); i += 1) {
             const result = event.results[i];
-            if (!result?.isFinal) break;
             const transcript = getBestAlternative(result);
-            if (transcript) pieces.push(transcript);
-            consumed = i + 1;
+            if (!hitInterim && result?.isFinal) {
+              if (transcript) pieces.push(transcript);
+              consumed = i + 1;
+            } else {
+              hitInterim = true;
+              if (transcript) interimPieces.push(transcript);
+            }
           }
           finalsEmitted = consumed;
           if (pieces.length > 0) callbacks.onResult(pieces.join(' ').trim());
+          callbacks.onInterim?.(interimPieces.join(' ').trim());
           return;
         }
         const transcript = buildTranscript(event?.results ?? []);
