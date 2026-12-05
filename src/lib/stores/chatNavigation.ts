@@ -1,7 +1,7 @@
 import { get, writable } from '$lib/stores/storeCompat';
 import { loadJson } from '$lib/utils/storage';
 import { pickDefaultStructuredAgent } from '$lib/services/structured-chat/agent-catalog';
-import { createStandaloneStructuredRecord, listStandaloneStructuredRecords } from '$lib/services/structured-chat/session-store';
+import { createStandaloneStructuredRecord, hasStandaloneConversation, listStandaloneStructuredRecords } from '$lib/services/structured-chat/session-store';
 import type { StructuredChatAgent } from '$lib/services/structured-chat/panes';
 import { chatThreadState, createChatThread, getChatThread, isStandaloneChat, selectChatThread, STANDALONE_CHAT_SCOPE } from './chatThreads';
 import { setInteractionMode } from './interactionMode';
@@ -53,7 +53,8 @@ export function startStandaloneStructuredChat(opts?: {
   // An untouched chat is already the "new chat": show it instead of piling up
   // empty rows with each click.
   const draft = opts ? null : listStandaloneStructuredRecords().find((entry) =>
-    entry.titleAuto && !entry.title && !entry.pinned && entry.lastSeq === 0 && entry.lifecycle === 'detached');
+    entry.titleAuto && !entry.title && !entry.pinned && entry.lifecycle !== 'working'
+    && !hasStandaloneConversation(entry));
   const record = draft ?? createStandaloneStructuredRecord({
     provider: opts?.provider ?? pickDefaultStructuredAgent(),
     model: opts?.model ?? null,

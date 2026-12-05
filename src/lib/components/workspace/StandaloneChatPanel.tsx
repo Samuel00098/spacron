@@ -38,7 +38,7 @@ import './StandaloneChats.css';
 /**
  * Outside-of-project multi-agent structured chat. Uses the shared `TerminalChatView`
  * and unified Agent -> Model -> Reasoning picker backed by an isolated scratch
- * workspace (`chat_workspace_open`) with lazy process startup on first send.
+ * workspace (`chat_workspace_open`) and starts the selected agent on open.
  */
 export default function StandaloneChatPanel() {
   const allSessions = useStore(structuredSessions);
@@ -72,8 +72,11 @@ export default function StandaloneChatPanel() {
     if (workspaceId) await openStandaloneWorkspace(workspaceId);
   }, [workspaceId]);
   useEffect(() => {
-    // The folder is made on the first message, so an unused chat leaves none.
-    if (activeId) void hydrateStandaloneVirtualPane(activeId);
+    if (!activeId) return;
+    void hydrateStandaloneVirtualPane(activeId);
+    void ensureStandaloneRecordStarted(activeId).catch(() => {
+      // The chat shows provider failures, and sending a prompt can retry startup.
+    });
   }, [activeId]);
 
   if (!record || virtualPaneId === null) {
@@ -89,7 +92,7 @@ export default function StandaloneChatPanel() {
 
   const boundPane = findPaneForRecord(record.id);
   const isLive = boundPane !== null
-    && (liveRecord?.lifecycle === 'ready' || liveRecord?.lifecycle === 'working' || liveRecord?.lifecycle === 'starting');
+    && (liveRecord?.lifecycle === 'ready' || liveRecord?.lifecycle === 'working');
 
   const preset = record.preset ?? commandForStructuredAgent(record.provider);
 

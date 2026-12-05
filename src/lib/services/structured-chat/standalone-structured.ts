@@ -37,6 +37,7 @@ import {
 } from './session-store';
 
 const recordVirtualPanes = new Map<string, number>();
+const recordStartups = new Map<string, Promise<number>>();
 
 /** Stable negative virtual pane id for a standalone structured record. */
 export function virtualPaneForStandaloneRecord(recordId: string): number {
@@ -56,6 +57,7 @@ export function virtualPaneForStandaloneRecord(recordId: string): number {
 /** Reset virtual pane bindings (for tests). */
 export function __resetStandaloneStructuredForTests(): void {
   recordVirtualPanes.clear();
+  recordStartups.clear();
 }
 
 /** Run one-time migration of legacy standalone threads into structured records. */
@@ -86,6 +88,7 @@ export async function ensureStandaloneWorkspaceCwd(recordId: string, firstMessag
   const record = get(structuredSessions)[recordId];
   if (!record) throw new Error('This standalone chat is no longer available.');
   if (record.cwd && record.cwd !== '.' && record.standaloneWorkspaceId) {
+    await openStandaloneWorkspace(record.standaloneWorkspaceId);
     void syncStandaloneMcpWorkspace(record.cwd);
     return record.cwd;
   }
@@ -109,7 +112,15 @@ export async function hydrateStandaloneVirtualPane(recordId: string): Promise<nu
 }
 
 /** Ensure the scratch workspace + structured provider process are running for a standalone chat. */
-export async function ensureStandaloneRecordStarted(recordId: string, firstMessage?: string): Promise<number> {
+export function ensureStandaloneRecordStarted(recordId: string, firstMessage?: string): Promise<number> {
+  const existing = recordStartups.get(recordId);
+  if (existing) return existing;
+  const startup = startStandaloneRecord(recordId, firstMessage).finally(() => recordStartups.delete(recordId));
+  recordStartups.set(recordId, startup);
+  return startup;
+}
+
+async function startStandaloneRecord(recordId: string, firstMessage?: string): Promise<number> {
   await ensureStandaloneWorkspaceCwd(recordId, firstMessage);
   const paneId = virtualPaneForStandaloneRecord(recordId);
   const ok = await attachStandaloneRecordToPane(paneId, recordId, { startProvider: true });
@@ -122,7 +133,7 @@ export async function ensureStandaloneRecordStarted(recordId: string, firstMessa
   return paneId;
 }
 
-/** Start the selected agent on first send and deliver the prompt. */
+/** Wait for the selected agent and deliver the prompt. */
 export async function sendStandaloneStructuredMessage(
   recordId: string,
   text: string,
@@ -141,6 +152,7 @@ export async function switchStandaloneStructuredAgent(
   targetAgent: StructuredChatAgent,
   options: { model?: string | null; effort?: string | null } = {},
 ): Promise<void> {
+  await recordStartups.get(recordId)?.catch(() => {});
   const record = get(structuredSessions)[recordId];
   if (!record) return;
   const paneId = findPaneForRecord(recordId);
@@ -158,6 +170,7 @@ export async function switchStandaloneStructuredAgent(
 
 /** Delete a standalone structured record and forget its virtual pane mapping. */
 export async function removeStandaloneStructuredChat(recordId: string): Promise<boolean> {
+  await recordStartups.get(recordId)?.catch(() => {});
   recordVirtualPanes.delete(recordId);
   return deleteStandaloneStructuredRecord(recordId);
 }

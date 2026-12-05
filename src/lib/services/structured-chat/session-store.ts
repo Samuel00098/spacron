@@ -1596,6 +1596,13 @@ export function recordItemsSnapshot(recordId: string): import('$lib/services/ter
   return journalFor(record).snapshot().items;
 }
 
+export function hasStandaloneConversation(record: StructuredSessionRecord): boolean {
+  const paneId = findPaneForRecord(record.id);
+  const live = paneId === null ? null : structuredChatProvider(record.provider)?.get(paneId);
+  return Boolean(live?.items.some((item) => item.kind === 'user'))
+    || recordItemsSnapshot(record.id).some((item) => item.kind === 'user');
+}
+
 export async function attachStandaloneRecordToPane(
   paneId: number,
   recordId: string,

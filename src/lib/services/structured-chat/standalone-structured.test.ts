@@ -52,6 +52,10 @@ vi.mock('$lib/stores/workspace', async () => {
   };
 });
 vi.mock('$lib/stores/interactionMode', () => ({ setInteractionMode: vi.fn() }));
+vi.mock('$lib/stores/mcpBridge', () => ({
+  ensureMcpConfigs: vi.fn(async () => {}),
+  setMcpProjectRoot: vi.fn(async () => {}),
+}));
 vi.mock('$lib/stores/orchestrator', () => ({ enqueueChatMessage: vi.fn(), loadProjectOrchestratorTasks: vi.fn(async () => {}), stopChatTurn: vi.fn() }));
 vi.mock('./mcp-subagents', () => ({ restoreMcpSubagents: vi.fn() }));
 vi.mock('./registry', () => ({
@@ -65,6 +69,7 @@ import { startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
 import {
   __resetStandaloneStructuredForTests,
   ensureStandaloneWorkspaceCwd,
+  ensureStandaloneRecordStarted,
   promoteStandaloneStructuredChatToProject,
   sendStandaloneStructuredMessage,
   switchStandaloneStructuredAgent,
@@ -128,11 +133,24 @@ describe('standalone-structured', () => {
     expect(get(structuredSessions)[rec.id]).toMatchObject({ provider: 'codex', model: 'gpt-5', nativeSessionId: null });
   });
 
-  it('shows the untouched chat again instead of adding another', () => {
+  it('reuses a preloaded chat until it has a conversation', async () => {
     const first = startStandaloneStructuredChat();
+    await ensureStandaloneRecordStarted(first);
     expect(startStandaloneStructuredChat()).toBe(first);
-    structuredSessions.update((all) => ({ ...all, [first]: { ...all[first], lastSeq: 3, title: 'Used' } }));
+    await sendStandaloneStructuredMessage(first, 'Hello');
     expect(startStandaloneStructuredChat()).not.toBe(first);
+  });
+
+  it('starts on open and shares that startup with a first prompt sent while loading', async () => {
+    const rec = createStandaloneStructuredRecord({ provider: 'claude' });
+    const startup = ensureStandaloneRecordStarted(rec.id);
+    expect(ensureStandaloneRecordStarted(rec.id)).toBe(startup);
+
+    const send = sendStandaloneStructuredMessage(rec.id, 'Hello');
+    const paneId = await startup;
+    await send;
+    expect(h.claude.start).toHaveBeenCalledTimes(1);
+    expect(h.claude.send).toHaveBeenCalledWith(paneId, 'Hello');
   });
 
   it('keeps a pinned chat when more than fifty newer ones exist', () => {
