@@ -6,6 +6,7 @@ import { dropPositionToCss, isTauriRuntime } from '$lib/utils/tauri';
 import { revealAgentChat } from '$lib/services/reveal-agent-chat';
 import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import ChatFileViewer from '$lib/components/workspace/ChatFileViewer';
+import StandaloneChatFiles from '$lib/components/workspace/StandaloneChatFiles';
 import { invoke } from '@tauri-apps/api/core';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
@@ -333,6 +334,7 @@ export default function TerminalChatView({
   onPickAccess,
   onRevealFolder,
   standaloneFolderLabel,
+  onEnsureFileWorkspace,
   onSwitchAgent,
   onLazySend,
   onEnsureStarted,
@@ -364,6 +366,7 @@ export default function TerminalChatView({
   /** Show a standalone chat's folder in the file manager. */
   onRevealFolder?: () => void;
   standaloneFolderLabel?: string;
+  onEnsureFileWorkspace?: () => Promise<void>;
   onSwitchAgent?: (agent: StructuredChatAgent, model: string | null, effort: string | null) => Promise<void>;
   onLazySend?: (text: string, images: string[]) => Promise<void>;
   onEnsureStarted?: () => Promise<number | null>;
@@ -1558,12 +1561,15 @@ export default function TerminalChatView({
   }
 
   const [chatFile, setChatFile] = useState<{ path: string; label: string; line?: number; resolving?: boolean } | null>(null);
+  const [browsingChatFiles, setBrowsingChatFiles] = useState(false);
+  const chatFilesRoot = standalone && root !== '.' ? root : null;
   const chatFileRequest = useRef(0);
   const openPath = useCallback((path: string, line?: number) => {
     const resolved = resolvePath(root, path);
     const request = standalone ? ++chatFileRequest.current : 0;
     if (standalone) setChatFile({ path: resolved, label: path, line, resolving: Boolean(root) });
     void (async () => {
+      if (standalone) await onEnsureFileWorkspace?.().catch(() => {});
       // A reply often names a file without its folder: find it in the project.
       const found = root
         ? await invoke<string | null>('chat_find_file', { root, path: resolved }).catch(() => null)
@@ -1575,7 +1581,7 @@ export default function TerminalChatView({
       }
       if (await openFile(target) && line && line > 0) jumpToLine.set({ path: target, line });
     })();
-  }, [root, standalone]);
+  }, [root, standalone, onEnsureFileWorkspace]);
 
   // Each agent turn's file changes, shown under the turn's last block.
   // Receipts by the block they follow; -1 for none of them.
@@ -2072,7 +2078,7 @@ export default function TerminalChatView({
     <RichContext.Provider value={richContext}>
     <div
       ref={viewRef}
-      className={`terminal-chat-view${standalone && chatFile ? ' has-chat-file' : ''}`}
+      className={`terminal-chat-view${standalone && (chatFile || (chatFilesRoot && browsingChatFiles)) ? ' has-chat-file' : ''}`}
       onMouseOver={(event) => {
         const target = event.target instanceof Element ? event.target.closest('[title]') as HTMLElement | null : null;
         if (!target || !event.currentTarget.contains(target)) return;
@@ -2106,6 +2112,16 @@ export default function TerminalChatView({
       onMouseDown={(e) => { if (e.button === 1) e.stopPropagation(); }}
       onMouseUp={(e) => e.stopPropagation()}
     >
+      {chatFilesRoot && browsingChatFiles && (
+        <StandaloneChatFiles
+          key={chatFilesRoot}
+          root={chatFilesRoot}
+          prepare={onEnsureFileWorkspace}
+          hidden={Boolean(chatFile)}
+          onOpenFile={openPath}
+          onClose={() => setBrowsingChatFiles(false)}
+        />
+      )}
       {standalone && chatFile && (
         <ChatFileViewer
           key={JSON.stringify([chatFile.path, chatFile.line])}
@@ -2122,8 +2138,22 @@ export default function TerminalChatView({
           <AgentBrandMark command={agentPreset} name={agentLabel} className="terminal-chat-watermark-mark" />
         </div>
       )}
-      {standalone && ((userTurns.length > 0 && onCreateProjectFromChat) || onToggleStandaloneBrowser || onCloseStandalone) && (
+      {standalone && (chatFilesRoot || (userTurns.length > 0 && onCreateProjectFromChat) || onToggleStandaloneBrowser || onCloseStandalone) && (
         <div className="standalone-structured-header">
+          {chatFilesRoot && (
+            <button
+              type="button"
+              className="standalone-structured-browser-btn"
+              aria-pressed={browsingChatFiles && !chatFile}
+              onClick={() => {
+                chatFileRequest.current++;
+                setChatFile(null);
+                setBrowsingChatFiles(chatFile ? true : !browsingChatFiles);
+              }}
+            >
+              Files
+            </button>
+          )}
           {onToggleStandaloneBrowser && (
             <button
               type="button"

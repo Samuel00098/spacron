@@ -463,3 +463,43 @@
   background: var(--bg-hover);
   color: var(--text-primary);
 }
+
+.standalone-chat-file-list {
+  padding: 8px;
+}
+
+.standalone-chat-file-list > p {
+  padding-inline: 8px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.app-shell .standalone-chat-file-list > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: start;
+}
+
+.app-shell .standalone-chat-file-list > button:hover,
+.app-shell .standalone-chat-file-list > button:focus-visible {
+  background: var(--bg-hover);
+}
+
+.standalone-chat-file-list > button > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.standalone-chat-file-list .chat-file-glyph {
+  width: 16px;
+  height: 16px;
+}

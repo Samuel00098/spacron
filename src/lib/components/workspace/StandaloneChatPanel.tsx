@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { showToast } from '$lib/stores/notification';
 import LongChatWarning from '$lib/components/terminal/LongChatWarning';
@@ -15,6 +15,7 @@ import {
 } from '$lib/stores/standaloneBrowser';
 import { isElectronRuntime } from '$lib/platform/bridge';
 import { commandForStructuredAgent } from '$lib/services/structured-chat/panes';
+import { openStandaloneWorkspace } from '$lib/services/standalone-chat';
 import {
   findPaneForRecord,
   listStandaloneStructuredRecords,
@@ -66,6 +67,10 @@ export default function StandaloneChatPanel() {
   const activeId = record?.id ?? null;
   const virtualPaneId = activeId ? virtualPaneForStandaloneRecord(activeId) : null;
   const liveRecord = useStructuredSessionRecord(virtualPaneId ?? 0);
+  const workspaceId = record?.standaloneWorkspaceId;
+  const prepareFiles = useCallback(async () => {
+    if (workspaceId) await openStandaloneWorkspace(workspaceId);
+  }, [workspaceId]);
   useEffect(() => {
     // The folder is made on the first message, so an unused chat leaves none.
     if (activeId) void hydrateStandaloneVirtualPane(activeId);
@@ -106,6 +111,7 @@ export default function StandaloneChatPanel() {
         agentPreset={preset}
         cwd={record.cwd !== '.' ? record.cwd : null}
         standaloneFolderLabel={record.title?.trim()}
+        onEnsureFileWorkspace={prepareFiles}
         onRevealFolder={() => {
           const workspaceId = record.standaloneWorkspaceId;
           if (workspaceId) void invoke('chat_workspace_reveal', { workspaceId }).catch((error) => showToast(String(error), 'error'));
