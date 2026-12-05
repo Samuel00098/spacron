@@ -47,22 +47,22 @@
 }
 
 /* ── App surface: the one colour for every panel, room, modal and menu ──────
-   Change these two lines to recolour the whole app. Dark is #101010; light is
-   its mirror (#efefef, the same distance from white). The -rgb twin is for
-   rgba(var(--app-surface-rgb), a) where a surface needs alpha. Consumers:
+   The default dark and light surfaces are #101010 and #efefef. The RGB
+   channels also support rgba(var(--app-surface-rgb), a) for translucent fills.
+   Consumers:
    --major-panel-surface (rooms, side panels, prompt bar), --surface-menu
    (every dropdown/popover), and the modal list near the end of this file. */
 :root {
-  --app-surface: #101010;
-  --app-surface-rgb: 16, 16, 16;
+  --app-surface-base-rgb: 16, 16, 16;
+  --app-surface-rgb: var(--app-surface-base-rgb);
+  --app-surface: rgb(var(--app-surface-rgb));
   --chat-surface-ink: #f4f4f5;
   --chat-surface-muted: #b0bac9;
 }
 
 :root.light-theme {
   color-scheme: light;
-  --app-surface: #efefef;
-  --app-surface-rgb: 239, 239, 239;
+  --app-surface-base-rgb: 239, 239, 239;
   --chat-surface-ink: #171717;
   --chat-surface-muted: #495467;
 }
@@ -2048,7 +2048,9 @@ input[type='range']::-webkit-slider-thumb:active {
    staying below the off-stage / layout-switching rules in AppShell.css, which
    must keep switching the blur OFF for hidden and moving panes. */
 :root.has-bg-media {
-  --wallpaper-panel-rgb: var(--wallpaper-tint-rgb, var(--app-surface-rgb));
+  /* Cards, menus and dialogs use the opaque form of the panel tint. */
+  --app-surface-rgb: var(--wallpaper-tint-rgb, var(--app-surface-base-rgb));
+  --wallpaper-panel-rgb: var(--app-surface-rgb);
   --wallpaper-glass-surface: rgba(var(--wallpaper-panel-rgb), var(--wallpaper-glass-dark, 0.6));
   --wallpaper-glass-filter: blur(28px) saturate(140%);
 }

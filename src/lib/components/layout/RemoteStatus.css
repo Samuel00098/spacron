@@ -163,13 +163,13 @@
 }
 
 .rs-row:hover { background: var(--bg-hover); color: var(--text-primary); }
-.rs-row.is-active { background: color-mix(in srgb, var(--accent) 16%, rgba(var(--bg-secondary-rgb, 18, 18, 22), 1)); }
+.rs-row.is-active { background: color-mix(in srgb, var(--accent) 16%, var(--surface-menu)); }
 
 /* A remote row wraps a hit-target button plus action buttons, so it isn't a
    button itself. */
 .rs-row.rs-remote { padding: 0; cursor: default; }
 .rs-row.rs-remote:hover { background: transparent; }
-.rs-row.rs-remote.is-active { background: color-mix(in srgb, var(--accent) 16%, rgba(var(--bg-secondary-rgb, 18, 18, 22), 1)); }
+.rs-row.rs-remote.is-active { background: color-mix(in srgb, var(--accent) 16%, var(--surface-menu)); }
 
 .rs-row-hit {
   display: flex;
