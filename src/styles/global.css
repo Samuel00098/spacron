@@ -2060,6 +2060,35 @@ input[type='range']::-webkit-slider-thumb:active {
   --wallpaper-glass-filter: blur(28px) saturate(160%);
 }
 
+/* Floating surfaces with component-specific fills still use the opaque
+   wallpaper tint. Match their surface only, keeping the overlay scrims and
+   the existing hover, selection and status styles. */
+html:root.has-bg-media :is(
+  .global-tooltip,
+  .titlebar .update-center-popover,
+  .titlebar .titlebar-layout-popover,
+  .usage-panel,
+  .usage-detail-popover,
+  .app-shell .chat-mode-file-mentions,
+  .chat-mode-slash-menu,
+  .chat-mode-find,
+  .worktree-branch-dropdown,
+  .settings-search-results,
+  .cleanup-modal-box,
+  .task-editor,
+  .rsw-card,
+  .floating-prompt-shell .spawn-picker,
+  .terminal-pane .role-picker,
+  .transcription-indicator,
+  .sketch-overlay .settings-dropdown-panel,
+  .sketch-overlay .sketch-style-panel,
+  .annotation-modal-header,
+  .annotation-modal-footer
+),
+html:root.has-bg-media .hud-move-menu::before {
+  background: var(--surface-menu) !important;
+}
+
 /* No working backdrop blur (some Linux compositors, old webviews): the image
    would sit sharp behind text, so the fill carries readability on its own. */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
