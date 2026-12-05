@@ -2127,6 +2127,11 @@ export default function TerminalChatView({
           key={JSON.stringify([chatFile.path, chatFile.line])}
           {...chatFile}
           readOnly
+          onBack={chatFilesRoot ? () => {
+            chatFileRequest.current++;
+            setChatFile(null);
+            setBrowsingChatFiles(true);
+          } : undefined}
           onClose={() => { chatFileRequest.current++; setChatFile(null); }}
           onOpenFile={openPath}
         />

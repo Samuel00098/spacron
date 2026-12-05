@@ -28,7 +28,7 @@ const MediaViewer = lazy(() => import('$lib/components/editor/MediaViewer'));
  * source editor; Save writes only if the file still holds what was loaded, so
  * a change made elsewhere meanwhile is never overwritten.
  */
-export default function ChatFileViewer({ path, label, line, readOnly = false, resolving = false, onClose, onOpenInEditor, onOpenFile }: {
+export default function ChatFileViewer({ path, label, line, readOnly = false, resolving = false, onBack, onClose, onOpenInEditor, onOpenFile }: {
   /** Absolute path of the file to show. */
   path: string;
   /** Path as the conversation names it (relative to its root). */
@@ -36,6 +36,8 @@ export default function ChatFileViewer({ path, label, line, readOnly = false, re
   line?: number;
   readOnly?: boolean;
   resolving?: boolean;
+  /** Optional back action (e.g. return to the standalone Files tree). */
+  onBack?: () => void;
   onClose: () => void;
   onOpenInEditor?: () => void;
   /** A link inside a rendered document pointing at another file (absolute path). */
@@ -267,6 +269,11 @@ export default function ChatFileViewer({ path, label, line, readOnly = false, re
       }}
     >
       <header className="chat-file-viewer-header">
+        {onBack && (
+          <button type="button" className="chat-file-viewer-back" onClick={onBack} title="Back to files" aria-label="Back to files">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
+          </button>
+        )}
         <ChatFileGlyph />
         <div className="chat-file-viewer-title">
           <strong title={path}>{name}{editing && dirty ? <span className="chat-file-viewer-dirty" aria-label="Unsaved changes"> ●</span> : null}</strong>

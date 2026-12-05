@@ -119,6 +119,7 @@
   flex-shrink: 0;
   gap: 2px;
 }
+.app-shell .chat-file-viewer-back,
 .app-shell .chat-file-viewer-actions button {
   display: inline-grid;
   place-items: center;
@@ -130,12 +131,16 @@
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  flex-shrink: 0;
 }
+.app-shell .chat-file-viewer-back:hover:not(:disabled),
 .app-shell .chat-file-viewer-actions button:hover:not(:disabled) {
   background: var(--bg-hover);
   color: var(--text-primary);
 }
+.app-shell .chat-file-viewer-back:disabled,
 .app-shell .chat-file-viewer-actions button:disabled { opacity: 0.45; cursor: default; }
+.app-shell .chat-file-viewer-back svg,
 .app-shell .chat-file-viewer-actions svg {
   width: 15px;
   height: 15px;

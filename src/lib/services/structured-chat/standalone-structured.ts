@@ -11,7 +11,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { get } from '$lib/stores/storeCompat';
 import { chatThreadState, getStandaloneChats } from '$lib/stores/chatThreads';
 import { createProjectFolder, newFolderPromptOpen } from '$lib/stores/workspace';
-import { showProjectChat } from '$lib/stores/chatNavigation';
+import { selectedStandaloneChatId, showProjectChat } from '$lib/stores/chatNavigation';
 import { setInteractionMode } from '$lib/stores/interactionMode';
 import { openStandaloneWorkspace, projectFromChat } from '$lib/services/standalone-chat';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
@@ -26,6 +26,7 @@ import {
   deleteStandaloneStructuredRecord,
   findPaneForRecord,
   flushSessionStore,
+  listStandaloneStructuredRecords,
   migrateLegacyStandaloneRecords,
   recordItemsSnapshot,
   restoreStructuredSessions,
@@ -100,7 +101,7 @@ export async function ensureStandaloneWorkspaceCwd(recordId: string, firstMessag
     cwd: project.root_path,
     standaloneWorkspaceId: workspaceId,
   });
-  await syncStandaloneMcpWorkspace(project.root_path);
+  void syncStandaloneMcpWorkspace(project.root_path);
   return project.root_path;
 }
 
@@ -166,6 +167,24 @@ export async function switchStandaloneStructuredAgent(
     return;
   }
   retargetStandaloneRecord(recordId, targetAgent, options);
+  void ensureStandaloneRecordStarted(recordId).catch(() => {});
+}
+
+/**
+ * Pre-warm the active standalone chat (or a fresh draft if none exists) in the
+ * background so its agent is already ready when the user sends their first prompt.
+ */
+export function prewarmStandaloneStructuredChat(): void {
+  migrateLegacyStandaloneChats();
+  const records = listStandaloneStructuredRecords(get(structuredSessions));
+  const selectedId = get(selectedStandaloneChatId);
+  const record = (selectedId ? records.find((entry) => entry.id === selectedId) : null)
+    ?? records[0]
+    ?? createDraftStandaloneStructuredChat();
+  if (!record) return;
+  if (selectedId !== record.id) selectedStandaloneChatId.set(record.id);
+  void hydrateStandaloneVirtualPane(record.id);
+  void ensureStandaloneRecordStarted(record.id).catch(() => {});
 }
 
 /** Delete a standalone structured record and forget its virtual pane mapping. */

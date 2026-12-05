@@ -77,7 +77,7 @@ export default function StandaloneChatPanel() {
     void ensureStandaloneRecordStarted(activeId).catch(() => {
       // The chat shows provider failures, and sending a prompt can retry startup.
     });
-  }, [activeId]);
+  }, [activeId, record?.provider]);
 
   if (!record || virtualPaneId === null) {
     return (

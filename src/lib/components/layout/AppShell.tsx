@@ -50,6 +50,7 @@ import ReviewPanel from '$lib/components/review/ReviewPanelLazy.tsx';
 import ToolboxPanel from '$lib/components/toolbox/ToolboxPanelLazy.tsx';
 import TasksPanel from '$lib/components/workspace/TasksPanelLazy.tsx';
 import ChatModePanel from '$lib/components/workspace/ChatModePanel.tsx';
+import { prewarmStandaloneStructuredChat } from '$lib/services/structured-chat/standalone-structured';
 import StandaloneChatPanel from '$lib/components/workspace/StandaloneChatPanel.tsx';
 import StandaloneBrowserPane from '$lib/components/workspace/StandaloneBrowserPane';
 import BotsPanel from '$lib/components/bots/BotsPanel';
@@ -663,6 +664,15 @@ export default function AppShell() {
   useEffect(() => {
     if (botsLayerOpen && get(standaloneChatOpen)) closeStandaloneChat();
   }, [botsLayerOpen]);
+
+  // Pre-warm the standalone chat agent shortly after shell mount so the first
+  // prompt starts working immediately instead of waiting on CLI startup.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      prewarmStandaloneStructuredChat();
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, []);
   useEffect(() => {
     if (standaloneLayerOpen && get(botsOpen)) closeBots();
   }, [standaloneLayerOpen]);
