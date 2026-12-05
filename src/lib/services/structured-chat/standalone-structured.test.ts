@@ -108,12 +108,16 @@ describe('standalone-structured', () => {
     await sendStandaloneStructuredMessage(rec.id, 'Build a prototype');
     const paneId = findPaneForRecord(rec.id)!;
     expect(paneId).toBeLessThan(0);
-    expect(h.codex.start).toHaveBeenCalled();
+    expect(h.codex.start).toHaveBeenCalledWith(paneId, expect.any(String), expect.objectContaining({ model: 'gpt-5', effort: 'high' }));
     expect(h.codex.send).toHaveBeenCalledWith(paneId, 'Build a prototype');
+
+    await switchStandaloneStructuredAgent(rec.id, 'codex', { model: 'gpt-5-mini', effort: 'low' });
+    expect(h.codex.setModel).toHaveBeenCalledWith(paneId, 'gpt-5-mini');
+    expect(get(structuredSessions)[rec.id]).toMatchObject({ provider: 'codex', model: 'gpt-5-mini', effort: 'low' });
 
     await switchStandaloneStructuredAgent(rec.id, 'claude', { model: 'sonnet', effort: 'medium' });
     expect(h.codex.close).toHaveBeenCalledWith(paneId);
-    expect(h.claude.start).toHaveBeenCalled();
+    expect(h.claude.start).toHaveBeenCalledWith(paneId, expect.any(String), expect.objectContaining({ model: 'sonnet', effort: 'medium' }));
   });
 
   it('starts a different agent fresh when no pane is running', async () => {

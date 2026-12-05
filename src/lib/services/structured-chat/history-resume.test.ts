@@ -125,12 +125,13 @@ describe('history resumes the native conversation under its owner', () => {
     update('agent_message_chunk', 'Checking ');
     update('agent_message_chunk', 'the files.');
     notify({ params: { update: { sessionUpdate: 'tool_call', toolCallId: 'tool-1', title: 'Read file', rawInput: {} } } });
-    notify({ params: { update: { sessionUpdate: 'tool_call_update', toolCallId: 'tool-1', status: 'completed', content: { type: 'text', text: 'File read' } } } });
     update('agent_message_chunk', 'The work ');
+    notify({ params: { update: { sessionUpdate: 'tool_call_update', toolCallId: 'tool-1', status: 'completed', content: { type: 'text', text: 'File read' } } } });
     update('agent_message_chunk', 'is complete.');
     const items = provider.get(9)!.items;
     expect(items.map((item) => item.kind)).toEqual(['assistant', 'tool', 'assistant']);
     expect(items[0].text).toBe('Checking the files.');
+    expect(items[1]).toMatchObject({ toolStatus: 'done', toolOutput: 'File read' });
     expect(items[2].text).toBe('The work is complete.');
     expect(new Set(items.map((item) => item.id)).size).toBe(items.length);
     await provider.close(9);

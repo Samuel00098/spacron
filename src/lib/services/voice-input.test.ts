@@ -779,8 +779,7 @@ describe('createVoiceInputSession', () => {
     vi.useRealTimers();
   });
 
-  /** The active editor's identifiers ride along after the user's own terms. */
-  it('merges editor symbols into the bias after the custom list', async () => {
+  it('keeps editor symbols out of Gemini spelling hints', async () => {
     vi.useFakeTimers();
     dictationVocabulary.set('Spacron');
     editorSymbols.value = ['collectEditorSymbols', 'fileCache'];
@@ -799,7 +798,7 @@ describe('createVoiceInputSession', () => {
     expect(invoke).toHaveBeenCalledWith(
       'ai_transcribe_audio',
       expect.objectContaining({
-        vocabulary: 'Spacron, collectEditorSymbols, fileCache',
+        vocabulary: 'Spacron',
       }),
     );
 

@@ -13,6 +13,7 @@ import {
   runSentence,
   subagentFor,
   todosFor,
+  toolCategory,
   toolLine,
   TOOL_GLYPHS,
   type ToolGlyph,
@@ -69,12 +70,14 @@ export interface ToolRunContext {
 export function ToolRun({ items, live, context }: { items: TerminalChatItem[]; live: boolean; context: ToolRunContext | null }) {
   const [open, setOpen] = useState(false);
   const tools = items.filter((i) => i.kind === 'tool');
+  const subagents = tools.filter((item) => toolCategory(item) === 'subagent');
+  const activeSubagents = subagents.filter((item) => item.toolStatus === 'running').length;
   const failed = tools.filter((i) => i.toolStatus === 'error').length;
   const last = items[items.length - 1];
   const running = live && (last.kind !== 'tool' || (last.toolStatus ?? 'running') === 'running');
   const sentence = runSentence(tools, running) ?? (items.some((item) => item.kind === 'progress')
     ? 'Progress updates' : running ? 'Thinking' : 'Thought');
-  const glyph: ToolGlyph = tools.length ? runGlyph(tools) : 'brain';
+  const glyph: ToolGlyph = subagents.length ? 'bot' : tools.length ? runGlyph(tools) : 'brain';
   // While the run is live, its newest line shows under the header so you can
   // follow along without opening it.
   const current = running && !open ? last : null;
@@ -84,6 +87,7 @@ export function ToolRun({ items, live, context }: { items: TerminalChatItem[]; l
       <button type="button" className="tcr-run-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <ToolGlyphIcon glyph={glyph} className={running ? 'live' : ''} />
         <span className={`tcr-run-sentence${running ? ' shimmer' : ''}`}>{sentence}</span>
+        {activeSubagents > 0 && <span className="tcr-run-subagents">{activeSubagents} active</span>}
         {failed > 0 && <span className="tcr-run-failed">{failed} failed</span>}
         <Chevron />
       </button>

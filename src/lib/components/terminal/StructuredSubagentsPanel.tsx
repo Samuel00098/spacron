@@ -193,7 +193,7 @@ function ChildCard({ child, onOpen, onCancel, onReply, onClose, onRemove }: Chil
 }
 
 export function SubagentCards({ children, ...actions }: ChildActions & { children: Child[] }) {
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
   const [filter, setFilter] = useState('');
   const autoClose = useStore(autoCloseCompletedSubagents);
   const listId = useId();

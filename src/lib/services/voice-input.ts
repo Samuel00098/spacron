@@ -802,7 +802,9 @@ export function createVoiceInputSession(
       // own list ranks first; the active editor's identifiers ride along after
       // it (STT spelling hints only — never fed to the prose rewriter).
       const customTerms = get(dictationVocabulary).trim();
-      const vocabulary = [customTerms, ...getActiveEditorVocabulary()]
+      // Gemini can echo long spelling hints into the transcript during silence.
+      const editorTerms = provider === 'google' ? [] : getActiveEditorVocabulary();
+      const vocabulary = [customTerms, ...editorTerms]
         .filter(Boolean)
         .join(', ')
         .trim() || undefined;

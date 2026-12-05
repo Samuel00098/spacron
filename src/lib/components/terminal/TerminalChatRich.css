@@ -729,6 +729,14 @@
 .terminal-chat-view .tcr-run-head:hover { background: var(--tc-surface); color: var(--text-primary); }
 .terminal-chat-view .tcr-run-head:hover .tcr-glyph { color: var(--text-primary); }
 .tcr-run-sentence { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tcr-run-subagents {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: var(--tc-surface-strong);
+  color: var(--text-primary);
+  font-size: 11px;
+}
 .tcr-run-failed { flex: none; color: var(--error, #f85149); }
 
 .tcr-run-current,

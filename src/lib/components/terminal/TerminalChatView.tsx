@@ -1650,7 +1650,7 @@ export default function TerminalChatView({
   const effortApply: SessionOptionApply = structuredMode
     ? { kind: 'command', build: (value) => value }
     : agent ? effortApplyFor(agent) : { kind: 'none' };
-  const currentModelId = structuredMode ? (liveModel ?? pendingModel ?? null) : picks.model ?? liveModel;
+  const currentModelId = structuredMode ? (lazyStart ? pendingModel : liveModel ?? pendingModel) : picks.model ?? liveModel;
   // Until the CLI answers with its own list (or if it can't), Claude Code still
   // takes its aliases, so a model can be picked before any conversation.
   // A structured chat shows only what its provider reported, never hard-coded aliases.
@@ -1665,7 +1665,7 @@ export default function TerminalChatView({
   const modelLabel = currentModel?.label ?? (currentModelId ? prettyModel(currentModelId) : 'Default model');
   const efforts = (currentModel?.reasoningEfforts ?? (agent === 'claude' && !structuredMode ? CLAUDE_EFFORTS : []))
     .filter((e) => e !== 'default');
-  const currentEffort = structuredMode ? (liveEffort ?? pendingEffort ?? null) : picks.effort ?? liveEffort;
+  const currentEffort = structuredMode ? (lazyStart ? pendingEffort : liveEffort ?? pendingEffort) : picks.effort ?? liveEffort;
   const catalogStatus = structuredMode && structuredAgent ? modelCatalogStatus(structuredAgent, structuredState) : null;
   const catalogNote = catalogStatus
     ? modelCatalogNote(agentLabel, catalogStatus, selectedModelIssue(catalogStatus, currentModelId ?? null, currentEffort ?? null))
@@ -2189,7 +2189,7 @@ export default function TerminalChatView({
         ref={attachScroller}
         onScroll={onScroll}
       >
-        <div className="terminal-chat-thread" ref={setThreadEl}>
+        <div className="terminal-chat-thread" data-structured={structuredMode || undefined} ref={setThreadEl}>
           {truncated && <div className="terminal-chat-notice">Earlier messages are in the terminal history</div>}
           {!loaded && <div className="terminal-chat-loading"><Dots /></div>}
           {empty && isRunning && suggestedPrompts && !structuredMode && !forkedChatSessions.has(sessionId) && (
@@ -2596,14 +2596,6 @@ export default function TerminalChatView({
                   if (!lazyStart && nextAgent === structuredAgent && !onSwitchAgent) {
                     if (nextModel && nextModel !== currentModelId) void applyOption(modelApply, nextModel, 'model');
                     if (nextEffort && nextEffort !== currentEffort) void applyOption(effortApply, nextEffort, 'effort');
-                    return;
-                  }
-                  if (!lazyStart && nextAgent === structuredAgent) {
-                    void runSetting(async () => {
-                      if (nextModel && nextModel !== currentModelId) setStructuredChatModel(structuredAgent, sessionId, nextModel);
-                      if (nextEffort && nextEffort !== currentEffort) setStructuredChatEffort(structuredAgent, sessionId, nextEffort);
-                      return null;
-                    }, () => {});
                     return;
                   }
                   void runSetting(async () => {

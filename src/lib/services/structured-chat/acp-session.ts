@@ -1053,8 +1053,11 @@ function makeProvider(agent: string): StructuredChatProvider {
     // A reply after tools is a new message, even when the provider reuses its
     // transport id. Appending it to earlier commentary moves the answer above
     // the tools and makes the activity appear to arrive after the final reply.
+    const toolCallId = str(update.toolCallId);
+    const existingTool = kind === 'tool_call_update' && toolCallId
+      && stores.get(sessionId)?.items.some((entry) => entry.id === toolCallId && entry.kind === 'tool');
     if (isAssistantChunk) activeReasoningIds.delete(sessionId);
-    else if (isReasoningChunk || kind.includes('tool_call') || kind.includes('tool_result') || kind.includes('user_message')) {
+    else if (isReasoningChunk || (!existingTool && (kind.includes('tool_call') || kind.includes('tool_result'))) || kind.includes('user_message')) {
       activeAssistantIds.delete(sessionId);
       if (!isReasoningChunk) activeReasoningIds.delete(sessionId);
     }

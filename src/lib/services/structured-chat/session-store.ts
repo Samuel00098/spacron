@@ -639,6 +639,7 @@ async function openRecordInPane(paneId: number, record: StructuredSessionRecord)
   const options = {
     access,
     accountId: record.accountId ?? 'default',
+    ...(record.standalone ? { model: record.model, effort: record.effort } : {}),
     ...(standaloneBrowser ? { standaloneBrowser } : {}),
   };
   clearPaneContext(paneId);
@@ -1121,11 +1122,12 @@ export async function switchStructuredAgent(
   const targetProvider = structuredChatProvider(targetAgent);
   if (!record || !targetProvider) return false;
   const prevProvider = structuredChatProvider(record.provider);
-  if (prevProvider?.get(paneId)?.status === 'working') return false;
+  const currentState = prevProvider?.get(paneId);
+  if (currentState?.status === 'working') return false;
 
   if (record.provider === targetAgent) {
-    if (options.model) targetProvider.setModel(paneId, options.model);
-    if (options.effort) targetProvider.setEffort(paneId, options.effort);
+    if (options.model && options.model !== currentState?.model) targetProvider.setModel(paneId, options.model);
+    if (options.effort && options.effort !== currentState?.effort) targetProvider.setEffort(paneId, options.effort);
     patchRecord(record.id, {
       ...(options.model !== undefined ? { model: options.model } : {}),
       ...(options.effort !== undefined ? { effort: options.effort } : {}),
