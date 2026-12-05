@@ -11,6 +11,7 @@ Standalone chats start their agents earlier and let you browse the files those a
 - **Browse files in standalone chats.** Open files from the chat workspace in Spacron’s file viewer.
 - **Native subagent activity.** See when an agent runs subagents in standalone and project structured chats, with activity grouped into compact rows.
 - **Live Voice history.** Transcript turns from agent and bot calls appear in Voice History when the provider supplies them.
+- **Standalone chat settings.** Choose when inactive conversations expire and set the default approval mode for new standalone chats. Automatic deletion is off by default and keeps files created by agents.
 
 ### Changed
 

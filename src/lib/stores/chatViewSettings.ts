@@ -166,3 +166,11 @@ export const chatModelNames = persisted('spacron_chat_model_names', false, bool(
 export const CHAT_RETENTION_CHOICES = [10, 30, 60, 90, 0] as const;
 export const chatRetentionDays = persisted('spacron_chat_retention_days', 30, (raw) =>
   typeof raw === 'number' && (CHAT_RETENTION_CHOICES as readonly number[]).includes(raw) ? raw : 30);
+
+export const standaloneChatRetentionDays = persisted('spacron_standalone_chat_retention_days', 0, (raw) =>
+  typeof raw === 'number' && (CHAT_RETENTION_CHOICES as readonly number[]).includes(raw) ? raw : 0);
+
+export const standaloneChatDefaultAccess = persisted<'ask' | 'auto' | 'full-access'>(
+  'spacron_standalone_chat_default_access', 'ask',
+  (raw) => raw === 'auto' || raw === 'full-access' ? raw : 'ask',
+);

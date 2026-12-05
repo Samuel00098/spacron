@@ -1,13 +1,13 @@
 /**
- * Delete chats nobody has touched for a while (Settings > Chat > Delete old
- * chats; 30 days by default, or never).
+ * Delete chats nobody has touched for a while using the project and standalone
+ * retention settings under Settings > Chat.
  *
  * "Touched" is the last activity (`updatedAt`), not when the chat was made, so
  * a chat you still use never expires. Open chats, running chats and chats
  * waiting on you are always kept. Bots and their run history are not chats and
  * are never touched. Deletion is permanent.
  */
-import { chatRetentionDays } from '$lib/stores/chatViewSettings';
+import { chatRetentionDays, standaloneChatRetentionDays } from '$lib/stores/chatViewSettings';
 import { get } from '$lib/stores/storeCompat';
 
 const DAY_MS = 86_400_000;
@@ -25,14 +25,19 @@ export function retentionCutoff(days: number, now = Date.now()): number | null {
 
 /** Delete expired chats now. Returns how many threads and sessions went. */
 export async function runChatRetention(now = Date.now()): Promise<{ threads: number; sessions: number }> {
-  const cutoff = retentionCutoff(get(chatRetentionDays), now);
-  if (cutoff === null) return { threads: 0, sessions: 0 };
   // Loaded here, not at the top, so the app's startup does not depend on them.
   const [{ pruneChatThreads }, { pruneStructuredSessions }] = await Promise.all([
     import('$lib/stores/chatThreads'),
     import('$lib/services/structured-chat/session-store'),
   ]);
-  return { threads: pruneChatThreads(cutoff), sessions: pruneStructuredSessions(cutoff) };
+  const removed = { threads: 0, sessions: 0 };
+  for (const [standalone, preference] of [[false, chatRetentionDays], [true, standaloneChatRetentionDays]] as const) {
+    const cutoff = retentionCutoff(get(preference), now);
+    if (cutoff === null) continue;
+    removed.threads += pruneChatThreads(cutoff, standalone);
+    removed.sessions += pruneStructuredSessions(cutoff, standalone);
+  }
+  return removed;
 }
 
 let started = false;
@@ -45,4 +50,5 @@ export function startChatRetention(): void {
   window.setInterval(run, EVERY_MS);
   // Choosing a shorter period takes effect now, not at the next interval.
   chatRetentionDays.subscribe(() => { window.setTimeout(run, 1_000); });
+  standaloneChatRetentionDays.subscribe(() => { window.setTimeout(run, 1_000); });
 }

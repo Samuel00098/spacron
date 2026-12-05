@@ -45,7 +45,7 @@ import { structuredChatProvider } from './registry';
 import { structuredAccessFor } from './defaults';
 import { rememberModelCatalog } from './model-catalog';
 import { accountsState, activeAccount } from '$lib/stores/agentAccounts';
-import { chatAutoNames, chatModelNames } from '$lib/stores/chatViewSettings';
+import { chatAutoNames, chatModelNames, standaloneChatDefaultAccess } from '$lib/stores/chatViewSettings';
 import type { StructuredAccess, StructuredChatState, StructuredSubagentSession } from './provider';
 import {
   StructuredEventJournal,
@@ -1497,10 +1497,14 @@ export function createStandaloneStructuredRecord(opts: {
   pinned?: boolean;
   createdAt?: number;
   updatedAt?: number;
+  access?: StructuredAccess;
 } = {}): StructuredSessionRecord {
   startSessionStore();
   const provider = opts.provider ?? 'claude';
   const preset = commandForAgent(provider);
+  const preferredAccess = opts.access ?? get(standaloneChatDefaultAccess);
+  const supportedModes = structuredChatProvider(provider)?.capabilities?.supportedAccessModes;
+  const access = supportedModes && !supportedModes.includes(preferredAccess) ? 'ask' : preferredAccess;
   const now = opts.createdAt ?? Date.now();
   const record: StructuredSessionRecord = {
     id: opts.id ?? newRecordId(),
@@ -1519,8 +1523,7 @@ export function createStandaloneStructuredRecord(opts: {
     lifecycle: 'detached',
     model: opts.model ?? null,
     effort: opts.effort ?? null,
-    // Outside a project nothing is set up to be changed, so ask before acting.
-    access: 'ask',
+    access,
     turnId: null,
     lastSeq: 0,
     title: opts.title ?? null,
@@ -1736,6 +1739,7 @@ export function migrateLegacyStandaloneRecords(
       pinned: Boolean(thread.pinned),
       createdAt: thread.createdAt,
       updatedAt: thread.lastActivityAt,
+      access: 'ask',
     });
 
     const drafts = messages.map((msg) => ({
@@ -1769,10 +1773,11 @@ export function migrateLegacyStandaloneRecords(
  * Delete chats whose last activity is before `cutoff`, with their journals.
  * Chats open in a pane, and chats that are starting or working, are kept.
  */
-export function pruneStructuredSessions(cutoff: number): number {
+export function pruneStructuredSessions(cutoff: number, standalone: boolean): number {
   const live = new Set(paneRecords.values());
   const doomed = Object.values(get(structuredSessions)).filter((record) =>
-    record.updatedAt > 0 && record.updatedAt < cutoff && !live.has(record.id) && !record.pinned
+    Boolean(record.standalone) === standalone
+    && record.updatedAt > 0 && record.updatedAt < cutoff && !live.has(record.id) && !record.pinned
     && record.lifecycle !== 'working' && record.lifecycle !== 'starting');
   if (!doomed.length) return 0;
   const store = storage();

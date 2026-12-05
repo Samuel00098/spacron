@@ -1,6 +1,6 @@
 import { buildProjectBriefMessage } from '$lib/services/orchestrator/agent-charter';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { chatAutoNames } from '$lib/stores/chatViewSettings';
+import { chatAutoNames, standaloneChatDefaultAccess } from '$lib/stores/chatViewSettings';
 
 const env = vi.hoisted(() => {
   const data = new Map<string, string>();
@@ -143,6 +143,7 @@ import {
   updateStandaloneStructuredRecord,
   deleteStandaloneStructuredRecord,
   migrateLegacyStandaloneRecords,
+  pruneStructuredSessions,
   recordItemsSnapshot,
   switchStructuredAgent,
 } from './session-store';
@@ -157,6 +158,29 @@ describe('structured session store', () => {
     env.data.clear();
     terminal.sessions = [];
     startSessionStore();
+  });
+
+  it('applies the standalone access default only when creating a new chat', () => {
+    const existing = createStandaloneStructuredRecord({ provider: 'codex' });
+    standaloneChatDefaultAccess.set('full-access');
+    try {
+      const created = createStandaloneStructuredRecord({ provider: 'codex' });
+      expect(created.access).toBe('full-access');
+      expect(get(structuredSessions)[existing.id].access).toBe('ask');
+    } finally {
+      standaloneChatDefaultAccess.set('ask');
+    }
+  });
+
+  it('expires standalone sessions independently and keeps pinned chats', () => {
+    const expired = createStandaloneStructuredRecord({ updatedAt: 1 });
+    const pinned = createStandaloneStructuredRecord({ updatedAt: 1, pinned: true });
+    const recent = createStandaloneStructuredRecord({ updatedAt: 20 });
+    expect(pruneStructuredSessions(10, false)).toBe(0);
+    expect(pruneStructuredSessions(10, true)).toBe(1);
+    expect(get(structuredSessions)[expired.id]).toBeUndefined();
+    expect(get(structuredSessions)[pinned.id]).toBeDefined();
+    expect(get(structuredSessions)[recent.id]).toBeDefined();
   });
 
   it('creates a record for a new structured pane and journals its conversation', async () => {

@@ -44,6 +44,9 @@ import {
   chatSuggestedPrompts,
   chatTurnDiffs,
   chatUsageAutoContinue,
+  CHAT_RETENTION_CHOICES,
+  standaloneChatDefaultAccess,
+  standaloneChatRetentionDays,
   type ChatAppearance,
   type ChatFontChoice,
   type ChatWidth,
@@ -328,6 +331,8 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
   const appearance = useStore(chatAppearance);
   const scrollOnSend = useStore(chatScrollToLatestOnSend);
   const retentionDays = useStore(chatRetentionDays);
+  const standaloneRetentionDays = useStore(standaloneChatRetentionDays);
+  const standaloneAccess = useStore(standaloneChatDefaultAccess);
   const spellcheck = useStore(chatComposerSpellcheck);
   const inlineVisuals = useStore(chatInlineVisuals);
   const queueFollowUps = useStore(chatQueueFollowUps);
@@ -439,6 +444,29 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
         </Row>
       </Card>
 
+      <Card title="Standalone chat">
+        <Row title="Standalone chat access" detail="Default for new standalone chats. You can change access for an individual chat in its composer. Available modes depend on the agent.">
+          <Dropdown
+            options={[
+              { value: 'ask', label: 'Ask for approval' },
+              { value: 'auto', label: 'Auto' },
+              { value: 'full-access', label: 'Full access' },
+            ]}
+            value={standaloneAccess}
+            onChange={(value) => standaloneChatDefaultAccess.set(value === 'auto' || value === 'full-access' ? value : 'ask')}
+            ariaLabel="Standalone chat access"
+          />
+        </Row>
+        <Row title="Delete old standalone chats" detail="Permanently remove inactive conversations while keeping pinned chats, open chats, and files the agent created.">
+          <Dropdown
+            value={String(standaloneRetentionDays)}
+            options={CHAT_RETENTION_CHOICES.map((days) => ({ value: String(days), label: days ? `${days} days` : 'Never' }))}
+            onChange={(value) => standaloneChatRetentionDays.set(Number(value))}
+            ariaLabel="Delete standalone chats after"
+          />
+        </Row>
+      </Card>
+
       <Card title="Behavior">
         <Row
           title="Default access for new chats"
@@ -505,7 +533,7 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
         <Row title="Scroll to latest when sending" detail="Jump to latest message when sending.">
           <Toggle label="Toggle scroll to latest when sending" checked={scrollOnSend} onChange={chatScrollToLatestOnSend.set} />
         </Row>
-        <Row title="Delete old chats" detail="Permanently delete chats with no activity for this long. Open, running and waiting chats are kept, and bots are never touched.">
+        <Row title="Delete old project chats" detail="Permanently delete inactive project chats. Open, running and waiting chats are kept.">
           <Segmented<string>
             label="Delete chats after"
             value={String(retentionDays)}
