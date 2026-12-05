@@ -2,6 +2,24 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.2.14] - 2026-12-05
+
+Live Voice is available in bot chats, Gemini dictation can discover compatible models, and Spacron better restores agent panes after a restart.
+
+### Added
+
+- **Live Voice in bot chats.** Talk to a bot and follow its progress from the composer.
+- **Microphone mute during Live Voice.** Mute or unmute without ending the call. Captions scroll to keep the latest words visible.
+
+### Changed
+
+- **Switch open panels from the title bar.** The layout picker now lists open panels and marks active, expanded, and minimized panels.
+
+### Fixed
+
+- **Gemini dictation models.** The Voice Input catalog lists compatible Gemini models from the provider, and the picker keeps a saved model visible when the catalog omits it.
+- **Agent pane restoration.** Saved workspace layouts reconnect to restored agent sessions after a restart, so split positions, focus, and minimized panes can be restored.
+
 ## [v5.2.13] - 2026-12-05
 
 Dictation keeps up with you. Your words now appear while you are still talking into a chat composer, long recordings have more room, and pop-ups share your wallpaper's tint.

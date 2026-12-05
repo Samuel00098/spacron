@@ -3863,7 +3863,7 @@ dependencies = [
 
 [[package]]
 name = "spacron"
-version = "5.2.13"
+version = "5.2.14"
 dependencies = [
  "anyhow",
  "axum",
@@ -3914,7 +3914,7 @@ dependencies = [
 
 [[package]]
 name = "spacron-daemon"
-version = "5.2.13"
+version = "5.2.14"
 dependencies = [
  "anyhow",
  "axum",
@@ -3926,7 +3926,7 @@ dependencies = [
 
 [[package]]
 name = "spacron-open"
-version = "5.2.13"
+version = "5.2.14"
 
 [[package]]
 name = "spacron-rpc-macro"
@@ -3939,7 +3939,7 @@ dependencies = [
 
 [[package]]
 name = "spacron-server"
-version = "5.2.13"
+version = "5.2.14"
 dependencies = [
  "anyhow",
  "spacron",
