@@ -2688,6 +2688,11 @@ export default function TerminalChatView({
             {structuredMode && <LiveAgentVoice
               key={sessionId}
               disabled={!isRunning}
+              historyContext={{
+                projectName: standalone
+                  ? (standaloneFolderLabel || 'Standalone Chat')
+                  : (root?.replace(/\\/g, '/').split('/').filter(Boolean).pop() || agentLabel),
+              }}
               agentState={{
                 busy,
                 waitingForApproval: Boolean(structuredState?.approvals.length),

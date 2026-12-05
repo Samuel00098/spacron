@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { getLiveVoiceSettings, liveVoiceRequiresVoice, type LiveVoiceSettings } from '$lib/services/live-voice-settings';
 import { connectVoiceSocket } from '$lib/services/live-voice-socket';
 import { setReadAloudSuppressed } from '$lib/services/read-aloud';
+import { appendConversationTurn, endConversationRecord, startConversationRecord } from '$lib/stores/voiceHistory';
 
 const tools = [
   {
@@ -19,11 +20,12 @@ const tools = [
 
 let closeActiveCall: (() => void) | undefined;
 
-export default function LiveAgentVoice({ disabled, agentState = { busy: false, waitingForApproval: false, reply: '' }, onSend, preview }: {
+export default function LiveAgentVoice({ disabled, agentState = { busy: false, waitingForApproval: false, reply: '' }, onSend, preview, historyContext }: {
   disabled: boolean;
   agentState?: { busy: boolean; waitingForApproval: boolean; reply: string };
   onSend?: (text: string) => Promise<string>;
   preview?: LiveVoiceSettings;
+  historyContext?: { projectId?: string; projectName?: string };
 }) {
   const [phase, setPhase] = useState('idle');
   const [muted, setMuted] = useState(false);
@@ -86,6 +88,31 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
     let playing = false;
     let announcement = '';
     let timeout: number | undefined;
+    let historyRecordId: string | null = null;
+    let pendingUserTurn = '';
+    let pendingAssistantTurn = '';
+    const flushUserTurn = () => {
+      const text = pendingUserTurn.trim();
+      pendingUserTurn = '';
+      if (!text || !historyRecordId) return;
+      try { appendConversationTurn(historyRecordId, 'user', text); } catch { /* history must never break voice */ }
+    };
+    const flushAssistantTurn = () => {
+      const text = pendingAssistantTurn.trim();
+      pendingAssistantTurn = '';
+      if (!text || !historyRecordId) return;
+      try { appendConversationTurn(historyRecordId, 'assistant', text); } catch { /* history must never break voice */ }
+    };
+    if (!preview) {
+      try {
+        historyRecordId = startConversationRecord({
+          engine: settings.provider,
+          model: settings.model,
+          projectId: historyContext?.projectId,
+          projectName: historyContext?.projectName,
+        });
+      } catch { /* history must never break voice */ }
+    }
     const send = (event: object) => {
       if (socket) socket.send(event);
       else if (channel?.readyState === 'open') channel.send(JSON.stringify(event));
@@ -101,6 +128,10 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
       if (closed) return;
       closed = true;
       window.clearTimeout(timeout);
+      flushUserTurn();
+      flushAssistantTurn();
+      try { endConversationRecord(historyRecordId); } catch { /* history must never break voice */ }
+      historyRecordId = null;
       stream?.getTracks().forEach((track) => track.stop());
       peer?.close();
       socket?.close();
@@ -142,17 +173,32 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
     };
     const onEvent = async (event: Record<string, any>) => {
       if (closed || !event) return;
-      if (event?.type === 'response.output_audio_transcript.done' && typeof event.transcript === 'string') {
-        setCaption(event.transcript);
+      if (event?.type === 'conversation.item.input_audio_transcription.completed' && typeof event.transcript === 'string') {
+        if (settings.provider === 'google') {
+          pendingUserTurn += event.transcript;
+        } else {
+          pendingUserTurn = event.transcript;
+          flushUserTurn();
+        }
       }
-      if (event.type === 'response.created') responding = true;
+      if (event?.type === 'response.output_audio_transcript.done' && typeof event.transcript === 'string') {
+        flushUserTurn();
+        setCaption(event.transcript);
+        pendingAssistantTurn = event.transcript;
+      }
+      if (event.type === 'response.created') {
+        flushUserTurn();
+        responding = true;
+      }
       if (event.type === 'input_audio_buffer.speech_started') speaking = true;
       if (event.type === 'input_audio_buffer.speech_stopped') speaking = false;
       if (event.type === 'output_audio_buffer.started') {
+        flushUserTurn();
         playing = true;
         setPhase('Speaking');
       }
       if (event.type === 'output_audio_buffer.stopped' || event.type === 'output_audio_buffer.cleared') {
+        flushAssistantTurn();
         if (preview) { close(); return; }
         playing = false;
         setPhase('Listening');
@@ -164,6 +210,7 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
         return;
       }
       if (event.type !== 'response.done') return;
+      flushAssistantTurn();
       const calls = event.response?.status === 'completed'
         ? (event.response.output ?? []).filter((item: { type: string }) => item.type === 'function_call')
         : [];

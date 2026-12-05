@@ -1169,6 +1169,7 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
             <LiveAgentVoice
               key={bot.id}
               disabled={readOnly}
+              historyContext={{ projectName: bot.name }}
               agentState={{
                 busy: Boolean(active) || busy !== null,
                 waitingForApproval: false,

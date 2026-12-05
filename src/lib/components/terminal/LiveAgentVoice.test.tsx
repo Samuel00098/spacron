@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
 import { get } from '$lib/stores/storeCompat';
 import { readAloudSuppressed } from '$lib/services/read-aloud';
+import { clearConversationHistory, conversationHistory, voiceHistoryRetention } from '$lib/stores/voiceHistory';
 import LiveAgentVoice from './LiveAgentVoice';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => 'answer') }));
@@ -122,5 +123,51 @@ it('uses an icon mute toggle and only renders agent reply captions on a single-l
   await act(async () => channel.onmessage({ data: '{"type":"response.output_audio_transcript.done","transcript":"Agent spoken reply"}' }));
   const caption = screen.getByText('Agent spoken reply');
   expect(caption.className).toContain('terminal-chat-live-voice-caption');
+  Reflect.deleteProperty(navigator, 'mediaDevices');
+});
+
+it('records user and assistant turns into conversationHistory and skips preview calls', async () => {
+  voiceHistoryRetention.set('forever');
+  clearConversationHistory();
+  vi.stubGlobal('localStorage', {
+    getItem: () => JSON.stringify({ provider: 'openai', model: 'gpt-realtime', voice: 'alloy' }),
+    setItem: () => {},
+  });
+  const channel = Object.assign(new EventTarget(), { readyState: 'open', send: vi.fn(), onopen: () => {}, onmessage: async (_event: { data: string }) => {} });
+  const track = { enabled: true, stop: vi.fn() };
+  Object.defineProperty(navigator, 'mediaDevices', {
+    configurable: true,
+    value: { getUserMedia: async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }) },
+  });
+  vi.stubGlobal('RTCPeerConnection', class {
+    createDataChannel = () => channel;
+    createOffer = async () => ({ sdp: 'offer' });
+    setLocalDescription = async () => {};
+    localDescription = { sdp: 'offer' };
+    addTrack = vi.fn();
+    setRemoteDescription = async () => channel.onopen();
+    close = vi.fn();
+  });
+
+  render(<LiveAgentVoice disabled={false} historyContext={{ projectName: 'My Project' }} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Live voice' }));
+  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Listening'));
+
+  await act(async () => channel.onmessage({ data: '{"type":"conversation.item.input_audio_transcription.completed","transcript":"Check the build"}' }));
+  await act(async () => channel.onmessage({ data: '{"type":"response.output_audio_transcript.done","transcript":"Checking"}' }));
+  await act(async () => channel.onmessage({ data: '{"type":"response.output_audio_transcript.done","transcript":"Checking the build now."}' }));
+  await act(async () => channel.onmessage({ data: '{"type":"response.done","response":{"status":"completed","output":[]}}' }));
+  fireEvent.click(screen.getByRole('button', { name: 'End voice' }));
+
+  const history = get(conversationHistory);
+  expect(history).toHaveLength(1);
+  expect(history[0].engine).toBe('openai');
+  expect(history[0].model).toBe('gpt-realtime');
+  expect(history[0].projectName).toBe('My Project');
+  expect(history[0].endedAt).toBeTypeOf('number');
+  expect(history[0].turns.map(({ role, text }) => ({ role, text }))).toEqual([
+    { role: 'user', text: 'Check the build' },
+    { role: 'assistant', text: 'Checking the build now.' },
+  ]);
   Reflect.deleteProperty(navigator, 'mediaDevices');
 });
