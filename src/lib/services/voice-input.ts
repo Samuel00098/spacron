@@ -160,6 +160,7 @@ const VAD_MAX_UTTERANCE_MS = 45_000;
 // Absolute ceiling. Only a wedged VAD (sustained noise that never dips below the
 // release gate) can reach this, and it must never listen forever.
 const VAD_HARD_MAX_UTTERANCE_MS = 120_000;
+const DICTATION_HARD_MAX_UTTERANCE_MS = 300_000;
 // While the graph is parked warm between turns we keep this many trailing
 // buffers (~1.4 s at 48 kHz) as pre-roll. Without it, anything said in the gap
 // between the assistant finishing and the mic re-arming is simply gone — which
@@ -168,8 +169,8 @@ const PRE_ROLL_CHUNKS = 16;
 // Ceiling on 'continuous' gap capture (see `gapCapture`). Long enough to cover
 // any realistic STT round-trip — including a large local model chewing on a
 // 45 s utterance — while still bounding what a wedged transcription can hold in
-// memory (60 s of 48 kHz mono f32 is ~11 MB).
-const GAP_CAPTURE_MAX_MS = 60_000;
+// memory (120 s of 48 kHz mono f32 is ~22 MB).
+const GAP_CAPTURE_MAX_MS = 120_000;
 
 function getSpeechRecognitionCtor() {
   if (typeof window === 'undefined') return null;
@@ -834,13 +835,14 @@ export function createVoiceInputSession(
           throw new Error(`${providerDef.label} server URL is missing. Add it in Settings to use voice mode.`);
         }
         const model = get(currentVoiceInputModel) || getDefaultVoiceInputModel(provider);
-        // Bound each upload and model response while keeping one ordered
-        // transcript for the recording.
+        // Keep each request small and overlap two uploads at a time without
+        // flooding the provider or changing the order of the transcript.
         const segmentSamples = sampleRate * 60;
+        const concurrency = 2;
         const segments: string[] = [];
-        for (let start = 0; start < pcm.length; start += segmentSamples) {
+        const transcribeSegment = (start: number) => {
           const segment = pcm.subarray(start, start + segmentSamples);
-          const result = await invoke<string>('ai_transcribe_audio', {
+          return invoke<string>('ai_transcribe_audio', {
             audioBytes: Array.from(pcmToWavBytes([segment], sampleRate)),
             mimeType: 'audio/wav',
             provider,
@@ -849,8 +851,15 @@ export function createVoiceInputSession(
             baseUrl: baseUrl || undefined,
             vocabulary,
           });
-          const cleaned = stripTranscriptCues(result);
-          if (cleaned) segments.push(cleaned);
+        };
+        for (let start = 0; start < pcm.length; start += segmentSamples * concurrency) {
+          const offsets = [start, start + segmentSamples].filter((offset) => offset < pcm.length);
+          const results = await Promise.allSettled(offsets.map(transcribeSegment));
+          for (const result of results) {
+            if (result.status === 'rejected') throw result.reason;
+            const cleaned = stripTranscriptCues(result.value);
+            if (cleaned) segments.push(cleaned);
+          }
         }
         transcript = segments.join(' ');
       }
@@ -1037,7 +1046,8 @@ export function createVoiceInputSession(
             // listen forever. The *soft* cap (VAD_MAX_UTTERANCE_MS) is handled
             // below by shortening the end-of-turn wait rather than cutting, so a
             // long dictated brief ends on a pause instead of mid-word.
-            if (Date.now() - startTime >= VAD_HARD_MAX_UTTERANCE_MS) {
+            const hardLimit = continuousGap ? DICTATION_HARD_MAX_UTTERANCE_MS : VAD_HARD_MAX_UTTERANCE_MS;
+            if (Date.now() - startTime >= hardLimit) {
               clearSilenceTimer();
               autoStopAfterSilence();
               return;

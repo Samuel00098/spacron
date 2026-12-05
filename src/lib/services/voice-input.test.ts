@@ -709,9 +709,11 @@ describe('createVoiceInputSession', () => {
     vi.useFakeTimers();
     voiceInputProvider.set('google');
     isProviderApiKeyConfiguredLocal.mockImplementation((provider: string) => provider === 'google');
-    const results = ['<|speaker:0|> First part.', '[music] Last part.'];
-    invoke.mockImplementation(async (command: string) =>
-      command === 'ai_transcribe_audio' ? results.shift() : undefined,
+    let finishFirst!: (text: string) => void;
+    const first = new Promise<string>((resolve) => { finishFirst = resolve; });
+    const results = [first, Promise.resolve('[music] Last part.')];
+    invoke.mockImplementation((command: string) =>
+      command === 'ai_transcribe_audio' ? results.shift() : Promise.resolve(undefined),
     );
 
     const onResult = vi.fn();
@@ -728,6 +730,9 @@ describe('createVoiceInputSession', () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(results).toHaveLength(0);
+    expect(onResult).not.toHaveBeenCalled();
+    finishFirst('<|speaker:0|> First part.');
+    await vi.advanceTimersByTimeAsync(0);
     expect(onResult).toHaveBeenCalledExactlyOnceWith('First part. Last part.');
     vi.useRealTimers();
   });
