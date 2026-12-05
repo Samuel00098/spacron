@@ -87,7 +87,7 @@ import {
   transcriptionWordCount,
   toggleChatModeTranscription,
 } from '$lib/services/transcription-hotkey';
-import { DictationIcon, useComposerDictation } from '$lib/components/shared/DictationControls';
+import { DictationIcon, DictationPreview, useComposerDictation } from '$lib/components/shared/DictationControls';
 import { chatVoiceModeRequest } from '$lib/stores/interactionMode';
 import SpectrumVisualizer, { type SpectrumPhase } from '$lib/components/terminal/SpectrumVisualizer';
 import VoiceInputIcon from '$lib/components/shared/VoiceInputIcon';
@@ -2635,6 +2635,7 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
                 ))}
               </div>
             )}
+            <DictationPreview textarea={textareaRef} />
             {dictationLive && (
               <div className={`chat-mode-composer-transcription${transcriptionPhase === 'listening' ? ' listening' : ''}`} role="status">
                 <SpectrumVisualizer

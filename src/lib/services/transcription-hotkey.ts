@@ -87,6 +87,7 @@ export const transcriptionLevel = writable<number>(0);
 
 /** Words banked so far in this dictation — proof the words are landing. */
 export const transcriptionWordCount = writable<number>(0);
+export const transcriptionComposerPreview = writable('');
 
 /**
  * A dictation is committed and either arming (mic still opening), listening, or
@@ -567,6 +568,7 @@ function resetToIdle() {
   starting = false;
   transcriptionTarget.set(null);
   dictationComposer.set(null);
+  transcriptionComposerPreview.set('');
   transcriptionActive.set(false);
   setPhase('idle');
 }
@@ -862,6 +864,7 @@ async function startListening(): Promise<void> {
         if (piece) {
           accumulated.push(piece);
           publishWordCount();
+          transcriptionComposerPreview.set(cleanTranscript(accumulated.join(' '), true) ?? '');
         }
         // The flush that `stop()` triggers arrives here too — `onEnd` delivers
         // right after, so don't re-arm into a session we're tearing down.
@@ -907,6 +910,7 @@ async function startListening(): Promise<void> {
       // while the previous utterance was still going through STT was dropped
       // on the floor — the words simply never appeared, with no error.
       gapCapture: 'continuous',
+      shouldPreview: () => get(dictationComposer) != null,
     },
   );
 

@@ -68,6 +68,7 @@ export type VoiceInputSessionOptions = {
    *   under 'pre-roll' every word past ~1.4 s of that gap was simply dropped.
    */
   gapCapture?: 'pre-roll' | 'continuous';
+  shouldPreview?: () => boolean;
 };
 
 export type VoiceInputSession = {
@@ -161,6 +162,7 @@ const VAD_MAX_UTTERANCE_MS = 45_000;
 // release gate) can reach this, and it must never listen forever.
 const VAD_HARD_MAX_UTTERANCE_MS = 120_000;
 const DICTATION_HARD_MAX_UTTERANCE_MS = 300_000;
+const DICTATION_PREVIEW_INTERVAL_MS = 15_000;
 // While the graph is parked warm between turns we keep this many trailing
 // buffers (~1.4 s at 48 kHz) as pre-roll. Without it, anything said in the gap
 // between the assistant finishing and the mic re-arming is simply gone — which
@@ -1042,11 +1044,12 @@ export function createVoiceInputSession(
               return;
             }
 
-            // Absolute ceiling: only a wedged VAD gets here, and it must never
-            // listen forever. The *soft* cap (VAD_MAX_UTTERANCE_MS) is handled
-            // below by shortening the end-of-turn wait rather than cutting, so a
-            // long dictated brief ends on a pause instead of mid-word.
-            const hardLimit = continuousGap ? DICTATION_HARD_MAX_UTTERANCE_MS : VAD_HARD_MAX_UTTERANCE_MS;
+            // Prefer a natural pause, but give the composer periodic text
+            // during continuous speech. The warm graph retains the next audio
+            // while the current batch is being transcribed.
+            const hardLimit = options.shouldPreview?.() && speechDetected
+              ? DICTATION_PREVIEW_INTERVAL_MS
+              : continuousGap ? DICTATION_HARD_MAX_UTTERANCE_MS : VAD_HARD_MAX_UTTERANCE_MS;
             if (Date.now() - startTime >= hardLimit) {
               clearSilenceTimer();
               autoStopAfterSilence();

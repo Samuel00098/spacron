@@ -15,6 +15,16 @@
   animation: dictation-pulse 1s ease-in-out infinite;
 }
 
+.dictation-preview {
+  max-height: 7em;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px 6px;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .dictation-spin { animation: dictation-turn 0.8s linear infinite; }
 
 @keyframes dictation-pulse { 50% { opacity: 0.4; } }

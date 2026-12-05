@@ -350,7 +350,11 @@ describe('transcription-hotkey', () => {
     // 'continuous' gap capture is what keeps the words spoken WHILE the
     // previous utterance is going through STT; the short default pre-roll
     // dropped everything past ~1.4 s of that gap.
-    expect(capturedOptions).toEqual({ mode: 'utterances', gapCapture: 'continuous' });
+    expect(capturedOptions).toEqual({
+      mode: 'utterances',
+      gapCapture: 'continuous',
+      shouldPreview: expect.any(Function),
+    });
     // Don't leak a live dictation into the next test.
     abortTranscription();
   });

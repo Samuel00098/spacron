@@ -64,7 +64,7 @@ import { chatFollowUpSuggestions, findShortcutKeys } from '$lib/stores/settings'
 import { useSettingsStore } from '$lib/stores/zustand/settings';
 import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 import { toggleTerminalTranscription } from '$lib/services/transcription-hotkey';
-import { DictationIcon, DictationNote, useComposerDictation } from '$lib/components/shared/DictationControls';
+import { DictationIcon, DictationNote, DictationPreview, useComposerDictation } from '$lib/components/shared/DictationControls';
 import type { WorktreeInfo } from '$lib/services/orchestrator/worktree-manager';
 import ImageViewer, { type ViewerImage } from '$lib/components/shared/ImageViewer';
 import { getSessionVisuals, requestTerminalInput, terminalInputRequest, terminalChatInputRequest } from '$lib/stores/terminal';
@@ -2506,6 +2506,7 @@ export default function TerminalChatView({
             </div>
           )}
           <DictationNote phase={dictation} />
+          <DictationPreview textarea={textareaRef} />
           <textarea
             ref={textareaRef}
             data-chat-composer={sessionId}

@@ -121,6 +121,7 @@ import {
   type ComposerSuggestion,
 } from './TerminalChatRich';
 import { estimateContext } from '$lib/services/long-chat';
+import { DictationPreview } from '$lib/components/shared/DictationControls';
 import { ContextRing } from './ContextBreakdownPopover';
 import './TerminalChatRich.css';
 import './TerminalChatView.css';
@@ -1564,6 +1565,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
               onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? 0)}
               onKeyDown={onKeyDown}
             />
+            <DictationPreview textarea={textareaRef} />
             <div className="terminal-chat-composer-bar">
               <button
                 type="button"
