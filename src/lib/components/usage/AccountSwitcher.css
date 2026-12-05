@@ -78,10 +78,7 @@
      `backdrop-filter` ancestor the panel is this element's backdrop root — so
      a blur here would sample the panel's own text and blur nothing. See
      [[glass-panel-recipe]]; small menus are deliberately solid. */
-  /* Use the theme's raw RGB surface so the menu stays opaque even when the
-     surrounding chrome uses translucent `--bg-secondary` values. */
-  background: rgb(var(--bg-secondary-rgb, 18, 18, 22)) !important;
-  background-color: rgb(var(--bg-secondary-rgb, 18, 18, 22)) !important;
+  background: var(--surface-menu) !important;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
@@ -89,9 +86,6 @@
 /* Non-reporting provider rows are intentionally muted, but their account
    popover must remain a solid surface rather than inheriting row opacity. */
 .usage-row[data-reporting='false'] .account-switch-menu {
-  background: rgb(var(--bg-secondary-rgb, 18, 18, 22)) !important;
-  background-color: rgb(var(--bg-secondary-rgb, 18, 18, 22)) !important;
-  background-image: none !important;
   opacity: 1;
 }
 
@@ -289,9 +283,6 @@
   width: 204px;
   padding: 6px;
   border-radius: 11px;
-  background: rgb(var(--bg-secondary-rgb, 18, 18, 22)) !important;
-  background-color: rgb(var(--bg-secondary-rgb, 18, 18, 22)) !important;
-  background-image: none !important;
   isolation: isolate;
 }
 
