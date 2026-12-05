@@ -440,6 +440,7 @@
 .standalone-structured-panel .terminal-chat-folder-btn {
   display: inline-flex;
   align-items: center;
+  max-width: 100%;
   gap: 6px;
   padding: 2px 6px;
   border: 0;
@@ -449,6 +450,14 @@
   color: inherit;
   font: inherit;
   cursor: pointer;
+}
+.standalone-structured-panel .terminal-chat-folder-btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.standalone-structured-panel .terminal-chat-folder-btn > svg {
+  flex-shrink: 0;
 }
 .standalone-structured-panel .terminal-chat-folder-btn:hover {
   background: var(--bg-hover);

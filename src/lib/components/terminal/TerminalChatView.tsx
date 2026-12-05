@@ -332,6 +332,7 @@ export default function TerminalChatView({
   pendingAccess = null,
   onPickAccess,
   onRevealFolder,
+  standaloneFolderLabel,
   onSwitchAgent,
   onLazySend,
   onEnsureStarted,
@@ -362,6 +363,7 @@ export default function TerminalChatView({
   onPickAccess?: (access: StructuredAccess) => void;
   /** Show a standalone chat's folder in the file manager. */
   onRevealFolder?: () => void;
+  standaloneFolderLabel?: string;
   onSwitchAgent?: (agent: StructuredChatAgent, model: string | null, effort: string | null) => Promise<void>;
   onLazySend?: (text: string, images: string[]) => Promise<void>;
   onEnsureStarted?: () => Promise<number | null>;
@@ -2696,7 +2698,7 @@ export default function TerminalChatView({
             <button type="button" className="terminal-chat-folder-btn" title={`Open ${root}`} onClick={onRevealFolder}>
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
               {/* Chats made before folders were named have only an id. */}
-              {/^ss[_-]/.test(folderName) ? 'Chat files' : folderName}
+              <span>{standaloneFolderLabel || 'Chat files'}</span>
             </button>
           )}
           {!standalone && folderName && (

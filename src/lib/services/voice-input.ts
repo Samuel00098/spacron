@@ -13,7 +13,6 @@ import {
   voiceInputUsesModelTranscription,
 } from '$lib/stores/settings';
 import { isProviderApiKeyConfiguredLocal } from '$lib/services/ai-keychain';
-import { getActiveEditorVocabulary } from '$lib/services/editor-symbols';
 import { isWebkitGtk } from '$lib/utils/tauri';
 import { normalizeTechnicalTranscript } from '$lib/services/technical-transcript';
 
@@ -243,7 +242,7 @@ function getBestAlternative(result: SpeechRecognitionResultLike) {
     return (candidate.confidence ?? 0) > (winner.confidence ?? 0) ? candidate : winner;
   }, alternatives[0]);
 
-  return best?.transcript?.trim() || '';
+  return stripTranscriptCues(best?.transcript ?? '');
 }
 
 function buildTranscript(results: ArrayLike<SpeechRecognitionResultLike>) {
@@ -302,7 +301,7 @@ const SPOKEN_PUNCTUATION_REPLACEMENTS: Array<[RegExp, string]> = [
 // swept up too so "wait um , okay" doesn't leave a dangling comma behind (the
 // whitespace rules below clean up whatever spacing remains).
 const FILLER_WORD_RE = /\b(?:umm?|uhh?|uhm|erm|ahh?)\b[.,;:!?]?\s*/gi;
-const TRANSCRIPT_CUE_RE = /<\|speaker:\s*\d+\|>|\[(?:background music|music|background noise|applause|laughter|silence|blank_audio)\]/gi;
+const TRANSCRIPT_CUE_RE = /[ \t]*(?:<\|speaker:\s*\d+\|>|\[(?:speaker\s+\d+|background music|music|background noise|applause|laughter|silence|blank_audio|no speech)\])[ \t]*/gi;
 
 function stripTranscriptCues(text: string): string {
   return text.replace(TRANSCRIPT_CUE_RE, ' ').trim();
@@ -795,19 +794,9 @@ export function createVoiceInputSession(
     try {
       const provider = get(voiceInputProvider);
       let transcript = '';
-      // Hotword biasing at the SOURCE: the developer's custom terms go into
-      // the transcription request itself (Whisper initial-prompt conditioning,
-      // Gemini/OpenAI prompt hints), so names come out right before any
-      // polish pass — including the mechanical-only terminal path. The user's
-      // own list ranks first; the active editor's identifiers ride along after
-      // it (STT spelling hints only — never fed to the prose rewriter).
-      const customTerms = get(dictationVocabulary).trim();
-      // Gemini can echo long spelling hints into the transcript during silence.
-      const editorTerms = provider === 'google' ? [] : getActiveEditorVocabulary();
-      const vocabulary = [customTerms, ...editorTerms]
-        .filter(Boolean)
-        .join(', ')
-        .trim() || undefined;
+      // Send only terms explicitly configured for dictation. Models can echo
+      // unrelated editor vocabulary as if it had been spoken.
+      const vocabulary = get(dictationVocabulary).trim() || undefined;
       if (provider === 'local') {
         const model = get(currentVoiceInputModel) || getDefaultVoiceInputModel(provider);
         // Parakeet runs on ONNX Runtime, which no build ships: fetch it once.

@@ -620,7 +620,7 @@ describe('createVoiceInputSession', () => {
     expect(onResult).toHaveBeenCalledTimes(2);
     expect(onResult).toHaveBeenLastCalledWith('world');
 
-    recognizer.onresult?.({ results: results(res(true, 'hello'), res(true, 'world'), res(true, 'today')) });
+    recognizer.onresult?.({ results: results(res(true, 'hello'), res(true, 'world'), res(true, '[Speaker 2] today'), res(true, '[no speech]')) });
     expect(onResult.mock.calls.map(([t]) => t)).toEqual(['hello', 'world', 'today']);
   });
 

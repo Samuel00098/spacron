@@ -105,6 +105,7 @@ export default function StandaloneChatPanel() {
         sessionId={virtualPaneId}
         agentPreset={preset}
         cwd={record.cwd !== '.' ? record.cwd : null}
+        standaloneFolderLabel={record.title?.trim()}
         onRevealFolder={() => {
           const workspaceId = record.standaloneWorkspaceId;
           if (workspaceId) void invoke('chat_workspace_reveal', { workspaceId }).catch((error) => showToast(String(error), 'error'));
