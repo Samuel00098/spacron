@@ -2,6 +2,25 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.2.15] - 2026-12-05
+
+Standalone chats start their agents earlier and let you browse the files those agents create. Structured chat makes native subagent activity easier to follow, and Live Voice saves call transcripts to Voice History.
+
+### Added
+
+- **Browse files in standalone chats.** Open files from the chat workspace in Spacron’s file viewer.
+- **Native subagent activity.** See when an agent runs subagents in standalone and project structured chats, with activity grouped into compact rows.
+- **Live Voice history.** Transcript turns from agent and bot calls appear in Voice History when the provider supplies them.
+
+### Changed
+
+- **Standalone chat startup and storage.** The selected agent starts when the chat opens. New chat workspaces use Spacron’s app data folder, and existing chats keep their saved workspace paths.
+
+### Fixed
+
+- **Standalone chat selections.** Returning to a chat restores its selected agent and model.
+- **Dictation output.** Transcription prompts ask for spoken words only, and cleanup removes common speaker and background-sound markers.
+
 ## [v5.2.14] - 2026-12-05
 
 Live Voice is available in bot chats, Gemini dictation can discover compatible models, and Spacron better restores agent panes after a restart.
