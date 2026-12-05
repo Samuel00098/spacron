@@ -196,6 +196,8 @@ export function applyBackgroundImage(): void {
   applyForegroundPalette(null, themeType);
 
   root.style.removeProperty('--wallpaper-tint-rgb');
+  root.style.removeProperty('--wallpaper-tint-light-rgb');
+  root.style.removeProperty('--wallpaper-tint-dark-rgb');
   root.style.removeProperty('--wallpaper-reading-tint');
   const imageUrl = customImageUrl ?? activeThemeBackground();
   if (imageUrl) {
@@ -205,6 +207,8 @@ export function applyBackgroundImage(): void {
         if (!analysis) return;
         const { tint, readingTint } = getWallpaperPalette(analysis, themeType);
         root.style.setProperty('--wallpaper-tint-rgb', tint);
+        root.style.setProperty('--wallpaper-tint-light-rgb', themeType === 'light' ? tint : getWallpaperPalette(analysis, 'light').tint);
+        root.style.setProperty('--wallpaper-tint-dark-rgb', themeType === 'dark' ? tint : getWallpaperPalette(analysis, 'dark').tint);
         root.style.setProperty('--wallpaper-reading-tint', readingTint);
       } else {
         applyForegroundPalette(analysis, themeType);

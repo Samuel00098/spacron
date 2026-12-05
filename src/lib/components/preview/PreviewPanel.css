@@ -427,6 +427,7 @@
    never changes the application theme. */
 .preview-panel[data-preview-theme-source='light'] {
   color-scheme: light;
+  --preview-wallpaper-tint: var(--wallpaper-tint-light-rgb, 248, 250, 252);
   --bg-primary: #f8fafc;
   --bg-secondary: #eef2f7;
   --bg-tertiary: #e2e8f0;
@@ -441,6 +442,7 @@
 
 .preview-panel[data-preview-theme-source='dark'] {
   color-scheme: dark;
+  --preview-wallpaper-tint: var(--wallpaper-tint-dark-rgb, 16, 17, 22);
   --bg-primary: #101116;
   --bg-secondary: #181a22;
   --bg-tertiary: #232633;
@@ -451,6 +453,10 @@
   --bg-hover: rgba(226, 232, 240, 0.1);
   --accent-light: var(--bg-hover);
   background: #101116;
+}
+
+:root.has-bg-media .preview-panel:is([data-preview-theme-source='light'], [data-preview-theme-source='dark']) {
+  --surface-menu: rgb(var(--preview-wallpaper-tint));
 }
 
 .preview-panel[data-preview-theme-source='light'] .preview-tabs,

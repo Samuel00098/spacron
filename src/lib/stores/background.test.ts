@@ -109,6 +109,8 @@ describe('user background vs theme background', () => {
       await Promise.resolve();
       expect(dom.hasClass('light-theme')).toBe(true);
       expect(dom.property('--wallpaper-tint-rgb')).toBe('204, 226, 228');
+      expect(dom.property('--wallpaper-tint-light-rgb')).toBe('204, 226, 228');
+      expect(dom.property('--wallpaper-tint-dark-rgb')).toBe('18, 45, 47');
 
       theme.switchPresetTheme('forge-dark', false);
       await Promise.resolve();
@@ -118,6 +120,8 @@ describe('user background vs theme background', () => {
       settings.backgroundImageEnabled.set(false);
       theme.switchPresetTheme('forge-light', false);
       expect(dom.property('--wallpaper-tint-rgb')).toBeUndefined();
+      expect(dom.property('--wallpaper-tint-light-rgb')).toBeUndefined();
+      expect(dom.property('--wallpaper-tint-dark-rgb')).toBeUndefined();
     } finally {
       vi.mocked(analyseImage).mockResolvedValue(null);
     }
