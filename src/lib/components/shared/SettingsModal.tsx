@@ -3266,18 +3266,12 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
   const voiceInputModels = useMemo(() => {
     const curated = getVoiceInputModelOptions(voiceInput);
     const live = providerSttModels[voiceInput as AiProviderId];
-    const seen = new Set(curated.map((m) => m.id));
-    const merged = [...curated];
-    for (const m of live ?? []) {
-      if (!seen.has(m.id)) {
-        merged.push(m);
-        seen.add(m.id);
-      }
+    const base = live?.length ? live : curated;
+    if (voiceInputModel && !base.some((m) => m.id === voiceInputModel)) {
+      const fallback = curated.find((m) => m.id === voiceInputModel);
+      return [fallback ?? { id: voiceInputModel, label: voiceInputModel, description: '' }, ...base];
     }
-    if (voiceInputModel && !seen.has(voiceInputModel)) {
-      merged.push({ id: voiceInputModel, label: voiceInputModel, description: '' });
-    }
-    return merged;
+    return base;
   }, [voiceInput, voiceInputModel, providerSttModels]);
 
   const refinementModels = useMemo(() => {

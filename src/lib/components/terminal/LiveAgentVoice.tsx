@@ -31,8 +31,14 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
   const [caption, setCaption] = useState('');
   const call = useRef<{ close: () => void; track?: MediaStreamTrack; announce?: (text: string) => void } | undefined>(undefined);
   const audio = useRef<HTMLAudioElement>(null);
+  const captionRef = useRef<HTMLDivElement>(null);
   const latest = useRef({ agentState, onSend });
   latest.current = { agentState, onSend };
+
+  useEffect(() => {
+    const el = captionRef.current;
+    if (el) el.scrollLeft = el.scrollWidth;
+  }, [caption]);
 
   useEffect(() => () => call.current?.close(), []);
   useEffect(() => { if (disabled) call.current?.close(); }, [disabled]);
@@ -136,9 +142,6 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
     };
     const onEvent = async (event: Record<string, any>) => {
       if (closed || !event) return;
-      if (event?.type === 'conversation.item.input_audio_transcription.completed' && typeof event.transcript === 'string') {
-        setCaption(event.transcript);
-      }
       if (event?.type === 'response.output_audio_transcript.done' && typeof event.transcript === 'string') {
         setCaption(event.transcript);
       }
@@ -235,9 +238,9 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
       {active ? 'Stop voice test' : 'Play voice test'}
     </button>
     <span role="status">{status}</span>
-    {caption && <span style={{ flexBasis: '100%', overflowWrap: 'anywhere' }}>{caption}</span>}
   </div>;
 
+  const muteLabel = muted ? 'Unmute microphone' : 'Mute microphone';
   return <>
     <audio ref={audio} autoPlay />
     <button type="button" className={`terminal-chat-icon-btn${active ? ' active' : ''}`}
@@ -246,14 +249,34 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
         <path d="M3 10v4m4-7v10m5-14v18m5-14v10m4-7v4" />
       </svg>
     </button>
-    <div className="terminal-chat-live-voice-feedback" hidden={!status && !caption && !active}>
-      {active && <button type="button" className="terminal-chat-icon-btn terminal-chat-live-voice-mute" disabled={phase === 'Connecting'}
-        onClick={() => {
-          const track = call.current?.track;
-          if (track) { track.enabled = muted; setMuted(!muted); }
-        }}>{muted ? 'Unmute' : 'Mute'}</button>}
-      <span role="status">{status}</span>
-      {caption && <div>{caption}</div>}
-    </div>
+    {(status || caption || active) && (
+      <div className="terminal-chat-live-voice-feedback">
+        {active && <button type="button" className={`terminal-chat-icon-btn terminal-chat-live-voice-mute${muted ? ' active' : ''}`}
+          title={muteLabel} aria-label={muteLabel} aria-pressed={muted} disabled={phase === 'Connecting'}
+          onClick={() => {
+            const track = call.current?.track;
+            if (track) { track.enabled = muted; setMuted(!muted); }
+          }}>
+          {muted ? (
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <line x1="2" y1="2" x2="22" y2="22" />
+              <path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2" />
+              <path d="M5 10v2a7 7 0 0 0 12 5" />
+              <path d="M15 9.34V5a3 3 0 0 0-5.68-1.33" />
+              <path d="M9 9v3a3 3 0 0 0 5.12 2.12" />
+              <line x1="12" y1="19" x2="12" y2="22" />
+            </svg>
+          ) : (
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+              <line x1="12" y1="19" x2="12" y2="22" />
+            </svg>
+          )}
+        </button>}
+        <span role="status">{status}</span>
+        {caption && <div ref={captionRef} className="terminal-chat-live-voice-caption">{caption}</div>}
+      </div>
+    )}
   </>;
 }

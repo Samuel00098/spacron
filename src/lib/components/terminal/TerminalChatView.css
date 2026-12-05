@@ -680,17 +680,40 @@ html:root .terminal-pane.chat-view.chat-view .xterm-container.xterm-container {
   flex-wrap: wrap;
 }
 
+.terminal-chat-live-voice-feedback[hidden] {
+  display: none;
+}
+
 .terminal-chat-live-voice-feedback {
   order: 1;
   flex: 0 0 100%;
-  overflow-wrap: anywhere;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   color: var(--text-secondary);
 }
 
+.terminal-chat-live-voice-feedback > [role='status'] {
+  flex: none;
+  white-space: nowrap;
+}
+
+.terminal-chat-live-voice-caption {
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.terminal-chat-live-voice-caption::-webkit-scrollbar {
+  display: none;
+}
+
 .terminal-chat-live-voice-feedback .terminal-chat-live-voice-mute {
-  width: auto;
-  padding-inline: 6px;
-  margin-inline-end: 4px;
+  flex: none;
 }
 
 .terminal-chat-access {

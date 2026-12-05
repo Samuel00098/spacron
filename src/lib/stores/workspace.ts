@@ -837,6 +837,59 @@ function sanitisePersistedProjectState(raw: unknown): PersistedProjectState | nu
  */
 export const __sanitisePersistedProjectState = sanitisePersistedProjectState;
 
+/**
+ * Cold starts assign fresh session ids to restored agents, so persisted
+ * `agent-<oldId>` references in the stage arrangement must be remapped to the
+ * newly restored agent rooms before re-applying the arrangement.
+ */
+export function __remapPersistedArrangement(
+  persisted: Pick<PersistedProjectState, 'splitSlots' | 'focusedRoom' | 'expandedRoom' | 'minimizedRooms' | 'roomOrder'>,
+  exactAgentMap: Map<string, string>,
+  restoredAgentRooms: string[],
+) {
+  const used = new Set(exactAgentMap.values());
+  const fallback = new Map<string, string>();
+  let cursor = 0;
+  const nextFallback = (): string | null => {
+    while (cursor < restoredAgentRooms.length && used.has(restoredAgentRooms[cursor])) {
+      cursor += 1;
+    }
+    if (cursor < restoredAgentRooms.length) {
+      const picked = restoredAgentRooms[cursor++];
+      used.add(picked);
+      return picked;
+    }
+    return restoredAgentRooms[0] ?? null;
+  };
+  const mapRoom = (room: string | null | undefined): string | null => {
+    if (!room) return null;
+    if (!room.startsWith('agent-')) return room;
+    if (exactAgentMap.has(room)) return exactAgentMap.get(room)!;
+    if (fallback.has(room)) return fallback.get(room)!;
+    const picked = nextFallback();
+    if (picked) fallback.set(room, picked);
+    return picked;
+  };
+  const mapList = (list: string[] | undefined): string[] => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const room of list ?? []) {
+      const mapped = mapRoom(room);
+      if (mapped && !seen.has(mapped)) {
+        seen.add(mapped);
+        out.push(mapped);
+      }
+    }
+    return out;
+  };
+  const expandedRoom = mapRoom(persisted.expandedRoom);
+  const focusedRoom = mapRoom(persisted.focusedRoom);
+  const splitSlots = mapList(persisted.splitSlots);
+  const minimizedRooms = mapList(persisted.minimizedRooms);
+  const roomOrder = mapList(persisted.roomOrder);
+  return { splitSlots, focusedRoom, expandedRoom, minimizedRooms, roomOrder };
+}
+
 function loadProjectStateFromStorage(projectId: string): PersistedProjectState | null {
   if (typeof window === 'undefined') return null;
   try {
@@ -1232,6 +1285,40 @@ export async function restoreProjectState(projectId: string, rootPath: string) {
         existingTerminalState.activeSessionId !== null ||
         existingTerminalState.paneAssignments.some((id) => id !== null);
 
+      const exactAgentMap = new Map<string, string>();
+      const restoredAgentIds: number[] = [];
+      let arrangementReapplied = false;
+      const persistedReferencesAgent = Boolean(
+        persisted && (
+          persisted.expandedRoom?.startsWith('agent-') ||
+          persisted.focusedRoom?.startsWith('agent-') ||
+          persisted.splitSlots?.some((room) => room.startsWith('agent-')) ||
+          persisted.minimizedRooms?.some((room) => room.startsWith('agent-')) ||
+          persisted.roomOrder?.some((room) => room.startsWith('agent-'))
+        ),
+      );
+      const reapplyPersistedAgentArrangement = (extraAgentIds: number[] = []) => {
+        if (!persisted || !persistedReferencesAgent || arrangementReapplied) return;
+        const liveAgentIds = getTerminalProjectState(projectId).sessions
+          .filter((session) => Boolean(session.agentPreset))
+          .map((session) => session.id);
+        const allAgentRooms = Array.from(new Set([...restoredAgentIds, ...extraAgentIds, ...liveAgentIds]))
+          .map((id) => `agent-${id}`);
+        if (allAgentRooms.length === 0) return;
+        arrangementReapplied = true;
+        const remapped = __remapPersistedArrangement(persisted, exactAgentMap, allAgentRooms);
+        requestRoomArrangement(
+          persisted.ambient ?? 'gallery',
+          remapped.splitSlots,
+          remapped.focusedRoom,
+          remapped.expandedRoom,
+          persisted.splitPresets,
+          remapped.minimizedRooms,
+          remapped.roomOrder,
+          persisted.devTerminalOpen ?? false,
+        );
+      };
+
       if (!hasLiveTerminalState) {
         const occupiedPanes = persisted?.terminalPanes?.filter((pane) => pane.hasSession) ?? [];
         if (persisted?.terminalPanes && occupiedPanes.length > 0) {
@@ -1332,8 +1419,18 @@ export async function restoreProjectState(projectId: string, rootPath: string) {
             return true;
           }).reverse();
           const restored = await Promise.all(selectedPanes.map(({ pane, index }) => restorePane(pane, index)));
-          for (const id of restored) {
-            if (id !== null) spawnedIds.push(id);
+          for (let i = 0; i < restored.length; i++) {
+            const id = restored[i];
+            if (id !== null) {
+              spawnedIds.push(id);
+              const pane = selectedPanes[i]?.pane;
+              if (pane?.agentPreset) {
+                restoredAgentIds.push(id);
+                if (pane.backendSessionId) {
+                  exactAgentMap.set(`agent-${pane.backendSessionId}`, `agent-${id}`);
+                }
+              }
+            }
           }
           const { showToast } = await import('./notification');
           if (generation !== restoreProjectStateGeneration) return;
@@ -1350,7 +1447,9 @@ export async function restoreProjectState(projectId: string, rootPath: string) {
             const { restoreStructuredSessions } = await import('$lib/services/structured-chat/session-store');
             // Show the saved stage as soon as the chat panes exist; each chat
             // shows its own progress while its agent starts.
-            await restoreStructuredSessions(projectId, () => {
+            await restoreStructuredSessions(projectId, (structuredPaneIds) => {
+              if (generation !== restoreProjectStateGeneration) return;
+              reapplyPersistedAgentArrangement(structuredPaneIds);
               if (!restoredLayout) return;
               setTimeout(() => {
                 if (generation !== restoreProjectStateGeneration) return;
@@ -1362,6 +1461,9 @@ export async function restoreProjectState(projectId: string, rootPath: string) {
             console.warn('Could not restore structured chats:', error);
           }
         }
+        reapplyPersistedAgentArrangement();
+      } else {
+        reapplyPersistedAgentArrangement();
       }
     }
     // A saved stage is back by now, so show it: what follows only reads project

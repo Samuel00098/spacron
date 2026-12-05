@@ -3,6 +3,7 @@ import { get } from 'svelte/store';
 
 import {
   __sanitisePersistedProjectState as sanitise,
+  __remapPersistedArrangement as remapPersistedArrangement,
   __rebaseProjectPathValues as rebaseProjectPathValues,
   __setProjectIn as setProjectIn,
   moveProjectBetweenCollections,
@@ -449,5 +450,44 @@ describe('openWorkspace switching flag', () => {
     await opening;
     expect(get(isProjectSwitching)).toBe(false);
     vi.doUnmock('@tauri-apps/api/core');
+  });
+});
+
+describe('remapping persisted agent rooms on cold restart', () => {
+  it('remaps expanded, focused, and split agent rooms to newly restored session ids', () => {
+    const remapped = remapPersistedArrangement(
+      {
+        expandedRoom: 'agent-7',
+        focusedRoom: 'agent-7',
+        splitSlots: ['agent-7', 'editor', 'agent-9'],
+        minimizedRooms: ['agent-9'],
+        roomOrder: ['editor', 'agent-7', 'agent-9'],
+      },
+      new Map([['agent-7', 'agent-1']]),
+      ['agent-1', 'agent-2'],
+    );
+    expect(remapped.expandedRoom).toBe('agent-1');
+    expect(remapped.focusedRoom).toBe('agent-1');
+    expect(remapped.splitSlots).toEqual(['agent-1', 'editor', 'agent-2']);
+    expect(remapped.minimizedRooms).toEqual(['agent-2']);
+    expect(remapped.roomOrder).toEqual(['editor', 'agent-1', 'agent-2']);
+  });
+
+  it('keeps non-agent rooms untouched and drops stale agent ids when none restored', () => {
+    const remapped = remapPersistedArrangement(
+      {
+        expandedRoom: 'editor',
+        focusedRoom: 'editor',
+        splitSlots: ['editor', 'agent-4'],
+        minimizedRooms: [],
+        roomOrder: ['editor', 'agent-4'],
+      },
+      new Map(),
+      [],
+    );
+    expect(remapped.expandedRoom).toBe('editor');
+    expect(remapped.focusedRoom).toBe('editor');
+    expect(remapped.splitSlots).toEqual(['editor']);
+    expect(remapped.roomOrder).toEqual(['editor']);
   });
 });

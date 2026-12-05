@@ -591,6 +591,13 @@ fn google_is_text_chat_model(id: &str) -> bool {
     )
 }
 
+/// Gemini audio transcription posts inline audio to `:generateContent` on
+/// multimodal `gemini-*` models (excluding TTS, Live, image, and embedding
+/// variants, as well as non-Gemini models like `gemma-*`).
+fn google_is_stt_model(id: &str) -> bool {
+    id.to_ascii_lowercase().starts_with("gemini") && google_is_text_chat_model(id)
+}
+
 /// Generic OpenAI-compatible catalogues (Mistral, Together, Fireworks, …) mix
 /// embedding, rerank, OCR, moderation, speech and image models in with chat.
 /// Trust structured metadata where the provider sends it, otherwise drop the
@@ -2253,7 +2260,7 @@ pub async fn list_provider_models(
                     .unwrap_or(false);
                 match purpose {
                     ModelPurpose::Chat if !supports_generate || !google_is_text_chat_model(&id) => continue,
-                    ModelPurpose::Stt if !id.to_ascii_lowercase().contains("chirp") => continue,
+                    ModelPurpose::Stt if !supports_generate || !google_is_stt_model(&id) => continue,
                     ModelPurpose::Realtime if !item["supportedGenerationMethods"]
                         .as_array().is_some_and(|methods| methods.iter().any(|method| {
                             method.as_str() == Some("bidiGenerateContent")
@@ -2865,6 +2872,11 @@ mod tests {
             assert!(!google_is_text_chat_model(id), "{id}");
         }
         assert!(google_is_text_chat_model("gemini-2.5-pro"));
+        assert!(google_is_stt_model("gemini-2.5-flash"));
+        assert!(google_is_stt_model("gemini-3.8-flash"));
+        assert!(!google_is_stt_model("gemini-2.5-flash-preview-tts"));
+        assert!(!google_is_stt_model("gemini-2.0-flash-live-001"));
+        assert!(!google_is_stt_model("gemma-3-27b-it"));
         assert!(!catalogue_item_is_chat_model(&json!({"capabilities":{"completion_chat":false}}), "mistral-large"));
         assert!(catalogue_item_is_chat_model(&json!({"capabilities":{"completion_chat":true}}), "mistral-large"));
         assert!(!catalogue_item_is_chat_model(&json!({"type":"embedding"}), "m2-bert"));

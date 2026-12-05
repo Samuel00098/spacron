@@ -726,7 +726,7 @@ export function openChatRecords(projectId: string): StructuredSessionRecord[] {
  * together, so the wait is the slowest agent rather than the sum of them all.
  * `onPanesReady` fires between the two: the panes exist and can be shown.
  */
-export async function restoreStructuredSessions(projectId: string, onPanesReady?: () => void): Promise<number> {
+export async function restoreStructuredSessions(projectId: string, onPanesReady?: (paneIds: number[]) => void): Promise<number> {
   startSessionStore();
   const linked = new Set(paneRecords.values());
   const latest = new Map<string, StructuredSessionRecord>();
@@ -769,7 +769,7 @@ export async function restoreStructuredSessions(projectId: string, onPanesReady?
       restoring.delete(record.id);
     }
   }
-  onPanesReady?.();
+  onPanesReady?.(opened.map((entry) => entry.paneId));
   await Promise.all(opened.map(async ({ record, paneId }) => {
     try {
       await openRecordInPane(paneId, record);

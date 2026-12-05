@@ -1136,10 +1136,10 @@ export default function AppShell() {
   // Linux-only; Windows/macOS repaint correctly on their own.
   const prevVisibleRoomsRef = useRef<RoomId[]>([]);
   useEffect(() => {
-    if (expandedRoom && !visibleRooms.includes(expandedRoom)) {
+    if (expandedRoom && !projectSwitching && !visibleRooms.includes(expandedRoom)) {
       setExpandedRoom(null);
     }
-  }, [expandedRoom, visibleRooms]);
+  }, [expandedRoom, projectSwitching, visibleRooms]);
 
   useEffect(() => {
     const prev = prevVisibleRoomsRef.current;
@@ -4049,13 +4049,17 @@ export default function AppShell() {
         ? getSplitStageStyle(activePreset, stageRooms.length)
         : { className: '', style: undefined };
 
-    const expandedRoomOptions = isExpanded
-      ? visibleRooms.map((room) => ({
-          value: room,
-          label: roomTitle(room),
-          sublabel: room === stageExpandedRoom ? 'Expanded' : roomKind(room),
-        }))
-      : [];
+    const layoutRoomOptions = openRooms.map((room) => ({
+      value: room,
+      label: roomTitle(room),
+      sublabel: room === stageExpandedRoom
+        ? 'Expanded'
+        : minimizedRooms.has(room)
+          ? 'Minimized'
+          : room === activeRoom
+            ? 'Active'
+            : roomKind(room),
+    }));
 
     const stageModifier = isExpanded
       ? ' stage-expanded'
@@ -4090,7 +4094,7 @@ export default function AppShell() {
 
     return (
       <>
-        {showLayoutControls && (isExpanded || isSplit) && visibleRooms.length > 0 && titleBarSlots.layout && createPortal(
+        {showLayoutControls && openRooms.length > 0 && titleBarSlots.layout && createPortal(
           <div
             className={`split-layout-control${isExpanded ? ' expanded-layout-control' : ''}`}
             aria-label={isExpanded ? 'Expanded panel controls' : 'Split layout controls'}
@@ -4102,19 +4106,18 @@ export default function AppShell() {
                 {layoutCountCompact}
               </span>
             </span>
-            {isExpanded ? (
-              expandedRoomOptions.length > 1 && (
-                <div className="split-expanded-room-picker">
-                  <Dropdown
-                    options={expandedRoomOptions}
-                    value={stageExpandedRoom ?? ''}
-                    onChange={(room) => focusRoom(room as RoomId)}
-                    ariaLabel="Change expanded panel"
-                    direction="down"
-                  />
-                </div>
-              )
-            ) : stageRooms.length >= 2 ? (
+            {layoutRoomOptions.length > 1 && (
+              <div className="split-expanded-room-picker">
+                <Dropdown
+                  options={layoutRoomOptions}
+                  value={stageExpandedRoom ?? activeRoom ?? ''}
+                  onChange={(room) => focusRoom(room as RoomId)}
+                  ariaLabel={isExpanded ? 'Change expanded panel' : 'Switch open panel'}
+                  direction="down"
+                />
+              </div>
+            )}
+            {!isExpanded && isSplit && stageRooms.length >= 2 && (
               <SplitLayoutPicker
                 count={stageRooms.length}
                 activePreset={activePreset}
@@ -4127,7 +4130,7 @@ export default function AppShell() {
                   });
                 }}
               />
-            ) : null}
+            )}
           </div>,
           titleBarSlots.layout,
         )}

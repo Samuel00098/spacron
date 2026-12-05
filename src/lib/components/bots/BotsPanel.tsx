@@ -38,6 +38,7 @@ import { botAutoArchive, botChats, botTimeline, newBotChat, setBotAutoArchive, s
 import { botBrowserOpen, botBrowserTabs, setBotBrowserOpen } from '$lib/stores/botBrowser';
 import { BOT_AVATARS, DEFAULT_AVATAR, avatarUrl, resizeAvatar } from '$lib/services/bots/avatars';
 import { Dots, Markdown, RichContext, UserTurn, contrastVars, type RichContextValue } from '$lib/components/terminal/TerminalChatView';
+import LiveAgentVoice from '$lib/components/terminal/LiveAgentVoice';
 import { MessageActions, markPointerMessage, clearPointerMessage } from '$lib/components/terminal/TerminalChatRich';
 import { CHAT_WIDTH_COLUMN, chatAppearance, followChatAppearance } from '$lib/stores/chatViewSettings';
 import {
@@ -1165,6 +1166,21 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
             >
               <DictationIcon phase={dictation} />
             </button>
+            <LiveAgentVoice
+              key={bot.id}
+              disabled={readOnly}
+              agentState={{
+                busy: Boolean(active) || busy !== null,
+                waitingForApproval: false,
+                reply: (latestRun ? replies[latestRun.id] ?? '' : '').slice(-6000),
+              }}
+              onSend={async (text) => {
+                if (readOnly) throw new Error('This bot chat is read-only.');
+                if (active || busy !== null) return 'The bot is currently running. Wait for it to finish before sending another request.';
+                await send({ text, paths: [] });
+                return 'Sent to the bot. Check agent_status for progress.';
+              }}
+            />
             {active ? (
               <button type="button" className="terminal-chat-send stop" title="Stop (Esc)" aria-label="Stop" disabled={busy !== null} onClick={() => void stop()}>
                 <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect width="10" height="10" rx="2.2" fill="currentColor" /></svg>
