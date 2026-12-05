@@ -2,6 +2,26 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.2.13] - 2026-12-05
+
+Dictation keeps up with you. Your words now appear while you are still talking into a chat composer, long recordings have more room, and pop-ups share your wallpaper's tint.
+
+### Added
+
+- **Live dictation preview** — when you dictate into a chat composer, the text appears above it as it is transcribed. During continuous speech Spacron transcribes about every 15 seconds rather than waiting for you to finish.
+
+### Changed
+
+- **Wallpaper tint on pop-ups and cards** — with a wallpaper set, menus, dialogs, cards, tooltips and pickers now take the same tint as the panels, including browser preview menus in either preview theme.
+- **Longer dictation** — outside the chat composers, a single dictation recording can now run for up to five minutes, up from two.
+- **Faster long transcriptions** — with a provider or server model, recordings over a minute are split into one-minute pieces and transcribed two at a time, then joined back in the order you spoke. Two keeps the wait down without flooding the provider. Local Whisper still transcribes the recording in one pass.
+- **More speech kept while transcribing** — what you say while the previous recording is still being transcribed is now held for up to two minutes, up from one.
+
+### Fixed
+
+- **Stray tags in transcripts** — speaker markers and sound cues such as \[music\] or \[silence\] added by a transcription model are removed, while other bracketed text you dictate is kept.
+- **Context inspector in narrow panes** — the context breakdown opened from a chat composer stays within the composer instead of being clipped, and rearranges itself when space is very tight.
+
 ## [v5.2.12] - 2026-12-04
 
 The voice model you pick now stays picked. This release fixes voice settings that hid a saved model, or swapped it for the default, when it was missing from the list in front of you.
