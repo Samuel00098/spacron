@@ -23,11 +23,12 @@ it.each([
     createBuffer = () => ({ duration: 0.1, copyToChannel: vi.fn() });
     createBufferSource = () => node;
   });
-  let ws: { onopen?: () => void; onmessage?: (event: { data: string }) => void } | undefined;
+  let ws: { onopen?: () => void; onclose?: (event: { code: number }) => void; onmessage?: (event: { data: string }) => void } | undefined;
   vi.stubGlobal('WebSocket', class {
     static OPEN = 1;
     readyState = 1;
     onopen?: () => void;
+    onclose?: (event: { code: number }) => void;
     onmessage?: (event: { data: string }) => void;
     send = write;
     close = close;
@@ -66,6 +67,18 @@ it.each([
   receive(provider === 'google' ? { serverContent: { turnComplete: true } } : { type: provider === 'vercel' ? 'response-done' : 'response.done' });
   node.onended();
   expect(onEvent).toHaveBeenLastCalledWith({ type: 'output_audio_buffer.stopped' });
+  if (provider === 'google') {
+    const originalSocket = ws;
+    receive({ sessionResumptionUpdate: { resumable: true, newHandle: 'resume-1' } });
+    receive({ goAway: { timeLeft: '10s' } });
+    ws!.onclose!({ code: 1000 });
+    expect(onEvent).toHaveBeenLastCalledWith({ type: 'connection.reconnecting' });
+    await vi.waitFor(() => expect(ws).not.toBe(originalSocket));
+    ws!.onopen!();
+    expect(events.at(-1)?.setup).toMatchObject({ sessionResumption: { handle: 'resume-1' } });
+    receive({ setupComplete: {} });
+    expect(onEvent).toHaveBeenLastCalledWith({ type: 'connection.resumed' });
+  }
   transport.close();
   expect(close).toHaveBeenCalledOnce();
 });

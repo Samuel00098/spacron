@@ -34,6 +34,7 @@ export function connectVoiceSocket(options: {
   let resumeTimeout: ReturnType<typeof setTimeout> | undefined;
   let geminiReady = false;
   let geminiAcceptsAudio = false;
+  let geminiClosing = false;
 
   function stopPlayback() {
     for (const node of playback) {
@@ -121,10 +122,12 @@ export function connectVoiceSocket(options: {
   };
 
   function receiveGemini(event: VoiceEvent) {
+    if (event.goAway) geminiClosing = true;
     if (event.sessionResumptionUpdate?.resumable && event.sessionResumptionUpdate.newHandle) {
       resumeHandle = event.sessionResumptionUpdate.newHandle;
     }
     if (event.setupComplete) {
+      geminiClosing = false;
       geminiAcceptsAudio = true;
       clearTimeout(resumeTimeout);
       if (!geminiReady) {
@@ -213,7 +216,7 @@ export function connectVoiceSocket(options: {
       ? new WebSocket(`wss://ai-gateway.vercel.sh/v4/ai/realtime-model?ai-model-id=${model}`, ['ai-gateway-realtime.v1', `ai-gateway-auth.${secret}`])
       : new WebSocket(`wss://api.x.ai/v1/realtime?model=${model}`, [`xai-client-secret.${secret}`]);
     if (gemini) socket.binaryType = 'arraybuffer';
-    socket.onclose = () => {
+    socket.onclose = ({ code }) => {
       if (closed) return;
       geminiAcceptsAudio = false;
       if (gemini && resumeHandle) {
@@ -224,10 +227,18 @@ export function connectVoiceSocket(options: {
         void connect(nextHandle).catch(() => { if (!closed) onError('Gemini Live could not reconnect.'); });
         return;
       }
-      onError('The realtime provider closed the connection.');
+      if (gemini) {
+        const cause = geminiClosing ? 'Gemini Live ended this connection'
+          : code === 1006 ? 'The Gemini Live connection dropped'
+          : 'Gemini Live closed the connection';
+        onError(`${cause} (WebSocket ${code}). ${handle ? 'The session could not be resumed.' : 'Start Live Voice to reconnect.'}`);
+      } else {
+        onError('The realtime provider closed the connection.');
+      }
     };
     socket.onerror = () => {
-      if (!closed && !(gemini && resumeHandle)) onError('Could not connect to the realtime provider.');
+      // Gemini's close event follows transport errors and carries the close code.
+      if (!closed && !gemini) onError('Could not connect to the realtime provider.');
     };
     socket.onmessage = ({ data }) => {
       try {
