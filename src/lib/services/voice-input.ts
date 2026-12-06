@@ -143,6 +143,13 @@ const VAD_RELEASE_MULT = 1.1; // still speaking while RMS exceeds noiseFloor × 
 // rooms (adapted floor ≈ VAD_ABS_FLOOR) trigger on breathing and mouse clicks;
 // with the browser's AGC even soft speech lands well above this.
 const VAD_ONSET_MIN_RMS = 0.01;
+// Minimum audio energy required before shipping a chunk to an STT engine.
+// Sending near-silent buffers (fan noise, room tone, post-speech tail) makes
+// cloud & local STT models hallucinate boilerplate text or code.
+const STT_MIN_PEAK_AUTO = 0.012;
+const STT_MIN_RMS_AUTO = 0.0025;
+const STT_MIN_PEAK_STOP = 0.005;
+const STT_MIN_RMS_STOP = 0.002;
 // Speech vs. background noise: a single loud buffer (~85 ms at 48 kHz) is how
 // keyboard clicks, coughs and door slams got transcribed as turns — and, with
 // barge-in, cut the assistant off mid-reply. Real speech sustains energy, so
@@ -572,6 +579,21 @@ async function invokeSttAudio(
   }
 }
 
+function hasAudibleSpeech(pcm: Float32Array, explicitStop: boolean): boolean {
+  if (pcm.length === 0) return false;
+  let peak = 0;
+  let sumSquares = 0;
+  for (let i = 0; i < pcm.length; i += 1) {
+    const abs = Math.abs(pcm[i]);
+    if (abs > peak) peak = abs;
+    sumSquares += pcm[i] * pcm[i];
+  }
+  const rms = Math.sqrt(sumSquares / pcm.length);
+  const minPeak = explicitStop ? STT_MIN_PEAK_STOP : STT_MIN_PEAK_AUTO;
+  const minRms = explicitStop ? STT_MIN_RMS_STOP : STT_MIN_RMS_AUTO;
+  return peak >= minPeak && rms >= minRms;
+}
+
 /**
  * When splitting continuous speech on the streaming timer, pick the quietest
  * buffer in the trailing window (~350-450 ms) so we avoid slicing mid-word.
@@ -844,7 +866,16 @@ export function createVoiceInputSession(
       if (splitAt > 0 && splitAt < capturedChunks.length) {
         const carry = capturedChunks.splice(splitAt);
         preRoll = [...carry, ...preRoll];
-        gapHadSpeech = true;
+        // Only mark the carried tail as speech if it actually contains voiced
+        // energy; otherwise a speaker who finished right at the split boundary
+        // would trigger repeated silent chunks on the next turn.
+        const carryThreshold = Math.max(onsetFloor, noiseFloor * VAD_ONSET_MULT);
+        const carryHasVoice = carry.some((buf) => {
+          let sum = 0;
+          for (let i = 0; i < buf.length; i += 1) sum += buf[i] * buf[i];
+          return Math.sqrt(sum / Math.max(buf.length, 1)) >= carryThreshold;
+        });
+        if (carryHasVoice) gapHadSpeech = true;
       }
     }
     // Normal end-of-turn (silence or hard cap). Halt capture via `listening`
@@ -895,6 +926,17 @@ export function createVoiceInputSession(
     // utterances — so it now runs in the app process alongside Whisper.
     const pcm = downsamplePcmChunks(capturedChunks, captureSampleRate, STT_SAMPLE_RATE);
     const sampleRate = Math.min(captureSampleRate, STT_SAMPLE_RATE);
+    if (!hasAudibleSpeech(pcm, stopRequested)) {
+      const graphEnded = !keepWarm || stopRequested || teardownRequested;
+      releaseOrParkGraph();
+      transcriptionPending = false;
+      stopRequested = false;
+      teardownRequested = false;
+      callbacks.onResult('');
+      if (graphEnded) callbacks.onEnd?.();
+      callbacks.onTurnComplete?.();
+      return;
+    }
     releaseOrParkGraph();
 
     try {
