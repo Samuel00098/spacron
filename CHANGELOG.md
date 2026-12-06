@@ -21,6 +21,7 @@ Standalone chats start their agents earlier and let you browse the files those a
 
 - **Standalone chat selections.** Returning to a chat restores its selected agent and model.
 - **Dictation output.** Transcription prompts ask for spoken words only, and cleanup removes common speaker and background-sound markers.
+- **Quieter dictation endings.** Spacron skips near-silent audio chunks and checks that the audio carried across a chunk boundary contains speech. This reduces stray text after you stop talking.
 
 ## [v5.2.14] - 2026-12-05
 
