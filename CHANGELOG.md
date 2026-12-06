@@ -2,6 +2,20 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.2.16] - 2026-12-06
+
+Live Voice shows when the microphone is active and can resume a Gemini Live session after a connection closes. Dictation supports personal spelling corrections.
+
+### Added
+
+- **Live microphone indicator.** A red dot shows when the microphone is live in the composer. The status also shows when the call is connecting, reconnecting, or muted.
+- **Personal dictation corrections.** Add entries such as `space cron -> Spacron` under Voice settings. Spacron also passes preferred spellings to transcription engines that support vocabulary hints.
+
+### Fixed
+
+- **Gemini Live continuity.** Spacron enables context compression for longer calls and attempts to resume the session when Gemini provides a handle. If the connection closes and cannot resume, the composer shows the WebSocket close code.
+- **WebRTC recovery.** Brief connection drops now have up to 15 seconds to recover, and initial connection setup can take up to 60 seconds.
+
 ## [v5.2.15] - 2026-12-05
 
 Standalone chats start their agents earlier and let you browse the files those agents create. Structured chat makes native subagent activity easier to follow, and Live Voice saves call transcripts to Voice History.
