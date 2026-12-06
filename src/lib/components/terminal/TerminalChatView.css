@@ -712,6 +712,15 @@ html:root .terminal-pane.chat-view.chat-view .xterm-container.xterm-container {
   white-space: nowrap;
 }
 
+.terminal-chat-live-voice-recording-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  background: #ef4444;
+}
+
 .terminal-chat-live-voice-caption {
   flex: 1 1 0;
   min-width: 0;

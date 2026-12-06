@@ -4707,12 +4707,12 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                   </SettingRow>
                   <SettingRow
                     title="Custom vocabulary"
-                    detail="Comma-separated terms to preserve exactly (names, libraries, acronyms)."
+                    detail="Separate names and technical terms with commas. Use “heard phrase -> preferred spelling” to fix a recurring misrecognition."
                   >
                     <input
                       value={vocabulary}
                       onChange={(event) => dictationVocabulary.set(event.target.value)}
-                      placeholder="Spacron, Parakeet, onnxruntime, zustand"
+                      placeholder="space cron -> Spacron, Parakeet, onnxruntime"
                       spellCheck={false}
                     />
                   </SettingRow>

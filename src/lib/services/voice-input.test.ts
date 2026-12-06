@@ -22,6 +22,17 @@ import {
 } from '$lib/stores/settings';
 
 type MockTrack = { stop: ReturnType<typeof vi.fn> };
+
+it('applies a personal correction to whole phrases only', () => {
+  dictationVocabulary.set('space cron -> Spacron');
+  try {
+    expect(refineVoiceTranscript('Open Space Cron and keep space crontab.'))
+      .toBe('Open Spacron and keep space crontab.');
+  } finally {
+    dictationVocabulary.set('');
+  }
+});
+
 type MockStream = { getTracks: () => MockTrack[] };
 
 class MockScriptProcessor {

@@ -335,6 +335,16 @@ function stripTranscriptCues(text: string): string {
   return text.replace(TRANSCRIPT_CUE_RE, ' ').trim();
 }
 
+function dictationDictionary() {
+  return get(dictationVocabulary).split(/[,\n]+/).map((entry) => {
+    const separator = entry.indexOf('->');
+    return {
+      spoken: separator < 0 ? '' : entry.slice(0, separator).trim(),
+      preferred: (separator < 0 ? entry : entry.slice(separator + 2)).trim(),
+    };
+  }).filter(({ preferred }) => preferred);
+}
+
 export function refineVoiceTranscript(input: string, options: VoiceRefineOptions = {}) {
   const {
     allowNewLines = false,
@@ -346,6 +356,12 @@ export function refineVoiceTranscript(input: string, options: VoiceRefineOptions
   let text = stripTranscriptCues(input.replace(/\r\n?/g, '\n'));
 
   if (!text) return '';
+
+  for (const { spoken, preferred } of dictationDictionary()) {
+    if (!spoken) continue;
+    const escaped = spoken.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    text = text.replace(new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, 'giu'), () => preferred);
+  }
 
   // Before the punctuation table, which rewrites "dot" and "dash" to bare
   // symbols and so destroys the evidence that ".ts" and "--force" were ever
@@ -944,7 +960,7 @@ export function createVoiceInputSession(
       let transcript = '';
       // Send only terms explicitly configured for dictation. Models can echo
       // unrelated editor vocabulary as if it had been spoken.
-      const vocabulary = get(dictationVocabulary).trim() || undefined;
+      const vocabulary = dictationDictionary().map(({ preferred }) => preferred).join(', ') || undefined;
       const context = options.getContext?.().trim() || undefined;
       if (provider === 'local') {
         const model = get(currentVoiceInputModel) || getDefaultVoiceInputModel(provider);

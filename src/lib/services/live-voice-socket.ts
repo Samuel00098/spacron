@@ -30,6 +30,10 @@ export function connectVoiceSocket(options: {
   const toolNames = new Map<string, string>();
   const geminiToolResponses: VoiceEvent[] = [];
   let geminiOutputTranscript = '';
+  let resumeHandle: string | undefined;
+  let resumeTimeout: ReturnType<typeof setTimeout> | undefined;
+  let geminiReady = false;
+  let geminiAcceptsAudio = false;
 
   function stopPlayback() {
     for (const node of playback) {
@@ -44,6 +48,7 @@ export function connectVoiceSocket(options: {
   function close() {
     if (closed) return;
     closed = true;
+    clearTimeout(resumeTimeout);
     stopPlayback();
     source?.disconnect();
     capture?.disconnect();
@@ -116,9 +121,19 @@ export function connectVoiceSocket(options: {
   };
 
   function receiveGemini(event: VoiceEvent) {
+    if (event.sessionResumptionUpdate?.resumable && event.sessionResumptionUpdate.newHandle) {
+      resumeHandle = event.sessionResumptionUpdate.newHandle;
+    }
     if (event.setupComplete) {
-      startCapture();
-      options.onOpen();
+      geminiAcceptsAudio = true;
+      clearTimeout(resumeTimeout);
+      if (!geminiReady) {
+        geminiReady = true;
+        startCapture();
+        options.onOpen();
+      } else {
+        onEvent({ type: 'connection.resumed' });
+      }
       return;
     }
     for (const id of event.toolCallCancellation?.ids ?? []) toolNames.delete(id);
@@ -177,14 +192,16 @@ export function connectVoiceSocket(options: {
       const pcm16 = Int16Array.from(samples, (sample) => Math.max(-1, Math.min(1, sample)) * 32767);
       const audio = btoa(String.fromCharCode(...new Uint8Array(pcm16.buffer)));
       streaming = true;
-      if (gemini) write({ realtimeInput: { audio: { data: audio, mimeType: 'audio/pcm;rate=16000' } } });
+      if (gemini) {
+        if (geminiAcceptsAudio) write({ realtimeInput: { audio: { data: audio, mimeType: 'audio/pcm;rate=16000' } } });
+      }
       else write({ type: gateway ? 'input-audio-append' : 'input_audio_buffer.append', audio });
     };
     source.connect(capture);
     capture.connect(context.destination);
   }
 
-  void (async () => {
+  async function connect(handle?: string) {
     await context.resume();
     const secret = await invoke<string>(gemini ? 'google_live_client_token' : gateway ? 'vercel_realtime_client_secret' : 'xai_realtime_client_secret',
       gateway ? { model: settings.model } : {});
@@ -196,8 +213,22 @@ export function connectVoiceSocket(options: {
       ? new WebSocket(`wss://ai-gateway.vercel.sh/v4/ai/realtime-model?ai-model-id=${model}`, ['ai-gateway-realtime.v1', `ai-gateway-auth.${secret}`])
       : new WebSocket(`wss://api.x.ai/v1/realtime?model=${model}`, [`xai-client-secret.${secret}`]);
     if (gemini) socket.binaryType = 'arraybuffer';
-    socket.onclose = () => { if (!closed) onError('The realtime provider closed the connection.'); };
-    socket.onerror = () => { if (!closed) onError('Could not connect to the realtime provider.'); };
+    socket.onclose = () => {
+      if (closed) return;
+      geminiAcceptsAudio = false;
+      if (gemini && resumeHandle) {
+        const nextHandle = resumeHandle;
+        resumeHandle = undefined;
+        onEvent({ type: 'connection.reconnecting' });
+        resumeTimeout = setTimeout(() => onError('Gemini Live could not reconnect.'), 30000);
+        void connect(nextHandle).catch(() => { if (!closed) onError('Gemini Live could not reconnect.'); });
+        return;
+      }
+      onError('The realtime provider closed the connection.');
+    };
+    socket.onerror = () => {
+      if (!closed && !(gemini && resumeHandle)) onError('Could not connect to the realtime provider.');
+    };
     socket.onmessage = ({ data }) => {
       try {
         let event = JSON.parse(data instanceof ArrayBuffer ? new TextDecoder().decode(data) : data);
@@ -256,6 +287,8 @@ export function connectVoiceSocket(options: {
           systemInstruction: { parts: [{ text: instructions }] },
           inputAudioTranscription: {},
           outputAudioTranscription: {},
+          contextWindowCompression: { slidingWindow: {} },
+          sessionResumption: handle ? { handle } : {},
           ...(tools.length ? { tools: [{
             functionDeclarations: tools.map(({ type: _type, parameters, ...tool }: VoiceEvent) => ({
               ...tool, ...(parameters?.properties && Object.keys(parameters.properties).length ? { parametersJsonSchema: parameters } : {}),
@@ -279,7 +312,8 @@ export function connectVoiceSocket(options: {
       startCapture();
       options.onOpen();
     };
-  })().catch((failure) => { if (!closed) onError(String(failure)); });
+  }
+  void connect().catch((failure) => { if (!closed) onError(String(failure)); });
 
   return { close, send };
 }

@@ -88,6 +88,7 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
     let playing = false;
     let announcement = '';
     let timeout: number | undefined;
+    let disconnectTimeout: number | undefined;
     let historyRecordId: string | null = null;
     let pendingUserTurn = '';
     let pendingAssistantTurn = '';
@@ -128,6 +129,7 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
       if (closed) return;
       closed = true;
       window.clearTimeout(timeout);
+      window.clearTimeout(disconnectTimeout);
       flushUserTurn();
       flushAssistantTurn();
       try { endConversationRecord(historyRecordId); } catch { /* history must never break voice */ }
@@ -152,7 +154,7 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
     closeActiveCall = close;
     setReadAloudSuppressed(true);
     call.current = { close, announce: (message) => { announcement = message; flush(); } };
-    timeout = window.setTimeout(() => fail('Live voice could not connect.'), 35000);
+    timeout = window.setTimeout(() => fail('Live voice could not connect.'), 60000);
     if (peer) peer.ontrack = ({ track, streams }) => {
       if (player) {
         player.srcObject = streams[0] ?? new MediaStream([track]);
@@ -160,7 +162,11 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
       }
     };
     if (peer) peer.onconnectionstatechange = () => {
-      if (peer?.connectionState === 'failed' || peer?.connectionState === 'disconnected') fail('Live voice connection lost.');
+      window.clearTimeout(disconnectTimeout);
+      if (peer?.connectionState === 'failed') fail('Live voice connection lost.');
+      if (peer?.connectionState === 'disconnected') {
+        disconnectTimeout = window.setTimeout(() => fail('Live voice connection lost.'), 15000);
+      }
     };
     const onOpen = () => {
       connected = true;
@@ -173,6 +179,17 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
     };
     const onEvent = async (event: Record<string, any>) => {
       if (closed || !event) return;
+      if (event.type === 'connection.reconnecting') {
+        connected = false;
+        setPhase('Reconnecting');
+        return;
+      }
+      if (event.type === 'connection.resumed') {
+        connected = true;
+        setPhase(playing ? 'Speaking' : 'Listening');
+        flush();
+        return;
+      }
       if (event?.type === 'conversation.item.input_audio_transcription.completed' && typeof event.transcript === 'string') {
         if (settings.provider === 'google') {
           pendingUserTurn += event.transcript;
@@ -277,7 +294,8 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
   const active = phase !== 'idle';
   const label = active ? 'End voice' : 'Live voice';
   const toggle = () => active ? call.current?.close() : void start();
-  const status = error || (active ? muted ? 'Mic muted' : phase : '');
+  const micLive = phase === 'Listening' || phase === 'Speaking';
+  const status = error || (active ? muted && micLive ? 'Mic muted' : phase : '');
 
   if (preview) return <div className="settings-live-voice-test">
     <audio ref={audio} autoPlay />
@@ -321,7 +339,12 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
             </svg>
           )}
         </button>}
-        <span role="status">{status}</span>
+        <span role="status">
+          {micLive && !muted && (
+            <span className="terminal-chat-live-voice-recording-dot" aria-label="Microphone live" role="img" />
+          )}
+          {status}
+        </span>
         {caption && <div ref={captionRef} className="terminal-chat-live-voice-caption">{caption}</div>}
       </div>
     )}
