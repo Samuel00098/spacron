@@ -84,7 +84,11 @@ export const useUpdaterStore = create<UpdaterState>((set, get) => ({
           total = event.data.contentLength ?? 0;
         } else if (event.event === 'Progress') {
           downloaded += event.data.chunkLength;
-          if (total > 0) set({ updateProgress: Math.min(100, Math.round((downloaded / total) * 100)) });
+          total = event.data.contentLength ?? total;
+          const percent = event.data.percent ?? (total > 0 ? (downloaded / total) * 100 : undefined);
+          if (percent !== undefined && Number.isFinite(percent)) {
+            set({ updateProgress: Math.max(0, Math.min(100, Math.floor(percent))) });
+          }
         } else if (event.event === 'Finished') {
           set({ updateProgress: 100 });
         }

@@ -104,6 +104,21 @@ describe('Updater Store & Sync', () => {
     expect(mockRelaunch).toHaveBeenCalled();
   });
 
+  it('tracks Electron progress before the download finishes', async () => {
+    const download = vi.fn(async (cb) => {
+      cb({ event: 'Started', data: {} });
+      cb({ event: 'Progress', data: { chunkLength: 10, contentLength: 100, percent: 40.5 } });
+      expect(get(updateDownloading)).toBe(true);
+      expect(get(updateProgress)).toBe(40);
+      cb({ event: 'Finished' });
+    });
+    mockCheck.mockResolvedValue({ available: true, version: '1.2.3', download });
+    await checkForUpdate();
+
+    await useUpdaterStore.getState().downloadUpdate();
+    expect(get(updateProgress)).toBe(100);
+  });
+
   it('downloads without installing, and then leaves the downloaded update alone', async () => {
     const install = vi.fn();
     const download = vi.fn(async () => {});

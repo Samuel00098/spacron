@@ -2,7 +2,7 @@ import { getElectronBridge } from '../bridge';
 
 export type DownloadEvent =
   | { event: 'Started'; data: { contentLength?: number } }
-  | { event: 'Progress'; data: { chunkLength: number } }
+  | { event: 'Progress'; data: { chunkLength: number; contentLength?: number; percent?: number } }
   | { event: 'Finished'; data?: Record<string, never> };
 
 export interface Update {

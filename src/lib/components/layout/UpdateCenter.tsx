@@ -131,7 +131,7 @@ export default function UpdateCenter() {
     ? `Spacron ${update.version}`
     : version ? `Spacron ${version}` : 'Spacron';
   const label = downloading
-    ? `Downloading update, ${progress}%`
+    ? progress > 0 ? `Downloading update, ${progress}%` : title
     : updatingAgents
       ? title
       : ready
@@ -173,12 +173,12 @@ export default function UpdateCenter() {
         aria-expanded={open}
         aria-busy={downloading || updatingAgents || asked}
       >
-        {downloading ? (
+        {downloading && progress > 0 ? (
           <svg className="update-center-ring" width="17" height="17" viewBox="0 0 24 24" fill="none" strokeWidth="2.6" aria-hidden="true">
             <circle className="update-center-ring-track" cx="12" cy="12" r="9" />
             <circle className="update-center-ring-fill" cx="12" cy="12" r="9" pathLength="100" strokeDasharray={`${progress} 100`} transform="rotate(-90 12 12)" />
           </svg>
-        ) : updatingAgents || (asked && !available) ? (
+        ) : downloading || updatingAgents || (asked && !available) ? (
           <svg className="update-center-spin" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
             <path d="M21 12a9 9 0 1 1-6.2-8.56" />
           </svg>
@@ -212,6 +212,13 @@ export default function UpdateCenter() {
             <div className="update-center-sub">{subtitle}</div>
           </div>
 
+          {downloading && (
+            <div className="update-center-progress">
+              <progress className="update-center-track" max={100} value={progress || undefined} aria-label="Spacron update download" />
+              {progress > 0 && <span aria-hidden="true">{progress}%</span>}
+            </div>
+          )}
+
           {update && (
             <div className="update-center-scroll">
               {highlights.items.length > 0 ? (
@@ -232,12 +239,6 @@ export default function UpdateCenter() {
             </div>
           )}
 
-          {update && downloading && (
-            <div className="update-center-progress">
-              <div className="update-center-track"><div style={{ width: `${progress}%` }} /></div>
-              <span>{progress}%</span>
-            </div>
-          )}
           {update && !downloading && !downloaded && (
             <button type="button" className="update-center-primary" onClick={() => void useUpdaterStore.getState().downloadUpdate()}>
               Download update
