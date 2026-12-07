@@ -95,6 +95,18 @@ describe('the ladder', () => {
     expect(choice?.candidate.command).toBe('codex');
   });
 
+  it('does not silently switch to a different agent when the selected one lacks quota', () => {
+    const roster = [
+      spent,
+      account({ accountId: 'another-claude' }),
+      account({ provider: 'codex', command: 'codex', windows: [win(95)] }),
+    ];
+    expect(chooseSuccessor(roster, { command: 'claude', accountId: 'default' }, {
+      successorCommand: 'codex',
+      headroomPercent: 5,
+    })).toBeNull();
+  });
+
   it('never hands the work back to the account that ran out', () => {
     const roster = [spent];
     expect(chooseSuccessor(roster, { command: 'claude', accountId: 'default' })).toBeNull();

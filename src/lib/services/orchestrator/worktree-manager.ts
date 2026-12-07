@@ -179,6 +179,7 @@ export async function createTaskWorktree(args: {
   threadId?: string;
   taskId?: string;
   label?: string | null;
+  requireCleanSource?: boolean;
 }): Promise<WorktreeInfo> {
   const branch = deriveThreadBranch(args.threadId ?? args.taskId ?? '', args.label);
   try {
@@ -190,6 +191,7 @@ export async function createTaskWorktree(args: {
     }>('workspace_git_create_worktree', {
       projectId: args.projectId,
       branch,
+      ...(args.requireCleanSource ? { requireCleanSource: true } : {}),
     });
     return {
       path: raw.path,

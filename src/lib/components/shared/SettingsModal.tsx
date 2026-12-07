@@ -41,6 +41,9 @@ import {
   autoSave,
   agentFailover,
   agentFailoverCrossProvider,
+  agentFailoverSuccessor,
+  agentFailoverCheckout,
+  type AgentFailoverCheckout,
   agentFailoverHeadroomPercent,
   backgroundImageBlur,
   backgroundGlassOpacity,
@@ -177,6 +180,7 @@ import {
   setAcpCommandOverride,
 } from '$lib/stores/acpRegistry';
 import { getAgentRoster } from '$lib/stores/runs';
+import { canDeclareTurnEnd } from '$lib/services/orchestrator/agent-failover';
 import { refreshUsage, usageState } from '$lib/stores/usage';
 import { favouriteAgentCommands, toggleFavouriteAgent } from '$lib/stores/agentFavourites';
 import { getAntigravityRuntimeStatus, installAntigravityRuntime, type AntigravityRuntimeStatus } from '$lib/services/antigravity-runtime';
@@ -3211,6 +3215,16 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
   const currentAgentFailover = useStore(agentFailover);
   const currentFailoverHeadroom = useStore(agentFailoverHeadroomPercent);
   const currentFailoverCrossProvider = useStore(agentFailoverCrossProvider);
+  const currentFailoverSuccessor = useStore(agentFailoverSuccessor);
+  const currentFailoverCheckout = useStore(agentFailoverCheckout);
+  const failoverAgents = getAgentRoster().filter(({ command }) => canDeclareTurnEnd(command));
+  const failoverAgentOptions = [
+    { value: '', label: 'Automatic' },
+    ...failoverAgents.map(({ command, name }) => ({ value: command, label: name })),
+  ];
+  if (currentFailoverSuccessor && !failoverAgents.some(({ command }) => command === currentFailoverSuccessor)) {
+    failoverAgentOptions.push({ value: currentFailoverSuccessor, label: `${currentFailoverSuccessor} (unavailable)` });
+  }
   const currentKeepAwakeMode = useStore(keepAwakeMode);
   const currentAutoSettleEnabled = useStore(autoSettleEnabled);
   const currentAutoSettleIdleMs = useStore(autoSettleIdleMs);
@@ -4864,7 +4878,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                   </SettingRow>
                   <SettingRow
                     title="Move the work at"
-                    detail={`Trigger handover when remaining quota drops below ${currentFailoverHeadroom}%.`}
+                    detail={`Trigger handover when remaining quota reaches ${currentFailoverHeadroom}%.`}
                   >
                     <input
                       type="range"
@@ -4885,6 +4899,34 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                       label="Toggle handing agent work to a different CLI"
                       checked={currentFailoverCrossProvider}
                       onChange={agentFailoverCrossProvider.set}
+                    />
+                  </SettingRow>
+                  <SettingRow
+                    title="Continue with"
+                    detail="Choose an agent or let Spacron choose. The agent needs a signed-in account with enough quota."
+                  >
+                    <Dropdown
+                      ariaLabel="Agent to continue the work"
+                      options={failoverAgentOptions}
+                      value={currentFailoverSuccessor}
+                      onChange={agentFailoverSuccessor.set}
+                      disabled={!currentAgentFailover}
+                    />
+                  </SettingRow>
+                  <SettingRow
+                    title="Continue in"
+                    detail="Moving to the project checkout brings in worktree changes. Moving out requires a clean project checkout."
+                  >
+                    <Dropdown
+                      options={[
+                        { value: 'current', label: 'Current checkout' },
+                        { value: 'main', label: 'Main project checkout' },
+                        { value: 'isolated', label: 'Isolated worktree' },
+                      ]}
+                      ariaLabel="Checkout to continue the work in"
+                      value={currentFailoverCheckout}
+                      onChange={(value) => agentFailoverCheckout.set(value as AgentFailoverCheckout)}
+                      disabled={!currentAgentFailover}
                     />
                   </SettingRow>
                 </Section>

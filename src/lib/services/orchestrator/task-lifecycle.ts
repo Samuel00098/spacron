@@ -36,6 +36,7 @@ export interface TaskMigration {
   toAccountId: string | null;
   toAccountLabel: string | null;
   toHeadroomPercent: number | null;
+  destination?: 'main' | 'isolated';
   /** Files the outgoing agent left on the branch, per `getWorktreeDelta`. */
   filesChanged: number | null;
   /**

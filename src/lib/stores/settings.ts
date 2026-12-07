@@ -213,8 +213,7 @@ export const autoSettleIdleMs = persistentWritable('autoSettleIdleMs', 5 * 60 * 
 // ─── Failover on usage limits ───────────────────────────────────────────────
 // When an agent is about to run out of usage mid-feature, move the unfinished
 // work to one that still has headroom instead of letting it stop at the wall.
-// The work stays in the same task, the same worktree and the same branch, so a
-// handover changes who is typing and nothing else. See
+// The work stays on the same task and defaults to the current checkout. See
 // `services/orchestrator/agent-failover.ts` for the ladder and
 // `agent-handover.ts` for what actually happens.
 export const agentFailover = persistentWritable('agentFailover', true);
@@ -228,6 +227,9 @@ export const agentFailoverHeadroomPercent = persistentWritable('agentFailoverHea
 // account hop spends only the user's own plan and always happens; a
 // cross-provider hop may spend money on a different service.
 export const agentFailoverCrossProvider = persistentWritable('agentFailoverCrossProvider', true);
+export const agentFailoverSuccessor = persistentWritable('agentFailoverSuccessor', '');
+export type AgentFailoverCheckout = 'current' | 'main' | 'isolated';
+export const agentFailoverCheckout = persistentWritable<AgentFailoverCheckout>('agentFailoverCheckout', 'current');
 /**
  * User-managed MCP servers, handed to every agent CLI. Spacron's own server and
  * the Playwright one are not in here — they are owned by the app and by

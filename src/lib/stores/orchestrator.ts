@@ -160,6 +160,9 @@ import {
   agentFailover,
   agentFailoverCrossProvider,
   agentFailoverHeadroomPercent,
+  agentFailoverSuccessor,
+  agentFailoverCheckout,
+  type AgentFailoverCheckout,
   mediaGeneration,
   globalWorkspaceCleanupRule,
 } from '$lib/stores/settings';
@@ -212,6 +215,7 @@ import { acpApprovalDecision } from '$lib/services/acp-approval-policy';
 import { isAntigravityAcpCommand, resolveAcpLaunchCommand } from '$lib/services/acp-launchers';
 import { isChatDirectMode } from '$lib/stores/chatDirectMode';
 import { getCustomAgents } from '$lib/stores/customAgents';
+import { normalizeProjectPath } from '$lib/utils/paths';
 import { threadWorkingRoot } from '$lib/services/thread-worktree';
 import { getAcpCommandOverride, getExplicitAcpCommands } from '$lib/stores/acpRegistry';
 import {
@@ -577,6 +581,10 @@ function normalizeLoadedTask(raw: Partial<PersistedTask> | null | undefined): Or
         ? raw.transcript.slice(-MAX_TRANSCRIPT_CHARS)
         : null,
     worktree: raw.worktree ?? null,
+    skipWorktree: raw.skipWorktree ?? false,
+    migrations: raw.migrations,
+    agentAccountId: raw.agentAccountId ?? null,
+    lastSessionId: raw.lastSessionId ?? null,
     createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : Date.now(),
     startedAt: typeof raw.startedAt === 'number' ? raw.startedAt : null,
     completedAt: typeof raw.completedAt === 'number' ? raw.completedAt : null,
@@ -1640,7 +1648,7 @@ async function completeLeasedTask(
     (t) => t.id === taskId && t.status === 'in-progress' && t.assignedSessionId === sessionId,
   );
   const task = leased();
-  if (!task) return;
+  if (!task || handingOver.has(taskId)) return;
 
   // Capture the agent's actual changed paths before releasing its lease. Use
   // its isolated worktree when present so unrelated project edits aren't
@@ -1681,7 +1689,7 @@ async function completeLeasedTask(
 
   // Another signal may have completed the task, or the user cancelled it, while
   // we were waiting above. Only the first one gets to record it.
-  if (!leased()) return;
+  if (!leased() || handingOver.has(taskId)) return;
 
   const blocked = outcome.kind === 'blocked' || outcome.kind === 'limited';
   const declaredFailure = outcome.kind === 'failed';
@@ -2110,6 +2118,7 @@ function failoverPolicy(): SuccessorPolicy {
     // account), and both read as the feature being broken.
     headroomPercent: Math.min(99, Math.max(0, Number(configured) || 0)),
     allowCrossProvider: get(agentFailoverCrossProvider),
+    successorCommand: get(agentFailoverSuccessor),
     // Before the first detection scan lands, the installed set is empty — and
     // an empty set here would reject every candidate, which reads as "failover
     // never works" rather than "detection has not run yet".
@@ -2170,6 +2179,7 @@ export function initAgentFailoverWatch(): () => void {
   failoverWatchStop = () => {
     stop();
     failoverWatchStop = null;
+    failoverRoster = [];
   };
   return failoverWatchStop;
 }
@@ -2190,6 +2200,7 @@ async function requestWrapUp(
   taskId: string,
   sessionId: number,
   headroom: number | null,
+  sharedCheckout: boolean,
 ): Promise<TaskMigration['stoppedBy']> {
   const adapter = getAgentAdapter(sessionId);
   // The MONOTONIC produced-chars counter, never the retained window's length.
@@ -2199,7 +2210,7 @@ async function requestWrapUp(
   // carries the same note for the same reason.
   const before = getSessionOutputProduced(sessionId);
 
-  const sent = await adapter.sendFollowUp(buildWrapUpRequest(headroom), {
+  const sent = await adapter.sendFollowUp(buildWrapUpRequest(headroom, sharedCheckout), {
     shouldContinue: () => leasedSessionLive(taskId, sessionId),
   });
   // A session that would not take the message is already gone or wedged; there
@@ -2263,20 +2274,17 @@ function agentLabelFor(preset: string | null | undefined, accountLabel: string |
  *      transcript is snapshotted while the session is still alive (see
  *      `closeOrchestratorAgent`, which documents the completion race this
  *      ordering avoids) and the session goes down before anything starts.
- *   5. **Relaunch in the same worktree**, on the same branch, under the chosen
- *      preset and account, with a brief built from the diff.
+ *   5. **Prepare the destination checkout** and relaunch under the chosen
+ *      preset and account, with a brief built from the task's changes.
  *
- * The task, the thread and the branch are all unchanged, so the conversation
- * the work started in is the conversation it reports back into, and three
- * agents' work accumulates on one branch — one review at the end, not one per
- * agent.
+ * The same task and thread track the work across agents and checkouts.
  */
 export async function handOverTask(
   taskId: string,
   reading: AccountHeadroom | null,
   trigger: 'mid-turn' | 'pre-dispatch',
 ): Promise<boolean> {
-  if (handingOver.has(taskId)) return false;
+  if (!get(agentFailover) || handingOver.has(taskId)) return false;
   const task = get(orchestratorTasks).find((t) => t.id === taskId);
   if (!task || !task.agentPreset) return false;
 
@@ -2292,7 +2300,11 @@ export async function handOverTask(
     // reset instant per window, so "everything is spent" can always be dated.
     if (!noSuccessorReported.has(taskId)) {
       noSuccessorReported.add(taskId);
-      logTaskActivity(taskId, 'info', describeNothingQualifies(failoverRoster, policy));
+      const preferred = policy.successorCommand;
+      const message = preferred
+        ? `${agentLabelFor(preferred, null)} is unavailable for this handover. Check its quota, sign-in, and cross-CLI setting.`
+        : describeNothingQualifies(failoverRoster, policy);
+      logTaskActivity(taskId, 'info', message);
     }
     return false;
   }
@@ -2311,6 +2323,28 @@ export async function handOverTask(
   }
 }
 
+/** Change checkout only after the outgoing agent has stopped writing. */
+async function prepareFailoverCheckout(
+  task: OrchestratorTask,
+  destination: AgentFailoverCheckout,
+): Promise<WorktreeInfo | null> {
+  const worktree = task.worktree ?? null;
+  if (destination === 'main' && worktree) {
+    const transfer = await stageWorktreeNow(task.projectId, worktree);
+    if (!transfer.ok) throw new Error(transfer.message);
+    return null;
+  }
+  if (destination === 'isolated' && !worktree) {
+    return createTaskWorktree({
+      projectId: task.projectId,
+      taskId: crypto.randomUUID(),
+      label: task.name ?? task.title,
+      requireCleanSource: true,
+    });
+  }
+  return worktree;
+}
+
 async function runHandover(
   task: OrchestratorTask,
   reading: AccountHeadroom | null,
@@ -2319,6 +2353,26 @@ async function runHandover(
   trigger: 'mid-turn' | 'pre-dispatch',
 ): Promise<boolean> {
   const sessionId = task.assignedSessionId ?? null;
+  const destination = get(agentFailoverCheckout);
+  const projectRoot = projectPaths.get(task.projectId);
+  if (destination === 'main' && !projectRoot) {
+    logTaskActivity(task.id, 'failed', 'Could not find the main project checkout for handover.');
+    return false;
+  }
+  const handoffThreadId = threadIdForTask(task);
+  const thread = handoffThreadId ? getChatThread(handoffThreadId) : null;
+  const session = getTerminalProjectState(task.projectId).sessions.find((entry) => entry.id === sessionId);
+  const sourceCwd = task.worktree?.path ?? session?.cwd ?? projectRoot;
+  const threadWorktree = !task.worktree && sourceCwd && thread?.worktree
+    && normalizeProjectPath(sourceCwd) === normalizeProjectPath(thread.worktree.path)
+    ? thread.worktree : null;
+  const sourceWorktree = task.worktree ?? threadWorktree;
+  const sourceIsExternal = !sourceWorktree && sourceCwd && projectRoot
+    && normalizeProjectPath(sourceCwd) !== normalizeProjectPath(projectRoot);
+  if ((destination === 'main' && threadWorktree?.shared) || (destination !== 'current' && sourceIsExternal)) {
+    logTaskActivity(task.id, 'failed', 'Move the task out of the shared or unrecognized checkout before changing its handover location.');
+    return false;
+  }
   const fromHeadroom = reading ? headroomPercent(reading.windows) : null;
   const fromReset = resetForReading(reading, policy);
   const fromLabel = agentLabelFor(task.agentPreset, reading?.accountId ? reading.label : null);
@@ -2334,29 +2388,46 @@ async function runHandover(
   let stoppedBy: TaskMigration['stoppedBy'] =
     trigger === 'pre-dispatch' ? 'pre-emptive' : 'already-idle';
   if (sessionId != null && trigger === 'mid-turn' && leasedSessionLive(task.id, sessionId)) {
-    stoppedBy = await requestWrapUp(task.id, sessionId, fromHeadroom);
+    stoppedBy = await requestWrapUp(task.id, sessionId, fromHeadroom, !task.worktree);
   }
 
-  // 2. Freeze the tree, so the brief describes something git can see. Best
-  //    effort: the work is in the checkout either way, and a snapshot that
-  //    fails is not a reason to abandon a handover.
-  if (task.worktree) {
-    const snapshot = await snapshotWorktree(task.projectId, task.worktree);
-    if (!snapshot) {
-      logTaskActivity(
-        task.id,
-        'info',
-        'Could not commit the loose edits before handing over; they are still in the checkout.',
-      );
-    }
-  }
-  const delta = task.worktree ? await getWorktreeDelta(task.projectId, task.worktree) : null;
-
-  // 3. Kill before launch — two agents must never run on one branch.
+  const stillAssigned = () => get(orchestratorTasks).some((entry) =>
+    entry.id === task.id && entry.status === task.status && (entry.assignedSessionId ?? null) === sessionId
+  );
+  if (!stillAssigned()) return false;
   if (sessionId != null) {
     captureTaskTranscript(task.id, sessionId);
-    await killSession(sessionId);
+    await killSession(sessionId, { preserveWorktree: true });
   }
+
+  let nextWorktree: WorktreeInfo | null;
+  const movedTo: TaskMigration['destination'] = destination === 'main' && sourceWorktree
+    ? 'main' : destination === 'isolated' && !sourceWorktree ? 'isolated' : undefined;
+  try {
+    nextWorktree = await prepareFailoverCheckout({ ...task, worktree: sourceWorktree }, movedTo ?? 'current');
+  } catch (err) {
+    if (!stillAssigned()) return false;
+    const message = err instanceof Error ? err.message : String(err);
+    patchTask(task.id, (current) => ({
+      ...current,
+      status: 'blocked',
+      assignedSessionId: null,
+      lastSessionId: sessionId ?? current.lastSessionId ?? null,
+      blockedReason: `Could not move the handover to the selected checkout. ${message}`,
+    }));
+    throw err;
+  }
+
+  // Moving to main already snapshots the source before applying the changes.
+  if (task.worktree && movedTo !== 'main' && !await snapshotWorktree(task.projectId, task.worktree)) {
+    logTaskActivity(
+      task.id,
+      'info',
+      'Could not commit the loose edits before handing over; they are still in the checkout.',
+    );
+  }
+  const delta = sourceWorktree ? await getWorktreeDelta(task.projectId, sourceWorktree) : null;
+  if (!stillAssigned()) return false;
 
   const migration: TaskMigration = {
     at: Date.now(),
@@ -2369,6 +2440,7 @@ async function runHandover(
     toAccountId: choice.candidate.accountId,
     toAccountLabel: choice.candidate.accountId ? choice.candidate.label : null,
     toHeadroomPercent: choice.headroomPercent,
+    destination: movedTo,
     filesChanged: delta ? delta.pendingFiles : null,
     stoppedBy,
     reason,
@@ -2387,9 +2459,13 @@ async function runHandover(
     failureReason: null,
     promptSentAt: null,
     migrations: [...(current.migrations ?? []), migration],
+    worktree: movedTo ? nextWorktree : current.worktree,
+    agentModel: choice.hop === 'account' ? current.agentModel : null,
+    agentReasoningEffort: choice.hop === 'account' ? current.agentReasoningEffort : undefined,
+    skipWorktree: destination === 'main' || (movedTo !== 'isolated' && current.skipWorktree),
   }));
 
-  // 5. Relaunch in the same worktree, on the same branch, under the successor.
+  // Relaunch in the prepared checkout under the chosen successor.
   //    `holdGoal` keeps the goal back so the brief goes first — the successor
   //    needs to know it is inheriting a half-built feature before it is told
   //    what the feature is.
@@ -2401,8 +2477,8 @@ async function runHandover(
     delta,
     reason,
     history: (briefTask.migrations ?? []).slice(0, -1),
+    destination: movedTo,
   });
-  const handoffThreadId = threadIdForTask(task);
   const usageHandoffId = handoffThreadId
     ? recordChatHandoff(handoffThreadId, {
       sourceAgent: fromLabel,
@@ -2420,7 +2496,7 @@ async function runHandover(
   // Without a worktree, this path is the successor's cwd — and launching an
   // agent into the wrong directory is worse than not launching one. The task is
   // left blocked with the reason on it rather than started somewhere arbitrary.
-  const rootPath = task.worktree?.path ?? projectPaths.get(task.projectId) ?? '';
+  const rootPath = movedTo === 'main' ? projectRoot ?? '' : nextWorktree?.path ?? sourceCwd ?? '';
   if (!rootPath) {
     patchTask(task.id, (current) => ({
       ...current,
@@ -2434,8 +2510,9 @@ async function runHandover(
     holdGoal: true,
     accountId: choice.candidate.accountId,
     activate: false,
-    model: task.agentModel,
-    reasoningEffort: task.agentReasoningEffort,
+    model: choice.hop === 'account' ? task.agentModel : null,
+    reasoningEffort: choice.hop === 'account' ? task.agentReasoningEffort : undefined,
+    skipFailoverCheck: true,
   });
   if (nextSessionId == null) {
     if (handoffThreadId && usageHandoffId) {
@@ -2453,10 +2530,13 @@ async function runHandover(
     return false;
   }
 
+  if (movedTo && thread?.taskId === task.id) {
+    updateChatThread(thread.id, { worktree: nextWorktree });
+  }
   logTaskActivity(
     task.id,
     'dispatch',
-    `${toLabel} took over on the same branch with ${Math.round(choice.headroomPercent)}% usage left.`,
+    `${toLabel} took over with ${Math.round(choice.headroomPercent)}% usage left.`,
   );
   sendGoalToLeasedTask(task.id, nextSessionId, brief, choice.candidate.command, true, handoffThreadId ?? undefined, usageHandoffId);
   // The successor's own headroom is now the one that matters, and the meter is
@@ -2522,6 +2602,7 @@ export async function launchOrchestratorTask(
     watchTurn?: boolean;
     activate?: boolean;
     holdGoal?: boolean;
+    skipFailoverCheck?: boolean;
     model?: string | null;
     accessMode?: ChatAccessMode;
     reasoningEffort?: ChatReasoningEffort;
@@ -2553,7 +2634,9 @@ export async function launchOrchestratorTask(
   // already out of headroom, the successor is chosen here — before a terminal
   // is leased — which is both cheaper than the mid-turn path and invisible to
   // everything downstream, since only the command and account change.
-  const dispatch = resolvePreDispatchAgent(agentCommand, opts.accountId ?? null);
+  const dispatch = opts.skipFailoverCheck || (task.assignedSessionId != null && leasedSessionLive(task.id, task.assignedSessionId))
+    ? { command: agentCommand, accountId: opts.accountId ?? null, swappedFrom: null }
+    : resolvePreDispatchAgent(agentCommand, opts.accountId ?? null);
   if (dispatch.swappedFrom) {
     logTaskActivity(
       task.id,
@@ -2561,6 +2644,7 @@ export async function launchOrchestratorTask(
       `${dispatch.swappedFrom} has no usage left, so this was dispatched to ${getAgentDisplayName(dispatch.command) ?? dispatch.command} instead.`,
     );
   }
+  const switchedCli = dispatch.command !== agentCommand;
   agentCommand = dispatch.command;
   const accountId = dispatch.accountId;
 
@@ -2575,7 +2659,21 @@ export async function launchOrchestratorTask(
     // in the project root so git tag/push operations work on the main branch.
     let effectiveCwd = cwd;
     let worktree = task.worktree ?? null;
-    if (!worktree && !task.skipWorktree) {
+    let skipWorktree = task.skipWorktree;
+    const destination = dispatch.swappedFrom ? get(agentFailoverCheckout) : 'current';
+    if (destination !== 'current') {
+      if (destination === 'main') {
+        const root = projectPaths.get(task.projectId);
+        if (!root && worktree) throw new Error('Could not find the main project checkout for handover.');
+        effectiveCwd = root ?? cwd;
+      }
+      if (worktree || task.lastSessionId != null || task.assignedSessionId != null) {
+        worktree = await prepareFailoverCheckout(task, destination);
+      }
+      skipWorktree = destination === 'main';
+      patchTask(task.id, (current) => ({ ...current, worktree, skipWorktree }));
+    }
+    if (!worktree && !skipWorktree) {
       worktree = await createTaskWorktree({
         projectId: task.projectId,
         threadId: threadIdForTask(task) ?? undefined,
@@ -2595,9 +2693,9 @@ export async function launchOrchestratorTask(
       taskTitle: task.title,
       name: task.name,
       activate,
-      model,
+      model: switchedCli ? null : model,
       accessMode: opts.accessMode,
-      reasoningEffort: opts.reasoningEffort,
+      reasoningEffort: switchedCli ? undefined : opts.reasoningEffort,
       accountId,
     });
     if (sessionId == null) {
@@ -2616,7 +2714,15 @@ export async function launchOrchestratorTask(
     }
 
     patchTask(task.id, (current) =>
-      transitionTask({ ...current, agentPreset: agentCommand, agentAccountId: accountId, assignedSessionId: sessionId, promptSentAt: null }, 'in-progress')
+      transitionTask({
+        ...current,
+        agentPreset: agentCommand,
+        agentAccountId: accountId,
+        agentModel: switchedCli ? null : current.agentModel,
+        agentReasoningEffort: switchedCli ? undefined : current.agentReasoningEffort,
+        assignedSessionId: sessionId,
+        promptSentAt: null,
+      }, 'in-progress')
     );
     launchCommitted = true;
     logTaskActivity(task.id, 'dispatch', `Launched ${getAgentDisplayName(agentCommand) ?? agentCommand}.`);

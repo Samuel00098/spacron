@@ -1280,6 +1280,15 @@ fn is_valid_branch_name(branch: &str) -> bool {
             .contains(|c: char| matches!(c, '~' | '^' | ':' | '?' | '*' | '[' | '\\' | ' ' | '\0'))
 }
 
+pub(crate) fn require_clean_worktree_source(root: &Path) -> Result<(), String> {
+    let status = run_git(root, &["status", "--porcelain=v1", "--untracked-files=normal"], "check the project checkout")?;
+    if status.trim().is_empty() {
+        Ok(())
+    } else {
+        Err("The project checkout has uncommitted changes. Commit the task edits and make the checkout clean before continuing in isolation.".to_string())
+    }
+}
+
 /// Create an isolated git worktree on a fresh branch (forked from current HEAD)
 /// for one agent. Returns the worktree's absolute path plus branch metadata, or
 /// an error when the project isn't a git repo (the caller then runs the agent in
@@ -1288,6 +1297,7 @@ fn is_valid_branch_name(branch: &str) -> bool {
 pub fn workspace_git_create_worktree(
     project_id: String,
     branch: String,
+    require_clean_source: Option<bool>,
     state: State<AppState>,
 ) -> Result<WorktreeInfo, String> {
 
@@ -1316,6 +1326,10 @@ pub fn workspace_git_create_worktree(
     // `git worktree add` writes .git/worktrees and the branch ref; serialize it
     // against the other repo writers.
     let _repo = lock_repo_write(root_path);
+
+    if require_clean_source.unwrap_or(false) {
+        require_clean_worktree_source(root_path)?;
+    }
 
     let base_branch =
         git_capture(root_path, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap_or_else(|| "HEAD".to_string());
@@ -4647,6 +4661,21 @@ mod tests {
                 .unwrap();
             assert!(status.success());
         }
+    }
+
+    #[test]
+    fn handover_isolation_requires_a_clean_source() {
+        let repo = TestRepo::new();
+        repo.write("tracked.txt", "base\n");
+        repo.commit_all("base");
+        assert!(require_clean_worktree_source(repo.path()).is_ok());
+
+        repo.write("other-agent.txt", "unrelated work\n");
+        assert!(require_clean_worktree_source(repo.path()).is_err());
+        assert_eq!(
+            std::fs::read_to_string(repo.path().join("other-agent.txt")).unwrap(),
+            "unrelated work\n"
+        );
     }
 
     #[test]

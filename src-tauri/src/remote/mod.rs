@@ -1190,6 +1190,11 @@ fn git_create_worktree(args: Value, workspace: &Path) -> Result<Value, String> {
         return Err("This project is not a Git repository.".to_string());
     }
 
+    let _repo = crate::commands::workspace::lock_repo_write(workspace);
+    if args.get("requireCleanSource").and_then(Value::as_bool).unwrap_or(false) {
+        crate::commands::workspace::require_clean_worktree_source(workspace)?;
+    }
+
     let base_branch = git_capture(workspace, &["rev-parse", "--abbrev-ref", "HEAD"])
         .unwrap_or_else(|| "HEAD".to_string());
     let base_commit = git_capture(workspace, &["rev-parse", "HEAD"])

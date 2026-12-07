@@ -47,6 +47,7 @@ export interface HandoverBriefInput {
   reason: string;
   /** Earlier hops, so a third agent sees the whole chain rather than one link. */
   history?: readonly TaskMigration[];
+  destination?: TaskMigration['destination'];
 }
 
 /** The last words the outgoing agent printed, trimmed and squared off. */
@@ -104,7 +105,11 @@ export function buildHandoverBrief(input: HandoverBriefInput): string {
   const sections: string[] = [
     `You are taking over unfinished work from ${fromLabel}. ${reason}`,
     `The goal, unchanged:\n${task.goal.trim() || task.title}`,
-    `You are already in ${fromLabel}'s checkout, on its branch, with every edit it made in place — committed and uncommitted. Nothing has been lost and nothing needs re-doing from scratch.`,
+    input.destination === 'main'
+      ? 'Continue in the main project checkout. The previous worktree changes were brought into this checkout. Review the staged diff, working tree, and recent commits before editing.'
+      : input.destination === 'isolated'
+        ? 'Continue in this new isolated worktree, based on the project checkout after the previous agent stopped. Review the recent commits before editing.'
+        : `You are already in ${fromLabel}'s checkout, on its branch, with every edit it made in place — committed and uncommitted. Nothing has been lost and nothing needs re-doing from scratch.`,
     `What git says landed: ${describeDelta(delta)}`,
   ];
 
@@ -126,7 +131,7 @@ export function buildHandoverBrief(input: HandoverBriefInput): string {
 
   sections.push(
     [
-      'Start by reading the diff on this branch to see exactly where it got to. Then finish the goal above:',
+      'Review the existing changes and recent commits, then finish the goal above:',
       '- Complete anything half-done — a function added without its caller updated, a test written but not run.',
       '- Keep working on this branch. Do not reset, rebase, or discard what is already here.',
       `- When the feature is genuinely finished, say so explicitly (the user is told you finished only when you declare it).`,
@@ -145,14 +150,16 @@ export function buildHandoverBrief(input: HandoverBriefInput): string {
  * that makes sense. Most CLIs take a queued message at their next safe point,
  * which is usually within seconds of a tool call returning.
  */
-export function buildWrapUpRequest(headroomPercent: number | null): string {
+export function buildWrapUpRequest(headroomPercent: number | null, sharedCheckout = false): string {
   const left = headroomPercent == null ? 'almost none' : `${Math.round(headroomPercent)}%`;
   return [
     `Stop here please — your account has ${left} of its usage limit left and the rest of this feature is being handed to another agent.`,
     '',
     'Do exactly this and nothing more:',
     '1. Finish only the edit you have in hand. Do not start anything new.',
-    '2. Commit everything on this branch, even if it is incomplete. A commit message saying what is half-done is ideal.',
+    sharedCheckout
+      ? '2. Commit only edits you made for this task. Leave every other change and staged file alone.'
+      : '2. Commit everything on this branch, even if it is incomplete. A commit message saying what is half-done is ideal.',
     '3. Reply with one paragraph: what you completed, and what the next agent has to pick up.',
     '',
     'Do not try to finish the feature.',
@@ -205,7 +212,10 @@ export function describeMigrationChain(migrations: readonly TaskMigration[]): st
         : hop.stoppedBy === 'wrap-up'
           ? ' It wrapped up and committed first.'
           : '';
-    return `${from} ${left}${landed}, and ${to} picked the work up on the same branch.${stopped}`;
+    const location = hop.destination === 'main'
+      ? 'in the main project checkout'
+      : hop.destination === 'isolated' ? 'in a new isolated worktree' : 'on the same branch';
+    return `${from} ${left}${landed}, and ${to} picked the work up ${location}.${stopped}`;
   });
 
   return clauses.join(' ');

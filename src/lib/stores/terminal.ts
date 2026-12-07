@@ -2953,7 +2953,7 @@ export async function killAllSessions() {
   publishProjectTerminalStates(true);
 }
 
-export async function killSession(id: number) {
+export async function killSession(id: number, opts?: { preserveWorktree?: boolean }) {
   const projectId = terminalSessionProjects.get(id);
   const isDev = devSessionIds.has(id);
 
@@ -2983,7 +2983,7 @@ export async function killSession(id: number) {
     // committed. Reclaim instead: stage what's outstanding (which snapshots
     // uncommitted work onto the branch) and only delete once git confirms nothing
     // is left. If it can't be moved, keep the worktree and say so.
-    if (closing?.worktree) {
+    if (closing?.worktree && !opts?.preserveWorktree) {
       const worktree = closing.worktree;
       void (async () => {
         const outcome = await reclaimWorktree(projectId, worktree, { deleteBranch: false });

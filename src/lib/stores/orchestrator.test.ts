@@ -1,6 +1,7 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { get } from '$lib/stores/storeCompat';
-import { announceAgentCompletions, mcpServers, speakAgentCompletions } from '$lib/stores/settings';
+import { agentFailoverCheckout, agentFailoverHeadroomPercent, agentFailoverSuccessor, announceAgentCompletions, mcpServers, speakAgentCompletions } from '$lib/stores/settings';
+import { usageState, type ProviderUsage } from '$lib/stores/usage';
 import { speakText } from '$lib/services/read-aloud';
 import { playNudge } from '$lib/services/nudge';
 
@@ -260,7 +261,7 @@ vi.mock('$lib/stores/terminal', () => ({
   getActiveTerminalProjectId,
 }));
 
-import { cleanupStaleWorktrees, trackedWorktrees, reclaimProjectWorktrees, orchestratorTasks, chatMessages, createOrchestratorTask, deleteOrchestratorTask, loadProjectOrchestratorTasks, launchOrchestratorTask, unlinkOrchestratorTask, resendOrchestratorGoal, resumeBlockedOrchestratorTask, renameOrchestratorAgent, sendChatMessage, stopChatTurn, hasResumableTurn, resumeOrchestratorTurn, dismissResumableTurn, recordUnwatchedAgentReport, getAgentOutputRefs, runBrainCommand, formatBrainRunResult, resetOrchestratorCachesForTests, enqueueChatMessage, steerQueuedChatMessage, postEditCheckCommand, closeBrainShell, splitReplyForInput } from './orchestrator';
+import { initAgentFailoverWatch, cleanupStaleWorktrees, trackedWorktrees, reclaimProjectWorktrees, orchestratorTasks, chatMessages, createOrchestratorTask, deleteOrchestratorTask, loadProjectOrchestratorTasks, launchOrchestratorTask, unlinkOrchestratorTask, resendOrchestratorGoal, resumeBlockedOrchestratorTask, renameOrchestratorAgent, sendChatMessage, stopChatTurn, hasResumableTurn, resumeOrchestratorTurn, dismissResumableTurn, recordUnwatchedAgentReport, getAgentOutputRefs, runBrainCommand, formatBrainRunResult, resetOrchestratorCachesForTests, enqueueChatMessage, steerQueuedChatMessage, postEditCheckCommand, closeBrainShell, splitReplyForInput } from './orchestrator';
 // Static, so it is the same instance the statically imported orchestrator reads
 // (a dynamic import after vi.resetModules() would be a fresh copy).
 import * as agentTurns from './agentTurnState';
@@ -369,6 +370,61 @@ describe('orchestrator terminal leasing', () => {
     resetChatThreadsForTests();
     vi.clearAllTimers();
     vi.useRealTimers();
+  });
+
+  it.each(['main', 'isolated'] as const)('hands off at 5%% to the selected agent in %s', async (destination) => {
+    await loadProjectOrchestratorTasks({ id: 'project-1', root_path: '/repo' });
+    const task = createOrchestratorTask('project-1', 'Finish the task', 'claude');
+    const source = { path: '/repo/old', branch: 'thread/old', baseBranch: 'main', baseCommit: 'abc', createdAt: 0 };
+    orchestratorTasks.update((all) => all.map((entry) => entry.id === task.id ? {
+      ...entry,
+      assignedSessionId: 41,
+      status: 'in-progress',
+      skipWorktree: destination === 'isolated',
+      worktree: destination === 'main' ? source : null,
+    } : entry));
+
+    const meter = (agent: string, usedPercent: number): ProviderUsage => ({
+      provider: agent, command: agent, name: agent, status: 'ok', plan: null, account: null,
+      windows: [{ label: 'Session', usedPercent, windowMinutes: 300, resetsAtIso: null, resetsAtEpochSecs: null }],
+      resetCreditsAvailable: null, resetCredits: [], error: null, note: null, fetchedAt: 1,
+    });
+    const defaultInvoke = invoke.getMockImplementation()!;
+    invoke.mockImplementation(async (command: string, args: unknown) => {
+      if (command === 'usage_fetch_accounts') return [];
+      if (command === 'workspace_git_stage_worktree') {
+        return { success: true, staged_commit: 'def', staged_files: 1 };
+      }
+      return defaultInvoke(command, args);
+    });
+
+    const previousUsage = get(usageState);
+    const stop = initAgentFailoverWatch();
+    agentFailoverSuccessor.set('codex');
+    agentFailoverHeadroomPercent.set(5);
+    agentFailoverCheckout.set(destination);
+    try {
+      usageState.set({
+        providers: [meter('claude', 95), meter('codex', 40), meter('gemini', 5)],
+        detected: [], loading: false, lastFetchedAt: 1,
+      });
+      await vi.waitFor(() => expect(get(orchestratorTasks).find((entry) => entry.id === task.id)?.assignedSessionId).toBe(42));
+      const cwd = destination === 'main' ? '/repo' : '/repo/isolated';
+      expect(spawnAgentPreset).toHaveBeenCalledWith('codex', cwd, expect.anything());
+      expect(killSession).toHaveBeenCalledBefore(spawnAgentPreset);
+      if (destination === 'main') {
+        expect(invoke).toHaveBeenCalledWith('workspace_git_stage_worktree', expect.objectContaining({ worktreePath: source.path }));
+      } else {
+        expect(invoke).toHaveBeenCalledWith('workspace_git_create_worktree', expect.objectContaining({ requireCleanSource: true }));
+      }
+      expect(get(orchestratorTasks).find((entry) => entry.id === task.id)?.migrations?.[0].fromHeadroomPercent).toBe(5);
+    } finally {
+      stop();
+      usageState.set(previousUsage);
+      agentFailoverSuccessor.set('');
+      agentFailoverHeadroomPercent.set(4);
+      agentFailoverCheckout.set('current');
+    }
   });
 
   it('does not launch in the main repo when isolation fails', async () => {

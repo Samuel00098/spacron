@@ -91,6 +91,7 @@ export interface SuccessorPolicy {
    * setting rather than an assumption.
    */
   allowCrossProvider?: boolean;
+  successorCommand?: string;
   /**
    * Commands that are actually installed on this machine. A candidate not on
    * PATH cannot be launched, and offering it would turn "your work moved" into
@@ -236,7 +237,7 @@ export function findReading(
 }
 
 /** Whether this CLI can declare its own turn end — see the module docs. */
-function canDeclareTurnEnd(command: string): boolean {
+export function canDeclareTurnEnd(command: string): boolean {
   return MCP_CONFIGURABLE_EXECUTABLES.has(agentExecutable(command));
 }
 
@@ -278,9 +279,12 @@ export function rankSuccessors(
   const executable = agentExecutable(current.command ?? '');
   const allowCrossProvider = policy.allowCrossProvider ?? true;
 
+  const successor = agentExecutable(policy.successorCommand);
   const choices: SuccessorChoice[] = [];
   for (const candidate of roster) {
-    const sameCli = Boolean(executable) && agentExecutable(candidate.command) === executable;
+    const candidateExecutable = agentExecutable(candidate.command);
+    if (successor && candidateExecutable !== successor) continue;
+    const sameCli = Boolean(executable) && candidateExecutable === executable;
     // Never hand work back to the login that just ran out of it.
     if (sameCli && (candidate.accountId ?? null) === (current.accountId ?? null)) continue;
     // A CLI with no account switching has one login, so "the same CLI, another
