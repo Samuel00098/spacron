@@ -48,15 +48,9 @@ export default function WorkspaceShowcase() {
 
       <div className="terminal showcase-window" role="tabpanel">
         <div className="terminal-bar showcase-bar">
-          <div className="showcase-dots" aria-hidden="true">
-            <span className="terminal-dot" />
-            <span className="terminal-dot" />
-            <span className="terminal-dot" />
-          </div>
           <div className="showcase-crumb">
-            <span className="showcase-pill">spacron-web</span>
-            <span className="showcase-sep">/</span>
-            <span className="showcase-branch">main</span>
+            <img src="/icon.png" width="18" height="18" alt="" />
+            <span className="showcase-pill">Spacron</span>
           </div>
           <div className="showcase-bar-right">
             <span className="showcase-status-dot" aria-hidden="true" />
@@ -67,19 +61,25 @@ export default function WorkspaceShowcase() {
         <div className="showcase-shell">
           <aside className="showcase-sidebar" aria-hidden="true">
             <div className="showcase-nav-group">
+              <span className="showcase-nav-label">Projects</span>
+              <div className="showcase-nav-item showcase-project">
+                <span className="showcase-project-avatar">S</span>
+                <strong>Sample project</strong>
+                <span className="showcase-status-dot" />
+              </div>
+              <div className="showcase-project-views">
+                <div className="showcase-nav-item">main</div>
+                <div className={`showcase-nav-item${tab === 'worktrees' ? ' is-on' : ''}`}>Worktrees</div>
+                <div className={`showcase-nav-item${tab === 'browser' ? ' is-on' : ''}`}>Browser</div>
+              </div>
+            </div>
+            <div className="showcase-nav-group">
               <span className="showcase-nav-label">Workspace</span>
-              <div className={`showcase-nav-item${tab === 'fleet' ? ' is-on' : ''}`}>Agents &amp; Chat</div>
-              <div className={`showcase-nav-item${tab === 'worktrees' ? ' is-on' : ''}`}>Sessions &amp; Diffs</div>
-              <div className={`showcase-nav-item${tab === 'browser' ? ' is-on' : ''}`}>Browser · Preview</div>
-              <div className="showcase-nav-item">Editor · Source Control</div>
-            </div>
-            <div className="showcase-nav-group">
-              <span className="showcase-nav-label">Outside projects</span>
               <div className="showcase-nav-item">Standalone Chats</div>
-              <div className={`showcase-nav-item${tab === 'bots' ? ' is-on' : ''}`}>Bots (4 active)</div>
+              <div className={`showcase-nav-item${tab === 'bots' ? ' is-on' : ''}`}>Bots</div>
             </div>
             <div className="showcase-nav-group">
-              <span className="showcase-nav-label">Active fleet</span>
+              <span className="showcase-nav-label">Project agents</span>
               <div className="showcase-agent-mini">
                 <BrandGlyph command="claude" name="Claude Code" />
                 <span>Claude Code</span>
@@ -110,28 +110,25 @@ export default function WorkspaceShowcase() {
                   <div className="pane-badges">
                     <span className="mode-pill is-on">Chat</span>
                     <span className="mode-pill">Terminal</span>
-                    <span className="mode-pill">RC on</span>
                   </div>
                 </div>
                 <div className="pane-feed">
                   <div className="msg-row user">
                     <span className="msg-role">You</span>
-                    <p>Add Stripe webhook verification and meter API usage per team. Keep the diff focused on billing.</p>
+                    <p>Add a search field to the project list and show a message when no projects match.</p>
                   </div>
                   <div className="msg-row assistant">
                     <span className="msg-role">Claude Code · 3 tools · 14.2k tokens</span>
                     <p>
-                      Implemented HMAC signature verification in <code>billing/webhooks.ts</code> and added atomic
-                      usage counters in <code>lib/usage.ts</code>. Ran <code>vitest</code>: 42 passing, 0 failed.
+                      Added search by project name and an empty state. All 8 tests pass, including the no-results case.
                     </p>
                     <div className="msg-chips">
-                      <span className="stat-chip ok">42 tests passed</span>
-                      <span className="stat-chip">6 files · +284 -31</span>
-                      <span className="stat-chip">Auto-compact at 120k</span>
+                      <span className="stat-chip ok">8 tests passed</span>
+                      <span className="stat-chip">6 files · +84 -12</span>
                     </div>
                   </div>
                   <div className="pane-composer">
-                    <span className="composer-placeholder">Queue a follow-up, attach a screenshot, or press Ctrl+Shift+M to dictate...</span>
+                    <span className="composer-placeholder">Message Claude Code?</span>
                     <span className="composer-send">Queue follow-up</span>
                   </div>
                 </div>
@@ -151,14 +148,14 @@ export default function WorkspaceShowcase() {
                   <div className="wt-card is-selected">
                     <div className="wt-top">
                       <BrandGlyph command="claude" name="Claude Code" />
-                      <strong>wt/stripe-webhooks</strong>
-                      <span className="wt-diff">+284 -31</span>
+                      <strong>wt/project-search</strong>
+                      <span className="wt-diff">+84 -12</span>
                     </div>
-                    <p className="wt-desc">Isolated Git worktree · 6 files changed · typecheck &amp; tests clean</p>
+                    <p className="wt-desc">Isolated Git worktree · 3 files changed · typecheck &amp; tests clean</p>
                     <div className="wt-files">
-                      <code>billing/webhooks.ts</code>
-                      <code>lib/usage.ts</code>
-                      <code>billing/webhooks.test.ts</code>
+                      <code>projects/ProjectList.tsx</code>
+                      <code>projects/search.ts</code>
+                      <code>projects/search.test.ts</code>
                     </div>
                   </div>
                   <div className="wt-card">
