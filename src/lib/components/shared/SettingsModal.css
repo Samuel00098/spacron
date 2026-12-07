@@ -625,6 +625,12 @@ html:root.has-bg-media.light-theme .settings-modal.settings-page::before {
 }
 
 /* ── Control rows ── */
+.handoff-options > summary {
+  padding: 14px 20px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
 .settings-control-row {
   position: relative;
   display: grid;

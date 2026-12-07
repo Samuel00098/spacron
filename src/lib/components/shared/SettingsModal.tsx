@@ -363,6 +363,7 @@ const settingsSearchEntries: SettingsSearchEntry[] = [
   { id: 'terminal-renderer', tab: 'terminal', section: 'Appearance', label: 'Renderer', keywords: 'terminal webgl canvas dom' },
   { id: 'terminal-scrollback', tab: 'terminal', section: 'Appearance', label: 'Scrollback', keywords: 'terminal history lines' },
   { id: 'default-shell', tab: 'terminal', section: 'Default shell', label: 'Default shell', keywords: 'terminal command prompt', target: 'section' },
+  { id: 'agent-handoff-options', tab: 'agents', section: 'Running out of usage', label: 'Handoff options', keywords: 'handover failover quota threshold 5% continue agent main isolated worktree', target: 'section' },
   { id: 'stay-awake', tab: 'agents', section: 'Power', label: 'Stay awake while agents work', keywords: 'sleep idle power' },
   { id: 'agent-status-hooks', tab: 'agents', section: 'Local Windows', label: 'Agent status hooks', keywords: 'claude turn status working waiting done' },
   { id: 'auto-agent-titles', tab: 'agents', section: 'Local Windows', label: 'Auto-generate agent titles', keywords: 'first prompt rename tab title' },
@@ -4876,59 +4877,62 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                       onChange={agentFailover.set}
                     />
                   </SettingRow>
-                  <SettingRow
-                    title="Move the work at"
-                    detail={`Trigger handover when remaining quota reaches ${currentFailoverHeadroom}%.`}
-                  >
-                    <input
-                      type="range"
-                      min="1"
-                      max="99"
-                      step="1"
-                      value={currentFailoverHeadroom}
-                      disabled={!currentAgentFailover}
-                      aria-label="Usage left at which work is handed over"
-                      onChange={(event) => agentFailoverHeadroomPercent.set(Number(event.target.value))}
-                    />
-                  </SettingRow>
-                  <SettingRow
-                    title="Allow switching to a different CLI"
-                    detail="Fall back to an alternative CLI if same-CLI accounts are exhausted."
-                  >
-                    <Toggle
-                      label="Toggle handing agent work to a different CLI"
-                      checked={currentFailoverCrossProvider}
-                      onChange={agentFailoverCrossProvider.set}
-                    />
-                  </SettingRow>
-                  <SettingRow
-                    title="Continue with"
-                    detail="Choose an agent or let Spacron choose. The agent needs a signed-in account with enough quota."
-                  >
-                    <Dropdown
-                      ariaLabel="Agent to continue the work"
-                      options={failoverAgentOptions}
-                      value={currentFailoverSuccessor}
-                      onChange={agentFailoverSuccessor.set}
-                      disabled={!currentAgentFailover}
-                    />
-                  </SettingRow>
-                  <SettingRow
-                    title="Continue in"
-                    detail="Moving to the project checkout brings in worktree changes. Moving out requires a clean project checkout."
-                  >
-                    <Dropdown
-                      options={[
-                        { value: 'current', label: 'Current checkout' },
-                        { value: 'main', label: 'Main project checkout' },
-                        { value: 'isolated', label: 'Isolated worktree' },
-                      ]}
-                      ariaLabel="Checkout to continue the work in"
-                      value={currentFailoverCheckout}
-                      onChange={(value) => agentFailoverCheckout.set(value as AgentFailoverCheckout)}
-                      disabled={!currentAgentFailover}
-                    />
-                  </SettingRow>
+                  <details className="handoff-options">
+                    <summary>Handoff options</summary>
+                    <SettingRow
+                      title="Move the work at"
+                      detail={`Trigger handover when remaining quota reaches ${currentFailoverHeadroom}%.`}
+                    >
+                      <input
+                        type="range"
+                        min="1"
+                        max="99"
+                        step="1"
+                        value={currentFailoverHeadroom}
+                        disabled={!currentAgentFailover}
+                        aria-label="Usage left at which work is handed over"
+                        onChange={(event) => agentFailoverHeadroomPercent.set(Number(event.target.value))}
+                      />
+                    </SettingRow>
+                    <SettingRow
+                      title="Allow switching to a different CLI"
+                      detail="Fall back to an alternative CLI if same-CLI accounts are exhausted."
+                    >
+                      <Toggle
+                        label="Toggle handing agent work to a different CLI"
+                        checked={currentFailoverCrossProvider}
+                        onChange={agentFailoverCrossProvider.set}
+                      />
+                    </SettingRow>
+                    <SettingRow
+                      title="Continue with"
+                      detail="Choose an agent or let Spacron choose. The agent needs a signed-in account with enough quota."
+                    >
+                      <Dropdown
+                        ariaLabel="Agent to continue the work"
+                        options={failoverAgentOptions}
+                        value={currentFailoverSuccessor}
+                        onChange={agentFailoverSuccessor.set}
+                        disabled={!currentAgentFailover}
+                      />
+                    </SettingRow>
+                    <SettingRow
+                      title="Continue in"
+                      detail="Moving to the project checkout brings in worktree changes. Moving out requires a clean project checkout."
+                    >
+                      <Dropdown
+                        options={[
+                          { value: 'current', label: 'Current checkout' },
+                          { value: 'main', label: 'Main project checkout' },
+                          { value: 'isolated', label: 'Isolated worktree' },
+                        ]}
+                        ariaLabel="Checkout to continue the work in"
+                        value={currentFailoverCheckout}
+                        onChange={(value) => agentFailoverCheckout.set(value as AgentFailoverCheckout)}
+                        disabled={!currentAgentFailover}
+                      />
+                    </SettingRow>
+                  </details>
                 </Section>
 
                 <Section title="Power">
