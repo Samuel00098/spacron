@@ -3219,12 +3219,20 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
   const currentFailoverSuccessor = useStore(agentFailoverSuccessor);
   const currentFailoverCheckout = useStore(agentFailoverCheckout);
   const failoverAgents = getAgentRoster().filter(({ command }) => canDeclareTurnEnd(command));
-  const failoverAgentOptions = [
+  const failoverAgentOptions: DropdownOption[] = [
     { value: '', label: 'Automatic' },
-    ...failoverAgents.map(({ command, name }) => ({ value: command, label: name })),
+    ...failoverAgents.map(({ command, name }) => ({
+      value: command,
+      label: name,
+      icon: <AgentBrandMark command={command} name={name} />,
+    })),
   ];
   if (currentFailoverSuccessor && !failoverAgents.some(({ command }) => command === currentFailoverSuccessor)) {
-    failoverAgentOptions.push({ value: currentFailoverSuccessor, label: `${currentFailoverSuccessor} (unavailable)` });
+    failoverAgentOptions.push({
+      value: currentFailoverSuccessor,
+      label: `${currentFailoverSuccessor} (unavailable)`,
+      icon: <AgentBrandMark command={currentFailoverSuccessor} name={null} />,
+    });
   }
   const currentKeepAwakeMode = useStore(keepAwakeMode);
   const currentAutoSettleEnabled = useStore(autoSettleEnabled);

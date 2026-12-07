@@ -631,6 +631,12 @@ html:root.has-bg-media.light-theme .settings-modal.settings-page::before {
   font-weight: 600;
 }
 
+.handoff-options:not([open]) > summary,
+.handoff-options > .settings-control-row:last-child {
+  border-bottom-left-radius: inherit;
+  border-bottom-right-radius: inherit;
+}
+
 .settings-control-row {
   position: relative;
   display: grid;
