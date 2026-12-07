@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AgentCdpController } from '../../../../electron/browser/AgentCdpController';
-import type { BrowserManager } from '../../../../electron/browser/BrowserManager';
+import { AgentCdpController } from './AgentCdpController';
+import type { BrowserManager } from './BrowserManager';
 
 describe('agent browser screenshots', () => {
   it('captures the selected Preview tab without taking control or revealing it', async () => {
