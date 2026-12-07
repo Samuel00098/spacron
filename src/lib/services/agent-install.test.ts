@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { installDocsFor } from './agent-install';
+import { browserSearchEngine } from '$lib/stores/settings';
+import { get } from '$lib/stores/storeCompat';
 
 describe('installDocsFor', () => {
   it('returns the CLI\'s own documentation when one is known', () => {
@@ -14,6 +16,18 @@ describe('installDocsFor', () => {
     const unknown = installDocsFor('totally-made-up', 'Totally Made Up');
     expect(unknown.known).toBe(false);
     expect(unknown.url).toContain('Totally%20Made%20Up');
+  });
+
+  it('uses the configured browser search engine for missing install docs', () => {
+    const previous = get(browserSearchEngine);
+    try {
+      browserSearchEngine.set('bing');
+      expect(installDocsFor('unknown', 'Unknown').url).toBe(
+        'https://www.bing.com/search?q=Unknown%20coding%20CLI%20install'
+      );
+    } finally {
+      browserSearchEngine.set(previous);
+    }
   });
 
   it('matches the command case-insensitively', () => {

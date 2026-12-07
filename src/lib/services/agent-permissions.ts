@@ -33,6 +33,7 @@
 
 import { get } from '$lib/stores/storeCompat';
 import { detectedCliPermissions } from '$lib/stores/acpRegistry';
+import { usageState } from '$lib/stores/usage';
 import { agentExecutable } from './orchestrator/agent-rules-file';
 
 export type AgentPermissionMode = 'yolo' | 'manual';
@@ -253,7 +254,8 @@ export function resolveAgentLaunchCommand(
   overrides: AgentLaunchOverrides = {}
 ): string {
   const override = overrides.agentCmdOverrides?.[command];
-  return override && override.trim() ? override.trim() : command;
+  if (override?.trim()) return override.trim();
+  return get(usageState).detected.find((agent) => agent.command === command)?.launchAlias ?? command;
 }
 
 /**

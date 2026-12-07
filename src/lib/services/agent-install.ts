@@ -1,4 +1,7 @@
-import { isTauriRuntime } from '$lib/utils/tauri';
+import { browserSearchEngine } from '$lib/stores/settings';
+import { get } from '$lib/stores/storeCompat';
+import { isElectronRuntime, isTauriRuntime } from '$lib/utils/tauri';
+import { resolveBrowserSearchEngine } from './browser-search';
 
 /**
  * Where to send someone whose agent CLI isn't installed.
@@ -45,12 +48,15 @@ const INSTALL_DOCS: Record<string, string> = {
   goose: 'https://block.github.io/goose/',
   crush: 'https://github.com/charmbracelet/crush',
   aider: 'https://aider.chat/docs/install.html',
-  kimi: 'https://github.com/MoonshotAI/kimi-cli',
-  'kiro-cli': 'https://kiro.dev/',
+  kimi: 'https://github.com/MoonshotAI/kimi-code',
+  mcode: 'https://github.com/MiniMax-AI/minimax-code/blob/main/docs/installation.md',
+  mimo: 'https://mimo.mi.com/docs/en-US/integration/mimo-code',
+  vibe: 'https://docs.mistral.ai/vibe/code/cli',
+  'kiro-cli': 'https://kiro.dev/docs/cli/',
   auggie: 'https://docs.augmentcode.com/',
   codebuff: 'https://www.codebuff.com/',
   freebuff: 'https://github.com/freebuff/freebuff',
-  cn: 'https://docs.continue.dev/',
+  cn: 'https://docs.continue.dev/cli/quickstart',
   kilo: 'https://kilocode.ai/',
   devin: 'https://docs.devin.ai/',
   // Its README install line takes whatever npm's `latest` tag is, which was
@@ -61,12 +67,12 @@ const INSTALL_DOCS: Record<string, string> = {
 
 /**
  * A web search for this CLI's install instructions — the honest fallback.
- * DuckDuckGo, the same engine the preview's address bar uses, so every
- * search the app opens lands in one place.
+ * Use the same search preference as the preview address bar.
  */
 function searchUrlFor(name: string, command: string): string {
   const query = `${name || command} coding CLI install`;
-  return `https://duckduckgo.com/?q=${encodeURIComponent(query)}`;
+  const engine = resolveBrowserSearchEngine(get(browserSearchEngine), isElectronRuntime());
+  return engine.query + encodeURIComponent(query);
 }
 
 /**

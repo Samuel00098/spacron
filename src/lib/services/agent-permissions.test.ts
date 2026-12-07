@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { writable, get } from '$lib/stores/storeCompat';
 import { detectedCliPermissions } from '$lib/stores/acpRegistry';
+import { usageState } from '$lib/stores/usage';
 import {
   isYoloCapable,
   yoloArgsFor,
@@ -103,6 +104,24 @@ describe('agent-permissions', () => {
   });
 
   describe('resolveAgentLaunchCommand', () => {
+    it('uses the detected alias unless the user set an override', () => {
+      const previous = get(usageState);
+      try {
+        usageState.set({
+          ...previous,
+          detected: [{
+            provider: 'vibe', command: 'vibe', name: 'Mistral Vibe',
+            launchAlias: 'mistral-vibe', installed: true, signedIn: false,
+            detectsSignIn: false, supportsUsage: false,
+          }],
+        });
+        expect(resolveAgentLaunchCommand('vibe')).toBe('mistral-vibe');
+        expect(resolveAgentLaunchCommand('vibe', { agentCmdOverrides: { vibe: 'my-vibe' } })).toBe('my-vibe');
+      } finally {
+        usageState.set(previous);
+      }
+    });
+
     it('returns the preset command when no override exists', () => {
       expect(resolveAgentLaunchCommand('claude')).toBe('claude');
     });

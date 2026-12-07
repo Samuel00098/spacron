@@ -99,6 +99,7 @@ export interface ProviderUsage {
 export interface DetectedAgent {
   provider: string;
   command: string;
+  launchAlias?: string;
   name: string;
   installed: boolean;
   /**

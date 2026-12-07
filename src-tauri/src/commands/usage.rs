@@ -1106,6 +1106,8 @@ fn credential_json(spec: &ProviderSpec, account: Option<&str>) -> Credential {
 pub struct DetectedAgent {
     pub provider: String,
     pub command: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub launch_alias: Option<String>,
     pub name: String,
     /// Resolved on PATH.
     pub installed: bool,
@@ -1145,10 +1147,17 @@ pub async fn usage_detect_agents(force: Option<bool>) -> Vec<DetectedAgent> {
 }
 
 async fn detect_one(spec: &'static ProviderSpec, force: bool) -> DetectedAgent {
-    let installed = which(spec.command).is_some()
-        || spec.aliases.iter().any(|alias| which(alias).is_some());
+    let primary_installed = which(spec.command).is_some();
+    let launch_alias = if primary_installed {
+        None
+    } else {
+        spec.aliases.iter().copied().find(|alias| which(alias).is_some())
+    };
+    let installed = primary_installed || launch_alias.is_some();
     let signed_in = installed && signed_in_by_file_or_marker(spec, force).await;
-    build_detected(spec, installed, signed_in)
+    let mut agent = build_detected(spec, installed, signed_in);
+    agent.launch_alias = launch_alias.map(str::to_owned);
+    agent
 }
 
 /// The pure half of detection — what a row reports for a given install/sign-in
@@ -1158,6 +1167,7 @@ fn build_detected(spec: &ProviderSpec, installed: bool, signed_in: bool) -> Dete
     DetectedAgent {
         provider: spec.provider.to_string(),
         command: spec.command.to_string(),
+        launch_alias: None,
         name: spec.name.to_string(),
         installed,
         signed_in,

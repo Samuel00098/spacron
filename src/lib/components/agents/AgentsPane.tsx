@@ -349,7 +349,7 @@ function AgentRowView({
             )}
           </div>
           <div className="agents-row-cmd-line">
-            <code className="agents-row-cmd">{row.command}</code>
+            <code className="agents-row-cmd">{effectiveCmd}</code>
           </div>
         </div>
 
