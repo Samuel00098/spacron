@@ -4,12 +4,20 @@ All notable changes to Spacron will be documented here.
 
 ## [v5.2.17] - 2026-12-07
 
-Spacron shows app update download progress and keeps new project folders clear of unused agent configuration.
+Spacron shows app update download progress, creates agent configuration folders on launch, and lets you choose where agent tasks continue when usage runs low. Gemini Live gives you a way to start a fresh voice session if it cannot resume.
+
+### Added
+
+- **Agent handoff options.** In Settings → Agents → Running out of usage, choose the remaining quota threshold, the agent that takes over, and whether it continues in the current checkout, the main project checkout, or an isolated worktree. Spacron checks the reported quota window with the least remaining usage and shows agent icons in the picker.
 
 ### Changed
 
 - **Live update download progress.** The app shows download progress while an update is being fetched.
 - **Agent folders on first launch.** Spacron creates an agent's project configuration folder when you launch that agent. Existing configurations still receive updates when you open the project.
+
+### Fixed
+
+- **Gemini Live reconnection.** Spacron reuses the original short-lived authentication token while it is valid and sends Gemini's latest resume handle. If resumption fails, the composer shows the server reason when available and offers **Start fresh voice session**.
 
 ## [v5.2.16] - 2026-12-06
 
