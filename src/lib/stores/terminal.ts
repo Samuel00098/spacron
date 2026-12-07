@@ -41,7 +41,7 @@ import {
 function isDeepSeekHarnessCommand(command: string): boolean {
   return agentExecutable(command) === 'dsh';
 }
-import { ensureOrchestratorBrief } from '$lib/services/orchestrator/orchestrator-brief';
+import { ensureClaudeOrchestratorSkill, ensureOrchestratorBrief } from '$lib/services/orchestrator/orchestrator-brief';
 import { getCustomAgents } from '$lib/stores/customAgents';
 import { getAgentPresetCatalog } from '$lib/stores/runs';
 import { recordAgentSpawn, forgetAgentSpawn } from '$lib/stores/activityStats';
@@ -2879,7 +2879,10 @@ export async function spawnAgentPreset(
 
   const briefRoot = cwd ?? resolveSessionRoot(sessionId);
   if (briefRoot) {
-    try { await ensureOrchestratorBrief(briefRoot); }
+    try {
+      await ensureOrchestratorBrief(briefRoot);
+      if (trustExecutable === 'claude') await ensureClaudeOrchestratorSkill(briefRoot);
+    }
     catch (err) { console.error('Failed to ensure orchestrator brief:', err); }
   }
   markSessionAgentPreset(sessionId, command, opts?.skipAutoBrief || undefined);

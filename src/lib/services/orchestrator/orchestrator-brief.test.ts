@@ -1,7 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { backendInvoke } from '$lib/services/backend';
+
+vi.mock('$lib/services/backend', () => ({ backendInvoke: vi.fn() }));
+vi.mock('./agent-rules-file', () => ({ excludeFromGit: vi.fn() }));
 import {
   buildOrchestratorBriefBody,
   buildOrchestratorSkill,
+  ensureClaudeOrchestratorSkill,
+  ensureOrchestratorBrief,
   REPORTS_DIR,
 } from './orchestrator-brief';
 import { ORCHESTRATOR_BRIEF_PATH, ROLE_BRIEFS, buildAgentCharter } from './agent-charter';
@@ -105,4 +111,20 @@ describe('the orchestrator role brief', () => {
     // long, decorated brief is committed asynchronously and arrives cut short.
     expect(charter.split('\n').length).toBeLessThan(15);
   });
+});
+
+it('writes the Claude folder only when preparing the Claude launch', async () => {
+  const root = 'C:/work/project';
+  const writes = () => vi.mocked(backendInvoke).mock.calls
+    .filter(([command]) => command === 'fs_write_file')
+    .map(([, args]) => args?.path);
+
+  await ensureOrchestratorBrief(root);
+  expect(writes()).toEqual([`${root}/${ORCHESTRATOR_BRIEF_PATH}`]);
+
+  await ensureClaudeOrchestratorSkill(root);
+  expect(writes()).toEqual([
+    `${root}/${ORCHESTRATOR_BRIEF_PATH}`,
+    `${root}/.claude/skills/orchestrate-fleet/SKILL.md`,
+  ]);
 });

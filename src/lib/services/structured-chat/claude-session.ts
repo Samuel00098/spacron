@@ -13,6 +13,7 @@
  *   denied silently in print mode; with it they arrive as `can_use_tool`
  *   control requests, answered with `{behavior, updatedInput | message}`.
  */
+import { ensureClaudeOrchestratorSkill } from '$lib/services/orchestrator/orchestrator-brief';
 import { paneWireText } from '$lib/services/side-chat-context';
 import { openAgentSession, stderrTail, withTimeout, type AcpNotification, type AcpSession } from '$lib/services/acp-transport';
 import { accountEnvFor } from '$lib/stores/agentAccounts';
@@ -304,6 +305,7 @@ async function start(sessionId: number, cwd: string, options: { access?: Structu
   let runtime: Runtime | null = null;
   try {
     const accountEnv = await accountEnvFor('claude', options.accountId ?? null);
+    await ensureClaudeOrchestratorSkill(cwd);
     let mcpConfigPath: string | null = null;
     let mcpEnv: Record<string, string> = {};
     try {

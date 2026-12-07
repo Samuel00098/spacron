@@ -253,8 +253,7 @@ async function writeIfStale(path: string, content: string): Promise<boolean> {
  * gated on `agentReadsRulesFile` — any agent can be handed the orchestrator
  * role, and any agent can read a file.
  *
- * Both files are fully app-managed (unlike CLAUDE.md, which merges into user
- * content), so they are overwritten wholesale rather than upserted into.
+ * The app replaces the generated brief when its content changes.
  *
  * @returns true when the brief is present and current.
  */
@@ -270,14 +269,18 @@ export async function ensureOrchestratorBrief(rootPath: string): Promise<boolean
     return false;
   }
 
-  // The skill is Claude Code's discovery surface. A failure here is not fatal —
-  // the brief file above is the channel every other agent uses.
+  return true;
+}
+
+/** Install the native skill before starting Claude Code in this project. */
+export async function ensureClaudeOrchestratorSkill(rootPath: string): Promise<void> {
+  const root = rootPath.replace(/[\\/]+$/, '');
+  if (!root) return;
+
   try {
     await excludeFromGit(root, ORCHESTRATOR_SKILL_PATH);
     await writeIfStale(`${root}/${ORCHESTRATOR_SKILL_PATH}`, buildOrchestratorSkill());
   } catch {
     /* best-effort */
   }
-
-  return true;
 }
