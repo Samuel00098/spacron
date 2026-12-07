@@ -1983,6 +1983,7 @@ export default function AppShell() {
         closeRightSidebar();
       }
     } else {
+      hideStageTools();
       selectRightTool(tool);
     }
   }
@@ -2075,6 +2076,7 @@ export default function AppShell() {
     }
     const tab = newRightTab(surface, previewTabId);
     setRightTabs((tabs) => [...tabs, tab]);
+    hideStageTools();
     activateRightTab(tab);
   }
 
@@ -2382,7 +2384,7 @@ export default function AppShell() {
                     role="tab"
                     aria-selected={active}
                     className="right-sidebar-tab-btn"
-                    onClick={() => activateRightTab(tab)}
+                    onClick={() => { hideStageTools(); activateRightTab(tab); }}
                     onAuxClick={(event) => { if (event.button === 1) closeRightTab(tab); }}
                     title={meta.title}
                   >
@@ -2471,6 +2473,27 @@ export default function AppShell() {
     });
   }
 
+  /**
+   * Tasks, Sketch and Library take the whole stage (or cover the chat), so
+   * opening any other panel puts them away. `keep` is the panel being opened.
+   * Only for what the user clicks: an agent revealing a page must not close a
+   * sketch they are drawing.
+   */
+  function hideStageTools(keep?: RoomId) {
+    setChatPanelRoom((current) => (current === keep ? current : null));
+    const hidden = (['tasks', 'sketch', 'library'] as const).filter(
+      (id) => id !== keep && layoutState[PANEL_VISIBILITY_KEYS[id]],
+    );
+    if (hidden.length === 0) return;
+    persistLayoutPatch({
+      ...Object.fromEntries(hidden.map((id) => [PANEL_VISIBILITY_KEYS[id], false])),
+      ...(hidden.some((id) => id === layoutState.activeView) ? { activeView: 'terminal' as const } : {}),
+    });
+    if (hidden.some((id) => id === focusedRoom)) {
+      setFocusedRoom(openRooms.find((room) => !isFullscreenRoom(room) && !minimizedRooms.has(room)) ?? null);
+    }
+  }
+
   function setPanelRoomOpen(id: AuxPanelId, open: boolean) {
     if (open) {
       closeBots();
@@ -2484,6 +2507,7 @@ export default function AppShell() {
     const carryZoom = open && zoomedRoom !== null && zoomedRoom !== id;
     const run = open && (carryZoom || willRetileSplit(id)) ? withStageRetile : withRoomTransition;
     run(() => {
+      if (open) hideStageTools(id);
       if (id === 'tasks' || id === 'sketch' || id === 'library') {
         setChatPanelRoom((current) => open ? id : current === id ? null : current);
       }
@@ -2546,10 +2570,14 @@ export default function AppShell() {
           togglePreviewVisible();
           closeRightSidebar();
         }
-        else showDockedPreview();
+        else {
+          hideStageTools();
+          showDockedPreview();
+        }
         return;
       }
       if (!layoutState.previewVisible && useSettingsStore.getState().previewPlacement === 'sidebar') {
+        hideStageTools();
         setPreviewDocked(true);
         return;
       }
@@ -2557,6 +2585,7 @@ export default function AppShell() {
     const isOpen = Boolean(layoutState[PANEL_VISIBILITY_KEYS[id]]);
     if (leavingBots && isOpen && activeRoom === id) return;
     if (isOpen && activeRoom !== id) {
+      hideStageTools(id);
       if (id === 'tasks' || id === 'sketch' || id === 'library') setChatPanelRoom(id);
       focusRoom(id);
       return;
@@ -2613,6 +2642,8 @@ export default function AppShell() {
     // shows, so it is the only place that still transitions.
     const run = ambientLayout === 'gallery' ? withStageRetile : withRoomTransition;
     run(() => {
+      // In Chat view these three cover the conversation; uncover it.
+      if (!isFullscreenRoom(id)) setChatPanelRoom(null);
       setMinimizedRooms((current) => {
         const next = new Set(current);
         next.delete(id);
@@ -3171,6 +3202,7 @@ export default function AppShell() {
     onClick: () => {
       closeBots();
       closeStandaloneChat();
+      hideStageTools();
       selectRightNavigatorTool(tool);
     },
     icon: LEFT_TOOL_META[tool].icon,
