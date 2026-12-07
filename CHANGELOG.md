@@ -4,7 +4,7 @@ All notable changes to Spacron will be documented here.
 
 ## [v5.2.17] - 2026-12-07
 
-Spacron shows app update download progress, creates agent configuration folders on launch, and lets you choose where agent tasks continue when usage runs low. Gemini Live gives you a way to start a fresh voice session if it cannot resume. Preview follows the page your agent is browsing and lets you capture it directly.
+Spacron shows app update download progress, creates agent configuration folders on launch, and lets you choose where agent tasks continue when usage runs low. Gemini Live gives you a way to start a fresh voice session if it cannot resume. Preview follows the page your agent is browsing and lets you capture it directly. Computer use can ask permission from structured, side, and standalone chats. Opening another panel puts Tasks, Sketch, and Library away.
 
 ### Added
 
@@ -13,11 +13,14 @@ Spacron shows app update download progress, creates agent configuration folders 
 
 ### Changed
 
+- **Tasks, Sketch, and Library step aside.** Those three cover the stage or the conversation, so opening another panel puts them away. A page an agent opens does not close a sketch you are drawing.
+- **Website workspace showcase.** The homepage now shows a sample project in the workspace preview.
 - **Live update download progress.** The app shows download progress while an update is being fetched.
 - **Agent folders on first launch.** Spacron creates an agent's project configuration folder when you launch that agent. Existing configurations still receive updates when you open the project.
 
 ### Fixed
 
+- **Computer use from chats.** Structured, side, and standalone chats connected without their own identity, so a desktop action was refused before the permission dialog. Each chat now has its own token. Closing a side or standalone chat releases that permission, and one agent's launch file no longer contains another's token.
 - **Gemini Live reconnection.** Spacron reuses the original short-lived authentication token while it is valid and sends Gemini's latest resume handle. If resumption fails, the composer shows the server reason when available and offers **Start fresh voice session**.
 - **Agent browser focus and tab selection.** With auto-show enabled, Preview selects the tab the agent is using and opens it in the sidebar. With auto-show off, project agents can browse in the background without bringing Preview into focus.
 
