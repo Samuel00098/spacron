@@ -2,6 +2,15 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.2.17] - 2026-12-07
+
+Spacron shows app update download progress and keeps new project folders clear of unused agent configuration.
+
+### Changed
+
+- **Live update download progress.** The app shows download progress while an update is being fetched.
+- **Agent folders on first launch.** Spacron creates an agent's project configuration folder when you launch that agent. Existing configurations still receive updates when you open the project.
+
 ## [v5.2.16] - 2026-12-06
 
 Live Voice shows when the microphone is active and can resume a Gemini Live session after a connection closes. Dictation supports personal spelling corrections.
