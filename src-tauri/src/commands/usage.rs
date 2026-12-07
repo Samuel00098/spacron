@@ -477,12 +477,10 @@ pub const PROVIDERS: &[ProviderSpec] = &[
     },
     ProviderSpec {
         provider: "minimax",
-        // No CLI of its own: a MiniMax coding plan is spent through another
-        // agent pointed at MiniMax's base URL, so there is no binary to detect
-        // and `command` exists only as the brand-mark join key. Listed in
-        // `WEB_ONLY_PROVIDERS`, which is what exempts it from the PATH check.
+        // Keep the existing row key for branding and saved command overrides.
+        // The platform CLI is mmx, while usage remains web-backed.
         command: "minimax",
-        aliases: &[],
+        aliases: &["mmx"],
         name: "MiniMax",
         auth_path: None,
         probe: None,
@@ -2282,9 +2280,9 @@ fn amp_leading_number(text: &str) -> Option<f64> {
 // Neither of these writes a token we can read. OpenCode's CLI credential
 // (`~/.local/share/opencode/auth.json`) is a Zen API key that authenticates
 // `zen/v1/responses` and `zen/v1/models` and no account or balance endpoint;
-// MiniMax has no Spacron-launched CLI at all — its plan is consumed *through*
-// other CLIs pointed at a MiniMax base URL. Both meter on the web, behind a
-// session cookie, which `commands::web_session` captures from a real sign-in.
+// MiniMax's platform CLI is detected separately from its usage meter.
+// Both providers meter on the web using a session cookie captured by
+// `commands::web_session` during sign-in.
 //
 // Everything below therefore reads its credential from the keychain rather than
 // from disk, and reports `NotConnected` (not `SignedOut`) when there isn't one:
@@ -3270,9 +3268,8 @@ async fn fetch_one(
     // must never serve a CLI that no longer exists, or "I uninstalled it and
     // it's still there" becomes a one-minute lie. Likewise a fresh install
     // skips the stale NotInstalled cache entry and fetches for real.
-    // Web-only providers have no binary to find — MiniMax's plan is consumed
-    // through whichever CLI you point at it — so a PATH check would drop the
-    // row permanently. They gate on a linked session instead, below.
+    // Web-only usage providers can be linked without a CLI. They gate on a
+    // linked session instead, below.
     if !is_web_only(spec.provider) && which(spec.command).is_none() {
         let usage = ProviderUsage::blank(spec, UsageStatus::NotInstalled);
         remember(&usage, account);
