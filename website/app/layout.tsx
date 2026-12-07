@@ -65,41 +65,43 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           Spacron 5 · Electron + Rust daemon, built-in Chromium browser, shared agent skills, and Bots.{' '}
           <a href="https://github.com/Samuel00098/spacron">Open source on GitHub &rarr;</a>
         </div>
-        <div className="container">
-          <nav className="nav">
-            <Link href="/" className="nav-brand">
-              <span className="nav-brand-mark" aria-hidden="true" />
-              Spacron
-            </Link>
-            <div className="nav-links">
-              <a href="/#agents">Agents</a>
-              <a href="/#features">Features</a>
-              <a href="/#deck">Workspace</a>
-              <Link href="/changelog">Changelog</Link>
-              <Link href="/download" className="nav-cta">Download</Link>
-            </div>
-          </nav>
-          <main>{children}</main>
-          <footer className="footer">
-            <div className="footer-inner">
-              <div className="footer-brand">
+        <div className="page-clip">
+          <div className="container">
+            <nav className="nav">
+              <Link href="/" className="nav-brand">
                 <span className="nav-brand-mark" aria-hidden="true" />
-                <span>Spacron</span>
-              </div>
-              <div className="footer-links">
+                Spacron
+              </Link>
+              <div className="nav-links">
                 <a href="/#agents">Agents</a>
                 <a href="/#features">Features</a>
+                <a href="/#deck">Workspace</a>
                 <Link href="/changelog">Changelog</Link>
-                <Link href="/download">Download</Link>
-                <a href="https://github.com/Samuel00098/spacron-releases/releases" target="_blank" rel="noreferrer">
-                  Releases
-                </a>
+                <Link href="/download" className="nav-cta">Download</Link>
               </div>
-              <p className="footer-copy">
-                &copy; 2026 Samuel Solesi.
-              </p>
-            </div>
-          </footer>
+            </nav>
+            <main>{children}</main>
+            <footer className="footer">
+              <div className="footer-inner">
+                <div className="footer-brand">
+                  <span className="nav-brand-mark" aria-hidden="true" />
+                  <span>Spacron</span>
+                </div>
+                <div className="footer-links">
+                  <a href="/#agents">Agents</a>
+                  <a href="/#features">Features</a>
+                  <Link href="/changelog">Changelog</Link>
+                  <Link href="/download">Download</Link>
+                  <a href="https://github.com/Samuel00098/spacron-releases/releases" target="_blank" rel="noreferrer">
+                    Releases
+                  </a>
+                </div>
+                <p className="footer-copy">
+                  &copy; 2026 Samuel Solesi.
+                </p>
+              </div>
+            </footer>
+          </div>
         </div>
       </body>
     </html>

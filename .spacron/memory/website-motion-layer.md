@@ -16,4 +16,8 @@ Traps:
   that check away.
 - `prefers-reduced-motion` force-shows everything; keep new animated elements
   inside that media query's reset list.
+- 3D depth layer (end of `globals.css`): card tilt uses `.is-tilting.is-tilting`
+  to outrank the reveal transform; the hero perspective grid needs `.page-clip`
+  or the page pans sideways; hero `line-height` must stay taller than the chips
+  or their extrusions collide.
 - Related: [[website-logo-sync]].

@@ -1924,3 +1924,223 @@ html.js [data-reveal].is-in {
   .btn { width: 100%; max-width: 300px; }
   .showcase-tab-kbd { display: none; }
 }
+
+/* ── Premium depth layer (3D tilt, lighting, perspective) ────────────────
+   Pointer and scroll variables come from ScrollFX; every default is flat, so
+   the page reads normally without JS, on touch, or with reduced motion. */
+
+/* Layered ambient light that stays behind the page. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(42rem 30rem at 8% 18%, rgba(161, 161, 170, 0.07), transparent 70%),
+    radial-gradient(46rem 34rem at 94% 62%, rgba(212, 212, 216, 0.055), transparent 70%);
+}
+
+/* Metallic headline and section titles. */
+.hero-word,
+.section-title {
+  background: linear-gradient(180deg, #ffffff 35%, #a9a9b3 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.hero h1 .muted .hero-word {
+  background-image: linear-gradient(180deg, #a6a6b0 30%, #6a6a73 100%);
+}
+
+/* Room for descenders, which a text clip would otherwise crop. */
+.hero-word {
+  display: inline-block;
+  padding-bottom: 0.1em;
+  margin-bottom: -0.1em;
+}
+
+/* The highlighted words become extruded 3D keys. The headline's line spacing
+   is wider than a key is tall, so keys on neighbouring lines never touch. */
+.hero h1 { line-height: 1.17; }
+
+.hero-chip {
+  display: inline-block;
+  line-height: 1.02;
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 1px 0 #c4c4cc,
+    0 3px 0 #8f8f99,
+    0 5px 0 #55555e,
+    0 16px 30px rgba(0, 0, 0, 0.55);
+}
+
+.btn-primary {
+  background-image: linear-gradient(180deg, #ffffff, #cfcfd6);
+  box-shadow: inset 0 1px 0 #ffffff, 0 3px 0 #6f6f78, 0 12px 28px rgba(0, 0, 0, 0.45);
+}
+
+.btn-primary:hover {
+  box-shadow: inset 0 1px 0 #ffffff, 0 4px 0 #6f6f78, 0 18px 36px rgba(0, 0, 0, 0.5), 0 0 34px rgba(228, 228, 231, 0.16);
+}
+
+.btn-primary:active,
+.btn-ghost:active { transform: translateY(2px); }
+
+.btn-primary:active { box-shadow: inset 0 1px 0 #ffffff, 0 1px 0 #6f6f78; }
+
+.btn-ghost {
+  background-image: linear-gradient(180deg, rgba(250, 250, 250, 0.07), rgba(250, 250, 250, 0.01));
+  box-shadow: inset 0 1px 0 rgba(250, 250, 250, 0.08), 0 10px 24px rgba(0, 0, 0, 0.35);
+}
+
+/* Floating CLI logos: glass tiles at different depths. */
+.hero-floater {
+  --depth: 1;
+  background: linear-gradient(145deg, rgba(250, 250, 250, 0.12), rgba(250, 250, 250, 0.015) 60%);
+  border-color: rgba(250, 250, 250, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(250, 250, 250, 0.2),
+    inset 0 -3px 8px rgba(0, 0, 0, 0.4),
+    0 22px 44px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(6px);
+  /* `translate` is separate from the drift keyframes' `transform`. */
+  translate: calc(var(--px, 0) * var(--depth) * -26px) calc(var(--py, 0) * var(--depth) * -18px);
+  transition: translate 0.6s var(--ease);
+}
+
+.hero-floater:nth-child(2n) { --depth: 1.7; }
+.hero-floater:nth-child(3n) { --depth: 0.55; }
+
+/* Workspace window: deeper shadow, lit edge, scroll-linked 3D rise. */
+.showcase-wrap {
+  position: relative;
+  isolation: isolate;
+}
+
+.showcase-window {
+  --st: 0deg;
+  position: relative;
+  transform-origin: 50% 0;
+  transform: perspective(1600px) rotateX(calc(var(--st) + var(--tx))) rotateY(var(--ty));
+  transition: transform 0.25s ease-out;
+  box-shadow:
+    inset 0 1px 0 rgba(250, 250, 250, 0.16),
+    0 2px 0 rgba(250, 250, 250, 0.05),
+    0 24px 48px rgba(0, 0, 0, 0.55),
+    0 70px 130px -20px rgba(0, 0, 0, 0.85),
+    0 0 110px rgba(212, 212, 216, 0.09);
+}
+
+.showcase-tabs {
+  background: linear-gradient(180deg, rgba(250, 250, 250, 0.06), rgba(250, 250, 250, 0.015));
+  box-shadow: inset 0 1px 0 rgba(250, 250, 250, 0.08), 0 14px 34px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(10px);
+}
+
+.showcase-tab.is-active {
+  box-shadow: inset 0 1px 0 rgba(250, 250, 250, 0.14), 0 6px 16px rgba(0, 0, 0, 0.4);
+}
+
+/* The tilted grid floors project past the viewport. Clip them at full page
+   width; body overflow alone still lets the page be panned sideways. */
+.page-clip { overflow-x: clip; }
+
+/* Perspective grid floor under the window and the closing call to action. */
+.showcase-wrap::before,
+.final-cta::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  left: -14%;
+  right: -14%;
+  height: 340px;
+  bottom: -150px;
+  background-image:
+    linear-gradient(rgba(228, 228, 231, 0.17) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(228, 228, 231, 0.17) 1px, transparent 1px);
+  background-size: 52px 52px;
+  background-position: center top;
+  transform: perspective(420px) rotateX(58deg);
+  -webkit-mask-image: radial-gradient(ellipse at center, #000 5%, transparent 68%);
+  mask-image: radial-gradient(ellipse at center, #000 5%, transparent 68%);
+}
+
+.final-cta {
+  position: relative;
+  isolation: isolate;
+}
+
+.final-cta::before { bottom: -60px; }
+
+/* Raised surfaces: top-lit gradient, bevel and a long soft shadow. */
+.feature-card,
+.pillar-card,
+.insight-card,
+.dark-panel,
+.download-card {
+  background-image: linear-gradient(165deg, rgba(250, 250, 250, 0.055), rgba(250, 250, 250, 0) 46%);
+  box-shadow:
+    inset 0 1px 0 rgba(250, 250, 250, 0.09),
+    0 2px 4px rgba(0, 0, 0, 0.3),
+    0 22px 44px -18px rgba(0, 0, 0, 0.75);
+}
+
+.dark-panel,
+.download-card {
+  box-shadow:
+    inset 0 1px 0 rgba(250, 250, 250, 0.12),
+    0 34px 70px -16px rgba(0, 0, 0, 0.8),
+    0 0 80px rgba(212, 212, 216, 0.05);
+}
+
+.pillar-card,
+.dark-panel { position: relative; }
+
+/* Glare that follows the pointer across a tilted card. */
+.feature-card::after,
+.pillar-card::after,
+.insight-card::after,
+.dark-panel::after,
+.download-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(320px circle at var(--mx, 50%) var(--my, 0%), rgba(250, 250, 250, 0.09), transparent 62%);
+  opacity: 0;
+  transition: opacity 0.3s var(--ease);
+}
+
+.is-tilting::after { opacity: 1; }
+
+/* Outranks the reveal layer's `transform: none`. */
+html.js .is-tilting.is-tilting {
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(-4px);
+  transition: transform 0.16s ease-out, border-color var(--dur) var(--ease), box-shadow 0.3s var(--ease);
+  transition-delay: 0s;
+  border-color: rgba(228, 228, 231, 0.36);
+  box-shadow:
+    inset 0 1px 0 rgba(250, 250, 250, 0.16),
+    0 34px 60px -18px rgba(0, 0, 0, 0.85),
+    0 0 44px rgba(212, 212, 216, 0.07);
+}
+
+@media (max-width: 768px) {
+  .showcase-wrap::before,
+  .final-cta::before { left: 0; right: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-floater { translate: none; transition: none; }
+  .showcase-window { transform: none; transition: none; }
+}
+
+/* Forced colours drop gradients, so give clipped text its colour back. */
+@media (forced-colors: active) {
+  .hero-word,
+  .section-title { background: none; color: CanvasText; }
+}
