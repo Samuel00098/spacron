@@ -324,21 +324,21 @@ export async function startCodexChat(sessionId: number, cwd: string, opts: { acc
       : await invoke<{ command: string; args: string[]; env: Record<string, string> }>('codex_app_server_launch');
     const accountEnv = await accountEnvFor('codex', opts.accountId ?? null);
     let mcpArgs: string[] = [];
+    let identityEnv: Record<string, string> = {};
     try {
-      const { injectMcpConfigForAgent, codexMcpArgsForStructured } = await import('$lib/stores/mcpBridge');
+      const { chatIdentityEnv, injectMcpConfigForAgent, codexMcpArgsForStructured } = await import('$lib/stores/mcpBridge');
       await injectMcpConfigForAgent('codex', cwd).catch((error) => {
         console.warn('Could not sync Codex MCP configuration:', error);
       });
-      mcpArgs = await codexMcpArgsForStructured(
-        opts.standaloneBrowser ? { standaloneBrowser: opts.standaloneBrowser } : undefined,
-      );
+      mcpArgs = await codexMcpArgsForStructured({ standaloneBrowser: opts.standaloneBrowser, sessionId });
+      identityEnv = await chatIdentityEnv(sessionId);
     } catch {
       // Best-effort: Codex still starts if MCP config sync is unavailable.
     }
     // Without this Codex offers its question tool only in Plan mode. A `-c` key,
     // not `--enable`, so a Codex that doesn't know the feature still starts.
     const args = [...launch.args, '-c', 'features.default_mode_request_user_input=true', ...mcpArgs];
-    const session = await openAcpSession(launch.command, [...args, ...tokenSaverArgs('codex')], cwd, { ...launch.env, ...accountEnv, ...await prepareStructuredVisuals(sessionId), ...aboutYouEnv() });
+    const session = await openAcpSession(launch.command, [...args, ...tokenSaverArgs('codex')], cwd, { ...launch.env, ...identityEnv, ...accountEnv, ...await prepareStructuredVisuals(sessionId), ...aboutYouEnv() });
     runtime.session = session;
     const tail = stderrTail(session);
     runtime.unlisten.push(

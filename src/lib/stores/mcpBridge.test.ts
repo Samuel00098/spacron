@@ -1507,6 +1507,28 @@ describe('Grok, Pi, Kilo, and structured chat MCP helpers', () => {
     const call = invokeMock.mock.calls.find(([cmd]) => cmd === 'mcp_write_launch_config');
     expect(JSON.parse(call![1].content).mcpServers['spacron-mcp']).toEqual({ type: 'sse', url: URL });
   });
+
+  it('gives a side or standalone chat its own identity, and takes it back', async () => {
+    const bridge = await mockModule();
+    const base = invokeMock.getMockImplementation()!;
+    const channel = { url: `${URL}&own=1`, httpUrl: `${HTTP_URL}&own=1`, token: 'own' };
+    invokeMock.mockImplementation(async (cmd: string, args?: Record<string, string>) => {
+      if (cmd === 'mcp_open_agent_channel') return channel;
+      if (cmd === 'mcp_bind_agent_channel') return true;
+      return base(cmd, args);
+    });
+    const id = 0x8000_0000 + 1001;
+
+    const servers = await bridge.structuredAcpMcpServers(null, { mcpCapabilities: { http: true } }, { sessionId: -1001 });
+    expect(servers[0]).toMatchObject({ url: channel.httpUrl });
+    expect(await bridge.chatIdentityEnv(-1001)).toEqual({ SPACRON_AGENT_TOKEN: 'own' });
+    expect(invokeMock.mock.calls.filter(([cmd]) => cmd === 'mcp_open_agent_channel')).toHaveLength(1);
+    expect(invokeMock).toHaveBeenCalledWith('mcp_bind_agent_channel', { token: 'own', sessionId: id });
+
+    invokeMock.mockClear();
+    await bridge.releaseChatIdentity(-1001);
+    expect(invokeMock).toHaveBeenCalledWith('mcp_unregister_agent', { sessionId: id });
+  });
 });
 
 describe('per-project MCP switches', () => {

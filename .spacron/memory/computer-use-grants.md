@@ -24,6 +24,11 @@ single file owns.
   (finished, failed, cancelled). Miss one path and the chat keeps control of a
   window into its next reply.
 
+- Side and standalone chats have negative pane ids. Their token is bound to
+  `CHAT_IDENTITY_BASE - paneId` (same constant in `mcp/mod.rs` and
+  `mcpBridge.ts`); the server never treats that range as a terminal. The ids
+  restart on window reload, so a chat start clears the old binding first.
+
 ## The hit-test trap (2026-09-23)
 
 `win::window_at` decides whether a coordinate click would land on the granted

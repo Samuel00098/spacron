@@ -100,6 +100,12 @@ function configureProvider(provider: StructuredChatProvider): void {
   };
   provider.close = (sessionId) => {
     pendingBriefs.delete(sessionId);
+    // A closed side or standalone chat gives up its computer-use permission.
+    if (sessionId < 0) {
+      void import('$lib/stores/mcpBridge')
+        .then((bridge) => bridge.releaseChatIdentity(sessionId))
+        .catch(() => {});
+    }
     return close(sessionId);
   };
   provider.setModel = (sessionId, model) => {

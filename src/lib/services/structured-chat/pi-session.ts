@@ -152,18 +152,20 @@ export const piProvider: StructuredChatProvider = {
     let tail: ReturnType<typeof stderrTail> | null = null;
     try {
       const accountEnv = await accountEnvFor('pi', options.accountId);
+      let identityEnv: Record<string, string> = {};
       try {
-        const { injectMcpConfigForAgent } = await import('$lib/stores/mcpBridge');
+        const { chatIdentityEnv, injectMcpConfigForAgent } = await import('$lib/stores/mcpBridge');
         await injectMcpConfigForAgent(
           'pi',
           cwd,
           options.standaloneBrowser ? { standaloneBrowser: options.standaloneBrowser } : undefined,
         );
+        identityEnv = await chatIdentityEnv(sessionId);
       } catch {
         // Best-effort: Pi still starts if MCP config sync is unavailable.
       }
       const args = ['--mode', 'rpc', ...(options.resumeId ? ['--session', options.resumeId] : [])];
-      const session = await openAgentSession('pi', args, cwd, { ...accountEnv, ...await prepareStructuredVisuals(sessionId), ...aboutYouEnv() });
+      const session = await openAgentSession('pi', args, cwd, { ...identityEnv, ...accountEnv, ...await prepareStructuredVisuals(sessionId), ...aboutYouEnv() });
       tail = stderrTail(session);
       const stderr = tail;
       const runtime: { session: AcpSession; requestId: number; responses: Map<string, (frame: Json) => void>; interrupted?: boolean; unclean?: boolean; failed?: boolean } = { session, requestId: 0, responses: new Map<string, (frame: Json) => void>() };

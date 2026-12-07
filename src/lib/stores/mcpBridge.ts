@@ -258,6 +258,41 @@ export async function bindAgentChannel(
   }
 }
 
+/** Mirrors `CHAT_IDENTITY_BASE` in `src-tauri/src/mcp/mod.rs`. */
+const CHAT_IDENTITY_BASE = 0x8000_0000;
+
+/** The server-side id for a pane. Virtual chat panes have negative ids. */
+function chatIdentityId(paneId: number): number {
+  return paneId > 0 ? paneId : CHAT_IDENTITY_BASE - paneId;
+}
+
+/**
+ * This pane's own channel, minted on first use, so computer use can tell which
+ * chat is asking. Null when the MCP server isn't running.
+ */
+async function chatAgentChannel(paneId: number): Promise<AgentChannel | null> {
+  const id = chatIdentityId(paneId);
+  const existing = agentChannelForSession(id);
+  if (existing) return existing;
+  // Virtual ids restart when the window reloads, but the daemon does not: drop
+  // whatever an earlier chat left under this one, including its permission.
+  if (paneId < 0) await releaseChatIdentity(paneId);
+  const channel = await prepareAgentChannel();
+  if (channel) await bindAgentChannel(channel, id);
+  return channel;
+}
+
+/** The env a chat process needs to name itself in `agent_token` arguments. */
+export async function chatIdentityEnv(paneId: number): Promise<Record<string, string>> {
+  const channel = await chatAgentChannel(paneId);
+  return channel ? { SPACRON_AGENT_TOKEN: channel.token } : {};
+}
+
+/** End a virtual chat's identity. Real panes are ended by their terminal. */
+export async function releaseChatIdentity(paneId: number): Promise<void> {
+  if (paneId < 0) await unregisterAgent(chatIdentityId(paneId));
+}
+
 /** Drop a channel whose launch never happened. */
 export async function discardAgentChannel(channel: AgentChannel): Promise<void> {
   try {
@@ -1338,9 +1373,11 @@ export function withStandaloneBrowserQuery(
  */
 export async function codexMcpArgsForStructured(opts?: {
   standaloneBrowser?: StandaloneBrowserTag;
+  sessionId?: number;
 }): Promise<string[]> {
   try {
-    const rawHttpUrl = await getMcpHttpUrl().catch(() => null);
+    const channel = opts?.sessionId ? await chatAgentChannel(opts.sessionId) : null;
+    const rawHttpUrl = channel?.httpUrl ?? (await getMcpHttpUrl().catch(() => null));
     const httpUrl = rawHttpUrl
       ? withStandaloneBrowserQuery(rawHttpUrl, opts?.standaloneBrowser)
       : null;
@@ -1362,13 +1399,13 @@ export async function codexMcpArgsForStructured(opts?: {
 export async function structuredAcpMcpServers(
   projectRoot?: string | null,
   agentCapabilities?: Record<string, unknown> | null,
-  opts?: { standaloneBrowser?: StandaloneBrowserTag },
+  opts?: { standaloneBrowser?: StandaloneBrowserTag; sessionId?: number },
 ): Promise<AcpMcpServer[]> {
   try {
-    const [rawHttpUrl, rawSseUrl] = await Promise.all([
-      getMcpHttpUrl().catch(() => null),
-      getMcpUrl().catch(() => null),
-    ]);
+    const channel = opts?.sessionId ? await chatAgentChannel(opts.sessionId) : null;
+    const [rawHttpUrl, rawSseUrl] = channel
+      ? [channel.httpUrl, channel.url]
+      : await Promise.all([getMcpHttpUrl().catch(() => null), getMcpUrl().catch(() => null)]);
     const httpUrl = rawHttpUrl
       ? withStandaloneBrowserQuery(rawHttpUrl, opts?.standaloneBrowser)
       : null;
@@ -1642,19 +1679,9 @@ export async function claudeMcpConfigPath(
     // Bound immediately rather than in a second step, because unlike the hook
     // channel the PTY session already exists here: the agent is launched by
     // typing into a terminal that is already open.
-    let url: string | null = null;
-    if (sessionId !== undefined && sessionId > 0) {
-      // Reuse the channel the spawn path already bound for this terminal —
-      // one agent, one token. Minting a second here would work but would leave
-      // the env var and the transport disagreeing about which token is "this
-      // agent's", which is exactly the kind of thing that reads as a bug later.
-      let channel = agentChannelForSession(sessionId);
-      if (!channel) {
-        channel = await prepareAgentChannel();
-        if (channel) await bindAgentChannel(channel, sessionId);
-      }
-      if (channel) url = channel.url;
-    }
+    // One agent, one token: this reuses the channel the spawn path already bound.
+    const channel = sessionId ? await chatAgentChannel(sessionId) : null;
+    let url: string | null = channel?.url ?? null;
     // No URL means the MCP server never came up. Writing a config pointing at
     // nothing would leave the agent retrying a dead endpoint on every tool call.
     url = url ?? (await getMcpUrl());
@@ -1675,15 +1702,15 @@ export async function claudeMcpConfigPath(
       servers[key] = standardEntry(server);
     }
     const content = JSON.stringify({ mcpServers: servers }, null, 2);
+    const configId = sessionId ? chatIdentityId(sessionId) : undefined;
     // On a remote the agent runs on the box, so its config has to be there too.
     // It goes in `.spacron/` (excluded from git by ensureMcpConfigsIgnored), one
     // file per session so concurrent launches never read each other's token.
     const configPath = get(remoteTarget)
-      ? await writeRemoteLaunchConfig(projectRoot!, sessionId, content)
+      ? await writeRemoteLaunchConfig(projectRoot!, configId, content)
       : await invoke<string>('mcp_write_launch_config', {
           content,
-          // Virtual chat panes have negative ids and no token of their own.
-          sessionId: sessionId !== undefined && sessionId > 0 ? sessionId : null,
+          sessionId: configId ?? null,
         });
     return configPath || null;
   } catch (e) {

@@ -92,12 +92,19 @@ pub struct StandaloneBrowserContext {
     pub label: Option<String>,
 }
 
+/// Ids from here up name chats that have no terminal (side and standalone
+/// chats). They identify a caller to computer use and nothing else. Mirrored by
+/// `CHAT_IDENTITY_BASE` in `src/lib/stores/mcpBridge.ts`.
+const CHAT_IDENTITY_BASE: u32 = 0x8000_0000;
+
 /// Who is calling, as established by the presented token.
 #[derive(Clone, Debug, Default)]
 pub struct Caller {
     /// The PTY session this token was bound to. `None` for the app-wide token,
     /// which every agent shares and which therefore identifies nobody.
     pub session_id: Option<u32>,
+    /// Set instead of `session_id` for a chat with no terminal.
+    pub chat_id: Option<u32>,
     /// Present when a local bot connects using its per-run `spacron-mcp` URL.
     pub bot: Option<BotBrowserContext>,
     /// Present when a standalone chat agent connects using its dedicated browser URL.
@@ -2848,6 +2855,8 @@ async fn handle_tool_call(
                     return None;
                 }
                 state.agent_tokens.lock().ok()?.get(claimed).copied().flatten()
+                    // A chat with no terminal has no agent status to update.
+                    .filter(|id| *id < CHAT_IDENTITY_BASE)
             });
 
             if let Some(sid) = session_id {
@@ -3361,7 +3370,7 @@ async fn handle_tool_call(
 
         name if crate::desktop::is_desktop_tool(name) => {
             let args = tool_args(&params);
-            let session_id = caller.session_id.or_else(|| {
+            let session_id = caller.session_id.or(caller.chat_id).or_else(|| {
                 let claimed = args.and_then(|a| a.get("agent_token")).and_then(|v| v.as_str())?.trim();
                 if claimed.is_empty() {
                     return None;
@@ -3382,7 +3391,8 @@ async fn handle_tool_call(
                 .await
                 .values()
                 .find(|e| e.session_id == session_id)
-                .map(|e| e.name.clone());
+                .map(|e| e.name.clone())
+                .or_else(|| (session_id >= CHAT_IDENTITY_BASE).then(|| "A chat agent".to_string()));
             let desktop_caller = crate::desktop::DesktopCaller {
                 key: crate::desktop::CallerKey::Session(session_id),
                 agent_name,
@@ -4198,6 +4208,7 @@ fn authorize(
     if ct_eq(presented.as_bytes(), state.token.as_bytes()) {
         return Ok(Caller {
             session_id: None,
+            chat_id: None,
             bot,
             standalone_browser,
         });
@@ -4210,7 +4221,8 @@ fn authorize(
     if let Ok(map) = state.agent_tokens.lock() {
         if let Some(bound) = map.get(presented) {
             return Ok(Caller {
-                session_id: *bound,
+                session_id: bound.filter(|id| *id < CHAT_IDENTITY_BASE),
+                chat_id: bound.filter(|id| *id >= CHAT_IDENTITY_BASE),
                 bot,
                 standalone_browser,
             });
@@ -4965,6 +4977,15 @@ mod tests {
     }
 
     #[test]
+    fn a_chat_token_identifies_a_chat_and_no_terminal() {
+        let state = state_with_token("shared");
+        mint_into(&state, "chat", Some(CHAT_IDENTITY_BASE + 1001));
+        let caller = authorize(&state, &HeaderMap::new(), &q(Some("chat"))).unwrap();
+        assert_eq!(caller.session_id, None);
+        assert_eq!(caller.chat_id, Some(CHAT_IDENTITY_BASE + 1001));
+    }
+
+    #[test]
     fn an_unbound_agent_token_authenticates_without_a_session() {
         // The window between minting and the PTY existing. It must not be
         // rejected — the agent may connect before `bind` runs — but it also
@@ -5568,6 +5589,24 @@ mod tests {
         assert!(again["error"]["message"].as_str().unwrap_or_default().contains("declined"));
     }
 
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_chat_with_its_own_url_is_asked_for_permission() {
+        let (base, token, handle) = boot();
+        wait_until_listening(&base, &token).await;
+        handle.desktop.enable_for_test();
+        let chat_token = handle.mint_agent_token();
+        assert!(handle.bind_agent_token(&chat_token, CHAT_IDENTITY_BASE + 1001));
+
+        let call = serde_json::json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": "desktop_list_windows", "arguments": { "reason": "test" } }
+        });
+        let body = post_mcp(&base, &chat_token, call).await;
+        let message = body["error"]["message"].as_str().unwrap_or_default();
+        assert!(message.contains("declined"), "expected the dialog to be asked, got: {body}");
+    }
+
     #[tokio::test]
     async fn the_streamable_endpoint_answers_in_the_body() {
         let (base, token, handle) = boot();
@@ -6053,6 +6092,7 @@ mod tests {
         let state = state_with_token("t");
         let caller = Caller {
             session_id: None,
+            chat_id: None,
             bot: Some(BotBrowserContext {
                 bot_id: "bot-1".into(),
                 run_id: Some("run-1".into()),

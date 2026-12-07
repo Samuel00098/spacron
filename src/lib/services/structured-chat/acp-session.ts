@@ -543,7 +543,7 @@ function makeProvider(agent: string): StructuredChatProvider {
       const accountEnv = await accountEnvFor(agent, options.accountId);
       let mcpEnv: Record<string, string> = {};
       try {
-        const { injectMcpConfigForAgent, BROWSER_STARTUP_TIMEOUT_MS, BROWSER_TOOL_TIMEOUT_MS } = await import('$lib/stores/mcpBridge');
+        const { chatIdentityEnv, injectMcpConfigForAgent, BROWSER_STARTUP_TIMEOUT_MS, BROWSER_TOOL_TIMEOUT_MS } = await import('$lib/stores/mcpBridge');
         await injectMcpConfigForAgent(
           launch.command,
           cwd,
@@ -552,6 +552,7 @@ function makeProvider(agent: string): StructuredChatProvider {
         mcpEnv = {
           MCP_TIMEOUT: String(BROWSER_STARTUP_TIMEOUT_MS),
           MCP_TOOL_TIMEOUT: String(BROWSER_TOOL_TIMEOUT_MS),
+          ...await chatIdentityEnv(sessionId),
         };
       } catch {
         // Best-effort: agent still starts if MCP config sync is unavailable.
@@ -587,7 +588,7 @@ function makeProvider(agent: string): StructuredChatProvider {
         mcpServers = await structuredAcpMcpServers(
           cwd,
           initialized.agentCapabilities,
-          options.standaloneBrowser ? { standaloneBrowser: options.standaloneBrowser } : undefined,
+          { standaloneBrowser: options.standaloneBrowser, sessionId },
         );
       } catch {
         mcpServers = [];

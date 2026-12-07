@@ -309,15 +309,16 @@ async function start(sessionId: number, cwd: string, options: { access?: Structu
     let mcpConfigPath: string | null = null;
     let mcpEnv: Record<string, string> = {};
     try {
-      const { claudeMcpConfigPath, BROWSER_STARTUP_TIMEOUT_MS, BROWSER_TOOL_TIMEOUT_MS } = await import('$lib/stores/mcpBridge');
+      const { chatIdentityEnv, claudeMcpConfigPath, BROWSER_STARTUP_TIMEOUT_MS, BROWSER_TOOL_TIMEOUT_MS } = await import('$lib/stores/mcpBridge');
       mcpConfigPath = await claudeMcpConfigPath(
         cwd,
-        sessionId > 0 ? sessionId : undefined,
+        sessionId,
         options.standaloneBrowser ? { standaloneBrowser: options.standaloneBrowser } : undefined,
       );
       mcpEnv = {
         MCP_TIMEOUT: String(BROWSER_STARTUP_TIMEOUT_MS),
         MCP_TOOL_TIMEOUT: String(BROWSER_TOOL_TIMEOUT_MS),
+        ...await chatIdentityEnv(sessionId),
       };
     } catch {
       // Best-effort: Claude still starts if MCP config preparation is unavailable.
