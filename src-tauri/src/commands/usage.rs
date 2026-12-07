@@ -637,6 +637,15 @@ pub const PROVIDERS: &[ProviderSpec] = &[
         probe: None,
         supports_usage: false,
     },
+    ProviderSpec {
+        provider: "mcode",
+        command: "mcode",
+        aliases: &[],
+        name: "MiniMax Code",
+        auth_path: None,
+        probe: None,
+        supports_usage: false,
+    },
     // Command Code ships the full name; its `cmd` alias collides with Windows'
     // built-in cmd.exe, so the full name is the detection command.
     ProviderSpec {

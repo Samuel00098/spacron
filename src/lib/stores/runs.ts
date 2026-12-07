@@ -80,6 +80,7 @@ const AI_AGENT_PRESETS: Omit<QuickRun, 'id' | 'projectId'>[] = [
   { name: 'Augment', command: 'auggie', isPreset: true, isAgent: true },
   { name: 'Codebuff', command: 'codebuff', isPreset: true, isAgent: true },
   { name: 'Freebuff', command: 'freebuff', isPreset: true, isAgent: true },
+  { name: 'MiniMax Code', command: 'mcode', isPreset: true, isAgent: true },
   { name: 'Command Code', command: 'command-code', isPreset: true, isAgent: true },
   { name: 'Continue', command: 'cn', isPreset: true, isAgent: true },
   { name: 'Mistral Vibe', command: 'vibe', isPreset: true, isAgent: true },
