@@ -1614,23 +1614,12 @@ export default function PreviewPanel() {
 
   const takeScreenshot = useCallback(async () => {
     if (screenshotting) return;
-    const target = deviceMode ? viewportFrameRef.current : previewContentRef.current;
-    if (!target) return;
     setScreenshotting(true);
     try {
-      const rect = target.getBoundingClientRect();
-      const scale = window.devicePixelRatio || 1;
-
-      const pngBytes = await invoke<number[]>('preview_capture_screenshot', {
-        x: Math.round(rect.left),
-        y: Math.round(rect.top),
-        width: Math.round(rect.width),
-        height: Math.round(rect.height),
-        scale,
-      });
-
-      const dataUrl = pngBytesToDataUrl(pngBytes);
-      const blob = new Blob([new Uint8Array(pngBytes)], { type: 'image/png' });
+      const screenshot = await captureViewportScreenshot();
+      if (!screenshot) throw new Error('Preview screenshot is unavailable');
+      const { dataUrl } = screenshot;
+      const pngBytes = Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(',') + 1)), (byte) => byte.charCodeAt(0));
 
       try {
         await copyPngToClipboard(pngBytes);
@@ -1641,7 +1630,7 @@ export default function PreviewPanel() {
         try {
           const link = document.createElement('a');
           link.download = name;
-          link.href = URL.createObjectURL(blob);
+          link.href = URL.createObjectURL(new Blob([pngBytes], { type: 'image/png' }));
           link.click();
           URL.revokeObjectURL(link.href);
           showToast('Screenshot saved as PNG', 'success');
@@ -1656,7 +1645,7 @@ export default function PreviewPanel() {
     } finally {
       setScreenshotting(false);
     }
-  }, [screenshotting, deviceMode, viewportSize, addImageToPrompt, revealPromptBar]);
+  }, [screenshotting, captureViewportScreenshot, deviceMode, viewportSize, addImageToPrompt, revealPromptBar]);
 
 
   // -------------------------------------------------------------------------
@@ -2196,6 +2185,14 @@ export default function PreviewPanel() {
             )}
           </div>
         <div className="browser-tools-wrap">
+          <button type="button" className="nav-btn"
+            aria-label="Take screenshot" title="Take screenshot" disabled={screenshotting || !activeIframeSrc}
+            onClick={() => { void takeScreenshot(); setShowBrowserToolsMenu(false); }}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="M4 7h4l2-3h4l2 3h4a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z" />
+              <circle cx="12" cy="13" r="3" />
+            </svg>
+          </button>
           <button type="button" className={`nav-btn${annotateMode ? ' active' : ''}`}
             aria-label="Annotate page" title="Annotate page" aria-pressed={annotateMode} disabled={!activeIframeSrc && !annotateMode}
             onClick={() => { toggleAnnotateMode(); setShowBrowserToolsMenu(false); }}>
@@ -2439,7 +2436,7 @@ export default function PreviewPanel() {
                 </button>
               ))}
               <div className="browser-tools-divider" />
-              <button className="browser-tools-item" role="menuitem" disabled={screenshotting} onClick={() => { void takeScreenshot(); setShowBrowserToolsMenu(false); }}><span>▣</span><span>Capture screenshot<small>Save the current browser view</small></span></button>
+              <button className="browser-tools-item" role="menuitem" disabled={screenshotting || !activeIframeSrc} onClick={() => { void takeScreenshot(); setShowBrowserToolsMenu(false); }}><span>▣</span><span>Capture screenshot<small>Save the current browser view</small></span></button>
               <button className="browser-tools-item" role="menuitem" disabled={clearingData} onClick={() => { void clearBrowsingData(); setShowBrowserToolsMenu(false); }}><span>◌</span><span>Clear cookies & cache<small>Clear preview data and reload the page</small></span></button>
               <button className="browser-tools-item" role="menuitem" onClick={() => { openSettings('browser'); setShowBrowserToolsMenu(false); }}><span>⚙</span><span>Browser settings<small>Connection, appearance, and behavior</small></span></button>
             </div>
@@ -2693,8 +2690,8 @@ export default function PreviewPanel() {
                       deviceMode={deviceMode}
                       viewportSize={viewportSize}
                       onTabNavigated={(tabId, url) => {
-                        if (tabId === activeTabId && url && url !== currentUrlValue) {
-                          commitInternalNavigation(url);
+                        if (url && url !== tabs.find((tab) => tab.id === tabId)?.url) {
+                          commitInternalNavigation(url, tabId);
                         }
                       }}
                       onTabLoadingChange={(tabId, isLoadingNow, nav) => {

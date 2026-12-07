@@ -568,7 +568,8 @@ export async function openUrlInPreviewPanel(
     await invoke('preview_open_in_browser', { url });
     return;
   }
-  await ensureProxyRunning();
+  // Electron's blank guest attaches directly, including while the local proxy is starting.
+  if (!isBlankAllowed || !isElectronRuntime()) await ensureProxyRunning();
   if (options.background || (!options.inApp && !fromSettings && get(browserOpenLinksInBackground))) {
     const tab = createPreviewTab(url, options.partition);
     previewTabs.update((tabs) => [...tabs, tab]);
@@ -596,8 +597,9 @@ export async function openUrlInPreviewPanel(
   }
 }
 
-export async function revealPreviewInSidebar(): Promise<void> {
+export async function revealPreviewInSidebar(tabId?: string): Promise<void> {
   const { useLayoutStore } = await import('./zustand/layout');
+  if (tabId) selectPreviewBrowserTab(tabId);
   const layout = useLayoutStore.getState();
   if (layout.settingsOpen) layout.dismissSettingsForBrowser();
   if (!layout.previewVisible || !layout.previewDocked) {

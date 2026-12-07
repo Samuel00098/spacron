@@ -248,6 +248,7 @@ export class BrowserManager {
   private guestAttachWaiters: Array<{
     excludeIds?: Set<string>;
     partition?: string;
+    projectOnly?: boolean;
     resolve: (tabId: string | null) => void;
     timer: ReturnType<typeof setTimeout>;
   }> = [];
@@ -734,7 +735,7 @@ export class BrowserManager {
     for (const waiter of this.guestAttachWaiters) {
       const excluded = waiter.excludeIds?.has(tabId);
       const partitionMismatch = waiter.partition && attached?.partition !== waiter.partition;
-      if (excluded || partitionMismatch) {
+      if (excluded || partitionMismatch || (waiter.projectOnly && isDedicatedPartition(attached?.partition))) {
         remaining.push(waiter);
       } else {
         clearTimeout(waiter.timer);
@@ -757,8 +758,9 @@ export class BrowserManager {
     });
   }
 
-  requestRevealPreview(opts?: { agentName?: string; snapToSidebar?: boolean }): void {
+  requestRevealPreview(opts?: { agentName?: string; snapToSidebar?: boolean; tabId?: string }): void {
     this.emitToShell('browser:agent-reveal-preview', {
+      ...(opts?.tabId ? { tabId: opts.tabId } : {}),
       ...(opts?.agentName ? { agentName: opts.agentName } : {}),
       ...(opts?.snapToSidebar ? { snapToSidebar: true } : {}),
     });
@@ -774,7 +776,7 @@ export class BrowserManager {
 
   waitForGuestTab(
     timeoutMs: number,
-    opts?: { excludeIds?: Set<string>; partition?: string },
+    opts?: { excludeIds?: Set<string>; partition?: string; projectOnly?: boolean },
   ): Promise<string | null> {
     // Check if a matching attached guest tab already exists.
     for (const [id, tab] of this.tabs) {
@@ -783,6 +785,7 @@ export class BrowserManager {
         tab.view === null &&
         !tab.wc.isDestroyed() &&
         !opts?.excludeIds?.has(id) &&
+        (!opts?.projectOnly || !isDedicatedPartition(tab.partition)) &&
         (!opts?.partition || tab.partition === opts.partition)
       ) {
         return Promise.resolve(id);
@@ -792,6 +795,7 @@ export class BrowserManager {
       const waiter = {
         excludeIds: opts?.excludeIds,
         partition: opts?.partition,
+        projectOnly: opts?.projectOnly,
         resolve,
         timer: setTimeout(() => {
           this.guestAttachWaiters = this.guestAttachWaiters.filter((w) => w !== waiter);
@@ -1330,7 +1334,9 @@ export class BrowserManager {
 
     let img: Electron.NativeImage;
     if (tab && !tab.wc.isDestroyed() && (!tab.view || (this.visible && !this.frozen))) {
-      img = opts?.rect ? await tab.wc.capturePage(opts.rect) : await tab.wc.capturePage();
+      img = await tab.wc.capturePage(opts?.rect, { stayHidden: true });
+    } else if (opts?.tabId) {
+      throw new Error('The requested Preview tab is unavailable for capture.');
     } else if (!this.mainWindow.isDestroyed()) {
       img = opts?.rect
         ? await this.mainWindow.webContents.capturePage(opts.rect)

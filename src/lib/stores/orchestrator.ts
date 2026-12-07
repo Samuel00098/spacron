@@ -76,6 +76,7 @@ import {
   getProviderDef,
   getProviderBaseUrl,
   agentPreviewBrowser,
+  agentBrowserAutoShow,
   announceAgentCompletions,
   speakAgentCompletions,
   type AiProviderId,
@@ -7372,8 +7373,10 @@ export async function sendChatMessage(
               if (!port) return { output: 'error: could not start the Preview proxy.' };
               if (!get(agentPreviewBrowser)) return { output: 'error: in-app browser control is off.' };
               navigatePreviewTab(url.href);
-              setActiveView('preview');
-              requestRoomControl('focus', 'preview');
+              if (get(agentBrowserAutoShow)) {
+                setActiveView('preview');
+                requestRoomControl('focus', 'preview');
+              }
               return { output: `Opening ${url.href} in Preview. Use preview_browser_snapshot to verify it loaded.` };
             } catch {
               return { output: 'error: could not open that URL in Preview.' };

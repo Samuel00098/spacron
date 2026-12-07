@@ -86,7 +86,7 @@ export class AgentCdpController {
   }
 
   private isNormalProjectAgent(ctx: AgentToolContext): boolean {
-    return ctx.hidden === undefined && !ctx.partition && !ctx.forceNewTab;
+    return !ctx.partition && !ctx.forceNewTab;
   }
 
   private shouldRunHidden(ctx: AgentToolContext): boolean {
@@ -189,7 +189,7 @@ export class AgentCdpController {
         this.ensureAgentControl(bound);
         this.browser.setTabAgentControl(bound, { sessionId: agentId, name: agentName });
         if (!hidden && normalProjectAgent && isNavigate) {
-          this.browser.requestRevealPreview({ agentName, snapToSidebar: true });
+          this.browser.requestRevealPreview({ agentName, snapToSidebar: true, tabId: bound });
         }
         return bound;
       }
@@ -249,7 +249,7 @@ export class AgentCdpController {
       && this.browser.isHostedTab(activeId, activeContents)) {
       this.agentTabBindings.set(agentId, activeId);
       this.browser.setTabAgentControl(activeId, { sessionId: agentId, name: agentName });
-      this.browser.requestRevealPreview({ agentName, snapToSidebar: true });
+      this.browser.requestRevealPreview({ agentName, snapToSidebar: true, tabId: activeId });
       return activeId;
     }
 
@@ -258,7 +258,7 @@ export class AgentCdpController {
     const existingIds = new Set(this.browser.listTabs().map((t) => t.id));
     if (existingIds.size === 0) {
       this.browser.requestOpenPreview('about:blank', { agentName, snapToSidebar: true });
-      const attachedId = await this.browser.waitForGuestTab(4000);
+      const attachedId = await this.browser.waitForGuestTab(4000, { projectOnly: true });
       if (attachedId && this.browser.getTabWebContents(attachedId)) {
         this.agentTabBindings.set(agentId, attachedId);
         this.browser.setTabAgentControl(attachedId, { sessionId: agentId, name: agentName });
@@ -270,7 +270,7 @@ export class AgentCdpController {
         agentName,
         snapToSidebar: true,
       });
-      const attachedId = await this.browser.waitForGuestTab(4000, { excludeIds: existingIds });
+      const attachedId = await this.browser.waitForGuestTab(4000, { excludeIds: existingIds, projectOnly: true });
       if (attachedId && this.browser.getTabWebContents(attachedId)) {
         this.agentTabBindings.set(agentId, attachedId);
         this.browser.setTabAgentControl(attachedId, { sessionId: agentId, name: agentName });
@@ -445,7 +445,20 @@ export class AgentCdpController {
         return { content: [{ type: 'text', text: 'Released browser tab.' }] };
       }
 
-      const isNavigate = tool === 'browser_navigate';
+      if (tool === 'browser_take_screenshot' && args.scope === 'preview') {
+        if (!this.isNormalProjectAgent(ctx) || ctx.hidden) {
+          throw new Error('Project Preview screenshots are only available to project agents.');
+        }
+        const previewId = this.browser.getActiveTabId();
+        const contents = previewId && this.browser.getTabWebContents(previewId);
+        if (!previewId || !contents || !this.browser.isHostedTab(previewId, contents)) {
+          throw new Error('Open a page in the project Preview before taking a screenshot.');
+        }
+        this.ensureAgentControl(previewId);
+        return await this.toolScreenshot(previewId, args);
+      }
+
+      const isNavigate = tool === 'browser_navigate' || tool === 'browser_navigate_back';
       tabId = await this.resolveTabForAgent(ctx, isNavigate);
       if (tool === 'browser_wait_for' || tool === 'browser_navigate_back') {
         this.browser.reportAgentActivity(tabId, 'waiting');
@@ -604,6 +617,7 @@ export class AgentCdpController {
         });
         attachedId = await this.browser.waitForGuestTab(4000, {
           excludeIds: existingIds,
+          projectOnly: true,
         });
       }
       if (attachedId && this.browser.getTabWebContents(attachedId)) {
@@ -636,7 +650,7 @@ export class AgentCdpController {
       this.ensureAgentControl(target.id);
       if (!isolated) {
         this.browser.selectTab(target.id);
-        this.browser.requestRevealPreview({ agentName, snapToSidebar: true });
+        this.browser.requestRevealPreview({ agentName, snapToSidebar: true, tabId: target.id });
       }
       this.agentTabBindings.set(agentId, target.id);
       this.browser.setTabAgentControl(target.id, { sessionId: agentId, name: agentName });

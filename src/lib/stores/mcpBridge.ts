@@ -662,19 +662,24 @@ export function initMcpBridge(): void {
         return;
       }
       void import('./preview')
-        .then(({ openUrlInPreviewPanel }) =>
-          openUrlInPreviewPanel(targetUrl, {
+        .then(({ openUrlInPreviewPanel }) => {
+          if (!get(agentBrowserAutoShow)) return;
+          return openUrlInPreviewPanel(targetUrl, {
             inApp: true,
             newTab: Boolean(payload?.newTab),
             partition,
             snapToSidebar: Boolean(payload?.snapToSidebar),
-          }),
-        )
+          });
+        })
         .catch(() => {});
     });
-    electronBridge.listen('browser:agent-reveal-preview', () => {
+    electronBridge.listen('browser:agent-reveal-preview', (raw) => {
+      const payload = raw as { tabId?: string } | null;
       void import('./preview')
-        .then(({ revealPreviewInSidebar }) => revealPreviewInSidebar())
+        .then(({ revealPreviewInSidebar }) => {
+          if (!get(agentBrowserAutoShow)) return;
+          return revealPreviewInSidebar(payload?.tabId);
+        })
         .catch(() => {});
     });
     electronBridge.listen('browser:tab-closed', (raw) => {

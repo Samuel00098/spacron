@@ -169,6 +169,16 @@ describe('browser link preferences', () => {
       settingsBrowserHandoff: true,
     });
   });
+
+  it('selects the agent tab when revealing Preview', async () => {
+    const agentTab = createPreviewBrowserTab('http://localhost:3000/');
+    createPreviewBrowserTab('https://user-page.example/');
+
+    await revealPreviewInSidebar(agentTab);
+
+    expect(get(activePreviewTabId)).toBe(agentTab);
+    expect(get(previewTabs).find((tab) => tab.id === agentTab)?.url).toBe('http://localhost:3000/');
+  });
 });
 
 /**

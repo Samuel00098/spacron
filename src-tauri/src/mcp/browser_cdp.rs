@@ -102,10 +102,11 @@ pub(super) fn tools() -> Vec<Value> {
         }),
         json!({
             "name": "browser_take_screenshot",
-            "description": "Capture a screenshot of the current in-app browser tab.",
+            "description": "Capture a screenshot of your browser tab, or use scope preview to capture the selected project Preview tab without switching to it.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
+                    "scope": { "type": "string", "enum": ["agent", "preview"] },
                     "fullPage": { "type": "boolean" },
                     "type": { "type": "string", "enum": ["png", "jpeg"] }
                 }

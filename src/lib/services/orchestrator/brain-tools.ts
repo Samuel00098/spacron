@@ -332,7 +332,7 @@ export const BRAIN_TOOL_DEFS: BrainToolDef[] = [
   {
     name: 'browser_take_screenshot',
     description: 'Browser: screenshot the page. Screenshots come back attached as images only when your model accepts images; otherwise they are files for the user. Use it to check layout and visuals; act through refs from browser_snapshot.',
-    parameters: '{"scale": "css (required: css or device)", "fullPage": "false (optional)", "type": "png|jpeg|webp (optional)", "target": "e3 (optional element)"}',
+     parameters: '{"scope": "agent|preview (optional, defaults to your browser tab; preview captures the selected project Preview tab)", "fullPage": "false (optional)", "type": "png|jpeg (optional)"}',
   },
   {
     name: 'browser_console_messages',

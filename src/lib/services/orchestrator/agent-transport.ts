@@ -62,7 +62,7 @@ const definitions: Record<string, { required: string[]; properties: Record<strin
   browser_navigate_back: { required: [], properties: {} },
   browser_snapshot: { required: [], properties: { target: str, depth: dec } },
   browser_find: { required: [], properties: { text: str, regex: str } },
-  browser_take_screenshot: { required: ['scale'], properties: { scale: str, type: str, fullPage: bool, target: str, element: str } },
+  browser_take_screenshot: { required: [], properties: { scope: str, scale: str, type: str, fullPage: bool, target: str, element: str } },
   browser_console_messages: { required: ['level'], properties: { level: str, all: bool } },
   browser_network_requests: { required: ['static'], properties: { static: bool, filter: str } },
   browser_network_request: { required: ['index'], properties: { index: num, part: str } },
