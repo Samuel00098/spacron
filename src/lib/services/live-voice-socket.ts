@@ -3,6 +3,8 @@ import { downsamplePcmChunks } from './voice-input';
 import type { LiveVoiceSettings } from './live-voice-settings';
 
 const rate = 24000;
+// Google defaults to a 30-minute token lifetime. Leave time to complete setup.
+const geminiTokenReuseMs = 29 * 60 * 1000;
 type VoiceEvent = Record<string, any>;
 
 export function connectVoiceSocket(options: {
@@ -35,6 +37,7 @@ export function connectVoiceSocket(options: {
   let geminiReady = false;
   let geminiAcceptsAudio = false;
   let geminiClosing = false;
+  let geminiToken: { secret: string; requestedAt: number } | undefined;
 
   function stopPlayback() {
     for (const node of playback) {
@@ -49,6 +52,7 @@ export function connectVoiceSocket(options: {
   function close() {
     if (closed) return;
     closed = true;
+    geminiToken = undefined;
     clearTimeout(resumeTimeout);
     stopPlayback();
     source?.disconnect();
@@ -206,9 +210,15 @@ export function connectVoiceSocket(options: {
 
   async function connect(handle?: string) {
     await context.resume();
-    const secret = await invoke<string>(gemini ? 'google_live_client_token' : gateway ? 'vercel_realtime_client_secret' : 'xai_realtime_client_secret',
+    const requestedAt = Date.now();
+    // Resume with the credential that opened the session while it is valid.
+    // Resumption does not spend another use of Google's single-use token.
+    const reusableToken = handle && geminiToken && requestedAt - geminiToken.requestedAt < geminiTokenReuseMs
+      ? geminiToken : undefined;
+    const secret = reusableToken?.secret ?? await invoke<string>(gemini ? 'google_live_client_token' : gateway ? 'vercel_realtime_client_secret' : 'xai_realtime_client_secret',
       gateway ? { model: settings.model } : {});
     if (closed) return;
+    if (gemini && !reusableToken) geminiToken = { secret, requestedAt };
     const model = encodeURIComponent(settings.model);
     socket = gemini
       ? new WebSocket(`wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained?access_token=${encodeURIComponent(secret)}`)

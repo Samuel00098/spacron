@@ -11,6 +11,7 @@ it.each([
   ['vercel', 'vercel_realtime_client_secret', 'session-update', 'response-create'],
   ['google', 'google_live_client_token', 'setup', 'realtimeInput'],
 ] as const)('plays a sample through the %s protocol', async (provider, command, setupType, responseType) => {
+  vi.mocked(invoke).mockClear();
   const events: Record<string, unknown>[] = [];
   const write = vi.fn((payload: string) => events.push(JSON.parse(payload)));
   const close = vi.fn();
@@ -77,6 +78,7 @@ it.each([
     await vi.waitFor(() => expect(ws).not.toBe(originalSocket));
     ws!.onopen!();
     expect(events.at(-1)?.setup).toMatchObject({ sessionResumption: { handle: 'resume-1' } });
+    expect(invoke).toHaveBeenCalledTimes(1);
     receive({ setupComplete: {} });
     expect(onEvent).toHaveBeenLastCalledWith({ type: 'connection.resumed' });
 
@@ -86,6 +88,7 @@ it.each([
     await vi.waitFor(() => expect(ws).not.toBe(resumedSocket));
     ws!.onopen!();
     expect(events.at(-1)?.setup).toMatchObject({ sessionResumption: { handle: 'resume-2' } });
+    expect(invoke).toHaveBeenCalledTimes(1);
     ws!.onclose!({ code: 1008, reason: 'Invalid resume handle. auth_tokens/example' });
     expect(onError).toHaveBeenCalledExactlyOnceWith(
       'Gemini Live closed the connection (WebSocket 1008). The session could not be resumed. Invalid resume handle. [redacted]',
