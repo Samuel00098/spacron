@@ -72,7 +72,12 @@ type AgentRow = {
  * made this pane a second, worse copy of that panel.
  */
 export default function AgentsPane() {
-  const { detected, loading, lastFetchedAt } = useStore(usageState);
+  const { detected: detectedProviders, loading, lastFetchedAt } = useStore(usageState);
+  // The MiniMax plan provider stays in Usage. MiniMax Code (mcode) is the agent.
+  const detected = useMemo(
+    () => detectedProviders.filter((provider) => provider.provider !== 'minimax'),
+    [detectedProviders],
+  );
   const project = useStore(activeProject);
   const layout = useStore(layoutSnapshot);
   const isDev = layout.ambient === 'development';
