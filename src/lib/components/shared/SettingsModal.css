@@ -637,7 +637,7 @@ html:root.has-bg-media.light-theme .settings-modal.settings-page::before {
 }
 
 .handoff-options > .settings-control-row:last-child {
-  border-radius: 16px;
+  border-radius: 0 0 16px 16px;
 }
 
 .settings-control-row {
