@@ -1263,8 +1263,31 @@ describe('user MCP servers', () => {
     invokeMock.mockReset();
   });
 
-  it('gives every CLI the server in its own dialect', async () => {
-    const { ensureMcpConfigs } = await mockModule({}, { servers: [linear] });
+  it('creates the agent folder only when that agent is launched', async () => {
+    const root = 'C:/work/repo';
+    const { ensureMcpConfigs, injectMcpConfigForAgent } = await mockModule();
+    await ensureMcpConfigs(root);
+
+    const agentFiles = [
+      '.cursor/mcp.json', '.gemini/settings.json', '.qwen/settings.json',
+      '.kiro/settings/mcp.json', '.amp/settings.json', '.devin/config.local.json',
+    ];
+    for (const path of agentFiles) expect(written(`${root}/${path}`)).toBeUndefined();
+
+    await injectMcpConfigForAgent('cursor', root);
+    expect(written(`${root}/${agentFiles[0]}`)).toBeDefined();
+    for (const path of agentFiles.slice(1)) expect(written(`${root}/${path}`)).toBeUndefined();
+  });
+
+  it('refreshes existing configs in each CLI dialect', async () => {
+    const { ensureMcpConfigs } = await mockModule({
+      'C:/work/repo/.cursor/mcp.json': '{}',
+      'C:/work/repo/.gemini/settings.json': '{}',
+      'C:/work/repo/.qwen/settings.json': '{}',
+      'C:/work/repo/.kiro/settings/mcp.json': '{}',
+      'C:/work/repo/.amp/settings.json': '{}',
+      'C:/work/repo/.devin/config.local.json': '{}',
+    }, { servers: [linear] });
     await ensureMcpConfigs('C:/work/repo');
 
     expect(JSON.parse(written('C:/work/repo/.mcp.json')!).mcpServers['spacron-linear']).toEqual({

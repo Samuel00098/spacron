@@ -1715,12 +1715,8 @@ async function mcpOnlyLaunchFlags(
 }
 
 /**
- * Write every supported CLI's MCP config for this project.
- *
- * Called on project open so the configs are in place even when the user types
- * `codex` or `gemini` into a terminal by hand rather than going through
- * Spacron's spawn path — that route never calls `injectMcpConfigForAgent`, so
- * without this those agents start with no cross-agent tools. Best-effort.
+ * Refresh project MCP configs on open. Agent-specific folders are created
+ * by the agent's launch path. Existing configs still receive settings updates.
  */
 export async function ensureMcpConfigs(projectRoot: string): Promise<void> {
   lastConfiguredRoot = projectRoot;
@@ -1735,13 +1731,13 @@ export async function ensureMcpConfigs(projectRoot: string): Promise<void> {
     await Promise.allSettled([
       removeLegacyClaudeConfig(projectRoot),
       injectProjectMcpJson(projectRoot, sseUrl),
-      injectGeminiConfig(projectRoot, httpUrl),
+      injectGeminiConfig(projectRoot, httpUrl, true),
       injectOpencodeConfig(projectRoot, httpUrl),
-      injectCursorConfig(projectRoot, httpUrl),
-      injectQwenConfig(projectRoot, httpUrl),
-      injectKiroConfig(projectRoot, httpUrl),
-      injectAmpConfig(projectRoot, httpUrl),
-      injectDevinConfig(projectRoot, httpUrl),
+      injectCursorConfig(projectRoot, httpUrl, true),
+      injectQwenConfig(projectRoot, httpUrl, true),
+      injectKiroConfig(projectRoot, httpUrl, true),
+      injectAmpConfig(projectRoot, httpUrl, true),
+      injectDevinConfig(projectRoot, httpUrl, true),
       injectCodexConfig(httpUrl, projectRoot),
       injectDroidConfig(httpUrl, projectRoot),
       injectAntigravityConfig(httpUrl, projectRoot),
@@ -1760,7 +1756,7 @@ let lastConfiguredRoot: string | null = null;
 let resyncTimer: ReturnType<typeof setTimeout> | null = null;
 
 /**
- * Rewrite every CLI's config for the open project, debounced so typing in the
+ * Refresh MCP configs for the open project, debounced so typing in the
  * MCP editor does not rewrite a dozen files per keystroke-save.
  */
 function scheduleMcpConfigResync(): void {
@@ -1974,6 +1970,7 @@ async function mergeJsonMcpConfig(
     | Record<string, unknown | null>
     | ((existingKeys: string[]) => Record<string, unknown | null>),
   label: string,
+  existingOnly = false,
 ): Promise<void> {
   try {
     let config: Record<string, unknown> = {};
@@ -1981,6 +1978,7 @@ async function mergeJsonMcpConfig(
       const existing = await backendInvoke<string>('fs_read_file', { path: configPath });
       config = JSON.parse(existing);
     } catch {
+      if (existingOnly) return;
       // File doesn't exist or isn't valid JSON — start fresh
     }
 
@@ -2013,6 +2011,7 @@ async function mergeJsonMcpConfig(
 async function injectCursorConfig(
   projectRoot: string | undefined,
   httpUrl: string,
+  existingOnly = false,
 ): Promise<void> {
   if (!projectRoot) return;
   const browser = wantsBrowserTools(projectRoot) ? await playwrightStdioEntry(projectRoot) : null;
@@ -2025,6 +2024,7 @@ async function injectCursorConfig(
       ...mergeMap(projectServers(projectRoot), keys, standardEntry),
     }),
     'Cursor',
+    existingOnly,
   );
 }
 
@@ -2038,6 +2038,7 @@ async function injectCursorConfig(
 async function injectGeminiConfig(
   projectRoot: string | undefined,
   httpUrl: string,
+  existingOnly = false,
 ): Promise<void> {
   if (!projectRoot) return;
   const browser = wantsBrowserTools(projectRoot) ? await playwrightStdioEntry(projectRoot) : null;
@@ -2050,6 +2051,7 @@ async function injectGeminiConfig(
       ...mergeMap(projectServers(projectRoot), keys, standardEntry),
     }),
     'Gemini CLI',
+    existingOnly,
   );
 }
 
@@ -2078,7 +2080,7 @@ async function injectOpencodeConfig(
 }
 
 /** Qwen Code — project `.qwen/settings.json`. See `qwenEntry` for its keys. */
-async function injectQwenConfig(projectRoot: string | undefined, httpUrl: string): Promise<void> {
+async function injectQwenConfig(projectRoot: string | undefined, httpUrl: string, existingOnly = false): Promise<void> {
   if (!projectRoot) return;
   const browser = wantsBrowserTools(projectRoot) ? await playwrightStdioEntry(projectRoot) : null;
   await mergeJsonMcpConfig(
@@ -2090,11 +2092,12 @@ async function injectQwenConfig(projectRoot: string | undefined, httpUrl: string
       ...mergeMap(projectServers(projectRoot), keys, qwenEntry),
     }),
     'Qwen Code',
+    existingOnly,
   );
 }
 
 /** Kiro CLI — project `.kiro/settings/mcp.json`, merged over the user file. */
-async function injectKiroConfig(projectRoot: string | undefined, httpUrl: string): Promise<void> {
+async function injectKiroConfig(projectRoot: string | undefined, httpUrl: string, existingOnly = false): Promise<void> {
   if (!projectRoot) return;
   const browser = wantsBrowserTools(projectRoot) ? await playwrightStdioEntry(projectRoot) : null;
   await mergeJsonMcpConfig(
@@ -2106,6 +2109,7 @@ async function injectKiroConfig(projectRoot: string | undefined, httpUrl: string
       ...mergeMap(projectServers(projectRoot), keys, untypedEntry),
     }),
     'Kiro CLI',
+    existingOnly,
   );
 }
 
@@ -2114,7 +2118,7 @@ async function injectKiroConfig(projectRoot: string | undefined, httpUrl: string
  * string `amp.mcpServers`. Amp asks the user once before running servers from
  * a workspace file; that approval is Amp's, not something to bypass.
  */
-async function injectAmpConfig(projectRoot: string | undefined, httpUrl: string): Promise<void> {
+async function injectAmpConfig(projectRoot: string | undefined, httpUrl: string, existingOnly = false): Promise<void> {
   if (!projectRoot) return;
   const browser = wantsBrowserTools(projectRoot) ? await playwrightStdioEntry(projectRoot) : null;
   await mergeJsonMcpConfig(
@@ -2126,6 +2130,7 @@ async function injectAmpConfig(projectRoot: string | undefined, httpUrl: string)
       ...mergeMap(projectServers(projectRoot), keys, untypedEntry),
     }),
     'Amp',
+    existingOnly,
   );
 }
 
@@ -2134,7 +2139,7 @@ async function injectAmpConfig(projectRoot: string | undefined, httpUrl: string)
  * `.devin/config.json` is the committed one, the wrong home for a file that
  * carries the MCP token.
  */
-async function injectDevinConfig(projectRoot: string | undefined, httpUrl: string): Promise<void> {
+async function injectDevinConfig(projectRoot: string | undefined, httpUrl: string, existingOnly = false): Promise<void> {
   if (!projectRoot) return;
   const browser = wantsBrowserTools(projectRoot) ? await playwrightStdioEntry(projectRoot) : null;
   await mergeJsonMcpConfig(
@@ -2146,6 +2151,7 @@ async function injectDevinConfig(projectRoot: string | undefined, httpUrl: strin
       ...mergeMap(projectServers(projectRoot), keys, devinEntry),
     }),
     'Devin CLI',
+    existingOnly,
   );
 }
 
