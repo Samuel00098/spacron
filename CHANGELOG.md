@@ -2,6 +2,22 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.2.18] - 2026-12-07
+
+Spacron detects MiniMax Code and uses your browser search preference when looking up agent install instructions.
+
+### Added
+
+- **MiniMax Code.** Spacron detects `mcode` on your PATH and offers it in the agent picker. The MiniMax Token Plan meter remains available in Usage for a linked account.
+
+### Changed
+
+- **Agent install instructions.** Find install steps uses the search engine selected in Browser settings. MiniMax Code, MiMo, and Mistral Vibe now have direct links to their official install guides.
+
+### Fixed
+
+- **Agent command aliases.** When only a known alternate executable is installed, Spacron shows and launches that command. Saved command overrides take priority.
+
 ## [v5.2.17] - 2026-12-07
 
 Spacron shows app update download progress, creates agent configuration folders on launch, and lets you choose where agent tasks continue when usage runs low. Gemini Live gives you a way to start a fresh voice session if it cannot resume. Preview follows the page your agent is browsing and lets you capture it directly. Computer use can ask permission from structured, side, and standalone chats. Opening another panel puts Tasks, Sketch, and Library away.
