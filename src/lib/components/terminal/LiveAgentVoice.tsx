@@ -30,6 +30,7 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
   const [phase, setPhase] = useState('idle');
   const [muted, setMuted] = useState(false);
   const [error, setError] = useState('');
+  const [canRestartVoice, setCanRestartVoice] = useState(false);
   const [caption, setCaption] = useState('');
   const call = useRef<{ close: () => void; track?: MediaStreamTrack; announce?: (text: string) => void } | undefined>(undefined);
   const audio = useRef<HTMLAudioElement>(null);
@@ -58,6 +59,7 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
   }, [agentState]);
 
   async function start() {
+    setCanRestartVoice(false);
     const settings = preview ?? getLiveVoiceSettings();
     if (!settings.model || (liveVoiceRequiresVoice(settings.provider) && !settings.voice.trim())) {
       setError('Choose a model and voice in Settings → Voice → Live Voice.');
@@ -146,10 +148,11 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
       setCaption('');
       setPhase('idle');
     };
-    const fail = (message: string) => {
+    const fail = (message: string, canRestart = false) => {
       if (closed) return;
       close();
       setError(message);
+      setCanRestartVoice(canRestart);
     };
     closeActiveCall = close;
     setReadAloudSuppressed(true);
@@ -315,7 +318,7 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
       </svg>
     </button>
     {(status || caption || active) && (
-      <div className="terminal-chat-live-voice-feedback">
+      <div className={`terminal-chat-live-voice-feedback${error ? ' has-error' : ''}`}>
         {active && <button type="button" className={`terminal-chat-icon-btn terminal-chat-live-voice-mute${muted ? ' active' : ''}`}
           title={muteLabel} aria-label={muteLabel} aria-pressed={muted} disabled={phase === 'Connecting'}
           onClick={() => {
@@ -345,6 +348,11 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
           )}
           {status}
         </span>
+        {canRestartVoice && !active && (
+          <button type="button" className="settings-secondary" disabled={disabled} onClick={toggle}>
+            Start fresh voice session
+          </button>
+        )}
         {caption && <div ref={captionRef} className="terminal-chat-live-voice-caption">{caption}</div>}
       </div>
     )}

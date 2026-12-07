@@ -12,7 +12,7 @@ export function connectVoiceSocket(options: {
   stream?: MediaStream;
   onOpen: () => void;
   onEvent: (event: VoiceEvent) => void;
-  onError: (message: string) => void;
+  onError: (message: string, canRestart?: boolean) => void;
 }) {
   const { settings, stream, onEvent, onError } = options;
   const gateway = settings.provider === 'vercel';
@@ -216,22 +216,30 @@ export function connectVoiceSocket(options: {
       ? new WebSocket(`wss://ai-gateway.vercel.sh/v4/ai/realtime-model?ai-model-id=${model}`, ['ai-gateway-realtime.v1', `ai-gateway-auth.${secret}`])
       : new WebSocket(`wss://api.x.ai/v1/realtime?model=${model}`, [`xai-client-secret.${secret}`]);
     if (gemini) socket.binaryType = 'arraybuffer';
-    socket.onclose = ({ code }) => {
+    let setupComplete = false;
+    socket.onclose = ({ code, reason }) => {
       if (closed) return;
       geminiAcceptsAudio = false;
-      if (gemini && resumeHandle) {
+      clearTimeout(resumeTimeout);
+      if (gemini && resumeHandle && (!handle || setupComplete)) {
         const nextHandle = resumeHandle;
         resumeHandle = undefined;
         onEvent({ type: 'connection.reconnecting' });
-        resumeTimeout = setTimeout(() => onError('Gemini Live could not reconnect.'), 30000);
-        void connect(nextHandle).catch(() => { if (!closed) onError('Gemini Live could not reconnect.'); });
+        resumeTimeout = setTimeout(() => onError('Gemini Live timed out while resuming the voice session.', true), 30000);
+        void connect(nextHandle).catch(() => {
+          clearTimeout(resumeTimeout);
+          if (!closed) onError('Gemini Live could not open a new connection to resume the voice session.', true);
+        });
         return;
       }
       if (gemini) {
         const cause = geminiClosing ? 'Gemini Live ended this connection'
           : code === 1006 ? 'The Gemini Live connection dropped'
           : 'Gemini Live closed the connection';
-        onError(`${cause} (WebSocket ${code}). ${handle ? 'The session could not be resumed.' : 'Start Live Voice to reconnect.'}`);
+        const detail = reason?.replace(/\b(?:auth_tokens\/|access_token=)\S+/gi, '[redacted]').replace(/\s+/g, ' ').trim().slice(0, 200);
+        const outcome = handle && !setupComplete ? 'The session could not be resumed.'
+          : geminiReady ? 'No resume handle was available.' : '';
+        onError([`${cause} (WebSocket ${code}).`, outcome, detail].filter(Boolean).join(' '), geminiReady);
       } else {
         onError('The realtime provider closed the connection.');
       }
@@ -244,6 +252,7 @@ export function connectVoiceSocket(options: {
       try {
         let event = JSON.parse(data instanceof ArrayBuffer ? new TextDecoder().decode(data) : data);
         if (gemini) {
+          if (event.setupComplete) setupComplete = true;
           receiveGemini(event);
           return;
         }

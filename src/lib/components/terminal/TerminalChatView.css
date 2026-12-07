@@ -712,6 +712,16 @@ html:root .terminal-pane.chat-view.chat-view .xterm-container.xterm-container {
   white-space: nowrap;
 }
 
+.terminal-chat-live-voice-feedback.has-error {
+  flex-wrap: wrap;
+}
+
+.terminal-chat-live-voice-feedback.has-error > [role='status'] {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .terminal-chat-live-voice-recording-dot {
   display: inline-block;
   width: 8px;

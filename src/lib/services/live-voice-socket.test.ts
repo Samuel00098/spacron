@@ -23,21 +23,22 @@ it.each([
     createBuffer = () => ({ duration: 0.1, copyToChannel: vi.fn() });
     createBufferSource = () => node;
   });
-  let ws: { onopen?: () => void; onclose?: (event: { code: number }) => void; onmessage?: (event: { data: string }) => void } | undefined;
+  let ws: { onopen?: () => void; onclose?: (event: { code: number; reason?: string }) => void; onmessage?: (event: { data: string }) => void } | undefined;
   vi.stubGlobal('WebSocket', class {
     static OPEN = 1;
     readyState = 1;
     onopen?: () => void;
-    onclose?: (event: { code: number }) => void;
+    onclose?: (event: { code: number; reason?: string }) => void;
     onmessage?: (event: { data: string }) => void;
     send = write;
     close = close;
     constructor() { ws = this; }
   });
   const onEvent = vi.fn();
+  const onError = vi.fn();
   const transport = connectVoiceSocket({
     settings: { provider, model: 'account-model', voice: provider === 'google' ? 'Kore' : '' },
-    instructions: 'Play a sample.', tools: [], onEvent, onError: vi.fn(),
+    instructions: 'Play a sample.', tools: [], onEvent, onError,
     onOpen: () => transport.send({ type: 'response.create', response: { instructions: 'Hello' } }),
   });
   await vi.waitFor(() => expect(ws).toBeDefined());
@@ -78,6 +79,18 @@ it.each([
     expect(events.at(-1)?.setup).toMatchObject({ sessionResumption: { handle: 'resume-1' } });
     receive({ setupComplete: {} });
     expect(onEvent).toHaveBeenLastCalledWith({ type: 'connection.resumed' });
+
+    const resumedSocket = ws;
+    receive({ sessionResumptionUpdate: { resumable: true, newHandle: 'resume-2' } });
+    ws!.onclose!({ code: 1000 });
+    await vi.waitFor(() => expect(ws).not.toBe(resumedSocket));
+    ws!.onopen!();
+    expect(events.at(-1)?.setup).toMatchObject({ sessionResumption: { handle: 'resume-2' } });
+    ws!.onclose!({ code: 1008, reason: 'Invalid resume handle. auth_tokens/example' });
+    expect(onError).toHaveBeenCalledExactlyOnceWith(
+      'Gemini Live closed the connection (WebSocket 1008). The session could not be resumed. Invalid resume handle. [redacted]',
+      true,
+    );
   }
   transport.close();
   expect(close).toHaveBeenCalledOnce();
