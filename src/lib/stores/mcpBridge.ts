@@ -1680,7 +1680,11 @@ export async function claudeMcpConfigPath(
     // file per session so concurrent launches never read each other's token.
     const configPath = get(remoteTarget)
       ? await writeRemoteLaunchConfig(projectRoot!, sessionId, content)
-      : await invoke<string>('mcp_write_launch_config', { content });
+      : await invoke<string>('mcp_write_launch_config', {
+          content,
+          // Virtual chat panes have negative ids and no token of their own.
+          sessionId: sessionId !== undefined && sessionId > 0 ? sessionId : null,
+        });
     return configPath || null;
   } catch (e) {
     console.warn('[mcp] Could not write Claude MCP config; agent launches without Spacron tools:', e);

@@ -2202,12 +2202,16 @@ async fn sse_handler(
     );
 
     // The client POSTs wherever this endpoint event points, so carrying the token
-    // here means /message stays authenticated with no client-side config. The
+    // here means /message stays authenticated with no client-side config. It must
+    // be the token this client presented: swapping in the app-wide one would erase
+    // which agent is calling, and computer use refuses an unnamed caller. The
     // `sessionId` is what lets the POST handler route the reply back to *this*
     // stream rather than answering in the POST body, which no SSE client reads.
     let endpoint_url = format!(
         "http://127.0.0.1:{}/message?sessionId={}&token={}",
-        state.port, session_id, state.token
+        state.port,
+        session_id,
+        presented_token(&headers, &query)
     );
 
     let guard = SseSessionGuard {
@@ -4180,11 +4184,7 @@ fn authorize(
             .into_response());
     }
 
-    let presented = query
-        .token
-        .as_deref()
-        .or_else(|| bearer_token(headers))
-        .unwrap_or("");
+    let presented = presented_token(headers, query);
 
     let bot = parse_bot_context(query);
     let standalone_browser = if bot.is_none() {
@@ -4218,6 +4218,15 @@ fn authorize(
     }
 
     Err((StatusCode::UNAUTHORIZED, "invalid or missing token").into_response())
+}
+
+/// The token a request authenticates with: the query string, else the bearer header.
+fn presented_token<'a>(headers: &'a HeaderMap, query: &'a AuthQuery) -> &'a str {
+    query
+        .token
+        .as_deref()
+        .or_else(|| bearer_token(headers))
+        .unwrap_or("")
 }
 
 fn valid_bot_token(value: &str) -> bool {
@@ -5373,6 +5382,23 @@ mod tests {
             raw.contains("spacron-mcp"),
             "initialize result never arrived on the stream: {raw:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn an_sse_client_keeps_its_own_agent_identity_when_it_posts() {
+        // The endpoint used to carry the app-wide token, so every agent became
+        // anonymous after connecting and computer use refused it.
+        let (base, token, handle) = boot();
+        wait_until_listening(&base, &token).await;
+        let agent_token = handle.mint_agent_token();
+        assert!(handle.bind_agent_token(&agent_token, 7));
+
+        let (_stream, endpoint) = open_sse(&base, &agent_token).await;
+        assert!(
+            endpoint.ends_with(&format!("&token={agent_token}")),
+            "the POST endpoint lost the agent's identity"
+        );
+        assert!(!endpoint.contains(&token));
     }
 
     #[tokio::test]

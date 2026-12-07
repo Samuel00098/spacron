@@ -170,17 +170,24 @@ pub fn agent_workspace_trust(agent: String, workspace_path: String, config_dir: 
 /// publish it. `.git/info/exclude` covered that, but only for git checkouts and
 /// only if the exclude write succeeded.
 ///
-/// It now lives once, under the app config dir. The caller contributes no part
-/// of the path, so this cannot be steered elsewhere.
+/// It now lives under the app config dir, one file per session: the URL inside
+/// carries that agent's own token, so two launches must not share a file. The
+/// caller contributes only a number to the name, so this cannot be steered
+/// elsewhere.
 #[spacron_rpc_macro::spacron_command]
 pub fn mcp_write_launch_config(
     content: String,
+    session_id: Option<u32>,
     state: State<crate::state::AppState>,
 ) -> Result<String, String> {
     if content.len() > 1024 * 1024 {
         return Err("Refusing to write an implausibly large MCP config".to_string());
     }
-    let path = state.config_dir.join("mcp").join("claude.json");
+    let name = match session_id {
+        Some(id) => format!("claude-{id}.json"),
+        None => "claude.json".to_string(),
+    };
+    let path = state.config_dir.join("mcp").join(name);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|e| format!("Could not create {}: {e}", parent.display()))?;
