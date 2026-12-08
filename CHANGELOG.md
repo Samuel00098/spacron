@@ -2,6 +2,29 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.2.20] - 2026-12-08
+
+Bots can now have a soul: an optional SOUL.md that describes who a bot is, alongside the job it does. The bot editor and bot page have a new layout, and Chat with Pi handles replies, tools, errors and resuming far more reliably.
+
+### Added
+
+- **Bot SOUL.md.** Give a bot an identity, voice, principles and boundaries in an optional SOUL.md of up to 8,000 characters. Write it in the bot editor, starting from a template if you like. Spacron keeps the file in the bot's home folder, on this PC or on a box, includes it in the bot's prompt and tells the bot not to overwrite it.
+- **Souls from Bot Builder.** Bot Builder can give the bots it creates a soul, written inline or as a Markdown file beside the new bot.
+- **Copy folder paths.** The bot page has copy buttons for a bot's project and home folders.
+
+### Changed
+
+- **Redesigned bot editor.** Settings are grouped into Identity & instructions, Tools & capabilities, Runtime & access, and Schedule, with the chosen agent and schedule summarized in the header. The template picker, Soul and Suggested prompts collapse, and avatars are picked from a popover.
+- **Redesigned bot page.** Run, pause or resume the schedule, edit and delete sit at the top, followed by schedule, agent, permissions and activity at a glance, then the job, soul, capabilities and run history.
+
+### Fixed
+
+- **Pi replies.** Thinking stays separate from the reply, your own messages no longer appear as replies, and a finished message no longer shows up twice.
+- **Pi tool activity.** Each tool call appears once and updates as it runs, and the chat stays working until Pi has actually settled.
+- **Pi models and effort.** Models that reason now offer effort levels, the selector follows changes Pi makes, and switching models sends the provider and model correctly.
+- **Pi errors.** Rejected prompts, failed retries, error replies and extension errors are shown. Usage refreshes after each turn, and a closed or failed session no longer leaves requests or dialogs waiting.
+- **Pi resume.** A session is saved for resuming only once Pi has stored a message, and a "no session found" failure now recovers instead of blocking the chat.
+
 ## [v5.2.19] - 2026-12-08
 
 Spacron discovers Chat support for more installed agents and reads the permission choices agents advertise when a Chat session opens. Structured Chat and bot chats now summarize the tools an agent used.
