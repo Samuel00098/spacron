@@ -352,9 +352,10 @@ open.onclick = ... then changes the window, not your button, and the control sil
 attach handlers with document.getElementById(...). Always also write the key result in plain text.";
 
 /// Extract assistant text from OpenCode's newline-delimited run events.
-fn opencode_reply(log: &str) -> Option<String> {
+fn opencode_events(log: &str) -> Option<(String, usize)> {
     let mut structured = false;
     let mut parts = Vec::new();
+    let mut tools = 0;
     for line in log.lines().filter(|line| line.trim_start().starts_with('{')) {
         let Ok(event) = serde_json::from_str::<Value>(line) else { continue };
         if !event["sessionID"].is_string() || !event["timestamp"].is_number() {
@@ -367,11 +368,15 @@ fn opencode_reply(log: &str) -> Option<String> {
                     parts.push(text.to_owned());
                 }
             }
-            Some("step_start" | "step_finish" | "tool_use" | "reasoning" | "error") => structured = true,
+            Some("tool_use") => {
+                structured = true;
+                tools += 1;
+            }
+            Some("step_start" | "step_finish" | "reasoning" | "error") => structured = true,
             _ => {}
         }
     }
-    structured.then(|| parts.join("\n\n"))
+    structured.then(|| (parts.join("\n\n"), tools))
 }
 
 /// The usage-account provider for an agent program, as the desktop names it
@@ -390,10 +395,11 @@ fn account_provider(program: &str) -> String {
 /// turn ended with. `None` when the log is not Codex JSON (an older run, or
 /// another agent). Without `--json` Codex prints its banner, the whole prompt and
 /// any hook lines into the log, and all of that used to show as the bot's reply.
-fn codex_events(log: &str) -> Option<(String, Option<String>)> {
+fn codex_events(log: &str) -> Option<(String, Option<String>, usize)> {
     let mut structured = false;
     let mut reply = String::new();
     let mut error = None;
+    let mut tools = 0;
     for line in log.lines().filter(|line| line.trim_start().starts_with('{')) {
         let Ok(event) = serde_json::from_str::<Value>(line) else { continue };
         let Some(kind) = event["type"].as_str() else { continue };
@@ -401,6 +407,9 @@ fn codex_events(log: &str) -> Option<(String, Option<String>)> {
             "item.completed" => {
                 structured = true;
                 let item = &event["item"];
+                if matches!(item["type"].as_str(), Some("command_execution" | "file_change" | "mcp_tool_call" | "web_search" | "collab_tool_call")) {
+                    tools += 1;
+                }
                 if item["type"] == "agent_message" && item["phase"] != "commentary" {
                     if let Some(text) = item["text"].as_str().filter(|text| !text.trim().is_empty()) {
                         // Exec JSON can omit phases. The last agent message is the reply.
@@ -424,18 +433,22 @@ fn codex_events(log: &str) -> Option<(String, Option<String>)> {
             _ => {}
         }
     }
-    structured.then_some((reply, error))
+    structured.then_some((reply, error, tools))
+}
+
+fn agent_output(log: &str) -> Option<(String, usize)> {
+    opencode_events(log).or_else(|| codex_events(log).map(|(reply, _, tools)| (reply, tools)))
 }
 
 /// The agent's own answer from a run log, when the agent writes structured
 /// output Spacron can read; `None` means show the log as it is.
 fn agent_reply(log: &str) -> Option<String> {
-    opencode_reply(log).or_else(|| codex_events(log).map(|(reply, _)| reply))
+    agent_output(log).map(|(reply, _)| reply)
 }
 
 /// Why a run failed, in the agent's words, when its log says so.
 fn agent_error(log: &str) -> Option<String> {
-    codex_events(log).and_then(|(_, error)| error)
+    codex_events(log).and_then(|(_, error, _)| error)
 }
 
 /// The end of a run's output, for the conversation the next run sees.
@@ -808,9 +821,7 @@ pub(crate) fn bot_command(bot: &BoxBot, prompt: &str, mcp: Option<(&Path, &[Stri
     let mut flags: Vec<String> = Vec::new();
     match name.as_str() {
         "opencode" | "kilo" => {
-            if name == "opencode" {
-                flags.extend(["--format".into(), "json".into()]);
-            }
+            flags.extend(["--format".into(), "json".into()]);
             let keys = mcp.map(|(_, keys)| keys).unwrap_or_default();
             if opencode_permission(bot, keys).is_some() {
                 flags.extend(["--agent".into(), BOT_AGENT.into()]);
@@ -1097,8 +1108,9 @@ pub(crate) fn log(args: Value, root: &Path) -> Result<Value, String> {
     let tail = if truncated { &bytes[bytes.len() - MAX_LOG_BYTES..] } else { &bytes[..] };
     let text = String::from_utf8_lossy(tail);
     let mut output = json!({ "text": text, "truncated": truncated });
-    if let Some(reply) = agent_reply(&String::from_utf8_lossy(&bytes)) {
+    if let Some((reply, tool_count)) = agent_output(&String::from_utf8_lossy(&bytes)) {
         output["reply"] = json!(reply);
+        output["toolCount"] = json!(tool_count);
     }
     // Pages the bot saved during this run, so the chat can show them by itself.
     if let Some(finished) = run.finished_at {
@@ -2041,15 +2053,18 @@ mod tests {
             r#"{"type":"step_start","sessionID":"ses_1","timestamp":1}"#, "\n",
             r##"{"type":"text","sessionID":"ses_1","timestamp":2,"part":{"type":"text","text":"# First\n\nParagraph"}}"##, "\n",
             r#"{"type":"tool_use","sessionID":"ses_1","timestamp":3,"part":{"type":"tool","text":"Read ."}}"#, "\n",
+            r#"{"type":"reasoning","sessionID":"ses_1","timestamp":3,"part":{"type":"reasoning","text":"Private work notes"}}"#, "\n",
             r#"{"type":"text","sessionID":"ses_1","timestamp":4,"part":{"type":"text","text":"Final"}}"#, "\n",
             r#"{"type":"step_finish","sessionID":"ses_1","timestamp":"#,
         );
-        assert_eq!(opencode_reply(events).as_deref(), Some("# First\n\nParagraph\n\nFinal"));
-        assert_eq!(opencode_reply("Legacy reply"), None);
-        assert_eq!(opencode_reply(r#"{"type":"step_start","sessionID":"ses_1","timestamp":1}"#).as_deref(), Some(""));
+        assert_eq!(agent_output(events), Some(("# First\n\nParagraph\n\nFinal".into(), 1)));
+        assert_eq!(agent_output("Legacy reply"), None);
+        assert_eq!(agent_output(r#"{"type":"step_start","sessionID":"ses_1","timestamp":1}"#), Some((String::new(), 0)));
         let mut bot = parsed(bot("a", vec![]));
         bot.agent = "opencode".into();
         assert_eq!(bot_command(&bot, "hello", None).unwrap(), ["opencode", "run", "--format", "json", "--agent", "spacron-bot", "hello"]);
+        bot.agent = "kilo".into();
+        assert_eq!(bot_command(&bot, "hello", None).unwrap(), ["kilo", "run", "--format", "json", "--agent", "spacron-bot", "hello"]);
     }
 
     #[test]

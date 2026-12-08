@@ -842,7 +842,7 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState<'send' | 'stop' | null>(null);
   const [error, setError] = useState('');
-  const [replies, setReplies] = useState<Record<string, string>>({});
+  const [replies, setReplies] = useState<Record<string, { text: string; toolCount?: number }>>({});
   const [now, setNow] = useState(Date.now());
   const [pending, setPending] = useState<{ id: string; file: File; preview: string | null }[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -869,7 +869,7 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
   const latestRun = shown.filter((run) => run.startedAt >= current.id).at(-1);
   const [dismissedSuggestion, setDismissedSuggestion] = useState<string | null>(null);
   const followUp = suggestionsEnabled && !active && !pending.length && latestRun?.status === 'completed' && dismissedSuggestion !== latestRun.id
-    ? followUpSuggestion(replies[latestRun.id] ?? '') : '';
+    ? followUpSuggestion(replies[latestRun.id]?.text ?? '') : '';
   const finishedKey = shown.map((r) => `${r.id}:${r.status}`).join('|');
   const noImages = () => {};
 
@@ -883,7 +883,7 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
     for (const run of shown) {
       if (!run.log || fetchedAt.current[run.id] === run.status) continue;
       fetchedAt.current[run.id] = run.status;
-      void fetchBotLog(bot, run.id).then((log) => setReplies((r) => ({ ...r, [run.id]: botChatReply(log) })))
+      void fetchBotLog(bot, run.id).then((log) => setReplies((r) => ({ ...r, [run.id]: { text: botChatReply(log), toolCount: log.toolCount } })))
         .catch(() => { delete fetchedAt.current[run.id]; });
     }
   }, [finishedKey]);
@@ -891,7 +891,7 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
     if (!active) return;
     const timer = window.setInterval(() => {
       setNow(Date.now());
-      void fetchBotLog(bot, active.id).then((log) => setReplies((r) => ({ ...r, [active.id]: botChatReply(log) }))).catch(() => {});
+      void fetchBotLog(bot, active.id).then((log) => setReplies((r) => ({ ...r, [active.id]: { text: botChatReply(log), toolCount: log.toolCount } }))).catch(() => {});
     }, 1_000);
     return () => window.clearInterval(timer);
   }, [active?.id]);
@@ -1064,7 +1064,9 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
               />}
               {chat.current && !runs.length && sections.length > 1 && <div className="terminal-chat-notice">{bot.name} starts fresh from here.</div>}
               {runs.map((run) => {
-              const reply = replies[run.id] === undefined ? undefined : stripFollowUp(replies[run.id]).trim();
+              const response = replies[run.id];
+              const reply = response && stripFollowUp(response.text).trim();
+              const toolCount = response?.toolCount ?? 0;
               const segments = reply ? splitReply(reply) : [];
               const replyText = visualReplyText(segments);
               const replyTime = showTimes ? run.finishedAt ?? run.startedAt : null;
@@ -1081,6 +1083,7 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
                     />}
                   </div>
                   : <div className="terminal-chat-notice">{run.trigger === 'schedule' ? 'Scheduled run' : 'Run started'} · {clock(run.startedAt)}</div>}
+                {toolCount > 0 && <div className="terminal-chat-notice">Used {toolCount} {toolCount === 1 ? 'tool' : 'tools'}</div>}
                 {reply && <div className="tcr-msg">
                   <div className="terminal-chat-agent">
                     {segments.map((segment, i) => segment.type === 'text'
@@ -1173,7 +1176,7 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
               agentState={{
                 busy: Boolean(active) || busy !== null,
                 waitingForApproval: false,
-                reply: (latestRun ? replies[latestRun.id] ?? '' : '').slice(-6000),
+                reply: (latestRun ? replies[latestRun.id]?.text ?? '' : '').slice(-6000),
               }}
               onSend={async (text) => {
                 if (readOnly) throw new Error('This bot chat is read-only.');
