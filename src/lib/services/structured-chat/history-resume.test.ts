@@ -211,6 +211,107 @@ describe('history resumes the native conversation under its owner', () => {
     await piProvider.close(3);
   });
 
+  it('Pi withholds an unsaved session id until a message is persisted, streams turns without duplication, and recovers cleanly on exit', async () => {
+    let raw: (line: string) => void = () => {};
+    let exit: () => void = () => {};
+    const freshRpc = {
+      request: vi.fn(),
+      onNotification: vi.fn(async () => {}),
+      onRequest: vi.fn(async () => {}),
+      onExit: vi.fn(async (listener: () => void) => { exit = listener; }),
+      respond: vi.fn(async () => {}),
+      onRawLine: vi.fn(async (listener: (line: string) => void) => { raw = listener; }),
+      writeRaw: vi.fn(async (line: string) => {
+        const frame = JSON.parse(line);
+        if (frame.type === 'get_state') {
+          queueMicrotask(() => raw(JSON.stringify({
+            type: 'response',
+            id: frame.id,
+            command: 'get_state',
+            success: true,
+            data: { sessionId: 'fresh-pi-id', messageCount: 0, thinkingLevel: 'medium' },
+          })));
+        } else if (frame.type === 'get_available_models') {
+          queueMicrotask(() => raw(JSON.stringify({
+            type: 'response',
+            id: frame.id,
+            command: 'get_available_models',
+            success: true,
+            data: { models: [{ id: 'kimi', name: 'Kimi', provider: 'openrouter', reasoning: true }] },
+          })));
+        } else if (frame.type === 'get_commands' || frame.type === 'get_session_stats') {
+          queueMicrotask(() => raw(JSON.stringify({ type: 'response', id: frame.id, command: frame.type, success: true, data: {} })));
+        }
+      }),
+      close: vi.fn(async () => {}),
+    };
+    transport.open.mockResolvedValueOnce(freshRpc);
+    await piProvider.start(31, '/repo');
+    // Unsaved session (messageCount === 0) must not expose threadId before a message is persisted.
+    expect(piProvider.get(31)).toMatchObject({ status: 'ready', threadId: null, effort: 'medium' });
+    expect(piProvider.get(31)?.models[0]?.efforts).toEqual(['off', 'minimal', 'low', 'medium', 'high']);
+
+    // Send a prompt and feed a realistic Pi 1.8 turn with user echo, thinking, tool call, text stream, and settle.
+    await piProvider.send(31, 'list files');
+    raw(JSON.stringify({ type: 'agent_start' }));
+    raw(JSON.stringify({ type: 'message_start', message: { role: 'user', content: 'list files' } }));
+    raw(JSON.stringify({ type: 'message_end', message: { role: 'user', content: 'list files' } }));
+    // Persisted on disk now -> threadId is published, and status stays working!
+    expect(piProvider.get(31)?.threadId).toBe('fresh-pi-id');
+    expect(piProvider.get(31)?.status).toBe('working');
+
+    raw(JSON.stringify({ type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', contentIndex: 0, delta: 'Checking...' } }));
+    raw(JSON.stringify({ type: 'tool_execution_start', toolCallId: 'call_9', toolName: 'ls', args: { path: '.' } }));
+    raw(JSON.stringify({ type: 'tool_execution_end', toolCallId: 'call_9', toolName: 'ls', result: { content: [{ type: 'text', text: 'a.ts' }] }, isError: false }));
+    raw(JSON.stringify({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: 'Found ' } }));
+    raw(JSON.stringify({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: 'a.ts.' } }));
+    raw(JSON.stringify({ type: 'message_update', assistantMessageEvent: { type: 'text_end', contentIndex: 0, content: 'Found a.ts.' } }));
+    raw(JSON.stringify({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'Found a.ts.' }], stopReason: 'stop' } }));
+    raw(JSON.stringify({ type: 'turn_end' }));
+    expect(piProvider.get(31)?.status).toBe('working');
+    raw(JSON.stringify({ type: 'agent_settled', aborted: false }));
+
+    const settled = piProvider.get(31);
+    expect(settled?.status).toBe('ready');
+    expect(settled?.items.filter((i) => i.kind === 'assistant').map((i) => i.text)).toEqual(['Found a.ts.']);
+    expect(settled?.items.filter((i) => i.kind === 'reasoning').map((i) => i.text)).toEqual(['Checking...']);
+    expect(settled?.items.filter((i) => i.kind === 'tool')).toEqual([
+      expect.objectContaining({ id: 'call_9', toolName: 'ls', toolInput: '{"path":"."}', toolOutput: 'a.ts', toolStatus: 'done' }),
+    ]);
+
+    // Prompt rejection stops working immediately instead of spinning forever.
+    await piProvider.send(31, 'fail me');
+    expect(piProvider.get(31)?.status).toBe('working');
+    raw(JSON.stringify({ type: 'response', command: 'prompt', success: false, error: 'Provider key missing' }));
+    expect(piProvider.get(31)).toMatchObject({ status: 'ready', error: 'Provider key missing' });
+
+    // Process crash frees the runtime so a reconnect start() succeeds immediately.
+    exit();
+    expect(piProvider.get(31)?.status).toBe('failed');
+
+    // Simulate a fast startup crash (e.g. missing session) rejecting get_state immediately without waiting on timeout.
+    const crashRpc = {
+      request: vi.fn(),
+      onNotification: vi.fn(async () => {}),
+      onRequest: vi.fn(async () => {}),
+      onExit: vi.fn(async (listener: () => void) => { exit = listener; }),
+      respond: vi.fn(async () => {}),
+      onRawLine: vi.fn(async () => {}),
+      writeRaw: vi.fn(async () => { queueMicrotask(() => exit()); }),
+      close: vi.fn(async () => {}),
+    };
+    transport.open.mockResolvedValueOnce(crashRpc);
+    await piProvider.start(31, '/repo', { resumeId: 'missing-id' });
+    expect(piProvider.get(31)?.status).toBe('failed');
+
+    // A subsequent fresh reconnect on the same paneId succeeds cleanly.
+    const recoveredRpc = session();
+    transport.open.mockResolvedValueOnce(recoveredRpc);
+    await piProvider.start(31, '/repo');
+    expect(piProvider.get(31)?.status).toBe('ready');
+    await piProvider.close(31);
+  });
+
   it('Antigravity suppresses duplicate ask_question tool rows and fallback question prose so it matches Codex', async () => {
     const rpc = session();
     transport.open.mockResolvedValue(rpc);

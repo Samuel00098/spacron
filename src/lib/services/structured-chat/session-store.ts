@@ -621,7 +621,7 @@ function accessFor(record: StructuredSessionRecord): StructuredAccess {
 /** Recover only an explicit missing native conversation, never a login or transport failure. */
 export function isMissingNativeSession(error: string): boolean {
   if (/unauthorized|forbidden|authentication|sign.?in|permission denied|timed? out|timeout|connection|network/i.test(error)) return false;
-  return /no rollout found for thread id|no conversation found|(?:session|conversation|thread)(?: file)?(?: with (?:id|ID))?[^\n]{0,180}(?:not found|does not exist|no longer exists)|(?:cannot|could not|unable to) find (?:the )?(?:session|conversation|thread)|unknown (?:session|conversation|thread)(?: id)?/i.test(error);
+  return /no rollout found for thread id|no conversation found|no session found matching\b|(?:session|conversation|thread)(?: file)?(?: with (?:id|ID))?[^\n]{0,180}(?:not found|does not exist|no longer exists)|(?:cannot|could not|unable to) find (?:the )?(?:session|conversation|thread)|unknown (?:session|conversation|thread)(?: id)?/i.test(error);
 }
 
 async function openRecordInPane(paneId: number, record: StructuredSessionRecord): Promise<void> {

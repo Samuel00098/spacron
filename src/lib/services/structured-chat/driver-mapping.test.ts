@@ -124,4 +124,52 @@ describe('structured driver event mappings', () => {
   it('accepts Pi stream deltas with an explicit shared fallback id', () => {
     expect(chatItemForPi({ type: 'message_update', delta: 'hel' }, 'pi-assistant-1')).toEqual({ id: 'pi-assistant-1', kind: 'assistant', text: 'hel' });
   });
+
+  it('maps Pi 1.8 RPC events cleanly without echoing user prompts or doubling streamed text', () => {
+    expect(chatItemForPi({ type: 'message_start', message: { role: 'user', content: 'hi' } })).toBeNull();
+    expect(chatItemForPi({ type: 'message_end', message: { role: 'user', content: 'hi' } })).toBeNull();
+    expect(chatItemForPi({
+      type: 'message_update',
+      assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: 'Hello' },
+    }, 'pi-a1')).toEqual({ id: 'pi-a1', kind: 'assistant', text: 'Hello' });
+    expect(chatItemForPi({
+      type: 'message_update',
+      assistantMessageEvent: { type: 'thinking_delta', contentIndex: 0, delta: 'Plan...' },
+    }, 'pi-r1')).toEqual({ id: 'pi-r1', kind: 'reasoning', text: 'Plan...' });
+    expect(chatItemForPi({
+      type: 'message_update',
+      assistantMessageEvent: { type: 'text_end', contentIndex: 0, content: 'Hello world' },
+    }, 'pi-a1')).toBeNull();
+    expect(chatItemForPi({
+      type: 'message_update',
+      assistantMessageEvent: { type: 'toolcall_delta', contentIndex: 1, delta: '{"command":"ls"}' },
+    }, 'pi-a1')).toBeNull();
+    expect(chatItemForPi({
+      type: 'tool_execution_start',
+      toolCallId: 'call_1',
+      toolName: 'bash',
+      args: { command: 'ls' },
+    })).toEqual({
+      id: 'call_1',
+      kind: 'tool',
+      text: '',
+      toolName: 'bash',
+      toolInput: '{"command":"ls"}',
+      toolStatus: 'running',
+    });
+    expect(chatItemForPi({
+      type: 'tool_execution_end',
+      toolCallId: 'call_1',
+      toolName: 'bash',
+      result: { content: [{ type: 'text', text: 'README.md' }] },
+      isError: false,
+    })).toEqual({
+      id: 'call_1',
+      kind: 'tool',
+      text: '',
+      toolName: 'bash',
+      toolOutput: 'README.md',
+      toolStatus: 'done',
+    });
+  });
 });

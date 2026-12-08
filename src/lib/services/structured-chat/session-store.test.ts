@@ -750,6 +750,7 @@ describe('missing native session errors', () => {
     for (const error of [
       'no rollout found for thread id abc',
       'Claude stopped: No conversation found with session ID: abc',
+      "Pi stopped: No session found matching '01a25745-82ed-72ce-b0d0-34702dc6e568'",
       'Could not resume Cursor session abc: Session not found',
       'Session file does not exist',
       'Unknown session id abc',
