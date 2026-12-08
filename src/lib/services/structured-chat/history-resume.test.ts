@@ -21,6 +21,7 @@ vi.mock('$lib/stores/settings', () => ({
 }));
 
 import { createAcpProvider, probeLocalAcpModels } from './acp-session';
+import { setAcpSessionMode } from '$lib/services/acp-transport';
 import type { AcpServerRequest } from '$lib/services/acp-transport';
 import { piProvider } from './pi-session';
 
@@ -85,6 +86,30 @@ describe('history resumes the native conversation under its owner', () => {
     await provider.start(11, '/repo', { resumeId: 'saved-session' });
     expect(transport.open).toHaveBeenCalledWith('example-agent', ['--acp', 'two words'], '/repo', expect.any(Object));
     expect(provider.get(11)?.status).toBe('ready');
+    await provider.close(11);
+  });
+
+  it('discovers a registered agent’s legacy permission modes and refreshes the selector from config updates', async () => {
+    const rpc = session();
+    const modes = { availableModes: ['default', 'acceptEdits', 'plan'].map((id) => ({ id })) };
+    const response = { sessionId: 'saved-session', modes };
+    rpc.request.mockResolvedValue(response);
+    transport.open.mockResolvedValue(rpc);
+    const provider = createAcpProvider('acp:example-agent --acp');
+    await provider.start(11, '/repo', { resumeId: 'saved-session', access: 'auto' });
+    expect(provider.get(11)?.availableAccessModes).toEqual(['ask', 'auto']);
+    expect(setAcpSessionMode).toHaveBeenCalledWith(rpc, 'saved-session', 'acceptEdits');
+
+    const notify = rpc.onNotification.mock.calls[0][0];
+    notify({ params: { update: { sessionUpdate: 'config_option_update', configOptions: [{
+      id: 'approval_mode',
+      options: [{ name: 'Approval', options: [{ value: 'prompt', name: 'Ask' }, { value: 'unattended', name: 'Full access' }] }],
+    }] } } });
+    expect(provider.get(11)?.availableAccessModes).toEqual(['ask', 'full-access']);
+    provider.setAccess(11, 'full-access');
+    expect(rpc.request).toHaveBeenCalledWith('session/set_config_option', {
+      sessionId: 'saved-session', configId: 'approval_mode', value: 'unattended',
+    });
     await provider.close(11);
   });
 

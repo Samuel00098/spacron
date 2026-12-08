@@ -97,22 +97,56 @@ function currentConfigValue(value: Json, id: string): string | null {
 export function permissionConfig(record: Json) {
   for (const option of configOptionsFrom(record)) {
     const id = configOptionId(option);
-    if (!id || (id !== 'allow_all' && !['permissions', 'permission', '_permission'].includes(String(option.category)))) continue;
+    const permissionKeys = ['permission', 'permissions', 'permissionmode', 'approvalmode'];
+    const normalize = (key: string) => key.toLowerCase().replace(/[-_ ]/g, '');
+    if (!id || (id !== 'allow_all'
+      && ![id, str(option.category) ?? ''].some((key) => permissionKeys.includes(normalize(key))))) continue;
     const choices: Partial<Record<StructuredAccess, string>> = {};
-    for (const entry of Array.isArray(option.options) ? option.options : []) {
+    const entries = Array.isArray(option.options) ? option.options : [];
+    for (const entry of entries.flatMap((item) => {
+      const group = rec(item)?.options;
+      return Array.isArray(group) ? group : [item];
+    })) {
       const choice = rec(entry);
       const value = str(choice?.value) ?? str(entry);
       if (!value) continue;
       const key = value.toLowerCase().replace(/_/g, '-');
-      if (['ask', 'manual', 'supervised'].includes(key)
-        || (key === 'default' && str(choice?.name)?.toLowerCase() === 'ask')
-        || (id === 'allow_all' && key === 'off')) choices.ask = value;
-      if (['auto', 'assisted', 'accept-edits', 'acceptedits', 'auto-edit'].includes(key)) choices.auto = value;
-      if (['allow-all', 'full-access', 'yolo', 'bypass-permissions', 'bypasspermissions'].includes(key) || (id === 'allow_all' && key === 'on')) choices['full-access'] = value;
+      const name = str(choice?.name)?.trim().toLowerCase();
+      const access = explicitPermissionAccess(key)
+        ?? explicitPermissionAccess(name?.replace(/ /g, '-') ?? '')
+        ?? (id === 'allow_all' && key === 'off' ? 'ask' : undefined)
+        ?? (id === 'allow_all' && key === 'on' ? 'full-access' : undefined);
+      if (access) choices[access] ??= value;
     }
     if (Object.keys(choices).length) return { id, choices };
   }
   return undefined;
+}
+
+function permissionChoices(choices: Partial<Record<StructuredAccess, string>> | undefined): StructuredAccess[] | undefined {
+  const order: StructuredAccess[] = ['ask', 'auto', 'full-access'];
+  return choices && order.filter((access) => choices[access]);
+}
+
+function explicitPermissionAccess(key: string): StructuredAccess | undefined {
+  if (['ask', 'manual', 'supervised'].includes(key)) return 'ask';
+  if (['auto', 'assisted', 'accept-edits', 'acceptedits', 'auto-edit'].includes(key)) return 'auto';
+  if (['allow-all', 'full-access', 'yolo', 'bypass-permissions', 'bypasspermissions'].includes(key)) return 'full-access';
+  return undefined;
+}
+
+function advertisedPermissionModes(modes: readonly string[]): Partial<Record<StructuredAccess, string>> | undefined {
+  const choices: Partial<Record<StructuredAccess, string>> = {};
+  for (const mode of modes) {
+    const access = explicitPermissionAccess(mode.toLowerCase().replace(/_/g, '-'));
+    if (access) choices[access] ??= mode;
+  }
+  // A standalone "ask" can be a Q&A persona. Require an explicit bypass or
+  // edit-approval mode before interpreting legacy modes as permissions.
+  if (!choices['full-access'] && !modes.some((mode) => /^accept[-_]?edits$/i.test(mode))) return undefined;
+  const defaultMode = modes.find((mode) => mode.toLowerCase() === 'default');
+  if (defaultMode) choices.ask ??= defaultMode;
+  return choices;
 }
 
 const KNOWN_EFFORT_ORDER = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const;
@@ -531,7 +565,7 @@ function makeProvider(agent: string): StructuredChatProvider {
         : state.model && models.some((model) => model.id === state.model) ? state.model : models[0]?.id ?? null,
       effort: thought.hasOption ? (effort ?? state.effort) : null,
       mode: mode ?? state.mode,
-      availableAccessModes: permissions ? Object.keys(permissions.choices) as StructuredAccess[] : undefined,
+      availableAccessModes: permissionChoices(permissions?.choices ?? advertisedPermissionModes(runtime?.modes ?? [])),
     }));
   }
 
@@ -650,8 +684,8 @@ function makeProvider(agent: string): StructuredChatProvider {
         const picker = configOptionsFrom(createdRecord).find((option) => option.category === 'model' || configOptionId(option)?.toLowerCase() === 'model');
         runtime.modelConfigId = picker ? configOptionId(picker) ?? undefined : undefined;
         runtime.permissions = permissionConfig(createdRecord);
-        if (runtime.permissions) stores.update(sessionId, {
-          availableAccessModes: Object.keys(runtime.permissions.choices) as StructuredAccess[],
+        stores.update(sessionId, {
+          availableAccessModes: permissionChoices(runtime.permissions?.choices ?? advertisedPermissionModes(runtime.modes)),
         });
       }
       // Best effort: a mode the agent doesn't have must never stop the chat.
@@ -883,7 +917,8 @@ function makeProvider(agent: string): StructuredChatProvider {
       }
       return;
     }
-    const modeId = permissionModeFor(runtime.modes ?? [], access, agent);
+    const discovered = advertisedPermissionModes(runtime.modes ?? []);
+    const modeId = discovered ? discovered[access] : permissionModeFor(runtime.modes ?? [], access, agent);
     if (!modeId) return;
     try {
       const result = await setAcpSessionMode(runtime.session, runtime.sessionId, modeId);
