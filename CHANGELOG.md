@@ -4,10 +4,16 @@ All notable changes to Spacron will be documented here.
 
 ## [v5.2.19] - 2026-12-08
 
-Spacron discovers Chat support for more installed agents and reads the permission choices agents advertise when a Chat session opens.
+Spacron discovers Chat support for more installed agents and reads the permission choices agents advertise when a Chat session opens. Structured Chat and bot chats now summarize the tools an agent used.
+
+### Changed
+
+- **Quieter structured Chat.** Structured Chat shows tool summaries and replies and leaves out the agent's reasoning, including inside nested activity. A running tool group no longer previews its latest line under the header; open the group to see the details.
+- **Bot chat tool count.** Bot chats show how many tools a run used when the agent reports structured events, as OpenCode and Codex do. Kilo bots now request JSON output too, so their replies are read from those events instead of the raw log.
 
 ### Fixed
 
+- **Read and search summaries.** Spacron uses the tool kind an ACP agent reports, so reads and searches are counted as such even when the tool has an unfamiliar name.
 - **Agent Chat detection.** Spacron now recognizes ACP commands when CLI help wraps the Agent Client Protocol description across lines. It rescans installed agents so previously missed commands, including MiniMax Code, can appear in Chat.
 - **Chat permission selector.** Spacron reads supported permission choices from ACP sessions and refreshes the selector when the agent updates them. MiniMax Code offers Ask, Auto, and Full access. This also works for custom ACP agents that advertise recognizable permission choices.
 
