@@ -489,3 +489,25 @@ it('persists hidden bot ids without modifying bot definitions or syncing hosts',
   api.unhideAllBots();
   expect(JSON.parse(localStorage.getItem('spacron_hidden_bots_v1') ?? '[]')).toEqual([]);
 });
+
+it('saves, syncs, validates, and adopts SOUL.md from Bot Builder proposals', async () => {
+  const { api } = await setup();
+  const saved = api.saveBot({ ...input, soul: '  # Identity\nSharp analyst.  ' });
+  expect(saved.soul).toBe('# Identity\nSharp analyst.');
+  await api.syncHost('local');
+  expect((lastSync(mock.local, 'local_bots_sync').args!.bots as { id: string; soul: unknown }[]).find((b) => b.id === saved.id)?.soul).toBe('# Identity\nSharp analyst.');
+
+  const cleared = api.saveBot({ ...input, id: saved.id, soul: '   ' });
+  expect(cleared.soul).toBeUndefined();
+  await api.syncHost('local');
+  expect((lastSync(mock.local, 'local_bots_sync').args!.bots as { id: string; soul: unknown }[]).find((b) => b.id === saved.id)?.soul).toBeNull();
+
+  expect(() => api.saveBot({ ...input, soul: 'x'.repeat(api.MAX_BOT_SOUL + 1) })).toThrow('SOUL.md');
+
+  const proposal = api.botFromProposal('local', {
+    id: 'p1', createdBy: 'builder-1', createdByName: 'Bot Builder', creatorAccess: 'folder', createdAt: 1,
+    spec: { name: 'Analyst', instructions: 'Track metrics.', soul: '  # Voice\nDirect and candid.  ', access: 'research' },
+  });
+  expect(typeof proposal).toBe('object');
+  expect((proposal as { soul?: string }).soul).toBe('# Voice\nDirect and candid.');
+});

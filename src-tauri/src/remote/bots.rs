@@ -41,6 +41,7 @@ const MAX_RUNS: usize = 300;
 /// The most of a log `log` sends back; the start is trimmed.
 const MAX_LOG_BYTES: usize = 64 * 1024;
 const MAX_INSTRUCTIONS: usize = 20_000;
+const MAX_SOUL: usize = 8_000;
 const MAX_MCP_CONFIG: usize = 256 * 1024;
 const MAX_MESSAGE: usize = 50_000;
 /// One attached file, after decoding.
@@ -96,6 +97,9 @@ pub(crate) struct BoxBot {
     pub id: String,
     pub name: String,
     pub instructions: String,
+    /// Optional `SOUL.md` content: identity, voice, principles and boundaries.
+    #[serde(default)]
+    pub soul: Option<String>,
     /// The agent's launch command as the desktop knows it, e.g. `claude`.
     pub agent: String,
     #[serde(default)]
@@ -222,6 +226,24 @@ fn home(root: &Path, bot_id: &str) -> PathBuf {
     dir(root).join("home").join(bot_id)
 }
 
+/// Keep `<bot home>/SOUL.md` aligned with the bot's synced soul. Writing it
+/// from the desktop-owned definition keeps local and remote hosts in sync and
+/// prevents unattended runs from permanently rewriting their own identity.
+fn sync_soul_file(root: &Path, bot: &BoxBot) {
+    let dir = home(root, &bot.id);
+    let path = dir.join("SOUL.md");
+    match bot.soul.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(soul) => {
+            if std::fs::create_dir_all(&dir).is_ok() {
+                let _ = std::fs::write(&path, format!("{soul}\n"));
+            }
+        }
+        None => {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
 /// Ids become folder names, so only plain characters are allowed.
 fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
@@ -271,7 +293,7 @@ so put the full result in your final answer.",
         "You are \"{name}\", a Spacron bot running unattended. \
 Your current folder is your own home folder and it persists between runs: anything kept there (for example a \
 NOTES.md file) is still there next time. {access} Nobody is watching this run, so do not wait for input or ask \
-questions; do the work and finish with a short summary of what you did.{writing}{files}{browser}{visuals}{media}\n\nYour job:\n{instructions}",
+questions; do the work and finish with a short summary of what you did.{writing}{files}{browser}{visuals}{media}{soul}\n\nYour job:\n{instructions}",
         name = bot.name.trim(),
         instructions = bot.instructions.trim(),
         writing = WRITING_PROMPT,
@@ -279,7 +301,17 @@ questions; do the work and finish with a short summary of what you did.{writing}
         browser = browser_prompt(bot),
         visuals = if wants_visuals(bot) { VISUALS_PROMPT } else { "" },
         media = media_prompt(bot),
+        soul = soul_prompt(bot),
     ) + &project_prompt(bot)
+}
+
+fn soul_prompt(bot: &BoxBot) -> String {
+    let Some(soul) = bot.soul.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+        return String::new();
+    };
+    format!(
+        "\n\nYour soul (SOUL.md, defining your identity, voice, principles and boundaries; follow it in every reply and do not overwrite SOUL.md yourself):\n{soul}"
+    )
 }
 
 fn media_prompt(bot: &BoxBot) -> String {
@@ -529,12 +561,14 @@ pub(crate) fn run_prompt_with(bot: &BoxBot, history: &str, message: Option<&str>
 const BUILDER_PROMPT: &str = "\n\nYou can create new bots for the user. To create one, write a JSON file in the \
 new-bots folder of your home folder (for example new-bots/morning-digest.json), one file per bot, with these fields: \
 \"name\" (short), \"instructions\" (that bot's standing job, written as instructions to it), \
+\"soul\" (optional Markdown for the bot's SOUL.md: its identity, voice, principles and boundaries), \
+\"soulFile\" (optional bare .md filename in new-bots, for example \"morning-digest.soul.md\", if you write the bot's SOUL.md as a separate Markdown file; a matching <name>.soul.md file next to <name>.json is also picked up automatically), \
 \"starterPrompts\" (three distinct example messages the user could send to this bot for its specific job, each at most 160 characters), \"schedule\" \
 (\"manual\", \"hourly\", \"daily\", \"weekdays\" or \"weekly\"), \"time\" (\"HH:MM\"), \"day\" (0 = Sunday, for weekly), \
 \"access\" (\"research\", \"folder\" or \"full\"; never more than your own access), \"browser\" (true if it needs to open \
 and use web pages), \"connectors\" (a list of connector names it needs, from the ones listed below), \"avatar\" \
 (one of the avatar names listed below) and \"agent\" (optional, one of the agents listed below). Spacron adds each \
-bot for the user right after this run, with its schedule off until the user turns it on. Ask the user a question \
+bot for the user right after this run and saves its SOUL.md into the new bot's home folder, with its schedule off until the user turns it on. Ask the user a question \
 instead if you do not know enough to write a good bot, and tell them which bots you created.";
 
 /// The MCP server keys in an `mcp.json` body.
@@ -979,6 +1013,9 @@ pub(crate) fn sync(args: Value, root: &Path) -> Result<Value, String> {
         if b.instructions.len() > MAX_INSTRUCTIONS {
             return Err(format!("Bot '{}' has instructions longer than {MAX_INSTRUCTIONS} characters.", b.name));
         }
+        if b.soul.as_deref().is_some_and(|s| s.chars().count() > MAX_SOUL) {
+            return Err(format!("Bot '{}' has a SOUL.md longer than {MAX_SOUL} characters.", b.name));
+        }
         bot_agent_command(&b.agent, "check", b.model.as_deref())?;
     }
     let mcp = incoming.mcp_config.as_deref().filter(|c| !c.trim().is_empty());
@@ -999,6 +1036,9 @@ pub(crate) fn sync(args: Value, root: &Path) -> Result<Value, String> {
         None => { let _ = std::fs::remove_file(&mcp_path); }
     }
     write_json(&dir(root).join("bots.json"), &incoming)?;
+    for b in &incoming.bots {
+        sync_soul_file(root, b);
+    }
     Ok(json!({ "ok": true, "count": count }))
 }
 
@@ -1352,6 +1392,7 @@ async fn execute(root: &Path, bot: &BoxBot, run_id: &str, prompt: &str, log_path
     }
     let cwd = home(root, &bot.id);
     std::fs::create_dir_all(&cwd).map_err(|e| format!("Could not create the bot's folder: {e}"))?;
+    sync_soul_file(root, bot);
     if bot.can_create_bots {
         let _ = std::fs::create_dir_all(cwd.join("new-bots"));
     }
@@ -1574,6 +1615,49 @@ fn proposals_dir(root: &Path) -> PathBuf {
     dir(root).join("proposals")
 }
 
+/// Bare `.md` filename allowed beside a Bot Builder proposal in `new-bots/`.
+fn valid_proposal_md_name(name: &str) -> bool {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed.len() > 128 || trimmed.contains('/') || trimmed.contains('\\') || trimmed.contains("..") {
+        return false;
+    }
+    let path = Path::new(trimmed);
+    let mut comps = path.components();
+    matches!(comps.next(), Some(std::path::Component::Normal(_)))
+        && comps.next().is_none()
+        && path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("md"))
+}
+
+/// Read an optional companion Markdown soul file in `new-bots/` for a proposal.
+fn read_proposal_soul_file(source: &Path, json_path: &Path, spec: &serde_json::Map<String, Value>) -> Option<(PathBuf, String)> {
+    let explicit = spec.get("soulFile").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty());
+    let mut candidates = Vec::new();
+    if let Some(name) = explicit {
+        if valid_proposal_md_name(name) {
+            candidates.push(source.join(name));
+        }
+    } else if let Some(stem) = json_path.file_stem().and_then(|s| s.to_str()).filter(|s| !s.is_empty()) {
+        for suffix in [format!("{stem}.soul.md"), format!("{stem}.md")] {
+            if valid_proposal_md_name(&suffix) {
+                candidates.push(source.join(suffix));
+            }
+        }
+    }
+    for candidate in candidates {
+        let ok = std::fs::metadata(&candidate).map(|m| m.is_file() && m.len() <= MAX_PROPOSAL_BYTES).unwrap_or(false);
+        if !ok {
+            continue;
+        }
+        if let Ok(text) = std::fs::read_to_string(&candidate) {
+            let trimmed = text.trim();
+            if !trimmed.is_empty() {
+                return Some((candidate, trimmed.to_string()));
+            }
+        }
+    }
+    None
+}
+
 /// After a run of a bot that may create bots: move the specs it wrote to
 /// `new-bots/` into the proposal queue, where the desktop picks them up,
 /// checks them and adds the bots (`proposals`, `proposals_ack`).
@@ -1585,6 +1669,7 @@ fn collect_proposals(root: &Path, bot: &BoxBot) {
         return;
     }
     let mut taken = 0;
+    let mut consumed_md: Vec<PathBuf> = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
         if path.extension().and_then(|e| e.to_str()) != Some("json") {
@@ -1595,7 +1680,18 @@ fn collect_proposals(root: &Path, bot: &BoxBot) {
             .and_then(|t| serde_json::from_str::<Value>(&t).ok())
             .filter(|v| v.is_object());
         let _ = std::fs::remove_file(&path);
-        let Some(spec) = spec else { continue };
+        let Some(mut spec) = spec else { continue };
+        if let Some(obj) = spec.as_object_mut() {
+            let has_explicit = obj.get("soulFile").and_then(|v| v.as_str()).is_some_and(|s| !s.trim().is_empty());
+            let has_inline = obj.get("soul").and_then(|v| v.as_str()).is_some_and(|s| !s.trim().is_empty());
+            if has_explicit || !has_inline {
+                if let Some((md_path, soul_text)) = read_proposal_soul_file(&source, &path, obj) {
+                    obj.insert("soul".into(), Value::String(soul_text));
+                    consumed_md.push(md_path);
+                }
+            }
+            obj.remove("soulFile");
+        }
         if taken >= MAX_PROPOSALS {
             continue;
         }
@@ -1606,6 +1702,9 @@ fn collect_proposals(root: &Path, bot: &BoxBot) {
             "createdAt": now_ms(), "spec": spec,
         });
         let _ = write_json(&queue.join(format!("{id}.json")), &proposal);
+    }
+    for md_path in consumed_md {
+        let _ = std::fs::remove_file(md_path);
     }
 }
 
@@ -2410,5 +2509,67 @@ echo 'not json' > new-bots/broken.json; echo '[1,2]' > new-bots/array.json; echo
         b.browser_visible = true;
         let visible = read_url(&b, "run-3");
         assert!(visible.contains("botBrowser=visible"), "{visible}");
+    }
+
+    #[test]
+    fn soul_md_is_synced_to_home_injected_into_prompt_and_removed_when_cleared() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut with_soul = bot("soul-bot", vec![]);
+        with_soul["soul"] = json!("  # Identity\nDirect and candid.  ");
+        sync(json!({ "bots": [with_soul] }), dir.path()).unwrap();
+
+        let soul_path = home(dir.path(), "soul-bot").join("SOUL.md");
+        assert_eq!(std::fs::read_to_string(&soul_path).unwrap(), "# Identity\nDirect and candid.\n");
+
+        let mut b = parsed(bot("soul-bot", vec![]));
+        assert!(!bot_prompt(&b).contains("SOUL.md"));
+        b.soul = Some("# Identity\nDirect and candid.".into());
+        let prompt = bot_prompt(&b);
+        assert!(prompt.contains("Your soul (SOUL.md"));
+        assert!(prompt.contains("Direct and candid."));
+
+        // Clearing soul deletes the file from the bot's home folder.
+        sync(json!({ "bots": [bot("soul-bot", vec![])] }), dir.path()).unwrap();
+        assert!(!soul_path.exists());
+
+        // Oversized SOUL.md is rejected on sync.
+        let mut huge = bot("soul-bot", vec![]);
+        huge["soul"] = json!("a".repeat(MAX_SOUL + 1));
+        assert!(sync(json!({ "bots": [huge] }), dir.path()).is_err());
+    }
+
+    #[test]
+    fn bot_builder_proposals_load_companion_soul_md_files_safely() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut builder = parsed(bot("builder", vec![]));
+        builder.can_create_bots = true;
+        builder.access = Access::Folder;
+        let new_bots = home(dir.path(), "builder").join("new-bots");
+        std::fs::create_dir_all(&new_bots).unwrap();
+
+        // 1. Sibling <stem>.soul.md picked up automatically and cleaned up.
+        std::fs::write(new_bots.join("digest.json"), json!({ "name": "Digest", "instructions": "Read news." }).to_string()).unwrap();
+        std::fs::write(new_bots.join("digest.soul.md"), "# Identity\nCrisp morning briefer.\n").unwrap();
+
+        // 2. Explicit soulFile referenced in JSON.
+        std::fs::write(new_bots.join("coach.json"), json!({ "name": "Coach", "instructions": "Drill daily.", "soulFile": "coach-persona.md" }).to_string()).unwrap();
+        std::fs::write(new_bots.join("coach-persona.md"), "# Voice\nTough but fair.\n").unwrap();
+
+        // 3. Path traversal in soulFile is ignored, leaving inline soul intact (or omitted).
+        std::fs::write(home(dir.path(), "builder").join("secret.md"), "DO NOT READ").unwrap();
+        std::fs::write(new_bots.join("bad.json"), json!({ "name": "Safe", "instructions": "Work.", "soulFile": "../secret.md" }).to_string()).unwrap();
+
+        collect_proposals(dir.path(), &builder);
+        let queued = proposals(dir.path());
+        assert_eq!(queued.len(), 3);
+
+        let by_name = |n: &str| queued.iter().find(|p| p["spec"]["name"] == n).unwrap()["spec"].clone();
+        assert_eq!(by_name("Digest")["soul"], "# Identity\nCrisp morning briefer.");
+        assert_eq!(by_name("Coach")["soul"], "# Voice\nTough but fair.");
+        assert!(by_name("Coach").get("soulFile").is_none());
+        assert!(by_name("Safe").get("soul").is_none());
+        assert!(!new_bots.join("digest.soul.md").exists());
+        assert!(!new_bots.join("coach-persona.md").exists());
+        assert!(home(dir.path(), "builder").join("secret.md").exists());
     }
 }

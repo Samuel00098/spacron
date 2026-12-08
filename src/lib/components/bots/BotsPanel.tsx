@@ -27,7 +27,7 @@ import Dropdown from '$lib/components/shared/Dropdown';
 import { ACCESS_OPTIONS } from '$lib/components/shared/BotSettingsSection';
 import { boxMcpInfo, sharedSignIns } from '$lib/services/box-signins';
 import {
-  BOT_TEMPLATE_CATEGORIES, BOT_TEMPLATES, LOCAL_HOST, MAX_BOT_STARTER_LENGTH, MAX_BOT_STARTER_PROMPTS, agentProgram, botAgents, botConnectorNames, botHostState, botSettings, botStarterPrompts, bots, canRunHeadless, closeBots,
+  BOT_TEMPLATE_CATEGORIES, BOT_TEMPLATES, DEFAULT_BOT_SOUL_TEMPLATE, LOCAL_HOST, MAX_BOT_SOUL, MAX_BOT_STARTER_LENGTH, MAX_BOT_STARTER_PROMPTS, agentProgram, botAgents, botConnectorNames, botHostState, botSettings, botStarterPrompts, bots, canRunHeadless, closeBots,
   connectorChoices, deleteBotChat, fetchBotLog, latestRun, localAvailable, nextBotRun, refreshBotState, removeBot, runBotNow, runsFor,
   attachToBot, attachmentPreview, botVisualSpot, FILES_ONLY_MESSAGE, MAX_ATTACHMENTS,
   botDraftQueue, saveBot, selectedBotId, sendBotMessage, stopBotRun, suggestBotAvatar, toggleBot, visibleBots,
@@ -301,26 +301,45 @@ function TemplateGrid({ onPick, title = 'Or start from a template', selectedId }
 
 function AvatarPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const [open, setOpen] = useState(false);
+  const pickerRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onPointerDown = (e: PointerEvent) => {
+      if (!pickerRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [open]);
   async function upload(file: File | undefined) {
     if (!file) return;
     try { onChange(await resizeAvatar(file)); setOpen(false); } catch (e) { showToast(e instanceof Error ? e.message : String(e), 'error'); }
   }
   return (
-    <div className="bots-avatar-picker">
-      <button type="button" className="bots-avatar-current" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label="Change the bot's picture" title="Change picture">
-        <BotAvatar avatar={value} size={64} />
-        <span>Change</span>
+    <div className="bots-avatar-picker" ref={pickerRef}>
+      <button type="button" className={`bots-avatar-current${open ? ' open' : ''}`} onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label="Change the bot's picture" title="Change picture">
+        <BotAvatar avatar={value} size={56} />
+        <span className="bots-avatar-edit-badge" aria-hidden="true">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
+        </span>
       </button>
       {open && <div className="bots-avatar-popover">
+        <div className="bots-avatar-popover-title">Choose avatar</div>
         <div className="bots-avatar-grid" role="listbox" aria-label="Bot pictures">
           {BOT_AVATARS.map((a) => <button key={a.id} type="button" role="option" aria-selected={value === a.id} title={a.label} onClick={() => { onChange(a.id); setOpen(false); }}>
             <BotAvatar avatar={a.id} size={44} />
           </button>)}
         </div>
         <button type="button" className="bots-avatar-upload" onClick={() => fileRef.current?.click()}>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></svg>
-          <span>Upload an image</span>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></svg>
+          <span>Upload custom image</span>
         </button>
         <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ''; }} />
       </div>}
@@ -337,9 +356,12 @@ function ConnectorPicker({ host, value, onChange }: { host: string; value: strin
   return (
     <div className="bots-connectors">
       {choices.map((c) => {
-        const on = value.includes(c.key);
+        const on = value.includes(c.key) && c.usable;
         return <label key={c.key} className={`bots-connector${on ? ' on' : ''}${c.usable ? '' : ' disabled'}`} title={c.reason}>
-          <input type="checkbox" checked={on && c.usable} disabled={!c.usable} onChange={(e) => onChange(e.target.checked ? [...value, c.key] : value.filter((k) => k !== c.key))} />
+          <input type="checkbox" checked={on} disabled={!c.usable} onChange={(e) => onChange(e.target.checked ? [...value, c.key] : value.filter((k) => k !== c.key))} />
+          <span className="bots-connector-check" aria-hidden="true">
+            {on && <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>}
+          </span>
           {c.icon ? <img src={c.icon} alt="" width={16} height={16} /> : <span className="bots-connector-letter" aria-hidden="true">{c.name.slice(0, 1).toUpperCase()}</span>}
           <span>{c.name}</span>
         </label>;
@@ -374,40 +396,54 @@ function ChatHistorySettings({ bot, runs }: { bot: Bot; runs: BotRun[] }) {
     try { await deleteBotChat(bot, chat); } catch (e) { setProblem(e instanceof Error ? e.message : String(e)); }
   }
   return (
-    <>
-      <h4 className="bots-editor-section">Notifications</h4>
-      <span className="bots-field-label">When a run ends</span>
-      <Dropdown ariaLabel="When to notify about this bot" value={notifyMode} onChange={(v) => setBotNotifyMode(bot.id, v as BotNotifyMode)}
-        options={BOT_NOTIFY_MODES.map((m) => ({ value: m.value, label: m.label }))} />
-      <p className="bots-helper">{BOT_NOTIFY_MODES.find((m) => m.value === notifyMode)?.detail} Notices show what the bot said and take you to its chat. You won't get one for a reply you are already reading.</p>
-      <h4 className="bots-editor-section">Chat history</h4>
+    <section className="bots-editor-card">
+      <div className="bots-card-head">
+        <div>
+          <h4>Notifications &amp; chat history</h4>
+          <p className="bots-card-subtitle">Saved immediately for this bot.</p>
+        </div>
+      </div>
+      <div className="bots-field-group">
+        <span className="bots-field-label">When a run ends</span>
+        <Dropdown menuClassName="bots-dd-menu" ariaLabel="When to notify about this bot" value={notifyMode} onChange={(v) => setBotNotifyMode(bot.id, v as BotNotifyMode)}
+          options={BOT_NOTIFY_MODES.map((m) => ({ value: m.value, label: m.label }))} />
+        <p className="bots-helper">{BOT_NOTIFY_MODES.find((m) => m.value === notifyMode)?.detail} Notices show what the bot said and take you to its chat. You won't get one for a reply you are already reading.</p>
+      </div>
       <div className="bots-options">
         <label className="bots-option">
-          <input type="checkbox" checked={auto} onChange={(e) => setBotAutoArchive(bot.id, e.target.checked)} />
+          <span className="bots-option-icon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="4" rx="1" /><path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8" /><path d="M10 12h4" /></svg>
+          </span>
           <span className="bots-option-text">
             <span className="bots-option-title">Archive the old chat when I start a new one</span>
             <span className="bots-option-desc">Keeps the chat list short. Archived chats are only hidden, never deleted, and you can bring them back here or from the chat picker.</span>
           </span>
+          <span className="bots-switch">
+            <input type="checkbox" checked={auto} onChange={(e) => setBotAutoArchive(bot.id, e.target.checked)} />
+            <span className="bots-switch-track" aria-hidden="true" />
+          </span>
         </label>
       </div>
-      <span className="bots-field-label bots-archived-label">Archived chats{archived.length > 0 ? ` (${archived.length})` : ''}</span>
-      {archived.length === 0
-        ? <p className="bots-helper bots-archived-empty">Nothing archived yet. Use Archive above a chat to put it away, or Delete to remove it for good.</p>
-        : <ul className="bots-archived-list">
-          {archived.map((c) => (
-            <li key={c.id}>
-              <span className="bots-archived-title" title={c.title}>{c.title}</span>
-              <span className="bots-archived-when">{c.runs[0] ? when(c.runs[0].startedAt) : ''}</span>
-              <button type="button" className="bots-chat-bar-btn" onClick={() => setBotChatArchived(bot.id, c.id, false)}>Unarchive</button>
-              <button type="button" className={`bots-chat-bar-btn danger${armed === c.id ? ' armed' : ''}`}
-                disabled={c.runs.some((r) => r.status === 'running')}
-                title={armed === c.id ? 'Click again to delete this chat for good' : 'Delete this chat and everything in it'}
-                onClick={() => void remove(c)}>{armed === c.id ? 'Delete chat?' : 'Delete'}</button>
-            </li>
-          ))}
-        </ul>}
+      <div className="bots-subsection">
+        <span className="bots-field-label">Archived chats{archived.length > 0 ? ` (${archived.length})` : ''}</span>
+        {archived.length === 0
+          ? <p className="bots-helper bots-archived-empty">Nothing archived yet. Use Archive above a chat to put it away, or Delete to remove it for good.</p>
+          : <ul className="bots-archived-list">
+            {archived.map((c) => (
+              <li key={c.id}>
+                <span className="bots-archived-title" title={c.title}>{c.title}</span>
+                <span className="bots-archived-when">{c.runs[0] ? when(c.runs[0].startedAt) : ''}</span>
+                <button type="button" className="bots-section-action" onClick={() => setBotChatArchived(bot.id, c.id, false)}>Unarchive</button>
+                <button type="button" className={`bots-section-action${armed === c.id ? ' bots-danger' : ''}`}
+                  disabled={c.runs.some((r) => r.status === 'running')}
+                  title={armed === c.id ? 'Click again to delete this chat for good' : 'Delete this chat and everything in it'}
+                  onClick={() => void remove(c)}>{armed === c.id ? 'Delete chat?' : 'Delete'}</button>
+              </li>
+            ))}
+          </ul>}
+      </div>
       {problem && <p role="alert" className="bots-error">{problem}</p>}
-    </>
+    </section>
   );
 }
 
@@ -433,7 +469,7 @@ function BotSpeechModelPicker({ engine, value, onChange }: { engine: LocalSpeech
   </div>;
 }
 
-function BotEditor({ bot, runs = [], onDone }: { bot?: Bot; runs?: BotRun[]; onDone: (id: string | null) => void }) {
+function BotEditor({ bot, runs = [], focusSoul = false, onDone }: { bot?: Bot; runs?: BotRun[]; focusSoul?: boolean; onDone: (id: string | null) => void }) {
   useStore(customAgents);
   useStore(removedPresetAgents);
   useStore(usageState);
@@ -449,6 +485,8 @@ function BotEditor({ bot, runs = [], onDone }: { bot?: Bot; runs?: BotRun[]; onD
   const [host, setHost] = useState(bot?.boxId ?? hosts[0]?.value ?? LOCAL_HOST);
   const [name, setName] = useState(start?.name ?? '');
   const [instructions, setInstructions] = useState(start?.instructions ?? '');
+  const [soul, setSoul] = useState(start?.soul ?? '');
+  const [soulOpen, setSoulOpen] = useState(focusSoul || Boolean(start?.soul?.trim()));
   const [starterPrompts, setStarterPrompts] = useState(start?.starterPrompts ?? []);
   const [avatar, setAvatar] = useState(() => bot?.avatar ?? suggestBotAvatar(template?.avatar));
   const [agent, setAgent] = useState(bot?.agent ?? agents[0]?.command ?? '');
@@ -506,13 +544,18 @@ function BotEditor({ bot, runs = [], onDone }: { bot?: Bot; runs?: BotRun[]; onD
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   }
   function applyTemplate(t: BotTemplate) {
-    setTemplate(t); setName(t.name); setInstructions(t.instructions); setSchedule(t.schedule); setTime(t.time); setDay(t.day);
+    setTemplate(t); setName(t.name); setInstructions(t.instructions); setSoul(t.soul ?? ''); setSoulOpen(Boolean(t.soul?.trim())); setSchedule(t.schedule); setTime(t.time); setDay(t.day);
     setStarterPrompts(t.starterPrompts);
     setVoiceOverModel('');
     setAccess(t.access); setAvatar(suggestBotAvatar(t.avatar)); setBrowser(t.browser ?? false); setBuilder(t.canCreateBots ?? false); setComputer(t.computerUse ?? false); setVoiceOver(false); setVoiceOverProvider(undefined); setImageProvider(undefined); setVideoProvider(undefined); setKeys(templateKeys(t, host));
   }
   const canGenerateVoiceOver = access !== 'research' && !GLOBAL_MCP_ONLY.has(program);
   const voiceOverEnabled = host === LOCAL_HOST && canGenerateVoiceOver && voiceOver;
+  const selectedAgent = agents.find((a) => a.command === agent);
+  const selectedAgentName = selectedAgent?.name ?? (agent ? agentProgram(agent) : 'No agent');
+  const scheduleSummary = schedule === 'manual' ? 'On demand' : botScheduleLabel({ schedule, time, day });
+  const starterCount = starterPrompts.filter((p) => p.trim()).length;
+  const activeToolCount = keys.length + (voiceOverEnabled ? 1 : 0) + (browser ? 1 : 0) + (computer ? 1 : 0) + (builder ? 1 : 0) + (imageProvider || videoProvider || higgsfield ? 1 : 0);
   function submit() {
     setError('');
     if (voiceOverEnabled && !voiceOverProvider) {
@@ -521,7 +564,7 @@ function BotEditor({ bot, runs = [], onDone }: { bot?: Bot; runs?: BotRun[]; onD
     }
     try {
       const saved = saveBot({
-        id: bot?.id, boxId: host, name, instructions, starterPrompts, agent, model: model.trim() || null, schedule, time, day, access,
+        id: bot?.id, boxId: host, name, instructions, soul, starterPrompts, agent, model: model.trim() || null, schedule, time, day, access,
         connectors: keys.length > 0, mcpKeys: keys, browser, browserVisible: browser && host === LOCAL_HOST && browserVisible, canCreateBots: builder, computerUse: computer, voiceOver: voiceOverEnabled, voiceOverProvider,
         voiceOverModel: voiceOverProvider && isLocalSpeechEngine(voiceOverProvider) ? voiceOverModel.trim() || undefined : undefined,
         imageProvider: host === LOCAL_HOST && canGenerateVoiceOver ? imageProvider : undefined,
@@ -537,219 +580,400 @@ function BotEditor({ bot, runs = [], onDone }: { bot?: Bot; runs?: BotRun[]; onD
     <form className="bots-editor" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       <div className="bots-body bots-editor-scroll">
         <div className="bots-editor-content">
-          <div className="bots-editor-heading"><h3>{bot ? `Edit ${bot.name}` : 'New bot'}</h3></div>
+          <div className="bots-editor-heading">
+            <div className="bots-editor-heading-left">
+              <button type="button" className="bots-editor-back" aria-label="Back" title="Back" onClick={() => onDone(bot?.id ?? null)}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M19 12H5" /><path d="m12 19-7-7 7-7" /></svg>
+              </button>
+              <div>
+                <h3>{bot ? `Edit ${bot.name}` : 'New bot'}</h3>
+                <p className="bots-editor-subtitle">{bot ? 'Update this bot’s instructions, personality, tools and schedule.' : 'Define its job, personality, tools and schedule.'}</p>
+              </div>
+            </div>
+            <div className="bots-editor-summary-pill" title={`${selectedAgentName} · ${scheduleSummary}`}>
+              {agent && <AgentBrandMark command={agent} name={selectedAgentName} className="bots-agent-mark" />}
+              <span>{selectedAgentName}</span>
+              <span className="bots-summary-sep" aria-hidden="true">·</span>
+              <span className="bots-summary-muted">{scheduleSummary}</span>
+            </div>
+          </div>
           {!bot && <details className="bots-template-picker">
-            <summary>{template ? `Template: ${template.name}` : 'Browse templates'}</summary>
-            <TemplateGrid onPick={applyTemplate} title="" selectedId={template?.id} />
+            <summary className="bots-template-summary">
+              <span className="bots-template-summary-left">
+                {template
+                  ? <BotAvatar avatar={template.avatar} size={32} />
+                  : <span className="bots-option-icon" aria-hidden="true">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>
+                    </span>}
+                <span className="bots-template-summary-copy">
+                  <span className="bots-template-summary-title">{template ? template.name : 'Start from a template'}</span>
+                  <span className="bots-template-summary-sub">{template ? template.blurb : 'Pick a preset or configure your own from scratch'}</span>
+                </span>
+              </span>
+              <span className="bots-template-summary-right">
+                <span className="bots-disclosure-pill">{template ? 'Template' : 'Browse'}</span>
+                <svg className="bots-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+              </span>
+            </summary>
+            <div className="bots-template-body">
+              <TemplateGrid onPick={applyTemplate} title="" selectedId={template?.id} />
+            </div>
           </details>}
           {error && <p role="alert" className="bots-error">{error}</p>}
           <div className="bots-editor-grid">
             <div className="bots-editor-main">
-              <h4>Bot details</h4>
-              <div className="bots-identity">
-                <AvatarPicker value={avatar} onChange={setAvatar} />
-                <div>
-                  <label htmlFor="bot-name">Name</label>
-                  <input id="bot-name" required maxLength={80} placeholder="e.g. Morning tech digest" value={name} onChange={(e) => setName(e.target.value)} />
-                </div>
-              </div>
-              <label htmlFor="bot-job">Job</label>
-              <textarea id="bot-job" aria-describedby="bot-job-help" required rows={8} maxLength={20_000} placeholder="What is this bot for? Say what result you want, and where to save it." value={instructions} onChange={(e) => setInstructions(e.target.value)} />
-              <p id="bot-job-help" className="bots-helper">Each run starts a fresh agent with access to the bot’s saved files and recent chat.</p>
-              <details className="bots-starter-settings">
-                <summary>Suggested prompts</summary>
-                <p className="bots-helper">Add up to three messages people can pick in an empty chat. Leave all fields blank to use suggestions based on the bot’s job.</p>
-                {botStarterPrompts({ name, instructions }).slice(0, MAX_BOT_STARTER_PROMPTS).map((prompt, index) => (
-                  <input key={index} type="text" aria-label={`Suggested prompt ${index + 1}`} maxLength={MAX_BOT_STARTER_LENGTH}
-                    placeholder={prompt} value={starterPrompts[index] ?? ''}
-                    onChange={(event) => {
-                      const value = event.currentTarget.value;
-                      setStarterPrompts((previous) => {
-                        const next = [...previous];
-                        next[index] = value;
-                        return next;
-                      });
-                    }} />
-                ))}
-              </details>
-              <h4 className="bots-editor-section">Tools and connectors</h4>
-              <span className="bots-field-label">Connectors</span>
-              <ConnectorPicker host={host} value={keys} onChange={setKeys} />
-              {missing.length > 0 && <p className="bots-helper bots-warn">This template works best with {missing.join(', ')}. Add it in Settings &gt; MCP &amp; plugins{host === LOCAL_HOST ? '' : ', then share the sign-in with this box in Settings > Bots'}.</p>}
-              {keys.length > 0 && GLOBAL_MCP_ONLY.has(program) && <p className="bots-helper">This agent only reads its own global MCP config, so it gets every connector from Settings &gt; MCP &amp; plugins, not just these.</p>}
-              <span className="bots-field-label">Abilities</span>
-              <div className="bots-options">
-                {host === LOCAL_HOST && <div className="bots-ability-card">
-                  <label className="bots-option bots-ability-toggle">
-                    <input type="checkbox" checked={voiceOverEnabled} disabled={!canGenerateVoiceOver} onChange={(e) => setVoiceOver(e.target.checked)} />
-                    <span className="bots-option-text">
-                      <span className="bots-option-title">Generate voice-overs</span>
-                      <span className="bots-option-desc">{GLOBAL_MCP_ONLY.has(program)
-                        ? 'This agent does not load per-bot tools.'
-                        : access === 'research'
-                        ? 'Choose an access level that lets the bot write audio files.'
-                        : 'Choose a voice in chat, request a playable sample, or let the bot pick for your script.'}</span>
-                    </span>
-                  </label>
-                  {voiceOverEnabled && <div className="bots-ability-controls">
-                    <span className="bots-ability-label">Voice engine</span>
-                    <Dropdown ariaLabel="Voice-over provider" value={voiceOverProvider ?? ''}
-                      onChange={(value) => {
-                        if (value !== voiceOverProvider) setVoiceOverModel('');
-                        setVoiceOverProvider(value as BackendReadAloudEngine);
-                      }}
-                      placeholder="Choose a TTS provider"
-                      options={BOT_SPEECH_ENGINES.map(({ id, label }) => ({
-                        value: id, label, icon: <ProviderBrandMark id={id} label={label} />,
-                      }))} />
-                    {voiceOverProvider && isLocalSpeechEngine(voiceOverProvider) && (
-                      <BotSpeechModelPicker engine={voiceOverProvider} value={voiceOverModel} onChange={setVoiceOverModel} />
-                    )}
-                  </div>}
-                </div>}
-                {((host === LOCAL_HOST && canGenerateVoiceOver) || higgsfield) && <div className="bots-ability-card bots-media-ability">
+              <section className="bots-editor-card">
+                <div className="bots-card-head">
                   <div>
-                    <span className="bots-option-title">Image and video generation</span>
-                    {host === LOCAL_HOST && canGenerateVoiceOver && <p className="bots-option-desc bots-ability-description">Choose backup providers for when the selected model can't generate media. Keys are managed in Settings &gt; AI Providers.</p>}
+                    <h4>Identity &amp; instructions</h4>
+                    <p className="bots-card-subtitle">Give this bot a clear role and optional standing personality.</p>
                   </div>
-                  {higgsfield && <div className="bots-ability-connector">
-                    <img src={higgsfield.icon} alt="" />
-                    <div>
-                      <strong>Higgsfield enabled</strong>
-                      <span>Ask the bot to use Higgsfield for an image or video.</span>
+                </div>
+                <div className="bots-identity">
+                  <AvatarPicker value={avatar} onChange={setAvatar} />
+                  <div className="bots-identity-name">
+                    <label htmlFor="bot-name">Name</label>
+                    <input id="bot-name" required maxLength={80} placeholder="e.g. Morning tech digest" value={name} onChange={(e) => setName(e.target.value)} />
+                  </div>
+                </div>
+                <div className="bots-field-group">
+                  <div className="bots-label-row">
+                    <label htmlFor="bot-job">Job</label>
+                    <span className="bots-label-meta">Loaded on every run</span>
+                  </div>
+                  <textarea id="bot-job" aria-describedby="bot-job-help" required rows={7} maxLength={20_000} placeholder="What is this bot for? Say what result you want, and where to save it." value={instructions} onChange={(e) => setInstructions(e.target.value)} />
+                  <p id="bot-job-help" className="bots-helper">Each run starts a fresh agent with access to the bot’s saved files and recent chat.</p>
+                </div>
+                <div className="bots-disclosures">
+                  <details className="bots-disclosure bots-soul-settings" open={soulOpen} onToggle={(e) => setSoulOpen(e.currentTarget.open)}>
+                    <summary>
+                      <span className="bots-disclosure-left">
+                        <span className="bots-option-icon" aria-hidden="true">
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4Z" /><path d="M5 18l.9 2.1L8 21l-2.1.9L5 24l-.9-2.1L2 21l2.1-.9Z" /><path d="M19 15l.7 1.7L21.4 17l-1.7.7L19 19.4l-.7-1.7L16.6 17l1.7-.3Z" /></svg>
+                        </span>
+                        <span className="bots-disclosure-copy">
+                          <span className="bots-disclosure-title">
+                            <span>Soul</span>
+                            <code className="bots-file-badge">SOUL.md</code>
+                          </span>
+                          <span className="bots-disclosure-sub">Identity, voice, principles and boundaries saved in its home folder</span>
+                        </span>
+                      </span>
+                      <span className="bots-disclosure-right">
+                        <span className={`bots-disclosure-pill${soul.trim() ? ' is-set' : ''}`}>{soul.trim() ? 'Configured' : 'Optional'}</span>
+                        <svg className="bots-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+                      </span>
+                    </summary>
+                    <div className="bots-disclosure-body">
+                      <p id="bot-soul-help" className="bots-helper">Optional Markdown defining this bot’s identity, voice, principles and boundaries. Saved as <code>SOUL.md</code> in its home folder and loaded on every run.</p>
+                      <textarea id="bot-soul" aria-label="SOUL.md" aria-describedby="bot-soul-help" rows={7} maxLength={MAX_BOT_SOUL} placeholder={DEFAULT_BOT_SOUL_TEMPLATE} value={soul} onChange={(e) => setSoul(e.target.value)} />
+                      <div className="bots-soul-toolbar">
+                        <span className="bots-char-count">{soul.length.toLocaleString()} / {MAX_BOT_SOUL.toLocaleString()}</span>
+                        <div className="bots-soul-actions">
+                          {!soul.trim()
+                            ? <button type="button" className="bots-section-action" onClick={() => setSoul(DEFAULT_BOT_SOUL_TEMPLATE)}>Insert starter SOUL.md</button>
+                            : <button type="button" className="bots-subtle" onClick={() => setSoul('')}>Clear</button>}
+                        </div>
+                      </div>
                     </div>
-                  </div>}
-                  {host === LOCAL_HOST && canGenerateVoiceOver && <div className="bots-media-providers">
-                    {(['image', 'video'] as const).map((kind) => {
-                      const value = kind === 'image' ? imageProvider : videoProvider;
-                      const setProvider = kind === 'image' ? setImageProvider : setVideoProvider;
-                      const label = kind === 'image' ? 'Image fallback provider' : 'Video fallback provider';
-                      const providers = botMediaProviders(kind);
-                      return <div key={kind}>
-                        <span className="bots-ability-label">{label}</span>
-                        <Dropdown ariaLabel={label} value={value ?? 'model'}
-                          onChange={(id) => setProvider(providers.find((provider) => provider.id === id)?.id)}
-                          options={[{ value: 'model', label: 'No fallback' }, ...providers.map(({ id, label }) => ({
+                  </details>
+                  <details className="bots-disclosure bots-starter-settings">
+                    <summary>
+                      <span className="bots-disclosure-left">
+                        <span className="bots-option-icon" aria-hidden="true">
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /><path d="M8 9h8" /><path d="M8 13h5" /></svg>
+                        </span>
+                        <span className="bots-disclosure-copy">
+                          <span className="bots-disclosure-title">Suggested prompts</span>
+                          <span className="bots-disclosure-sub">Up to three quick starters people can click in an empty chat</span>
+                        </span>
+                      </span>
+                      <span className="bots-disclosure-right">
+                        <span className={`bots-disclosure-pill${starterCount > 0 ? ' is-set' : ''}`}>{starterCount > 0 ? `${starterCount} custom` : 'Auto'}</span>
+                        <svg className="bots-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+                      </span>
+                    </summary>
+                    <div className="bots-disclosure-body">
+                      <p className="bots-helper">Leave all fields blank to generate suggestions automatically from the bot’s job.</p>
+                      <div className="bots-starter-list">
+                        {botStarterPrompts({ name, instructions }).slice(0, MAX_BOT_STARTER_PROMPTS).map((prompt, index) => (
+                          <input key={index} type="text" aria-label={`Suggested prompt ${index + 1}`} maxLength={MAX_BOT_STARTER_LENGTH}
+                            placeholder={prompt} value={starterPrompts[index] ?? ''}
+                            onChange={(event) => {
+                              const value = event.currentTarget.value;
+                              setStarterPrompts((previous) => {
+                                const next = [...previous];
+                                next[index] = value;
+                                return next;
+                              });
+                            }} />
+                        ))}
+                      </div>
+                    </div>
+                  </details>
+                </div>
+              </section>
+              <section className="bots-editor-card">
+                <div className="bots-card-head">
+                  <div>
+                    <h4>Tools &amp; capabilities</h4>
+                    <p className="bots-card-subtitle">Choose which apps, media providers and system actions this bot can use.</p>
+                  </div>
+                  {activeToolCount > 0 && <span className="bots-count-pill is-accent">{activeToolCount} active</span>}
+                </div>
+                <div className="bots-subsection">
+                  <span className="bots-field-label">Connectors</span>
+                  <ConnectorPicker host={host} value={keys} onChange={setKeys} />
+                  {missing.length > 0 && <p className="bots-helper bots-warn">This template works best with {missing.join(', ')}. Add it in Settings &gt; MCP &amp; plugins{host === LOCAL_HOST ? '' : ', then share the sign-in with this box in Settings > Bots'}.</p>}
+                  {keys.length > 0 && GLOBAL_MCP_ONLY.has(program) && <p className="bots-helper">This agent only reads its own global MCP config, so it gets every connector from Settings &gt; MCP &amp; plugins, not just these.</p>}
+                </div>
+                <div className="bots-subsection">
+                  <span className="bots-field-label">Abilities</span>
+                  <div className="bots-options">
+                    {host === LOCAL_HOST && <div className={`bots-ability-card${voiceOverEnabled ? ' is-active' : ''}`}>
+                      <label className="bots-option bots-ability-toggle">
+                        <span className="bots-option-icon" aria-hidden="true">
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><line x1="12" x2="12" y1="19" y2="22" /></svg>
+                        </span>
+                        <span className="bots-option-text">
+                          <span className="bots-option-title">Generate voice-overs</span>
+                          <span className="bots-option-desc">{GLOBAL_MCP_ONLY.has(program)
+                            ? 'This agent does not load per-bot tools.'
+                            : access === 'research'
+                            ? 'Choose an access level that lets the bot write audio files.'
+                            : 'Choose a voice in chat, request a playable sample, or let the bot pick for your script.'}</span>
+                        </span>
+                        <span className="bots-switch">
+                          <input type="checkbox" checked={voiceOverEnabled} disabled={!canGenerateVoiceOver} onChange={(e) => setVoiceOver(e.target.checked)} />
+                          <span className="bots-switch-track" aria-hidden="true" />
+                        </span>
+                      </label>
+                      {voiceOverEnabled && <div className="bots-ability-controls">
+                        <span className="bots-ability-label">Voice engine</span>
+                        <Dropdown menuClassName="bots-dd-menu" ariaLabel="Voice-over provider" value={voiceOverProvider ?? ''}
+                          onChange={(value) => {
+                            if (value !== voiceOverProvider) setVoiceOverModel('');
+                            setVoiceOverProvider(value as BackendReadAloudEngine);
+                          }}
+                          placeholder="Choose a TTS provider"
+                          options={BOT_SPEECH_ENGINES.map(({ id, label }) => ({
                             value: id, label, icon: <ProviderBrandMark id={id} label={label} />,
-                          }))]} />
-                      </div>;
-                    })}
-                  </div>}
-                </div>}
-                <label className="bots-option">
-                  <input type="checkbox" checked={browser} onChange={(e) => setBrowser(e.target.checked)} />
-                  <span className="bots-option-text">
-                    <span className="bots-option-title">Use a web browser</span>
-                    <span className="bots-option-desc">{host === LOCAL_HOST
-                      ? 'Opens and uses real pages (sign-ups, forms, sites without an API) in Spacron’s built-in browser, isolated and hidden in the background. Web search works without it.'
-                      : `Opens and uses real pages in a hidden browser on the box. The box needs Node, and a browser installed once with "${boxOs === 'linux' ? 'npx playwright install --with-deps chromium' : 'npx playwright install chromium'}".`}</span>
-                  </span>
-                </label>
-                {browser && host === LOCAL_HOST && <label className="bots-option nested">
-                  <input type="checkbox" checked={browserVisible} onChange={(e) => setBrowserVisible(e.target.checked)} />
-                  <span className="bots-option-text">
-                    <span className="bots-option-title">Show the browser while it works</span>
-                    <span className="bots-option-desc">Opens a dedicated live browser beside Bots (separate from your project tabs) so you can watch the bot click and type. Leave it off to run hidden in the background.</span>
-                  </span>
-                </label>}
-                <label className="bots-option">
-                  <input type="checkbox" checked={computer} onChange={(e) => setComputer(e.target.checked)} />
-                  <span className="bots-option-text">
-                    <span className="bots-option-title">Use the computer</span>
-                    <span className={`bots-option-desc${computer && host === LOCAL_HOST && pcComputer !== 'ready' ? ' bots-warn' : ''}`}>{host === LOCAL_HOST
-                ? pcComputer === 'unsupported'
-                  ? 'Sees and operates apps on this PC\'s screen, but this session does not allow it. On Linux, sign in with an X11 (Xorg) session instead of Wayland.'
-                  : pcComputer === 'off'
-                    ? 'Sees and operates apps on this PC\'s screen. Turn on Settings > Computer use first. Spacron asks you to allow each window it may control, so you need to be there.'
-                    : 'Sees and operates apps on this PC\'s screen. Spacron asks you to allow each window it may control, so you need to be there when it runs.'
-                : boxOs === 'macos'
-                  ? `Operates this Mac box's own screen: screenshots, clicks, typing. ${access === 'full' ? 'It can start programs.' : 'It can start programs only with Full access.'} Allow spacron-server under Screen Recording and Accessibility in System Settings once, and keep a user logged in.`
-                  : boxOs === 'windows'
-                    ? `Operates this Windows box's own desktop: screenshots, clicks, typing. ${access === 'full' ? 'It can start programs.' : 'It can start programs only with Full access.'} spacron-server must run in a logged-in desktop session (started at sign-in), not as a service.`
-                    : `Gets its own virtual desktop on the box to open and operate apps, with no one watching. ${access === 'full' ? 'It can start programs there.' : 'It can start programs there only with Full access.'} The box needs this once: "sudo apt-get install -y xvfb xdotool imagemagick".`}</span>
-                  </span>
-                </label>
-                <label className="bots-option">
-                  <input type="checkbox" checked={builder} onChange={(e) => setBuilder(e.target.checked)} />
-                  <span className="bots-option-text">
-                    <span className="bots-option-title">Can create other bots</span>
-                    <span className="bots-option-desc">Bots it creates get no more access than it has, can't create bots themselves, and start with their schedule off until you turn it on.</span>
-                  </span>
-                </label>
-              </div>
+                          }))} />
+                        {voiceOverProvider && isLocalSpeechEngine(voiceOverProvider) && (
+                          <BotSpeechModelPicker engine={voiceOverProvider} value={voiceOverModel} onChange={setVoiceOverModel} />
+                        )}
+                      </div>}
+                    </div>}
+                    {((host === LOCAL_HOST && canGenerateVoiceOver) || higgsfield) && <div className="bots-ability-card bots-media-ability">
+                      <div className="bots-media-head">
+                        <span className="bots-option-icon" aria-hidden="true">
+                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="9" cy="9" r="2" /><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" /></svg>
+                        </span>
+                        <div className="bots-option-text">
+                          <span className="bots-option-title">Image and video generation</span>
+                          {host === LOCAL_HOST && canGenerateVoiceOver && <p className="bots-option-desc bots-ability-description">Choose backup providers for when the selected model can't generate media. Keys are managed in Settings &gt; AI Providers.</p>}
+                        </div>
+                      </div>
+                      {higgsfield && <div className="bots-ability-connector">
+                        <img src={higgsfield.icon} alt="" />
+                        <div>
+                          <strong>Higgsfield enabled</strong>
+                          <span>Ask the bot to use Higgsfield for an image or video.</span>
+                        </div>
+                      </div>}
+                      {host === LOCAL_HOST && canGenerateVoiceOver && <div className="bots-media-providers">
+                        {(['image', 'video'] as const).map((kind) => {
+                          const value = kind === 'image' ? imageProvider : videoProvider;
+                          const setProvider = kind === 'image' ? setImageProvider : setVideoProvider;
+                          const label = kind === 'image' ? 'Image fallback provider' : 'Video fallback provider';
+                          const providers = botMediaProviders(kind);
+                          return <div key={kind}>
+                            <span className="bots-ability-label">{label}</span>
+                            <Dropdown menuClassName="bots-dd-menu" ariaLabel={label} value={value ?? 'model'}
+                              onChange={(id) => setProvider(providers.find((provider) => provider.id === id)?.id)}
+                              options={[{ value: 'model', label: 'No fallback' }, ...providers.map(({ id, label }) => ({
+                                value: id, label, icon: <ProviderBrandMark id={id} label={label} />,
+                              }))]} />
+                          </div>;
+                        })}
+                      </div>}
+                    </div>}
+                    <label className="bots-option">
+                      <span className="bots-option-icon" aria-hidden="true">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" /></svg>
+                      </span>
+                      <span className="bots-option-text">
+                        <span className="bots-option-title">Use a web browser</span>
+                        <span className="bots-option-desc">{host === LOCAL_HOST
+                          ? 'Opens and uses real pages (sign-ups, forms, sites without an API) in Spacron’s built-in browser, isolated and hidden in the background. Web search works without it.'
+                          : `Opens and uses real pages in a hidden browser on the box. The box needs Node, and a browser installed once with "${boxOs === 'linux' ? 'npx playwright install --with-deps chromium' : 'npx playwright install chromium'}".`}</span>
+                      </span>
+                      <span className="bots-switch">
+                        <input type="checkbox" checked={browser} onChange={(e) => setBrowser(e.target.checked)} />
+                        <span className="bots-switch-track" aria-hidden="true" />
+                      </span>
+                    </label>
+                    {browser && host === LOCAL_HOST && <label className="bots-option nested">
+                      <span className="bots-option-icon" aria-hidden="true">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" /><circle cx="12" cy="12" r="3" /></svg>
+                      </span>
+                      <span className="bots-option-text">
+                        <span className="bots-option-title">Show the browser while it works</span>
+                        <span className="bots-option-desc">Opens a dedicated live browser beside Bots (separate from your project tabs) so you can watch the bot click and type. Leave it off to run hidden in the background.</span>
+                      </span>
+                      <span className="bots-switch">
+                        <input type="checkbox" checked={browserVisible} onChange={(e) => setBrowserVisible(e.target.checked)} />
+                        <span className="bots-switch-track" aria-hidden="true" />
+                      </span>
+                    </label>}
+                    <label className="bots-option">
+                      <span className="bots-option-icon" aria-hidden="true">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" /><line x1="8" x2="16" y1="21" y2="21" /><line x1="12" x2="12" y1="17" y2="21" /></svg>
+                      </span>
+                      <span className="bots-option-text">
+                        <span className="bots-option-title">Use the computer</span>
+                        <span className={`bots-option-desc${computer && host === LOCAL_HOST && pcComputer !== 'ready' ? ' bots-warn' : ''}`}>{host === LOCAL_HOST
+                    ? pcComputer === 'unsupported'
+                      ? 'Sees and operates apps on this PC\'s screen, but this session does not allow it. On Linux, sign in with an X11 (Xorg) session instead of Wayland.'
+                      : pcComputer === 'off'
+                        ? 'Sees and operates apps on this PC\'s screen. Turn on Settings > Computer use first. Spacron asks you to allow each window it may control, so you need to be there.'
+                        : 'Sees and operates apps on this PC\'s screen. Spacron asks you to allow each window it may control, so you need to be there when it runs.'
+                    : boxOs === 'macos'
+                      ? `Operates this Mac box's own screen: screenshots, clicks, typing. ${access === 'full' ? 'It can start programs.' : 'It can start programs only with Full access.'} Allow spacron-server under Screen Recording and Accessibility in System Settings once, and keep a user logged in.`
+                      : boxOs === 'windows'
+                        ? `Operates this Windows box's own desktop: screenshots, clicks, typing. ${access === 'full' ? 'It can start programs.' : 'It can start programs only with Full access.'} spacron-server must run in a logged-in desktop session (started at sign-in), not as a service.`
+                        : `Gets its own virtual desktop on the box to open and operate apps, with no one watching. ${access === 'full' ? 'It can start programs there.' : 'It can start programs there only with Full access.'} The box needs this once: "sudo apt-get install -y xvfb xdotool imagemagick".`}</span>
+                      </span>
+                      <span className="bots-switch">
+                        <input type="checkbox" checked={computer} onChange={(e) => setComputer(e.target.checked)} />
+                        <span className="bots-switch-track" aria-hidden="true" />
+                      </span>
+                    </label>
+                    <label className="bots-option">
+                      <span className="bots-option-icon" aria-hidden="true">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="8" width="16" height="12" rx="3" /><path d="M12 4v4M9 14h.01M15 14h.01" /></svg>
+                      </span>
+                      <span className="bots-option-text">
+                        <span className="bots-option-title">Can create other bots</span>
+                        <span className="bots-option-desc">Bots it creates get no more access than it has, can't create bots themselves, and start with their schedule off until you turn it on.</span>
+                      </span>
+                      <span className="bots-switch">
+                        <input type="checkbox" checked={builder} onChange={(e) => setBuilder(e.target.checked)} />
+                        <span className="bots-switch-track" aria-hidden="true" />
+                      </span>
+                    </label>
+                  </div>
+                </div>
+              </section>
               {bot && <ChatHistorySettings bot={bot} runs={runs} />}
             </div>
             <aside className="bots-editor-side">
-              <h4>Run settings</h4>
-              <span className="bots-field-label">Runs on</span>
-              <Dropdown ariaLabel="Where the bot runs" value={host} onChange={(v) => { setHost(v); setModel(''); setKeys(templateKeys(template, v)); }} disabled={Boolean(bot)} options={hosts.length ? hosts : [{ value: host, label: host === LOCAL_HOST ? 'This PC' : 'Box (not connected)' }]} />
-              <p className="bots-helper">{host === LOCAL_HOST ? 'Runs while Spacron is open on this PC.' : 'Runs on the box, even while this laptop is closed.'}</p>
-              <span className="bots-field-label">Project folder</span>
-              {host === LOCAL_HOST
-                ? <Dropdown ariaLabel="Project folder the bot may work in" value={projectDir}
-                  onChange={(v) => { if (v === CHOOSE_FOLDER) void chooseProjectDir(); else setProjectDir(v); }}
-                  options={[
-                    { value: '', label: 'None' },
-                    ...[...openProjects.values()].map((p) => ({ value: p.root_path, label: p.name, tooltip: p.root_path })),
-                    ...(projectDir && ![...openProjects.values()].some((p) => p.root_path === projectDir) ? [{ value: projectDir, label: projectDir, tooltip: projectDir }] : []),
-                    { value: CHOOSE_FOLDER, label: 'Choose a folder…' },
-                  ]} />
-                : <input aria-label="Project folder on the box" placeholder="Full path on the box, or leave empty" value={projectDir} onChange={(e) => setProjectDir(e.target.value)} />}
-              <p className="bots-helper">{projectDir.trim()
-                ? access === 'research'
-                  ? 'The bot can read this folder. Choose "Work in its folder" under Permissions to let it save results there too.'
-                  : access === 'folder'
-                    ? 'The bot can also save files here, besides its own folder, without full access. It is told to change only what you ask for.'
-                    : 'With full access the bot can already write anywhere; this tells it where your project is.'
-                : 'Optional. A project the bot may also work in, so it can save results straight into it.'}</p>
-              <span className="bots-field-label">Run with</span>
-              <Dropdown ariaLabel="Bot agent" value={agent} onChange={(value) => { setAgent(value); setModel(''); }} placeholder="Choose an agent"
-                options={[...agents.map((a) => ({ value: a.command, label: a.name, icon: <AgentBrandMark command={a.command} name={a.name} className="bots-agent-mark" /> })),
-                  ...interactiveAgents.map((a) => ({ value: a.command, label: `${a.name} (unavailable for bots)`, disabled: true })),
-                  ...(agent && !agents.some((a) => a.command === agent) && !interactiveAgents.some((a) => a.command === agent)
-                    ? [{ value: agent, label: `${agent} (not installed here)`, disabled: true }] : [])]} />
-              {agents.length ? <p className="bots-helper">Uses the agent CLI installed where the bot runs.</p>
-                : <p className="bots-error">Install an agent that supports unattended bot runs.</p>}
-              {program === 'dsh' ? <p className="bots-helper">DeepSeek Harness uses the model configured in its headless profile.</p> : <>
-                <span className="bots-field-label">Model</span>
-                <Dropdown ariaLabel="Bot model" value={model} onChange={setModel} disabled={!reportedModels.length && !model}
-                  options={[
-                    { value: '', label: 'Agent default' },
-                    ...reportedModels.map((entry) => ({ value: entry.id, label: entry.label, tooltip: entry.id })),
-                    ...(savedModelMissing ? [{ value: model, label: `${model} (saved model)`, disabled: true }] : []),
-                  ]} />
-                {modelHost && program && !currentCatalogue
-                  ? <p className="bots-helper" role="status">Loading models from the agent…</p>
-                  : !reportedModels.length && <p className="bots-helper">No model list reported. The agent can use its configured default.</p>}
-              </>}
-              <span className="bots-field-label">Permissions</span>
-              <Dropdown ariaLabel="What the bot may do" value={access} onChange={(v) => setAccess(v as BotAccess)} options={ACCESS_OPTIONS.map((o) => ({ value: o.value, label: o.label }))} />
-              <p className={`bots-helper${access === 'full' ? ' bots-warn' : ''}`}>{usesAgentPermissions
-                ? 'This guides the bot’s instructions. The agent CLI enforces its own permissions.'
-                : ACCESS_OPTIONS.find((o) => o.value === access)?.detail}</p>
-              <span className="bots-field-label">Schedule</span>
-              <Dropdown ariaLabel="Bot schedule" value={schedule} onChange={(v) => setSchedule(v as BotSchedule)} options={SCHEDULES} />
-              {schedule !== 'manual' && <div className="bots-time-row">
-                <div>
-                  <label htmlFor="bot-time">{schedule === 'hourly' ? 'Minute past the hour' : 'Time'}</label>
-                  {schedule === 'hourly'
-                    ? <input id="bot-time" type="number" min={0} max={59} value={Number(time.slice(3))} onChange={(e) => setTime(`09:${String(Math.min(59, Math.max(0, Number(e.target.value) || 0))).padStart(2, '0')}`)} />
-                    : <input id="bot-time" type="time" required value={time} onChange={(e) => setTime(e.target.value)} />}
+              <section className="bots-editor-card">
+                <div className="bots-card-head">
+                  <div>
+                    <h4>Runtime &amp; access</h4>
+                    <p className="bots-card-subtitle">Where this bot runs and what it can touch.</p>
+                  </div>
                 </div>
-                {schedule === 'weekly' && <div><span className="bots-field-label">Day</span>
-                  <Dropdown ariaLabel="Bot weekday" value={String(day)} onChange={(v) => setDay(Number(v))} options={WEEKDAYS.map((label, i) => ({ value: String(i), label }))} /></div>}
-              </div>}
-              {schedule !== 'manual' && <p className="bots-helper">Next run <strong>{next || 'choose a time'}</strong> ({timezone}){settings.enabled ? '' : '. Schedules are paused in Settings > Bots.'}</p>}
+                <div className="bots-field-group">
+                  <span className="bots-field-label">Runs on</span>
+                  <Dropdown menuClassName="bots-dd-menu" ariaLabel="Where the bot runs" value={host} onChange={(v) => { setHost(v); setModel(''); setKeys(templateKeys(template, v)); }} disabled={Boolean(bot)} options={hosts.length ? hosts : [{ value: host, label: host === LOCAL_HOST ? 'This PC' : 'Box (not connected)' }]} />
+                  <p className="bots-helper">{host === LOCAL_HOST ? 'Runs while Spacron is open on this PC.' : 'Runs on the box, even while this laptop is closed.'}</p>
+                </div>
+                <div className="bots-field-group">
+                  <span className="bots-field-label">Run with</span>
+                  <Dropdown menuClassName="bots-dd-menu" ariaLabel="Bot agent" value={agent} onChange={(value) => { setAgent(value); setModel(''); }} placeholder="Choose an agent"
+                    options={[...agents.map((a) => ({ value: a.command, label: a.name, icon: <AgentBrandMark command={a.command} name={a.name} className="bots-agent-mark" /> })),
+                      ...interactiveAgents.map((a) => ({ value: a.command, label: `${a.name} (unavailable for bots)`, disabled: true })),
+                      ...(agent && !agents.some((a) => a.command === agent) && !interactiveAgents.some((a) => a.command === agent)
+                        ? [{ value: agent, label: `${agent} (not installed here)`, disabled: true }] : [])]} />
+                  {agents.length ? <p className="bots-helper">Uses the agent CLI installed where the bot runs.</p>
+                    : <p className="bots-error">Install an agent that supports unattended bot runs.</p>}
+                </div>
+                <div className="bots-field-group">
+                  {program === 'dsh' ? <p className="bots-helper">DeepSeek Harness uses the model configured in its headless profile.</p> : <>
+                    <span className="bots-field-label">Model</span>
+                    <Dropdown menuClassName="bots-dd-menu" ariaLabel="Bot model" value={model} onChange={setModel} disabled={!reportedModels.length && !model}
+                      options={[
+                        { value: '', label: 'Agent default' },
+                        ...reportedModels.map((entry) => ({ value: entry.id, label: entry.label, tooltip: entry.id })),
+                        ...(savedModelMissing ? [{ value: model, label: `${model} (saved model)`, disabled: true }] : []),
+                      ]} />
+                    {modelHost && program && !currentCatalogue
+                      ? <p className="bots-helper" role="status">Loading models from the agent…</p>
+                      : !reportedModels.length && <p className="bots-helper">No model list reported. The agent can use its configured default.</p>}
+                  </>}
+                </div>
+                <div className="bots-field-group">
+                  <span className="bots-field-label">Permissions</span>
+                  <Dropdown menuClassName="bots-dd-menu" ariaLabel="What the bot may do" value={access} onChange={(v) => setAccess(v as BotAccess)} options={ACCESS_OPTIONS.map((o) => ({ value: o.value, label: o.label }))} />
+                  <p className={`bots-helper${access === 'full' ? ' bots-warn' : ''}`}>{usesAgentPermissions
+                    ? 'This guides the bot’s instructions. The agent CLI enforces its own permissions.'
+                    : ACCESS_OPTIONS.find((o) => o.value === access)?.detail}</p>
+                </div>
+                <div className="bots-field-group">
+                  <span className="bots-field-label">Project folder</span>
+                  {host === LOCAL_HOST
+                    ? <Dropdown menuClassName="bots-dd-menu" ariaLabel="Project folder the bot may work in" value={projectDir}
+                      onChange={(v) => { if (v === CHOOSE_FOLDER) void chooseProjectDir(); else setProjectDir(v); }}
+                      options={[
+                        { value: '', label: 'None' },
+                        ...[...openProjects.values()].map((p) => ({ value: p.root_path, label: p.name, tooltip: p.root_path })),
+                        ...(projectDir && ![...openProjects.values()].some((p) => p.root_path === projectDir) ? [{ value: projectDir, label: projectDir, tooltip: projectDir }] : []),
+                        { value: CHOOSE_FOLDER, label: 'Choose a folder…' },
+                      ]} />
+                    : <input aria-label="Project folder on the box" placeholder="Full path on the box, or leave empty" value={projectDir} onChange={(e) => setProjectDir(e.target.value)} />}
+                  <p className="bots-helper">{projectDir.trim()
+                    ? access === 'research'
+                      ? 'The bot can read this folder. Choose "Work in its folder" under Permissions to let it save results there too.'
+                      : access === 'folder'
+                        ? 'The bot can also save files here, besides its own folder, without full access. It is told to change only what you ask for.'
+                        : 'With full access the bot can already write anywhere; this tells it where your project is.'
+                    : 'Optional. A project the bot may also work in, so it can save results straight into it.'}</p>
+                </div>
+              </section>
+              <section className="bots-editor-card">
+                <div className="bots-card-head">
+                  <div>
+                    <h4>Schedule</h4>
+                    <p className="bots-card-subtitle">Run manually or on a recurring cadence.</p>
+                  </div>
+                  <span className={`bots-disclosure-pill${schedule !== 'manual' && settings.enabled ? ' is-set' : ''}`}>
+                    {schedule === 'manual' ? 'On demand' : settings.enabled ? 'Active' : 'Paused'}
+                  </span>
+                </div>
+                <div className="bots-field-group">
+                  <span className="bots-field-label">Cadence</span>
+                  <Dropdown menuClassName="bots-dd-menu" ariaLabel="Bot schedule" value={schedule} onChange={(v) => setSchedule(v as BotSchedule)} options={SCHEDULES} />
+                </div>
+                {schedule !== 'manual' && <div className="bots-time-row">
+                  <div>
+                    <label htmlFor="bot-time">{schedule === 'hourly' ? 'Minute past the hour' : 'Time'}</label>
+                    {schedule === 'hourly'
+                      ? <input id="bot-time" type="number" min={0} max={59} value={Number(time.slice(3))} onChange={(e) => setTime(`09:${String(Math.min(59, Math.max(0, Number(e.target.value) || 0))).padStart(2, '0')}`)} />
+                      : <input id="bot-time" type="time" required value={time} onChange={(e) => setTime(e.target.value)} />}
+                  </div>
+                  {schedule === 'weekly' && <div><span className="bots-field-label">Day</span>
+                    <Dropdown menuClassName="bots-dd-menu" ariaLabel="Bot weekday" value={String(day)} onChange={(v) => setDay(Number(v))} options={WEEKDAYS.map((label, i) => ({ value: String(i), label }))} /></div>}
+                </div>}
+                {schedule !== 'manual' && <div className="bots-next-run-pill">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg>
+                  <span>Next run <strong>{next || 'choose a time'}</strong> ({timezone}){settings.enabled ? '' : '. Schedules are paused in Settings > Bots.'}</span>
+                </div>}
+              </section>
             </aside>
           </div>
         </div>
       </div>
       <footer className="bots-editor-footer">
         <div className="bots-editor-content">
-          <p className="bots-note">Bots run unattended. Each run stops after {settings.maxRunMinutes >= 60 ? `${settings.maxRunMinutes / 60} hour${settings.maxRunMinutes === 60 ? '' : 's'}` : `${settings.maxRunMinutes} minutes`} (Settings &gt; Bots), and you can stop it any time.</p>
+          <p className="bots-footer-note">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg>
+            <span>Bots run unattended. Each run stops after {settings.maxRunMinutes >= 60 ? `${settings.maxRunMinutes / 60} hour${settings.maxRunMinutes === 60 ? '' : 's'}` : `${settings.maxRunMinutes} minutes`} (Settings &gt; Bots), and you can stop it any time.</span>
+          </p>
           <div className="bots-editor-actions">
-            <button type="button" onClick={() => onDone(bot?.id ?? null)}>Cancel</button>
-            <button type="submit" className="bots-primary" disabled={!agents.some((a) => a.command === agent)}>{bot ? 'Save changes' : 'Create bot'}</button>
+            <button type="button" className="bots-action-btn" onClick={() => onDone(bot?.id ?? null)}>Cancel</button>
+            <button type="submit" className="bots-primary bots-action-btn" disabled={!agents.some((a) => a.command === agent)}>{bot ? 'Save changes' : 'Create bot'}</button>
           </div>
         </div>
       </footer>
@@ -762,7 +986,7 @@ function BotEditor({ bot, runs = [], onDone }: { bot?: Bot; runs?: BotRun[]; onD
 function BotView({ bot, runs, homeRoot }: { bot: Bot; runs: BotRun[]; homeRoot: string }) {
   const hostName = useHostName();
   const [tab, setTab] = useState<'chat' | 'about'>('chat');
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<false | 'details' | 'soul'>(false);
   const active = runs.find((r) => r.status === 'running');
   const next = nextBotRun(bot);
   const chatState = useStore(botChats)[bot.id];
@@ -783,7 +1007,7 @@ function BotView({ bot, runs, homeRoot }: { bot: Bot; runs: BotRun[]; homeRoot: 
   async function removeChat(target: ChatThread) {
     await deleteBotChat(bot, target);
   }
-  if (editing) return <BotEditor bot={bot} runs={runs} onDone={() => setEditing(false)} />;
+  if (editing) return <BotEditor bot={bot} runs={runs} focusSoul={editing === 'soul'} onDone={() => setEditing(false)} />;
   return (
     <div className="bots-view">
       <header className="bots-view-header">
@@ -802,7 +1026,7 @@ function BotView({ bot, runs, homeRoot }: { bot: Bot; runs: BotRun[]; homeRoot: 
       </header>
       {tab === 'chat'
         ? <BotChat key={bot.id} bot={bot} homeRoot={homeRoot} active={active} chats={chats} onNewChat={startChat} onArchive={archive} onDelete={removeChat} />
-        : <BotAbout bot={bot} runs={runs} homeRoot={homeRoot} active={active} onEdit={() => setEditing(true)} />}
+        : <BotAbout bot={bot} runs={runs} homeRoot={homeRoot} active={active} onEdit={(section) => setEditing(section === 'soul' ? 'soul' : 'details')} />}
     </div>
   );
 }
@@ -1293,14 +1517,29 @@ function SentTurn({ bot, run }: { bot: Bot; run: BotRun }) {
 
 const preview = (text: string) => text.length > 120 ? `${text.slice(0, 120)}…` : text;
 
-function BotAbout({ bot, runs, homeRoot, active, onEdit }: { bot: Bot; runs: BotRun[]; homeRoot: string; active?: BotRun; onEdit: () => void }) {
+function BotAbout({ bot, runs, homeRoot, active, onEdit }: { bot: Bot; runs: BotRun[]; homeRoot: string; active?: BotRun; onEdit: (section?: 'details' | 'soul') => void }) {
+  const hostName = useHostName();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [openLog, setOpenLog] = useState<{ id: string; text: string } | null>(null);
+  const [copiedPath, setCopiedPath] = useState<string | null>(null);
   const access = ACCESS_OPTIONS.find((o) => o.value === bot.access);
   const connectors = botConnectorNames(bot);
   const agentName = getAgentRoster().find((agent) => agent.command === bot.agent)?.name ?? agentProgram(bot.agent);
+  const next = nextBotRun(bot);
+  const latest = runs[0];
+  const homePath = homeRoot ? `${homeRoot}/${bot.id}` : '';
+  const imageFallback = bot.imageProvider ? botMediaProviders('image').find((p) => p.id === bot.imageProvider)?.label ?? bot.imageProvider : null;
+  const videoFallback = bot.videoProvider ? botMediaProviders('video').find((p) => p.id === bot.videoProvider)?.label ?? bot.videoProvider : null;
+  const voiceProviderLabel = bot.voiceOver ? (BOT_SPEECH_ENGINES.find(({ id }) => id === bot.voiceOverProvider)?.label ?? 'On') : null;
+
+  function copyPath(path: string) {
+    void navigator.clipboard?.writeText(path).then(() => {
+      setCopiedPath(path);
+      setTimeout(() => setCopiedPath((current) => (current === path ? null : current)), 1800);
+    }).catch(() => {});
+  }
   async function runNow() {
     setBusy(true); setError('');
     try { await runBotNow(bot.id); await refreshBotState(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
@@ -1313,56 +1552,179 @@ function BotAbout({ bot, runs, homeRoot, active, onEdit }: { bot: Bot; runs: Bot
     <div className="bots-body">
       <div className="bots-detail">
         {error && <p role="alert" className="bots-error">{error}</p>}
-        <div className="bots-actions">
-          {active
-            ? <button type="button" className="bots-stop" onClick={() => void stopBotRun(bot, active.id).then(() => refreshBotState())}>Stop</button>
-            : <button type="button" className="bots-primary" disabled={busy} onClick={() => void runNow()}>{busy ? 'Starting…' : 'Run now'}</button>}
-          {bot.schedule !== 'manual' && <button type="button" onClick={() => toggleBot(bot.id)}>{bot.enabled ? 'Pause schedule' : 'Turn on schedule'}</button>}
-          <button type="button" onClick={onEdit}>Edit</button>
-          {confirmDelete ? <>
-            <span className="bots-confirm">Delete this bot? Its folder is kept.</span>
-            <button type="button" className="bots-danger" disabled={Boolean(active)} onClick={() => removeBot(bot.id)}>Delete</button>
-            <button type="button" onClick={() => setConfirmDelete(false)}>Keep</button>
-          </> : <button type="button" className="bots-subtle" disabled={Boolean(active)} title={active ? 'Stop the run first' : undefined} onClick={() => setConfirmDelete(true)}>Delete</button>}
-        </div>
+        <section className="bots-about-hero" aria-label="Bot summary">
+          <div className="bots-about-hero-top">
+            <div className="bots-about-identity">
+              <BotAvatar avatar={bot.avatar} size={48} />
+              <div className="bots-about-identity-copy">
+                <div className="bots-about-title-row">
+                  <h4>{bot.name}</h4>
+                  <StatusChip bot={bot} run={latest} />
+                </div>
+                <p className="bots-about-subtitle">
+                  {hostName(bot.boxId)}
+                  {bot.schedule !== 'manual' ? ` · ${botScheduleLabel(bot)}` : ' · On demand'}
+                  {bot.createdBy ? ` · Made by ${bot.createdBy}` : ''}
+                </p>
+              </div>
+            </div>
+            <div className="bots-actions">
+              {active
+                ? <button type="button" className="bots-stop" onClick={() => void stopBotRun(bot, active.id).then(() => refreshBotState())}>
+                    <svg width="11" height="11" viewBox="0 0 10 10" aria-hidden="true"><rect width="10" height="10" rx="2" fill="currentColor" /></svg>
+                    <span>Stop</span>
+                  </button>
+                : <button type="button" className="bots-primary bots-action-btn" disabled={busy} onClick={() => void runNow()}>
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4" /></svg>
+                    <span>{busy ? 'Starting…' : 'Run now'}</span>
+                  </button>}
+              {bot.schedule !== 'manual' && <button type="button" className="bots-action-btn" onClick={() => toggleBot(bot.id)}>{bot.enabled ? 'Pause schedule' : 'Turn on schedule'}</button>}
+              <button type="button" className="bots-action-btn" onClick={() => onEdit('details')}>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
+                <span>Edit</span>
+              </button>
+              {confirmDelete ? <div className="bots-confirm-group">
+                <span className="bots-confirm">Delete bot? Folder stays.</span>
+                <button type="button" className="bots-danger" disabled={Boolean(active)} onClick={() => removeBot(bot.id)}>Delete</button>
+                <button type="button" onClick={() => setConfirmDelete(false)}>Keep</button>
+              </div> : <button type="button" className="bots-subtle" disabled={Boolean(active)} title={active ? 'Stop the run first' : 'Delete this bot'} onClick={() => setConfirmDelete(true)}>Delete</button>}
+            </div>
+          </div>
+          <div className="bots-about-stats">
+            <div className="bots-stat">
+              <span className="bots-stat-label">Schedule</span>
+              <span className="bots-stat-value">{bot.schedule === 'manual' ? 'Manual' : botScheduleLabel(bot)}</span>
+              <span className="bots-stat-sub">{next ? `Next ${when(next)}` : bot.schedule === 'manual' ? 'Runs when you ask' : 'Schedule paused'}</span>
+            </div>
+            <div className="bots-stat">
+              <span className="bots-stat-label">Agent</span>
+              <span className="bots-stat-value bots-about-agent">
+                <AgentBrandMark command={bot.agent} name={agentName} className="bots-agent-mark" />
+                <span>{agentName}</span>
+              </span>
+              <span className="bots-stat-sub" title={bot.model ?? undefined}>{bot.model || 'Agent default model'}</span>
+            </div>
+            <div className="bots-stat">
+              <span className="bots-stat-label">Permissions</span>
+              <span className="bots-stat-value">{access?.label ?? bot.access}</span>
+              <span className="bots-stat-sub">{bot.projectDir ? 'Home + project folder' : bot.access === 'research' ? 'Read only' : 'Home folder'}</span>
+            </div>
+            <div className="bots-stat">
+              <span className="bots-stat-label">Activity</span>
+              <span className="bots-stat-value">{runs.length ? `${runs.length} run${runs.length === 1 ? '' : 's'}` : 'No runs yet'}</span>
+              <span className="bots-stat-sub">{latest ? `${STATUS_LABEL[latest.status]} · ${when(latest.startedAt)}` : 'Ready to start'}</span>
+            </div>
+          </div>
+        </section>
         {bot.createdBy && bot.schedule !== 'manual' && !bot.enabled && <p className="bots-note">{bot.createdBy} created this bot. Its schedule is off until you turn it on.</p>}
         <div className="bots-about-grid">
-          <section className="bots-section">
-            <h4>Job</h4>
-            <p className="bots-job">{bot.instructions}</p>
-            {homeRoot && <dl className="bots-home-folder">
-              <dt>Home folder</dt>
-              <dd><code>{`${homeRoot}/${bot.id}`}</code></dd>
-            </dl>}
-          </section>
-          <section className="bots-section">
-            <h4>Agent and tools</h4>
-            <dl className="bots-facts">
-              <div><dt>Agent</dt><dd className="bots-about-agent"><AgentBrandMark command={bot.agent} name={agentName} className="bots-agent-mark" /><span>{agentName}{bot.model ? ` · ${bot.model}` : ''}</span></dd></div>
-              <div><dt>Permissions</dt><dd>{access?.label}</dd></div>
-              <div><dt>Connectors</dt><dd>{connectors.length ? connectors.join(', ') : 'None'}</dd></div>
-              <div><dt>Browser</dt><dd>{bot.browser ? 'Enabled' : 'Off'}</dd></div>
-              <div><dt>Computer use</dt><dd>{bot.computerUse ? (bot.boxId === LOCAL_HOST ? 'This PC’s screen' : 'Box desktop') : 'Off'}</dd></div>
-              {bot.boxId === LOCAL_HOST && <div><dt>Voice-overs</dt><dd>{bot.voiceOver ? (BOT_SPEECH_ENGINES.find(({ id }) => id === bot.voiceOverProvider)?.label ?? 'On') : 'Off'}</dd></div>}
-              {bot.canCreateBots && <div><dt>Can create bots</dt><dd>Enabled</dd></div>}
-            </dl>
-          </section>
+          <div className="bots-about-main">
+            <section className="bots-section">
+              <div className="bots-section-head">
+                <h4>Job</h4>
+                <button type="button" className="bots-section-action" onClick={() => onEdit('details')}>Edit</button>
+              </div>
+              <p className="bots-job">{bot.instructions}</p>
+              {bot.projectDir && <div className="bots-path-block">
+                <span className="bots-path-label">Project folder</span>
+                <div className="bots-path-row">
+                  <code>{bot.projectDir}</code>
+                  <button type="button" className="bots-copy-btn" onClick={() => copyPath(bot.projectDir!)}>{copiedPath === bot.projectDir ? 'Copied' : 'Copy'}</button>
+                </div>
+              </div>}
+            </section>
+            <section className="bots-section">
+              <div className="bots-section-head">
+                <div className="bots-section-title-group">
+                  <h4>Soul</h4>
+                  <code className="bots-file-badge">SOUL.md</code>
+                </div>
+                <button type="button" className="bots-section-action" onClick={() => onEdit('soul')}>{bot.soul ? 'Edit' : 'Add SOUL.md'}</button>
+              </div>
+              {bot.soul
+                ? <div className="bots-soul-doc">{bot.soul}</div>
+                : <p className="bots-muted-empty">No <code>SOUL.md</code> configured yet. Define this bot’s identity, voice, principles and boundaries so every run stays in character.</p>}
+            </section>
+          </div>
+          <aside className="bots-about-side">
+            <section className="bots-section">
+              <div className="bots-section-head">
+                <h4>Capabilities &amp; tools</h4>
+              </div>
+              <dl className="bots-facts">
+                <div>
+                  <dt>Host</dt>
+                  <dd>{hostName(bot.boxId)}</dd>
+                </div>
+                <div>
+                  <dt>Browser</dt>
+                  <dd><span className={`bots-cap-pill${bot.browser ? ' is-on' : ''}`}>{bot.browser ? (bot.browserVisible && bot.boxId === LOCAL_HOST ? 'Visible' : 'Background') : 'Off'}</span></dd>
+                </div>
+                <div>
+                  <dt>Computer use</dt>
+                  <dd><span className={`bots-cap-pill${bot.computerUse ? ' is-on' : ''}`}>{bot.computerUse ? (bot.boxId === LOCAL_HOST ? 'This PC’s screen' : 'Box desktop') : 'Off'}</span></dd>
+                </div>
+                {bot.boxId === LOCAL_HOST && <div>
+                  <dt>Voice-overs</dt>
+                  <dd><span className={`bots-cap-pill${voiceProviderLabel ? ' is-on' : ''}`}>{voiceProviderLabel ?? 'Off'}</span></dd>
+                </div>}
+                {(imageFallback || videoFallback) && <div>
+                  <dt>Media fallbacks</dt>
+                  <dd>{[imageFallback && `Image: ${imageFallback}`, videoFallback && `Video: ${videoFallback}`].filter(Boolean).join(' · ')}</dd>
+                </div>}
+                {bot.canCreateBots && <div>
+                  <dt>Can create bots</dt>
+                  <dd><span className="bots-cap-pill is-on">Enabled</span></dd>
+                </div>}
+              </dl>
+              <div className="bots-connectors-about">
+                <span className="bots-path-label">Connectors</span>
+                {connectors.length > 0
+                  ? <div className="bots-connector-pills">{connectors.map((name) => <span key={name} className="bots-connector-pill">{name}</span>)}</div>
+                  : <p className="bots-muted-empty">None enabled</p>}
+              </div>
+              {homePath && <div className="bots-path-block">
+                <span className="bots-path-label">Home folder</span>
+                <div className="bots-path-row">
+                  <code>{homePath}</code>
+                  <button type="button" className="bots-copy-btn" onClick={() => copyPath(homePath)}>{copiedPath === homePath ? 'Copied' : 'Copy'}</button>
+                </div>
+              </div>}
+            </section>
+          </aside>
         </div>
         <section className="bots-section bots-run-history">
-          <h4>Run history</h4>
-          {!runs.length ? <p className="bots-no-runs">No runs yet. Runs will appear here once the bot starts.</p> : runs.map((run) => (
-            <article key={run.id} className="bots-run">
-              <span className={`bots-dot ${run.status}`} aria-hidden="true" />
-              <div className="bots-run-info">
-                <strong>{STATUS_LABEL[run.status]}</strong>
-                <p>{when(run.startedAt)} · {run.trigger === 'schedule' ? 'scheduled' : run.trigger === 'chat' ? 'chat' : 'manual'}{duration(run) ? ` · ${duration(run)}` : ''}</p>
-                {stripFollowUp(run.message ?? '') && <small>“{preview(stripFollowUp(run.message ?? ''))}”</small>}
-                {run.detail && <small>{run.detail}</small>}
-                {openLog?.id === run.id && <pre className="bots-log">{openLog.text}</pre>}
-              </div>
-              {run.log && <div className="bots-run-actions"><button type="button" aria-expanded={openLog?.id === run.id} onClick={() => void toggleLog(run)}>{openLog?.id === run.id ? 'Hide output' : 'View output'}</button></div>}
-            </article>
-          ))}
+          <div className="bots-section-head">
+            <div className="bots-section-title-group">
+              <h4>Run history</h4>
+              {runs.length > 0 && <span className="bots-count-pill">{runs.length}</span>}
+            </div>
+          </div>
+          {!runs.length ? (
+            <div className="bots-no-runs">
+              <span>No runs yet. Runs will appear here once the bot starts.</span>
+              {!active && <button type="button" className="bots-section-action" disabled={busy} onClick={() => void runNow()}>Run now</button>}
+            </div>
+          ) : (
+            <div className="bots-run-list">
+              {runs.map((run) => (
+                <article key={run.id} className="bots-run">
+                  <span className={`bots-dot ${run.status}`} aria-hidden="true" />
+                  <div className="bots-run-info">
+                    <div className="bots-run-head">
+                      <strong>{STATUS_LABEL[run.status]}</strong>
+                      <span className="bots-trigger-pill">{run.trigger === 'schedule' ? 'Scheduled' : run.trigger === 'chat' ? 'Chat' : 'Manual'}</span>
+                      <span className="bots-run-meta">{when(run.startedAt)}{duration(run) ? ` · ${duration(run)}` : ''}</span>
+                    </div>
+                    {stripFollowUp(run.message ?? '') && <small className="bots-run-prompt">“{preview(stripFollowUp(run.message ?? ''))}”</small>}
+                    {run.detail && <small>{run.detail}</small>}
+                    {openLog?.id === run.id && <pre className="bots-log">{openLog.text}</pre>}
+                  </div>
+                  {run.log && <div className="bots-run-actions"><button type="button" className="bots-section-action" aria-expanded={openLog?.id === run.id} onClick={() => void toggleLog(run)}>{openLog?.id === run.id ? 'Hide output' : 'View output'}</button></div>}
+                </article>
+              ))}
+            </div>
+          )}
         </section>
       </div>
     </div>

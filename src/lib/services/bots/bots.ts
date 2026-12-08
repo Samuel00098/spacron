@@ -49,12 +49,29 @@ export const BOX_TOOLS_KEY = 'spacron-box';
 const ACCESS_RANK: Record<BotAccess, number> = { research: 0, folder: 1, full: 2 };
 export const MAX_BOT_STARTER_PROMPTS = 3;
 export const MAX_BOT_STARTER_LENGTH = 160;
+export const MAX_BOT_SOUL = 8_000;
+export const DEFAULT_BOT_SOUL_TEMPLATE = `# Identity
+Who this bot is and the perspective it brings.
+
+# Voice
+- Direct, clear and concise; skip filler phrases.
+- Match length to the complexity of the question.
+
+# Principles
+- Check saved files and tools before guessing.
+- Flag uncertainty or trade-offs plainly.
+
+# Boundaries
+- Ask before taking irreversible or external actions.
+- Keep private data confidential.`;
 
 export interface Bot {
   id: string;
   name: string;
   /** The bot's standing job, sent on every run. */
   instructions: string;
+  /** Optional SOUL.md content: identity, voice, principles and boundaries. */
+  soul?: string;
   starterPrompts?: string[];
   /** Agent launch command, e.g. `claude`. */
   agent: string;
@@ -210,6 +227,7 @@ function isBot(b: Bot): boolean {
 function upgrade(b: Bot): Bot {
   return {
     ...b,
+    soul: typeof b.soul === 'string' ? b.soul.trim() || undefined : undefined,
     starterPrompts: normalizeStarterPrompts(b.starterPrompts),
     access: ['research', 'folder', 'full'].includes(b.access) ? b.access : 'research',
     connectors: b.connectors ?? true,
@@ -560,8 +578,10 @@ export function saveBot(input: BotInput): Bot {
   }
   const name = input.name.trim();
   const instructions = input.instructions.trim();
+  const soul = typeof input.soul === 'string' ? input.soul.trim() : '';
   if (!name || !instructions) throw new Error('Give the bot a name and a job.');
   if (instructions.length > MAX_INSTRUCTIONS) throw new Error(`Keep the job under ${MAX_INSTRUCTIONS.toLocaleString()} characters.`);
+  if (soul.length > MAX_BOT_SOUL) throw new Error(`Keep SOUL.md under ${MAX_BOT_SOUL.toLocaleString()} characters.`);
   if (!canRunHeadless(input.agent)) throw new Error('Choose an agent that supports unattended bot runs.');
   if (!['research', 'folder', 'full'].includes(input.access)) throw new Error('Choose what the bot may do.');
   if (!validAvatar(input.avatar)) throw new Error('That picture could not be used. Try a smaller PNG, JPEG or WebP.');
@@ -572,6 +592,7 @@ export function saveBot(input: BotInput): Bot {
     ...input,
     name,
     instructions,
+    soul: soul || undefined,
     starterPrompts: normalizeStarterPrompts(input.starterPrompts),
     model: input.model || null,
     projectDir: input.projectDir?.trim() || null,
@@ -695,7 +716,7 @@ async function sendHost(host: string): Promise<void> {
   const now = Date.now();
   const mine = get(bots).filter((b) => b.boxId === host);
   const payload = mine.map((b) => ({
-    id: b.id, name: b.name, instructions: b.instructions, agent: b.agent, model: b.model ?? null,
+    id: b.id, name: b.name, instructions: b.instructions, soul: b.soul ?? null, agent: b.agent, model: b.model ?? null,
     enabled: b.enabled, occurrences: upcomingBotRuns(b, now), access: b.access,
     connectors: b.connectors || b.browser || b.computerUse || (canUseBotGeneration(b) && Boolean(b.voiceOver || b.imageProvider || b.videoProvider)), mcpKeys: keysFor(b), canCreateBots: b.canCreateBots,
     computerUse: b.computerUse,
@@ -883,6 +904,7 @@ export function botFromProposal(host: string, p: BotProposal): BotInput | string
   const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
   const name = str(spec.name).slice(0, 80);
   const instructions = str(spec.instructions);
+  const soul = str(spec.soul);
   if (!name || !instructions) return 'it had no name or job';
   const schedule = (['manual', 'hourly', 'daily', 'weekdays', 'weekly'] as const).find((s) => s === spec.schedule) ?? 'manual';
   const time = /^\d{2}:\d{2}$/.test(str(spec.time)) ? str(spec.time) : '09:00';
@@ -899,7 +921,7 @@ export function botFromProposal(host: string, p: BotProposal): BotInput | string
   const mcpKeys = choices.filter((c) => names.some((n) => c.name.toLowerCase() === n || c.key === n || c.catalogId === n)).map((c) => c.key);
   const avatar = suggestBotAvatar(isBuiltInAvatar(str(spec.avatar)) ? str(spec.avatar) : DEFAULT_AVATAR);
   return {
-    boxId: host, name, instructions, starterPrompts: normalizeStarterPrompts(spec.starterPrompts), agent, model: null, schedule, time, day, enabled: false, access,
+    boxId: host, name, instructions, ...(soul ? { soul } : {}), starterPrompts: normalizeStarterPrompts(spec.starterPrompts), agent, model: null, schedule, time, day, enabled: false, access,
     connectors: mcpKeys.length > 0, mcpKeys, browser: spec.browser === true, canCreateBots: false, avatar,
     computerUse: spec.computerUse === true && creator?.computerUse === true,
     createdBy: p.createdByName || p.createdBy,

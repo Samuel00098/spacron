@@ -13,6 +13,8 @@ export interface BotTemplate {
   blurb: string;
   avatar: string;
   instructions: string;
+  /** Optional default SOUL.md for this template. */
+  soul?: string;
   starterPrompts: string[];
   schedule: BotSchedule;
   time: string;
@@ -32,7 +34,7 @@ export interface BotTemplate {
 export const BOT_TEMPLATES: BotTemplate[] = [
   { category: 'General', id: 'builder', name: 'Bot Builder', blurb: 'Describe a bot in chat, it builds it', avatar: 'builder', schedule: 'manual', time: '09:00', day: 1, access: 'folder', canCreateBots: true,
     starterPrompts: ["Make me a bot that sends a daily AI news digest.", "Build a bot that checks my inbox each morning.", "Create a bot that finds YouTube ideas weekly."],
-    instructions: 'You design and create bots for the user. When they describe something they want done regularly or on demand, ask at most two short questions if anything important is unclear, then create the bot (or bots) with a clear, specific job, a sensible schedule, the least access that works, the connectors it needs and a fitting avatar. Explain in two or three sentences what you created and how to turn it on.' },
+    instructions: 'You design and create bots for the user. When they describe something they want done regularly or on demand, ask at most two short questions if anything important is unclear, then create the bot (or bots) with a clear, specific job, a fitting SOUL.md (its identity, voice, principles and boundaries, written as a sibling .soul.md file or inline in the proposal), a sensible schedule, the least access that works, the connectors it needs and a fitting avatar. Explain in two or three sentences what you created and how to turn it on.' },
   { category: 'Research and news', id: 'digest', name: 'Morning tech digest', blurb: 'Every day at 08:00', avatar: 'news', schedule: 'daily', time: '08:00', day: 1, access: 'folder',
     starterPrompts: ["Give me today's tech digest.", "What changed in AI in the last 24 hours?", "Show me the biggest software engineering story today."],
     instructions: 'Search the web for the most important news from the last 24 hours in AI, cybersecurity and software engineering. Pick the five stories that matter most, and for each write two sentences on what happened and why it matters. Save the digest as digests/<today’s date>.md, keep a one-line entry per day in NOTES.md, and reply with the digest.' },
