@@ -130,7 +130,7 @@ type AcpScan = { at: number; signature: string; discovered: Record<string, strin
 // start-up. Its result is kept across launches so opening the app does not
 // repeat it; installing or removing an agent changes the signature and rescans.
 // Bumped when the scan learns something new, so saved results are not reused.
-const SCAN_STORAGE_KEY = 'spacron_acp_scan_v3';
+const SCAN_STORAGE_KEY = 'spacron_acp_scan_v4';
 const ACP_RESCAN_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const savedScan = loadJson<AcpScan>(SCAN_STORAGE_KEY, { at: 0, signature: '', discovered: {}, permissions: {} });
 

@@ -94,16 +94,19 @@ function currentConfigValue(value: Json, id: string): string | null {
   return option ? configOptionValue(option) : null;
 }
 
-function permissionConfig(record: Json) {
+export function permissionConfig(record: Json) {
   for (const option of configOptionsFrom(record)) {
     const id = configOptionId(option);
-    if (!id || (id !== 'allow_all' && option.category !== 'permissions' && option.category !== 'permission')) continue;
+    if (!id || (id !== 'allow_all' && !['permissions', 'permission', '_permission'].includes(String(option.category)))) continue;
     const choices: Partial<Record<StructuredAccess, string>> = {};
     for (const entry of Array.isArray(option.options) ? option.options : []) {
-      const value = str(rec(entry)?.value) ?? str(entry);
+      const choice = rec(entry);
+      const value = str(choice?.value) ?? str(entry);
       if (!value) continue;
       const key = value.toLowerCase().replace(/_/g, '-');
-      if (['ask', 'manual', 'supervised'].includes(key) || (id === 'allow_all' && key === 'off')) choices.ask = value;
+      if (['ask', 'manual', 'supervised'].includes(key)
+        || (key === 'default' && str(choice?.name)?.toLowerCase() === 'ask')
+        || (id === 'allow_all' && key === 'off')) choices.ask = value;
       if (['auto', 'assisted', 'accept-edits', 'acceptedits', 'auto-edit'].includes(key)) choices.auto = value;
       if (['allow-all', 'full-access', 'yolo', 'bypass-permissions', 'bypasspermissions'].includes(key) || (id === 'allow_all' && key === 'on')) choices['full-access'] = value;
     }

@@ -349,16 +349,23 @@ fn acp_help_argument(help: &str) -> Option<&'static str> {
         }
         legacy |= option && words.contains(&"--experimental-acp");
         if words.first() == Some(&"acp") {
-            let description = line.trim_end().to_ascii_lowercase();
-            let wrapped_protocol = description.ends_with("agent client")
-                && lines.peek().is_some_and(|next| {
-                    let continuation = next.trim_start();
-                    next.len() - continuation.len() > raw_line.len() - line.len()
-                        && continuation.split_whitespace().next()
-                            .is_some_and(|word| word.eq_ignore_ascii_case("protocol"))
-                });
+            let indent = raw_line.len() - line.len();
+            let mut description = line.to_owned();
+            while let Some(next) = lines.peek() {
+                let continuation = next.trim_start();
+                if continuation.is_empty()
+                    || next.len() - continuation.len() <= indent
+                    || continuation.starts_with('-')
+                {
+                    break;
+                }
+                description.push(' ');
+                description.push_str(continuation);
+                lines.next();
+            }
+            let description = description.split_whitespace().collect::<Vec<_>>()
+                .join(" ").to_ascii_lowercase();
             subcommand |= description.contains("agent client protocol")
-                || wrapped_protocol
                 || words.get(1).is_some_and(|word| ["server", "start", "run", "serve"].contains(word));
         }
     }
@@ -1029,6 +1036,10 @@ mod tests {
         assert_eq!(super::acp_help_argument("  acp    start Agent Client Protocol server"), Some("acp"));
         let minimax = "  acp [options]    Run MiniMax Code as an Agent Client\n                   Protocol server over stdio";
         assert_eq!(super::acp_help_argument(minimax), Some("acp"));
+        assert_eq!(super::acp_help_argument("  acp    Run an Agent\n         Client\n         Protocol server"), Some("acp"));
+        assert_eq!(super::acp_help_argument("  acp\n         Run the Agent  Client Protocol server"), Some("acp"));
+        assert_eq!(super::acp_help_argument("  acp    Agent Client\n         --acp    Start the server"), Some("--acp"));
+        assert_eq!(super::acp_help_argument("  acp\n\n         Agent Client Protocol"), None);
         assert_eq!(super::acp_help_argument("  acp    Manage Agent Client\n  protocol    Show configuration"), None);
         assert_eq!(super::acp_help_argument("See the --acp compatibility issue"), None);
     }

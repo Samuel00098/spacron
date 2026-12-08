@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { cmdQuote, windowsShimCommandLine } from '$lib/services/acp-transport';
 import { chatItemsForClaude, claudeArgs, modelFrom } from './claude-session';
-import { advertisedModes, approvalOptions, autoApproves, permissionModeFor, permissionOutcome } from './acp-session';
+import { advertisedModes, approvalOptions, autoApproves, permissionConfig, permissionModeFor, permissionOutcome } from './acp-session';
 import { piModelsFrom, piProvider } from './pi-session';
 
 describe('agent launch lines', () => {
@@ -82,6 +82,24 @@ describe('ACP permission answers', () => {
 });
 
 describe('ACP access modes (as each agent advertised them, 2026-11-20)', () => {
+  it('uses the separate permission config advertised by MiniMax Code', () => {
+    expect(permissionConfig({
+      configOptions: [{
+        id: 'permissionMode',
+        category: '_permission',
+        currentValue: 'auto',
+        options: [
+          { value: 'default', name: 'Ask' },
+          { value: 'auto', name: 'Auto' },
+          { value: 'bypassPermissions', name: 'Full access' },
+        ],
+      }],
+    })).toEqual({
+      id: 'permissionMode',
+      choices: { ask: 'default', auto: 'auto', 'full-access': 'bypassPermissions' },
+    });
+  });
+
   it('reads modes from availableModes or a mode config select', () => {
     expect(advertisedModes({ modes: { availableModes: [{ id: 'agent' }, { id: 'plan' }, { id: 'ask' }] } })).toEqual(['agent', 'plan', 'ask']);
     expect(advertisedModes({ configOptions: [{ configId: 'mode', options: [{ value: 'build' }, { value: 'plan' }] }] })).toEqual(['build', 'plan']);
