@@ -2,6 +2,15 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.2.19] - 2026-12-08
+
+Spacron discovers Chat support for more installed agents and reads the permission choices agents advertise when a Chat session opens.
+
+### Fixed
+
+- **Agent Chat detection.** Spacron now recognizes ACP commands when CLI help wraps the Agent Client Protocol description across lines. It rescans installed agents so previously missed commands, including MiniMax Code, can appear in Chat.
+- **Chat permission selector.** Spacron reads supported permission choices from ACP sessions and refreshes the selector when the agent updates them. MiniMax Code offers Ask, Auto, and Full access. This also works for custom ACP agents that advertise recognizable permission choices.
+
 ## [v5.2.18] - 2026-12-07
 
 Spacron detects MiniMax Code and uses your browser search preference when looking up agent install instructions.
