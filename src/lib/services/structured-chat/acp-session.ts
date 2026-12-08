@@ -290,14 +290,16 @@ export function chatItemForAcpUpdate(agent: string, notification: Json, fallback
       : /fail|error|cancel/.test(status) ? 'error'
         : /progress|running|pending/.test(status) || (!status && !isUpdate) ? 'running' : 'done';
     const toolName = str(update.title) ?? str(update.name);
+    const acpKind = str(update.kind);
     return {
       id, kind: 'tool', text: '',
       ...(toolStatus ? { toolStatus } : {}),
       ...(toolName ? { toolName } : !isUpdate ? { toolName: 'tool' } : {}),
       ...(rawInput != null ? { toolInput: JSON.stringify(rawInput) } : {}),
-      ...(input || fileDiffs.length || filePaths.length ? {
+      ...(input || acpKind || fileDiffs.length || filePaths.length ? {
         toolData: {
           ...input,
+          ...(acpKind ? { acpKind } : {}),
           ...(fileDiffs.length ? { fileDiffs } : {}),
           ...(filePaths.length ? { filePaths, fileOperation } : {}),
         },

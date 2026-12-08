@@ -416,10 +416,12 @@ export default function TerminalChatView({
     : terminalRunning;
   const textareaRefEarly = useRef<HTMLTextAreaElement | null>(null);
   const [rawItems, setItems] = useState<TerminalChatItem[]>([]);
-  // The follow-up request and suggestion travel inside messages; only the
-  // composer reads them (from rawItems).
-  const items = useMemo(() => stripFollowUpItems(rawItems).map((item) => item.kind === 'user'
-    ? { ...item, text: visibleAgentPrompt(item.text) } : item), [rawItems]);
+  // Keep reasoning in the underlying transcript and show tool summaries and
+  // replies in structured Chat. The composer reads follow-ups from rawItems.
+  const items = useMemo(() => stripFollowUpItems(rawItems)
+    .filter((item) => !structuredMode || item.kind !== 'reasoning')
+    .map((item) => item.kind === 'user'
+      ? { ...item, text: visibleAgentPrompt(item.text) } : item), [rawItems, structuredMode]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resumingTurn, setResumingTurn] = useState(false);
@@ -1624,15 +1626,15 @@ export default function TerminalChatView({
   const canFork = Boolean(agent && boundSession && forkArgs(agent, boundSession));
 
   const renderNested = useCallback((nested: TerminalChatItem[]) => (
-    toBlocks(nested).map((block) => {
+    toBlocks(structuredMode ? nested.filter((item) => item.kind !== 'reasoning') : nested).map((block) => {
       if (block.type === 'user') return <div key={block.item.id} className="tcr-muted">{firstLine(visibleAgentPrompt(block.item.text))}</div>;
       if (block.type === 'notice') return <div key={block.item.id} className="terminal-chat-notice">{block.item.text}</div>;
       if (block.type === 'assistant') return <Markdown key={block.item.id} text={block.item.text} onOpenImage={() => {}} />;
       if (block.type === 'command') return <CommandRow key={block.item.id} text={block.item.text} />;
       if (block.type === 'output') return <CommandOutput key={block.item.id} text={block.item.text} />;
-      return <Activity key={block.id} items={block.items} live={false} />;
+      return <Activity key={block.id} items={block.items} live={false} compact={structuredMode} />;
     })
-  ), []);
+  ), [structuredMode]);
 
   const onLinkHover = useCallback((url: string, rect: DOMRect | null) => {
     if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
@@ -2307,7 +2309,7 @@ export default function TerminalChatView({
               const prs = pullRequests ? [...new Set(block.items.flatMap(openedPullRequests))] : [];
               body = (
                 <div key={key} className="terminal-chat-agent">
-                  <Activity items={block.items} live={busy && block === lastActivity} />
+                  <Activity items={block.items} live={busy && block === lastActivity} compact={structuredMode} />
                   {prs.map((url) => <PullRequestCard key={url} url={url} ciLines={ciLines} />)}
                 </div>
               );
@@ -3416,9 +3418,9 @@ function firstLine(text: string): string {
 }
 
 /** A run of tool calls and thinking, drawn as Orca's tool run (TerminalChatToolRun). */
-export function Activity({ items, live }: { items: TerminalChatItem[]; live: boolean }) {
+export function Activity({ items, live, compact }: { items: TerminalChatItem[]; live: boolean; compact?: boolean }) {
   const rich = useContext(RichContext);
-  return <ToolRun items={items} live={live} context={rich} />;
+  return <ToolRun items={items} live={live} context={rich} compact={compact} />;
 }
 
 /** An agent reply as Markdown. Links never navigate the app window. */

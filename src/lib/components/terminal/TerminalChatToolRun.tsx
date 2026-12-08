@@ -67,7 +67,7 @@ export interface ToolRunContext {
 }
 
 /** One run of tool calls and thinking between two replies. */
-export function ToolRun({ items, live, context }: { items: TerminalChatItem[]; live: boolean; context: ToolRunContext | null }) {
+export function ToolRun({ items, live, context, compact }: { items: TerminalChatItem[]; live: boolean; context: ToolRunContext | null; compact?: boolean }) {
   const [open, setOpen] = useState(false);
   const tools = items.filter((i) => i.kind === 'tool');
   const subagents = tools.filter((item) => toolCategory(item) === 'subagent');
@@ -80,7 +80,7 @@ export function ToolRun({ items, live, context }: { items: TerminalChatItem[]; l
   const glyph: ToolGlyph = subagents.length ? 'bot' : tools.length ? runGlyph(tools) : 'brain';
   // While the run is live, its newest line shows under the header so you can
   // follow along without opening it.
-  const current = running && !open ? last : null;
+  const current = running && !open && !compact ? last : null;
 
   return (
     <div className={`tcr-run${open ? ' open' : ''}${running ? ' live' : ''}`}>

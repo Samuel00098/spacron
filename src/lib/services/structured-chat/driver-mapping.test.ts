@@ -1,10 +1,19 @@
-import { rollupChanges } from '$lib/services/terminal-chat-rich';
+import { rollupChanges, runSentence } from '$lib/services/terminal-chat-rich';
 import { describe, expect, it } from 'vitest';
 import { chatItemForClaude } from './claude-session';
 import { chatItemForAcpUpdate, modelsFrom } from './acp-session';
 import { chatItemForPi } from './pi-session';
 
 describe('structured driver event mappings', () => {
+  it('summarizes an ACP file read even when the tool title includes the filename', () => {
+    const item = chatItemForAcpUpdate('acp:kilo', { params: { update: {
+      sessionUpdate: 'tool_call', toolCallId: 'read-1', kind: 'read',
+      title: 'Read .spacron/project-brief/SKILL.md', status: 'completed',
+    } } });
+    expect(item).not.toBeNull();
+    expect(runSentence([item!], false)).toBe('Read 1 file');
+  });
+
   it("reads Grok's reasoning levels from the model's _meta", () => {
     const [model] = modelsFrom({ models: { availableModels: [{ modelId: 'grok-4.7', name: 'Grok 4.7', _meta: { reasoningEfforts: [{ id: 'high', default: true }, { id: 'low', default: false }] } }] } });
     expect(model).toMatchObject({ efforts: ['high', 'low'], defaultEffort: 'high' });

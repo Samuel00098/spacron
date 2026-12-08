@@ -711,13 +711,14 @@ function commandCategory(command: string): ToolCategory {
 
 export function toolCategory(item: TerminalChatItem): ToolCategory {
   const name = (item.toolName ?? '').trim().toLowerCase();
+  const acpKind = record(item.toolData)?.acpKind;
   if (name.startsWith('mcp__') || name.startsWith('mcp_')) return 'mcp';
   if (subagentFor(item)) return 'subagent';
   if (todosFor(item)) return 'todoList';
   if (fileChangesFor(item).length || EDIT_TOOLS.has(name)) return 'fileChange';
   if (COMMAND_TOOLS.has(name)) return commandCategory(item.toolInput ?? '');
-  if (READ_TOOLS.has(name)) return 'read';
-  if (SEARCH_TOOLS.has(name)) return 'search';
+  if (READ_TOOLS.has(name) || acpKind === 'read') return 'read';
+  if (SEARCH_TOOLS.has(name) || acpKind === 'search') return 'search';
   if (LIST_TOOLS.has(name)) return 'listFiles';
   if (WEB_TOOLS.has(name)) return 'webSearch';
   if (SUBAGENT_TOOLS.has(name)) return 'subagent';
