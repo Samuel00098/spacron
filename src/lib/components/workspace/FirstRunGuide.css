@@ -273,16 +273,11 @@ html:root.has-bg-media .first-run-agent.first-run-inline {
   overflow: visible;
 }
 
-/* Centre the inline picker's content in its panel. */
+/* Centre the inline picker's heading and buttons; the agent tiles stay left-aligned. */
 .first-run-agent.first-run-inline {
-  align-items: center;
-  text-align: center;
+  align-items: stretch;
 }
-.first-run-agent.first-run-inline .first-run-agents {
-  width: 100%;
-}
-.first-run-agent.first-run-inline .first-run-agent-tile {
-  justify-content: center;
+.first-run-agent.first-run-inline > div:first-child {
   text-align: center;
 }
 .first-run-agent.first-run-inline .first-run-actions {
