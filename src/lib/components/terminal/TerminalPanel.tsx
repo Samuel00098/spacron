@@ -6,6 +6,7 @@ import {
   activateSessionInPane,
   assignToPane as assignToPaneOrig,
   claimStartupShell,
+  releaseStartupShellClaim,
   createTerminalSession as createTerminalSessionOrig,
   focusPane as focusPaneOrig,
   gridLayout,
@@ -93,7 +94,15 @@ export default function TerminalPanel({
   devMode = false,
   projectId = null,
   isActiveProject = true,
-}: { devMode?: boolean; projectId?: string | null; isActiveProject?: boolean } = {}) {
+  onLastClosed,
+}: {
+  devMode?: boolean;
+  projectId?: string | null;
+  isActiveProject?: boolean;
+  /** Called when the user closes the last shell, so the host can close itself
+   *  instead of leaving the empty "Open Shell" placeholder. */
+  onLastClosed?: () => void;
+} = {}) {
   const visibleSessions = useStore(devMode ? devSessions : sessions);
   const visibleActiveId = useStore(devMode ? devActiveSessionId : activeSessionId);
   const visibleAssignments = useStore(devMode ? devPaneAssignments : paneAssignmentsOrig);
@@ -628,6 +637,13 @@ export default function TerminalPanel({
       focusPane(survivor?.index ?? Math.max(0, paneIndex - 1));
     }
     if (maximizedPaneIndex === paneIndex) setMaximizedPaneIndex(null);
+    if (onLastClosed && currentSessionId != null) {
+      const remaining = shellSessionsRef.current.filter((s) => s.id !== currentSessionId).length;
+      if (remaining === 0) {
+        releaseStartupShellClaim(project?.id ?? projectId);
+        onLastClosed();
+      }
+    }
   }
 
   function closeSession(sessionId: number) {
@@ -725,7 +741,11 @@ export default function TerminalPanel({
   useEffect(() => {
     // Never auto-spawn a shell from a parked panel: `createTerminalSession`
     // targets the active project, so it would open a stray terminal there.
-    if (!isActiveProject) return;
+    if (!isActiveProject) {
+      // Hidden again: the next time it is shown with no shell, open one directly.
+      autoOpenedShellRef.current = false;
+      return;
+    }
     if (autoOpenedShellRef.current) return;
     // Wait until the project root is actually known. On a cold launch this effect
     // used to fire 80ms after mount, before the workspace had finished restoring,

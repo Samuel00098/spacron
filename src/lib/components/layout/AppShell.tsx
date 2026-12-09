@@ -2430,7 +2430,11 @@ export default function AppShell() {
                 className={`terminal-project-layer${pid === activeProjectIdValue ? '' : ' parked'}`}
                 inert={pid !== activeProjectIdValue}
               >
-                <TerminalPanel projectId={pid} isActiveProject={pid === activeProjectIdValue && showingTerminalTab} />
+                <TerminalPanel
+                  projectId={pid}
+                  isActiveProject={pid === activeProjectIdValue && showingTerminalTab}
+                  onLastClosed={pid === activeProjectIdValue ? () => removeRightTab(tab) : undefined}
+                />
               </div>
             ))
           ) : (
@@ -3693,7 +3697,11 @@ export default function AppShell() {
                 {/* A room kept mounted only for OTHER projects' shells parks the
                     active project's panel too, so a closed room never auto-opens
                     a shell. */}
-                <TerminalPanel projectId={pid} isActiveProject={pid === activeProjectIdValue && terminalRoomOpen} />
+                <TerminalPanel
+                  projectId={pid}
+                  isActiveProject={pid === activeProjectIdValue && terminalRoomOpen}
+                  onLastClosed={pid === activeProjectIdValue ? () => setTerminalRoomOpen(false) : undefined}
+                />
               </div>
             ))
           ) : (
