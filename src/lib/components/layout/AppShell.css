@@ -85,6 +85,7 @@
 
 .christmas-season:not(.composer-snow-hidden) .hide-composer-snow {
   position: absolute;
+  z-index: 0;
   inset-inline-end: 4px;
   bottom: calc(100% + 42px);
   display: inline-flex;
@@ -2456,10 +2457,11 @@
   container-name: center-panel;
 }
 
-/* Terminal rooms and panes stay a flat, plain panel colour with no diagonal glass gradient. */
-:root .app-shell .rooms-table.ambient-focus .focused-room:has(.terminal-pane),
-:root .app-shell .room-panel:has(.terminal-pane),
-:root .app-shell .right-utility-panel:has(.right-sidebar-terminal-pane:not([hidden])) {
+/* Terminal rooms and panes stay a flat, plain panel colour with no diagonal glass gradient
+   unless custom-image glass (`has-bg-media`) is driving panel opacity. */
+:root:not(.has-bg-media) .app-shell .rooms-table.ambient-focus .focused-room:has(.terminal-pane),
+:root:not(.has-bg-media) .app-shell .room-panel:has(.terminal-pane),
+:root:not(.has-bg-media) .app-shell .right-utility-panel:has(.right-sidebar-terminal-pane:not([hidden])) {
   background: var(--major-panel-surface, var(--bg-secondary)) !important;
 }
 

@@ -2137,7 +2137,7 @@ html:root.has-bg-media.wallpaper-panels-minimum :is(
 }
 
 /* xterm's canvas glyphs do not inherit text-shadow. */
-html:root.has-bg-media.wallpaper-panels-minimum:not(.light-theme) .room-panel .terminal-pane .xterm-screen canvas {
+html:root.has-bg-media.wallpaper-panels-minimum:not(.light-theme) .terminal-pane .xterm-screen canvas {
   filter: drop-shadow(0 1px 1px rgb(0 0 0 / 52%));
 }
 
@@ -2159,12 +2159,22 @@ html:root.has-bg-media :is(.inbox-panel, .project-hud) {
    Left opaque they would cover the glass they sit on; clear, the panel's own
    frost shows through. */
 html:root.has-bg-media :is(
-  .terminal-pane.agent-pane,
+  .app-shell .terminal-room-body,
+  .terminal-pane,
   .app-shell .chat-file-viewer,
   .library-panel,
   .env-overlay.embedded .env-modal
 ) {
   background: transparent !important;
+}
+
+/* The terminal toolbar sits inside an already-frosted panel; clear its own
+   chrome tint and blur so it follows the panel opacity instead of double-darkening. */
+html:root.has-bg-media .terminal-fullscreen .terminal-toolbar {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none;
 }
 
 html:root.has-bg-media .bot-browser-surface :is(

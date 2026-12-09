@@ -480,7 +480,8 @@
 
 /* ── Queue ─────────────────────────────────────────────────────────────── */
 
-.tcr-queue { display: flex; flex-direction: column; gap: 5px; }
+/* Sits above the composer's floating "Hide snow" button so its edit and close controls are never covered. */
+.tcr-queue { position: relative; z-index: 2; display: flex; flex-direction: column; gap: 5px; }
 .tcr-queue-title { padding: 0 4px; color: var(--text-muted); }
 .tcr-queue-card {
   display: flex;
