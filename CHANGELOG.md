@@ -2,6 +2,26 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.2.21] - 2026-12-09
+
+Agents that drive the browser now move like a person, new agents open expanded, and Markdown images are ready the moment you open a file. The app also lags less when many agents are running.
+
+### Added
+
+- **Human-like browser control.** When an agent controls the browser, the cursor glides to its target, clicks and types step by step at a natural pace. This applies to agents, bots and standalone chat.
+- **Images ready on open.** Markdown images are fetched and decoded when a file loads and kept for reuse, so the artifact view opens with them already in place.
+
+### Changed
+
+- **New agents open expanded.** A newly started agent fills the stage; the restore button returns to the grid. Restored agents and project switches are unchanged.
+- **Roomier Browser.** A Browser tiled beside another pane opens about 880px wide instead of an equal split.
+- **Agent control badge.** The "Take over" badge is now a centered pill at the bottom of the page.
+
+### Fixed
+
+- **Lag with many agents.** The chat list is no longer rewritten every 500ms when an agent's output hasn't changed.
+- **Brief narration.** Agents no longer narrate loading the project brief, and a missing memory index is skipped quietly.
+
 ## [v5.2.20] - 2026-12-08
 
 Bots can now have a soul: an optional SOUL.md that describes who a bot is, alongside the job it does. The bot editor and bot page have a new layout, and Chat with Pi handles replies, tools, errors and resuming far more reliably.
