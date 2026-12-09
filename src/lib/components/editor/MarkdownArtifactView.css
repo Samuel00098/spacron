@@ -170,19 +170,13 @@
 
 .md-artifact-media-frame {
   position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 120px;
-  padding: 14px;
+  display: block;
+  min-height: 0;
+  padding: 0;
   border-radius: 12px;
   border: 1px solid color-mix(in srgb, var(--text-primary) 11%, transparent);
-  background: color-mix(in srgb, #000 72%, var(--bg-secondary, #121216));
+  background: transparent;
   overflow: visible;
-}
-
-:root.light-theme .md-artifact-media-frame {
-  background: color-mix(in srgb, var(--bg-secondary, #f2f3f5) 82%, transparent);
 }
 
 .md-artifact-media[data-state='loading'] .md-artifact-media-frame {
@@ -201,14 +195,14 @@
   opacity: 0;
 }
 
-.md-artifact-media-frame img {
+.md-artifact-media-frame img,
+.markdown-container .markdown-body .md-artifact-media-frame img {
   display: block;
+  width: 100%;
   max-width: 100%;
-  max-height: min(78vh, 860px);
-  width: auto;
   height: auto;
-  border-radius: 6px;
-  object-fit: contain;
+  margin: 0;
+  border-radius: 11px;
   cursor: zoom-in;
   transition: opacity 180ms var(--ease-out, ease-out);
 }
@@ -520,4 +514,330 @@
 
 .md-artifact-body tbody tr:nth-child(even) {
   background: color-mix(in srgb, var(--text-primary) 2%, transparent);
+}
+
+/* ── Inline Review Comments (select text -> Comment -> Send to Agent) ───── */
+
+.md-artifact-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.md-artifact-body {
+  position: relative;
+  padding-right: 34px;
+}
+
+.md-artifact-body [data-comment-highlight='hover'] {
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 9%, transparent);
+  border-radius: 6px;
+}
+
+.md-artifact-body [data-comment-highlight='active'] {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 14%, transparent);
+  border-radius: 6px;
+}
+
+.md-artifact-block-add-btn {
+  position: absolute;
+  z-index: 25;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--on-accent, var(--button-text, #000));
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35) !important;
+  cursor: pointer;
+  transition: opacity 110ms ease;
+}
+
+.md-artifact-block-add-btn svg {
+  display: block;
+  filter: none !important;
+}
+
+/* Invisible bridge across the 10px gutter so hovering from the block to `+` never drops hover. */
+.md-artifact-block-add-btn::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  bottom: -6px;
+  left: -14px;
+  width: 14px;
+}
+
+.md-artifact-block-add-btn:hover {
+  opacity: 0.9;
+}
+
+.md-artifact-selection-pill {
+  position: absolute;
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-menu, var(--app-surface));
+  box-shadow: var(--surface-menu-shadow) !important;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.md-artifact-selection-pill:hover {
+  background: var(--bg-hover);
+  color: var(--accent);
+}
+
+.md-artifact-comment-popover {
+  position: absolute;
+  z-index: 35;
+  width: min(380px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-menu, var(--app-surface));
+  box-shadow: var(--surface-menu-shadow) !important;
+  color: var(--text-primary);
+}
+
+.md-artifact-comment-popover textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: none;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  outline: none;
+}
+
+.md-artifact-comment-popover textarea:focus {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+.md-artifact-comment-popover-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-inline: 2px;
+}
+
+.md-artifact-comment-popover-actions .md-artifact-comment-cancel {
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  box-shadow: none !important;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.md-artifact-comment-popover-actions .md-artifact-comment-cancel:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.md-artifact-comment-popover-actions button.primary {
+  height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: none !important;
+  color: var(--on-accent, var(--button-text, #000));
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.md-artifact-comment-popover-actions button.primary:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.md-artifact-comment-popover-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.md-artifact-comment-quote {
+  padding: 4px 8px;
+  border-left: 2px solid var(--accent);
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  color: var(--text-muted);
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.md-artifact-comments-bar {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border);
+  background: var(--surface-menu, var(--app-surface));
+}
+
+.md-artifact-comments-list {
+  max-height: 180px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.md-artifact-comment-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
+}
+
+.md-artifact-comment-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.md-artifact-comment-text {
+  color: var(--text-primary);
+  font-size: 12.5px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.md-artifact-comment-num {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.md-artifact-comment-remove {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  box-shadow: none !important;
+  color: var(--text-muted);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.md-artifact-comment-remove:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.md-artifact-comments-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+}
+
+.md-artifact-comments-toggle,
+.md-artifact-comments-subtle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  box-shadow: none !important;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.md-artifact-comments-toggle {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.md-artifact-comments-toggle:hover,
+.md-artifact-comments-subtle:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.md-artifact-comments-send-group {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.md-artifact-comments-agent-dd .dd-trigger {
+  height: 28px;
+  max-width: 190px;
+  padding: 0 9px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+
+.md-artifact-comments-send {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--accent);
+  box-shadow: none !important;
+  color: var(--on-accent, var(--button-text, #000));
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.md-artifact-comments-send:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.md-artifact-comments-send:disabled {
+  opacity: 0.5;
+  cursor: default;
 }

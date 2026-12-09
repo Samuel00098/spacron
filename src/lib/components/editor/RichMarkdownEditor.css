@@ -143,27 +143,22 @@
 
 .rich-md-image-wrap {
   margin: 1.2rem 0;
-  padding: 12px;
-  display: flex;
-  justify-content: center;
+  padding: 0;
+  display: block;
   border-radius: 12px;
   border: 1px solid color-mix(in srgb, var(--text-primary) 11%, transparent);
-  background: color-mix(in srgb, #000 68%, var(--bg-secondary, #121216));
+  background: transparent;
   overflow: hidden;
 }
 
-:root.light-theme .rich-md-image-wrap {
-  background: color-mix(in srgb, var(--bg-secondary, #f2f3f5) 82%, transparent);
-}
-
-.rich-md-image-wrap img {
+.rich-md-image-wrap img,
+.markdown-container .markdown-body .rich-md-image-wrap img {
   display: block;
+  width: 100%;
   max-width: 100%;
-  max-height: min(76vh, 820px);
-  width: auto;
   height: auto;
-  border-radius: 6px;
-  object-fit: contain;
+  margin: 0;
+  border-radius: 0;
 }
 
 .rich-md-image-loading {

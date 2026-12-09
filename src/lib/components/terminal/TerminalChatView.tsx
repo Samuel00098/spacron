@@ -2167,6 +2167,10 @@ export default function TerminalChatView({
           onClose={() => { chatFileRequest.current++; setChatFile(null); }}
           onOpenFile={openPath}
           onOpenUrl={onOpenUrl}
+          onSendComments={(prompt) => {
+            setDraft((current) => (current.trim() ? `${current.trim()}\n\n${prompt}` : prompt));
+            requestAnimationFrame(() => textareaRef.current?.focus());
+          }}
         />
       )}
       {/* The agent's mark lives only here, large and faint behind the thread.

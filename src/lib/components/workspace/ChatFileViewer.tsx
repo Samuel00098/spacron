@@ -29,7 +29,7 @@ const MediaViewer = lazy(() => import('$lib/components/editor/MediaViewer'));
  * source editor; Save writes only if the file still holds what was loaded, so
  * a change made elsewhere meanwhile is never overwritten.
  */
-export default function ChatFileViewer({ path, label, line, readOnly = false, resolving = false, resizing = false, onResizeStart, onResizeReset, onResizeStep, onBack, onClose, onOpenInEditor, onOpenFile, onOpenUrl }: {
+export default function ChatFileViewer({ path, label, line, readOnly = false, resolving = false, resizing = false, onResizeStart, onResizeReset, onResizeStep, onBack, onClose, onOpenInEditor, onOpenFile, onOpenUrl, onSendComments }: {
   /** Absolute path of the file to show. */
   path: string;
   /** Path as the conversation names it (relative to its root). */
@@ -49,6 +49,8 @@ export default function ChatFileViewer({ path, label, line, readOnly = false, re
   onOpenFile?: (absolutePath: string) => void;
   /** Optional override for external web links (e.g. Standalone Chat / Bot browser). */
   onOpenUrl?: (url: string) => void;
+  /** Optional override for submitting Markdown review comments back into the chat. */
+  onSendComments?: (prompt: string) => void | Promise<void>;
 }) {
   const language = detectLanguage(path);
   const name = path.replace(/\\/g, '/').split('/').pop() || path;
@@ -261,6 +263,7 @@ export default function ChatFileViewer({ path, label, line, readOnly = false, re
         onTocOpenChange={setTocOpen}
         onOpenFile={onOpenFile ? (absPath) => onOpenFile(absPath) : undefined}
         onOpenUrl={onOpenUrl}
+        onSendComments={onSendComments}
       />
     );
   } else if (mode === 'preview' && language === 'html') {

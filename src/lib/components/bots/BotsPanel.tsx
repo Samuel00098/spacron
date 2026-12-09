@@ -1297,6 +1297,10 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
           onClose={() => { fileRequest.current++; setFile(null); }}
           onOpenFile={(path) => void openBotFile(path)}
           onOpenUrl={openBotUrl}
+          onSendComments={(prompt) => {
+            setDraft((current) => (current.trim() ? `${current.trim()}\n\n${prompt}` : prompt));
+            requestAnimationFrame(() => textarea.current?.focus());
+          }}
         />
       )}
       <div className="bots-chat-bar">
