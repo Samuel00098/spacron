@@ -2,6 +2,18 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.2.22] - 2026-12-09
+
+Markdown files now have a richer artifact view with comments you can send straight to an agent.
+
+### Added
+
+- **Artifact comments.** Comment on parts of a Markdown file in the artifact view, then send the comments to the agent or bot as a ready-made prompt in the chat box.
+
+### Changed
+
+- **Cleaner Markdown images.** Images in the artifact view now sit flush in the page at full width, without the dark padded frame.
+
 ## [v5.2.21] - 2026-12-09
 
 Agents that drive the browser now move like a person, new agents open expanded, and Markdown images are ready the moment you open a file. The app also lags less when many agents are running.
