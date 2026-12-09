@@ -28,7 +28,9 @@ pub fn available_shells() -> Vec<ShellConfig> {
         // CMD
         shells.push(ShellConfig {
             program: std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".into()),
-            args: vec![],
+            // `/k` with a no-op command makes cmd skip its "Microsoft Windows
+            // [Version …] (c) Microsoft Corporation" startup banner.
+            args: vec!["/k".into(), "rem".into()],
         });
         // Git Bash
         for git_bash in &[
