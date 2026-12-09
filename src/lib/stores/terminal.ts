@@ -1388,6 +1388,24 @@ export async function createTerminalSession(
         // an agent without first confirming the CLI actually reads it.
         env['SPACRON_MCP_URL'] = mcpUrl;
 
+        // The rest of this launch's preparation is four independent backend
+        // round-trips (agent token, status file, browser shim, MCP config
+        // write). Run serially they put several IPC waits in front of every
+        // agent spawn, and a project switch that restores agents pays it per
+        // pane; started together they cost about one. Each settles on its own
+        // and is read below exactly where the serial version read it.
+        const agentChannelP = prepareAgentChannel();
+        const statusChannelP = prepareStatusChannel();
+        const shimPathP = import('@tauri-apps/api/core')
+          .then(({ invoke }) => invoke<string | null>('browser_shim_path'));
+        shimPathP.catch(() => undefined); // read only when a status channel exists
+        // Config-file-based agents (Grok, Pi, Cursor, Codex, OpenCode, Gemini…)
+        // — awaited before opening the PTY so the CLI never races ahead of its
+        // own MCP config write on first launch or in a fresh worktree.
+        const injectP = injectMcpConfigForAgent(agentPreset, resolvedCwd).catch((e) =>
+          console.warn('[mcp] config injection failed:', e),
+        );
+
         // How long the agent waits for a stdio MCP server to finish starting.
         //
         // These two *are* read — Claude Code's own MCP client reads both — which
@@ -1418,7 +1436,7 @@ export async function createTerminalSession(
         // Minted here and bound below, once the PTY exists — the env has to be
         // complete before the process starts, and the session id does not exist
         // until after.
-        agentChannel = await prepareAgentChannel();
+        agentChannel = await agentChannelP;
         if (agentChannel) env['SPACRON_AGENT_TOKEN'] = agentChannel.token;
 
         // The universal fallback channel. `report_status` only exists for the
@@ -1427,7 +1445,7 @@ export async function createTerminalSession(
         // line into it when it stops. Running a shell command is the one thing
         // every coding CLI can do, so this is what makes turn reporting reach
         // all of them rather than eight of them.
-        statusChannel = await prepareStatusChannel();
+        statusChannel = await statusChannelP;
         if (statusChannel) {
           env['SPACRON_TURN_FILE'] = statusChannel.path;
           env['SPACRON_TURN_TOKEN'] = statusChannel.channelId;
@@ -1454,8 +1472,7 @@ export async function createTerminalSession(
         // flow is one of the most common times an agent reaches for a browser.
         if (statusChannel) {
           try {
-            const { invoke } = await import('@tauri-apps/api/core');
-            const shimPath = await invoke<string | null>('browser_shim_path');
+            const shimPath = await shimPathP;
             if (shimPath) {
               env['BROWSER'] = shimPath;
               env['GH_BROWSER'] = shimPath;
@@ -1465,12 +1482,7 @@ export async function createTerminalSession(
           }
         }
 
-        // Config-file-based agents (Grok, Pi, Cursor, Codex, OpenCode, Gemini…)
-        // — await before opening the PTY so the CLI never races ahead of its
-        // own MCP config write on first launch or in a fresh worktree.
-        await injectMcpConfigForAgent(agentPreset, resolvedCwd).catch((e) =>
-          console.warn('[mcp] config injection failed:', e),
-        );
+        await injectP;
       } catch (e) {
         console.warn('Could not inject MCP server config:', e);
       }

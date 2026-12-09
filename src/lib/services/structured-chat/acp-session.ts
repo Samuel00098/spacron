@@ -571,7 +571,26 @@ function makeProvider(agent: string): StructuredChatProvider {
     }));
   }
 
-  async function start(sessionId: number, cwd: string, options: { access?: StructuredAccess; resumeId?: string | null; model?: string | null; effort?: string | null; accountId?: string | null; standaloneBrowser?: { ownerId: string; label?: string } } = {}): Promise<void> {
+  type StartOptions = { access?: StructuredAccess; resumeId?: string | null; model?: string | null; effort?: string | null; accountId?: string | null; standaloneBrowser?: { ownerId: string; label?: string } };
+  // A pane is registered in `sessions` only after several awaits (account env,
+  // MCP config, spawning the agent). Without this, two starts close together
+  // both passed the `sessions.has` check, spawned two agents, and whichever
+  // `session/new` answered last wrote its id onto the OTHER process — every
+  // prompt then failed with "session not found". A second start now joins the
+  // first instead of racing it.
+  const startsInFlight = new Map<number, Promise<void>>();
+  function start(sessionId: number, cwd: string, options: StartOptions = {}): Promise<void> {
+    if (sessions.has(sessionId)) return Promise.resolve();
+    const pending = startsInFlight.get(sessionId);
+    if (pending) return pending;
+    const run = startSession(sessionId, cwd, options).finally(() => {
+      if (startsInFlight.get(sessionId) === run) startsInFlight.delete(sessionId);
+    });
+    startsInFlight.set(sessionId, run);
+    return run;
+  }
+
+  async function startSession(sessionId: number, cwd: string, options: StartOptions): Promise<void> {
     if (sessions.has(sessionId)) return;
     const launch = resolveAcpLaunch(agent);
     stores.set(sessionId, initialStructuredState(options.access, stores.get(sessionId) ?? undefined));
@@ -680,6 +699,12 @@ function makeProvider(agent: string): StructuredChatProvider {
       const nativeId = str(createdRecord.sessionId) ?? resumeId;
       if (!nativeId) throw new Error(`${launch.label} did not return a session id`);
       const runtime = sessions.get(sessionId);
+      // This pane was closed or handed to another process while we waited: the
+      // id belongs to OUR process only, so never write it onto someone else's.
+      if (runtime?.session !== session) {
+        await session.close().catch(() => undefined);
+        return;
+      }
       if (runtime) {
         runtime.sessionId = nativeId;
         runtime.modes = advertisedModes(createdRecord);

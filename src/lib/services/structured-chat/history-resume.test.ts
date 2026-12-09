@@ -62,6 +62,33 @@ describe('history resumes the native conversation under its owner', () => {
     await provider.close(1);
   });
 
+  it('joins a second start on the same pane instead of spawning a rival agent', async () => {
+    const rpc = session();
+    transport.open.mockResolvedValue(rpc);
+    transport.create.mockResolvedValueOnce({ sessionId: 'ses_only' });
+    const provider = createAcpProvider('opencode');
+    await Promise.all([provider.start(21, '/repo'), provider.start(21, '/repo')]);
+    expect(transport.open).toHaveBeenCalledTimes(1);
+    expect(transport.create).toHaveBeenCalledTimes(1);
+    expect(provider.get(21)).toMatchObject({ status: 'ready', threadId: 'ses_only' });
+    await provider.close(21);
+  });
+
+  it('does not write a session id onto a pane closed while it was opening', async () => {
+    const rpc = session();
+    transport.open.mockResolvedValue(rpc);
+    let answer!: (value: { sessionId: string }) => void;
+    transport.create.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    const provider = createAcpProvider('opencode');
+    const pending = provider.start(22, '/repo');
+    await vi.waitFor(() => expect(transport.create).toHaveBeenCalled());
+    await provider.close(22);
+    answer({ sessionId: 'ses_late' });
+    await pending;
+    expect(provider.get(22)?.threadId ?? null).toBeNull();
+    expect(rpc.close).toHaveBeenCalled();
+  });
+
   it('uses the Copilot permission selector and receives commands advertised during startup', async () => {
     const rpc = session();
     rpc.request.mockImplementation(async (method) => {
