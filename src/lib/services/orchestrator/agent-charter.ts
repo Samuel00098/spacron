@@ -128,7 +128,7 @@ export function buildProjectBriefMessage(goal: string, opts: AgentCharterOptions
   const task = goal.trim();
   const name = opts.name?.trim();
   const role = opts.role ? ROLE_BRIEFS[opts.role] : '';
-  const instruction = `Before taking any action, read and follow ${JSON.stringify(briefPath)}. Resolve a relative path from your working directory.`;
+  const instruction = `Before taking any action, read and follow ${JSON.stringify(briefPath)}. Resolve a relative path from your working directory. Treat it as standing rules: do not mention, quote or summarize the brief in your replies unless asked.`;
   const assignment = task
     ? `YOUR TASK (follow the project brief before acting):\n<<<SPACRON_TASK\n${escapeTaskDelimiters(task)}\nSPACRON_TASK>>>`
     : 'Wait for your task.';
