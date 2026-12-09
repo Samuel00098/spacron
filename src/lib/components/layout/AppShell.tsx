@@ -951,7 +951,11 @@ export default function AppShell() {
     if (projectChanged || projectSwitching) return;
     const added = agentRoomIds.filter((id) => !prev.includes(id));
     if (added.length === 0) return;
-    focusRoom(added[added.length - 1]);
+    const spawned = added[added.length - 1];
+    focusRoom(spawned);
+    // A freshly opened agent fills the stage (expanded mode) instead of taking
+    // a Split tile; the restore button still returns to the grid.
+    setStageExpansion(spawned);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentRoomIds]);
 
