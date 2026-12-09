@@ -16,16 +16,17 @@ export function EmptyStageAgentPicker() {
   const [starting, setStarting] = useState(false);
 
   const detected = haveAgentDetection(usage);
-  const agents = detected
-    ? getAgentRoster().filter(({ command }) => structuredChatProvider(structuredChatAgentFor(command)) !== null)
-    : [];
+  const agents = detected ? getAgentRoster() : [];
+  const chatCapable = (cmd: string) => structuredChatProvider(structuredChatAgentFor(cmd)) !== null;
   const selected = agents.some((agent) => agent.command === command) ? command : agents[0]?.command ?? '';
 
-  async function startChat() {
+  const canChat = selected !== '' && chatCapable(selected);
+
+  async function start(view: 'chat' | 'terminal') {
     if (!selected || starting) return;
     setStarting(true);
     try {
-      await quickSpawnAgent(selected, { view: 'chat' });
+      await quickSpawnAgent(selected, { view });
     } catch (error) {
       showToast(`Could not start the agent. ${String(error)}`, 'error');
     } finally {
@@ -38,7 +39,7 @@ export function EmptyStageAgentPicker() {
       <div>
         <h2>Pick an agent to start working</h2>
         <p>{agents.length
-          ? 'Choose an agent and open a chat about this project.'
+          ? 'Choose an agent and open it in a chat or a terminal.'
           : detected
             ? 'Install an agent with chat support, then check again.'
             : usage.loading ? 'Checking for installed agents…' : 'Check for installed agents to get started.'}</p>
@@ -63,9 +64,12 @@ export function EmptyStageAgentPicker() {
       )}
       <div className="first-run-actions">
         {agents.length > 0 ? (
-          <button type="button" className="first-run-primary" onClick={() => void startChat()} disabled={starting}>
-            {starting ? 'Opening chat…' : 'Open chat'}
-          </button>
+          <>
+            <button type="button" className="first-run-primary" onClick={() => void start('chat')} disabled={starting || !canChat} title={canChat ? undefined : 'This agent only runs in a terminal'}>
+              {starting ? 'Opening…' : 'Open chat'}
+            </button>
+            <button type="button" onClick={() => void start('terminal')} disabled={starting}>Open terminal</button>
+          </>
         ) : (
           <button type="button" onClick={() => void refreshUsage(true)} disabled={usage.loading}>Check again</button>
         )}

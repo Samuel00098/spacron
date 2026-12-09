@@ -266,3 +266,9 @@ html:root.has-bg-media .first-run-agent.first-run-inline {
   background: transparent;
   box-shadow: none;
 }
+
+/* The glass card shrink-wraps this picker; scrolling here only ever flashed a
+   horizontal scrollbar when a tile was focused or selected. */
+.first-run-agent.first-run-inline {
+  overflow: visible;
+}
