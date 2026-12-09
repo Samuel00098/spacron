@@ -21,6 +21,9 @@ import type { ContextTokenStats } from '$lib/services/terminal-chat';
 import type { StructuredChatProvider } from './provider';
 import type { StructuredAccess, StructuredModel } from './codex-session';
 import { initialStructuredState, RESUME_TURN_PROMPT, StructuredStateStore } from './state';
+import { createStartGate } from './start-gate';
+
+const piStartGate = createStartGate();
 import { commandRows, setAgentCommands } from '$lib/services/agent-commands';
 
 type Json = Record<string, unknown>;
@@ -278,7 +281,9 @@ export const piProvider: StructuredChatProvider = {
     supportedAccessModes: ['ask'],
   },
   get: stores.get.bind(stores), subscribe: stores.subscribe.bind(stores),
-  async start(sessionId, cwd, options = {}) {
+  start(sessionId, cwd, options = {}) {
+    // A second start for a pane joins the one in flight instead of spawning a rival CLI.
+    return piStartGate(sessionId, () => sessions.has(sessionId), async () => {
     if (sessions.has(sessionId)) return;
     stores.set(sessionId, initialStructuredState(options.access, stores.get(sessionId) ?? undefined));
     resetAutoCompact(sessionId);
@@ -552,6 +557,7 @@ export const piProvider: StructuredChatProvider = {
       const reason = tail?.text();
       stores.update(sessionId, { status: 'failed', error: reason && !message.includes(reason) ? `${message}: ${reason}` : message });
     }
+    });
   },
   async send(sessionId, text, images = []) {
     const runtime = sessions.get(sessionId);

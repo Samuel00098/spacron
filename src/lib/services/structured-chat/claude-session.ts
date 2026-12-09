@@ -31,6 +31,7 @@ import { initialStructuredState, RESUME_TURN_PROMPT, StructuredStateStore } from
 import { allAnswered, answerLabels, askTitle, type AskAnswer, type AskQuestion } from './ask';
 import { answeredInput, isAskUserQuestion, parseAskUserQuestion, type ClaudeQuestion } from './claude-questions';
 import type { StructuredApproval, StructuredBackgroundTask } from './codex-session';
+import { createStartGate } from './start-gate';
 
 type Json = Record<string, unknown>;
 const str = (value: unknown): string | null => typeof value === 'string' ? value : null;
@@ -295,7 +296,14 @@ function watchRemoteSetting(): void {
   } catch { /* settings are not available outside the app */ }
 }
 
-async function start(sessionId: number, cwd: string, options: { access?: StructuredAccess; resumeId?: string | null; model?: string | null; effort?: string | null; accountId?: string | null; forkSession?: boolean; standaloneBrowser?: { ownerId: string; label?: string } } = {}): Promise<void> {
+type ClaudeStartOptions = { access?: StructuredAccess; resumeId?: string | null; model?: string | null; effort?: string | null; accountId?: string | null; forkSession?: boolean; standaloneBrowser?: { ownerId: string; label?: string } };
+const claudeStartGate = createStartGate();
+/** A second start for a pane joins the one in flight instead of spawning a rival CLI. */
+function start(sessionId: number, cwd: string, options: ClaudeStartOptions = {}): Promise<void> {
+  return claudeStartGate(sessionId, () => sessions.has(sessionId), () => startSession(sessionId, cwd, options));
+}
+
+async function startSession(sessionId: number, cwd: string, options: ClaudeStartOptions): Promise<void> {
   if (sessions.has(sessionId)) return;
   watchRemoteSetting();
   const previous = stores.get(sessionId);

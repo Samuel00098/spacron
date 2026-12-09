@@ -15,5 +15,7 @@ To diagnose a future one: OpenCode keeps sessions in
 `time_created`). Two empty sessions for one chat folder created milliseconds
 apart is the signature of a double start. Open the db read-only.
 
-Claude and Pi adapters still have the same check-then-await shape in `start`;
-their ids come from the CLI itself, so they can double-spawn but not cross ids.
+Claude and Pi had the same check-then-await shape (double spawn, though no
+crossed ids since their CLIs report their own id). They now go through the
+shared `createStartGate` in `structured-chat/start-gate.ts`; a new adapter whose
+`start` awaits before registering the pane should use it too.

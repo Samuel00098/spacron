@@ -62,6 +62,14 @@ describe('history resumes the native conversation under its owner', () => {
     await provider.close(1);
   });
 
+  it('Pi joins a second start on the same pane instead of spawning a rival CLI', async () => {
+    transport.open.mockResolvedValueOnce(session());
+    await Promise.all([piProvider.start(23, '/repo'), piProvider.start(23, '/repo')]);
+    expect(transport.open).toHaveBeenCalledTimes(1);
+    expect(piProvider.get(23)?.status).toBe('ready');
+    await piProvider.close(23);
+  });
+
   it('joins a second start on the same pane instead of spawning a rival agent', async () => {
     const rpc = session();
     transport.open.mockResolvedValue(rpc);
