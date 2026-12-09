@@ -9,10 +9,19 @@ Markdown files now have a richer artifact view with comments you can send straig
 ### Added
 
 - **Artifact comments.** Comment on parts of a Markdown file in the artifact view, then send the comments to the agent or bot as a ready-made prompt in the chat box.
+- **Pick an agent on an empty stage.** A project with nothing open now shows the onboarding-style agent picker with Open chat and Open terminal buttons.
 
 ### Changed
 
 - **Cleaner Markdown images.** Images in the artifact view now sit flush in the page at full width, without the dark padded frame.
+- **One picker layout.** The empty-stage picker is the same 3-column card with or without a wallpaper, and its agent tiles share the card's colour instead of black.
+- **Terminal closes with its last shell.** Closing the last terminal in the Terminal tab or room closes it, and opening it starts a shell straight away instead of showing "Open Shell".
+- **Next project on remove.** Removing a project switches to the next open one.
+- **Quieter terminal.** Panes no longer repeat a "Terminal N" header, and cmd.exe no longer prints its startup banner.
+
+### Fixed
+
+- **Two cards during onboarding.** The empty-stage picker no longer shows behind the onboarding picker.
 
 ## [v5.2.21] - 2026-12-09
 
