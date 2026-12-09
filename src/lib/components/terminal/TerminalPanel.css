@@ -605,3 +605,8 @@ body.dragging-row { cursor: row-resize !important; }
   color: var(--accent);
 }
 
+
+/* The tab strip and split buttons above the terminal are hidden; the shell prompt already shows the path. */
+.terminal-fullscreen > .terminal-toolbar {
+  display: none;
+}
