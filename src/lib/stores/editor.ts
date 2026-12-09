@@ -399,26 +399,32 @@ export async function restoreEditorFiles(filePaths: string[], activeFilePath: st
   const validPaths: string[] = [];
 
   try {
-    for (const path of filePaths) {
-      if (generation !== editorGeneration) return;
+    // Read every file at once: they don't depend on each other, and reading them
+    // one by one added a full IPC round-trip per open tab to each project switch.
+    // Results are applied in the saved order so tab order is unchanged.
+    const loaded = await Promise.all(filePaths.map(async (path): Promise<EditorFile | null> => {
       try {
-        if (isViewerPath(path)) {
-          const viewerFile = await loadViewerFile(path);
-          if (generation !== editorGeneration) { revokeEditorAsset(viewerFile); return; }
-          newCache.set(path, viewerFile);
-        } else {
-          const content = await invoke<string>('fs_read_file', { path });
-          if (generation !== editorGeneration) return;
-          newCache.set(path, {
-            path, content, originalContent: content, isDirty: false,
-            language: detectLanguage(path), kind: 'text', imageSrc: null, mimeType: null, size: content.length,
-          });
-        }
-        validPaths.push(path);
-      } catch {}
-    }
+        if (isViewerPath(path)) return await loadViewerFile(path);
+        const content = await invoke<string>('fs_read_file', { path });
+        return {
+          path, content, originalContent: content, isDirty: false,
+          language: detectLanguage(path), kind: 'text', imageSrc: null, mimeType: null, size: content.length,
+        };
+      } catch {
+        return null;
+      }
+    }));
 
-    if (generation !== editorGeneration) return;
+    if (generation !== editorGeneration) {
+      loaded.forEach((file) => { if (file) revokeEditorAsset(file); });
+      return;
+    }
+    filePaths.forEach((path, i) => {
+      const file = loaded[i];
+      if (!file) return;
+      newCache.set(path, file);
+      validPaths.push(path);
+    });
     previousCache.forEach((file, path) => { if (!newCache.has(path)) revokeEditorAsset(file); });
 
     fileCache.set(newCache);

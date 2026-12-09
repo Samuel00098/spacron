@@ -138,6 +138,27 @@ describe('project editor isolation', () => {
     expect([...get(fileCache).keys()]).toEqual(['C:/project-b/b.ts']);
   });
 
+  it('reads restored tabs concurrently and keeps their saved order', async () => {
+    const resolvers = new Map<string, (content: string) => void>();
+    vi.mocked(invoke).mockImplementation((_cmd, args) => {
+      const path = (args as { path: string }).path;
+      if (path.endsWith('missing.ts')) return Promise.reject(new Error('gone'));
+      return new Promise<string>((resolve) => { resolvers.set(path, resolve); });
+    });
+    const paths = ['C:/p/a.ts', 'C:/p/missing.ts', 'C:/p/b.ts', 'C:/p/c.ts'];
+    const pending = restoreEditorFiles(paths, 'C:/p/b.ts');
+    await Promise.resolve();
+    // Every read is in flight before any finishes.
+    expect([...resolvers.keys()].sort()).toEqual(['C:/p/a.ts', 'C:/p/b.ts', 'C:/p/c.ts']);
+    resolvers.get('C:/p/c.ts')!('c');
+    resolvers.get('C:/p/a.ts')!('a');
+    resolvers.get('C:/p/b.ts')!('b');
+    await pending;
+    expect(get(openFiles)).toEqual(['C:/p/a.ts', 'C:/p/b.ts', 'C:/p/c.ts']);
+    expect(get(activeFile)).toBe('C:/p/b.ts');
+    expect(get(fileCache).get('C:/p/a.ts')?.content).toBe('a');
+  });
+
   it('does not repopulate the next project when an outgoing save completes', async () => {
     const path = 'C:/project-a/a.ts';
     fileCache.set(new Map([[path, textFile(path)]]));

@@ -628,19 +628,27 @@ function releaseTaskLease(task: OrchestratorTask): void {
 
 export async function loadProjectOrchestratorTasks(project: { id: string; root_path: string }): Promise<void> {
   projectPaths.set(project.id, project.root_path);
-  await loadProjectMemory(project.id, project.root_path);
-  await loadProjectMailbox(project.id, project.root_path);
-  // Seed on first run only: everything already on the board counts as seen, so
-  // the badge starts at zero instead of at the project's whole history.
-  await loadProjectInbox(project.id, project.root_path, () => [
-    ...getMailboxCards(project.id, { limit: 200, actionableOnly: true, includeSeen: true }).map((c) => c.id),
-    ...(get(chatMessages)[project.id] ?? []).filter((m) => m.completion).map((m) => m.id),
+  // These files are independent, so they are read at the same time instead of
+  // one round-trip after another on every project switch. The inbox is the one
+  // exception: its first-run seed reads the mailbox, so it waits for it.
+  const tasksFile = readProjectState(project.id, project.root_path, 'orchestrator.json').catch(() => null);
+  await Promise.all([
+    loadProjectMemory(project.id, project.root_path),
+    (async () => {
+      await loadProjectMailbox(project.id, project.root_path);
+      // Seed on first run only: everything already on the board counts as seen, so
+      // the badge starts at zero instead of at the project's whole history.
+      await loadProjectInbox(project.id, project.root_path, () => [
+        ...getMailboxCards(project.id, { limit: 200, actionableOnly: true, includeSeen: true }).map((c) => c.id),
+        ...(get(chatMessages)[project.id] ?? []).filter((m) => m.completion).map((m) => m.id),
+      ]);
+    })(),
+    loadKnowledgeGraph(project.id, project.root_path),
+    loadProjectProfile(project.id, project.root_path),
   ]);
-  await loadKnowledgeGraph(project.id, project.root_path);
-  await loadProjectProfile(project.id, project.root_path);
   let rawPersistedTasks: Array<Partial<PersistedTask> | null | undefined> = [];
   try {
-    const raw = await readProjectState(project.id, project.root_path, 'orchestrator.json');
+    const raw = await tasksFile;
     const parsed = JSON.parse(raw ?? '');
     if (Array.isArray(parsed)) {
       rawPersistedTasks = parsed as Array<Partial<PersistedTask> | null | undefined>;
