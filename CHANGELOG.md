@@ -2,6 +2,14 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.2.23] - 2026-12-09
+
+Fixes a terminal window flashing on Windows when opening projects and tabs.
+
+### Fixed
+
+- **Flashing Windows terminal.** Background git, ssh and scp commands no longer pop up a console window when you open a project or a new tab.
+
 ## [v5.2.22] - 2026-12-09
 
 Markdown files now have a richer artifact view with comments you can send straight to an agent.
