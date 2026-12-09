@@ -38,9 +38,13 @@
   width: max-content;
   max-width: calc(100% - 32px);
   padding: 6px 6px 6px 14px;
+  /* Solid, not --bg-secondary: that token is ~20% alpha when transparency is
+     active, which left the badge see-through over the page. Theme-aware still:
+     the rgb triplet follows the light/dark theme. */
+  --agent-badge-bg: rgba(var(--bg-secondary-rgb, 24, 26, 34), 1);
   border: 1px solid color-mix(in srgb, var(--accent, #8b6bff) 35%, var(--border));
   border-radius: 999px;
-  background: color-mix(in srgb, var(--bg-secondary) 88%, transparent);
+  background: color-mix(in srgb, var(--agent-badge-bg) 94%, transparent);
   backdrop-filter: blur(14px) saturate(1.4);
   color: var(--text-primary);
   box-shadow: 0 8px 28px rgb(0 0 0 / 35%), 0 0 0 1px rgb(255 255 255 / 4%) inset;
@@ -88,7 +92,7 @@
   padding: 6px 14px;
   border: 1px solid var(--border);
   border-radius: 999px;
-  background: color-mix(in srgb, var(--accent, #8b6bff) 17%, var(--bg-secondary));
+  background: color-mix(in srgb, var(--accent, #8b6bff) 17%, var(--agent-badge-bg));
   color: var(--text-primary);
   font: inherit;
   font-weight: 600;
@@ -96,7 +100,7 @@
 }
 
 .electron-agent-control-button:hover {
-  background: color-mix(in srgb, var(--accent, #8b6bff) 29%, var(--bg-secondary));
+  background: color-mix(in srgb, var(--accent, #8b6bff) 29%, var(--agent-badge-bg));
 }
 
 .electron-agent-control-button:focus-visible {
@@ -108,7 +112,7 @@
   position: absolute;
   width: 28px;
   height: 28px;
-  border: 2px solid #936fff;
+  border: 2px solid var(--accent, #936fff);
   border-radius: 50%;
   box-shadow: 0 0 0 1px white;
   animation: agent-browser-cursor-ripple 380ms ease-out both;

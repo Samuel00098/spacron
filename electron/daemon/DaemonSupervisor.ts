@@ -1,7 +1,7 @@
 import { ChildProcess, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { request, type IncomingMessage } from 'node:http';
+import { Agent, request, type IncomingMessage } from 'node:http';
 import path from 'node:path';
 import readline from 'node:readline';
 import WebSocket from 'ws';
@@ -23,28 +23,47 @@ export interface DaemonEventCallbacks {
 
 export class DaemonRpcError extends Error {}
 
-async function postDaemonRpc(
+// Shared keep-alive agent: one-socket-per-RPC (`agent: false`) leaves thousands of
+// TIME_WAIT sockets on Windows and eventually fails with `connect ENOBUFS`.
+const daemonRpcAgent = new Agent({ keepAlive: true, maxSockets: 64, maxFreeSockets: 8 });
+
+function postOnce(
   url: string,
   headers: Record<string, string>,
   body: string,
-): Promise<{ status: number; contentType: string; body: Buffer }> {
-  // Use node:http with timeout: 0 and agent: false instead of Undici fetch(),
-  // avoiding Undici's 300s headers/body timeouts on long RPCs (like
-  // agent_update_install / acp_request) and UND_ERR_SOCKET keep-alive resets.
-  const incoming = await new Promise<IncomingMessage>((resolve, reject) => {
+): Promise<IncomingMessage> {
+  // node:http with timeout: 0 instead of Undici fetch(), avoiding Undici's 300s
+  // headers/body timeouts on long RPCs (like agent_update_install / acp_request).
+  return new Promise<IncomingMessage>((resolve, reject) => {
     const req = request(
       url,
       {
         method: 'POST',
         headers: { ...headers, 'Content-Length': Buffer.byteLength(body) },
-        agent: false,
+        agent: daemonRpcAgent,
         timeout: 0,
       },
       resolve,
     );
-    req.once('error', reject);
+    req.once('error', (err: NodeJS.ErrnoException) => {
+      // A pooled idle socket the daemon already closed fails before the request is
+      // processed; retry once on a fresh socket (safe: the daemon never saw it).
+      if (req.reusedSocket && (err.code === 'ECONNRESET' || err.code === 'EPIPE')) {
+        postOnce(url, headers, body).then(resolve, reject);
+        return;
+      }
+      reject(err);
+    });
     req.end(body);
   });
+}
+
+async function postDaemonRpc(
+  url: string,
+  headers: Record<string, string>,
+  body: string,
+): Promise<{ status: number; contentType: string; body: Buffer }> {
+  const incoming = await postOnce(url, headers, body);
   const chunks: Buffer[] = [];
   for await (const chunk of incoming) {
     chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));

@@ -299,7 +299,7 @@ questions; do the work and finish with a short summary of what you did.{writing}
         writing = WRITING_PROMPT,
         files = if bot.access != Access::Research { FILES_PROMPT } else { "" },
         browser = browser_prompt(bot),
-        visuals = if wants_visuals(bot) { VISUALS_PROMPT } else { "" },
+        visuals = visuals_prompt(bot),
         media = media_prompt(bot),
         soul = soul_prompt(bot),
     ) + &project_prompt(bot)
@@ -360,9 +360,86 @@ const WRITING_PROMPT: &str = "\n\nWrite your answer in plain, natural sentences.
 no em dashes or en dashes, and no hyphen standing between two parts of a sentence. Use a comma, a colon, brackets or a \
 new sentence instead. Keep a hyphen only where the word, name, number range or code itself is written with one.";
 
-/// Whether this bot's run is told it can answer with interactive visuals.
+/// Whether this bot's run is told it can answer with interactive visuals. A
+/// Research bot cannot write the page itself, so it puts the HTML in its answer
+/// and the runner saves it (`inline_visuals`); no file access is granted.
 fn wants_visuals(bot: &BoxBot) -> bool {
-    bot.chat_visuals && bot.access != Access::Research
+    bot.chat_visuals
+}
+
+/// The visuals instructions for this bot: write a file, or (Research) answer
+/// with a fenced HTML block that the runner turns into a page.
+fn visuals_prompt(bot: &BoxBot) -> String {
+    if !wants_visuals(bot) {
+        return String::new();
+    }
+    if bot.access != Access::Research {
+        return VISUALS_PROMPT.to_string();
+    }
+    let style = VISUALS_PROMPT.find(VISUALS_STYLE_MARKER).map(|i| &VISUALS_PROMPT[i..]).unwrap_or("");
+    format!("{RESEARCH_VISUALS_INTRO}{style}")
+}
+
+const VISUALS_STYLE_MARKER: &str = "Put your data, styles and scripts inline;";
+
+const RESEARCH_VISUALS_INTRO: &str = "\n\nYour answer is shown in a chat that can display interactive visuals (charts, tables, \
+dashboards, small tools) inline. Most answers should be plain text: do not make one for a greeting, a short answer, a yes or no, or a simple list. Only when a visual would explain the result clearly better than text, put ONE \
+complete, self-contained HTML page (under 512 KB) in your final answer, in a fenced block whose first line is \
+```spacron-html title=\"Latency by region\" and whose last line is ```. Do not try to save it as a file: you cannot. It is shown \
+above the rest of your answer by itself (at most 8 per answer). ";
+
+/// Turn each ```spacron-html block in a reply into a saved page and a
+/// `::spacron-visual` line, so a bot that cannot write files still shows visuals.
+/// The runner writes the page (never the bot), under the bot's own `visuals/`
+/// folder, named by its content so reading the same log again changes nothing.
+fn inline_visuals(root: &Path, bot_id: &str, text: &str) -> String {
+    use std::hash::{Hash, Hasher};
+    if !text.contains("```spacron-html") {
+        return text.to_string();
+    }
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut out: Vec<String> = Vec::with_capacity(lines.len());
+    let (mut i, mut made) = (0, 0);
+    while i < lines.len() {
+        let line = lines[i].trim_end_matches('\r');
+        let info = line.trim_start_matches(' ').strip_prefix("```spacron-html");
+        let indent = line.len() - line.trim_start_matches(' ').len();
+        let close = info.filter(|_| indent <= 3 && made < 8)
+            .and_then(|_| (i + 1..lines.len()).find(|&j| lines[j].trim_end_matches('\r').trim() == "```"));
+        let (Some(info), Some(close)) = (info, close) else {
+            out.push(lines[i].to_string());
+            i += 1;
+            continue;
+        };
+        let html = lines[i + 1..close].join("\n");
+        let title: String = info.split_once("title=\"")
+            .and_then(|(_, rest)| rest.split_once('"'))
+            .map(|(t, _)| t.chars().filter(|c| !c.is_control() && *c != '\\').take(120).collect())
+            .unwrap_or_default();
+        if html.trim().is_empty() || html.len() as u64 > MAX_VISUAL_BYTES {
+            out.push(lines[i].to_string());
+            i += 1;
+            continue;
+        }
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        html.hash(&mut hasher);
+        let name = format!("inline-{:016x}.html", hasher.finish());
+        let folder = home(root, bot_id).join("visuals");
+        let path = folder.join(&name);
+        if !path.is_file() && (std::fs::create_dir_all(&folder).is_err() || std::fs::write(&path, &html).is_err()) {
+            out.push(lines[i].to_string());
+            i += 1;
+            continue;
+        }
+        out.push(if title.is_empty() {
+            format!("::spacron-visual{{file=\"{name}\"}}")
+        } else {
+            format!("::spacron-visual{{file=\"{name}\" title=\"{title}\"}}")
+        });
+        made += 1;
+        i = close + 1;
+    }
+    out.join("\n")
 }
 
 const VISUALS_PROMPT: &str = "\n\nYour answer is shown in a chat that can display interactive visuals (charts, tables, \
@@ -1147,9 +1224,10 @@ pub(crate) fn log(args: Value, root: &Path) -> Result<Value, String> {
     let truncated = bytes.len() > MAX_LOG_BYTES;
     let tail = if truncated { &bytes[bytes.len() - MAX_LOG_BYTES..] } else { &bytes[..] };
     let text = String::from_utf8_lossy(tail);
+    let text = inline_visuals(root, &run.bot_id, &text);
     let mut output = json!({ "text": text, "truncated": truncated });
     if let Some((reply, tool_count)) = agent_output(&String::from_utf8_lossy(&bytes)) {
-        output["reply"] = json!(reply);
+        output["reply"] = json!(inline_visuals(root, &run.bot_id, &reply));
         output["toolCount"] = json!(tool_count);
     }
     // Pages the bot saved during this run, so the chat can show them by itself.
@@ -2432,14 +2510,32 @@ echo 'not json' > new-bots/broken.json; echo '[1,2]' > new-bots/array.json; echo
     }
 
     #[test]
-    fn visuals_are_only_promised_to_bots_that_can_write_files() {
+    fn research_bots_answer_with_inline_html_and_others_write_files() {
         let mut b = parsed(bot("a", vec![]));
         b.chat_visuals = true;
-        assert!(!bot_prompt(&b).contains("::spacron-visual"), "research access cannot write the page");
+        let research = bot_prompt(&b);
+        assert!(research.contains("```spacron-html") && !research.contains("::spacron-visual{file="), "research cannot write the page");
+        assert!(research.contains("--chart-1"), "research keeps the styling rules");
         b.access = Access::Folder;
         assert!(bot_prompt(&b).contains("::spacron-visual{file="));
         b.chat_visuals = false;
-        assert!(!bot_prompt(&b).contains("::spacron-visual"));
+        assert!(!bot_prompt(&b).contains("::spacron-visual") && !bot_prompt(&b).contains("spacron-html"));
+    }
+
+    #[test]
+    fn an_inline_html_block_becomes_a_saved_page_and_a_directive() {
+        let dir = tempfile::tempdir().unwrap();
+        let reply = "Intro\n```spacron-html title=\"Usage\"\n<p>hi</p>\n```\nDone";
+        let out = inline_visuals(dir.path(), "b1", reply);
+        assert!(out.starts_with("Intro\n::spacron-visual{file=\"inline-") && out.ends_with("\" title=\"Usage\"}\nDone"), "{out}");
+        assert_eq!(inline_visuals(dir.path(), "b1", reply), out, "same page, same name");
+        let name = out.split("file=\"").nth(1).unwrap().split('"').next().unwrap();
+        assert!(visual_name_ok(name));
+        assert_eq!(visual_page(dir.path(), "b1", name).unwrap()["text"], "<p>hi</p>");
+        // Unclosed or empty blocks and ordinary code fences are left alone.
+        for same in ["```spacron-html\n<p>x</p>", "```spacron-html\n```", "```html\n<p>x</p>\n```", "plain"] {
+            assert_eq!(inline_visuals(dir.path(), "b1", same), same);
+        }
     }
 
     #[test]

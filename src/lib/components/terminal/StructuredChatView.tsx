@@ -88,6 +88,7 @@ import { AskCard } from './AskCard';
 import { answerLabels, type AskAnswer } from '$lib/services/structured-chat/ask';
 import { formatTextAskReply, stripTextAskBlock, trailingAssistantTextAsk } from '$lib/services/structured-chat/text-questions';
 import { structuredVisualsSpot } from '$lib/services/structured-chat/visuals';
+import { renderedVisuals } from '$lib/services/rendered-visuals';
 import {
   Markdown,
   RichContext,
@@ -678,6 +679,9 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
 
   // Where this chat's agent writes inline visuals (prepared at launch).
   const visualsSpot = structuredVisualsSpot(sessionId);
+  // Pages shown by an `html_render` tool call, keyed by the block that carries
+  // them (the turn's last reply, or its last activity while there is no reply).
+  const rendered = useMemo(() => renderedVisuals(blocks), [blocks]);
   const models = state?.models ?? [];
   const current = models.find((m) => m.id === state?.model) ?? null;
   const modelLabel = current?.label ?? (state?.status === 'starting' ? 'Loading models…' : 'Default model');
@@ -1127,6 +1131,9 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
       body = (
         <div key={key} className="tcr-msg">
           <div className="terminal-chat-agent">
+            {rendered.get(block.item.id)?.map((visual) => (
+              <ChatVisual key={`rendered-${visual.file}`} visual={visual} spot={visualsSpot} onCompose={composeFromVisual} />
+            ))}
             {segments.map((segment, segmentIndex) => segment.type === 'visual' ? (
               <ChatVisual
                 key={`${key}-visual-${segmentIndex}`}
@@ -1153,6 +1160,9 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
       body = (
         <div key={key} className="terminal-chat-agent">
           <Activity items={block.items} live={working && block === lastBlock} />
+          {rendered.get(block.id)?.map((visual) => (
+            <ChatVisual key={`rendered-${visual.file}`} visual={visual} spot={visualsSpot} onCompose={composeFromVisual} />
+          ))}
           {prs.map((url) => <PullRequestCard key={url} url={url} ciLines={ciLines} />)}
         </div>
       );
@@ -1165,7 +1175,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
   }), [
     diffBlocks, newMarker, turnDiffs, turnRollups, openPath, openViewer,
     ready, working, pendingSend, scrollOnSend, deliver, canRewind, lastUserIndex,
-    rewindTo, visualsSpot, composeFromVisual, sessionId, canFork,
+    rewindTo, visualsSpot, rendered, composeFromVisual, sessionId, canFork,
     lastAssistantIndex, forkHere, pullRequests, lastBlock, ciLines,
   ]);
 

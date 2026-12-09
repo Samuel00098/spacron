@@ -2,6 +2,20 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.2.24] - 2026-12-09
+
+Fixes "connect ENOBUFS" errors from the daemon and brings inline visuals to more chats and bots.
+
+### Added
+
+- **Visuals in the structured chat.** Pages an agent shows with `html_render` now appear above its reply (or under its tool calls until it replies), as in the terminal chat.
+- **Visuals for Research bots.** A Research-access bot can't write files, so it answers with a fenced `spacron-html` block. Spacron saves the page and shows it above the answer, with no change to the bot's access.
+
+### Fixed
+
+- **Agent browser badge.** The "agent running / Take over" badge is now solid in every theme instead of see-through over the page when transparency is on, in the project, standalone and bot browsers.
+- **"Connection to the Spacron daemon failed … ENOBUFS".** Daemon requests reuse connections instead of opening a new one each time, which was leaving thousands of sockets in TIME_WAIT on Windows until it ran out.
+
 ## [v5.2.23] - 2026-12-09
 
 Fixes a terminal window flashing on Windows when opening projects and tabs.
