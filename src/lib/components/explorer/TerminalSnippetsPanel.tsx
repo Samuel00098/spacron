@@ -2,7 +2,19 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { activeProject } from '$lib/stores/workspace';
 import { showToast } from '$lib/stores/notification';
 import { copyTextToClipboard } from '$lib/utils/clipboard';
-import { activeSessionId, devActiveSessionId, sendPromptToSession } from '$lib/stores/terminal';
+import {
+  activeSessionId,
+  createTerminalSession,
+  devActiveSessionId,
+  devPaneAssignments,
+  devSessions,
+  isAgentSession,
+  paneAssignments,
+  sessions,
+  writeToSession,
+} from '$lib/stores/terminal';
+import { terminalRoomOpen } from '$lib/stores/layout';
+import { get } from '$lib/stores/storeCompat';
 import {
   addSnippet,
   deleteSnippet,
@@ -213,12 +225,28 @@ export default function TerminalSnippetsPanel() {
     }
   }
 
-  function runSnippet(command: string) {
-    if (sessionId === null) {
-      showToast('No active terminal session focused', 'warning');
-      return;
+  // Snippets are shell commands: run them in a plain shell (the Terminal
+  // room), never in an agent's terminal, where they would be typed into the
+  // agent's prompt. The focused shell wins, then one in the Terminal grid, then
+  // any other plain shell; with none, a new shell is opened for it.
+  async function runSnippet(command: string) {
+    const list = get(isDev ? devSessions : sessions);
+    const isShell = (id: number | null | undefined) => {
+      const session = id == null ? null : list.find((s) => s.id === id);
+      return session != null && !isAgentSession(session) && !session.hidden && session.isRunning;
+    };
+    const grid = get(isDev ? devPaneAssignments : paneAssignments);
+    let target: number | null = isShell(sessionId) ? sessionId
+      : grid.find((id) => isShell(id)) ?? list.find((s) => isShell(s.id))?.id ?? null;
+    if (target === null) {
+      target = await createTerminalSession(undefined, undefined, undefined, { isDev });
+      if (target === null) {
+        showToast('Could not open a terminal for this command', 'warning');
+        return;
+      }
     }
-    sendPromptToSession(sessionId, command);
+    if (!isDev) terminalRoomOpen.set(true);
+    writeToSession(target, `${command}\r`);
     showToast('Command sent to terminal', 'success');
   }
 
@@ -340,7 +368,7 @@ export default function TerminalSnippetsPanel() {
                 <button className="action-btn copy-btn" onClick={() => copyToClipboard(snippet.command)} title="Copy Command">
                   Copy
                 </button>
-                <button className="action-btn run-btn" onClick={() => runSnippet(snippet.command)} title="Run in active terminal">
+                <button className="action-btn run-btn" onClick={() => void runSnippet(snippet.command)} title="Run in a terminal (never an agent's)">
                   <RunIcon />
                   Run
                 </button>
