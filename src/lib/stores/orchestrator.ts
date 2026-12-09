@@ -3346,9 +3346,16 @@ function watchChatAgentResponse(
   };
 
   const watch = (async () => {
+    // The 500 ms tick must not write when nothing moved: each write rebuilds
+    // the chat list and wakes every subscriber, once per working agent.
+    let lastText: string | null = null;
+    let lastPending: boolean | null = null;
     const publish = (pending: boolean) => {
       const text = responseText();
-      if (text) patchResponse({ text, pending });
+      if (!text || (text === lastText && pending === lastPending)) return;
+      lastText = text;
+      lastPending = pending;
+      patchResponse({ text, pending });
     };
     const timer = transcript ? setInterval(() => publish(true), 500) : null;
     try {
