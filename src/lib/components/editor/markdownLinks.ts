@@ -136,6 +136,43 @@ async function dataUrlToBlobUrl(dataUrl: string): Promise<string> {
   }
 }
 
+// Decoded images kept alive so reopening a document shows them at once: the
+// webview otherwise drops large decoded bitmaps once no element uses them.
+const retainedImages = new Map<string, HTMLImageElement>();
+const MAX_RETAINED_IMAGES = 60;
+
+function retainDecodedImage(url: string): void {
+  if (typeof Image === 'undefined' || retainedImages.has(url)) return;
+  const img = new Image();
+  img.decoding = 'async';
+  img.src = url;
+  retainedImages.set(url, img);
+  if (retainedImages.size > MAX_RETAINED_IMAGES) {
+    const oldest = retainedImages.keys().next().value;
+    if (oldest !== undefined) retainedImages.delete(oldest);
+  }
+  void img.decode?.().catch(() => {});
+}
+
+/**
+ * Start loading and decoding every image a Markdown document references, so
+ * they are already there when its Artifact view is shown. Safe to call often.
+ */
+export function prewarmMarkdownImages(markdown: string, filePath: string): void {
+  const sources = new Set<string>();
+  for (const m of markdown.matchAll(/!\[[^\]]*\]\(\s*<?([^)\s>]+)/g)) sources.add(m[1]);
+  for (const m of markdown.matchAll(/<img\b[^>]*?\bsrc\s*=\s*["']([^"']+)["']/gi)) sources.add(m[1]);
+  for (const src of sources) {
+    const target = resolveMarkdownImageTarget(src, filePath);
+    if (!target) continue;
+    if (target.kind === 'remote') {
+      if (/^https?:/i.test(target.url)) retainDecodedImage(target.url);
+    } else {
+      void loadMarkdownImageSrc(target.path).catch(() => {});
+    }
+  }
+}
+
 /** Synchronously return a previously resolved URL for `localPath`, if cached. */
 export function peekMarkdownImageSrc(localPath: string): string | null {
   return resolvedImageUrlCache.get(localPath) ?? null;
@@ -166,6 +203,7 @@ export function loadMarkdownImageSrc(localPath: string): Promise<string> {
         await invoke('chat_allow_image_preview', { path: localPath });
         const url = convertFileSrc(localPath);
         resolvedImageUrlCache.set(localPath, url);
+        retainDecodedImage(url);
         return url;
       } catch (err) {
         const msg = String(err ?? '');
@@ -185,6 +223,7 @@ export function loadMarkdownImageSrc(localPath: string): Promise<string> {
         await invoke('fs_allow_media', { path: localPath });
         const url = convertFileSrc(localPath);
         resolvedImageUrlCache.set(localPath, url);
+        retainDecodedImage(url);
         return url;
       } catch {
         disallowedAssetDirs.add(dirKey);
@@ -194,6 +233,7 @@ export function loadMarkdownImageSrc(localPath: string): Promise<string> {
     const dataUrl = await invoke<string>('chat_image_preview', { path: localPath });
     const url = await dataUrlToBlobUrl(dataUrl);
     resolvedImageUrlCache.set(localPath, url);
+    retainDecodedImage(url);
     return url;
   })().catch((err) => {
     localImageUrlCache.delete(localPath);

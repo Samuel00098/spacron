@@ -4,6 +4,7 @@ import ImageViewer from './ImageViewer.tsx';
 import MediaViewer from './MediaViewer.tsx';
 import { isAudioPath, isVideoPath } from '$lib/stores/editor';
 import MarkdownArtifactView from './MarkdownArtifactView.tsx';
+import { prewarmMarkdownImages } from './markdownLinks';
 import RichMarkdownEditor from './RichMarkdownEditor.tsx';
 import { useEditorStore } from '$lib/stores/zustand/editor';
 import CodeEditor from './CodeEditor.tsx';
@@ -90,6 +91,15 @@ export default function EditorPanel() {
   }, [active]);
 
   const file = active ? cache.get(active) : null;
+
+  // Start loading + decoding a markdown file's images as soon as its content is
+  // available, so they are already there when the Artifact view paints.
+  const warmContent = file?.kind === 'text' && file.language === 'markdown' ? file.content : null;
+  const warmPath = file?.path ?? null;
+  useEffect(() => {
+    if (warmContent && warmPath) prewarmMarkdownImages(warmContent, warmPath);
+  }, [warmContent, warmPath]);
+
   const canPreviewMarkdown = file?.kind === 'text' && file?.language === 'markdown';
   const canPreviewHtml = file?.kind === 'text' && (file.language === 'html' || /\.(html?|htm)$/i.test(file.path));
   const showMarkdownPreview = canPreviewMarkdown && active ? !markdownCodeModePaths?.has(active) : false;
