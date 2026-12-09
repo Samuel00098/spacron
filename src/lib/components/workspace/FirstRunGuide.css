@@ -257,3 +257,12 @@
   max-height: none;
   text-align: start;
 }
+
+/* Over a wallpaper the stage prompt already sits on one glass card, so the inline
+   picker drops its own surface and border to follow that card's opacity. */
+html:root.has-bg-media .first-run-agent.first-run-inline {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
