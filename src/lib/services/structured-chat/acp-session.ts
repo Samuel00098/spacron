@@ -32,6 +32,7 @@ import { prepareStructuredVisuals } from './visuals';
 import { aboutYouEnv } from '$lib/stores/aboutYou';
 import type { StructuredChatProvider } from './provider';
 import { initialStructuredState, RESUME_TURN_PROMPT, StructuredStateStore } from './state';
+import { createStartGate } from './start-gate';
 import { acpCommandsFrom, setAgentCommands } from '$lib/services/agent-commands';
 
 type Json = Record<string, unknown>;
@@ -572,22 +573,13 @@ function makeProvider(agent: string): StructuredChatProvider {
   }
 
   type StartOptions = { access?: StructuredAccess; resumeId?: string | null; model?: string | null; effort?: string | null; accountId?: string | null; standaloneBrowser?: { ownerId: string; label?: string } };
-  // A pane is registered in `sessions` only after several awaits (account env,
-  // MCP config, spawning the agent). Without this, two starts close together
-  // both passed the `sessions.has` check, spawned two agents, and whichever
-  // `session/new` answered last wrote its id onto the OTHER process — every
-  // prompt then failed with "session not found". A second start now joins the
-  // first instead of racing it.
-  const startsInFlight = new Map<number, Promise<void>>();
+  // Without the gate, two starts close together each spawned an agent and the
+  // later `session/new` reply wrote its id onto the OTHER process — every
+  // prompt then failed with "session not found". One gate per provider, like
+  // its `sessions` map.
+  const startGate = createStartGate();
   function start(sessionId: number, cwd: string, options: StartOptions = {}): Promise<void> {
-    if (sessions.has(sessionId)) return Promise.resolve();
-    const pending = startsInFlight.get(sessionId);
-    if (pending) return pending;
-    const run = startSession(sessionId, cwd, options).finally(() => {
-      if (startsInFlight.get(sessionId) === run) startsInFlight.delete(sessionId);
-    });
-    startsInFlight.set(sessionId, run);
-    return run;
+    return startGate(sessionId, () => sessions.has(sessionId), () => startSession(sessionId, cwd, options));
   }
 
   async function startSession(sessionId: number, cwd: string, options: StartOptions): Promise<void> {
