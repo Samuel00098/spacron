@@ -24,6 +24,7 @@ import TerminalPane from '$lib/components/terminal/TerminalPane.tsx';
 import FloatingPromptBar from '$lib/components/terminal/FloatingPromptBar.tsx';
 import { type ToolMenuGroup } from '$lib/components/layout/ToolsMenu.tsx';
 import AgentQuickAdd, { type LauncherItem } from '$lib/components/shared/AgentQuickAdd';
+import { EmptyStageAgentPicker } from '$lib/components/workspace/EmptyStageAgentPicker';
 import {
   getSplitPaneStyle,
   getSplitStageStyle,
@@ -4308,13 +4309,7 @@ export default function AppShell() {
           )}
           {stageIsVacant && project && (
             <div className="stage-empty-cta">
-              <div className="stage-empty-title">Pick an agent to start working</div>
-              <AgentQuickAdd
-                className="stage-empty-agent-btn"
-                label="Pick an agent"
-                title="Pick an agent to start working"
-                items={launcherItems}
-              />
+              <EmptyStageAgentPicker />
             </div>
           )}
           {persistentStageRooms.map((room) => {

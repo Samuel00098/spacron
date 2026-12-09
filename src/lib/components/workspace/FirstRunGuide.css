@@ -251,3 +251,9 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+
+/* Onboarding picker reused inline on an empty project stage. */
+.first-run-agent.first-run-inline {
+  max-height: none;
+  text-align: start;
+}
