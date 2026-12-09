@@ -803,7 +803,10 @@ fn target(args: &RemoteDeployArgs) -> String {
 }
 
 async fn run_ssh(command: &str, args: &RemoteDeployArgs) -> Result<String, String> {
-    let output = Command::new("ssh")
+    let mut ssh = Command::new("ssh");
+#[cfg(windows)]
+ssh.creation_flags(0x0800_0000);
+    let output = ssh
         .args(base_ssh_opts(args))
         .arg(target(args))
         .arg(command)
@@ -822,6 +825,8 @@ async fn run_ssh(command: &str, args: &RemoteDeployArgs) -> Result<String, Strin
 
 async fn run_scp(source: &Path, dest: &str, args: &RemoteDeployArgs) -> Result<(), String> {
     let mut cmd = Command::new("scp");
+#[cfg(windows)]
+cmd.creation_flags(0x0800_0000);
     // scp spells the port flag uppercase and takes the same -o options.
     let mut opts = base_ssh_opts(args);
     for i in 0..opts.len() {

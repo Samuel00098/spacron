@@ -190,7 +190,7 @@ if you cannot complete the task, with state \"failed\".")
 
 fn git_worktree(cwd: &Path, name: &str) -> Result<PathBuf, String> {
     let path = cwd.join(".spacron").join("worktrees").join(name);
-    let out = std::process::Command::new("git").arg("-C").arg(cwd)
+    let out = super::git_cmd().arg("-C").arg(cwd)
         .args(["worktree", "add", "-b", &format!("spacron/{name}")]).arg(&path).output()
         .map_err(|e| format!("Could not run git: {e}"))?;
     if !out.status.success() {

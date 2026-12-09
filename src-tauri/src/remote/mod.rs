@@ -907,9 +907,21 @@ fn path_to_file_uri(path: &Path) -> String {
 // The desktop commands look up the project by projectId in AppState; here we
 // use the workspace root directly since there is only one project.
 
+/// A `git` command that never flashes a console window on Windows.
+pub(crate) fn git_cmd() -> std::process::Command {
+    #[allow(unused_mut)]
+    let mut cmd = std::process::Command::new("git");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd
+}
+
 /// Run git in the workspace root and return trimmed stdout on success.
 fn git_run(workspace: &Path, args: &[&str]) -> Result<String, String> {
-    let out = std::process::Command::new("git")
+    let out = git_cmd()
         .args(args)
         .current_dir(workspace)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -927,7 +939,7 @@ fn git_run(workspace: &Path, args: &[&str]) -> Result<String, String> {
 /// status needs this: its first column is a space for unstaged changes, and
 /// trimming would shift the two-character status code out of alignment.
 fn git_run_raw(workspace: &Path, args: &[&str]) -> Result<String, String> {
-    let out = std::process::Command::new("git")
+    let out = git_cmd()
         .args(args)
         .current_dir(workspace)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -942,7 +954,7 @@ fn git_run_raw(workspace: &Path, args: &[&str]) -> Result<String, String> {
 }
 
 fn git_capture(workspace: &Path, args: &[&str]) -> Option<String> {
-    std::process::Command::new("git")
+    git_cmd()
         .args(args)
         .current_dir(workspace)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -953,7 +965,7 @@ fn git_capture(workspace: &Path, args: &[&str]) -> Option<String> {
 }
 
 fn git_ok(workspace: &Path, args: &[&str]) -> bool {
-    std::process::Command::new("git")
+    git_cmd()
         .args(args)
         .current_dir(workspace)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -964,7 +976,7 @@ fn git_ok(workspace: &Path, args: &[&str]) -> bool {
 
 /// Check that git is available, returning a clear message when it isn't.
 fn check_git_remote() -> Result<(), String> {
-    std::process::Command::new("git")
+    git_cmd()
         .arg("--version")
         .output()
         .map_err(|e| {
@@ -1258,7 +1270,7 @@ fn git_remove_worktree(args: Value, workspace: &Path) -> Result<Value, String> {
     {
         return Err("This worktree has not been merged into the project's primary branch.".to_string());
     }
-    crate::worktree_snapshot::remove_clean(workspace, &cleaned, || std::process::Command::new("git"))?;
+    crate::worktree_snapshot::remove_clean(workspace, &cleaned, git_cmd)?;
 
     let delete_branch = args.get("deleteBranch").and_then(|v| v.as_bool()).unwrap_or(false);
     let branch = args.get("branch").and_then(|v| v.as_str());
@@ -1266,7 +1278,7 @@ fn git_remove_worktree(args: Value, workspace: &Path) -> Result<Value, String> {
         if let Some(b) = branch {
             let b = b.trim();
             if !b.is_empty() && !b.starts_with('-') && !b.contains("..") {
-                let _ = std::process::Command::new("git")
+                let _ = git_cmd()
                     .args(["branch", "-D", b])
                     .current_dir(workspace)
                     .env("GIT_TERMINAL_PROMPT", "0")
@@ -1333,7 +1345,7 @@ fn git_merge_worktree(args: Value, workspace: &Path) -> Result<Value, String> {
         cmd_args.push("-m");
         cmd_args.push(&merge_msg);
     }
-    let output = std::process::Command::new("git")
+    let output = git_cmd()
         .args(&cmd_args)
         .current_dir(workspace)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -1345,17 +1357,17 @@ fn git_merge_worktree(args: Value, workspace: &Path) -> Result<Value, String> {
 
     if output.status.success() {
         if delete_after {
-            let _ = std::process::Command::new("git")
+            let _ = git_cmd()
                 .args(["worktree", "remove", "--force", worktree_path])
                 .current_dir(workspace)
                 .env("GIT_TERMINAL_PROMPT", "0")
                 .output();
-            let _ = std::process::Command::new("git")
+            let _ = git_cmd()
                 .args(["worktree", "prune"])
                 .current_dir(workspace)
                 .env("GIT_TERMINAL_PROMPT", "0")
                 .output();
-            let _ = std::process::Command::new("git")
+            let _ = git_cmd()
                 .args(["branch", "-D", branch])
                 .current_dir(workspace)
                 .env("GIT_TERMINAL_PROMPT", "0")
@@ -1412,7 +1424,7 @@ fn git_merge_worktree(args: Value, workspace: &Path) -> Result<Value, String> {
 /// Commit an agent's uncommitted work onto its own branch so a commit-range
 /// operation can see it. Mirrors `snapshot_worktree` in commands/workspace.rs.
 fn snapshot_worktree_remote(worktree: &Path) -> Result<bool, String> {
-    crate::worktree_snapshot::snapshot(worktree, || std::process::Command::new("git"))
+    crate::worktree_snapshot::snapshot(worktree, git_cmd)
 }
 
 /// Branch-name validation for the remote control path. Mirrors the rules in
@@ -1580,7 +1592,7 @@ fn git_rename_worktree(args: Value, workspace: &Path) -> Result<Value, String> {
         return Err(format!("Worktree is on '{current}', not '{branch}', so the rename was refused."));
     }
 
-    let out = std::process::Command::new("git")
+    let out = git_cmd()
         .args(["branch", "-m", new_branch])
         .current_dir(&cleaned)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -1622,7 +1634,7 @@ fn git_stage_worktree(args: Value, workspace: &Path) -> Result<Value, String> {
         .ok_or_else(|| "Could not resolve the worktree's HEAD.".to_string())?;
 
     let range = format!("{}..{}", since_commit, head);
-    let diff = std::process::Command::new("git")
+    let diff = git_cmd()
         .args(["diff", "--binary", "--no-renames", &range])
         .current_dir(workspace)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -1650,7 +1662,7 @@ fn git_stage_worktree(args: Value, workspace: &Path) -> Result<Value, String> {
         .filter(|l| !l.trim().is_empty())
         .count();
 
-    let mut child = std::process::Command::new("git")
+    let mut child = git_cmd()
         .args(["apply", "--3way", "--index"])
         .current_dir(workspace)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -1923,7 +1935,7 @@ fn send_err(out: &UnboundedSender<Message>, req_id: Option<u64>, message: String
 
 /// Run git with the given args in `cwd` and return whether it succeeded.
 fn git_quiet(cwd: &Path, args: &[&str]) -> bool {
-    std::process::Command::new("git")
+    git_cmd()
         .args(args)
         .current_dir(cwd)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -1990,7 +2002,7 @@ async fn auto_commit_loop(workspace: PathBuf, interval: Duration) {
         }
 
         // Check if there are any uncommitted changes (including untracked).
-        let has_changes = std::process::Command::new("git")
+        let has_changes = git_cmd()
             .args(["status", "--porcelain"])
             .current_dir(&workspace)
             .env("GIT_TERMINAL_PROMPT", "0")
