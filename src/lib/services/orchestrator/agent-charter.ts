@@ -128,7 +128,7 @@ export function buildProjectBriefMessage(goal: string, opts: AgentCharterOptions
   const task = goal.trim();
   const name = opts.name?.trim();
   const role = opts.role ? ROLE_BRIEFS[opts.role] : '';
-  const instruction = `Before taking any action, read and follow ${JSON.stringify(briefPath)}. Resolve a relative path from your working directory. Treat it as standing rules: do not mention, quote or summarize the brief in your replies unless asked.`;
+  const instruction = `Before taking any action, read and follow ${JSON.stringify(briefPath)}. Resolve a relative path from your working directory. It is standing configuration, not part of the task, so load it silently: your first words to the user must answer the task itself, never "I read the brief" or "I'll start by reading". Never say you read, loaded or are following it, and never describe its contents or what it found (memory index, about-you file, project folder). If the task is only a greeting, just greet back. Mention the brief only if the user asks about it.`;
   const assignment = task
     ? `YOUR TASK (follow the project brief before acting):\n<<<SPACRON_TASK\n${escapeTaskDelimiters(task)}\nSPACRON_TASK>>>`
     : 'Wait for your task.';
