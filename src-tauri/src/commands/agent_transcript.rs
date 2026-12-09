@@ -173,12 +173,19 @@ fn account_base(q: &TranscriptQuery) -> Option<PathBuf> {
 }
 
 /// History uses the same workspace metadata as the terminal reader.
-pub(super) fn antigravity_history_files(base: Option<PathBuf>) -> Vec<(String, String, PathBuf)> {
+/// Every conversation with a transcript under `brain/`. The folder map
+/// (history.jsonl, last_conversations.json) only knows some of them, so the
+/// folder is `None` for the rest rather than hiding the session.
+pub(super) fn antigravity_history_files(base: Option<PathBuf>) -> Vec<(String, Option<String>, PathBuf)> {
     extra::antigravity_homes(base).into_iter().flat_map(|base| {
-        extra::antigravity_workspaces(&base).into_iter().map(move |(id, cwd)| {
+        let workspaces = extra::antigravity_workspaces(&base);
+        let ids: Vec<String> = fs::read_dir(base.join("brain")).into_iter().flatten().filter_map(Result::ok)
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+            .map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        ids.into_iter().filter_map(move |id| {
             let path = base.join("brain").join(&id).join(".system_generated/logs/transcript.jsonl");
-            (id, cwd, path)
-        })
+            path.is_file().then(|| { let cwd = workspaces.get(&id).cloned(); (id, cwd, path) })
+        }).collect::<Vec<_>>()
     }).collect()
 }
 

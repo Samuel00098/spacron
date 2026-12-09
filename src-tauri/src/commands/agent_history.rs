@@ -746,7 +746,7 @@ fn scan_extra(agent: &str, limit: usize) -> Vec<HistoryRow> {
         files.sort_by(|a, b| b.3.modified.cmp(&a.3.modified));
         return files.into_iter().take(limit).filter_map(|(account, id, cwd, times, path)| {
             let mut row = cached(&path, &times, || parse_extra(agent, &path, &times))?;
-            row.id = id; row.cwd = Some(cwd); apply_account(&mut row, account); Some(row)
+            row.id = id; row.cwd = cwd; apply_account(&mut row, account); Some(row)
         }).collect();
     }
     let Some(h) = home() else { return Vec::new() };
