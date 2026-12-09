@@ -1072,6 +1072,16 @@ export function recordHasConversation(record: StructuredSessionRecord): boolean 
   return journalFor(record).snapshot().items.some((item) => item.kind === 'user');
 }
 
+/** User prompts and agent replies in the chat's journal; 0 for a chat nothing was said in. */
+export function recordMessageStats(record: StructuredSessionRecord): { messageCount: number; firstPrompt: string } {
+  const items = journalFor(record).snapshot().items;
+  const first = items.find((item) => item.kind === 'user') as { text?: string } | undefined;
+  return {
+    messageCount: items.filter((item) => item.kind === 'user' || item.kind === 'assistant').length,
+    firstPrompt: first?.text?.trim() ?? '',
+  };
+}
+
 export async function clearStructuredConversation(paneId: number): Promise<boolean> {
   const record = recordForPane(paneId);
   const attachment = attachments.get(paneId);

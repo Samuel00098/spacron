@@ -65,9 +65,11 @@ export function historyAgentOptions(
     options.set(id, { id, command: agent.command, label: agent.name, indexed: Boolean(reader), installed: true });
   }
   for (const row of rows) {
-    if (options.has(row.agent)) continue;
+    const existing = options.get(row.agent);
+    // Chat-record rows cover agents without a reader, so they are not "unindexed".
+    if (existing) { if (row.id.startsWith(CHAT_ROW_PREFIX)) existing.indexed = true; continue; }
     const reader = HISTORY_AGENTS.find((a) => a.id === row.agent);
-    options.set(row.agent, { id: row.agent, command: reader?.command ?? row.agent, label: reader?.label ?? row.agent, indexed: Boolean(reader), installed: false });
+    options.set(row.agent, { id: row.agent, command: reader?.command ?? row.agent, label: reader?.label ?? row.agent, indexed: Boolean(reader) || row.id.startsWith(CHAT_ROW_PREFIX), installed: false });
   }
   return [...options.values()].sort((a, b) => a.label.localeCompare(b.label));
 }
@@ -75,6 +77,62 @@ export function historyAgentOptions(
 /** Exclusions make a newly discovered agent selected automatically, even after Clear. */
 export function selectedHistoryAgents(options: readonly HistoryAgentOption[], excluded: readonly string[]): string[] {
   return options.filter((a) => !excluded.includes(a.id)).map((a) => a.id);
+}
+
+/** Prefix of a row that comes from a Spacron chat record rather than a CLI transcript. */
+export const CHAT_ROW_PREFIX = 'spacron-chat:';
+
+export interface ChatRecordLike {
+  id: string;
+  provider: string;
+  nativeSessionId: string | null;
+  cwd: string;
+  model: string | null;
+  title: string | null;
+  titleAuto?: boolean;
+  archived?: boolean;
+  accountId: string | null;
+  accountLabel?: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/**
+ * Sessions for agents with no CLI transcript reader (Kimi, Hermes, ACP, custom),
+ * and for chats whose CLI has not written its transcript yet (right after `/new`).
+ * Spacron's own chat records stand in for them. A chat whose native id is already
+ * indexed is skipped, so nothing is listed twice.
+ */
+export function chatRecordRows<R extends ChatRecordLike>(
+  records: readonly R[],
+  indexed: readonly HistoryRow[],
+  stats: (record: R) => { messageCount: number; firstPrompt: string },
+): HistoryRow[] {
+  const known = new Set(indexed.map((row) => `${row.agent}\0${row.id}`));
+  const out: HistoryRow[] = [];
+  for (const record of records) {
+    if (record.archived) continue;
+    const agent = record.provider === 'agy' ? 'antigravity' : record.provider;
+    if (record.nativeSessionId && known.has(`${agent}\0${record.nativeSessionId}`)) continue;
+    const { messageCount, firstPrompt } = stats(record);
+    if (messageCount === 0) continue;
+    out.push({
+      agent,
+      id: `${CHAT_ROW_PREFIX}${record.id}`,
+      title: record.titleAuto ? '' : record.title ?? '',
+      firstPrompt,
+      cwd: record.cwd || null,
+      branch: null,
+      model: record.model,
+      messageCount,
+      createdMs: record.createdAt,
+      updatedMs: record.updatedAt,
+      logPath: null,
+      account: record.accountId && record.accountId !== 'default' ? record.accountId : null,
+      accountLabel: record.accountLabel ?? null,
+    });
+  }
+  return out;
 }
 
 /** Match persisted launch ownership by provider, native id and folder, never by active login. */

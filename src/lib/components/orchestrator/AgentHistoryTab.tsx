@@ -10,7 +10,7 @@ import { activeProject, projects as projectsStore, switchToProject } from '$lib/
 import { worktreesByProject } from '$lib/stores/projectWorktrees';
 import { accountsState, refreshAccounts } from '$lib/stores/agentAccounts';
 import { usageState } from '$lib/stores/usage';
-import { structuredSessions } from '$lib/services/structured-chat/session-store';
+import { structuredSessions, recordMessageStats } from '$lib/services/structured-chat/session-store';
 import { customAgents } from '$lib/stores/customAgents';
 import { resumeArgs, type TranscriptAgent } from '$lib/services/terminal-chat';
 import { showToast } from '$lib/stores/notification';
@@ -18,6 +18,8 @@ import { quickSpawnAgent } from '$lib/services/quick-spawn';
 import HistoryBrand from './HistoryBrand.tsx';
 import HandoffHistoryModal from './HandoffHistoryModal.tsx';
 import {
+  CHAT_ROW_PREFIX,
+  chatRecordRows,
   continueAccounts,
   copySessionToAccount,
   historyAgentOptions,
@@ -95,9 +97,14 @@ export default function AgentHistoryTab() {
   const custom = useStore(customAgents);
   const nativeRows = useStore(historyRows);
   const ownership = useStore(structuredSessions);
-  const rows = useMemo(() => nativeRows ? withHistoryOwners(resolveHistoryFolders(nativeRows,
-    [...allProjects.values()].flatMap((p) => [p.root_path, ...(worktrees[p.id] ?? []).map((w) => w.path)]).filter(Boolean),
-  ), Object.values(ownership)) : null, [nativeRows, ownership, allProjects, worktrees]);
+  const rows = useMemo(() => {
+    if (!nativeRows) return null;
+    const indexed = withHistoryOwners(resolveHistoryFolders(nativeRows,
+      [...allProjects.values()].flatMap((p) => [p.root_path, ...(worktrees[p.id] ?? []).map((w) => w.path)]).filter(Boolean),
+    ), Object.values(ownership));
+    // Spacron's own chats fill in what no CLI transcript covers (Kimi, Hermes, ACP) or has not written yet.
+    return [...indexed, ...chatRecordRows(Object.values(ownership), indexed, recordMessageStats)];
+  }, [nativeRows, ownership, allProjects, worktrees]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [prefs, setPrefsState] = useState<Prefs>(lastPrefs);
@@ -226,6 +233,10 @@ export default function AgentHistoryTab() {
   async function resume(row: HistoryRow, view: 'terminal' | 'chat') {
     const agent = agentOptions.find((a) => a.id === row.agent);
     if (!agent) return;
+    if (row.id.startsWith(CHAT_ROW_PREFIX)) {
+      showToast("This chat has no CLI transcript to resume from. Reopen it from the Chats list.", 'info');
+      return;
+    }
     if (!row.cwd) {
       showToast('This session has no folder recorded, so it cannot be resumed here.', 'warning');
       return;

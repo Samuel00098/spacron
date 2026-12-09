@@ -4,6 +4,9 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 import { invoke } from '@tauri-apps/api/core';
 
 import {
+  CHAT_ROW_PREFIX,
+  chatRecordRows,
+  type ChatRecordLike,
   filterHistory,
   detectHistoryAgents,
   withHistoryOwners,
@@ -64,6 +67,26 @@ describe('agent history', () => {
     expect(options[0]).toMatchObject({ command: 'agy', indexed: true, installed: true });
     expect(options[1]).toMatchObject({ installed: false, indexed: true });
     expect(options[2]).toMatchObject({ indexed: false, installed: true });
+  });
+
+  it('adds Spacron chats for agents with no reader, or before the CLI writes its transcript', () => {
+    const rec = (over: Partial<ChatRecordLike>): ChatRecordLike => ({
+      id: 'ss_1', provider: 'kimi', nativeSessionId: null, cwd: 'C:\\p', model: null, title: 'Chat',
+      titleAuto: true, accountId: 'default', createdAt: 10, updatedAt: 20, ...over,
+    });
+    const stats = (r: ChatRecordLike) => (r.id === 'ss_empty' ? { messageCount: 0, firstPrompt: '' } : { messageCount: 2, firstPrompt: 'hello' });
+    const rows = chatRecordRows([
+      rec({}),
+      rec({ id: 'ss_empty' }),
+      rec({ id: 'ss_arch', archived: true }),
+      rec({ id: 'ss_dup', provider: 'claude', nativeSessionId: 'known' }),
+      rec({ id: 'ss_agy', provider: 'agy', titleAuto: false, title: 'Named' }),
+    ], [row({ agent: 'claude', id: 'known' })], stats);
+    expect(rows.map((r) => r.id)).toEqual([`${CHAT_ROW_PREFIX}ss_1`, `${CHAT_ROW_PREFIX}ss_agy`]);
+    expect(rows[0]).toMatchObject({ agent: 'kimi', title: '', firstPrompt: 'hello', messageCount: 2, account: null, logPath: null });
+    expect(rows[1]).toMatchObject({ agent: 'antigravity', title: 'Named' });
+    const options = historyAgentOptions([{ command: 'kimi', name: 'Kimi', installed: true }], [], rows);
+    expect(options.find((a) => a.id === 'kimi')).toMatchObject({ indexed: true });
   });
 
   it('automatically includes a newly installed agent while keeping existing exclusions', () => {
