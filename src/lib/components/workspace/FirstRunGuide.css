@@ -273,6 +273,14 @@ html:root.has-bg-media .first-run-agent.first-run-inline {
   overflow: visible;
 }
 
+/* One layout with or without a wallpaper: fixed width, 3 columns. */
+.first-run-agent.first-run-inline {
+  width: min(680px, calc(100vw - 120px));
+}
+.first-run-agent.first-run-inline .first-run-agents {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 /* Centre the inline picker's heading and buttons; the agent tiles stay left-aligned. */
 .first-run-agent.first-run-inline {
   align-items: stretch;
