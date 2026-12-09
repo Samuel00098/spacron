@@ -69,6 +69,8 @@ export interface AgentToolContext {
 export class AgentCdpController {
   private browser: BrowserManager;
   private tabStates = new Map<string, TabCdpState>();
+  /** Where the agent's pointer last was per tab, so the next move glides from there. */
+  private pointerPositions = new Map<string, { x: number; y: number }>();
   private agentTabBindings = new Map<string, string>(); // agentId -> tabId
   private defaultReuseActiveTab = true;
   private defaultAgentBrowserAutoShow = true;
@@ -943,6 +945,42 @@ export class AgentCdpController {
     }
   }
 
+  /**
+   * Glide the pointer to a point the way a hand would: a gently curved path,
+   * easing out of the start and into the target, with real mouse-move events so
+   * hover states fire along the way. Off-screen (non-hosted) tabs jump at once.
+   */
+  private async movePointerTo(tabId: string, wc: WebContents, to: { x: number; y: number }, buttons?: number) {
+    const hosted = this.browser.isHostedTab(tabId, wc);
+    const from = this.pointerPositions.get(tabId) ?? { x: Math.max(8, to.x - 140), y: to.y + 90 };
+    this.pointerPositions.set(tabId, { x: to.x, y: to.y });
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const distance = Math.hypot(dx, dy);
+    if (!hosted || distance < 4) {
+      await this.dispatchPointer(tabId, wc, { type: 'mouseMoved', x: to.x, y: to.y, buttons });
+      return;
+    }
+    const duration = Math.min(900, 260 + distance * 0.5);
+    const stepMs = 30;
+    const steps = Math.max(4, Math.round(duration / stepMs));
+    // One bend per move, up to ~12% of the distance, either side.
+    const bend = (Math.random() < 0.5 ? -1 : 1) * Math.min(80, distance * 0.12) * (0.4 + Math.random() * 0.6);
+    const cx = (from.x + to.x) / 2 + (-dy / distance) * bend;
+    const cy = (from.y + to.y) / 2 + (dx / distance) * bend;
+    for (let i = 1; i <= steps; i++) {
+      const raw = i / steps;
+      const t = raw < 0.5 ? 4 * raw ** 3 : 1 - (-2 * raw + 2) ** 3 / 2; // easeInOutCubic
+      const u = 1 - t;
+      const x = u * u * from.x + 2 * u * t * cx + t * t * to.x;
+      const y = u * u * from.y + 2 * u * t * cy + t * t * to.y;
+      await this.dispatchPointer(tabId, wc, { type: 'mouseMoved', x, y, buttons });
+      if (i < steps) await this.pauseForVisibleAction(tabId, stepMs);
+    }
+    // A short settle before the hand commits to the click or the keys.
+    await this.pauseForVisibleAction(tabId, 90 + Math.random() * 70);
+  }
+
   private async toolClick(tabId: string, args: Record<string, unknown>) {
     const { wc, state } = await this.ensureDebugger(tabId);
     const target = String(args.target || args.ref || '');
@@ -951,12 +989,8 @@ export class AgentCdpController {
     const button = String(args.button || 'left');
     const clickCount = args.doubleClick ? 2 : 1;
 
-    await this.dispatchPointer(tabId, wc, {
-      type: 'mouseMoved',
-      x: pt.x,
-      y: pt.y,
-    });
-    if (this.browser.isHostedTab(tabId, wc)) await this.pauseForVisibleAction(tabId, 210);
+    await this.movePointerTo(tabId, wc, pt);
+    const hostedClick = this.browser.isHostedTab(tabId, wc);
     for (let i = 1; i <= clickCount; i++) {
       await this.dispatchPointer(tabId, wc, {
         type: 'mousePressed',
@@ -965,6 +999,8 @@ export class AgentCdpController {
         button,
         clickCount: i,
       });
+      // A real press is held for a moment before the finger lifts.
+      if (hostedClick) await this.pauseForVisibleAction(tabId, 60 + Math.random() * 50);
       await this.dispatchPointer(tabId, wc, {
         type: 'mouseReleased',
         x: pt.x,
@@ -981,11 +1017,7 @@ export class AgentCdpController {
     const { wc, state } = await this.ensureDebugger(tabId);
     const target = String(args.target || args.ref || '');
     const pt = await this.resolveTargetPoint(tabId, wc, state, target);
-    await this.dispatchPointer(tabId, wc, {
-      type: 'mouseMoved',
-      x: pt.x,
-      y: pt.y,
-    });
+    await this.movePointerTo(tabId, wc, pt);
     return { content: [{ type: 'text', text: `Hovered ${target}` }] };
   }
 
@@ -997,10 +1029,7 @@ export class AgentCdpController {
     if (target) {
       const pt = await this.resolveTargetPoint(tabId, wc, state, target);
       typingPoint = pt;
-      if (this.browser.isHostedTab(tabId, wc)) {
-        await this.dispatchPointer(tabId, wc, { type: 'mouseMoved', x: pt.x, y: pt.y });
-        await this.pauseForVisibleAction(tabId, 210);
-      }
+      await this.movePointerTo(tabId, wc, pt);
       if (pt.backendNodeId != null) {
         await wc.debugger.sendCommand('DOM.focus', { backendNodeId: pt.backendNodeId }).catch(() => {});
       }
@@ -1058,12 +1087,15 @@ export class AgentCdpController {
       await this.dispatchKey(wc, 'Backspace');
     }
 
-    if (this.browser.isHostedTab(tabId, wc) && text && text.length <= 180 && !args.slowly) {
+    if (this.browser.isHostedTab(tabId, wc) && text && text.length <= 400 && !args.slowly) {
+      // Type like a person: a few characters at a time with uneven timing and
+      // a slightly longer beat after spaces and punctuation. Capped at ~6s.
       const segments = Array.from(new Intl.Segmenter().segment(text), ({ segment }) => segment);
-      const batchSize = Math.max(1, Math.ceil(segments.length / 36));
-      for (let index = 0; index < segments.length; index += batchSize) {
-        await this.pauseForVisibleAction(tabId, 30);
-        await wc.debugger.sendCommand('Input.insertText', { text: segments.slice(index, index + batchSize).join('') });
+      const perChar = Math.min(85, 6000 / segments.length);
+      for (let index = 0; index < segments.length; index++) {
+        const segment = segments[index];
+        await this.pauseForVisibleAction(tabId, perChar * (0.5 + Math.random()) * (/[\s.,;:!?]/.test(segment) ? 1.8 : 1));
+        await wc.debugger.sendCommand('Input.insertText', { text: segment });
       }
     } else if (args.slowly) {
       for (const ch of text) {
@@ -1157,6 +1189,10 @@ export class AgentCdpController {
     const { wc } = await this.ensureDebugger(tabId);
     const key = String(args.key || '');
     if (!key) throw new Error('key is required');
+    if (this.browser.isHostedTab(tabId, wc)) {
+      this.browser.reportAgentActivity(tabId, 'typing');
+      await this.pauseForVisibleAction(tabId, 120 + Math.random() * 100);
+    }
     await this.dispatchKey(wc, key);
     return { content: [{ type: 'text', text: `Pressed key ${key}` }] };
   }
@@ -1165,9 +1201,8 @@ export class AgentCdpController {
     const { wc, state } = await this.ensureDebugger(tabId);
     const start = await this.resolveTargetPoint(tabId, wc, state, String(args.startTarget || args.startRef || ''));
     const end = await this.resolveTargetPoint(tabId, wc, state, String(args.endTarget || args.endRef || ''));
-    await this.dispatchPointer(tabId, wc, { type: 'mouseMoved', x: start.x, y: start.y });
+    await this.movePointerTo(tabId, wc, start);
     const hosted = this.browser.isHostedTab(tabId, wc);
-    if (hosted) await this.pauseForVisibleAction(tabId, 210);
     await this.dispatchPointer(tabId, wc, {
       type: 'mousePressed',
       x: start.x,
@@ -1175,16 +1210,11 @@ export class AgentCdpController {
       button: 'left',
       clickCount: 1,
     });
-    const steps = 8;
     let point = start;
     try {
-      for (let i = 1; i <= steps; i++) {
-        if (hosted) await this.pauseForVisibleAction(tabId, 32);
-        const x = start.x + ((end.x - start.x) * i) / steps;
-        const y = start.y + ((end.y - start.y) * i) / steps;
-        await this.dispatchPointer(tabId, wc, { type: 'mouseMoved', x, y, buttons: 1 });
-        point = { x, y };
-      }
+      if (hosted) await this.pauseForVisibleAction(tabId, 80);
+      await this.movePointerTo(tabId, wc, end, 1);
+      point = end;
     } finally {
       await this.dispatchPointer(tabId, wc, {
         type: 'mouseReleased',
