@@ -304,6 +304,8 @@ function createSettingsState() {
     // CLI may spend money on a different service. On by default, but a setting
     // rather than an assumption, and every hop lands in the activity log.
     agentFailoverCrossProvider: persistentValue('agentFailoverCrossProvider', true),
+    agentFailoverSuccessor: persistentValue('agentFailoverSuccessor', ''),
+    agentFailoverCheckout: persistentValue<'current' | 'main' | 'isolated'>('agentFailoverCheckout', 'current'),
     mcpServers: persistentValue<McpServer[]>('mcpServers', []),
     mcpProjectOverrides: persistentValue<McpProjectOverrides>('mcpProjectOverrides', {}),
     agentRemoteControl: persistentValue<Record<string, boolean>>('agentRemoteControl', {}),
@@ -429,6 +431,8 @@ const defaults: SettingsValues = {
   agentFailover: true,
   agentFailoverHeadroomPercent: 4,
   agentFailoverCrossProvider: true,
+  agentFailoverSuccessor: '',
+  agentFailoverCheckout: 'current',
   mcpServers: [],
   mcpProjectOverrides: {},
   agentRemoteControl: {},
@@ -536,6 +540,8 @@ export const useSettingsStore = create<SettingsState>((set, getState) => ({
       agentFailover: 'agentFailover',
       agentFailoverHeadroomPercent: 'agentFailoverHeadroomPercent',
       agentFailoverCrossProvider: 'agentFailoverCrossProvider',
+      agentFailoverSuccessor: 'agentFailoverSuccessor',
+      agentFailoverCheckout: 'agentFailoverCheckout',
       mcpServers: 'mcpServers',
       mcpProjectOverrides: 'mcpProjectOverrides',
       agentRemoteControl: 'agentRemoteControl',
