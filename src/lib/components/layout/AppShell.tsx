@@ -4192,6 +4192,17 @@ export default function AppShell() {
       !isExpanded && isSplit
         ? getSplitStageStyle(activePreset, stageRooms.length)
         : { className: '', style: undefined };
+    // A Browser tiled beside one other room opens at a roomy ~880px (capped to
+    // 62% on small windows) instead of an equal split, so pages render at a
+    // usable width every time.
+    if (activePreset === '2-cols' && stagePresetStyle && stageRooms.length === 2) {
+      const browserIndex = stageRooms.indexOf('preview');
+      if (browserIndex !== -1) {
+        const browserCol = 'min(880px, 62%)';
+        stagePresetStyle.gridTemplateColumns =
+          browserIndex === 1 ? `minmax(0, 1fr) ${browserCol}` : `${browserCol} minmax(0, 1fr)`;
+      }
+    }
 
     const layoutRoomOptions = openRooms.map((room) => ({
       value: room,
