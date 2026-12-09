@@ -7,6 +7,10 @@ import { revealAgentChat } from '$lib/services/reveal-agent-chat';
 import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import ChatFileViewer from '$lib/components/workspace/ChatFileViewer';
 import StandaloneChatFiles from '$lib/components/workspace/StandaloneChatFiles';
+import {
+  STANDALONE_CHAT_FILE_VIEWER_WIDTH_KEY,
+  useChatFileViewerResize,
+} from '$lib/components/workspace/chatFileViewerResize';
 import { invoke } from '@tauri-apps/api/core';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
@@ -67,7 +71,7 @@ import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 import { toggleTerminalTranscription } from '$lib/services/transcription-hotkey';
 import { DictationIcon, DictationNote, DictationPreview, useComposerDictation } from '$lib/components/shared/DictationControls';
 import type { WorktreeInfo } from '$lib/services/orchestrator/worktree-manager';
-import ImageViewer, { type ViewerImage } from '$lib/components/shared/ImageViewer';
+import ImageViewer, { persistAnnotatedPng, type ViewerImage } from '$lib/components/shared/ImageViewer';
 import { getSessionVisuals, requestTerminalInput, terminalInputRequest, terminalChatInputRequest } from '$lib/stores/terminal';
 import { ChatVisual, splitReply, visualReplyText } from './ChatVisual';
 import { AgentModeChip, AnswerReceipts, useApprovalReceipts, GoalPanel, SignInNotice, StoppedTurnNotice, SubagentBackButton, looksLikeAuthError } from './StructuredChatExtras';
@@ -161,6 +165,7 @@ import {
   ComposerMenu,
   FindBar,
   JumpToLatest,
+  ChatLinkOpenerContext,
   LinkHoverCard,
   MessageActions,
   markPointerMessage,
@@ -197,6 +202,8 @@ export type RichContextValue = {
   parentSessionId: string | null;
   diffs: boolean;
   onOpenFile: (path: string, line?: number) => void;
+  /** Optional override for external web links (e.g. Standalone Chat / Bot browser). */
+  onOpenUrl?: (url: string) => void;
   renderNested: (items: TerminalChatItem[]) => React.ReactNode;
 };
 export const RichContext = createContext<RichContextValue | null>(null);
@@ -343,6 +350,7 @@ export default function TerminalChatView({
   standaloneBrowserCount,
   standaloneBrowserOpen,
   onToggleStandaloneBrowser,
+  onOpenUrl,
   showParentBackBar = false,
 }: {
   sessionId: number;
@@ -375,6 +383,8 @@ export default function TerminalChatView({
   standaloneBrowserCount?: number;
   standaloneBrowserOpen?: boolean;
   onToggleStandaloneBrowser?: () => void;
+  /** Optional override for external web links (e.g. Standalone Chat browser). */
+  onOpenUrl?: (url: string) => void;
   /** Render the back-to-parent bar inside the chat header when no pane titlebar wraps it. */
   showParentBackBar?: boolean;
 }) {
@@ -536,7 +546,7 @@ export default function TerminalChatView({
   const suggestedPrompts = useStore(chatSuggestedPrompts);
   const queue = useQueue(sessionId);
   const [findOpen, setFindOpen] = useState(false);
-  const [contextMenu, setContextMenu] = useState<ChatMenuPoint | null>(null);
+  const [contextMenu, setContextMenu] = useState<(ChatMenuPoint & { copyText: string; copyLabel: string }) | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   const [unread, setUnread] = useState(0);
   // The first block that arrived while the reader was away ("New" line).
@@ -1232,7 +1242,15 @@ export default function TerminalChatView({
     const target = event.target as HTMLElement;
     if (target.closest('textarea, input, [contenteditable="true"]')) return;
     event.preventDefault();
-    setContextMenu({ x: event.clientX, y: event.clientY });
+    const selectedText = window.getSelection()?.toString().trim() ?? '';
+    const messageEl = target.closest('.terminal-chat-md, .terminal-chat-user-text, .tcr-tool-body, .terminal-chat-msg');
+    const messageText = messageEl?.textContent?.trim() ?? '';
+    setContextMenu({
+      x: event.clientX,
+      y: event.clientY,
+      copyText: selectedText || messageText,
+      copyLabel: selectedText ? 'Copy selection' : 'Copy text',
+    });
   }
 
   async function handOffToAgent(target: ChatMenuAgent) {
@@ -1564,6 +1582,7 @@ export default function TerminalChatView({
 
   const [chatFile, setChatFile] = useState<{ path: string; label: string; line?: number; resolving?: boolean } | null>(null);
   const [browsingChatFiles, setBrowsingChatFiles] = useState(false);
+  const fileViewerResize = useChatFileViewerResize(STANDALONE_CHAT_FILE_VIEWER_WIDTH_KEY);
   const chatFilesRoot = standalone && root !== '.' ? root : null;
   const chatFileRequest = useRef(0);
   const openPath = useCallback((path: string, line?: number) => {
@@ -1651,8 +1670,9 @@ export default function TerminalChatView({
     parentSessionId: boundSession,
     diffs: turnDiffs,
     onOpenFile: openPath,
+    onOpenUrl,
     renderNested,
-  }), [onLinkHover, root, boundSession, turnDiffs, openPath, renderNested]);
+  }), [onLinkHover, root, boundSession, turnDiffs, openPath, onOpenUrl, renderNested]);
 
   const modelApply: SessionOptionApply = structuredMode
     ? { kind: 'command', build: (value) => value }
@@ -2077,10 +2097,11 @@ export default function TerminalChatView({
   const lastActivity = lastBlock?.type === 'activity' ? lastBlock : null;
 
   return (
+    <ChatLinkOpenerContext.Provider value={onOpenUrl ?? null}>
     <RichContext.Provider value={richContext}>
     <div
       ref={viewRef}
-      className={`terminal-chat-view${standalone && (chatFile || (chatFilesRoot && browsingChatFiles)) ? ' has-chat-file' : ''}`}
+      className={`terminal-chat-view${standalone && (chatFile || (chatFilesRoot && browsingChatFiles)) ? ' has-chat-file' : ''}${standalone && fileViewerResize.resizing ? ' is-resizing-chat-file' : ''}`}
       onMouseOver={(event) => {
         const target = event.target instanceof Element ? event.target.closest('[title]') as HTMLElement | null : null;
         if (!target || !event.currentTarget.contains(target)) return;
@@ -2107,6 +2128,7 @@ export default function TerminalChatView({
         '--tc-font-family': `"${appearance.font}", system-ui, sans-serif`,
         ...contrastVars(appearance.contrast, appearance.matchTerminal),
         ...(appearance.fontSize == null ? {} : { '--tc-font-size': `${appearance.fontSize}px` }),
+        ...(standalone ? fileViewerResize.styleVars : {}),
       } as React.CSSProperties}
       onContextMenu={openChatContextMenu}
       // The terminal's own mouse handlers (middle-click paste, copy-on-select)
@@ -2120,6 +2142,10 @@ export default function TerminalChatView({
           root={chatFilesRoot}
           prepare={onEnsureFileWorkspace}
           hidden={Boolean(chatFile)}
+          resizing={fileViewerResize.resizing}
+          onResizeStart={fileViewerResize.onResizeStart}
+          onResizeReset={fileViewerResize.onResizeReset}
+          onResizeStep={fileViewerResize.onResizeStep}
           onOpenFile={openPath}
           onClose={() => setBrowsingChatFiles(false)}
         />
@@ -2129,6 +2155,10 @@ export default function TerminalChatView({
           key={JSON.stringify([chatFile.path, chatFile.line])}
           {...chatFile}
           readOnly
+          resizing={fileViewerResize.resizing}
+          onResizeStart={fileViewerResize.onResizeStart}
+          onResizeReset={fileViewerResize.onResizeReset}
+          onResizeStep={fileViewerResize.onResizeStep}
           onBack={chatFilesRoot ? () => {
             chatFileRequest.current++;
             setChatFile(null);
@@ -2136,6 +2166,7 @@ export default function TerminalChatView({
           } : undefined}
           onClose={() => { chatFileRequest.current++; setChatFile(null); }}
           onOpenFile={openPath}
+          onOpenUrl={onOpenUrl}
         />
       )}
       {/* The agent's mark lives only here, large and faint behind the thread.
@@ -2214,6 +2245,17 @@ export default function TerminalChatView({
         onHandOff={() => {
           setContextMenu(null);
           requestHandoffPicker(sessionId);
+        }}
+        copyTextLabel={contextMenu?.copyLabel ?? 'Copy text'}
+        canCopyText={Boolean(contextMenu?.copyText)}
+        onCopyText={() => {
+          const text = contextMenu?.copyText ?? '';
+          setContextMenu(null);
+          if (!text) return;
+          void copyTextToClipboard(text).then(
+            () => showToast('Copied text', 'success', 1600),
+            () => showToast('Could not copy text', 'error', 3000),
+          );
         }}
         onCopyContext={() => void copyChatContext()}
       />
@@ -2530,8 +2572,11 @@ export default function TerminalChatView({
                     className="terminal-chat-attachment-thumb"
                     aria-label={`Preview ${a.name}`}
                     onClick={() => {
-                      const previews = attachments.map((x) => x.preview).filter((u): u is string => Boolean(u));
-                      if (a.preview) openViewer(previews, Math.max(0, previews.indexOf(a.preview)));
+                      const items = attachments
+                        .filter((x): x is Attachment & { preview: string } => Boolean(x.preview))
+                        .map((x) => ({ src: x.preview, name: x.name, path: x.path }));
+                      const start = items.findIndex((item) => item.src === a.preview);
+                      if (start >= 0) setViewer({ images: items, index: start });
                     }}
                   >
                     {a.preview ? <img src={a.preview} alt="" /> : <span className="terminal-chat-attachment-icon">IMG</span>}
@@ -2731,7 +2776,38 @@ export default function TerminalChatView({
           </div>
         </div>
         {viewer && (
-          <ImageViewer images={viewer.images} startIndex={viewer.index} projectRoot={root} onClose={() => setViewer(null)} />
+          <ImageViewer
+            images={viewer.images}
+            startIndex={viewer.index}
+            projectRoot={root}
+            onClose={() => setViewer(null)}
+            onSaveAnnotation={
+              viewer.images.some((img) => attachments.some((a) => a.preview === img.src || (img.path && a.path === img.path)))
+                ? async (target, pngBytes) => {
+                    const { path: savedPath, blobUrl } = await persistAnnotatedPng(pngBytes);
+                    setAttachments((list) =>
+                      list.map((entry) => {
+                        if (entry.preview !== target.src && !(target.path && entry.path === target.path)) return entry;
+                        if (entry.revoke) URL.revokeObjectURL(entry.revoke);
+                        return { ...entry, path: savedPath, preview: blobUrl, revoke: blobUrl };
+                      }),
+                    );
+                    setViewer((current) =>
+                      current
+                        ? {
+                            ...current,
+                            images: current.images.map((entry) =>
+                              entry.src === target.src || (target.path && entry.path === target.path)
+                                ? { ...entry, src: blobUrl, path: savedPath }
+                                : entry,
+                            ),
+                          }
+                        : null,
+                    );
+                  }
+                : undefined
+            }
+          />
         )}
         <div className="terminal-chat-context-line">
           {/* Outside a project there is no checkout: just the folder, to open.
@@ -2760,6 +2836,7 @@ export default function TerminalChatView({
       </div>
     </div>
     </RichContext.Provider>
+    </ChatLinkOpenerContext.Provider>
   );
 }
 
@@ -3543,8 +3620,12 @@ export function Markdown({ text, onOpenImage }: { text: string; onOpenImage: (im
         event.preventDefault();
         const href = anchor.getAttribute('href') ?? '';
         if (/^(?:https?:|mailto:)/i.test(href)) {
-          if (/^https?:/i.test(href)) void openUrlInPreviewPanel(href);
-          else void invoke('preview_open_in_browser', { url: href }).catch(() => window.open(href, '_blank', 'noopener,noreferrer'));
+          if (/^https?:/i.test(href)) {
+            if (rich?.onOpenUrl) rich.onOpenUrl(href);
+            else void openUrlInPreviewPanel(href);
+          } else {
+            void invoke('preview_open_in_browser', { url: href }).catch(() => window.open(href, '_blank', 'noopener,noreferrer'));
+          }
           return;
         }
         const fileLink = parseChatFileLink(href);

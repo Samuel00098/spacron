@@ -8,6 +8,7 @@ import {
   MAX_STANDALONE_BROWSER_WIDTH,
   MIN_STANDALONE_BROWSER_WIDTH,
   navigateStandaloneBrowserTab,
+  openOrFocusStandaloneBrowserUrl,
   openOrShowStandaloneBrowser,
   openStandaloneBrowserTab,
   resetStandaloneBrowserState,
@@ -101,5 +102,36 @@ describe('standaloneBrowser store', () => {
     expect(get(standaloneBrowserWidth)).toBe(MIN_STANDALONE_BROWSER_WIDTH);
     setStandaloneBrowserWidth(4000);
     expect(get(standaloneBrowserWidth)).toBe(MAX_STANDALONE_BROWSER_WIDTH);
+  });
+
+  it('focuses an already-open page instead of opening a duplicate tab, and reuses blank tabs', () => {
+    openOrShowStandaloneBrowser({ partition: 'spacron-chat-1', chatName: 'Research' });
+    const blankId = get(standaloneBrowserTabs)[0].id;
+
+    const reused = openOrFocusStandaloneBrowserUrl('https://example.com/restaurants/', {
+      partition: 'spacron-chat-1',
+      chatName: 'Research',
+    });
+    expect(reused).toBe(blankId);
+    expect(get(standaloneBrowserTabs)).toHaveLength(1);
+    const nonceAfterLoad = get(standaloneBrowserTabs)[0].navNonce;
+
+    const secondId = openOrFocusStandaloneBrowserUrl('https://example.com/restaurants?city=lagos', {
+      partition: 'spacron-chat-1',
+      chatName: 'Research',
+    });
+    expect(secondId).not.toBe(blankId);
+    expect(get(standaloneBrowserTabs)).toHaveLength(2);
+
+    setStandaloneBrowserOpen(false);
+    const focused = openOrFocusStandaloneBrowserUrl('https://EXAMPLE.com/restaurants', {
+      partition: 'spacron-chat-1',
+      chatName: 'Research',
+    });
+    expect(focused).toBe(blankId);
+    expect(get(standaloneBrowserTabs)).toHaveLength(2);
+    expect(get(activeStandaloneBrowserTabId)).toBe(blankId);
+    expect(get(standaloneBrowserOpen)).toBe(true);
+    expect(get(standaloneBrowserTabs)[0].navNonce).toBe(nonceAfterLoad);
   });
 });

@@ -1,5 +1,5 @@
 import { writable, get } from '$lib/stores/storeCompat';
-import { browserAddressTarget } from '$lib/services/browser-search';
+import { browserAddressTarget, canonicalizeBrowserUrl } from '$lib/services/browser-search';
 import { browserSearchEngine } from '$lib/stores/settings';
 
 export const BOT_PARTITION_PREFIX = 'spacron-bot-';
@@ -94,6 +94,43 @@ export function openBotBrowserTab(
   activeBotBrowserTabId.set(id);
   botBrowserOpen.set(true);
   return id;
+}
+
+export function openOrFocusBotBrowserUrl(
+  rawUrl: string,
+  opts: { partition: string; botName?: string },
+): string | null {
+  const url = rawUrl.trim();
+  if (!/^https?:\/\//i.test(url)) return null;
+  const targetKey = canonicalizeBrowserUrl(url);
+  const tabs = get(botBrowserTabs);
+  const existing = tabs.find((tab) => canonicalizeBrowserUrl(tab.url) === targetKey);
+  if (existing) {
+    selectBotBrowserTab(existing.id);
+    return existing.id;
+  }
+  const activeId = get(activeBotBrowserTabId);
+  const blankTab =
+    tabs.find((tab) => tab.id === activeId && tab.url === 'about:blank')
+    ?? tabs.find((tab) => tab.url === 'about:blank');
+  if (blankTab) {
+    navigateBotBrowserTab(blankTab.id, url);
+    selectBotBrowserTab(blankTab.id);
+    return blankTab.id;
+  }
+  return openBotBrowserTab(url, opts);
+}
+
+export function openOrShowBotBrowser(opts: { partition?: string; botName?: string } = {}): void {
+  if (get(botBrowserTabs).length === 0) {
+    const partition =
+      opts.partition?.trim() && isBotPartition(opts.partition.trim())
+        ? opts.partition.trim()
+        : `${BOT_PARTITION_PREFIX}default`;
+    openBotBrowserTab('about:blank', { partition, botName: opts.botName });
+    return;
+  }
+  botBrowserOpen.set(true);
 }
 
 export function selectBotBrowserTab(tabId: string): void {

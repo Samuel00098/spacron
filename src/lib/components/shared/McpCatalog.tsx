@@ -12,6 +12,7 @@ import {
   type McpCatalogEntry,
 } from '$lib/services/mcp-catalog';
 import { serverKey, validateServer } from '$lib/services/mcp-servers';
+import { mcpOAuthRevision, notifyMcpOAuthChanged } from '$lib/services/mcp-oauth';
 import {
   AddMarketplacePanel,
   AddMenu,
@@ -154,6 +155,7 @@ export function McpCatalog({
   };
 
   const servers = useStore(mcpServers);
+  const oauthRev = useStore(mcpOAuthRevision);
   const [query, setQuery] = useState('');
   const [pending, setPending] = useState<Pending | null>(null);
   const [token, setToken] = useState('');
@@ -170,7 +172,7 @@ export function McpCatalog({
       // Not in the desktop app (browser build): nobody is signed in.
     }
   }, []);
-  useEffect(() => { void refreshStatus(); }, [refreshStatus]);
+  useEffect(() => { void refreshStatus(); }, [refreshStatus, oauthRev]);
 
   const visible = useMemo(() => MCP_CATALOG.filter((e) => matchesCatalogQuery(e, query)), [query]);
 
@@ -226,6 +228,7 @@ export function McpCatalog({
         scopes: entry.ownClient?.scopes ?? null,
       });
       markSignedIn(entry);
+      notifyMcpOAuthChanged();
       await refreshStatus();
     } catch (e) {
       const message = String(e);
@@ -266,6 +269,7 @@ export function McpCatalog({
     try {
       await invoke('mcp_oauth_sign_out', { key: keyOf(entry) });
     } finally {
+      notifyMcpOAuthChanged();
       await refreshStatus();
     }
   };

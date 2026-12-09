@@ -25,6 +25,57 @@
   background: var(--major-panel-surface, var(--bg-secondary));
   outline: none;
 }
+.app-shell .chat-file-viewer-resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -5px;
+  width: 10px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 10;
+  outline: none;
+}
+.app-shell .chat-file-viewer-resize-handle::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 2px;
+  background: transparent;
+  transition: background var(--dur-fast, 0.14s) ease;
+}
+.app-shell .chat-file-viewer-resize-handle::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 3.5px;
+  width: 3px;
+  height: 36px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: var(--border);
+  opacity: 0;
+  transition: opacity var(--dur-fast, 0.14s) ease, background var(--dur-fast, 0.14s) ease;
+}
+.app-shell .chat-file-viewer-resize-handle:hover::before,
+.app-shell .chat-file-viewer-resize-handle:focus-visible::before,
+.app-shell .chat-file-viewer.is-resizing .chat-file-viewer-resize-handle::before {
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.app-shell .chat-file-viewer-resize-handle:hover::after,
+.app-shell .chat-file-viewer-resize-handle:focus-visible::after,
+.app-shell .chat-file-viewer.is-resizing .chat-file-viewer-resize-handle::after {
+  opacity: 1;
+  background: var(--accent);
+}
+.app-shell .terminal-chat-view.is-resizing-chat-file {
+  user-select: none;
+}
+.app-shell .terminal-chat-view.is-resizing-chat-file .chat-file-viewer-frame {
+  pointer-events: none;
+}
 /* Reserve space for the reader so the transcript and composer reflow together. */
 .app-shell .terminal-chat-view.has-chat-file {
   --chat-file-viewer-width: min(620px, 46%);
@@ -51,6 +102,9 @@
   .app-shell .terminal-chat-view.has-chat-file > .chat-file-viewer {
     width: 100%;
     border-left: 0;
+  }
+  .app-shell .terminal-chat-view.has-chat-file > .chat-file-viewer > .chat-file-viewer-resize-handle {
+    display: none;
   }
 }
 .app-shell .chat-file-viewer-header {
@@ -152,10 +206,23 @@
 }
 .app-shell .chat-file-viewer-body {
   position: relative;
+  display: flex;
+  flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: none;
+}
+.app-shell .chat-file-viewer-body > .md-artifact-view {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.app-shell .chat-file-viewer .md-artifact-scroll {
+  padding: 20px 22px 48px;
+}
+.app-shell .chat-file-viewer-actions button.active {
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 .app-shell .chat-file-viewer-code {
   height: 100%;

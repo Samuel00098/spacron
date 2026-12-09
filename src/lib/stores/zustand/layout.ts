@@ -2,7 +2,6 @@ import { create } from 'zustand';
 import type { LayoutState, ActiveView, SidebarTab, SettingsTab } from '$lib/types/layout';
 import { loadJson } from '$lib/utils/storage';
 import { requestRoomControl } from '../layoutControl';
-import { useSettingsStore } from './settings';
 
 export type { ActiveView, SidebarTab };
 
@@ -28,9 +27,9 @@ const LAYOUT_KEY = 'spacron_layout';
 export const RIGHT_DRAWER_MIN_WIDTH = 280;
 export const RIGHT_DRAWER_MAX_WIDTH = 720;
 export const RIGHT_DRAWER_DEFAULT_WIDTH = 380;
-// A docked Preview opens wider than the other tools: at 380px nearly every site
-// falls back to its phone layout.
+// A docked Preview (and Editor/Terminal) opens wider and can be resized much larger.
 export const PREVIEW_DRAWER_DEFAULT_WIDTH = 560;
+export const PREVIEW_DRAWER_MAX_WIDTH = 1400;
 
 // The left Navigator's width, on the same terms: one definition for the
 // default, the setter and the load-time sanitiser in `workspace.ts`.
@@ -56,6 +55,11 @@ export function clampRightDrawerWidth(v: unknown): number {
   return Math.max(RIGHT_DRAWER_MIN_WIDTH, Math.min(RIGHT_DRAWER_MAX_WIDTH, n));
 }
 
+export function clampPreviewDrawerWidth(v: unknown): number {
+  const n = typeof v === 'number' && Number.isFinite(v) ? v : PREVIEW_DRAWER_DEFAULT_WIDTH;
+  return Math.max(RIGHT_DRAWER_MIN_WIDTH, Math.min(PREVIEW_DRAWER_MAX_WIDTH, n));
+}
+
 /** The stage (the rooms between the two drawers) keeps at least this much width
  *  while either drawer still has room to give. At the 960px window minimum with
  *  both drawers at their minimums the stage gets less (about 370px). */
@@ -73,11 +77,12 @@ export function fitDrawerWidths(opts: {
   right: number;
   leftOpen: boolean;
   rightOpen: boolean;
+  stageMinWidth?: number;
 }): { left: number; right: number } {
-  const { available, leftOpen, rightOpen } = opts;
+  const { available, leftOpen, rightOpen, stageMinWidth = STAGE_MIN_WIDTH } = opts;
   let { left, right } = opts;
   const used = (leftOpen ? left : 0) + (rightOpen ? right : 0);
-  const excess = used + STAGE_MIN_WIDTH - available;
+  const excess = used + stageMinWidth - available;
   if (excess <= 0) return { left, right };
   const leftSlack = leftOpen ? Math.max(0, left - LEFT_PANEL_MIN_WIDTH) : 0;
   const rightSlack = rightOpen ? Math.max(0, right - RIGHT_DRAWER_MIN_WIDTH) : 0;
@@ -115,15 +120,13 @@ const defaultLayout: LayoutState = {
   auxEditorHeight: 50,
   leftPanelWidth: LEFT_PANEL_DEFAULT_WIDTH,
   rightDrawerWidth: RIGHT_DRAWER_DEFAULT_WIDTH,
-  previewDocked: false,
+  previewDocked: true,
   previewDrawerWidth: PREVIEW_DRAWER_DEFAULT_WIDTH,
 };
 
-/** Where Preview should land when it opens: wherever it already is if it is
- *  open, otherwise the user's `previewPlacement` setting. */
-function previewOpenPatch(l: LayoutState): Pick<LayoutState, 'previewVisible' | 'previewDocked' | 'lastAuxView'> {
-  const docked = l.previewVisible ? l.previewDocked : useSettingsStore.getState().previewPlacement === 'sidebar';
-  return { previewVisible: true, previewDocked: docked, lastAuxView: 'preview' };
+/** Preview is permanently docked in the right sidebar. */
+function previewOpenPatch(_l: LayoutState): Pick<LayoutState, 'previewVisible' | 'previewDocked' | 'lastAuxView'> {
+  return { previewVisible: true, previewDocked: true, lastAuxView: 'preview' };
 }
 
 /** A docked Preview is not a stage room, so the stage toggles that clear every
@@ -224,8 +227,8 @@ function loadLayout(): LayoutState {
     // older build, by a narrower window, or as `null` (what JSON.stringify makes
     // of a NaN) otherwise reaches the panel's inline style untouched.
     parsed.rightDrawerWidth = clampRightDrawerWidth(parsed.rightDrawerWidth);
-    parsed.previewDrawerWidth = clampRightDrawerWidth(parsed.previewDrawerWidth ?? PREVIEW_DRAWER_DEFAULT_WIDTH);
-    parsed.previewDocked = Boolean(parsed.previewDocked);
+    parsed.previewDrawerWidth = clampPreviewDrawerWidth(parsed.previewDrawerWidth ?? PREVIEW_DRAWER_DEFAULT_WIDTH);
+    parsed.previewDocked = true;
     parsed.leftPanelWidth = LEFT_PANEL_DEFAULT_WIDTH;
     return parsed;
   } catch {
@@ -744,15 +747,15 @@ export const useLayoutStore = create<LayoutState & LayoutActions>((set, getState
     requestRoomControl('focus', 'preview');
   },
 
-  setPreviewDocked: (docked: boolean) => {
+  setPreviewDocked: (_docked: boolean) => {
     set((l) => {
       const next: LayoutState = {
         ...l,
         previewVisible: true,
-        previewDocked: docked,
+        previewDocked: true,
         lastAuxView: 'preview' as const,
         editorSplitPreview: false,
-        activeView: docked ? (l.activeView === 'preview' ? 'terminal' as const : l.activeView) : 'preview' as const,
+        activeView: l.activeView === 'preview' ? 'terminal' as const : l.activeView,
       };
       persistLayout(next);
       return next;
@@ -762,7 +765,7 @@ export const useLayoutStore = create<LayoutState & LayoutActions>((set, getState
 
   setPreviewDrawerWidth: (width: number) => {
     set((l) => {
-      const next: LayoutState = { ...l, previewDrawerWidth: clampRightDrawerWidth(width) };
+      const next: LayoutState = { ...l, previewDrawerWidth: clampPreviewDrawerWidth(width) };
       persistLayout(next);
       return next;
     });

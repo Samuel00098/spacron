@@ -621,7 +621,7 @@
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
   flex-shrink: 0;
 }
-.titlebar .icon-btn:hover {
+.titlebar .icon-btn:hover:not(:disabled) {
   background: var(--bg-hover);
   color: var(--titlebar-text);
   opacity: 1;
@@ -630,6 +630,10 @@
   background: var(--accent-light);
   color: var(--accent);
   opacity: 1;
+}
+.titlebar .icon-btn:disabled {
+  opacity: 0.32;
+  cursor: not-allowed;
 }
 
 /* ─── Window Controls ─────────────────── */

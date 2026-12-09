@@ -10,6 +10,8 @@ import {
   isBotPartition,
   navigateBotBrowserTab,
   openBotBrowserTab,
+  openOrFocusBotBrowserUrl,
+  openOrShowBotBrowser,
   resetBotBrowserState,
   selectBotBrowserTab,
   setBotBrowserOpen,
@@ -122,5 +124,49 @@ describe('botBrowser store', () => {
     closeAllBotBrowserTabs();
     expect(get(botBrowserTabs)).toHaveLength(0);
     expect(get(botBrowserOpen)).toBe(false);
+  });
+
+  it('focuses an already-open page instead of opening a duplicate tab, and reuses blank tabs', () => {
+    const blankId = openBotBrowserTab('about:blank', { partition: 'spacron-bot-1', botName: 'Scout' });
+    const reused = openOrFocusBotBrowserUrl('https://Example.COM/guide/', {
+      partition: 'spacron-bot-1',
+      botName: 'Scout',
+    });
+    expect(reused).toBe(blankId);
+    expect(get(botBrowserTabs)).toHaveLength(1);
+    const nonceAfterLoad = get(botBrowserTabs)[0].navNonce;
+
+    // Opening a second different URL creates a second tab.
+    const secondId = openOrFocusBotBrowserUrl('https://other.example/page', {
+      partition: 'spacron-bot-1',
+      botName: 'Scout',
+    });
+    expect(secondId).not.toBe(blankId);
+    expect(get(botBrowserTabs)).toHaveLength(2);
+    expect(get(activeBotBrowserTabId)).toBe(secondId);
+
+    // Hide the pane, then click the first URL again (with normalized casing/slash):
+    // it focuses the existing tab and shows the browser without adding or reloading.
+    setBotBrowserOpen(false);
+    const focused = openOrFocusBotBrowserUrl('https://example.com:443/guide', {
+      partition: 'spacron-bot-2',
+      botName: 'Scout',
+    });
+    expect(focused).toBe(blankId);
+    expect(get(botBrowserTabs)).toHaveLength(2);
+    expect(get(activeBotBrowserTabId)).toBe(blankId);
+    expect(get(botBrowserOpen)).toBe(true);
+    expect(get(botBrowserTabs)[0].navNonce).toBe(nonceAfterLoad);
+  });
+
+  it('opens a fresh blank tab when openOrShowBotBrowser is called with no tabs', () => {
+    openOrShowBotBrowser({ partition: 'spacron-bot-helper', botName: 'Helper' });
+    expect(get(botBrowserTabs)).toHaveLength(1);
+    expect(get(botBrowserTabs)[0]).toMatchObject({
+      url: 'about:blank',
+      partition: 'spacron-bot-helper',
+      botName: 'Helper',
+    });
+    expect(get(botBrowserOpen)).toBe(true);
   });
 });

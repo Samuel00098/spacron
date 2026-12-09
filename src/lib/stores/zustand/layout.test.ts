@@ -122,8 +122,8 @@ describe('docked preview', () => {
     useLayoutStore.getState().revealPreview();
 
     const l = useLayoutStore.getState();
-    expect(l.previewDocked).toBe(false);
-    expect(l.activeView).toBe('preview');
+    expect(l.previewDocked).toBe(true);
+    expect(l.activeView).toBe('terminal');
     expect(get(layoutControlCommand)).toMatchObject({ type: 'room', op: 'focus', room: 'preview' });
   });
 
@@ -140,7 +140,7 @@ describe('docked preview', () => {
   it('moves between the sidebar and a room without closing', () => {
     useLayoutStore.setState({ previewVisible: true, previewDocked: true });
     useLayoutStore.getState().setPreviewDocked(false);
-    expect(useLayoutStore.getState()).toMatchObject({ previewVisible: true, previewDocked: false, activeView: 'preview' });
+    expect(useLayoutStore.getState()).toMatchObject({ previewVisible: true, previewDocked: true, activeView: 'terminal' });
 
     useLayoutStore.getState().setPreviewDocked(true);
     expect(useLayoutStore.getState()).toMatchObject({ previewVisible: true, previewDocked: true, activeView: 'terminal' });

@@ -1,8 +1,15 @@
 # MCP sign-in (OAuth) and the agent proxy (2026-10-12)
 
-Catalog "Sign-in" servers are signed in once from Settings > MCP
+Catalog "Sign-in" servers, plugin servers, and custom remote HTTPS servers in
+Settings > MCP > Your servers are signed in once from Settings > MCP
 (`commands/mcp_oauth.rs`); agents and the chat then reach them through
 `/proxy/<key>` on Spacron's MCP server, which adds a fresh token.
+`services/mcp-oauth.ts` (`mcpOAuthRevision`) keeps Catalog and Your servers
+sign-in badges in sync; changing a signed-in server's URL clears `oauth` and
+revokes the old grant so `/proxy/<key>` never forwards to a stale URL.
+`resolve_scopes` appends `offline_access` when the authorization server
+advertises it and protected-resource metadata omits it (needed for Ory Hydra
+servers such as Tripo Studio to issue refresh tokens).
 
 Invariants that span files:
 

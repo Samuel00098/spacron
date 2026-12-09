@@ -22,7 +22,19 @@ import { nextOccurrence, type Schedule } from '$lib/services/automations/schedul
 import './Automations.css';
 
 function Clock({ size = 18 }: { size?: number }) {
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>;
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>;
+}
+function ChevronDown({ size = 15 }: { size?: number }) {
+  return <svg className="automation-chevron" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>;
+}
+function BackArrow({ size = 16 }: { size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>;
+}
+function CloseIcon({ size = 16 }: { size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>;
+}
+function SparklesIcon({ size = 16 }: { size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>;
 }
 const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const schedules = [{ value: 'hourly', label: 'Every hour' }, { value: 'daily', label: 'Every day' }, { value: 'weekdays', label: 'Weekdays' }, { value: 'weekly', label: 'Every week' }];
@@ -128,48 +140,396 @@ export function AutomationDialog({ close }: { close: () => void }) {
   function newAutomation() { reset(); setAgent(agents[0]?.command ?? ''); setCreating(true); }
   function applyTemplate(t: Template) { setName(t.name); setPrompt(t.prompt); setSchedule(t.schedule); setTime(t.time); setDay(t.day); }
   function startFromTemplate(t: Template) { newAutomation(); applyTemplate(t); }
+  const selectedAgent = agents.find(a => a.command === agent);
+  const selectedScheduleSummary = scheduleLabel({ schedule, time, day });
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   let next = '';
   try { next = new Date(nextOccurrence(schedule, time, day, Date.now())).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' }); } catch { /* incomplete time input */ }
-  return <div className="automation-overlay" onMouseDown={e => { if (e.target === e.currentTarget) close(); }}>
-    <div className="automation-dialog" ref={ref} role="dialog" aria-modal="true" aria-labelledby="automation-title">
-      <header className="automation-header"><span className="automation-header-icon"><Clock size={22}/></span><div><h2 id="automation-title">Automations</h2><p>Put repeatable work on a schedule.</p></div><button className="automation-close" onClick={close} aria-label="Close automations">×</button></header>
-      <div className="automation-nav"><div role="tablist" aria-label="Automation views"><button role="tab" aria-selected={tab === 'saved'} onClick={() => { reset(); setTab('saved'); }}>Automations <span>{automations.length}</span></button><button role="tab" aria-selected={tab === 'history'} onClick={() => { reset(); setTab('history'); }}>Run history <span>{runs.length}</span></button></div>{!editor && tab === 'saved' && <button className="automation-primary" onClick={newAutomation}>+ New automation</button>}</div>
-      <div className="automation-body">
-      {error && <p role="alert" className="automation-error">{error}</p>}
-      {editor ? <form onSubmit={e => { e.preventDefault(); action(() => {
-        if (!project) throw new Error('Open a project first');
-        if (model && (modelsLoading || !modelAvailable)) throw new Error('Choose a model from this agent’s current model list');
-        if (editing && (editing.projectId !== project.id || editing.root !== project.root_path)) throw new Error('Open the saved project to edit this automation');
-        saveAutomation({ id: editing?.id, name, prompt, agent, model, reasoningEffort: effort, schedule, time, day, projectId: project.id, root: project.root_path, enabled: editing?.enabled ?? true, ...(remote || editing?.runOn === 'box' ? { runOn: 'box' as const } : {}) }); reset();
-      }); }}>
-        <div className="automation-editor-heading"><h3>{editing ? 'Edit automation' : 'New automation'}</h3><span className="automation-project" title={project?.root_path}>{project?.name ?? 'No project open'}</span></div>
-        <div className="automation-editor-grid"><div className="automation-instructions">
-          {!editing && <div className="automation-template-chips" role="group" aria-label="Start from a template"><span>Start from a template</span>{templates.map(t => <button key={t.id} type="button" aria-pressed={name === t.name && prompt === t.prompt} onClick={() => applyTemplate(t)}>{t.name}</button>)}</div>}
-          <label htmlFor="automation-name">Name</label><input id="automation-name" required maxLength={120} placeholder="e.g. Morning code review" value={name} onChange={e => setName(e.target.value)} />
-          <label htmlFor="automation-prompt">Instructions</label><textarea id="automation-prompt" required rows={7} placeholder="What should the agent do each time? Be specific about the result you want." value={prompt} onChange={e => setPrompt(e.target.value)} />
-          <p className="automation-helper">Each run starts a fresh agent session in this project.</p>
-        </div><aside className="automation-configuration">
-          <span className="automation-field-label">Run with</span><Dropdown ariaLabel="Automation agent" value={agent} onChange={value => { setAgent(value); setModel(null); setEffort('default'); }} placeholder="Choose an agent" options={[...agents.map(a => ({ value: a.command, label: a.name, icon: <AgentBrandMark command={a.command} name={a.name} className="automation-agent-mark"/> })), ...(!agentAvailable && agent ? [{ value: agent, label: `${agent} (unavailable)`, disabled: true }] : [])]} />
-          <p className="automation-helper">{haveAgentDetection(usage) ? `${agents.length} installed agents available` : 'Uses the same agent list as your launcher'}</p>
-          {agent && <>{modelsLoading || modelCatalog.agent !== agent ? <p className="automation-helper" role="status">Loading agent models…</p> : <AgentLaunchConfigFields command={agent} models={modelCatalog.agent === agent ? modelCatalog.models : []} loading={modelsLoading} model={model} reasoningEffort={effort} onModelChange={setModel} onReasoningChange={setEffort} className="automation-model-fields" reportedOnly compact/>}<button className="automation-refresh-models" type="button" disabled={modelsLoading} onClick={() => setModelRefresh(value => value + 1)}>{modelsLoading ? 'Loading models…' : 'Refresh models'}</button></>}
-          {model && !modelsLoading && !modelAvailable && <p className="automation-error">The saved model is unavailable. Choose a reported model or CLI default.</p>}<span className="automation-field-label">Repeat</span><Dropdown ariaLabel="Automation schedule" value={schedule} onChange={value => setSchedule(value as Schedule)} options={schedules}/>
-          <div className="automation-time-row"><div><label htmlFor="automation-time">{schedule === 'hourly' ? 'Minute past the hour' : 'Time'}</label>{schedule === 'hourly' ? <input id="automation-time" required type="number" min={0} max={59} value={Number(time.slice(3))} onChange={e => setTime(`09:${e.target.value.padStart(2, '0')}`)}/> : <input id="automation-time" required type="time" value={time} onChange={e => setTime(e.target.value)}/>}</div>{schedule === 'weekly' && <div><span className="automation-field-label">Day</span><Dropdown ariaLabel="Automation weekday" value={String(day)} onChange={value => setDay(Number(value))} options={weekdays.map((label, i) => ({ value: String(i), label }))}/></div>}</div>
-          <div className="automation-next"><Clock size={15}/><div><span>Next run</span><strong>{next || 'Choose a time'}</strong><small>{timezone}</small></div></div>
-        </aside></div>
-        {!canSave && <p className="automation-error">Open a project to create an automation.</p>}
-        {remote && <p className="automation-box-note">Runs on the remote box, even while this laptop is closed. The agent runs in its headless mode and cannot stop to ask for approval, so give it read-and-report work. Claude Code, Codex, Gemini CLI and opencode are supported.</p>}
-        <footer className="automation-editor-footer"><span>{remote ? 'Runs on the remote box.' : 'Runs while this project is active.'}</span><button type="button" onClick={reset}>Cancel</button><button className="automation-primary" type="submit" disabled={!canSave || !agentAvailable || (Boolean(model) && (modelsLoading || !modelAvailable))}>{editing ? 'Save changes' : 'Create automation'}</button></footer>
-      </form> : tab === 'saved' ? <>
-        {!automations.length ? <div className="automation-empty"><div className="automation-empty-icon"><Clock size={30}/></div><h3>A little less on your to-do list</h3><p>Schedule reviews, daily summaries, or routine checks.<br/>Pick an agent, give it instructions, and choose when.</p><button className="automation-primary" onClick={newAutomation}>+ Create your first automation</button><div className="automation-templates"><span>Or start from a template</span><div className="automation-template-grid">{templates.map(t => <button key={t.id} type="button" className="automation-template" onClick={() => startFromTemplate(t)}><strong>{t.name}</strong><small>{t.blurb}</small></button>)}</div></div></div> : <div className="automation-list">{automations.map(a => <article className="automation-item" key={a.id}><div className="automation-item-icon"><AgentBrandMark command={a.agent} name={agents.find(p => p.command === a.agent)?.name ?? a.agent}/></div><div className="automation-item-content"><div className="automation-item-title"><strong>{a.name}</strong><span className={`automation-status ${a.enabled ? 'enabled' : ''}`}>{a.enabled ? 'Active' : 'Paused'}</span></div><p>{scheduleLabel(a)} <span>· {agents.find(p => p.command === a.agent)?.name ?? a.agent}</span></p><small title={a.root}>{a.enabled ? `Next ${new Date(a.nextRunAt).toLocaleString()}` : 'Schedule paused'} · {a.root.split(/[\\/]/).pop()}{a.runOn === 'box' ? ' · on the remote box' : ''}</small><div className="automation-item-actions"><button onClick={() => edit(a)}>Edit</button><button onClick={() => action(() => toggleAutomation(a.id))}>{a.enabled ? 'Pause' : 'Resume'}</button><button disabled={(a.runOn === 'box' ? !remote : !local) || a.projectId !== project?.id || a.root !== project?.root_path} onClick={() => action(() => runAutomation(a.id))}>Run now</button>{pendingDelete === a.id ? <><span>Delete this automation?</span><button className="automation-danger" onClick={() => action(() => { removeAutomation(a.id); setPendingDelete(null); })}>Delete</button><button onClick={() => setPendingDelete(null)}>Keep</button></> : <button className="automation-delete" onClick={() => setPendingDelete(a.id)}>Delete</button>}</div></div></article>)}</div>}
-      </> : <section className="automation-history">
-        {remote && <div className="automation-box-runs"><h4>On the remote box</h4>{boxError && <p className="automation-error">{boxError}</p>}{!boxRuns.length && !boxError ? <p className="automation-helper">No runs on the box yet.</p> : boxRuns.map(run => <article key={run.id} className="automation-run"><span className={`automation-run-dot ${run.status}`}/><div><strong>{run.name}</strong><p>{new Date(run.startedAt).toLocaleString()} · {run.status}</p>{run.detail && <small>{run.detail}</small>}{openLog?.id === run.id && <pre className="automation-log">{openLog.text}</pre>}</div>{run.log && <button onClick={() => void showLog(run)}>{openLog?.id === run.id ? 'Hide log' : 'View log'}</button>}</article>)}</div>}
-        {!runs.length ? <div className="automation-empty"><div className="automation-empty-icon"><Clock size={30}/></div><h3>Every run, in one place</h3><p>Results, approval requests, and run details<br/>will appear here once an automation starts.</p></div> : runs.map(run => <article key={run.id} className="automation-run"><span className={`automation-run-dot ${run.status}`}/><div><strong>{run.name}</strong><p>{new Date(run.startedAt).toLocaleString()} · {run.status === 'quiet' ? 'Went quiet' : run.status.replace(/_/g, ' ')}</p>{run.detail && <small>{run.detail}</small>}</div>{run.sessionId !== undefined && <button onClick={() => { setActiveSession(run.sessionId!); requestRoomControl('focus', `agent:${run.sessionId}`); close(); }}>Open session ↗</button>}</article>)}
-      </section>}
+  return (
+    <div className="automation-overlay" onMouseDown={e => { if (e.target === e.currentTarget) close(); }}>
+      <div className="automation-dialog" ref={ref} role="dialog" aria-modal="true" aria-labelledby="automation-title">
+        <header className="automation-header">
+          <span className="automation-header-icon"><Clock size={21}/></span>
+          <div className="automation-header-copy">
+            <h2 id="automation-title">Automations</h2>
+            <p>Put repeatable work on a schedule.</p>
+          </div>
+          <button type="button" className="automation-close" onClick={close} aria-label="Close automations">
+            <CloseIcon size={16}/>
+          </button>
+        </header>
+
+        <div className="automation-nav">
+          <div role="tablist" aria-label="Automation views">
+            <button type="button" role="tab" aria-selected={tab === 'saved'} onClick={() => { reset(); setTab('saved'); }}>
+              Automations <span>{automations.length}</span>
+            </button>
+            <button type="button" role="tab" aria-selected={tab === 'history'} onClick={() => { reset(); setTab('history'); }}>
+              Run history <span>{runs.length}</span>
+            </button>
+          </div>
+          {!editor && tab === 'saved' && (
+            <button type="button" className="automation-primary" onClick={newAutomation}>+ New automation</button>
+          )}
+        </div>
+
+        <div className="automation-body">
+          {error && <p role="alert" className="automation-error">{error}</p>}
+
+          {editor ? (
+            <form
+              className="automation-editor"
+              onSubmit={e => {
+                e.preventDefault();
+                action(() => {
+                  if (!project) throw new Error('Open a project first');
+                  if (model && (modelsLoading || !modelAvailable)) throw new Error('Choose a model from this agent’s current model list');
+                  if (editing && (editing.projectId !== project.id || editing.root !== project.root_path)) throw new Error('Open the saved project to edit this automation');
+                  saveAutomation({
+                    id: editing?.id,
+                    name,
+                    prompt,
+                    agent,
+                    model,
+                    reasoningEffort: effort,
+                    schedule,
+                    time,
+                    day,
+                    projectId: project.id,
+                    root: project.root_path,
+                    enabled: editing?.enabled ?? true,
+                    ...(remote || editing?.runOn === 'box' ? { runOn: 'box' as const } : {}),
+                  });
+                  reset();
+                });
+              }}
+            >
+              <div className="automation-editor-heading">
+                <div className="automation-editor-heading-left">
+                  <button type="button" className="automation-editor-back" onClick={reset} aria-label="Back to automations" title="Back to automations">
+                    <BackArrow size={16}/>
+                  </button>
+                  <div>
+                    <h3>{editing ? 'Edit automation' : 'New automation'}</h3>
+                    <p className="automation-editor-subtitle">
+                      {editing ? 'Update instructions, agent, or timing for this schedule.' : 'Choose an agent, write instructions, and set when it runs.'}
+                    </p>
+                  </div>
+                </div>
+                <div className="automation-editor-summary-pill" title={project?.root_path}>
+                  {selectedAgent && <AgentBrandMark command={selectedAgent.command} name={selectedAgent.name} className="automation-agent-mark"/>}
+                  <span>{selectedAgent?.name ?? (agent || 'No agent')}</span>
+                  <span className="automation-summary-sep">·</span>
+                  <span className="automation-summary-muted">{selectedScheduleSummary}</span>
+                  <span className="automation-summary-sep">·</span>
+                  <span className="automation-summary-muted">{project?.name ?? 'No project'}</span>
+                </div>
+              </div>
+
+              <div className="automation-editor-grid">
+                <div className="automation-editor-main">
+                  {!editing && (
+                    <details className="automation-template-picker">
+                      <summary className="automation-template-summary">
+                        <span className="automation-template-summary-left">
+                          <span className="automation-template-summary-icon"><SparklesIcon size={15}/></span>
+                          <span className="automation-template-summary-copy">
+                            <span className="automation-template-summary-title">Start from a template</span>
+                            <span className="automation-template-summary-sub">Pre-fill a ready-made schedule and prompt</span>
+                          </span>
+                        </span>
+                        <span className="automation-template-summary-right">
+                          <span className="automation-chip">{templates.length} templates</span>
+                          <ChevronDown size={15}/>
+                        </span>
+                      </summary>
+                      <div className="automation-template-body">
+                        <div className="automation-template-picker-grid" role="group" aria-label="Start from a template">
+                          {templates.map(t => (
+                            <button
+                              key={t.id}
+                              type="button"
+                              className="automation-template"
+                              aria-pressed={name === t.name && prompt === t.prompt}
+                              onClick={() => applyTemplate(t)}
+                            >
+                              <strong>{t.name}</strong>
+                              <small>{t.blurb}</small>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </details>
+                  )}
+
+                  <section className="automation-editor-card">
+                    <div className="automation-card-head">
+                      <div>
+                        <h4>Task &amp; instructions</h4>
+                        <p className="automation-card-subtitle">Give this schedule a clear name and specific instructions.</p>
+                      </div>
+                    </div>
+                    <div className="automation-field-group">
+                      <label htmlFor="automation-name">Name</label>
+                      <input id="automation-name" required maxLength={120} placeholder="e.g. Morning code review" value={name} onChange={e => setName(e.target.value)} />
+                    </div>
+                    <div className="automation-field-group">
+                      <div className="automation-label-row">
+                        <label htmlFor="automation-prompt">Instructions</label>
+                        <span className="automation-label-meta">Fresh session each run</span>
+                      </div>
+                      <textarea id="automation-prompt" required rows={8} placeholder="What should the agent do each time? Be specific about the result you want." value={prompt} onChange={e => setPrompt(e.target.value)} />
+                      <p className="automation-helper">Each run starts a clean agent session in {project?.name ?? 'this project'}.</p>
+                    </div>
+                  </section>
+
+                  {remote && (
+                    <p className="automation-box-note">
+                      Runs on the remote box, even while this laptop is closed. The agent runs in its headless mode and cannot stop to ask for approval, so give it read-and-report work. Claude Code, Codex, Gemini CLI and opencode are supported.
+                    </p>
+                  )}
+                </div>
+
+                <aside className="automation-editor-side">
+                  <section className="automation-editor-card">
+                    <div className="automation-card-head">
+                      <div>
+                        <h4>Agent</h4>
+                        <p className="automation-card-subtitle">
+                          {haveAgentDetection(usage) ? `${agents.length} installed agents available` : 'Uses your launcher agent roster'}
+                        </p>
+                      </div>
+                      {agent && (
+                        <button className="automation-refresh-models" type="button" disabled={modelsLoading} onClick={() => setModelRefresh(value => value + 1)}>
+                          {modelsLoading ? 'Loading…' : 'Refresh'}
+                        </button>
+                      )}
+                    </div>
+                    <div className="automation-field-group">
+                      <span className="automation-field-label">Run with</span>
+                      <Dropdown
+                        ariaLabel="Automation agent"
+                        value={agent}
+                        onChange={value => { setAgent(value); setModel(null); setEffort('default'); }}
+                        placeholder="Choose an agent"
+                        options={[
+                          ...agents.map(a => ({
+                            value: a.command,
+                            label: a.name,
+                            icon: <AgentBrandMark command={a.command} name={a.name} className="automation-agent-mark"/>,
+                          })),
+                          ...(!agentAvailable && agent ? [{ value: agent, label: `${agent} (unavailable)`, disabled: true }] : []),
+                        ]}
+                      />
+                    </div>
+                    {agent && (
+                      <div className="automation-subsection">
+                        {modelsLoading || modelCatalog.agent !== agent ? (
+                          <p className="automation-helper" role="status">Loading agent models…</p>
+                        ) : (
+                          <AgentLaunchConfigFields
+                            command={agent}
+                            models={modelCatalog.agent === agent ? modelCatalog.models : []}
+                            loading={modelsLoading}
+                            model={model}
+                            reasoningEffort={effort}
+                            onModelChange={setModel}
+                            onReasoningChange={setEffort}
+                            className="automation-model-fields"
+                            reportedOnly
+                            compact
+                          />
+                        )}
+                      </div>
+                    )}
+                    {model && !modelsLoading && !modelAvailable && (
+                      <p className="automation-error automation-inline-error">The saved model is unavailable. Choose a reported model or CLI default.</p>
+                    )}
+                  </section>
+
+                  <section className="automation-editor-card">
+                    <div className="automation-card-head">
+                      <div>
+                        <h4>Schedule</h4>
+                        <p className="automation-card-subtitle">When and how often it runs.</p>
+                      </div>
+                    </div>
+                    <div className="automation-field-group">
+                      <span className="automation-field-label">Repeat</span>
+                      <Dropdown ariaLabel="Automation schedule" value={schedule} onChange={value => setSchedule(value as Schedule)} options={schedules}/>
+                    </div>
+                    <div className="automation-time-row">
+                      <div>
+                        <label htmlFor="automation-time">{schedule === 'hourly' ? 'Minute past hour' : 'Time'}</label>
+                        {schedule === 'hourly' ? (
+                          <input id="automation-time" required type="number" min={0} max={59} value={Number(time.slice(3))} onChange={e => setTime(`09:${e.target.value.padStart(2, '0')}`)}/>
+                        ) : (
+                          <input id="automation-time" required type="time" value={time} onChange={e => setTime(e.target.value)}/>
+                        )}
+                      </div>
+                      {schedule === 'weekly' && (
+                        <div>
+                          <span className="automation-field-label">Day</span>
+                          <Dropdown ariaLabel="Automation weekday" value={String(day)} onChange={value => setDay(Number(value))} options={weekdays.map((label, i) => ({ value: String(i), label }))}/>
+                        </div>
+                      )}
+                    </div>
+                    <div className="automation-next">
+                      <span className="automation-next-icon"><Clock size={15}/></span>
+                      <div>
+                        <span>Next run</span>
+                        <strong>{next || 'Choose a time'}</strong>
+                        <small>{timezone}</small>
+                      </div>
+                    </div>
+                  </section>
+                </aside>
+              </div>
+
+              {!canSave && <p className="automation-error">Open a project to create an automation.</p>}
+
+              <footer className="automation-editor-footer">
+                <span>{remote ? 'Runs on the remote box.' : 'Runs while this project is active.'}</span>
+                <button type="button" className="automation-subtle" onClick={reset}>Cancel</button>
+                <button className="automation-primary" type="submit" disabled={!canSave || !agentAvailable || (Boolean(model) && (modelsLoading || !modelAvailable))}>
+                  {editing ? 'Save changes' : 'Create automation'}
+                </button>
+              </footer>
+            </form>
+          ) : tab === 'saved' ? (
+            !automations.length ? (
+              <div className="automation-empty">
+                <div className="automation-empty-icon"><Clock size={28}/></div>
+                <h3>A little less on your to-do list</h3>
+                <p>Schedule reviews, daily summaries, or routine checks.<br/>Pick an agent, give it instructions, and choose when.</p>
+                <button type="button" className="automation-primary" onClick={newAutomation}>+ Create your first automation</button>
+                <div className="automation-templates">
+                  <h4>Or start from a template</h4>
+                  <div className="automation-template-grid">
+                    {templates.map(t => (
+                      <button key={t.id} type="button" className="automation-template" onClick={() => startFromTemplate(t)}>
+                        <strong>{t.name}</strong>
+                        <small>{t.blurb}</small>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="automation-list">
+                {automations.map(a => {
+                  const agentName = agents.find(p => p.command === a.agent)?.name ?? a.agent;
+                  const projectName = a.root.split(/[\\/]/).pop() || a.root;
+                  return (
+                    <article className="automation-item" key={a.id}>
+                      <div className="automation-item-head">
+                        <div className="automation-item-icon">
+                          <AgentBrandMark command={a.agent} name={agentName}/>
+                        </div>
+                        <div className="automation-item-meta">
+                          <div className="automation-item-title">
+                            <strong>{a.name}</strong>
+                            <span className={`automation-chip ${a.enabled ? 'enabled' : ''}`}>{a.enabled ? 'Active' : 'Paused'}</span>
+                          </div>
+                          <p>{scheduleLabel(a)} <span>· {agentName}</span></p>
+                          <small title={a.root}>
+                            {a.enabled ? `Next ${new Date(a.nextRunAt).toLocaleString()}` : 'Schedule paused'} · {projectName}{a.runOn === 'box' ? ' · on the remote box' : ''}
+                          </small>
+                        </div>
+                      </div>
+                      <div className="automation-item-actions">
+                        <button type="button" onClick={() => edit(a)}>Edit</button>
+                        <button type="button" onClick={() => action(() => toggleAutomation(a.id))}>{a.enabled ? 'Pause' : 'Resume'}</button>
+                        <button type="button" disabled={(a.runOn === 'box' ? !remote : !local) || a.projectId !== project?.id || a.root !== project?.root_path} onClick={() => action(() => runAutomation(a.id))}>Run now</button>
+                        {pendingDelete === a.id ? (
+                          <span className="automation-confirm-delete">
+                            <span>Delete?</span>
+                            <button type="button" className="automation-danger" onClick={() => action(() => { removeAutomation(a.id); setPendingDelete(null); })}>Delete</button>
+                            <button type="button" className="automation-subtle" onClick={() => setPendingDelete(null)}>Keep</button>
+                          </span>
+                        ) : (
+                          <button type="button" className="automation-delete" onClick={() => setPendingDelete(a.id)}>Delete</button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )
+          ) : (
+            <section className="automation-history">
+              {remote && (
+                <div className="automation-box-runs">
+                  <h4>On the remote box</h4>
+                  {boxError && <p className="automation-error">{boxError}</p>}
+                  {!boxRuns.length && !boxError ? (
+                    <p className="automation-helper">No runs on the box yet.</p>
+                  ) : (
+                    <div className="automation-run-list">
+                      {boxRuns.map(run => (
+                        <article key={run.id} className="automation-run">
+                          <span className={`automation-run-dot ${run.status}`}/>
+                          <div className="automation-run-body">
+                            <div className="automation-run-title">
+                              <strong>{run.name}</strong>
+                              <span className={`automation-chip ${run.status}`}>{run.status}</span>
+                            </div>
+                            <p>{new Date(run.startedAt).toLocaleString()}</p>
+                            {run.detail && <small>{run.detail}</small>}
+                            {openLog?.id === run.id && <pre className="automation-log">{openLog.text}</pre>}
+                          </div>
+                          {run.log && <button type="button" onClick={() => void showLog(run)}>{openLog?.id === run.id ? 'Hide log' : 'View log'}</button>}
+                        </article>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+              {!runs.length ? (
+                <div className="automation-empty">
+                  <div className="automation-empty-icon"><Clock size={28}/></div>
+                  <h3>Every run, in one place</h3>
+                  <p>Results, approval requests, and run details<br/>will appear here once an automation starts.</p>
+                </div>
+              ) : (
+                <div className="automation-run-list">
+                  {runs.map(run => (
+                    <article key={run.id} className="automation-run">
+                      <span className={`automation-run-dot ${run.status}`}/>
+                      <div className="automation-run-body">
+                        <div className="automation-run-title">
+                          <strong>{run.name}</strong>
+                          <span className={`automation-chip ${run.status}`}>
+                            {run.status === 'quiet' ? 'Went quiet' : run.status.replace(/_/g, ' ')}
+                          </span>
+                        </div>
+                        <p>{new Date(run.startedAt).toLocaleString()}</p>
+                        {run.detail && <small>{run.detail}</small>}
+                      </div>
+                      {run.sessionId !== undefined && (
+                        <button type="button" onClick={() => { setActiveSession(run.sessionId!); requestRoomControl('focus', `agent:${run.sessionId}`); close(); }}>
+                          Open session ↗
+                        </button>
+                      )}
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+        </div>
+
+        <div className="automation-bottom">
+          <span className={`automation-local-dot${settings.enabled ? ' active' : ''}`}/>
+          <span>{remote ? 'Remote & local schedules' : 'Local schedules'}</span>
+          <details>
+            <summary>How scheduling works</summary>
+            <p>Spacron must stay open with the saved local project active. Times follow this computer's time zone ({timezone}). {settings.catchUpMinutes ? `Missed runs catch up once within ${settings.catchUpMinutes} minutes.` : 'Missed runs are skipped.'}{settings.enabled ? '' : ' Scheduling is paused in Settings.'} Agents retain their approval prompts.</p>
+          </details>
+        </div>
       </div>
-      <div className="automation-bottom"><span className="automation-local-dot"/> Local schedules <details><summary>How scheduling works</summary><p>Spacron must stay open with the saved local project active. Times follow this computer's time zone ({timezone}). {settings.catchUpMinutes ? `Missed runs catch up once within ${settings.catchUpMinutes} minutes.` : 'Missed runs are skipped.'}{settings.enabled ? '' : ' Scheduling is paused in Settings.'} Agents retain their approval prompts.</p></details></div>
     </div>
-  </div>;
+  );
 }
 
 

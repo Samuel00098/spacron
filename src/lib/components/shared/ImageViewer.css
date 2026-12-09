@@ -2,17 +2,22 @@
   position: fixed;
   inset: 38px 0 0;
   z-index: 9000;
-  background: transparent;
-  /* Pure transparent frosted blur with no dark scrim behind the popup.
-     The viewer has no position: fixed children, so this containing block is safe. */
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: rgba(6, 7, 10, 0.72);
+  /* Dark translucent scrim + frosted blur so the popped-up image stands out
+     clearly from the workspace behind it. The viewer has no position: fixed
+     children, so this containing block is safe. */
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: clamp(12px, 2.5vmin, 24px);
   overscroll-behavior: none;
   animation: image-viewer-fade-in 140ms var(--ease-out, ease-out);
+}
+
+:root.light-theme .image-viewer-overlay {
+  background: rgba(15, 18, 26, 0.56);
 }
 
 /* Transparent lightbox popup: the image floats directly over the transparent backdrop.
@@ -152,6 +157,10 @@
   animation: image-viewer-pop-in 160ms var(--ease-out, ease-out);
 }
 
+.image-viewer-overlay .image-viewer-stage img {
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
 .image-viewer-stage.dragging img {
   cursor: grabbing;
 }
@@ -265,6 +274,79 @@
   backdrop-filter: blur(18px) saturate(140%);
   -webkit-backdrop-filter: blur(18px) saturate(140%);
   box-shadow: none;
+}
+
+.image-viewer-draw {
+  align-self: center;
+  max-width: min(100%, 860px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: var(--radius-lg, 12px);
+  border: 1px solid color-mix(in srgb, var(--text-primary) 14%, transparent);
+  background: color-mix(in srgb, var(--app-surface, #16161a) 84%, transparent);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+
+.image-viewer-draw-group,
+.image-viewer-draw-colors,
+.image-viewer-draw-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.image-viewer-draw button:not(.image-viewer-swatch) {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: var(--radius-md, 8px);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background var(--dur-fast, 120ms) var(--ease-out, ease-out), color var(--dur-fast, 120ms) var(--ease-out, ease-out);
+}
+
+.image-viewer-draw button:not(.image-viewer-swatch):hover:not(:disabled),
+.image-viewer-draw button:not(.image-viewer-swatch).active {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.image-viewer-draw button:not(.image-viewer-swatch).primary {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.image-viewer-draw button:not(.image-viewer-swatch):disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.image-viewer-swatch {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 999px;
+  border: 2px solid color-mix(in srgb, var(--text-primary) 24%, transparent);
+  background: var(--swatch);
+  cursor: pointer;
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+.image-viewer-swatch:hover {
+  transform: scale(1.1);
+}
+
+.image-viewer-swatch.active {
+  border-color: var(--text-primary);
+  box-shadow: 0 0 0 2px var(--accent);
+  transform: scale(1.12);
 }
 
 @keyframes image-viewer-fade-in {

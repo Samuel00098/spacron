@@ -6,7 +6,7 @@
  * usage-limit row and message actions. `TerminalChatView` composes them.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { openUrlInPreviewPanel } from '$lib/stores/preview';
 import { copyTextToClipboard } from '$lib/utils/clipboard';
@@ -30,8 +30,12 @@ import type { TerminalChatItem, TranscriptResult } from '$lib/services/terminal-
 import type { QueuedMessage } from '$lib/services/terminal-chat-queue';
 import './TerminalChatRich.css';
 
-function openExternal(url: string) {
-  void openUrlInPreviewPanel(url);
+/** Optional override for opening http(s) links (e.g. Standalone Chat or Bot Browser). */
+export const ChatLinkOpenerContext = createContext<((url: string) => void) | null>(null);
+
+function useOpenExternalUrl(): (url: string) => void {
+  const custom = useContext(ChatLinkOpenerContext);
+  return custom ?? ((url: string) => { void openUrlInPreviewPanel(url); });
 }
 
 function baseName(path: string): string {
@@ -332,6 +336,7 @@ export function PullRequestCard({ url, ciLines = true }: { url: string; ciLines?
     else ci = { tone: 'done', text: `All ${status.checksTotal} checks passed` };
   }
   const finished = ciLines && status && status.checksTotal > 0 && status.checksPending === 0;
+  const openExternal = useOpenExternalUrl();
   return (
     <>
     <button type="button" className="tcr-pr" onClick={() => openExternal(url)} title={url}>
@@ -396,6 +401,7 @@ function githubLabel(url: string): { title: string; meta: string } | null {
 }
 
 function LinkPreviewCard({ url }: { url: string }) {
+  const openExternal = useOpenExternalUrl();
   const github = githubLabel(url);
   const [preview, setPreview] = useState<LinkPreview | null>(null);
   useEffect(() => {

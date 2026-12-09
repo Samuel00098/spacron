@@ -2937,6 +2937,23 @@ button.settings-control-copy.skill-open-btn {
   color: var(--error);
 }
 
+.mcp-server-item {
+  border-bottom: 1px solid var(--border-subtle, var(--border));
+}
+
+.mcp-server-item > .agent-row {
+  border-bottom: 0;
+}
+
+.mcp-server-oauth-panel {
+  padding: 0 18px 14px 48px;
+}
+
+.mcp-oauth-hint {
+  display: block;
+  margin-top: 6px;
+}
+
 /* ── Custom providers (AI Connections) ───────────────────────────────────── */
 .custom-provider-list {
   list-style: none;

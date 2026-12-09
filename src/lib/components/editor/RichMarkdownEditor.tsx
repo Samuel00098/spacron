@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { mergeAttributes } from '@tiptap/core';
 import { EditorContent, NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, useEditorState, type Editor, type NodeViewProps } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { CodeBlock } from '@tiptap/extension-code-block';
 import { Markdown } from '@tiptap/markdown';
 import { TableKit } from '@tiptap/extension-table';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
-import Image from '@tiptap/extension-image';
+import Image, { type ImageOptions } from '@tiptap/extension-image';
 import { Placeholder } from '@tiptap/extensions';
 import { invoke } from '@tauri-apps/api/core';
 import { openFile, updateContent } from '$lib/stores/editor';
 import { openUrlInPreviewPanel, previewLocalFile } from '$lib/stores/preview';
-import { headingSlug, resolveMarkdownLink } from './markdownLinks';
+import { headingSlug, loadMarkdownImageSrc, peekMarkdownImageSrc, resolveMarkdownImageSrc, resolveMarkdownImageTarget, resolveMarkdownLink } from './markdownLinks';
+import { normalizeMarkdownFileDestinations } from './markdownArtifact';
 import '$lib/components/preview/MarkdownPreview.css';
 import './RichMarkdownEditor.css';
 
@@ -179,6 +181,98 @@ function MarkdownCodeBlock({ node, updateAttributes }: NodeViewProps) {
 const RichCodeBlock = CodeBlock.extend({
   addNodeView() {
     return ReactNodeViewRenderer(MarkdownCodeBlock);
+  },
+});
+
+function MarkdownImageNode({ node, extension, selected }: NodeViewProps) {
+  const rawSrc = typeof node.attrs.src === 'string' ? node.attrs.src : '';
+  const alt = typeof node.attrs.alt === 'string' ? node.attrs.alt : '';
+  const title = typeof node.attrs.title === 'string' ? node.attrs.title : undefined;
+  const filePath = typeof extension.options.filePath === 'string' ? extension.options.filePath : '';
+  const target = useMemo(() => resolveMarkdownImageTarget(rawSrc, filePath), [rawSrc, filePath]);
+  const [resolvedUrl, setResolvedUrl] = useState<string | null>(() => {
+    if (!target) return null;
+    return target.kind === 'remote' ? target.url : peekMarkdownImageSrc(target.path);
+  });
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+    if (!target) {
+      setResolvedUrl(null);
+      return;
+    }
+    if (target.kind === 'remote') {
+      setResolvedUrl(target.url);
+      return;
+    }
+    const cached = peekMarkdownImageSrc(target.path);
+    if (cached) {
+      setResolvedUrl(cached);
+      return;
+    }
+    let cancelled = false;
+    setResolvedUrl(null);
+    void loadMarkdownImageSrc(target.path)
+      .then((url) => {
+        if (!cancelled) setResolvedUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [target]);
+
+  return (
+    <NodeViewWrapper className={`rich-md-image-wrap${selected ? ' ProseMirror-selectednode' : ''}`} contentEditable={false}>
+      {failed ? (
+        <div className="rich-md-image-error" title={target?.kind === 'local' ? target.path : rawSrc}>
+          Image not found: {alt || rawSrc}
+        </div>
+      ) : resolvedUrl ? (
+        <img src={resolvedUrl} alt={alt} title={title} draggable={false} />
+      ) : (
+        <div className="rich-md-image-loading" aria-label="Loading image" />
+      )}
+    </NodeViewWrapper>
+  );
+}
+
+const RichImage = Image.extend<ImageOptions & { filePath: string }>({
+  addOptions() {
+    return {
+      ...this.parent?.(),
+      inline: false,
+      allowBase64: true,
+      HTMLAttributes: {},
+      resize: false,
+      filePath: '',
+    };
+  },
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      src: {
+        default: null,
+        parseHTML: (element) => element.getAttribute('data-md-src') ?? element.getAttribute('src'),
+      },
+    };
+  },
+  renderHTML({ HTMLAttributes }) {
+    const rawSrc = typeof HTMLAttributes.src === 'string' ? HTMLAttributes.src : '';
+    const resolvedSrc = rawSrc ? resolveMarkdownImageSrc(rawSrc, this.options.filePath) : rawSrc;
+    return [
+      'img',
+      mergeAttributes(this.options.HTMLAttributes, HTMLAttributes, {
+        src: resolvedSrc || rawSrc,
+        ...(rawSrc && resolvedSrc !== rawSrc ? { 'data-md-src': rawSrc } : {}),
+      }),
+    ];
+  },
+  addNodeView() {
+    return ReactNodeViewRenderer(MarkdownImageNode);
   },
 });
 
@@ -516,11 +610,11 @@ export default function RichMarkdownEditor({
         TableKit.configure({ table: { resizable: false } }),
         TaskList,
         TaskItem.configure({ nested: true }),
-        Image,
+        RichImage.configure({ filePath }),
         Placeholder.configure({ placeholder: 'Start writing…' }),
         Markdown,
       ],
-      content,
+      content: normalizeMarkdownFileDestinations(content),
       contentType: 'markdown',
       shouldRerenderOnTransaction: false,
       editorProps: {
@@ -543,7 +637,7 @@ export default function RichMarkdownEditor({
     const norm = (s: string) => s.replace(/\r\n/g, '\n');
     if (norm(content) === norm(lastMarkdownRef.current)) return;
     lastMarkdownRef.current = content;
-    editor.commands.setContent(content, { contentType: 'markdown', emitUpdate: false });
+    editor.commands.setContent(normalizeMarkdownFileDestinations(content), { contentType: 'markdown', emitUpdate: false });
     joinSoftBreaks(editor);
   }, [content, editor]);
 

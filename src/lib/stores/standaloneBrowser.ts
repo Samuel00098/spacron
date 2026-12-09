@@ -1,5 +1,5 @@
 import { writable, get } from '$lib/stores/storeCompat';
-import { browserAddressTarget } from '$lib/services/browser-search';
+import { browserAddressTarget, canonicalizeBrowserUrl } from '$lib/services/browser-search';
 import { browserSearchEngine } from '$lib/stores/settings';
 
 export const STANDALONE_CHAT_PARTITION_PREFIX = 'spacron-chat-';
@@ -101,6 +101,31 @@ export function openStandaloneBrowserTab(
   activeStandaloneBrowserTabId.set(id);
   standaloneBrowserOpen.set(true);
   return id;
+}
+
+export function openOrFocusStandaloneBrowserUrl(
+  rawUrl: string,
+  opts: { partition?: string; chatName?: string } = {},
+): string | null {
+  const url = rawUrl.trim();
+  if (!/^https?:\/\//i.test(url)) return null;
+  const targetKey = canonicalizeBrowserUrl(url);
+  const tabs = get(standaloneBrowserTabs);
+  const existing = tabs.find((tab) => canonicalizeBrowserUrl(tab.url) === targetKey);
+  if (existing) {
+    selectStandaloneBrowserTab(existing.id);
+    return existing.id;
+  }
+  const activeId = get(activeStandaloneBrowserTabId);
+  const blankTab =
+    tabs.find((tab) => tab.id === activeId && tab.url === 'about:blank')
+    ?? tabs.find((tab) => tab.url === 'about:blank');
+  if (blankTab) {
+    navigateStandaloneBrowserTab(blankTab.id, url);
+    selectStandaloneBrowserTab(blankTab.id);
+    return blankTab.id;
+  }
+  return openStandaloneBrowserTab(url, opts);
 }
 
 export function openOrShowStandaloneBrowser(opts: { partition?: string; chatName?: string } = {}): void {

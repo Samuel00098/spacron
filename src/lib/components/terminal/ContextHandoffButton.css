@@ -36,15 +36,14 @@
   overflow: auto;
   padding: 18px 18px 16px;
   border-radius: 14px;
-  border: 1px solid color-mix(in srgb, var(--text-primary) 12%, transparent);
-  /* Solid, always: --bg-secondary is ~20% alpha when transparency is on, and the
-     global glass rules would otherwise leave the dialog see-through. */
-  background: var(--app-surface, #101010) !important;
+  border: 1px solid var(--border);
+  /* Match the app's solid theme-aware menu surface across dark, light, custom accent and glass themes. */
+  background: var(--surface-menu, var(--app-surface)) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   color: var(--text-primary);
   font-size: 13px;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--surface-menu-shadow) !important;
 }
 .chh-head { display: flex; align-items: flex-start; gap: 11px; margin-bottom: 10px; }
 .chh-head-icon {
@@ -117,8 +116,8 @@
 }
 .chh-option:hover { background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
 .chh-option.selected {
-  border-color: color-mix(in srgb, var(--text-primary) 28%, transparent);
-  background: color-mix(in srgb, var(--text-primary) 9%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 .chh-option input { position: absolute; opacity: 0; pointer-events: none; }
 .chh-option:has(input:focus-visible) { outline: 2px solid color-mix(in srgb, var(--text-primary) 50%, transparent); outline-offset: 1px; }
@@ -152,8 +151,8 @@
 
 .chh-empty { margin: 4px 0; color: var(--text-muted); }
 .chh-status { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; color: var(--text-secondary); background: color-mix(in srgb, var(--text-primary) 5%, transparent); line-height: 1.4; }
-.chh-status.failed { color: #f0847b; background: color-mix(in srgb, #e5594f 12%, transparent); }
-.chh-status.delivered { color: #5fc48a; background: color-mix(in srgb, #4caf7a 12%, transparent); }
+.chh-status.failed { color: var(--error, #f0847b); background: color-mix(in srgb, var(--error, #e5594f) 12%, transparent); }
+.chh-status.delivered { color: var(--success, #5fc48a); background: color-mix(in srgb, var(--success, #4caf7a) 12%, transparent); }
 
 .chh-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .chh-actions button {

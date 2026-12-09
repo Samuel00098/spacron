@@ -28,3 +28,28 @@ export function browserAddressTarget(input: string, engine: BrowserSearchEngine,
   }
   return resolveBrowserSearchEngine(engine, electron).query + encodeURIComponent(value);
 }
+
+/**
+ * Canonical key for comparing whether two browser URLs refer to the same page
+ * (case-insensitive host, default ports stripped, trailing path slash normalized).
+ */
+export function canonicalizeBrowserUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    parsed.hostname = parsed.hostname.toLowerCase();
+    if (
+      (parsed.protocol === 'http:' && parsed.port === '80')
+      || (parsed.protocol === 'https:' && parsed.port === '443')
+    ) {
+      parsed.port = '';
+    }
+    if (parsed.pathname.length > 1 && parsed.pathname.endsWith('/')) {
+      parsed.pathname = parsed.pathname.replace(/\/+$/, '');
+    }
+    return parsed.toString();
+  } catch {
+    return trimmed;
+  }
+}

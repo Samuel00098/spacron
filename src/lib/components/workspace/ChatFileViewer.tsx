@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { EditorState, type Extension } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine, drawSelection } from '@codemirror/view';
@@ -10,7 +10,8 @@ import { copyTextToClipboard } from '$lib/utils/clipboard';
 import { showToast } from '$lib/stores/notification';
 import { isTauriRuntime } from '$lib/utils/tauri';
 import ChatFileGlyph from './ChatFileGlyph';
-import ChatDocument from './ChatDocument';
+import { ChatFileViewerResizeHandle } from './chatFileViewerResize';
+import MarkdownArtifactView from '$lib/components/editor/MarkdownArtifactView';
 import './ChatFileViewer.css';
 
 type ViewMode = 'preview' | 'code' | 'edit';
@@ -28,7 +29,7 @@ const MediaViewer = lazy(() => import('$lib/components/editor/MediaViewer'));
  * source editor; Save writes only if the file still holds what was loaded, so
  * a change made elsewhere meanwhile is never overwritten.
  */
-export default function ChatFileViewer({ path, label, line, readOnly = false, resolving = false, onBack, onClose, onOpenInEditor, onOpenFile }: {
+export default function ChatFileViewer({ path, label, line, readOnly = false, resolving = false, resizing = false, onResizeStart, onResizeReset, onResizeStep, onBack, onClose, onOpenInEditor, onOpenFile, onOpenUrl }: {
   /** Absolute path of the file to show. */
   path: string;
   /** Path as the conversation names it (relative to its root). */
@@ -36,12 +37,18 @@ export default function ChatFileViewer({ path, label, line, readOnly = false, re
   line?: number;
   readOnly?: boolean;
   resolving?: boolean;
+  resizing?: boolean;
+  onResizeStart?: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  onResizeReset?: () => void;
+  onResizeStep?: (delta: number, containerWidth?: number, currentWidth?: number) => void;
   /** Optional back action (e.g. return to the standalone Files tree). */
   onBack?: () => void;
   onClose: () => void;
   onOpenInEditor?: () => void;
   /** A link inside a rendered document pointing at another file (absolute path). */
   onOpenFile?: (absolutePath: string) => void;
+  /** Optional override for external web links (e.g. Standalone Chat / Bot browser). */
+  onOpenUrl?: (url: string) => void;
 }) {
   const language = detectLanguage(path);
   const name = path.replace(/\\/g, '/').split('/').pop() || path;
@@ -57,6 +64,7 @@ export default function ChatFileViewer({ path, label, line, readOnly = false, re
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState<null | 'close' | 'leave'>(null);
+  const [tocOpen, setTocOpen] = useState(false);
   const codeRef = useRef<HTMLDivElement | null>(null);
   const rootRef = useRef<HTMLElement | null>(null);
   const editorRef = useRef<EditorView | null>(null);
@@ -68,6 +76,7 @@ export default function ChatFileViewer({ path, label, line, readOnly = false, re
     setMode(restingMode);
     setDirty(false);
     setConfirmDiscard(null);
+    setTocOpen(false);
   }, [path, restingMode]);
 
   useEffect(() => {
@@ -244,7 +253,16 @@ export default function ChatFileViewer({ path, label, line, readOnly = false, re
   } else if (content === null) {
     body = <div className="chat-file-viewer-message">Loading…</div>;
   } else if (mode === 'preview' && language === 'markdown') {
-    body = <ChatDocument source={content} filePath={path} onOpenFile={onOpenFile} />;
+    body = (
+      <MarkdownArtifactView
+        filePath={path}
+        content={content}
+        tocOpen={tocOpen}
+        onTocOpenChange={setTocOpen}
+        onOpenFile={onOpenFile ? (absPath) => onOpenFile(absPath) : undefined}
+        onOpenUrl={onOpenUrl}
+      />
+    );
   } else if (mode === 'preview' && language === 'html') {
     // No scripts, no same-origin: the page renders but cannot reach the app.
     body = <iframe className="chat-file-viewer-frame" title={name} sandbox="" srcDoc={content} />;
@@ -257,7 +275,7 @@ export default function ChatFileViewer({ path, label, line, readOnly = false, re
   return (
     <aside
       ref={rootRef}
-      className="chat-file-viewer"
+      className={`chat-file-viewer${resizing ? ' is-resizing' : ''}`}
       aria-label={`File viewer: ${name}`}
       tabIndex={-1}
       onKeyDown={(event) => {
@@ -268,6 +286,13 @@ export default function ChatFileViewer({ path, label, line, readOnly = false, re
         else onClose();
       }}
     >
+      {onResizeStart && (
+        <ChatFileViewerResizeHandle
+          onResizeStart={onResizeStart}
+          onResizeReset={onResizeReset}
+          onResizeStep={onResizeStep}
+        />
+      )}
       <header className="chat-file-viewer-header">
         {onBack && (
           <button type="button" className="chat-file-viewer-back" onClick={onBack} title="Back to files" aria-label="Back to files">
@@ -286,11 +311,27 @@ export default function ChatFileViewer({ path, label, line, readOnly = false, re
           </div>
         ) : previewable && (
           <div className="chat-file-viewer-toggle" role="group" aria-label="View">
-            <button type="button" aria-pressed={mode === 'preview'} onClick={() => setMode('preview')}>Preview</button>
+            <button type="button" aria-pressed={mode === 'preview'} onClick={() => setMode('preview')}>
+              {language === 'markdown' ? 'Artifact' : 'Preview'}
+            </button>
             <button type="button" aria-pressed={mode === 'code'} onClick={() => setMode('code')}>Code</button>
           </div>
         )}
         <div className="chat-file-viewer-actions">
+          {!editing && mode === 'preview' && language === 'markdown' && (
+            <button
+              type="button"
+              className={tocOpen ? 'active' : undefined}
+              onClick={() => setTocOpen((open) => !open)}
+              title={tocOpen ? 'Hide table of contents' : 'Show table of contents'}
+              aria-label={tocOpen ? 'Hide table of contents' : 'Show table of contents'}
+              aria-pressed={tocOpen}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M9 6h12M9 12h12M9 18h12M3 6h.01M3 12h.01M3 18h.01" />
+              </svg>
+            </button>
+          )}
           {!editing && canEdit && (
             <button type="button" onClick={() => setMode('edit')} title="Edit file" aria-label="Edit file">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16.5-.7 3.9 3.9-.7L18.8 8.1a2.2 2.2 0 0 0-3.1-3.1z" /><path d="m14.4 6.8 2.8 2.8" /></svg>

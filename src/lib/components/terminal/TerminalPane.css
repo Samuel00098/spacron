@@ -1,11 +1,8 @@
 .terminal-pane {
   display: flex;
   flex-direction: column;
-  /* See-through, exactly like the code editor: the xterm surface is transparent
-     and the `.room-panel` behind provides the single frosted-glass layer. We do
-     NOT paint our own `--frost-surface` fill or a second backdrop-filter here —
-     that double-frosted the pane into a near-opaque sheet. Just a faint sheen. */
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.03) 0%, transparent 100%);
+  /* Flat plain terminal surface matching the other panels — no gradient sheen. */
+  background: var(--major-panel-surface, var(--bg-secondary));
   overflow: hidden;
   position: relative;
   /* Flat and outline-free like the rooms (global.css "Flat edges"): the
@@ -468,9 +465,7 @@ html:root:root .terminal-pane .xterm-container {
   top: 46px;
   left: 9px;
   z-index: 50;
-  background:
-    linear-gradient(135deg, rgba(255, 255, 255, 0.03) 0%, transparent 100%),
-    rgba(var(--bg-secondary-rgb, 18, 18, 22), var(--frost-chrome, 0.62));
+  background: rgba(var(--bg-secondary-rgb, 18, 18, 22), var(--frost-chrome, 0.62));
   backdrop-filter: blur(var(--glass-blur, 22px)) saturate(var(--glass-saturate, 135%));
   -webkit-backdrop-filter: blur(var(--glass-blur, 22px)) saturate(var(--glass-saturate, 135%));
   border: 1px solid var(--border);

@@ -1,12 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import type { FileEntry } from '$lib/types/explorer';
 import ChatFileGlyph from './ChatFileGlyph';
+import { ChatFileViewerResizeHandle } from './chatFileViewerResize';
 
-export default function StandaloneChatFiles({ root, prepare, hidden, onOpenFile, onClose }: {
+export default function StandaloneChatFiles({ root, prepare, hidden, resizing = false, onResizeStart, onResizeReset, onResizeStep, onOpenFile, onClose }: {
   root: string;
   prepare?: () => Promise<void>;
   hidden: boolean;
+  resizing?: boolean;
+  onResizeStart?: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  onResizeReset?: () => void;
+  onResizeStep?: (delta: number, containerWidth?: number, currentWidth?: number) => void;
   onOpenFile: (path: string) => void;
   onClose: () => void;
 }) {
@@ -35,7 +40,7 @@ export default function StandaloneChatFiles({ root, prepare, hidden, onOpenFile,
 
   return (
     <aside
-      className="chat-file-viewer"
+      className={`chat-file-viewer${resizing ? ' is-resizing' : ''}`}
       aria-label="Chat files"
       ref={panel}
       tabIndex={-1}
@@ -46,6 +51,13 @@ export default function StandaloneChatFiles({ root, prepare, hidden, onOpenFile,
         onClose();
       }}
     >
+      {onResizeStart && (
+        <ChatFileViewerResizeHandle
+          onResizeStart={onResizeStart}
+          onResizeReset={onResizeReset}
+          onResizeStep={onResizeStep}
+        />
+      )}
       <header className="chat-file-viewer-header">
         <ChatFileGlyph />
         <div className="chat-file-viewer-title">

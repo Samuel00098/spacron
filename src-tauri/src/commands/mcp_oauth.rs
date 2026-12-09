@@ -272,6 +272,21 @@ async fn discover(resource: &url::Url) -> Result<(AuthServerMeta, Vec<String>), 
 // The browser round trip
 // ---------------------------------------------------------------------------
 
+fn resolve_scopes(explicit: Vec<String>, resource: Vec<String>, auth_server: Vec<String>) -> Vec<String> {
+    if !explicit.is_empty() {
+        return explicit;
+    }
+    if !resource.is_empty() {
+        let mut scopes = resource;
+        let has_offline = scopes.iter().any(|s| s == "offline_access" || s == "offline");
+        if !has_offline && auth_server.iter().any(|s| s == "offline_access") {
+            scopes.push("offline_access".to_string());
+        }
+        return scopes;
+    }
+    auth_server
+}
+
 fn pkce_pair() -> (String, String) {
     let verifier = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
     let digest = Sha256::digest(verifier.as_bytes());
@@ -422,14 +437,10 @@ async fn sign_in_flow(
     let (verifier, challenge) = pkce_pair();
     let state = uuid::Uuid::new_v4().simple().to_string();
     // Scopes the catalog names win over the server's whole advertised list,
-    // which for Google includes full mailbox access.
-    let scopes = if !scopes.is_empty() {
-        scopes
-    } else if !resource_scopes.is_empty() {
-        resource_scopes
-    } else {
-        meta.scopes_supported.clone()
-    };
+    // which for Google includes full mailbox access. Otherwise use the
+    // protected resource's scopes, plus `offline_access` when the authorization
+    // server advertises it so refresh tokens are issued.
+    let scopes = resolve_scopes(scopes, resource_scopes, meta.scopes_supported.clone());
     let mut authorize = url::Url::parse(&authorization_endpoint).map_err(|_| "bad authorization endpoint".to_string())?;
     {
         let mut q = authorize.query_pairs_mut();
@@ -696,5 +707,40 @@ mod tests {
         assert!(valid_key("../x").is_err());
         assert!(valid_key("a/b").is_err());
         assert!(valid_key("").is_err());
+    }
+
+    #[test]
+    fn resolves_scopes_with_offline_access_when_advertised() {
+        assert_eq!(
+            resolve_scopes(
+                vec![],
+                vec!["asset:read".into(), "task:read".into()],
+                vec!["offline_access".into(), "openid".into(), "asset:read".into()],
+            ),
+            vec!["asset:read", "task:read", "offline_access"]
+        );
+        // Explicit catalog scopes win untouched.
+        assert_eq!(
+            resolve_scopes(
+                vec!["gmail.readonly".into()],
+                vec!["asset:read".into()],
+                vec!["offline_access".into()],
+            ),
+            vec!["gmail.readonly"]
+        );
+        // Does not duplicate offline_access or add it when offline is already present.
+        assert_eq!(
+            resolve_scopes(
+                vec![],
+                vec!["asset:read".into(), "offline".into()],
+                vec!["offline_access".into()],
+            ),
+            vec!["asset:read", "offline"]
+        );
+        // Falls back to authorization server scopes when resource omits them.
+        assert_eq!(
+            resolve_scopes(vec![], vec![], vec!["read".into(), "offline_access".into()]),
+            vec!["read", "offline_access"]
+        );
     }
 }

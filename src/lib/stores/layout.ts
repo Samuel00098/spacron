@@ -160,6 +160,12 @@ export function closeRightSidebar() {
   useLayoutStore.getState().setRightDrawerTool(null);
 }
 export function setActiveView(view: ActiveView) {
+  if (view === 'editor') {
+    // The editor is a right-sidebar tab, not a stage room; skip the
+    // full-window view transition so opening a file switches tabs seamlessly.
+    useLayoutStore.getState().setActiveView(view);
+    return;
+  }
   withTransition(() => {
     if (view === 'review') rightSidebarVisible.set(true);
     useLayoutStore.getState().setActiveView(view);

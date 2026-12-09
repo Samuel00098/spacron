@@ -105,6 +105,38 @@ pub async fn agent_transcript_read(query: TranscriptQuery) -> Result<TranscriptR
 /// Largest image file the chat composer previews.
 const MAX_PREVIEW_BYTES: u64 = 15 * 1024 * 1024;
 
+/// Authorize one local image file on the daemon's asset scope so the webview
+/// can stream raw bytes over `spacron-asset://` (no base64 encoding or large
+/// JSON payload). Enforces the same image-extension and size guards as
+/// `chat_image_preview`.
+#[spacron_rpc_macro::spacron_command]
+pub async fn chat_allow_image_preview(
+    path: String,
+    app: crate::rpc::HostHandle,
+) -> Result<(), String> {
+    crate::rpc::runtime::spawn_blocking(move || {
+        let p = PathBuf::from(&path);
+        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        let supported = matches!(
+            ext.as_str(),
+            "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg" | "avif"
+        );
+        if !supported {
+            return Err("Not an image".to_string());
+        }
+        let meta = fs::metadata(&p).map_err(|e| e.to_string())?;
+        if !meta.is_file() {
+            return Err("Not a file".to_string());
+        }
+        if meta.len() > MAX_PREVIEW_BYTES {
+            return Err("Image too large to preview".to_string());
+        }
+        app.allow_asset_file(&p)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// A `data:` URL preview of an image the user attached in the chat composer
 /// (the app's asset protocol is scoped to wallpapers, so a file path cannot be
 /// shown directly). Images only, size-capped; anything else is refused.

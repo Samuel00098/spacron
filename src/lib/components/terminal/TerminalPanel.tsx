@@ -908,7 +908,7 @@ export default function TerminalPanel({
       </div>
 
       <div
-        className={`terminal-grid-flex${isDraggingCol ? ' dragging-col' : ''}${isDraggingRow ? ' dragging-row' : ''}`}
+        className={`terminal-grid-flex${!maximizedCell && columns.length === 1 && columns[0].cells.length === 1 ? ' single-pane' : ''}${isDraggingCol ? ' dragging-col' : ''}${isDraggingRow ? ' dragging-row' : ''}`}
         ref={gridElRef}
       >
         {maximizedCell ? (

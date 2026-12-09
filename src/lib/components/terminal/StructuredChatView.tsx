@@ -82,7 +82,7 @@ import { getAgentRoster } from '$lib/stores/runs';
 import { firstRunAgentPane, finishFirstRunGuide } from '$lib/stores/firstRunGuide';
 import { FirstRunPromptCard } from '$lib/components/workspace/FirstRunGuide';
 import { enqueue, moveQueued, removeQueued, shiftQueue, updateQueued, useQueue } from '$lib/services/terminal-chat-queue';
-import ImageViewer, { type ViewerImage } from '$lib/components/shared/ImageViewer';
+import ImageViewer, { persistAnnotatedPng, type ViewerImage } from '$lib/components/shared/ImageViewer';
 import { ChatVisual, splitReply, visualReplyText } from './ChatVisual';
 import { AskCard } from './AskCard';
 import { answerLabels, type AskAnswer } from '$lib/services/structured-chat/ask';
@@ -1526,8 +1526,11 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
                       className="terminal-chat-attachment-thumb"
                       aria-label={`Preview ${attachment.name}`}
                       onClick={() => {
-                        const previews = attachments.map((item) => item.preview).filter((url): url is string => Boolean(url));
-                        if (attachment.preview) openViewer(previews, Math.max(0, previews.indexOf(attachment.preview)));
+                        const items = attachments
+                          .filter((item): item is ComposerAttachment & { preview: string } => Boolean(item.preview))
+                          .map((item) => ({ src: item.preview, name: item.name, path: item.path }));
+                        const start = items.findIndex((item) => item.src === attachment.preview);
+                        if (start >= 0) setViewer({ images: items, index: start });
                       }}
                     >
                       {attachment.preview ? <img src={attachment.preview} alt="" /> : <span className="terminal-chat-attachment-icon">IMG</span>}
@@ -1699,7 +1702,37 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
           />
         )}
         {viewer && (
-          <ImageViewer images={viewer.images} startIndex={viewer.index} projectRoot={cwd} onClose={() => setViewer(null)} />
+          <ImageViewer
+            images={viewer.images}
+            startIndex={viewer.index}
+            projectRoot={cwd}
+            onClose={() => setViewer(null)}
+            onSaveAnnotation={
+              viewer.images.some((img) => attachments.some((a) => a.preview === img.src || (img.path && a.path === img.path)))
+                ? async (target, pngBytes) => {
+                    const { path: savedPath, blobUrl } = await persistAnnotatedPng(pngBytes);
+                    setAttachments((list) =>
+                      list.map((entry) => {
+                        if (entry.preview !== target.src && !(target.path && entry.path === target.path)) return entry;
+                        return { ...entry, path: savedPath, preview: blobUrl };
+                      }),
+                    );
+                    setViewer((current) =>
+                      current
+                        ? {
+                            ...current,
+                            images: current.images.map((entry) =>
+                              entry.src === target.src || (target.path && entry.path === target.path)
+                                ? { ...entry, src: blobUrl, path: savedPath }
+                                : entry,
+                            ),
+                          }
+                        : null,
+                    );
+                  }
+                : undefined
+            }
+          />
         )}
       </div>
     </RichContext.Provider>

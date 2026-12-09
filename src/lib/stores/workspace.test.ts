@@ -37,7 +37,7 @@ describe('persisted stage arrangement', () => {
     expect(kept?.previewDocked).toBe(true);
     const legacy = sanitise({ layout: { previewVisible: true } })?.layout;
     expect(legacy?.rightSidebarOpen).toBe(false);
-    expect(legacy?.previewDocked).toBe(false);
+    expect(legacy?.previewDocked).toBe(true);
   });
   it('keeps the backend run that saved pane ids belong to', () => {
     // Without it every restore after a relaunch treats saved PTY ids as live and

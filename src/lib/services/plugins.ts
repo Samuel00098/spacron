@@ -18,6 +18,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { get, writable } from '$lib/stores/storeCompat';
 import { mcpServers } from '$lib/stores/settings';
 import { sameServer, serverKey, validateServer, type McpServer } from './mcp-servers';
+import { notifyMcpOAuthChanged } from './mcp-oauth';
 import { MCP_CATEGORIES, type McpCatalogCategory } from './mcp-catalog';
 
 export interface PluginSkill {
@@ -255,6 +256,7 @@ export async function installPlugin(
         try {
           await invoke('mcp_oauth_sign_in', { key: serverKey(row), url: row.url, name: row.name });
           row.oauth = true;
+          notifyMcpOAuthChanged();
         } catch (e) {
           const message = String(e);
           if (/^cancelled:|^timeout:/.test(message)) throw new Error(message);

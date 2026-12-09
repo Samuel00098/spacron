@@ -1,4 +1,3 @@
-import RunVerify from './RunVerify';
 import PreviewTranslation from './PreviewTranslation';
 import { previewLimit, replacesEntry } from '$lib/services/preview-limits';
 import { registerPreviewBrowser } from '$lib/services/preview-browser-control';
@@ -92,7 +91,7 @@ import { activeTheme } from '$lib/stores/theme';
 import { useProjectPanelState } from '$lib/react/useProjectPanelState';
 
 import { useLayoutStore } from '$lib/stores/zustand/layout';
-import { setPreviewDocked, openSettings } from '$lib/stores/layout';
+import { openSettings } from '$lib/stores/layout';
 import './PreviewPanel.css';
 
 /** Explicit percentage, or 'fit' to auto-scale the viewport into the pane. */
@@ -372,7 +371,6 @@ function getInspectorScript(): string {
 }
 
 export default function PreviewPanel() {
-  const previewDocked = useLayoutStore((s) => s.previewDocked);
   const tabs = useStore(previewTabs);
   const activeTabId = useStore(activePreviewTabId);
   const currentUrlValue = useStore(currentUrl);
@@ -2057,23 +2055,43 @@ export default function PreviewPanel() {
             </svg>
           </button>
         </div>
-        {/* Moves this Preview between the right sidebar and a stage room. */}
         <button
-          className="preview-placement-btn"
-          onClick={() => setPreviewDocked(!previewDocked)}
-          title={previewDocked ? 'Open Browser as a room' : 'Back to right sidebar'}
-          aria-label={previewDocked ? 'Open Browser as a room' : 'Back to right sidebar'}
+          type="button"
+          className={`preview-dev-btn${proxyStartedValue ? ' is-running' : ''}`}
+          onClick={toggleProxy}
+          disabled={isConnectingValue}
+          aria-pressed={proxyStartedValue}
+          title={
+            isConnectingValue
+              ? `Connecting local dev server (port ${port})…`
+              : proxyStartedValue
+                ? `Stop local dev preview (port ${port})`
+                : `Run local dev preview (port ${port})`
+          }
+          aria-label={
+            isConnectingValue
+              ? 'Connecting local dev preview'
+              : proxyStartedValue
+                ? 'Stop local dev preview'
+                : 'Run local dev preview'
+          }
         >
-          {previewDocked ? (
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+          {isConnectingValue ? (
+            <svg className="spin-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
+              <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4" />
+            </svg>
+          ) : proxyStartedValue ? (
+            <svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="4" y="4" width="16" height="16" rx="2.5" fill="currentColor" />
             </svg>
           ) : (
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="3" y="3" width="18" height="18" rx="2" /><line x1="15" y1="3" x2="15" y2="21" />
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <polygon points="5 3 19 12 5 21 5 3" fill="currentColor" />
             </svg>
           )}
-          <span className="preview-placement-label">{previewDocked ? 'Open as room' : 'Back to right sidebar'}</span>
+          <span className="preview-dev-label">
+            {isConnectingValue ? 'Connecting…' : proxyStartedValue ? `Dev :${port}` : 'Run Dev'}
+          </span>
         </button>
       </div>
 
@@ -2485,7 +2503,6 @@ export default function PreviewPanel() {
         </div>
       )}
 
-      <RunVerify />
 
       {getActiveTabLoadState().iframeError && (
         <div className="preview-status-banner error">
@@ -2833,59 +2850,7 @@ export default function PreviewPanel() {
               </div>
             )}
           </div>
-        ) : (
-          <div className="proxy-placeholder">
-            <div className="placeholder-globe">
-              <svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2" opacity={0.3}>
-                <circle cx="12" cy="12" r="10" />
-                <path d="M2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 014-10z" />
-              </svg>
-            </div>
-            <h3>Browser</h3>
-            <p>
-              {electronMode ? (
-                <>
-                  Preview your <strong>local dev server</strong> (port {port}) or browse any website directly inside Spacron.
-                </>
-              ) : (
-                <>
-                  Built for previewing your <strong>local dev server</strong> (port {port}). You can also open external pages, but many full
-                  websites block embedding and won't load here, because this isn't a full web browser.
-                </>
-              )}
-            </p>
-            <div className="placeholder-actions">
-              <button
-                className="action-btn web-btn"
-                onClick={() => {
-                  void navigateTo(resolveBrowserSearchEngine(get(browserSearchEngine), electronMode).home);
-                }}
-                title="Open browser"
-              >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="10" />
-                  <path d="M2 12h20M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z" />
-                </svg>
-                Browse Web
-              </button>
-              <button className="action-btn" onClick={toggleProxy} title="Browse local dev server">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                  <polygon points="5 3 19 12 5 21 5 3" fill="currentColor" />
-                </svg>
-                Local Dev ({port})
-              </button>
-            </div>
-            {!electronMode && (
-              <p className="placeholder-note">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <circle cx="12" cy="12" r="10" />
-                  <path d="M12 16v-4M12 8h.01" />
-                </svg>
-                Local &amp; development previews work best
-              </p>
-            )}
-          </div>
-        )}
+        ) : null}
 
         {showConsole && (
           <div className="preview-console">

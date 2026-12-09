@@ -6,6 +6,10 @@ import { chatFollowUpSuggestions } from '$lib/stores/settings';
 import { followUpSuggestion, stripFollowUp } from '$lib/services/follow-up-suggestions';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import ChatFileViewer from '$lib/components/workspace/ChatFileViewer';
+import {
+  BOT_CHAT_FILE_VIEWER_WIDTH_KEY,
+  useChatFileViewerResize,
+} from '$lib/components/workspace/chatFileViewerResize';
 import { invoke } from '@tauri-apps/api/core';
 import { useStore } from '$lib/react/useStore';
 import { useLocalSpeechModels } from '$lib/react/useLocalSpeechModels';
@@ -24,6 +28,7 @@ import { showToast } from '$lib/stores/notification';
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
 import { ProviderBrandMark } from '$lib/components/shared/providerBrands';
 import Dropdown from '$lib/components/shared/Dropdown';
+import ImageViewer, { type ViewerImage } from '$lib/components/shared/ImageViewer';
 import { ACCESS_OPTIONS } from '$lib/components/shared/BotSettingsSection';
 import { boxMcpInfo, sharedSignIns } from '$lib/services/box-signins';
 import {
@@ -35,11 +40,20 @@ import {
 } from '$lib/services/bots/bots';
 import { BOT_NOTIFY_MODES, botNotifyModes, setBotNotifyMode, type BotNotifyMode } from '$lib/services/bots/botNotify';
 import { botAutoArchive, botChats, botTimeline, newBotChat, setBotAutoArchive, setBotChatArchived, splitChats, type BotChat as ChatThread } from '$lib/services/bots/botChats';
-import { botBrowserOpen, botBrowserTabs, setBotBrowserOpen } from '$lib/stores/botBrowser';
+import {
+  BOT_PARTITION_PREFIX,
+  botBrowserOpen,
+  botBrowserTabs,
+  openOrFocusBotBrowserUrl,
+  openOrShowBotBrowser,
+  setBotBrowserOpen,
+} from '$lib/stores/botBrowser';
+import { isElectronRuntime } from '$lib/platform/bridge';
+import { openUrlInPreviewPanel } from '$lib/stores/preview';
 import { BOT_AVATARS, DEFAULT_AVATAR, avatarUrl, resizeAvatar } from '$lib/services/bots/avatars';
 import { Dots, Markdown, RichContext, UserTurn, contrastVars, type RichContextValue } from '$lib/components/terminal/TerminalChatView';
 import LiveAgentVoice from '$lib/components/terminal/LiveAgentVoice';
-import { MessageActions, markPointerMessage, clearPointerMessage } from '$lib/components/terminal/TerminalChatRich';
+import { ChatLinkOpenerContext, MessageActions, markPointerMessage, clearPointerMessage } from '$lib/components/terminal/TerminalChatRich';
 import { CHAT_WIDTH_COLUMN, chatAppearance, followChatAppearance } from '$lib/stores/chatViewSettings';
 import {
   botChatAppearance,
@@ -183,20 +197,31 @@ export default function BotsPanel() {
   );
 }
 
-function BotBrowserToggle() {
+function BotBrowserToggle({ bot }: { bot?: Bot }) {
   const tabs = useStore(botBrowserTabs);
   const open = useStore(botBrowserOpen);
-  if (tabs.length === 0) return null;
+  if (!isElectronRuntime()) return null;
+  const isOpen = open && tabs.length > 0;
   return (
     <button
       type="button"
-      className={`bots-browser-toggle${open ? ' is-open' : ''}`}
-      aria-pressed={open}
-      title={open ? 'Hide Bot Browser side pane' : 'Show Bot Browser side pane'}
-      onClick={() => setBotBrowserOpen(!open)}
+      className={`bots-browser-toggle${isOpen ? ' is-open' : ''}`}
+      aria-pressed={isOpen}
+      title={isOpen ? 'Hide Bot Browser side pane' : 'Show Bot Browser side pane'}
+      onClick={() => {
+        if (isOpen) {
+          setBotBrowserOpen(false);
+        } else {
+          const ownerId = bot?.id.replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 64);
+          openOrShowBotBrowser({
+            partition: `${BOT_PARTITION_PREFIX}${ownerId || 'default'}`,
+            botName: bot?.name,
+          });
+        }
+      }}
     >
-      <span className="bots-browser-toggle-dot" aria-hidden="true" />
-      Browser ({tabs.length})
+      {tabs.length > 0 && <span className="bots-browser-toggle-dot" aria-hidden="true" />}
+      Browser{tabs.length > 0 ? ` (${tabs.length})` : ''}
     </button>
   );
 }
@@ -1021,7 +1046,7 @@ function BotView({ bot, runs, homeRoot }: { bot: Bot; runs: BotRun[]; homeRoot: 
           <button type="button" role="tab" aria-selected={tab === 'chat'} onClick={() => setTab('chat')}>Chat</button>
           <button type="button" role="tab" aria-selected={tab === 'about'} onClick={() => setTab('about')}>About</button>
         </div>
-        <BotBrowserToggle />
+        <BotBrowserToggle bot={bot} />
         <CloseButton />
       </header>
       {tab === 'chat'
@@ -1069,6 +1094,7 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
   const [replies, setReplies] = useState<Record<string, { text: string; toolCount?: number }>>({});
   const [now, setNow] = useState(Date.now());
   const [pending, setPending] = useState<{ id: string; file: File; preview: string | null }[]>([]);
+  const [imageViewer, setImageViewer] = useState<{ images: ViewerImage[]; index: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   function addFiles(files: Iterable<File>) {
@@ -1207,25 +1233,39 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
       showToast('This bot has no folder to resolve the file link.', 'error');
     }
   }, [bot.boxId, bot.projectDir, botHomeDir]);
+  const openBotUrl = useCallback((url: string) => {
+    if (isElectronRuntime()) {
+      const ownerId = bot.id.replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 64);
+      openOrFocusBotBrowserUrl(url, {
+        partition: `${BOT_PARTITION_PREFIX}${ownerId || 'default'}`,
+        botName: bot.name,
+      });
+      return;
+    }
+    void openUrlInPreviewPanel(url);
+  }, [bot.id, bot.name]);
   const richContext = useMemo<RichContextValue>(() => ({
     onLinkHover: () => {},
     cwd: bot.projectDir || botHomeDir || null,
     parentSessionId: null,
     diffs: false,
     onOpenFile: (path, line) => { void openBotFile(path, line); },
+    onOpenUrl: openBotUrl,
     renderNested: () => null,
-  }), [bot.projectDir, botHomeDir, openBotFile]);
+  }), [bot.projectDir, botHomeDir, openBotFile, openBotUrl]);
   async function stop() {
     if (!active) return;
     setBusy('stop'); setError('');
     try { await stopBotRun(bot, active.id); await refreshBotState(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(null); }
   }
+  const fileViewerResize = useChatFileViewerResize(BOT_CHAT_FILE_VIEWER_WIDTH_KEY);
   const suggestions = botStarterPrompts(bot);
   const agentName = getAgentRoster().find((agent) => agent.command === bot.agent)?.name ?? agentProgram(bot.agent);
   return (
+    <ChatLinkOpenerContext.Provider value={openBotUrl}>
     <RichContext.Provider value={richContext}>
     <div
-      className={`terminal-chat-view structured-chat-view bots-structured-chat${file ? ' has-chat-file' : ''}${dragging ? ' bots-dropping' : ''}`}
+      className={`terminal-chat-view structured-chat-view bots-structured-chat${file ? ' has-chat-file' : ''}${fileViewerResize.resizing ? ' is-resizing-chat-file' : ''}${dragging ? ' bots-dropping' : ''}`}
       onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true); } }}
       onDragLeave={(e) => { if (e.currentTarget === e.target) setDragging(false); }}
       onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); setDragging(false); addFiles(e.dataTransfer.files); }}
@@ -1242,6 +1282,7 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
         '--tc-font-family': `"${appearance.font}", system-ui, sans-serif`,
         ...contrastVars(appearance.contrast, appearance.matchTerminal),
         ...(appearance.fontSize == null ? {} : { '--tc-font-size': `${appearance.fontSize}px` }),
+        ...fileViewerResize.styleVars,
       } as React.CSSProperties}
     >
       {file && (
@@ -1249,8 +1290,13 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
           key={JSON.stringify([file.path, file.line])}
           {...file}
           readOnly
+          resizing={fileViewerResize.resizing}
+          onResizeStart={fileViewerResize.onResizeStart}
+          onResizeReset={fileViewerResize.onResizeReset}
+          onResizeStep={fileViewerResize.onResizeStep}
           onClose={() => { fileRequest.current++; setFile(null); }}
           onOpenFile={(path) => void openBotFile(path)}
+          onOpenUrl={openBotUrl}
         />
       )}
       <div className="bots-chat-bar">
@@ -1340,9 +1386,26 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
             <div className="terminal-chat-attachments">
               {pending.map((p, index) => (
                 <div key={p.id} className="terminal-chat-attachment" title={p.file.name}>
-                  <span className="terminal-chat-attachment-thumb">
-                    {p.preview ? <img src={p.preview} alt="" /> : <span className="terminal-chat-attachment-icon">{(p.file.name.split('.').pop() || 'FILE').slice(0, 4).toUpperCase()}</span>}
-                  </span>
+                  {p.preview ? (
+                    <button
+                      type="button"
+                      className="terminal-chat-attachment-thumb"
+                      aria-label={`Preview ${p.file.name}`}
+                      onClick={() => {
+                        const items = pending
+                          .filter((item): item is { id: string; file: File; preview: string } => Boolean(item.preview))
+                          .map((item) => ({ src: item.preview, name: item.file.name }));
+                        const start = items.findIndex((item) => item.src === p.preview);
+                        if (start >= 0) setImageViewer({ images: items, index: start });
+                      }}
+                    >
+                      <img src={p.preview} alt="" />
+                    </button>
+                  ) : (
+                    <span className="terminal-chat-attachment-thumb">
+                      <span className="terminal-chat-attachment-icon">{(p.file.name.split('.').pop() || 'FILE').slice(0, 4).toUpperCase()}</span>
+                    </span>
+                  )}
                   <button type="button" className="terminal-chat-attachment-remove" aria-label={`Remove ${p.file.name}`} disabled={busy === 'send'} onClick={() => removePending(p.id)}>
                     <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true"><path d="M1 1l6 6M7 1 1 7" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
                   </button>
@@ -1422,8 +1485,41 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
           </div>
         </div>
       </div>
+      {imageViewer && (
+        <ImageViewer
+          images={imageViewer.images}
+          startIndex={imageViewer.index}
+          onClose={() => setImageViewer(null)}
+          onSaveAnnotation={(target, pngBytes) => {
+            const copy = new Uint8Array(pngBytes.byteLength);
+            copy.set(pngBytes);
+            const blob = new Blob([copy], { type: 'image/png' });
+            const blobUrl = URL.createObjectURL(blob);
+            const fileName = /\.png$/i.test(target.name) ? target.name : `${target.name.replace(/\.[^.]+$/, '') || 'image'}.png`;
+            const nextFile = new File([blob], fileName, { type: 'image/png' });
+            setPending((current) =>
+              current.map((entry) => {
+                if (entry.preview !== target.src) return entry;
+                if (entry.preview) URL.revokeObjectURL(entry.preview);
+                return { ...entry, file: nextFile, preview: blobUrl };
+              }),
+            );
+            setImageViewer((current) =>
+              current
+                ? {
+                    ...current,
+                    images: current.images.map((entry) =>
+                      entry.src === target.src ? { ...entry, src: blobUrl, name: fileName } : entry,
+                    ),
+                  }
+                : null,
+            );
+          }}
+        />
+      )}
     </div>
     </RichContext.Provider>
+    </ChatLinkOpenerContext.Provider>
   );
 }
 

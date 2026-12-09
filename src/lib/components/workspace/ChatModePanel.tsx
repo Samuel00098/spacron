@@ -94,7 +94,7 @@ import VoiceInputIcon from '$lib/components/shared/VoiceInputIcon';
 import { copyTextToClipboard } from '$lib/utils/clipboard';
 import { isTauriRuntime, dropPositionToCss } from '$lib/utils/tauri';
 import { isImagePath, getImageMimeType } from '$lib/stores/editor';
-import ImageViewer, { type ViewerImage } from '$lib/components/shared/ImageViewer';
+import ImageViewer, { persistAnnotatedPng, type ViewerImage } from '$lib/components/shared/ImageViewer';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import ChatAgentRuns from './ChatAgentRuns';
 import StandaloneChatPanel from './StandaloneChatPanel';
@@ -2843,6 +2843,32 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
               ? { ...entry, path: renamed.path, name: renamed.name } : entry));
           }}
           onUseAsInput={useImageAsInput}
+          onSaveAnnotation={
+            viewer.images.some((img) => attachments.some((a) => a.previewUrl === img.src || (img.path && a.path === img.path)))
+              ? async (target, pngBytes) => {
+                  const { path: savedPath, blobUrl } = await persistAnnotatedPng(pngBytes);
+                  setAttachments((current) =>
+                    current.map((entry) => {
+                      if (entry.previewUrl !== target.src && !(target.path && entry.path === target.path)) return entry;
+                      if (entry.previewUrl?.startsWith('blob:')) URL.revokeObjectURL(entry.previewUrl);
+                      return { ...entry, path: savedPath, previewUrl: blobUrl, size: pngBytes.byteLength };
+                    }),
+                  );
+                  setViewer((current) =>
+                    current
+                      ? {
+                          ...current,
+                          images: current.images.map((entry) =>
+                            entry.src === target.src || (target.path && entry.path === target.path)
+                              ? { ...entry, src: blobUrl, path: savedPath }
+                              : entry,
+                          ),
+                        }
+                      : null,
+                  );
+                }
+              : undefined
+          }
           onEdit={editImage}
         />
       )}

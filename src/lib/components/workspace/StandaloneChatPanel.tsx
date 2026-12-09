@@ -7,6 +7,7 @@ import { getAgentDisplayName } from '$lib/stores/terminal';
 import { useStore } from '$lib/react/useStore';
 import { closeStandaloneChat, selectedStandaloneChatId, showStandaloneStructuredChat } from '$lib/stores/chatNavigation';
 import {
+  openOrFocusStandaloneBrowserUrl,
   openOrShowStandaloneBrowser,
   setStandaloneBrowserOpen,
   STANDALONE_CHAT_PARTITION_PREFIX,
@@ -95,6 +96,11 @@ export default function StandaloneChatPanel() {
     && (liveRecord?.lifecycle === 'ready' || liveRecord?.lifecycle === 'working');
 
   const preset = record.preset ?? commandForStructuredAgent(record.provider);
+  const browserOwnerId = (record.standaloneWorkspaceId || record.id)
+    .replace(/[^A-Za-z0-9_-]/g, '-')
+    .slice(0, 64);
+  const browserPartition = `${STANDALONE_CHAT_PARTITION_PREFIX}${browserOwnerId || 'default'}`;
+  const browserChatName = record.title?.trim() || 'Chat';
 
   return (
     <section className="chat-mode-panel standalone-structured-panel" aria-label="Chat">
@@ -140,14 +146,21 @@ export default function StandaloneChatPanel() {
                 if (chatBrowserOpen && chatBrowserTabs.length > 0) {
                   setStandaloneBrowserOpen(false);
                 } else {
-                  const ownerId = (record.standaloneWorkspaceId || record.id)
-                    .replace(/[^A-Za-z0-9_-]/g, '-')
-                    .slice(0, 64);
                   openOrShowStandaloneBrowser({
-                    partition: `${STANDALONE_CHAT_PARTITION_PREFIX}${ownerId || 'default'}`,
-                    chatName: record.title?.trim() || 'Chat',
+                    partition: browserPartition,
+                    chatName: browserChatName,
                   });
                 }
+              }
+            : undefined
+        }
+        onOpenUrl={
+          isElectronRuntime()
+            ? (url) => {
+                openOrFocusStandaloneBrowserUrl(url, {
+                  partition: browserPartition,
+                  chatName: browserChatName,
+                });
               }
             : undefined
         }

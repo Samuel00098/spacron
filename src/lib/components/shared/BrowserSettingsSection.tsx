@@ -17,10 +17,8 @@ import {
   browserConsolePreserveLog,
   browserDefaultZoom,
   browserDefaultViewport,
-  previewPlacement,
   type BrowserThemeMode,
   type BrowserLinkRouting,
-  type PreviewPlacement,
 } from '$lib/stores/settings';
 import { clearPreviewData } from '$lib/stores/preview';
 import { clearBrowsingHistory } from '$lib/stores/previewHistory';
@@ -113,7 +111,6 @@ export default function BrowserSettingsSection() {
   const consolePreserveLog = useStore(browserConsolePreserveLog);
   const defaultZoom = useStore(browserDefaultZoom);
   const defaultViewport = useStore(browserDefaultViewport);
-  const placement = useStore(previewPlacement);
 
   const [clearingCache, setClearingCache] = useState(false);
   const [clearingHistory, setClearingHistory] = useState(false);
@@ -152,7 +149,6 @@ export default function BrowserSettingsSection() {
     browserConsolePreserveLog.set(false);
     browserDefaultZoom.set('fit');
     browserDefaultViewport.set('desktop');
-    previewPlacement.set('sidebar');
     showToast('Browser settings reset to defaults', 'success');
   }, []);
 
@@ -227,16 +223,6 @@ export default function BrowserSettingsSection() {
           <SettingSelect value={preferredHost} onChange={(value) => browserPreferredHost.set(value as 'localhost' | '127.0.0.1')} ariaLabel="Preferred local host" options={[
             { value: 'localhost', label: 'localhost' },
             { value: '127.0.0.1', label: '127.0.0.1' },
-          ]} />
-        </SettingRow>
-
-        <SettingRow
-          title="Initial panel placement"
-          detail="Where a newly opened preview panel is docked."
-        >
-          <SettingSelect value={placement} onChange={(value) => previewPlacement.set(value as PreviewPlacement)} ariaLabel="Initial panel placement" options={[
-            { value: 'sidebar', label: 'Sidebar (Right utility drawer)' },
-            { value: 'room', label: 'Stage room (Full workspace tab)' },
           ]} />
         </SettingRow>
       </Section>

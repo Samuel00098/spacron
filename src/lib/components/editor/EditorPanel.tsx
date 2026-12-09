@@ -1,8 +1,9 @@
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import EditorTabs from './EditorTabs.tsx';
 import ImageViewer from './ImageViewer.tsx';
 import MediaViewer from './MediaViewer.tsx';
 import { isAudioPath, isVideoPath } from '$lib/stores/editor';
+import MarkdownArtifactView from './MarkdownArtifactView.tsx';
 import RichMarkdownEditor from './RichMarkdownEditor.tsx';
 import { useEditorStore } from '$lib/stores/zustand/editor';
 import CodeEditor from './CodeEditor.tsx';
@@ -52,6 +53,17 @@ function PencilIcon() {
   );
 }
 
+function ArtifactIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <polyline points="14 2 14 8 20 8" />
+      <circle cx="10" cy="13" r="1.5" />
+      <path d="m18 18-3.5-3.5L11 18" />
+    </svg>
+  );
+}
+
 function TableOfContentsIcon() {
   return (
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -61,16 +73,6 @@ function TableOfContentsIcon() {
   );
 }
 
-const MARKDOWN_TOC_KEY = 'spacron.richMarkdown.tocOpen';
-
-function initialMarkdownTocOpen() {
-  try {
-    return localStorage.getItem(MARKDOWN_TOC_KEY) !== '0';
-  } catch {
-    return true;
-  }
-}
-
 export default function EditorPanel() {
   const files = useEditorStore((s) => s.openFiles);
   const active = useEditorStore((s) => s.activeFile);
@@ -78,12 +80,39 @@ export default function EditorPanel() {
   const markdownCodeModePaths = useEditorStore((s) => s.markdownCodeModePaths);
   const setMarkdownPreview = useEditorStore((s) => s.setMarkdownPreview);
   const setFileLanguage = useEditorStore((s) => s.setFileLanguage);
-  const [markdownTocOpen, setMarkdownTocOpen] = useState(initialMarkdownTocOpen);
+  const [markdownTocOpen, setMarkdownTocOpen] = useState(false);
+  // Markdown files default to Artifact reader mode; users can switch any tab
+  // into WYSIWYG Edit mode (RichMarkdownEditor) or raw Source mode (CodeEditor).
+  const [markdownEditPaths, setMarkdownEditPaths] = useState<Set<string>>(() => new Set());
+
+  useEffect(() => {
+    setMarkdownTocOpen(false);
+  }, [active]);
 
   const file = active ? cache.get(active) : null;
   const canPreviewMarkdown = file?.kind === 'text' && file?.language === 'markdown';
   const canPreviewHtml = file?.kind === 'text' && (file.language === 'html' || /\.(html?|htm)$/i.test(file.path));
   const showMarkdownPreview = canPreviewMarkdown && active ? !markdownCodeModePaths?.has(active) : false;
+  const markdownMode: 'artifact' | 'edit' | 'source' = !showMarkdownPreview
+    ? 'source'
+    : active && markdownEditPaths.has(active)
+      ? 'edit'
+      : 'artifact';
+
+  const selectMarkdownMode = (mode: 'artifact' | 'edit' | 'source') => {
+    if (!active) return;
+    if (mode === 'source') {
+      setMarkdownPreview(active, false);
+      return;
+    }
+    setMarkdownPreview(active, true);
+    setMarkdownEditPaths((prev) => {
+      const next = new Set(prev);
+      if (mode === 'edit') next.add(active);
+      else next.delete(active);
+      return next;
+    });
+  };
 
   const codeEditorProps = useMemo(
     () =>
@@ -126,11 +155,7 @@ export default function EditorPanel() {
               {showMarkdownPreview && (
                 <button
                   className={`markdown-toc-toggle${markdownTocOpen ? ' active' : ''}`}
-                  onClick={() => {
-                    const next = !markdownTocOpen;
-                    setMarkdownTocOpen(next);
-                    try { localStorage.setItem(MARKDOWN_TOC_KEY, next ? '1' : '0'); } catch { /* optional preference */ }
-                  }}
+                  onClick={() => setMarkdownTocOpen((prev) => !prev)}
                   title={markdownTocOpen ? 'Hide table of contents' : 'Show table of contents'}
                   aria-label={markdownTocOpen ? 'Hide table of contents' : 'Show table of contents'}
                   aria-pressed={markdownTocOpen}
@@ -138,15 +163,41 @@ export default function EditorPanel() {
                   <TableOfContentsIcon />
                 </button>
               )}
-              <button
-                className={`markdown-toggle-btn${showMarkdownPreview ? ' active' : ''}`}
-                onClick={() => active && setMarkdownPreview(active, !showMarkdownPreview)}
-                title={showMarkdownPreview ? 'Edit the Markdown source' : 'Edit as formatted text'}
-                aria-label={showMarkdownPreview ? 'Edit the Markdown source' : 'Edit as formatted text'}
-              >
-                {showMarkdownPreview ? <CodeIcon /> : <PencilIcon />}
-                <span>{showMarkdownPreview ? 'Source' : 'Rich editor'}</span>
-              </button>
+              <div className="markdown-mode-group" role="tablist" aria-label="Markdown view mode">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={markdownMode === 'artifact'}
+                  className={`markdown-mode-btn${markdownMode === 'artifact' ? ' active' : ''}`}
+                  onClick={() => selectMarkdownMode('artifact')}
+                  title="Read as formatted Artifact"
+                >
+                  <ArtifactIcon />
+                  <span>Artifact</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={markdownMode === 'edit'}
+                  className={`markdown-mode-btn${markdownMode === 'edit' ? ' active' : ''}`}
+                  onClick={() => selectMarkdownMode('edit')}
+                  title="Edit as formatted text"
+                >
+                  <PencilIcon />
+                  <span>Edit</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={markdownMode === 'source'}
+                  className={`markdown-mode-btn${markdownMode === 'source' ? ' active' : ''}`}
+                  onClick={() => selectMarkdownMode('source')}
+                  title="Edit raw Markdown source"
+                >
+                  <CodeIcon />
+                  <span>Source</span>
+                </button>
+              </div>
             </>
           )}
           {canPreviewHtml && (
@@ -200,16 +251,21 @@ export default function EditorPanel() {
             mimeType={file.mimeType}
             size={file.size}
           />
-        ) : file.language === 'markdown' && showMarkdownPreview ? (
+        ) : file.language === 'markdown' && markdownMode === 'artifact' ? (
+          <MarkdownArtifactView
+            key={file.path}
+            filePath={file.path}
+            content={file.content}
+            tocOpen={markdownTocOpen}
+            onTocOpenChange={setMarkdownTocOpen}
+          />
+        ) : file.language === 'markdown' && markdownMode === 'edit' ? (
           <RichMarkdownEditor
             key={file.path}
             filePath={file.path}
             content={file.content}
             tocOpen={markdownTocOpen}
-            onTocOpenChange={(next) => {
-              setMarkdownTocOpen(next);
-              try { localStorage.setItem(MARKDOWN_TOC_KEY, next ? '1' : '0'); } catch { /* optional preference */ }
-            }}
+            onTocOpenChange={setMarkdownTocOpen}
           />
         ) : (
           codeEditorProps && (

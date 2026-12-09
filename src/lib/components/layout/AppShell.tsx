@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { isWebkitGtk, viewTransitionsReliable } from '$lib/utils/tauri';
 import TitleBar from './TitleBar.tsx';
@@ -34,7 +34,6 @@ import {
   type SplitPresetId,
 } from '$lib/components/layout/split-layout';
 import SplitLayoutPicker from '$lib/components/layout/SplitLayoutPicker.tsx';
-import TitleBarLayoutMenu from '$lib/components/layout/TitleBarLayoutMenu';
 import { useTitleBarSlots } from '$lib/components/layout/titleBarSlots';
 import Dropdown from '$lib/components/shared/Dropdown.tsx';
 
@@ -71,7 +70,10 @@ import {
   useLayoutStore,
   rightDrawerToolOf,
   clampRightDrawerWidth,
+  clampPreviewDrawerWidth,
   RIGHT_DRAWER_MAX_WIDTH,
+  PREVIEW_DRAWER_MAX_WIDTH,
+  STAGE_MIN_WIDTH,
   LEFT_PANEL_MIN_WIDTH,
   LEFT_PANEL_MAX_WIDTH,
   fitDrawerWidths,
@@ -107,7 +109,7 @@ import {
 import { toggleCommandPalette, registerCommand } from '$lib/stores/commandpalette';
 import { showToast } from '$lib/stores/notification';
 import { saveActiveFile, formatActiveFile } from '$lib/stores/editor';
-import { previewTabs, activePreviewTabId, createBlankPreviewBrowserTab, selectPreviewBrowserTab, closePreviewBrowserTab } from '$lib/stores/preview';
+import { previewTabs, activePreviewTabId, selectPreviewBrowserTab, closePreviewBrowserTab } from '$lib/stores/preview';
 import { getElectronBridge } from '$lib/platform/bridge';
 import { useSettingsStore } from '$lib/stores/zustand/settings';
 import { appearance, matchShortcut, speakAgentCompletions } from '$lib/stores/settings';
@@ -777,6 +779,7 @@ export default function AppShell() {
   }, [showSnapshotsTab, layoutState.sidebarTab]);
 
   const activeFile = useEditorStore((s) => s.activeFile);
+  const editorOpenFileCount = useEditorStore((s) => s.openFiles.length);
   const auxTabsRef = useAction<HTMLDivElement>(clampHorizontalScroll);
   const layoutCommand = useStore(layoutControlCommand);
 
@@ -992,41 +995,21 @@ export default function AppShell() {
   const openRooms = useMemo<RoomId[]>(
     () => {
       const list = [
-        // 'workspace' is no longer a center room — its content
-        // renders in the LEFT utility drawer (Files/Search/…).
-        ...(terminalRoomOpen ? (['terminal'] as RoomId[]) : []),
+        // 'workspace' lives in the right sidebar, and normal shell 'terminal'
+        // lives in a right-sidebar tab too; agent rooms stay on the main stage.
         ...(devTerminalRoomOpen ? (['dev-terminal'] as RoomId[]) : []),
         ...agentRoomIds,
         ...visiblePanels.map((panel) => panel.id),
       ];
       return list;
     },
-    [agentRoomIds, terminalRoomOpen, devTerminalRoomOpen, visiblePanels, ambientLayout],
+    [agentRoomIds, devTerminalRoomOpen, visiblePanels, ambientLayout],
   );
 
   const visibleRooms = useMemo(
     () => openRooms.filter((room) => !minimizedRooms.has(room)),
     [minimizedRooms, openRooms],
   );
-
-  // A project opens on a terminal, never on the empty "Start with agents"
-  // stage. Once per project open: after its restore has finished (and a beat
-  // more, for agent rooms that come back a render or two later), an empty
-  // stage gets the Terminal room. TerminalPanel's own auto-open then starts
-  // the shell. Closing everything afterwards still leaves the stage empty.
-  const openRoomsRef = useRef(openRooms);
-  openRoomsRef.current = openRooms;
-  const terminalOpenedForProjectRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!project || projectSwitching || currentInteractionMode !== 'cli') return;
-    const projectKey = activeProjectIdValue ?? project.root_path ?? '';
-    if (terminalOpenedForProjectRef.current === projectKey) return;
-    const timer = window.setTimeout(() => {
-      terminalOpenedForProjectRef.current = projectKey;
-      if (openRoomsRef.current.length === 0) terminalRoomOpenStore.set(true);
-    }, 300);
-    return () => window.clearTimeout(timer);
-  }, [project, projectSwitching, activeProjectIdValue, currentInteractionMode]);
 
   const orderedVisibleRooms = useMemo(
     () => roomOrder.filter((room) => visibleRooms.includes(room)),
@@ -1519,6 +1502,7 @@ export default function AppShell() {
         toggleSidebar();
         return true;
       case 'toggleRightSidebar':
+        if (botsLayerOpen || standaloneLayerOpen) return true;
         if (rightSidebarOpen) closeRightSidebar();
         else if (!activeProjectIdValue) {
           rightSidebarVisible.set(true);
@@ -1531,15 +1515,7 @@ export default function AppShell() {
         });
         return true;
       case 'goToTerminal': {
-        closeBots();
-        closeStandaloneChat();
-        setActiveView('terminal');
-        setTerminalRoomOpen(true);
-        focusRoom('terminal');
-        const pa = get(paneAssignments);
-        if (pa.every((id) => id === null) && claimStartupShell(activeProjectIdValue)) {
-          void createTerminalSession();
-        }
+        openTerminalTab();
         return true;
       }
       case 'goToEditor':
@@ -1600,10 +1576,7 @@ export default function AppShell() {
           focusRoom('dev-terminal');
           void createTerminalSession(undefined, undefined, undefined, { isDev: true });
         } else {
-          setActiveView('terminal');
-          setTerminalRoomOpen(true);
-          focusRoom('terminal');
-          void createTerminalSession();
+          openTerminalTab(true);
         }
         return true;
       }
@@ -1752,10 +1725,10 @@ export default function AppShell() {
     // Drawer is anchored to the right edge, so dragging its left handle
     // leftwards (negative deltaX) widens it.
     const delta = (rightDrawerResizeRef.current.startX - event.clientX) / scale;
-    const maxAllowedWidth = Math.min(RIGHT_DRAWER_MAX_WIDTH, windowWidth / scale - 250 - 48);
-    const width = clampRightDrawerWidth(
-      Math.min(maxAllowedWidth, rightDrawerResizeRef.current.startWidth + delta),
-    );
+    const maxCap = wideRightSidebar ? PREVIEW_DRAWER_MAX_WIDTH : RIGHT_DRAWER_MAX_WIDTH;
+    const maxAllowedWidth = Math.min(maxCap, windowWidth / scale - 250 - 48);
+    const raw = Math.min(maxAllowedWidth, rightDrawerResizeRef.current.startWidth + delta);
+    const width = wideRightSidebar ? clampPreviewDrawerWidth(raw) : clampRightDrawerWidth(raw);
     useLayoutStore.setState(wideRightSidebar ? { previewDrawerWidth: width } : { rightDrawerWidth: width });
   }
 
@@ -1798,15 +1771,16 @@ export default function AppShell() {
     previewDockedOpen && rightSidebarTab === 'preview' && rightDrawerToolOf(layoutState) === null;
   // Tabs are declared here (not with the rest of the tab code below) because
   // the sidebar's width depends on whether the Editor tab is showing.
-  type RightSurfaceId = 'preview' | 'sidechat' | 'editor' | RightNavigatorTool | RightTool;
+  type RightSurfaceId = 'preview' | 'sidechat' | 'editor' | 'terminal' | RightNavigatorTool | RightTool;
   type RightSidebarTabItem = { id: string; surface: RightSurfaceId; previewTabId?: string; sidePaneId?: number };
   // Kept per project: each one comes back with its own tabs, not the last one's.
   const [rightTabs, setRightTabs] = useProjectPanelState<RightSidebarTabItem[]>('rightSidebarTabs', []);
   const [activeRightTabId, setActiveRightTabId] = useProjectPanelState<string | null>('rightSidebarActiveTab', null);
   const activeRightTab = rightTabs.find((t) => t.id === activeRightTabId) ?? null;
   const showingEditorTab = rightSidebarOpen && activeRightTab?.surface === 'editor';
-  // The docked Preview and the Editor tab share a wider width. See `previewDrawerWidth`.
-  const wideRightSidebar = showingDockedPreview || showingEditorTab;
+  const showingTerminalTab = rightSidebarOpen && activeRightTab?.surface === 'terminal';
+  // The docked Preview, Editor, and Terminal tabs share a wider width. See `previewDrawerWidth`.
+  const wideRightSidebar = showingDockedPreview || showingEditorTab || showingTerminalTab;
   const rightSidebarWidth = wideRightSidebar ? layoutState.previewDrawerWidth : layoutState.rightDrawerWidth;
 
   function showDockedPreview() {
@@ -1844,6 +1818,7 @@ export default function AppShell() {
     right: rightSidebarWidth,
     leftOpen: leftDrawerOpen,
     rightOpen: rightSidebarOpen,
+    stageMinWidth: wideRightSidebar ? 320 : STAGE_MIN_WIDTH,
   });
 
   useEffect(() => {
@@ -2031,8 +2006,8 @@ export default function AppShell() {
 
   /** Point the layout stores at a tab's surface. */
   function applyRightTab(tab: RightSidebarTabItem) {
-    // A side chat and the editor have no layout store behind them.
-    if (tab.surface === 'sidechat' || tab.surface === 'editor') return;
+    // Side chat, editor, and normal terminal tabs have no right-drawer tool store behind them.
+    if (tab.surface === 'sidechat' || tab.surface === 'editor' || tab.surface === 'terminal') return;
     if (activeProjectIdValue == null && isProjectOnlySurface(tab.surface)) return;
     if (tab.surface === 'preview' && layoutState.previewVisible && !layoutState.previewDocked) return;
     if (tab.surface === 'preview') {
@@ -2057,25 +2032,50 @@ export default function AppShell() {
     applyRightTab(tab);
   }
 
-  /** "+" menu / picker: always opens a new tab, even for a surface already open. */
+  /** "+" menu / picker: focus an already-open tab for `surface`, or open a new one. */
   function openRightSurfaceTab(surface: RightSurfaceId) {
     // Side chats open only from /side in an agent chat, which adds the tab.
     if (surface === 'sidechat') return;
     if (activeProjectIdValue == null && isProjectOnlySurface(surface)) return;
     if (surface === 'preview' && layoutState.previewVisible && !layoutState.previewDocked) return;
     setSurfaceMenuAnchor(null);
-    let previewTabId: string | undefined;
-    if (surface === 'preview') {
-      // The first Browser tab shows the page already loaded; each further one
-      // gets its own blank page.
-      previewTabId = rightTabs.some((t) => t.surface === 'preview')
-        ? createBlankPreviewBrowserTab()
-        : get(activePreviewTabId);
+    if (surface === 'terminal') {
+      openTerminalTab();
+      return;
     }
+    const existing = rightTabs.find((t) => t.surface === surface);
+    if (existing) {
+      hideStageTools();
+      activateRightTab(existing);
+      return;
+    }
+    const previewTabId = surface === 'preview' ? get(activePreviewTabId) : undefined;
     const tab = newRightTab(surface, previewTabId);
     setRightTabs((tabs) => [...tabs, tab]);
     hideStageTools();
     activateRightTab(tab);
+  }
+
+  /** Show normal shell terminals as a tab in this sidebar (one tab, reused). */
+  function openTerminalTab(createNewShell = false) {
+    if (activeProjectIdValue == null) return;
+    closeBots();
+    closeStandaloneChat();
+    const existing = rightTabs.find((t) => t.surface === 'terminal');
+    if (existing) setActiveRightTabId(existing.id);
+    else {
+      const tab = newRightTab('terminal');
+      setRightTabs((tabs) => [...tabs, tab]);
+      setActiveRightTabId(tab.id);
+    }
+    rightSidebarVisible.set(true);
+    setTerminalRoomOpen(true);
+    const pa = get(paneAssignments);
+    if (createNewShell && pa.some((id) => id !== null)) {
+      void createTerminalSession();
+    } else if (pa.every((id) => id === null) && claimStartupShell(activeProjectIdValue)) {
+      void createTerminalSession();
+    }
   }
 
   /** Show the editor as a tab in this sidebar (one tab, reused for every file). */
@@ -2095,19 +2095,47 @@ export default function AppShell() {
 
   // Everything that reveals the editor (file explorer, chat file links, the
   // palette, restored layouts) sets `editorVisible`; the editor lives in this
-  // sidebar rather than on the stage, so turn that request into a tab.
-  useEffect(() => {
+  // sidebar rather than on the stage, so turn that request into a tab before
+  // paint for a seamless switch from Files.
+  useLayoutEffect(() => {
     if (!layoutState.editorVisible || projectSwitching) return;
     openEditorTab();
     useLayoutStore.setState({ editorVisible: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layoutState.editorVisible, projectSwitching]);
 
-  const mobileExplicitlyClosedRef = useRef(false);
-  function closeRightTab(tab: RightSidebarTabItem) {
-    if (tab.surface === 'mobile') {
-      mobileExplicitlyClosedRef.current = true;
+  // Preload the EditorPanel chunk while browsing Files so opening the first
+  // file switches straight into the editor without a loading flash.
+  useEffect(() => {
+    if (rightSidebarOpen && activeRightTab?.surface === 'files') {
+      void import('$lib/components/editor/EditorPanel.tsx');
     }
+  }, [rightSidebarOpen, activeRightTab?.surface]);
+
+  // When the user closes the last open file in the editor, close the Editor
+  // sidebar tab too (returning cleanly to Files or the previous tab).
+  const prevEditorFileCountRef = useRef({ count: editorOpenFileCount, projectId: activeProjectIdValue });
+  useEffect(() => {
+    const prev = prevEditorFileCountRef.current;
+    prevEditorFileCountRef.current = { count: editorOpenFileCount, projectId: activeProjectIdValue };
+    if (projectSwitching || prev.projectId !== activeProjectIdValue) return;
+    if (prev.count > 0 && editorOpenFileCount === 0) {
+      const editorTab = rightTabs.find((t) => t.surface === 'editor');
+      if (editorTab) closeRightTab(editorTab);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editorOpenFileCount, activeProjectIdValue, projectSwitching]);
+
+  // Refit xterm panes when the sidebar Terminal tab becomes visible or resizes.
+  useEffect(() => {
+    if (!showingTerminalTab) return;
+    notifyPanesResized();
+    const timer = window.setTimeout(() => notifyPanesResized(), 220);
+    return () => window.clearTimeout(timer);
+  }, [showingTerminalTab, rightDrawerWidthFit]);
+
+  const mobileExplicitlyClosedRef = useRef(false);
+  function removeRightTab(tab: RightSidebarTabItem) {
     const index = rightTabs.findIndex((t) => t.id === tab.id);
     const remaining = rightTabs.filter((t) => t.id !== tab.id);
     setRightTabs(remaining);
@@ -2126,6 +2154,21 @@ export default function AppShell() {
       setActiveRightTabId(null);
       closeRightSidebar();
     }
+  }
+
+  function closeRightTab(tab: RightSidebarTabItem) {
+    if (tab.surface === 'mobile') {
+      mobileExplicitlyClosedRef.current = true;
+    }
+    if (tab.surface === 'terminal') {
+      const live = liveShellsOf('terminal');
+      if (live.length > 0) {
+        setPendingTerminalClose({ room: 'terminal', count: live.length });
+        return;
+      }
+      setTerminalRoomOpen(false);
+    }
+    removeRightTab(tab);
   }
 
   /** The stores moved to `surface` on their own: select or add its tab. */
@@ -2240,6 +2283,7 @@ export default function AppShell() {
   };
   const browserIcon = <Icon><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" /></Icon>;
   const editorIcon = <Icon><path d="m16 18 6-6-6-6" /><path d="m8 6-6 6 6 6" /></Icon>;
+  const terminalIcon = <Icon><rect x="2" y="3" width="20" height="18" rx="3" /><polyline points="8,9 4,12 8,15" /><line x1="12" y1="15" x2="20" y2="15" /></Icon>;
   const NAVIGATOR_SHORTCUTS: Record<RightNavigatorTool, string> = {
     files: 'F', git: 'G', snapshots: 'N', snippets: 'I',
   };
@@ -2251,6 +2295,7 @@ export default function AppShell() {
     { id: 'sidechat', title: 'Side chat', icon: <Icon><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></Icon>, shortcut: 'S', needsProject: true },
     { id: 'preview', title: 'Browser', icon: browserIcon, shortcut: 'B', needsProject: false },
     { id: 'editor', title: 'Editor', icon: editorIcon, shortcut: 'O', needsProject: true },
+    { id: 'terminal', title: 'Terminal', icon: terminalIcon, shortcut: 'K', needsProject: true },
     ...rightNavigatorTools.map((tool): RightSurface => ({
       id: tool,
       title: LEFT_TOOL_META[tool].title,
@@ -2273,6 +2318,8 @@ export default function AppShell() {
       ? { title: 'Browser', icon: browserIcon }
       : id === 'editor'
       ? { title: 'Editor', icon: editorIcon }
+      : id === 'terminal'
+      ? { title: 'Terminal', icon: terminalIcon }
       : (RIGHT_NAVIGATOR_TOOLS as readonly string[]).includes(id)
       ? LEFT_TOOL_META[id as RightNavigatorTool]
       : RIGHT_TOOL_META[id as RightTool];
@@ -2363,13 +2410,38 @@ export default function AppShell() {
     // The single docked PreviewPanel serves every Browser tab; each tab
     // points it at its own preview page.
     if (tab.surface === 'preview') return null;
+    const isTerminal = tab.surface === 'terminal';
     const content = tab.sidePaneId != null
       ? <SideChatPane paneId={tab.sidePaneId} />
+      : isTerminal
+      ? (
+        <div className="terminal-room-body">
+          {terminalHostProjectIds.length > 0 ? (
+            terminalHostProjectIds.map((pid) => (
+              <div
+                key={pid}
+                className={`terminal-project-layer${pid === activeProjectIdValue ? '' : ' parked'}`}
+                inert={pid !== activeProjectIdValue}
+              >
+                <TerminalPanel projectId={pid} isActiveProject={pid === activeProjectIdValue && showingTerminalTab} />
+              </div>
+            ))
+          ) : (
+            <div className="terminal-project-layer">
+              <TerminalPanel />
+            </div>
+          )}
+        </div>
+      )
       : (RIGHT_NAVIGATOR_TOOLS as readonly string[]).includes(tab.surface)
       ? <SidebarContent key={activeProjectIdValue ?? 'no-project'} tab={tab.surface as RightNavigatorTool} onOpenIssues={openIssues} />
       : <PanelHost id={tab.surface as RightTool | 'editor'} onClose={() => closeRightTab(tab)} />;
     return (
-      <div key={tab.id} className="right-sidebar-tab-pane" hidden={tab.id !== activeRightTabId}>
+      <div
+        key={tab.id}
+        className={`right-sidebar-tab-pane${isTerminal ? ' right-sidebar-terminal-pane' : ''}`}
+        hidden={tab.id !== activeRightTabId}
+      >
         {content}
       </div>
     );
@@ -2378,10 +2450,14 @@ export default function AppShell() {
   function renderRightUtilityPanel() {
     if (!rightSidebarOpen) return null;
     const showingBrowserTab = activeRightTab?.surface === 'preview';
+    const hiddenByOverlay = botsLayerOpen || standaloneLayerOpen;
     return (
       <aside
-        className="right-utility-panel right-sidebar bento-card"
+        className={`right-utility-panel right-sidebar bento-card${rightDrawerResizing ? ' resizing' : ''}`}
         style={{ width: rightDrawerWidthFit }}
+        hidden={hiddenByOverlay || undefined}
+        inert={hiddenByOverlay || undefined}
+        aria-hidden={hiddenByOverlay || undefined}
         aria-label="Project tools"
       >
         <div
@@ -2616,11 +2692,9 @@ export default function AppShell() {
         }
         return;
       }
-      if (!layoutState.previewVisible && useSettingsStore.getState().previewPlacement === 'sidebar') {
-        hideStageTools();
-        setPreviewDocked(true);
-        return;
-      }
+      hideStageTools();
+      setPreviewDocked(true);
+      return;
     }
     const isOpen = Boolean(layoutState[PANEL_VISIBILITY_KEYS[id]]);
     if (leavingBots && isOpen && activeRoom === id) return;
@@ -3050,10 +3124,15 @@ export default function AppShell() {
     // the 5s claim window would leave both auto-openers declining and the room
     // would come up empty.
     releaseStartupShellClaim(activeProjectIdValue);
+    if (id === 'terminal') {
+      setTerminalRoomOpen(false);
+      const tab = rightTabs.find((t) => t.surface === 'terminal');
+      if (tab) removeRightTab(tab);
+      return;
+    }
     withRoomTransition(() => {
       if (expandedRoom === id) setExpandedRoom(null);
-      if (id === 'terminal') setTerminalRoomOpen(false);
-      else setDevTerminalRoomOpen(false);
+      setDevTerminalRoomOpen(false);
       if (focusedRoom === id) setFocusedRoom(nextVisibleRoom(id));
     });
   }
@@ -3120,21 +3199,8 @@ export default function AppShell() {
     {
       id: 'terminal',
       title: 'Terminal',
-      active: terminalRoomOpen && activeRoom === 'terminal',
-      onClick: () => {
-        setTerminalRoomOpen(true);
-        focusRoom('terminal');
-        // Auto-create a shell session if the terminal grid is empty. Through the
-        // same synchronous claim `TerminalPanel`'s auto-open uses: opening the
-        // room mounts that panel, whose effect runs 80ms later and cannot see an
-        // in-flight async creation, so without the claim both fire and the room
-        // opens with two shells. Only reachable once closing the room kills its
-        // shells — before that the grid was never empty on a reopen.
-        const pa = get(paneAssignments);
-        if (pa.every((id) => id === null) && claimStartupShell(activeProjectIdValue)) {
-          createTerminalSession();
-        }
-      },
+      active: showingTerminalTab,
+      onClick: () => openTerminalTab(),
       icon: <Icon><rect x="2" y="3" width="20" height="18" rx="3" /><polyline points="8,9 4,12 8,15" /><line x1="12" y1="15" x2="20" y2="15" /></Icon>,
     },
     {
@@ -3194,13 +3260,7 @@ export default function AppShell() {
       label: 'Terminal',
       icon: <Icon><rect x="2" y="3" width="20" height="18" rx="3" /><polyline points="8,9 4,12 8,15" /><line x1="12" y1="15" x2="20" y2="15" /></Icon>,
       onSelect: () => {
-        setTerminalRoomOpen(true);
-        focusRoom('terminal');
-        // Always a new shell. An empty grid goes through the same claim the
-        // panel's own auto-open uses, so the two cannot both create one.
-        const pa = get(paneAssignments);
-        if (pa.some((id) => id !== null)) void createTerminalSession();
-        else if (claimStartupShell(activeProjectIdValue)) void createTerminalSession();
+        openTerminalTab(true);
       },
     },
   ];
@@ -3272,7 +3332,6 @@ export default function AppShell() {
   ].filter((group) => group.items.length > 0);
   // Keep Editor, Terminal and Preview available directly from the prompt bar.
   // Preview uses the saved opening destination; utilities stay in the sidebar.
-  const roomShortcutItems = panelItems.filter((item) => item.id === 'editor' || item.id === 'terminal' || item.id === 'preview');
   const paletteToolGroups: ToolMenuGroup[] = [
     { id: 'projects', label: 'Projects', items: leftNavDockItems },
     { id: 'workspace-tools', label: 'Project tools', items: rightNavigatorItems },
@@ -4275,7 +4334,7 @@ export default function AppShell() {
               style={{
                 '--left-nav-space': `${leftDrawerOpen ? leftPanelWidthFit + 20 : 0}px`,
                 '--right-drawer-space': `${
-                  rightSidebarOpen ? rightDrawerWidthFit + 20 : 0
+                  rightSidebarOpen && !botsLayerOpen && !standaloneLayerOpen ? rightDrawerWidthFit + 20 : 0
                 }px`,
               } as React.CSSProperties}
             >
@@ -4291,11 +4350,11 @@ export default function AppShell() {
                     ? ` ${ambientLayout}-solo`
                     : ''
                 }`} aria-label="Spacron ambient layout">
-                  <div className="cli-mode-layer" inert={botsLayerOpen || standaloneLayerOpen || (currentInteractionMode === 'chat' && !activeChatPanel)} aria-hidden={botsLayerOpen || standaloneLayerOpen || (currentInteractionMode === 'chat' && !activeChatPanel) || undefined}>
+                  <div className={`cli-mode-layer${botsLayerOpen || standaloneLayerOpen ? ' layer-covered' : ''}`} inert={botsLayerOpen || standaloneLayerOpen || (currentInteractionMode === 'chat' && !activeChatPanel)} aria-hidden={botsLayerOpen || standaloneLayerOpen || (currentInteractionMode === 'chat' && !activeChatPanel) || undefined}>
                     {renderAmbientLayout()}
                   </div>
                   {currentInteractionMode === 'chat' && (
-                    <div className="chat-mode-layer" inert={botsLayerOpen || standaloneLayerOpen || Boolean(activeChatPanel)} aria-hidden={botsLayerOpen || standaloneLayerOpen || Boolean(activeChatPanel) || undefined}>
+                    <div className={`chat-mode-layer${botsLayerOpen || standaloneLayerOpen ? ' layer-covered' : ''}`} inert={botsLayerOpen || standaloneLayerOpen || Boolean(activeChatPanel)} aria-hidden={botsLayerOpen || standaloneLayerOpen || Boolean(activeChatPanel) || undefined}>
                       <ChatModePanel />
                     </div>
                   )}
@@ -4345,12 +4404,6 @@ export default function AppShell() {
                 createPortal(renderMinimizedRooms(), titleBarSlots.parked)}
 
               {titleBarSlots.voice && createPortal(<FloatingPromptBar />, titleBarSlots.voice)}
-              {/* The layout actions and Editor/Terminal/Preview launchers; the
-                  other launchers are right-sidebar tabs. */}
-              {showLayoutControls && titleBarSlots.menu && createPortal(
-                <TitleBarLayoutMenu items={[...layoutActionItems, ...roomShortcutItems]} />,
-                titleBarSlots.menu,
-              )}
             </div>
           </div>
         </div>

@@ -14,6 +14,8 @@ import { findShortcutKeys } from '$lib/stores/settings';
 import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 import { isTauriRuntime, restoreWindowToRelativeSize } from '$lib/utils/tauri';
 import { useStore } from '$lib/react/useStore';
+import { botsOpen } from '$lib/services/bots/bots';
+import { standaloneChatOpen } from '$lib/stores/chatNavigation';
 import RemoteStatus from '$lib/components/layout/RemoteStatus';
 import InboxBell from '$lib/components/orchestrator/InboxBell';
 import UpdateCenter from '$lib/components/layout/UpdateCenter';
@@ -35,6 +37,9 @@ export default function TitleBar() {
   const showWorkspaceTools = Boolean(workspaceId);
   const sidebarVisible = useLayoutStore((s) => s.sidebarVisible);
   const rightSidebarOpen = useStore(rightSidebarVisible);
+  const isBotsOpen = useStore(botsOpen);
+  const isStandaloneOpen = useStore(standaloneChatOpen);
+  const rightSidebarDisabled = isBotsOpen || isStandaloneOpen;
   const shortcuts = useSettingsStore((s) => s.userShortcuts);
   const leftSidebarKey = formatShortcutLabel(findShortcutKeys(shortcuts, 'toggleSidebar'));
   const rightSidebarKey = formatShortcutLabel(findShortcutKeys(shortcuts, 'toggleRightSidebar'));
@@ -65,6 +70,7 @@ export default function TitleBar() {
 
 
   function toggleRightSidebar() {
+    if (rightSidebarDisabled) return;
     if (rightSidebarOpen) {
       closeRightSidebar();
     } else if (!activeProjectId) {
@@ -163,11 +169,18 @@ export default function TitleBar() {
         {/* Right utility drawer toggle: always available even with no project
             open (project-only surfaces are grayed out in the picker). */}
         <button
-          className={`icon-btn sidebar-toggle-btn${rightSidebarOpen ? ' active' : ''}`}
+          className={`icon-btn sidebar-toggle-btn${!rightSidebarDisabled && rightSidebarOpen ? ' active' : ''}`}
           onClick={toggleRightSidebar}
-          aria-label={rightSidebarOpen ? 'Hide right sidebar' : 'Show right sidebar'}
-          aria-pressed={rightSidebarOpen}
-          title={rightSidebarOpen ? `Hide right sidebar (${rightSidebarKey})` : `Show right sidebar (${rightSidebarKey})`}
+          disabled={rightSidebarDisabled}
+          aria-label={rightSidebarDisabled ? 'Right sidebar unavailable here' : rightSidebarOpen ? 'Hide right sidebar' : 'Show right sidebar'}
+          aria-pressed={!rightSidebarDisabled && rightSidebarOpen}
+          title={
+            rightSidebarDisabled
+              ? 'Right sidebar is unavailable in Bots and Standalone Chat'
+              : rightSidebarOpen
+                ? `Hide right sidebar (${rightSidebarKey})`
+                : `Show right sidebar (${rightSidebarKey})`
+          }
         >
           <svg
             width="15"

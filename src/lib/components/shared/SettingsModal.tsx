@@ -82,8 +82,6 @@ import {
   setVoiceInputModel,
   showHidden,
   showSnapshotsTab,
-  previewPlacement,
-  type PreviewPlacement,
   tabSize,
   terminalCursorStyle,
   terminalFontSize,
@@ -123,9 +121,21 @@ import {
   headersLostOnCodex,
   parseLines,
   parsePairs,
+  serverKey,
   validateServer,
   type McpServer,
 } from '$lib/services/mcp-servers';
+import {
+  catalogOAuthScopes,
+  formatOAuthError,
+  isNeedsOAuthClient,
+  isQuietOAuthFailure,
+  markServerSignedIn,
+  mcpOAuthRevision,
+  notifyMcpOAuthChanged,
+  reconcileEditedServerOAuth,
+  supportsOAuthSignIn,
+} from '$lib/services/mcp-oauth';
 import { ADD_CURSOR_GESTURE, COLUMN_SELECT_GESTURE } from '$lib/services/editor/multi-cursor';
 import { openChangelogPage } from '$lib/services/changelog';
 import { activeProjectId, resetAllApplicationState, projects, activeProject, recentWorkspaces } from '$lib/stores/workspace';
@@ -1885,12 +1895,50 @@ function MediaGenerationSection() {
 function McpSettingsPane() {
   const servers = useStore(mcpServers);
   const browserOn = useStore(agentPreviewBrowser);
+  const oauthRev = useStore(mcpOAuthRevision);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<McpServer | null>(null);
   const [headersText, setHeadersText] = useState('');
   const [argsText, setArgsText] = useState('');
   const [envText, setEnvText] = useState('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [signedIn, setSignedIn] = useState<Record<string, boolean>>({});
+  const [oauthPending, setOauthPending] = useState<{ id: string; kind: 'signing-in' | 'client' } | null>(null);
+  const [oauthClientId, setOauthClientId] = useState('');
+  const [oauthClientSecret, setOauthClientSecret] = useState('');
+  const [oauthErrors, setOauthErrors] = useState<Record<string, string>>({});
+
+  const oauthKeyList = useMemo(
+    () => Array.from(new Set(servers.filter((s) => supportsOAuthSignIn(s)).map((s) => serverKey(s)))).sort(),
+    [servers],
+  );
+  const oauthKeysSignature = oauthKeyList.join('\n');
+
+  const refreshOAuthStatus = useCallback(async () => {
+    const keys = oauthKeysSignature ? oauthKeysSignature.split('\n') : [];
+    if (!keys.length) {
+      setSignedIn({});
+      return;
+    }
+    try {
+      setSignedIn(await invoke<Record<string, boolean>>('mcp_oauth_status', { keys }));
+    } catch {
+      // Not in the desktop app (browser build): nobody is signed in.
+    }
+  }, [oauthKeysSignature]);
+
+  useEffect(() => {
+    void refreshOAuthStatus();
+  }, [refreshOAuthStatus, oauthRev]);
+
+  const setOauthError = (id: string, message: string | null) =>
+    setOauthErrors((current) => {
+      const next = { ...current };
+      if (message) next[id] = message;
+      else delete next[id];
+      return next;
+    });
 
   const save = (next: McpServer[]) => mcpServers.set(next);
   const closeForm = () => {
@@ -1900,6 +1948,7 @@ function McpSettingsPane() {
     setArgsText('');
     setEnvText('');
     setError('');
+    setSubmitting(false);
   };
   const startAdd = () => {
     setEditingId('new');
@@ -1917,23 +1966,102 @@ function McpSettingsPane() {
     setEnvText(formatPairs(server.env, '='));
     setError('');
   };
-  const submit = () => {
-    if (!draft) return;
+
+  const startSignIn = async (server: McpServer, client?: { id: string; secret: string }) => {
+    if (server.transport === 'stdio' || !server.url?.trim()) return;
+    setOauthError(server.id, null);
+    setOauthPending({ id: server.id, kind: 'signing-in' });
+    let askClient = false;
+    try {
+      await invoke('mcp_oauth_sign_in', {
+        key: serverKey(server),
+        url: server.url.trim(),
+        name: server.name,
+        clientId: client?.id.trim() || null,
+        clientSecret: client?.secret.trim() || null,
+        scopes: catalogOAuthScopes(server),
+      });
+      save(markServerSignedIn(get(mcpServers), server.id));
+      notifyMcpOAuthChanged();
+    } catch (e) {
+      const message = String(e);
+      if (isNeedsOAuthClient(message)) {
+        askClient = true;
+        setOauthClientId('');
+        setOauthClientSecret('');
+      } else if (!isQuietOAuthFailure(message)) {
+        setOauthError(server.id, formatOAuthError(e));
+      }
+    } finally {
+      setOauthPending((pending) =>
+        pending?.id === server.id ? (askClient ? { id: server.id, kind: 'client' } : null) : pending,
+      );
+    }
+  };
+
+  const cancelSignIn = (server: McpServer) => {
+    void invoke('mcp_oauth_cancel', { key: serverKey(server) }).catch(() => {});
+    setOauthPending((pending) => (pending?.id === server.id ? null : pending));
+  };
+
+  const signOut = async (server: McpServer) => {
+    setOauthError(server.id, null);
+    try {
+      await invoke('mcp_oauth_sign_out', { key: serverKey(server) });
+    } catch (e) {
+      setOauthError(server.id, formatOAuthError(e));
+    } finally {
+      notifyMcpOAuthChanged();
+    }
+  };
+
+  const submitOAuthClient = (server: McpServer) => {
+    if (!oauthClientId.trim()) return;
+    void startSignIn(server, { id: oauthClientId, secret: oauthClientSecret });
+  };
+
+  const submit = async () => {
+    if (!draft || submitting) return;
     // The text fields become structured values only here, so a half-typed
     // header line never reaches a config file.
+    const parsedHeaders = draft.transport === 'stdio' ? undefined : parsePairs(headersText, ':');
     const candidate: McpServer = {
       ...draft,
       name: draft.name.trim(),
       url: draft.transport === 'stdio' ? undefined : draft.url?.trim(),
-      headers: draft.transport === 'stdio' ? undefined : parsePairs(headersText, ':'),
+      headers: parsedHeaders && Object.keys(parsedHeaders).length ? parsedHeaders : undefined,
       command: draft.transport === 'stdio' ? draft.command?.trim() : undefined,
       args: draft.transport === 'stdio' ? parseLines(argsText) : undefined,
       env: draft.transport === 'stdio' ? parsePairs(envText, '=') : undefined,
     };
-    const problem = validateServer(candidate, servers);
+    const current = get(mcpServers);
+    const problem = validateServer(candidate, current);
     if (problem) { setError(problem); return; }
-    save(editingId === 'new' ? [...servers, candidate] : servers.map((s) => (s.id === candidate.id ? candidate : s)));
+
+    const previous = editingId === 'new' ? undefined : current.find((s) => s.id === candidate.id);
+    const { server, revokeKey, shouldProbeSignIn } = reconcileEditedServerOAuth(previous, candidate);
+
+    if (revokeKey) {
+      void invoke('mcp_oauth_sign_out', { key: revokeKey }).catch(() => {}).finally(() => notifyMcpOAuthChanged());
+    }
+
+    let needsSignIn = false;
+    if (shouldProbeSignIn && server.url) {
+      setSubmitting(true);
+      try {
+        needsSignIn = await invoke<boolean>('mcp_oauth_needs_sign_in', { url: server.url }).catch(() => false);
+      } finally {
+        setSubmitting(false);
+      }
+    }
+
+    const latest = get(mcpServers);
+    save(editingId === 'new' ? [...latest, server] : latest.map((s) => (s.id === server.id ? server : s)));
     closeForm();
+
+    if (needsSignIn) {
+      void startSignIn(server);
+    }
   };
   const remote = draft?.transport !== 'stdio';
 
@@ -2009,42 +2137,133 @@ function McpSettingsPane() {
           <div className="agent-list">
             {servers.map((server) => {
               const problem = validateServer(server, servers);
+              const key = serverKey(server);
+              const canSignIn = supportsOAuthSignIn(server);
+              const isSignedIn = !!server.oauth && !!signedIn[key];
+              const isSigningIn = oauthPending?.id === server.id && oauthPending.kind === 'signing-in';
+              const askingClient = oauthPending?.id === server.id && oauthPending.kind === 'client';
+              const rowError = oauthErrors[server.id];
               return (
-                <div className="agent-row" key={server.id}>
-                  <div className="agent-meta">
-                    <div className="agent-name-row mcp-server-name-row">
-                      <ServerIcon server={server} />
-                      <span className="agent-name">{server.name || 'Unnamed server'}</span>
-                      <span className="mcp-catalog-badge">
-                        {server.transport === 'stdio' ? 'Local' : server.transport.toUpperCase()}
-                      </span>
-                    </div>
-                    <small className="shell-hint">
-                      {server.transport === 'stdio'
-                        ? [server.command, ...(server.args ?? [])].filter(Boolean).join(' ')
-                        : server.url}
-                    </small>
-                    {problem && <small className="shell-hint mcp-server-problem">{problem}</small>}
-                    {headersLostOnCodex(server) && (
+                <div className="mcp-server-item" key={server.id}>
+                  <div className="agent-row">
+                    <div className="agent-meta">
+                      <div className="agent-name-row mcp-server-name-row">
+                        <ServerIcon server={server} />
+                        <span className="agent-name">{server.name || 'Unnamed server'}</span>
+                        <span className="mcp-catalog-badge">
+                          {server.transport === 'stdio' ? 'Local' : server.transport.toUpperCase()}
+                        </span>
+                        {isSignedIn && (
+                          <span className="agents-row-badge" data-tone="ready">Signed in</span>
+                        )}
+                        {!isSignedIn && server.oauth && (
+                          <span className="mcp-catalog-badge">Not signed in</span>
+                        )}
+                      </div>
                       <small className="shell-hint">
-                        Codex does not support request headers; other agents will receive them.
+                        {isSigningIn
+                          ? 'Finish signing in in your browser…'
+                          : server.transport === 'stdio'
+                            ? [server.command, ...(server.args ?? [])].filter(Boolean).join(' ')
+                            : server.url}
                       </small>
-                    )}
+                      {problem && <small className="shell-hint mcp-server-problem">{problem}</small>}
+                      {headersLostOnCodex(server) && (
+                        <small className="shell-hint">
+                          Codex does not support request headers; other agents will receive them.
+                        </small>
+                      )}
+                    </div>
+                    {isSigningIn ? (
+                      <button type="button" className="settings-secondary" onClick={() => cancelSignIn(server)}>
+                        Cancel
+                      </button>
+                    ) : isSignedIn ? (
+                      <button type="button" className="settings-secondary" onClick={() => void signOut(server)}>
+                        Sign out
+                      </button>
+                    ) : canSignIn ? (
+                      <button
+                        type="button"
+                        className="settings-secondary"
+                        disabled={oauthPending?.kind === 'signing-in'}
+                        onClick={() => void startSignIn(server)}
+                      >
+                        Sign in
+                      </button>
+                    ) : null}
+                    <Toggle
+                      label={`Toggle the ${server.name} server`}
+                      checked={server.enabled}
+                      onChange={(on) => save(servers.map((s) => (s.id === server.id ? { ...s, enabled: on } : s)))}
+                    />
+                    <button type="button" className="settings-secondary" onClick={() => startEdit(server)}>Edit</button>
+                    <button
+                      type="button"
+                      className="agent-remove"
+                      onClick={() => {
+                        if (oauthPending?.id === server.id) cancelSignIn(server);
+                        save(servers.filter((s) => s.id !== server.id));
+                        if (!server.catalogId && server.oauth) {
+                          void invoke('mcp_oauth_sign_out', { key }).catch(() => {}).finally(() => notifyMcpOAuthChanged());
+                        }
+                        if (editingId === server.id) closeForm();
+                      }}
+                      aria-label={`Remove ${server.name}`}
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 6h18M8 6V4h8v2m-1 0v14H9V6"/></svg>
+                    </button>
                   </div>
-                  <Toggle
-                    label={`Toggle the ${server.name} server`}
-                    checked={server.enabled}
-                    onChange={(on) => save(servers.map((s) => (s.id === server.id ? { ...s, enabled: on } : s)))}
-                  />
-                  <button type="button" className="settings-secondary" onClick={() => startEdit(server)}>Edit</button>
-                  <button
-                    type="button"
-                    className="agent-remove"
-                    onClick={() => { save(servers.filter((s) => s.id !== server.id)); if (editingId === server.id) closeForm(); }}
-                    aria-label={`Remove ${server.name}`}
-                  >
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 6h18M8 6V4h8v2m-1 0v14H9V6"/></svg>
-                  </button>
+                  {askingClient && (
+                    <div className="mcp-server-oauth-panel">
+                      <p className="mcp-catalog-panel-label">
+                        {server.name} does not support automatic app registration. Paste an OAuth client ID
+                        (and client secret if required) to sign in.
+                      </p>
+                      <div className="mcp-catalog-panel-row">
+                        <input
+                          aria-label="OAuth client ID"
+                          value={oauthClientId}
+                          autoFocus
+                          placeholder="Client ID"
+                          onChange={(event) => setOauthClientId(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') submitOAuthClient(server);
+                            if (event.key === 'Escape') setOauthPending(null);
+                          }}
+                        />
+                      </div>
+                      <div className="mcp-catalog-panel-row mcp-catalog-panel-row-gap">
+                        <input
+                          aria-label="OAuth client secret"
+                          type="password"
+                          value={oauthClientSecret}
+                          placeholder="Client secret (optional)"
+                          onChange={(event) => setOauthClientSecret(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') submitOAuthClient(server);
+                            if (event.key === 'Escape') setOauthPending(null);
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="settings-primary"
+                          disabled={!oauthClientId.trim()}
+                          onClick={() => submitOAuthClient(server)}
+                        >
+                          Sign in
+                        </button>
+                        <button type="button" className="settings-secondary" onClick={() => setOauthPending(null)}>
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {rowError && (
+                    <div className="mcp-server-oauth-panel">
+                      <p className="mcp-catalog-error">{rowError}</p>
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -2090,6 +2309,9 @@ function McpSettingsPane() {
                   onChange={(e) => setHeadersText(e.target.value)}
                   rows={3}
                 />
+                <small className="shell-hint mcp-oauth-hint">
+                  Leave headers blank for servers that use browser sign-in (OAuth) — Spacron will detect it automatically.
+                </small>
               </>
             ) : (
               <>
@@ -2118,10 +2340,10 @@ function McpSettingsPane() {
             )}
             {error && <p className="shell-hint mcp-server-problem">{error}</p>}
             <div className="settings-action-row">
-              <button type="button" className="settings-primary" onClick={submit}>
-                {editingId === 'new' ? 'Add server' : 'Save server'}
+              <button type="button" className="settings-primary" disabled={submitting} onClick={() => void submit()}>
+                {submitting ? 'Checking…' : editingId === 'new' ? 'Add server' : 'Save server'}
               </button>
-              <button type="button" className="settings-secondary" onClick={closeForm}>Cancel</button>
+              <button type="button" className="settings-secondary" disabled={submitting} onClick={closeForm}>Cancel</button>
             </div>
           </div>
         ) : (
@@ -3188,7 +3410,6 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
   const currentShowHidden = useStore(showHidden);
   const currentShowSnapshotsTab = useStore(showSnapshotsTab);
   const currentGlobalWorkspaceCleanupRule = useStore(globalWorkspaceCleanupRule);
-  const currentPreviewPlacement = useStore(previewPlacement);
   const currentNotifications = useStore(notificationsEnabled);
   const currentAgentPreviewBrowser = useStore(agentPreviewBrowser);
   const currentShowAgentBrowserCursor = useStore(showAgentBrowserCursor);
@@ -4018,17 +4239,6 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                     >
                       {cleaningAllWorkspaces ? 'Cleaning…' : 'Clean all workspaces'}
                     </button>
-                  </SettingRow>
-                  <SettingRow title="Open Preview in" detail="Where the browser preview opens. You can move an open Preview from its header.">
-                    <StyledSelect<PreviewPlacement>
-                      value={currentPreviewPlacement}
-                      options={[
-                        { id: 'sidebar', label: 'Right sidebar' },
-                        { id: 'room', label: 'Room' },
-                      ]}
-                      onChange={previewPlacement.set}
-                      ariaLabel="Open Preview in"
-                    />
                   </SettingRow>
                   <SettingRow title="Notifications" detail="System alerts for agent activity and process exits">
                     <Toggle

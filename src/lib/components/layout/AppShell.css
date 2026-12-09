@@ -205,12 +205,17 @@
   flex: 0 0 auto;
 }
 
+.app-shell .right-utility-panel[hidden] {
+  display: none !important;
+}
+
 /* Make the drawer body a scroll container so content taller than the panel
    (which is capped at the composer boundary) scrolls inside instead of being
    clipped. A flex column lets a single fill-height child (e.g. FileExplorer)
    handle its own scroll, while shorter panels overflow the body and scroll it. */
 .app-shell .left-utility-panel .drawer-body,
 .app-shell .right-utility-panel .drawer-body {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
@@ -276,6 +281,11 @@
 .app-shell .left-utility-panel.resizing,
 .app-shell .right-utility-panel.resizing {
   user-select: none;
+  transition: none;
+}
+
+.app-shell .right-utility-panel {
+  transition: width var(--dur-normal, 200ms) var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
 }
 
 /* Left panel — frosted glass. No drawn edge: the 3D rim comes from the bevel
@@ -768,6 +778,15 @@
   inset: 0;
   visibility: hidden;
   pointer-events: none;
+}
+
+/* Keep underlying project rooms mounted and measured (so terminals never lose
+   their grid size), but hidden when Standalone Chat or Bots covers the stage —
+   otherwise underlying chat/rooms bleed through the 10px split gap and rounded
+   corners beside the side browser pane. */
+.app-shell .rooms-table > :is(.cli-mode-layer, .chat-mode-layer).layer-covered > * {
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
 
 .app-shell .chat-panel-back {
@@ -2432,8 +2451,16 @@
   display: flex;
   flex-direction: column;
   position: relative;
+  background: var(--major-panel-surface, var(--bg-secondary));
   container-type: inline-size;
   container-name: center-panel;
+}
+
+/* Terminal rooms and panes stay a flat, plain panel colour with no diagonal glass gradient. */
+:root .app-shell .rooms-table.ambient-focus .focused-room:has(.terminal-pane),
+:root .app-shell .room-panel:has(.terminal-pane),
+:root .app-shell .right-utility-panel:has(.right-sidebar-terminal-pane:not([hidden])) {
+  background: var(--major-panel-surface, var(--bg-secondary)) !important;
 }
 
 /* One layer per open project — only the active project's is shown. Parked
@@ -3612,10 +3639,33 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  animation: right-sidebar-pane-in var(--dur-fast, 140ms) var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+}
+
+@keyframes right-sidebar-pane-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .app-shell .right-utility-panel .drawer-body > .right-sidebar-tab-pane[hidden] {
   display: none;
+  animation: none;
+}
+
+/* Keep the normal Terminal tab laid out at full size while hidden behind
+   another tab so xterm never measures 0x0 and wedges at 80x24. */
+.app-shell .right-utility-panel .drawer-body > .right-sidebar-tab-pane.right-sidebar-terminal-pane[hidden] {
+  display: flex;
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: -1;
+  animation: none;
 }
 
 /* "Open a surface": a centred, compact list — icon, name, single-key badge. */

@@ -1280,6 +1280,19 @@
 .bots-structured-chat .bots-chat-agent { cursor: default; background: var(--tc-surface-strong, var(--bg-tertiary)); }
 .bots-chat-agent .bots-agent-mark { width: 14px; height: 14px; min-width: 14px; flex-basis: 14px; }
 .bots-structured-chat.bots-dropping .terminal-chat-composer { box-shadow: 0 0 0 2px var(--accent); }
+/* Bots' form-textarea rules (`:where(.bots-panel) textarea`) use `!important`
+   recessed borders; strip that inner box inside the structured chat composer. */
+.bots-panel .bots-structured-chat .terminal-chat-composer textarea,
+.bots-panel .bots-structured-chat .terminal-chat-composer textarea:hover:not(:disabled),
+.bots-panel .bots-structured-chat .terminal-chat-composer textarea:focus {
+  border: 0 !important;
+  border-radius: 0;
+  padding: 2px 2px;
+  min-height: 24px;
+  background: transparent !important;
+  box-shadow: none !important;
+  resize: none;
+}
 .bots-sent-files { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; align-self: flex-end; max-width: min(82%, 600px); margin-top: -10px; }
 .bots-sent-files .terminal-chat-pill { padding: 4px 10px; border-radius: 999px; background: var(--tc-surface-strong, var(--bg-tertiary)); font-size: 12px; }
 /* The structured chat's icon buttons size themselves; Bots' base button padding must not apply. */
