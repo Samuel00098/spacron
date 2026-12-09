@@ -16,6 +16,7 @@ import SnapshotsPanel from './SnapshotsPanel.tsx';
 import TerminalSnippetsPanel from '$lib/components/explorer/TerminalSnippetsPanel.tsx';
 import ProjectHUD from '$lib/components/workspace/ProjectHUD.tsx';
 import { FirstRunAgentPicker, FirstRunWelcome } from '$lib/components/workspace/FirstRunGuide';
+import { firstRunGuide } from '$lib/stores/firstRunGuide';
 import { CreateWorktreeDialog } from '$lib/components/workspace/CreateWorktreeModal';
 import { openIssuesRequest } from '$lib/stores/tasks';
 
@@ -651,6 +652,7 @@ export default function AppShell() {
     ),
   );
   const currentInteractionMode = useStore(interactionMode);
+  const firstRunStage = useStore(firstRunGuide);
   const botsLayerOpen = useStore(botsOpen);
   const $botBrowserTabs = useStore(botBrowserTabs);
   const $botBrowserOpen = useStore(botBrowserOpen);
@@ -4307,7 +4309,7 @@ export default function AppShell() {
               <FirstRunWelcome />
             </div>
           )}
-          {stageIsVacant && project && (
+          {stageIsVacant && project && firstRunStage !== 'active' && (
             <div className="stage-empty-cta">
               <EmptyStageAgentPicker />
             </div>
