@@ -94,6 +94,8 @@ export function T3DeviceView(props: MobilePhone3DProps) {
     let orbitActive = false;
     let dimensions = '';
     let lastImage = '';
+    let lastSource: HTMLCanvasElement | HTMLImageElement | null = null;
+    let lastFrameSeq = -1;
     let painted = false;
     const texture = document.createElement('canvas');
     texture.width = 900; texture.height = 1950;
@@ -181,14 +183,28 @@ export function T3DeviceView(props: MobilePhone3DProps) {
           const angle=latest.current.foldAngle ?? latest.current.hingeMotion?.angle ?? (w/h>=.75 ? 180:0);
           const key=`${w}:${h}:${angle}`;
           const screen: DeviceScreenSize={width:w,height:h,orientation:duo ? 'portrait' : w>h ? 'landscape_right':'portrait',screenId:duo ? angle===0 ? 1:3:undefined,hingeAngle:angle};
-          if (key!==dimensions) {
+          const dimsChanged = key!==dimensions;
+          if (dimsChanged) {
             if (duo) (viewer as DuoViewer).setScreen(screen);
             else { (viewer as PhoneViewer).setScreen(screen,shapeFor(latest.current,w/h)); (viewer as PhoneViewer).setFoldAngle(latest.current.profile?.kind==='foldable' ? angle:null); }
             dimensions=key;
           }
-          if (!(source instanceof HTMLImageElement) || lastImage!==source.src) { context.drawImage(source,0,0,w,h); lastImage=source instanceof HTMLImageElement ? source.src:''; }
-          if (duo) (viewer as DuoViewer).frameUpdated(angle===0 ? 1:3,texture); else (viewer as PhoneViewer).frameUpdated();
-          if (!painted) { painted=true; setReady(true); }
+          const sourceChanged = source !== lastSource;
+          let frameDirty = sourceChanged || dimsChanged || !painted;
+          if (source instanceof HTMLImageElement) {
+            if (lastImage !== source.src) frameDirty = true;
+          } else {
+            const seq = (source as HTMLCanvasElement & { __spacronFrameSeq?: number }).__spacronFrameSeq;
+            if (seq === undefined || seq !== lastFrameSeq) frameDirty = true;
+          }
+          if (frameDirty) {
+            context.drawImage(source,0,0,w,h);
+            lastSource = source;
+            lastImage = source instanceof HTMLImageElement ? source.src : '';
+            lastFrameSeq = source instanceof HTMLImageElement ? -1 : ((source as HTMLCanvasElement & { __spacronFrameSeq?: number }).__spacronFrameSeq ?? -1);
+            if (duo) (viewer as DuoViewer).frameUpdated(angle===0 ? 1:3,texture); else (viewer as PhoneViewer).frameUpdated();
+            if (!painted) { painted=true; setReady(true); }
+          }
         } catch { /* A source can be between frames during a display handoff. */ }
       }
       raf=requestAnimationFrame(paint);

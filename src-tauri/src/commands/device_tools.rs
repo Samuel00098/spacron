@@ -147,6 +147,24 @@ pub async fn device_tools_state(platform: String, target: String) -> Result<Devi
     .await
 }
 
+/// Lightweight appearance-only check for the toolbar sun/moon icon.
+/// Avoids running `dumpsys activity activities` and 5 other `adb shell` calls
+/// just to read light/dark mode.
+#[spacron_rpc_macro::spacron_command]
+pub async fn device_tools_appearance(platform: String, target: String) -> Result<Option<String>, String> {
+    check_serial(&target)?;
+    blocking(move || {
+        if platform == "ios" {
+            return Ok(simctl(&["ui", &target, "appearance"]).ok().map(|s| s.trim().to_string()));
+        }
+        let appearance = adb_shell(&target, &["cmd", "uimode", "night"]).ok().map(|out| {
+            if out.to_lowercase().contains("yes") { "dark".to_string() } else { "light".to_string() }
+        });
+        Ok(appearance)
+    })
+    .await
+}
+
 /// Pull the package of the resumed activity out of `dumpsys activity activities`
 /// ("topResumedActivity=ActivityRecord{… u0 com.pkg/.Main t12}").
 fn parse_resumed_package(dump: &str) -> Option<String> {

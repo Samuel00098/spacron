@@ -391,6 +391,7 @@ pub fn build_registry() -> RpcRegistry {
         crate::commands::mobile::ios_open_simulator,
         crate::commands::mobile::ios_screenshot,
         crate::commands::device_tools::device_tools_state,
+        crate::commands::device_tools::device_tools_appearance,
         crate::commands::device_tools::device_app_action,
         crate::commands::device_tools::device_open_url,
         crate::commands::device_tools::device_set_appearance,

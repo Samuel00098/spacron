@@ -338,18 +338,31 @@ pub async fn android_launch_avd(name: String) -> Result<(), String> {
             return Ok(());
         }
         let log_path = std::env::temp_dir().join(format!("spacron-emulator-{name}.log"));
-        let log = std::fs::File::create(&log_path).map_err(|e| format!("Cannot create emulator log: {e}"))?;
-        let stderr = log.try_clone().map_err(|e| e.to_string())?;
-        let mut child = quiet_command(&emulator_program())
-            .args(["-avd", &name, "-no-window", "-no-boot-anim"])
-            .stdin(std::process::Stdio::null())
-            .stdout(log)
-            .stderr(stderr)
-            .spawn()
-            .map_err(|e| missing_tool("emulator", e))?;
+        // `-no-window` causes Android Emulator's `auto` GPU mode to silently
+        // fall back to CPU software rendering (SwiftShader / lavapipe), which
+        // makes headless AVDs laggy and prone to hangs on high-res displays.
+        // Request the host GPU explicitly, falling back to default if the host
+        // driver rejects it during startup.
+        let spawn_avd = |extra_args: &[&str]| -> Result<std::process::Child, String> {
+            let log = std::fs::File::create(&log_path)
+                .map_err(|e| format!("Cannot create emulator log: {e}"))?;
+            let stderr = log.try_clone().map_err(|e| e.to_string())?;
+            let mut cmd = quiet_command(&emulator_program());
+            cmd.args(["-avd", &name, "-no-window", "-no-boot-anim"])
+                .args(extra_args)
+                .stdin(std::process::Stdio::null())
+                .stdout(log)
+                .stderr(stderr);
+            cmd.spawn().map_err(|e| missing_tool("emulator", e))
+        };
+        let mut child = spawn_avd(&["-gpu", "host"])?;
         std::thread::sleep(std::time::Duration::from_secs(1));
-        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
-            return Err(format!("Emulator exited during startup ({status}). See {}", log_path.display()));
+        if child.try_wait().map_err(|e| e.to_string())?.is_some() {
+            child = spawn_avd(&[])?;
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+                return Err(format!("Emulator exited during startup ({status}). See {}", log_path.display()));
+            }
         }
         // Reap the child when it exits while leaving it independent of the panel.
         std::thread::spawn(move || { let _ = child.wait(); });

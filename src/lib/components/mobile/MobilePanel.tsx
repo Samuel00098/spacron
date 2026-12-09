@@ -457,19 +457,23 @@ export default function MobilePanel({ floatingHost = false, onFloatingClose, pin
   const [iosError, setIosError] = useState<string | null>(null);
   const [iosActionKey, setIosActionKey] = useState(0);
 
-  // Keep the sun/moon icon in step with the device. Polling also catches changes
-  // made from the Tools panel or inside the device's own settings.
+  // Keep the sun/moon icon in step with the device using the lightweight
+  // appearance-only command (1 tiny adb call, no dumpsys) instead of polling
+  // the full 6-command `device_tools_state`.
   useEffect(() => {
     const target = mirrorTab === 'android' ? (selectedSerial ? { platform: 'android', target: selectedSerial } : null)
       : mirrorTab === 'ios' ? (iosUdid ? { platform: 'ios', target: iosUdid } : null) : null;
     setDeviceDark(null);
     if (!target) return;
     let alive = true;
-    const read = () => invoke<{ appearance: string | null }>('device_tools_state', target)
-      .then((state) => { if (alive) setDeviceDark(state.appearance === 'dark' ? true : state.appearance === 'light' ? false : null); })
-      .catch(() => { /* a booting device has no appearance yet */ });
-    void read();
-    const timer = window.setInterval(read, 15_000);
+    const read = () => {
+      if (document.hidden) return;
+      void invoke<string | null>('device_tools_appearance', target)
+        .then((appearance) => { if (alive) setDeviceDark(appearance === 'dark' ? true : appearance === 'light' ? false : null); })
+        .catch(() => { /* a booting device has no appearance yet */ });
+    };
+    read();
+    const timer = window.setInterval(read, 30_000);
     return () => { alive = false; window.clearInterval(timer); };
   }, [mirrorTab, selectedSerial, iosUdid, toolsKey]);
 
@@ -498,6 +502,7 @@ export default function MobilePanel({ floatingHost = false, onFloatingClose, pin
     let cancelled = false;
     let inFlight = false;
     let signature: string | null = null;
+    let timer: number | null = null;
     setAndroidDisplay(null);
     const read = async () => {
       if (inFlight || cancelled || document.hidden) return;
@@ -514,12 +519,18 @@ export default function MobilePanel({ floatingHost = false, onFloatingClose, pin
         }
         signature = next;
         setAndroidDisplay(state);
+        // Only foldable AVDs report a hinge posture. Regular phones never
+        // switch internal displays, so stop polling `dumpsys` for them; even on
+        // foldables, poll at a calm 10s cadence (clicking Fold/Unfold already
+        // polls immediately in `changeHinge`).
+        if (state.posture && timer === null) {
+          timer = window.setInterval(() => void read(), 10_000);
+        }
       } catch { /* Discovery errors do not replace the stream's own diagnostics. */ }
       finally { inFlight = false; }
     };
     void read();
-    const timer = window.setInterval(() => void read(), 2000);
-    return () => { cancelled = true; window.clearInterval(timer); };
+    return () => { cancelled = true; if (timer !== null) window.clearInterval(timer); };
   }, [mirrorTab, selectedSerial]);
   // 3D perspective phone view
   const [is3D, setIs3D] = useState(() => {
@@ -1652,8 +1663,8 @@ export default function MobilePanel({ floatingHost = false, onFloatingClose, pin
     const t = toolsTarget();
     if (!t) return;
     try {
-      const state = await invoke<{ appearance: string | null }>('device_tools_state', t);
-      const dark = state.appearance !== 'dark';
+      const appearance = await invoke<string | null>('device_tools_appearance', t);
+      const dark = appearance !== 'dark';
       await invoke('device_set_appearance', { ...t, dark });
       setDeviceDark(dark);
       showToast(dark ? 'Dark appearance' : 'Light appearance', 'success');

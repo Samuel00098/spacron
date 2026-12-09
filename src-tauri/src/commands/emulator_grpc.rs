@@ -440,6 +440,7 @@ pub async fn run_grpc_stream(
     // no upgrade dance, and gRPC is HTTP/2-only.
     let client = reqwest::Client::builder()
         .http2_prior_knowledge()
+        .connect_timeout(std::time::Duration::from_secs(5))
         // No overall timeout: this response body is a long-lived stream, and a
         // request timeout would guillotine it mid-flight.
         .build()
@@ -556,13 +557,25 @@ pub async fn run_grpc_stream(
 //   for the phone buttons ([`w3c_key_for`]). Anything unmapped reports "not
 //   handled" and takes the adb path rather than pressing the wrong key.
 
+/// Maximum time a unary input call (`sendTouch` / `sendKey`) may wait for the
+/// emulator before failing over. Without a timeout, a stalled emulator hangs
+/// `unary_call` forever and permanently wedges the frontend's touch queue.
+const INPUT_CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// One pooled HTTP/2 client for input. Rebuilding it per tap would mean a fresh
 /// connection per event, which is most of what this path exists to avoid.
 static INPUT_CLIENT: OnceLock<Option<reqwest::Client>> = OnceLock::new();
 
 fn input_client() -> Option<&'static reqwest::Client> {
     INPUT_CLIENT
-        .get_or_init(|| reqwest::Client::builder().http2_prior_knowledge().build().ok())
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .http2_prior_knowledge()
+                .connect_timeout(INPUT_CALL_TIMEOUT)
+                .timeout(INPUT_CALL_TIMEOUT)
+                .build()
+                .ok()
+        })
         .as_ref()
 }
 

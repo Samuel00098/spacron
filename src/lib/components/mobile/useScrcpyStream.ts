@@ -114,6 +114,13 @@ export function useScrcpyStream() {
   // Highest emulator frame `seq` already painted, so an out-of-order
   // `createImageBitmap` result never overwrites a newer frame. Reset per start.
   const pngSeqRef = useRef(-1);
+  // Coalesce incoming PNG frames while a decode is in flight so a momentary
+  // hitch never builds up a multi-second decode/base64 backlog.
+  const pngDecodingRef = useRef(false);
+  const pendingPngRef = useRef<{ data: string; seq: number; generation: number } | null>(null);
+  // Monotonic paint counter stamped onto the canvas element so the 3D viewer
+  // only copies/uploads a WebGL texture when a new frame actually lands.
+  const paintSeqRef = useRef(0);
   // The canvas 2D context, cached per canvas element. `desynchronized` lets the
   // compositor skip a frame of latency, and `alpha: false` drops the per-frame
   // blend — the device screen is fully opaque anyway.
@@ -162,6 +169,9 @@ export function useScrcpyStream() {
             const ctx = contextFor(canvas);
             if (ctx) {
               ctx.drawImage(frame as unknown as CanvasImageSource, 0, 0, w, h);
+              paintSeqRef.current += 1;
+              (canvas as HTMLCanvasElement & { __spacronFrameSeq?: number }).__spacronFrameSeq =
+                paintSeqRef.current;
               // Returning the previous state object makes React bail out of the
               // re-render. Without that this fires 30–60 times a second and
               // re-renders the whole panel — which is exactly the work that
@@ -272,20 +282,19 @@ export function useScrcpyStream() {
    * emulator's monotonic `seq` is the guard: a bitmap that resolves behind one
    * already painted is dropped rather than drawn.
    */
-  const handlePngFrame = useCallback(
-    (ev: ScrcpyStreamEvent) => {
-      if (!ev.data) return;
-      // A frame arriving at all means the emulator is alive — feed the watchdog
-      // before any of the decode work, exactly as the H.264 path does.
-      lastFrameAtRef.current = Date.now();
-      const seq = ev.seq ?? 0;
+  const decodeNextPng = useCallback(
+    (item: { data: string; seq: number; generation: number }) => {
+      const { data, seq, generation } = item;
+      if (generation !== generationRef.current || !activeRef.current || seq < pngSeqRef.current) {
+        return;
+      }
       let bytes: Uint8Array;
       try {
-        bytes = base64ToBytes(ev.data);
+        bytes = base64ToBytes(data);
       } catch {
         return;
       }
-      const generation = generationRef.current;
+      pngDecodingRef.current = true;
       const blob = new Blob([bytes as unknown as BlobPart], { type: 'image/png' });
       void createImageBitmap(blob)
         .then((bitmap) => {
@@ -306,6 +315,9 @@ export function useScrcpyStream() {
           const ctx = contextFor(canvas);
           if (ctx) {
             ctx.drawImage(bitmap, 0, 0, w, h);
+            paintSeqRef.current += 1;
+            (canvas as HTMLCanvasElement & { __spacronFrameSeq?: number }).__spacronFrameSeq =
+              paintSeqRef.current;
             // Same React bail-out as the decoder path: this fires ~26 times a
             // second and re-rendering the panel each time is exactly the work
             // that makes pointer events feel late.
@@ -321,9 +333,36 @@ export function useScrcpyStream() {
         })
         .catch(() => {
           // One undecodable frame is not fatal — the next one repaints.
+        })
+        .finally(() => {
+          pngDecodingRef.current = false;
+          const next = pendingPngRef.current;
+          pendingPngRef.current = null;
+          if (next && next.generation === generationRef.current && activeRef.current) {
+            decodeNextPng(next);
+          }
         });
     },
     [contextFor],
+  );
+
+  const handlePngFrame = useCallback(
+    (ev: ScrcpyStreamEvent) => {
+      if (!ev.data) return;
+      // A frame arriving at all means the emulator is alive — feed the watchdog
+      // before any of the decode work, exactly as the H.264 path does.
+      lastFrameAtRef.current = Date.now();
+      const seq = ev.seq ?? 0;
+      const item = { data: ev.data, seq, generation: generationRef.current };
+      // If a decode is already in flight, keep only the latest frame and drop
+      // intermediates before doing any base64/bitmap work.
+      if (pngDecodingRef.current) {
+        pendingPngRef.current = item;
+        return;
+      }
+      decodeNextPng(item);
+    },
+    [decodeNextPng],
   );
 
   const cleanup = useCallback(async () => {
@@ -338,6 +377,8 @@ export function useScrcpyStream() {
     // A probe's invoke may never settle (hung adb) — resetting the flag here
     // lets a successor stream's watchdog probe again instead of wedging on it.
     probeInFlightRef.current = false;
+    pendingPngRef.current = null;
+    pngDecodingRef.current = false;
     if (id) {
       try {
         await invoke('mobile_stream_stop', { streamId: id });
@@ -379,6 +420,8 @@ export function useScrcpyStream() {
       // Each stream restarts the emulator's frame counter at 0, so a carried
       // -over high-water mark would reject every frame of the new stream.
       pngSeqRef.current = -1;
+      pendingPngRef.current = null;
+      pngDecodingRef.current = false;
       setState({ phase: 'starting', message: 'Starting screen stream…' });
       const channel = new Channel<ScrcpyStreamEvent>();
       channel.onmessage = (event) => {
