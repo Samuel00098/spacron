@@ -10,6 +10,7 @@ import {
   devSessions,
   isAgentSession,
   paneAssignments,
+  sessionHasRunningProcess,
   sessions,
   writeToSession,
 } from '$lib/stores/terminal';
@@ -227,13 +228,16 @@ export default function TerminalSnippetsPanel() {
 
   // Snippets are shell commands: run them in a plain shell (the Terminal
   // room), never in an agent's terminal, where they would be typed into the
-  // agent's prompt. The focused shell wins, then one in the Terminal grid, then
-  // any other plain shell; with none, a new shell is opened for it.
+  // agent's prompt, nor in a shell still running a command. The focused idle
+  // shell wins, then an idle one in the Terminal grid, then any other idle
+  // plain shell; with none, a new shell is opened for it.
   async function runSnippet(command: string) {
     const list = get(isDev ? devSessions : sessions);
     const isShell = (id: number | null | undefined) => {
       const session = id == null ? null : list.find((s) => s.id === id);
-      return session != null && !isAgentSession(session) && !session.hidden && session.isRunning;
+      // Idle only: a shell busy with a command (a dev server, a build) keeps it.
+      return session != null && !isAgentSession(session) && !session.hidden && session.isRunning
+        && !session.isExecuting && !sessionHasRunningProcess(session);
     };
     const grid = get(isDev ? devPaneAssignments : paneAssignments);
     let target: number | null = isShell(sessionId) ? sessionId
