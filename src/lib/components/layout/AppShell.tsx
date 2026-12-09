@@ -877,7 +877,8 @@ export default function AppShell() {
   const visiblePanels = useMemo(
     () =>
       [
-        { id: 'editor' as const, visible: layoutState.editorVisible },
+        // The editor is a right-sidebar tab, never a stage room.
+        { id: 'editor' as const, visible: false },
         // A docked Preview lives in the right sidebar, not on the stage.
         { id: 'preview' as const, visible: layoutState.previewVisible && !layoutState.previewDocked },
         { id: 'tasks' as const, visible: layoutState.tasksVisible },
@@ -1430,13 +1431,6 @@ export default function AppShell() {
   // `focusRoom` un-minimizes first, and routes through `claimSplitSlot` so this
   // cannot evict the pane being worked in (`.spacron/memory/split-room-slots.md`).
   useEffect(() => {
-    if (layoutState.editorVisible && activeFile) {
-      focusRoom('editor');
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layoutState.editorVisible, activeFile]);
-
-  useEffect(() => {
     setRoomOrder((current) => {
       const currentOpen = current.filter((room) => openRooms.includes(room));
       const additions = openRooms.filter((room) => !currentOpen.includes(room));
@@ -1762,7 +1756,7 @@ export default function AppShell() {
     const width = clampRightDrawerWidth(
       Math.min(maxAllowedWidth, rightDrawerResizeRef.current.startWidth + delta),
     );
-    useLayoutStore.setState(showingDockedPreview ? { previewDrawerWidth: width } : { rightDrawerWidth: width });
+    useLayoutStore.setState(wideRightSidebar ? { previewDrawerWidth: width } : { rightDrawerWidth: width });
   }
 
   function endRightDrawerResize() {
@@ -1774,7 +1768,7 @@ export default function AppShell() {
     // Persist the final width — the live drag wrote straight to the store, which
     // does not touch storage. This is the only place the new width is saved.
     const state = useLayoutStore.getState();
-    if (showingDockedPreview) state.setPreviewDrawerWidth(state.previewDrawerWidth);
+    if (wideRightSidebar) state.setPreviewDrawerWidth(state.previewDrawerWidth);
     else state.setRightDrawerWidth(state.rightDrawerWidth);
   }
 
@@ -1802,8 +1796,18 @@ export default function AppShell() {
   const previewDockedOpen = layoutState.previewVisible && layoutState.previewDocked;
   const showingDockedPreview =
     previewDockedOpen && rightSidebarTab === 'preview' && rightDrawerToolOf(layoutState) === null;
-  // The docked Preview keeps its own, wider width. See `previewDrawerWidth`.
-  const rightSidebarWidth = showingDockedPreview ? layoutState.previewDrawerWidth : layoutState.rightDrawerWidth;
+  // Tabs are declared here (not with the rest of the tab code below) because
+  // the sidebar's width depends on whether the Editor tab is showing.
+  type RightSurfaceId = 'preview' | 'sidechat' | 'editor' | RightNavigatorTool | RightTool;
+  type RightSidebarTabItem = { id: string; surface: RightSurfaceId; previewTabId?: string; sidePaneId?: number };
+  // Kept per project: each one comes back with its own tabs, not the last one's.
+  const [rightTabs, setRightTabs] = useProjectPanelState<RightSidebarTabItem[]>('rightSidebarTabs', []);
+  const [activeRightTabId, setActiveRightTabId] = useProjectPanelState<string | null>('rightSidebarActiveTab', null);
+  const activeRightTab = rightTabs.find((t) => t.id === activeRightTabId) ?? null;
+  const showingEditorTab = rightSidebarOpen && activeRightTab?.surface === 'editor';
+  // The docked Preview and the Editor tab share a wider width. See `previewDrawerWidth`.
+  const wideRightSidebar = showingDockedPreview || showingEditorTab;
+  const rightSidebarWidth = wideRightSidebar ? layoutState.previewDrawerWidth : layoutState.rightDrawerWidth;
 
   function showDockedPreview() {
     chooseRightSurface();
@@ -1995,12 +1999,6 @@ export default function AppShell() {
   // Tabs are the view; the layout stores still say which surface is showing,
   // so shortcuts, agents and project restores keep working: when the stores
   // move to a surface on their own, the matching tab is selected (or added).
-  type RightSurfaceId = 'preview' | 'sidechat' | RightNavigatorTool | RightTool;
-  type RightSidebarTabItem = { id: string; surface: RightSurfaceId; previewTabId?: string; sidePaneId?: number };
-  // Kept per project: each one comes back with its own tabs, not the last one's.
-  const [rightTabs, setRightTabs] = useProjectPanelState<RightSidebarTabItem[]>('rightSidebarTabs', []);
-  const [activeRightTabId, setActiveRightTabId] = useProjectPanelState<string | null>('rightSidebarActiveTab', null);
-  const activeRightTab = rightTabs.find((t) => t.id === activeRightTabId) ?? null;
   const [surfaceMenuAnchor, setSurfaceMenuAnchor] = useState<DOMRect | null>(null);
   const rightTabSeqRef = useRef(0);
   // Set when something opens a specific surface while the sidebar is closed,
@@ -2033,8 +2031,8 @@ export default function AppShell() {
 
   /** Point the layout stores at a tab's surface. */
   function applyRightTab(tab: RightSidebarTabItem) {
-    // A side chat has no layout store behind it.
-    if (tab.surface === 'sidechat') return;
+    // A side chat and the editor have no layout store behind them.
+    if (tab.surface === 'sidechat' || tab.surface === 'editor') return;
     if (activeProjectIdValue == null && isProjectOnlySurface(tab.surface)) return;
     if (tab.surface === 'preview' && layoutState.previewVisible && !layoutState.previewDocked) return;
     if (tab.surface === 'preview') {
@@ -2079,6 +2077,31 @@ export default function AppShell() {
     hideStageTools();
     activateRightTab(tab);
   }
+
+  /** Show the editor as a tab in this sidebar (one tab, reused for every file). */
+  function openEditorTab() {
+    if (activeProjectIdValue == null) return;
+    closeBots();
+    closeStandaloneChat();
+    const existing = rightTabs.find((t) => t.surface === 'editor');
+    if (existing) setActiveRightTabId(existing.id);
+    else {
+      const tab = newRightTab('editor');
+      setRightTabs((tabs) => [...tabs, tab]);
+      setActiveRightTabId(tab.id);
+    }
+    rightSidebarVisible.set(true);
+  }
+
+  // Everything that reveals the editor (file explorer, chat file links, the
+  // palette, restored layouts) sets `editorVisible`; the editor lives in this
+  // sidebar rather than on the stage, so turn that request into a tab.
+  useEffect(() => {
+    if (!layoutState.editorVisible || projectSwitching) return;
+    openEditorTab();
+    useLayoutStore.setState({ editorVisible: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layoutState.editorVisible, projectSwitching]);
 
   const mobileExplicitlyClosedRef = useRef(false);
   function closeRightTab(tab: RightSidebarTabItem) {
@@ -2216,6 +2239,7 @@ export default function AppShell() {
     needsProject: boolean;
   };
   const browserIcon = <Icon><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" /></Icon>;
+  const editorIcon = <Icon><path d="m16 18 6-6-6-6" /><path d="m8 6-6 6 6 6" /></Icon>;
   const NAVIGATOR_SHORTCUTS: Record<RightNavigatorTool, string> = {
     files: 'F', git: 'G', snapshots: 'N', snippets: 'I',
   };
@@ -2226,6 +2250,7 @@ export default function AppShell() {
   const rightSurfaces: RightSurface[] = [
     { id: 'sidechat', title: 'Side chat', icon: <Icon><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></Icon>, shortcut: 'S', needsProject: true },
     { id: 'preview', title: 'Browser', icon: browserIcon, shortcut: 'B', needsProject: false },
+    { id: 'editor', title: 'Editor', icon: editorIcon, shortcut: 'O', needsProject: true },
     ...rightNavigatorTools.map((tool): RightSurface => ({
       id: tool,
       title: LEFT_TOOL_META[tool].title,
@@ -2246,6 +2271,8 @@ export default function AppShell() {
       ? { title: 'Side chat', icon: <Icon><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></Icon> }
       : id === 'preview'
       ? { title: 'Browser', icon: browserIcon }
+      : id === 'editor'
+      ? { title: 'Editor', icon: editorIcon }
       : (RIGHT_NAVIGATOR_TOOLS as readonly string[]).includes(id)
       ? LEFT_TOOL_META[id as RightNavigatorTool]
       : RIGHT_TOOL_META[id as RightTool];
@@ -2340,7 +2367,7 @@ export default function AppShell() {
       ? <SideChatPane paneId={tab.sidePaneId} />
       : (RIGHT_NAVIGATOR_TOOLS as readonly string[]).includes(tab.surface)
       ? <SidebarContent key={activeProjectIdValue ?? 'no-project'} tab={tab.surface as RightNavigatorTool} onOpenIssues={openIssues} />
-      : <PanelHost id={tab.surface as RightTool} onClose={() => closeRightTab(tab)} />;
+      : <PanelHost id={tab.surface as RightTool | 'editor'} onClose={() => closeRightTab(tab)} />;
     return (
       <div key={tab.id} className="right-sidebar-tab-pane" hidden={tab.id !== activeRightTabId}>
         {content}
@@ -2495,6 +2522,15 @@ export default function AppShell() {
   }
 
   function setPanelRoomOpen(id: AuxPanelId, open: boolean) {
+    if (id === 'editor') {
+      // The editor is a right-sidebar tab, not a stage room.
+      if (open) openEditorTab();
+      else {
+        const tab = rightTabs.find((t) => t.surface === 'editor');
+        if (tab) closeRightTab(tab);
+      }
+      return;
+    }
     if (open) {
       closeBots();
       closeStandaloneChat();
@@ -2545,6 +2581,10 @@ export default function AppShell() {
   }
 
   function togglePanelRoom(id: AuxPanelId) {
+    if (id === 'editor') {
+      setPanelRoomOpen('editor', !(showingEditorTab && rightSidebarOpen));
+      return;
+    }
     if (id === 'review') {
       toggleRightTool('review');
       return;
@@ -3073,7 +3113,7 @@ export default function AppShell() {
     {
       id: 'editor',
       title: 'Editor',
-      active: layoutState.editorVisible,
+      active: showingEditorTab,
       onClick: () => togglePanelRoom('editor'),
       icon: <Icon><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></Icon>,
     },
@@ -3146,8 +3186,7 @@ export default function AppShell() {
       label: 'Editor',
       icon: <Icon><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></Icon>,
       onSelect: () => {
-        if (layoutState.editorVisible) focusRoom('editor');
-        else setPanelRoomOpen('editor', true);
+        openEditorTab();
       },
     },
     {
