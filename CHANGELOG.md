@@ -2,6 +2,21 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.2.25] - 2026-12-09
+
+Fixes OpenCode chats failing with "session not found" and makes switching projects faster.
+
+### Fixed
+
+- **"Invalid params: session not found" in OpenCode chats.** A chat that was started twice at the same moment launched two OpenCode processes and could save one process's session id against the other, so every message failed. A chat now launches one agent however many times it is started, and an id is only kept by the process that created it. This also applies to Grok, Copilot, Cursor and the other agents that connect the same way.
+- **Duplicate Claude and Pi processes.** The same double start launched a second Claude or Pi process that kept running in the background. It now waits for the first one instead.
+- **Failover settings.** The failover successor and checkout settings are now saved and loaded with the rest of your settings.
+
+### Improved
+
+- **Faster project switching.** Open editor tabs and the project's orchestrator files (memory, mailbox, knowledge graph, profile, tasks) are now loaded together instead of one at a time.
+- **Faster agent launch and restore.** Preparing an agent terminal (its token, status file, browser link helper and MCP config) now happens in parallel, so new agents and agents restored on a project switch start sooner.
+
 ## [v5.2.24] - 2026-12-09
 
 Fixes "connect ENOBUFS" errors from the daemon and brings inline visuals to more chats and bots.
