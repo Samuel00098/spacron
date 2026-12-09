@@ -4306,6 +4306,17 @@ export default function AppShell() {
               <FirstRunWelcome />
             </div>
           )}
+          {stageIsVacant && project && (
+            <div className="stage-empty-cta">
+              <div className="stage-empty-title">Pick an agent to start working</div>
+              <AgentQuickAdd
+                className="stage-empty-agent-btn"
+                label="Pick an agent"
+                title="Pick an agent to start working"
+                items={launcherItems}
+              />
+            </div>
+          )}
           {persistentStageRooms.map((room) => {
             const { className, style } = stagePaneProps(room);
             return (

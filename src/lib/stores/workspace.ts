@@ -2378,8 +2378,20 @@ export async function removeProjectFromCollection(workspaceId: string, projectPa
 export async function deleteCollection(workspaceId: string) {
   const currentWsId = get(activeWorkspaceId);
   const list = get(recentWorkspaces);
+  const removedIdx = list.findIndex((w) => w.id === workspaceId);
   const remaining = list.filter((w) => w.id !== workspaceId);
   recentWorkspaces.set(remaining);
+
+  // Removing the project you are on moves to the next one in the list; the
+  // "open a project" banner only shows when nothing else is left.
+  const fallback = currentWsId === workspaceId
+    ? remaining.find((w, i) => i >= removedIdx && w.project_paths?.length > 0)
+      ?? [...remaining].reverse().find((w) => w.project_paths?.length > 0)
+    : undefined;
+  if (fallback) {
+    await openWorkspace(fallback.id);
+    return;
+  }
 
   if (currentWsId === workspaceId) {
     activeWorkspaceId.set(null);

@@ -7,8 +7,8 @@
   overflow: hidden;
 }
 
-/* When a single pane is showing, the toolbar tab already displays its name. */
-.terminal-fullscreen .terminal-grid-flex.single-pane .terminal-pane > .pane-titlebar {
+/* The toolbar tabs already display every session name, so the per-pane title bar is redundant, single pane or split. */
+.terminal-fullscreen .terminal-grid-flex .terminal-pane > .pane-titlebar {
   display: none;
 }
 
