@@ -17,6 +17,7 @@ short enough that it says what the note is *about*, never what it says.
 - [structured-chat](structured-chat.md) — Orca-style structured chat tabs (agent over its own protocol, no terminal): how a pane hosts one, the bridge, what was verified live
 - [bot-connector-delivery](bot-connector-delivery.md) — how each agent type receives a bot run's connectors, and where to add a new agent
 - [structured-chat-attachments](structured-chat-attachments.md) — attachments cross as paths and each adapter inlines or not; the visuals folder for chats with no PTY
+- [acp-start-race](acp-start-race.md) — ACP "session not found" on a live chat: the double-start race, and how to check OpenCode's db
 - [agent-background-poll-budget](agent-background-poll-budget.md) — what each running agent costs at rest, and the rules for anything that polls per agent
 - [agent-failover](agent-failover.md) — moving unfinished work off an agent that is running out of usage: the invariants it spans, and two traps
 - [project-worktrees](project-worktrees.md) — sidebar worktree rows vs agent worktrees, the sweep trap, and where the selected row applies
