@@ -6,6 +6,10 @@ All notable changes to Spacron will be documented here.
 
 Tightens in-app browser security, cleans up old per-agent panels after an update, and fixes sidebar project rows.
 
+### Added
+
+- **Copy Markdown artifacts.** The Artifact toolbar has a **Copy** button that copies the full Markdown source to your clipboard.
+
 ### Changed
 
 - **Safer in-app browser.** Site permission requests (camera, microphone, location, notifications and similar) are now denied by default. Only clipboard write, fullscreen, pointer lock and window management are allowed, and only for https or localhost pages. For Google sign-in, which blocks embedded browsers, use the **Open in system browser** button in the browser toolbar.
