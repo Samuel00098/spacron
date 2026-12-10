@@ -43,6 +43,6 @@ export default function ChatDiffReview({ review }: { review: ChatDiffRequest }) 
 function TurnPatch({ review, path }: { review: Extract<ChatDiffRequest, { kind: 'turn' }>; path: string }) {
   const patches = review.files.find((file) => file.path === path)?.patches;
   return patches?.length ? patches.map((change, index) => (
-    <DiffCard key={index} change={change} onOpen={review.onOpenFile} />
+    <DiffCard key={index} change={change} bare />
   )) : <p className="tcr-muted">Line changes unavailable for this turn.</p>;
 }
