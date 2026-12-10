@@ -17,6 +17,7 @@ Tightens in-app browser security, cleans up old per-agent panels after an update
 - **Active project dot.** The dot that marks the active project now stays visible while a project chat is open.
 - **View chat opens the right project.** Clicking **View chat** on a notification now switches to the project that owns the chat, loading its workspace if needed, and shows that chat there instead of leaving you in another project.
 - **Rounded chat corners.** Project chats, standalone chats and Bots now keep their rounded corners when a wallpaper is set, instead of showing square edges behind the panel.
+- **View changes opens the normal Review panel.** In a project chat, **View changes** now opens the regular Review panel on the right, with the list of changed files that expand in place and a side-by-side or stacked view, instead of copying the chat's "Edited" dropdowns into the panel. The dropdown stays in the chat.
 
 ## [v5.3.0] - 2026-12-10
 
