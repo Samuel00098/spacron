@@ -27,20 +27,12 @@
   min-width: 0;
 }
 
-/* The same icon chip the task board and inbox headers use — one visual
-   language for every panel's identity row. */
 .fleet-icon {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
-  color: var(--text-secondary);
-  background:
-    linear-gradient(135deg, rgba(255, 255, 255, 0.07) 0%, transparent 70%),
-    rgba(var(--bg-secondary-rgb, 18, 18, 22), 0.55);
-  border: 1px solid var(--border);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  width: 20px;
+  height: 20px;
+  background: var(--text-primary);
+  -webkit-mask: url('/icon.png') center / contain no-repeat;
+  mask: url('/icon.png') center / contain no-repeat;
   flex-shrink: 0;
 }
 

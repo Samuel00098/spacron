@@ -265,28 +265,12 @@ export function formatElapsed(ms: number): string {
 
 type FleetView = 'live' | 'history';
 
-/**
- * The panel's title and its Live / History switch. It is drawn in every state,
- * including "no project" and "no agents running": History needs neither, so it
- * must never sit behind an agent being open.
- */
-function FleetHeader({ view, setView, pill }: { view: FleetView; setView: (view: FleetView) => void; pill?: React.ReactNode }) {
+function FleetHeader({ view, pill }: { view: FleetView; pill?: React.ReactNode }) {
   return (
     <header className="fleet-head">
       <div className="fleet-head-left">
-        <span className="fleet-icon">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
-            <circle cx="9" cy="7" r="4" />
-            <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
-            <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-          </svg>
-        </span>
-        <span className="fleet-title">Sessions</span>
-        <div className="fleet-tabs" role="tablist" aria-label="Sessions view">
-          <button type="button" role="tab" aria-selected={false} disabled>Live</button>
-          <button type="button" role="tab" aria-selected={view === 'history'} className={view === 'history' ? 'on' : ''} onClick={() => setView('history')}>History</button>
-        </div>
+        <span className="fleet-icon" aria-hidden="true" />
+        <span className="fleet-title">{view === 'history' ? 'Session history' : 'Sessions'}</span>
       </div>
       {view === 'live' && pill}
     </header>
@@ -294,10 +278,10 @@ function FleetHeader({ view, setView, pill }: { view: FleetView; setView: (view:
 }
 
 /** The panel's frame for states that have nothing live to show. */
-function FleetShell({ view, setView, empty }: { view: FleetView; setView: (view: FleetView) => void; empty: React.ReactNode }) {
+function FleetShell({ view, empty }: { view: FleetView; empty: React.ReactNode }) {
   return (
     <div className="fleet-root">
-      <FleetHeader view={view} setView={setView} />
+      <FleetHeader view={view} />
       {view === 'history' ? <AgentHistoryTab /> : empty}
     </div>
   );
@@ -321,8 +305,7 @@ function FleetEmpty({ title, children }: { title: string; children?: React.React
 }
 
 export default function FleetDashboard() {
-  // Live: the review/merge/discard cards. History: past sessions from the CLIs' own transcripts.
-  const [view, setView] = useState<FleetView>('history');
+  const [view] = useState<FleetView>('history');
   const project = useStore(activeProject);
   const projectId = project?.id ?? null;
   const projectRoot = project?.root_path ?? null;
@@ -725,7 +708,6 @@ export default function FleetDashboard() {
     return (
       <FleetShell
         view={view}
-        setView={setView}
         empty={<FleetEmpty title="No project open">Open a project to see what its agents changed.</FleetEmpty>}
       />
     );
@@ -735,7 +717,6 @@ export default function FleetDashboard() {
     return (
       <FleetShell
         view={view}
-        setView={setView}
         empty={<FleetEmpty title="No agents running in this project" />}
       />
     );
@@ -1144,7 +1125,6 @@ export default function FleetDashboard() {
     <div className="fleet-root">
       <FleetHeader
         view={view}
-        setView={setView}
         pill={
           <span className="fleet-count-pill">
             {rows.length} agent{rows.length === 1 ? '' : 's'}
