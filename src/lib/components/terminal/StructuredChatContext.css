@@ -79,11 +79,11 @@
 .scc-toggle[aria-expanded="true"] .scc-chevron { transform: rotate(180deg); }
 
 .scc-content {
+  position: relative;
   width: min(278px, calc(100cqw - 22px));
   max-height: min(420px, 40vh);
   overflow: auto;
   box-sizing: border-box;
-  border-top: 1px solid var(--tc-line);
 }
 
 .scc-section {
@@ -91,7 +91,18 @@
   padding: 7px 10px 9px;
 }
 
-.scc-section + .scc-section { box-shadow: 0 -1px 0 var(--tc-line); }
+.scc-section + .scc-section { position: relative; }
+
+.scc-content::before,
+.scc-section + .scc-section::before {
+  content: '';
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 14px;
+  height: 1px;
+  background: var(--tc-line);
+  pointer-events: none;
+}
 
 .scc-section-header {
   display: flex;

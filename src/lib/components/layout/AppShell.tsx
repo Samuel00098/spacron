@@ -63,8 +63,8 @@ import {
   standaloneBrowserWidth,
 } from '$lib/stores/standaloneBrowser';
 import { closeStandaloneChat, projectListChat, standaloneChatOpen } from '$lib/stores/chatNavigation';
-import { chatWorkingTreeReview } from '$lib/stores/chatDiffReview';
-import { WorkingTreeDiffReview } from '$lib/components/terminal/ChatDiffReview';
+import { chatDiffReview } from '$lib/stores/chatDiffReview';
+import ChatDiffReview from '$lib/components/terminal/ChatDiffReview';
 import { speakText } from '$lib/services/read-aloud';
 import PreviewPanel from '$lib/components/preview/PreviewPanelLazy.tsx';
 import MobilePanel, { MobilePanelFloatingHostLazy } from '$lib/components/mobile/MobilePanelLazy.tsx';
@@ -1513,7 +1513,7 @@ export default function AppShell() {
         toggleSidebar();
         return true;
       case 'toggleRightSidebar':
-        if (botsLayerOpen || standaloneLayerOpen) return true;
+        if (botsLayerOpen || (standaloneLayerOpen && !standaloneTurnReview)) return true;
         if (rightSidebarOpen) closeRightSidebar();
         else if (!activeProjectIdValue) {
           rightSidebarVisible.set(true);
@@ -1773,7 +1773,8 @@ export default function AppShell() {
     (tool) => tool !== 'snapshots' || showSnapshotsTab,
   );
   const rightSidebarOpen = useStore(rightSidebarVisible);
-  const chatReview = useStore(chatWorkingTreeReview);
+  const chatReview = useStore(chatDiffReview);
+  const standaloneTurnReview = chatReview?.kind === 'turn' && chatReview.standalone;
   // Preview can be docked in this sidebar instead of being a stage room. It
   // stays mounted while another tab is showing — hiding it is a visibility
   // change, so the page inside never reloads (the same rule the stage applies
@@ -2169,7 +2170,7 @@ export default function AppShell() {
   }
 
   function closeRightTab(tab: RightSidebarTabItem) {
-    if (tab.surface === 'review') chatWorkingTreeReview.set(null);
+    if (tab.surface === 'review') chatDiffReview.set(null);
     if (tab.surface === 'mobile') {
       mobileExplicitlyClosedRef.current = true;
     }
@@ -2203,8 +2204,8 @@ export default function AppShell() {
 
   useEffect(() => {
     if (!chatReview) return;
-    if (projectSwitching || standaloneLayerOpen || botsLayerOpen) {
-      chatWorkingTreeReview.set(null);
+    if (projectSwitching || botsLayerOpen || standaloneLayerOpen !== standaloneTurnReview) {
+      chatDiffReview.set(null);
       return;
     }
     const existing = rightTabs.find((tab) => tab.surface === 'review');
@@ -2275,7 +2276,7 @@ export default function AppShell() {
     rightSyncRef.current = { open: rightSidebarOpen, surface: storeRightSurface };
     if (!rightSidebarOpen) {
       rightSurfaceChosenRef.current = false;
-      if (prev.open) chatWorkingTreeReview.set(null);
+      if (prev.open) chatDiffReview.set(null);
       // When right sidebar is closed while mobile device was open, auto-float it over chat
       if (prev.open && (activeRightTab?.surface === 'mobile' || prev.surface === 'mobile')) {
         const explicitlyClosed =
@@ -2470,7 +2471,7 @@ export default function AppShell() {
       : (RIGHT_NAVIGATOR_TOOLS as readonly string[]).includes(tab.surface)
       ? <SidebarContent key={activeProjectIdValue ?? 'no-project'} tab={tab.surface as RightNavigatorTool} onOpenIssues={openIssues} />
       : tab.surface === 'review' && chatReview
-      ? <WorkingTreeDiffReview review={chatReview} />
+      ? <ChatDiffReview review={chatReview} />
       : <PanelHost id={tab.surface as RightTool | 'editor'} onClose={() => closeRightTab(tab)} />;
     return (
       <div
@@ -2486,7 +2487,7 @@ export default function AppShell() {
   function renderRightUtilityPanel() {
     if (!rightSidebarOpen) return null;
     const showingBrowserTab = activeRightTab?.surface === 'preview';
-    const hiddenByOverlay = botsLayerOpen || standaloneLayerOpen;
+    const hiddenByOverlay = botsLayerOpen || (standaloneLayerOpen && !standaloneTurnReview);
     return (
       <aside
         className={`right-utility-panel right-sidebar bento-card${rightDrawerResizing ? ' resizing' : ''}`}
@@ -4387,7 +4388,7 @@ export default function AppShell() {
               style={{
                 '--left-nav-space': `${leftDrawerOpen ? leftPanelWidthFit + 20 : 0}px`,
                 '--right-drawer-space': `${
-                  rightSidebarOpen && !botsLayerOpen && !standaloneLayerOpen ? rightDrawerWidthFit + 20 : 0
+                  rightSidebarOpen && !botsLayerOpen && (!standaloneLayerOpen || standaloneTurnReview) ? rightDrawerWidthFit + 20 : 0
                 }px`,
               } as React.CSSProperties}
             >

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { chatWorkingTreeReview } from '$lib/stores/chatDiffReview';
+import { chatDiffReview } from '$lib/stores/chatDiffReview';
 import './StructuredChatContext.css';
 
 interface CheckoutChanges {
@@ -101,7 +101,8 @@ export default function StructuredChatContext({
                 ) : (
                   <button type="button" className="scc-row scc-repo-row" aria-label="View changes" disabled={!changes.files.length}
                     title={changes.files.length ? 'View changes' : 'No working tree changes'}
-                    onClick={() => chatWorkingTreeReview.set({
+                    onClick={() => chatDiffReview.set({
+                      kind: 'working-tree',
                       projectId,
                       repoPath,
                       baseRef: changes.base_commit,

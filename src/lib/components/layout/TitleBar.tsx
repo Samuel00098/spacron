@@ -16,6 +16,7 @@ import { isTauriRuntime, restoreWindowToRelativeSize } from '$lib/utils/tauri';
 import { useStore } from '$lib/react/useStore';
 import { botsOpen } from '$lib/services/bots/bots';
 import { standaloneChatOpen } from '$lib/stores/chatNavigation';
+import { chatDiffReview } from '$lib/stores/chatDiffReview';
 import RemoteStatus from '$lib/components/layout/RemoteStatus';
 import InboxBell from '$lib/components/orchestrator/InboxBell';
 import UpdateCenter from '$lib/components/layout/UpdateCenter';
@@ -39,7 +40,9 @@ export default function TitleBar() {
   const rightSidebarOpen = useStore(rightSidebarVisible);
   const isBotsOpen = useStore(botsOpen);
   const isStandaloneOpen = useStore(standaloneChatOpen);
-  const rightSidebarDisabled = isBotsOpen || isStandaloneOpen;
+  const chatReview = useStore(chatDiffReview);
+  const standaloneTurnReview = chatReview?.kind === 'turn' && chatReview.standalone;
+  const rightSidebarDisabled = isBotsOpen || (isStandaloneOpen && !standaloneTurnReview);
   const shortcuts = useSettingsStore((s) => s.userShortcuts);
   const leftSidebarKey = formatShortcutLabel(findShortcutKeys(shortcuts, 'toggleSidebar'));
   const rightSidebarKey = formatShortcutLabel(findShortcutKeys(shortcuts, 'toggleRightSidebar'));

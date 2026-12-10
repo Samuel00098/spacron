@@ -5,8 +5,8 @@
  * shadows. So hierarchy here is colour and spacing, edges are inset rings
  * (box-shadow), and every button sets its own box-shadow. */
 
-:is(.terminal-chat-view, .chat-diff-dialog) button.tcr-link-btn,
-:is(.terminal-chat-view, .chat-diff-dialog) .tcr-diff button,
+:is(.terminal-chat-view, .chat-diff-sidebar) button.tcr-link-btn,
+:is(.terminal-chat-view, .chat-diff-sidebar) .tcr-diff button,
 .terminal-chat-view .tcr-turn-changes button,
 .terminal-chat-view .tcr-todos button,
 .terminal-chat-view .tcr-subagent button,
@@ -35,14 +35,14 @@
 .tcr-counts .add { color: var(--success, #3fb950); }
 .tcr-counts .del { color: var(--error, #f85149); }
 
-:is(.terminal-chat-view, .chat-diff-dialog) .tcr-link-btn {
+:is(.terminal-chat-view, .chat-diff-sidebar) .tcr-link-btn {
   flex: none;
   padding: 2px 9px;
   border-radius: 999px;
   background: transparent;
   color: var(--text-muted);
 }
-:is(.terminal-chat-view, .chat-diff-dialog) .tcr-link-btn:hover { background: var(--tc-surface-strong); color: var(--text-primary); }
+:is(.terminal-chat-view, .chat-diff-sidebar) .tcr-link-btn:hover { background: var(--tc-surface-strong); color: var(--text-primary); }
 
 /* ── Diff card ─────────────────────────────────────────────────────────── */
 
@@ -56,7 +56,7 @@
 
 .tcr-diff-head { display: flex; align-items: center; gap: 4px; padding: 2px 6px 2px 2px; }
 
-:is(.terminal-chat-view, .chat-turn-changes, .chat-diff-dialog) .tcr-diff-toggle {
+:is(.terminal-chat-view, .chat-turn-changes, .chat-diff-sidebar) .tcr-diff-toggle {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -109,7 +109,7 @@
 .tcr-diff-row.del .tcr-diff-sign { color: var(--error, #f85149); }
 .tcr-diff-gap { padding: 0 26px; color: var(--text-muted); user-select: none; }
 
-:is(.terminal-chat-view, .chat-turn-changes, .chat-diff-dialog) .tcr-diff-more {
+:is(.terminal-chat-view, .chat-turn-changes, .chat-diff-sidebar) .tcr-diff-more {
   display: block;
   margin: 4px 10px;
   padding: 3px 10px;

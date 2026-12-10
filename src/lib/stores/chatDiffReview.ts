@@ -1,11 +1,29 @@
 import { writable } from './storeCompat';
+import type { FileChange } from '$lib/services/terminal-chat-rich';
+
+interface ReviewFile {
+  path: string;
+  added: number;
+  removed: number;
+}
 
 export interface ChatWorkingTreeReview {
+  kind: 'working-tree';
   projectId: string;
   repoPath: string | null;
   baseRef: string;
-  files: { path: string; added: number; removed: number }[];
+  files: ReviewFile[];
 }
 
-/** An explicit request to show a chat's checkout in the right Review tab. */
-export const chatWorkingTreeReview = writable<ChatWorkingTreeReview | null>(null);
+interface ChatTurnReview {
+  kind: 'turn';
+  standalone: boolean;
+  initialPath: string;
+  files: (ReviewFile & { patches: FileChange[] })[];
+  onOpenFile: (path: string) => void;
+}
+
+export type ChatDiffRequest = ChatWorkingTreeReview | ChatTurnReview;
+
+/** The chat changes selected for the right Review tab. */
+export const chatDiffReview = writable<ChatDiffRequest | null>(null);

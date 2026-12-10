@@ -1,29 +1,12 @@
-.chat-diff-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 10020;
-  display: grid;
-  place-items: center;
-  background: rgb(0 0 0 / 48%);
-}
-
-.chat-diff-dialog,
 .chat-diff-sidebar {
   --tc-line: color-mix(in srgb, var(--text-primary) 14%, transparent);
   --tc-surface: color-mix(in srgb, var(--text-primary) 6%, transparent);
   --tc-surface-strong: color-mix(in srgb, var(--text-primary) 10%, transparent);
   display: flex;
   flex-direction: column;
+  height: 100%;
+  min-height: 0;
   color: var(--text-primary);
-}
-
-.chat-diff-dialog {
-  width: min(1080px, calc(100vw - 32px));
-  height: min(680px, calc(100vh - 48px));
-  overflow: hidden;
-  border: 1px solid var(--tc-line);
-  border-radius: 12px;
-  background: var(--surface-menu, #22252a);
 }
 
 .chat-diff-header {
@@ -34,12 +17,12 @@
   border-bottom: 1px solid var(--tc-line);
 }
 
-.chat-diff-dialog button,
 .chat-diff-sidebar button { cursor: pointer; }
 
 .chat-diff-body {
   display: grid;
-  grid-template-columns: minmax(160px, 28%) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, min(30%, 160px)) minmax(0, 1fr);
   flex: 1;
   min-height: 0;
 }
@@ -47,7 +30,7 @@
 .chat-diff-files,
 .chat-diff-patch { min-height: 0; overflow: auto; }
 
-.chat-diff-files { border-inline-end: 1px solid var(--tc-line); padding: 6px; }
+.chat-diff-files { border-bottom: 1px solid var(--tc-line); padding: 6px; }
 .chat-diff-patch { padding: 10px; }
 .chat-diff-patch > * + * { margin-block-start: 8px; }
 
@@ -68,15 +51,3 @@
 .chat-diff-counts { display: inline-flex; flex: none; gap: 5px; font-variant-numeric: tabular-nums; }
 .chat-diff-counts .add { color: var(--success, #72bd8b); }
 .chat-diff-counts .del { color: var(--error, #e28388); }
-
-.chat-diff-sidebar { height: 100%; min-height: 0; }
-.chat-diff-sidebar .chat-diff-body {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, min(30%, 160px)) minmax(0, 1fr);
-}
-.chat-diff-sidebar .chat-diff-files { border-inline-end: 0; border-bottom: 1px solid var(--tc-line); }
-
-@media (max-width: 640px) {
-  .chat-diff-dialog .chat-diff-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, min(28%, 140px)) minmax(0, 1fr); }
-  .chat-diff-dialog .chat-diff-files { border-inline-end: 0; border-bottom: 1px solid var(--tc-line); }
-}

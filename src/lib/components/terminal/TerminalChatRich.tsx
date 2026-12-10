@@ -28,7 +28,7 @@ import {
 } from '$lib/services/terminal-chat-rich';
 import type { TerminalChatItem, TranscriptResult } from '$lib/services/terminal-chat';
 import type { QueuedMessage } from '$lib/services/terminal-chat-queue';
-import ChatDiffReview from './ChatDiffReview';
+import { chatDiffReview } from '$lib/stores/chatDiffReview';
 import './TerminalChatRich.css';
 
 /** Optional override for opening http(s) links (e.g. Standalone Chat or Bot Browser). */
@@ -133,11 +133,26 @@ export function DiffCard({ change, onOpen, defaultOpen = true, bare = false }: {
 }
 
 /** The files one agent turn changed, under its last reply. */
-export function TurnChanges({ files, changesFor, onOpen }: { files: FileRollup[]; changesFor: (path: string) => FileChange[]; onOpen: (path: string) => void }) {
+export function TurnChanges({ files, changesFor, onOpen, standalone = false }: {
+  files: FileRollup[];
+  changesFor: (path: string) => FileChange[];
+  onOpen: (path: string) => void;
+  standalone?: boolean;
+}) {
   const listId = useId();
   const [collapsed, setCollapsed] = useState(false);
   const [showAll, setShowAll] = useState(false);
-  const [reviewPath, setReviewPath] = useState<string | null>(null);
+  function openReview(path: string) {
+    chatDiffReview.set({
+      kind: 'turn',
+      standalone,
+      initialPath: path,
+      files: files.map(({ path, added, removed }) => ({
+        path, added, removed, patches: changesFor(path).filter((change) => change.lines.length > 0),
+      })),
+      onOpenFile: onOpen,
+    });
+  }
   const added = files.reduce((n, f) => n + f.added, 0);
   const removed = files.reduce((n, f) => n + f.removed, 0);
   const previewCount = 3;
@@ -153,11 +168,11 @@ export function TurnChanges({ files, changesFor, onOpen }: { files: FileRollup[]
           </span>
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
         </button>
-        {files[0] && <button type="button" className="tcr-link-btn tcr-turn-review" onClick={() => setReviewPath(files[0].path)}>View changes</button>}
+        {files[0] && <button type="button" className="tcr-link-btn tcr-turn-review" onClick={() => openReview(files[0].path)}>View changes</button>}
       </div>
       <div id={listId} hidden={collapsed} className="tcr-turn-file-list">
         {(showAll ? files : files.slice(0, previewCount)).map((file) => (
-          <button key={file.path} type="button" className="tcr-turn-file-row" title={file.path} onClick={() => setReviewPath(file.path)}>
+          <button key={file.path} type="button" className="tcr-turn-file-row" title={file.path} onClick={() => openReview(file.path)}>
             <span className={`tcr-file-badge${file.created ? ' new' : file.deleted ? ' gone' : ''}`}>{file.created ? 'A' : file.deleted ? 'D' : 'M'}</span>
             <bdi className="tcr-turn-file-path">{file.path}</bdi>
             <Counts added={file.added} removed={file.removed} />
@@ -169,14 +184,6 @@ export function TurnChanges({ files, changesFor, onOpen }: { files: FileRollup[]
           </button>
         )}
       </div>
-      {reviewPath && (
-        <ChatDiffReview title="Turn changes" files={files} initialPath={reviewPath} onClose={() => setReviewPath(null)}
-          renderDiff={(path) => {
-            const patches = changesFor(path).filter((change) => change.lines.length > 0);
-            return patches.length ? patches.map((change, i) => <DiffCard key={i} change={change} onOpen={onOpen} />)
-              : <p className="tcr-muted">Line changes unavailable for this turn.</p>;
-          }} />
-      )}
     </div>
   );
 }

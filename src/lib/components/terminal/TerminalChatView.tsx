@@ -14,6 +14,7 @@ import {
 import { invoke } from '@tauri-apps/api/core';
 import { projects } from '$lib/stores/workspace';
 import { rightSidebarVisible } from '$lib/stores/layout';
+import { chatDiffReview } from '$lib/stores/chatDiffReview';
 import { samePath } from '$lib/utils/paths';
 import StructuredChatContext from './StructuredChatContext';
 import { marked } from 'marked';
@@ -405,6 +406,8 @@ export default function TerminalChatView({
 }) {
   const structuredMode = Boolean(structuredAgent);
   const rightSidebarOpen = useStore(rightSidebarVisible);
+  const chatReview = useStore(chatDiffReview);
+  const standaloneTurnReview = chatReview?.kind === 'turn' && chatReview.standalone;
   const canSwitchAgent = standalone || agentPicker;
   const structuredState = useStructuredRuntime(structuredAgent, sessionId);
   const structuredHistory = useStructuredChatHistory(sessionId);
@@ -2306,7 +2309,7 @@ export default function TerminalChatView({
           repoPath={chatRepoPath}
           projectName={chatProject?.name ?? null}
           busy={busy}
-          hidden={standalone ? standaloneBrowserOpen : rightSidebarOpen}
+          hidden={standalone ? standaloneBrowserOpen || (rightSidebarOpen && standaloneTurnReview) : rightSidebarOpen}
           sources={structuredRecord?.sourcePaths}
           draftSources={attachments}
           onOpenSource={(path) => void openChatSource(path)}
@@ -2339,6 +2342,7 @@ export default function TerminalChatView({
             const rollup = turnDiffs ? turnRollups.get(index) : undefined;
             const files = rollup ? rollupChanges(rollup) : [];
             const changes = files.length ? (
+                standalone={standalone}
               <TurnChanges
                 key={`changes-${key}`}
                 files={files}

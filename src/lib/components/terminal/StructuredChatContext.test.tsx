@@ -3,12 +3,12 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
 import { get } from '$lib/stores/storeCompat';
-import { chatWorkingTreeReview } from '$lib/stores/chatDiffReview';
-import { WorkingTreeDiffReview } from './ChatDiffReview';
+import { chatDiffReview } from '$lib/stores/chatDiffReview';
+import ChatDiffReview from './ChatDiffReview';
 import StructuredChatContext from './StructuredChatContext';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
-afterEach(() => { cleanup(); vi.resetAllMocks(); chatWorkingTreeReview.set(null); });
+afterEach(() => { cleanup(); vi.resetAllMocks(); chatDiffReview.set(null); });
 
 it('requests sidebar review for the current worktree and shows a read-only diff', async () => {
   vi.mocked(invoke).mockImplementation(async (command) => {
@@ -37,9 +37,9 @@ it('requests sidebar review for the current worktree and shows a read-only diff'
   expect(await screen.findByText('chat/login')).toBeTruthy();
   expect(invoke).toHaveBeenCalledWith('workspace_git_worktree_diff_stat', { projectId: 'app', worktreePath: repoPath });
   fireEvent.click(screen.getByRole('button', { name: 'View changes' }));
-  const review = get(chatWorkingTreeReview)!;
-  expect(review).toMatchObject({ projectId: 'app', repoPath, baseRef: 'abc123' });
-  view.rerender(<><StructuredChatContext {...panel.props} hidden /><WorkingTreeDiffReview review={review} /></>);
+  const review = get(chatDiffReview)!;
+  expect(review).toMatchObject({ kind: 'working-tree', projectId: 'app', repoPath, baseRef: 'abc123' });
+  view.rerender(<><StructuredChatContext {...panel.props} hidden /><ChatDiffReview review={review} /></>);
   expect(screen.getByRole('region', { name: 'Working tree changes' })).toBeTruthy();
   expect(await screen.findByText('new login')).toBeTruthy();
   expect(invoke).toHaveBeenCalledWith('workspace_git_diff_split', {
