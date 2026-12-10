@@ -81,6 +81,7 @@ import {
   busyChatsInFolder,
   chatWorktreeName,
   listChatRowStatus,
+  emptyOrNewProjectListChat,
   moveChatToProject,
   searchProjectListChats,
   ensureStandaloneWorkspaceCwd,
@@ -357,5 +358,28 @@ describe('moving and searching project chats', () => {
     expect(found.find((m) => m.record.id === a.id)?.snippet).toBeNull();
     expect(found.find((m) => m.record.id === b.id)?.snippet).toBe('The LOGIN form now checks the password length.');
     expect(searchProjectListChats('proj-1', '   ')).toEqual([]);
+  });
+});
+
+describe('the chat a project opens on', () => {
+  beforeEach(() => {
+    __resetSessionStoreForTests();
+    __resetStandaloneStructuredForTests();
+    vi.clearAllMocks();
+  });
+
+  it('reuses an untouched chat in the project folder, else makes one', async () => {
+    const first = emptyOrNewProjectListChat('proj-1', 'C:/Projects/App');
+    expect(first).toMatchObject({ listChat: true, projectId: 'proj-1', cwd: 'C:/Projects/App' });
+    expect(emptyOrNewProjectListChat('proj-1', 'c:\\Projects\\App\\').id).toBe(first.id);
+
+    // A worktree chat is not the project folder's chat.
+    const tree = createProjectListChatRecord({ projectId: 'proj-1', cwd: 'C:/Projects/App/.spacron/trees/t1', provider: 'claude' });
+    expect(emptyOrNewProjectListChat('proj-1', 'C:/Projects/App').id).not.toBe(tree.id);
+
+    // Once it has a conversation, a new chat is made.
+    await sendStandaloneStructuredMessage(first.id, 'Hello');
+    structuredSessions.update((all) => ({ ...all, [first.id]: { ...all[first.id], title: 'Hello' } }));
+    expect(emptyOrNewProjectListChat('proj-1', 'C:/Projects/App').id).not.toBe(first.id);
   });
 });

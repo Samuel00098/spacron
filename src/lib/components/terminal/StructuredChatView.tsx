@@ -79,8 +79,6 @@ import {
 } from '$lib/services/terminal-chat-rich';
 import { openFile } from '$lib/stores/editor';
 import { getAgentRoster } from '$lib/stores/runs';
-import { firstRunAgentPane, finishFirstRunGuide } from '$lib/stores/firstRunGuide';
-import { FirstRunPromptCard } from '$lib/components/workspace/FirstRunGuide';
 import { enqueue, moveQueued, removeQueued, shiftQueue, updateQueued, useQueue } from '$lib/services/terminal-chat-queue';
 import ImageViewer, { persistAnnotatedPng, type ViewerImage } from '$lib/components/shared/ImageViewer';
 import { ChatVisual, splitReply, visualReplyText } from './ChatVisual';
@@ -483,21 +481,6 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
   );
   const working = state?.status === 'working';
   const ready = state?.status === 'ready' || working;
-  const onboardingPane = useStore(firstRunAgentPane);
-  const onboardingTurn = useRef(false);
-  const guideActive = onboardingPane === sessionId;
-  useEffect(() => {
-    if (!guideActive) {
-      onboardingTurn.current = false;
-    } else if (working) {
-      onboardingTurn.current = true;
-    } else if (onboardingTurn.current && state?.status === 'ready') {
-      onboardingTurn.current = false;
-      if (!state.error && lastResponse?.kind === 'assistant' && lastResponse.text?.trim()) {
-        finishFirstRunGuide();
-      }
-    }
-  }, [guideActive, working, state?.status, state?.error, lastResponse]);
 
   // Each agent turn's file changes, shown under the turn's last block.
   const turnRollups = useMemo(() => {
@@ -1227,19 +1210,10 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
           }}
         >
           <div className="terminal-chat-thread" ref={(el) => { if (el !== threadEl) setThreadEl(el); }}>
-            {guideActive && state?.status === 'ready' && (
-              <FirstRunPromptCard onUseExample={(prompt) => {
-                setDraft((current) => current.trim() ? current : prompt);
-                requestAnimationFrame(() => textareaRef.current?.focus());
-              }} />
-            )}
             {state?.status === 'starting' && !items.length && (
               <div className="terminal-chat-working"><Dots /><span>Starting {label}</span></div>
             )}
-            {guideActive && state?.status !== 'ready' && (
-              <button type="button" className="first-run-skip" onClick={finishFirstRunGuide}>Skip setup</button>
-            )}
-            {!guideActive && state?.status === 'ready' && !items.length && (
+            {state?.status === 'ready' && !items.length && (
               <div className="tcr-empty">
                 <span>Start a chat with {label}. Pick any model and reasoning level below.</span>
                 {suggestedPrompts && (

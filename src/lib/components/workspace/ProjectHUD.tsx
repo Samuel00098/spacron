@@ -67,6 +67,7 @@ import {
   savePathSet,
   togglePath,
 } from './projectListPrefs';
+import { noteProjectChatShown } from '$lib/stores/defaultChat';
 import './ProjectHUD.css';
 import './ProjectListChats.css';
 import PinIcon from '$lib/components/shared/PinIcon';
@@ -870,6 +871,8 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
    */
   async function openListChat(wsId: string, path: string, projectId: string, recordId: string) {
     closeBots();
+    // This chat is the one to show: the project must not open its default chat over it.
+    noteProjectChatShown(projectId);
     showProjectListChat(projectId, recordId);
     if (projectId === activeProjId) return;
     await activateProject(wsId, path);

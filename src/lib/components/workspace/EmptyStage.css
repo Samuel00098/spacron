@@ -1,0 +1,22 @@
+.empty-stage-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+}
+.empty-stage-actions button {
+  padding: 7px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.empty-stage-actions button:hover:not(:disabled) { background: var(--bg-hover, rgba(255, 255, 255, 0.06)); }
+.empty-stage-actions button:disabled { opacity: 0.6; cursor: default; }
+.empty-stage-actions .empty-stage-primary {
+  background: var(--bg-tertiary, rgba(255, 255, 255, 0.1));
+  font-weight: 600;
+}

@@ -15,8 +15,6 @@ import SourceControl from '$lib/components/explorer/SourceControl.tsx';
 import SnapshotsPanel from './SnapshotsPanel.tsx';
 import TerminalSnippetsPanel from '$lib/components/explorer/TerminalSnippetsPanel.tsx';
 import ProjectHUD from '$lib/components/workspace/ProjectHUD.tsx';
-import { FirstRunAgentPicker, FirstRunWelcome } from '$lib/components/workspace/FirstRunGuide';
-import { firstRunGuide } from '$lib/stores/firstRunGuide';
 import { CreateWorktreeDialog } from '$lib/components/workspace/CreateWorktreeModal';
 import { openIssuesRequest } from '$lib/stores/tasks';
 
@@ -25,7 +23,7 @@ import TerminalPane from '$lib/components/terminal/TerminalPane.tsx';
 import FloatingPromptBar from '$lib/components/terminal/FloatingPromptBar.tsx';
 import { type ToolMenuGroup } from '$lib/components/layout/ToolsMenu.tsx';
 import AgentQuickAdd, { type LauncherItem } from '$lib/components/shared/AgentQuickAdd';
-import { EmptyStageAgentPicker } from '$lib/components/workspace/EmptyStageAgentPicker';
+import EmptyStage from '$lib/components/workspace/EmptyStage';
 import {
   getSplitPaneStyle,
   getSplitStageStyle,
@@ -654,7 +652,6 @@ export default function AppShell() {
     ),
   );
   const currentInteractionMode = useStore(interactionMode);
-  const firstRunStage = useStore(firstRunGuide);
   const botsLayerOpen = useStore(botsOpen);
   const $botBrowserTabs = useStore(botBrowserTabs);
   const $botBrowserOpen = useStore(botBrowserOpen);
@@ -4316,16 +4313,12 @@ export default function AppShell() {
               {switchingPhase ?? 'Opening project…'}
             </div>
           )}
-          {/* A project's stage is simply empty once everything is closed (it
-              opens on a terminal); only with no project is there a prompt. */}
-          {stageIsVacant && !project && (
+          {/* Nothing on the stage: the app opens a chat by itself (the
+              standalone chat, or a chat in the project); once it is closed,
+              this offers a new one. */}
+          {stageIsVacant && !projectVeiled && (
             <div className="stage-empty-cta">
-              <FirstRunWelcome />
-            </div>
-          )}
-          {stageIsVacant && project && firstRunStage !== 'active' && (
-            <div className="stage-empty-cta">
-              <EmptyStageAgentPicker />
+              <EmptyStage project={project ? { id: project.id, name: project.name, root_path: project.root_path } : null} />
             </div>
           )}
           {persistentStageRooms.map((room) => {
@@ -4376,7 +4369,6 @@ export default function AppShell() {
               } as React.CSSProperties}
             >
               {resizing && <div className={`resize-overlay${auxRowResizing ? ' row-resize' : ''}`} />}
-              {project && !projectVeiled && !botsLayerOpen && !standaloneLayerOpen && <FirstRunAgentPicker />}
 
               <div className="rooms-content-horizontal">
                 {renderLeftUtilityPanel()}

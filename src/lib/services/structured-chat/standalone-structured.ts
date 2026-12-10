@@ -442,3 +442,16 @@ function agentName(record: StructuredSessionRecord): string {
     ?? structuredChatProvider(record.provider)?.label
     ?? record.provider;
 }
+
+/**
+ * The chat a project opens on: an untouched chat already in the project folder,
+ * else a new one there. Like the standalone "New chat", so empty rows never pile up.
+ */
+export function emptyOrNewProjectListChat(projectId: string, cwd: string, state = get(structuredSessions)): StructuredSessionRecord {
+  const folder = normalizeFolder(cwd);
+  const untouched = listProjectListChatRecords(projectId, state).find((record) =>
+    normalizeFolder(record.cwd) === folder
+    && record.titleAuto && !record.title && !record.pinned && record.lifecycle !== 'working'
+    && !recordItemsSnapshot(record.id).some((item) => item.kind === 'user'));
+  return untouched ?? createProjectListChat(projectId, cwd);
+}

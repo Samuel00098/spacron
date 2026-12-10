@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { workspaceSettled } from '$lib/stores/defaultChat';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useNativeSystemIcon } from '$lib/react/useNativeSystemIcon';
@@ -175,6 +176,9 @@ export default function App() {
       } catch (error) {
         console.error('Failed to read the paths passed to Spacron:', error);
       }
+    }).catch(() => {}).finally(() => {
+      // The last project (or a folder passed in) is open: the stage may now open its default chat.
+      workspaceSettled.set(true);
     });
     // A second launch (Explorer's "Open with Spacron" while this window is
     // already open) exits at once and forwards its paths here instead.
