@@ -15,7 +15,9 @@ import {
 } from '$lib/services/structured-chat/session-store';
 import { migrateLegacyStandaloneChats, removeStandaloneStructuredChat } from '$lib/services/structured-chat/standalone-structured';
 import { loadBoolean } from '$lib/utils/storage';
+import MoveChatPicker from './MoveChatPicker';
 import './StandaloneChats.css';
+import './ProjectListChats.css';
 
 const MENU_EDGE_MARGIN = 12;
 const MENU_GAP = 6;
@@ -39,6 +41,7 @@ export default function StandaloneChatsSidebar() {
   const [renaming, setRenaming] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [moving, setMoving] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(() => loadBoolean('spacron_chats_collapsed', true));
   const [hiddenMenuOpen, setHiddenMenuOpen] = useState(false);
   const [hiddenMenuDropUp, setHiddenMenuDropUp] = useState(false);
@@ -365,15 +368,38 @@ export default function StandaloneChatsSidebar() {
                 <button
                   type="button"
                   disabled={working}
+                  aria-label={`Move ${title} to a project`}
+                  title={working ? 'Stop the response before moving' : 'Move to a project'}
+                  onClick={() => { setDeleting(null); setMoving(moving === record.id ? null : record.id); }}
+                >
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M3 7h6l2 2h10v10H3zM12 14h6M15 11l3 3-3 3" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  disabled={working}
                   aria-label={`Delete ${title}`}
                   title={working ? 'Stop the response before deleting' : 'Delete chat'}
-                  onClick={() => setDeleting(record.id)}
+                  onClick={() => { setMoving(null); setDeleting(record.id); }}
                 >
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
                     <path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15" />
                   </svg>
                 </button>
               </div>
+              {moving === record.id && (
+                <MoveChatPicker
+                  recordId={record.id}
+                  currentProjectId={null}
+                  onClose={() => setMoving(null)}
+                  onMoved={() => {
+                    // The chat is a project chat now: the standalone list selects another.
+                    const next = listStandaloneStructuredRecords()[0];
+                    selectedStandaloneChatId.set(next?.id ?? null);
+                  }}
+                />
+              )}
               {deleting === record.id && (
                 <div className="standalone-chat-delete-confirm">
                   <span>Delete this chat?</span>

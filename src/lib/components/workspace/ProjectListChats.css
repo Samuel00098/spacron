@@ -83,3 +83,47 @@
 .project-list-chat-status.needs-input { color: var(--warning, #d29922); font-weight: 600; }
 .project-list-chat-status.failed { color: var(--error, #f85149); }
 .project-list-chat-status.unread { color: var(--accent); font-weight: 600; }
+
+.project-list-chat-move select {
+  flex: 1 1 auto;
+  min-width: 0;
+  font: inherit;
+  font-size: 11px;
+  color: var(--text);
+  background: var(--bg-input, var(--bg-secondary));
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 4px;
+}
+
+.project-list-chat-search { padding: 4px 6px 6px; }
+.project-list-chat-search-bar { display: flex; gap: 4px; align-items: center; }
+.project-list-chat-search-bar input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--bg-input, var(--bg-secondary));
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 3px 6px;
+}
+.project-list-chat-search-bar button {
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+}
+.project-list-chat-search-empty { padding: 6px 4px; font-size: 11px; color: var(--text-muted); }
+.project-list-chat-snippet {
+  flex-basis: 100%;
+  padding: 0 8px 4px 26px;
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

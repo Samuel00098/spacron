@@ -81,7 +81,7 @@ import { showToast } from '$lib/stores/notification';
 import { listProjectListChatRecords, listStandaloneStructuredRecords, structuredSessions } from '$lib/services/structured-chat/session-store';
 import { showProjectListChat, showStandaloneStructuredChat } from '$lib/stores/chatNavigation';
 import ProjectListChatRows from './ProjectListChatRows';
-import { chatWorktreeName, createProjectListChat } from '$lib/services/structured-chat/standalone-structured';
+import { chatWorktreeName, createProjectListChat, searchProjectListChats } from '$lib/services/structured-chat/standalone-structured';
 import { showProjectChat } from '$lib/stores/chatNavigation';
 import {
   allProjectSettings,
@@ -316,6 +316,8 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
   const sourceButtonRef = useRef<HTMLButtonElement | null>(null);
   const sourceMenuRef = useRef<HTMLDivElement | null>(null);
   const [activeMenuKey, setActiveMenuKey] = useState<string | null>(null);
+  // Each project's chat search, by project path; absent while its search is closed.
+  const [chatSearch, setChatSearch] = useState<Record<string, string>>({});
   const [threadMenuId, setThreadMenuId] = useState<string | null>(null);
   const [renamingProjectPath, setRenamingProjectPath] = useState<string | null>(null);
   const [renamingProjectName, setRenamingProjectName] = useState('');
@@ -1146,6 +1148,18 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
     const chatMenuKey = `chat-menu:${p.workspaceId}:${p.path}`;
     const showChatMenu = activeMenuKey === chatMenuKey;
     const chatWorktrees = projectWorktreeRows.filter((row) => !row.is_main && !row.missing);
+    const searchQuery = p.path ? chatSearch[p.path] : undefined;
+    const setSearch = (value: string | undefined) => {
+      if (!p.path) return;
+      const path = p.path;
+      setChatSearch((all) => {
+        const next = { ...all };
+        if (value === undefined) delete next[path];
+        else next[path] = value;
+        return next;
+      });
+    };
+    const searchMatches = projectId && searchQuery ? searchProjectListChats(projectId, searchQuery, standaloneRecords) : [];
     const startListChat = async (where: 'main' | 'new' | string) => {
       setActiveMenuKey(null);
       if (!projectId || !p.path) return;
@@ -1690,6 +1704,23 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
                 <button type="button" className="hud-options-menu-item" role="menuitem" onClick={() => void startListChat('new')}>
                   <span>New worktree</span>
                 </button>
+                {listChats.length > 0 && (
+                  <>
+                    <div className="hud-options-menu-label">Chats</div>
+                    <button
+                      type="button"
+                      className="hud-options-menu-item"
+                      role="menuitem"
+                      onClick={() => {
+                        setActiveMenuKey(null);
+                        if (!isExpanded && p.path) toggleProjectExpanded(p.path);
+                        setSearch('');
+                      }}
+                    >
+                      <span>Search chats</span>
+                    </button>
+                  </>
+                )}
               </div>
             )}
             <button
@@ -1865,6 +1896,34 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
         {/* Expanded Contents */}
         {isExpanded && p.path && (
           <div className="project-contents">
+            {searchQuery !== undefined && currentInteractionMode !== 'chat' && (
+              <div className="project-list-chat-search">
+                <div className="project-list-chat-search-bar">
+                  <input
+                    autoFocus
+                    type="search"
+                    aria-label={`Search chats in ${p.name}`}
+                    placeholder="Search chats"
+                    value={searchQuery}
+                    onChange={(event) => setSearch(event.target.value)}
+                    onKeyDown={(event) => {
+                      event.stopPropagation();
+                      if (event.key === 'Escape') setSearch(undefined);
+                    }}
+                  />
+                  <button type="button" aria-label="Close chat search" title="Close search" onClick={() => setSearch(undefined)}>×</button>
+                </div>
+                {searchQuery.trim() && (searchMatches.length > 0 ? (
+                  <ProjectListChatRows
+                    records={searchMatches.map((match) => match.record)}
+                    snippets={Object.fromEntries(searchMatches.map((match) => [match.record.id, match.snippet]))}
+                    onOpen={(recordId) => void openListChat(p.workspaceId, p.path!, projectId!, recordId)}
+                  />
+                ) : (
+                  <div className="project-list-chat-search-empty">No chats match “{searchQuery.trim()}”.</div>
+                ))}
+              </div>
+            )}
             {projectId && groupByWorktree && (
               <ProjectWorktreeList
                 projectId={projectId}

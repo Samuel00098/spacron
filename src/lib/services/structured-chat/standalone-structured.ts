@@ -27,6 +27,8 @@ import {
   deleteStandaloneStructuredRecord,
   findPaneForRecord,
   flushSessionStore,
+  recordChatNotice,
+  listProjectListChatRecords,
   listStandaloneStructuredRecords,
   migrateLegacyStandaloneRecords,
   recordItemsSnapshot,
@@ -353,3 +355,80 @@ export function listChatRowStatus(input: {
   if (input.unread) return { kind: 'unread' };
   return null;
 }
+
+/**
+ * Move a chat into a project as one of its list chats: a standalone chat, or a
+ * project chat into another project. It works in the target project's folder
+ * from then on. The agent there starts fresh and gets the conversation so far
+ * with the next message (the same handover as an agent switch).
+ *
+ * A standalone chat's own files stay in its chat folder; nothing is copied into
+ * the project. Returns an error to show, or null once moved.
+ */
+export async function moveChatToProject(
+  recordId: string,
+  project: Pick<Project, 'id' | 'name' | 'root_path'>,
+): Promise<string | null> {
+  await recordStartups.get(recordId)?.catch(() => {});
+  const record = get(structuredSessions)[recordId];
+  if (!record || record.side || !(record.standalone || record.listChat)) return 'This chat can not be moved.';
+  if (record.listChat && record.projectId === project.id) return 'The chat is already in this project.';
+  const paneId = findPaneForRecord(recordId);
+  const provider = structuredChatProvider(record.provider);
+  const live = paneId !== null ? provider?.get(paneId) ?? null : null;
+  if (live?.status === 'working' || live?.approvals.length) return 'Wait for the response to finish before moving the chat.';
+  const items = live?.items.length ? live.items : recordItemsSnapshot(recordId);
+  // The agent ran in the old folder: close it, so the next message starts one in the new folder.
+  if (paneId !== null && provider) await provider.close(paneId).catch(() => {});
+  recordVirtualPanes.delete(recordId);
+  const hasConversation = items.some((item) => item.kind === 'user');
+  updateStandaloneStructuredRecord(recordId, {
+    standalone: false,
+    listChat: true,
+    projectId: project.id,
+    cwd: project.root_path,
+    standaloneWorkspaceId: undefined,
+    nativeSessionId: null,
+    forkSourceId: null,
+    seedContext: hasConversation || record.seedContext === true,
+    lifecycle: 'detached',
+  });
+  recordChatNotice(recordId, `Moved to ${project.name}${hasConversation ? ' · context handed over' : ''}`);
+  flushSessionStore();
+  return null;
+}
+
+export interface ListChatMatch {
+  record: StructuredSessionRecord;
+  /** The matching text around the query, or null when only the title matched. */
+  snippet: string | null;
+}
+
+/** A project's list chats whose title or messages contain the query (case ignored). */
+export function searchProjectListChats(
+  projectId: string,
+  query: string,
+  state = get(structuredSessions),
+  itemsFor: (recordId: string) => readonly TerminalChatItem[] = recordItemsSnapshot,
+): ListChatMatch[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return [];
+  const matches: ListChatMatch[] = [];
+  for (const record of listProjectListChatRecords(projectId, state)) {
+    const titleHit = (record.title ?? '').toLowerCase().includes(needle);
+    let snippet: string | null = null;
+    for (const item of itemsFor(record.id)) {
+      if (item.kind !== 'user' && item.kind !== 'assistant') continue;
+      const text = item.text.replace(/\s+/g, ' ');
+      const at = text.toLowerCase().indexOf(needle);
+      if (at < 0) continue;
+      const start = Math.max(0, at - 30);
+      const end = Math.min(text.length, at + needle.length + 50);
+      snippet = `${start > 0 ? '…' : ''}${text.slice(start, end).trim()}${end < text.length ? '…' : ''}`;
+      break;
+    }
+    if (titleHit || snippet) matches.push({ record, snippet });
+  }
+  return matches;
+}
+

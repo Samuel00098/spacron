@@ -34,8 +34,9 @@ export async function revealAgentView(
   closeSettings();
   closeBots();
   // A project list chat has no room: it opens in the chat layer over its project.
+  // Its side chats (forks marked side) open in the right sidebar, as below.
   const listChat = recordForPane(paneId);
-  if (listChat?.listChat && listChat.projectId) {
+  if (listChat?.listChat && !listChat.side && listChat.projectId) {
     if (get(activeProjectId) !== listChat.projectId) await switchToProject(listChat.projectId);
     // Loaded here: the notifier imports this file, and chat navigation imports the session store.
     const { showProjectListChat } = await import('$lib/stores/chatNavigation');

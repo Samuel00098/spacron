@@ -81,6 +81,8 @@ import {
   busyChatsInFolder,
   chatWorktreeName,
   listChatRowStatus,
+  moveChatToProject,
+  searchProjectListChats,
   ensureStandaloneWorkspaceCwd,
   ensureStandaloneRecordStarted,
   promoteStandaloneStructuredChatToProject,
@@ -293,5 +295,67 @@ describe('project chat row status', () => {
 
   it('never calls a chat with no running agent working', () => {
     expect(listChatRowStatus({ lifecycle: 'working', bound: false })).toBeNull();
+  });
+});
+
+describe('moving and searching project chats', () => {
+  const other = { id: 'proj-2', name: 'Other', root_path: 'C:/Projects/Other' };
+
+  beforeEach(() => {
+    __resetSessionStoreForTests();
+    __resetStandaloneStructuredForTests();
+    h.states.clear();
+    vi.clearAllMocks();
+    h.invoke.mockResolvedValue(undefined);
+  });
+
+  it('moves a project chat to another project and starts its next agent there', async () => {
+    const rec = createProjectListChatRecord({ projectId: 'proj-1', cwd: 'C:/Projects/App', provider: 'claude' });
+    await sendStandaloneStructuredMessage(rec.id, 'Plan the login page');
+    const oldPane = findPaneForRecord(rec.id)!;
+
+    expect(await moveChatToProject(rec.id, other)).toBeNull();
+    expect(h.claude.close).toHaveBeenCalledWith(oldPane);
+    expect(get(structuredSessions)[rec.id]).toMatchObject({
+      listChat: true, standalone: false, projectId: 'proj-2', cwd: 'C:/Projects/Other', nativeSessionId: null, lifecycle: 'detached',
+    });
+    expect(listProjectListChatRecords('proj-1').map((r) => r.id)).not.toContain(rec.id);
+    expect(listProjectListChatRecords('proj-2').map((r) => r.id)).toContain(rec.id);
+
+    await sendStandaloneStructuredMessage(rec.id, 'Carry on');
+    expect(h.claude.start).toHaveBeenLastCalledWith(findPaneForRecord(rec.id), 'C:/Projects/Other', expect.anything());
+  });
+
+  it('moves a standalone chat into a project as a list chat', async () => {
+    const rec = createStandaloneStructuredRecord({ provider: 'claude' });
+    expect(await moveChatToProject(rec.id, other)).toBeNull();
+    expect(get(structuredSessions)[rec.id]).toMatchObject({ standalone: false, listChat: true, projectId: 'proj-2', cwd: 'C:/Projects/Other' });
+    expect(get(structuredSessions)[rec.id]?.standaloneWorkspaceId).toBeFalsy();
+  });
+
+  it('refuses a side chat and a move to the same project', async () => {
+    const rec = createProjectListChatRecord({ projectId: 'proj-2', cwd: 'C:/Projects/Other', provider: 'claude' });
+    expect(await moveChatToProject(rec.id, other)).toMatch(/already/);
+    structuredSessions.update((all) => ({ ...all, [rec.id]: { ...all[rec.id], side: true } }));
+    expect(await moveChatToProject(rec.id, { ...other, id: 'proj-3' })).toMatch(/can not be moved/);
+  });
+
+  it('finds chats by title or message text, with the text around the match', () => {
+    const a = createProjectListChatRecord({ projectId: 'proj-1', cwd: 'C:/Projects/App', provider: 'claude' });
+    const b = createProjectListChatRecord({ projectId: 'proj-1', cwd: 'C:/Projects/App', provider: 'claude' });
+    createProjectListChatRecord({ projectId: 'proj-2', cwd: 'C:/Projects/Other', provider: 'claude' });
+    structuredSessions.update((all) => ({ ...all, [a.id]: { ...all[a.id], title: 'Login page' } }));
+    const items: Record<string, any[]> = {
+      [a.id]: [],
+      [b.id]: [
+        { id: '1', kind: 'tool', text: 'login in a tool call is ignored' },
+        { id: '2', kind: 'assistant', text: 'The   LOGIN form now checks the password length.' },
+      ],
+    };
+    const found = searchProjectListChats('proj-1', 'login', get(structuredSessions), (id) => items[id] ?? []);
+    expect(found.map((m) => m.record.id).sort()).toEqual([a.id, b.id].sort());
+    expect(found.find((m) => m.record.id === a.id)?.snippet).toBeNull();
+    expect(found.find((m) => m.record.id === b.id)?.snippet).toBe('The LOGIN form now checks the password length.');
+    expect(searchProjectListChats('proj-1', '   ')).toEqual([]);
   });
 });

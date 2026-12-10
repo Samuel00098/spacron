@@ -42,11 +42,13 @@ export function handleStructuredNotificationEvent(paneId: number, event: Structu
   const isSystemAway = typeof shouldUseSystemNotification === 'function' ? shouldUseSystemNotification() : false;
   const record = recordForPane(paneId);
   // A project list chat has no grid pane: it is in view while its chat layer shows it.
-  const isActivePane = record?.listChat
-    ? get(projectListChat)?.recordId === record.id
+  // Its side chats sit in the right sidebar like any other side chat.
+  const listChat = Boolean(record?.listChat && !record.side);
+  const isActivePane = listChat
+    ? get(projectListChat)?.recordId === record!.id
     : activeSessionId ? get(activeSessionId) === paneId : false;
   const inbox = (kind: 'done' | 'note', text: string) => {
-    if (record?.listChat && record.projectId) void postListChatInbox(record.projectId, agentName, kind, text);
+    if (listChat && record?.projectId) void postListChatInbox(record.projectId, agentName, kind, text);
   };
   const isAway = isSystemAway || !isActivePane;
 
@@ -144,7 +146,7 @@ export function handleStructuredNotificationEvent(paneId: number, event: Structu
 }
 
 function chatTitle(record: ReturnType<typeof recordForPane>): string | null {
-  return record?.listChat ? record.title?.trim() || null : null;
+  return record?.listChat && !record.side ? record.title?.trim() || null : null;
 }
 
 /**

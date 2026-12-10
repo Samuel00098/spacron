@@ -1153,6 +1153,18 @@ export function switchNoticeText(
   return `Switched to ${parts.join(' · ')}`;
 }
 
+/** Add a notice line (a divider) to a chat's history, e.g. after it moved. */
+export function recordChatNotice(recordId: string, text: string): void {
+  const record = get(structuredSessions)[recordId];
+  if (!record) return;
+  journalFor(record).record([{
+    type: 'notice',
+    payload: { item: { id: `notice-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, kind: 'notice', text } },
+  }]);
+  dirtyJournals.add(record.id);
+  scheduleSave();
+}
+
 function recordSwitchNotice(
   record: StructuredSessionRecord,
   targetAgent: StructuredChatAgent,
@@ -1655,7 +1667,7 @@ export function listProjectListChatRecords(
 
 export function updateStandaloneStructuredRecord(
   recordId: string,
-  patch: Partial<Pick<StructuredSessionRecord, 'title' | 'titleAuto' | 'pinned' | 'hidden' | 'continuedLimitId' | 'provider' | 'preset' | 'model' | 'effort' | 'access' | 'cwd' | 'standaloneWorkspaceId' | 'standalone' | 'projectId' | 'nativeSessionId' | 'forkSourceId' | 'seedContext' | 'lifecycle' | 'side'>>,
+  patch: Partial<Pick<StructuredSessionRecord, 'title' | 'titleAuto' | 'pinned' | 'hidden' | 'continuedLimitId' | 'listChat' | 'provider' | 'preset' | 'model' | 'effort' | 'access' | 'cwd' | 'standaloneWorkspaceId' | 'standalone' | 'projectId' | 'nativeSessionId' | 'forkSourceId' | 'seedContext' | 'lifecycle' | 'side'>>,
 ): boolean {
   const existing = get(structuredSessions)[recordId];
   if (!existing) return false;
