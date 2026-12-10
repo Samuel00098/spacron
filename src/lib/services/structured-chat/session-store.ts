@@ -106,6 +106,12 @@ export interface StructuredSessionRecord {
   standalone?: boolean;
   /** Scratch workspace id opened via `chat_workspace_open` for standalone chats. */
   standaloneWorkspaceId?: string | null;
+  /**
+   * A project chat that lives in the project's chat list on a virtual pane, the
+   * way standalone chats do, instead of taking a pane in the terminal grid.
+   * Never restored into the grid; it starts when it is opened or sent to.
+   */
+  listChat?: boolean;
   /** Pinned at the top of the Chats sidebar. */
   pinned?: boolean;
   /** Hidden from the Chats sidebar; can be unhidden from the Chats header menu. */
@@ -639,7 +645,7 @@ async function openRecordInPane(paneId: number, record: StructuredSessionRecord)
   const options = {
     access,
     accountId: record.accountId ?? 'default',
-    ...(record.standalone ? { model: record.model, effort: record.effort } : {}),
+    ...(record.standalone || record.listChat ? { model: record.model, effort: record.effort } : {}),
     ...(standaloneBrowser ? { standaloneBrowser } : {}),
   };
   clearPaneContext(paneId);
@@ -713,6 +719,7 @@ export function openChatRecords(projectId: string): StructuredSessionRecord[] {
   return Object.values(get(structuredSessions)).filter((record) =>
     record.projectId === projectId &&
     !record.standalone &&
+    !record.listChat &&
     record.origin === 'chat' &&
     !record.side &&
     !record.archived &&
@@ -1405,7 +1412,7 @@ export function claimClosedChat(projectId: string, provider: StructuredChatAgent
   const linked = new Set(paneRecords.values());
   const record = Object.values(get(structuredSessions))
     .filter((candidate) =>
-      candidate.lifecycle === 'closed' && candidate.view === 'chat' && !candidate.archived && !candidate.side &&
+      candidate.lifecycle === 'closed' && candidate.view === 'chat' && !candidate.archived && !candidate.side && !candidate.listChat &&
       candidate.projectId === projectId && candidate.provider === provider && candidate.preset === preset &&
       (candidate.accountId ?? 'default') === account && normalize(candidate.cwd) === normalize(cwd) &&
       (candidate.nativeSessionId || candidate.lastSeq > 0) &&
@@ -1558,9 +1565,68 @@ export function listStandaloneStructuredRecords(
     .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt || b.createdAt - a.createdAt);
 }
 
+// ---------------------------------------------------------------------------
+// Project list chats: project chats on virtual panes, listed under the project
+// ---------------------------------------------------------------------------
+
+export function createProjectListChatRecord(opts: {
+  projectId: string;
+  cwd: string;
+  provider?: StructuredChatAgent;
+  model?: string | null;
+  effort?: string | null;
+}): StructuredSessionRecord {
+  startSessionStore();
+  const provider = opts.provider ?? 'claude';
+  const preset = commandForAgent(provider);
+  const now = Date.now();
+  const record: StructuredSessionRecord = {
+    id: newRecordId(),
+    provider,
+    nativeSessionId: null,
+    preset,
+    accountId: accountFor(preset),
+    accountLabel: activeAccount(get(accountsState), provider)?.label ?? null,
+    cwd: opts.cwd,
+    projectId: opts.projectId,
+    standalone: false,
+    listChat: true,
+    pinned: false,
+    origin: 'chat',
+    view: 'chat',
+    lifecycle: 'detached',
+    model: opts.model ?? null,
+    effort: opts.effort ?? null,
+    // Unset: the chat runs with the project's access for its agent.
+    access: null,
+    turnId: null,
+    lastSeq: 0,
+    title: null,
+    titleAuto: true,
+    handoffFrom: null,
+    handoffTo: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+  structuredSessions.update((all) => ({ ...all, [record.id]: record }));
+  scheduleSave();
+  return record;
+}
+
+/** A project's list chats: pinned first, then most recent. Archived ones are left out. */
+export function listProjectListChatRecords(
+  projectId: string,
+  state?: Record<string, StructuredSessionRecord>,
+): StructuredSessionRecord[] {
+  const all = state ?? get(structuredSessions);
+  return Object.values(all)
+    .filter((record) => record.listChat === true && record.projectId === projectId && !record.side && !record.archived)
+    .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt || b.createdAt - a.createdAt);
+}
+
 export function updateStandaloneStructuredRecord(
   recordId: string,
-  patch: Partial<Pick<StructuredSessionRecord, 'title' | 'titleAuto' | 'pinned' | 'hidden' | 'provider' | 'preset' | 'model' | 'effort' | 'access' | 'cwd' | 'standaloneWorkspaceId' | 'standalone' | 'projectId' | 'nativeSessionId' | 'forkSourceId' | 'seedContext' | 'lifecycle' | 'side'>>,
+  patch: Partial<Pick<StructuredSessionRecord, 'title' | 'titleAuto' | 'pinned' | 'hidden' |'provider' | 'preset' | 'model' | 'effort' | 'access' | 'cwd' | 'standaloneWorkspaceId' | 'standalone' | 'projectId' | 'nativeSessionId' | 'forkSourceId' | 'seedContext' | 'lifecycle' | 'side'>>,
 ): boolean {
   const existing = get(structuredSessions)[recordId];
   if (!existing) return false;

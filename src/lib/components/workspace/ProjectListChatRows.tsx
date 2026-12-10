@@ -1,0 +1,147 @@
+import { useState } from 'react';
+import { useStore } from '$lib/react/useStore';
+import { closeProjectListChat, projectListChat, showProjectListChat } from '$lib/stores/chatNavigation';
+import { getAgentDisplayName } from '$lib/stores/terminal';
+import { commandForStructuredAgent } from '$lib/services/structured-chat/panes';
+import {
+  archiveStructuredRecord,
+  findPaneForRecord,
+  type StructuredSessionRecord,
+  updateStandaloneStructuredRecord,
+} from '$lib/services/structured-chat/session-store';
+import { removeStandaloneStructuredChat } from '$lib/services/structured-chat/standalone-structured';
+import './StandaloneChats.css';
+import './ProjectListChats.css';
+
+/** The chats in a project's chat list, drawn under the worktree they work in. */
+export default function ProjectListChatRows({ projectId, records }: { projectId: string; records: StructuredSessionRecord[] }) {
+  const open = useStore(projectListChat);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [name, setName] = useState('');
+  const [deleting, setDeleting] = useState<string | null>(null);
+
+  if (!records.length) return null;
+
+  function commitRename(recordId: string) {
+    const clean = name.trim();
+    if (clean) updateStandaloneStructuredRecord(recordId, { title: clean, titleAuto: false });
+    setRenaming(null);
+  }
+
+  function leave(recordId: string) {
+    if (open?.recordId === recordId) closeProjectListChat();
+  }
+
+  return (
+    <div className="project-list-chats" aria-label="Chats">
+      {records.map((record) => {
+        const title = record.title?.trim() || 'New chat';
+        const active = open?.recordId === record.id;
+        // A stored lifecycle can outlive the app; only a live agent is working.
+        const working = record.lifecycle === 'working' && findPaneForRecord(record.id) !== null;
+        const preset = record.preset ?? commandForStructuredAgent(record.provider);
+        const agent = getAgentDisplayName(preset) ?? record.provider;
+        return (
+          <div key={record.id} className={`standalone-chat-row${active ? ' active' : ''}`}>
+            {renaming === record.id ? (
+              <input
+                className="standalone-chat-rename"
+                autoFocus
+                aria-label="Chat name"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                onBlur={() => commitRename(record.id)}
+                onKeyDown={(event) => {
+                  event.stopPropagation();
+                  if (event.key === 'Enter') commitRename(record.id);
+                  if (event.key === 'Escape') setRenaming(null);
+                }}
+              />
+            ) : (
+              <button
+                type="button"
+                className="standalone-chat-select"
+                aria-current={active ? 'true' : undefined}
+                onClick={() => showProjectListChat(projectId, record.id)}
+                title={`${title} · ${agent}`}
+              >
+                <svg className="project-list-chat-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                </svg>
+                {working && <span className="standalone-chat-working" aria-label="Working" />}
+                {record.pinned && <span className="standalone-chat-pin" aria-label="Pinned">⌖</span>}
+                <span className="project-list-chat-name">{title}</span>
+                <span className="project-list-chat-agent">{agent}</span>
+              </button>
+            )}
+            <div className="standalone-chat-row-actions">
+              <button
+                type="button"
+                aria-label={`Rename ${title}`}
+                title="Rename chat"
+                onClick={() => { setName(title); setRenaming(record.id); }}
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                  <path d="m16 3 5 5-12 12H4v-5zM14 5l5 5" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                aria-label={`${record.pinned ? 'Unpin' : 'Pin'} ${title}`}
+                title={record.pinned ? 'Unpin chat' : 'Pin chat'}
+                onClick={() => updateStandaloneStructuredRecord(record.id, { pinned: !record.pinned })}
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                  <path d="m9 3 6 0-1 6 4 4v2H6v-2l4-4zM12 15v7" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                disabled={working}
+                aria-label={`Archive ${title}`}
+                title={working ? 'Stop the response before archiving' : 'Archive chat'}
+                onClick={() => {
+                  leave(record.id);
+                  archiveStructuredRecord(record.id, true);
+                }}
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="4" rx="1" />
+                  <path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                disabled={working}
+                aria-label={`Delete ${title}`}
+                title={working ? 'Stop the response before deleting' : 'Delete chat'}
+                onClick={() => setDeleting(record.id)}
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                  <path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15" />
+                </svg>
+              </button>
+            </div>
+            {deleting === record.id && (
+              <div className="standalone-chat-delete-confirm">
+                <span>Delete this chat?</span>
+                <button type="button" onClick={() => setDeleting(null)}>Cancel</button>
+                <button
+                  type="button"
+                  disabled={working}
+                  onClick={() => {
+                    leave(record.id);
+                    setDeleting(null);
+                    void removeStandaloneStructuredChat(record.id);
+                  }}
+                >
+                  Delete
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

@@ -115,13 +115,15 @@ function ago(ms: number): string {
 /** Earlier chats this pane could resume: same provider and project, not open elsewhere. */
 export function resumable(paneId: number) {
   const current = recordForPane(paneId);
-  if (!current) return [];
+  // A list chat is one row in the project's chat list: other chats open from
+  // that list, never into its pane.
+  if (!current || current.listChat) return [];
   return listStructuredSessions({
     projectId: current.projectId,
     provider: current.provider,
     standalone: current.standalone,
   })
-    .filter((record) => record.id !== current.id && record.lifecycle !== 'starting' && record.lifecycle !== 'working' && record.lifecycle !== 'ready')
+    .filter((record) => record.id !== current.id && !record.listChat && record.lifecycle !== 'starting' && record.lifecycle !== 'working' && record.lifecycle !== 'ready')
     .filter(recordHasConversation);
 }
 
@@ -443,7 +445,11 @@ export async function runStructuredCommand(
       };
     }
     case '/terminal': {
-      if (recordForPane(paneId)?.standalone) {
+      const current = recordForPane(paneId);
+      if (current?.listChat) {
+        return { handled: true, error: 'This chat has no terminal. Launch a terminal agent from the project instead.' };
+      }
+      if (current?.standalone) {
         return { handled: true, error: 'Standalone chats have no project terminal. Use "Create project from chat" first.' };
       }
       return { handled: true, action: 'continue-in-terminal' };

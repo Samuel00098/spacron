@@ -64,7 +64,16 @@ vi.mock('./registry', () => ({
 }));
 
 import { get } from '$lib/stores/storeCompat';
-import { __resetSessionStoreForTests, createStandaloneStructuredRecord, findPaneForRecord, flushSessionStore, structuredSessions } from './session-store';
+import {
+  __resetSessionStoreForTests,
+  createProjectListChatRecord,
+  createStandaloneStructuredRecord,
+  findPaneForRecord,
+  flushSessionStore,
+  listProjectListChatRecords,
+  openChatRecords,
+  structuredSessions,
+} from './session-store';
 import { startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
 import {
   __resetStandaloneStructuredForTests,
@@ -188,5 +197,48 @@ describe('standalone-structured', () => {
       cwd: 'C:/Projects/NewApp',
       seedContext: true,
     });
+  });
+});
+
+describe('project list chats', () => {
+  beforeEach(() => {
+    __resetSessionStoreForTests();
+    __resetStandaloneStructuredForTests();
+    h.states.clear();
+    vi.clearAllMocks();
+    h.invoke.mockResolvedValue(undefined);
+  });
+
+  it('runs in the project folder on a virtual pane, never in a scratch workspace', async () => {
+    const rec = createProjectListChatRecord({ projectId: 'proj-1', cwd: 'C:/Projects/App', provider: 'claude' });
+    expect(rec).toMatchObject({ listChat: true, standalone: false, projectId: 'proj-1', cwd: 'C:/Projects/App' });
+
+    await sendStandaloneStructuredMessage(rec.id, 'Add a login page');
+    const paneId = findPaneForRecord(rec.id)!;
+    expect(paneId).toBeLessThan(0);
+    expect(h.claude.start).toHaveBeenCalledWith(paneId, 'C:/Projects/App', expect.anything());
+    expect(h.invoke).not.toHaveBeenCalledWith('chat_workspace_open', expect.anything());
+    expect(get(structuredSessions)[rec.id]?.cwd).toBe('C:/Projects/App');
+    expect(get(structuredSessions)[rec.id]?.standaloneWorkspaceId).toBeFalsy();
+  });
+
+  it('keeps several chats with the same agent in one project, and out of the grid restore', () => {
+    const a = createProjectListChatRecord({ projectId: 'proj-1', cwd: 'C:/Projects/App', provider: 'claude' });
+    const b = createProjectListChatRecord({ projectId: 'proj-1', cwd: 'C:/Projects/App', provider: 'claude' });
+    createProjectListChatRecord({ projectId: 'proj-2', cwd: 'C:/Projects/Other', provider: 'claude' });
+
+    expect(listProjectListChatRecords('proj-1').map((record) => record.id).sort()).toEqual([a.id, b.id].sort());
+    expect(openChatRecords('proj-1')).toEqual([]);
+  });
+
+  it('switches agent mid-chat and hands the conversation to the new one', async () => {
+    const rec = createProjectListChatRecord({ projectId: 'proj-1', cwd: 'C:/Projects/App', provider: 'claude' });
+    await sendStandaloneStructuredMessage(rec.id, 'Plan the login page');
+    const paneId = findPaneForRecord(rec.id)!;
+
+    await switchStandaloneStructuredAgent(rec.id, 'codex', { model: 'gpt-5' });
+    expect(h.claude.close).toHaveBeenCalledWith(paneId);
+    expect(h.codex.start).toHaveBeenCalledWith(paneId, 'C:/Projects/App', expect.objectContaining({ model: 'gpt-5' }));
+    expect(get(structuredSessions)[rec.id]).toMatchObject({ provider: 'codex', listChat: true, seedContext: true });
   });
 });

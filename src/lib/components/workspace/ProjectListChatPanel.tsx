@@ -1,0 +1,105 @@
+import { useEffect } from 'react';
+import LongChatWarning from '$lib/components/terminal/LongChatWarning';
+import TerminalChatView from '$lib/components/terminal/TerminalChatView';
+import { getAgentDisplayName } from '$lib/stores/terminal';
+import { useStore } from '$lib/react/useStore';
+import { closeProjectListChat, projectListChat } from '$lib/stores/chatNavigation';
+import { commandForStructuredAgent } from '$lib/services/structured-chat/panes';
+import { structuredAccessFor } from '$lib/services/structured-chat/defaults';
+import {
+  findPaneForRecord,
+  structuredSessions,
+  updateStandaloneStructuredRecord,
+  useStructuredSessionRecord,
+} from '$lib/services/structured-chat/session-store';
+import {
+  ensureStandaloneRecordStarted,
+  hydrateStandaloneVirtualPane,
+  sendStandaloneStructuredMessage,
+  switchStandaloneStructuredAgent,
+  virtualPaneForStandaloneRecord,
+} from '$lib/services/structured-chat/standalone-structured';
+import './StandaloneChats.css';
+import './ProjectListChats.css';
+
+/**
+ * A project list chat over the workspace: the standalone chat runtime (virtual
+ * pane, no terminal, agent picker) running in the project's own folder.
+ */
+export default function ProjectListChatPanel() {
+  const open = useStore(projectListChat);
+  const allSessions = useStore(structuredSessions);
+  const record = open ? allSessions[open.recordId] ?? null : null;
+  const activeId = record?.listChat ? record.id : null;
+  const virtualPaneId = activeId ? virtualPaneForStandaloneRecord(activeId) : null;
+  const liveRecord = useStructuredSessionRecord(virtualPaneId ?? 0);
+
+  // The chat was deleted or archived elsewhere: nothing left to show.
+  useEffect(() => {
+    if (open && (!record || !record.listChat || record.archived)) closeProjectListChat();
+  }, [open, record]);
+
+  useEffect(() => {
+    if (!activeId) return;
+    void hydrateStandaloneVirtualPane(activeId);
+    void ensureStandaloneRecordStarted(activeId).catch(() => {
+      // The chat shows provider failures, and sending a prompt retries startup.
+    });
+  }, [activeId, record?.provider]);
+
+  if (!record || !activeId || virtualPaneId === null) return null;
+
+  const boundPane = findPaneForRecord(record.id);
+  const isLive = boundPane !== null
+    && (liveRecord?.lifecycle === 'ready' || liveRecord?.lifecycle === 'working');
+  const preset = record.preset ?? commandForStructuredAgent(record.provider);
+  const title = record.title?.trim() || 'New chat';
+  const folder = record.cwd.replace(/\\/g, '/').split('/').filter(Boolean).pop() ?? record.cwd;
+
+  return (
+    <section className="chat-mode-panel standalone-structured-panel project-list-chat-panel" aria-label={`Chat: ${title}`}>
+      <div className="standalone-structured-header project-list-chat-header">
+        <div className="project-list-chat-heading" title={record.cwd}>
+          <span className="project-list-chat-title">{title}</span>
+          <span className="project-list-chat-folder">{folder}</span>
+        </div>
+        <button
+          type="button"
+          className="standalone-structured-close-btn"
+          aria-label="Close chat"
+          title="Close chat"
+          onClick={closeProjectListChat}
+        >
+          ×
+        </button>
+      </div>
+      <LongChatWarning
+        key={`warning:${record.id}`}
+        sessionId={virtualPaneId}
+        agentName={getAgentDisplayName(preset) ?? preset}
+        preset={preset}
+        structuredAgent={record.provider}
+        chatActive
+        placement="standalone"
+        recordId={record.id}
+      />
+      <TerminalChatView
+        key={record.id}
+        sessionId={virtualPaneId}
+        agentPreset={preset}
+        cwd={record.cwd}
+        isRunning={isLive}
+        structuredAgent={record.provider}
+        agentPicker
+        lazyStart={!isLive}
+        pendingModel={record.model}
+        pendingEffort={record.effort}
+        pendingAccess={record.access ?? structuredAccessFor(preset)}
+        onPickAccess={(access) => updateStandaloneStructuredRecord(record.id, { access })}
+        onSwitchAgent={(agent, model, effort) => switchStandaloneStructuredAgent(record.id, agent, { model, effort })}
+        onLazySend={(text, images) => sendStandaloneStructuredMessage(record.id, text, images)}
+        onEnsureStarted={() => ensureStandaloneRecordStarted(record.id)}
+      />
+    </section>
+  );
+}

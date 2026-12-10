@@ -22,6 +22,7 @@ import { sendStructuredChat, structuredChatProvider } from './registry';
 import {
   allocateVirtualStructuredPaneId,
   attachStandaloneRecordToPane,
+  createProjectListChatRecord,
   createStandaloneStructuredRecord,
   deleteStandaloneStructuredRecord,
   findPaneForRecord,
@@ -88,6 +89,8 @@ async function syncStandaloneMcpWorkspace(rootPath: string): Promise<void> {
 export async function ensureStandaloneWorkspaceCwd(recordId: string, firstMessage?: string): Promise<string> {
   const record = get(structuredSessions)[recordId];
   if (!record) throw new Error('This standalone chat is no longer available.');
+  // A project list chat already runs in its project folder (or worktree).
+  if (record.listChat) return record.cwd;
   if (record.cwd && record.cwd !== '.' && record.standaloneWorkspaceId) {
     await openStandaloneWorkspace(record.standaloneWorkspaceId);
     void syncStandaloneMcpWorkspace(record.cwd);
@@ -216,6 +219,14 @@ export function createDraftStandaloneStructuredChat(opts?: {
     model: opts?.model ?? null,
     effort: opts?.effort ?? null,
   });
+}
+
+/**
+ * A new chat in a project's chat list, on the default agent. It runs in `cwd`
+ * (the project root) and starts its agent when it is opened.
+ */
+export function createProjectListChat(projectId: string, cwd: string): StructuredSessionRecord {
+  return createProjectListChatRecord({ projectId, cwd, provider: pickDefaultStructuredAgent() });
 }
 
 const pendingProjects = new Map<string, Project>();

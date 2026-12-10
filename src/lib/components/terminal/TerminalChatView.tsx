@@ -334,6 +334,7 @@ export default function TerminalChatView({
   onOpenTerminal,
   cwd = null,
   standalone = false,
+  agentPicker = false,
   lazyStart = false,
   pendingModel = null,
   pendingEffort = null,
@@ -364,6 +365,11 @@ export default function TerminalChatView({
   cwd?: string | null;
   /** True when rendering an outside-of-project standalone structured chat. */
   standalone?: boolean;
+  /**
+   * A project list chat: no terminal, and the Agent → Model → Reasoning picker
+   * and `/agent` as in a standalone chat, without the standalone header.
+   */
+  agentPicker?: boolean;
   /** True when the chosen standalone agent hasn't been booted yet (starts on first send). */
   lazyStart?: boolean;
   pendingModel?: string | null;
@@ -389,6 +395,7 @@ export default function TerminalChatView({
   showParentBackBar?: boolean;
 }) {
   const structuredMode = Boolean(structuredAgent);
+  const canSwitchAgent = standalone || agentPicker;
   const structuredState = useStructuredRuntime(structuredAgent, sessionId);
   const structuredHistory = useStructuredChatHistory(sessionId);
   // The journal is the durable copy of the conversation: a view mounting with
@@ -1364,9 +1371,9 @@ export default function TerminalChatView({
     // name, and rows that only open a TUI screen have no place without one.
     // The agent's own commands come first; Spacron's chat controls (which a
     // chat without a terminal still needs) follow, without repeating a name.
-    const usable = cliRows.filter((c) => !c.opensInTerminal && (!standalone || c.name !== '/terminal'));
+    const usable = cliRows.filter((c) => !c.opensInTerminal && (!canSwitchAgent || c.name !== '/terminal'));
     const commandRows: SlashCommand[] = structuredMode
-      ? [...usable, ...STRUCTURED_COMMANDS.filter((s) => s.name !== (standalone ? '/terminal' : '/agent') && !usable.some((c) => c.name === s.name))]
+      ? [...usable, ...STRUCTURED_COMMANDS.filter((s) => s.name !== (canSwitchAgent ? '/terminal' : '/agent') && !usable.some((c) => c.name === s.name))]
       : cliRows;
     const builtins = rankByName(commandRows, slash, (c) => c.name.slice(1))
       .map((command) => ({ kind: 'command' as const, command }));
@@ -2666,8 +2673,8 @@ export default function TerminalChatView({
                 modelLabel={currentModel?.label ?? currentModelId ?? null}
               />
             )}
-            {/* A project chat stays on its own agent; only a standalone chat picks one. */}
-            {standalone && structuredAgent ? (
+            {/* A grid project chat stays on its own agent; standalone and project list chats pick one. */}
+            {canSwitchAgent && structuredAgent ? (
               <StructuredAgentModelPicker
                 activeAgent={structuredAgent}
                 activeModel={currentModel?.id ?? currentModelId ?? null}

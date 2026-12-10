@@ -19,7 +19,24 @@ chatScope.subscribe((scope) => {
 });
 export const standaloneChatOpen = writable<boolean>(false);
 
+/** The project list chat shown over the workspace, if any. */
+export const projectListChat = writable<{ projectId: string; recordId: string } | null>(null);
+
+export function showProjectListChat(projectId: string, recordId: string): void {
+  standaloneChatOpen.set(false);
+  projectListChat.set({ projectId, recordId });
+}
+
+export function closeProjectListChat(): void {
+  if (get(projectListChat)) projectListChat.set(null);
+}
+
+/**
+ * Close the chat layer over the workspace: the standalone chat and a project list
+ * chat share it, so every place that leaves one for a pane or room leaves both.
+ */
 export function closeStandaloneChat(): void {
+  closeProjectListChat();
   standaloneChatOpen.set(false);
   if (get(chatScope) !== 'project') chatScope.set('project');
 }
@@ -39,6 +56,7 @@ export function startStandaloneChat(): string {
 }
 
 export function showStandaloneStructuredChat(recordId: string): void {
+  closeProjectListChat();
   selectedStandaloneChatId.set(recordId);
   chatScope.set('standalone');
   standaloneChatOpen.set(true);
@@ -65,6 +83,7 @@ export function startStandaloneStructuredChat(opts?: {
 }
 
 export function showProjectChat(): void {
+  closeProjectListChat();
   standaloneChatOpen.set(false);
   if (get(chatScope) !== 'project') chatScope.set('project');
 }

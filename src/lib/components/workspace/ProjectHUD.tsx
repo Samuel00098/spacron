@@ -77,8 +77,10 @@ import { worktreeForPath } from '$lib/services/project-worktrees';
 import AgentQuickAdd from '$lib/components/shared/AgentQuickAdd';
 import { createTerminalSession } from '$lib/stores/terminal';
 import { showToast } from '$lib/stores/notification';
-import { listStandaloneStructuredRecords, structuredSessions } from '$lib/services/structured-chat/session-store';
-import { showStandaloneStructuredChat } from '$lib/stores/chatNavigation';
+import { listProjectListChatRecords, listStandaloneStructuredRecords, structuredSessions } from '$lib/services/structured-chat/session-store';
+import { showProjectListChat, showStandaloneStructuredChat } from '$lib/stores/chatNavigation';
+import ProjectListChatRows from './ProjectListChatRows';
+import { createProjectListChat } from '$lib/services/structured-chat/standalone-structured';
 import { showProjectChat } from '$lib/stores/chatNavigation';
 import {
   allProjectSettings,
@@ -1117,6 +1119,16 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
       );
     const sessionsFor = (worktreePath: string) =>
       projectSessions.filter((session) => ownerPath(session.worktree?.path ?? session.cwd) === worktreePath);
+    // The project's list chats, each under the worktree its folder belongs to.
+    const listChats = projectId ? listProjectListChatRecords(projectId, standaloneRecords) : [];
+    const listChatsFor = (worktreePath: string) => listChats.filter((record) => ownerPath(record.cwd) === worktreePath);
+    const startListChat = () => {
+      if (!projectId || !p.path) return;
+      if (!isExpanded) toggleProjectExpanded(p.path);
+      const root = projectWorktreeRows.find((row) => row.is_main)?.path ?? p.path;
+      const record = createProjectListChat(projectId, root);
+      showProjectListChat(projectId, record.id);
+    };
     const mainThreadList = buildThreadList(chatRows, p.path);
     const isPinnedProject = Boolean(p.path) && pinnedProjects.has(normalizeProjectPath(p.path));
     const hasOpenContents = projectSessions.length > 0 || projectRooms.length > 0 || allProjectTasks.length > 0;
@@ -1603,6 +1615,19 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
                 {plusIcon}
               </button>
             )}
+            {projectId && p.path && currentInteractionMode === 'cli' && (
+              <button
+                type="button"
+                className="hud-card-action-btn"
+                onClick={startListChat}
+                title={`New chat in ${p.name}`}
+                aria-label={`New chat in ${p.name}`}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                </svg>
+              </button>
+            )}
             <button
               type="button"
               className="hud-card-action-btn hud-options-trigger"
@@ -1810,8 +1835,9 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
                   }
                   const rows = sessionsFor(worktree.path);
                   const deepseekRow = renderDeepSeekRow(worktree.path);
-                  return rows.length > 0 || deepseekRow
-                    ? <>{rows.map(renderSessionRow)}{deepseekRow}</>
+                  const chats = listChatsFor(worktree.path);
+                  return rows.length > 0 || deepseekRow || chats.length > 0
+                    ? <>{chats.length > 0 && <ProjectListChatRows projectId={projectId} records={chats} />}{rows.map(renderSessionRow)}{deepseekRow}</>
                     : null;
                 }}
               />

@@ -53,6 +53,7 @@ import TasksPanel from '$lib/components/workspace/TasksPanelLazy.tsx';
 import ChatModePanel from '$lib/components/workspace/ChatModePanel.tsx';
 import { prewarmStandaloneStructuredChat } from '$lib/services/structured-chat/standalone-structured';
 import StandaloneChatPanel from '$lib/components/workspace/StandaloneChatPanel.tsx';
+import ProjectListChatPanel from '$lib/components/workspace/ProjectListChatPanel.tsx';
 import StandaloneBrowserPane from '$lib/components/workspace/StandaloneBrowserPane';
 import BotsPanel from '$lib/components/bots/BotsPanel';
 import BotBrowserPane from '$lib/components/bots/BotBrowserPane';
@@ -63,7 +64,7 @@ import {
   standaloneBrowserTabs,
   standaloneBrowserWidth,
 } from '$lib/stores/standaloneBrowser';
-import { closeStandaloneChat, standaloneChatOpen } from '$lib/stores/chatNavigation';
+import { closeStandaloneChat, projectListChat, standaloneChatOpen } from '$lib/stores/chatNavigation';
 import { speakText } from '$lib/services/read-aloud';
 import PreviewPanel from '$lib/components/preview/PreviewPanelLazy.tsx';
 import MobilePanel, { MobilePanelFloatingHostLazy } from '$lib/components/mobile/MobilePanelLazy.tsx';
@@ -666,8 +667,9 @@ export default function AppShell() {
   const standaloneBrowserMounted = $standaloneBrowserTabs.length > 0;
   const standaloneBrowserVisible =
     standaloneLayerOpen && $standaloneBrowserOpen && standaloneBrowserMounted;
+  const projectListChatOpen = useStore(projectListChat) !== null;
   useEffect(() => {
-    if (botsLayerOpen && get(standaloneChatOpen)) closeStandaloneChat();
+    if (botsLayerOpen && (get(standaloneChatOpen) || get(projectListChat))) closeStandaloneChat();
   }, [botsLayerOpen]);
 
   // Pre-warm the standalone chat agent shortly after shell mount so the first
@@ -4417,6 +4419,12 @@ export default function AppShell() {
                       }
                     >
                       <StandaloneChatPanel />
+                    </div>
+                  )}
+                  {/* A project list chat uses the same layer, in its project's folder. */}
+                  {projectListChatOpen && !standaloneLayerOpen && (
+                    <div className="standalone-chat-layer project-list-chat-layer">
+                      <ProjectListChatPanel />
                     </div>
                   )}
                   {/* Dedicated Standalone Chat Browser side pane: stays mounted while

@@ -1,0 +1,58 @@
+/* Project list chats: the chat panel header and the rows under a project. */
+
+.project-list-chat-header {
+  justify-content: space-between;
+  padding: 10px 14px 6px;
+}
+
+.project-list-chat-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.project-list-chat-title {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-list-chat-folder {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.project-list-chats {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.project-list-chats .standalone-chat-select {
+  padding: 6px 6px 6px 8px;
+  font-size: 12px;
+}
+
+.project-list-chat-icon {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+}
+
+.project-list-chat-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-list-chat-agent {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+  font-size: 11px;
+}
