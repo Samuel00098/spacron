@@ -1648,7 +1648,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
             {canLaunchAgent ? (
               <AgentQuickAdd
                 className="hud-card-action-btn"
-                title={`New agent in ${p.name}`}
+                title={`New terminal agent in ${p.name}`}
                 launchFrom={projectWorktreeRows[0].path}
                 icon={plusIcon}
               />
@@ -1944,7 +1944,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
                 renderNewItem={currentInteractionMode === 'cli' && projectId === activeProjId ? (worktree) => (
                   <AgentQuickAdd
                     className="project-thread-action-btn"
-                    title={`New agent in ${worktree.is_main ? worktree.branch ?? worktree.name : worktree.name}`}
+                    title={`New terminal agent in ${worktree.is_main ? worktree.branch ?? worktree.name : worktree.name}`}
                     launchFrom={worktree.path}
                     icon={(
                       <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">

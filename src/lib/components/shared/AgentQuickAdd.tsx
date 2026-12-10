@@ -8,8 +8,6 @@ import { getPresetRuns, filterInstalledAgents } from '$lib/stores/runs';
 import { usageState, installedAgentCommands, haveAgentDetection } from '$lib/stores/usage';
 import { agentUpdates } from '$lib/stores/agentUpdates';
 import { quickSpawnAgent } from '$lib/services/quick-spawn';
-import { agentLaunchView, agentLaunchViewByAgent, canShowTerminalChat } from '$lib/services/terminal-chat';
-import { structuredChatAgentFor } from '$lib/services/structured-chat/panes';
 import { loadLiveAgentProviderModels, peekLiveAgentProviderModels, prewarmLiveAgentProviderModels } from '$lib/services/live-agent-models';
 import type { AgentProviderModel } from '$lib/services/agent-provider-catalogue';
 import type { ChatReasoningEffort } from '$lib/types/chat';
@@ -24,8 +22,10 @@ import { launchWorktreeFor, worktreesByProject } from '$lib/stores/projectWorktr
 // The "+" launcher: optional quick items (Editor, Terminal) on top, then every
 // installed agent. Clicking an agent's name starts it straight away; its arrow
 // opens a second pane with that CLI's models (searchable), a reasoning level,
-// an optional first prompt, and two ways to launch: a terminal agent or a
-// Chat-mode thread driven by that agent.
+// an optional first prompt, and Launch terminal. It only starts terminal agents:
+// chats start from the chat button (a project's chat list, or the standalone
+// chat), so this is the way in for terminal-only agents and for anyone who
+// wants an agent's own terminal UI.
 //
 // Where it starts: on an agent's room, `launchFrom` is that agent's folder, so
 // the new agent joins the same project worktree (master or another). Without
@@ -102,8 +102,6 @@ export default function AgentQuickAdd({
   const [models, setModels] = useState<Record<string, AgentProviderModel[]>>({});
   const [loading, setLoading] = useState<Record<string, boolean>>({});
 
-  const defaultLaunchView = useStore(agentLaunchView);
-  const launchViewByAgent = useStore(agentLaunchViewByAgent);
   useStore(acpCommandOverrides);
   useStore(acpDisabledCommands);
   useStore(acpExplicitCommands);
@@ -299,7 +297,7 @@ export default function AgentQuickAdd({
     }
   }
 
-  function launch(kind: 'terminal' | 'chat') {
+  function launch() {
     if (!selectedPreset) return;
     const opts = {
       model: model === DEFAULT_MODEL ? null : model,
@@ -309,7 +307,7 @@ export default function AgentQuickAdd({
     };
     close();
     setPrompt('');
-    void quickSpawnAgent(selectedPreset.command, { ...opts, view: kind });
+    void quickSpawnAgent(selectedPreset.command, { ...opts, view: 'terminal' });
   }
 
   function moveFocus(event: React.KeyboardEvent) {
@@ -323,11 +321,6 @@ export default function AgentQuickAdd({
     items[next]?.focus();
   }
 
-  const structuredChat = selectedPreset ? structuredChatAgentFor(selectedPreset.command) : null;
-  const chatAvailable = selectedPreset ? Boolean(structuredChat) || canShowTerminalChat(selectedPreset.command) : false;
-  // Enter launches the agent's default view from Settings → Chat; Ctrl+Enter the other.
-  const agentView = (selectedPreset && launchViewByAgent[selectedPreset.command]) ?? defaultLaunchView;
-  const enterView: 'terminal' | 'chat' = agentView === 'chat' && chatAvailable ? 'chat' : 'terminal';
   const defaultModelLabel = options?.defaultModel ? `Default · ${options.defaultModel.label}` : 'CLI default';
 
   return (
@@ -405,7 +398,7 @@ export default function AgentQuickAdd({
                       title={updating ? `${preset.name} is updating` : `Launch ${preset.name}`}
                       onClick={() => {
                         close();
-                        void quickSpawnAgent(preset.command, { worktreePath: targetWorktree() });
+                        void quickSpawnAgent(preset.command, { worktreePath: targetWorktree(), view: 'terminal' });
                       }}
                       onKeyDown={(event) => {
                         if (event.key === 'ArrowRight') {
@@ -525,34 +518,20 @@ export default function AgentQuickAdd({
                 onKeyDown={(event) => {
                   if (event.key !== 'Enter' || event.shiftKey) return;
                   event.preventDefault();
-                  const alternate = enterView === 'chat' ? 'terminal' : chatAvailable ? 'chat' : 'terminal';
-                  launch(event.ctrlKey || event.metaKey ? alternate : enterView);
+                  launch();
                 }}
               />
 
               <div className="aqa-actions">
                 <button
                   type="button"
-                  className={`aqa-launch${enterView === 'terminal' ? ' primary' : ''}`}
-                  onClick={() => launch('terminal')}
-                  title={`Launch in a terminal (${enterView === 'terminal' ? 'Enter' : 'Ctrl+Enter'})`}
+                  className="aqa-launch primary"
+                  onClick={launch}
+                  title="Launch in a terminal (Enter)"
                 >
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="m7 9 3 3-3 3M13 15h4" /></svg>
                   <span>Launch terminal</span>
-                  <kbd>{enterView === 'terminal' ? '↵' : 'Ctrl+↵'}</kbd>
-                </button>
-                <button
-                  type="button"
-                  className={`aqa-launch${enterView === 'chat' ? ' primary' : ''}`}
-                  onClick={() => launch('chat')}
-                  disabled={!chatAvailable}
-                  title={chatAvailable
-                    ? `Launch in chat (${enterView === 'chat' ? 'Enter' : 'Ctrl+Enter'})`
-                    : `${selectedPreset.name} has no chat view yet: Spacron can't read its conversation`}
-                >
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
-                  <span>Launch chat</span>
-                  {chatAvailable && <kbd>{enterView === 'chat' ? '↵' : 'Ctrl+↵'}</kbd>}
+                  <kbd>↵</kbd>
                 </button>
               </div>
             </div>

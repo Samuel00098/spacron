@@ -3849,7 +3849,7 @@ export default function AppShell() {
             {(agentSession || id === 'deepseek' || id === 'terminal' || id === 'dev-terminal') && (
               <AgentQuickAdd
                 className="room-action"
-                title={agentSession || id === 'deepseek' ? 'Add another agent' : 'Add an agent'}
+                title="New terminal agent"
                 items={launcherItems}
                 // An agent's "+" starts the new agent in that agent's worktree
                 // (master, or the worktree it works in).
