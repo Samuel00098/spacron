@@ -80,7 +80,7 @@ import AgentQuickAdd from '$lib/components/shared/AgentQuickAdd';
 import { createTerminalSession } from '$lib/stores/terminal';
 import { showToast } from '$lib/stores/notification';
 import { listProjectListChatRecords, listStandaloneStructuredRecords, structuredSessions } from '$lib/services/structured-chat/session-store';
-import { showProjectListChat, showStandaloneStructuredChat } from '$lib/stores/chatNavigation';
+import { projectListChat, showProjectListChat, showStandaloneStructuredChat } from '$lib/stores/chatNavigation';
 import ProjectListChatRows from './ProjectListChatRows';
 import { chatWorktreeName, createProjectListChat, searchProjectListChats } from '$lib/services/structured-chat/standalone-structured';
 import { showProjectChat } from '$lib/stores/chatNavigation';
@@ -504,6 +504,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
   const allChatThreads = useStore(chatThreadState);
   const standaloneRecords = useStore(structuredSessions);
   const currentInteractionMode = useStore(interactionMode);
+  const openProjectChat = useStore(projectListChat);
   const [persistedTasksByProject, setPersistedTasksByProject] = useState<Map<string, OrchestratorTask>>(new Map());
 
   // `projectsMap` only holds the ACTIVE workspace's projects and is emptied on
@@ -866,18 +867,9 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
     }
   }
 
-  /**
-   * Open a project list chat and make its project the active one, so the title
-   * bar and tools match the chat. The chat shows at once; it is shown again once
-   * the switch settles, in case the switch focused a room over it.
-   */
-  async function openListChat(wsId: string, path: string, projectId: string, recordId: string) {
+  function openListChat(projectId: string, recordId: string) {
     closeBots();
-    // This chat is the one to show: the project must not open its default chat over it.
-    noteProjectChatShown(projectId);
-    showProjectListChat(projectId, recordId);
-    if (projectId === activeProjId) return;
-    await activateProject(wsId, path);
+    if (activeProjId) noteProjectChatShown(activeProjId);
     showProjectListChat(projectId, recordId);
   }
 
@@ -1185,7 +1177,8 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
         cwd = where;
       }
       const record = createProjectListChat(projectId, cwd);
-      void openListChat(p.workspaceId, p.path, projectId, record.id);
+      setSearch(undefined);
+      openListChat(projectId, record.id);
     };
     const mainThreadList = buildThreadList(chatRows, p.path);
     const isPinnedProject = Boolean(p.path) && pinnedProjects.has(normalizeProjectPath(p.path));
@@ -1197,6 +1190,8 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
     const singleWorktree = projectWorktreeRows.length === 1 && projectWorktreeRows[0].is_main && !projectWorktreeRows[0].missing;
     const canLaunchAgent = singleWorktree && currentInteractionMode === 'cli' && projectId !== null && projectId === activeProjId;
     const canStartThread = singleWorktree && currentInteractionMode === 'chat' && projectId !== null;
+    const showChatActions = Boolean(projectId && p.path && currentInteractionMode === 'cli');
+    const highlightProject = p.isActive && !openProjectChat;
     // Other open tools (Editor, Browser…) are icons on the project row.
     const rowRooms = currentInteractionMode === 'cli' && (p.isActive || isExpanded)
       ? projectRooms.filter((room) => !ROOMS_WITHOUT_ROW_ICON.has(room) && !(room === 'terminal' && projectSessions.length > 0))
@@ -1553,7 +1548,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
       <div key={`${p.workspaceId}-${p.path}`} className="project-sidebar-entry">
         <div
           data-project-path={p.path}
-          className={`project-sidebar-card${p.isActive ? ' active' : ''}${isExpanded ? ' expanded' : ''}`}
+          className={`project-sidebar-card${highlightProject ? ' active' : ''}${isExpanded ? ' expanded' : ''}`}
           onClick={() => {
             const now = Date.now();
             const last = lastCardClickRef.current;
@@ -1566,23 +1561,6 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
             if (p.path) toggleProjectExpanded(p.path);
           }}
         >
-          {p.path && hasContents && (
-            <button
-              type="button"
-              className={`project-disclosure-btn${isExpanded ? ' open' : ''}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                toggleProjectExpanded(p.path);
-              }}
-              aria-expanded={isExpanded}
-              title={isExpanded ? 'Hide contents' : 'Show contents'}
-            >
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
-                <polyline points="9 6 15 12 9 18" />
-              </svg>
-            </button>
-          )}
-
           <div className="project-sidebar-card-avatar" title={p.name}>
             <ProjectIconBadge icon={projectIcon} size={18} />
           </div>
@@ -1611,11 +1589,27 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
               ) : (
                 <span className="project-sidebar-card-name" title={p.name}>{p.name}</span>
               )}
+              {p.path && hasContents && (
+                <button
+                  type="button"
+                  className={`project-disclosure-btn${isExpanded ? ' open' : ''}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    toggleProjectExpanded(p.path);
+                  }}
+                  aria-expanded={isExpanded}
+                  aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${p.name}`}
+                >
+                  <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <polyline points="9 6 15 12 9 18" />
+                  </svg>
+                </button>
+              )}
               {isPinnedProject && (
-                <PinIcon variant="mark" size={12} className="project-pin-mark" label="Pinned project" />
+                <PinIcon variant="mark" size={12} label="Pinned project" />
               )}
               {!isExpanded && <ProjectChatUnreadDot sessionIds={projectSessions.map((session) => session.id)} />}
-              {p.isActive && (
+              {highlightProject && (
                 <span className="project-active-dot" role="img" aria-label="Active project" title="Active project" />
               )}
             </div>
@@ -1652,9 +1646,9 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
                 className="hud-card-action-btn"
                 title={`New terminal agent in ${p.name}`}
                 launchFrom={projectWorktreeRows[0].path}
-                icon={plusIcon}
+                icon={ROOM_GLYPHS.terminal}
               />
-            ) : projectId && (canStartThread || !singleWorktree) && (
+            ) : projectId && !showChatActions && (canStartThread || !singleWorktree) && (
               <button
                 type="button"
                 className="hud-card-action-btn"
@@ -1673,27 +1667,9 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
                 {plusIcon}
               </button>
             )}
-            {projectId && p.path && currentInteractionMode === 'cli' && (
-              <button
-                type="button"
-                className="hud-card-action-btn"
-                onClick={() => setActiveMenuKey(showChatMenu ? null : chatMenuKey)}
-                title={`New chat in ${p.name}`}
-                aria-label={`New chat in ${p.name}`}
-                aria-haspopup="menu"
-                aria-expanded={showChatMenu}
-              >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                </svg>
-              </button>
-            )}
             {showChatMenu && (
-              <div className="hud-options-menu" role="menu" aria-label={`New chat in ${p.name}`}>
-                <div className="hud-options-menu-label">New chat in</div>
-                <button type="button" className="hud-options-menu-item" role="menuitem" onClick={() => void startListChat('main')}>
-                  <span>Project folder</span>
-                </button>
+              <div className="hud-options-menu" role="menu" aria-label={`Chat worktrees in ${p.name}`}>
+                <div className="hud-options-menu-label">New chat in a worktree</div>
                 {chatWorktrees.map((worktree) => (
                   <button
                     key={worktree.path}
@@ -1709,32 +1685,15 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
                 <button type="button" className="hud-options-menu-item" role="menuitem" onClick={() => void startListChat('new')}>
                   <span>New worktree</span>
                 </button>
-                {listChats.length > 0 && (
-                  <>
-                    <div className="hud-options-menu-label">Chats</div>
-                    <button
-                      type="button"
-                      className="hud-options-menu-item"
-                      role="menuitem"
-                      onClick={() => {
-                        setActiveMenuKey(null);
-                        if (!isExpanded && p.path) toggleProjectExpanded(p.path);
-                        setSearch('');
-                      }}
-                    >
-                      <span>Search chats</span>
-                    </button>
-                  </>
-                )}
               </div>
             )}
             <button
               type="button"
               className="hud-card-action-btn hud-options-trigger"
-              onClick={() => setActiveMenuKey(showOptionsMenu ? null : projectMenuKey)}
+              onClick={() => setActiveMenuKey(showOptionsMenu || showChatMenu ? null : projectMenuKey)}
               title="Project actions"
               aria-label={`Actions for ${p.name}`}
-              aria-expanded={showOptionsMenu}
+              aria-expanded={showOptionsMenu || showChatMenu}
             >
               <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <circle cx="12" cy="5" r="2" />
@@ -1745,6 +1704,11 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
 
             {showOptionsMenu && (
               <div className="hud-options-menu" role="menu">
+                {showChatActions && (
+                  <button type="button" className="hud-options-menu-item" role="menuitem" onClick={() => setActiveMenuKey(chatMenuKey)}>
+                    <span>New chat in a worktree</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   className="hud-options-menu-item"
@@ -1797,7 +1761,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
                   <span>Rename Project</span>
                 </button>
 
-                {p.path && projectId && singleWorktree && (
+                {p.path && projectId && (
                   <>
                     <button
                       type="button"
@@ -1895,6 +1859,35 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
                 </button>
               </div>
             )}
+            {showChatActions && (
+              <div className="project-chat-actions">
+                <button
+                  type="button"
+                  className="hud-card-action-btn"
+                  onClick={() => {
+                    setActiveMenuKey(null);
+                    if (!isExpanded) toggleProjectExpanded(p.path);
+                    setSearch(isExpanded && searchQuery !== undefined ? undefined : searchQuery ?? '');
+                  }}
+                  title="Filter chats"
+                  aria-label={`Filter chats in ${p.name}`}
+                  aria-expanded={isExpanded && searchQuery !== undefined}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                    <path d="M3 5h18M6 12h12M10 19h4" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className="hud-card-action-btn"
+                  onClick={() => void startListChat('main')}
+                  title={`New chat in ${p.name}`}
+                  aria-label={`New chat in ${p.name}`}
+                >
+                  {plusIcon}
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -1922,7 +1915,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
                   <ProjectListChatRows
                     records={searchMatches.map((match) => match.record)}
                     snippets={Object.fromEntries(searchMatches.map((match) => [match.record.id, match.snippet]))}
-                    onOpen={(recordId) => void openListChat(p.workspaceId, p.path!, projectId!, recordId)}
+                    onOpen={(recordId) => openListChat(projectId!, recordId)}
                   />
                 ) : (
                   <div className="project-list-chat-search-empty">No chats match “{searchQuery.trim()}”.</div>
@@ -1963,9 +1956,9 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
                   }
                   const rows = sessionsFor(worktree.path);
                   const deepseekRow = renderDeepSeekRow(worktree.path);
-                  const chats = listChatsFor(worktree.path);
+                  const chats = searchQuery?.trim() ? [] : listChatsFor(worktree.path);
                   return rows.length > 0 || deepseekRow || chats.length > 0
-                    ? <>{chats.length > 0 && <ProjectListChatRows records={chats} worktreeName={worktree.is_main ? null : worktree.name} onOpen={(recordId) => void openListChat(p.workspaceId, p.path!, projectId, recordId)} />}{rows.map(renderSessionRow)}{deepseekRow}</>
+                    ? <>{chats.length > 0 && <ProjectListChatRows records={chats} worktreeName={worktree.is_main ? null : worktree.name} onOpen={(recordId) => openListChat(projectId, recordId)} />}{rows.map(renderSessionRow)}{deepseekRow}</>
                     : null;
                 }}
               />

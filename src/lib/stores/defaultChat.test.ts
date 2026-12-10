@@ -60,4 +60,11 @@ describe('default chats', () => {
     await openProjectStartChat('p3', 'C:/Three');
     expect(h.showProjectListChat).not.toHaveBeenCalled();
   });
+
+  it('keeps a sidebar chat from another project when the workspace default is loading', async () => {
+    const openingDefault = openProjectStartChat('p1', 'C:/App');
+    projectListChat.set({ projectId: 'p2', recordId: 'picked' });
+    await openingDefault;
+    expect(h.showProjectListChat).not.toHaveBeenCalled();
+  });
 });

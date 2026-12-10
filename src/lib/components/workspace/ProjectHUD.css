@@ -471,8 +471,9 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 8px;
+  gap: 4px;
+  min-height: 30px;
+  padding: 3px 5px;
   border-radius: 8px;
   border: 1px solid transparent;
   background: transparent;
@@ -481,6 +482,7 @@
   user-select: none;
 }
 
+.project-sidebar-card.expanded,
 .project-sidebar-card:hover {
   background: color-mix(in srgb, var(--text-primary) 4%, transparent);
 }
@@ -561,8 +563,7 @@
 .project-sidebar-card-name-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -606,12 +607,6 @@
 
 .pin-icon-mark .pin-icon-head {
   fill: color-mix(in srgb, var(--accent) 28%, transparent);
-}
-
-.project-pin-mark {
-  /* Beside the name, not pushed to the edge by the row's space-between
-     (which is there to park the Active badge on the right). */
-  margin-right: auto;
 }
 
 .project-thread-pin {
@@ -687,8 +682,25 @@
   flex-shrink: 0;
 }
 
-.project-sidebar-card:hover .project-card-actions {
+.project-sidebar-card:hover .project-card-actions,
+.project-card-actions:focus-within,
+.project-card-actions:has(.project-chat-actions) {
   opacity: 1;
+}
+
+.project-chat-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.project-chat-actions .hud-card-action-btn {
+  color: var(--text-secondary);
+}
+
+.project-chat-actions .hud-card-action-btn:hover,
+.project-chat-actions .hud-card-action-btn[aria-expanded='true'] {
+  color: var(--text-primary);
+  background: var(--bg-hover);
 }
 
 .hud-card-action-btn {
@@ -844,7 +856,6 @@
   justify-content: center;
   width: 14px;
   height: 18px;
-  margin-left: -2px;
   padding: 0;
   border: none;
   background: transparent;
@@ -852,6 +863,7 @@
   cursor: pointer;
   flex-shrink: 0;
   transition: transform var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  box-shadow: none !important;
 }
 
 .project-disclosure-btn:hover:not(:disabled) {

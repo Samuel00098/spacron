@@ -44,13 +44,13 @@ export async function openStartupStandaloneChat(): Promise<void> {
 export async function openProjectStartChat(projectId: string, rootPath: string): Promise<void> {
   if (handledProject === projectId) return;
   handledProject = projectId;
-  // The user opened one of this project's chats from the sidebar: that one wins.
-  if (get(projectListChat)?.projectId === projectId) return;
+  // A chat opened from the sidebar can belong to a different project.
+  if (get(projectListChat)) return;
   const [{ topProjectListChat }, { showProjectListChat }] = await Promise.all([
     import('$lib/services/structured-chat/standalone-structured'),
     import('$lib/stores/chatNavigation'),
   ]);
-  if (get(projectListChat)?.projectId === projectId) return;
+  if (get(projectListChat)) return;
   const top = topProjectListChat(projectId, rootPath);
   if (top) showProjectListChat(projectId, top.id);
 }
