@@ -1,0 +1,70 @@
+.chat-diff-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10020;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 48%);
+}
+
+.chat-diff-dialog {
+  --tc-line: color-mix(in srgb, var(--text-primary) 14%, transparent);
+  --tc-surface: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  --tc-surface-strong: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  display: flex;
+  flex-direction: column;
+  width: min(1080px, calc(100vw - 32px));
+  height: min(680px, calc(100vh - 48px));
+  overflow: hidden;
+  border: 1px solid var(--tc-line);
+  border-radius: 12px;
+  color: var(--text-primary);
+  background: var(--surface-menu, #22252a);
+}
+
+.chat-diff-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--tc-line);
+}
+
+.chat-diff-dialog button { cursor: pointer; }
+
+.chat-diff-body {
+  display: grid;
+  grid-template-columns: minmax(160px, 28%) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+
+.chat-diff-files,
+.chat-diff-patch { min-height: 0; overflow: auto; }
+
+.chat-diff-files { border-inline-end: 1px solid var(--tc-line); padding: 6px; }
+.chat-diff-patch { padding: 10px; }
+.chat-diff-patch > * + * { margin-block-start: 8px; }
+
+.chat-diff-files > button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px;
+  text-align: start;
+  background: transparent;
+  border-radius: 5px;
+}
+
+.chat-diff-files > button:is(:hover, [aria-pressed="true"]) { background: var(--tc-surface-strong); }
+.chat-diff-files > button > span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-diff-counts { display: inline-flex; flex: none; gap: 5px; font-variant-numeric: tabular-nums; }
+.chat-diff-counts .add { color: var(--success, #72bd8b); }
+.chat-diff-counts .del { color: var(--error, #e28388); }
+
+@media (max-width: 640px) {
+  .chat-diff-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, min(28%, 140px)) minmax(0, 1fr); }
+  .chat-diff-files { border-inline-end: 0; border-bottom: 1px solid var(--tc-line); }
+}

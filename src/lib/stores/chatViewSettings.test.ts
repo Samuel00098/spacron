@@ -17,7 +17,6 @@ describe('chat view appearance settings', () => {
       font: 'terminal',
       fontSize: 20,
       codeFontSize: 10,
-      width: 'full',
       matchTerminal: false,
       contrast: 100,
     });

@@ -39,7 +39,6 @@ import {
   standaloneChatRetentionDays,
   type ChatAppearance,
   type ChatFontChoice,
-  type ChatWidth,
 } from '$lib/stores/chatViewSettings';
 import {
   agentCmdOverrides,
@@ -292,18 +291,6 @@ export function ChatAppearanceRows({ appearance, onChange, showMatchTerminal = t
             min={CHAT_CODE_FONT_SIZE_RANGE.min}
             max={CHAT_CODE_FONT_SIZE_RANGE.max}
             onChange={(n) => patch({ codeFontSize: n })}
-          />
-        </Row>
-        <Row title="Width" detail="Maximum message width in wide panes.">
-          <Segmented<ChatWidth>
-            label="Chat width"
-            value={appearance.width}
-            options={[
-              { value: 'comfortable', label: 'Comfortable' },
-              { value: 'wide', label: 'Wide' },
-              { value: 'full', label: 'Full' },
-            ]}
-            onChange={(width) => patch({ width })}
           />
         </Row>
         <Row title="Reset chat appearance" detail="Restore default appearance settings.">

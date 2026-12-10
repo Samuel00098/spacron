@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import HunkDiffView from '$lib/components/review/HunkDiffView';
+import ChatDiffReview from './ChatDiffReview';
 import './StructuredChatContext.css';
 
 interface CheckoutChanges {
@@ -23,7 +24,7 @@ interface Props {
 }
 
 const SOURCE_PREVIEW_COUNT = 3;
-const RAIL_MIN_WIDTH = 900;
+const RAIL_MIN_WIDTH = 1360;
 const fileName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
 export default function StructuredChatContext({
@@ -34,11 +35,10 @@ export default function StructuredChatContext({
   const [wide, setWide] = useState(false);
   const [openOverride, setOpenOverride] = useState<{ wide: boolean; open: boolean } | null>(null);
   const open = openOverride?.wide === wide ? openOverride.open : wide;
-  const [showFiles, setShowFiles] = useState(false);
   const [showAllSources, setShowAllSources] = useState(false);
   const [refresh, setRefresh] = useState(0);
-  const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [changes, setChanges] = useState<CheckoutChanges | null>(null);
+  const [review, setReview] = useState<CheckoutChanges | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -60,7 +60,6 @@ export default function StructuredChatContext({
     }).then((result) => {
       if (!current) return;
       setChanges(result);
-      setSelectedPath((path) => result.files.some((file) => file.path === path) ? path : null);
     }).catch((error: unknown) => {
       if (current) setError(String(error));
     });
@@ -98,27 +97,14 @@ export default function StructuredChatContext({
                 <p className="scc-caption" role="status">Reading changes…</p>
               ) : (
                 <>
-                  <button className="scc-repo-row scc-row" type="button" disabled={!changes.files.length}
-                    aria-expanded={showFiles} onClick={() => setShowFiles(!showFiles)}>
+                  <div className="scc-repo-row">
                     <span title={repoName ?? undefined}>{repoName ?? 'Repository'}</span>
                     <span className="scc-branch" title={changes.branch}>{changes.branch}</span>
                     <LineCounts additions={changes.total_additions} deletions={changes.total_deletions} />
-                  </button>
-                  {!changes.files.length && <p className="scc-caption">No working tree changes</p>}
-                  {showFiles && changes.files.length > 0 && (
-                    <ul className="scc-list">
-                      {changes.files.map((file) => (
-                        <li key={file.path}>
-                          <button className="scc-row" type="button" aria-pressed={selectedPath === file.path} title={file.path}
-                            onClick={() => setSelectedPath((path) => path === file.path ? null : file.path)}>
-                            <span className="scc-file-state" aria-label={file.status}>{file.status.slice(0, 1).toUpperCase()}</span>
-                            <span className="scc-name">{file.path}</span>
-                            <LineCounts additions={file.additions} deletions={file.deletions} />
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+                  </div>
+                  {changes.files.length ? (
+                    <button type="button" className="scc-action" onClick={() => setReview(changes)}>View changes</button>
+                  ) : <p className="scc-caption">No working tree changes</p>}
                 </>
               )}
             </section>
@@ -146,13 +132,14 @@ export default function StructuredChatContext({
               </button>
             )}
           </section>
-          {projectId && changes && showFiles && selectedPath && (
-            <section className="scc-diff" aria-label={`Diff for ${selectedPath}`}>
-              <HunkDiffView key={selectedPath} projectId={projectId} repoPath={repoPath} filePath={selectedPath}
-                baseRef={changes.base_commit} side="unstaged" readOnly />
-            </section>
-          )}
         </div>
+      )}
+      {projectId && review && (
+        <ChatDiffReview title="Working tree changes"
+          files={review.files.map(({ path, additions, deletions }) => ({ path, added: additions, removed: deletions }))}
+          onClose={() => setReview(null)}
+          renderDiff={(path) => <HunkDiffView projectId={projectId} repoPath={repoPath} filePath={path}
+            baseRef={review.base_commit} side="unstaged" readOnly />} />
       )}
     </aside>
   );

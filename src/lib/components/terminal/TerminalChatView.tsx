@@ -99,7 +99,6 @@ import { readTerminalScreen } from '$lib/services/terminal-screen';
 import { opencodeFooterModel, opencodeModelFromFooter } from '$lib/services/terminal-chat-inplace';
 import { get } from '$lib/stores/storeCompat';
 import {
-  CHAT_WIDTH_COLUMN,
   CHAT_FONT_SIZE_RANGE,
   chatAppearance,
   chatCiLines,
@@ -2154,7 +2153,6 @@ export default function TerminalChatView({
       data-chat-font={appearance.font === 'app' ? undefined : appearance.font === 'system' || appearance.font === 'terminal' ? appearance.font : 'custom'}
       data-chat-font-size={appearance.fontSize == null ? undefined : 'set'}
       style={{
-        '--tc-col': CHAT_WIDTH_COLUMN[appearance.width],
         '--tc-code-size': `${appearance.codeFontSize}px`,
         // An installed family picked in Settings > Chat > Font family.
         '--tc-font-family': `"${appearance.font}", system-ui, sans-serif`,

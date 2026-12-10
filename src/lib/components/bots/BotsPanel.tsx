@@ -54,7 +54,7 @@ import { BOT_AVATARS, DEFAULT_AVATAR, avatarUrl, resizeAvatar } from '$lib/servi
 import { Dots, Markdown, RichContext, UserTurn, contrastVars, type RichContextValue } from '$lib/components/terminal/TerminalChatView';
 import LiveAgentVoice from '$lib/components/terminal/LiveAgentVoice';
 import { ChatLinkOpenerContext, MessageActions, markPointerMessage, clearPointerMessage } from '$lib/components/terminal/TerminalChatRich';
-import { CHAT_WIDTH_COLUMN, chatAppearance, followChatAppearance } from '$lib/stores/chatViewSettings';
+import { chatAppearance, followChatAppearance } from '$lib/stores/chatViewSettings';
 import {
   botChatAppearance,
   botChatSuggestedPrompts,
@@ -1277,7 +1277,6 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
       data-contrast={appearance.contrast !== 100 ? '' : undefined}
       data-match-terminal={appearance.matchTerminal ? '' : undefined}
       style={{
-        '--tc-col': CHAT_WIDTH_COLUMN[appearance.width],
         '--tc-code-size': `${appearance.codeFontSize}px`,
         '--tc-font-family': `"${appearance.font}", system-ui, sans-serif`,
         ...contrastVars(appearance.contrast, appearance.matchTerminal),

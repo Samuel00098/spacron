@@ -32,8 +32,8 @@ it('loads the current worktree on demand and opens its selected diff read-only',
   fireEvent.click(screen.getByRole('button', { name: 'Chat context' }));
   expect(await screen.findByText('chat/login')).toBeTruthy();
   expect(invoke).toHaveBeenCalledWith('workspace_git_worktree_diff_stat', { projectId: 'app', worktreePath: repoPath });
-  fireEvent.click(screen.getByRole('button', { name: /chat\/login/ }));
-  fireEvent.click(screen.getByRole('button', { name: /src\/login.ts/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'View changes' }));
+  expect(screen.getByRole('dialog', { name: 'Working tree changes' })).toBeTruthy();
   expect(await screen.findByText('new login')).toBeTruthy();
   expect(invoke).toHaveBeenCalledWith('workspace_git_diff_split', {
     projectId: 'app', repoPath, filePath: 'src/login.ts', baseRef: 'abc123',

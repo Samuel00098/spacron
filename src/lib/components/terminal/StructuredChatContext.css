@@ -1,17 +1,23 @@
 .terminal-chat-layout {
   position: relative;
-  display: flex;
+  display: grid;
   flex: 1;
-  flex-direction: column;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
   min-height: 0;
   min-width: 0;
   container: chat-layout / inline-size;
 }
 
+.terminal-chat-layout > .terminal-chat-transcript { grid-area: 2 / 1; }
+.terminal-chat-layout > .terminal-chat-dock { grid-area: 3 / 1; }
+.terminal-chat-layout .terminal-chat-scroll { scrollbar-gutter: stable both-edges; }
+
 .structured-chat-context {
   position: relative;
   z-index: 2;
-  align-self: flex-end;
+  grid-area: 1 / 1;
+  justify-self: end;
   min-width: 0;
   max-width: calc(100% - 20px);
   margin: 6px 10px 0;
@@ -94,8 +100,6 @@
 }
 
 .scc-repo-row { margin: 4px 0; }
-.structured-chat-context .scc-repo-row:disabled { cursor: default; }
-.structured-chat-context .scc-repo-row:disabled:hover { background: transparent; }
 .scc-repo-row > span:first-child { flex: 0 1 auto; }
 
 .scc-caption,
@@ -133,7 +137,6 @@ p.scc-caption { margin: 5px 0; }
 }
 
 .scc-name { flex: 1; }
-.scc-file-state { color: var(--text-muted); }
 
 .scc-counts {
   display: inline-flex;
@@ -157,31 +160,16 @@ p.scc-caption { margin: 5px 0; }
 
 .scc-more { margin-top: 4px; }
 
-.scc-diff {
-  min-width: 0;
-  border-top: 1px solid var(--tc-line);
-}
-
-@container chat-layout (min-width: 900px) {
-  .terminal-chat-layout:has(> .structured-chat-context) > .terminal-chat-transcript {
-    width: calc(100% - 300px);
-  }
-
-  .terminal-chat-layout:has(> .structured-chat-context) > .terminal-chat-dock {
-    max-width: min(var(--tc-col), calc(100% - 300px));
-    width: 100%;
-    margin-inline-start: max(0px, calc((100% - 300px - var(--tc-col)) / 2));
-    margin-inline-end: 0;
-  }
-
+/* 760px chat column, with space on both sides for the 276px rail. */
+@container chat-layout (min-width: 1360px) {
   .terminal-chat-layout > .structured-chat-context {
     position: absolute;
-    inset-block-start: 8px;
+    grid-area: 2 / 1 / 3 / 2;
+    inset-block: 8px 14px;
     inset-inline-end: 12px;
     display: flex;
     flex-direction: column;
-    align-self: auto;
-    block-size: calc(100% - 22px);
+    align-self: stretch;
     width: 276px;
     margin: 0;
     pointer-events: none;

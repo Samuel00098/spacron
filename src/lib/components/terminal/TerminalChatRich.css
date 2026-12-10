@@ -5,8 +5,8 @@
  * shadows. So hierarchy here is colour and spacing, edges are inset rings
  * (box-shadow), and every button sets its own box-shadow. */
 
-.terminal-chat-view button.tcr-link-btn,
-.terminal-chat-view .tcr-diff button,
+:is(.terminal-chat-view, .chat-diff-dialog) button.tcr-link-btn,
+:is(.terminal-chat-view, .chat-diff-dialog) .tcr-diff button,
 .terminal-chat-view .tcr-turn-changes button,
 .terminal-chat-view .tcr-todos button,
 .terminal-chat-view .tcr-subagent button,
@@ -35,14 +35,14 @@
 .tcr-counts .add { color: var(--success, #3fb950); }
 .tcr-counts .del { color: var(--error, #f85149); }
 
-.terminal-chat-view .tcr-link-btn {
+:is(.terminal-chat-view, .chat-diff-dialog) .tcr-link-btn {
   flex: none;
   padding: 2px 9px;
   border-radius: 999px;
   background: transparent;
   color: var(--text-muted);
 }
-.terminal-chat-view .tcr-link-btn:hover { background: var(--tc-surface-strong); color: var(--text-primary); }
+:is(.terminal-chat-view, .chat-diff-dialog) .tcr-link-btn:hover { background: var(--tc-surface-strong); color: var(--text-primary); }
 
 /* ── Diff card ─────────────────────────────────────────────────────────── */
 
@@ -56,7 +56,7 @@
 
 .tcr-diff-head { display: flex; align-items: center; gap: 4px; padding: 2px 6px 2px 2px; }
 
-:is(.terminal-chat-view, .chat-turn-changes) .tcr-diff-toggle {
+:is(.terminal-chat-view, .chat-turn-changes, .chat-diff-dialog) .tcr-diff-toggle {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -109,7 +109,7 @@
 .tcr-diff-row.del .tcr-diff-sign { color: var(--error, #f85149); }
 .tcr-diff-gap { padding: 0 26px; color: var(--text-muted); user-select: none; }
 
-:is(.terminal-chat-view, .chat-turn-changes) .tcr-diff-more {
+:is(.terminal-chat-view, .chat-turn-changes, .chat-diff-dialog) .tcr-diff-more {
   display: block;
   margin: 4px 10px;
   padding: 3px 10px;
@@ -130,12 +130,28 @@
   box-shadow: inset 0 0 0 1px var(--tc-line);
 }
 
-.tcr-turn-changes-head { display: flex; align-items: center; gap: 8px; padding: 4px 8px; color: var(--text-muted); }
+.tcr-turn-changes-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px; }
 
-.tcr-turn-file { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.terminal-chat-view .tcr-turn-change-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: start;
+}
+
+.terminal-chat-view .tcr-turn-change-toggle:hover { background: var(--tc-surface-strong); }
+.tcr-turn-change-toggle > svg { flex: none; color: var(--text-muted); }
+.tcr-turn-change-toggle[aria-expanded="false"] > svg:last-child { transform: rotate(-90deg); }
+.tcr-turn-summary { display: grid; }
+.terminal-chat-view .tcr-turn-review { background: var(--tc-surface-strong); color: var(--text-primary); }
+.tcr-turn-file-list { border-top: 1px solid var(--tc-line); padding-top: 4px; }
 
 .terminal-chat-view .tcr-turn-file-row {
-  flex: 1;
+  width: 100%;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -147,6 +163,8 @@
   text-align: left;
 }
 .terminal-chat-view .tcr-turn-file-row:hover { background: var(--tc-surface-strong); }
+.tcr-turn-file-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tcr-turn-more { margin: 4px 0 0; }
 
 .tcr-file-badge {
   flex: none;
@@ -163,8 +181,6 @@
 }
 .tcr-file-badge.new { color: var(--success, #3fb950); background: color-mix(in srgb, var(--success, #3fb950) 16%, transparent); }
 .tcr-file-badge.gone { color: var(--error, #f85149); background: color-mix(in srgb, var(--error, #f85149) 16%, transparent); }
-
-.tcr-turn-file-diffs { flex-basis: 100%; display: flex; flex-direction: column; gap: 6px; padding: 4px 0 6px; min-width: 0; }
 
 /* ── To-do dock ────────────────────────────────────────────────────────── */
 

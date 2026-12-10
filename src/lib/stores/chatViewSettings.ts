@@ -15,15 +15,12 @@ export function cleanFontFamily(value: unknown): string | null {
   const name = value.replace(/["'`;{}<>\\]/g, '').trim();
   return name.length > 0 && name.length <= 120 ? name : null;
 }
-export type ChatWidth = 'comfortable' | 'wide' | 'full';
-
 export interface ChatAppearance {
   font: ChatFontChoice;
   /** px, or null to follow the app's UI font size. */
   fontSize: number | null;
   /** px, for code blocks, inline code, commands and tool output. */
   codeFontSize: number;
-  width: ChatWidth;
   /** Use the terminal's font and colours for the whole chat. */
   matchTerminal: boolean;
   /** How bright text is against the background: 100 is the theme as is. */
@@ -37,16 +34,8 @@ export const DEFAULT_CHAT_APPEARANCE: ChatAppearance = {
   font: 'app',
   fontSize: null,
   codeFontSize: 12,
-  width: 'comfortable',
   matchTerminal: false,
   contrast: 100,
-};
-
-/** Thread and composer column for each width choice. */
-export const CHAT_WIDTH_COLUMN: Record<ChatWidth, string> = {
-  comfortable: '760px',
-  wide: '1040px',
-  full: '100%',
 };
 
 function clampInt(value: unknown, min: number, max: number): number | null {
@@ -64,7 +53,6 @@ export function normalizeChatAppearance(value: unknown): ChatAppearance {
     codeFontSize:
       clampInt(v.codeFontSize, CHAT_CODE_FONT_SIZE_RANGE.min, CHAT_CODE_FONT_SIZE_RANGE.max)
       ?? DEFAULT_CHAT_APPEARANCE.codeFontSize,
-    width: v.width === 'wide' || v.width === 'full' ? v.width : 'comfortable',
     matchTerminal: v.matchTerminal === true,
     contrast: clampInt(v.contrast, CHAT_CONTRAST_RANGE.min, CHAT_CONTRAST_RANGE.max) ?? DEFAULT_CHAT_APPEARANCE.contrast,
   };

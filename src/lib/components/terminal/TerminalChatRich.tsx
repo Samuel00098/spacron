@@ -6,7 +6,7 @@
  * usage-limit row and message actions. `TerminalChatView` composes them.
  */
 
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { openUrlInPreviewPanel } from '$lib/stores/preview';
 import { copyTextToClipboard } from '$lib/utils/clipboard';
@@ -28,6 +28,7 @@ import {
 } from '$lib/services/terminal-chat-rich';
 import type { TerminalChatItem, TranscriptResult } from '$lib/services/terminal-chat';
 import type { QueuedMessage } from '$lib/services/terminal-chat-queue';
+import ChatDiffReview from './ChatDiffReview';
 import './TerminalChatRich.css';
 
 /** Optional override for opening http(s) links (e.g. Standalone Chat or Bot Browser). */
@@ -131,36 +132,51 @@ export function DiffCard({ change, onOpen, defaultOpen = true, bare = false }: {
   );
 }
 
-/** The files one agent turn changed, under its last reply. Each opens to its diffs. */
+/** The files one agent turn changed, under its last reply. */
 export function TurnChanges({ files, changesFor, onOpen }: { files: FileRollup[]; changesFor: (path: string) => FileChange[]; onOpen: (path: string) => void }) {
-  const [open, setOpen] = useState<string | null>(null);
+  const listId = useId();
+  const [collapsed, setCollapsed] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const [reviewPath, setReviewPath] = useState<string | null>(null);
   const added = files.reduce((n, f) => n + f.added, 0);
   const removed = files.reduce((n, f) => n + f.removed, 0);
+  const previewCount = 3;
   return (
     <div className="tcr-turn-changes">
       <div className="tcr-turn-changes-head">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M9 14h6M12 11v6" /></svg>
-        <span>{files.length === 1 ? 'Changed 1 file' : `Changed ${files.length} files`}</span>
-        <Counts added={added} removed={removed} />
+        <button type="button" className="tcr-turn-change-toggle" aria-expanded={!collapsed} aria-controls={listId}
+          onClick={() => setCollapsed(!collapsed)}>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5M9 14h6M12 11v6" /></svg>
+          <span className="tcr-turn-summary">
+            <strong>{files.length === 1 ? 'Changed 1 file' : `Changed ${files.length} files`}</strong>
+            <Counts added={added} removed={removed} />
+          </span>
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+        </button>
+        {files[0] && <button type="button" className="tcr-link-btn tcr-turn-review" onClick={() => setReviewPath(files[0].path)}>View changes</button>}
       </div>
-      {files.map((file) => (
-        <div key={file.path} className="tcr-turn-file">
-          <button type="button" className="tcr-turn-file-row" title={file.path} aria-expanded={open === file.path} onClick={() => setOpen((v) => (v === file.path ? null : file.path))}>
+      <div id={listId} hidden={collapsed} className="tcr-turn-file-list">
+        {(showAll ? files : files.slice(0, previewCount)).map((file) => (
+          <button key={file.path} type="button" className="tcr-turn-file-row" title={file.path} onClick={() => setReviewPath(file.path)}>
             <span className={`tcr-file-badge${file.created ? ' new' : file.deleted ? ' gone' : ''}`}>{file.created ? 'A' : file.deleted ? 'D' : 'M'}</span>
-            <span className="tcr-diff-name">{baseName(file.path)}</span>
-            {dirName(file.path) && <span className="tcr-diff-dir"><bdi>{dirName(file.path)}</bdi></span>}
+            <bdi className="tcr-turn-file-path">{file.path}</bdi>
             <Counts added={file.added} removed={file.removed} />
           </button>
-          {!file.deleted && <button type="button" className="tcr-link-btn" onClick={() => onOpen(file.path)}>Open</button>}
-          {open === file.path && (
-            <div className="tcr-turn-file-diffs">
-              {changesFor(file.path).map((change, i) => change.lines.length
-                ? <DiffCard key={i} change={change} />
-                : <div key={i} className="tcr-muted">Line changes unavailable</div>)}
-            </div>
-          )}
-        </div>
-      ))}
+        ))}
+        {files.length > previewCount && (
+          <button type="button" className="tcr-link-btn tcr-turn-more" onClick={() => setShowAll(!showAll)}>
+            {showAll ? 'Show fewer files' : `Show ${files.length - previewCount} more ${files.length - previewCount === 1 ? 'file' : 'files'}`}
+          </button>
+        )}
+      </div>
+      {reviewPath && (
+        <ChatDiffReview title="Turn changes" files={files} initialPath={reviewPath} onClose={() => setReviewPath(null)}
+          renderDiff={(path) => {
+            const patches = changesFor(path).filter((change) => change.lines.length > 0);
+            return patches.length ? patches.map((change, i) => <DiffCard key={i} change={change} onOpen={onOpen} />)
+              : <p className="tcr-muted">Line changes unavailable for this turn.</p>;
+          }} />
+      )}
     </div>
   );
 }

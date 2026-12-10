@@ -388,7 +388,6 @@ const settingsSearchEntries: SettingsSearchEntry[] = [
   { id: 'chat-font', tab: 'chat', section: 'Appearance', label: 'Font family', keywords: 'chat typeface typography terminal' },
   { id: 'chat-text-size', tab: 'chat', section: 'Appearance', label: 'Text size', keywords: 'chat font size bigger smaller' },
   { id: 'chat-code-size', tab: 'chat', section: 'Appearance', label: 'Code text size', keywords: 'chat code block inline monospace' },
-  { id: 'chat-width', tab: 'chat', section: 'Appearance', label: 'Width', keywords: 'chat column wide full comfortable' },
   { id: 'chat-retention', tab: 'chat', section: 'Behavior', label: 'Delete old project chats', keywords: 'chat history retention delete expire days cleanup storage' },
   { id: 'standalone-chat-access', tab: 'chat', section: 'Standalone chat', label: 'Standalone chat access', keywords: 'approval ask auto full permissions' },
   { id: 'delete-old-standalone-chats', tab: 'chat', section: 'Standalone chat', label: 'Delete old standalone chats', keywords: 'retention expire history cleanup' },

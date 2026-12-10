@@ -51,7 +51,6 @@ import {
 import type { StructuredAccess, StructuredApprovalOption, StructuredSubagentSession } from '$lib/services/structured-chat/provider';
 import { useStore } from '$lib/react/useStore';
 import {
-  CHAT_WIDTH_COLUMN,
   chatAppearance,
   chatCiLines,
   chatComposerSpellcheck,
@@ -1188,7 +1187,6 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
         data-chat-font={appearance.font === 'app' ? undefined : appearance.font === 'system' || appearance.font === 'terminal' ? appearance.font : 'custom'}
         data-chat-font-size={appearance.fontSize == null ? undefined : 'set'}
         style={{
-          '--tc-col': CHAT_WIDTH_COLUMN[appearance.width],
           '--tc-code-size': `${appearance.codeFontSize}px`,
           '--tc-font-family': `"${appearance.font}", system-ui, sans-serif`,
           ...contrastVars(appearance.contrast, appearance.matchTerminal),
