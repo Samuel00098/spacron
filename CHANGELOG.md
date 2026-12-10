@@ -13,6 +13,7 @@ Adds clipboard copying to the Markdown Artifact preview and fixes old agent pane
 ### Fixed
 
 - **Old agent panels reappearing after an update.** Startup now clears saved legacy agent panels before restoring local projects, including projects opened later. Plain terminals and task-owned agents are preserved.
+- **Visible spacing beside Files.** With a wallpaper enabled, the gap between the chat and Files panels is visible in standalone chats and Bots.
 
 ## [v5.3.1] - 2026-12-10
 
