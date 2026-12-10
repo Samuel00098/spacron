@@ -2157,7 +2157,7 @@ html:root.has-bg-media :is(.inbox-panel, .project-hud) {
 html:root.has-bg-media :is(
   .app-shell .terminal-room-body,
   .terminal-pane,
-  .app-shell .chat-file-viewer,
+  .app-shell .chat-file-viewer:not(.side-files-dock > .chat-file-viewer),
   .library-panel,
   .env-overlay.embedded .env-modal
 ) {
@@ -2256,6 +2256,7 @@ html:root.has-bg-media .app-shell .stage-layers > .stage-empty-cta {
 html:root.has-bg-media .app-shell :is(
   .room-panel:has(.terminal-chat-view),
   .chat-mode-panel,
+  .side-files-dock > .chat-file-viewer,
   .bots-layer:not(:has(> .side-files-dock-host:not(:empty))),
   .standalone-chat-layer:not(:has(> .side-files-dock-host:not(:empty))),
   .bots-layer:has(> .side-files-dock-host:not(:empty)) > .bots-panel
@@ -2271,6 +2272,7 @@ html:root.has-bg-media .app-shell :is(
 html:root.has-bg-media .app-shell :is(
   .room-panel:has(.terminal-chat-view),
   .chat-mode-panel,
+  .side-files-dock > .chat-file-viewer,
   .bots-layer:not(:has(> .side-files-dock-host:not(:empty))),
   .standalone-chat-layer:not(:has(> .side-files-dock-host:not(:empty))),
   .bots-layer:has(> .side-files-dock-host:not(:empty)) > .bots-panel
@@ -2296,6 +2298,9 @@ html:root.has-bg-media .app-shell .standalone-chat-layer:not(:has(> .side-files-
 /* With Files open, glass belongs to each card so the existing gap shows the wallpaper. */
 html:root.has-bg-media .app-shell .bots-layer:has(> .side-files-dock-host:not(:empty)) > .bots-panel {
   position: relative;
+}
+html:root.has-bg-media .app-shell .side-files-dock > .chat-file-viewer > .chat-file-viewer-header {
+  background: transparent;
 }
 /* Bots and those chats cover the stage. Left painted, the panels underneath
    showed through the glass and darkened it. Opacity only, so they stay laid out
