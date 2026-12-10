@@ -283,6 +283,7 @@ export default function CreateWorktreeModal({
         const launched = await quickSpawnAgent(agent, {
           projectId,
           worktreePath: result.worktree.path,
+          view: 'terminal',
           ...(issue ? { prompt: [`Work on Linear issue ${issue.identifier}: ${issue.title}`, issue.url, issue.description]
             .filter(Boolean).join('\n\n') } : {}),
         });

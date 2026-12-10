@@ -7,22 +7,18 @@ vi.mock('$lib/stores/terminal', async (importOriginal) => ({
   writeToSession: (_id: number, data: string) => { writes.push(data); },
 }));
 
-import { agentLaunchViewByAgent, applyLaunchView, canShowTerminalChat, contextUsageFor, effortApplyFor, formatTokens, isTerminalChatView, launchViewFor, modelApplyFor, typeSlashCommand, serialPaneWrite, isShellPromptLine, permissionArgs, permissionModesFor, resumeArgs, sendMatchKey, transcriptAgentFor } from './terminal-chat';
+import { applyLaunchView, canShowTerminalChat, contextUsageFor, effortApplyFor, formatTokens, isTerminalChatView, modelApplyFor, typeSlashCommand, serialPaneWrite, isShellPromptLine, permissionArgs, permissionModesFor, resumeArgs, sendMatchKey, transcriptAgentFor } from './terminal-chat';
 
 describe('terminal chat view', () => {
-  it('defaults new agents to chat and respects overrides and support', () => {
-    expect(launchViewFor('claude')).toBe('chat');
+  it('opens a terminal unless chat is asked for and supported', () => {
     try {
       applyLaunchView(101, 'claude');
-      applyLaunchView(102, 'aider');
+      expect(isTerminalChatView(101)).toBe(false);
+      applyLaunchView(101, 'claude', 'chat');
+      applyLaunchView(102, 'aider', 'chat');
       expect(isTerminalChatView(101)).toBe(true);
       expect(isTerminalChatView(102)).toBe(false);
-
-      agentLaunchViewByAgent.set({ claude: 'terminal' });
-      applyLaunchView(101, 'claude');
-      expect(isTerminalChatView(101)).toBe(false);
     } finally {
-      agentLaunchViewByAgent.set({});
       applyLaunchView(101, 'claude', 'terminal');
     }
   });

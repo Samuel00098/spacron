@@ -12,17 +12,7 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useStore } from '$lib/react/useStore';
-import { findShortcutKeys } from '$lib/stores/settings';
-import { useSettingsStore } from '$lib/stores/zustand/settings';
-import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 import Dropdown from '$lib/components/shared/Dropdown.tsx';
-import { AgentBrandMark } from './useAgentBrand';
-import {
-  canShowTerminalChat,
-  agentLaunchView,
-  agentLaunchViewByAgent,
-  type AgentLaunchView,
-} from '$lib/services/terminal-chat';
 import {
   CHAT_CODE_FONT_SIZE_RANGE,
   CHAT_CONTRAST_RANGE,
@@ -326,8 +316,6 @@ export function ChatAppearanceRows({ appearance, onChange, showMatchTerminal = t
 }
 
 export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () => void }) {
-  const launchView = useStore(agentLaunchView);
-  const launchByAgent = useStore(agentLaunchViewByAgent);
   const appearance = useStore(chatAppearance);
   const scrollOnSend = useStore(chatScrollToLatestOnSend);
   const retentionDays = useStore(chatRetentionDays);
@@ -373,55 +361,18 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
   }, []);
 
   const agents = getAgentRoster().map(({ command, name }) => {
-    const structured = Boolean(structuredChatAgentFor(command));
-    const hasChat = structured || canShowTerminalChat(command);
-    const view = hasChat ? launchByAgent[command] ?? launchView : 'terminal';
-    const access = structured && view === 'chat' ? structuredAccessFor(command) : null;
+    // Chats run on the structured protocol where the agent has it; the rest run in a terminal.
+    const access = structuredChatAgentFor(command) ? structuredAccessFor(command) : null;
     const permission = access
       ? { ask: 'Asks for approval', auto: 'Auto', 'full-access': 'Full access' }[access]
       : MODE_LABEL[effectiveAgentMode(command, permissionMode, {
         agentCmdOverrides: cmdOverrides, agentDefaultArgs: defaultArgs, agentDefaultEnv: defaultEnv,
       })];
-    return { command, name: CHAT_AGENT_NAMES[command] ?? name, hasChat, permission, view };
+    return { command, name: CHAT_AGENT_NAMES[command] ?? name, permission };
   });
-  const setAgentView = (preset: string, view: AgentLaunchView) => agentLaunchViewByAgent.set({ ...launchByAgent, [preset]: view });
 
   return (
     <>
-      <Card title="Opening">
-        <Row
-          title="Open new agents in"
-          detail={`Choose default view for new agent sessions (${formatShortcutLabel(findShortcutKeys(useSettingsStore.getState().userShortcuts, 'toggleInteractionMode'))} to toggle).`}
-        >
-          <Segmented<AgentLaunchView>
-            label="Open new agents in"
-            value={launchView}
-            options={[{ value: 'chat', label: 'Chat' }, { value: 'terminal', label: 'CLI' }]}
-            onChange={(view) => agentLaunchView.set(view)}
-          />
-        </Row>
-      </Card>
-
-      <Card title="Default launch mode per agent" subtitle="Default view for installed agents.">
-        {agents.map(({ command: preset, name, hasChat, view }) => (
-          <div key={preset} className="settings-control-row chat-settings-agent" data-settings-key={searchKey(name)}>
-            <div className="settings-control-copy chat-settings-agent-name">
-              <span className="chat-settings-agent-mark"><AgentBrandMark command={preset} name={name} /></span>
-              <span>{name}</span>
-            </div>
-            <div className="settings-control">
-              {hasChat ? <Segmented<AgentLaunchView>
-                size="sm"
-                label={`${name} opens in`}
-                value={view}
-                options={[{ value: 'chat', label: 'Chat' }, { value: 'terminal', label: 'CLI' }]}
-                onChange={(view) => setAgentView(preset, view)}
-              /> : <span className="chat-settings-muted">CLI</span>}
-            </div>
-          </div>
-        ))}
-      </Card>
-
       <Card title="Appearance">
         <ChatAppearanceRows appearance={appearance} onChange={(next) => chatAppearance.set(next)} />
       </Card>

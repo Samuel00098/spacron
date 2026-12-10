@@ -85,77 +85,12 @@ export interface TranscriptResult {
 
 export type AgentLaunchView = 'terminal' | 'chat';
 
-// The old key saved Terminal even when the user never picked a view.
-// Start with the new default once, then persist subsequent choices normally.
-const LAUNCH_VIEW_KEY = 'spacron_agent_launch_view_v2';
-
-function loadLaunchView(): AgentLaunchView {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage.getItem(LAUNCH_VIEW_KEY) === 'terminal') {
-      return 'terminal';
-    }
-  } catch {
-    // Use the default when storage is unavailable.
-  }
-  return 'chat';
-}
-
-/**
- * Newly launched agents default to Chat. Agents without chat support open in
- * Terminal. The default can be changed in Settings → Chat.
- */
-export const agentLaunchView = writable<AgentLaunchView>(loadLaunchView());
-
-agentLaunchView.subscribe((view) => {
-  try {
-    if (typeof window !== 'undefined') window.localStorage.setItem(LAUNCH_VIEW_KEY, view);
-  } catch {
-    // Restricted storage: the choice lasts for this session only.
-  }
-});
-
-const LAUNCH_VIEW_BY_AGENT_KEY = 'spacron_agent_launch_view_by_agent';
-
-function loadLaunchViewByAgent(): Record<string, AgentLaunchView> {
-  try {
-    const raw = typeof window !== 'undefined' ? window.localStorage.getItem(LAUNCH_VIEW_BY_AGENT_KEY) : null;
-    const parsed = raw ? JSON.parse(raw) : {};
-    const out: Record<string, AgentLaunchView> = {};
-    if (parsed && typeof parsed === 'object') {
-      for (const [agent, view] of Object.entries(parsed)) if (view === 'chat' || view === 'terminal') out[agent] = view;
-    }
-    return out;
-  } catch {
-    return {};
-  }
-}
-
-/**
- * Settings > Chat > "Default launch mode per agent": an agent listed here opens
- * in that view; one not listed follows `agentLaunchView`.
- */
-export const agentLaunchViewByAgent = writable<Record<string, AgentLaunchView>>(loadLaunchViewByAgent());
-
-agentLaunchViewByAgent.subscribe((map) => {
-  try {
-    if (typeof window !== 'undefined') window.localStorage.setItem(LAUNCH_VIEW_BY_AGENT_KEY, JSON.stringify(map));
-  } catch {
-    // Restricted storage: the choice lasts for this session only.
-  }
-});
-
-/** The view a new pane of `preset` opens in. */
-export function launchViewFor(preset: string): AgentLaunchView {
-  return get(agentLaunchViewByAgent)[preset] ?? get(agentLaunchView);
-}
-
 /** Agent presets the chat view can show, for settings lists. */
 export const CHAT_CAPABLE_AGENTS = Object.keys(TRANSCRIPT_AGENTS);
 
-/** Put a just-launched agent pane in the requested (or default) view. */
-export function applyLaunchView(sessionId: number, preset: string, view?: AgentLaunchView): void {
-  const wanted = view ?? launchViewFor(preset);
-  setTerminalChatView(sessionId, wanted === 'chat' && canShowTerminalChat(preset));
+/** Put a just-launched agent pane in the requested view (a terminal unless asked). */
+export function applyLaunchView(sessionId: number, preset: string, view: AgentLaunchView = 'terminal'): void {
+  setTerminalChatView(sessionId, view === 'chat' && canShowTerminalChat(preset));
 }
 
 export const chatViewSessions = writable<ReadonlySet<number>>(new Set());

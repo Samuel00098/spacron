@@ -1,4 +1,3 @@
-import { launchViewFor } from '$lib/services/terminal-chat';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { getAgentRoster } from '$lib/stores/runs';
@@ -102,12 +101,12 @@ export default function TasksAgentReviewModal({
 
   const roster = getAgentRoster();
   const [selectedAgent, setSelectedAgent] = useState(roster[0] ?? { command: 'codex', name: 'Codex' });
-  const [launchTarget, setLaunchTarget] = useState<'terminal' | 'chat'>(() => launchViewFor(selectedAgent.command));
+  const [launchTarget, setLaunchTarget] = useState<'terminal' | 'chat'>('chat');
   const structuredAgent = structuredChatAgentFor(selectedAgent.command);
   const supportsChat = Boolean(structuredAgent);
 
   useEffect(() => {
-    if (isOpen) setLaunchTarget(supportsChat ? launchViewFor(selectedAgent.command) : 'terminal');
+    if (isOpen) setLaunchTarget(supportsChat ? 'chat' : 'terminal');
   }, [isOpen, selectedAgent.command, supportsChat]);
 
   useEffect(() => {

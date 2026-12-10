@@ -4,9 +4,6 @@ import { writable, type Writable } from '$lib/stores/storeCompat';
  * Settings > Chat: how an agent terminal's chat view (`TerminalChatView`)
  * looks and behaves. Modelled on Orca's chat settings (appearance + behaviour);
  * only settings the view actually honours live here.
- *
- * Which view a new agent opens in is `agentLaunchView` in
- * `services/terminal-chat.ts`, shown in the same tab.
  */
 
 /** `app`, `system` and `terminal` follow those fonts; anything else names an installed font family. */

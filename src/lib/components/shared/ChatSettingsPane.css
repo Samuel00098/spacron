@@ -108,30 +108,12 @@
 
 .chat-settings-font-preview code { font-weight: 600; }
 
-/* Per-agent rows */
-.settings-control-copy.chat-settings-agent-name {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.settings-control-row.chat-settings-agent,
+/* Per-agent permission rows */
 .settings-control-row.chat-settings-perm {
   min-height: 0;
   padding-top: 11px;
   padding-bottom: 11px;
 }
-
-.chat-settings-agent-mark {
-  width: 18px;
-  height: 18px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.chat-settings-agent-mark svg,
-.chat-settings-agent-mark img { width: 16px; height: 16px; }
 
 
 .chat-settings-muted { color: var(--text-muted); }

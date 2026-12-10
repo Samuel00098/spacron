@@ -5,7 +5,7 @@
 // new agent joins it; elsewhere it is the sidebar's selected worktree.
 
 import { get } from '$lib/stores/storeCompat';
-import { applyLaunchView, launchViewFor, readTerminalTranscript, resumeArgs, transcriptAgentFor, type AgentLaunchView } from '$lib/services/terminal-chat';
+import { applyLaunchView, readTerminalTranscript, resumeArgs, transcriptAgentFor, type AgentLaunchView } from '$lib/services/terminal-chat';
 import { activeProject, projects } from '$lib/stores/workspace';
 import { showToast } from '$lib/stores/notification';
 import { layoutSnapshot } from '$lib/stores/layoutControl';
@@ -74,7 +74,8 @@ export async function quickSpawnAgent(command: string, options: QuickLaunchOptio
   // DeepSeek Harness has no terminal UI: it opens its web panel instead, in
   // the worktree the launch asked for (the row's "+" names it) or the sidebar's
   // selected one.
-  const view = options.view ?? launchViewFor(command);
+  // Chats start from the chat button; anything launched here without a view is a terminal.
+  const view = options.view ?? 'terminal';
   if (isDeepSeekHarness(command) && view !== 'chat') {
     void openDeepSeekHarnessPanel({ worktreePath: options.worktreePath });
     return null;

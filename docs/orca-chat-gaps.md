@@ -45,8 +45,8 @@ Every option in Settings → Chat (`ChatSettingsPane.tsx`), as it behaves inside
 
 | Setting | In a structured chat |
 |---|---|
-| Open new agents in (Chat / CLI) | **Supported** at launch: it decides which kind of pane a new agent gets. |
-| Default launch mode per agent | **Supported** at launch, same switch, per agent. |
+| Open new agents in (Chat / CLI) | **Removed** (2026-12-10): chats start from the chat button, and the "+" launcher always opens a terminal. |
+| Default launch mode per agent | **Removed** with it. |
 | Appearance: match terminal | **Supported** (same `data-match-terminal` contract and CSS vars as the terminal-backed chat). |
 | Appearance: contrast | **Supported** (shared `contrastVars`). |
 | Appearance: font family / text size / code text size / width | **Supported** (same CSS vars: `--tc-font-family`, `--tc-font-size`, `--tc-code-size`, `--tc-col`). |
