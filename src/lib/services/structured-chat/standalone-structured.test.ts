@@ -310,17 +310,16 @@ describe('moving and searching project chats', () => {
     h.invoke.mockResolvedValue(undefined);
   });
 
-  it('moves a project chat to another project and starts its next agent there', async () => {
-    const rec = createProjectListChatRecord({ projectId: 'proj-1', cwd: 'C:/Projects/App', provider: 'claude' });
+  it('moves a standalone chat into a project and starts its next agent there', async () => {
+    h.invoke.mockImplementation(async (command: string, args: Record<string, string>) => (command === 'chat_workspace_open'
+      ? { id: `ws-${args.workspaceId}`, name: 'Chat', root_path: `C:/Scratch/${args.workspaceId}`, state: { open_files: [], active_file: null, last_modified: '' } }
+      : undefined));
+    const rec = createStandaloneStructuredRecord({ provider: 'claude' });
     await sendStandaloneStructuredMessage(rec.id, 'Plan the login page');
     const oldPane = findPaneForRecord(rec.id)!;
 
     expect(await moveChatToProject(rec.id, other)).toBeNull();
     expect(h.claude.close).toHaveBeenCalledWith(oldPane);
-    expect(get(structuredSessions)[rec.id]).toMatchObject({
-      listChat: true, standalone: false, projectId: 'proj-2', cwd: 'C:/Projects/Other', nativeSessionId: null, lifecycle: 'detached',
-    });
-    expect(listProjectListChatRecords('proj-1').map((r) => r.id)).not.toContain(rec.id);
     expect(listProjectListChatRecords('proj-2').map((r) => r.id)).toContain(rec.id);
 
     await sendStandaloneStructuredMessage(rec.id, 'Carry on');
@@ -334,11 +333,13 @@ describe('moving and searching project chats', () => {
     expect(get(structuredSessions)[rec.id]?.standaloneWorkspaceId).toBeFalsy();
   });
 
-  it('refuses a side chat and a move to the same project', async () => {
-    const rec = createProjectListChatRecord({ projectId: 'proj-2', cwd: 'C:/Projects/Other', provider: 'claude' });
-    expect(await moveChatToProject(rec.id, other)).toMatch(/already/);
-    structuredSessions.update((all) => ({ ...all, [rec.id]: { ...all[rec.id], side: true } }));
-    expect(await moveChatToProject(rec.id, { ...other, id: 'proj-3' })).toMatch(/can not be moved/);
+  it('keeps project chats in their project, and refuses side chats', async () => {
+    const rec = createProjectListChatRecord({ projectId: 'proj-1', cwd: 'C:/Projects/App', provider: 'claude' });
+    expect(await moveChatToProject(rec.id, other)).toMatch(/Only a standalone chat/);
+    expect(get(structuredSessions)[rec.id]?.projectId).toBe('proj-1');
+    const side = createStandaloneStructuredRecord({ provider: 'claude' });
+    structuredSessions.update((all) => ({ ...all, [side.id]: { ...all[side.id], side: true } }));
+    expect(await moveChatToProject(side.id, other)).toMatch(/Only a standalone chat/);
   });
 
   it('finds chats by title or message text, with the text around the match', () => {

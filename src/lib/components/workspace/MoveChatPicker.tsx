@@ -34,8 +34,8 @@ async function openMovedChat(target: Target, recordId: string): Promise<void> {
 }
 
 /**
- * Inline "Move to project" row under a chat row: pick a project, and the chat
- * continues there with its conversation handed over.
+ * Inline "Move to project" row under a standalone chat row: pick a project, and
+ * the chat continues there with its conversation handed over.
  */
 export default function MoveChatPicker({ recordId, currentProjectId, onClose, onMoved }: {
   recordId: string;

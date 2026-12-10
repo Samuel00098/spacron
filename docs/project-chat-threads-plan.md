@@ -135,8 +135,9 @@ continue; a restart does not double-send.
 - Search across a project's chats.
 
 Built 2026-12-10:
-- **Move**: a Move button on project chat rows and standalone chat rows
-  (`moveChatToProject`). The agent is closed, the chat works in the target
+- **Move**: a Move button on standalone chat rows only (`moveChatToProject`); a
+  project's chats belong to it and do not move to another project (decided
+  2026-12-10, removed from project rows). The agent is closed, the chat works in the target
   project's folder, and the next message hands the conversation over, the same as an
   agent switch. A standalone chat's own files stay in its chat folder.
   (`moveStandaloneChatToProject` was for the older chat threads, not these records.)
