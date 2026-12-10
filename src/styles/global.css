@@ -2253,7 +2253,13 @@ html:root.has-bg-media .app-shell .stage-layers > .stage-empty-cta {
    text's ancestor can leave stale/clipped glyph tiles in Chromium/WebView2.
    Paint the tint on the panel itself so it stays visible if Chromium drops
    the blurred layer during a layout change. */
-html:root.has-bg-media .app-shell :is(.room-panel:has(.terminal-chat-view), .chat-mode-panel, .bots-layer, .standalone-chat-layer) {
+html:root.has-bg-media .app-shell :is(
+  .room-panel:has(.terminal-chat-view),
+  .chat-mode-panel,
+  .bots-layer:not(:has(> .side-files-dock-host:not(:empty))),
+  .standalone-chat-layer:not(:has(> .side-files-dock-host:not(:empty))),
+  .bots-layer:has(> .side-files-dock-host:not(:empty)) > .bots-panel
+) {
   background: var(--wallpaper-glass-surface) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -2262,7 +2268,13 @@ html:root.has-bg-media .app-shell :is(.room-panel:has(.terminal-chat-view), .cha
   /* The layers paint this glass themselves, so they need the panels' corners. */
   border-radius: var(--bento-radius, 16px);
 }
-html:root.has-bg-media .app-shell :is(.room-panel:has(.terminal-chat-view), .chat-mode-panel, .bots-layer, .standalone-chat-layer)::before {
+html:root.has-bg-media .app-shell :is(
+  .room-panel:has(.terminal-chat-view),
+  .chat-mode-panel,
+  .bots-layer:not(:has(> .side-files-dock-host:not(:empty))),
+  .standalone-chat-layer:not(:has(> .side-files-dock-host:not(:empty))),
+  .bots-layer:has(> .side-files-dock-host:not(:empty)) > .bots-panel
+)::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -2275,11 +2287,15 @@ html:root.has-bg-media .app-shell :is(.room-panel:has(.terminal-chat-view), .cha
 /* One sheet of glass per screen. A chat outside a project is a chat panel inside
    a layer, and both matched above, so its tint stacked to about twice the
    opacity of every other panel. */
-html:root.has-bg-media .app-shell .standalone-chat-layer > .chat-mode-panel::before {
+html:root.has-bg-media .app-shell .standalone-chat-layer:not(:has(> .side-files-dock-host:not(:empty))) > .chat-mode-panel::before {
   content: none;
 }
-html:root.has-bg-media .app-shell .standalone-chat-layer > .chat-mode-panel {
+html:root.has-bg-media .app-shell .standalone-chat-layer:not(:has(> .side-files-dock-host:not(:empty))) > .chat-mode-panel {
   background: transparent !important;
+}
+/* With Files open, glass belongs to each card so the existing gap shows the wallpaper. */
+html:root.has-bg-media .app-shell .bots-layer:has(> .side-files-dock-host:not(:empty)) > .bots-panel {
+  position: relative;
 }
 /* Bots and those chats cover the stage. Left painted, the panels underneath
    showed through the glass and darkened it. Opacity only, so they stay laid out
