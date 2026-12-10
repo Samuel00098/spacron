@@ -4,11 +4,15 @@ All notable changes to Spacron will be documented here.
 
 ## [v5.3.2] - 2026-12-10
 
-Adds clipboard copying to the Markdown Artifact preview.
+Adds clipboard copying to the Markdown Artifact preview and fixes old agent panels reappearing after an update.
 
 ### Added
 
 - **Copy Markdown artifacts.** The Artifact toolbar has a **Copy** button that copies the full Markdown source to your clipboard.
+
+### Fixed
+
+- **Old agent panels reappearing after an update.** Startup now clears saved legacy agent panels before restoring local projects, including projects opened later. Plain terminals and task-owned agents are preserved.
 
 ## [v5.3.1] - 2026-12-10
 
