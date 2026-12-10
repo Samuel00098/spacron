@@ -2,6 +2,29 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.3.0] - 2026-12-10
+
+Brings multi-agent project chats to the sidebar, adds a resizable Files side pane for standalone chats and bots, restores Narrow/Wide/Full chat widths, and permanently fixes Codex active-writer and agent reconnect loops.
+
+### Added
+
+- **Project chats in the sidebar.** Projects now host multi-agent chats directly under the project row on virtual panes, with automatic agent switching and conversation handover, worktree isolation (marked with a branch icon on the right), live status indicators, unread dots, continue-after-limit support, and automatic new-chat creation when opening a project.
+- **Clickable Archived chats menu on projects.** Projects with archived chats now show an archive badge in the sidebar row so you can view and restore individual chats or all archived chats without typing `/archived` and `/unarchive`.
+- **Files right sidebar panel for standalone chats and bots.** Clicking **Files** (or a file link) in a standalone chat or local bot opens a separate rounded, resizable bento side pane beside the chat, matching the Standalone Browser and Bot Browser side panes.
+- **Turn diff review in the right sidebar.** Review file changes from a chat turn directly in the right sidebar, and resume earlier session history cleanly in structured chats.
+- **Chat width setting restored.** Choose **Narrow** (760px), **Wide** (1040px), or **Full** (100%) under Settings > Chat > Appearance to resize both the message column and composer together.
+
+### Changed
+
+- **Cleaner project and standalone chat UX.** Project chats list flat directly under their project, name themselves immediately when the first message is sent, display `<chat name> / <project name>` in the header with clean spacing above the first message, and automatically switch to the next available chat when the active chat is deleted or archived (or show the centered New chat stage when none remain).
+- **Unified sidebar search and Move to project picker.** The top sidebar Search bar now searches chats across all open projects (removing the redundant per-project filter box), and the Move to project picker uses a styled app menu listing only currently open projects.
+- **Streamlined chrome.** Standalone chats now show the faint agent watermark in the background, outer focus highlight rings are removed app-wide, redundant chat rename buttons, the Hand Off context menu item, the project New terminal menu item, and the floating Chat context card are removed, and seasonal decorations are pared back to the Santa cap on the Spacron logo.
+
+### Fixed
+
+- **"thread … already has an active writer" and agent reconnect loops.** Codex now runs through `createStartGate` with stale-runtime cancellation, cleans up failed or exited `codex app-server` processes so they never leak writer locks, retries transient lock-release races with backoff, and falls back to a journal-seeded thread if an external writer still holds the lock. Claude and ACP adapters now evict dead sessions on exit or failed startup, and overlapping reconnects are deduplicated.
+- **Project folder click navigation and subagent restoration.** Clicking a project folder lands directly on its first chat, closing Bots or Standalone Chat returns straight to the project chat that was open underneath, shared parent chats restore cleanly with clearer subagent cards, and popup agent sends route through shared chats.
+
 ## [v5.2.25] - 2026-12-09
 
 Fixes OpenCode chats failing with "session not found" and makes switching projects faster.
