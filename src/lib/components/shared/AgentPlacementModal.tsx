@@ -1,3 +1,4 @@
+import { Button } from '$lib/components/ui/button';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { useModalFocus } from '$lib/react/useModalFocus';
@@ -320,13 +321,13 @@ export default function AgentPlacementModal() {
               </>
             )}
           </span>
-          <div className="apm-actions">
-            <button type="button" className="apm-cancel-btn" onClick={cancel}>
+          <div className="apm-actions" data-slot="dialog-actions">
+            <Button type="button" variant="secondary" onClick={cancel}>
               Cancel
-            </button>
-            <button type="button" className="apm-confirm-btn" onClick={confirm}>
+            </Button>
+            <Button type="button" onClick={confirm}>
               {confirmLabel()}
-            </button>
+            </Button>
           </div>
         </footer>
       </div>

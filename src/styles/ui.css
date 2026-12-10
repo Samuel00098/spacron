@@ -27,15 +27,47 @@
   --radius-dialog: 14px;
 }
 
-/* Existing action classes share the same variants as the shadcn Button.
-   Screen styles own placement and sizing. */
+/* Native reset is unlayered. Shared control geometry belongs here so the
+   reset cannot take away the spacing supplied by Tailwind. */
+:is([data-slot='button'], .settings-primary, .settings-secondary, .settings-danger, .settings-link-button) {
+  @apply inline-flex items-center justify-center gap-2 text-center;
+  line-height: 1.25;
+}
+
+:where([data-slot='button']):not(:where([data-size='field'])) {
+  min-inline-size: min(5rem, 100vi);
+  max-inline-size: 100%;
+  min-block-size: 36px;
+  padding: 6px 16px;
+  overflow-wrap: anywhere;
+}
+
+:where([data-slot='button'])[data-size='sm'] {
+  min-block-size: 32px;
+  padding-inline: 12px;
+}
+
+:where([data-slot='button'])[data-size='lg'] {
+  min-block-size: 40px;
+}
+
+:where([data-slot='dialog-actions']) {
+  @apply flex flex-wrap items-center justify-end gap-2;
+}
+
+[data-slot='input'] {
+  @apply box-border h-9 w-full min-w-0 px-3 py-1;
+}
+
+/* Existing action classes share the same variants as the shared Button. */
 :is([data-slot='button'], button.settings-primary, button.settings-secondary, button.settings-danger, .settings-link-button) {
   @apply rounded-control transition-colors;
   transition-duration: var(--dur-fast);
 }
 
-[data-slot='button']:disabled {
+:is([data-slot='button'], [data-slot='input'], .settings-primary, .settings-secondary, .settings-danger):disabled {
   cursor: not-allowed;
+  opacity: 0.5;
 }
 
 :is([data-slot='button'].ui-button-primary, button.settings-primary) {

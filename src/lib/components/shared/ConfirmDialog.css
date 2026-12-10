@@ -65,14 +65,11 @@
 }
 
 .confirm-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
   padding: 12px 16px;
   border-top: 1px solid var(--cd-border);
   background: color-mix(in srgb, var(--text-primary, #fff) 2.5%, transparent);
 }
 
 .confirm-btn {
-  min-width: 92px;
+  min-inline-size: min(92px, 100%);
 }

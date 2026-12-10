@@ -424,6 +424,7 @@
 /* ---- Footer ---- */
 .apm-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -453,48 +454,9 @@
 }
 
 .apm-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.apm-cancel-btn {
-  padding: 8px 14px;
-  border-radius: 8px;
-  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
-  background: transparent;
-  color: var(--text-secondary, #b0b0b0);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-
-.apm-cancel-btn:hover {
-  background: color-mix(in srgb, var(--text-primary, #fff) 8%, transparent);
-  color: var(--text-primary, #fff);
-}
-
-.apm-confirm-btn {
-  padding: 8px 16px;
-  background: var(--accent, #3b82f6);
-  border: none;
-  border-radius: 8px;
-  color: var(--button-text, #ffffff);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background var(--dur-fast) var(--ease-out), transform var(--dur-instant) var(--ease-out);
-}
-
-.apm-confirm-btn:hover {
-  background: var(--accent-hover, #2563eb);
-}
-
-.apm-confirm-btn:active {
-  transform: scale(0.97);
+  inline-size: max-content;
+  max-inline-size: 100%;
+  margin-inline-start: auto;
 }
 
 @keyframes apmFadeIn {

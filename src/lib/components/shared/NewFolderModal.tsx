@@ -219,7 +219,7 @@ export default function NewFolderModal() {
           ) : null}
         </div>
 
-        <div className="nf-footer">
+        <div className="nf-footer" data-slot="dialog-actions">
           <Button type="button" size="lg" variant="secondary" onClick={cancel} disabled={busy}>
             Cancel
           </Button>

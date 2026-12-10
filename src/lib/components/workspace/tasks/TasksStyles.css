@@ -1685,7 +1685,6 @@ html.has-bg-media :is(.work-item-detail-box, .comment-card, .pr-timeline-body) .
   padding: 16px 20px;
 }
 .tasks-agent-modal-card .apm-hint { white-space: normal; overflow: visible; }
-.tasks-agent-modal-card .apm-actions { margin-left: auto; flex-shrink: 0; }
 @media (max-width: 760px) {
   .tasks-review-body { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .tasks-review-prompt .tasks-modal-prompt-textarea { min-height: 220px; }

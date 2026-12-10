@@ -555,63 +555,9 @@
 .cr-footer {
   position: relative;
   z-index: 1;
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
   padding: 16px 26px 22px;
   border-top: 1px solid var(--cr-border);
   background: color-mix(in srgb, var(--text-primary, #fff) 2%, transparent);
-}
-
-.cr-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 40px;
-  padding: 0 18px;
-  border-radius: 10px;
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
-}
-
-.cr-btn:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--cr-ring);
-}
-
-.cr-btn.ghost {
-  background: transparent;
-  color: var(--text-secondary, #c4c4d0);
-  border: 1px solid var(--cr-border);
-}
-
-.cr-btn.ghost:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--text-primary, #fff) 8%, transparent);
-  color: var(--text-primary, #fff);
-}
-
-/* --button-bg/--button-text are a matched pair in every theme (a fill deep
-   enough to carry white text in both light and dark). --accent on its own is
-   not: it flips from deep to luminous across modes, so a fixed text color
-   fails one of them. */
-.cr-btn.primary {
-  background: var(--button-bg, #4f46e5);
-  color: var(--button-text, #ffffff);
-  border: 1px solid color-mix(in srgb, #000 12%, var(--button-bg, #4f46e5));
-  box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--button-bg, #4f46e5) 70%, transparent);
-}
-
-.cr-btn.primary:hover:not(:disabled) {
-  background: var(--button-hover-bg, #4338ca);
-}
-
-.cr-btn:disabled {
-  opacity: 0.45;
-  cursor: default;
-  box-shadow: none;
 }
 
 /* A quiet spinner for the clone itself, which is the one genuinely slow step. */

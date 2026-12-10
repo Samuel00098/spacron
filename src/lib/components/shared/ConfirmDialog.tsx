@@ -51,7 +51,7 @@ export default function ConfirmDialog({
           <h2 className="confirm-title">{title}</h2>
           <div className="confirm-text">{body}</div>
         </div>
-        <div className="confirm-actions">
+        <div className="confirm-actions" data-slot="dialog-actions">
           <Button type="button" className="confirm-btn" size="sm" variant="secondary" onClick={onCancel}>
             {cancelLabel}
           </Button>

@@ -816,15 +816,12 @@ html:root.has-bg-media.light-theme .settings-modal.settings-page::before {
 .settings-secondary,
 .settings-danger,
 .settings-link-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
   min-height: 34px;
   border: 1px solid transparent;
   cursor: pointer;
   font-size: 12px;
   font-weight: 600;
-  padding: 0 14px;
+  padding: 6px 14px;
   text-decoration: none;
 }
 
@@ -834,7 +831,6 @@ html:root.has-bg-media.light-theme .settings-modal.settings-page::before {
   transform: scale(0.97);
 }
 
-.settings-primary:disabled,
 .settings-live-voice-actions,
 .settings-live-voice-test {
   display: flex;
@@ -860,12 +856,6 @@ html:root.has-bg-media.light-theme .settings-modal.settings-page::before {
 
 .settings-live-voice-model-actions > .sselect {
   flex: 0 1 auto;
-}
-
-.settings-secondary:disabled,
-.settings-danger:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
 }
 
 /* ── GitHub sign-in ── */

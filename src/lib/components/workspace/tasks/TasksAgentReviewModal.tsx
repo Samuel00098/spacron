@@ -1,3 +1,4 @@
+import { Button } from '$lib/components/ui/button';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { canSendToSharedAgent } from '$lib/services/shared-agent-send';
@@ -374,13 +375,13 @@ export default function TasksAgentReviewModal({
           <span className="apm-hint">
             <kbd>Esc</kbd> to cancel · <kbd>Ctrl+Enter</kbd> to send
           </span>
-          <div className="apm-actions">
-            <button type="button" className="apm-cancel-btn" onClick={onClose}>
+          <div className="apm-actions" data-slot="dialog-actions">
+            <Button type="button" variant="secondary" onClick={onClose}>
               Cancel
-            </button>
-            <button type="button" className="apm-confirm-btn" onClick={handleConfirm} disabled={!canSend}>
+            </Button>
+            <Button type="button" onClick={handleConfirm} disabled={!canSend}>
               Send to chat
-            </button>
+            </Button>
           </div>
         </footer>
       </div>

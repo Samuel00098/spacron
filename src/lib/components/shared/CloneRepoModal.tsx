@@ -1,3 +1,4 @@
+import { Button } from '$lib/components/ui/button';
 import { useModalFocus } from '$lib/react/useModalFocus';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cloneRepoPromptOpen, cloneRepository } from '$lib/stores/workspace';
@@ -259,17 +260,17 @@ export default function CloneRepoModal() {
                 </div>
                 <div className="cr-device-row">
                   <code className="cr-device-code">{device.user_code}</code>
-                  <button type="button" className="cr-btn ghost cr-device-copy" onClick={() => void copyUserCode()}>
+                  <Button type="button" size="sm" variant="secondary" className="cr-device-copy" onClick={() => void copyUserCode()}>
                     {copied ? 'Copied' : 'Copy'}
-                  </button>
+                  </Button>
                 </div>
                 <div className="cr-device-waiting">
                   <span className="cr-spinner" aria-hidden="true" />
                   Waiting for approval in your browser…
                 </div>
-                <button type="button" className="cr-btn ghost" onClick={cancelSignIn} disabled={busy}>
+                <Button type="button" size="lg" variant="secondary" onClick={cancelSignIn} disabled={busy}>
                   Cancel sign-in
-                </button>
+                </Button>
               </div>
             ) : (
               <div className="cr-device">
@@ -277,9 +278,9 @@ export default function CloneRepoModal() {
                   <span className="cr-spinner" aria-hidden="true" />
                   Signing in with your GitHub CLI…
                 </div>
-                <button type="button" className="cr-btn ghost" onClick={cancelSignIn} disabled={busy}>
+                <Button type="button" size="lg" variant="secondary" onClick={cancelSignIn} disabled={busy}>
                   Cancel sign-in
-                </button>
+                </Button>
               </div>
             )
           ) : signedIn ? (
@@ -351,15 +352,15 @@ export default function CloneRepoModal() {
             <div className="cr-signin-area">
               <div className="cr-signin">
                 {options?.oauth_available && (
-                  <button type="button" className="cr-btn primary cr-signin-btn" onClick={() => void start()} disabled={busy}>
+                  <Button type="button" size="lg" className="cr-signin-btn" onClick={() => void start()} disabled={busy}>
                     <GithubMark size={15} />
                     Sign in with GitHub
-                  </button>
+                  </Button>
                 )}
                 {options?.gh_cli_available && (
-                  <button type="button" className="cr-btn ghost cr-signin-btn" onClick={() => void importGhCli()} disabled={busy}>
+                  <Button type="button" size="lg" variant="secondary" className="cr-signin-btn" onClick={() => void importGhCli()} disabled={busy}>
                     Use my GitHub CLI sign-in
-                  </button>
+                  </Button>
                 )}
               </div>
               {options && !options.oauth_available && !options.gh_cli_available && (
@@ -424,13 +425,13 @@ export default function CloneRepoModal() {
           ) : null}
         </div>
 
-        <div className="cr-footer">
-          <button type="button" className="cr-btn ghost" onClick={cancel} disabled={busy}>
+        <div className="cr-footer" data-slot="dialog-actions">
+          <Button type="button" size="lg" variant="secondary" onClick={cancel} disabled={busy}>
             Cancel
-          </button>
-          <button type="button" className="cr-btn primary" disabled={!canClone} onClick={() => void confirm()}>
+          </Button>
+          <Button type="button" size="lg" disabled={!canClone} onClick={() => void confirm()}>
             {busy ? <><span className="cr-spinner" aria-hidden="true" />Starting…</> : 'Clone repository'}
-          </button>
+          </Button>
         </div>
       </div>
     </div>
