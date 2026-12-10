@@ -2,6 +2,20 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.3.1] - 2026-12-10
+
+Tightens in-app browser security, cleans up old per-agent panels after an update, and fixes sidebar project rows.
+
+### Changed
+
+- **Safer in-app browser.** Site permission requests (camera, microphone, location, notifications and similar) are now denied by default. Only clipboard write, fullscreen, pointer lock and window management are allowed, and only for https or localhost pages. For Google sign-in, which blocks embedded browsers, use the **Open in system browser** button in the browser toolbar.
+- **Cleaner project rows.** The "terminal is open" icon is removed from project rows in the sidebar, leaving only the **New terminal agent** button.
+
+### Fixed
+
+- **Old agent panels after an update.** The first launch after an update now closes leftover per-agent panels from the previous version, so you land in the project chat. Plain terminals, Bots and the browser are left alone.
+- **Active project dot.** The dot that marks the active project now stays visible while a project chat is open.
+
 ## [v5.3.0] - 2026-12-10
 
 Brings multi-agent project chats to the sidebar, adds a resizable Files side pane for standalone chats and bots, restores Narrow/Wide/Full chat widths, and permanently fixes Codex active-writer and agent reconnect loops.
