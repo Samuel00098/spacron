@@ -2565,7 +2565,7 @@ export default function AppShell() {
       )
       : (RIGHT_NAVIGATOR_TOOLS as readonly string[]).includes(tab.surface)
       ? <SidebarContent key={activeProjectIdValue ?? 'no-project'} tab={tab.surface as RightNavigatorTool} onOpenIssues={openIssues} />
-      : tab.surface === 'review' && chatReview
+      : tab.surface === 'review' && standaloneTurnReview && chatReview
       ? <ChatDiffReview review={chatReview} />
       : <PanelHost id={tab.surface as RightTool | 'editor'} onClose={() => closeRightTab(tab)} />;
     return (
