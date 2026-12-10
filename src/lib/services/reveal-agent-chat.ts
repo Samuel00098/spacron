@@ -5,13 +5,30 @@ import { requestRoomControl } from '$lib/stores/layoutControl';
 import { allProjectSessions, setActiveSession } from '$lib/stores/terminal';
 import { setTerminalChatView } from '$lib/services/terminal-chat';
 import { recordForPane } from '$lib/services/structured-chat/session-store';
-import { switchToProject, activeProjectId } from '$lib/stores/workspace';
+import { switchToProject, activeProjectId, projects, recentWorkspaces, openWorkspace } from '$lib/stores/workspace';
+import { noteProjectChatShown } from '$lib/stores/defaultChat';
 import { get } from '$lib/stores/storeCompat';
 
 /** Bring a notification's conversation above covering app dialogs. */
 export async function revealAgentChat(paneId: number): Promise<void> {
   setTerminalChatView(paneId, true);
   await revealAgentView(paneId);
+}
+
+/** Make `projectId` the active project, opening its workspace first when another one is loaded. */
+async function activateOwnerProject(projectId: string, cwd?: string | null): Promise<void> {
+  if (get(activeProjectId) === projectId) return;
+  if (!get(projects).has(projectId) && cwd) {
+    const norm = (v: string) => v.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+    const target = norm(cwd);
+    const ws = get(recentWorkspaces).find((w) =>
+      (w.project_paths ?? []).some((path) => {
+        const root = norm(path);
+        return target === root || target.startsWith(`${root}/`);
+      }));
+    if (ws) await openWorkspace(ws.id);
+  }
+  switchToProject(projectId);
 }
 
 /**
@@ -37,9 +54,12 @@ export async function revealAgentView(
   // Its side chats (forks marked side) open in the right sidebar, as below.
   const listChat = recordForPane(paneId);
   if (listChat?.listChat && !listChat.side && listChat.projectId) {
-    if (get(activeProjectId) !== listChat.projectId) await switchToProject(listChat.projectId);
+    // Stop the project's "open its top chat" default from replacing this chat.
+    noteProjectChatShown(listChat.projectId);
+    await activateOwnerProject(listChat.projectId, listChat.cwd);
     // Loaded here: the notifier imports this file, and chat navigation imports the session store.
-    const { showProjectListChat } = await import('$lib/stores/chatNavigation');
+    const { showProjectChat, showProjectListChat } = await import('$lib/stores/chatNavigation');
+    showProjectChat();
     showProjectListChat(listChat.projectId, listChat.id);
     return;
   }
