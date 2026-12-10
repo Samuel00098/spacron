@@ -2,6 +2,14 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.3.3] - 2026-12-10
+
+Matches the Chat Files panel to the application's wallpaper opacity.
+
+### Fixed
+
+- **Chat Files follows panel opacity.** The Files panel in standalone chats and Bots uses the same wallpaper tint and opacity as the adjacent chat.
+
 ## [v5.3.2] - 2026-12-10
 
 Adds clipboard copying to the Markdown Artifact preview and fixes old agent panels reappearing after an update.
@@ -17,7 +25,6 @@ Adds clipboard copying to the Markdown Artifact preview and fixes old agent pane
 - **Internal instructions in restored chats.** Saved messages with image attachments now display the original task and attachment note while keeping Spacron's internal instructions hidden.
 - **Project chat after opening a sidebar tool.** Opening Browser, Editor, or another sidebar tool from Tasks returns to the previous project chat, or the first existing chat if the previous one is unavailable.
 - **Editor controls follow the app theme.** The editor and Markdown code block language pickers use Spacron's themed dropdown, and the area around DOCX preview pages follows the active theme.
-- **Chat Files follows panel opacity.** The Files panel in standalone chats and Bots uses the same wallpaper tint and opacity as the adjacent chat.
 
 ## [v5.3.1] - 2026-12-10
 
