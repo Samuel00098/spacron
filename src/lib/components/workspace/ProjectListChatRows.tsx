@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useStore } from '$lib/react/useStore';
-import { closeProjectListChat, projectListChat, showProjectListChat } from '$lib/stores/chatNavigation';
+import { closeProjectListChat, projectListChat } from '$lib/stores/chatNavigation';
 import { getAgentDisplayName } from '$lib/stores/terminal';
 import { commandForStructuredAgent } from '$lib/services/structured-chat/panes';
 import {
@@ -13,8 +13,14 @@ import { removeStandaloneStructuredChat } from '$lib/services/structured-chat/st
 import './StandaloneChats.css';
 import './ProjectListChats.css';
 
-/** The chats in a project's chat list, drawn under the worktree they work in. */
-export default function ProjectListChatRows({ projectId, records }: { projectId: string; records: StructuredSessionRecord[] }) {
+/**
+ * The chats in a project's chat list, drawn under the worktree they work in.
+ * `onOpen` shows a chat (and makes its project the active one).
+ */
+export default function ProjectListChatRows({ records, onOpen }: {
+  records: StructuredSessionRecord[];
+  onOpen: (recordId: string) => void;
+}) {
   const open = useStore(projectListChat);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [name, setName] = useState('');
@@ -62,7 +68,7 @@ export default function ProjectListChatRows({ projectId, records }: { projectId:
                 type="button"
                 className="standalone-chat-select"
                 aria-current={active ? 'true' : undefined}
-                onClick={() => showProjectListChat(projectId, record.id)}
+                onClick={() => onOpen(record.id)}
                 title={`${title} · ${agent}`}
               >
                 <svg className="project-list-chat-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

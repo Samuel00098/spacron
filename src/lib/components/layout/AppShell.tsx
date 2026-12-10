@@ -4262,7 +4262,8 @@ export default function AppShell() {
 
     return (
       <>
-        {showLayoutControls && openRooms.length > 0 && titleBarSlots.layout && createPortal(
+        {/* A chat over the workspace hides the grid, so the grid's layout tab goes too. */}
+        {showLayoutControls && !standaloneLayerOpen && !projectListChatOpen && openRooms.length > 0 && titleBarSlots.layout && createPortal(
           <div
             className={`split-layout-control${isExpanded ? ' expanded-layout-control' : ''}`}
             aria-label={isExpanded ? 'Expanded panel controls' : 'Split layout controls'}

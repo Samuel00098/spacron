@@ -840,6 +840,11 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
     closeBots();
     closeStandaloneChat();
     showProjectChat();
+    await activateProject(wsId, path);
+  }
+
+  /** Make a project the active one (its grid, title bar and tools), leaving any chat layer as it is. */
+  async function activateProject(wsId: string, path: string) {
     if (wsId !== activeWsId) {
       if (path) {
         recentWorkspaces.update((list) =>
@@ -853,6 +858,19 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
         switchToProject(proj.id);
       }
     }
+  }
+
+  /**
+   * Open a project list chat and make its project the active one, so the title
+   * bar and tools match the chat. The chat shows at once; it is shown again once
+   * the switch settles, in case the switch focused a room over it.
+   */
+  async function openListChat(wsId: string, path: string, projectId: string, recordId: string) {
+    closeBots();
+    showProjectListChat(projectId, recordId);
+    if (projectId === activeProjId) return;
+    await activateProject(wsId, path);
+    showProjectListChat(projectId, recordId);
   }
 
   // Handle remove project from the list. A recents entry that holds several
@@ -1127,7 +1145,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
       if (!isExpanded) toggleProjectExpanded(p.path);
       const root = projectWorktreeRows.find((row) => row.is_main)?.path ?? p.path;
       const record = createProjectListChat(projectId, root);
-      showProjectListChat(projectId, record.id);
+      void openListChat(p.workspaceId, p.path, projectId, record.id);
     };
     const mainThreadList = buildThreadList(chatRows, p.path);
     const isPinnedProject = Boolean(p.path) && pinnedProjects.has(normalizeProjectPath(p.path));
@@ -1837,7 +1855,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
                   const deepseekRow = renderDeepSeekRow(worktree.path);
                   const chats = listChatsFor(worktree.path);
                   return rows.length > 0 || deepseekRow || chats.length > 0
-                    ? <>{chats.length > 0 && <ProjectListChatRows projectId={projectId} records={chats} />}{rows.map(renderSessionRow)}{deepseekRow}</>
+                    ? <>{chats.length > 0 && <ProjectListChatRows records={chats} onOpen={(recordId) => void openListChat(p.workspaceId, p.path!, projectId, recordId)} />}{rows.map(renderSessionRow)}{deepseekRow}</>
                     : null;
                 }}
               />
