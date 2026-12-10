@@ -26,6 +26,7 @@ import { idbAvailable, idbDelete, idbGet, idbSet } from '$lib/services/idb-kv';
 import {
   createTerminalSession,
   getActiveTerminalProjectId,
+  getAgentDisplayName,
   allProjectSessions,
   getSessionRoot,
   sessions,
@@ -1130,6 +1131,45 @@ export function listStructuredSessions(filter: { projectId?: string | null; prov
  * closes the outgoing process, and launches the target provider with `seedContext`
  * populated from the normalized journal so the conversation continues smoothly.
  */
+/**
+ * The divider a chat shows when its agent changes, e.g. "Switched to Claude Code
+ * · sonnet · context handed over". The last part says the new agent was given
+ * the conversation so far; a chat with nothing said yet has nothing to hand over.
+ */
+export function switchNoticeText(
+  agentName: string,
+  options: { model?: string | null; effort?: string | null },
+  handedOver: boolean,
+): string {
+  const parts = [agentName];
+  if (options.model && options.model !== 'default') parts.push(options.model);
+  if (options.effort && options.effort !== 'default') parts.push(`(${options.effort})`);
+  if (handedOver) parts.push('context handed over');
+  return `Switched to ${parts.join(' · ')}`;
+}
+
+function recordSwitchNotice(
+  record: StructuredSessionRecord,
+  targetAgent: StructuredChatAgent,
+  options: { model?: string | null; effort?: string | null },
+  handedOver: boolean,
+): void {
+  const name = getAgentDisplayName(commandForAgent(targetAgent))
+    ?? structuredChatProvider(targetAgent)?.label
+    ?? targetAgent;
+  journalFor(record).record([{
+    type: 'notice',
+    payload: {
+      item: {
+        id: `switch-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        kind: 'notice',
+        text: switchNoticeText(name, options, handedOver),
+      },
+    },
+  }]);
+  dirtyJournals.add(record.id);
+}
+
 export async function switchStructuredAgent(
   paneId: number,
   targetAgent: StructuredChatAgent,
@@ -1161,26 +1201,10 @@ export async function switchStructuredAgent(
   }
   await prevProvider?.close(paneId).catch(() => {});
 
-  const parts = [targetProvider.label];
-  if (options.model && options.model !== 'default') parts.push(options.model);
-  if (options.effort && options.effort !== 'default') parts.push(`(${options.effort})`);
-  const switchLabel = `Switched to ${parts.join(' · ')}`;
   const journal = journalFor(record);
-  journal.record([{
-    type: 'notice',
-    payload: {
-      item: {
-        id: `switch-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        kind: 'notice',
-        text: switchLabel,
-      },
-    },
-  }]);
-  dirtyJournals.add(record.id);
-
-  const history = journal.snapshot().items;
-  const hasConversation = history.some((item) => item.kind === 'user');
+  const hasConversation = journal.snapshot().items.some((item) => item.kind === 'user');
   const nextPreset = commandForAgent(targetAgent);
+  recordSwitchNotice(record, targetAgent, options, hasConversation);
 
   patchRecord(record.id, {
     provider: targetAgent,
@@ -1647,6 +1671,10 @@ export function retargetStandaloneRecord(
   const record = get(structuredSessions)[recordId];
   if (!record) return;
   const preset = commandForAgent(agent);
+  // A chat that already has a conversation shows the switch, as a live one does.
+  if (agent !== record.provider && journalFor(record).snapshot().items.some((item) => item.kind === 'user')) {
+    recordSwitchNotice(record, agent, options, true);
+  }
   patchRecord(recordId, {
     provider: agent,
     preset,

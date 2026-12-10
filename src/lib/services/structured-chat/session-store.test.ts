@@ -67,7 +67,7 @@ vi.mock('$lib/stores/terminal', () => {
     getActiveTerminalProjectId: () => 'proj',
     createTerminalSession: vi.fn(async () => terminal.nextPane++),
     updateSessionTitle: vi.fn(),
-    getAgentDisplayName: (preset: string) => preset,
+    getAgentDisplayName: (preset: string) => (preset === 'claude' ? 'Claude Code' : preset),
     activeSessionId: { subscribe: (fn: (v: unknown) => void) => { fn(null); return () => {}; } },
     setActiveSession: vi.fn(),
   };

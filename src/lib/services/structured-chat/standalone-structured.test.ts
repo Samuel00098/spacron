@@ -73,6 +73,7 @@ import {
   listProjectListChatRecords,
   openChatRecords,
   structuredSessions,
+  switchNoticeText,
 } from './session-store';
 import { startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
 import {
@@ -269,5 +270,13 @@ describe('project list chats', () => {
     await switchStandaloneStructuredAgent(rec.id, 'codex');
     expect(h.codex.start).toHaveBeenCalledWith(findPaneForRecord(rec.id), tree, expect.anything());
     expect(get(structuredSessions)[rec.id]?.cwd).toBe(tree);
+  });
+});
+
+describe('agent switch notice', () => {
+  it('names the agent and says the context was handed over', () => {
+    expect(switchNoticeText('Claude Code', {}, true)).toBe('Switched to Claude Code · context handed over');
+    expect(switchNoticeText('Codex', { model: 'gpt-5', effort: 'high' }, true)).toBe('Switched to Codex · gpt-5 · (high) · context handed over');
+    expect(switchNoticeText('Codex', { model: 'default' }, false)).toBe('Switched to Codex');
   });
 });

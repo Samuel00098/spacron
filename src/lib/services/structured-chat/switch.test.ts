@@ -19,6 +19,7 @@ vi.mock('$lib/stores/notification', () => ({ showToast: mocks.toast }));
 vi.mock('$lib/stores/terminal', () => ({
   allProjectSessions: mocks.panes,
   sessions: mocks.panes,
+  getAgentDisplayName: () => null,
   getSessionRoot: () => '/project',
   getSessionAgentStartedAt: () => 10,
   relaunchAgentInSession: mocks.relaunch,
