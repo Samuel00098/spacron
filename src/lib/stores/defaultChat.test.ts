@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({
   showProjectListChat: vi.fn(),
   startStandaloneStructuredChat: vi.fn(),
-  emptyOrNewProjectListChat: vi.fn((projectId: string) => ({ id: `chat-${projectId}` })),
+  topProjectListChat: vi.fn((projectId: string): { id: string } | null => ({ id: `chat-${projectId}` })),
 }));
 
 vi.mock('$lib/stores/chatNavigation', () => ({
@@ -11,11 +11,11 @@ vi.mock('$lib/stores/chatNavigation', () => ({
   startStandaloneStructuredChat: h.startStandaloneStructuredChat,
 }));
 vi.mock('$lib/services/structured-chat/standalone-structured', () => ({
-  emptyOrNewProjectListChat: h.emptyOrNewProjectListChat,
+  topProjectListChat: h.topProjectListChat,
 }));
 
 import { projectListChat } from './projectListChatOpen';
-import { __resetDefaultChatForTests, noteProjectChatShown, openProjectStartChat, openStartupStandaloneChat } from './defaultChat';
+import { __resetDefaultChatForTests, noteProjectChatShown, noteProjectOpened, openProjectStartChat, openStartupStandaloneChat } from './defaultChat';
 
 describe('default chats', () => {
   beforeEach(() => {
@@ -30,12 +30,27 @@ describe('default chats', () => {
     expect(h.startStandaloneStructuredChat).toHaveBeenCalledTimes(1);
   });
 
-  it('opens a chat in the project folder once per project', async () => {
+  it("opens the project's top chat, not again after it is closed, and again when the project is opened", async () => {
     await openProjectStartChat('p1', 'C:/App');
-    await openProjectStartChat('p1', 'C:/App');
-    expect(h.emptyOrNewProjectListChat).toHaveBeenCalledWith('p1', 'C:/App');
-    expect(h.showProjectListChat).toHaveBeenCalledTimes(1);
+    expect(h.topProjectListChat).toHaveBeenCalledWith('p1', 'C:/App');
     expect(h.showProjectListChat).toHaveBeenCalledWith('p1', 'chat-p1');
+    // The user closed it: the empty stage stays.
+    await openProjectStartChat('p1', 'C:/App');
+    expect(h.showProjectListChat).toHaveBeenCalledTimes(1);
+    // Another project, then back: each opens its chat.
+    await openProjectStartChat('p2', 'C:/Two');
+    await openProjectStartChat('p1', 'C:/App');
+    expect(h.showProjectListChat).toHaveBeenCalledTimes(3);
+    // Clicking the project again opens it even with no switch in between.
+    noteProjectOpened();
+    await openProjectStartChat('p1', 'C:/App');
+    expect(h.showProjectListChat).toHaveBeenCalledTimes(4);
+  });
+
+  it('shows the empty stage for a project with no chats', async () => {
+    h.topProjectListChat.mockReturnValueOnce(null);
+    await openProjectStartChat('p1', 'C:/App');
+    expect(h.showProjectListChat).not.toHaveBeenCalled();
   });
 
   it('leaves a chat the user opened from the sidebar alone', async () => {

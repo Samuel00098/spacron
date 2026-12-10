@@ -82,6 +82,7 @@ import {
   chatWorktreeName,
   listChatRowStatus,
   emptyOrNewProjectListChat,
+  topProjectListChat,
   moveChatToProject,
   searchProjectListChats,
   ensureStandaloneWorkspaceCwd,
@@ -382,5 +383,20 @@ describe('the chat a project opens on', () => {
     await sendStandaloneStructuredMessage(first.id, 'Hello');
     structuredSessions.update((all) => ({ ...all, [first.id]: { ...all[first.id], title: 'Hello' } }));
     expect(emptyOrNewProjectListChat('proj-1', 'C:/Projects/App').id).not.toBe(first.id);
+  });
+});
+
+describe('the chat a project opens on', () => {
+  beforeEach(() => {
+    __resetSessionStoreForTests();
+    __resetStandaloneStructuredForTests();
+  });
+
+  it('is the top chat in the project folder, else a worktree chat, else none', () => {
+    expect(topProjectListChat('proj-1', 'C:/Projects/App')).toBeNull();
+    const tree = createProjectListChatRecord({ projectId: 'proj-1', cwd: 'C:/Projects/App/.spacron/trees/t1', provider: 'claude' });
+    expect(topProjectListChat('proj-1', 'C:/Projects/App')?.id).toBe(tree.id);
+    const main = createProjectListChatRecord({ projectId: 'proj-1', cwd: 'C:/Projects/App', provider: 'claude' });
+    expect(topProjectListChat('proj-1', 'c:\\Projects\\App')?.id).toBe(main.id);
   });
 });

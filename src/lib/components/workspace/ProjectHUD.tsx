@@ -67,7 +67,7 @@ import {
   savePathSet,
   togglePath,
 } from './projectListPrefs';
-import { noteProjectChatShown } from '$lib/stores/defaultChat';
+import { noteProjectChatShown, noteProjectOpened } from '$lib/stores/defaultChat';
 import './ProjectHUD.css';
 import './ProjectListChats.css';
 import PinIcon from '$lib/components/shared/PinIcon';
@@ -844,6 +844,8 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
     closeBots();
     closeStandaloneChat();
     showProjectChat();
+    // Opening a project lands on its top chat (when nothing else is on its stage).
+    noteProjectOpened();
     await activateProject(wsId, path);
   }
 

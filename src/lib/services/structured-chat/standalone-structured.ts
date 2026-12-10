@@ -454,3 +454,13 @@ export function emptyOrNewProjectListChat(projectId: string, cwd: string, state 
     && !recordItemsSnapshot(record.id).some((item) => item.kind === 'user'));
   return untouched ?? createProjectListChat(projectId, cwd);
 }
+
+/**
+ * The chat a project opens on: the top one as the sidebar lists them (chats in
+ * the project folder come before worktree chats), or null when it has none.
+ */
+export function topProjectListChat(projectId: string, rootPath: string, state = get(structuredSessions)): StructuredSessionRecord | null {
+  const folder = normalizeFolder(rootPath);
+  const chats = listProjectListChatRecords(projectId, state);
+  return chats.find((record) => normalizeFolder(record.cwd) === folder) ?? chats[0] ?? null;
+}
