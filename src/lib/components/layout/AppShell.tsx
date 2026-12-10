@@ -1644,22 +1644,20 @@ export default function AppShell() {
       }
       case 'goToFiles': {
         closeBots();
-        closeStandaloneChat();
+        dismissStandaloneChat();
         if (rightSidebarOpen && activeRightTab?.surface === 'files') {
           closeRightTab(activeRightTab);
         } else {
-          hideStageTools();
           openRightSurfaceTab('files');
         }
         return true;
       }
       case 'goToGit': {
         closeBots();
-        closeStandaloneChat();
+        dismissStandaloneChat();
         if (rightSidebarOpen && activeRightTab?.surface === 'git') {
           closeRightTab(activeRightTab);
         } else {
-          hideStageTools();
           openRightSurfaceTab('git');
         }
         return true;
@@ -2061,7 +2059,7 @@ export default function AppShell() {
   function toggleRightTool(tool: RightTool) {
     const leavingBots = get(botsOpen);
     if (leavingBots) closeBots();
-    if (standaloneLayerOpen) closeStandaloneChat();
+    if (standaloneLayerOpen) dismissStandaloneChat();
     if (!leavingBots && rightSidebarOpen && rightActiveTool === tool) {
       if (activeRightTab && activeRightTab.surface === tool) {
         closeRightTab(activeRightTab);
@@ -2070,7 +2068,7 @@ export default function AppShell() {
         closeRightSidebar();
       }
     } else {
-      hideStageTools();
+      hideStageToolsForRightSidebar();
       selectRightTool(tool);
     }
   }
@@ -2134,7 +2132,7 @@ export default function AppShell() {
   function activateRightTab(tab: RightSidebarTabItem) {
     if (isProjectOnlySurface(tab.surface)) {
       closeBots();
-      if (standaloneLayerOpen && tab.surface !== 'sidechat') closeStandaloneChat();
+      if (standaloneLayerOpen && tab.surface !== 'sidechat') dismissStandaloneChat();
     }
     setActiveRightTabId(tab.id);
     applyRightTab(tab);
@@ -2151,16 +2149,15 @@ export default function AppShell() {
       openTerminalTab();
       return;
     }
+    hideStageToolsForRightSidebar();
     const existing = rightTabs.find((t) => t.surface === surface);
     if (existing) {
-      hideStageTools();
       activateRightTab(existing);
       return;
     }
     const previewTabId = surface === 'preview' ? get(activePreviewTabId) : undefined;
     const tab = newRightTab(surface, previewTabId);
     setRightTabs((tabs) => [...tabs, tab]);
-    hideStageTools();
     activateRightTab(tab);
   }
 
@@ -2168,7 +2165,8 @@ export default function AppShell() {
   function openTerminalTab(createNewShell = false) {
     if (activeProjectIdValue == null) return;
     closeBots();
-    if (standaloneLayerOpen) closeStandaloneChat();
+    if (standaloneLayerOpen) dismissStandaloneChat();
+    hideStageToolsForRightSidebar();
     const existing = rightTabs.find((t) => t.surface === 'terminal');
     if (existing) setActiveRightTabId(existing.id);
     else {
@@ -2190,7 +2188,7 @@ export default function AppShell() {
   function openEditorTab() {
     if (activeProjectIdValue == null) return;
     closeBots();
-    if (standaloneLayerOpen) closeStandaloneChat();
+    if (standaloneLayerOpen) dismissStandaloneChat();
     const existing = rightTabs.find((t) => t.surface === 'editor');
     if (existing) setActiveRightTabId(existing.id);
     else {
@@ -2619,7 +2617,10 @@ export default function AppShell() {
                     role="tab"
                     aria-selected={active}
                     className="right-sidebar-tab-btn"
-                    onClick={() => { hideStageTools(); activateRightTab(tab); }}
+                    onClick={() => {
+                      hideStageToolsForRightSidebar();
+                      activateRightTab(tab);
+                    }}
                     onAuxClick={(event) => { if (event.button === 1) closeRightTab(tab); }}
                     title={meta.title}
                   >
@@ -2787,11 +2788,28 @@ export default function AppShell() {
     }
   }
 
+  function hideStageToolsForRightSidebar() {
+    const target = stageToolReturnTargetRef.current;
+    const stageToolOpen = target !== null || activeChatPanel !== null ||
+      (['tasks', 'sketch', 'library'] as const).some((id) => layoutState[PANEL_VISIBILITY_KEYS[id]]);
+    hideStageTools();
+    if (!stageToolOpen || !project || get(projectListChat)?.projectId === project.id) return;
+    const saved = target?.kind === 'project-list-chat' && target.projectId === project.id
+      ? get(structuredSessions)[target.recordId]
+      : null;
+    const chat = saved?.listChat && !saved.archived
+      ? saved
+      : topProjectListChat(project.id, project.root_path);
+    if (chat) showProjectListChat(project.id, chat.id);
+  }
+
   function setPanelRoomOpen(id: AuxPanelId, open: boolean, opts?: { preserveReturnTarget?: boolean }) {
     if (id === 'editor') {
       // The editor is a right-sidebar tab, not a stage room.
-      if (open) openEditorTab();
-      else {
+      if (open) {
+        hideStageToolsForRightSidebar();
+        openEditorTab();
+      } else {
         const tab = rightTabs.find((t) => t.surface === 'editor');
         if (tab) closeRightTab(tab);
       }
@@ -2869,7 +2887,8 @@ export default function AppShell() {
     );
     if (openingStageTool) rememberStageToolReturnTarget();
     if (leavingBots) closeBots();
-    closeStandaloneChat();
+    if (id === 'preview') dismissStandaloneChat();
+    else closeStandaloneChat();
     if (currentInteractionMode === 'chat' && (id === 'tasks' || id === 'sketch' || id === 'library')) {
       if (leavingOverlay && activeChatPanel === id) return;
       if (layoutState[PANEL_VISIBILITY_KEYS[id]] && activeChatPanel !== id) {
@@ -2888,12 +2907,12 @@ export default function AppShell() {
           closeRightSidebar();
         }
         else {
-          hideStageTools();
+          hideStageToolsForRightSidebar();
           showDockedPreview();
         }
         return;
       }
-      hideStageTools();
+      hideStageToolsForRightSidebar();
       setPreviewDocked(true);
       return;
     }
@@ -3462,6 +3481,7 @@ export default function AppShell() {
       label: 'Editor',
       icon: <Icon><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" /></Icon>,
       onSelect: () => {
+        hideStageToolsForRightSidebar();
         openEditorTab();
       },
     },
@@ -3510,8 +3530,8 @@ export default function AppShell() {
     active: !rightDrawerOpen && rightNavigatorTool === tool,
     onClick: () => {
       closeBots();
-      closeStandaloneChat();
-      hideStageTools();
+      dismissStandaloneChat();
+      hideStageToolsForRightSidebar();
       selectRightNavigatorTool(tool);
     },
     icon: LEFT_TOOL_META[tool].icon,
