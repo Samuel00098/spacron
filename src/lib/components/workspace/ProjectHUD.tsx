@@ -306,6 +306,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
   const activeWsId = useWorkspaceStore((s) => s.activeWorkspaceId);
   const activeProjId = useWorkspaceStore((s) => s.activeProjectId);
   const projectsMap = useWorkspaceStore((s) => s.projects);
+  const projectNavigation = useRef({ request: 0, pending: Promise.resolve() });
   const allWorktreeLists = useStore(worktreesByProject);
   const allProjectConfigs = useStore(allProjectSettings);
 
@@ -850,27 +851,45 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
     await activateProject(wsId, path);
   }
 
-  /** Make a project the active one (its grid, title bar and tools), leaving any chat layer as it is. */
-  async function activateProject(wsId: string, path: string) {
-    if (wsId !== activeWsId) {
+  /** Activate the sidebar target before showing its chat or tool. */
+  function activateProject(wsId: string, path: string): Promise<boolean> {
+    const navigation = projectNavigation.current;
+    const request = ++navigation.request;
+    // Workspace loads replace the project map. Let one finish before starting
+    // the next, and skip selections the user has already moved past.
+    const activation = navigation.pending.then(async () => {
+      if (request !== navigation.request) return false;
+      if (wsId !== useWorkspaceStore.getState().activeWorkspaceId) {
+        if (path) {
+          recentWorkspaces.update((list) =>
+            list.map((w) => (w.id === wsId ? { ...w, active_project_path: path } : w))
+          );
+        }
+        await openWorkspace(wsId);
+      }
+      if (request !== navigation.request) return false;
       if (path) {
-        recentWorkspaces.update((list) =>
-          list.map((w) => (w.id === wsId ? { ...w, active_project_path: path } : w))
-        );
+        const targetPath = normalizeProjectPath(path);
+        const project = Array.from(useWorkspaceStore.getState().projects.values())
+          .find((entry) => normalizeProjectPath(entry.root_path) === targetPath);
+        if (!project) throw new Error('Could not open this project.');
+        switchToProject(project.id);
       }
-      await openWorkspace(wsId);
-    } else if (path) {
-      const proj = Array.from(projectsMap.values()).find((p) => p.root_path === path);
-      if (proj) {
-        switchToProject(proj.id);
-      }
-    }
+      return true;
+    });
+    navigation.pending = activation.then(() => {}, () => {});
+    return activation;
   }
 
-  function openListChat(projectId: string, recordId: string) {
+  async function openListChat(project: ProjectItem, projectId: string, recordId: string) {
     closeBots();
-    if (activeProjId) noteProjectChatShown(activeProjId);
-    showProjectListChat(projectId, recordId);
+    noteProjectChatShown(projectId);
+    try {
+      if (!(await activateProject(project.workspaceId, project.path))) return;
+      showProjectListChat(projectId, recordId);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : String(error), 'error');
+    }
   }
 
   // Handle remove project from the list. A recents entry that holds several
@@ -1178,7 +1197,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
       }
       const record = createProjectListChat(projectId, cwd);
       setSearch(undefined);
-      openListChat(projectId, record.id);
+      await openListChat(p, projectId, record.id);
     };
     const mainThreadList = buildThreadList(chatRows, p.path);
     const isPinnedProject = Boolean(p.path) && pinnedProjects.has(normalizeProjectPath(p.path));
@@ -1554,7 +1573,9 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
             const last = lastCardClickRef.current;
             lastCardClickRef.current = { path: p.path, at: now };
             if (last.path === p.path && now - last.at < DOUBLE_TAP_MS) return;
-            handleOpen(p.workspaceId, p.path);
+            void handleOpen(p.workspaceId, p.path).catch((error) => {
+              showToast(error instanceof Error ? error.message : String(error), 'error');
+            });
           }}
           onDoubleClick={(e) => {
             e.preventDefault();
@@ -1915,7 +1936,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
                   <ProjectListChatRows
                     records={searchMatches.map((match) => match.record)}
                     snippets={Object.fromEntries(searchMatches.map((match) => [match.record.id, match.snippet]))}
-                    onOpen={(recordId) => openListChat(projectId!, recordId)}
+                    onOpen={(recordId) => void openListChat(p, projectId!, recordId)}
                   />
                 ) : (
                   <div className="project-list-chat-search-empty">No chats match “{searchQuery.trim()}”.</div>
@@ -1958,7 +1979,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
                   const deepseekRow = renderDeepSeekRow(worktree.path);
                   const chats = searchQuery?.trim() ? [] : listChatsFor(worktree.path);
                   return rows.length > 0 || deepseekRow || chats.length > 0
-                    ? <>{chats.length > 0 && <ProjectListChatRows records={chats} worktreeName={worktree.is_main ? null : worktree.name} onOpen={(recordId) => openListChat(projectId, recordId)} />}{rows.map(renderSessionRow)}{deepseekRow}</>
+                    ? <>{chats.length > 0 && <ProjectListChatRows records={chats} worktreeName={worktree.is_main ? null : worktree.name} onOpen={(recordId) => void openListChat(p, projectId, recordId)} />}{rows.map(renderSessionRow)}{deepseekRow}</>
                     : null;
                 }}
               />

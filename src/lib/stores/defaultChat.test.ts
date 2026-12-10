@@ -67,4 +67,12 @@ describe('default chats', () => {
     await openingDefault;
     expect(h.showProjectListChat).not.toHaveBeenCalled();
   });
+
+  it('skips a pending default when a chat in another project is selected during the switch', async () => {
+    const openingDefault = openProjectStartChat('p1', 'C:/App');
+    noteProjectChatShown('p2');
+    await openingDefault;
+    await openProjectStartChat('p2', 'C:/Other');
+    expect(h.showProjectListChat).not.toHaveBeenCalled();
+  });
 });

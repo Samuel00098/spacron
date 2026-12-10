@@ -50,7 +50,7 @@ export async function openProjectStartChat(projectId: string, rootPath: string):
     import('$lib/services/structured-chat/standalone-structured'),
     import('$lib/stores/chatNavigation'),
   ]);
-  if (get(projectListChat)) return;
+  if (handledProject !== projectId || get(projectListChat)) return;
   const top = topProjectListChat(projectId, rootPath);
   if (top) showProjectListChat(projectId, top.id);
 }
