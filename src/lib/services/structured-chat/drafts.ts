@@ -10,6 +10,7 @@
 export interface DraftAttachment {
   path: string;
   name: string;
+  reference?: true;
 }
 
 export interface ChatDraft {
@@ -39,7 +40,7 @@ export function normalizeDraft(draft: ChatDraft): ChatDraft | null {
   const attachments = draft.attachments
     .filter((attachment) => attachment.path && attachment.name)
     .slice(0, MAX_ATTACHMENTS)
-    .map((attachment) => ({ path: attachment.path, name: attachment.name }));
+    .map(({ path, name, reference }) => ({ path, name, ...(reference === true && { reference }) }));
   if (!text.trim() && !attachments.length) return null;
   return { text, attachments };
 }

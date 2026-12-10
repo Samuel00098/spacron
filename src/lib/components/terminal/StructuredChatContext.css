@@ -1,0 +1,200 @@
+.terminal-chat-layout {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  container: chat-layout / inline-size;
+}
+
+.structured-chat-context {
+  position: relative;
+  z-index: 2;
+  align-self: flex-end;
+  min-width: 0;
+  max-width: calc(100% - 20px);
+  margin: 6px 10px 0;
+  color: var(--text-primary);
+}
+
+.structured-chat-context button {
+  min-width: 0;
+  color: inherit;
+  cursor: pointer;
+}
+
+.structured-chat-context .scc-toggle,
+.structured-chat-context .scc-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  text-align: start;
+}
+
+.structured-chat-context .scc-toggle {
+  padding: 6px 9px;
+  border-radius: 7px;
+  font-weight: 600;
+}
+
+.structured-chat-context :is(.scc-toggle, .scc-row, .scc-action):hover,
+.structured-chat-context .scc-row[aria-pressed="true"] {
+  background: var(--tc-surface-strong);
+}
+
+.structured-chat-context :is(.scc-toggle, .scc-row, .scc-action):focus-visible {
+  outline: 2px solid var(--text-muted);
+  outline-offset: -2px;
+}
+
+.scc-toggle > svg:first-child,
+.scc-chevron {
+  color: var(--text-muted);
+  flex: none;
+}
+
+.scc-chevron { margin-inline-start: auto; }
+.scc-toggle[aria-expanded="true"] .scc-chevron { transform: rotate(180deg); }
+
+.scc-content {
+  margin-top: 4px;
+  width: min(300px, calc(100cqw - 20px));
+  max-height: min(420px, 40vh);
+  overflow: auto;
+  box-sizing: border-box;
+  border: 1px solid var(--tc-line-strong);
+  border-radius: 10px;
+  background: var(--surface-menu, var(--app-surface, #202226));
+}
+
+.scc-section {
+  min-width: 0;
+  padding: 9px 10px;
+}
+
+.scc-section + .scc-section { border-top: 1px solid var(--tc-line); }
+
+.scc-section-header,
+.scc-repo-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.scc-section-header {
+  min-height: 25px;
+  justify-content: space-between;
+  font-weight: 600;
+}
+
+.scc-repo-row { margin: 4px 0; }
+.structured-chat-context .scc-repo-row:disabled { cursor: default; }
+.structured-chat-context .scc-repo-row:disabled:hover { background: transparent; }
+.scc-repo-row > span:first-child { flex: 0 1 auto; }
+
+.scc-caption,
+.scc-branch {
+  color: var(--text-muted);
+}
+
+p.scc-caption { margin: 5px 0; }
+
+.scc-branch {
+  flex: 1 1 0;
+  font-family: var(--font-mono, monospace);
+}
+
+.scc-repo-row > span:first-child,
+.scc-branch,
+.scc-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 155px;
+  overflow: auto;
+}
+
+.structured-chat-context .scc-row {
+  padding: 4px 6px;
+  border-radius: 5px;
+}
+
+.scc-name { flex: 1; }
+.scc-file-state { color: var(--text-muted); }
+
+.scc-counts {
+  display: inline-flex;
+  gap: 5px;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.scc-counts > :first-child { color: var(--success, #72bd8b); }
+.scc-counts > :last-child { color: var(--error, #e28388); }
+
+.structured-chat-context .scc-action {
+  flex: none;
+  padding: 3px 5px;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  box-shadow: none;
+  color: var(--text-muted);
+}
+
+.scc-more { margin-top: 4px; }
+
+.scc-diff {
+  min-width: 0;
+  border-top: 1px solid var(--tc-line);
+}
+
+@container chat-layout (min-width: 900px) {
+  .terminal-chat-layout:has(> .structured-chat-context) > .terminal-chat-transcript {
+    width: calc(100% - 300px);
+  }
+
+  .terminal-chat-layout:has(> .structured-chat-context) > .terminal-chat-dock {
+    max-width: min(var(--tc-col), calc(100% - 300px));
+    width: 100%;
+    margin-inline-start: max(0px, calc((100% - 300px - var(--tc-col)) / 2));
+    margin-inline-end: 0;
+  }
+
+  .terminal-chat-layout > .structured-chat-context {
+    position: absolute;
+    inset-block-start: 8px;
+    inset-inline-end: 12px;
+    display: flex;
+    flex-direction: column;
+    align-self: auto;
+    block-size: calc(100% - 22px);
+    width: 276px;
+    margin: 0;
+    pointer-events: none;
+  }
+
+  .structured-chat-context > .scc-toggle,
+  .structured-chat-context > .scc-content {
+    pointer-events: auto;
+  }
+
+  .scc-content {
+    width: 100%;
+    min-height: 0;
+    max-height: none;
+  }
+}

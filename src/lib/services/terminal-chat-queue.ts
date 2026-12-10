@@ -10,8 +10,8 @@ import { writable } from '$lib/stores/storeCompat';
 export interface QueuedMessage {
   id: number;
   text: string;
-  /** Saved image paths to paste before the text, with their previews. */
-  images: { path: string; preview: string | null }[];
+  /** Saved attachments. File references travel as paths in the prompt. */
+  images: { path: string; preview: string | null; reference?: true }[];
 }
 
 const queues = new Map<number, QueuedMessage[]>();

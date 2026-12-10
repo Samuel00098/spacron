@@ -24,9 +24,13 @@ describe('chat drafts', () => {
   });
 
   it('round-trips a draft and removes the key once it is empty', () => {
-    writeChatDraft(7, { text: 'half a thought', attachments: [{ path: '/tmp/pasted.png', name: 'pasted.png' }] });
+    const attachments = [
+      { path: '/tmp/pasted.png', name: 'pasted.png' },
+      { path: '/work/feature brief.md', name: 'feature brief.md', reference: true as const },
+    ];
+    writeChatDraft(7, { text: 'half a thought', attachments });
     expect(store.data.get(chatDraftKey(7))).toContain('pasted.png');
-    expect(readChatDraft(7)).toEqual({ text: 'half a thought', attachments: [{ path: '/tmp/pasted.png', name: 'pasted.png' }] });
+    expect(readChatDraft(7)).toEqual({ text: 'half a thought', attachments });
 
     writeChatDraft(7, { text: '', attachments: [] });
     expect(store.data.has(chatDraftKey(7))).toBe(false);

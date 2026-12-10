@@ -12,6 +12,9 @@ import {
   useChatFileViewerResize,
 } from '$lib/components/workspace/chatFileViewerResize';
 import { invoke } from '@tauri-apps/api/core';
+import { projects } from '$lib/stores/workspace';
+import { samePath } from '$lib/utils/paths';
+import StructuredChatContext from './StructuredChatContext';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
@@ -155,6 +158,7 @@ import { answerStructuredApproval, hydrateStructuredHistory, reconnectStructured
 import { runStructuredCommand, STRUCTURED_COMMANDS } from '$lib/services/structured-chat/commands';
 import { modelCatalogNote, modelCatalogStatus, selectedModelIssue } from '$lib/services/structured-chat/model-catalog';
 import { requestHandoffPicker } from '$lib/services/structured-chat/handoff-coordinator';
+import { rememberStructuredSources } from '$lib/services/structured-chat/session-store';
 import type { StructuredAccess } from '$lib/services/structured-chat/provider';
 import StructuredAgentModelPicker from './StructuredAgentModelPicker';
 import RemoteControlBadge from './RemoteControlBadge';
@@ -224,9 +228,13 @@ const READ_TIMEOUT_MS = 8000;
 type PendingSend = { id: number; text: string; key: string; seenBefore: number; usersBefore: number; at: number; images: string[] };
 
 /** An image waiting in the composer: saved to disk (the CLI gets the path) with a preview to show. */
-type Attachment = { id: number; path: string; name: string; preview: string | null; revoke?: string };
+type Attachment = QueuedMessage['images'][number] & { id: number; name: string; revoke?: string };
 
 const IMAGE_EXTENSIONS = /\.(png|jpe?g|gif|webp|bmp|svg|avif)$/i;
+
+function quotedPaths(paths: string[]): string {
+  return paths.map((path) => (/\s/.test(path) ? `"${path}"` : path)).join(' ');
+}
 
 /** Quote a path only when it has spaces, with forward slashes, as a terminal drop does. */
 function terminalPath(path: string): string {
@@ -484,13 +492,12 @@ export default function TerminalChatView({
     if (!saved.attachments.length) return;
     const restored = saved.attachments.map((attachment) => ({
       id: ++attachmentIdRef.current,
-      path: attachment.path,
-      name: attachment.name,
+      ...attachment,
       preview: null as string | null,
     }));
     setAttachments(restored);
     for (const attachment of restored) {
-      if (!/\.(png|jpe?g|gif|webp|bmp)$/i.test(attachment.path)) continue;
+      if (attachment.reference || !IMAGE_EXTENSIONS.test(attachment.path)) continue;
       void invoke<string>('chat_image_preview', { path: attachment.path })
         .then((preview) => setAttachments((list) => list.map((a) => (a.id === attachment.id ? { ...a, preview } : a))))
         .catch(() => undefined);
@@ -514,7 +521,7 @@ export default function TerminalChatView({
   useEffect(() => {
     const timer = setTimeout(() => writeChatDraft(sessionId, {
       text: draft,
-      attachments: attachments.map((a) => ({ path: a.path, name: a.name })),
+      attachments: attachments.map(({ path, name, reference }) => ({ path, name, reference })),
     }), 300);
     return () => clearTimeout(timer);
   }, [draft, attachments, sessionId]);
@@ -826,6 +833,9 @@ export default function TerminalChatView({
   // Answered cards sit where they were answered.
   const receipts = useApprovalReceipts(sessionId);
   const structuredRecord = useStructuredSessionRecord(sessionId);
+  const chatProject = useStore(projects).get(structuredRecord?.projectId ?? '');
+  const chatRepoPath = worktree?.path
+    ?? (structuredRecord?.listChat && !samePath(root, chatProject?.root_path) ? root : null);
   const spawnReceipts = useMemo(() => structuredMode && structuredRecord ? subagentSpawnReceipts(structuredRecord) : [], [structuredMode, structuredRecord]);
   const anchorKey = structuredMode
     ? [...receipts.map((r) => r.afterItemId ?? ''), spawnReceipts[0]?.messageId ?? ''].join('\n')
@@ -1016,7 +1026,10 @@ export default function TerminalChatView({
   }, [structuredMode, structuredState?.approvals]);
 
   /** Put text and images into the CLI's prompt and press Enter. */
-  async function deliver(text: string, images: { path: string; preview: string | null; revoke?: string }[]) {
+  async function deliver(text: string, files: (QueuedMessage['images'][number] & { revoke?: string })[]) {
+    const images = files.filter((file) => !file.reference);
+    const references = files.filter((file) => file.reference).map((file) => file.path);
+    if (references.length) text = [text, quotedPaths(references)].filter(Boolean).join('\n\n');
     const key = sendMatchKey(text);
     const seenBefore = userKeys.filter((k) => k === key || k.startsWith(key.slice(0, 60))).length;
     const id = ++pendingIdRef.current;
@@ -1036,6 +1049,7 @@ export default function TerminalChatView({
             await sendStructuredChat(structuredAgent, sessionId, text, images.map((image) => image.path));
           }
         } finally {
+          rememberStructuredSources(sessionId, files.map((file) => file.path));
           try { localStorage.removeItem(inflightKey); } catch { /* nothing saved */ }
         }
         for (const image of images) if (image.revoke) URL.revokeObjectURL(image.revoke);
@@ -1185,7 +1199,7 @@ export default function TerminalChatView({
     if ((!text && !images.length) || (sending && !isSide && !willQueue) || !isRunning) return;
     const isCommand = Boolean(agent) && text.startsWith('/') && !images.length;
     if (willQueue) {
-      enqueue(sessionId, text, images.map((a) => ({ path: a.path, preview: a.preview })));
+      enqueue(sessionId, text, images.map(({ path, preview, reference }) => ({ path, preview, reference })));
       setDraft('');
       setAttachments([]);
       if (get(chatScrollToLatestOnSend)) stickToBottomRef.current = true;
@@ -1869,17 +1883,7 @@ export default function TerminalChatView({
       const { open } = await import('@tauri-apps/plugin-dialog');
       const picked = await open({ multiple: true, directory: false });
       const paths = (Array.isArray(picked) ? picked : picked ? [picked] : []).map(String);
-      if (!paths.length) return;
-      const images = paths.filter((p) => IMAGE_EXTENSIONS.test(p));
-      const others = paths.filter((p) => !IMAGE_EXTENSIONS.test(p));
-      for (const path of images) {
-        const preview = await invoke<string>('chat_image_preview', { path }).catch(() => null);
-        addAttachment({ path, name: path.split(/[\\/]/).pop() ?? path, preview });
-      }
-      if (others.length) {
-        const quoted = others.map((p) => (/\s/.test(p) ? `"${p}"` : p)).join(' ');
-        setDraft((current) => (current.trim() ? `${current.replace(/\s+$/, '')} ${quoted} ` : `${quoted} `));
-      }
+      await attachDroppedPaths(paths);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -1984,7 +1988,13 @@ export default function TerminalChatView({
       addAttachment({ path, name, preview });
     }
     if (!others.length) return;
-    const quoted = others.map((path) => (/\s/.test(path) ? `"${path}"` : path)).join(' ');
+    if (structuredMode) {
+      for (const path of others) {
+        addAttachment({ path, name: path.split(/[\\/]/).pop() ?? path, preview: null, reference: true });
+      }
+      return;
+    }
+    const quoted = quotedPaths(others);
     setDraft((current) => (current.trim() ? `${current.replace(/\s+$/, '')} ${quoted} ` : `${quoted} `));
   }
 
@@ -2043,7 +2053,7 @@ export default function TerminalChatView({
       window.removeEventListener('spacron-explorer-drag-move', onExplorerMove);
       window.removeEventListener('spacron-explorer-drag-end', onExplorerEnd);
     };
-  }, [isRunning, sessionId]);
+  }, [isRunning, sessionId, structuredMode]);
 
   async function onComposerDrop(event: React.DragEvent) {
     const files = Array.from(event.dataTransfer?.files ?? []);
@@ -2086,6 +2096,18 @@ export default function TerminalChatView({
 
   const visualsSpot = getSessionVisuals(sessionId);
   // Pages shown by `html_render`, keyed by the block that carries them.
+  async function openChatSource(path: string) {
+    if (!IMAGE_EXTENSIONS.test(path)) {
+      openPath(path);
+      return;
+    }
+    try {
+      openViewer([await invoke<string>('chat_image_preview', { path })], 0);
+    } catch {
+      setError('Could not open this image attachment.');
+    }
+  }
+
   const rendered = renderedVisuals(blocks);
   const renderedFor = (key: string) => rendered.get(key)?.map((visual) => (
     <ChatVisual key={visual.file} visual={visual} spot={visualsSpot} onCompose={composeFromVisual} onOpenFile={openPath} />
@@ -2275,6 +2297,20 @@ export default function TerminalChatView({
       />
       {hoverLink && linkPreviews && (
         <LinkHoverCard url={hoverLink.url} rect={hoverLink.rect} onEnter={keepHoverCard} onLeave={() => onLinkHover(hoverLink.url, null)} />
+      )}
+      <div className="terminal-chat-layout">
+      {structuredMode && (
+        <StructuredChatContext
+          key={`${sessionId}:${structuredRecord?.projectId ?? ''}:${chatRepoPath ?? ''}`}
+          projectId={structuredRecord?.projectId ?? null}
+          repoPath={chatRepoPath}
+          projectName={chatProject?.name ?? null}
+          busy={busy}
+          sources={structuredRecord?.sourcePaths}
+          draftSources={attachments}
+          onOpenSource={(path) => void openChatSource(path)}
+          onAttach={isRunning ? () => void attachFiles() : undefined}
+        />
       )}
       <SelectionQuote container={scrollEl} onQuote={quoteIntoComposer} />
       <div className="terminal-chat-transcript">
@@ -2565,6 +2601,10 @@ export default function TerminalChatView({
                     type="button"
                     className="terminal-chat-attachment-thumb"
                     aria-label={`Preview ${a.name}`}
+                      if (a.reference) {
+                        openPath(a.path);
+                        return;
+                      }
                     onClick={() => {
                       const items = attachments
                         .filter((x): x is Attachment & { preview: string } => Boolean(x.preview))
@@ -2573,7 +2613,7 @@ export default function TerminalChatView({
                       if (start >= 0) setViewer({ images: items, index: start });
                     }}
                   >
-                    {a.preview ? <img src={a.preview} alt="" /> : <span className="terminal-chat-attachment-icon">IMG</span>}
+                    {a.preview ? <img src={a.preview} alt="" /> : <span className="terminal-chat-attachment-icon">{a.reference ? 'FILE' : 'IMG'}</span>}
                   </button>
                   <button type="button" className="terminal-chat-attachment-remove" aria-label={`Remove ${a.name}`} onClick={() => removeAttachment(a.id)}>
                     <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true"><path d="M1 1l6 6M7 1 1 7" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
@@ -2827,6 +2867,7 @@ export default function TerminalChatView({
             </span>
           )}
         </div>
+      </div>
       </div>
     </div>
     </RichContext.Provider>

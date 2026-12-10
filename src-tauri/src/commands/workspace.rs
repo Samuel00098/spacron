@@ -3540,7 +3540,14 @@ fn diff_split_at(
             .output()
             .map(|o| o.status.success())
             .unwrap_or(false);
-        if !tracked {
+        let in_base = !tracked && base_ref.is_some_and(|base| {
+            git_base()
+                .args(["cat-file", "-e", &format!("{base}:{p}")])
+                .current_dir(root)
+                .output()
+                .is_ok_and(|output| output.status.success())
+        });
+        if !tracked && !in_base {
             // Not in the index and not in HEAD: everything about it is new, and
             // there is no old side for git to diff against.
             untracked = true;
@@ -3628,6 +3635,7 @@ pub struct WorktreeFileStat {
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct WorktreeDiffStat {
+    pub branch: String,
     pub files: Vec<WorktreeFileStat>,
     pub total_additions: i32,
     pub total_deletions: i32,
@@ -3643,18 +3651,17 @@ fn worktree_diff_stat_at(root: &std::path::Path, base_ref: &str) -> Result<Workt
     // is what the dashboard cares about: has the main checkout seen this yet?
     let numstat = run_git(
         root,
-        &["diff", "--numstat", "--no-renames", base_ref],
+        &["diff", "--numstat", "--no-renames", "-z", base_ref],
         "read the worktree diff stat",
     )?;
     let name_status = run_git(
         root,
-        &["diff", "--name-status", "--no-renames", base_ref],
+        &["diff", "--name-status", "--no-renames", "-z", base_ref],
         "read the worktree change types",
     )?;
     let mut status_by_path: std::collections::HashMap<String, String> = std::collections::HashMap::new();
-    for line in name_status.lines() {
-        let mut parts = line.splitn(2, '\t');
-        let (Some(code), Some(path)) = (parts.next(), parts.next()) else { continue };
+    let mut fields = name_status.split_terminator('\0');
+    while let (Some(code), Some(path)) = (fields.next(), fields.next()) {
         let status = match code.chars().next() {
             Some('A') => "added",
             Some('D') => "deleted",
@@ -3666,8 +3673,8 @@ fn worktree_diff_stat_at(root: &std::path::Path, base_ref: &str) -> Result<Workt
     let mut files = Vec::new();
     let mut total_additions = 0i32;
     let mut total_deletions = 0i32;
-    for line in numstat.lines() {
-        let parts: Vec<&str> = line.split('\t').collect();
+    for line in numstat.split_terminator('\0') {
+        let parts: Vec<&str> = line.splitn(3, '\t').collect();
         if parts.len() < 3 {
             continue;
         }
@@ -3687,10 +3694,10 @@ fn worktree_diff_stat_at(root: &std::path::Path, base_ref: &str) -> Result<Workt
     // treatment `workspace_git_status` already gives them.
     let untracked = run_git(
         root,
-        &["ls-files", "--others", "--exclude-standard"],
+        &["ls-files", "--others", "--exclude-standard", "-z"],
         "list untracked files",
     )?;
-    for path in untracked.lines().map(str::trim).filter(|l| !l.is_empty()) {
+    for path in untracked.split_terminator('\0') {
         if validate_relative_path(path).is_err() {
             continue;
         }
@@ -3711,6 +3718,8 @@ fn worktree_diff_stat_at(root: &std::path::Path, base_ref: &str) -> Result<Workt
     }
 
     Ok(WorktreeDiffStat {
+        branch: git_capture(root, &["symbolic-ref", "--quiet", "--short", "HEAD"])
+            .unwrap_or_else(|| "Detached HEAD".to_string()),
         files,
         total_additions,
         total_deletions,
@@ -4938,6 +4947,9 @@ mod tests {
         assert_eq!(fresh.status, "added");
         let gone = stat.files.iter().find(|f| f.path == "gone.txt").expect("gone.txt present");
         assert_eq!(gone.status, "deleted");
+        let diff = diff_split_at(repo.path(), Some(gone.path.clone()), Some(&base)).unwrap();
+        assert!(!diff.untracked);
+        assert!(diff.unstaged.contains("-will be deleted"));
         assert!(!stat.files.iter().any(|f| f.path == "keep.txt"), "unchanged file must not appear");
     }
 

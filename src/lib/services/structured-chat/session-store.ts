@@ -136,6 +136,8 @@ export interface StructuredSessionRecord {
    */
   subagents?: StructuredSubagentSession[];
   subagentSpawnReceipts?: SubagentSpawnReceipt[];
+  /** Local file paths explicitly attached to this conversation. */
+  sourcePaths?: string[];
   createdAt: number;
   updatedAt: number;
 }
@@ -281,6 +283,13 @@ function patchRecord(id: string, patch: Partial<StructuredSessionRecord>): void 
     return { ...all, [id]: { ...prev, ...patch, updatedAt: Date.now() } };
   });
   scheduleSave();
+}
+
+export function rememberStructuredSources(paneId: number, paths: string[]): void {
+  const record = recordForPane(paneId);
+  if (!record || !paths.length) return;
+  const sourcePaths = [...new Set([...paths, ...(record.sourcePaths ?? [])])].slice(0, 100);
+  patchRecord(record.id, { sourcePaths });
 }
 
 /** The account the agent's CLI is selected to run as, where it supports switching. */
@@ -1127,7 +1136,7 @@ export async function clearStructuredConversation(paneId: number): Promise<boole
   await restoreRecordSubagents(paneId, { ...record, subagents: [] });
   patchRecord(record.id, {
     nativeSessionId: null, forkSourceId: null, seedContext: false, lifecycle: 'starting', turnId: null,
-    subagents: [], subagentSpawnReceipts: [],
+    subagents: [], subagentSpawnReceipts: [], sourcePaths: [],
   });
   setStructuredChatHistory(paneId, []);
   const { forgetChatCommands } = await import('$lib/services/terminal-chat-commands');
