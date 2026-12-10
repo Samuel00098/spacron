@@ -53,7 +53,9 @@ import {
   runAutoSettle,
 } from '$lib/stores/chatThreads';
 import { getAgentDisplayName } from '$lib/stores/terminal';
-import { aiProviders, getProviderDef, type AiProviderId } from '$lib/stores/settings';
+import { aiProviders, findShortcutKeys, getProviderDef, type AiProviderId } from '$lib/stores/settings';
+import { useSettingsStore } from '$lib/stores/zustand/settings';
+import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 import { hoveredStageRoom, layoutSnapshot, requestRoomControl, type RoomOp } from '$lib/stores/layoutControl';
 import { isFullscreenRoom } from '$lib/components/layout/fullscreenRooms';
 import { deepSeekAgentName, deepSeekPanelRoot, deepSeekPlacements, sameFolder } from '$lib/services/deepseek-harness';
@@ -2012,6 +2014,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             aria-label="Search projects and chats"
+            title={`Search projects and chats (${formatShortcutLabel(findShortcutKeys(useSettingsStore.getState().userShortcuts, 'searchChats'))})`}
           />
           {search && (
             <button type="button" className="projects-search-clear" onClick={() => setSearch('')} title="Clear search" aria-label="Clear search">

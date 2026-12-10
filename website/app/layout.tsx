@@ -10,7 +10,7 @@ const atkinson = Atkinson_Hyperlegible({ subsets: ['latin'], weight: ['400', '70
 export const metadata: Metadata = {
   title: 'Spacron · One desktop workspace for every coding agent.',
   description:
-    'A local-first desktop workspace where coding agents work alongside your terminal, CodeMirror editor, Git worktrees, built-in Chromium browser, and scheduled bots. Powered by Electron, React, and a local Rust daemon.',
+    'A local-first desktop workspace with multi-agent project chats, standalone chats, isolated Git worktrees, turn diff review, a tabbed right sidebar, built-in Chromium browser, and scheduled bots with SOUL.md. Powered by Electron, React, and a local Rust daemon.',
   // Black mark on light browser chrome, white mark on dark. faviconThemeHook
   // below overrides this when the Spacron app's Preview supplies its theme.
   icons: {
@@ -23,7 +23,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: 'Spacron · Local-first agentic coding workspace',
     description:
-      'Run 35+ coding CLIs in Chat or Terminal view, isolate changes in Git worktrees, inspect apps in a real Chromium browser, and schedule bots in one local-first desktop app.',
+      'Run 35+ coding CLIs across project chats, standalone chats, and terminals, isolate work in Git worktrees, inspect apps in a real Chromium browser, and schedule bots in one local-first desktop app.',
     type: 'website',
     siteName: 'Spacron',
   },
@@ -62,7 +62,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: faviconThemeHook }} />
         <ScrollFX />
         <div className="banner">
-          Spacron 5 · Electron + Rust daemon, built-in Chromium browser, shared agent skills, and Bots.{' '}
+          Spacron 5.3 · Multi-agent project chats, standalone chats with Files &amp; Browser side panes, turn diff review, and Bot SOUL.md.{' '}
           <a href="https://github.com/Samuel00098/spacron">Open source on GitHub &rarr;</a>
         </div>
         <div className="page-clip">

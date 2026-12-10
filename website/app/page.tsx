@@ -53,6 +53,7 @@ const agentCards = [
   { name: 'GitHub Copilot', cmd: 'copilot' },
   { name: 'Grok', cmd: 'grok' },
   { name: 'Pi AI Agent', cmd: 'pi' },
+  { name: 'DeepSeek', cmd: 'dsh' },
   { name: 'Cline', cmd: 'cline' },
   { name: 'Aider', cmd: 'aider' },
   { name: 'Qwen Code', cmd: 'qwen' },
@@ -90,86 +91,86 @@ function AgentIcon({ command, name, className = '' }: { command: string; name: s
 }
 
 const agentNotes = [
-  { cls: 'live', text: '35+ CLI presets, plus your own custom agents' },
+  { cls: 'live', text: '35+ CLI & ACP presets, including MiniMax Code & custom agents' },
   { cls: '', text: 'Your subscriptions, your accounts, zero markup' },
-  { cls: 'live', text: 'Multi-account sign-in & automatic failover' },
+  { cls: 'live', text: 'Mid-chat agent switching & automatic quota failover' },
   { cls: '', text: 'Manual-first · works cleanly with zero AI' },
 ];
 
 const fleetRows = [
   { mark: '●', branch: 'wt/stripe-billing', who: 'Claude Code', command: 'claude', state: '✓ 42 tests passing · Bring in', pending: false },
-  { mark: '◆', branch: 'wt/usage-limits', who: 'Codex', command: 'codex', state: '✓ typecheck clean', pending: false },
+  { mark: '◆', branch: 'wt/rate-limiter', who: 'Codex', command: 'codex', state: '✓ turn diff ready · Review', pending: false },
   { mark: '◆', branch: 'main · docs/api.md', who: 'Cursor', command: 'cursor-agent', state: '● reviewing diff', pending: true },
   { mark: '◆', branch: 'main · web/pricing', who: 'Antigravity', command: 'agy', state: '✓ screenshot verified', pending: false },
 ];
 
 const mcpRows = [
-  { name: 'MCP Registry & Per-Agent Controls', detail: 'Discover servers, toggle globally or per project across Claude, Codex, Antigravity, Copilot, Cursor, and Grok.' },
-  { name: 'Plugin Marketplaces & Shared Skills', detail: 'Install marketplace plugins or import a local skill folder once and share it across supported agents.' },
-  { name: 'Token Saver, Token Doctor & Auto-Compact', detail: 'Spot expensive sessions, tighten instructions, and summarize long chats automatically before context bloats.' },
+  { name: 'MCP Registry, OAuth & Per-Agent Controls', detail: 'Discover servers, sign in with OAuth from Settings, and toggle globally or per project across supported CLIs.' },
+  { name: 'ACP Auto-Discovery & Permissions', detail: 'Detects ACP chat agents like MiniMax Code and custom CLIs automatically, reading live permission modes straight from each session.' },
+  { name: 'Plugin Marketplaces, Shared Skills & Token Doctor', detail: 'Share skills across agents, spot expensive runs, and keep long sessions lean with Token Saver and auto-compact.' },
   { name: 'Remote Control From Your Phone', detail: 'Pick up active Claude Code and Codex chats from their mobile apps with live RC indicators.' },
 ];
 
 const deckCards = [
   {
     tag: 'Shell',
-    name: 'PTY Terminal Grid',
-    body: 'Multi-pane xterm.js terminals backed by the local Rust daemon with WebGL/Canvas rendering and drag-to-resize layouts.',
+    name: 'Right-Sidebar PTY Terminals',
+    body: 'Multi-tab xterm.js shells backed by the local Rust daemon (Ctrl+`), plus one-key terminal agents (Ctrl+Shift+A) with WebGL rendering.',
   },
   {
-    tag: 'Code',
-    name: 'CodeMirror 6 Editor',
-    body: 'Syntax modes for 15+ languages, LSP diagnostics, Vim keybindings, multi-cursor editing, and optional ghost-text completions.',
+    tag: 'Code & Docs',
+    name: 'CodeMirror 6 & Markdown Artifacts',
+    body: 'Right-sidebar editor (Ctrl+E) with 15+ languages, LSP diagnostics, Vim mode, plus flush Markdown artifact views with inline comments you send straight to agents.',
   },
   {
     tag: 'Git & Planning',
-    name: 'Source Control & Tasks',
-    body: 'Inspect diffs, stage, commit, amend, and push alongside a project task board wired to GitHub and Linear issues and PRs.',
+    name: 'Source Control, Diffs & Tasks',
+    body: 'Inspect turn diffs in the right sidebar (Ctrl+Shift+R), stage, commit, and push (Alt+Shift+G), alongside a Tasks board wired to GitHub and Linear.',
   },
   {
     tag: 'Speech',
     name: 'Voice, Dictation & Read Aloud',
-    body: 'Press Ctrl+Shift+M for local offline Whisper or Parakeet dictation, use realtime voice, or listen with Edge, Kokoro, and local TTS.',
+    body: 'Press Ctrl+Shift+M for offline Whisper or Parakeet dictation with personal spelling corrections, resumable Gemini Live voice, or local TTS.',
   },
   {
     tag: 'Media',
-    name: 'Image & Video Generations',
-    body: 'Generate images, videos, and bot voice-overs with your configured providers and preview or edit assets right inside your workspace.',
+    name: 'Library & Media Generations',
+    body: 'Generate images, videos, and bot voice-overs with your configured providers and browse or edit assets in the Library (Alt+Shift+I).',
   },
   {
     tag: 'APIs',
     name: 'HTTP Client',
-    body: 'Craft and send HTTP requests, inspect headers and payloads, and keep project request flows next to your backend code.',
+    body: 'Craft and send HTTP requests (Ctrl+Shift+H), inspect headers and payloads, and keep project request flows next to your backend code.',
   },
   {
     tag: 'Data',
     name: 'SQLite Database Explorer',
-    body: 'Browse tables, inspect schemas, and run SQL queries directly inside your workspace without reaching for another desktop app.',
+    body: 'Browse tables, inspect schemas, and run SQL queries directly in the right sidebar (Ctrl+Shift+D) without reaching for another desktop app.',
   },
   {
     tag: 'Infra',
     name: 'Docker Containers',
-    body: 'Start, stop, inspect logs, and manage Docker Compose services without leaving the window.',
+    body: 'Start, stop, inspect logs, and manage Docker Compose services (Ctrl+Shift+C) without leaving the window.',
   },
   {
     tag: 'Devices',
     name: 'Mobile & 3D Device Viewer',
-    body: 'Stream and drive Android devices, emulators, or a macOS iOS Simulator with tap, swipe, and keyboard input.',
+    body: 'Stream and drive Android devices, emulators, or a macOS iOS Simulator (Alt+Shift+M) with tap, swipe, and keyboard input.',
   },
   {
     tag: 'Canvas & Utils',
     name: 'Sketch, Toolbox & Env Manager',
-    body: 'Whiteboard architecture on an Excalidraw canvas, decode JWTs, test regexes, format JSON, and manage .env files safely.',
+    body: 'Whiteboard on an Excalidraw canvas (Alt+Shift+S), decode JWTs, format JSON (Ctrl+Shift+X), and manage .env files safely (Ctrl+Shift+E).',
   },
   {
     tag: 'Servers',
     name: 'Remote Workspaces',
-    body: 'Deploy spacron-server to your own VPS and attach remote files, terminals, and agents with state preserved across reconnects.',
+    body: 'Deploy spacron-server to your own VPS and attach remote files, terminals, bots, and agents with state preserved across reconnects.',
   },
   {
     tag: 'Shell UX',
-    name: 'Themes, Glass & Workspace Dock',
-    body: 'Split or focus layouts, a dock for minimized panels, adaptive light and dark themes, and custom wallpapers with tunable glass contrast.',
+    name: 'Tabbed Sidebar, Themes & Glass',
+    body: 'Tabbed right sidebar for all dev tools, Narrow/Wide/Full chat widths, adaptive light and dark themes, and custom wallpapers with glass contrast.',
   },
 ];
 
@@ -248,9 +249,10 @@ export default async function HomePage() {
         </h1>
 
         <p className="hero-lead" data-reveal style={{ ['--reveal-delay' as string]: '.45s' }}>
-          Spacron brings your terminal, CodeMirror editor, Git worktrees, real Chromium browser, scheduled bots, and 35+
-          coding CLIs into one fast desktop window. Bring the accounts you already pay for, switch between structured
-          chat and raw terminal anytime, and stay in complete control.
+          Spacron puts multi-agent project chats, standalone chats, isolated Git worktrees, a tabbed CodeMirror editor
+          and terminal sidebar, a real Chromium browser, scheduled bots, and 35+ coding CLIs in one fast desktop
+          window. Bring the subscriptions you already pay for, switch agents mid-chat with full context handover, and
+          stay in complete control.
         </p>
 
         <div className="hero-actions" data-reveal style={{ ['--reveal-delay' as string]: '.55s' }}>
@@ -305,40 +307,73 @@ export default async function HomePage() {
 
         <div className="feature-row" id="chat-and-terminal">
           <div className="feature-copy" data-reveal="left">
-            <span className="feature-kicker">01 · Dual-mode agent panes</span>
-            <h3>Structured Chat or Raw Terminal, One Toggle Away</h3>
+            <span className="feature-kicker">01 · Multi-agent project chats</span>
+            <h3>Project Chats Right Under Every Repo</h3>
             <p>
-              Launch Claude Code, Codex, Antigravity, Cursor, OpenCode, Pi, and more in a clean structured chat with
-              model and reasoning-effort pickers, image attachments, mid-turn message queueing, background task cards,
-              and inline rendered HTML previews. Need the raw CLI? Press <code>Ctrl+Shift+J</code> to switch directly to
-              the PTY terminal on the exact same conversation.
+              Open a project and land straight on its top chat, or press <code>Ctrl+Shift+N</code> to spin up another.
+              Chats sit flat under each project with agent brand marks, auto-titles, live status, unread dots, clickable
+              archived-chat menus, unified cross-project search (<code>Ctrl+Shift+K</code>), and <code>/side</code>{' '}
+              side chats. Switch between Claude Code, Codex, Antigravity, Cursor, OpenCode, Pi, and more mid-thread with
+              automatic handover briefs, choose Narrow, Wide, or Full chat width, review inline HTML visuals, or launch
+              a terminal agent (<code>Ctrl+Shift+A</code>) and toggle Terminal and Chat with <code>Ctrl+Shift+J</code>.
             </p>
           </div>
           <div className="dark-panel" aria-hidden="true" data-reveal="right">
             <div className="chat-msg you">
-              <span className="role">You · Structured Chat · Ctrl+Shift+J for Terminal</span>
-              Audit the checkout route for race conditions and show me a diagram of the lock flow.
+              <span className="role">You · Project Chat · Ctrl+Shift+N for New Chat</span>
+              Audit the checkout route for race conditions and render a diagram of the lock flow.
             </div>
             <div className="chat-msg bot">
-              <span className="role">Codex · High reasoning · Background checks active</span>
-              Found two concurrent write paths in <code>checkout.ts</code>. Rendered the lock sequence above, patched
-              both handlers, and queued 18 regression tests.
+              <span className="role">Claude Code &rarr; Codex · Context handed over · High reasoning</span>
+              Found two concurrent write paths in <code>checkout.ts</code>, rendered the lock flow inline above, and
+              passed 18 regression tests. Open the right sidebar to inspect every file diff.
             </div>
           </div>
         </div>
 
-        <div className="feature-row flip" id="worktrees">
+        <div className="feature-row flip" id="bots">
           <div className="feature-copy" data-reveal="right">
-            <span className="feature-kicker">02 · Isolation &amp; review</span>
-            <h3>Main Repo Together, or Isolated Git Worktrees</h3>
+            <span className="feature-kicker">02 · Beyond the open repo</span>
+            <h3>Standalone Chats &amp; Always-On Bots</h3>
             <p>
-              Run agents directly in your main checkout with explicit disjoint file charters so you see every change
-              live, or spawn each agent in its own isolated Git worktree and branch. Inspect every agent&apos;s diff in
-              Sessions, bounce weak work back with feedback, and click <strong>Bring in</strong> to stage verified
-              changes cleanly into your main branch.
+              Press <code>Alt+Shift+C</code> for a <strong>Standalone Chat</strong> outside any repository, complete
+              with a resizable <strong>Files</strong> side pane, dedicated <strong>Standalone Browser</strong>,
+              Markdown artifact comments, gated Computer Use, and one-click <strong>Move to project</strong> when an
+              idea becomes a codebase. Or toggle <strong>Bots</strong> (<code>Alt+Shift+B</code>) to schedule recurring
+              work from 40+ templates or the Bot Builder: give each bot a <code>SOUL.md</code> for its identity and
+              boundaries, plus its own browser, Files pane, connectors, inline visuals, voice-overs, and media tools.
             </p>
           </div>
-          <div className="dark-panel" aria-hidden="true" data-reveal="left">
+          <div className="dark-panel panel-list" aria-hidden="true" data-reveal="left">
+            <div className="spec-row">
+              <strong>Standalone Chats · Files &amp; Browser Panes</strong>
+              <span>Work in a scratch folder with side-by-side Files and Browser panes, then move into any open project.</span>
+            </div>
+            <div className="spec-row">
+              <strong>Bot SOUL.md &amp; 40+ Templates</strong>
+              <span>Define a bot&apos;s voice, principles, and guardrails alongside PR digests, Gmail triage, and Sentry watch.</span>
+            </div>
+            <div className="spec-row">
+              <strong>Connectors, Visuals &amp; Computer Use</strong>
+              <span>Wire Gmail, Calendar, GitHub, Linear, Sentry, Stripe, PostHog, Canva, inline HTML visuals, or gated screen control.</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="feature-row" id="worktrees">
+          <div className="feature-copy" data-reveal="left">
+            <span className="feature-kicker">03 · Isolation, diffs &amp; failover</span>
+            <h3>Worktree Chats, Turn Diff Review &amp; Sessions</h3>
+            <p>
+              Run project chats directly on main or in isolated Git worktrees marked with a branch badge in the sidebar.
+              Click any turn&apos;s change summary to open <strong>Turn Diff Review</strong> in the right sidebar (
+              <code>Ctrl+Shift+R</code>), resume earlier session history cleanly in structured chats, and stage verified
+              branches from <strong>Sessions</strong> (<code>Ctrl+Shift+G</code>) with <strong>Bring in</strong>. When
+              a quota window runs low, configurable <strong>Agent Failover</strong> hands unfinished work to your chosen
+              successor in the current checkout, main, or an isolated worktree.
+            </p>
+          </div>
+          <div className="dark-panel" aria-hidden="true" data-reveal="right">
             {fleetRows.map((row, i) => (
               <div className={`fleet-row${row.pending ? ' is-pending' : ''}`} style={{ ['--ri' as string]: i }} key={row.branch}>
                 <span className="mark">{row.mark}</span>
@@ -352,56 +387,31 @@ export default async function HomePage() {
           </div>
         </div>
 
-        <div className="feature-row" id="browser">
-          <div className="feature-copy" data-reveal="left">
-            <span className="feature-kicker">03 · Embedded Chromium</span>
-            <h3>A Real Browser Inside Your Workspace</h3>
-            <p>
-              Spacron embeds real Chromium tabs with persistent keychain-encrypted logins and isolated per-site storage.
-              Test responsive viewports, turn on <strong>Design Mode</strong> to click any element and package its
-              context into a prompt, translate pages in place, or let project agents browse right in the sidebar or
-              silently in the background.
-            </p>
-          </div>
-          <div className="dark-panel panel-list" aria-hidden="true" data-reveal="right">
-            <div className="spec-row">
-              <strong>Design Mode Inspector</strong>
-              <span>Select any DOM node and send visual context straight to an agent.</span>
-            </div>
-            <div className="spec-row">
-              <strong>Autonomous Agent Browsing</strong>
-              <span>Snap open in the right sidebar or run quietly in a background tab.</span>
-            </div>
-            <div className="spec-row">
-              <strong>Logins, Themes &amp; Translation</strong>
-              <span>Encrypted session persistence, light/dark sync, and in-place page translation.</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="feature-row flip" id="bots">
+        <div className="feature-row flip" id="browser">
           <div className="feature-copy" data-reveal="right">
-            <span className="feature-kicker">04 · Beyond the open repo</span>
-            <h3>Standalone Chats, Bots &amp; Automations</h3>
+            <span className="feature-kicker">04 · Embedded Chromium</span>
+            <h3>A Real Browser With Human-Like Agent Control</h3>
             <p>
-              Start a standalone chat without opening a project, complete with its own browser and side-by-side file
-              reader. Or put recurring work on autopilot with <strong>Bots</strong>: pick from 40+ templates across
-              coding, research, inbox triage, Sentry monitoring, and content, or describe a new one to the Bot Builder.
-              Bots get their own browser partition, connectors, voice-overs, and image or video generation.
+              Spacron embeds real Chromium tabs with persistent keychain-encrypted logins, isolated per-site partitions,
+              and safe-by-default site permissions (camera, mic, location, and notifications denied automatically, with
+              one-click <strong>Open in system browser</strong>). Watch agents glide the cursor, click, and type at a
+              natural pace across project, standalone, and bot browsers, click <strong>Take over</strong> anytime, copy
+              PNG <strong>Preview screenshots</strong>, translate pages in place, or inspect DOM nodes in{' '}
+              <strong>Design Mode</strong>.
             </p>
           </div>
           <div className="dark-panel panel-list" aria-hidden="true" data-reveal="left">
             <div className="spec-row">
-              <strong>40+ Ready-Made Bot Templates</strong>
-              <span>PR digests, Gmail triage, calendar briefs, Sentry watch, SEO audits, and Desktop operator.</span>
+              <strong>Human-Like Browsing &amp; Take Over</strong>
+              <span>Natural gliding cursor, clicks, and typing in the sidebar or background with a centered Take over pill.</span>
             </div>
             <div className="spec-row">
-              <strong>Connectors &amp; Computer Use</strong>
-              <span>Wire Gmail, Google Calendar, GitHub, Linear, Sentry, Stripe, PostHog, Canva, or gated screen control.</span>
+              <strong>Design Mode &amp; Preview Screenshots</strong>
+              <span>Select any DOM element to package styles and markup for your agent, or snap a PNG with one click.</span>
             </div>
             <div className="spec-row">
-              <strong>Project Automations &amp; Inbox</strong>
-              <span>Schedule repo jobs per project and review every finished run from one calm Inbox.</span>
+              <strong>Encrypted Logins &amp; Safer Defaults</strong>
+              <span>Keychain-backed sessions, default-deny risky permissions, in-place translation, and system browser handoff.</span>
             </div>
           </div>
         </div>
@@ -432,8 +442,9 @@ export default async function HomePage() {
         <p className="section-eyebrow" data-reveal>The complete deck</p>
         <h2 className="section-title" data-reveal>Everything Else Under the Same Roof</h2>
         <p className="section-lead" data-reveal>
-          Keep your hands on the keyboard and your tools in one window. Every panel minimizes into the workspace dock
-          and snaps back instantly via the Command Palette (<code>Ctrl+Shift+P</code>).
+          Keep your hands on the keyboard and your tools in one window. Open any surface in the tabbed right sidebar (
+          <code>Ctrl+Shift+B</code>), return cleanly from stage tools like Tasks, Sketch, and Library, or jump anywhere
+          via the Command Palette (<code>Ctrl+Shift+P</code>).
         </p>
 
         <div className="deck-grid">

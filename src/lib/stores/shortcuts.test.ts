@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   SHORTCUT_CATEGORY_ORDER,
@@ -163,6 +165,18 @@ describe('defaultShortcuts', () => {
 
     const bareFn = defaultShortcuts.filter((s) => /^f([1-9]|1[0-2])$/i.test(s.keys.trim()));
     expect(bareFn.map((s) => `${s.id} (${s.keys})`)).toEqual([]);
+  });
+
+  it('dispatches every built-in shortcut action in AppShell or App', () => {
+    const appShellSource = readFileSync(
+      resolve(__dirname, '../components/layout/AppShell.tsx'),
+      'utf8',
+    );
+    const separatelyHandled = new Set(['zoomIn', 'zoomOut', 'resetZoom', 'transcribeToTerminal']);
+    const unhandled = shortcutActions
+      .map((a) => a.id)
+      .filter((id) => !separatelyHandled.has(id) && !appShellSource.includes(`case '${id}':`));
+    expect(unhandled).toEqual([]);
   });
 });
 

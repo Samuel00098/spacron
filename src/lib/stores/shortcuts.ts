@@ -13,9 +13,10 @@ export interface ShortcutAction {
 
 export const SHORTCUT_CATEGORY_ORDER = [
   'General',
+  'Chats & Bots',
   'Project',
   'Layout',
-  'Rooms',
+  'Stage Tools',
   'Sidebar Tools',
   'Terminal',
   'Editor',
@@ -50,7 +51,13 @@ export const shortcutActions: ShortcutAction[] = [
   { id: 'commandPalette', label: 'Command Palette', category: 'General' },
   { id: 'openSettings', label: 'Open Settings', category: 'General' },
   { id: 'openSearch', label: 'Search in Files', category: 'General' },
-  { id: 'spawnAgent', label: 'Spawn Agent', category: 'General' },
+  { id: 'searchChats', label: 'Search Projects & Chats', category: 'General' },
+  { id: 'spawnAgent', label: 'New Terminal Agent', category: 'General' },
+
+  { id: 'newProjectChat', label: 'New Project Chat', category: 'Chats & Bots' },
+  { id: 'toggleStandaloneChat', label: 'Toggle Standalone Chat', category: 'Chats & Bots' },
+  { id: 'newStandaloneChat', label: 'New Standalone Chat', category: 'Chats & Bots' },
+  { id: 'toggleBots', label: 'Toggle Bots', category: 'Chats & Bots' },
 
   { id: 'openFolder', label: 'Open Project', category: 'Project' },
   { id: 'newWorkspace', label: 'Create Project', category: 'Project' },
@@ -59,13 +66,15 @@ export const shortcutActions: ShortcutAction[] = [
   { id: 'toggleRightSidebar', label: 'Toggle Right Sidebar', category: 'Layout' },
   { id: 'cycleAmbientLayout', label: 'Toggle Split / Focus Layout', category: 'Layout' },
 
-  { id: 'goToTerminal', label: 'Go to Terminal', category: 'Rooms' },
-  { id: 'goToEditor', label: 'Go to Editor', category: 'Rooms' },
-  { id: 'goToPreview', label: 'Toggle Browser', category: 'Rooms' },
-  { id: 'goToTasks', label: 'Toggle Tasks', category: 'Rooms' },
-  { id: 'goToSketch', label: 'Toggle Sketch', category: 'Rooms' },
-  { id: 'goToLibrary', label: 'Toggle Library', category: 'Rooms' },
+  { id: 'goToTasks', label: 'Toggle Tasks', category: 'Stage Tools' },
+  { id: 'goToSketch', label: 'Toggle Sketch', category: 'Stage Tools' },
+  { id: 'goToLibrary', label: 'Toggle Library', category: 'Stage Tools' },
 
+  { id: 'goToPreview', label: 'Toggle Browser', category: 'Sidebar Tools' },
+  { id: 'goToEditor', label: 'Open Editor', category: 'Sidebar Tools' },
+  { id: 'goToTerminal', label: 'Open Terminal', category: 'Sidebar Tools' },
+  { id: 'goToFiles', label: 'Files', category: 'Sidebar Tools' },
+  { id: 'goToGit', label: 'Source Control', category: 'Sidebar Tools' },
   { id: 'goToReview', label: 'Code Review (Diff)', category: 'Sidebar Tools' },
   { id: 'goToFleet', label: 'Sessions', category: 'Sidebar Tools' },
   { id: 'goToHttp', label: 'HTTP Client', category: 'Sidebar Tools' },
@@ -73,9 +82,10 @@ export const shortcutActions: ShortcutAction[] = [
   { id: 'goToContainers', label: 'Containers', category: 'Sidebar Tools' },
   { id: 'goToToolbox', label: 'Dev Toolbox', category: 'Sidebar Tools' },
   { id: 'openEnvManager', label: 'Environment Manager', category: 'Sidebar Tools' },
+  { id: 'goToMobile', label: 'Mobile Device', category: 'Sidebar Tools' },
 
   { id: 'newTerminal', label: 'New Terminal Tab', category: 'Terminal' },
-  { id: 'toggleInteractionMode', label: 'Toggle Terminal / Chat View', category: 'Terminal' },
+  { id: 'toggleInteractionMode', label: 'Toggle Agent Terminal / Chat View', category: 'Terminal' },
 
   { id: 'saveFile', label: 'Save File', category: 'Editor' },
   { id: 'formatDocument', label: 'Format Document', category: 'Editor' },
@@ -91,7 +101,13 @@ export const defaultShortcuts: KeyboardShortcut[] = [
   { id: 'commandPalette', label: 'Command Palette', keys: 'Ctrl+Shift+P' },
   { id: 'openSettings', label: 'Open Settings', keys: 'Ctrl+,' },
   { id: 'openSearch', label: 'Search in Files', keys: 'Ctrl+Shift+F' },
-  { id: 'spawnAgent', label: 'Spawn Agent', keys: 'Ctrl+Shift+A' },
+  { id: 'searchChats', label: 'Search Projects & Chats', keys: 'Ctrl+Shift+K' },
+  { id: 'spawnAgent', label: 'New Terminal Agent', keys: 'Ctrl+Shift+A' },
+
+  { id: 'newProjectChat', label: 'New Project Chat', keys: 'Ctrl+Shift+N' },
+  { id: 'toggleStandaloneChat', label: 'Toggle Standalone Chat', keys: 'Alt+Shift+C' },
+  { id: 'newStandaloneChat', label: 'New Standalone Chat', keys: 'Alt+Shift+N' },
+  { id: 'toggleBots', label: 'Toggle Bots', keys: 'Alt+Shift+B' },
 
   { id: 'openFolder', label: 'Open Project', keys: 'Ctrl+O' },
   { id: 'newWorkspace', label: 'Create Project', keys: 'Ctrl+N' },
@@ -100,13 +116,15 @@ export const defaultShortcuts: KeyboardShortcut[] = [
   { id: 'toggleRightSidebar', label: 'Toggle Right Sidebar', keys: 'Ctrl+Shift+B' },
   { id: 'cycleAmbientLayout', label: 'Toggle Split / Focus Layout', keys: 'Alt+Shift+L' },
 
-  { id: 'goToTerminal', label: 'Go to Terminal', keys: 'Ctrl+`' },
-  { id: 'goToEditor', label: 'Go to Editor', keys: 'Ctrl+E' },
-  { id: 'goToPreview', label: 'Toggle Browser', keys: 'Ctrl+Shift+V' },
   { id: 'goToTasks', label: 'Toggle Tasks', keys: 'Ctrl+Shift+T' },
   { id: 'goToSketch', label: 'Toggle Sketch', keys: 'Alt+Shift+S' },
   { id: 'goToLibrary', label: 'Toggle Library', keys: 'Alt+Shift+I' },
 
+  { id: 'goToPreview', label: 'Toggle Browser', keys: 'Ctrl+Shift+V' },
+  { id: 'goToEditor', label: 'Open Editor', keys: 'Ctrl+E' },
+  { id: 'goToTerminal', label: 'Open Terminal', keys: 'Ctrl+`' },
+  { id: 'goToFiles', label: 'Files', keys: 'Alt+Shift+E' },
+  { id: 'goToGit', label: 'Source Control', keys: 'Alt+Shift+G' },
   { id: 'goToReview', label: 'Code Review (Diff)', keys: 'Ctrl+Shift+R' },
   { id: 'goToFleet', label: 'Sessions', keys: 'Ctrl+Shift+G' },
   { id: 'goToHttp', label: 'HTTP Client', keys: 'Ctrl+Shift+H' },
@@ -114,9 +132,10 @@ export const defaultShortcuts: KeyboardShortcut[] = [
   { id: 'goToContainers', label: 'Containers', keys: 'Ctrl+Shift+C' },
   { id: 'goToToolbox', label: 'Dev Toolbox', keys: 'Ctrl+Shift+X' },
   { id: 'openEnvManager', label: 'Environment Manager', keys: 'Ctrl+Shift+E' },
+  { id: 'goToMobile', label: 'Mobile Device', keys: 'Alt+Shift+M' },
 
   { id: 'newTerminal', label: 'New Terminal Tab', keys: 'Ctrl+Shift+`' },
-  { id: 'toggleInteractionMode', label: 'Toggle Terminal / Chat View', keys: 'Ctrl+Shift+J' },
+  { id: 'toggleInteractionMode', label: 'Toggle Agent Terminal / Chat View', keys: 'Ctrl+Shift+J' },
 
   { id: 'saveFile', label: 'Save File', keys: 'Ctrl+S' },
   { id: 'formatDocument', label: 'Format Document', keys: 'Alt+Shift+F' },

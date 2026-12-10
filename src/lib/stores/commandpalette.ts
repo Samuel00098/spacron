@@ -128,29 +128,30 @@ export function initDefaultCommands() {
     // AppShell bridge registers it under Rooms automatically.)
     {
       id: 'view.editor',
-      name: 'Go to Editor',
+      name: 'Open Editor',
       category: 'View',
       shortcut: shortcutFor('goToEditor'),
       action: () => setActiveView('editor'),
     },
     {
       id: 'view.terminal',
-      name: 'Go to Terminal',
+      name: 'Open Terminal',
       category: 'View',
       shortcut: shortcutFor('goToTerminal'),
       action: () => setActiveView('terminal'),
     },
     {
       id: 'view.preview',
-      name: 'Go to Preview',
+      name: 'Toggle Browser',
       category: 'View',
       shortcut: shortcutFor('goToPreview'),
       action: () => setActiveView('preview'),
     },
     {
       id: 'view.mobile',
-      name: 'Go to Device',
+      name: 'Mobile Device',
       category: 'View',
+      shortcut: shortcutFor('goToMobile'),
       action: () => setActiveView('mobile'),
     },
     {

@@ -15,6 +15,9 @@ import {
 } from '$lib/services/structured-chat/session-store';
 import { migrateLegacyStandaloneChats, removeStandaloneStructuredChat } from '$lib/services/structured-chat/standalone-structured';
 import { loadBoolean } from '$lib/utils/storage';
+import { useSettingsStore } from '$lib/stores/zustand/settings';
+import { findShortcutKeys } from '$lib/stores/settings';
+import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 import MoveChatPicker from './MoveChatPicker';
 import './StandaloneChats.css';
 import './ProjectListChats.css';
@@ -29,6 +32,8 @@ export default function StandaloneChatsSidebar() {
   const allSessions = useStore(structuredSessions);
   const open = useStore(standaloneChatOpen);
   const selectedId = useStore(selectedStandaloneChatId);
+  const shortcuts = useSettingsStore((s) => s.userShortcuts);
+  const newStandaloneKey = formatShortcutLabel(findShortcutKeys(shortcuts, 'newStandaloneChat'));
 
   useEffect(() => {
     migrateLegacyStandaloneChats();
@@ -275,7 +280,7 @@ export default function StandaloneChatsSidebar() {
               startStandaloneStructuredChat();
             }}
             aria-label="New chat"
-            title="New chat"
+            title={newStandaloneKey ? `New standalone chat (${newStandaloneKey})` : 'New chat'}
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
               <path d="M12 5v14M5 12h14" />

@@ -47,6 +47,7 @@ import ToolboxPanel from '$lib/components/toolbox/ToolboxPanelLazy.tsx';
 import TasksPanel from '$lib/components/workspace/TasksPanelLazy.tsx';
 import ChatModePanel from '$lib/components/workspace/ChatModePanel.tsx';
 import {
+  createProjectListChat,
   emptyOrNewProjectListChat,
   prewarmStandaloneStructuredChat,
   topProjectListChat,
@@ -125,7 +126,7 @@ import { saveActiveFile, formatActiveFile } from '$lib/stores/editor';
 import { previewTabs, activePreviewTabId, selectPreviewBrowserTab, closePreviewBrowserTab } from '$lib/stores/preview';
 import { getElectronBridge } from '$lib/platform/bridge';
 import { useSettingsStore } from '$lib/stores/zustand/settings';
-import { appearance, matchShortcut, speakAgentCompletions } from '$lib/stores/settings';
+import { appearance, findShortcutKeys, matchShortcut, speakAgentCompletions } from '$lib/stores/settings';
 import { toggleFloatingSearch } from '$lib/stores/projectsearch';
 import { closeUsagePanel } from '$lib/stores/usage';
 import { interactionMode } from '$lib/stores/interactionMode';
@@ -1594,6 +1595,77 @@ export default function AppShell() {
         return true;
       case 'openSearch':
         toggleFloatingSearch();
+        return true;
+      case 'searchChats': {
+        if (!leftDrawerOpen) toggleSidebar();
+        requestAnimationFrame(() => {
+          const input = document.querySelector<HTMLInputElement>('.projects-search-input');
+          input?.focus();
+          input?.select();
+        });
+        return true;
+      }
+      case 'newProjectChat': {
+        if (botsLayerOpen) closeBots();
+        if (standaloneLayerOpen) dismissStandaloneChat();
+        if (project) {
+          hideStageTools();
+          const record = createProjectListChat(project.id, project.root_path);
+          showProjectListChat(project.id, record.id);
+        } else {
+          startStandaloneStructuredChat();
+        }
+        return true;
+      }
+      case 'toggleStandaloneChat': {
+        if (botsLayerOpen) closeBots();
+        if (standaloneLayerOpen) {
+          dismissStandaloneChat();
+        } else {
+          const selected = get(selectedStandaloneChatId);
+          const existing = selected ? get(structuredSessions)[selected] : null;
+          if (existing && !existing.listChat && !existing.archived) {
+            showStandaloneStructuredChat(existing.id);
+          } else {
+            startStandaloneStructuredChat();
+          }
+        }
+        return true;
+      }
+      case 'newStandaloneChat': {
+        if (botsLayerOpen) closeBots();
+        startStandaloneStructuredChat();
+        return true;
+      }
+      case 'toggleBots': {
+        if (botsLayerOpen) closeBots();
+        else openBots(get(selectedBotId) ?? null);
+        return true;
+      }
+      case 'goToFiles': {
+        closeBots();
+        closeStandaloneChat();
+        if (rightSidebarOpen && activeRightTab?.surface === 'files') {
+          closeRightTab(activeRightTab);
+        } else {
+          hideStageTools();
+          openRightSurfaceTab('files');
+        }
+        return true;
+      }
+      case 'goToGit': {
+        closeBots();
+        closeStandaloneChat();
+        if (rightSidebarOpen && activeRightTab?.surface === 'git') {
+          closeRightTab(activeRightTab);
+        } else {
+          hideStageTools();
+          openRightSurfaceTab('git');
+        }
+        return true;
+      }
+      case 'goToMobile':
+        toggleRightTool('mobile');
         return true;
       case 'saveFile':
         saveActiveFile();
@@ -3553,23 +3625,55 @@ export default function AppShell() {
       for (const item of group.items) bridge[`tools.${group.id}.${item.id}`] = item.onClick;
     }
     for (const item of layoutActionItems) bridge[`layout.${item.id}`] = item.onClick;
+    const fakeEvent = { repeat: false } as KeyboardEvent;
+    bridge['chat.new_project'] = () => { shortcutHandlerRef.current('newProjectChat', fakeEvent); };
+    bridge['chat.toggle_standalone'] = () => { shortcutHandlerRef.current('toggleStandaloneChat', fakeEvent); };
+    bridge['chat.new_standalone'] = () => { shortcutHandlerRef.current('newStandaloneChat', fakeEvent); };
+    bridge['bots.toggle'] = () => { shortcutHandlerRef.current('toggleBots', fakeEvent); };
+    bridge['chat.search'] = () => { shortcutHandlerRef.current('searchChats', fakeEvent); };
+    bridge['agent.spawn'] = () => { shortcutHandlerRef.current('spawnAgent', fakeEvent); };
+    bridge['sidebar.right_toggle'] = () => { shortcutHandlerRef.current('toggleRightSidebar', fakeEvent); };
   });
 
   // Re-register only when an id, title, or category actually changes — these
   // arrays are rebuilt every render, and rewriting the store each time would
   // churn every palette subscriber.
+  const paletteShortcutSignature = (shortcuts || [])
+    .map((s) => `${s?.id ?? ''}:${s?.keys ?? ''}`)
+    .join(',');
   const paletteSignature = [
     ...paletteToolGroups.flatMap((g) => g.items.map((i) => `${g.id}.${i.id}:${i.title}`)),
     ...layoutActionItems.map((i) => `layout.${i.id}:${i.title}`),
+    paletteShortcutSignature,
   ].join('|');
 
   useEffect(() => {
+    const shortcutOf = (actionId: string) => findShortcutKeys(shortcuts, actionId) || undefined;
+    const toolShortcutById: Record<string, string | undefined> = {
+      editor: shortcutOf('goToEditor'),
+      terminal: shortcutOf('goToTerminal'),
+      preview: shortcutOf('goToPreview'),
+      tasks: shortcutOf('goToTasks'),
+      sketch: shortcutOf('goToSketch'),
+      library: shortcutOf('goToLibrary'),
+      files: shortcutOf('goToFiles'),
+      git: shortcutOf('goToGit'),
+      review: shortcutOf('goToReview'),
+      fleet: shortcutOf('goToFleet'),
+      http: shortcutOf('goToHttp'),
+      db: shortcutOf('goToDb'),
+      containers: shortcutOf('goToContainers'),
+      toolbox: shortcutOf('goToToolbox'),
+      env: shortcutOf('openEnvManager'),
+      mobile: shortcutOf('goToMobile'),
+    };
     for (const group of paletteToolGroups) {
       for (const item of group.items) {
         registerCommand({
           id: `tools.${group.id}.${item.id}`,
           name: item.title,
           category: group.label,
+          shortcut: toolShortcutById[item.id],
           action: () => paletteBridgeRef.current[`tools.${group.id}.${item.id}`]?.(),
         });
       }
@@ -3580,6 +3684,24 @@ export default function AppShell() {
         name: item.title,
         category: 'Layout',
         action: () => paletteBridgeRef.current[`layout.${item.id}`]?.(),
+      });
+    }
+    const shellCommands: { id: string; name: string; category: string; shortcut?: string }[] = [
+      { id: 'chat.new_project', name: 'New Project Chat', category: 'Chats & Bots', shortcut: shortcutOf('newProjectChat') },
+      { id: 'chat.toggle_standalone', name: 'Toggle Standalone Chat', category: 'Chats & Bots', shortcut: shortcutOf('toggleStandaloneChat') },
+      { id: 'chat.new_standalone', name: 'New Standalone Chat', category: 'Chats & Bots', shortcut: shortcutOf('newStandaloneChat') },
+      { id: 'bots.toggle', name: 'Toggle Bots', category: 'Chats & Bots', shortcut: shortcutOf('toggleBots') },
+      { id: 'chat.search', name: 'Search Projects & Chats', category: 'View', shortcut: shortcutOf('searchChats') },
+      { id: 'agent.spawn', name: 'New Terminal Agent', category: 'Agents', shortcut: shortcutOf('spawnAgent') },
+      { id: 'sidebar.right_toggle', name: 'Toggle Right Sidebar', category: 'View', shortcut: shortcutOf('toggleRightSidebar') },
+    ];
+    for (const cmd of shellCommands) {
+      registerCommand({
+        id: cmd.id,
+        name: cmd.name,
+        category: cmd.category,
+        shortcut: cmd.shortcut,
+        action: () => paletteBridgeRef.current[cmd.id]?.(),
       });
     }
     // Settings sections deep-link straight into their tab; no bridge needed —
