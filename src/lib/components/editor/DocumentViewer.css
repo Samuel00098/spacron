@@ -6,5 +6,5 @@
 .document-viewer-toolbar button:disabled { opacity:.4; }
 .document-viewer-pages { flex:1; min-height:0; overflow:auto; overscroll-behavior:none; padding:16px; background:var(--bg-secondary); }
 .document-viewer-pages canvas { display:block; margin:0 auto; background:white; }
-.document-viewer iframe { width:100%; flex:1; min-height:0; border:0; background:white; }
+.document-viewer iframe { width:100%; flex:1; min-height:0; border:0; background:var(--bg-secondary); }
 .document-viewer > p { padding:8px 16px; }

@@ -10,6 +10,7 @@ import { useEditorStore } from '$lib/stores/zustand/editor';
 import CodeEditor from './CodeEditor.tsx';
 import { copyTextToClipboard } from '$lib/utils/clipboard';
 import { showToast } from '$lib/stores/notification';
+import Dropdown from '$lib/components/shared/Dropdown';
 import './EditorPanel.css';
 
 const DocumentViewer = lazy(() => import('./DocumentViewer'));
@@ -29,6 +30,7 @@ const LANGUAGE_LABELS = new Map<string, string>([
   ['php', 'PHP'], ['xml', 'XML'], ['yaml', 'YAML'], ['toml', 'TOML'],
   ['csharp', 'C#'], ['swift', 'Swift'],
 ]);
+const LANGUAGE_OPTIONS = Array.from(LANGUAGE_LABELS, ([value, label]) => ({ value, label }));
 
 function CodeIcon() {
   return (
@@ -248,19 +250,16 @@ export default function EditorPanel() {
             </button>
           )}
           {file.kind === 'text' && !canPreviewMarkdown && (
-            <select
-              className="editor-language-select"
-              value={file.language}
-              onChange={(event) => setFileLanguage(file.path, event.target.value)}
-              aria-label="Editor language"
-              title="Choose syntax highlighting language"
-            >
-              {!LANGUAGE_LABELS.has(file.language) && <option value={file.language}>{file.language}</option>}
-              {EDITOR_LANGUAGES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-              {[...LANGUAGE_LABELS.entries()]
-                .filter(([id]) => !EDITOR_LANGUAGES.some(([choice]) => choice === id))
-                .map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-            </select>
+            <div className="editor-language-picker">
+              <Dropdown
+                options={LANGUAGE_LABELS.has(file.language)
+                  ? LANGUAGE_OPTIONS
+                  : [{ value: file.language, label: file.language }, ...LANGUAGE_OPTIONS]}
+                value={file.language}
+                onChange={(language) => setFileLanguage(file.path, language)}
+                ariaLabel="Editor language"
+              />
+            </div>
           )}
         </div>
       </div>

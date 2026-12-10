@@ -5,7 +5,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import './DocumentViewer.css';
 
 interface Props { kind: 'pdf' | 'docx'; data?: Uint8Array; path: string }
-const DOC_FRAME = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:;"><style>html,body{margin:0;overscroll-behavior:none}body{background:#e8e8ea}.docx-wrapper{padding:16px!important}section.docx{box-sizing:border-box;max-width:100%;overflow-wrap:anywhere}a{pointer-events:none}</style></head><body></body></html>`;
+const DOC_FRAME = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data: blob:;"><style>html,body{margin:0;overscroll-behavior:none;background:transparent}.docx-wrapper{padding:16px!important;background:transparent!important}section.docx{box-sizing:border-box;max-width:100%;overflow-wrap:anywhere}a{pointer-events:none}</style></head><body></body></html>`;
 
 export default function DocumentViewer({ kind, data, path }: Props) {
   const [error, setError] = useState('');

@@ -194,8 +194,7 @@
 
 .rich-md-codeblock-toolbar > span { flex: 1; }
 
-.rich-md-code-copy,
-.rich-md-code-language {
+.rich-md-code-copy {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -206,9 +205,6 @@
   color: var(--text-secondary);
   font: inherit;
   font-size: 10px;
-}
-
-.rich-md-code-copy {
   min-width: 25px;
   padding: 0 4px;
   cursor: pointer;
@@ -216,22 +212,19 @@
 
 .rich-md-code-language {
   max-width: 130px;
-  padding: 0 5px;
-  cursor: pointer;
+}
+
+.rich-md-code-language .dd-trigger {
+  height: 23px;
+  font-size: 11px;
 }
 
 .rich-md-code-copy:hover,
-.rich-md-code-language:hover,
-.rich-md-code-language:focus-visible {
+.rich-md-code-copy:focus-visible {
   color: var(--text-primary);
   border-color: var(--border);
   background: var(--bg-hover);
   outline: none;
-}
-
-.rich-md-code-language option {
-  color: var(--text-primary);
-  background: var(--bg-secondary);
 }
 
 .rich-md-prose .rich-md-codeblock > pre {

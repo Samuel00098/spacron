@@ -9,6 +9,7 @@ import { TaskItem, TaskList } from '@tiptap/extension-list';
 import Image, { type ImageOptions } from '@tiptap/extension-image';
 import { Placeholder } from '@tiptap/extensions';
 import { invoke } from '@tauri-apps/api/core';
+import Dropdown from '$lib/components/shared/Dropdown';
 import { openFile, updateContent } from '$lib/stores/editor';
 import { openUrlInPreviewPanel, previewLocalFile } from '$lib/stores/preview';
 import { headingSlug, loadMarkdownImageSrc, peekMarkdownImageSrc, resolveMarkdownImageSrc, resolveMarkdownImageTarget, resolveMarkdownLink } from './markdownLinks';
@@ -138,6 +139,8 @@ const FENCE_LANGUAGES = [
   ['rust', 'Rust'], ['scss', 'SCSS'], ['sql', 'SQL'],
 ] as const;
 
+const FENCE_LANGUAGE_OPTIONS = FENCE_LANGUAGES.map(([value, label]) => ({ value, label }));
+
 function MarkdownCodeBlock({ node, updateAttributes }: NodeViewProps) {
   const language = String(node.attrs.language ?? 'plain');
   const [copied, setCopied] = useState(false);
@@ -163,15 +166,16 @@ function MarkdownCodeBlock({ node, updateAttributes }: NodeViewProps) {
             </svg>
           )}
         </button>
-        <select
-          className="rich-md-code-language"
-          value={language}
-          aria-label="Code block language"
-          onChange={(event) => updateAttributes({ language: event.target.value === 'plain' ? null : event.target.value })}
-        >
-          {!FENCE_LANGUAGES.some(([id]) => id === language) && <option value={language}>{language}</option>}
-          {FENCE_LANGUAGES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-        </select>
+        <div className="rich-md-code-language">
+          <Dropdown
+            options={FENCE_LANGUAGE_OPTIONS.some((option) => option.value === language)
+              ? FENCE_LANGUAGE_OPTIONS
+              : [{ value: language, label: language }, ...FENCE_LANGUAGE_OPTIONS]}
+            value={language}
+            ariaLabel="Code block language"
+            onChange={(value) => updateAttributes({ language: value === 'plain' ? null : value })}
+          />
+        </div>
       </div>
       <NodeViewContent<'pre'> as="pre" spellCheck={false} />
     </NodeViewWrapper>

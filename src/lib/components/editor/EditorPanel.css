@@ -39,29 +39,13 @@
   flex-shrink: 0;
 }
 
-.editor-panel .editor-language-select {
-  height: 24px;
+.editor-panel .editor-language-picker {
   max-width: 140px;
-  padding: 0 22px 0 8px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  color: var(--text-secondary);
-  background: var(--bg-secondary);
-  font: inherit;
+}
+
+.editor-panel .editor-language-picker .dd-trigger {
+  height: 24px;
   font-size: 11px;
-  cursor: pointer;
-}
-
-.editor-panel .editor-language-select:hover,
-.editor-panel .editor-language-select:focus-visible {
-  color: var(--text-primary);
-  border-color: var(--accent);
-  outline: none;
-}
-
-.editor-panel .editor-language-select option {
-  color: var(--text-primary);
-  background: var(--bg-secondary);
 }
 
 .editor-panel .markdown-toggle-btn {
