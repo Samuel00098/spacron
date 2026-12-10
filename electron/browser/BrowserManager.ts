@@ -409,6 +409,29 @@ export class BrowserManager {
       // ignore session UA errors
     }
 
+    // Deny-by-default site permissions. Sites only get the low-risk ones, and
+    // only over https (or localhost during development).
+    const allowedPermissions = new Set([
+      'clipboard-sanitized-write',
+      'fullscreen',
+      'pointerLock',
+      'window-management',
+    ]);
+    const isSecureOrigin = (origin: string): boolean => {
+      try {
+        const u = new URL(origin);
+        return u.protocol === 'https:' || u.hostname === 'localhost' || u.hostname === '127.0.0.1';
+      } catch {
+        return false;
+      }
+    };
+    sess.setPermissionRequestHandler((_wc, permission, callback, details) => {
+      callback(allowedPermissions.has(permission) && isSecureOrigin(details.requestingUrl ?? ''));
+    });
+    sess.setPermissionCheckHandler((_wc, permission, requestingOrigin) => {
+      return allowedPermissions.has(permission) && isSecureOrigin(requestingOrigin);
+    });
+
     sess.webRequest.onBeforeSendHeaders({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
       try {
         const tab = this.findTabByWebContentsId(details.webContentsId);
