@@ -13,6 +13,7 @@ import {
 } from '$lib/components/workspace/chatFileViewerResize';
 import { invoke } from '@tauri-apps/api/core';
 import { projects } from '$lib/stores/workspace';
+import { rightSidebarVisible } from '$lib/stores/layout';
 import { samePath } from '$lib/utils/paths';
 import StructuredChatContext from './StructuredChatContext';
 import { marked } from 'marked';
@@ -403,6 +404,7 @@ export default function TerminalChatView({
   showParentBackBar?: boolean;
 }) {
   const structuredMode = Boolean(structuredAgent);
+  const rightSidebarOpen = useStore(rightSidebarVisible);
   const canSwitchAgent = standalone || agentPicker;
   const structuredState = useStructuredRuntime(structuredAgent, sessionId);
   const structuredHistory = useStructuredChatHistory(sessionId);
@@ -2304,6 +2306,7 @@ export default function TerminalChatView({
           repoPath={chatRepoPath}
           projectName={chatProject?.name ?? null}
           busy={busy}
+          hidden={standalone ? standaloneBrowserOpen : rightSidebarOpen}
           sources={structuredRecord?.sourcePaths}
           draftSources={attachments}
           onOpenSource={(path) => void openChatSource(path)}

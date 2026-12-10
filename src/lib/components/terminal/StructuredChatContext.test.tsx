@@ -2,12 +2,15 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
+import { get } from '$lib/stores/storeCompat';
+import { chatWorkingTreeReview } from '$lib/stores/chatDiffReview';
+import { WorkingTreeDiffReview } from './ChatDiffReview';
 import StructuredChatContext from './StructuredChatContext';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
-afterEach(() => { cleanup(); vi.resetAllMocks(); });
+afterEach(() => { cleanup(); vi.resetAllMocks(); chatWorkingTreeReview.set(null); });
 
-it('loads the current worktree on demand and opens its selected diff read-only', async () => {
+it('requests sidebar review for the current worktree and shows a read-only diff', async () => {
   vi.mocked(invoke).mockImplementation(async (command) => {
     if (command === 'workspace_git_worktree_diff_stat') {
       return {
@@ -25,20 +28,35 @@ it('loads the current worktree on demand and opens its selected diff read-only',
     };
   });
   const repoPath = 'C:/projects/app/.spacron/trees/login';
-  render(<StructuredChatContext projectId="app" projectName="App" repoPath={repoPath}
-    busy={false} draftSources={[]} onOpenSource={vi.fn()} />);
+  const panel = <StructuredChatContext projectId="app" projectName="App" repoPath={repoPath}
+    busy={false} draftSources={[]} onOpenSource={vi.fn()} />;
+  const view = render(panel);
 
   expect(invoke).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Chat context' }));
   expect(await screen.findByText('chat/login')).toBeTruthy();
   expect(invoke).toHaveBeenCalledWith('workspace_git_worktree_diff_stat', { projectId: 'app', worktreePath: repoPath });
   fireEvent.click(screen.getByRole('button', { name: 'View changes' }));
-  expect(screen.getByRole('dialog', { name: 'Working tree changes' })).toBeTruthy();
+  const review = get(chatWorkingTreeReview)!;
+  expect(review).toMatchObject({ projectId: 'app', repoPath, baseRef: 'abc123' });
+  view.rerender(<><StructuredChatContext {...panel.props} hidden /><WorkingTreeDiffReview review={review} /></>);
+  expect(screen.getByRole('region', { name: 'Working tree changes' })).toBeTruthy();
   expect(await screen.findByText('new login')).toBeTruthy();
   expect(invoke).toHaveBeenCalledWith('workspace_git_diff_split', {
     projectId: 'app', repoPath, filePath: 'src/login.ts', baseRef: 'abc123',
   });
   expect(screen.queryByRole('button', { name: /stage/i })).toBeNull();
+});
+
+it('hides while the sidebar is visible and restores the open context afterward', () => {
+  const props = { projectId: null, projectName: null, repoPath: null, busy: false, draftSources: [], onOpenSource: vi.fn() };
+  const view = render(<StructuredChatContext {...props} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Chat context' }));
+  expect(screen.getByRole('region', { name: 'Chat sources' })).toBeTruthy();
+  view.rerender(<StructuredChatContext {...props} hidden />);
+  expect(screen.queryByRole('complementary', { name: 'Chat context' })).toBeNull();
+  view.rerender(<StructuredChatContext {...props} />);
+  expect(screen.getByRole('region', { name: 'Chat sources' })).toBeTruthy();
 });
 
 it('opens and adds sources even when the chat has no Git project', () => {

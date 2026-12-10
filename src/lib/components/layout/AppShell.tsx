@@ -63,6 +63,8 @@ import {
   standaloneBrowserWidth,
 } from '$lib/stores/standaloneBrowser';
 import { closeStandaloneChat, projectListChat, standaloneChatOpen } from '$lib/stores/chatNavigation';
+import { chatWorkingTreeReview } from '$lib/stores/chatDiffReview';
+import { WorkingTreeDiffReview } from '$lib/components/terminal/ChatDiffReview';
 import { speakText } from '$lib/services/read-aloud';
 import PreviewPanel from '$lib/components/preview/PreviewPanelLazy.tsx';
 import MobilePanel, { MobilePanelFloatingHostLazy } from '$lib/components/mobile/MobilePanelLazy.tsx';
@@ -1771,6 +1773,7 @@ export default function AppShell() {
     (tool) => tool !== 'snapshots' || showSnapshotsTab,
   );
   const rightSidebarOpen = useStore(rightSidebarVisible);
+  const chatReview = useStore(chatWorkingTreeReview);
   // Preview can be docked in this sidebar instead of being a stage room. It
   // stays mounted while another tab is showing — hiding it is a visibility
   // change, so the page inside never reloads (the same rule the stage applies
@@ -1962,7 +1965,7 @@ export default function AppShell() {
   function toggleRightTool(tool: RightTool) {
     const leavingBots = get(botsOpen);
     if (leavingBots) closeBots();
-    closeStandaloneChat();
+    if (standaloneLayerOpen) closeStandaloneChat();
     if (!leavingBots && rightSidebarOpen && rightActiveTool === tool) {
       if (activeRightTab && activeRightTab.surface === tool) {
         closeRightTab(activeRightTab);
@@ -2035,7 +2038,7 @@ export default function AppShell() {
   function activateRightTab(tab: RightSidebarTabItem) {
     if (isProjectOnlySurface(tab.surface)) {
       closeBots();
-      if (tab.surface !== 'sidechat') closeStandaloneChat();
+      if (standaloneLayerOpen && tab.surface !== 'sidechat') closeStandaloneChat();
     }
     setActiveRightTabId(tab.id);
     applyRightTab(tab);
@@ -2069,7 +2072,7 @@ export default function AppShell() {
   function openTerminalTab(createNewShell = false) {
     if (activeProjectIdValue == null) return;
     closeBots();
-    closeStandaloneChat();
+    if (standaloneLayerOpen) closeStandaloneChat();
     const existing = rightTabs.find((t) => t.surface === 'terminal');
     if (existing) setActiveRightTabId(existing.id);
     else {
@@ -2091,7 +2094,7 @@ export default function AppShell() {
   function openEditorTab() {
     if (activeProjectIdValue == null) return;
     closeBots();
-    closeStandaloneChat();
+    if (standaloneLayerOpen) closeStandaloneChat();
     const existing = rightTabs.find((t) => t.surface === 'editor');
     if (existing) setActiveRightTabId(existing.id);
     else {
@@ -2166,6 +2169,7 @@ export default function AppShell() {
   }
 
   function closeRightTab(tab: RightSidebarTabItem) {
+    if (tab.surface === 'review') chatWorkingTreeReview.set(null);
     if (tab.surface === 'mobile') {
       mobileExplicitlyClosedRef.current = true;
     }
@@ -2196,6 +2200,22 @@ export default function AppShell() {
     setRightTabs((tabs) => [...tabs, tab]);
     setActiveRightTabId(tab.id);
   }
+
+  useEffect(() => {
+    if (!chatReview) return;
+    if (projectSwitching || standaloneLayerOpen || botsLayerOpen) {
+      chatWorkingTreeReview.set(null);
+      return;
+    }
+    const existing = rightTabs.find((tab) => tab.surface === 'review');
+    const reviewTab = existing ?? newRightTab('review');
+    if (!existing) setRightTabs((tabs) => [...tabs, reviewTab]);
+    setActiveRightTabId(reviewTab.id);
+    chooseRightSurface();
+    rightSidebarTabStore.set('review');
+    useLayoutStore.getState().applyRightDrawerTool('review');
+    rightSidebarVisible.set(true);
+  }, [chatReview, projectSwitching, standaloneLayerOpen, botsLayerOpen]);
 
   // --- Side chats: one tab each, for the project on screen -------------------
   const sideChatState = useStore(sideChats);
@@ -2255,6 +2275,7 @@ export default function AppShell() {
     rightSyncRef.current = { open: rightSidebarOpen, surface: storeRightSurface };
     if (!rightSidebarOpen) {
       rightSurfaceChosenRef.current = false;
+      if (prev.open) chatWorkingTreeReview.set(null);
       // When right sidebar is closed while mobile device was open, auto-float it over chat
       if (prev.open && (activeRightTab?.surface === 'mobile' || prev.surface === 'mobile')) {
         const explicitlyClosed =
@@ -2448,6 +2469,8 @@ export default function AppShell() {
       )
       : (RIGHT_NAVIGATOR_TOOLS as readonly string[]).includes(tab.surface)
       ? <SidebarContent key={activeProjectIdValue ?? 'no-project'} tab={tab.surface as RightNavigatorTool} onOpenIssues={openIssues} />
+      : tab.surface === 'review' && chatReview
+      ? <WorkingTreeDiffReview review={chatReview} />
       : <PanelHost id={tab.surface as RightTool | 'editor'} onClose={() => closeRightTab(tab)} />;
     return (
       <div

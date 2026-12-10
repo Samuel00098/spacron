@@ -7,18 +7,22 @@
   background: rgb(0 0 0 / 48%);
 }
 
-.chat-diff-dialog {
+.chat-diff-dialog,
+.chat-diff-sidebar {
   --tc-line: color-mix(in srgb, var(--text-primary) 14%, transparent);
   --tc-surface: color-mix(in srgb, var(--text-primary) 6%, transparent);
   --tc-surface-strong: color-mix(in srgb, var(--text-primary) 10%, transparent);
   display: flex;
   flex-direction: column;
+  color: var(--text-primary);
+}
+
+.chat-diff-dialog {
   width: min(1080px, calc(100vw - 32px));
   height: min(680px, calc(100vh - 48px));
   overflow: hidden;
   border: 1px solid var(--tc-line);
   border-radius: 12px;
-  color: var(--text-primary);
   background: var(--surface-menu, #22252a);
 }
 
@@ -30,7 +34,8 @@
   border-bottom: 1px solid var(--tc-line);
 }
 
-.chat-diff-dialog button { cursor: pointer; }
+.chat-diff-dialog button,
+.chat-diff-sidebar button { cursor: pointer; }
 
 .chat-diff-body {
   display: grid;
@@ -64,7 +69,14 @@
 .chat-diff-counts .add { color: var(--success, #72bd8b); }
 .chat-diff-counts .del { color: var(--error, #e28388); }
 
+.chat-diff-sidebar { height: 100%; min-height: 0; }
+.chat-diff-sidebar .chat-diff-body {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, min(30%, 160px)) minmax(0, 1fr);
+}
+.chat-diff-sidebar .chat-diff-files { border-inline-end: 0; border-bottom: 1px solid var(--tc-line); }
+
 @media (max-width: 640px) {
-  .chat-diff-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, min(28%, 140px)) minmax(0, 1fr); }
-  .chat-diff-files { border-inline-end: 0; border-bottom: 1px solid var(--tc-line); }
+  .chat-diff-dialog .chat-diff-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, min(28%, 140px)) minmax(0, 1fr); }
+  .chat-diff-dialog .chat-diff-files { border-inline-end: 0; border-bottom: 1px solid var(--tc-line); }
 }
