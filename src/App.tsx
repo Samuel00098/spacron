@@ -176,7 +176,9 @@ export default function App() {
       } catch (error) {
         console.error('Failed to read the paths passed to Spacron:', error);
       }
-    }).catch(() => {}).finally(() => {
+    }).catch(() => {}).finally(async () => {
+      // First launch after an update: close the old per-agent panels so the project opens on its chat.
+      await import('$lib/services/postUpdateCleanup').then((m) => m.closeAgentPanelsAfterUpdate()).catch(() => {});
       // The last project (or a folder passed in) is open: the stage may now open its default chat.
       workspaceSettled.set(true);
     });

@@ -1233,7 +1233,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
     const highlightProject = p.isActive && !openProjectChat;
     // Other open tools (Editor, Browser…) are icons on the project row.
     const rowRooms = currentInteractionMode === 'cli' && (p.isActive || isExpanded)
-      ? projectRooms.filter((room) => !ROOMS_WITHOUT_ROW_ICON.has(room) && !(room === 'terminal' && projectSessions.length > 0))
+      ? projectRooms.filter((room) => !ROOMS_WITHOUT_ROW_ICON.has(room) && !(room === 'terminal' && (projectSessions.length > 0 || canLaunchAgent)))
       : [];
     const agentCount = projectSessions.filter(isAgentSession).length;
     const plusIcon = (
