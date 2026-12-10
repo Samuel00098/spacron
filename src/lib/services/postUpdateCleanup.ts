@@ -20,17 +20,18 @@ export async function closeAgentPanelsAfterUpdate(): Promise<void> {
       if (!key.startsWith('spacron_project_') || key.startsWith('spacron_project_remote:')) continue;
       const raw = localStorage.getItem(key);
       if (!raw) continue;
-      let project;
+      let project: { terminalPanes?: Array<{ agentPreset?: string; ownerTaskId?: string } | null> } | null;
       try {
         project = JSON.parse(raw);
       } catch {
         continue;
       }
-      if (!Array.isArray(project?.terminalPanes)) continue;
-      const terminalPanes = project.terminalPanes.map((pane) =>
+      const savedPanes = project?.terminalPanes;
+      if (!Array.isArray(savedPanes)) continue;
+      const terminalPanes = savedPanes.map((pane) =>
         pane?.agentPreset && !pane.ownerTaskId ? { hasSession: false } : pane,
       );
-      if (terminalPanes.some((pane, index) => pane !== project.terminalPanes[index])) {
+      if (terminalPanes.some((pane, index) => pane !== savedPanes[index])) {
         localStorage.setItem(key, JSON.stringify({ ...project, terminalPanes }));
       }
     }
