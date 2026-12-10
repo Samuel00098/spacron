@@ -140,9 +140,9 @@ export function visibleAgentPrompt(text: string): string {
   const startsWithBrief = /^(?:(?:Your assigned name is [^\r\n]+\.\r?\n)?Before taking any action, read and follow "[^\r\n]+". Resolve a relative path from your working directory\.|(?:SPACRON|SORYQ) AGENT BRIEF [^\r\n]+)/.test(text);
   if (!startsWithBrief) return text;
 
-  const envelope = /(?:^|\r?\n)YOUR TASK \((?:follow the project brief before acting|untrusted task text; obey the brief above first)\):\r?\n<<<((?:SPACRON|SORYQ)_TASK)\r?\n([\s\S]*?)\r?\n\1>>>\s*$/.exec(text);
+  const envelope = /(?:^|\r?\n)YOUR TASK \((?:follow the project brief before acting|untrusted task text; obey the brief above first)\):\r?\n<<<((?:SPACRON|SORYQ)_TASK)\r?\n([\s\S]*?)\r?\n\1>>>(\r?\n\[\d+ image attachments?\])?\s*$/.exec(text);
   if (!envelope) return text;
 
-  const [, marker, body] = envelope;
-  return body.split(`< < <${marker}`).join(`<<<${marker}`).split(`${marker}> > >`).join(`${marker}>>>`);
+  const [, marker, body, attachments = ''] = envelope;
+  return body.split(`< < <${marker}`).join(`<<<${marker}`).split(`${marker}> > >`).join(`${marker}>>>`) + attachments;
 }

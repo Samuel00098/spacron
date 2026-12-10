@@ -162,6 +162,13 @@ describe('visibleAgentPrompt', () => {
     expect(visibleAgentPrompt(buildAgentCharter(goal).replace(/SPACRON/g, 'SORYQ'))).toBe(goal);
   });
 
+  it.each(['[1 image attachment]', '[2 image attachments]'])(
+    'hides the task envelope when saved history appends %s',
+    (note) => {
+      expect(visibleAgentPrompt(`${buildProjectBriefMessage(goal)}\n${note}`)).toBe(`${goal}\n${note}`);
+    },
+  );
+
   it('preserves literal task markers typed in a user message', () => {
     const literal = 'Example: <<<SPACRON_TASK\nSPACRON_TASK>>>';
     expect(visibleAgentPrompt(literal)).toBe(literal);
