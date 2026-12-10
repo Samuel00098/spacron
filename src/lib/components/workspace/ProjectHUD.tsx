@@ -1650,7 +1650,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
                 <PinIcon variant="mark" size={12} label="Pinned project" />
               )}
               {!isExpanded && <ProjectChatUnreadDot sessionIds={projectSessions.map((session) => session.id)} />}
-              {highlightProject && (
+              {p.isActive && (
                 <span className="project-active-dot" role="img" aria-label="Active project" title="Active project" />
               )}
             </div>
