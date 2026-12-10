@@ -1,27 +1,40 @@
 /**
  * One-time cleanup on the first launch of a new app version: older versions
- * gave every agent its own terminal panel, which project chats replace. Closes
- * those agent panels only (plain terminals, Bots and the browser stay) so the
- * project opens on its chat instead.
+ * gave every agent its own terminal panel, which project chats replace. Clears
+ * saved local agent panes before the workspace can restore them.
  */
 import { getVersion } from '$lib/platform/shims/app';
-import { get } from '$lib/stores/storeCompat';
-import { sessions, killSession, isAgentSession } from '$lib/stores/terminal';
 
-export const LAST_SEEN_VERSION_KEY = 'spacron_last_seen_version';
+export const LAST_SEEN_VERSION_KEY = 'spacron_agent_panel_cleanup_version';
 
 export async function closeAgentPanelsAfterUpdate(): Promise<void> {
   try {
     const current = await getVersion();
     if (!current || current === '0.0.0') return;
     const previous = localStorage.getItem(LAST_SEEN_VERSION_KEY);
-    localStorage.setItem(LAST_SEEN_VERSION_KEY, current);
     // Existing installs predate this key, so a missing value is treated as an update too.
     if (previous === current) return;
-    const agents = get(sessions).filter((session) => isAgentSession(session));
-    for (const session of agents) {
-      await killSession(session.id).catch(() => {});
+    // Inactive projects restore their terminals when opened, possibly long
+    // after startup. Clean their snapshots before any workspace restores them.
+    for (const key of Object.keys(localStorage)) {
+      if (!key.startsWith('spacron_project_') || key.startsWith('spacron_project_remote:')) continue;
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      let project;
+      try {
+        project = JSON.parse(raw);
+      } catch {
+        continue;
+      }
+      if (!Array.isArray(project?.terminalPanes)) continue;
+      const terminalPanes = project.terminalPanes.map((pane) =>
+        pane?.agentPreset && !pane.ownerTaskId ? { hasSession: false } : pane,
+      );
+      if (terminalPanes.some((pane, index) => pane !== project.terminalPanes[index])) {
+        localStorage.setItem(key, JSON.stringify({ ...project, terminalPanes }));
+      }
     }
+    localStorage.setItem(LAST_SEEN_VERSION_KEY, current);
   } catch (error) {
     console.error('Post-update cleanup failed:', error);
   }

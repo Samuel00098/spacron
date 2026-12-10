@@ -154,7 +154,10 @@ export default function App() {
       initBackground();
     }
 
-    const workspacesReady = initializeWorkspaces();
+    const workspacesReady = import('$lib/services/postUpdateCleanup')
+      .then((m) => m.closeAgentPanelsAfterUpdate())
+      .catch(() => {})
+      .then(() => initializeWorkspaces());
     let mounted = true;
     if (isColdLaunch) {
       const revealWorkspace = () => {
@@ -176,9 +179,7 @@ export default function App() {
       } catch (error) {
         console.error('Failed to read the paths passed to Spacron:', error);
       }
-    }).catch(() => {}).finally(async () => {
-      // First launch after an update: close the old per-agent panels so the project opens on its chat.
-      await import('$lib/services/postUpdateCleanup').then((m) => m.closeAgentPanelsAfterUpdate()).catch(() => {});
+    }).catch(() => {}).finally(() => {
       // The last project (or a folder passed in) is open: the stage may now open its default chat.
       workspaceSettled.set(true);
     });
