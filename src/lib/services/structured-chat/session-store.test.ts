@@ -690,6 +690,34 @@ describe('structured session store', () => {
     expect(paneWireText(15, 'Continue from step 2').text).toContain('Plan the feature');
   });
 
+  it('hands the next agent a brief with the files edited, once, after a switch', async () => {
+    terminal.sessions = [{ id: 16, isRunning: true }];
+    const seededItems = [
+      { id: 'u1', kind: 'user', text: 'Add a login page' },
+      { id: 't1', kind: 'tool', toolName: 'Edit', toolStatus: 'done', text: 'Edited login.tsx', toolData: { file_path: 'src/login.tsx' } },
+      { id: 't2', kind: 'tool', toolName: 'Bash', toolStatus: 'done', text: 'npm test', toolData: { command: 'npm test' } },
+      { id: 'a1', kind: 'assistant', text: 'The login page is in.' },
+    ];
+    fake.set(16, ready({ items: seededItems }));
+    panes.markStructuredChatPane(16, 'codex', 'codex', 'chat');
+    await tick();
+    const record = recordForPane(16)!;
+    expect(await switchStructuredAgent(16, 'claude')).toBe(true);
+    expect(recordForPane(16)!.handoverFrom).toMatchObject({ agent: 'codex', interrupted: false });
+
+    const first = paneWireText(16, 'Now add a logout button');
+    expect(first.text).toContain('You are taking over this chat from codex');
+    expect(first.text).toContain('- src/login.tsx');
+    expect(first.text).toContain('- npm test');
+    expect(first.text).toContain('Add a login page');
+    expect(first.text).toContain('Now add a logout button');
+    first.sent();
+
+    // Once only: the new agent has its own session from here.
+    expect(paneWireText(16, 'And a test').text).not.toContain('taking over');
+    expect(get(structuredSessions)[record.id]).toMatchObject({ seedContext: false, handoverFrom: null });
+  });
+
   it('manages standalone records and migrates legacy standalone threads once idempotently', async () => {
     env.data.clear();
     const created = createStandaloneStructuredRecord({ provider: 'codex', title: 'Draft idea' });

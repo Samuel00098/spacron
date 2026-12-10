@@ -199,6 +199,14 @@ Plan:
 Tests: a switch after file edits sends a brief that lists those files; the brief is
 sent once, not with every message; no modal opens on switch.
 
+Built 2026-12-10. The brief is `buildSwitchHandoffContext` in
+`structured-chat/handoff-summary.ts` (not `handoff-coordinator.ts`: the session store
+cannot import the coordinator without a cycle, so `summariseItems` moved there and the
+coordinator imports it). The record field is `handoverFrom` (agent, folder, stopped
+part-way). It is set by an agent switch, a switch before the agent started, and a move
+to another project; forks do not inherit it. The brief goes in the same context tags
+as before, so an agent that echoes the prompt still shows only what the user typed.
+
 ## What must not change
 
 - Terminal panes, CLI mode, the terminal chat view, and agent, worktree and lease

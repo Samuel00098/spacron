@@ -20,6 +20,7 @@ import type { AskAnswer } from './ask';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
 import { visibleAgentPrompt } from '$lib/services/orchestrator/agent-charter';
 import { buildSideChatContext, clearPaneContext, setPaneContext } from '$lib/services/side-chat-context';
+import { buildSwitchHandoffContext, type HandoverFrom } from './handoff-summary';
 import { get, writable } from '$lib/stores/storeCompat';
 import { useStore } from '$lib/react/useStore';
 import { idbAvailable, idbDelete, idbGet, idbSet } from '$lib/services/idb-kv';
@@ -118,6 +119,11 @@ export interface StructuredSessionRecord {
    * restart or a second look never sends "continue" for it twice.
    */
   continuedLimitId?: string | null;
+  /**
+   * Set by an agent switch or a move: who had the chat before. The next agent
+   * start sends the fuller handover brief instead of the plain history, once.
+   */
+  handoverFrom?: HandoverFrom | null;
   /** Pinned at the top of the Chats sidebar. */
   pinned?: boolean;
   /** Hidden from the Chats sidebar; can be unhidden from the Chats header menu. */
@@ -688,8 +694,19 @@ async function openRecordInPane(paneId: number, record: StructuredSessionRecord)
     return;
   }
   patchRecord(record.id, { restoredMode: resumeId && !seed ? 'native' : history.length ? 'journal-only' : 'fresh' });
-  const block = seed ? buildSideChatContext(history) : null;
-  if (block) setPaneContext(paneId, block, () => patchRecord(record.id, { seedContext: false }));
+  const latest = get(structuredSessions)[record.id] ?? record;
+  // After a switch or a move: the fuller brief (files, commands, goal), sent once.
+  const brief = seed && latest.handoverFrom
+    ? buildSwitchHandoffContext({
+        from: latest.handoverFrom,
+        to: agentLabel(latest.provider, latest.preset),
+        cwd: latest.cwd,
+        goal: latest.goal ?? null,
+        items: history,
+      })
+    : null;
+  const block = brief ?? (seed ? buildSideChatContext(history) : null);
+  if (block) setPaneContext(paneId, block, () => patchRecord(record.id, { seedContext: false, handoverFrom: null }));
   if (state?.status === 'ready' || state?.status === 'working') {
     if (record.model && state.model !== record.model) provider.setModel(paneId, record.model);
     if (record.effort && state.effort !== record.effort) provider.setEffort(paneId, record.effort);
@@ -1222,6 +1239,10 @@ export async function switchStructuredAgent(
   const hasConversation = journal.snapshot().items.some((item) => item.kind === 'user');
   const nextPreset = commandForAgent(targetAgent);
   recordSwitchNotice(record, targetAgent, options, hasConversation);
+  const stopped = currentState?.stoppedTurn?.reason;
+  const handoverFrom: HandoverFrom | null = hasConversation
+    ? { agent: agentLabel(record.provider, record.preset), cwd: record.cwd, interrupted: stopped === 'interrupted' || stopped === 'error', at: Date.now() }
+    : null;
 
   patchRecord(record.id, {
     provider: targetAgent,
@@ -1233,6 +1254,7 @@ export async function switchStructuredAgent(
     model: options.model ?? null,
     effort: options.effort ?? null,
     seedContext: hasConversation,
+    handoverFrom,
     lifecycle: 'starting',
   });
 
@@ -1364,6 +1386,7 @@ export async function forkStructuredSession(
     titleAuto: false,
     nativeSessionId,
     side: false,
+    handoverFrom: null,
     forkedFrom: current.id,
     forkMode,
     forkSourceId,
@@ -1667,7 +1690,7 @@ export function listProjectListChatRecords(
 
 export function updateStandaloneStructuredRecord(
   recordId: string,
-  patch: Partial<Pick<StructuredSessionRecord, 'title' | 'titleAuto' | 'pinned' | 'hidden' | 'continuedLimitId' | 'listChat' | 'provider' | 'preset' | 'model' | 'effort' | 'access' | 'cwd' | 'standaloneWorkspaceId' | 'standalone' | 'projectId' | 'nativeSessionId' | 'forkSourceId' | 'seedContext' | 'lifecycle' | 'side'>>,
+  patch: Partial<Pick<StructuredSessionRecord, 'title' | 'titleAuto' | 'pinned' | 'hidden' | 'continuedLimitId' | 'listChat' | 'handoverFrom' | 'provider' | 'preset' | 'model' | 'effort' | 'access' | 'cwd' | 'standaloneWorkspaceId' | 'standalone' | 'projectId' | 'nativeSessionId' | 'forkSourceId' | 'seedContext' | 'lifecycle' | 'side'>>,
 ): boolean {
   const existing = get(structuredSessions)[recordId];
   if (!existing) return false;
@@ -1703,8 +1726,20 @@ export function retargetStandaloneRecord(
       nativeSessionId: null,
       forkSourceId: null,
       seedContext: journalFor(record).snapshot().items.some((item) => item.kind === 'user'),
+      // An agent that never started this time: keep an earlier unsent handover's origin.
+      handoverFrom: record.handoverFrom
+        ?? (journalFor(record).snapshot().items.some((item) => item.kind === 'user')
+          ? { agent: agentLabel(record.provider, record.preset), cwd: record.cwd, interrupted: false, at: Date.now() }
+          : null),
     }),
   });
+}
+
+/** An agent's display name, e.g. "Claude Code". */
+function agentLabel(provider: StructuredChatAgent, preset?: string | null): string {
+  return getAgentDisplayName(preset ?? commandForAgent(provider))
+    ?? structuredChatProvider(provider)?.label
+    ?? provider;
 }
 
 export function findPaneForRecord(recordId: string): number | null {

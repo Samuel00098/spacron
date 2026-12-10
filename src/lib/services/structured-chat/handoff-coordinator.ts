@@ -27,6 +27,7 @@ import { applyLaunchView, readTerminalTranscript, transcriptAgentFor, getBoundTr
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
 import { readTerminalScreen } from '$lib/services/terminal-screen';
 import { buildChatContextHandoff, type ChatHandoffExtras } from '$lib/services/chat-context-handoff';
+import { summariseItems } from './handoff-summary';
 import { markStructuredChatPane, structuredChatAgentFor, forgetStructuredChatPane, structuredChatHistory } from './panes';
 import { allocateVirtualStructuredPaneId, linkHandoffLineage, recordForPane, structuredSessions, updateStandaloneStructuredRecord } from './session-store';
 import { addSideChat, removeSideChat, sideChats } from './side-chats';
@@ -145,32 +146,6 @@ interface SourceSnapshot {
   items: TerminalChatItem[];
   extras: ChatHandoffExtras;
   unfinishedTurn: boolean;
-}
-
-const EDIT_TOOL = /edit|write|patch|create|replace|multi/i;
-
-function pathOf(item: TerminalChatItem): string | null {
-  const data = item.toolData as Record<string, unknown> | null | undefined;
-  for (const key of ['file_path', 'filePath', 'path', 'file']) {
-    const value = data && typeof data === 'object' ? data[key] : null;
-    if (typeof value === 'string' && value.trim()) return value.trim();
-  }
-  return null;
-}
-
-function summariseItems(items: TerminalChatItem[]): Pick<ChatHandoffExtras, 'toolSummary' | 'filesTouched'> {
-  const tools = items.filter((item) => item.kind === 'tool');
-  const files = new Set<string>();
-  for (const tool of tools) {
-    if (!tool.toolName || !EDIT_TOOL.test(tool.toolName)) continue;
-    const path = pathOf(tool);
-    if (path) files.add(path);
-  }
-  const toolSummary = tools.slice(-10).map((tool) => {
-    const first = tool.text.split('\n')[0]?.trim() ?? '';
-    return `${tool.toolName ?? 'tool'}${first ? `: ${first}` : ''}${tool.toolStatus === 'error' ? ' (failed)' : ''}`;
-  });
-  return { toolSummary, filesTouched: [...files].slice(-15) };
 }
 
 async function readSource(request: HandoffRequest): Promise<SourceSnapshot> {

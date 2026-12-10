@@ -17,7 +17,8 @@ import { openStandaloneWorkspace, projectFromChat } from '$lib/services/standalo
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
 import type { Project } from '$lib/types/workspace';
 import { pickDefaultStructuredAgent } from './agent-catalog';
-import type { StructuredChatAgent } from './panes';
+import { commandForStructuredAgent, type StructuredChatAgent } from './panes';
+import { getAgentDisplayName } from '$lib/stores/terminal';
 import { sendStructuredChat, structuredChatProvider } from './registry';
 import {
   allocateVirtualStructuredPaneId,
@@ -391,6 +392,10 @@ export async function moveChatToProject(
     nativeSessionId: null,
     forkSourceId: null,
     seedContext: hasConversation || record.seedContext === true,
+    // The agent restarts in the new folder: it gets the brief, with where the work was.
+    handoverFrom: hasConversation
+      ? record.handoverFrom ?? { agent: agentName(record), cwd: record.cwd, interrupted: false, at: Date.now() }
+      : null,
     lifecycle: 'detached',
   });
   recordChatNotice(recordId, `Moved to ${project.name}${hasConversation ? ' · context handed over' : ''}`);
@@ -432,3 +437,8 @@ export function searchProjectListChats(
   return matches;
 }
 
+function agentName(record: StructuredSessionRecord): string {
+  return getAgentDisplayName(record.preset ?? commandForStructuredAgent(record.provider))
+    ?? structuredChatProvider(record.provider)?.label
+    ?? record.provider;
+}

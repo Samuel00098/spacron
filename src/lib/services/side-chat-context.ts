@@ -23,8 +23,8 @@ interface ContextEntry {
   pending?: boolean;
 }
 
-/** The newest user and assistant messages as one block, or null when there are none. */
-export function buildSideChatContext(entries: readonly ContextEntry[]): string | null {
+/** The newest user and assistant messages, oldest first, within the size limits. */
+export function conversationLines(entries: readonly ContextEntry[]): string[] {
   const lines: string[] = [];
   let total = 0;
   for (let i = entries.length - 1; i >= 0 && lines.length < MAX_MESSAGES; i -= 1) {
@@ -37,8 +37,19 @@ export function buildSideChatContext(entries: readonly ContextEntry[]): string |
     total += text.length;
     lines.unshift(`${who === 'user' ? 'User' : 'Assistant'}:\n${text}`);
   }
+  return lines;
+}
+
+/** Wrap reference text in the context tags, which are stripped when an agent echoes them. */
+export function wrapContextBlock(body: string): string {
+  return `${OPEN}\n${body.split(OPEN).join('').split(CLOSE).join('')}\n${CLOSE}`;
+}
+
+/** The newest user and assistant messages as one block, or null when there are none. */
+export function buildSideChatContext(entries: readonly ContextEntry[]): string | null {
+  const lines = conversationLines(entries);
   if (!lines.length) return null;
-  return `${OPEN}\nThis chat continues from the earlier conversation below. It is here for reference.\n\n${lines.join('\n\n')}\n${CLOSE}`;
+  return wrapContextBlock(`This chat continues from the earlier conversation below. It is here for reference.\n\n${lines.join('\n\n')}`);
 }
 
 /**
