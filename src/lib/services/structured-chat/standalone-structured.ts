@@ -229,6 +229,34 @@ export function createProjectListChat(projectId: string, cwd: string): Structure
   return createProjectListChatRecord({ projectId, cwd, provider: pickDefaultStructuredAgent() });
 }
 
+/** Name for a worktree made for a new project chat, e.g. `chat-1210-104233`. */
+export function chatWorktreeName(now = new Date()): string {
+  const two = (value: number) => String(value).padStart(2, '0');
+  return `chat-${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
+}
+
+/**
+ * Other list chats working in the same folder as this one right now. Two agents
+ * editing one checkout can overwrite each other's changes.
+ */
+export function busyChatsInFolder(recordId: string, state = get(structuredSessions)): StructuredSessionRecord[] {
+  const record = state[recordId];
+  if (!record) return [];
+  const folder = normalizeFolder(record.cwd);
+  return Object.values(state).filter((other) =>
+    other.id !== recordId
+    && other.listChat === true
+    && !other.archived
+    && other.lifecycle === 'working'
+    && findPaneForRecord(other.id) !== null
+    && normalizeFolder(other.cwd) === folder);
+}
+
+function normalizeFolder(path: string): string {
+  const normalized = path.replace(/\\/g, '/').replace(/\/+$/, '');
+  return /^[a-z]:/i.test(normalized) ? normalized.toLowerCase() : normalized;
+}
+
 const pendingProjects = new Map<string, Project>();
 
 /** Promote a standalone structured chat into a full Spacron project folder. */

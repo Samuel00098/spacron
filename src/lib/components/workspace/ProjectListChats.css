@@ -56,3 +56,20 @@
   color: var(--text-muted);
   font-size: 11px;
 }
+
+/* "New chat in" heading of the project row's chat menu. */
+.hud-options-menu-label {
+  padding: 4px 9px 2px;
+  color: var(--text-muted);
+  font-size: 10.5px;
+}
+
+.project-list-chat-warning {
+  margin: 0 14px 6px;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--warning, #d9a441) 45%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--warning, #d9a441) 10%, transparent);
+  color: var(--text-secondary);
+  font-size: 12px;
+}

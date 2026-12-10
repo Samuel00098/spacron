@@ -13,6 +13,7 @@ import {
   useStructuredSessionRecord,
 } from '$lib/services/structured-chat/session-store';
 import {
+  busyChatsInFolder,
   ensureStandaloneRecordStarted,
   hydrateStandaloneVirtualPane,
   sendStandaloneStructuredMessage,
@@ -55,6 +56,8 @@ export default function ProjectListChatPanel() {
   const preset = record.preset ?? commandForStructuredAgent(record.provider);
   const title = record.title?.trim() || 'New chat';
   const folder = record.cwd.replace(/\\/g, '/').split('/').filter(Boolean).pop() ?? record.cwd;
+  const sharing = busyChatsInFolder(record.id, allSessions);
+  const sharingNames = sharing.map((other) => `“${other.title?.trim() || 'New chat'}”`).join(', ');
 
   return (
     <section className="chat-mode-panel standalone-structured-panel project-list-chat-panel" aria-label={`Chat: ${title}`}>
@@ -73,6 +76,12 @@ export default function ProjectListChatPanel() {
           ×
         </button>
       </div>
+      {sharing.length > 0 && (
+        <div className="project-list-chat-warning" role="status">
+          {sharingNames} {sharing.length === 1 ? 'is' : 'are'} also working in this folder. Changes from
+          both chats can overwrite each other; start a chat in its own worktree to keep them apart.
+        </div>
+      )}
       <LongChatWarning
         key={`warning:${record.id}`}
         sessionId={virtualPaneId}

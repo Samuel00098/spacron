@@ -68,19 +68,20 @@ import {
   togglePath,
 } from './projectListPrefs';
 import './ProjectHUD.css';
+import './ProjectListChats.css';
 import PinIcon from '$lib/components/shared/PinIcon';
 import StandaloneChatsSidebar from './StandaloneChatsSidebar';
 import BotsSidebar from '$lib/components/bots/BotsSidebar';
 import ProjectWorktreeList from './ProjectWorktreeList';
-import { mainWorktreeRow, openCreateWorktree, setActiveWorktree, worktreesByProject } from '$lib/stores/projectWorktrees';
-import { worktreeForPath } from '$lib/services/project-worktrees';
+import { mainWorktreeRow, openCreateWorktree, refreshProjectWorktrees, setActiveWorktree, worktreesByProject } from '$lib/stores/projectWorktrees';
+import { createProjectWorktree, worktreeForPath } from '$lib/services/project-worktrees';
 import AgentQuickAdd from '$lib/components/shared/AgentQuickAdd';
 import { createTerminalSession } from '$lib/stores/terminal';
 import { showToast } from '$lib/stores/notification';
 import { listProjectListChatRecords, listStandaloneStructuredRecords, structuredSessions } from '$lib/services/structured-chat/session-store';
 import { showProjectListChat, showStandaloneStructuredChat } from '$lib/stores/chatNavigation';
 import ProjectListChatRows from './ProjectListChatRows';
-import { createProjectListChat } from '$lib/services/structured-chat/standalone-structured';
+import { chatWorktreeName, createProjectListChat } from '$lib/services/structured-chat/standalone-structured';
 import { showProjectChat } from '$lib/stores/chatNavigation';
 import {
   allProjectSettings,
@@ -1140,11 +1141,31 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
     // The project's list chats, each under the worktree its folder belongs to.
     const listChats = projectId ? listProjectListChatRecords(projectId, standaloneRecords) : [];
     const listChatsFor = (worktreePath: string) => listChats.filter((record) => ownerPath(record.cwd) === worktreePath);
-    const startListChat = () => {
+    // Where a new chat works: the project folder, an existing worktree, or a
+    // new worktree made for it (a project worktree: listed here, never swept).
+    const chatMenuKey = `chat-menu:${p.workspaceId}:${p.path}`;
+    const showChatMenu = activeMenuKey === chatMenuKey;
+    const chatWorktrees = projectWorktreeRows.filter((row) => !row.is_main && !row.missing);
+    const startListChat = async (where: 'main' | 'new' | string) => {
+      setActiveMenuKey(null);
       if (!projectId || !p.path) return;
       if (!isExpanded) toggleProjectExpanded(p.path);
-      const root = projectWorktreeRows.find((row) => row.is_main)?.path ?? p.path;
-      const record = createProjectListChat(projectId, root);
+      let cwd = projectWorktreeRows.find((row) => row.is_main)?.path ?? p.path;
+      if (where === 'new') {
+        try {
+          const result = await createProjectWorktree({ projectId, name: chatWorktreeName(), note: 'Created for a project chat.' });
+          if (result.warning) showToast(result.warning, 'warning', 6000);
+          await refreshProjectWorktrees(projectId, p.path);
+          cwd = result.worktree.path;
+          showToast(`Created worktree ${result.worktree.name} on ${result.worktree.branch ?? 'a detached HEAD'}`, 'success', 3000);
+        } catch (error) {
+          showToast(`Could not create a worktree for the chat: ${error instanceof Error ? error.message : String(error)}`, 'error', 6000);
+          return;
+        }
+      } else if (where !== 'main') {
+        cwd = where;
+      }
+      const record = createProjectListChat(projectId, cwd);
       void openListChat(p.workspaceId, p.path, projectId, record.id);
     };
     const mainThreadList = buildThreadList(chatRows, p.path);
@@ -1637,14 +1658,39 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
               <button
                 type="button"
                 className="hud-card-action-btn"
-                onClick={startListChat}
+                onClick={() => setActiveMenuKey(showChatMenu ? null : chatMenuKey)}
                 title={`New chat in ${p.name}`}
                 aria-label={`New chat in ${p.name}`}
+                aria-haspopup="menu"
+                aria-expanded={showChatMenu}
               >
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
                 </svg>
               </button>
+            )}
+            {showChatMenu && (
+              <div className="hud-options-menu" role="menu" aria-label={`New chat in ${p.name}`}>
+                <div className="hud-options-menu-label">New chat in</div>
+                <button type="button" className="hud-options-menu-item" role="menuitem" onClick={() => void startListChat('main')}>
+                  <span>Project folder</span>
+                </button>
+                {chatWorktrees.map((worktree) => (
+                  <button
+                    key={worktree.path}
+                    type="button"
+                    className="hud-options-menu-item"
+                    role="menuitem"
+                    title={worktree.path}
+                    onClick={() => void startListChat(worktree.path)}
+                  >
+                    <span>{worktree.name}{worktree.branch && worktree.branch !== worktree.name ? ` · ${worktree.branch}` : ''}</span>
+                  </button>
+                ))}
+                <button type="button" className="hud-options-menu-item" role="menuitem" onClick={() => void startListChat('new')}>
+                  <span>New worktree</span>
+                </button>
+              </div>
             )}
             <button
               type="button"
@@ -1855,7 +1901,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
                   const deepseekRow = renderDeepSeekRow(worktree.path);
                   const chats = listChatsFor(worktree.path);
                   return rows.length > 0 || deepseekRow || chats.length > 0
-                    ? <>{chats.length > 0 && <ProjectListChatRows records={chats} onOpen={(recordId) => void openListChat(p.workspaceId, p.path!, projectId, recordId)} />}{rows.map(renderSessionRow)}{deepseekRow}</>
+                    ? <>{chats.length > 0 && <ProjectListChatRows records={chats} worktreeName={worktree.is_main ? null : worktree.name} onOpen={(recordId) => void openListChat(p.workspaceId, p.path!, projectId, recordId)} />}{rows.map(renderSessionRow)}{deepseekRow}</>
                     : null;
                 }}
               />

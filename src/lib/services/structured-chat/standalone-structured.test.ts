@@ -77,6 +77,8 @@ import {
 import { startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
 import {
   __resetStandaloneStructuredForTests,
+  busyChatsInFolder,
+  chatWorktreeName,
   ensureStandaloneWorkspaceCwd,
   ensureStandaloneRecordStarted,
   promoteStandaloneStructuredChatToProject,
@@ -240,5 +242,32 @@ describe('project list chats', () => {
     expect(h.claude.close).toHaveBeenCalledWith(paneId);
     expect(h.codex.start).toHaveBeenCalledWith(paneId, 'C:/Projects/App', expect.objectContaining({ model: 'gpt-5' }));
     expect(get(structuredSessions)[rec.id]).toMatchObject({ provider: 'codex', listChat: true, seedContext: true });
+  });
+
+  it('names a chat worktree after the time it was made', () => {
+    expect(chatWorktreeName(new Date(2026, 11, 10, 9, 5, 7))).toBe('chat-1210-090507');
+  });
+
+  it('flags another chat working in the same folder, but not one in a worktree', async () => {
+    const a = createProjectListChatRecord({ projectId: 'proj-1', cwd: 'C:/Projects/App', provider: 'claude' });
+    const b = createProjectListChatRecord({ projectId: 'proj-1', cwd: 'c:\\Projects\\App\\', provider: 'claude' });
+    const c = createProjectListChatRecord({ projectId: 'proj-1', cwd: 'C:/Projects/App/.spacron/trees/chat-1', provider: 'claude' });
+    for (const rec of [a, b, c]) await sendStandaloneStructuredMessage(rec.id, 'Go');
+    structuredSessions.update((all) => ({
+      ...all,
+      [b.id]: { ...all[b.id], lifecycle: 'working' },
+      [c.id]: { ...all[c.id], lifecycle: 'working' },
+    }));
+    expect(busyChatsInFolder(a.id).map((rec) => rec.id)).toEqual([b.id]);
+    expect(busyChatsInFolder(c.id)).toEqual([]);
+  });
+
+  it('keeps a worktree chat in its worktree when it switches agent', async () => {
+    const tree = 'C:/Projects/App/.spacron/trees/chat-1';
+    const rec = createProjectListChatRecord({ projectId: 'proj-1', cwd: tree, provider: 'claude' });
+    await sendStandaloneStructuredMessage(rec.id, 'Start');
+    await switchStandaloneStructuredAgent(rec.id, 'codex');
+    expect(h.codex.start).toHaveBeenCalledWith(findPaneForRecord(rec.id), tree, expect.anything());
+    expect(get(structuredSessions)[rec.id]?.cwd).toBe(tree);
   });
 });

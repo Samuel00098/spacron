@@ -68,9 +68,13 @@ restart, and terminal panes behave as before.
 
 ### Phase 2: where each chat works
 
-- On "New chat", choose **Project folder** (default) or **New worktree**.
-  Reuse the existing local agent worktree flow (`docs/local-agent-worktrees.md`);
-  store the worktree path as the record's `cwd`.
+- On "New chat", choose **Project folder** (default), an existing worktree, or
+  **New worktree**; the worktree path is the record's `cwd`.
+  Built (2026-12-10) on **project worktrees** (`.spacron/trees/`, `project-worktrees.ts`),
+  not the agent-isolated ones in `docs/local-agent-worktrees.md`: those are swept
+  once their agent stops, and a chat is not an agent session, so the sweep could
+  delete a chat's checkout. Project worktrees are listed in the sidebar and only
+  removed by hand. A new one is named `chat-MMDD-HHMMSS`.
 - Warn when two working chats share the project folder.
 - Deleting or archiving a chat never deletes its worktree without asking.
 

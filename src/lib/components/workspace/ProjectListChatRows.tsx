@@ -17,9 +17,11 @@ import './ProjectListChats.css';
  * The chats in a project's chat list, drawn under the worktree they work in.
  * `onOpen` shows a chat (and makes its project the active one).
  */
-export default function ProjectListChatRows({ records, onOpen }: {
+export default function ProjectListChatRows({ records, onOpen, worktreeName = null }: {
   records: StructuredSessionRecord[];
   onOpen: (recordId: string) => void;
+  /** The worktree these chats work in; null for the project folder. */
+  worktreeName?: string | null;
 }) {
   const open = useStore(projectListChat);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -130,7 +132,11 @@ export default function ProjectListChatRows({ records, onOpen }: {
             </div>
             {deleting === record.id && (
               <div className="standalone-chat-delete-confirm">
-                <span>Delete this chat?</span>
+                <span>
+                  Delete this chat?
+                  {/* A chat never takes its worktree with it: its changes may not be brought in yet. */}
+                  {worktreeName && ` Worktree ${worktreeName} is kept.`}
+                </span>
                 <button type="button" onClick={() => setDeleting(null)}>Cancel</button>
                 <button
                   type="button"
