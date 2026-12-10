@@ -65,9 +65,9 @@ import { showToast } from '$lib/stores/notification';
 import TerminalChatView from './TerminalChatView';
 import { TerminalSelectionMenu, type ChatMenuPoint, type TerminalSelectionTarget } from './TerminalChatContextMenu';
 import {
-  getOpenTerminalSelectionTargets,
-  sendSelectionToAgentComposer,
+  formatSelectionForComposer,
 } from '$lib/services/terminal-selection-targets';
+import { dispatchPromptToAgent, getPopupAgentTargets, type AgentTarget } from '$lib/services/agent-target';
 import ContextHandoffButton from './ContextHandoffButton';
 import LongChatWarning from './LongChatWarning';
 import { SubagentBackButton } from './StructuredChatExtras';
@@ -259,7 +259,7 @@ function TerminalPane({
   const [selectionMenu, setSelectionMenu] = useState<{
     point: ChatMenuPoint;
     text: string;
-    targets: TerminalSelectionTarget[];
+    targets: (TerminalSelectionTarget & { agent: AgentTarget })[];
   } | null>(null);
   const [agentNameDraft, setAgentNameDraft] = useState<string | null>(null);
 
@@ -1042,12 +1042,9 @@ function TerminalPane({
     await createTerminalSession(cwd, paneIdx);
   }
 
-  function selectionTargets(): TerminalSelectionTarget[] {
-    return getOpenTerminalSelectionTargets(sessionId).map(({ id, label, view }) => ({
-      id,
-      label,
-      view,
-    }));
+  function selectionTargets(): (TerminalSelectionTarget & { agent: AgentTarget })[] {
+    return getPopupAgentTargets()
+      .map((agent) => ({ id: agent.id, label: agent.displayName, view: 'Chat', agent }));
   }
 
   async function handleContextMenu(event: React.MouseEvent) {
@@ -1075,15 +1072,15 @@ function TerminalPane({
     }
   }
 
-  async function sendTerminalSelection(targetId: number, text: string) {
+  async function sendTerminalSelection(target: AgentTarget, text: string) {
     setSelectionMenu(null);
-    const sent = sendSelectionToAgentComposer(targetId, text, sessionId);
-    if (!sent) {
-      showToast('That agent is no longer open', 'warning');
-      return;
+    try {
+      await dispatchPromptToAgent(target, formatSelectionForComposer(text, 'Chat'));
+      termRef.current?.clearSelection();
+      showToast(`Selection sent to ${target.name}`, 'info');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : String(error), 'error');
     }
-    termRef.current?.clearSelection();
-    showToast(`Added selection to ${sent.label} composer`, 'info');
   }
 
   useEffect(() => {
@@ -2077,7 +2074,10 @@ function TerminalPane({
           targets={selectionMenu.targets}
           onClose={() => setSelectionMenu(null)}
           onCopy={() => void copyTerminalSelection(selectionMenu.text)}
-          onSend={(id) => void sendTerminalSelection(id, selectionMenu.text)}
+          onSend={(id) => {
+            const target = selectionMenu.targets.find((entry) => entry.id === id);
+            if (target) void sendTerminalSelection(target.agent, selectionMenu.text);
+          }}
         />
       )}
       <div className="pane-body">

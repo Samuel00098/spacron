@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, fireEvent } from '@testing-library/react';
 import ContextHandoffButton from './ContextHandoffButton';
+import { initiateHandoff } from '$lib/services/structured-chat/handoff-coordinator';
 
 vi.mock('$lib/services/structured-chat/handoff-coordinator', () => ({
   isHandoffInProgress: vi.fn((_id: number) => false),
@@ -54,7 +55,7 @@ describe('ContextHandoffButton', () => {
     expect(button.getAttribute('title')).toBe('Hand off context to another agent');
   });
 
-  it('opens the modal when clicked', () => {
+  it('routes the selected agent to the shared chat', () => {
     render(
       <ContextHandoffButton
         sessionId={1}
@@ -70,6 +71,13 @@ describe('ContextHandoffButton', () => {
     expect(screen.getByRole('dialog', { name: /hand off context to another agent/i })).toBeDefined();
     expect(screen.getByText('Claude Code')).toBeDefined();
     expect(screen.getByText('/workspace/repo')).toBeDefined();
-    expect(screen.getByRole('radio', { name: /codex/i })).toBeDefined();
+    fireEvent.click(screen.getByRole('radio', { name: /codex/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^hand off to codex$/i }));
+    expect(initiateHandoff).toHaveBeenCalledWith(expect.objectContaining({
+      sourceSessionId: 1,
+      targetCommand: 'codex',
+      mode: 'chat',
+      placement: 'shared',
+    }));
   });
 });

@@ -278,16 +278,17 @@ export default function CreateWorktreeModal({
       showToast(`Created worktree ${result.worktree.name} on ${result.worktree.branch ?? 'a detached HEAD'}`, 'success', 3000);
 
       if (agent) {
-        const { quickSpawnAgent } = await import('$lib/services/quick-spawn');
-        // Pass the created folder explicitly because the active selection can change.
-        const launched = await quickSpawnAgent(agent, {
-          projectId,
-          worktreePath: result.worktree.path,
-          view: 'terminal',
-          ...(issue ? { prompt: [`Work on Linear issue ${issue.identifier}: ${issue.title}`, issue.url, issue.description]
-            .filter(Boolean).join('\n\n') } : {}),
-        });
-        if (launched === null) showToast('Worktree created. The agent could not start. Open the worktree to try again.', 'warning');
+        if (issue) {
+          const { sendToSharedAgentChat } = await import('$lib/services/shared-agent-send');
+          const text = [`Work on Linear issue ${issue.identifier}: ${issue.title}`, issue.url, issue.description]
+            .filter(Boolean).join('\n\n');
+          void sendToSharedAgentChat({ command: agent, projectId, cwd: result.worktree.path, text })
+            .catch((failure) => showToast(failure instanceof Error ? failure.message : String(failure), 'error'));
+        } else {
+          const { quickSpawnAgent } = await import('$lib/services/quick-spawn');
+          const launched = await quickSpawnAgent(agent, { projectId, worktreePath: result.worktree.path, view: 'terminal' });
+          if (launched === null) showToast('Worktree created. The agent could not start. Open the worktree to try again.', 'warning');
+        }
       }
 
       if (createMore) {

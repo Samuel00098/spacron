@@ -12,7 +12,6 @@ import {
   retryHandoff,
   useHandoffPickerRequest,
   usePaneHandoff,
-  type HandoffMode,
 } from '$lib/services/structured-chat/handoff-coordinator';
 import './ContextHandoffButton.css';
 
@@ -41,7 +40,6 @@ interface Props {
 export default function ContextHandoffButton({ sessionId, sourceAgentName, sourcePreset, chatActive }: Props) {
   const [open, setOpen] = useState(false);
   const [target, setTarget] = useState<string | null>(null);
-  const [mode, setMode] = useState<HandoffMode>('chat');
   const record = usePaneHandoff(sessionId);
   const busy = isHandoffInProgress(sessionId);
   // Some chat providers resolve their send only after the whole reply.
@@ -55,16 +53,15 @@ export default function ContextHandoffButton({ sessionId, sourceAgentName, sourc
     if (record?.status === 'delivered') setOpen(false);
   }, [record]);
 
-  const agents = useMemo(
-    () => (open ? getAgentRoster().filter((agent) => agent.command !== sourcePreset) : []),
-    [open, sourcePreset],
-  );
-  const chosen = agents.find((agent) => agent.command === target) ?? null;
   const chatCapable = (command: string) => {
     const kind = structuredChatAgentFor(command);
     return Boolean(kind && structuredChatProvider(kind));
   };
-  const effectiveMode: HandoffMode = mode === 'chat' && chosen && chatCapable(chosen.command) ? 'chat' : 'terminal';
+  const agents = useMemo(
+    () => (open ? getAgentRoster().filter((agent) => agent.command !== sourcePreset && chatCapable(agent.command)) : []),
+    [open, sourcePreset],
+  );
+  const chosen = agents.find((agent) => agent.command === target) ?? null;
 
   useEffect(() => {
     if (!dialogVisible) return undefined;
@@ -83,7 +80,8 @@ export default function ContextHandoffButton({ sessionId, sourceAgentName, sourc
       sourcePreset,
       targetCommand: chosen.command,
       targetName: chosen.name,
-      mode: effectiveMode,
+      mode: 'chat',
+      placement: 'shared',
     });
   }
 
@@ -157,7 +155,6 @@ export default function ContextHandoffButton({ sessionId, sourceAgentName, sourc
                     />
                     <AgentBrandMark command={agent.command} name={agent.name} className="chh-mark" />
                     <span className="chh-name">{agent.name}</span>
-                    {!chatCapable(agent.command) && <span className="chh-cmd">Terminal only</span>}
                     <span className="chh-check" aria-hidden="true">
                       <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round"><path d="m5 12 5 5 9-10" /></svg>
                     </span>
@@ -165,14 +162,6 @@ export default function ContextHandoffButton({ sessionId, sourceAgentName, sourc
                 ))}
               </div>
             )}
-
-            <div className="chh-mode-row">
-              <span className="chh-label">Open in</span>
-              <div className="chh-mode" role="group" aria-label="Open the new agent in">
-                <button type="button" aria-pressed={effectiveMode === 'chat'} disabled={busy || !chosen || !chatCapable(chosen.command)} onClick={() => setMode('chat')}>Chat</button>
-                <button type="button" aria-pressed={effectiveMode === 'terminal'} disabled={busy || !chosen} onClick={() => setMode('terminal')}>Terminal</button>
-              </div>
-            </div>
 
             {record && (
               <p className={`chh-status ${record.status}`} role="status">

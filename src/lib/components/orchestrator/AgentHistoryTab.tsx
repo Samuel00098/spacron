@@ -27,7 +27,6 @@ import { closeBots } from '$lib/services/bots/bots';
 import { showProjectListChat, showStandaloneStructuredChat } from '$lib/stores/chatNavigation';
 import { structuredChatAgentFor } from '$lib/services/structured-chat/panes';
 import HistoryBrand from './HistoryBrand.tsx';
-import HandoffHistoryModal from './HandoffHistoryModal.tsx';
 import {
   CHAT_ROW_PREFIX,
   chatRecordRows,
@@ -124,7 +123,6 @@ export default function AgentHistoryTab() {
   const [busy, setBusy] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(loadCollapsed);
-  const [handoffRow, setHandoffRow] = useState<HistoryRow | null>(null);
   const detecting = useRef(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
@@ -400,7 +398,6 @@ export default function AgentHistoryTab() {
               >
                 Resume in chat
               </button>
-              <button type="button" className="ah-btn" disabled={!resumable(row)} onClick={() => setHandoffRow(row)}>Hand off to another agent</button>
             </div>
             {others.length > 0 && target.projectId && target.provider && target.transcriptAgent && agent?.installed && (
               <div className="ah-detail-actions">
@@ -534,7 +531,6 @@ export default function AgentHistoryTab() {
           </section>
         ))}
       </div>
-      {handoffRow && <HandoffHistoryModal row={handoffRow} onClose={() => setHandoffRow(null)} />}
     </div>
   );
 }

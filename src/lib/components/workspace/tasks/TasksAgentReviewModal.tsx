@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { canSendToSharedAgent } from '$lib/services/shared-agent-send';
 import { getAgentRoster } from '$lib/stores/runs';
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
 import AgentLaunchConfigFields from '$lib/components/shared/AgentLaunchConfigFields';
@@ -21,23 +22,6 @@ import { get } from '$lib/stores/storeCompat';
 import { allProjectSettings, projectConfigFor } from '$lib/stores/projectSettings';
 import '$lib/components/shared/AgentPlacementModal.css';
 import './TasksStyles.css';
-
-function TerminalIcon({ size = 15 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <polyline points="4 17 10 11 4 5" />
-      <line x1="12" y1="19" x2="20" y2="19" />
-    </svg>
-  );
-}
-
-function ChatIcon({ size = 15 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-    </svg>
-  );
-}
 
 function HomeRepoIcon({ size = 14 }: { size?: number }) {
   return (
@@ -73,8 +57,6 @@ export interface TasksAgentReviewModalProps {
   projectRoot?: string;
   onLaunch: (config: {
     agentCommand: string;
-    agentName: string;
-    launchTarget: 'terminal' | 'chat';
     worktreePath: string | null;
     model: string | null;
     reasoningEffort: ChatReasoningEffort;
@@ -99,21 +81,9 @@ export default function TasksAgentReviewModal({
   const cardRef = useRef<HTMLDivElement | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
 
-  const roster = getAgentRoster();
+  const roster = getAgentRoster().filter((agent) => canSendToSharedAgent(agent.command));
   const [selectedAgent, setSelectedAgent] = useState(roster[0] ?? { command: 'codex', name: 'Codex' });
-  const [launchTarget, setLaunchTarget] = useState<'terminal' | 'chat'>('chat');
   const structuredAgent = structuredChatAgentFor(selectedAgent.command);
-  const supportsChat = Boolean(structuredAgent);
-
-  useEffect(() => {
-    if (isOpen) setLaunchTarget(supportsChat ? 'chat' : 'terminal');
-  }, [isOpen, selectedAgent.command, supportsChat]);
-
-  useEffect(() => {
-    if (!supportsChat && launchTarget === 'chat') {
-      setLaunchTarget('terminal');
-    }
-  }, [supportsChat, launchTarget]);
   const [selectedWorktreePath, setSelectedWorktreePath] = useState<string>('');
   const [model, setModel] = useState<string | null>(null);
   const [reasoningEffort, setReasoningEffort] = useState<ChatReasoningEffort>('default');
@@ -173,11 +143,10 @@ export default function TasksAgentReviewModal({
     return [];
   }, [structuredAgent]);
 
-  // Codex uses one catalogue for both launch modes. A previously connected
-  // chat can supply it while the local probe is still loading.
+  // A previously connected chat can supply models while the local probe loads.
   const effectiveModels = structuredAgent === 'codex'
     ? (models.length ? models : chatModels)
-    : (launchTarget === 'chat' && chatModels.length ? chatModels : models);
+    : (chatModels.length ? chatModels : models);
 
   // Set prompt & worktree when modal opens
   useEffect(() => {
@@ -238,7 +207,7 @@ export default function TasksAgentReviewModal({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, selectedAgent, launchTarget, selectedWorktreePath, model, reasoningEffort, prompt]);
+  }, [isOpen, selectedAgent, selectedWorktreePath, model, reasoningEffort, prompt]);
 
   const worktreeOptions = useMemo<DropdownOption[]>(() => {
     if (worktreeList.length === 0) {
@@ -266,11 +235,11 @@ export default function TasksAgentReviewModal({
 
   if (!isOpen) return null;
 
+  const canSend = roster.length > 0 && canSendToSharedAgent(selectedAgent.command) && Boolean(prompt.trim());
   const handleConfirm = () => {
+    if (!canSend) return;
     onLaunch({
       agentCommand: selectedAgent.command,
-      agentName: selectedAgent.name,
-      launchTarget,
       worktreePath: selectedWorktreePath || null,
       model,
       reasoningEffort,
@@ -279,21 +248,12 @@ export default function TasksAgentReviewModal({
     onClose();
   };
 
-  const actionText =
-    itemType === 'pr'
-      ? launchTarget === 'terminal'
-        ? 'Start Review in Terminal'
-        : 'Send to Agent Chat'
-      : launchTarget === 'terminal'
-        ? 'Start in Terminal'
-        : 'Send to Agent Chat';
-
   const modalContent = (
     <div
       className="apm-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Configure review agent launch"
+      aria-label="Send work to a chat agent"
       ref={backdropRef}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -311,7 +271,7 @@ export default function TasksAgentReviewModal({
                 {itemType === 'pr' ? 'Configure Agent Review' : 'Configure Agent Launch'}
               </span>
               <span className="apm-subtitle">
-                {selectedAgent?.name || 'Agent'} · {launchTarget === 'terminal' ? 'Interactive Terminal' : 'Agent Chat'}
+                {selectedAgent.name} · Chat
               </span>
             </div>
           </div>
@@ -356,49 +316,7 @@ export default function TasksAgentReviewModal({
           </div>
         )}
 
-        {/* Launch Mode: Terminal vs Chat */}
-        <div className="tasks-modal-section">
-          <span className="tasks-modal-section-label">Launch Mode</span>
-          <div className={`tasks-modal-target-grid ${!supportsChat ? 'single' : ''}`} role="radiogroup" aria-label="Launch target mode">
-            <button
-              type="button"
-              role="radio"
-              aria-checked={launchTarget === 'terminal'}
-              className={`tasks-modal-target-card ${launchTarget === 'terminal' ? 'selected' : ''}`}
-              onClick={() => setLaunchTarget('terminal')}
-            >
-              <div className="tasks-modal-target-icon">
-                <TerminalIcon size={15} />
-              </div>
-              <div className="tasks-modal-target-info">
-                <span className="tasks-modal-target-title">Interactive Terminal</span>
-                <span className="tasks-modal-target-desc">CLI session in terminal</span>
-              </div>
-            </button>
-            {supportsChat && (
-              <button
-                type="button"
-                role="radio"
-                aria-checked={launchTarget === 'chat'}
-                className={`tasks-modal-target-card ${launchTarget === 'chat' ? 'selected' : ''}`}
-                onClick={() => setLaunchTarget('chat')}
-              >
-                <div className="tasks-modal-target-icon">
-                  <ChatIcon size={15} />
-                </div>
-                <div className="tasks-modal-target-info">
-                  <span className="tasks-modal-target-title">Agent Chat</span>
-                  <span className="tasks-modal-target-desc">Conversational chat thread</span>
-                </div>
-              </button>
-            )}
-          </div>
-          {!supportsChat && (
-            <div className="tasks-modal-chat-unsupported-note">
-              <span>{selectedAgent?.name || 'This agent'} runs directly in the terminal (chat protocol is not supported for this CLI).</span>
-            </div>
-          )}
-        </div>
+        {roster.length === 0 && <p role="status">No agent with chat support is available.</p>}
 
         {/* Working Directory / Worktree Selection */}
         <div className="tasks-modal-section">
@@ -422,7 +340,7 @@ export default function TasksAgentReviewModal({
         {/* Model and Reasoning Configuration */}
         <div className="tasks-modal-config-wrap">
           <AgentLaunchConfigFields
-            mode={launchTarget === 'chat' ? 'chat' : 'cli'}
+            mode="chat"
             command={selectedAgent?.command || 'codex'}
             models={effectiveModels}
             loading={loadingModels}
@@ -454,14 +372,14 @@ export default function TasksAgentReviewModal({
         {/* Footer actions */}
         <footer className="apm-footer">
           <span className="apm-hint">
-            <kbd>Esc</kbd> to cancel · <kbd>Ctrl+Enter</kbd> to launch
+            <kbd>Esc</kbd> to cancel · <kbd>Ctrl+Enter</kbd> to send
           </span>
           <div className="apm-actions">
             <button type="button" className="apm-cancel-btn" onClick={onClose}>
               Cancel
             </button>
-            <button type="button" className="apm-confirm-btn" onClick={handleConfirm}>
-              {actionText}
+            <button type="button" className="apm-confirm-btn" onClick={handleConfirm} disabled={!canSend}>
+              Send to chat
             </button>
           </div>
         </footer>

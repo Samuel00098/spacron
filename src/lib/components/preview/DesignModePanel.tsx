@@ -9,7 +9,7 @@ import { useModalFocus } from '$lib/react/useModalFocus';
 import type { SelectedElementInfo } from '$lib/services/element-prompt';
 import { buildElementPrompt } from '$lib/services/element-prompt';
 import type { AgentTarget } from '$lib/services/agent-target';
-import { getActiveAgentTargets, resolveDefaultTarget } from '$lib/services/agent-target';
+import { resolveDefaultTarget } from '$lib/services/agent-target';
 import { copyTextToClipboard } from '$lib/utils/clipboard';
 import { showToast } from '$lib/stores/notification';
 import './DesignModePanel.css';
@@ -290,11 +290,11 @@ export default function DesignModePanel({
             <div className="design-agent-target-row">
               <span className="design-target-label">Target Agent:</span>
               {availableTargets.length === 1 && currentTarget && (
-                <div className="design-target-auto-pill" title="Automatically selected single open agent">
+                <div className="design-target-auto-pill" title="Automatically selected available agent">
                   <span className="design-target-dot" />
                   <span className="design-target-name">{currentTarget.name}</span>
-                  <span className={`design-target-mode ${currentTarget.isChatView ? 'chat' : 'terminal'}`}>
-                    {currentTarget.isChatView ? 'Chat UI' : 'Terminal'}
+                  <span className="design-target-mode chat">
+                    Chat
                   </span>
                   <span className="design-target-auto-badge">Auto</span>
                 </div>
@@ -303,7 +303,7 @@ export default function DesignModePanel({
               {availableTargets.length > 1 && (
                 <div className="design-target-select-wrap">
                   <Dropdown
-                    options={availableTargets.map((target) => ({ value: String(target.id), label: target.name, sublabel: target.isChatView ? 'Chat' : 'Terminal' }))}
+                    options={availableTargets.map((target) => ({ value: String(target.id), label: target.displayName, sublabel: 'New chat' }))}
                     value={currentTarget ? String(currentTarget.id) : ''}
                     onChange={(value) => setSelectedTargetId(Number(value))}
                     placeholder="Choose an agent"
@@ -316,7 +316,7 @@ export default function DesignModePanel({
 
               {availableTargets.length === 0 && (
                 <div className="design-target-warning-pill">
-                  <BrowserActionIcon name="warning" /><span>No active agent running</span>
+                  <BrowserActionIcon name="warning" /><span>No agent with chat support is available</span>
                 </div>
               )}
             </div>
@@ -386,12 +386,12 @@ export default function DesignModePanel({
                 className="design-btn-primary"
                 onClick={handleSend}
                 disabled={!currentTarget || isSending}
-                title={!currentTarget ? 'No active agent found' : `Send context to ${currentTarget.name} (${currentTarget.isChatView ? 'Chat UI' : 'Terminal'})`}
+                title={!currentTarget ? 'No agent with chat support is available' : `Send context to ${currentTarget.name} in a new chat`}
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                   <polygon points="5 3 19 12 5 21 5 3" />
                 </svg>
-                <span>{isSending ? 'Sending?' : `Send to ${currentTarget ? currentTarget.name : 'Agent'}`}</span>
+                <span>{isSending ? 'Sending…' : `Send to ${currentTarget ? currentTarget.name : 'Agent'}`}</span>
               </button>
 
               <button

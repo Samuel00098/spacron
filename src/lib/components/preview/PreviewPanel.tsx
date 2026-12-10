@@ -64,8 +64,8 @@ import {
   saveScrollPosition,
   getScrollPosition,
 } from '$lib/stores/previewHistory';
-import { promptBarImage, focusPromptBar, getActiveAgentSessionId, requestTerminalInput } from '$lib/stores/terminal';
-import { buildElementPrompt, type SelectedElementInfo } from '$lib/services/element-prompt';
+import { promptBarImage, focusPromptBar } from '$lib/stores/terminal';
+import type { SelectedElementInfo } from '$lib/services/element-prompt';
 import DesignModePanel from './DesignModePanel';
 import ElectronBrowserHost from './ElectronBrowserHost';
 import PreviewAnnotationOverlay from './PreviewAnnotationOverlay';
@@ -78,9 +78,6 @@ import {
   browserThemeMode,
   browserSearchEngine,
   browserDesignModeAutoScreenshot,
-  browserDesignModeIncludeStyles,
-  browserDesignModeIncludeHtml,
-  browserDesignModeMaxHtmlLength,
   browserConsoleAutoOpenOnError,
   browserConsolePreserveLog,
   browserDefaultZoom,
@@ -440,9 +437,6 @@ export default function PreviewPanel() {
   const [selectedElementInfo, setSelectedElementInfo] = useState<SelectedElementInfo | null>(null);
   const [selectedElementScreenshot, setSelectedElementScreenshot] = useState<string | null>(null);
   const autoScreenshotSetting = useStore(browserDesignModeAutoScreenshot);
-  const includeStylesSetting = useStore(browserDesignModeIncludeStyles);
-  const includeHtmlSetting = useStore(browserDesignModeIncludeHtml);
-  const maxHtmlLengthSetting = useStore(browserDesignModeMaxHtmlLength);
   const consoleAutoOpenSetting = useStore(browserConsoleAutoOpenOnError);
   const preserveConsoleSetting = useStore(browserConsolePreserveLog);
   const consoleLogs = useStore(previewConsoleLogs);
@@ -1206,27 +1200,6 @@ export default function PreviewPanel() {
       return null;
     }
   }, [getActiveIframeElement]);
-
-  const addElementToAgent = useCallback((info: SelectedElementInfo) => {
-    const text = buildElementPrompt(info, {
-      includeStyles: includeStylesSetting,
-      includeHtml: includeHtmlSetting,
-      maxHtml: maxHtmlLengthSetting,
-    }).trim();
-    const sessionId = getActiveAgentSessionId();
-    if (!text) return;
-    if (sessionId === null) {
-      showToast('No active agent input is available', 'warning');
-      return;
-    }
-
-    // This deliberately sends only text to the focused agent's xterm input.
-    // It does not submit the message, create a screenshot attachment, or stage
-    // anything in the voice-only floating prompt bar.
-    requestTerminalInput(sessionId, text);
-    setSelectedElementInfo(null);
-    showToast('Element added to the active agent input', 'success');
-  }, [includeStylesSetting, includeHtmlSetting, maxHtmlLengthSetting]);
 
   const handleIframeLoad = useCallback(
     (tabId: string) => {

@@ -9,16 +9,21 @@ import {
   promptBarImage,
   type TerminalSessionInfo,
 } from '$lib/stores/terminal';
-import { setTerminalChatView } from '$lib/services/terminal-chat';
+import { sendToSharedAgentChat } from './shared-agent-send';
+import { setSessionPicks, setTerminalChatView } from '$lib/services/terminal-chat';
 import { structuredChatPanes } from '$lib/services/structured-chat/panes';
 import {
   getActiveAgentTargets,
   resolveDefaultTarget,
-  quoteTerminalPath,
   dataUrlToBytes,
   dispatchPromptToAgent,
   type AgentTarget,
 } from './agent-target';
+
+vi.mock('./shared-agent-send', () => ({
+  canSendToSharedAgent: (command: string) => ['claude', 'codex'].includes(command),
+  sendToSharedAgentChat: vi.fn().mockResolvedValue(-1),
+}));
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(async (cmd: string, args: any) => {
@@ -31,6 +36,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 
 describe('agent-target service', () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     sessions.set([]);
     devSessions.set([]);
     activeSessionId.set(null);
@@ -38,16 +44,6 @@ describe('agent-target service', () => {
     terminalChatInputRequest.set(null);
     promptBarImage.set(null);
     structuredChatPanes.set({});
-  });
-
-  describe('quoteTerminalPath', () => {
-    it('normalizes backslashes to forward slashes', () => {
-      expect(quoteTerminalPath('C:\\path\\to\\file.png')).toBe('C:/path/to/file.png');
-    });
-
-    it('quotes paths with spaces', () => {
-      expect(quoteTerminalPath('C:\\My Folder\\image.png')).toBe('"C:/My Folder/image.png"');
-    });
   });
 
   describe('dataUrlToBytes', () => {
@@ -107,11 +103,11 @@ describe('agent-target service', () => {
 
       const claude = targets.find((t) => t.id === 1)!;
       expect(claude.isChatView).toBe(true);
-      expect(claude.displayName).toContain('(Chat)');
+      expect(claude.displayName).toBe('Claude Code');
 
       const codex = targets.find((t) => t.id === 2)!;
       expect(codex.isChatView).toBe(false);
-      expect(codex.displayName).toContain('(Terminal)');
+      expect(codex.displayName).toBe('Codex');
     });
   });
 
@@ -168,61 +164,33 @@ describe('agent-target service', () => {
   });
 
   describe('dispatchPromptToAgent', () => {
-    it('dispatches to TerminalChatView when target is in Chat UI', async () => {
-      const chatTarget: AgentTarget = {
-        id: 10,
-        sessionId: 10,
-        name: 'Claude Code',
-        preset: 'claude',
-        displayName: 'Claude Code (Chat)',
-        isChatView: true,
-        isDev: false,
-        lastActivatedAt: 100,
-      };
+    it.each([true, false])('uses shared chat for an agent selected from view %s', async (isChatView) => {
+      const sessionId = isChatView ? 10 : 20;
+      sessions.set([{ id: sessionId, agentPreset: 'codex', isRunning: true, projectId: 'p1' } as TerminalSessionInfo]);
+      setTerminalChatView(sessionId, isChatView);
+      setSessionPicks(sessionId, { model: 'picked-model', effort: 'high' });
+      const selected = getActiveAgentTargets()[0];
 
-      // The destination must still be a running agent session.
-      sessions.set([{ id: 10, agentPreset: 'claude', agentName: 'Claude Code', isRunning: true, projectId: 'p1' } as TerminalSessionInfo]);
-      await dispatchPromptToAgent(chatTarget, 'Please fix the header styling', {
+      await dispatchPromptToAgent(selected, 'Fix the header', {
         imageDataUrl: 'data:image/png;base64,aGVsbG8=',
-        imageName: 'header-element.png',
+        imageName: 'header.png',
       });
 
-      const chatReq = get(terminalChatInputRequest);
-      expect(chatReq).not.toBeNull();
-      expect(chatReq?.sessionId).toBe(10);
-      expect(chatReq?.text).toBe('Please fix the header styling');
-      expect(chatReq?.image?.name).toBe('header-element.png');
-      expect(chatReq?.image?.path).toContain('header-element.png');
+      expect(sendToSharedAgentChat).toHaveBeenCalledWith(expect.objectContaining({
+        command: 'codex', projectId: 'p1', model: 'picked-model', effort: 'high',
+        text: 'Fix the header', images: ['C:/Users/test/.spacron/pasted/header.png'],
+      }));
       expect(get(terminalInputRequest)).toBeNull();
+      expect(get(terminalChatInputRequest)).toBeNull();
+      expect(get(promptBarImage)).toBeNull();
     });
 
-    it('dispatches to TerminalPane when target is in Terminal UI', async () => {
-      const termTarget: AgentTarget = {
-        id: 20,
-        sessionId: 20,
-        name: 'Codex',
-        preset: 'codex',
-        displayName: 'Codex (Terminal)',
-        isChatView: false,
-        isDev: false,
-        lastActivatedAt: 200,
-      };
-
-      sessions.set([{ id: 20, agentPreset: 'codex', agentName: 'Codex', isRunning: true, projectId: 'p1' } as TerminalSessionInfo]);
-      await dispatchPromptToAgent(termTarget, 'Refactor this button', {
-        imageDataUrl: 'data:image/png;base64,aGVsbG8=',
-        imageName: 'btn.png',
-      });
-
-      const termReq = get(terminalInputRequest);
-      expect(termReq).not.toBeNull();
-      expect(termReq?.sessionId).toBe(20);
-      expect(termReq?.text).toContain('btn.png');
-      expect(termReq?.text).toContain('Refactor this button');
-
-      const barImg = get(promptBarImage);
-      expect(barImg).not.toBeNull();
-      expect(barImg?.name).toBe('btn.png');
+    it('does not silently redirect when a selected session disappears', async () => {
+      sessions.set([{ id: 40, agentPreset: 'codex', isRunning: true, projectId: 'p1' } as TerminalSessionInfo]);
+      const selected = getActiveAgentTargets()[0];
+      sessions.set([]);
+      await expect(dispatchPromptToAgent(selected, 'Fix the header')).rejects.toThrow('no longer available');
+      expect(sendToSharedAgentChat).not.toHaveBeenCalled();
     });
   });
 });

@@ -5,7 +5,7 @@ import { activeProject } from '$lib/stores/workspace';
 import { currentUrl, createPreviewBrowserTab, ensureProxyRunning } from '$lib/stores/preview';
 import { runEmbeddedCommand } from '$lib/stores/embeddedRun';
 import { detectVerificationCommands, verificationResults, verificationBusy, verifyProject } from '$lib/stores/runVerify';
-import { getActiveAgentTargets, dispatchPromptToAgent } from '$lib/services/agent-target';
+import { getPopupAgentTargets, dispatchPromptToAgent } from '$lib/services/agent-target';
 
 export default function RunVerify() {
   const project = useStore(activeProject);
@@ -36,7 +36,7 @@ export default function RunVerify() {
   }, [project?.id, project?.root_path]);
   if (!project) return null;
   const result = results[project.id];
-  const targets = getActiveAgentTargets();
+  const targets = getPopupAgentTargets();
   const followUp = () => {
     if (!result) return;
     setDraft(`Investigate this verification failure.

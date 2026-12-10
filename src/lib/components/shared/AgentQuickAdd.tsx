@@ -3,11 +3,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { createPortal } from 'react-dom';
 import { useStore } from '$lib/react/useStore';
 import { activeProject } from '$lib/stores/workspace';
+import { showToast } from '$lib/stores/notification';
 import { customAgents, removedPresetAgents } from '$lib/stores/customAgents';
 import { getPresetRuns, filterInstalledAgents } from '$lib/stores/runs';
 import { usageState, installedAgentCommands, haveAgentDetection } from '$lib/stores/usage';
 import { agentUpdates } from '$lib/stores/agentUpdates';
 import { quickSpawnAgent } from '$lib/services/quick-spawn';
+import { canSendToSharedAgent, sendToSharedAgentChat } from '$lib/services/shared-agent-send';
 import { loadLiveAgentProviderModels, peekLiveAgentProviderModels, prewarmLiveAgentProviderModels } from '$lib/services/live-agent-models';
 import type { AgentProviderModel } from '$lib/services/agent-provider-catalogue';
 import type { ChatReasoningEffort } from '$lib/types/chat';
@@ -299,6 +301,10 @@ export default function AgentQuickAdd({
 
   function launch() {
     if (!selectedPreset) return;
+    if (prompt.trim() && !canSendToSharedAgent(selectedPreset.command)) {
+      showToast('Choose an agent that supports Spacron chat to send this prompt.', 'warning');
+      return;
+    }
     const opts = {
       model: model === DEFAULT_MODEL ? null : model,
       reasoningEffort: effort,
@@ -307,6 +313,13 @@ export default function AgentQuickAdd({
     };
     close();
     setPrompt('');
+    if (prompt.trim()) {
+      void sendToSharedAgentChat({
+        command: selectedPreset.command, projectId: project?.id, text: prompt, cwd: opts.worktreePath,
+        model: opts.model, effort: opts.reasoningEffort,
+      }).catch((error) => showToast(error instanceof Error ? error.message : String(error), 'error'));
+      return;
+    }
     void quickSpawnAgent(selectedPreset.command, { ...opts, view: 'terminal' });
   }
 

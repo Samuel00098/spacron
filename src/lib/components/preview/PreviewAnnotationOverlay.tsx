@@ -3,7 +3,6 @@ import Dropdown from '$lib/components/shared/Dropdown';
 import { useAgentTargets } from '$lib/react/useAgentTargets';
 import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import {
-  getActiveAgentTargets,
   resolveDefaultTarget,
   dispatchPromptToAgent,
   type AgentTarget,
@@ -391,7 +390,7 @@ export default function PreviewAnnotationOverlay({
 
   const handleSendToAgent = async () => {
     if (!currentTarget) {
-      showToast('No active agent found. Please start an agent in Terminal.', 'warning');
+      showToast('No agent with chat support is available. Please start an agent in Terminal.', 'warning');
       return;
     }
 
@@ -677,8 +676,8 @@ export default function PreviewAnnotationOverlay({
                   <div className="annotation-auto-target-pill" title="Automatically selected single open agent">
                     <span className="annotation-target-dot" />
                     <span className="annotation-target-name">{currentTarget.name}</span>
-                    <span className={`annotation-target-kind ${currentTarget.isChatView ? 'chat' : 'terminal'}`}>
-                      {currentTarget.isChatView ? 'Chat UI' : 'Terminal'}
+                    <span className="annotation-target-kind chat">
+                      Chat
                     </span>
                     <span className="annotation-auto-chip">Auto-targeted</span>
                   </div>
@@ -687,7 +686,7 @@ export default function PreviewAnnotationOverlay({
                 {availableTargets.length > 1 && (
                   <div className="annotation-target-dropdown-wrap">
                   <Dropdown
-                    options={availableTargets.map((target) => ({ value: String(target.id), label: target.name, sublabel: target.isChatView ? 'Chat' : 'Terminal' }))}
+                    options={availableTargets.map((target) => ({ value: String(target.id), label: target.displayName, sublabel: 'New chat' }))}
                     value={currentTarget ? String(currentTarget.id) : ''}
                     onChange={(value) => setSelectedTargetId(Number(value))}
                     placeholder="Choose an agent"
@@ -700,7 +699,7 @@ export default function PreviewAnnotationOverlay({
 
                 {availableTargets.length === 0 && (
                   <div className="annotation-no-target-warning">
-                    <span>No AI agent is currently running. Start an agent in Terminal to send directly.</span>
+                    <span>No agent with chat support is available.</span>
                   </div>
                 )}
               </div>
@@ -751,7 +750,7 @@ export default function PreviewAnnotationOverlay({
                 className="annotation-btn-primary"
                 onClick={handleSendToAgent}
                 disabled={!currentTarget || isSending}
-                title={!currentTarget ? 'No agent running' : 'Send to selected agent'}
+                title={!currentTarget ? 'No agent with chat support is available' : 'Send to selected agent'}
               >
                 {isSending ? 'Sending…' : `Send to ${currentTarget ? currentTarget.name : 'Agent'}`}
               </button>

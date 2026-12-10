@@ -15,18 +15,17 @@ import {
 } from '$lib/stores/tasks';
 import { activeProject } from '$lib/stores/workspace';
 import { showToast } from '$lib/stores/notification';
-import { getDispatchableAgents, sendChatMessage } from '$lib/stores/orchestrator';
-import { getAgentDisplayName, setActiveSession } from '$lib/stores/terminal';
+import { getDispatchableAgents } from '$lib/stores/orchestrator';
+import { getAgentDisplayName } from '$lib/stores/terminal';
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
 import { createVoiceInputSession, mergeVoiceTranscript } from '$lib/services/voice-input';
 import { recordTranscription } from '$lib/stores/voiceHistory';
 import { refineVoicePrompt } from '$lib/services/voice-refinement';
 import { useStore } from '$lib/react/useStore';
 import { useLayoutStore } from '$lib/stores/zustand/layout';
-import { quickSpawnAgent } from '$lib/services/quick-spawn';
+import { canSendToSharedAgent, sendToSharedAgentChat } from '$lib/services/shared-agent-send';
 import { createChatThread, setChatThreadWorktree, sharedWorktreeAt, selectChatThread } from '$lib/stores/chatThreads';
 import { showProjectChat } from '$lib/stores/chatNavigation';
-import { setInteractionMode } from '$lib/stores/interactionMode';
 import TaskEditorModal from './TaskEditorModal';
 import './TasksPanel.css';
 import './tasks/TasksStyles.css';
@@ -159,7 +158,7 @@ export default function TasksPanel() {
   );
 
   // Agents that can actually be launched for this project, for "Run with agent".
-  const dispatchableAgents = useMemo(() => getDispatchableAgents(projectId), [projectId]);
+  const dispatchableAgents = useMemo(() => getDispatchableAgents(projectId).filter((agent) => canSendToSharedAgent(agent.command)), [projectId]);
 
   // Source Control & Multi-Tab State
   const [activeTab, setActiveTab] = useState<TaskPanelTab>('board');
@@ -254,8 +253,6 @@ export default function TasksPanel() {
 
   const handleLaunchAgentReview = async (config: {
     agentCommand: string;
-    agentName: string;
-    launchTarget: 'terminal' | 'chat';
     worktreePath: string | null;
     model: string | null;
     reasoningEffort: ChatReasoningEffort;
@@ -265,39 +262,15 @@ export default function TasksPanel() {
     if (!root || !projectId) return;
 
     const targetCwd = config.worktreePath || root;
-    const finalPrompt = config.prompt.trim();
-
-    // Hide Tasks panel so the stage immediately reveals the agent working
-    useLayoutStore.setState({ tasksVisible: false, activeView: 'terminal' });
-    if (config.launchTarget === 'chat') {
-      setInteractionMode('chat');
-    } else {
-      setInteractionMode('cli');
-      useLayoutStore.getState().showTerminal();
+    useLayoutStore.setState({ tasksVisible: false });
+    try {
+      await sendToSharedAgentChat({
+        command: config.agentCommand, projectId, cwd: targetCwd,
+        text: config.prompt, model: config.model, effort: config.reasoningEffort,
+      });
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : String(error), 'error');
     }
-
-    const sessionId = await quickSpawnAgent(config.agentCommand, {
-      model: config.model || undefined,
-      reasoningEffort: config.reasoningEffort,
-      prompt: finalPrompt,
-      view: config.launchTarget,
-      worktreePath: targetCwd,
-    });
-
-    if (sessionId !== null) {
-      setActiveSession(sessionId);
-    }
-
-    showToast(
-      `Spawned ${config.agentName} in ${config.launchTarget === 'chat' ? 'chat' : 'terminal'} to ${
-        reviewModalState.itemType === 'pr'
-          ? 'review PR #' + reviewModalState.itemNumber
-          : 'work on issue #' + reviewModalState.itemNumber
-      }`,
-      'success',
-      undefined,
-      true
-    );
   };
 
   // Columns sort by urgency (priority → due date → drag order) — the same rule
@@ -750,7 +723,9 @@ export default function TasksPanel() {
     if (!root || !projectId) return;
     // The task is the goal; its notes become the body of the prompt.
     const prompt = task.description?.trim() ? `${task.title}\n\n${task.description}` : task.title;
-    void sendChatMessage(projectId, root, prompt, { forcedAgent: command });
+    useLayoutStore.setState({ tasksVisible: false });
+    void sendToSharedAgentChat({ command, projectId, text: prompt })
+      .catch((error) => showToast(error instanceof Error ? error.message : String(error), 'error'));
     // Spawning work from a task moves it to In Progress, like Orca's
     // task→worktree flow.
     if (task.status !== 'doing') {

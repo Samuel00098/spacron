@@ -8,7 +8,7 @@ import { openUrlInPreviewPanel, previewLocalFile } from '$lib/stores/preview';
 import { copyPngToClipboard, copyTextToClipboard } from '$lib/utils/clipboard';
 import { showToast } from '$lib/stores/notification';
 import { sessions, devSessions } from '$lib/stores/terminal';
-import { dispatchPromptToAgent, getActiveAgentTargets, resolveDefaultTarget } from '$lib/services/agent-target';
+import { dispatchPromptToAgent, getPopupAgentTargets, resolveDefaultTarget } from '$lib/services/agent-target';
 import { highlightCodeElement } from '$lib/services/chat-highlight';
 import { CHAT_MARKDOWN_URI_REGEXP, parseChatFileLink, resolveChatFilePath } from '$lib/services/chat-markdown-links';
 import ImageViewer, { type ViewerImage } from '$lib/components/shared/ImageViewer';
@@ -573,7 +573,7 @@ export default function MarkdownArtifactView({
   const comments = useMemo(() => getArtifactComments(commentsMap, filePath), [commentsMap, filePath]);
   useStore(sessions);
   useStore(devSessions);
-  const agentTargets = onSendComments ? [] : getActiveAgentTargets();
+  const agentTargets = onSendComments ? [] : getPopupAgentTargets();
   const defaultTarget = resolveDefaultTarget(agentTargets);
   const [selectedTargetId, setSelectedTargetId] = useState<number | null>(null);
   const activeTarget =

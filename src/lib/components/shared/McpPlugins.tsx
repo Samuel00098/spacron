@@ -6,9 +6,9 @@ import { useStore } from '$lib/react/useStore';
 import { get } from '$lib/stores/storeCompat';
 import { activeProject } from '$lib/stores/workspace';
 import { closeSettings } from '$lib/stores/layout';
-import { setInteractionMode } from '$lib/stores/interactionMode';
-import { createChatThread, selectChatThread } from '$lib/stores/chatThreads';
-import { sendChatMessage } from '$lib/stores/orchestrator';
+import { commandForStructuredAgent } from '$lib/services/structured-chat/panes';
+import { pickDefaultStructuredAgent } from '$lib/services/structured-chat/agent-catalog';
+import { sendToSharedAgentChat } from '$lib/services/shared-agent-send';
 import {
   createPluginFolder,
   downloadMarketplacePlugin,
@@ -352,11 +352,12 @@ export function CreatePluginPanel({ onDone, onCancel }: { onDone: (message: stri
       const summary = await createPluginFolder(parent, name.trim(), description.trim());
       await installPlugin(summary, { kind: 'created' }, {});
       if (withAi && project) {
-        const thread = createChatThread(project.id, { title: `Build plugin: ${summary.title}` });
-        selectChatThread(project.id, thread.id);
-        setInteractionMode('chat');
         closeSettings();
-        void sendChatMessage(project.id, project.root_path, buildPluginRequest(summary.title, summary.path, goal), { threadId: thread.id });
+        await sendToSharedAgentChat({
+          command: commandForStructuredAgent(pickDefaultStructuredAgent()),
+          projectId: project.id, cwd: project.root_path,
+          text: buildPluginRequest(summary.title, summary.path, goal),
+        });
         return;
       }
       onDone(`Created ${summary.title} at ${summary.path}. Edit its files, then reinstall it from Your plugins.`);

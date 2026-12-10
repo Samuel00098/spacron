@@ -12,8 +12,10 @@ import { writable, get } from '$lib/stores/storeCompat';
 import { useStore } from '$lib/react/useStore';
 import { showToast } from '$lib/stores/notification';
 import { activeProject } from '$lib/stores/workspace';
+import { sendToSharedAgentChat } from '$lib/services/shared-agent-send';
 import {
   createTerminalSession,
+  allProjectSessions,
   getAgentDisplayName,
   sessions,
   getSessionRoot,
@@ -51,7 +53,7 @@ export interface HandoffRequest {
   sourceRecordId?: string;
 }
 
-export type HandoffPlacement = 'side' | 'standalone';
+export type HandoffPlacement = 'side' | 'standalone' | 'shared';
 
 export interface PaneHandoff {
   request: HandoffRequest;
@@ -415,7 +417,18 @@ export async function initiateHandoff(request: HandoffRequest): Promise<boolean>
     const prompt = buildHandoffPrompt(request, source);
     setRecord(id, { status: 'starting' });
     const mode: HandoffMode = request.mode === 'chat' && structuredChatAgentFor(request.targetCommand) ? 'chat' : 'terminal';
-    const targetId = request.placement === 'standalone'
+    const chat = request.placement === 'shared' ? sourceRecord(request) : null;
+    const preserveModel = request.targetCommand === request.sourcePreset;
+    if (request.placement === 'shared') setRecord(id, { status: 'delivering' });
+    const targetId = request.placement === 'shared'
+      ? await sendToSharedAgentChat({
+        command: request.targetCommand, text: prompt, cwd,
+        projectId: chat?.standalone ? null : chat?.projectId ?? get(allProjectSessions).find((session) => session.id === id)?.projectId,
+        standaloneWorkspaceId: chat?.standaloneWorkspaceId,
+        model: preserveModel ? chat?.model : null,
+        effort: preserveModel ? chat?.effort : null,
+      })
+      : request.placement === 'standalone'
       ? await deliverToStandaloneChat(request, prompt)
       : request.placement === 'side'
         ? await deliverToSideChat(request, prompt)

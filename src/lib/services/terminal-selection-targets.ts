@@ -6,20 +6,18 @@ import {
   devSessions,
   getAgentDisplayName,
   isAgentSession,
-  requestTerminalChatInput,
-  requestTerminalInput,
   sessions,
   type TerminalSessionInfo,
 } from '$lib/stores/terminal';
 import { activeProjectId } from '$lib/stores/workspace';
-import { requestRoomControl } from '$lib/stores/layoutControl';
 import { isTerminalChatView } from '$lib/services/terminal-chat';
 import { commandForStructuredAgent, structuredChatPanes } from '$lib/services/structured-chat/panes';
 import { recordForPane } from '$lib/services/structured-chat/session-store';
-import { showSideChat, sideChats } from '$lib/services/structured-chat/side-chats';
+import { sideChats } from '$lib/services/structured-chat/side-chats';
 
 export type OpenAgentSelectionTarget = {
   id: number;
+  command: string;
   label: string;
   view: 'Chat' | 'Terminal';
   isDev: boolean;
@@ -90,6 +88,7 @@ export function getOpenTerminalSelectionTargets(
     ]);
     targets.push({
       id: session.id,
+      command,
       label,
       view: chatAgent || isTerminalChatView(session.id) ? 'Chat' : 'Terminal',
       isDev: devIds.has(session.id),
@@ -120,6 +119,7 @@ export function getOpenTerminalSelectionTargets(
     const label = buildBaseLabel(provider, [record?.title, session?.agentName, 'Side chat']);
     targets.push({
       id: chat.paneId,
+      command,
       label,
       view: 'Chat',
       isDev: false,
@@ -151,41 +151,4 @@ export function formatSelectionForComposer(text: string, view: 'Chat' | 'Termina
     return `\`\`\`\n${cleaned}\n\`\`\``;
   }
   return cleaned;
-}
-
-/**
- * Brings the selected open agent into view and inserts the terminal selection
- * into that agent's composer without auto-submitting.
- */
-export function sendSelectionToAgentComposer(
-  targetId: number,
-  text: string,
-  excludeSessionId?: number,
-): OpenAgentSelectionTarget | null {
-  const target = getOpenTerminalSelectionTargets(excludeSessionId).find(
-    (candidate) => candidate.id === targetId,
-  );
-  if (!target) return null;
-
-  const composerText = formatSelectionForComposer(text, target.view);
-  if (!composerText) return null;
-
-  // Focus the chosen agent's pane/tab first so its composer becomes visible.
-  if (target.isSideChat) {
-    showSideChat(target.id);
-  } else if (target.isDev) {
-    devActiveSessionId.set(target.id);
-    requestRoomControl('focus', 'dev-terminal');
-  } else {
-    activeSessionId.set(target.id);
-    requestRoomControl('focus', `agent:${target.id}`);
-  }
-
-  if (target.view === 'Chat') {
-    requestTerminalChatInput(target.id, composerText);
-  } else {
-    requestTerminalInput(target.id, composerText);
-  }
-
-  return target;
 }

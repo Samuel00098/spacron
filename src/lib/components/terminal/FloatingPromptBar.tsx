@@ -34,11 +34,13 @@ import { activeProject } from '$lib/stores/workspace';
 import { interactionMode } from '$lib/stores/interactionMode';
 import {
   orchestratorTasks,
-  sendChatMessage,
   chatMessages,
   agentForcedAgent,
   type ChatMessage,
 } from '$lib/stores/orchestrator';
+import { sendToSharedAgentChat } from '$lib/services/shared-agent-send';
+import { pickDefaultStructuredAgent } from '$lib/services/structured-chat/agent-catalog';
+import { commandForStructuredAgent } from '$lib/services/structured-chat/panes';
 import { formatAgentIdentity } from '$lib/services/orchestrator/inbox';
 import { openSettings } from '$lib/stores/layout';
 import { isImagePath, getImageMimeType } from '$lib/stores/editor';
@@ -393,14 +395,14 @@ export default function FloatingPromptBar() {
       setInputValue('');
       setAgentSending(true);
       try {
-        await sendChatMessage(
-          $activeProject.id,
-          $activeProject.root_path,
-          finalText,
-          {
-            forcedAgent: get(agentForcedAgent),
-          }
-        );
+        await sendToSharedAgentChat({
+          command: get(agentForcedAgent) ?? commandForStructuredAgent(pickDefaultStructuredAgent()),
+          projectId: $activeProject.id,
+          text: finalText,
+        });
+      } catch (error) {
+        setInputValue(finalText);
+        showToast(error instanceof Error ? error.message : String(error), 'error');
       } finally {
         setAgentSending(false);
       }

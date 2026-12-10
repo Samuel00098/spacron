@@ -1,18 +1,25 @@
 import { get } from '$lib/stores/storeCompat';
 import {
+  allProjectSessions,
   sessions,
   devSessions,
   activeSessionId,
   devActiveSessionId,
   manualPromptTargetId,
-  isAgentSession,
   getAgentDisplayName,
-  requestTerminalInput,
-  requestTerminalChatInput,
-  promptBarImage,
+  getSessionRoot,
 } from '$lib/stores/terminal';
-import { isTerminalChatView } from '$lib/services/terminal-chat';
-import { structuredChatPanes } from '$lib/services/structured-chat/panes';
+import { getSessionPicks } from '$lib/services/terminal-chat';
+import { structuredChatAgentFor } from '$lib/services/structured-chat/panes';
+import { getStructuredChat } from '$lib/services/structured-chat/registry';
+import { findPaneForRecord, recordForPane } from '$lib/services/structured-chat/session-store';
+import { chatScope, projectListChat, selectedStandaloneChatId } from '$lib/stores/chatNavigation';
+import { canSendToSharedAgent, sendToSharedAgentChat } from './shared-agent-send';
+import { getStructuredAgentEntries } from '$lib/services/structured-chat/agent-catalog';
+import { getOpenTerminalSelectionTargets } from './terminal-selection-targets';
+import { readTerminalScreen } from './terminal-screen';
+import { codexFooterModel } from './terminal-command-output';
+import { sideChats } from './structured-chat/side-chats';
 import { invoke } from '@tauri-apps/api/core';
 
 export type AgentTarget = {
@@ -24,41 +31,30 @@ export type AgentTarget = {
   isChatView: boolean;
   isDev: boolean;
   lastActivatedAt: number;
+  newChatOnly?: boolean;
 };
 
 export function getActiveAgentTargets(): AgentTarget[] {
-  const normal = get(sessions) || [];
-  const dev = get(devSessions) || [];
-  const structPanes = get(structuredChatPanes) || {};
+  const candidates: AgentTarget[] = getOpenTerminalSelectionTargets()
+    .filter(({ command }) => canSendToSharedAgent(command))
+    .map(({ id, command, label, view, isDev, lastActivatedAt }) => ({
+      id, sessionId: id, preset: command, name: getAgentDisplayName(command) || command,
+      displayName: label, isChatView: view === 'Chat', isDev, lastActivatedAt,
+    }));
 
-  const candidates: AgentTarget[] = [];
-  const seenIds = new Set<number>();
-
-  for (const s of [...normal, ...dev]) {
-    if (!s || !s.isRunning || s.hidden) continue;
-    if (seenIds.has(s.id)) continue;
-    if (!isAgentSession(s)) continue;
-
-    seenIds.add(s.id);
-    const isDev = dev.some((d) => d?.id === s.id);
-    const isChat = isTerminalChatView(s.id) || Boolean(structPanes[s.id]);
-    const preset = s.agentPreset || 'agent';
-    const name = s.agentName || getAgentDisplayName(preset) || s.title || 'Agent';
-
-    candidates.push({
-      id: s.id,
-      sessionId: s.id,
-      name,
-      preset,
-      displayName: `${name} (${isChat ? 'Chat' : 'Terminal'})`,
-      isChatView: isChat,
-      isDev,
-      lastActivatedAt: s.lastActivatedAt ?? 0,
+  const selectedRecord = get(projectListChat)?.recordId
+    ?? (get(chatScope) === 'standalone' ? get(selectedStandaloneChatId) : null);
+  const sharedId = selectedRecord ? findPaneForRecord(selectedRecord) : null;
+  const shared = sharedId !== null ? recordForPane(sharedId) : null;
+  if (shared && sharedId !== null && !candidates.some((target) => target.id === sharedId) && shared.preset && canSendToSharedAgent(shared.preset)) {
+    const name = getAgentDisplayName(shared.preset) || shared.preset;
+    candidates.unshift({
+      id: sharedId, sessionId: sharedId, name, preset: shared.preset, displayName: name,
+      isChatView: true, isDev: false, lastActivatedAt: Date.now(),
     });
   }
 
-  // Sort candidates:
-  // Active/focused session first, then most recently activated.
+  // Put the current shared chat first, followed by the most recent agent choices.
   const activeId = get(manualPromptTargetId) ?? get(activeSessionId) ?? get(devActiveSessionId);
   return candidates.sort((a, b) => {
     if (a.id === activeId) return -1;
@@ -80,10 +76,22 @@ export function resolveDefaultTarget(targets: AgentTarget[]): AgentTarget | null
   return targets[0];
 }
 
-/** Quote a path only when it has spaces, with forward slashes. */
-export function quoteTerminalPath(filePath: string): string {
-  const norm = filePath.replace(/\\/g, '/');
-  return norm.includes(' ') ? `"${norm}"` : norm;
+const availableTargetIds = new Map<string, number>();
+
+/** An agent can receive a new shared chat even when it has no open session. */
+export function getPopupAgentTargets(): AgentTarget[] {
+  const active = getActiveAgentTargets();
+  const additional = getStructuredAgentEntries().filter((agent) =>
+    agent.installed && canSendToSharedAgent(agent.command) && !active.some((target) => target.preset === agent.command))
+    .map(({ command, name }) => {
+      const id = availableTargetIds.get(command) ?? -1000000000 - availableTargetIds.size;
+      availableTargetIds.set(command, id);
+      return {
+        id, sessionId: id, preset: command, name, displayName: name,
+        isChatView: true, isDev: false, lastActivatedAt: 0, newChatOnly: true,
+      };
+    });
+  return [...active, ...additional];
 }
 
 /** Convert base64 data URL to bytes array for Tauri invoke. */
@@ -111,61 +119,35 @@ export async function dispatchPromptToAgent(
   promptText: string,
   options?: DispatchPromptOptions
 ): Promise<boolean> {
-  // Never redirect visual context after its chosen destination closes.
-  if (!getActiveAgentTargets().some((candidate) => candidate.sessionId === target.sessionId)) {
-    throw new Error('The selected agent is no longer available. Choose another agent.');
-  }
+  const session = target.newChatOnly ? undefined
+    : [...get(sessions), ...get(devSessions), ...get(allProjectSessions)].find((entry) =>
+      entry.isRunning && !entry.hidden && entry.id === target.sessionId && entry.agentPreset === target.preset);
+  const record = target.newChatOnly ? null : recordForPane(target.sessionId);
+  const side = target.newChatOnly ? null : get(sideChats).list.find((chat) => chat.paneId === target.sessionId);
+  if (!target.newChatOnly && !session && !record && !side) throw new Error('The selected agent is no longer available. Choose another agent.');
+  const provider = structuredChatAgentFor(target.preset);
+  const state = provider && !target.newChatOnly ? getStructuredChat(provider, target.sessionId) : null;
+  const picks = target.newChatOnly ? {} : getSessionPicks(target.sessionId);
+  const footer = session && provider === 'codex' && !state
+    ? codexFooterModel(readTerminalScreen(target.sessionId, { maxLines: 12 }))
+    : null;
+  const model = picks.model ?? state?.model ?? record?.model ?? footer?.model;
+  const effort = picks.effort ?? state?.effort ?? record?.effort ?? footer?.effort;
+  const projectId = record?.standalone ? null : record?.projectId ?? session?.projectId ?? side?.projectId;
+  const cwd = record?.cwd ?? (session ? getSessionRoot(target.sessionId) ?? session.cwd : null);
   const text = promptText.trim();
   const dataUrl = options?.imageDataUrl;
   const imageName = options?.imageName || `snapshot-${Date.now()}.png`;
 
-  let savedPath: string | null = null;
+  const images: string[] = [];
   if (dataUrl) {
-    try {
-      const bytes = dataUrlToBytes(dataUrl);
-      if (bytes.length > 0) {
-        savedPath = await invoke<string>('save_pasted_image', {
-          name: imageName,
-          data: bytes,
-        });
-      }
-    } catch {
-      // If invoke fails (e.g. running outside Tauri or in tests), fallback gracefully
-      savedPath = null;
-    }
+    const bytes = dataUrlToBytes(dataUrl);
+    if (!bytes.length) throw new Error('The screenshot could not be read.');
+    images.push(await invoke<string>('save_pasted_image', { name: imageName, data: bytes }));
   }
-
-  // Activate session
-  if (target.isDev) devActiveSessionId.set(target.sessionId);
-  else activeSessionId.set(target.sessionId);
-
-  if (target.isChatView) {
-    // Deliver to Chat UI (TerminalChatView)
-    requestTerminalChatInput(
-      target.sessionId,
-      text,
-      savedPath || dataUrl
-        ? {
-            path: savedPath || imageName,
-            name: imageName,
-            dataUrl: dataUrl ?? null,
-          }
-        : null
-    );
-    return true;
-  } else {
-    // Deliver to raw Terminal (TerminalPane)
-    if (dataUrl) {
-      promptBarImage.set({ dataUrl, name: imageName });
-    }
-
-    let fullText = text;
-    if (savedPath) {
-      const quoted = quoteTerminalPath(savedPath);
-      fullText = `${quoted}\n\n${text}`;
-    }
-
-    requestTerminalInput(target.sessionId, fullText);
-    return true;
-  }
+  await sendToSharedAgentChat({
+    command: target.preset, text, projectId, cwd, model, effort, images,
+    standaloneWorkspaceId: record?.standaloneWorkspaceId,
+  });
+  return true;
 }

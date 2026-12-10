@@ -118,7 +118,7 @@ export default function LongChatWarning({ sessionId, agentName, preset, structur
       <button
         type="button"
         disabled={isHandoffInProgress(sessionId)}
-        title={`Opens a new ${placement ? 'chat' : 'pane'} with this agent and a short summary. This one stays ${placement === 'standalone' ? 'in your chats' : 'open'}.`}
+        title="Opens a new chat with this agent and a short summary."
         onClick={() => {
           keep();
           void initiateHandoff({
@@ -127,8 +127,8 @@ export default function LongChatWarning({ sessionId, agentName, preset, structur
             sourcePreset: preset,
             targetCommand: preset,
             targetName: agentName,
-            mode: chatActive ? 'chat' : 'terminal',
-            placement,
+            mode: 'chat',
+            placement: 'shared',
             sourceRecordId: recordId,
           });
         }}
