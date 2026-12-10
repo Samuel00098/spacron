@@ -15,6 +15,8 @@ Adds clipboard copying to the Markdown Artifact preview and fixes old agent pane
 - **Old agent panels reappearing after an update.** Startup now clears saved legacy agent panels before restoring local projects, including projects opened later. Plain terminals and task-owned agents are preserved.
 - **Visible spacing beside Files.** With a wallpaper enabled, the gap between the chat and Files panels is visible in standalone chats and Bots.
 - **Internal instructions in restored chats.** Saved messages with image attachments now display the original task and attachment note while keeping Spacron's internal instructions hidden.
+- **Project chat after opening a sidebar tool.** Opening Browser, Editor, or another sidebar tool from Tasks returns to the previous project chat, or the first existing chat if the previous one is unavailable.
+- **Editor controls follow the app theme.** The editor and Markdown code block language pickers use Spacron's themed dropdown, and the area around DOCX preview pages follows the active theme.
 
 ## [v5.3.1] - 2026-12-10
 
