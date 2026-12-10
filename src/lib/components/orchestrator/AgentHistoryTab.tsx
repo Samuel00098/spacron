@@ -1,20 +1,31 @@
 /**
  * Agent History: installed agents and past sessions, read from each supported
  * CLI's own transcripts (Orca's "Agent Session History"). It lists, resumes and
- * hands over; it never edits or deletes the CLI's files. Lives as a tab of the
- * Fleet dashboard, whose Live tab keeps the review/merge/discard workflow.
+ * hands over; it never edits or deletes the CLI's files.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
-import { activeProject, projects as projectsStore, switchToProject } from '$lib/stores/workspace';
+import { activeProject, projects as projectsStore } from '$lib/stores/workspace';
 import { worktreesByProject } from '$lib/stores/projectWorktrees';
 import { accountsState, refreshAccounts } from '$lib/stores/agentAccounts';
 import { usageState } from '$lib/stores/usage';
-import { structuredSessions, recordMessageStats } from '$lib/services/structured-chat/session-store';
+import {
+  adoptHistoryChat,
+  allocateVirtualStructuredPaneId,
+  archiveStructuredRecord,
+  createProjectListChatRecord,
+  findPaneForRecord,
+  recordMessageStats,
+  structuredSessions,
+  updateStandaloneStructuredRecord,
+} from '$lib/services/structured-chat/session-store';
 import { customAgents } from '$lib/stores/customAgents';
-import { resumeArgs, type TranscriptAgent } from '$lib/services/terminal-chat';
+import { readTerminalTranscript, resumeArgs, transcriptAgentFor } from '$lib/services/terminal-chat';
 import { showToast } from '$lib/stores/notification';
-import { quickSpawnAgent } from '$lib/services/quick-spawn';
+import { get } from '$lib/stores/storeCompat';
+import { closeBots } from '$lib/services/bots/bots';
+import { showProjectListChat, showStandaloneStructuredChat } from '$lib/stores/chatNavigation';
+import { structuredChatAgentFor } from '$lib/services/structured-chat/panes';
 import HistoryBrand from './HistoryBrand.tsx';
 import HandoffHistoryModal from './HandoffHistoryModal.tsx';
 import {
@@ -32,7 +43,7 @@ import {
   folderName,
   groupHistory,
   isInside,
-  resumeCommand,
+  matchesNativeHistoryRow,
   rowTitle,
   sessionAccountLabel,
   timeAgo,
@@ -98,12 +109,12 @@ export default function AgentHistoryTab() {
   const nativeRows = useStore(historyRows);
   const ownership = useStore(structuredSessions);
   const rows = useMemo(() => {
-    if (!nativeRows) return null;
-    const indexed = withHistoryOwners(resolveHistoryFolders(nativeRows,
+    const indexed = withHistoryOwners(resolveHistoryFolders(nativeRows ?? [],
       [...allProjects.values()].flatMap((p) => [p.root_path, ...(worktrees[p.id] ?? []).map((w) => w.path)]).filter(Boolean),
     ), Object.values(ownership));
     // Spacron's own chats fill in what no CLI transcript covers (Kimi, Hermes, ACP) or has not written yet.
-    return [...indexed, ...chatRecordRows(Object.values(ownership), indexed, recordMessageStats)];
+    const saved = chatRecordRows(Object.values(ownership), indexed, recordMessageStats);
+    return nativeRows || saved.length ? [...indexed, ...saved] : null;
   }, [nativeRows, ownership, allProjects, worktrees]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -198,13 +209,15 @@ export default function AgentHistoryTab() {
     [allProjects, worktrees],
   );
 
-  /** Terminals can only open inside the open project, so a session from elsewhere cannot be resumed from here. */
   const resumable = (row: HistoryRow) => isInside(row.cwd, roots);
-  const owningProject = (row: HistoryRow) => projectList.find((p) => isInside(row.cwd, p.roots)) ?? null;
+  const owningProject = (row: HistoryRow) => projectList
+    .flatMap((candidate) => candidate.roots.filter((root) => isInside(row.cwd, [root])).map((root) => ({ candidate, root })))
+    .sort((a, b) => b.root.length - a.root.length)[0]?.candidate ?? null;
 
+  const scope = project ? prefs.scope : 'all';
   const shown = useMemo(
-    () => filterHistory(rows ?? [], { scope: prefs.scope, roots, agents: selectedAgents, query, hideEmpty: prefs.hideEmpty, sort: prefs.sort }),
-    [rows, prefs, roots, query, selectedAgents],
+    () => filterHistory(rows ?? [], { scope, roots, agents: selectedAgents, query, hideEmpty: prefs.hideEmpty, sort: prefs.sort }),
+    [rows, prefs, scope, roots, query, selectedAgents],
   );
   const groups = useMemo(
     () => groupHistory(shown, prefs.group, projectList, accounts.accounts),
@@ -230,49 +243,82 @@ export default function AgentHistoryTab() {
     setCollapsed(next);
   }
 
-  async function resume(row: HistoryRow, view: 'terminal' | 'chat') {
-    const agent = agentOptions.find((a) => a.id === row.agent);
-    if (!agent) return;
-    if (row.id.startsWith(CHAT_ROW_PREFIX)) {
-      showToast("This chat has no CLI transcript to resume from. Reopen it from the Chats list.", 'info');
-      return;
-    }
-    if (!row.cwd) {
-      showToast('This session has no folder recorded, so it cannot be resumed here.', 'warning');
-      return;
-    }
-    if (!resumable(row)) {
-      showToast("This session's folder is outside the open project. Open that project to resume it.", 'warning');
-      return;
-    }
-    if (!agent.installed || !resumeArgs(row.agent as TranscriptAgent, row.id)) {
-      showToast('This agent is unavailable or cannot resume this session.', 'warning');
-      return;
-    }
-    const accountIssue = historyAccountIssue(row, accounts.accounts);
-    if (accountIssue) {
-      showToast(accountIssue, 'warning');
-      return;
-    }
-    setBusy(rowKey(row));
-    try {
-      // A session only exists in the home of the account that wrote it, so it resumes under that account.
-      await quickSpawnAgent(agent.command, { view, resumeId: row.id, worktreePath: row.cwd, accountId: row.account ?? 'default', accountLabel: row.accountLabel, title: view === 'chat' ? rowTitle(row) : undefined });
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : String(e), 'error');
-    } finally {
-      setBusy(null);
-    }
+  function savedChat(row: HistoryRow) {
+    const records = get(structuredSessions);
+    if (row.id.startsWith(CHAT_ROW_PREFIX)) return records[row.id.slice(CHAT_ROW_PREFIX.length)];
+    return Object.values(records).find((record) => matchesNativeHistoryRow(row, record));
   }
 
-  async function continueIn(row: HistoryRow, account: { id: string; label: string }) {
+  function resumeTarget(row: HistoryRow) {
     const agent = agentOptions.find((a) => a.id === row.agent);
-    if (!agent) return;
+    const transcriptAgent = agent ? transcriptAgentFor(agent.command) : null;
+    const provider = agent ? structuredChatAgentFor(agent.command) : null;
+    const record = savedChat(row);
+    const projectId = record?.projectId ?? owningProject(row)?.id;
+    let issue = historyAccountIssue(row, accounts.accounts);
+    if (!issue && record) {
+      if (!record.standalone && !projectId) issue = 'Open this session’s project before resuming it.';
+      else if (!record.standalone && !record.listChat && findPaneForRecord(record.id) !== null) {
+        issue = 'Close the original session before continuing it from History.';
+      }
+    } else if (!issue) {
+      if (row.id.startsWith(CHAT_ROW_PREFIX)) issue = 'This saved chat is no longer available.';
+      else if (!row.cwd || !projectId) issue = 'Open this session’s project folder before resuming it.';
+      else if (!agent?.installed || !provider || !transcriptAgent || !resumeArgs(transcriptAgent, row.id)) {
+        issue = 'This agent cannot resume this session in chat.';
+      }
+    }
+    return { record, projectId, provider, transcriptAgent, issue };
+  }
+
+  async function resume(row: HistoryRow, account?: { id: string; label: string }) {
+    if (busy) return;
+    const targetRow = account
+      ? { ...row, account: account.id, accountLabel: account.label, accountLabelRecorded: true }
+      : row;
+    const { record, projectId, provider, transcriptAgent, issue } = resumeTarget(targetRow);
+    if (issue) return;
     setBusy(rowKey(row));
     try {
-      await copySessionToAccount(row, account.id);
-      await quickSpawnAgent(agent.command, { view: 'terminal', resumeId: row.id, worktreePath: row.cwd!, accountId: account.id, accountLabel: account.label });
-      void refresh();
+      let chat = record;
+      if (!chat && row.cwd && projectId && provider && transcriptAgent) {
+        if (account) await copySessionToAccount(row, account.id);
+        const transcript = await readTerminalTranscript({
+          sessionId: allocateVirtualStructuredPaneId(),
+          agent: transcriptAgent,
+          cwd: row.cwd,
+          sinceMs: 0,
+          boundSessionId: row.id,
+          knownRevision: null,
+          account: targetRow.account === 'default' ? null : targetRow.account,
+        }).catch(() => null);
+        chat = savedChat(targetRow) ?? createProjectListChatRecord({
+          projectId,
+          cwd: row.cwd,
+          provider,
+          model: row.model,
+          history: {
+            nativeId: row.id,
+            accountId: targetRow.account ?? 'default',
+            accountLabel: targetRow.accountLabel,
+            title: rowTitle(row),
+            items: transcript?.messages ?? [],
+          },
+        });
+      }
+      if (!chat) return;
+      if (!chat.model && row.model && findPaneForRecord(chat.id) === null) {
+        updateStandaloneStructuredRecord(chat.id, { model: row.model });
+      }
+      if (chat.archived) archiveStructuredRecord(chat.id, false);
+      closeBots();
+      if (chat.standalone) {
+        showStandaloneStructuredChat(chat.id);
+      } else if (projectId) {
+        if (!chat.listChat) adoptHistoryChat(chat.id, projectId);
+        showProjectListChat(projectId, chat.id);
+      }
+      if (account) void refresh();
     } catch (e) {
       showToast(e instanceof Error ? e.message : String(e), 'error');
     } finally {
@@ -289,7 +335,7 @@ export default function AgentHistoryTab() {
     const expanded = open === key;
     const agent = agentOptions.find((a) => a.id === row.agent);
     const accountText = sessionAccountLabel(row, accounts.accounts) ?? 'Account not recorded';
-    const accountIssue = historyAccountIssue(row, accounts.accounts);
+    const target = resumeTarget(row);
     const others = continueAccounts(row, accounts.accounts);
     return (
       <li key={key} className={`ah-row${expanded ? ' is-open' : ''}`}>
@@ -344,49 +390,28 @@ export default function AgentHistoryTab() {
                 <p>{row.firstPrompt}</p>
               </div>
             )}
-            {!resumable(row) && (
-              <div className="ah-outside" role="note">
-                <span>This session ran outside the open project, so it cannot be resumed or handed off from here.</span>
-                {owningProject(row) && (
-                  <button type="button" className="ah-btn" onClick={() => switchToProject(owningProject(row)!.id)}>Open {owningProject(row)!.name}</button>
-                )}
-              </div>
-            )}
-            {accountIssue && <div className="ah-account-warning" role="note">{accountIssue}</div>}
-            {!resumeArgs(row.agent as TranscriptAgent, row.id) && (
-              <div className="ah-outside" role="note">Direct resume is not available for this agent yet. You can hand off its conversation instead.</div>
-            )}
+            {target.issue && <div className="ah-outside" role="note">{target.issue}</div>}
             <div className="ah-detail-actions">
               <button
                 type="button"
                 className="ah-btn"
-                disabled={busy === key || !resumable(row) || !agent?.installed || Boolean(accountIssue) || !resumeArgs(row.agent as TranscriptAgent, row.id)}
-                onClick={() => void resume(row, 'terminal')}
-                title={accountIssue ?? `Continue this session in a new ${agent?.label ?? ''} terminal using its recorded account`}
-              >
-                Resume in terminal
-              </button>
-              <button
-                type="button"
-                className="ah-btn"
-                disabled={busy === key || !resumable(row) || !agent?.installed || Boolean(accountIssue) || !resumeArgs(row.agent as TranscriptAgent, row.id)}
-                onClick={() => void resume(row, 'chat')}
-                title={accountIssue ?? "Continue this session in chat using its recorded account"}
+                disabled={busy !== null || Boolean(target.issue)}
+                onClick={() => void resume(row)}
               >
                 Resume in chat
               </button>
               <button type="button" className="ah-btn" disabled={!resumable(row)} onClick={() => setHandoffRow(row)}>Hand off to another agent</button>
             </div>
-            {others.length > 0 && (
+            {others.length > 0 && target.projectId && target.provider && target.transcriptAgent && agent?.installed && (
               <div className="ah-detail-actions">
                 {others.map((account) => (
                   <button
                     key={account.id}
                     type="button"
                     className="ah-btn"
-                    disabled={busy === key || !resumable(row) || !agent?.installed}
-                    onClick={() => void continueIn(row, account)}
-                    title="Copies this chat into that account and resumes it in a new terminal. The original stays where it is."
+                    disabled={busy !== null}
+                    onClick={() => void resume(row, account)}
+                    title="Copy the conversation to this account and open it in chat"
                   >
                     Continue in {account.id === 'default' ? `default account (${account.label})` : account.label}
                   </button>
@@ -394,7 +419,6 @@ export default function AgentHistoryTab() {
               </div>
             )}
             <div className="ah-detail-actions">
-              <button type="button" className="ah-btn" disabled={!resumeArgs(row.agent as TranscriptAgent, row.id)} onClick={() => copy(resumeCommand(row), 'resume command')}>Copy resume command</button>
               <button type="button" className="ah-btn" onClick={() => copy(row.id, 'session ID')}>Copy session ID</button>
               {accountText && <button type="button" className="ah-btn" onClick={() => copy(accountText, 'account')}>Copy account</button>}
               {row.logPath && <button type="button" className="ah-btn" onClick={() => copy(row.logPath!, 'log path')}>Copy log path</button>}
@@ -483,8 +507,8 @@ export default function AgentHistoryTab() {
       </div>
       <div className="ah-filters">
         <div className="ah-seg" role="group" aria-label="Scope">
-          <button type="button" className={prefs.scope === 'project' ? 'on' : ''} onClick={() => setPrefs({ scope: 'project' })} disabled={!project}>Project</button>
-          <button type="button" className={prefs.scope === 'all' ? 'on' : ''} onClick={() => setPrefs({ scope: 'all', group: 'project' })}>All</button>
+          <button type="button" className={scope === 'project' ? 'on' : ''} onClick={() => setPrefs({ scope: 'project' })} disabled={!project}>Project</button>
+          <button type="button" className={scope === 'all' ? 'on' : ''} onClick={() => setPrefs({ scope: 'all', group: 'project' })}>All</button>
         </div>
         <span className="ah-count" title="Filtered sessions out of all loaded sessions. Scope, agents, search, and Hide empty sessions affect this count.">{rows ? `${shown.length} of ${total} sessions` : ''}</span>
       </div>

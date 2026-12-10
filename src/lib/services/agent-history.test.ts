@@ -81,8 +81,10 @@ describe('agent history', () => {
       rec({ id: 'ss_arch', archived: true }),
       rec({ id: 'ss_dup', provider: 'claude', nativeSessionId: 'known' }),
       rec({ id: 'ss_agy', provider: 'agy', titleAuto: false, title: 'Named' }),
-    ], [row({ agent: 'claude', id: 'known' })], stats);
-    expect(rows.map((r) => r.id)).toEqual([`${CHAT_ROW_PREFIX}ss_1`, `${CHAT_ROW_PREFIX}ss_agy`]);
+      rec({ id: 'ss_other_account', provider: 'claude', nativeSessionId: 'known', accountId: 'work' }),
+      rec({ id: 'ss_other_project', provider: 'claude', nativeSessionId: 'known', cwd: 'C:\\other' }),
+    ], [row({ agent: 'claude', id: 'known', cwd: 'C:/p' })], stats);
+    expect(rows.map((r) => r.id)).toEqual(['ss_1', 'ss_agy', 'ss_other_account', 'ss_other_project'].map((id) => CHAT_ROW_PREFIX + id));
     expect(rows[0]).toMatchObject({ agent: 'kimi', title: '', firstPrompt: 'hello', messageCount: 2, account: null, logPath: null });
     expect(rows[1]).toMatchObject({ agent: 'antigravity', title: 'Named' });
     const options = historyAgentOptions([{ command: 'kimi', name: 'Kimi', installed: true }], [], rows);

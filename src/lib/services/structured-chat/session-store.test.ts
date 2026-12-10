@@ -590,6 +590,27 @@ describe('structured session store', () => {
     expect(get(panes.structuredChatHistory)[-92] ?? []).toEqual([]);
   });
 
+  it('resumes a History chat with its saved model and account, keeping its transcript if resume fails', async () => {
+    const items = [{ id: 'u', kind: 'user' as const, text: 'Original prompt' }];
+    const chat = createProjectListChatRecord({
+      projectId: 'proj-1',
+      cwd: '/project',
+      provider: 'codex',
+      model: 'saved-model',
+      history: { nativeId: 'history-thread', accountId: 'old-profile', title: 'Original title', items },
+    });
+    fake.provider.start.mockImplementationOnce(async (pane) => {
+      fake.set(pane, ready({ status: 'failed', error: 'no rollout found for thread id history-thread' }));
+    });
+    await expect(attachStandaloneRecordToPane(-94, chat.id, { startProvider: true })).resolves.toBe(false);
+    expect(fake.provider.start.mock.calls.filter(([pane]) => pane === -94)).toHaveLength(1);
+    expect(fake.provider.start).toHaveBeenCalledWith(-94, '/project', expect.objectContaining({
+      resumeId: 'history-thread', model: 'saved-model', accountId: 'old-profile',
+    }));
+    expect(get(panes.structuredChatHistory)[-94]).toMatchObject(items);
+    expect(get(structuredSessions)[chat.id]).toMatchObject({ nativeSessionId: 'history-thread', lifecycle: 'failed' });
+  });
+
   it('names a chat from its first prompt but never renames a CLI conversation switched into chat', async () => {
     terminal.sessions = [{ id: 11, isRunning: true }];
     fake.set(11, ready());

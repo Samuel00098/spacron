@@ -1,4 +1,4 @@
-# Agent History index (Fleet → History tab)
+# Agent History index (Sessions → History)
 
 `agent_history.rs` only **lists**; the CLIs own the transcripts, so nothing here deletes or edits them. It
 supersedes the "scope decision pending" in [[agent-history-persistence]]: we index native stores (approach 2),
@@ -19,11 +19,13 @@ Traps found on real files (not in any doc):
   env from `agent_accounts::provider_spec`). Grok and Antigravity need those homes too. A session lives only in the home of the account that wrote it, so the index
   scans every home, rows carry `account`, and resume must pass that account (`default` = the CLI's own home). Passing
   nothing resumes under the *selected* account and Codex answers "no rollout found for thread id".
-- The backend refuses to open a terminal outside an open project, so a session whose folder is elsewhere cannot be
-  resumed from here (the History buttons are disabled for it).
+- History reopens saved standalone chats and project-list chats directly. An unlinked native session needs a known
+  project or worktree folder so History can place it in that project's chat list.
 
 Resume/account invariants across the index, launcher and adapters:
 - Persisted structured records snapshot `accountLabel` at launch. History matches snapshots by provider + native id + cwd + account id. Current login is not historical ownership; older native sessions without identity show a profile/unknown label. A recorded owner that differs from the profile's current login blocks resume.
-- History passes its explicit account through quick-spawn and every adapter. ACP must use `options.accountId`, and `session/load` failures must stay failures. Session-store restore also passes the recorded account and never substitutes a new native conversation after failure.
+- History passes the saved account and model through its virtual-pane record into the adapter. ACP must use
+  `options.accountId`. History records carry `strictResumeId` so a missing native session cannot silently become
+  a different conversation, even when its transcript is still available.
 - Pi resumes via `--session`, and its transcript lookup uses the header id, not the timestamped filename. A bound transcript that is missing must return no match, never the newest different session.
 - Cursor's missing cwd is recovered only when its encoded transcript folder uniquely matches a known project/worktree; reversing the encoding itself is ambiguous.

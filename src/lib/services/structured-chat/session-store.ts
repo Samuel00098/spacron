@@ -66,6 +66,8 @@ export interface StructuredSessionRecord {
   provider: StructuredChatAgent;
   /** Codex thread, Claude session, ACP session: what `resumeId` takes. */
   nativeSessionId: string | null;
+  /** An explicitly resumed History session must keep its native identity on failure. */
+  strictResumeId?: string;
   preset: string | null;
   accountId: string | null;
   /** Label captured when launched, so later login/selection changes do not rename its owner. */
@@ -691,7 +693,7 @@ async function openRecordInPane(paneId: number, record: StructuredSessionRecord)
   // Keep the journal and seed a replacement only for an explicit missing
   // conversation error. Other resume failures keep
   // their original identity so auth or connection errors cannot fork a chat.
-  if (resumeId && state?.status === 'failed' && isMissingNativeSession(state.error ?? '')) {
+  if (resumeId && resumeId !== record.strictResumeId && state?.status === 'failed' && isMissingNativeSession(state.error ?? '')) {
     await provider.close(paneId);
     resumeId = null;
     seed = history.length > 0;
@@ -1632,6 +1634,13 @@ export function createProjectListChatRecord(opts: {
   provider?: StructuredChatAgent;
   model?: string | null;
   effort?: string | null;
+  history?: {
+    nativeId: string;
+    accountId: string;
+    accountLabel?: string | null;
+    title: string;
+    items: TerminalChatItem[];
+  };
 }): StructuredSessionRecord {
   startSessionStore();
   const provider = opts.provider ?? 'claude';
@@ -1640,10 +1649,11 @@ export function createProjectListChatRecord(opts: {
   const record: StructuredSessionRecord = {
     id: newRecordId(),
     provider,
-    nativeSessionId: null,
+    nativeSessionId: opts.history?.nativeId ?? null,
+    strictResumeId: opts.history?.nativeId,
     preset,
-    accountId: accountFor(preset),
-    accountLabel: activeAccount(get(accountsState), provider)?.label ?? null,
+    accountId: opts.history ? opts.history.accountId : accountFor(preset),
+    accountLabel: opts.history ? opts.history.accountLabel ?? null : activeAccount(get(accountsState), provider)?.label ?? null,
     cwd: opts.cwd,
     projectId: opts.projectId,
     standalone: false,
@@ -1658,16 +1668,44 @@ export function createProjectListChatRecord(opts: {
     access: null,
     turnId: null,
     lastSeq: 0,
-    title: null,
-    titleAuto: true,
+    title: opts.history?.title ?? null,
+    titleAuto: !opts.history,
     handoffFrom: null,
     handoffTo: [],
     createdAt: now,
     updatedAt: now,
   };
+  if (opts.history?.items.length) {
+    const journal = journalFor(record);
+    journal.record(opts.history.items.map((item) => ({
+      type: item.kind === 'user' ? 'user.message' : 'assistant.text',
+      payload: { item: journalItem(item) },
+    })));
+    record.lastSeq = journal.lastSeq;
+    dirtyJournals.add(record.id);
+  }
   structuredSessions.update((all) => ({ ...all, [record.id]: record }));
   scheduleSave();
   return record;
+}
+
+/** Reuse the original record and journal when a past room chat moves to the project list. */
+export function adoptHistoryChat(recordId: string, projectId: string): void {
+  const record = get(structuredSessions)[recordId];
+  if (!record || findPaneForRecord(recordId) !== null) {
+    throw new Error('Close the original session before continuing it from History.');
+  }
+  patchRecord(recordId, {
+    projectId,
+    listChat: true,
+    side: false,
+    view: 'chat',
+    archived: false,
+    archivedAt: undefined,
+    lifecycle: 'detached',
+    strictResumeId: record.nativeSessionId ?? undefined,
+    seedContext: record.seedContext || (!record.nativeSessionId && recordHasConversation(record)),
+  });
 }
 
 /** A project's list chats: pinned first, then most recent. Archived ones are left out. */

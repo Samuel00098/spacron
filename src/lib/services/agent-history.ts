@@ -97,6 +97,16 @@ export interface ChatRecordLike {
   updatedAt: number;
 }
 
+export function matchesNativeHistoryRow(
+  row: HistoryRow,
+  record: Pick<ChatRecordLike, 'provider' | 'nativeSessionId' | 'cwd' | 'accountId'>,
+): boolean {
+  const provider = record.provider === 'agy' ? 'antigravity' : record.provider;
+  return provider === row.agent && record.nativeSessionId === row.id
+    && Boolean(row.cwd && normalizePath(record.cwd) === normalizePath(row.cwd))
+    && (record.accountId ?? 'default') === (row.account ?? 'default');
+}
+
 /**
  * Sessions for agents with no CLI transcript reader (Kimi, Hermes, ACP, custom),
  * and for chats whose CLI has not written its transcript yet (right after `/new`).
@@ -108,12 +118,11 @@ export function chatRecordRows<R extends ChatRecordLike>(
   indexed: readonly HistoryRow[],
   stats: (record: R) => { messageCount: number; firstPrompt: string },
 ): HistoryRow[] {
-  const known = new Set(indexed.map((row) => `${row.agent}\0${row.id}`));
   const out: HistoryRow[] = [];
   for (const record of records) {
     if (record.archived) continue;
     const agent = record.provider === 'agy' ? 'antigravity' : record.provider;
-    if (record.nativeSessionId && known.has(`${agent}\0${record.nativeSessionId}`)) continue;
+    if (record.nativeSessionId && indexed.some((row) => matchesNativeHistoryRow(row, record))) continue;
     const { messageCount, firstPrompt } = stats(record);
     if (messageCount === 0) continue;
     out.push({
@@ -130,6 +139,7 @@ export function chatRecordRows<R extends ChatRecordLike>(
       logPath: null,
       account: record.accountId && record.accountId !== 'default' ? record.accountId : null,
       accountLabel: record.accountLabel ?? null,
+      accountLabelRecorded: Boolean(record.accountLabel),
     });
   }
   return out;
@@ -141,9 +151,7 @@ export function withHistoryOwners(
   owners: readonly { provider: string; nativeSessionId: string | null; cwd: string; accountId: string | null; accountLabel?: string | null }[],
 ): HistoryRow[] {
   return rows.map((row) => {
-    const candidates = owners.filter((o) => o.provider === row.agent && o.nativeSessionId === row.id
-      && row.cwd && normalizePath(o.cwd) === normalizePath(row.cwd)
-      && (o.accountId ?? 'default') === (row.account ?? 'default'));
+    const candidates = owners.filter((owner) => matchesNativeHistoryRow(row, owner));
     const labels = new Set(candidates.map((o) => o.accountLabel?.trim())
       .filter((label) => label && label !== 'Default account' && !label.includes('(profile)') && !label.includes('(account not recorded)')));
     // Conflicting snapshots cannot establish who owned an old session.
@@ -153,7 +161,7 @@ export function withHistoryOwners(
 
 /** A reused profile can contain a different login even though its account id is unchanged. */
 export function historyAccountIssue(row: HistoryRow, accounts: readonly { provider: string; id: string; label: string }[]): string | null {
-  if (!row.accountLabelRecorded || !row.accountLabel || row.accountLabel === 'Default account' || row.accountLabel.includes('(account not recorded)')) return null;
+  if (!row.accountLabelRecorded || !row.accountLabel || row.accountLabel === 'Default account' || row.accountLabel.includes('(account not recorded)') || row.accountLabel.includes('(profile)')) return null;
   const current = accounts.find((a) => a.provider === row.agent && a.id === (row.account ?? 'default'));
   if (!current || current.label === 'Default account' || current.label.trim().toLowerCase() === row.accountLabel.trim().toLowerCase()) return null;
   return `This session belongs to ${row.accountLabel}, but its account profile now contains ${current.label}. Restore the original login in that profile before resuming.`;

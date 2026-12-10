@@ -284,7 +284,7 @@ function FleetHeader({ view, setView, pill }: { view: FleetView; setView: (view:
         </span>
         <span className="fleet-title">Sessions</span>
         <div className="fleet-tabs" role="tablist" aria-label="Sessions view">
-          <button type="button" role="tab" aria-selected={view === 'live'} className={view === 'live' ? 'on' : ''} onClick={() => setView('live')}>Live</button>
+          <button type="button" role="tab" aria-selected={false} disabled>Live</button>
           <button type="button" role="tab" aria-selected={view === 'history'} className={view === 'history' ? 'on' : ''} onClick={() => setView('history')}>History</button>
         </div>
       </div>
@@ -322,7 +322,7 @@ function FleetEmpty({ title, children }: { title: string; children?: React.React
 
 export default function FleetDashboard() {
   // Live: the review/merge/discard cards. History: past sessions from the CLIs' own transcripts.
-  const [view, setView] = useState<FleetView>('live');
+  const [view, setView] = useState<FleetView>('history');
   const project = useStore(activeProject);
   const projectId = project?.id ?? null;
   const projectRoot = project?.root_path ?? null;
@@ -530,7 +530,7 @@ export default function FleetDashboard() {
   // Poll while the panel is open. `rows` is stable between renders unless the
   // fleet actually changes, so this restarts only when it does.
   useEffect(() => {
-    if (rows.length === 0) return;
+    if (view !== 'live' || rows.length === 0) return;
     let cancelled = false;
     // A hidden window has nobody reading these numbers, so running git for them
     // only takes CPU from the agents. Becoming visible forces a full re-read,
@@ -548,7 +548,7 @@ export default function FleetDashboard() {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [rows, refreshStats]);
+  }, [view, rows, refreshStats]);
 
   // First paint: drop the entrance-suppression class so later-mounted cards
   // (new agents appearing) animate in.
@@ -586,7 +586,7 @@ export default function FleetDashboard() {
   // the checkout's — and it moves under them if you check something else out.
   const hasMainRepoRow = rows.some((row) => row.placement === 'main');
   useEffect(() => {
-    if (!projectId || !hasMainRepoRow) {
+    if (view !== 'live' || !projectId || !hasMainRepoRow) {
       setMainBranch(null);
       return;
     }
@@ -607,7 +607,7 @@ export default function FleetDashboard() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [projectId, hasMainRepoRow]);
+  }, [view, projectId, hasMainRepoRow]);
 
   function withBusy(key: string, fn: () => Promise<void>) {
     setBusy((current) => new Set(current).add(key));
