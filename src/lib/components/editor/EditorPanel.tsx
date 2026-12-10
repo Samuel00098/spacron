@@ -8,6 +8,8 @@ import { prewarmMarkdownImages } from './markdownLinks';
 import RichMarkdownEditor from './RichMarkdownEditor.tsx';
 import { useEditorStore } from '$lib/stores/zustand/editor';
 import CodeEditor from './CodeEditor.tsx';
+import { copyTextToClipboard } from '$lib/utils/clipboard';
+import { showToast } from '$lib/stores/notification';
 import './EditorPanel.css';
 
 const DocumentViewer = lazy(() => import('./DocumentViewer'));
@@ -162,6 +164,25 @@ export default function EditorPanel() {
         <div className="editor-toolbar-actions">
           {canPreviewMarkdown && (
             <>
+              {markdownMode === 'artifact' && file.kind === 'text' && (
+                <button
+                  type="button"
+                  className="markdown-toc-toggle"
+                  title="Copy artifact contents"
+                  aria-label="Copy artifact contents"
+                  onClick={() => {
+                    void copyTextToClipboard(file.content).then(
+                      () => showToast('Copied artifact to clipboard', 'success', 1800),
+                      () => showToast('Could not copy the artifact', 'error', 3000),
+                    );
+                  }}
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                    <rect x="8" y="8" width="11" height="12" rx="2" />
+                    <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2" />
+                  </svg>
+                </button>
+              )}
               {showMarkdownPreview && (
                 <button
                   className={`markdown-toc-toggle${markdownTocOpen ? ' active' : ''}`}
