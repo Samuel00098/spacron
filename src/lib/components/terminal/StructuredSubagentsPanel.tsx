@@ -1,6 +1,8 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
 import Dropdown from '$lib/components/shared/Dropdown';
+import { Button } from '$lib/components/ui/button';
+import { Input } from '$lib/components/ui/input';
 import { useStore } from '$lib/react/useStore';
 import type { StructuredSubagentSession } from '$lib/services/structured-chat/provider';
 import { autoCloseCompletedSubagents } from '$lib/services/structured-chat/subagent-pane-policy';
@@ -48,7 +50,8 @@ type ChildActions = {
 
 function ChildCard({ child, onOpen, onCancel, onReply, onClose, onRemove }: ChildActions & { child: Child }) {
   const [pending, setPending] = useState<'reply' | 'cancel' | 'close' | 'remove' | null>(null);
-  const name = getAgentDisplayName(child.agent) ?? child.agent;
+  const provider = getAgentDisplayName(child.agent) ?? child.agent;
+  const name = child.name?.trim() || provider;
   const questionId = useId();
   const openLabel = child.view === 'terminal' ? 'Open terminal' : child.view === 'chat' ? 'Open chat' : 'Open pane';
   const canOpen = child.childSessionId != null;
@@ -82,12 +85,14 @@ function ChildCard({ child, onOpen, onCancel, onReply, onClose, onRemove }: Chil
     <article className="sc-child" aria-label={name}>
       <header className="sc-child-heading">
         <span className="sc-child-icon" aria-hidden="true">
-          <AgentBrandMark command={child.agent} name={name} />
+          <AgentBrandMark command={child.agent} name={provider} />
         </span>
         <div className="sc-child-identity">
           <strong title={name}>{name}</strong>
-          {(child.branch || child.origin === 'native') && (
+          {(name !== provider || child.model || child.branch || child.origin === 'native') && (
             <div className="sc-child-meta">
+              {name !== provider && <span>{provider}</span>}
+              {child.model && <span title={child.model}>{child.model}</span>}
               {child.origin === 'native' && <span>Native</span>}
               {child.branch && <span title={child.branch}>{child.branch}</span>}
             </div>
@@ -130,7 +135,7 @@ function ChildCard({ child, onOpen, onCancel, onReply, onClose, onRemove }: Chil
           <form className="sc-child-reply" onSubmit={reply}>
             <p id={questionId}>{child.question || 'This subagent needs an answer.'}</p>
             <div>
-              <input
+              <Input
                 aria-label={`Reply to ${name}`}
                 aria-describedby={questionId}
                 name="reply"
@@ -138,9 +143,9 @@ function ChildCard({ child, onOpen, onCancel, onReply, onClose, onRemove }: Chil
                 required
                 disabled={pending !== null}
               />
-              <button type="submit" disabled={pending !== null}>
+              <Button type="submit" size="sm" disabled={pending !== null}>
                 {pending === 'reply' ? 'Sending…' : 'Send'}
-              </button>
+              </Button>
             </div>
           </form>
         )}
@@ -149,42 +154,45 @@ function ChildCard({ child, onOpen, onCancel, onReply, onClose, onRemove }: Chil
       {(canCancel || canOpen || managed) && (
         <footer className="sc-child-footer">
           {canCancel && (
-            <button
+              <Button
               type="button"
-              className="sc-child-cancel"
+                size="sm"
+                variant="secondary"
               disabled={pending !== null}
               onClick={() => void act('cancel', () => onCancel(child.id))}
             >
               {pending === 'cancel' ? 'Cancelling…' : 'Cancel'}
-            </button>
+              </Button>
           )}
           {managed && (
-            <button
+              <Button
               type="button"
-              className="sc-child-cancel"
+                size="sm"
+                variant="secondary"
               disabled={pending !== null}
               onClick={() => void act('remove', () => onRemove(child.id))}
             >
               {pending === 'remove' ? 'Removing…' : canCancel ? 'Cancel and remove' : 'Remove'}
-            </button>
+              </Button>
           )}
           {managed && !canCancel && canOpen && (
-            <button
+              <Button
               type="button"
-              className="sc-child-cancel"
+                size="sm"
+                variant="secondary"
               disabled={pending !== null}
               onClick={() => void act('close', () => onClose(child.id))}
             >
               {pending === 'close' ? 'Closing…' : 'Close pane'}
-            </button>
+              </Button>
           )}
           {canOpen && (
-            <button type="button" className="sc-child-open" disabled={pending !== null} onClick={() => onOpen(child.id)}>
+              <Button type="button" size="sm" disabled={pending !== null} onClick={() => onOpen(child.id)}>
               {openLabel}
               <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <path d="M4 12 12 4M5 4h7v7" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
-            </button>
+              </Button>
           )}
         </footer>
       )}
@@ -233,8 +241,9 @@ export function SubagentCards({ children, ...actions }: ChildActions & { childre
                 value={selected?.id ?? ''}
                 onChange={setFilter}
                 options={[{ value: '', label: 'All subagents' }, ...children.map((child) => {
-                  const name = getAgentDisplayName(child.agent) ?? child.agent;
-                  return { value: child.id, label: name };
+                  const provider = getAgentDisplayName(child.agent) ?? child.agent;
+                  const name = child.name?.trim();
+                  return { value: child.id, label: name || provider, sublabel: name ? provider : child.assignment };
                 })]}
               />
             </div>

@@ -18,25 +18,17 @@
   padding: 5px 10px;
 }
 
-.sc-children button,
-.sc-children select,
-.sc-children input {
-  color: var(--text-primary);
-  min-height: 30px;
-  border-radius: 6px;
-}
-
-.sc-children button:focus-visible,
+.sc-children-header > button:focus-visible,
 .sc-children summary:focus-visible,
-.sc-children select:focus-visible,
-.sc-children input:focus-visible {
-  outline: 2px solid var(--accent);
+.sc-children-auto-close input:focus-visible {
+  outline: 2px solid var(--text-secondary) !important;
   outline-offset: 2px;
 }
 
 .sc-children-header > button {
   display: inline-flex;
   align-items: center;
+  min-height: 30px;
   gap: 7px;
   padding: 0 6px;
   background: transparent;
@@ -139,8 +131,7 @@
   color: var(--text-muted);
 }
 
-.sc-children .sc-children-auto-close input {
-  min-height: 0;
+.sc-children-auto-close input {
   accent-color: var(--accent);
 }
 
@@ -311,38 +302,14 @@
   border-radius: 0 0 8px 8px;
 }
 
-.sc-child-footer button,
-.sc-child-reply button {
-  padding: 0 9px;
-}
-
-.sc-child-open {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: var(--sc-surface);
-  box-shadow: inset 0 0 0 1px var(--sc-line) !important;
-}
-
-.sc-child-footer button:hover:not(:disabled),
-.sc-child-reply button:hover:not(:disabled) {
-  background: var(--tc-surface-strong);
-}
-
-.sc-child-cancel {
-  background: transparent;
-}
-
 .sc-child-reply > div {
+  align-items: center;
   margin-top: 6px;
 }
 
 .sc-child-reply input {
-  flex: 1;
-  min-width: 0;
-  padding: 0 7px;
-  border: 1px solid var(--sc-line);
-  background: var(--sc-soft);
+  flex: 1 1 9rem;
+  width: auto;
 }
 
 .sc-spawn-receipts {
@@ -392,7 +359,7 @@
 }
 
 .sc-spawn-receipt summary:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--text-secondary) !important;
   outline-offset: 2px;
 }
 

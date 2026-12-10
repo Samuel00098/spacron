@@ -51,6 +51,7 @@ import {
 } from './panes';
 import { structuredAccessFor } from './defaults';
 import type { StructuredSubagentLogEntry, StructuredSubagentSession } from './provider';
+import { recordForPane, structuredSessions } from './session-store';
 import { autoCloseCompletedSubagents } from './subagent-pane-policy';
 
 // Map: parentSessionId (pane id) -> StructuredSubagentSession[]
@@ -63,6 +64,7 @@ const observedStatus = new Map<string, StructuredSubagentSession['status']>();
 const closingPanes = new Map<string, Promise<void>>();
 const globalListeners = new Set<() => void>();
 const childWatchers = new Map<number, () => void>();
+
 
 /** Timeline entries kept per child; older ones are dropped. */
 const MAX_LOG_ENTRIES = 30;
@@ -724,8 +726,7 @@ export function openMcpSubagentPane(subagentId: string): void {
 
 /**
  * Navigate from a delegated child session back to its parent chat or agent.
- * Handles both project agent panes (`parentSessionId > 0`) and standalone
- * structured chats (`parentSessionId < 0`).
+ * Virtual parents share a pane ID scheme across project, standalone and side chats.
  */
 export function openMcpParentSession(childSessionId: number): boolean {
   const ref = getParentForChildSession(childSessionId);
@@ -733,16 +734,24 @@ export function openMcpParentSession(childSessionId: number): boolean {
   if (ref.parentSessionId < 0) {
     void (async () => {
       try {
-        let recordId = ref.parentRecordId;
-        if (!recordId) {
-          const { recordForPane } = await import('./session-store');
-          recordId = recordForPane(ref.parentSessionId)?.id ?? null;
+        const record = ref.parentRecordId
+          ? get(structuredSessions)[ref.parentRecordId]
+          : recordForPane(ref.parentSessionId);
+        if (!record) return;
+        if (record.side) {
+          const { showSideChat } = await import('./side-chats');
+          if (showSideChat(ref.parentSessionId)) return;
         }
-        if (!recordId) return;
-        const { showStandaloneStructuredChat } = await import('$lib/stores/chatNavigation');
-        showStandaloneStructuredChat(recordId);
+        const { showProjectListChat, showStandaloneStructuredChat } = await import('$lib/stores/chatNavigation');
+        if (record.listChat && record.projectId) {
+          const { switchToProject } = await import('$lib/stores/workspace');
+          switchToProject(record.projectId);
+          showProjectListChat(record.projectId, record.id);
+        } else if (record.standalone) {
+          showStandaloneStructuredChat(record.id);
+        }
       } catch (err) {
-        console.warn('[mcp-subagents] Could not navigate to standalone parent chat:', err);
+        console.warn('[mcp-subagents] Could not navigate to parent chat:', err);
       }
     })();
     return true;

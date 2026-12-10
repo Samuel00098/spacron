@@ -7,12 +7,14 @@ const terminalMock = vi.hoisted(() => ({
 }));
 
 const parentMock = vi.hoisted(() => ({
-  record: { id: 'ss_parent', projectId: 'proj-parent', cwd: '/parent/cwd' } as { id: string; projectId: string; cwd: string } | null,
+  record: { id: 'ss_parent', projectId: 'proj-parent', cwd: '/parent/cwd' } as {
+    id: string; projectId: string | null; cwd: string; listChat?: boolean; standalone?: boolean;
+  } | null,
   snapshot: vi.fn(),
 }));
 
 // These engine tests supply their own parent record and do not run workspace autosave.
-vi.mock('$lib/stores/workspace', () => ({}));
+vi.mock('$lib/stores/workspace', () => ({ switchToProject: vi.fn() }));
 
 vi.mock('$lib/stores/terminal', () => {
   return {
@@ -66,11 +68,13 @@ vi.mock('$lib/stores/layoutControl', () => {
 
 const chatNavMock = vi.hoisted(() => ({
   showStandaloneStructuredChat: vi.fn(),
+  showProjectListChat: vi.fn(),
 }));
 
 vi.mock('$lib/stores/chatNavigation', () => {
   return {
     showStandaloneStructuredChat: (...args: unknown[]) => chatNavMock.showStandaloneStructuredChat(...args),
+    showProjectListChat: (...args: unknown[]) => chatNavMock.showProjectListChat(...args),
   };
 });
 
@@ -79,6 +83,13 @@ vi.mock('$lib/stores/chatNavigation', () => {
 vi.mock('./session-store', () => {
   return {
     recordForPane: vi.fn(() => parentMock.record),
+    structuredSessions: {
+      subscribe: (cb: (records: Record<string, NonNullable<typeof parentMock.record>>) => void) => {
+        const record = parentMock.record;
+        cb(record ? { [record.id]: record } : {});
+        return () => {};
+      },
+    },
     recordSubagentSnapshot: (...args: unknown[]) => parentMock.snapshot(...args),
   };
 });
@@ -478,7 +489,7 @@ describe('Spacron MCP subagents engine', () => {
 
   it('navigates back to a standalone parent chat when parentSessionId is negative', async () => {
     chatNavMock.showStandaloneStructuredChat.mockClear();
-    parentMock.record = { id: 'ss_standalone_parent', projectId: null as unknown as string, cwd: '/scratch' };
+    parentMock.record = { id: 'ss_standalone_parent', projectId: null, cwd: '/scratch', standalone: true };
 
     await attachMcpSubagent(-42, {
       childSessionId: 125,
@@ -490,7 +501,30 @@ describe('Spacron MCP subagents engine', () => {
     });
 
     expect(openMcpParentSession(125)).toBe(true);
-    await settle();
-    expect(chatNavMock.showStandaloneStructuredChat).toHaveBeenCalledWith('ss_standalone_parent');
+    await vi.waitFor(() => expect(chatNavMock.showStandaloneStructuredChat).toHaveBeenCalledWith('ss_standalone_parent'));
+  });
+
+  it('reopens a project list chat in its project when returning from a child', async () => {
+    const { switchToProject } = await import('$lib/stores/workspace');
+    chatNavMock.showStandaloneStructuredChat.mockClear();
+    parentMock.record = {
+      id: 'ss_project_chat',
+      projectId: 'proj-parent',
+      cwd: '/parent/cwd',
+      listChat: true,
+    };
+    const child = await attachMcpSubagent(-43, {
+      childSessionId: 126,
+      preset: 'claude',
+      name: 'Atlas',
+      assignment: 'Check the project',
+      view: 'chat',
+    });
+
+    expect(child.parentRecordId).toBe('ss_project_chat');
+    expect(openMcpParentSession(126)).toBe(true);
+    await vi.waitFor(() => expect(chatNavMock.showProjectListChat).toHaveBeenCalledWith('proj-parent', 'ss_project_chat'));
+    expect(switchToProject).toHaveBeenCalledWith('proj-parent');
+    expect(chatNavMock.showStandaloneStructuredChat).not.toHaveBeenCalled();
   });
 });
