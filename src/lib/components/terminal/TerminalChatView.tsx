@@ -150,6 +150,7 @@ import { AskCard } from './AskCard';
 import PermissionCard, { approvalChoices } from './PermissionCard';
 import { answerLabels, type AskAnswer } from '$lib/services/structured-chat/ask';
 import { formatTextAskReply, stripTextAskBlock, trailingAssistantTextAsk } from '$lib/services/structured-chat/text-questions';
+import { ownsUsageContinue } from '$lib/services/structured-chat/usage-continue';
 import { answerStructuredApproval, hydrateStructuredHistory, reconnectStructuredSession, recordForPane, recordSubagentSpawnCommand, resumeStoppedTurn, subagentSpawnReceipts, useStructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { runStructuredCommand, STRUCTURED_COMMANDS } from '$lib/services/structured-chat/commands';
 import { modelCatalogNote, modelCatalogStatus, selectedModelIssue } from '$lib/services/structured-chat/model-catalog';
@@ -1222,13 +1223,15 @@ export default function TerminalChatView({
   const usageLimit = useMemo(() => (isRunning && !busy ? trailingUsageLimit(items) : null), [items, busy, isRunning]);
   useEffect(() => {
     if (!usageLimit || !autoContinue || !usageLimit.resetsAt || continuedLimits.has(usageLimit.id)) return undefined;
+    // List and standalone chats are continued by the usage-continue service, drawn or not.
+    if (ownsUsageContinue(recordForPane(sessionId))) return undefined;
     const wait = Math.max(0, usageLimit.resetsAt + 60_000 - Date.now());
     const timer = setTimeout(() => {
       continuedLimits.add(usageLimit.id);
       void deliverRef.current('Continue where you left off.', []);
     }, Math.min(wait, 2_000_000_000));
     return () => clearTimeout(timer);
-  }, [usageLimit?.id, usageLimit?.resetsAt, autoContinue]);
+  }, [usageLimit?.id, usageLimit?.resetsAt, autoContinue, sessionId]);
 
   function stop() {
     if (structuredMode && structuredAgent) void interruptStructuredChat(structuredAgent, sessionId);

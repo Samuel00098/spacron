@@ -158,6 +158,7 @@ import { deepSeekAgentName, deepSeekPanelRoot, deepSeekPlacements } from '$lib/s
 // openDailyNote removed
 // toggleSketch removed
 import { startAgentUpdateChecks } from '$lib/stores/agentUpdates';
+import { startUsageContinue } from '$lib/services/structured-chat/usage-continue';
 import './AppShell.css';
 
 type AuxPanelId =
@@ -671,6 +672,8 @@ export default function AppShell() {
   useEffect(() => {
     if (botsLayerOpen && (get(standaloneChatOpen) || get(projectListChat))) closeStandaloneChat();
   }, [botsLayerOpen]);
+  // Continue list and standalone chats when their usage limit resets, open or not.
+  useEffect(() => startUsageContinue(), []);
 
   // Pre-warm the standalone chat agent shortly after shell mount so the first
   // prompt starts working immediately instead of waiting on CLI startup.

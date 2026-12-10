@@ -20,7 +20,8 @@ chatScope.subscribe((scope) => {
 export const standaloneChatOpen = writable<boolean>(false);
 
 /** The project list chat shown over the workspace, if any. */
-export const projectListChat = writable<{ projectId: string; recordId: string } | null>(null);
+import { projectListChat } from './projectListChatOpen';
+export { projectListChat };
 
 export function showProjectListChat(projectId: string, recordId: string): void {
   standaloneChatOpen.set(false);

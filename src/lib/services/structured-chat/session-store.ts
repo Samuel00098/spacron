@@ -113,6 +113,11 @@ export interface StructuredSessionRecord {
    * Never restored into the grid; it starts when it is opened or sent to.
    */
   listChat?: boolean;
+  /**
+   * The usage-limit stop (its item id) already continued after its reset, so a
+   * restart or a second look never sends "continue" for it twice.
+   */
+  continuedLimitId?: string | null;
   /** Pinned at the top of the Chats sidebar. */
   pinned?: boolean;
   /** Hidden from the Chats sidebar; can be unhidden from the Chats header menu. */
@@ -1650,7 +1655,7 @@ export function listProjectListChatRecords(
 
 export function updateStandaloneStructuredRecord(
   recordId: string,
-  patch: Partial<Pick<StructuredSessionRecord, 'title' | 'titleAuto' | 'pinned' | 'hidden' |'provider' | 'preset' | 'model' | 'effort' | 'access' | 'cwd' | 'standaloneWorkspaceId' | 'standalone' | 'projectId' | 'nativeSessionId' | 'forkSourceId' | 'seedContext' | 'lifecycle' | 'side'>>,
+  patch: Partial<Pick<StructuredSessionRecord, 'title' | 'titleAuto' | 'pinned' | 'hidden' | 'continuedLimitId' | 'provider' | 'preset' | 'model' | 'effort' | 'access' | 'cwd' | 'standaloneWorkspaceId' | 'standalone' | 'projectId' | 'nativeSessionId' | 'forkSourceId' | 'seedContext' | 'lifecycle' | 'side'>>,
 ): boolean {
   const existing = get(structuredSessions)[recordId];
   if (!existing) return false;

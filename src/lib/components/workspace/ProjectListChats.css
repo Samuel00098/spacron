@@ -73,3 +73,13 @@
   color: var(--text-secondary);
   font-size: 12px;
 }
+
+.project-list-chat-status {
+  flex: 0 0 auto;
+  font-size: 10px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.project-list-chat-status.needs-input { color: var(--warning, #d29922); font-weight: 600; }
+.project-list-chat-status.failed { color: var(--error, #f85149); }
+.project-list-chat-status.unread { color: var(--accent); font-weight: 600; }

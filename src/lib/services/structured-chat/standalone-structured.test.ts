@@ -80,6 +80,7 @@ import {
   __resetStandaloneStructuredForTests,
   busyChatsInFolder,
   chatWorktreeName,
+  listChatRowStatus,
   ensureStandaloneWorkspaceCwd,
   ensureStandaloneRecordStarted,
   promoteStandaloneStructuredChatToProject,
@@ -278,5 +279,19 @@ describe('agent switch notice', () => {
     expect(switchNoticeText('Claude Code', {}, true)).toBe('Switched to Claude Code · context handed over');
     expect(switchNoticeText('Codex', { model: 'gpt-5', effort: 'high' }, true)).toBe('Switched to Codex · gpt-5 · (high) · context handed over');
     expect(switchNoticeText('Codex', { model: 'default' }, false)).toBe('Switched to Codex');
+  });
+});
+
+describe('project chat row status', () => {
+  it('puts the most urgent state first', () => {
+    expect(listChatRowStatus({ lifecycle: 'working', bound: true, phase: 'blocked' })).toEqual({ kind: 'needs-input' });
+    expect(listChatRowStatus({ lifecycle: 'working', bound: true, phase: 'working', unread: true })).toEqual({ kind: 'working' });
+    expect(listChatRowStatus({ lifecycle: 'ready', bound: true, phase: 'failed' })).toEqual({ kind: 'failed' });
+    expect(listChatRowStatus({ lifecycle: 'ready', bound: true, phase: 'finished', unread: true })).toEqual({ kind: 'unread' });
+    expect(listChatRowStatus({ lifecycle: 'detached', bound: false, continueAt: 5 })).toEqual({ kind: 'waiting', at: 5 });
+  });
+
+  it('never calls a chat with no running agent working', () => {
+    expect(listChatRowStatus({ lifecycle: 'working', bound: false })).toBeNull();
   });
 });

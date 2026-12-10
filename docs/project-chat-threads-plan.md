@@ -87,6 +87,11 @@ restart, and terminal panes behave as before.
   from the PTY hooks that panes use today.
 - Unread dot when a chat finishes while you are looking at another one.
 
+Built 2026-12-10: rows read `agentTurnStates` (Needs you / working dot / Failed /
+New reply / Continues at…); the chat notifier treats a list chat as in view only
+while the chat layer shows it, posts its turns to the project inbox (mailbox),
+and "View chat" opens it over its project.
+
 ### Continue after a usage limit resets (must keep working)
 
 Settings > Chat > "Continue chats automatically when a usage limit resets"
@@ -113,6 +118,11 @@ Plan (Phase 3):
   cancel that wait. The new agent picks up through the automatic handover instead of
   receiving a "continue" meant for the old one.
 - The sidebar row shows "Continues at 3:40 PM" while a chat is waiting.
+
+Built 2026-12-10 as `usage-continue.ts`, started from AppShell. It owns list and
+standalone chats (only the shown one of those is drawn); grid and terminal chats
+keep the view timer, which now skips owned chats so nothing sends twice. The
+continued limit is saved as `continuedLimitId`.
 
 Tests: a chat not on screen continues after its reset; a switch cancels the pending
 continue; a restart does not double-send.

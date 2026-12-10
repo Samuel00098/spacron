@@ -328,3 +328,28 @@ export function beginProjectFromStructuredChat(recordId: string): void {
   projectFromChat.set(recordId);
   newFolderPromptOpen.set(true);
 }
+
+export type ListChatRowStatus =
+  | { kind: 'needs-input' | 'working' | 'failed' | 'unread' }
+  | { kind: 'waiting'; at: number };
+
+/**
+ * What a project chat row says about its chat, most urgent first: an approval
+ * waiting, a turn running, a failed turn, a reply not seen yet, or a wait for
+ * a usage limit to reset.
+ */
+export function listChatRowStatus(input: {
+  lifecycle: StructuredSessionRecord['lifecycle'];
+  bound: boolean;
+  phase?: string | null;
+  unread?: boolean;
+  continueAt?: number | null;
+}): ListChatRowStatus | null {
+  if (input.bound && input.phase === 'blocked') return { kind: 'needs-input' };
+  // A stored lifecycle can outlive the app; only a live agent is working.
+  if (input.bound && (input.phase === 'working' || input.lifecycle === 'working')) return { kind: 'working' };
+  if (input.bound && input.phase === 'failed') return { kind: 'failed' };
+  if (input.continueAt) return { kind: 'waiting', at: input.continueAt };
+  if (input.unread) return { kind: 'unread' };
+  return null;
+}

@@ -33,6 +33,15 @@ export async function revealAgentView(
   if (!opts.keepDialogs) window.dispatchEvent(new Event('spacron:reveal-agent-chat'));
   closeSettings();
   closeBots();
+  // A project list chat has no room: it opens in the chat layer over its project.
+  const listChat = recordForPane(paneId);
+  if (listChat?.listChat && listChat.projectId) {
+    if (get(activeProjectId) !== listChat.projectId) await switchToProject(listChat.projectId);
+    // Loaded here: the notifier imports this file, and chat navigation imports the session store.
+    const { showProjectListChat } = await import('$lib/stores/chatNavigation');
+    showProjectListChat(listChat.projectId, listChat.id);
+    return;
+  }
   const projectId = ownerProjectId
     ?? recordForPane(paneId)?.projectId
     ?? get(allProjectSessions).find((session) => session.id === paneId)?.projectId;

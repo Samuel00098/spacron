@@ -9,7 +9,10 @@ import {
   type StructuredSessionRecord,
   updateStandaloneStructuredRecord,
 } from '$lib/services/structured-chat/session-store';
-import { removeStandaloneStructuredChat } from '$lib/services/structured-chat/standalone-structured';
+import { listChatRowStatus, removeStandaloneStructuredChat, type ListChatRowStatus } from '$lib/services/structured-chat/standalone-structured';
+import { usageContinueAt } from '$lib/services/structured-chat/usage-continue';
+import { structuredChatUnread } from '$lib/services/structured-chat/panes';
+import { agentTurnStates } from '$lib/stores/agentTurnState';
 import './StandaloneChats.css';
 import './ProjectListChats.css';
 
@@ -24,6 +27,9 @@ export default function ProjectListChatRows({ records, onOpen, worktreeName = nu
   worktreeName?: string | null;
 }) {
   const open = useStore(projectListChat);
+  const turns = useStore(agentTurnStates);
+  const unread = useStore(structuredChatUnread);
+  const continueAt = useStore(usageContinueAt);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -45,8 +51,15 @@ export default function ProjectListChatRows({ records, onOpen, worktreeName = nu
       {records.map((record) => {
         const title = record.title?.trim() || 'New chat';
         const active = open?.recordId === record.id;
-        // A stored lifecycle can outlive the app; only a live agent is working.
-        const working = record.lifecycle === 'working' && findPaneForRecord(record.id) !== null;
+        const paneId = findPaneForRecord(record.id);
+        const status = listChatRowStatus({
+          lifecycle: record.lifecycle,
+          bound: paneId !== null,
+          phase: paneId !== null ? turns[paneId]?.phase : null,
+          unread: paneId !== null && !active && Boolean(unread[paneId]),
+          continueAt: continueAt[record.id] ?? null,
+        });
+        const working = status?.kind === 'working' || status?.kind === 'needs-input';
         const preset = record.preset ?? commandForStructuredAgent(record.provider);
         const agent = getAgentDisplayName(preset) ?? record.provider;
         return (
@@ -76,10 +89,12 @@ export default function ProjectListChatRows({ records, onOpen, worktreeName = nu
                 <svg className="project-list-chat-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
                 </svg>
-                {working && <span className="standalone-chat-working" aria-label="Working" />}
+                {status?.kind === 'working' && <span className="standalone-chat-working" aria-label="Working" />}
                 {record.pinned && <span className="standalone-chat-pin" aria-label="Pinned">⌖</span>}
                 <span className="project-list-chat-name">{title}</span>
-                <span className="project-list-chat-agent">{agent}</span>
+                {status && status.kind !== 'working'
+                  ? <span className={`project-list-chat-status ${status.kind}`}>{statusLabel(status)}</span>
+                  : <span className="project-list-chat-agent">{agent}</span>}
               </button>
             )}
             <div className="standalone-chat-row-actions">
@@ -156,4 +171,14 @@ export default function ProjectListChatRows({ records, onOpen, worktreeName = nu
       })}
     </div>
   );
+}
+
+function statusLabel(status: ListChatRowStatus): string {
+  switch (status.kind) {
+    case 'needs-input': return 'Needs you';
+    case 'failed': return 'Failed';
+    case 'unread': return 'New reply';
+    case 'waiting': return `Continues ${new Date(status.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+    default: return '';
+  }
 }

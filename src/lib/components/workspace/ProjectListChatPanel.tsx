@@ -4,7 +4,7 @@ import TerminalChatView from '$lib/components/terminal/TerminalChatView';
 import { getAgentDisplayName } from '$lib/stores/terminal';
 import { useStore } from '$lib/react/useStore';
 import { closeProjectListChat, projectListChat } from '$lib/stores/chatNavigation';
-import { commandForStructuredAgent } from '$lib/services/structured-chat/panes';
+import { clearStructuredChatUnread, commandForStructuredAgent, structuredChatUnread } from '$lib/services/structured-chat/panes';
 import { structuredAccessFor } from '$lib/services/structured-chat/defaults';
 import {
   findPaneForRecord,
@@ -47,6 +47,13 @@ export default function ProjectListChatPanel() {
       // The chat shows provider failures, and sending a prompt retries startup.
     });
   }, [activeId, record?.provider]);
+
+  // Seeing the chat reads its new reply; one that arrives while it is open never marks it.
+  const unreadMap = useStore(structuredChatUnread);
+  const unreadHere = virtualPaneId !== null && Boolean(unreadMap[virtualPaneId]);
+  useEffect(() => {
+    if (unreadHere && virtualPaneId !== null) clearStructuredChatUnread(virtualPaneId);
+  }, [unreadHere, virtualPaneId]);
 
   if (!record || !activeId || virtualPaneId === null) return null;
 

@@ -20,6 +20,7 @@ import { showSystemNotification, shouldUseSystemNotification } from '$lib/stores
 import { markStructuredChatUnread, structuredChatPreset } from './panes';
 import { recordForPane, subscribeStructuredEvents } from './session-store';
 import type { StructuredEvent } from './event-journal';
+import { projectListChat } from '$lib/stores/projectListChatOpen';
 
 let started = false;
 let unsubscribe: (() => void) | null = null;
@@ -39,13 +40,21 @@ export function getStructuredPaneAgentName(paneId: number): string {
 export function handleStructuredNotificationEvent(paneId: number, event: StructuredEvent): void {
   const agentName = getStructuredPaneAgentName(paneId);
   const isSystemAway = typeof shouldUseSystemNotification === 'function' ? shouldUseSystemNotification() : false;
-  const isActivePane = activeSessionId ? get(activeSessionId) === paneId : false;
+  const record = recordForPane(paneId);
+  // A project list chat has no grid pane: it is in view while its chat layer shows it.
+  const isActivePane = record?.listChat
+    ? get(projectListChat)?.recordId === record.id
+    : activeSessionId ? get(activeSessionId) === paneId : false;
+  const inbox = (kind: 'done' | 'note', text: string) => {
+    if (record?.listChat && record.projectId) void postListChatInbox(record.projectId, agentName, kind, text);
+  };
   const isAway = isSystemAway || !isActivePane;
 
   const shouldAnnounce = announceAgentCompletions ? get(announceAgentCompletions) : false;
   const shouldSpeak = speakAgentCompletions ? get(speakAgentCompletions) : false;
 
   if (event.type === 'turn.completed') {
+    inbox('done', `Finished: ${chatTitle(record) ?? agentName}`);
     if (shouldAnnounce && typeof playNudge === 'function') {
       playNudge('done');
     }
@@ -72,6 +81,7 @@ export function handleStructuredNotificationEvent(paneId: number, event: Structu
     const reqId = String(event.payload.requestId ?? '');
     if (reqId && knownApprovals.has(reqId)) return;
     if (reqId) knownApprovals.add(reqId);
+    inbox('note', `Needs input: ${chatTitle(record) ?? agentName}`);
 
     if (shouldAnnounce && typeof playNudge === 'function') {
       playNudge('blocked');
@@ -104,6 +114,8 @@ export function handleStructuredNotificationEvent(paneId: number, event: Structu
     const last = recentFailures.get(paneId) ?? 0;
     if (now - last < 800) return;
     recentFailures.set(paneId, now);
+    // Stopping a turn yourself is not a failure worth an inbox entry.
+    if (event.type === 'error') inbox('note', `Failed: ${chatTitle(record) ?? agentName}`);
 
     if (shouldAnnounce && typeof playNudge === 'function') {
       playNudge('failed');
@@ -128,6 +140,28 @@ export function handleStructuredNotificationEvent(paneId: number, event: Structu
       }
     }
     return;
+  }
+}
+
+function chatTitle(record: ReturnType<typeof recordForPane>): string | null {
+  return record?.listChat ? record.title?.trim() || null : null;
+}
+
+/**
+ * A project list chat has no terminal for the PTY hooks to report from, so its
+ * turns reach the project's inbox from here, the structured provider's events.
+ */
+async function postListChatInbox(projectId: string, from: string, kind: 'done' | 'note', text: string): Promise<void> {
+  try {
+    // Loaded on first use: the workspace store is heavy, and few chats post here.
+    const [{ projects }, { postMailboxMessage }] = await Promise.all([
+      import('$lib/stores/workspace'),
+      import('$lib/services/orchestrator/mailbox'),
+    ]);
+    const rootPath = get(projects).get(projectId)?.root_path ?? null;
+    await postMailboxMessage(projectId, rootPath, { from, to: null, kind, taskId: null, text });
+  } catch (error) {
+    console.warn('Could not add the chat to the inbox', error);
   }
 }
 
