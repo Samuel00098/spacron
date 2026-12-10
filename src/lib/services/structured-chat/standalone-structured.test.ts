@@ -25,6 +25,7 @@ const h = vi.hoisted(() => {
   return {
     codex: makeProvider('codex', 'Codex'),
     claude: makeProvider('claude', 'Claude Code'),
+    opencode: makeProvider('opencode', 'OpenCode'),
     states,
     invoke: vi.fn(),
     createProjectFolder: vi.fn(),
@@ -40,7 +41,7 @@ vi.mock('$lib/stores/terminal', () => ({
   createTerminalSession: vi.fn(async () => 1),
   onSessionExit: vi.fn(),
   updateSessionTitle: vi.fn(),
-  getAgentDisplayName: (preset: string) => preset,
+  getAgentDisplayName: (preset: 'codex' | 'claude' | 'opencode') => h[preset]?.label ?? preset,
   activeSessionId: { subscribe: (fn: (v: unknown) => void) => { fn(null); return () => {}; } },
   setActiveSession: vi.fn(),
 }));
@@ -59,7 +60,7 @@ vi.mock('$lib/stores/mcpBridge', () => ({
 vi.mock('$lib/stores/orchestrator', () => ({ enqueueChatMessage: vi.fn(), loadProjectOrchestratorTasks: vi.fn(async () => {}), stopChatTurn: vi.fn() }));
 vi.mock('./mcp-subagents', () => ({ restoreMcpSubagents: vi.fn() }));
 vi.mock('./registry', () => ({
-  structuredChatProvider: (agent: string) => (agent === 'codex' ? h.codex : agent === 'claude' ? h.claude : null),
+  structuredChatProvider: (agent: 'codex' | 'claude' | 'opencode') => h[agent] ?? null,
   sendStructuredChat: (agent: string, id: number, text: string) => (agent === 'codex' ? h.codex : h.claude).send(id, text),
 }));
 
@@ -72,8 +73,8 @@ import {
   flushSessionStore,
   listProjectListChatRecords,
   openChatRecords,
+  recordItemsSnapshot,
   structuredSessions,
-  switchNoticeText,
 } from './session-store';
 import { startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
 import {
@@ -125,6 +126,7 @@ describe('standalone-structured', () => {
     const rec = createStandaloneStructuredRecord({ provider: 'claude' });
     await switchStandaloneStructuredAgent(rec.id, 'codex', { model: 'gpt-5', effort: 'high' });
     expect(h.codex.start).not.toHaveBeenCalled();
+    expect(recordItemsSnapshot(rec.id)).toEqual([]);
     expect(get(structuredSessions)[rec.id]).toMatchObject({ provider: 'codex', model: 'gpt-5', effort: 'high' });
 
     await sendStandaloneStructuredMessage(rec.id, 'Build a prototype');
@@ -248,6 +250,22 @@ describe('project list chats', () => {
     expect(h.claude.close).toHaveBeenCalledWith(paneId);
     expect(h.codex.start).toHaveBeenCalledWith(paneId, 'C:/Projects/App', expect.objectContaining({ model: 'gpt-5' }));
     expect(get(structuredSessions)[rec.id]).toMatchObject({ provider: 'codex', listChat: true, seedContext: true });
+
+    await switchStandaloneStructuredAgent(rec.id, 'opencode', { model: 'default' });
+    const switches = recordItemsSnapshot(rec.id).flatMap((item) => item.agentSwitch ? [item.agentSwitch] : []);
+    expect(switches).toEqual([
+      {
+        from: { command: 'claude', name: 'Claude Code' },
+        to: { command: 'codex', name: 'Codex' },
+        model: 'gpt-5',
+        carriesContext: true,
+      },
+      {
+        from: { command: 'codex', name: 'Codex' },
+        to: { command: 'opencode', name: 'OpenCode' },
+        carriesContext: true,
+      },
+    ]);
   });
 
   it('names a chat worktree after the time it was made', () => {
@@ -275,14 +293,6 @@ describe('project list chats', () => {
     await switchStandaloneStructuredAgent(rec.id, 'codex');
     expect(h.codex.start).toHaveBeenCalledWith(findPaneForRecord(rec.id), tree, expect.anything());
     expect(get(structuredSessions)[rec.id]?.cwd).toBe(tree);
-  });
-});
-
-describe('agent switch notice', () => {
-  it('names the agent and says the context was handed over', () => {
-    expect(switchNoticeText('Claude Code', {}, true)).toBe('Switched to Claude Code · context handed over');
-    expect(switchNoticeText('Codex', { model: 'gpt-5', effort: 'high' }, true)).toBe('Switched to Codex · gpt-5 · (high) · context handed over');
-    expect(switchNoticeText('Codex', { model: 'default' }, false)).toBe('Switched to Codex');
   });
 });
 

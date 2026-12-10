@@ -188,6 +188,7 @@ import { ToolRun } from './TerminalChatToolRun';
 import TerminalChatContextMenu, { type ChatMenuAgent, type ChatMenuPoint } from './TerminalChatContextMenu';
 import { estimateContext } from '$lib/services/long-chat';
 import { ContextRing } from './ContextBreakdownPopover';
+import ChatNotice from './ChatNotice';
 import './TerminalChatView.css';
 
 export { ContextRing };
@@ -1656,7 +1657,7 @@ export default function TerminalChatView({
   const renderNested = useCallback((nested: TerminalChatItem[]) => (
     toBlocks(structuredMode ? nested.filter((item) => item.kind !== 'reasoning') : nested).map((block) => {
       if (block.type === 'user') return <div key={block.item.id} className="tcr-muted">{firstLine(visibleAgentPrompt(block.item.text))}</div>;
-      if (block.type === 'notice') return <div key={block.item.id} className="terminal-chat-notice">{block.item.text}</div>;
+      if (block.type === 'notice') return <ChatNotice key={block.item.id} item={block.item} />;
       if (block.type === 'assistant') return <Markdown key={block.item.id} text={block.item.text} onOpenImage={() => {}} />;
       if (block.type === 'command') return <CommandRow key={block.item.id} text={block.item.text} />;
       if (block.type === 'output') return <CommandOutput key={block.item.id} text={block.item.text} />;
@@ -2329,15 +2330,7 @@ export default function TerminalChatView({
                 </div>
               );
             } else if (block.type === 'notice') {
-              const isSwitchNotice = block.item.text.startsWith('Switched to ');
-              body = (
-                <div
-                  key={key}
-                  className={`terminal-chat-notice${isSwitchNotice ? ' terminal-chat-switch-divider' : ''}`}
-                >
-                  {block.item.text}
-                </div>
-              );
+              body = <ChatNotice key={key} item={block.item} />;
             } else if (block.type === 'assistant') {
               const segments = splitReply(block.item.text);
               body = (

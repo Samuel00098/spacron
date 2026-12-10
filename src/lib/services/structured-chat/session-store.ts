@@ -1148,29 +1148,6 @@ export function listStructuredSessions(filter: { projectId?: string | null; prov
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-/**
- * Switch the active structured-chat agent in-place on an open pane between turns.
- * Flushes the outgoing provider into the journal, adds an inline switch divider,
- * closes the outgoing process, and launches the target provider with `seedContext`
- * populated from the normalized journal so the conversation continues smoothly.
- */
-/**
- * The divider a chat shows when its agent changes, e.g. "Switched to Claude Code
- * · sonnet · context handed over". The last part says the new agent was given
- * the conversation so far; a chat with nothing said yet has nothing to hand over.
- */
-export function switchNoticeText(
-  agentName: string,
-  options: { model?: string | null; effort?: string | null },
-  handedOver: boolean,
-): string {
-  const parts = [agentName];
-  if (options.model && options.model !== 'default') parts.push(options.model);
-  if (options.effort && options.effort !== 'default') parts.push(`(${options.effort})`);
-  if (handedOver) parts.push('context handed over');
-  return `Switched to ${parts.join(' · ')}`;
-}
-
 /** Add a notice line (a divider) to a chat's history, e.g. after it moved. */
 export function recordChatNotice(recordId: string, text: string): void {
   const record = get(structuredSessions)[recordId];
@@ -1187,24 +1164,30 @@ function recordSwitchNotice(
   record: StructuredSessionRecord,
   targetAgent: StructuredChatAgent,
   options: { model?: string | null; effort?: string | null },
-  handedOver: boolean,
+  carriesContext: boolean,
 ): void {
-  const name = getAgentDisplayName(commandForAgent(targetAgent))
-    ?? structuredChatProvider(targetAgent)?.label
-    ?? targetAgent;
+  const from = {
+    command: record.preset ?? commandForAgent(record.provider),
+    name: agentLabel(record.provider, record.preset),
+  };
+  const to = { command: commandForAgent(targetAgent), name: agentLabel(targetAgent) };
+  const model = options.model && options.model !== 'default' ? options.model : undefined;
+  const effort = options.effort && options.effort !== 'default' ? options.effort : undefined;
   journalFor(record).record([{
     type: 'notice',
     payload: {
       item: {
         id: `switch-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         kind: 'notice',
-        text: switchNoticeText(name, options, handedOver),
+        text: `Switched from ${from.name} to ${to.name}`,
+        agentSwitch: { from, to, model, effort, carriesContext },
       },
     },
   }]);
   dirtyJournals.add(record.id);
 }
 
+/** Switch the active agent between turns and seed the new session from the chat history. */
 export async function switchStructuredAgent(
   paneId: number,
   targetAgent: StructuredChatAgent,

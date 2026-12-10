@@ -242,6 +242,66 @@ html:root .terminal-pane.chat-view.chat-view .xterm-container.xterm-container {
   background: var(--tc-line);
 }
 
+.terminal-chat-switch-card {
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 14px;
+  border: 1px solid var(--tc-line-strong);
+  border-radius: 8px;
+  background: var(--tc-surface);
+  text-align: center;
+}
+
+.terminal-chat-switch-agents,
+.terminal-chat-switch-details {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+}
+
+.terminal-chat-switch-agents {
+  gap: 4px 10px;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.terminal-chat-switch-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.terminal-chat-switch-agent .agent-brand-mark.terminal-chat-switch-mark {
+  display: inline-flex;
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+}
+
+.terminal-chat-switch-mark > :is(svg, img) {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.terminal-chat-switch-arrow {
+  color: var(--text-muted);
+}
+
+.terminal-chat-switch-details {
+  gap: 0 8px;
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+
+.terminal-chat-switch-details > span + span::before {
+  content: '·';
+  margin-inline-end: 8px;
+}
+
 .terminal-chat-loading {
   display: flex;
   justify-content: center;

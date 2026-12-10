@@ -700,7 +700,17 @@ describe('structured session store', () => {
     expect(updated.nativeSessionId).toBeNull();
     expect(updated.seedContext).toBe(true);
     const items = recordItemsSnapshot(record.id);
-    expect(items.some((item) => item.kind === 'notice' && item.text.includes('Switched to Claude Code'))).toBe(true);
+    expect(items).toContainEqual(expect.objectContaining({
+      kind: 'notice',
+      text: 'Switched from codex to Claude Code',
+      agentSwitch: {
+        from: { command: 'codex', name: 'codex' },
+        to: { command: 'claude', name: 'Claude Code' },
+        model: 'sonnet',
+        effort: 'high',
+        carriesContext: true,
+      },
+    }));
     expect(paneWireText(15, 'Continue from step 2').text).toContain('Plan the feature');
   });
 

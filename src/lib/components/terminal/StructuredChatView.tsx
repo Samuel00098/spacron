@@ -123,6 +123,7 @@ import { estimateContext } from '$lib/services/long-chat';
 import { DictationPreview } from '$lib/components/shared/DictationControls';
 import { ContextRing } from './ContextBreakdownPopover';
 import './TerminalChatRich.css';
+import ChatNotice from './ChatNotice';
 import './TerminalChatView.css';
 
 export const shortEffort = (value: string): string => value.replace(/^x/, 'X').replace(/^./, (letter) => letter.toUpperCase());
@@ -1137,7 +1138,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
         </div>
       );
     } else if (block.type === 'notice') {
-      body = <div key={key} className="terminal-chat-notice">{block.item.text}</div>;
+      body = <ChatNotice key={key} item={block.item} />;
     } else {
       const prs = pullRequests ? [...new Set(block.items.flatMap(openedPullRequests))] : [];
       body = (

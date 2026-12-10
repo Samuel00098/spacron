@@ -56,6 +56,13 @@ export interface TerminalChatItem {
   /** `command` is a slash command the user ran; `command-output` is what it printed. */
   kind: 'user' | 'assistant' | 'progress' | 'reasoning' | 'tool' | 'notice' | 'command' | 'command-output';
   text: string;
+  agentSwitch?: {
+    from: { command: string; name: string };
+    to: { command: string; name: string };
+    model?: string;
+    effort?: string;
+    carriesContext: boolean;
+  };
   toolName?: string | null;
   toolInput?: string | null;
   toolOutput?: string | null;
