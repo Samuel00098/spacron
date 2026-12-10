@@ -388,7 +388,7 @@ function recordState(paneId: number): void {
     if (named) {
       patch.title = named;
       patch.titleAuto = false;
-      if (record.standalone || get(chatModelNames)) void upgradeTitleWithModel(paneId, record.id, named, prompt);
+      if (record.standalone || record.listChat || get(chatModelNames)) void upgradeTitleWithModel(paneId, record.id, named, prompt);
     }
   }
   const changed = added.length > 0 || (Object.keys(patch) as (keyof StructuredSessionRecord)[]).some((key) => patch[key] !== record[key]);
@@ -427,8 +427,8 @@ async function generateAgentTitle(record: StructuredSessionRecord, firstMessage:
 
 /**
  * Replace the first-message name with a short written title: from the chat's own
- * agent for a standalone chat, from the AI provider for a project chat that opted
- * in (`chatModelNames`). The first-message name is already in place, so a failed
+ * agent for a standalone or project list chat, from the AI provider for a grid
+ * project chat that opted in (`chatModelNames`). The first-message name is already in place, so a failed
  * or slow request costs nothing, and a rename made meanwhile is respected (the
  * title must still be the one we set).
  */
@@ -438,7 +438,8 @@ async function upgradeTitleWithModel(paneId: number, recordId: string, placehold
   try {
     const record = get(structuredSessions)[recordId];
     if (!record) return;
-    const title = (record.standalone
+    // Standalone and project list chats ask their own agent, which needs no AI provider set up.
+    const title = (record.standalone || record.listChat
       ? await generateAgentTitle(record, firstMessage)
       : await (await import('$lib/stores/chatThreads')).generateAiThreadTitle(firstMessage)).trim();
     const current = recordForPane(paneId);

@@ -14,6 +14,7 @@ import { usageContinueAt } from '$lib/services/structured-chat/usage-continue';
 import { structuredChatUnread } from '$lib/services/structured-chat/panes';
 import { agentTurnStates } from '$lib/stores/agentTurnState';
 import MoveChatPicker from './MoveChatPicker';
+import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
 import './StandaloneChats.css';
 import './ProjectListChats.css';
 
@@ -90,15 +91,16 @@ export default function ProjectListChatRows({ records, onOpen, worktreeName = nu
                 onClick={() => onOpen(record.id)}
                 title={`${title} · ${agent}`}
               >
-                <svg className="project-list-chat-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-                </svg>
+                {/* The agent's mark says which agent the chat is on; the tooltip names it. */}
+                <span className="project-list-chat-agent-mark">
+                  <AgentBrandMark command={preset} name={agent} />
+                </span>
                 {status?.kind === 'working' && <span className="standalone-chat-working" aria-label="Working" />}
                 {record.pinned && <span className="standalone-chat-pin" aria-label="Pinned">⌖</span>}
                 <span className="project-list-chat-name">{title}</span>
-                {status && status.kind !== 'working'
-                  ? <span className={`project-list-chat-status ${status.kind}`}>{statusLabel(status)}</span>
-                  : <span className="project-list-chat-agent">{agent}</span>}
+                {status && status.kind !== 'working' && (
+                  <span className={`project-list-chat-status ${status.kind}`}>{statusLabel(status)}</span>
+                )}
               </button>
             )}
             <div className="standalone-chat-row-actions">

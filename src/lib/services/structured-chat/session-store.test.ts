@@ -138,6 +138,7 @@ import {
   structuredSessionHistory,
   structuredSessions,
   attachStandaloneRecordToPane,
+  createProjectListChatRecord,
   createStandaloneStructuredRecord,
   listStandaloneStructuredRecords,
   updateStandaloneStructuredRecord,
@@ -562,6 +563,19 @@ describe('structured session store', () => {
     expect(titles.agent).toHaveBeenCalledWith('agent_cli_generate_commit_message', expect.objectContaining({ agent: 'codex' }));
     expect(titles.provider).not.toHaveBeenCalled();
     expect(get(structuredSessions)[created.id].title).toBe(expected);
+  });
+
+  it('titles a project list chat with its own agent, not the first message', async () => {
+    titles.agent.mockImplementation(async (command: string) => (command === 'agent_cli_generate_commit_message' ? 'TITLE: Greeting check-in' : ''));
+    const created = createProjectListChatRecord({ projectId: 'proj-1', cwd: '/project', provider: 'codex' });
+    fake.set(-93, ready());
+    await attachStandaloneRecordToPane(-93, created.id, { startProvider: true });
+    await tick();
+    fake.set(-93, ready({ items: [{ id: 'u', kind: 'user', text: "what's up?" }] }));
+    await tick();
+    expect(titles.agent).toHaveBeenCalledWith('agent_cli_generate_commit_message', expect.objectContaining({ agent: 'codex', worktreePath: '/project' }));
+    expect(titles.provider).not.toHaveBeenCalled();
+    expect(get(structuredSessions)[created.id].title).toBe('Greeting check-in');
   });
 
   it('does not reload the journal beside a running standalone agent', async () => {
