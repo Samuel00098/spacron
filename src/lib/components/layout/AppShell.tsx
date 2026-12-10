@@ -32,9 +32,7 @@ import {
   splitUsesTwoRows,
   type SplitPresetId,
 } from '$lib/components/layout/split-layout';
-import SplitLayoutPicker from '$lib/components/layout/SplitLayoutPicker.tsx';
 import { useTitleBarSlots } from '$lib/components/layout/titleBarSlots';
-import Dropdown from '$lib/components/shared/Dropdown.tsx';
 
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand.tsx';
 import AgentWorktreeBadge from '$lib/components/orchestrator/AgentWorktreeBadge.tsx';
@@ -48,20 +46,33 @@ import ReviewPanel from '$lib/components/review/ReviewPanelLazy.tsx';
 import ToolboxPanel from '$lib/components/toolbox/ToolboxPanelLazy.tsx';
 import TasksPanel from '$lib/components/workspace/TasksPanelLazy.tsx';
 import ChatModePanel from '$lib/components/workspace/ChatModePanel.tsx';
-import { prewarmStandaloneStructuredChat } from '$lib/services/structured-chat/standalone-structured';
+import {
+  emptyOrNewProjectListChat,
+  prewarmStandaloneStructuredChat,
+  topProjectListChat,
+} from '$lib/services/structured-chat/standalone-structured';
 import StandaloneChatPanel from '$lib/components/workspace/StandaloneChatPanel.tsx';
 import ProjectListChatPanel from '$lib/components/workspace/ProjectListChatPanel.tsx';
 import StandaloneBrowserPane from '$lib/components/workspace/StandaloneBrowserPane';
 import BotsPanel from '$lib/components/bots/BotsPanel';
 import BotBrowserPane from '$lib/components/bots/BotBrowserPane';
-import { botsOpen, closeBots, startBotWatcher } from '$lib/services/bots/bots';
+import { botsOpen, closeBots, openBots, selectedBotId, startBotWatcher } from '$lib/services/bots/bots';
 import { botBrowserOpen, botBrowserTabs, botBrowserWidth } from '$lib/stores/botBrowser';
 import {
   standaloneBrowserOpen,
   standaloneBrowserTabs,
   standaloneBrowserWidth,
 } from '$lib/stores/standaloneBrowser';
-import { closeStandaloneChat, dismissStandaloneChat, projectListChat, standaloneChatOpen } from '$lib/stores/chatNavigation';
+import {
+  closeStandaloneChat,
+  dismissStandaloneChat,
+  projectListChat,
+  selectedStandaloneChatId,
+  showProjectListChat,
+  showStandaloneStructuredChat,
+  standaloneChatOpen,
+  startStandaloneStructuredChat,
+} from '$lib/stores/chatNavigation';
 import { chatDiffReview } from '$lib/stores/chatDiffReview';
 import ChatDiffReview from '$lib/components/terminal/ChatDiffReview';
 import { speakText } from '$lib/services/read-aloud';
@@ -148,11 +159,16 @@ import { toggleActiveTerminalChatView } from '$lib/services/terminal-chat';
 import type { RightDrawerTool } from '$lib/stores/layout';
 import SideChatPane from '$lib/components/terminal/SideChatPane';
 import { useProjectPanelState } from '$lib/react/useProjectPanelState';
-import { isVirtualStructuredPane } from '$lib/services/structured-chat/session-store';
+import { isVirtualStructuredPane, structuredSessions } from '$lib/services/structured-chat/session-store';
 import { removeSideChat, sideChats } from '$lib/services/structured-chat/side-chats';
 import { structuredChatPanes } from '$lib/services/structured-chat/panes';
 import { hoveredStageRoom, layoutControlCommand, publishLayoutSnapshot } from '$lib/stores/layoutControl';
-import { isFullscreenRoom, resolveStageExpansion } from './fullscreenRooms.ts';
+import {
+  captureStageToolReturnTarget,
+  isFullscreenRoom,
+  resolveStageExpansion,
+  type StageToolReturnTarget,
+} from './fullscreenRooms.ts';
 import { deepSeekAgentName, deepSeekPanelRoot, deepSeekPlacements } from '$lib/services/deepseek-harness';
 // openDailyNote removed
 // toggleSketch removed
@@ -699,12 +715,21 @@ export default function AppShell() {
   // The open flags are shared with Code. This only remembers which tool is
   // covering Chat; the return arrow dismisses that cover without closing it.
   const [chatPanelRoom, setChatPanelRoom] = useState<'tasks' | 'sketch' | 'library' | null>(null);
+  // Remembers the last surface shown before opening Tasks, Sketch, or Library
+  // so closing or minimizing them returns there instead of an empty stage.
+  const stageToolReturnTargetRef = useRef<StageToolReturnTarget | null>(null);
   const activeChatPanel = currentInteractionMode === 'chat' && chatPanelRoom && layoutState[PANEL_VISIBILITY_KEYS[chatPanelRoom]]
     ? chatPanelRoom
     : null;
   useEffect(() => {
     setChatPanelRoom(null);
+    stageToolReturnTargetRef.current = null;
   }, [activeProjectIdValue, workspaceId]);
+  useEffect(() => {
+    if (botsLayerOpen || standaloneLayerOpen || projectListChatOpen) {
+      stageToolReturnTargetRef.current = null;
+    }
+  }, [botsLayerOpen, standaloneLayerOpen, projectListChatOpen]);
   useEffect(() => {
     hoveredStageRoom.set(null);
     return () => hoveredStageRoom.set(null);
@@ -2611,6 +2636,63 @@ export default function AppShell() {
     });
   }
 
+  function rememberStageToolReturnTarget() {
+    stageToolReturnTargetRef.current = captureStageToolReturnTarget(stageToolReturnTargetRef.current, {
+      botsOpen: get(botsOpen),
+      selectedBotId: get(selectedBotId),
+      standaloneChatOpen: get(standaloneChatOpen),
+      selectedStandaloneChatId: get(selectedStandaloneChatId),
+      projectListChat: get(projectListChat),
+      activeRoom,
+    });
+  }
+
+  /**
+   * Return to whatever the user was viewing before opening Tasks, Sketch, or
+   * Library. If nothing was saved (or the saved chat was deleted) and closing
+   * would leave the stage empty, open the project's top chat or standalone chat
+   * so the empty-stage "New chat" CTA never interrupts the flow.
+   */
+  function restoreAfterStageToolClose(closedId: RoomId, nextRoom: RoomId | null) {
+    const target = stageToolReturnTargetRef.current;
+    stageToolReturnTargetRef.current = null;
+
+    if (target?.kind === 'bots') {
+      openBots(target.botId ?? undefined);
+      return;
+    }
+    if (target?.kind === 'standalone-chat') {
+      const record = target.recordId ? get(structuredSessions)[target.recordId] : null;
+      if (record && !record.archived) showStandaloneStructuredChat(record.id);
+      else startStandaloneStructuredChat();
+      return;
+    }
+    if (target?.kind === 'project-list-chat') {
+      const record = get(structuredSessions)[target.recordId];
+      if (record?.listChat && !record.archived) {
+        showProjectListChat(target.projectId, target.recordId);
+        return;
+      }
+    }
+    if (target?.kind === 'room') {
+      const targetRoom = target.roomId as RoomId;
+      if (targetRoom !== closedId && openRooms.includes(targetRoom) && !minimizedRooms.has(targetRoom)) {
+        setFocusedRoom(targetRoom);
+        return;
+      }
+    }
+
+    if (currentInteractionMode === 'chat' || nextRoom !== null) return;
+
+    if (project) {
+      const fallback = topProjectListChat(project.id, project.root_path)
+        ?? emptyOrNewProjectListChat(project.id, project.root_path);
+      showProjectListChat(project.id, fallback.id);
+    } else {
+      startStandaloneStructuredChat();
+    }
+  }
+
   /**
    * Tasks, Sketch and Library take the whole stage (or cover the chat), so
    * opening any other panel puts them away. `keep` is the panel being opened.
@@ -2618,6 +2700,7 @@ export default function AppShell() {
    * sketch they are drawing.
    */
   function hideStageTools(keep?: RoomId) {
+    if (!keep || !isFullscreenRoom(keep)) stageToolReturnTargetRef.current = null;
     setChatPanelRoom((current) => (current === keep ? current : null));
     const hidden = (['tasks', 'sketch', 'library'] as const).filter(
       (id) => id !== keep && layoutState[PANEL_VISIBILITY_KEYS[id]],
@@ -2632,7 +2715,7 @@ export default function AppShell() {
     }
   }
 
-  function setPanelRoomOpen(id: AuxPanelId, open: boolean) {
+  function setPanelRoomOpen(id: AuxPanelId, open: boolean, opts?: { preserveReturnTarget?: boolean }) {
     if (id === 'editor') {
       // The editor is a right-sidebar tab, not a stage room.
       if (open) openEditorTab();
@@ -2643,6 +2726,7 @@ export default function AppShell() {
       return;
     }
     if (open) {
+      if (isFullscreenRoom(id) && !opts?.preserveReturnTarget) rememberStageToolReturnTarget();
       closeBots();
       closeStandaloneChat();
     }
@@ -2680,8 +2764,10 @@ export default function AppShell() {
         // pane you are working in.
         if (carryZoom) setExpandedRoom(id);
         if (claimSplitSlot(id) || carryZoom) setFocusedRoom(id);
-      } else if (focusedRoom === id) {
-        setFocusedRoom(nextVisibleRoom(id));
+      } else {
+        const nextRoom = nextVisibleRoom(id);
+        if (focusedRoom === id) setFocusedRoom(nextRoom);
+        if (isFullscreenRoom(id)) restoreAfterStageToolClose(id, nextRoom);
       }
     });
   }
@@ -2700,17 +2786,25 @@ export default function AppShell() {
       toggleRightTool('review');
       return;
     }
-    // The first click on the room under Bots should reveal it.
+    // The first click on a room covered by Bots or a chat overlay should reveal it.
     const leavingBots = get(botsOpen);
+    const leavingOverlay = leavingBots || get(standaloneChatOpen) || get(projectListChat) !== null;
+    const isStageTool = isFullscreenRoom(id);
+    const isOpen = Boolean(layoutState[PANEL_VISIBILITY_KEYS[id]]);
+    const openingStageTool = isStageTool && (
+      leavingOverlay
+      || (currentInteractionMode === 'chat' ? activeChatPanel !== id : (!isOpen || activeRoom !== id))
+    );
+    if (openingStageTool) rememberStageToolReturnTarget();
     if (leavingBots) closeBots();
     closeStandaloneChat();
     if (currentInteractionMode === 'chat' && (id === 'tasks' || id === 'sketch' || id === 'library')) {
-      if (leavingBots && activeChatPanel === id) return;
+      if (leavingOverlay && activeChatPanel === id) return;
       if (layoutState[PANEL_VISIBILITY_KEYS[id]] && activeChatPanel !== id) {
         setChatPanelRoom(id);
         focusRoom(id);
       } else {
-        setPanelRoomOpen(id, activeChatPanel !== id);
+        setPanelRoomOpen(id, activeChatPanel !== id, { preserveReturnTarget: openingStageTool });
       }
       return;
     }
@@ -2731,15 +2825,14 @@ export default function AppShell() {
       setPreviewDocked(true);
       return;
     }
-    const isOpen = Boolean(layoutState[PANEL_VISIBILITY_KEYS[id]]);
-    if (leavingBots && isOpen && activeRoom === id) return;
+    if ((leavingBots || (isStageTool && leavingOverlay)) && isOpen && activeRoom === id) return;
     if (isOpen && activeRoom !== id) {
       hideStageTools(id);
       if (id === 'tasks' || id === 'sketch' || id === 'library') setChatPanelRoom(id);
       focusRoom(id);
       return;
     }
-    setPanelRoomOpen(id, !isOpen);
+    setPanelRoomOpen(id, !isOpen, { preserveReturnTarget: openingStageTool });
   }
 
   function nextVisibleRoom(excluding: RoomId, minimized = minimizedRooms) {
@@ -2792,7 +2885,10 @@ export default function AppShell() {
     const run = ambientLayout === 'gallery' ? withStageRetile : withRoomTransition;
     run(() => {
       // In Chat view these three cover the conversation; uncover it.
-      if (!isFullscreenRoom(id)) setChatPanelRoom(null);
+      if (!isFullscreenRoom(id)) {
+        setChatPanelRoom(null);
+        stageToolReturnTargetRef.current = null;
+      }
       setMinimizedRooms((current) => {
         const next = new Set(current);
         next.delete(id);
@@ -3103,18 +3199,25 @@ export default function AppShell() {
       if (expandedRoom === id) {
         setExpandedRoom(null);
       }
-      setMinimizedRooms((current) => {
-        const next = new Set(current);
-        next.add(id);
-        return next;
-      });
+      const nextMinimized = new Set(minimizedRooms);
+      nextMinimized.add(id);
+      setMinimizedRooms(nextMinimized);
+      const nextRoom = nextVisibleRoom(id, nextMinimized);
       if (focusedRoom === id) {
-        setFocusedRoom(nextVisibleRoom(id));
+        setFocusedRoom(nextRoom);
+      }
+      if (isFullscreenRoom(id)) {
+        restoreAfterStageToolClose(id, nextRoom);
       }
     });
   }
 
   function restoreRoom(id: RoomId) {
+    if (isFullscreenRoom(id)) {
+      rememberStageToolReturnTarget();
+      closeBots();
+      closeStandaloneChat();
+    }
     withRoomTransition(() => {
       setMinimizedRooms((current) => {
         const next = new Set(current);
@@ -3907,11 +4010,6 @@ export default function AppShell() {
                 </svg>
               </button>
             )}
-            {activeChatPanel !== id && <button className="room-action" onClick={() => minimizeRoom(id)} title="Minimize" aria-label={`Minimize ${title}`}>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-                <path d="M5 12h14" />
-              </svg>
-            </button>}
             <button className="room-action danger" onClick={() => closeRoom(id)} title="Close" aria-label={`Close ${title}`}>
               <XIcon />
             </button>
@@ -4239,35 +4337,11 @@ export default function AppShell() {
       }
     }
 
-    const layoutRoomOptions = openRooms.map((room) => ({
-      value: room,
-      label: roomTitle(room),
-      sublabel: room === stageExpandedRoom
-        ? 'Expanded'
-        : minimizedRooms.has(room)
-          ? 'Minimized'
-          : room === activeRoom
-            ? 'Active'
-            : roomKind(room),
-    }));
-
     const stageModifier = isExpanded
       ? ' stage-expanded'
       : isSplit
         ? ` ${stagePresetClass}`
         : '';
-    const openAgentCount = openRooms.filter(isAgentRoomId).length;
-    const isAgentMode = fleetArrangementActive && openAgentCount > 0;
-    const layoutCountLabel = isAgentMode
-      ? `${openAgentCount} agent${openAgentCount === 1 ? '' : 's'} open`
-      : isExpanded
-        ? `1 of ${visibleRooms.length} expanded`
-        : `${stageRooms.length} of ${SPLIT_MAX_PANES} panels`;
-    const layoutCountCompact = isAgentMode
-      ? `${openAgentCount}`
-      : isExpanded
-        ? `1/${visibleRooms.length}`
-        : `${stageRooms.length}/${SPLIT_MAX_PANES}`;
 
     function stagePaneProps(room: RoomId) {
       const hidden = !stageRoomSet.has(room);
@@ -4284,47 +4358,6 @@ export default function AppShell() {
 
     return (
       <>
-        {/* A chat over the workspace hides the grid, so the grid's layout tab goes too. */}
-        {showLayoutControls && !standaloneLayerOpen && !projectListChatOpen && openRooms.length > 0 && titleBarSlots.layout && createPortal(
-          <div
-            className={`split-layout-control${isExpanded ? ' expanded-layout-control' : ''}`}
-            aria-label={isExpanded ? 'Expanded panel controls' : 'Split layout controls'}
-          >
-            <span className="split-layout-mode-label">{isAgentMode ? 'Agents' : isSplit ? 'Split' : 'Focus'}</span>
-            <span className="split-layout-count" aria-label={isAgentMode ? layoutCountLabel : `${stageRooms.length} of ${SPLIT_MAX_PANES} panels open`}>
-              <span className="split-layout-count-full">{layoutCountLabel}</span>
-              <span className="split-layout-count-compact">
-                {layoutCountCompact}
-              </span>
-            </span>
-            {layoutRoomOptions.length > 1 && (
-              <div className="split-expanded-room-picker">
-                <Dropdown
-                  options={layoutRoomOptions}
-                  value={stageExpandedRoom ?? activeRoom ?? ''}
-                  onChange={(room) => focusRoom(room as RoomId)}
-                  ariaLabel={isExpanded ? 'Change expanded panel' : 'Switch open panel'}
-                  direction="down"
-                />
-              </div>
-            )}
-            {!isExpanded && isSplit && stageRooms.length >= 2 && (
-              <SplitLayoutPicker
-                count={stageRooms.length}
-                activePreset={activePreset}
-                onSelectPreset={(presetId) => {
-                  withStageRetile(() => {
-                    setSplitPresets((prev) => ({
-                      ...prev,
-                      [stageRooms.length]: presetId,
-                    }));
-                  });
-                }}
-              />
-            )}
-          </div>,
-          titleBarSlots.layout,
-        )}
         <div
           className={`focused-room stage-layers${stageModifier}${stageExpansionMotion ? ` stage-${stageExpansionMotion}` : ''}${stageIsVacant ? ' empty-stage' : ''}`}
           style={!isExpanded && isSplit ? stagePresetStyle : undefined}

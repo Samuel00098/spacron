@@ -51,3 +51,54 @@ export function resolveStageExpansion(
   }
   return { room: zoomedRoom, forced: false };
 }
+
+/**
+ * Where the user was right before opening a full-stage tool (Tasks, Sketch,
+ * or Library), so closing or minimizing that tool returns them there instead
+ * of dropping them onto the empty stage.
+ */
+export type StageToolReturnTarget =
+  | { kind: 'bots'; botId: string | null }
+  | { kind: 'standalone-chat'; recordId: string | null }
+  | { kind: 'project-list-chat'; projectId: string; recordId: string }
+  | { kind: 'room'; roomId: string };
+
+export interface StageToolSurfaceSnapshot {
+  botsOpen: boolean;
+  selectedBotId: string | null;
+  standaloneChatOpen: boolean;
+  selectedStandaloneChatId: string | null;
+  projectListChat: { projectId: string; recordId: string } | null;
+  activeRoom: string | null;
+}
+
+/**
+ * Record the surface currently visible before entering a full-stage tool.
+ * Switching directly from one full-stage tool to another (e.g. Tasks -> Library)
+ * keeps the original return target from before entering the tools.
+ */
+export function captureStageToolReturnTarget(
+  current: StageToolReturnTarget | null,
+  snapshot: StageToolSurfaceSnapshot,
+): StageToolReturnTarget | null {
+  if (snapshot.botsOpen) {
+    return { kind: 'bots', botId: snapshot.selectedBotId };
+  }
+  if (snapshot.standaloneChatOpen) {
+    return { kind: 'standalone-chat', recordId: snapshot.selectedStandaloneChatId };
+  }
+  if (snapshot.projectListChat) {
+    return {
+      kind: 'project-list-chat',
+      projectId: snapshot.projectListChat.projectId,
+      recordId: snapshot.projectListChat.recordId,
+    };
+  }
+  if (snapshot.activeRoom && isFullscreenRoom(snapshot.activeRoom)) {
+    return current;
+  }
+  if (snapshot.activeRoom) {
+    return { kind: 'room', roomId: snapshot.activeRoom };
+  }
+  return current;
+}
