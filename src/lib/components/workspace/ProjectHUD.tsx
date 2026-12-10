@@ -299,7 +299,7 @@ export interface SidebarTool {
 }
 
 /** Open rooms that get no icon on a project row: DeepSeek lists with the agents, preview/browser lives in its own panel, and the rest sit beside Search. */
-const ROOMS_WITHOUT_ROW_ICON = new Set(['deepseek', 'tasks', 'sketch', 'library', 'preview']);
+const ROOMS_WITHOUT_ROW_ICON = new Set(['deepseek', 'tasks', 'sketch', 'library', 'preview', 'terminal']);
 
 export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {}) {
   const rawWorkspaces = useWorkspaceStore((s) => s.recentWorkspaces) || [];
@@ -1233,7 +1233,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
     const highlightProject = p.isActive && !openProjectChat;
     // Other open tools (Editor, Browser…) are icons on the project row.
     const rowRooms = currentInteractionMode === 'cli' && (p.isActive || isExpanded)
-      ? projectRooms.filter((room) => !ROOMS_WITHOUT_ROW_ICON.has(room) && !(room === 'terminal' && (projectSessions.length > 0 || canLaunchAgent)))
+      ? projectRooms.filter((room) => !ROOMS_WITHOUT_ROW_ICON.has(room))
       : [];
     const agentCount = projectSessions.filter(isAgentSession).length;
     const plusIcon = (
