@@ -5,7 +5,7 @@ import LongChatWarning from '$lib/components/terminal/LongChatWarning';
 import TerminalChatView from '$lib/components/terminal/TerminalChatView';
 import { getAgentDisplayName } from '$lib/stores/terminal';
 import { useStore } from '$lib/react/useStore';
-import { closeStandaloneChat, selectedStandaloneChatId, showStandaloneStructuredChat } from '$lib/stores/chatNavigation';
+import { dismissStandaloneChat, selectedStandaloneChatId, showStandaloneStructuredChat } from '$lib/stores/chatNavigation';
 import {
   openOrFocusStandaloneBrowserUrl,
   openOrShowStandaloneBrowser,
@@ -143,7 +143,7 @@ export default function StandaloneChatPanel() {
           onLazySend={(text, images) => sendStandaloneStructuredMessage(record.id, text, images)}
           onEnsureStarted={() => ensureStandaloneRecordStarted(record.id)}
           onCreateProjectFromChat={() => beginProjectFromStructuredChat(record.id)}
-          onCloseStandalone={closeStandaloneChat}
+          onCloseStandalone={dismissStandaloneChat}
           filePaneHost={filesHost}
           onFilesPaneOpen={closeBrowserOnFilesOpen}
           closeFilesNonce={closeFilesNonce}

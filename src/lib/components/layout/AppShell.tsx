@@ -61,7 +61,7 @@ import {
   standaloneBrowserTabs,
   standaloneBrowserWidth,
 } from '$lib/stores/standaloneBrowser';
-import { closeStandaloneChat, projectListChat, standaloneChatOpen } from '$lib/stores/chatNavigation';
+import { closeStandaloneChat, dismissStandaloneChat, projectListChat, standaloneChatOpen } from '$lib/stores/chatNavigation';
 import { chatDiffReview } from '$lib/stores/chatDiffReview';
 import ChatDiffReview from '$lib/components/terminal/ChatDiffReview';
 import { speakText } from '$lib/services/read-aloud';
@@ -667,7 +667,7 @@ export default function AppShell() {
     standaloneLayerOpen && $standaloneBrowserOpen && standaloneBrowserMounted;
   const projectListChatOpen = useStore(projectListChat) !== null;
   useEffect(() => {
-    if (botsLayerOpen && (get(standaloneChatOpen) || get(projectListChat))) closeStandaloneChat();
+    if (botsLayerOpen && get(standaloneChatOpen)) dismissStandaloneChat();
   }, [botsLayerOpen]);
   // Continue list and standalone chats when their usage limit resets, open or not.
   useEffect(() => startUsageContinue(), []);
@@ -4440,7 +4440,7 @@ export default function AppShell() {
                     </div>
                   )}
                   {/* A project list chat uses the same layer, in its project's folder. */}
-                  {projectListChatOpen && !standaloneLayerOpen && (
+                  {projectListChatOpen && !standaloneLayerOpen && !botsLayerOpen && (
                     <div className="standalone-chat-layer project-list-chat-layer">
                       <ProjectListChatPanel />
                     </div>

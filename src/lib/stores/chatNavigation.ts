@@ -42,6 +42,15 @@ export function closeStandaloneChat(): void {
   if (get(chatScope) !== 'project') chatScope.set('project');
 }
 
+/**
+ * Dismiss only the standalone chat overlay, preserving any open project list
+ * chat underneath so closing it returns straight to that project chat.
+ */
+export function dismissStandaloneChat(): void {
+  standaloneChatOpen.set(false);
+  if (get(chatScope) !== 'project') chatScope.set('project');
+}
+
 export function showStandaloneChat(threadId: string): void {
   const thread = getChatThread(threadId);
   if (!thread || !isStandaloneChat(thread) || !selectChatThread(thread.projectId, threadId)) return;
@@ -57,7 +66,6 @@ export function startStandaloneChat(): string {
 }
 
 export function showStandaloneStructuredChat(recordId: string): void {
-  closeProjectListChat();
   selectedStandaloneChatId.set(recordId);
   chatScope.set('standalone');
   standaloneChatOpen.set(true);

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 import { createPortal } from 'react-dom';
 import { useStore } from '$lib/react/useStore';
 import {
-  closeStandaloneChat,
+  dismissStandaloneChat,
   selectedStandaloneChatId,
   showStandaloneStructuredChat,
   standaloneChatOpen,
@@ -66,7 +66,7 @@ export default function StandaloneChatsSidebar() {
     if (deleting === recordId) setDeleting(null);
     if (open && selectedId === recordId) {
       if (nextVisible) showStandaloneStructuredChat(nextVisible.id);
-      else closeStandaloneChat();
+      else dismissStandaloneChat();
     }
   }
 
