@@ -16,6 +16,7 @@ Tightens in-app browser security, cleans up old per-agent panels after an update
 - **Old agent panels after an update.** The first launch after an update now closes leftover per-agent panels from the previous version, so you land in the project chat. Plain terminals, Bots and the browser are left alone.
 - **Active project dot.** The dot that marks the active project now stays visible while a project chat is open.
 - **View chat opens the right project.** Clicking **View chat** on a notification now switches to the project that owns the chat, loading its workspace if needed, and shows that chat there instead of leaving you in another project.
+- **Rounded chat corners.** Project chats, standalone chats and Bots now keep their rounded corners when a wallpaper is set, instead of showing square edges behind the panel.
 
 ## [v5.3.0] - 2026-12-10
 
