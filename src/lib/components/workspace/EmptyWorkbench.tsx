@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Button } from '$lib/components/ui/button';
 import { useAppIcon } from '$lib/react/useAppIcon';
 import {
   openProject,
@@ -91,9 +92,9 @@ export default function EmptyWorkbench() {
 
         {/* Primary Actions */}
         <div className="empty-wb-actions">
-          <button
+          <Button
             type="button"
-            className="empty-wb-btn primary"
+            className="empty-wb-btn"
             onClick={() => void openProject()}
           >
             <div className="empty-wb-btn-left">
@@ -101,11 +102,12 @@ export default function EmptyWorkbench() {
               <span>Open Project</span>
             </div>
             <kbd>{keyFor('openFolder')}</kbd>
-          </button>
+          </Button>
 
-          <button
+          <Button
             type="button"
-            className="empty-wb-btn secondary"
+            className="empty-wb-btn"
+            variant="secondary"
             onClick={() => newFolderPromptOpen.set(true)}
           >
             <div className="empty-wb-btn-left">
@@ -113,18 +115,19 @@ export default function EmptyWorkbench() {
               <span>Create Project</span>
             </div>
             <kbd>{keyFor('newWorkspace')}</kbd>
-          </button>
+          </Button>
 
-          <button
+          <Button
             type="button"
-            className="empty-wb-btn secondary"
+            className="empty-wb-btn"
+            variant="secondary"
             onClick={() => cloneRepoPromptOpen.set(true)}
           >
             <div className="empty-wb-btn-left">
               <span className="empty-wb-btn-icon"><GitIcon /></span>
               <span>Clone from GitHub</span>
             </div>
-          </button>
+          </Button>
         </div>
 
         {/* Recent Projects (if any exist) */}

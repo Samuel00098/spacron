@@ -820,52 +820,12 @@ html:root.has-bg-media.light-theme .settings-modal.settings-page::before {
   align-items: center;
   justify-content: center;
   min-height: 34px;
-  border-radius: var(--radius-md, 8px);
   border: 1px solid transparent;
   cursor: pointer;
   font-size: 12px;
   font-weight: 600;
   padding: 0 14px;
   text-decoration: none;
-  transition: opacity var(--dur-base) var(--ease-out),
-    background var(--dur-base) var(--ease-out),
-    border-color var(--dur-base) var(--ease-out),
-    box-shadow var(--dur-base) var(--ease-out),
-    transform var(--dur-base) var(--ease-out);
-}
-
-.settings-primary {
-  background: var(--accent);
-  color: var(--button-text, #ffffff);
-}
-
-.settings-primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-  box-shadow: 0 0 12px var(--accent-glow);
-}
-
-.settings-secondary,
-.settings-link-button {
-  background: var(--bg-hover);
-  border-color: var(--border);
-  color: var(--text-primary);
-}
-
-.settings-secondary:hover:not(:disabled),
-.settings-link-button:hover {
-  background: var(--bg-active);
-  border-color: var(--border-focus);
-}
-
-.settings-danger {
-  background: color-mix(in srgb, var(--error) 15%, transparent);
-  border-color: color-mix(in srgb, var(--error) 30%, transparent);
-  color: var(--error);
-}
-
-.settings-danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--error) 25%, transparent);
-  border-color: var(--error);
 }
 
 .settings-primary:active:not(:disabled),

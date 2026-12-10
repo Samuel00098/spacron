@@ -1,0 +1,117 @@
+/* Spacron already has a desktop reset. Import Tailwind without Preflight so
+   native controls, embedded editors, and terminal styles keep their defaults. */
+@layer theme, base, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+@source '../lib/components/ui';
+
+@theme inline {
+  --color-background: var(--app-surface);
+  --color-foreground: var(--text-primary);
+  --color-muted-foreground: var(--text-muted);
+  --color-popover: var(--surface-menu);
+  --color-popover-foreground: var(--app-text-primary);
+  --color-primary: var(--button-bg, var(--accent));
+  --color-primary-hover: var(--button-hover-bg, var(--accent-hover));
+  --color-primary-foreground: var(--button-text, var(--on-accent));
+  --color-secondary: var(--bg-hover);
+  --color-secondary-foreground: var(--text-primary);
+  --color-accent: var(--bg-active);
+  --color-accent-foreground: var(--text-primary);
+  --color-destructive: var(--error);
+  --color-border: var(--border);
+  --color-input: var(--input-border, var(--border));
+  --color-ring: var(--text-secondary);
+  --radius-control: 8px;
+  --radius-menu: 10px;
+  --radius-dialog: 14px;
+}
+
+/* Existing action classes share the same variants as the shadcn Button.
+   Screen styles own placement and sizing. */
+:is([data-slot='button'], button.settings-primary, button.settings-secondary, button.settings-danger, .settings-link-button) {
+  @apply rounded-control transition-colors;
+  transition-duration: var(--dur-fast);
+}
+
+[data-slot='button']:disabled {
+  cursor: not-allowed;
+}
+
+:is([data-slot='button'].ui-button-primary, button.settings-primary) {
+  @apply bg-primary text-primary-foreground;
+}
+
+:is([data-slot='button'].ui-button-secondary, button.settings-secondary, .settings-link-button) {
+  @apply bg-secondary text-secondary-foreground;
+}
+
+:is([data-slot='button'].ui-button-destructive, button.settings-danger) {
+  @apply bg-destructive/12 text-destructive;
+}
+
+:is([data-slot='button'].ui-button-primary, button.settings-primary):hover:not(:disabled) {
+  @apply bg-primary-hover;
+}
+
+:is([data-slot='button'].ui-button-secondary, button.settings-secondary, .settings-link-button):hover:not(:disabled) {
+  @apply bg-accent text-accent-foreground;
+}
+
+:is([data-slot='button'].ui-button-destructive, button.settings-danger):hover:not(:disabled) {
+  @apply bg-destructive/20 text-destructive;
+}
+
+:is(
+  [data-slot='input'], [data-slot='button'].ui-button-field, .sselect-trigger,
+  .settings-control input:where(:not([type='range'], [type='checkbox'], [type='radio'], .model-search-input)),
+  .settings-control textarea
+) {
+  @apply rounded-control bg-transparent text-foreground;
+  box-shadow: inset 0 0 0 1px var(--input-border, var(--border)) !important;
+}
+
+[data-slot='input']::placeholder {
+  @apply text-muted-foreground;
+}
+
+:is([data-slot='button'].ui-button-field, .sselect-trigger):is(:hover:not(:disabled), [aria-expanded='true']) {
+  @apply bg-secondary;
+}
+
+:is(
+  [data-slot='button'], [data-slot='input'], .sselect-trigger,
+  .settings-primary, .settings-secondary, .settings-danger, .settings-link-button,
+  .settings-control input:where(:not([type='range'], [type='checkbox'], [type='radio'], .model-search-input)),
+  .settings-control textarea,
+  .dd-item, .sselect-option, .projects-source-menu button,
+  .chat-mode-composer-icon-btn, .chat-mode-send, .terminal-chat-send
+):focus-visible {
+  outline: 2px solid var(--text-secondary) !important;
+  outline-offset: 2px;
+}
+
+[data-slot='input'][aria-invalid='true'] {
+  box-shadow: inset 0 0 0 1px var(--error) !important;
+}
+
+/* Shared chrome. These menus and dialogs are also mounted in body portals. */
+:root :is(
+  .dd-menu, .sselect-panel, .context-menu, .account-switch-menu,
+  .chat-agent-model-menu, .agent-launch-model-menu, .history-dropdown,
+  .browser-tools-menu, .search-results-dropdown, .tools-menu-popover,
+  .standalone-chats-hidden-menu, .project-thread-action-menu, .projects-source-menu
+) {
+  @apply rounded-menu text-popover-foreground;
+}
+
+:root :is(
+  .settings-modal, .confirm-modal, .nf-modal, .cr-modal, .env-modal,
+  .command-palette, .floating-search, .tasks-modal-dialog
+) {
+  @apply rounded-dialog;
+}
+
+:is(.dd-item, .sselect-option, .projects-source-menu button) {
+  @apply rounded-control;
+}

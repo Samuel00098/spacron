@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import { Button } from '$lib/components/ui/button';
 import { useModalFocus } from '$lib/react/useModalFocus';
 import './ConfirmDialog.css';
 
@@ -51,16 +52,18 @@ export default function ConfirmDialog({
           <div className="confirm-text">{body}</div>
         </div>
         <div className="confirm-actions">
-          <button type="button" className="confirm-btn ghost" onClick={onCancel}>
+          <Button type="button" className="confirm-btn" size="sm" variant="secondary" onClick={onCancel}>
             {cancelLabel}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
-            className={`confirm-btn${danger ? ' danger' : ' primary'}`}
+            className="confirm-btn"
+            size="sm"
+            variant={danger ? 'destructive' : 'default'}
             onClick={onConfirm}
           >
             {confirmLabel}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

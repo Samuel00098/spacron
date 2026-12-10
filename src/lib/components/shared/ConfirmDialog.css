@@ -75,43 +75,4 @@
 
 .confirm-btn {
   min-width: 92px;
-  padding: 7px 14px;
-  border: 1px solid transparent;
-  border-radius: 9px;
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background var(--dur-fast, 0.12s) var(--ease-out, ease),
-              border-color var(--dur-fast, 0.12s) var(--ease-out, ease);
-}
-
-.confirm-btn.ghost {
-  border-color: var(--cd-border);
-  background: transparent;
-  color: var(--text-secondary);
-}
-
-.confirm-btn.ghost:hover {
-  background: color-mix(in srgb, var(--text-primary, #fff) 7%, transparent);
-  color: var(--text-primary);
-}
-
-.confirm-btn.primary {
-  background: var(--accent, #6ea8fe);
-  color: #0b0b10;
-}
-
-.confirm-btn.danger {
-  background: color-mix(in srgb, var(--danger, #e5484d) 88%, #000);
-  color: #fff;
-}
-
-.confirm-btn.danger:hover {
-  background: var(--danger, #e5484d);
-}
-
-.confirm-btn:focus-visible {
-  outline: none;
-  border-color: color-mix(in srgb, var(--accent, #6ea8fe) 70%, transparent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #6ea8fe) 30%, transparent);
 }

@@ -1,5 +1,3 @@
-/* Styles for Dropdown.tsx — extracted verbatim from the original CSS. */
-
 .dropdown {
   position: relative;
   min-width: 0;
@@ -12,23 +10,8 @@
   align-items: center;
   gap: 6px;
   padding: 0 8px;
-  background: rgba(var(--bg-secondary-rgb, 18, 18, 22), 1);
-  border: 1px solid var(--input-border, var(--border));
-  border-radius: 7px;
-  color: var(--text-secondary);
-  font-size: 11.5px;
-  cursor: pointer;
-  transition: border-color var(--dur-base) var(--ease-out), background var(--dur-base) var(--ease-out), color var(--dur-base) var(--ease-out);
 }
-.dd-trigger:hover:not(:disabled) {
-  border-color: var(--border-focus);
-  color: var(--text-primary);
-}
-.dd-trigger.open {
-  border-color: var(--accent);
-  background: rgba(var(--bg-secondary-rgb, 18, 18, 22), 1);
-  box-shadow: 0 0 0 2px var(--accent-glow);
-}
+
 .dd-trigger:disabled {
   opacity: 0.45;
   cursor: not-allowed;

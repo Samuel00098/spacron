@@ -1,5 +1,7 @@
 import { useModalFocus } from '$lib/react/useModalFocus';
 import { useEffect, useRef, useState } from 'react';
+import { Button } from '$lib/components/ui/button';
+import { Input } from '$lib/components/ui/input';
 import { newFolderPromptOpen, createProjectFolder } from '$lib/stores/workspace';
 import { useStore } from '$lib/react/useStore';
 import { get } from '$lib/stores/storeCompat';
@@ -153,8 +155,9 @@ export default function NewFolderModal() {
 
         <div className="nf-body">
           <div className="nf-field">
-            <span className="nf-label">Project name</span>
-            <input
+            <label className="nf-label" htmlFor="new-folder-name">Project name</label>
+            <Input
+              id="new-folder-name"
               ref={inputEl}
               value={name}
               onChange={(e) => {
@@ -162,7 +165,7 @@ export default function NewFolderModal() {
                 setError(null);
               }}
               className="nf-input"
-              type="text"
+              aria-invalid={Boolean(validationError)}
               placeholder="my-new-project"
               spellCheck={false}
               autoCapitalize="off"
@@ -217,12 +220,12 @@ export default function NewFolderModal() {
         </div>
 
         <div className="nf-footer">
-          <button type="button" className="nf-btn ghost" onClick={cancel} disabled={busy}>
+          <Button type="button" size="lg" variant="secondary" onClick={cancel} disabled={busy}>
             Cancel
-          </button>
-          <button type="button" className="nf-btn primary" disabled={!canCreate} onClick={() => void confirm()}>
+          </Button>
+          <Button type="button" size="lg" disabled={!canCreate} onClick={() => void confirm()}>
             {busy ? 'Creating…' : 'Create project'}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

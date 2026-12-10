@@ -152,30 +152,8 @@
 }
 
 .nf-input {
-  width: 100%;
   height: 42px;
   padding: 0 14px;
-  box-sizing: border-box;
-  border-radius: 10px;
-  border: 1px solid var(--nf-border);
-  background: color-mix(in srgb, var(--text-primary, #fff) 3%, var(--nf-surface));
-  color: var(--text-primary, #fff);
-  font-size: 14px;
-  font-family: inherit;
-  outline: none;
-  caret-color: var(--accent, #6ea8fe);
-  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
-}
-
-.nf-input::placeholder {
-  color: var(--text-muted, #8a8a99);
-  opacity: 0.7;
-}
-
-.nf-input:focus {
-  border-color: var(--accent, #6ea8fe);
-  box-shadow: 0 0 0 3px var(--nf-ring);
-  background: var(--nf-surface);
 }
 
 /* Location selector — a button styled like a field */
@@ -280,67 +258,9 @@
   background: color-mix(in srgb, var(--text-primary, #fff) 2%, transparent);
 }
 
-.nf-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 40px;
-  padding: 0 18px;
-  border-radius: 10px;
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out), transform var(--dur-instant) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
-}
-
-.nf-btn:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--nf-ring);
-}
-
-.nf-btn.ghost {
-  background: transparent;
-  color: var(--text-secondary, #c4c4d0);
-  border: 1px solid var(--nf-border);
-}
-
-.nf-btn.ghost:hover {
-  background: color-mix(in srgb, var(--text-primary, #fff) 8%, transparent);
-  color: var(--text-primary, #fff);
-}
-
-/* --button-bg/--button-text are a matched pair in every theme (a fill deep
-   enough to carry white text in both light and dark). --accent on its own is
-   not: it flips from deep to luminous across modes, so a fixed text color fails
-   one of them — and --accent-contrast, which this used to pair with, was never
-   defined by any theme, so the label fell back to near-black on the accent. */
-.nf-btn.primary {
-  background: var(--button-bg, #4f46e5);
-  color: var(--button-text, #ffffff);
-  border: 1px solid color-mix(in srgb, #000 12%, var(--button-bg, #4f46e5));
-  box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--button-bg, #4f46e5) 70%, transparent);
-}
-
-.nf-btn.primary:hover:not(:disabled) {
-  filter: brightness(1.07);
-}
-
-.nf-btn.primary:active:not(:disabled) {
-  transform: translateY(0);
-}
-
-.nf-btn:disabled {
-  opacity: 0.45;
-  cursor: default;
-  box-shadow: none;
-  transform: none;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .nf-backdrop,
   .nf-modal { animation: none; }
-  .nf-btn.primary:hover:not(:disabled) { transform: none; }
 }
 
 /* ── Flat app look ── (same as the Clone dialog, CloneRepoModal.css)
@@ -350,15 +270,10 @@
   background: rgb(var(--bg-secondary-rgb, 18, 18, 22));
 }
 .nf-icon,
-.nf-input,
 .nf-location {
   background: transparent;
   border-color: transparent;
   box-shadow: var(--surface-outline) !important;
-}
-.nf-input:focus {
-  background: transparent;
-  box-shadow: var(--surface-outline-active) !important;
 }
 .nf-location:hover {
   background: var(--bg-hover);

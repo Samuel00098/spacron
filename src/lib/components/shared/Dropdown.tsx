@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
+import { Button } from '$lib/components/ui/button';
 import { useDropdownAnchor } from '$lib/react/useDropdownAnchor';
 import './Dropdown.css';
 
@@ -258,9 +259,11 @@ export default function Dropdown({
 
   return (
     <div className="dropdown" ref={rootEl} style={{ anchorName }}>
-      <button
+      <Button
         type="button"
         className={`dd-trigger${open ? ' open' : ''}`}
+        variant="field"
+        size="field"
         disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -287,7 +290,7 @@ export default function Dropdown({
         >
           <polyline points="6 9 12 15 18 9" />
         </svg>
-      </button>
+      </Button>
 
       {open &&
         createPortal(
