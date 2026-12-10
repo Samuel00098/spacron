@@ -18,7 +18,7 @@ Brings multi-agent project chats to the sidebar, adds a resizable Files side pan
 
 - **Cleaner project and standalone chat UX.** Project chats list flat directly under their project, name themselves immediately when the first message is sent, display `<chat name> / <project name>` in the header with clean spacing above the first message, and automatically switch to the next available chat when the active chat is deleted or archived (or show the centered New chat stage when none remain).
 - **Unified sidebar search and Move to project picker.** The top sidebar Search bar now searches chats across all open projects (removing the redundant per-project filter box), and the Move to project picker uses a styled app menu listing only currently open projects.
-- **Streamlined chrome.** Standalone chats now show the faint agent watermark in the background, outer focus highlight rings are removed app-wide, redundant chat rename buttons, the Hand Off context menu item, the project New terminal menu item, and the floating Chat context card are removed, and seasonal decorations are pared back to the Santa cap on the Spacron logo.
+- **Streamlined chrome.** Standalone chats now show the faint agent watermark in the background, outer focus highlight rings are removed app-wide, plain shell terminals no longer appear under a project's chat list, the Browser icon no longer appears on left-sidebar project rows, redundant chat rename buttons, the Hand Off context menu item, the project New terminal menu item, and the floating Chat context card are removed, and seasonal decorations are pared back to the Santa cap on the Spacron logo.
 
 ### Fixed
 

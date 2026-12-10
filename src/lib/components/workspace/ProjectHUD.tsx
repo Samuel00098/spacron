@@ -298,8 +298,8 @@ export interface SidebarTool {
   onClick: () => void;
 }
 
-/** Open rooms that get no icon on a project row: DeepSeek lists with the agents, the rest sit beside Search. */
-const ROOMS_WITHOUT_ROW_ICON = new Set(['deepseek', 'tasks', 'sketch', 'library']);
+/** Open rooms that get no icon on a project row: DeepSeek lists with the agents, preview/browser lives in its own panel, and the rest sit beside Search. */
+const ROOMS_WITHOUT_ROW_ICON = new Set(['deepseek', 'tasks', 'sketch', 'library', 'preview']);
 
 export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {}) {
   const rawWorkspaces = useWorkspaceStore((s) => s.recentWorkspaces) || [];
@@ -1177,8 +1177,9 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
         chatRows.filter((row) => ownerPath(row.thread?.worktree?.path) === worktreePath),
         isMain ? p.path : `${p.path}::${worktreePath}`,
       );
+    const sidebarSessions = projectSessions.filter((session) => isAgentSession(session));
     const sessionsFor = (worktreePath: string) =>
-      projectSessions.filter((session) => ownerPath(session.worktree?.path ?? session.cwd) === worktreePath);
+      sidebarSessions.filter((session) => ownerPath(session.worktree?.path ?? session.cwd) === worktreePath);
     // The project's list chats, listed flat under the project row with a branch
     // icon for chats running in a non-main worktree.
     const listChats = projectId ? listProjectListChatRecords(projectId, standaloneRecords) : [];
@@ -1924,11 +1925,11 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
                 onOpen={(recordId) => void openListChat(p, projectId, recordId)}
               />
             )}
-            {projectId && groupByWorktree && (currentInteractionMode === 'chat' || projectSessions.length > 0 || deepSeekIsRunning || listChats.length === 0) && (
+            {projectId && groupByWorktree && (currentInteractionMode === 'chat' || sidebarSessions.length > 0 || deepSeekIsRunning || listChats.length === 0) && (
               <ProjectWorktreeList
                 projectId={projectId}
                 rootPath={p.path}
-                sessions={projectSessions}
+                sessions={sidebarSessions}
                 threads={storedThreads}
                 emptyText={currentInteractionMode === 'chat' ? 'No threads yet' : 'Nothing open in this project'}
                 newItemLabel="New chat thread here"
@@ -1986,10 +1987,10 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
             )}
             {/* The CLI view lists rooms and sessions only, so tasks alone must
                 not hide the empty state and leave a blank box. */}
-            {currentInteractionMode === 'cli' && !groupByWorktree && projectRooms.length === 0 && projectSessions.length === 0 && (
+            {currentInteractionMode === 'cli' && !groupByWorktree && projectRooms.length === 0 && sidebarSessions.length === 0 && (
               <div className="project-contents-empty">Nothing open in this project</div>
             )}
-            {currentInteractionMode === 'cli' && !groupByWorktree && projectSessions.map(renderSessionRow)}
+            {currentInteractionMode === 'cli' && !groupByWorktree && sidebarSessions.map(renderSessionRow)}
           </div>
         )}
       </div>
