@@ -2,13 +2,17 @@
 
 All notable changes to Spacron will be documented here.
 
-## [v5.3.1] - 2026-12-10
+## [v5.3.2] - 2026-12-10
 
-Tightens in-app browser security, cleans up old per-agent panels after an update, and fixes sidebar project rows.
+Adds clipboard copying to the Markdown Artifact preview.
 
 ### Added
 
 - **Copy Markdown artifacts.** The Artifact toolbar has a **Copy** button that copies the full Markdown source to your clipboard.
+
+## [v5.3.1] - 2026-12-10
+
+Tightens in-app browser security, cleans up old per-agent panels after an update, and fixes sidebar project rows.
 
 ### Changed
 
