@@ -118,7 +118,8 @@ export function useChatFileViewerResize(storageKey: string): ChatFileViewerResiz
         // Synthetic events or detached nodes may not support pointer capture.
       }
       const viewer = event.currentTarget.parentElement;
-      const container = viewer?.parentElement;
+      const dock = viewer?.closest('.side-files-dock');
+      const container = dock?.closest('.standalone-chat-layer, .bots-layer') ?? viewer?.parentElement;
       const measuredViewer = viewer?.getBoundingClientRect().width ?? 0;
       const measuredContainer = container?.getBoundingClientRect().width ?? 0;
       const startWidth = measuredViewer > 0 ? measuredViewer : (width ?? 480);
@@ -159,6 +160,7 @@ export function useChatFileViewerResize(storageKey: string): ChatFileViewerResiz
       ? {}
       : ({
           '--chat-file-viewer-width': `clamp(${MIN_CHAT_FILE_VIEWER_WIDTH}px, ${width}px, max(${MIN_CHAT_FILE_VIEWER_WIDTH}px, calc(100% - ${MIN_CHAT_COLUMN_WIDTH}px)))`,
+          '--chat-file-viewer-px': `${width}px`,
         } as CSSProperties);
 
   return { width, resizing, styleVars, onResizeStart, onResizeReset, onResizeStep };
@@ -179,7 +181,8 @@ export function ChatFileViewerResizeHandle({
       event.preventDefault();
       const step = event.shiftKey ? 64 : 24;
       const viewer = event.currentTarget.parentElement;
-      const container = viewer?.parentElement;
+      const dock = viewer?.closest('.side-files-dock');
+      const container = dock?.closest('.standalone-chat-layer, .bots-layer') ?? viewer?.parentElement;
       const viewerWidth = viewer?.getBoundingClientRect().width;
       const containerWidth = container?.getBoundingClientRect().width;
       onResizeStep(

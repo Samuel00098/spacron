@@ -16,7 +16,6 @@ import { turnFollowUp, stripFollowUp } from '$lib/services/follow-up-suggestions
 import { reconnectStructuredSession } from '$lib/services/structured-chat/session-store';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { HideComposerSnowButton } from '$lib/components/shared/HideComposerSnowButton';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
 import {
   answerStructuredChatApproval,
@@ -1490,7 +1489,6 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
             />
           )}
           <div className={`terminal-chat-composer${ready ? '' : ' exited'}`}>
-            <HideComposerSnowButton />
             {suggestions.length > 0 && (
               <ComposerMenu
                 items={suggestions}

@@ -81,6 +81,49 @@
   --chat-file-viewer-width: min(620px, 46%);
   padding-inline-end: var(--chat-file-viewer-width);
 }
+/* Separate right sidebar bento panel for standalone chat & bot files, matching
+   the Standalone Browser and Bot Browser side panes. */
+.side-files-dock-host {
+  flex: none;
+  display: flex;
+  min-height: 0;
+  max-width: calc(100% - 280px);
+}
+.side-files-dock-host:empty {
+  display: none;
+}
+.side-files-dock {
+  position: relative;
+  display: flex;
+  width: var(--chat-file-viewer-px, min(500px, 46vw));
+  min-width: 280px;
+  max-width: 100%;
+  height: 100%;
+}
+.side-files-dock.is-resizing {
+  user-select: none;
+}
+.app-shell .side-files-dock > .chat-file-viewer {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  height: 100%;
+  border-left: 0;
+  border-radius: var(--bento-radius, 16px);
+  background: var(--app-surface, #101010);
+  box-shadow: var(--surface-outline);
+}
+.app-shell .side-files-dock > .chat-file-viewer .chat-file-viewer-header {
+  min-height: 52px;
+  border-radius: var(--bento-radius, 16px) var(--bento-radius, 16px) 0 0;
+  background: var(--bg-secondary, var(--tc-surface));
+}
+.app-shell .side-files-dock > .chat-file-viewer .chat-file-viewer-body {
+  border-radius: 0 0 var(--bento-radius, 16px) var(--bento-radius, 16px);
+}
+.app-shell .side-files-dock > .chat-file-viewer > .chat-file-viewer-resize-handle {
+  left: -8px;
+}
 .app-shell .terminal-chat-view > .chat-file-viewer {
   background: var(--app-surface, #101010);
 }

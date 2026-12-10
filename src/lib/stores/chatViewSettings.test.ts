@@ -19,6 +19,7 @@ describe('chat view appearance settings', () => {
       codeFontSize: 10,
       matchTerminal: false,
       contrast: 100,
+      width: 'full',
     });
     expect(normalizeChatAppearance({ contrast: 400, matchTerminal: true })).toMatchObject({ contrast: 130, matchTerminal: true });
     expect(normalizeChatAppearance({ fontSize: 15.4 }).fontSize).toBe(15);

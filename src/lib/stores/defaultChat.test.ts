@@ -4,6 +4,7 @@ const h = vi.hoisted(() => ({
   showProjectListChat: vi.fn(),
   startStandaloneStructuredChat: vi.fn(),
   topProjectListChat: vi.fn((projectId: string): { id: string } | null => ({ id: `chat-${projectId}` })),
+  emptyOrNewProjectListChat: vi.fn((projectId: string): { id: string } => ({ id: `new-${projectId}` })),
 }));
 
 vi.mock('$lib/stores/chatNavigation', () => ({
@@ -12,6 +13,7 @@ vi.mock('$lib/stores/chatNavigation', () => ({
 }));
 vi.mock('$lib/services/structured-chat/standalone-structured', () => ({
   topProjectListChat: h.topProjectListChat,
+  emptyOrNewProjectListChat: h.emptyOrNewProjectListChat,
 }));
 
 import { projectListChat } from './projectListChatOpen';
@@ -47,10 +49,11 @@ describe('default chats', () => {
     expect(h.showProjectListChat).toHaveBeenCalledTimes(4);
   });
 
-  it('shows the empty stage for a project with no chats', async () => {
+  it('creates and opens a new chat automatically for a project with no chats yet', async () => {
     h.topProjectListChat.mockReturnValueOnce(null);
     await openProjectStartChat('p1', 'C:/App');
-    expect(h.showProjectListChat).not.toHaveBeenCalled();
+    expect(h.emptyOrNewProjectListChat).toHaveBeenCalledWith('p1', 'C:/App');
+    expect(h.showProjectListChat).toHaveBeenCalledWith('p1', 'new-p1');
   });
 
   it('leaves a chat the user opened from the sidebar alone', async () => {

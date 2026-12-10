@@ -31,7 +31,7 @@
      colours on inputs, buttons, -menu and -card), menus in the panel colour but
      opaque, and a soft accent fill for the selected item. */
   --surface-outline: inset 0 0 0 1px var(--border);
-  --surface-outline-active: inset 0 0 0 1px var(--accent), 0 0 0 2px var(--accent-glow);
+  --surface-outline-active: inset 0 0 0 1px var(--border);
   --surface-menu: var(--app-surface);
   --app-bg-secondary: var(--bg-secondary);
   --app-bg-tertiary: var(--bg-tertiary);
@@ -427,8 +427,8 @@ html.bg-palette-light:not(.has-bg-media) {
   /* ── Borders & Surfaces ─────────────────── */
   --border:          rgba(255, 255, 255, 0.07);
   --border-subtle:   rgba(255, 255, 255, 0.04);
-  --focus-ring:      rgba(255, 255, 255, 0.45);
-  --border-focus:    var(--focus-ring);
+  --focus-ring:      transparent;
+  --border-focus:    var(--border);
   --scrollbar-thumb:      rgba(255, 255, 255, 0.10);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.22);
   --scrollbar-track:      transparent;
@@ -539,8 +539,8 @@ html.bg-palette-light:not(.has-bg-media) {
   --on-accent:       #ffffff;
   --accent-light:    rgba(0, 0, 0, 0.08);
   --accent-glow:     rgba(0, 0, 0, 0.04);
-  --focus-ring:      rgba(0, 0, 0, 0.55);
-  --border-focus:    var(--focus-ring);
+  --focus-ring:      transparent;
+  --border-focus:    var(--border);
   --selection-bg:    rgba(0, 0, 0, 0.10);
   --editor-lineHighlight: rgba(0, 0, 0, 0.03);
 
@@ -952,17 +952,13 @@ input:where(:not([type='range'])) {
 }
 
 input:where(:not([type='range'])):focus {
-  box-shadow: var(--edge-well), 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: var(--edge-well);
 }
 
-/* One focus standard for the whole app. The resets above strip outlines so
-   pointer users only ever see the hover/border treatments; this puts a
-   foreground-tinted ring back for KEYBOARD focus specifically, everywhere,
-   instead of each component hand-rolling its own. Components that already
-   paint a focus ring (the Dropdown trigger) match it, so nothing doubles. */
+/* No outer focus highlight lines anywhere across the app. */
+:focus,
 :focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 1px;
+  outline: none !important;
 }
 
 * {

@@ -77,11 +77,11 @@ import ProjectWorktreeList from './ProjectWorktreeList';
 import { mainWorktreeRow, openCreateWorktree, refreshProjectWorktrees, setActiveWorktree, worktreesByProject } from '$lib/stores/projectWorktrees';
 import { createProjectWorktree, worktreeForPath } from '$lib/services/project-worktrees';
 import AgentQuickAdd from '$lib/components/shared/AgentQuickAdd';
-import { createTerminalSession } from '$lib/stores/terminal';
 import { showToast } from '$lib/stores/notification';
-import { listProjectListChatRecords, listStandaloneStructuredRecords, structuredSessions } from '$lib/services/structured-chat/session-store';
+import { listArchivedProjectListChatRecords, listProjectListChatRecords, listStandaloneStructuredRecords, structuredSessions } from '$lib/services/structured-chat/session-store';
 import { projectListChat, showProjectListChat, showStandaloneStructuredChat } from '$lib/stores/chatNavigation';
 import ProjectListChatRows from './ProjectListChatRows';
+import ProjectArchivedChatsButton from './ProjectArchivedChatsButton';
 import { chatWorktreeName, createProjectListChat, searchProjectListChats } from '$lib/services/structured-chat/standalone-structured';
 import { showProjectChat } from '$lib/stores/chatNavigation';
 import {
@@ -318,8 +318,6 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
   const sourceButtonRef = useRef<HTMLButtonElement | null>(null);
   const sourceMenuRef = useRef<HTMLDivElement | null>(null);
   const [activeMenuKey, setActiveMenuKey] = useState<string | null>(null);
-  // Each project's chat search, by project path; absent while its search is closed.
-  const [chatSearch, setChatSearch] = useState<Record<string, string>>({});
   const [threadMenuId, setThreadMenuId] = useState<string | null>(null);
   const [renamingProjectPath, setRenamingProjectPath] = useState<string | null>(null);
   const [renamingProjectName, setRenamingProjectName] = useState('');
@@ -376,7 +374,15 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
   function chooseProjectSource(source: 'new' | 'folder' | 'git' | 'clone' | 'url' | 'github') {
     setSourceMenuOpen(false);
     if (source === 'new') newFolderPromptOpen.set(true);
-    else if (source === 'folder') void openProject();
+    else if (source === 'folder') {
+      void openProject().then((opened) => {
+        if (!opened) return;
+        closeBots();
+        closeStandaloneChat();
+        showProjectChat();
+        noteProjectOpened();
+      });
+    }
     else cloneRepoPromptOpen.set(true);
   }
 
@@ -682,7 +688,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
   }, [projectItems, projectIdByPath, allProjectConfigs]);
 
   // Filtered and sorted list
-  const query = search.toLowerCase().trim();
+  const query = (search ?? '').toLowerCase().trim();
 
   const hiddenProjectsWithConfig = useMemo(() => {
     const set = new Set<string>();
@@ -701,12 +707,14 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
       name: projectConfigFor(allProjectConfigs, item.path, projectIdByPath.get(item.path)).displayName || item.name,
     }));
     if (query) {
-      list = list.filter(
-        (p) => p.name.toLowerCase().includes(query) || p.path.toLowerCase().includes(query)
-      );
+      list = list.filter((p) => {
+        if (p.name.toLowerCase().includes(query) || p.path.toLowerCase().includes(query)) return true;
+        const pId = p.path ? projectIdByPath.get(p.path) : undefined;
+        return Boolean(pId && searchProjectListChats(pId, query, standaloneRecords).length > 0);
+      });
     }
     return applyProjectPrefs(sortItems(list, projectSort), hiddenProjectsWithConfig, pinnedProjects);
-  }, [projectItems, query, projectSort, hiddenProjectsWithConfig, pinnedProjects, allProjectConfigs, projectIdByPath]);
+  }, [projectItems, query, projectSort, hiddenProjectsWithConfig, pinnedProjects, allProjectConfigs, projectIdByPath, standaloneRecords]);
 
   // Hidden projects that are still in the list, for the Projects menu's
   // "Hidden Projects" section. A hidden path since removed from the list simply
@@ -846,9 +854,24 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
     closeBots();
     closeStandaloneChat();
     showProjectChat();
-    // Opening a project lands on its top chat (when nothing else is on its stage).
+    // Opening a project lands on its first chat.
     noteProjectOpened();
-    await activateProject(wsId, path);
+    if (!(await activateProject(wsId, path))) return;
+    if (currentInteractionMode === 'cli') {
+      const state = useWorkspaceStore.getState();
+      const targetProjId = (path
+        ? Array.from(state.projects.values()).find(
+            (proj) => normalizeProjectPath(proj.root_path) === normalizeProjectPath(path),
+          )?.id
+        : null) ?? state.activeProjectId;
+      if (targetProjId) {
+        const firstChat = listProjectListChatRecords(targetProjId)[0];
+        if (firstChat) {
+          noteProjectChatShown(targetProjId);
+          showProjectListChat(targetProjId, firstChat.id);
+        }
+      }
+    }
   }
 
   /** Activate the sidebar target before showing its chat or tool. */
@@ -1156,26 +1179,23 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
       );
     const sessionsFor = (worktreePath: string) =>
       projectSessions.filter((session) => ownerPath(session.worktree?.path ?? session.cwd) === worktreePath);
-    // The project's list chats, each under the worktree its folder belongs to.
+    // The project's list chats, listed flat under the project row with a branch
+    // icon for chats running in a non-main worktree.
     const listChats = projectId ? listProjectListChatRecords(projectId, standaloneRecords) : [];
-    const listChatsFor = (worktreePath: string) => listChats.filter((record) => ownerPath(record.cwd) === worktreePath);
+    const archivedListChats = projectId ? listArchivedProjectListChatRecords(projectId, standaloneRecords) : [];
+    const worktreeByRecordId: Record<string, string> = {};
+    for (const record of listChats) {
+      const owner = worktreeForPath(projectWorktreeRows, record.cwd);
+      if (owner && !owner.is_main) {
+        worktreeByRecordId[record.id] = owner.branch && owner.branch !== owner.name ? `${owner.name} (${owner.branch})` : owner.name;
+      }
+    }
     // Where a new chat works: the project folder, an existing worktree, or a
     // new worktree made for it (a project worktree: listed here, never swept).
     const chatMenuKey = `chat-menu:${p.workspaceId}:${p.path}`;
     const showChatMenu = activeMenuKey === chatMenuKey;
     const chatWorktrees = projectWorktreeRows.filter((row) => !row.is_main && !row.missing);
-    const searchQuery = p.path ? chatSearch[p.path] : undefined;
-    const setSearch = (value: string | undefined) => {
-      if (!p.path) return;
-      const path = p.path;
-      setChatSearch((all) => {
-        const next = { ...all };
-        if (value === undefined) delete next[path];
-        else next[path] = value;
-        return next;
-      });
-    };
-    const searchMatches = projectId && searchQuery ? searchProjectListChats(projectId, searchQuery, standaloneRecords) : [];
+    const topSearchMatches = projectId && query ? searchProjectListChats(projectId, query, standaloneRecords) : [];
     const startListChat = async (where: 'main' | 'new' | string) => {
       setActiveMenuKey(null);
       if (!projectId || !p.path) return;
@@ -1196,7 +1216,6 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
         cwd = where;
       }
       const record = createProjectListChat(projectId, cwd);
-      setSearch(undefined);
       await openListChat(p, projectId, record.id);
     };
     const mainThreadList = buildThreadList(chatRows, p.path);
@@ -1660,6 +1679,16 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
             <span className="project-card-count" title={`${agentCount} agent${agentCount === 1 ? '' : 's'}`}>{agentCount}</span>
           )}
 
+          {archivedListChats.length > 0 && (
+            <ProjectArchivedChatsButton
+              projectName={p.name}
+              records={archivedListChats}
+              onRestored={() => {
+                if (p.path && !isExpanded) toggleProjectExpanded(p.path);
+              }}
+            />
+          )}
+
           {/* Action Buttons: Three Dots Menu */}
           <div className={`project-card-actions hud-menu-container${showOptionsMenu ? ' has-active-menu' : ''}`} onClick={(e) => e.stopPropagation()}>
             {canLaunchAgent ? (
@@ -1791,18 +1820,6 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
                       onClick={() => {
                         setActiveMenuKey(null);
                         if (!isExpanded) toggleProjectExpanded(p.path);
-                        void createTerminalSession(p.path, undefined, projectId);
-                      }}
-                    >
-                      <span>New terminal</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="hud-options-menu-item"
-                      role="menuitem"
-                      onClick={() => {
-                        setActiveMenuKey(null);
-                        if (!isExpanded) toggleProjectExpanded(p.path);
                         openCreateWorktree(projectId, null, undefined, { id: projectId, name: p.name, root_path: p.path! });
                       }}
                     >
@@ -1885,22 +1902,6 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
                 <button
                   type="button"
                   className="hud-card-action-btn"
-                  onClick={() => {
-                    setActiveMenuKey(null);
-                    if (!isExpanded) toggleProjectExpanded(p.path);
-                    setSearch(isExpanded && searchQuery !== undefined ? undefined : searchQuery ?? '');
-                  }}
-                  title="Filter chats"
-                  aria-label={`Filter chats in ${p.name}`}
-                  aria-expanded={isExpanded && searchQuery !== undefined}
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                    <path d="M3 5h18M6 12h12M10 19h4" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  className="hud-card-action-btn"
                   onClick={() => void startListChat('main')}
                   title={`New chat in ${p.name}`}
                   aria-label={`New chat in ${p.name}`}
@@ -1913,37 +1914,17 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
         </div>
 
         {/* Expanded Contents */}
-        {isExpanded && p.path && (
+        {(isExpanded || topSearchMatches.length > 0) && p.path && (
           <div className="project-contents">
-            {searchQuery !== undefined && currentInteractionMode !== 'chat' && (
-              <div className="project-list-chat-search">
-                <div className="project-list-chat-search-bar">
-                  <input
-                    autoFocus
-                    type="search"
-                    aria-label={`Search chats in ${p.name}`}
-                    placeholder="Search chats"
-                    value={searchQuery}
-                    onChange={(event) => setSearch(event.target.value)}
-                    onKeyDown={(event) => {
-                      event.stopPropagation();
-                      if (event.key === 'Escape') setSearch(undefined);
-                    }}
-                  />
-                  <button type="button" aria-label="Close chat search" title="Close search" onClick={() => setSearch(undefined)}>×</button>
-                </div>
-                {searchQuery.trim() && (searchMatches.length > 0 ? (
-                  <ProjectListChatRows
-                    records={searchMatches.map((match) => match.record)}
-                    snippets={Object.fromEntries(searchMatches.map((match) => [match.record.id, match.snippet]))}
-                    onOpen={(recordId) => void openListChat(p, projectId!, recordId)}
-                  />
-                ) : (
-                  <div className="project-list-chat-search-empty">No chats match “{searchQuery.trim()}”.</div>
-                ))}
-              </div>
+            {projectId && currentInteractionMode === 'cli' && (query ? topSearchMatches.length > 0 : listChats.length > 0) && (
+              <ProjectListChatRows
+                records={query ? topSearchMatches.map((match) => match.record) : listChats}
+                worktreeByRecordId={worktreeByRecordId}
+                snippets={query ? Object.fromEntries(topSearchMatches.map((match) => [match.record.id, match.snippet])) : undefined}
+                onOpen={(recordId) => void openListChat(p, projectId, recordId)}
+              />
             )}
-            {projectId && groupByWorktree && (
+            {projectId && groupByWorktree && (currentInteractionMode === 'chat' || projectSessions.length > 0 || deepSeekIsRunning || listChats.length === 0) && (
               <ProjectWorktreeList
                 projectId={projectId}
                 rootPath={p.path}
@@ -1977,9 +1958,8 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
                   }
                   const rows = sessionsFor(worktree.path);
                   const deepseekRow = renderDeepSeekRow(worktree.path);
-                  const chats = searchQuery?.trim() ? [] : listChatsFor(worktree.path);
-                  return rows.length > 0 || deepseekRow || chats.length > 0
-                    ? <>{chats.length > 0 && <ProjectListChatRows records={chats} worktreeName={worktree.is_main ? null : worktree.name} onOpen={(recordId) => void openListChat(p, projectId, recordId)} />}{rows.map(renderSessionRow)}{deepseekRow}</>
+                  return rows.length > 0 || deepseekRow
+                    ? <>{rows.map(renderSessionRow)}{deepseekRow}</>
                     : null;
                 }}
               />

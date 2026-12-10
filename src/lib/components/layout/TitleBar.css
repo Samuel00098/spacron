@@ -26,51 +26,6 @@
   -webkit-backdrop-filter: none;
 }
 
-.christmas-season .titlebar {
-  --festive-panel-opacity: var(--panel-tint, 1);
-  --festive-titlebar-strength: clamp(0.32, calc(1.1 - var(--festive-panel-opacity) * 0.78), 1);
-}
-
-:root.solid-theme:not(.has-bg-media) .christmas-season .titlebar {
-  --festive-panel-opacity: 1;
-}
-
-:root.has-bg-media .christmas-season .titlebar {
-  --festive-panel-opacity: var(--wallpaper-glass-dark, 0.6);
-}
-
-:root.has-bg-media.light-theme .christmas-season .titlebar {
-  --festive-panel-opacity: var(--wallpaper-glass-light, 0.7);
-}
-
-.christmas-season .titlebar::before {
-  /* Inside the title bar's stacking context, behind its interactive content. */
-  /* Must stay ::before. Electron unions a full-size ::after into the drag
-     region after the buttons' no-drag, which makes every button unclickable. */
-  z-index: -1;
-}
-
-.christmas-season .titlebar::before,
-.christmas-season .titlebar-icon::before,
-.christmas-season .titlebar-icon::after {
-  opacity: var(--festive-titlebar-strength);
-}
-
-.christmas-season .titlebar::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  /* The lights stay in the bottom 6px so they never run behind the buttons. */
-  background:
-    radial-gradient(ellipse 4px 3px at 18px 3px, var(--festive-gold) 0 65%, var(--festive-edge) 82%, transparent 100%) left bottom / 160px 6px repeat-x,
-    radial-gradient(ellipse 4px 3px at 71px 3px, var(--festive-green) 0 65%, var(--festive-edge) 82%, transparent 100%) left bottom / 160px 6px repeat-x,
-    radial-gradient(ellipse 4px 3px at 124px 3px, var(--festive-red) 0 65%, var(--festive-edge) 82%, transparent 100%) left bottom / 160px 6px repeat-x,
-    linear-gradient(90deg, var(--festive-green), var(--festive-gold) 18%, transparent 43%, transparent 62%, var(--festive-gold) 86%, var(--festive-red)) bottom / 100% 1px no-repeat,
-    radial-gradient(ellipse at top left, color-mix(in srgb, var(--festive-green) 20%, transparent), transparent 42%),
-    radial-gradient(ellipse at top right, color-mix(in srgb, var(--festive-red) 18%, transparent), transparent 36%);
-  pointer-events: none;
-}
-
 .christmas-season .titlebar .titlebar-icon {
   position: relative;
   overflow: visible;

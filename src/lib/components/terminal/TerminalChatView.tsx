@@ -1,10 +1,10 @@
 import { visibleAgentPrompt } from '$lib/services/orchestrator/agent-charter';
 import LiveAgentVoice from './LiveAgentVoice';
-import { HideComposerSnowButton } from '$lib/components/shared/HideComposerSnowButton';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { dropPositionToCss, isTauriRuntime } from '$lib/utils/tauri';
 import { revealAgentChat } from '$lib/services/reveal-agent-chat';
 import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import ChatFileViewer from '$lib/components/workspace/ChatFileViewer';
 import StandaloneChatFiles from '$lib/components/workspace/StandaloneChatFiles';
 import {
@@ -16,7 +16,6 @@ import { projects } from '$lib/stores/workspace';
 import { rightSidebarVisible } from '$lib/stores/layout';
 import { chatDiffReview } from '$lib/stores/chatDiffReview';
 import { samePath } from '$lib/utils/paths';
-import StructuredChatContext from './StructuredChatContext';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
@@ -155,7 +154,7 @@ import PermissionCard, { approvalChoices } from './PermissionCard';
 import { answerLabels, type AskAnswer } from '$lib/services/structured-chat/ask';
 import { formatTextAskReply, stripTextAskBlock, trailingAssistantTextAsk } from '$lib/services/structured-chat/text-questions';
 import { ownsUsageContinue } from '$lib/services/structured-chat/usage-continue';
-import { answerStructuredApproval, hydrateStructuredHistory, reconnectStructuredSession, recordForPane, recordSubagentSpawnCommand, resumeStoppedTurn, subagentSpawnReceipts, useStructuredSessionRecord } from '$lib/services/structured-chat/session-store';
+import { answerStructuredApproval, autoNameStructuredPane, hydrateStructuredHistory, reconnectStructuredSession, recordForPane, recordSubagentSpawnCommand, resumeStoppedTurn, subagentSpawnReceipts, useStructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { runStructuredCommand, STRUCTURED_COMMANDS } from '$lib/services/structured-chat/commands';
 import { modelCatalogNote, modelCatalogStatus, selectedModelIssue } from '$lib/services/structured-chat/model-catalog';
 import { requestHandoffPicker } from '$lib/services/structured-chat/handoff-coordinator';
@@ -361,6 +360,9 @@ export default function TerminalChatView({
   standaloneBrowserCount,
   standaloneBrowserOpen,
   onToggleStandaloneBrowser,
+  filePaneHost,
+  onFilesPaneOpen,
+  closeFilesNonce,
   onOpenUrl,
   showParentBackBar = false,
 }: {
@@ -399,6 +401,12 @@ export default function TerminalChatView({
   standaloneBrowserCount?: number;
   standaloneBrowserOpen?: boolean;
   onToggleStandaloneBrowser?: () => void;
+  /** Optional sibling host element to portal the Files / file viewer into as a right sidebar bento card. */
+  filePaneHost?: HTMLElement | null;
+  /** Called when the Files pane or a file preview opens (e.g. so the Browser pane can close). */
+  onFilesPaneOpen?: () => void;
+  /** Increment to close the Files pane from outside (e.g. when Browser opens). */
+  closeFilesNonce?: number;
   /** Optional override for external web links (e.g. Standalone Chat browser). */
   onOpenUrl?: (url: string) => void;
   /** Render the back-to-parent bar inside the chat header when no pane titlebar wraps it. */
@@ -1044,6 +1052,7 @@ export default function TerminalChatView({
     setSending(true);
     try {
       if (structuredMode && structuredAgent) {
+        autoNameStructuredPane(sessionId, text);
         const inflightKey = `spacron_structured_inflight_${sessionId}`;
         try { localStorage.setItem(inflightKey, JSON.stringify({ text, at: Date.now() })); } catch { /* nothing to remember */ }
         try {
@@ -1052,8 +1061,8 @@ export default function TerminalChatView({
           } else {
             await sendStructuredChat(structuredAgent, sessionId, text, images.map((image) => image.path));
           }
-        } finally {
           rememberStructuredSources(sessionId, files.map((file) => file.path));
+        } finally {
           try { localStorage.removeItem(inflightKey); } catch { /* nothing saved */ }
         }
         for (const image of images) if (image.revoke) URL.revokeObjectURL(image.revoke);
@@ -1112,6 +1121,7 @@ export default function TerminalChatView({
           onSwitchAgent,
         });
         if (!result.handled) {
+          autoNameStructuredPane(sessionId, text);
           if (lazyStart && onLazySend) {
             await onLazySend(text, []);
           } else {
@@ -1613,6 +1623,16 @@ export default function TerminalChatView({
   const fileViewerResize = useChatFileViewerResize(STANDALONE_CHAT_FILE_VIEWER_WIDTH_KEY);
   const chatFilesRoot = standalone && root !== '.' ? root : null;
   const chatFileRequest = useRef(0);
+  const filesPaneVisible = Boolean(standalone && (chatFile || (chatFilesRoot && browsingChatFiles)));
+  useEffect(() => {
+    if (filesPaneVisible) onFilesPaneOpen?.();
+  }, [filesPaneVisible, onFilesPaneOpen]);
+  useEffect(() => {
+    if (!closeFilesNonce) return;
+    chatFileRequest.current++;
+    setChatFile(null);
+    setBrowsingChatFiles(false);
+  }, [closeFilesNonce]);
   const openPath = useCallback((path: string, line?: number) => {
     const resolved = resolvePath(root, path);
     const request = standalone ? ++chatFileRequest.current : 0;
@@ -2098,8 +2118,6 @@ export default function TerminalChatView({
     setViewer({ images: images.map((src, i) => ({ src, name: `Image ${i + 1}` })), index });
   }
 
-  const visualsSpot = getSessionVisuals(sessionId);
-  // Pages shown by `html_render`, keyed by the block that carries them.
   async function openChatSource(path: string) {
     if (!IMAGE_EXTENSIONS.test(path)) {
       openPath(path);
@@ -2112,6 +2130,8 @@ export default function TerminalChatView({
     }
   }
 
+  const visualsSpot = getSessionVisuals(sessionId);
+  // Pages shown by `html_render`, keyed by the block that carries them.
   const rendered = renderedVisuals(blocks);
   const renderedFor = (key: string) => rendered.get(key)?.map((visual) => (
     <ChatVisual key={visual.file} visual={visual} spot={visualsSpot} onCompose={composeFromVisual} onOpenFile={openPath} />
@@ -2137,7 +2157,7 @@ export default function TerminalChatView({
     <RichContext.Provider value={richContext}>
     <div
       ref={viewRef}
-      className={`terminal-chat-view${standalone && (chatFile || (chatFilesRoot && browsingChatFiles)) ? ' has-chat-file' : ''}${standalone && fileViewerResize.resizing ? ' is-resizing-chat-file' : ''}`}
+      className={`terminal-chat-view${filesPaneVisible && !filePaneHost ? ' has-chat-file' : ''}${standalone && !filePaneHost && fileViewerResize.resizing ? ' is-resizing-chat-file' : ''}`}
       onMouseOver={(event) => {
         const target = event.target instanceof Element ? event.target.closest('[title]') as HTMLElement | null : null;
         if (!target || !event.currentTarget.contains(target)) return;
@@ -2157,6 +2177,7 @@ export default function TerminalChatView({
       data-contrast={appearance.contrast !== 100 ? '' : undefined}
       data-chat-font={appearance.font === 'app' ? undefined : appearance.font === 'system' || appearance.font === 'terminal' ? appearance.font : 'custom'}
       data-chat-font-size={appearance.fontSize == null ? undefined : 'set'}
+      data-chat-width={appearance.width}
       style={{
         '--tc-code-size': `${appearance.codeFontSize}px`,
         // An installed family picked in Settings > Chat > Font family.
@@ -2171,57 +2192,73 @@ export default function TerminalChatView({
       onMouseDown={(e) => { if (e.button === 1) e.stopPropagation(); }}
       onMouseUp={(e) => e.stopPropagation()}
     >
-      {chatFilesRoot && browsingChatFiles && (
-        <StandaloneChatFiles
-          key={chatFilesRoot}
-          root={chatFilesRoot}
-          prepare={onEnsureFileWorkspace}
-          hidden={Boolean(chatFile)}
-          resizing={fileViewerResize.resizing}
-          onResizeStart={fileViewerResize.onResizeStart}
-          onResizeReset={fileViewerResize.onResizeReset}
-          onResizeStep={fileViewerResize.onResizeStep}
-          onOpenFile={openPath}
-          onClose={() => setBrowsingChatFiles(false)}
-        />
-      )}
-      {standalone && chatFile && (
-        <ChatFileViewer
-          key={JSON.stringify([chatFile.path, chatFile.line])}
-          {...chatFile}
-          readOnly
-          resizing={fileViewerResize.resizing}
-          onResizeStart={fileViewerResize.onResizeStart}
-          onResizeReset={fileViewerResize.onResizeReset}
-          onResizeStep={fileViewerResize.onResizeStep}
-          onBack={chatFilesRoot ? () => {
-            chatFileRequest.current++;
-            setChatFile(null);
-            setBrowsingChatFiles(true);
-          } : undefined}
-          onClose={() => { chatFileRequest.current++; setChatFile(null); }}
-          onOpenFile={openPath}
-          onOpenUrl={onOpenUrl}
-          onSendComments={(prompt) => {
-            setDraft((current) => (current.trim() ? `${current.trim()}\n\n${prompt}` : prompt));
-            requestAnimationFrame(() => textareaRef.current?.focus());
-          }}
-        />
-      )}
-      {/* The agent's mark lives only here, large and faint behind the thread.
-          A standalone chat keeps a plain background. */}
-      {!standalone && (
-        <div className="terminal-chat-watermark" aria-hidden="true">
-          <AgentBrandMark command={agentPreset} name={agentLabel} className="terminal-chat-watermark-mark" />
-        </div>
-      )}
+      {(() => {
+        const filesNodes = (
+          <>
+            {chatFilesRoot && browsingChatFiles && (
+              <StandaloneChatFiles
+                key={chatFilesRoot}
+                root={chatFilesRoot}
+                prepare={onEnsureFileWorkspace}
+                hidden={Boolean(chatFile)}
+                resizing={fileViewerResize.resizing}
+                onResizeStart={fileViewerResize.onResizeStart}
+                onResizeReset={fileViewerResize.onResizeReset}
+                onResizeStep={fileViewerResize.onResizeStep}
+                onOpenFile={openPath}
+                onClose={() => setBrowsingChatFiles(false)}
+              />
+            )}
+            {standalone && chatFile && (
+              <ChatFileViewer
+                key={JSON.stringify([chatFile.path, chatFile.line])}
+                {...chatFile}
+                readOnly
+                resizing={fileViewerResize.resizing}
+                onResizeStart={fileViewerResize.onResizeStart}
+                onResizeReset={fileViewerResize.onResizeReset}
+                onResizeStep={fileViewerResize.onResizeStep}
+                onBack={chatFilesRoot ? () => {
+                  chatFileRequest.current++;
+                  setChatFile(null);
+                  setBrowsingChatFiles(true);
+                } : undefined}
+                onClose={() => { chatFileRequest.current++; setChatFile(null); }}
+                onOpenFile={openPath}
+                onOpenUrl={onOpenUrl}
+                onSendComments={(prompt) => {
+                  setDraft((current) => (current.trim() ? `${current.trim()}\n\n${prompt}` : prompt));
+                  requestAnimationFrame(() => textareaRef.current?.focus());
+                }}
+              />
+            )}
+          </>
+        );
+        if (!filesPaneVisible) return null;
+        if (filePaneHost) {
+          return createPortal(
+            <div
+              className={`side-files-dock${fileViewerResize.resizing ? ' is-resizing' : ''}`}
+              style={fileViewerResize.styleVars}
+            >
+              {filesNodes}
+            </div>,
+            filePaneHost,
+          );
+        }
+        return filesNodes;
+      })()}
+      {/* The agent's mark lives only here, large and faint behind the thread. */}
+      <div className="terminal-chat-watermark" aria-hidden="true">
+        <AgentBrandMark command={agentPreset} name={agentLabel} className="terminal-chat-watermark-mark" />
+      </div>
       {standalone && (chatFilesRoot || (userTurns.length > 0 && onCreateProjectFromChat) || onToggleStandaloneBrowser || onCloseStandalone) && (
         <div className="standalone-structured-header">
           {chatFilesRoot && (
             <button
               type="button"
-              className="standalone-structured-browser-btn"
-              aria-pressed={browsingChatFiles && !chatFile}
+              className={`standalone-structured-browser-btn${filesPaneVisible ? ' is-open' : ''}`}
+              aria-pressed={filesPaneVisible}
               onClick={() => {
                 chatFileRequest.current++;
                 setChatFile(null);
@@ -2301,21 +2338,6 @@ export default function TerminalChatView({
       {hoverLink && linkPreviews && (
         <LinkHoverCard url={hoverLink.url} rect={hoverLink.rect} onEnter={keepHoverCard} onLeave={() => onLinkHover(hoverLink.url, null)} />
       )}
-      <div className="terminal-chat-layout">
-      {structuredMode && (
-        <StructuredChatContext
-          key={`${sessionId}:${structuredRecord?.projectId ?? ''}:${chatRepoPath ?? ''}`}
-          projectId={structuredRecord?.projectId ?? null}
-          repoPath={chatRepoPath}
-          projectName={chatProject?.name ?? null}
-          busy={busy}
-          hidden={standalone ? standaloneBrowserOpen || (rightSidebarOpen && standaloneTurnReview) : rightSidebarOpen}
-          sources={structuredRecord?.sourcePaths}
-          draftSources={attachments}
-          onOpenSource={(path) => void openChatSource(path)}
-          onAttach={isRunning ? () => void attachFiles() : undefined}
-        />
-      )}
       <SelectionQuote container={scrollEl} onQuote={quoteIntoComposer} />
       <div className="terminal-chat-transcript">
       <MessageRail scroller={scrollEl} turns={userTurns} revision={items} />
@@ -2342,8 +2364,8 @@ export default function TerminalChatView({
             const rollup = turnDiffs ? turnRollups.get(index) : undefined;
             const files = rollup ? rollupChanges(rollup) : [];
             const changes = files.length ? (
-                standalone={standalone}
               <TurnChanges
+                standalone={standalone}
                 key={`changes-${key}`}
                 files={files}
                 changesFor={(path) => rollup!.filter((item) => item.toolStatus !== 'running').flatMap((item) => fileChangesFor(item)).filter((c: FileChange) => c.path === path)}
@@ -2575,7 +2597,6 @@ export default function TerminalChatView({
           onDragLeave={onComposerDragLeave}
           onDrop={(event) => void onComposerDrop(event)}
         >
-          <HideComposerSnowButton />
           {suggestions.length > 0 && (
             <ComposerMenu
               items={suggestions}
@@ -2606,11 +2627,11 @@ export default function TerminalChatView({
                     type="button"
                     className="terminal-chat-attachment-thumb"
                     aria-label={`Preview ${a.name}`}
+                    onClick={() => {
                       if (a.reference) {
                         openPath(a.path);
                         return;
                       }
-                    onClick={() => {
                       const items = attachments
                         .filter((x): x is Attachment & { preview: string } => Boolean(x.preview))
                         .map((x) => ({ src: x.preview, name: x.name, path: x.path }));
@@ -2872,7 +2893,6 @@ export default function TerminalChatView({
             </span>
           )}
         </div>
-      </div>
       </div>
     </div>
     </RichContext.Provider>

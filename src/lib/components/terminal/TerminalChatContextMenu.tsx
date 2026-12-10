@@ -15,7 +15,7 @@ type Props = {
   onClose: () => void;
   onFind: () => void;
   onCommand: (command: SlashCommand) => void;
-  onHandOff: () => void;
+  onHandOff?: () => void;
   onCopyText?: () => void;
   onCopyContext: () => void;
 };
@@ -32,14 +32,12 @@ export default function TerminalChatContextMenu({
   onClose,
   onFind,
   onCommand,
-  onHandOff,
   onCopyText,
   onCopyContext,
 }: Props) {
   return (
     <TerminalActionsMenu point={point} label="Chat actions" onClose={onClose}>
       <MenuButton icon="search" shortcut="Ctrl+F" onClick={onFind}>Find in chat</MenuButton>
-      <MenuButton icon="handoff" onClick={onHandOff}>Hand Off to Another Agent</MenuButton>
       <div className="terminal-chat-context-menu-separator" />
       {onCopyText && (
         <MenuButton icon="copy" shortcut="Ctrl+C" disabled={!canCopyText} onClick={onCopyText}>

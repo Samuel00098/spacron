@@ -13,7 +13,6 @@ import { listChatRowStatus, removeStandaloneStructuredChat, type ListChatRowStat
 import { usageContinueAt } from '$lib/services/structured-chat/usage-continue';
 import { structuredChatUnread } from '$lib/services/structured-chat/panes';
 import { agentTurnStates } from '$lib/stores/agentTurnState';
-import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
 import './StandaloneChats.css';
 import './ProjectListChats.css';
 
@@ -21,32 +20,29 @@ import './ProjectListChats.css';
  * The chats in a project's chat list, drawn under the worktree they work in.
  * `onOpen` shows a chat (and makes its project the active one).
  */
-export default function ProjectListChatRows({ records, onOpen, worktreeName = null, snippets }: {
+export default function ProjectListChatRows({ records, onOpen, worktreeName = null, worktreeByRecordId, snippets }: {
   records: StructuredSessionRecord[];
   onOpen: (recordId: string) => void;
   /** Search results: the matching text to show under each chat. */
   snippets?: Record<string, string | null>;
   /** The worktree these chats work in; null for the project folder. */
   worktreeName?: string | null;
+  /** Per-chat worktree label when listing all of a project's chats flat. */
+  worktreeByRecordId?: Record<string, string>;
 }) {
   const open = useStore(projectListChat);
   const turns = useStore(agentTurnStates);
   const unread = useStore(structuredChatUnread);
   const continueAt = useStore(usageContinueAt);
-  const [renaming, setRenaming] = useState<string | null>(null);
-  const [name, setName] = useState('');
   const [deleting, setDeleting] = useState<string | null>(null);
 
   if (!records.length) return null;
 
-  function commitRename(recordId: string) {
-    const clean = name.trim();
-    if (clean) updateStandaloneStructuredRecord(recordId, { title: clean, titleAuto: false });
-    setRenaming(null);
-  }
-
   function leave(recordId: string) {
-    if (open?.recordId === recordId) closeProjectListChat();
+    if (open?.recordId !== recordId) return;
+    const next = records.find((other) => other.id !== recordId);
+    if (next) onOpen(next.id);
+    else closeProjectListChat();
   }
 
   return (
@@ -65,53 +61,36 @@ export default function ProjectListChatRows({ records, onOpen, worktreeName = nu
         const working = status?.kind === 'working' || status?.kind === 'needs-input';
         const preset = record.preset ?? commandForStructuredAgent(record.provider);
         const agent = getAgentDisplayName(preset) ?? record.provider;
+        const wtName = worktreeByRecordId?.[record.id] ?? worktreeName;
         return (
           <div key={record.id} className={`standalone-chat-row${active ? ' active' : ''}`}>
-            {renaming === record.id ? (
-              <input
-                className="standalone-chat-rename"
-                autoFocus
-                aria-label="Chat name"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                onBlur={() => commitRename(record.id)}
-                onKeyDown={(event) => {
-                  event.stopPropagation();
-                  if (event.key === 'Enter') commitRename(record.id);
-                  if (event.key === 'Escape') setRenaming(null);
-                }}
-              />
-            ) : (
-              <button
-                type="button"
-                className="standalone-chat-select"
-                aria-current={active ? 'true' : undefined}
-                onClick={() => onOpen(record.id)}
-                title={`${title} · ${agent}`}
-              >
-                {/* The agent's mark says which agent the chat is on; the tooltip names it. */}
-                <span className="project-list-chat-agent-mark">
-                  <AgentBrandMark command={preset} name={agent} />
+            <button
+              type="button"
+              className="standalone-chat-select"
+              aria-current={active ? 'true' : undefined}
+              onClick={() => onOpen(record.id)}
+              title={wtName ? `${title} · ${agent} · Worktree: ${wtName}` : `${title} · ${agent}`}
+            >
+              {status?.kind === 'working' && <span className="standalone-chat-working" aria-label="Working" />}
+              {record.pinned && <span className="standalone-chat-pin" aria-label="Pinned">⌖</span>}
+              <span className="project-list-chat-name">{title}</span>
+              {status?.kind === 'unread' ? (
+                <span className="project-list-chat-unread-dot" title="New reply" aria-label="New reply" />
+              ) : status && status.kind !== 'working' ? (
+                <span className={`project-list-chat-status ${status.kind}`}>{statusLabel(status)}</span>
+              ) : null}
+              {wtName && (
+                <span className="project-list-chat-worktree-icon" title={`Worktree: ${wtName}`} aria-label={`Worktree ${wtName}`}>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <circle cx="6" cy="6" r="2.5" />
+                    <circle cx="18" cy="18" r="2.5" />
+                    <path d="M6 8.5V19" />
+                    <path d="M6 12c0 3.5 3.5 6 9.5 6" />
+                  </svg>
                 </span>
-                {status?.kind === 'working' && <span className="standalone-chat-working" aria-label="Working" />}
-                {record.pinned && <span className="standalone-chat-pin" aria-label="Pinned">⌖</span>}
-                <span className="project-list-chat-name">{title}</span>
-                {status && status.kind !== 'working' && (
-                  <span className={`project-list-chat-status ${status.kind}`}>{statusLabel(status)}</span>
-                )}
-              </button>
-            )}
+              )}
+            </button>
             <div className="standalone-chat-row-actions">
-              <button
-                type="button"
-                aria-label={`Rename ${title}`}
-                title="Rename chat"
-                onClick={() => { setName(title); setRenaming(record.id); }}
-              >
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                  <path d="m16 3 5 5-12 12H4v-5zM14 5l5 5" />
-                </svg>
-              </button>
               <button
                 type="button"
                 aria-label={`${record.pinned ? 'Unpin' : 'Pin'} ${title}`}
@@ -155,7 +134,7 @@ export default function ProjectListChatRows({ records, onOpen, worktreeName = nu
                 <span>
                   Delete this chat?
                   {/* A chat never takes its worktree with it: its changes may not be brought in yet. */}
-                  {worktreeName && ` Worktree ${worktreeName} is kept.`}
+                  {wtName && ` Worktree ${wtName} is kept.`}
                 </span>
                 <button type="button" onClick={() => setDeleting(null)}>Cancel</button>
                 <button

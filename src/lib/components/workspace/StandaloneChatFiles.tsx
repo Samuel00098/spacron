@@ -4,8 +4,9 @@ import type { FileEntry } from '$lib/types/explorer';
 import ChatFileGlyph from './ChatFileGlyph';
 import { ChatFileViewerResizeHandle } from './chatFileViewerResize';
 
-export default function StandaloneChatFiles({ root, prepare, hidden, resizing = false, onResizeStart, onResizeReset, onResizeStep, onOpenFile, onClose }: {
+export default function StandaloneChatFiles({ root, title = 'Chat files', prepare, hidden, resizing = false, onResizeStart, onResizeReset, onResizeStep, onOpenFile, onClose }: {
   root: string;
+  title?: string;
   prepare?: () => Promise<void>;
   hidden: boolean;
   resizing?: boolean;
@@ -41,7 +42,7 @@ export default function StandaloneChatFiles({ root, prepare, hidden, resizing = 
   return (
     <aside
       className={`chat-file-viewer${resizing ? ' is-resizing' : ''}`}
-      aria-label="Chat files"
+      aria-label={title}
       ref={panel}
       tabIndex={-1}
       style={hidden ? { display: 'none' } : undefined}
@@ -61,7 +62,7 @@ export default function StandaloneChatFiles({ root, prepare, hidden, resizing = 
       <header className="chat-file-viewer-header">
         <ChatFileGlyph />
         <div className="chat-file-viewer-title">
-          <strong>Chat files</strong>
+          <strong>{title}</strong>
           {folder && <span title={folderPath}>{folders.map((entry) => entry.name).join(' / ')}</span>}
         </div>
         <div className="chat-file-viewer-actions">

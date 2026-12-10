@@ -845,12 +845,16 @@
   inset: 0;
   z-index: 120;
   display: flex;
+  gap: 10px;
+}
+.bots-layer > .bots-panel {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   border-radius: var(--bento-radius, 16px);
   background: var(--app-surface);
   box-shadow: var(--surface-outline);
 }
-.bots-layer > .bots-panel { flex: 1; min-width: 0; }
 .bots-panel .bots-browser-toggle {
   display: inline-flex;
   align-items: center;

@@ -305,15 +305,26 @@
   inset: 0;
   z-index: 120;
   display: flex;
+  gap: 10px;
+}
+.standalone-chat-layer.with-standalone-browser {
+  right: calc(min(var(--standalone-browser-width, 500px), 55%) + 10px);
+}
+/* Beat `.app-shell .chat-mode-panel { position: absolute; inset: 0; z-index: 20; }`
+   so the chat card stays in flex flow beside `.side-files-dock-host` instead of
+   covering it. */
+.app-shell .standalone-chat-layer > .standalone-structured-panel {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
   overflow: hidden;
   border-radius: var(--bento-radius, 16px);
   background: var(--app-surface);
   box-shadow: var(--surface-outline);
 }
-.standalone-chat-layer.with-standalone-browser {
-  right: calc(min(var(--standalone-browser-width, 500px), 55%) + 10px);
-}
-.standalone-chat-layer > .standalone-structured-panel { flex: 1; min-width: 0; }
 
 .standalone-structured-panel {
   position: relative;

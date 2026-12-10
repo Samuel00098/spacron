@@ -8,6 +8,7 @@ import { writable, type Writable } from '$lib/stores/storeCompat';
 
 /** `app`, `system` and `terminal` follow those fonts; anything else names an installed font family. */
 export type ChatFontChoice = 'app' | 'system' | 'terminal' | (string & {});
+export type ChatWidthChoice = 'narrow' | 'wide' | 'full';
 
 /** A font family name safe to put in CSS, or null. */
 export function cleanFontFamily(value: unknown): string | null {
@@ -25,6 +26,8 @@ export interface ChatAppearance {
   matchTerminal: boolean;
   /** How bright text is against the background: 100 is the theme as is. */
   contrast: number;
+  /** Column width for messages and composer: narrow (760px), wide (1040px), or full (100%). */
+  width: ChatWidthChoice;
 }
 
 export const CHAT_FONT_SIZE_RANGE = { min: 11, max: 20 } as const;
@@ -36,6 +39,7 @@ export const DEFAULT_CHAT_APPEARANCE: ChatAppearance = {
   codeFontSize: 12,
   matchTerminal: false,
   contrast: 100,
+  width: 'narrow',
 };
 
 function clampInt(value: unknown, min: number, max: number): number | null {
@@ -55,6 +59,7 @@ export function normalizeChatAppearance(value: unknown): ChatAppearance {
       ?? DEFAULT_CHAT_APPEARANCE.codeFontSize,
     matchTerminal: v.matchTerminal === true,
     contrast: clampInt(v.contrast, CHAT_CONTRAST_RANGE.min, CHAT_CONTRAST_RANGE.max) ?? DEFAULT_CHAT_APPEARANCE.contrast,
+    width: v.width === 'wide' || v.width === 'full' ? v.width : 'narrow',
   };
 }
 

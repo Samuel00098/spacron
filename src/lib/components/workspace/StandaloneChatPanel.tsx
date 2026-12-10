@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { showToast } from '$lib/stores/notification';
 import LongChatWarning from '$lib/components/terminal/LongChatWarning';
@@ -46,6 +46,11 @@ export default function StandaloneChatPanel() {
   const selectedId = useStore(selectedStandaloneChatId);
   const chatBrowserTabs = useStore(standaloneBrowserTabs);
   const chatBrowserOpen = useStore(standaloneBrowserOpen);
+  const [filesHost, setFilesHost] = useState<HTMLDivElement | null>(null);
+  const [closeFilesNonce, setCloseFilesNonce] = useState(0);
+  const closeBrowserOnFilesOpen = useCallback(() => {
+    setStandaloneBrowserOpen(false);
+  }, []);
 
   useEffect(() => {
     migrateLegacyStandaloneChats();
@@ -103,51 +108,56 @@ export default function StandaloneChatPanel() {
   const browserChatName = record.title?.trim() || 'Chat';
 
   return (
-    <section className="chat-mode-panel standalone-structured-panel" aria-label="Chat">
-      <LongChatWarning
-        key={`warning:${record.id}`}
-        sessionId={virtualPaneId}
-        agentName={getAgentDisplayName(preset) ?? preset}
-        preset={preset}
-        structuredAgent={record.provider}
-        chatActive
-        placement="standalone"
-        recordId={record.id}
-      />
-      <TerminalChatView
-        key={record.id}
-        sessionId={virtualPaneId}
-        agentPreset={preset}
-        cwd={record.cwd !== '.' ? record.cwd : null}
-        standaloneFolderLabel={record.title?.trim()}
-        onEnsureFileWorkspace={prepareFiles}
-        onRevealFolder={() => {
-          const workspaceId = record.standaloneWorkspaceId;
-          if (workspaceId) void invoke('chat_workspace_reveal', { workspaceId }).catch((error) => showToast(String(error), 'error'));
-        }}
-        isRunning={isLive}
-        structuredAgent={record.provider}
-        standalone
-        lazyStart={!isLive}
-        pendingModel={record.model}
-        pendingEffort={record.effort}
-        pendingAccess={record.access ?? 'ask'}
-        onPickAccess={(access) => updateStandaloneStructuredRecord(record.id, { access })}
-        onSwitchAgent={(agent, model, effort) => switchStandaloneStructuredAgent(record.id, agent, { model, effort })}
-        onLazySend={(text, images) => sendStandaloneStructuredMessage(record.id, text, images)}
-        onEnsureStarted={() => ensureStandaloneRecordStarted(record.id)}
-        onCreateProjectFromChat={() => beginProjectFromStructuredChat(record.id)}
-        onCloseStandalone={closeStandaloneChat}
-        standaloneBrowserCount={chatBrowserTabs.length}
-        standaloneBrowserOpen={chatBrowserOpen && chatBrowserTabs.length > 0}
-        onToggleStandaloneBrowser={
-          isElectronRuntime()
-            ? () => {
-                if (chatBrowserOpen && chatBrowserTabs.length > 0) {
-                  setStandaloneBrowserOpen(false);
-                } else {
-                  openOrShowStandaloneBrowser({
-                    partition: browserPartition,
+    <>
+      <section className="chat-mode-panel standalone-structured-panel" aria-label="Chat">
+        <LongChatWarning
+          key={`warning:${record.id}`}
+          sessionId={virtualPaneId}
+          agentName={getAgentDisplayName(preset) ?? preset}
+          preset={preset}
+          structuredAgent={record.provider}
+          chatActive
+          placement="standalone"
+          recordId={record.id}
+        />
+        <TerminalChatView
+          key={record.id}
+          sessionId={virtualPaneId}
+          agentPreset={preset}
+          cwd={record.cwd !== '.' ? record.cwd : null}
+          standaloneFolderLabel={record.title?.trim()}
+          onEnsureFileWorkspace={prepareFiles}
+          onRevealFolder={() => {
+            const workspaceId = record.standaloneWorkspaceId;
+            if (workspaceId) void invoke('chat_workspace_reveal', { workspaceId }).catch((error) => showToast(String(error), 'error'));
+          }}
+          isRunning={isLive}
+          structuredAgent={record.provider}
+          standalone
+          lazyStart={!isLive}
+          pendingModel={record.model}
+          pendingEffort={record.effort}
+          pendingAccess={record.access ?? 'ask'}
+          onPickAccess={(access) => updateStandaloneStructuredRecord(record.id, { access })}
+          onSwitchAgent={(agent, model, effort) => switchStandaloneStructuredAgent(record.id, agent, { model, effort })}
+          onLazySend={(text, images) => sendStandaloneStructuredMessage(record.id, text, images)}
+          onEnsureStarted={() => ensureStandaloneRecordStarted(record.id)}
+          onCreateProjectFromChat={() => beginProjectFromStructuredChat(record.id)}
+          onCloseStandalone={closeStandaloneChat}
+          filePaneHost={filesHost}
+          onFilesPaneOpen={closeBrowserOnFilesOpen}
+          closeFilesNonce={closeFilesNonce}
+          standaloneBrowserCount={chatBrowserTabs.length}
+          standaloneBrowserOpen={chatBrowserOpen && chatBrowserTabs.length > 0}
+          onToggleStandaloneBrowser={
+            isElectronRuntime()
+              ? () => {
+                  if (chatBrowserOpen && chatBrowserTabs.length > 0) {
+                    setStandaloneBrowserOpen(false);
+                  } else {
+                    setCloseFilesNonce((n) => n + 1);
+                    openOrShowStandaloneBrowser({
+                      partition: browserPartition,
                     chatName: browserChatName,
                   });
                 }
@@ -165,6 +175,8 @@ export default function StandaloneChatPanel() {
             : undefined
         }
       />
-    </section>
+      </section>
+      <div ref={setFilesHost} className="side-files-dock-host" />
+    </>
   );
 }

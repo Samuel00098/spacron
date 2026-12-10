@@ -3,6 +3,7 @@ import LongChatWarning from '$lib/components/terminal/LongChatWarning';
 import TerminalChatView from '$lib/components/terminal/TerminalChatView';
 import { getAgentDisplayName } from '$lib/stores/terminal';
 import { useStore } from '$lib/react/useStore';
+import { projects } from '$lib/stores/workspace';
 import { closeProjectListChat, projectListChat } from '$lib/stores/chatNavigation';
 import { clearStructuredChatUnread, commandForStructuredAgent, structuredChatUnread } from '$lib/services/structured-chat/panes';
 import { structuredAccessFor } from '$lib/services/structured-chat/defaults';
@@ -30,6 +31,7 @@ import './ProjectListChats.css';
 export default function ProjectListChatPanel() {
   const open = useStore(projectListChat);
   const allSessions = useStore(structuredSessions);
+  const allProjects = useStore(projects);
   const record = open ? allSessions[open.recordId] ?? null : null;
   const activeId = record?.listChat ? record.id : null;
   const virtualPaneId = activeId ? virtualPaneForStandaloneRecord(activeId) : null;
@@ -62,7 +64,10 @@ export default function ProjectListChatPanel() {
     && (liveRecord?.lifecycle === 'ready' || liveRecord?.lifecycle === 'working');
   const preset = record.preset ?? commandForStructuredAgent(record.provider);
   const title = record.title?.trim() || 'New chat';
-  const folder = record.cwd.replace(/\\/g, '/').split('/').filter(Boolean).pop() ?? record.cwd;
+  const project = record.projectId ? allProjects.get(record.projectId) ?? null : null;
+  const projectName = project?.name?.trim()
+    || record.cwd.replace(/\\/g, '/').split('/').filter(Boolean).pop()
+    || record.cwd;
   const sharing = busyChatsInFolder(record.id, allSessions);
   const sharingNames = sharing.map((other) => `“${other.title?.trim() || 'New chat'}”`).join(', ');
 
@@ -71,7 +76,8 @@ export default function ProjectListChatPanel() {
       <div className="standalone-structured-header project-list-chat-header">
         <div className="project-list-chat-heading" title={record.cwd}>
           <span className="project-list-chat-title">{title}</span>
-          <span className="project-list-chat-folder">{folder}</span>
+          <span className="project-list-chat-sep" aria-hidden="true">/</span>
+          <span className="project-list-chat-folder">{projectName}</span>
         </div>
         <button
           type="button"

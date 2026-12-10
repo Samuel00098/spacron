@@ -40,19 +40,19 @@ export async function openStartupStandaloneChat(): Promise<void> {
   startStandaloneStructuredChat();
 }
 
-/** Show the project's top chat when the project opens on an empty stage. */
+/** Show the project's top chat (or create a new one) when the project opens on an empty stage. */
 export async function openProjectStartChat(projectId: string, rootPath: string): Promise<void> {
   if (handledProject === projectId) return;
   handledProject = projectId;
   // A chat opened from the sidebar can belong to a different project.
   if (get(projectListChat)) return;
-  const [{ topProjectListChat }, { showProjectListChat }] = await Promise.all([
+  const [{ topProjectListChat, emptyOrNewProjectListChat }, { showProjectListChat }] = await Promise.all([
     import('$lib/services/structured-chat/standalone-structured'),
     import('$lib/stores/chatNavigation'),
   ]);
   if (handledProject !== projectId || get(projectListChat)) return;
-  const top = topProjectListChat(projectId, rootPath);
-  if (top) showProjectListChat(projectId, top.id);
+  const target = topProjectListChat(projectId, rootPath) ?? emptyOrNewProjectListChat(projectId, rootPath);
+  showProjectListChat(projectId, target.id);
 }
 
 export function __resetDefaultChatForTests(): void {

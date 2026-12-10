@@ -300,11 +300,19 @@ type ClaudeStartOptions = { access?: StructuredAccess; resumeId?: string | null;
 const claudeStartGate = createStartGate();
 /** A second start for a pane joins the one in flight instead of spawning a rival CLI. */
 function start(sessionId: number, cwd: string, options: ClaudeStartOptions = {}): Promise<void> {
-  return claudeStartGate(sessionId, () => sessions.has(sessionId), () => startSession(sessionId, cwd, options));
+  return claudeStartGate(sessionId, () => {
+    const existing = sessions.get(sessionId);
+    return Boolean(existing && !existing.exited);
+  }, () => startSession(sessionId, cwd, options));
 }
 
 async function startSession(sessionId: number, cwd: string, options: ClaudeStartOptions): Promise<void> {
-  if (sessions.has(sessionId)) return;
+  const active = sessions.get(sessionId);
+  if (active && !active.exited) return;
+  if (active) {
+    sessions.delete(sessionId);
+    await active.session.close().catch(() => undefined);
+  }
   watchRemoteSetting();
   const previous = stores.get(sessionId);
   stores.set(sessionId, initialStructuredState(options.access, previous ?? undefined));
@@ -399,6 +407,10 @@ async function startSession(sessionId: number, cwd: string, options: ClaudeStart
   } catch (error) {
     const reason = runtime?.stderr.text();
     const message = error instanceof Error ? error.message : String(error);
+    if (runtime && sessions.get(sessionId) === runtime) {
+      sessions.delete(sessionId);
+      await runtime.session.close().catch(() => undefined);
+    }
     stores.update(sessionId, { status: 'failed', error: reason && !message.includes(reason) ? `${message}: ${reason}` : message });
   }
 }

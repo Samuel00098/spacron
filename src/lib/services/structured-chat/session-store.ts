@@ -394,12 +394,11 @@ function recordState(paneId: number): void {
   // this existed: those keep the title they were given.
   if (record.titleAuto && get(chatAutoNames) && record.origin === 'chat' && !record.archived) {
     const first = state.items.find((item) => item.kind === 'user' && item.text.trim());
-    const prompt = first ? visibleAgentPrompt(first.text) : '';
-    const named = prompt.trim().split(/\r?\n/)[0].replace(/^[#>\s]+/, '').slice(0, 60).trim();
-    if (named) {
-      patch.title = named;
+    const parsed = first ? firstPromptTitle(first.text) : null;
+    if (parsed) {
+      patch.title = parsed.named;
       patch.titleAuto = false;
-      if (record.standalone || record.listChat || get(chatModelNames)) void upgradeTitleWithModel(paneId, record.id, named, prompt);
+      if (record.standalone || record.listChat || get(chatModelNames)) void upgradeTitleWithModel(record.id, parsed.named, parsed.prompt);
     }
   }
   const changed = added.length > 0 || (Object.keys(patch) as (keyof StructuredSessionRecord)[]).some((key) => patch[key] !== record[key]);
@@ -410,6 +409,41 @@ function recordState(paneId: number): void {
   for (const listener of eventListeners) {
     for (const event of added) listener(paneId, event);
   }
+}
+
+function firstPromptTitle(rawText: string): { named: string; prompt: string } | null {
+  const prompt = visibleAgentPrompt(rawText);
+  const named = prompt.trim().split(/\r?\n/)[0].replace(/^[#>\s]+/, '').slice(0, 60).trim();
+  return named ? { named, prompt } : null;
+}
+
+/**
+ * Name a new auto-titled chat as soon as its first message is sent, without
+ * waiting for agent startup, provider echo, or the reply to finish. Also starts
+ * the background title upgrade immediately. Safe to call more than once.
+ */
+export function autoNameStructuredRecord(
+  recordId: string,
+  rawText: string,
+  paneId: number | null = findPaneForRecord(recordId),
+): boolean {
+  const record = get(structuredSessions)[recordId];
+  if (!record || !record.titleAuto || !get(chatAutoNames) || record.origin !== 'chat' || record.archived) {
+    return false;
+  }
+  const parsed = firstPromptTitle(rawText);
+  if (!parsed) return false;
+  patchRecord(record.id, { title: parsed.named, titleAuto: false });
+  if (paneId !== null && !isVirtualStructuredPane(paneId)) updateSessionTitle(paneId, parsed.named);
+  if (record.standalone || record.listChat || get(chatModelNames)) {
+    void upgradeTitleWithModel(record.id, parsed.named, parsed.prompt);
+  }
+  return true;
+}
+
+export function autoNameStructuredPane(paneId: number, rawText: string): boolean {
+  const record = recordForPane(paneId);
+  return record ? autoNameStructuredRecord(record.id, rawText, paneId) : false;
 }
 
 /** Chats a model name has already been requested for, so it is asked once. */
@@ -443,7 +477,7 @@ async function generateAgentTitle(record: StructuredSessionRecord, firstMessage:
  * or slow request costs nothing, and a rename made meanwhile is respected (the
  * title must still be the one we set).
  */
-async function upgradeTitleWithModel(paneId: number, recordId: string, placeholder: string, firstMessage: string): Promise<void> {
+async function upgradeTitleWithModel(recordId: string, placeholder: string, firstMessage: string): Promise<void> {
   if (modelNamed.has(recordId)) return;
   modelNamed.add(recordId);
   try {
@@ -453,9 +487,12 @@ async function upgradeTitleWithModel(paneId: number, recordId: string, placehold
     const title = (record.standalone || record.listChat
       ? await generateAgentTitle(record, firstMessage)
       : await (await import('$lib/stores/chatThreads')).generateAiThreadTitle(firstMessage)).trim();
-    const current = recordForPane(paneId);
-    if (!title || !current || current.id !== recordId || current.title !== placeholder) return;
-    renameStructuredSession(paneId, title);
+    const current = get(structuredSessions)[recordId];
+    if (!title || !current || current.title !== placeholder) return;
+    const clean = title.slice(0, 120);
+    patchRecord(recordId, { title: clean, titleAuto: false });
+    const livePane = findPaneForRecord(recordId);
+    if (livePane !== null && !isVirtualStructuredPane(livePane)) updateSessionTitle(livePane, clean);
   } catch {
     // The first-message name stays.
   }
@@ -654,6 +691,11 @@ export function isMissingNativeSession(error: string): boolean {
   return /no rollout found for thread id|no conversation found|no session found matching\b|(?:session|conversation|thread)(?: file)?(?: with (?:id|ID))?[^\n]{0,180}(?:not found|does not exist|no longer exists)|(?:cannot|could not|unable to) find (?:the )?(?:session|conversation|thread)|unknown (?:session|conversation|thread)(?: id)?/i.test(error);
 }
 
+/** Codex rejects `thread/resume` when an external/orphaned writer still holds the thread lock. */
+function isLockedNativeSession(error: string): boolean {
+  return /already has an active writer/i.test(error);
+}
+
 async function openRecordInPane(paneId: number, record: StructuredSessionRecord): Promise<void> {
   const provider = structuredChatProvider(record.provider);
   if (!provider) throw new Error(`No structured chat provider for ${record.provider}`);
@@ -689,11 +731,10 @@ async function openRecordInPane(paneId: number, record: StructuredSessionRecord)
     state = provider.get(paneId);
   }
 
-  // A saved session ID can outlive the provider's conversation file.
-  // Keep the journal and seed a replacement only for an explicit missing
-  // conversation error. Other resume failures keep
-  // their original identity so auth or connection errors cannot fork a chat.
-  if (resumeId && resumeId !== record.strictResumeId && state?.status === 'failed' && isMissingNativeSession(state.error ?? '')) {
+  // A saved session ID can outlive the provider's conversation file, or stay
+  // locked by an external writer even after retries. Keep the journal and seed
+  // a fresh thread for those explicit cases; auth/network errors keep identity.
+  if (resumeId && resumeId !== record.strictResumeId && state?.status === 'failed' && (isMissingNativeSession(state.error ?? '') || isLockedNativeSession(state.error ?? ''))) {
     await provider.close(paneId);
     resumeId = null;
     seed = history.length > 0;
@@ -832,7 +873,19 @@ export async function restoreStructuredSessions(projectId: string, onPanesReady?
  * Restart a pane's provider after it failed or its process went away, on the
  * same conversation. The journal keeps everything said so far as history.
  */
-export async function reconnectStructuredSession(paneId: number): Promise<boolean> {
+const reconnectingPanes = new Map<number, Promise<boolean>>();
+
+export function reconnectStructuredSession(paneId: number): Promise<boolean> {
+  const inFlight = reconnectingPanes.get(paneId);
+  if (inFlight) return inFlight;
+  const run = doReconnectStructuredSession(paneId).finally(() => {
+    if (reconnectingPanes.get(paneId) === run) reconnectingPanes.delete(paneId);
+  });
+  reconnectingPanes.set(paneId, run);
+  return run;
+}
+
+async function doReconnectStructuredSession(paneId: number): Promise<boolean> {
   const record = recordForPane(paneId);
   const attachment = attachments.get(paneId);
   const provider = record ? structuredChatProvider(record.provider) : null;
@@ -1719,6 +1772,17 @@ export function listProjectListChatRecords(
     .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt || b.createdAt - a.createdAt);
 }
 
+/** A project's archived list chats, most recently archived first. */
+export function listArchivedProjectListChatRecords(
+  projectId: string,
+  state?: Record<string, StructuredSessionRecord>,
+): StructuredSessionRecord[] {
+  const all = state ?? get(structuredSessions);
+  return Object.values(all)
+    .filter((record) => record.listChat === true && record.projectId === projectId && !record.side && record.archived === true)
+    .sort((a, b) => (b.archivedAt ?? b.updatedAt) - (a.archivedAt ?? a.updatedAt));
+}
+
 export function updateStandaloneStructuredRecord(
   recordId: string,
   patch: Partial<Pick<StructuredSessionRecord, 'title' | 'titleAuto' | 'pinned' | 'hidden' | 'continuedLimitId' | 'listChat' | 'handoverFrom' | 'provider' | 'preset' | 'model' | 'effort' | 'access' | 'cwd' | 'standaloneWorkspaceId' | 'standalone' | 'projectId' | 'nativeSessionId' | 'forkSourceId' | 'seedContext' | 'lifecycle' | 'side'>>,
@@ -1807,7 +1871,7 @@ export async function attachStandaloneRecordToPane(
   // An agent already bound to this pane holds its own turns. Reloading the
   // journal (which has them too) beside it would show the thread twice.
   const bound = paneRecords.get(paneId) === recordId && existingState !== null;
-  if (bound && (!opts.startProvider || existingState.status === 'ready' || existingState.status === 'working')) {
+  if (bound && (!opts.startProvider || existingState.status === 'ready' || existingState.status === 'working' || existingState.status === 'starting')) {
     return true;
   }
 

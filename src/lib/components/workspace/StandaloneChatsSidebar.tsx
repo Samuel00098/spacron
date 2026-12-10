@@ -38,8 +38,6 @@ export default function StandaloneChatsSidebar() {
   const visibleThreads = allThreads.filter((record) => !record.hidden);
   const hiddenThreads = allThreads.filter((record) => record.hidden);
 
-  const [renaming, setRenaming] = useState<string | null>(null);
-  const [name, setName] = useState('');
   const [deleting, setDeleting] = useState<string | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(() => loadBoolean('spacron_chats_collapsed', true));
@@ -65,7 +63,6 @@ export default function StandaloneChatsSidebar() {
   function hideChat(recordId: string) {
     const nextVisible = visibleThreads.find((entry) => entry.id !== recordId) ?? null;
     updateStandaloneStructuredRecord(recordId, { hidden: true });
-    if (renaming === recordId) setRenaming(null);
     if (deleting === recordId) setDeleting(null);
     if (open && selectedId === recordId) {
       if (nextVisible) showStandaloneStructuredChat(nextVisible.id);
@@ -296,52 +293,18 @@ export default function StandaloneChatsSidebar() {
           const working = record.lifecycle === 'working';
           return (
             <div key={record.id} className={`standalone-chat-row${active ? ' active' : ''}`}>
-              {renaming === record.id ? (
-                <input
-                  className="standalone-chat-rename"
-                  autoFocus
-                  aria-label="Chat name"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  onBlur={() => {
-                    const clean = name.trim();
-                    if (clean) updateStandaloneStructuredRecord(record.id, { title: clean, titleAuto: false });
-                    setRenaming(null);
-                  }}
-                  onKeyDown={(event) => {
-                    event.stopPropagation();
-                    if (event.key === 'Enter') {
-                      const clean = name.trim();
-                      if (clean) updateStandaloneStructuredRecord(record.id, { title: clean, titleAuto: false });
-                      setRenaming(null);
-                    }
-                    if (event.key === 'Escape') setRenaming(null);
-                  }}
-                />
-              ) : (
-                <button
-                  type="button"
-                  className="standalone-chat-select"
-                  aria-current={active ? 'true' : undefined}
-                  onClick={() => showStandaloneStructuredChat(record.id)}
-                  title={title}
-                >
-                  {working && <span className="standalone-chat-working" aria-label="Thinking" />}
-                  {record.pinned && <span className="standalone-chat-pin" aria-label="Pinned">⌖</span>}
-                  <span>{title}</span>
-                </button>
-              )}
+              <button
+                type="button"
+                className="standalone-chat-select"
+                aria-current={active ? 'true' : undefined}
+                onClick={() => showStandaloneStructuredChat(record.id)}
+                title={title}
+              >
+                {working && <span className="standalone-chat-working" aria-label="Thinking" />}
+                {record.pinned && <span className="standalone-chat-pin" aria-label="Pinned">⌖</span>}
+                <span>{title}</span>
+              </button>
               <div className="standalone-chat-row-actions">
-                <button
-                  type="button"
-                  aria-label={`Rename ${title}`}
-                  title="Rename chat"
-                  onClick={() => { setName(title); setRenaming(record.id); }}
-                >
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                    <path d="m16 3 5 5-12 12H4v-5zM14 5l5 5" />
-                  </svg>
-                </button>
                 <button
                   type="button"
                   aria-label={`${record.pinned ? 'Unpin' : 'Pin'} ${title}`}

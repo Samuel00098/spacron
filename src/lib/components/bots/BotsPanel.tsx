@@ -1,11 +1,12 @@
 import { botChatReply } from '$lib/services/bots/botVisuals';
-import { HideComposerSnowButton } from '$lib/components/shared/HideComposerSnowButton';
 import { BOT_SPEECH_ENGINES, isLocalSpeechEngine, localSpeechUrl, readAloudModelFor, readAloudSettings, type BackendReadAloudEngine, type LocalSpeechEngine } from '$lib/stores/readAloud';
 import { botMediaProviders } from '$lib/services/media-generation';
 import { chatFollowUpSuggestions } from '$lib/stores/settings';
 import { followUpSuggestion, stripFollowUp } from '$lib/services/follow-up-suggestions';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import ChatFileViewer from '$lib/components/workspace/ChatFileViewer';
+import StandaloneChatFiles from '$lib/components/workspace/StandaloneChatFiles';
 import {
   BOT_CHAT_FILE_VIEWER_WIDTH_KEY,
   useChatFileViewerResize,
@@ -174,9 +175,17 @@ export default function BotsPanel() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const [filesHost, setFilesHost] = useState<HTMLDivElement | null>(null);
   if (!canHost) return <NoHost />;
   const bot = mine.find((b) => b.id === selected) ?? null;
-  if (bot) return <section className="bots-panel" aria-label={`Bot ${bot.name}`}><BotView key={bot.id} bot={bot} runs={runsFor(state, bot)} homeRoot={state[bot.boxId]?.homeRoot ?? ''} /></section>;
+  if (bot) return (
+    <>
+      <section className="bots-panel" aria-label={`Bot ${bot.name}`}>
+        <BotView key={bot.id} bot={bot} runs={runsFor(state, bot)} homeRoot={state[bot.boxId]?.homeRoot ?? ''} filesHost={filesHost} />
+      </section>
+      <div ref={setFilesHost} className="side-files-dock-host" />
+    </>
+  );
   return (
     <section className="bots-panel" aria-label="Bots">
       <header className="bots-header">
@@ -197,7 +206,7 @@ export default function BotsPanel() {
   );
 }
 
-function BotBrowserToggle({ bot }: { bot?: Bot }) {
+function BotBrowserToggle({ bot, onOpen }: { bot?: Bot; onOpen?: () => void }) {
   const tabs = useStore(botBrowserTabs);
   const open = useStore(botBrowserOpen);
   if (!isElectronRuntime()) return null;
@@ -212,6 +221,7 @@ function BotBrowserToggle({ bot }: { bot?: Bot }) {
         if (isOpen) {
           setBotBrowserOpen(false);
         } else {
+          onOpen?.();
           const ownerId = bot?.id.replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 64);
           openOrShowBotBrowser({
             partition: `${BOT_PARTITION_PREFIX}${ownerId || 'default'}`,
@@ -1008,10 +1018,15 @@ function BotEditor({ bot, runs = [], focusSoul = false, onDone }: { bot?: Bot; r
 
 // ── a bot: chat and details ─────────────────────────────────────────────────
 
-function BotView({ bot, runs, homeRoot }: { bot: Bot; runs: BotRun[]; homeRoot: string }) {
+function BotView({ bot, runs, homeRoot, filesHost }: { bot: Bot; runs: BotRun[]; homeRoot: string; filesHost: HTMLDivElement | null }) {
   const hostName = useHostName();
   const [tab, setTab] = useState<'chat' | 'about'>('chat');
   const [editing, setEditing] = useState<false | 'details' | 'soul'>(false);
+  const [browsingFiles, setBrowsingFiles] = useState(false);
+  const [filesPaneActive, setFilesPaneActive] = useState(false);
+  const [closeFilesNonce, setCloseFilesNonce] = useState(0);
+  const botHomeDir = homeRoot ? `${homeRoot.replace(/[\\/]+$/, '')}/${bot.id}` : '';
+  const botFilesRoot = bot.boxId === LOCAL_HOST ? (bot.projectDir || botHomeDir || '') : '';
   const active = runs.find((r) => r.status === 'running');
   const next = nextBotRun(bot);
   const chatState = useStore(botChats)[bot.id];
@@ -1046,11 +1061,54 @@ function BotView({ bot, runs, homeRoot }: { bot: Bot; runs: BotRun[]; homeRoot: 
           <button type="button" role="tab" aria-selected={tab === 'chat'} onClick={() => setTab('chat')}>Chat</button>
           <button type="button" role="tab" aria-selected={tab === 'about'} onClick={() => setTab('about')}>About</button>
         </div>
-        <BotBrowserToggle bot={bot} />
+        {botFilesRoot && (
+          <button
+            type="button"
+            className={`bots-browser-toggle${filesPaneActive ? ' is-open' : ''}`}
+            aria-pressed={filesPaneActive}
+            title={filesPaneActive ? 'Hide Bot Files side pane' : 'Show Bot Files side pane'}
+            onClick={() => {
+              if (filesPaneActive) {
+                setBrowsingFiles(false);
+                setCloseFilesNonce((n) => n + 1);
+              } else {
+                setBotBrowserOpen(false);
+                setTab('chat');
+                setBrowsingFiles(true);
+              }
+            }}
+          >
+            Files
+          </button>
+        )}
+        <BotBrowserToggle
+          bot={bot}
+          onOpen={() => {
+            setBrowsingFiles(false);
+            setCloseFilesNonce((n) => n + 1);
+          }}
+        />
         <CloseButton />
       </header>
       {tab === 'chat'
-        ? <BotChat key={bot.id} bot={bot} homeRoot={homeRoot} active={active} chats={chats} onNewChat={startChat} onArchive={archive} onDelete={removeChat} />
+        ? (
+          <BotChat
+            key={bot.id}
+            bot={bot}
+            homeRoot={homeRoot}
+            botFilesRoot={botFilesRoot}
+            filesHost={filesHost}
+            browsingFiles={browsingFiles}
+            onBrowsingFilesChange={setBrowsingFiles}
+            onFilesPaneActiveChange={setFilesPaneActive}
+            closeFilesNonce={closeFilesNonce}
+            active={active}
+            chats={chats}
+            onNewChat={startChat}
+            onArchive={archive}
+            onDelete={removeChat}
+          />
+        )
         : <BotAbout bot={bot} runs={runs} homeRoot={homeRoot} active={active} onEdit={(section) => setEditing(section === 'soul' ? 'soul' : 'details')} />}
     </div>
   );
@@ -1062,8 +1120,27 @@ function BotView({ bot, runs, homeRoot }: { bot: Bot; runs: BotRun[]; homeRoot: 
  * and reads exactly like a chat with an agent, and follows the same chat
  * appearance settings. No avatars beside the messages.
  */
-function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete }: {
-  bot: Bot; homeRoot: string; active?: BotRun;
+function BotChat({
+  bot,
+  homeRoot,
+  botFilesRoot,
+  filesHost,
+  browsingFiles,
+  onBrowsingFilesChange,
+  onFilesPaneActiveChange,
+  closeFilesNonce,
+  active,
+  chats,
+  onNewChat,
+  onArchive,
+  onDelete,
+}: {
+  bot: Bot; homeRoot: string; botFilesRoot: string; filesHost: HTMLDivElement | null;
+  browsingFiles: boolean;
+  onBrowsingFilesChange: (open: boolean) => void;
+  onFilesPaneActiveChange: (active: boolean) => void;
+  closeFilesNonce: number;
+  active?: BotRun;
   chats: ChatThread[];
   onNewChat: () => void; onArchive: (chat: ChatThread, archived: boolean) => void;
   onDelete: (chat: ChatThread) => Promise<void>;
@@ -1259,18 +1336,71 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
     try { await stopBotRun(bot, active.id); await refreshBotState(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(null); }
   }
   const fileViewerResize = useChatFileViewerResize(BOT_CHAT_FILE_VIEWER_WIDTH_KEY);
+  const filesPaneVisible = Boolean(file || (botFilesRoot && browsingFiles));
+  useEffect(() => {
+    onFilesPaneActiveChange(filesPaneVisible);
+    if (filesPaneVisible) setBotBrowserOpen(false);
+  }, [filesPaneVisible, onFilesPaneActiveChange]);
+  useEffect(() => {
+    if (!closeFilesNonce) return;
+    fileRequest.current++;
+    setFile(null);
+    onBrowsingFilesChange(false);
+  }, [closeFilesNonce, onBrowsingFilesChange]);
   const suggestions = botStarterPrompts(bot);
   const agentName = getAgentRoster().find((agent) => agent.command === bot.agent)?.name ?? agentProgram(bot.agent);
+  const filesNodes = filesPaneVisible ? (
+    <>
+      {botFilesRoot && browsingFiles && (
+        <StandaloneChatFiles
+          key={botFilesRoot}
+          root={botFilesRoot}
+          title="Bot files"
+          hidden={Boolean(file)}
+          resizing={fileViewerResize.resizing}
+          onResizeStart={fileViewerResize.onResizeStart}
+          onResizeReset={fileViewerResize.onResizeReset}
+          onResizeStep={fileViewerResize.onResizeStep}
+          onOpenFile={(path) => void openBotFile(path)}
+          onClose={() => onBrowsingFilesChange(false)}
+        />
+      )}
+      {file && (
+        <ChatFileViewer
+          key={JSON.stringify([file.path, file.line])}
+          {...file}
+          readOnly
+          resizing={fileViewerResize.resizing}
+          onResizeStart={fileViewerResize.onResizeStart}
+          onResizeReset={fileViewerResize.onResizeReset}
+          onResizeStep={fileViewerResize.onResizeStep}
+          onBack={botFilesRoot ? () => {
+            fileRequest.current++;
+            setFile(null);
+            onBrowsingFilesChange(true);
+          } : undefined}
+          onClose={() => { fileRequest.current++; setFile(null); }}
+          onOpenFile={(path) => void openBotFile(path)}
+          onOpenUrl={openBotUrl}
+          onSendComments={(prompt) => {
+            setDraft((current) => (current.trim() ? `${current.trim()}\n\n${prompt}` : prompt));
+            requestAnimationFrame(() => textarea.current?.focus());
+          }}
+        />
+      )}
+    </>
+  ) : null;
   return (
     <ChatLinkOpenerContext.Provider value={openBotUrl}>
     <RichContext.Provider value={richContext}>
     <div
-      className={`terminal-chat-view structured-chat-view bots-structured-chat${file ? ' has-chat-file' : ''}${fileViewerResize.resizing ? ' is-resizing-chat-file' : ''}${dragging ? ' bots-dropping' : ''}`}
+      className={`terminal-chat-view structured-chat-view bots-structured-chat${filesPaneVisible && !filesHost ? ' has-chat-file' : ''}${!filesHost && fileViewerResize.resizing ? ' is-resizing-chat-file' : ''}${dragging ? ' bots-dropping' : ''}`}
       onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true); } }}
       onDragLeave={(e) => { if (e.currentTarget === e.target) setDragging(false); }}
       onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); setDragging(false); addFiles(e.dataTransfer.files); }}
       data-chat-font={appearance.font === 'app' ? undefined : appearance.font === 'system' || appearance.font === 'terminal' ? appearance.font : 'custom'}
       data-chat-font-size={appearance.fontSize == null ? undefined : 'set'}
+      data-chat-width={appearance.width}
       onPointerMove={markPointerMessage}
       onPointerLeave={clearPointerMessage}
       data-timestamps={showTimes ? '' : undefined}
@@ -1284,24 +1414,17 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
         ...fileViewerResize.styleVars,
       } as React.CSSProperties}
     >
-      {file && (
-        <ChatFileViewer
-          key={JSON.stringify([file.path, file.line])}
-          {...file}
-          readOnly
-          resizing={fileViewerResize.resizing}
-          onResizeStart={fileViewerResize.onResizeStart}
-          onResizeReset={fileViewerResize.onResizeReset}
-          onResizeStep={fileViewerResize.onResizeStep}
-          onClose={() => { fileRequest.current++; setFile(null); }}
-          onOpenFile={(path) => void openBotFile(path)}
-          onOpenUrl={openBotUrl}
-          onSendComments={(prompt) => {
-            setDraft((current) => (current.trim() ? `${current.trim()}\n\n${prompt}` : prompt));
-            requestAnimationFrame(() => textarea.current?.focus());
-          }}
-        />
-      )}
+      {filesNodes && (filesHost
+        ? createPortal(
+          <div
+            className={`side-files-dock${fileViewerResize.resizing ? ' is-resizing' : ''}`}
+            style={fileViewerResize.styleVars}
+          >
+            {filesNodes}
+          </div>,
+          filesHost,
+        )
+        : filesNodes)}
       <div className="bots-chat-bar">
         {archivedCount > 0 && <button type="button" className="bots-chat-bar-btn" aria-pressed={showArchived} onClick={() => setShowArchived((v) => !v)}>
           {showArchived ? 'Hide archived' : `Archived (${archivedCount})`}
@@ -1384,7 +1507,6 @@ function BotChat({ bot, homeRoot, active, chats, onNewChat, onArchive, onDelete 
       <div className="terminal-chat-dock">
         {error && <div className="terminal-chat-error" role="alert"><span>{error}</span></div>}
         <div className="terminal-chat-composer">
-          <HideComposerSnowButton />
           {pending.length > 0 && (
             <div className="terminal-chat-attachments">
               {pending.map((p, index) => (

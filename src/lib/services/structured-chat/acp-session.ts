@@ -588,6 +588,7 @@ function makeProvider(agent: string): StructuredChatProvider {
     stores.set(sessionId, initialStructuredState(options.access, stores.get(sessionId) ?? undefined));
     resetAutoCompact(sessionId);
     let stderr: ReturnType<typeof stderrTail> | null = null;
+    let openedSession: AcpSession | null = null;
     let exited = false;
     try {
       const accountEnv = await accountEnvFor(agent, options.accountId);
@@ -608,6 +609,7 @@ function makeProvider(agent: string): StructuredChatProvider {
         // Best-effort: agent still starts if MCP config sync is unavailable.
       }
       const session = await openAgentSession(launch.command, launch.args, cwd, { ...mcpEnv, ...(launch.env ?? {}), ...accountEnv, ...await prepareStructuredVisuals(sessionId), ...aboutYouEnv() });
+      openedSession = session;
       stderr = stderrTail(session);
       const tail = stderr;
       sessions.set(sessionId, { session, sessionId: '', cwd });
@@ -616,6 +618,7 @@ function makeProvider(agent: string): StructuredChatProvider {
       await session.onExit(() => {
         exited = true;
         if (sessions.get(sessionId)?.session !== session) return;
+        sessions.delete(sessionId);
         const reason = tail.text();
         stores.update(sessionId, (state) => {
           if (state.status === 'closed') return {};
@@ -757,6 +760,10 @@ function makeProvider(agent: string): StructuredChatProvider {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const reason = stderr?.text();
+      if (openedSession && sessions.get(sessionId)?.session === openedSession) {
+        sessions.delete(sessionId);
+        await openedSession.close().catch(() => undefined);
+      }
       stores.update(sessionId, { status: 'failed', error: reason && !message.includes(reason) ? `${message}: ${reason}` : message });
     }
   }

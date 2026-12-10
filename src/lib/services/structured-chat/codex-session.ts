@@ -23,6 +23,7 @@ import { parseCodexQuestions, codexAnswers, type CodexQuestion } from './codex-q
 import { invoke } from '@tauri-apps/api/core';
 import type { UnlistenFn } from '@tauri-apps/api/event';
 import { openAcpSession, stderrTail, type AcpNotification, type AcpServerRequest, type AcpSession } from '$lib/services/acp-transport';
+import { createStartGate } from './start-gate';
 import { accountEnvFor } from '$lib/stores/agentAccounts';
 import type { ContextTokenStats, TerminalChatItem } from '$lib/services/terminal-chat';
 import type { StructuredChatProvider, StructuredSubagentSession } from './provider';
@@ -290,10 +291,37 @@ export function accessPolicy(access: StructuredAccess, cwd: string, outsideProje
 
 // â”€â”€ Lifecycle â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
+const codexStartGate = createStartGate();
+const ACTIVE_WRITER_RE = /already has an active writer/i;
+const ACTIVE_WRITER_RETRY_MS = [500, 1200] as const;
+
+function waitMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 /** Start (or reuse) the Codex app server behind a structured chat pane. */
-export async function startCodexChat(sessionId: number, cwd: string, opts: { access?: StructuredAccess; resumeId?: string | null; model?: string | null; effort?: string | null; accountId?: string | null; standaloneBrowser?: { ownerId: string; label?: string } } = {}): Promise<void> {
+export function startCodexChat(sessionId: number, cwd: string, opts: { access?: StructuredAccess; resumeId?: string | null; model?: string | null; effort?: string | null; accountId?: string | null; standaloneBrowser?: { ownerId: string; label?: string } } = {}): Promise<void> {
+  return codexStartGate(
+    sessionId,
+    () => {
+      const existing = states.get(sessionId);
+      return Boolean(existing && existing.status !== 'failed' && existing.status !== 'closed' && runtimes.has(sessionId));
+    },
+    () => startCodexSession(sessionId, cwd, opts),
+  );
+}
+
+async function startCodexSession(sessionId: number, cwd: string, opts: { access?: StructuredAccess; resumeId?: string | null; model?: string | null; effort?: string | null; accountId?: string | null; standaloneBrowser?: { ownerId: string; label?: string } } = {}): Promise<void> {
   const existing = states.get(sessionId);
-  if (existing && existing.status !== 'failed' && existing.status !== 'closed') return;
+  if (existing && existing.status !== 'failed' && existing.status !== 'closed' && runtimes.has(sessionId)) return;
+  // Clean up any leftover runtime before spawning a replacement so two Codex
+  // app-servers can never hold the same thread writer lock at once.
+  const previousRuntime = runtimes.get(sessionId);
+  if (previousRuntime) {
+    runtimes.delete(sessionId);
+    for (const off of previousRuntime.unlisten) off();
+    await previousRuntime.session?.close().catch(() => undefined);
+  }
   states.set(sessionId, {
     status: 'starting',
     error: null,
@@ -315,6 +343,7 @@ export async function startCodexChat(sessionId: number, cwd: string, opts: { acc
   emit();
   const runtime: Runtime = { session: null, unlisten: [], turnId: null, cwd };
   runtimes.set(sessionId, runtime);
+  const stillCurrent = () => runtimes.get(sessionId) === runtime;
   try {
     // On a remote the app server runs on the box, found on its own PATH.
     const { remoteTarget } = await import('$lib/stores/remoteWorkspace');
@@ -335,10 +364,15 @@ export async function startCodexChat(sessionId: number, cwd: string, opts: { acc
     } catch {
       // Best-effort: Codex still starts if MCP config sync is unavailable.
     }
+    if (!stillCurrent()) return;
     // Without this Codex offers its question tool only in Plan mode. A `-c` key,
     // not `--enable`, so a Codex that doesn't know the feature still starts.
     const args = [...launch.args, '-c', 'features.default_mode_request_user_input=true', ...mcpArgs];
     const session = await openAcpSession(launch.command, [...args, ...tokenSaverArgs('codex')], cwd, { ...launch.env, ...identityEnv, ...accountEnv, ...await prepareStructuredVisuals(sessionId), ...aboutYouEnv() });
+    if (!stillCurrent()) {
+      await session.close().catch(() => undefined);
+      return;
+    }
     runtime.session = session;
     const tail = stderrTail(session);
     runtime.unlisten.push(
@@ -346,6 +380,7 @@ export async function startCodexChat(sessionId: number, cwd: string, opts: { acc
       await session.onRequest((r) => onServerRequest(sessionId, r)),
       await session.onExit(() => {
         if (runtimes.get(sessionId) !== runtime) return;
+        runtimes.delete(sessionId);
         const reason = tail.text();
         update(sessionId, (s) => {
           if (s.status === 'closed') return {};
@@ -364,6 +399,10 @@ export async function startCodexChat(sessionId: number, cwd: string, opts: { acc
     await session.request('initialize', { clientInfo: { name: 'spacron', title: 'Spacron', version: '5.1.4' }, capabilities: { experimentalApi: true } });
     await session.notify('initialized', {});
     const listed = await session.request<{ data?: Json[] }>('model/list', { limit: 100, includeHidden: false });
+    if (!stillCurrent()) {
+      await session.close().catch(() => undefined);
+      return;
+    }
     const models = (listed.data ?? []).map(toModel).filter((m): m is StructuredModel => m != null);
     const chosen = states.get(sessionId)?.model;
     const fallback = models.find((m) => m.isDefault) ?? models[0] ?? null;
@@ -377,22 +416,52 @@ export async function startCodexChat(sessionId: number, cwd: string, opts: { acc
     // Chats outside a project have no terminal pane, so their ids are negative.
     const { approvalPolicy, sandboxPolicy } = accessPolicy(states.get(sessionId)!.access, cwd, sessionId < 0);
     // A conversation that ran in the terminal resumes by its thread id.
-    const started = await session.request<{ thread?: Json; serviceTier?: string | null }>(opts.resumeId ? 'thread/resume' : 'thread/start', {
+    const threadParams = {
       ...(opts.resumeId ? { threadId: opts.resumeId } : {}),
       cwd,
       ...(model ? { model } : {}),
       approvalPolicy,
       sandbox: sandboxPolicy.type === 'dangerFullAccess' ? 'danger-full-access' : sandboxPolicy.type === 'readOnly' ? 'read-only' : 'workspace-write',
-    });
-    const threadId = str(started.thread?.id);
+    };
+    let started: { thread?: Json; serviceTier?: string | null } | null = null;
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        started = await session.request<{ thread?: Json; serviceTier?: string | null }>(
+          opts.resumeId ? 'thread/resume' : 'thread/start',
+          threadParams,
+        );
+        break;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        const delay = opts.resumeId && ACTIVE_WRITER_RE.test(msg) ? ACTIVE_WRITER_RETRY_MS[attempt] : undefined;
+        if (delay === undefined || !stillCurrent()) throw err;
+        await waitMs(delay);
+        if (!stillCurrent()) {
+          await session.close().catch(() => undefined);
+          return;
+        }
+      }
+    }
+    if (!stillCurrent()) {
+      await session.close().catch(() => undefined);
+      return;
+    }
+    const threadId = str(started?.thread?.id);
     if (!threadId) throw new Error('Codex did not start a conversation.');
     // A pick made here wins; otherwise show the tier Codex started on.
-    const fast = states.get(sessionId)?.fast ?? (started.serviceTier === 'priority' || started.serviceTier === 'fast' ? true : undefined);
+    const fast = states.get(sessionId)?.fast ?? (started?.serviceTier === 'priority' || started?.serviceTier === 'fast' ? true : undefined);
     update(sessionId, { status: 'ready', models, model, effort, fast, threadId });
     watchCodexRemoteSetting();
     void setCodexRemoteControl(sessionId, codexRemoteSetting());
   } catch (error) {
-    update(sessionId, { status: 'failed', error: error instanceof Error ? error.message : String(error) });
+    const isCurrent = stillCurrent();
+    if (isCurrent) runtimes.delete(sessionId);
+    for (const off of runtime.unlisten) off();
+    runtime.unlisten = [];
+    await runtime.session?.close().catch(() => undefined);
+    if (isCurrent) {
+      update(sessionId, { status: 'failed', error: error instanceof Error ? error.message : String(error) });
+    }
   }
 }
 

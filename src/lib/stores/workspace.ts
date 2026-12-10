@@ -2114,8 +2114,8 @@ export function leaveRemoteRoot(): void {
   }
 }
 
-export async function openProject() {
-  if (!isTauriRuntime()) return;
+export async function openProject(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
   const { open } = await import('@tauri-apps/plugin-dialog');
   const selected = await open({
     directory: true,
@@ -2124,7 +2124,9 @@ export async function openProject() {
   });
   if (selected && typeof selected === 'string') {
     await openProjectByPath(selected);
+    return true;
   }
+  return false;
 }
 
 export async function clearRecentWorkspaces() {

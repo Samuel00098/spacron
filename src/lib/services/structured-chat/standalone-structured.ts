@@ -23,6 +23,7 @@ import { sendStructuredChat, structuredChatProvider } from './registry';
 import {
   allocateVirtualStructuredPaneId,
   attachStandaloneRecordToPane,
+  autoNameStructuredRecord,
   createProjectListChatRecord,
   createStandaloneStructuredRecord,
   deleteStandaloneStructuredRecord,
@@ -148,6 +149,7 @@ export async function sendStandaloneStructuredMessage(
 ): Promise<void> {
   const record = get(structuredSessions)[recordId];
   if (!record) throw new Error('This standalone chat is no longer available.');
+  autoNameStructuredRecord(recordId, text);
   const paneId = await ensureStandaloneRecordStarted(recordId, text);
   const updated = get(structuredSessions)[recordId] ?? record;
   await sendStructuredChat(updated.provider, paneId, text, images);
