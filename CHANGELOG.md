@@ -2,6 +2,20 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.3.4] - 2026-12-11
+
+Raises the local skill folder import limit to 200 MB, sharpens the chat composer send button, hides the retired usage handover settings, and fixes scroll lag on the Plugins Add button.
+
+### Changed
+
+- **Larger local skill folder imports.** Local skill folder imports now allow up to 200 MB and 5,000 files (matching plugin installs) instead of 32 MB and 1,024 entries, and skip `__pycache__` directories alongside `.git`.
+- **Sharper chat send button.** Removed the fuzzy outer ring glow, hover scaling, and wallpaper icon drop-shadows on the chat composer send and stop buttons, and aligned the send arrow to a 1:1 `16×16` grid for crisp rendering in both light and dark mode.
+- **Hidden legacy usage handover settings.** Hid the retired **Running out of usage** section and its Settings search entry under **Settings → Agents**, matching **Long-running work** while keeping stored preferences intact.
+
+### Fixed
+
+- **Plugins Add button scroll alignment.** Kept the **Add** button in **Settings → MCP & plugins** in the same scroll layer as the search bar while closed and cleared inherited button transitions and hover shadows that caused it to lag behind while scrolling.
+
 ## [v5.3.3] - 2026-12-10
 
 Matches the Chat Files panel to the application's wallpaper opacity.
