@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, FlatList, KeyboardAvoidingView, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, useColorScheme, useWindowDimensions, View } from 'react-native';
+import { AppState, FlatList, KeyboardAvoidingView, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, TextInput, useColorScheme, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
@@ -18,6 +18,8 @@ import ChatComposer, { type ChatAgent, type ChatModel, type ChatState } from './
 type ChatMessage = { id: string; kind: 'user' | 'assistant'; text: string; author?: string };
 type Tab = 'chats' | 'bots' | 'tasks' | 'automations' | 'usage' | 'settings';
 type Row = { id: string; title: string; sub?: string; status?: string; tone?: 'ok' | 'warn' | 'bad' | 'idle'; brand?: string; avatar?: string; projectId?: string | null; author?: string; bot?: boolean };
+type BotEdit = { name: string; instructions: string; enabled: boolean; schedule: string };
+const SAMPLE_BOT: BotEdit = { name: 'Weekly digest', instructions: 'Summarize the work completed this week.', enabled: true, schedule: 'weekly' };
 type Project = { id: string; name: string; icon?: string };
 const SAMPLE_PROJECT_ID = 'demo-project';
 const TABS: { key: Tab; label: string; title?: string; icon: keyof typeof Ionicons.glyphMap }[] = [
@@ -157,6 +159,13 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     ];
   }, [preview]);
   const [projects, setProjects] = useState<Project[]>([]);
+  const [choosingChatProject, setChoosingChatProject] = useState(false);
+  const [sampleChats, setSampleChats] = useState<Row[]>([]);
+  const [sampleBot, setSampleBot] = useState(SAMPLE_BOT);
+  const [botEditor, setBotEditor] = useState<Row | null>(null);
+  const [botDraft, setBotDraft] = useState<BotEdit | null>(null);
+  const [botEditError, setBotEditError] = useState('');
+  const [botSaving, setBotSaving] = useState(false);
   const [iconTarget, setIconTarget] = useState<IconTarget | null>(null);
   const [sampleProjectIcon, setSampleProjectIcon] = useState('🚀');
   const [sampleBotAvatar, setSampleBotAvatar] = useState('robot');
@@ -200,11 +209,11 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         const r = await c.call('tasks.list', { projectId: project });
         updateRows((r.tasks ?? []).map((x: any) => ({ id: x.id, title: x.title, status: x.status, tone: tone(x.status) })));
       } else if (which === 'bots') {
-        const r = await c.call<{ bots: { id: string; name: string; agent: string; schedule: string; enabled: boolean; avatar?: string; brand?: string }[] }>('bots.list');
+        const r = await c.call<{ bots: { id: string; name: string; agent: string; schedule: string; enabled: boolean; avatar?: string }[] }>('bots.list');
         updateRows(r.bots.map((bot) => ({
           id: bot.id, bot: true,
           title: bot.name,
-          avatar: bot.avatar, brand: bot.brand,
+          avatar: bot.avatar,
           sub: `${bot.agent} · ${bot.schedule === 'manual' ? 'Manual' : `${bot.schedule} schedule ${bot.enabled ? 'on' : 'off'}`}`,
         })));
       } else if (which === 'automations') {
@@ -329,23 +338,70 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     return client.current.call<T>(method, { ...params, id: openChat.id }, 65_000);
   }
 
-  const createChat = async () => {
+  const createChat = async (targetProjectId?: string) => {
     if (creatingChat.current) return;
     setCreateError('');
-    if (preview) {
-      setOpenChat({ id: 'new-sample', title: 'New sample chat', brand: 'codex' });
+    if (chatScope === 'project' && !targetProjectId) {
+      setChoosingChatProject(true);
       return;
     }
-    if (chatScope === 'project' && !projectId) {
-      setCreateError('Choose a project in Settings → Projects first.');
+    setChoosingChatProject(false);
+    if (preview) {
+      const row: Row = { id: `sample-${Date.now()}`, title: 'New sample chat', brand: 'codex', projectId: targetProjectId };
+      setSampleChats((current) => [row, ...current]);
+      setOpenChat(row);
       return;
     }
     creatingChat.current = true;
     try {
-      const row = await client.current?.call<Row>('chats.create', chatScope === 'project' ? { projectId } : {});
-      if (row) setOpenChat(row);
+      const c = client.current;
+      if (!c) throw new Error('Connect to the desktop first.');
+      const row = await c.call<Row>('chats.create', targetProjectId ? { projectId: targetProjectId } : {});
+      if (targetProjectId) setProjectId(targetProjectId);
+      setOpenChat(row);
+      void load('chats', targetProjectId ?? null);
     } catch (e) { setCreateError(e instanceof Error ? e.message : 'Could not create a chat.'); }
     finally { creatingChat.current = false; }
+  };
+
+  const editBot = (row: Row) => {
+    setBotDraft(preview ? sampleBot : null);
+    setBotEditError('');
+    setBotEditor(row);
+  };
+
+  const botEditorId = botEditor?.id;
+  useEffect(() => {
+    if (preview || !botEditorId) return;
+    const c = client.current;
+    if (!c) {
+      setBotEditError('Connect to the desktop first.');
+      return;
+    }
+    let active = true;
+    void c.call<BotEdit>('bots.edit.get', { id: botEditorId }).then(
+      (draft) => { if (active) setBotDraft(draft); },
+      (e: unknown) => { if (active) setBotEditError(e instanceof Error ? e.message : 'Could not load this bot.'); },
+    );
+    return () => { active = false; };
+  }, [botEditorId, preview]);
+
+  const saveBotEdit = async () => {
+    if (!botEditor || !botDraft || botSaving) return;
+    setBotSaving(true);
+    setBotEditError('');
+    try {
+      if (preview) setSampleBot({ ...botDraft, name: botDraft.name.trim(), instructions: botDraft.instructions.trim() });
+      else {
+        const c = client.current;
+        if (!c) throw new Error('Connect to the desktop first.');
+        const { name, instructions, enabled } = botDraft;
+        await c.call('bots.edit.save', { id: botEditor.id, name, instructions, enabled });
+        await load('bots', projectId);
+      }
+      setBotEditor(null);
+    } catch (e) { setBotEditError(e instanceof Error ? e.message : 'Could not save this bot.'); }
+    finally { setBotSaving(false); }
   };
 
   const view = tab;
@@ -396,6 +452,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       if (kind === 'project') setProjects((current) => current.map((project) => project.id === id ? { ...project, icon } : project));
       else await load('bots', projectId);
     }
+    if (kind === 'bot') setBotEditor((row) => row?.id === id ? { ...row, avatar: icon } : row);
     setIconTarget(null);
   };
 
@@ -461,7 +518,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     chats: chatScope === 'standalone'
       ? [{ id: 'planning', title: 'Plan a product demo', sub: 'Codex', status: 'Ready', brand: 'codex' }]
       : [{ id: 'onboarding', title: EXAMPLE_TITLE, sub: 'Example project · Codex', status: exampleStatus, tone: exampleTone, brand: 'codex', projectId: SAMPLE_PROJECT_ID }],
-    bots: [{ id: 'digest', bot: true, title: 'Weekly digest', sub: 'Codex · Weekly schedule', status: 'Enabled', avatar: sampleBotAvatar, brand: 'codex' }],
+    bots: [{ id: 'digest', bot: true, title: sampleBot.name, sub: 'Codex · Weekly schedule', status: sampleBot.enabled ? 'Enabled' : 'Paused', avatar: sampleBotAvatar }],
     tasks: [{ id: 'review', title: EXAMPLE_TASK, status: exampleStatus, tone: exampleTone }],
     automations: [{ id: 'automation', title: 'Weekly digest', sub: 'Mondays at 9:00 AM', status: 'Enabled' }],
     usage: [],
@@ -512,7 +569,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               <Text style={chatScope === scope ? s.title : s.muted}>{scope === 'standalone' ? 'Standalone' : 'Projects'}</Text>
             </Pressable>
           ))}
-          {(preview || (pairing && state === 'online')) && <Pressable accessibilityRole="button" accessibilityLabel="New chat"
+          {(preview || (pairing && state === 'online')) && <Pressable accessibilityRole="button" accessibilityLabel={chatScope === 'project' ? "New project chat" : "New chat"}
             onPress={() => void createChat()} style={s.iconAction}>
             <Ionicons name="add" size={22} color={t.text} />
           </Pressable>}
@@ -621,7 +678,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           <UsageCards providers={displayedUsage} t={t} />
         </ScrollView>
       ) : (
-        <FlatList key={grid ? 'grid' : 'list'} style={s.body} data={preview ? exampleRows[view] : pairing ? rows : []} numColumns={grid ? 2 : 1}
+        <FlatList key={grid ? 'grid' : 'list'} style={s.body} data={preview ? (view === 'chats' ? [...sampleChats.filter((chat) => Boolean(chat.projectId) === (chatScope === 'project')), ...exampleRows.chats] : exampleRows[view]) : pairing ? rows : []} numColumns={grid ? 2 : 1}
           columnWrapperStyle={grid ? s.gridRow : undefined} keyExtractor={(r) => r.id} refreshing={view === 'usage' && usageLoading}
           onRefresh={pairing ? () => load(view, projectId) : undefined} contentContainerStyle={s.pad}
           ListHeaderComponent={preview && (view === 'tasks' || view === 'chats') ? (
@@ -677,14 +734,14 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               </Pressable>
             ) : (
               <View style={[s.card, s.brandedCard, grid ? s.gridCard : s.itemRow]}>
-                {item.brand && <View pointerEvents="none" style={s.cardBrand}><AgentMark brand={item.brand} size={94} color={t.text} /></View>}
+                {!item.bot && item.brand && <View pointerEvents="none" style={s.cardBrand}><AgentMark brand={item.brand} size={94} color={t.text} /></View>}
                 {view === 'bots' ? <Pressable accessibilityRole="button" accessibilityLabel={`Chat with ${item.title}`}
                   style={[s.botOpen, grid && s.botOpenGrid]} onPress={() => setOpenChat(item)}>
                   {icon}{copy}{!grid && <Ionicons name="chevron-forward" size={16} color={t.textSecondary} />}
                 </Pressable> : <>{icon}{copy}</>}
-                {view === 'bots' && <Pressable accessibilityRole="button" accessibilityLabel={`Change avatar for ${item.title}`}
+                {view === 'bots' && <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${item.title}`}
                   disabled={!preview && state !== 'online'} style={grid ? s.gridIconAction : s.iconAction}
-                  onPress={() => setIconTarget({ kind: 'bot', id: item.id, name: item.title, icon: item.avatar })}>
+                  onPress={() => editBot(item)}>
                   <Ionicons name="create-outline" size={20} color={t.textSecondary} />
                 </Pressable>}
               </View>
@@ -692,6 +749,51 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           }} />
       )}
 
+      <Modal visible={choosingChatProject} animationType="slide" onRequestClose={() => setChoosingChatProject(false)}>
+        <SafeAreaView style={s.root}>
+          <View style={s.header}><Text style={[s.h1, s.rowCopy]}>New project chat</Text>
+            <Button kind="secondary" title="Cancel" onPress={() => setChoosingChatProject(false)} />
+          </View>
+          <FlatList data={displayedProjects} keyExtractor={(project) => project.id} contentContainerStyle={s.pad}
+            ItemSeparatorComponent={() => <View style={s.cardGap} />}
+            ListEmptyComponent={<Text style={s.muted}>Open or add a project on the desktop to start a chat here.</Text>}
+            renderItem={({ item }) => (
+              <Pressable accessibilityRole="button" style={[s.card, s.itemRow]} onPress={() => void createChat(item.id)}>
+                <IconMark kind="project" id={item.id} icon={item.icon} load={loadIcon} color={t.text} />
+                <Text style={[s.title, s.rowCopy]}>{item.name}</Text>
+                <Ionicons name="chevron-forward" size={16} color={t.textSecondary} />
+              </Pressable>
+            )} />
+        </SafeAreaView>
+      </Modal>
+      {botEditor && !iconTarget && <Modal animationType="slide" onRequestClose={() => { if (!botSaving) setBotEditor(null); }}>
+        <SafeAreaView style={s.root}>
+          <KeyboardAvoidingView style={s.body} behavior="padding">
+            <View style={s.header}><Text style={[s.h1, s.rowCopy]}>Edit bot</Text>
+              {!botSaving && <Button kind="secondary" title="Cancel" onPress={() => setBotEditor(null)} />}
+            </View>
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.pad}>
+              {botEditError ? <Text accessibilityRole="alert" style={s.muted}>{botEditError}</Text> : null}
+              {botDraft ? <View style={[s.card, s.botForm]}>
+                {!botSaving && <Button kind="secondary" title="Change avatar" onPress={() => setIconTarget({ kind: 'bot', id: botEditor.id, name: botEditor.title, icon: botEditor.avatar })} />}
+                <Text style={s.title}>Name</Text>
+                <TextInput accessibilityLabel="Bot name" style={s.botInput} value={botDraft.name} maxLength={120}
+                  editable={!botSaving} onChangeText={(name) => setBotDraft({ ...botDraft, name })} />
+                <Text style={s.title}>Instructions</Text>
+                <TextInput accessibilityLabel="Bot instructions" style={[s.botInput, s.botInstructions]} value={botDraft.instructions}
+                  editable={!botSaving} multiline maxLength={20000} onChangeText={(instructions) => setBotDraft({ ...botDraft, instructions })} />
+                {botDraft.schedule !== 'manual' && <View style={s.line}>
+                  <Text style={[s.title, s.rowCopy]}>Schedule enabled</Text>
+                  <Switch accessibilityLabel="Schedule enabled" value={botDraft.enabled} disabled={botSaving}
+                    onValueChange={(enabled) => setBotDraft({ ...botDraft, enabled })} />
+                </View>}
+                {botSaving ? <Text style={s.muted}>Saving…</Text> : botDraft.name.trim() && botDraft.instructions.trim()
+                  ? <Button title="Save bot" onPress={() => void saveBotEdit()} /> : <Text style={s.muted}>Enter a name and instructions to save.</Text>}
+              </View> : !botEditError && <Text style={s.muted}>Loading bot…</Text>}
+            </ScrollView>
+          </KeyboardAvoidingView>
+        </SafeAreaView>
+      </Modal>}
       {iconTarget && <IconPicker target={iconTarget} theme={t} onClose={() => setIconTarget(null)} onSave={saveIcon} />}
 
       <Modal visible={openChat !== null} animationType="slide" onRequestClose={() => setOpenChat(null)}>
@@ -708,7 +810,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             {openChat?.bot && <IconMark kind="bot" id={openChat.id} icon={openChat.avatar} load={loadIcon} size={38} color={t.text} />}
           </View>
           <View style={s.threadSurface}>
-          <View pointerEvents="none" style={s.threadBrand}><AgentMark brand={activeChat?.brand ?? openChat?.brand} size={184} color={t.text} /></View>
+          {!openChat?.bot && <View pointerEvents="none" style={s.threadBrand}><AgentMark brand={activeChat?.brand ?? openChat?.brand} size={184} color={t.text} /></View>}
           <FlatList ref={threadList} data={preview ? [...previewMessages, ...sampleMessages] : messages} keyExtractor={(message) => message.id} contentContainerStyle={s.threadBody}
             keyboardShouldPersistTaps="handled"
             scrollEventThrottle={32}
@@ -745,7 +847,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               if (preview) {
                 const id = Date.now().toString();
                 setSampleMessages((items) => [...items, { id, kind: 'user', text }, {
-                  id: `${id}-reply`, kind: 'assistant', author: activeChat?.author, text: 'This is a sample reply. Pair with Spacron to send messages to your desktop agent.',
+                  id: `${id}-reply`, kind: 'assistant', author: openChat.bot ? openChat.title : activeChat?.author, text: 'This is a sample reply. Pair with Spacron to send messages to your desktop agent.',
                 }]);
               } else {
                 const value = await chatCall<ChatState>(openChat.bot ? 'bots.chat.send' : 'chats.send', { text });
@@ -850,6 +952,9 @@ function createStyles(t: Theme) {
     itemCopy: { flex: 1, minWidth: 0, gap: 5 },
     itemRow: { flexDirection: 'row', alignItems: 'center', padding: 12, gap: 12, minHeight: 66 },
     gridRow: { gap: 10 },
+    botForm: { padding: 16, gap: 12 },
+    botInput: { color: t.text, backgroundColor: t.raised, padding: 12, borderRadius: 10, fontSize: 16 },
+    botInstructions: { minHeight: 130, textAlignVertical: 'top' },
     botOpen: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
     botOpenGrid: { flexDirection: 'column', alignItems: 'stretch' },
   gridCard: { flex: 1, maxWidth: '50%', minWidth: 0, padding: 12, gap: 12 },

@@ -92,7 +92,7 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
             if (choices) close();
             else void run(async () => { setChoices(await agents()); });
           }}>
-          <AgentMark brand={chat?.brand ?? undefined} color={theme.text} size={16} />
+          {!fixedProvider && <AgentMark brand={chat?.brand ?? undefined} color={theme.text} size={16} />}
           <Text numberOfLines={1} style={[s.grow, s.label, { color: theme.text }]}>
             {chat ? [chat.author, chat.model || 'Default model'].join(' · ') : 'Loading chat'}
           </Text>

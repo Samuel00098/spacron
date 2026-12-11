@@ -139,6 +139,7 @@ import {
   structuredSessions,
   attachStandaloneRecordToPane,
   createProjectListChatRecord,
+  listProjectListChatRecords,
   createStandaloneStructuredRecord,
   listStandaloneStructuredRecords,
   updateStandaloneStructuredRecord,
@@ -568,6 +569,7 @@ describe('structured session store', () => {
   it('titles a project list chat with its own agent, not the first message', async () => {
     titles.agent.mockImplementation(async (command: string) => (command === 'agent_cli_generate_commit_message' ? 'TITLE: Greeting check-in' : ''));
     const created = createProjectListChatRecord({ projectId: 'proj-1', cwd: '/project', provider: 'codex' });
+    expect(listProjectListChatRecords('proj-1').map(({ id }) => id)).toContain(created.id);
     fake.set(-93, ready());
     await attachStandaloneRecordToPane(-93, created.id, { startProvider: true });
     await tick();

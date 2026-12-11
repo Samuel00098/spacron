@@ -11,7 +11,7 @@ import { getAgentDisplayName, sessions } from '$lib/stores/terminal';
 import { tasks } from '$lib/stores/tasks';
 import { usageState } from '$lib/stores/usage';
 import { automationSnapshot } from '$lib/services/automations/automations';
-import { fetchBotLog, refreshBotState, runsFor, sendBotMessage, setBotAvatar, validAvatar, visibleBots } from '$lib/services/bots/bots';
+import { fetchBotLog, refreshBotState, runsFor, saveBot, sendBotMessage, setBotAvatar, validAvatar, visibleBots } from '$lib/services/bots/bots';
 import { botChats, splitChats } from '$lib/services/bots/botChats';
 import { botChatReply } from '$lib/services/bots/botVisuals';
 import { stripFollowUp } from '$lib/services/follow-up-suggestions';
@@ -219,7 +219,7 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       const project = typeof p.projectId === 'string' ? get(projects).get(p.projectId) : undefined;
       if (!project) throw new Error('Select a project first.');
       const record = createProjectListChat(project.id, project.root_path);
-      return { id: record.id, title: 'Untitled chat', ...phoneChatState(record) };
+      return { id: record.id, title: 'Untitled chat', projectId: project.id, ...phoneChatState(record) };
     }
     case 'chats.agents': {
       const record = phoneChat(p.id);
@@ -271,9 +271,22 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
     }
     case 'bots.list': return {
       bots: visibleBots().slice(0, MAX_ITEMS).map(({ id, name, agent, schedule, enabled, avatar }) => ({
-        id, name, agent, schedule, enabled, avatar: iconReference(avatar ?? DEFAULT_AVATAR), brand: agentBrandKey(agent, ''),
+        id, name, agent, schedule, enabled, avatar: iconReference(avatar ?? DEFAULT_AVATAR),
       })),
     };
+    case 'bots.edit.get':
+    case 'bots.edit.save': {
+      const bot = visibleBots().find((entry) => entry.id === p.id);
+      if (!bot) throw new Error('Bot is unavailable');
+      if (method === 'bots.edit.get') {
+        const { name, instructions, enabled, schedule } = bot;
+        return { name, instructions, enabled, schedule };
+      }
+      if (typeof p.name !== 'string' || p.name.length > 120 || typeof p.instructions !== 'string' ||
+          typeof p.enabled !== 'boolean') throw new Error('Enter a valid name and instructions.');
+      const { name, instructions, enabled } = saveBot({ ...bot, name: p.name, instructions: p.instructions, enabled: p.enabled });
+      return { name, instructions, enabled, schedule: bot.schedule };
+    }
     case 'bots.chat.history':
     case 'bots.chat.send': {
       const bot = visibleBots().find((entry) => entry.id === p.id);
@@ -289,7 +302,7 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
         const runs = runsFor(state, bot);
         const current = splitChats(get(botChats)[bot.id], runs)[0];
         const chat = {
-          provider: bot.agent, author: bot.name, brand: agentBrandKey(bot.agent, ''),
+          provider: bot.agent, author: bot.name,
           model: bot.model ?? null, busy: runs.some((run) => run.status === 'running'), writable: true,
         };
         if (sending) {

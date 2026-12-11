@@ -95,20 +95,9 @@ export default function UsageCards({ providers, t }: { providers: UsageProvider[
               <Text style={[s.detail, { color: t.textSecondary }]}>Most-used window for each provider</Text>
             </View>
           </View>
-          {busiest.map(({ provider, window, used }) => (
-            <View key={provider.provider} style={s.chartRow} accessible accessibilityLabel={`${provider.name}, ${window.label}, ${Math.round(used)} percent used`}>
-              <View style={s.heading}>
-                <Text style={[s.windowLabel, { color: t.text }]}>{provider.name} · {window.label}</Text>
-                <Text style={[s.value, { color: t.text }]}>{Math.round(used)}%</Text>
-              </View>
-              <View style={s.segments}>
-                {Array.from({ length: 16 }, (_, i) => (
-                  <View key={i} style={[s.segment, { backgroundColor: t.active }]}>
-                    <View style={[s.segmentFill, { width: `${clamp(used * 16 - i * 100)}%`, backgroundColor: severity(t, used) }]} />
-                  </View>
-                ))}
-              </View>
-            </View>
+          {busiest.map(({ provider, window }) => (
+            <Meter key={provider.provider} window={{ ...window, label: `${provider.name} · ${window.label}` }}
+              display={display} now={now} t={t} />
           ))}
         </View>
       )}
@@ -160,10 +149,6 @@ const s = StyleSheet.create({
   heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
   windowLabel: { flex: 1, minWidth: 0, fontSize: 13, fontWeight: '600' },
   value: { fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  chartRow: { gap: 7 },
-  segments: { flexDirection: 'row', gap: 3 },
-  segment: { flex: 1, height: 12, borderRadius: 3, overflow: 'hidden' },
-  segmentFill: { height: '100%' },
   toggle: { flexDirection: 'row', padding: 3, borderWidth: 1, borderRadius: 24 },
   option: { paddingHorizontal: 12, minHeight: 36, justifyContent: 'center', borderRadius: 20, overflow: 'hidden' },
   icon: { width: 36, height: 36, borderRadius: 11, justifyContent: 'center', alignItems: 'center' },
