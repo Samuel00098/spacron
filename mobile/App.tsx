@@ -5,6 +5,7 @@ import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-nati
 import Constants from 'expo-constants';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { StatusBar } from 'expo-status-bar';
+import * as SplashScreen from 'expo-splash-screen';
 import { GatewayClient } from './src/client';
 import { parsePairing, type PairingPayload } from './src/pairing';
 import { clearPairing, loadNotificationsEnabled, loadPairing, loadTheme, saveNotificationsEnabled, savePairing, saveTheme } from './src/storage';
@@ -1003,6 +1004,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   );
 }
 
+void SplashScreen.preventAutoHideAsync().catch(() => {});
+
 export default function App() {
   const [pairing, setPairing] = useState<PairingPayload | null | undefined>(undefined);
   const [scanning, setScanning] = useState(false);
@@ -1016,6 +1019,11 @@ export default function App() {
   const appearance = useMemo(() => ({ t: theme, s: createStyles(theme) }), [theme]);
 
   useEffect(() => { void loadPairing().then(setPairing, () => setPairing(null)); }, []);
+  useEffect(() => {
+    if (pairing === undefined) return;
+    const timer = setTimeout(() => { void SplashScreen.hideAsync().catch(() => {}); }, 900);
+    return () => clearTimeout(timer);
+  }, [pairing === undefined]);
   useEffect(() => {
     void loadTheme().then(setThemePreference, () => {});
     void loadNotificationsEnabled().then(setNotificationsEnabled, () => setNotificationsEnabled(true));
