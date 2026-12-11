@@ -9,6 +9,8 @@
 //! started the agent: a dropped link that reconnects keeps receiving the turn
 //! that was in flight, which is the point of running it on the box.
 
+use std::collections::HashMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -36,11 +38,102 @@ pub(super) fn attach_client(out: UnboundedSender<Message>) {
     }
 }
 
-fn broadcast(name: &str, payload: Value) {
-    let frame = json!({ "t": "event", "name": name, "payload": payload }).to_string();
+/// Record the event in the workspace journal, then send it to whoever is
+/// connected. The journal write comes first so an event is never delivered
+/// without being replayable; a desktop (or phone) that was offline fetches what
+/// it missed with `acp_events_since`.
+fn broadcast(workspace: &Path, name: &str, payload: Value) {
+    let seq = journal_append(workspace, name, &payload);
+    let frame = match seq {
+        Some(seq) => json!({ "t": "event", "name": name, "payload": payload, "seq": seq }),
+        None => json!({ "t": "event", "name": name, "payload": payload }),
+    }
+    .to_string();
     if let Ok(mut list) = clients().lock() {
         list.retain(|c| c.send(Message::Text(frame.clone().into())).is_ok());
     }
+}
+
+/// Past this size the journal rolls over and the previous file is replaced, so
+/// a long-lived box keeps roughly the last one-to-two caps of events.
+const JOURNAL_CAP_BYTES: u64 = 8 * 1024 * 1024;
+
+/// One append-only journal per workspace: `<workspace>/.spacron/chats/events.jsonl`.
+/// Each line is `{ "seq", "name", "payload" }`; `seq` rises by one per event and
+/// survives a restart (it resumes from the last line on disk).
+struct Journal {
+    path: PathBuf,
+    next_seq: u64,
+    size: u64,
+    cap: u64,
+}
+
+fn journals() -> &'static Mutex<HashMap<PathBuf, Journal>> {
+    static JOURNALS: OnceLock<Mutex<HashMap<PathBuf, Journal>>> = OnceLock::new();
+    JOURNALS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn journal_file(workspace: &Path) -> PathBuf {
+    workspace.join(".spacron").join("chats").join("events.jsonl")
+}
+
+fn older_file(path: &Path) -> PathBuf {
+    path.with_extension("old.jsonl")
+}
+
+fn read_lines(path: &Path) -> Vec<Value> {
+    std::fs::read_to_string(path)
+        .map(|text| text.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).collect())
+        .unwrap_or_default()
+}
+
+impl Journal {
+    fn open(path: PathBuf, cap: u64) -> Journal {
+        let last = read_lines(&path)
+            .last()
+            .or(read_lines(&older_file(&path)).last())
+            .and_then(|v| v.get("seq").and_then(|s| s.as_u64()))
+            .unwrap_or(0);
+        let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        Journal { path, next_seq: last + 1, size, cap }
+    }
+
+    fn append(&mut self, name: &str, payload: &Value) -> Result<u64, String> {
+        if self.size >= self.cap {
+            let _ = std::fs::rename(&self.path, older_file(&self.path));
+            self.size = 0;
+        }
+        if let Some(dir) = self.path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        let seq = self.next_seq;
+        let mut line = json!({ "seq": seq, "name": name, "payload": payload }).to_string();
+        line.push('\n');
+        let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&self.path).map_err(|e| e.to_string())?;
+        file.write_all(line.as_bytes()).map_err(|e| e.to_string())?;
+        self.next_seq += 1;
+        self.size += line.len() as u64;
+        Ok(seq)
+    }
+}
+
+fn journal_append(workspace: &Path, name: &str, payload: &Value) -> Option<u64> {
+    let mut all = journals().lock().ok()?;
+    let journal = all
+        .entry(workspace.to_path_buf())
+        .or_insert_with(|| Journal::open(journal_file(workspace), JOURNAL_CAP_BYTES));
+    journal.append(name, payload).ok()
+}
+
+/// Every journaled event with `seq > after`, oldest first.
+fn events_since(workspace: &Path, after: u64) -> Vec<Value> {
+    // Hold the lock so a read never sees a half-written line or a mid-rotation gap.
+    let _guard = journals().lock();
+    let path = journal_file(workspace);
+    let mut events = read_lines(&older_file(&path));
+    events.extend(read_lines(&path));
+    events.retain(|e| e.get("seq").and_then(|s| s.as_u64()).is_some_and(|s| s > after));
+    events
 }
 
 /// The `acp_*` commands this bridge answers, or `None` for anything else.
@@ -93,6 +186,10 @@ pub(super) fn handle(
             args.get("text").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
         )).map(|_| Value::Null)),
         "acp_close" => reply(id().and_then(|id| manager().close(id)).map(|_| Value::Null)),
+        "acp_events_since" => {
+            let after = args.get("after").and_then(|v| v.as_u64()).unwrap_or(0);
+            reply(Ok(json!({ "events": events_since(workspace, after) })));
+        }
         _ => return None,
     }
     Some(())
@@ -110,7 +207,8 @@ fn start(args: &Value, workspace: &Path) -> Result<Value, String> {
     // The agent works on this box's workspace and nothing outside it.
     let cwd = PathBuf::from(&start.cwd);
     crate::commands::file_system::require_in_roots(&cwd, &[workspace.to_path_buf()])?;
-    let result = manager().start_with(start, Arc::new(|name: &str, payload: Value| broadcast(name, payload)))?;
+    let journal_root = workspace.to_path_buf();
+    let result = manager().start_with(start, Arc::new(move |name: &str, payload: Value| broadcast(&journal_root, name, payload)))?;
     serde_json::to_value(result).map_err(|e| e.to_string())
 }
 
@@ -124,6 +222,40 @@ mod tests {
         let other = tempfile::tempdir().unwrap();
         let args = json!({ "args": { "command": "claude", "args": [], "cwd": other.path().to_string_lossy(), "env": {} } });
         assert!(start(&args, ws.path()).is_err());
+    }
+
+    #[test]
+    fn events_are_journaled_with_no_client_connected_and_replay_after_a_seq() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = root(&dir);
+        // Nobody is attached for this workspace's broadcasts: the journal still records.
+        broadcast(&ws, "acp://1/notification", json!({ "n": 1 }));
+        broadcast(&ws, "acp://1/notification", json!({ "n": 2 }));
+        broadcast(&ws, "acp://1/exit", json!({}));
+        let all = events_since(&ws, 0);
+        assert_eq!(all.iter().map(|e| e["seq"].as_u64().unwrap()).collect::<Vec<_>>(), vec![1, 2, 3]);
+        let tail = events_since(&ws, 1);
+        assert_eq!(tail.len(), 2);
+        assert_eq!(tail[0]["payload"]["n"], 2);
+        assert_eq!(tail[1]["name"], "acp://1/exit");
+        assert!(events_since(&ws, 3).is_empty());
+    }
+
+    #[test]
+    fn seq_resumes_after_a_restart_and_survives_rotation() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = root(&dir);
+        let mut j = Journal::open(journal_file(&ws), 200);
+        for i in 0..6 {
+            j.append("e", &json!({ "pad": "x".repeat(60), "i": i })).unwrap();
+        }
+        // A fresh Journal (as after a restart) carries on from the last seq.
+        let mut again = Journal::open(journal_file(&ws), 200);
+        assert_eq!(again.append("e", &json!({})).unwrap(), 7);
+        assert!(older_file(&journal_file(&ws)).exists(), "journal should have rolled over");
+        let seqs: Vec<u64> = events_since(&ws, 0).iter().map(|e| e["seq"].as_u64().unwrap()).collect();
+        assert_eq!(*seqs.last().unwrap(), 7);
+        assert!(seqs.windows(2).all(|w| w[1] == w[0] + 1), "{seqs:?}");
     }
 
     /// The server canonicalizes its workspace at startup; do the same here.
