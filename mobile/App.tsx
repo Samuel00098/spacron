@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AppState, FlatList, KeyboardAvoidingView, Linking, Platform, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, useColorScheme, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView, initialWindowMetrics, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { StatusBar } from 'expo-status-bar';
@@ -9,7 +9,8 @@ import * as SplashScreen from 'expo-splash-screen';
 import { GatewayClient } from './src/client';
 import { parsePairing, type PairingPayload } from './src/pairing';
 import { clearPairing, loadNotificationsEnabled, loadPairing, loadTheme, saveNotificationsEnabled, savePairing, saveTheme } from './src/storage';
-import { getPushToken, requestStartupPermissions } from './src/push';
+import { ensureNotificationPermission, getPushToken, requestStartupPermissions, showLocalNotification } from './src/push';
+import { chatPhase, statusTone } from './src/chatStatus';
 import { socketFactoryFor } from './src/socket';
 import { darkTheme, lightTheme, type Theme, type ThemePreference } from './src/theme';
 import UsageCards, { type UsageProvider } from './src/UsageCards';
@@ -70,14 +71,7 @@ const THEMES: { value: ThemePreference; label: string; icon: keyof typeof Ionico
 
 const ThemeContext = createContext({ t: darkTheme as Theme, s: createStyles(darkTheme) });
 
-function tone(status?: string): Row['tone'] {
-  const v = (status ?? '').toLowerCase();
-  if (/(success|done|complete|finish)/.test(v)) return 'ok';
-  if (/(run|work|active|progress)/.test(v)) return 'ok';
-  if (/(input|wait|block)/.test(v)) return 'warn';
-  if (/(fail|error)/.test(v)) return 'bad';
-  return 'idle';
-}
+const tone = statusTone;
 function Button({ title, onPress, kind = 'primary' }: { title: string; onPress: () => void; kind?: 'primary' | 'secondary' | 'danger' }) {
   const { t, s } = useContext(ThemeContext);
   return (
@@ -93,7 +87,7 @@ function Scan({ onPair, onCancel }: { onPair: (p: PairingPayload) => Promise<voi
   const [error, setError] = useState('');
   const done = useRef(false);
   return (
-    <SafeAreaView style={s.root}>
+    <SafeAreaView style={s.root} edges={['top', 'left', 'right']}>
       <View style={s.pad}>
         <Text style={s.h1}>Connect to Spacron</Text>
         <Text style={s.muted}>On your computer open Settings → Phone, turn on "Allow phones to connect", then choose "Show pairing code" and scan it here.</Text>
@@ -139,6 +133,9 @@ interface MainProps {
 function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, notificationsEnabled, onNotificationsChange, settingsError }: MainProps) {
   const { t, s } = useContext(ThemeContext);
   const { width, fontScale } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const tabBarBottom = Math.max(insets.bottom, 8) + 4;
+  const contentBottomPad = tabBarBottom + 80;
   const toneColor = { ok: t.success, warn: t.warning, bad: t.error, idle: t.textMuted };
   const [state, setState] = useState<'connecting' | 'online' | 'offline'>('connecting');
   const [tab, setTab] = useState<Tab>('chats');
@@ -201,9 +198,11 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [alerts, setAlerts] = useState<any>(null);
   const [alertSaving, setAlertSaving] = useState(false);
   const [alertError, setAlertError] = useState(false);
-  const [pushState, setPushState] = useState<'checking' | 'ready' | 'unavailable' | 'error'>('checking');
+  const [pushState, setPushState] = useState<'checking' | 'ready' | 'direct' | 'denied' | 'unavailable' | 'error'>('checking');
   const [pushRefresh, setPushRefresh] = useState(0);
   const requestPushPermission = useRef(false);
+  const notificationsEnabledRef = useRef(notificationsEnabled);
+  notificationsEnabledRef.current = notificationsEnabled;
   useEffect(() => { void requestStartupPermissions(); }, []);
   const client = useRef<GatewayClient | null>(null);
   const latestLoad = useRef(0);
@@ -227,11 +226,14 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     };
     try {
       if (which === 'chats') {
-        const { chats } = await c.call<{ chats: { id: string; title: string; provider: string; author?: string; project?: string; projectId?: string; brand?: string; phase: string }[] }>('chats.list', { scope: chatScope, projectId: project });
-        updateRows(chats.map((chat) => ({
-          id: chat.id, title: chat.title, sub: [chat.project, chat.provider].filter(Boolean).join(' · '), status: chat.phase,
-          tone: tone(chat.phase), brand: chat.brand, projectId: chat.projectId, author: chat.author ?? chat.provider,
-        })));
+        const { chats } = await c.call<{ chats: { id: string; title: string; provider: string; author?: string; project?: string; projectId?: string; brand?: string; phase?: string; busy?: boolean }[] }>('chats.list', { scope: chatScope, projectId: project });
+        updateRows(chats.map((chat) => {
+          const status = chatPhase(chat);
+          return {
+            id: chat.id, title: chat.title, sub: [chat.project, chat.provider].filter(Boolean).join(' · '), status,
+            tone: tone(status), brand: chat.brand, projectId: chat.projectId, author: chat.author ?? chat.provider,
+          };
+        }));
       } else if (which === 'tasks') {
         const r = await c.call('tasks.list', { projectId: project });
         updateRows((r.tasks ?? []).map((x: any) => ({ id: x.id, title: x.title, status: x.status, tone: tone(x.status) })));
@@ -281,7 +283,12 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     client.current = c;
     c.onState = setState;
     c.onSource = setSource;
-    const off = c.on((event) => { if (event === 'chats.changed') setChatRefresh((n) => n + 1); });
+    const off = c.on((event, data) => {
+      if (event === 'chats.changed') setChatRefresh((n) => n + 1);
+      if (event === 'alert' && notificationsEnabledRef.current && data && typeof data.title === 'string') {
+        void showLocalNotification(data.title, typeof data.body === 'string' ? data.body : '');
+      }
+    });
     c.start();
     return () => {
       client.current = null;
@@ -302,27 +309,40 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
 
   useEffect(() => {
     const c = client.current;
-    if (!c || !pairing || state !== 'online' || notificationsEnabled === null) return;
+    if (!c || !pairing || state !== 'online' || source !== 'desktop' || notificationsEnabled === null) return;
     let cancelled = false;
     const requestPermission = requestPushPermission.current && notificationsEnabled;
     requestPushPermission.current = false;
     setPushState('checking');
     void (async () => {
-      const token = notificationsEnabled ? await getPushToken(requestPermission) : null;
-      if (cancelled) return;
-      if (notificationsEnabled && !token) {
-        setPushState('unavailable');
+      if (!notificationsEnabled) {
+        try {
+          await c.call<{ registered: boolean }>('push.register', { token: null, enabled: false });
+          if (!cancelled) setPushState('unavailable');
+        } catch {
+          if (!cancelled) setPushState('error');
+        }
         return;
       }
+      const granted = await ensureNotificationPermission(requestPermission);
+      if (cancelled) return;
+      if (!granted) {
+        setPushState('denied');
+        return;
+      }
+      const token = await getPushToken(false);
+      if (cancelled) return;
       try {
-        const result = await c.call<{ registered: boolean }>('push.register', { token });
-        if (!cancelled) setPushState(result.registered ? 'ready' : 'unavailable');
+        const result = await c.call<{ registered: boolean; mode?: 'push' | 'direct' | 'off' }>('push.register', { token, enabled: true });
+        if (!cancelled) {
+          setPushState(result.registered ? (result.mode === 'direct' || !token ? 'direct' : 'ready') : 'unavailable');
+        }
       } catch {
         if (!cancelled) setPushState('error');
       }
     })();
     return () => { cancelled = true; };
-  }, [pairing, state, notificationsEnabled, pushRefresh]);
+  }, [pairing, state, source, notificationsEnabled, pushRefresh]);
 
   useEffect(() => {
     followThread.current = true;
@@ -539,11 +559,14 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     if (preview) return sampleChats.filter((chat) => chat.projectId === id);
     const c = client.current;
     if (!c) throw new Error('offline');
-    const { chats } = await c.call<{ chats: { id: string; title: string; provider: string; author?: string; project?: string; projectId?: string; brand?: string; phase: string }[] }>('chats.list', { scope: 'project', projectId: id });
-    return chats.map((chat) => ({
-      id: chat.id, title: chat.title, sub: chat.provider, status: chat.phase,
-      tone: tone(chat.phase), brand: chat.brand, projectId: chat.projectId ?? id, author: chat.author ?? chat.provider,
-    }));
+    const { chats } = await c.call<{ chats: { id: string; title: string; provider: string; author?: string; project?: string; projectId?: string; brand?: string; phase?: string; busy?: boolean }[] }>('chats.list', { scope: 'project', projectId: id });
+    return chats.map((chat) => {
+      const status = chatPhase(chat);
+      return {
+        id: chat.id, title: chat.title, sub: chat.provider, status,
+        tone: tone(status), brand: chat.brand, projectId: chat.projectId ?? id, author: chat.author ?? chat.provider,
+      };
+    });
   }, [preview, sampleChats]);
 
   const loadIcon = useCallback(async (kind: IconKind, id: string) => {
@@ -598,11 +621,13 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   let pushDetail = 'Connect a computer to receive alerts.';
   if (pairing) {
     if (notificationsEnabled === null) pushDetail = 'Loading notification settings…';
-    else if (state !== 'online') pushDetail = 'Changes sync when your computer reconnects.';
+    else if (state !== 'online' || source !== 'desktop') pushDetail = 'Changes sync when your computer reconnects.';
     else if (!notificationsEnabled) {
       pushDetail = {
         checking: 'Pausing notifications…',
         ready: 'Pausing notifications…',
+        direct: 'Pausing notifications…',
+        denied: 'Paused',
         unavailable: 'Paused',
         error: 'Could not pause notifications.',
       }[pushState];
@@ -610,7 +635,9 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       pushDetail = {
         checking: 'Checking notification setup…',
         ready: 'Enabled for this phone',
-        unavailable: 'Notification setup is incomplete.',
+        direct: 'Enabled while connected to your computer',
+        denied: 'Allow notifications on this phone to receive alerts.',
+        unavailable: 'Restart Spacron on your computer to finish notification setup.',
         error: 'Could not sync notification settings.',
       }[pushState];
     }
@@ -632,7 +659,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const exampleTone = tone(exampleStatus);
   const exampleRows: Record<Tab, Row[]> = {
     chats: chatScope === 'standalone'
-      ? [{ id: 'planning', title: 'Plan a product demo', sub: 'Codex', status: 'Ready', brand: 'codex' }]
+      ? [{ id: 'planning', title: 'Plan a product demo', sub: 'Codex', status: 'Idle', brand: 'codex' }]
       : [{ id: 'onboarding', title: EXAMPLE_TITLE, sub: 'Example project · Codex', status: exampleStatus, tone: exampleTone, brand: 'codex', projectId: SAMPLE_PROJECT_ID }],
     bots: [{ id: 'digest', bot: true, title: sampleBot.values.name, sub: 'Codex · Weekly schedule', status: sampleBot.values.enabled ? 'Enabled' : 'Paused', avatar: sampleBotAvatar }],
     tasks: [{ id: 'review', title: EXAMPLE_TASK, status: exampleStatus, tone: exampleTone }],
@@ -649,7 +676,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     : pairing === undefined ? 'Connecting' : 'Unpaired';
 
   return (
-    <SafeAreaView style={s.root}>
+    <SafeAreaView style={s.root} edges={['top', 'left', 'right']}>
       <View style={s.header}>
         <View style={s.rowCopy}>
           <Text style={s.h1}>{activeTab.title ?? activeTab.label}</Text>
@@ -718,7 +745,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         </>
       )}
       {tab === 'settings' ? (
-        <ScrollView style={s.body} contentContainerStyle={s.pad}>
+        <ScrollView style={s.body} contentContainerStyle={[s.pad, { paddingBottom: contentBottomPad }]}>
           <Text style={s.section}>Appearance</Text>
           <View style={s.card}>
             {THEMES.map((option, index) => (
@@ -752,10 +779,18 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                   trackColor={{ true: t.success, false: t.raised }} />
               </View>
             ))}
-            {pairing && state === 'online' && (pushState === 'error' || (notificationsEnabled && pushState === 'unavailable')) && (
+            {pairing && state === 'online' && source === 'desktop' && (pushState === 'error' || (notificationsEnabled && (pushState === 'denied' || pushState === 'unavailable'))) && (
               <Pressable accessibilityRole="button" onPress={notificationsEnabled ? enablePushPermission : () => setPushRefresh((value) => value + 1)}
                 style={s.line}><Sep s={s} />
-                <Text style={s.title}>{notificationsEnabled ? 'Set up notifications' : 'Retry pause'}</Text>
+                <Text style={s.title}>{notificationsEnabled ? (pushState === 'denied' ? 'Allow notifications' : 'Retry notification setup') : 'Retry pause'}</Text>
+              </Pressable>
+            )}
+            {notificationsEnabled && (pushState === 'ready' || pushState === 'direct') && (
+              <Pressable accessibilityRole="button"
+                onPress={() => void showLocalNotification('Spacron notifications work', 'You will be alerted here when an agent finishes, needs input, or fails.')}
+                style={s.line}><Sep s={s} />
+                <Text style={[s.title, s.rowCopy]}>Send test notification</Text>
+                <Ionicons name="notifications-outline" size={18} color={t.textSecondary} />
               </Pressable>
             )}
             <Pressable accessibilityRole="button" onPress={() => void Linking.openSettings().catch(() => {})} style={s.line}><Sep s={s} />
@@ -812,7 +847,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           </View>
         </ScrollView>
       ) : view === 'usage' && displayedUsage.length > 0 ? (
-        <ScrollView style={s.body} contentContainerStyle={s.pad}
+        <ScrollView style={s.body} contentContainerStyle={[s.pad, { paddingBottom: contentBottomPad }]}
           refreshControl={pairing ? <RefreshControl refreshing={usageLoading} onRefresh={() => load('usage', projectId)} /> : undefined}>
           {loadError && <Text style={[s.muted, s.previewTask]} accessibilityRole="alert">{loadError}</Text>}
           <UsageCards providers={displayedUsage} t={t} />
@@ -822,11 +857,11 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           canAct={Boolean(preview || (pairing && state === 'online'))} canTerminal={!preview && Boolean(pairing)}
           loadIcon={loadIcon} fetchChats={fetchProjectChats} onRefresh={preview ? undefined : refreshProjects}
           onOpenChat={(chat) => setOpenChat(chat as Row)} onNewChat={(id) => void createChat(id)}
-          onTerminal={(id) => { setTerminalProject(id); setTerminalsOpen(true); }} />
+          onTerminal={(id) => { setTerminalProject(id); setTerminalsOpen(true); }} bottomInset={contentBottomPad} />
       ) : (
         <FlatList key={grid ? 'grid' : 'list'} style={s.body} data={preview ? (view === 'chats' ? [...sampleChats.filter((chat) => Boolean(chat.projectId) === (chatScope === 'project')), ...exampleRows.chats] : exampleRows[view]) : pairing ? rows : []} numColumns={grid ? 2 : 1}
           columnWrapperStyle={grid ? s.gridRow : undefined} keyExtractor={(r) => r.id} refreshing={view === 'usage' && usageLoading}
-          onRefresh={pairing ? () => load(view, projectId) : undefined} contentContainerStyle={s.pad}
+          onRefresh={pairing ? () => load(view, projectId) : undefined} contentContainerStyle={[s.pad, { paddingBottom: contentBottomPad }]}
           ListHeaderComponent={preview && (view === 'tasks' || view === 'chats') ? (
             <View style={[s.card, s.emptyCard, s.previewTask]}>
               <Text style={s.title}>{EXAMPLE_TASK}</Text>
@@ -1025,7 +1060,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         </View>
       </Modal>
 
-      <View style={s.tabBar} accessibilityRole="tablist">
+      <View style={[s.tabBar, { bottom: tabBarBottom }]} accessibilityRole="tablist">
         {TABS.map((x) => (
           <Pressable key={x.key} style={s.tab} onPress={() => setTab(x.key)}
             accessibilityRole="tab" accessibilityLabel={x.title ?? x.label} accessibilityState={{ selected: x.key === tab }}>
@@ -1169,7 +1204,24 @@ function createStyles(t: Theme) {
     btnGhost: { backgroundColor: t.card, borderWidth: 1, borderColor: t.border },
     btnText: { color: t.text, fontSize: 15, fontWeight: '600' },
     scanFrame: { flex: 1, margin: 16, borderRadius: t.radius.lg, overflow: 'hidden', borderWidth: 1, borderColor: t.border, backgroundColor: t.card },
-    tabBar: { flexDirection: 'row', borderWidth: 1, borderColor: t.border, borderRadius: 22, backgroundColor: t.card, marginHorizontal: 12, marginBottom: 4, paddingHorizontal: 4, paddingVertical: 6 },
+    tabBar: {
+      position: 'absolute',
+      left: 12,
+      right: 12,
+      flexDirection: 'row',
+      borderWidth: 1,
+      borderColor: t.border,
+      borderRadius: 24,
+      backgroundColor: t.bg === '#000000' ? 'rgba(20,20,22,0.92)' : 'rgba(255,255,255,0.92)',
+      paddingHorizontal: 4,
+      paddingVertical: 6,
+      zIndex: 30,
+      elevation: 12,
+      shadowColor: '#000000',
+      shadowOpacity: t.bg === '#000000' ? 0.45 : 0.14,
+      shadowRadius: 16,
+      shadowOffset: { width: 0, height: 6 },
+    },
     tab: { flex: 1, minWidth: 0, minHeight: 44, alignItems: 'center', justifyContent: 'center', gap: 3 },
     tabIcon: { alignSelf: 'stretch', marginHorizontal: 2, height: 30, alignItems: 'center', justifyContent: 'center' },
     tabPill: { position: 'absolute', height: 30, borderRadius: 15, backgroundColor: t.active },

@@ -249,6 +249,16 @@ export function snapshotAutomationRuns() {
 }
 
 
+function phoneChatPhase(record: StructuredSessionRecord, chat: ReturnType<typeof phoneChatState>): string {
+  const pane = findPaneForRecord(record.id);
+  const state = pane === null ? null : getStructuredChat(record.provider, pane);
+  const turn = pane === null ? undefined : get(agentTurnStates)[pane];
+  if (state?.approvals?.length || turn?.phase === 'blocked') return 'Needs input';
+  if (chat.busy) return 'Running';
+  if (state?.status === 'failed') return 'Failed';
+  return 'Idle';
+}
+
 function buildChatList(scope?: 'standalone' | string) {
   rememberOpenProjects();
   const names = knownPhoneProjects;
@@ -256,12 +266,15 @@ function buildChatList(scope?: 'standalone' | string) {
     ? listStandaloneStructuredRecords()
     : listStructuredSessions({ projectId: scope, standalone: false })
       .filter((record) => record.listChat === true && !record.side && !record.hidden && record.projectId);
-  return records.slice(0, MAX_ITEMS).map((record) => ({
-    id: record.id, title: record.title || 'Untitled chat', ...phoneChatState(record),
-    projectId: record.projectId,
-    project: record.projectId ? names.get(record.projectId)?.name : undefined,
-    phase: record.turnId ? 'Running' : record.lifecycle,
-  }));
+  return records.slice(0, MAX_ITEMS).map((record) => {
+    const chat = phoneChatState(record);
+    return {
+      id: record.id, title: record.title || 'Untitled chat', ...chat,
+      projectId: record.projectId,
+      project: record.projectId ? names.get(record.projectId)?.name : undefined,
+      phase: phoneChatPhase(record, chat),
+    };
+  });
 }
 
 function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number) {
@@ -653,7 +666,9 @@ function watchTurnAlerts(): void {
   agentTurnStates.subscribe((states) => {
     const label = (id: number) => {
       const s = get(sessions).find((x) => x.id === id);
-      return s?.agentName || s?.paneTitle || s?.title || 'Agent';
+      if (s) return s.agentName || s.paneTitle || s.title || 'Agent';
+      const record = Object.values(get(structuredSessions)).find((r) => findPaneForRecord(r.id) === id);
+      return record?.title || (record ? phoneChatState(record).author : null) || 'Agent';
     };
     for (const [key, st] of Object.entries(states)) {
       const id = Number(key);

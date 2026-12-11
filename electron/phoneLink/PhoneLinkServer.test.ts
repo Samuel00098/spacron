@@ -136,6 +136,36 @@ describe('PhoneLinkServer', () => {
     ws.close();
   });
 
+  it('delivers live alerts over WebSocket when no Expo push token is configured', async () => {
+    const port = 47990 + Math.floor(Math.random() * 10);
+    const s = await make(port);
+    const pairing = await s.createPairing('Direct phone');
+    const ws = await connect(port, pairing.token, pairing.fingerprint);
+
+    const events: any[] = [];
+    ws.on('message', (raw) => {
+      const frame = JSON.parse(raw.toString());
+      if (frame.event === 'alert') events.push(frame.data);
+    });
+
+    expect(await s.notify('finished', 'Ignored before opt-in', 'body')).toBe(0);
+    const reg = await call(ws, 'push.register', { token: null, enabled: true });
+    expect(reg.result).toEqual({ registered: true, mode: 'direct' });
+    expect(s.status().devices[0].pushRegistered).toBe(true);
+
+    expect(await s.notify('finished', 'Chat done', 'Open Spacron')).toBe(1);
+    await new Promise((r) => setTimeout(r, 25));
+    expect(events).toEqual([{ kind: 'finished', title: 'Chat done', body: 'Open Spacron' }]);
+
+    await call(ws, 'settings.set', { alerts: { finished: false } });
+    expect(await s.notify('finished', 'Suppressed', 'body')).toBe(0);
+
+    const off = await call(ws, 'push.register', { token: null, enabled: false });
+    expect(off.result).toEqual({ registered: false, mode: 'off' });
+    expect(await s.notify('failed', 'Paused', 'body')).toBe(0);
+    ws.close();
+  });
+
   it('keeps terminal input scoped to the socket and selected terminal', async () => {
     const port = 48000 + Math.floor(Math.random() * 90);
     const s = await make(port);

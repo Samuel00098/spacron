@@ -51,6 +51,8 @@ export interface PhoneDevice {
   lastSeen: number | null;
   /** Expo push token, registered by the phone after pairing. */
   pushToken?: string | null;
+  /** Whether the phone opted in to live WebSocket / push alerts. */
+  alertsEnabled?: boolean;
   alerts?: AlertPrefs;
 }
 
@@ -346,7 +348,7 @@ export class PhoneLinkServer {
         createdAt: d.createdAt,
         lastSeen: d.lastSeen,
         connected: (this.online.get(d.id)?.size ?? 0) > 0,
-        pushRegistered: !!d.pushToken,
+        pushRegistered: Boolean(d.pushToken) || d.alertsEnabled === true,
         alerts: d.alerts ?? DEFAULT_ALERT_PREFS,
       })),
     };
@@ -451,11 +453,19 @@ export class PhoneLinkServer {
   private deviceMethod(method: string, params: unknown, device: PhoneDevice): unknown {
     const p = (params && typeof params === 'object' ? params : {}) as Record<string, unknown>;
     if (method === 'push.register') {
-      if (p.token === null) device.pushToken = null;
-      else if (isExpoPushToken(p.token)) device.pushToken = p.token;
-      else throw new PhoneLinkError('bad_request', 'Not an Expo push token.');
+      if (p.token === null) {
+        device.pushToken = null;
+        device.alertsEnabled = p.enabled === true;
+      } else if (isExpoPushToken(p.token)) {
+        device.pushToken = p.token;
+        device.alertsEnabled = p.enabled !== false;
+      } else {
+        throw new PhoneLinkError('bad_request', 'Not an Expo push token.');
+      }
       this.save();
-      return { registered: !!device.pushToken };
+      const registered = Boolean(device.pushToken) || device.alertsEnabled === true;
+      const mode = device.pushToken ? 'push' : device.alertsEnabled ? 'direct' : 'off';
+      return { registered, mode };
     }
     if (method === 'settings.set') {
       device.alerts = sanitizePrefs(p.alerts ?? p, device.alerts ?? DEFAULT_ALERT_PREFS);
@@ -473,11 +483,32 @@ export class PhoneLinkServer {
 
   /** Push a short status alert to every phone that wants it. Returns how many were sent. */
   async notify(kind: AlertKind, title: string, body: string, now: Date = new Date()): Promise<number> {
-    const tokens = this.state.devices
-      .filter((d) => d.pushToken && shouldAlert(d.alerts ?? DEFAULT_ALERT_PREFS, kind, now))
-      .map((d) => d.pushToken as string);
-    if (tokens.length === 0) return 0;
-    return (await (this.opts.sendPush ?? sendExpoPush)(tokens, title, body)) ? tokens.length : 0;
+    const eligible = this.state.devices.filter(
+      (d) => d.alertsEnabled !== false && shouldAlert(d.alerts ?? DEFAULT_ALERT_PREFS, kind, now),
+    );
+    const tokens: string[] = [];
+    let directSent = 0;
+    const shortTitle = title.slice(0, 80);
+    const shortBody = body.slice(0, 160);
+    for (const d of eligible) {
+      if (d.pushToken) {
+        tokens.push(d.pushToken);
+        continue;
+      }
+      if (d.alertsEnabled !== true) continue;
+      const sockets = this.online.get(d.id);
+      if (!sockets?.size) continue;
+      let delivered = false;
+      for (const ws of sockets) {
+        if (ws.readyState === WebSocket.OPEN) {
+          this.send(ws, { event: 'alert', data: { kind, title: shortTitle, body: shortBody } });
+          delivered = true;
+        }
+      }
+      if (delivered) directSent += 1;
+    }
+    const pushSent = tokens.length > 0 && (await (this.opts.sendPush ?? sendExpoPush)(tokens, title, body)) ? tokens.length : 0;
+    return pushSent + directSent;
   }
 
   /** The renderer's answer to a forwarded request. */

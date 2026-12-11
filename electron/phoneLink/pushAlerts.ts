@@ -69,7 +69,7 @@ export async function sendExpoPush(
     const res = await fetchImpl(EXPO_PUSH_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(tokens.map((to) => ({ to, title: title.slice(0, 80), body: body.slice(0, 160), sound: 'default' }))),
+      body: JSON.stringify(tokens.map((to) => ({ to, title: title.slice(0, 80), body: body.slice(0, 160), sound: 'default', channelId: 'agent-alerts' }))),
     });
     return res.ok;
   } catch {

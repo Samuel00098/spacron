@@ -4,20 +4,22 @@ import { Ionicons } from '@expo/vector-icons';
 import type { Theme } from './theme';
 import { IconMark } from './BrandIcons';
 import { filterProjects, type ProjectEntry, type ProjectSort } from './projectFilter';
+import { statusTone, type StatusTone } from './chatStatus';
 
-export type ProjectChat = { id: string; title: string; sub?: string; status?: string; brand?: string; projectId?: string | null };
+export type ProjectChat = { id: string; title: string; sub?: string; status?: string; tone?: StatusTone; brand?: string; projectId?: string | null };
 
 const SORTS: { key: ProjectSort; label: string }[] = [
   { key: 'desktop', label: 'Desktop order' }, { key: 'az', label: 'A–Z' }, { key: 'za', label: 'Z–A' }, { key: 'recent', label: 'Recent' },
 ];
 
 /** The "All projects" page: every desktop project, filterable, each expandable to its chats. */
-export default function ProjectsPage({ theme: t, projects, unavailable, canAct, canTerminal, loadIcon, fetchChats, onOpenChat, onNewChat, onTerminal, onRefresh }: {
+export default function ProjectsPage({ theme: t, projects, unavailable, canAct, canTerminal, loadIcon, fetchChats, onOpenChat, onNewChat, onTerminal, onRefresh, bottomInset = 40 }: {
   theme: Theme; projects: ProjectEntry[]; unavailable: boolean; canAct: boolean; canTerminal: boolean;
   loadIcon: (kind: 'project' | 'bot', id: string) => Promise<string | null>;
   fetchChats: (projectId: string) => Promise<ProjectChat[]>;
   onOpenChat: (chat: ProjectChat) => void; onNewChat: (projectId: string) => void; onTerminal: (projectId: string) => void;
   onRefresh?: () => void;
+  bottomInset?: number;
 }) {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<ProjectSort>('desktop');
@@ -25,6 +27,7 @@ export default function ProjectsPage({ theme: t, projects, unavailable, canAct, 
   const [chats, setChats] = useState<Record<string, ProjectChat[] | 'loading' | 'error'>>({});
   const visible = useMemo(() => filterProjects(projects, query, sort), [projects, query, sort]);
   const s = useMemo(() => styles(t), [t]);
+  const toneColor: Record<StatusTone, string> = { ok: t.success, warn: t.warning, bad: t.error, idle: t.textMuted };
 
   const load = useCallback((id: string) => {
     setChats((c) => ({ ...c, [id]: c[id] && c[id] !== 'error' ? c[id] : 'loading' }));
@@ -40,7 +43,7 @@ export default function ProjectsPage({ theme: t, projects, unavailable, canAct, 
   const searching = query.trim().length > 0;
 
   return (
-    <ScrollView style={s.body} contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled">
+    <ScrollView style={s.body} contentContainerStyle={[s.pad, { paddingBottom: bottomInset }]} keyboardShouldPersistTaps="handled">
       <View style={[s.card, s.search]}>
         <Ionicons name="search" size={17} color={t.textSecondary} />
         <TextInput value={query} onChangeText={setQuery} placeholder="Filter projects and chats" placeholderTextColor={t.textMuted}
@@ -104,7 +107,12 @@ export default function ProjectsPage({ theme: t, projects, unavailable, canAct, 
                           <Text numberOfLines={1} style={s.title}>{chat.title}</Text>
                           {chat.sub ? <Text numberOfLines={1} style={s.muted}>{chat.sub}</Text> : null}
                         </View>
-                        {chat.status ? <Text style={s.muted}>{chat.status.replace(/[_-]/g, ' ')}</Text> : null}
+                        {chat.status ? (
+                          <View style={s.badge}>
+                            <View style={[s.dot, { backgroundColor: toneColor[chat.tone ?? statusTone(chat.status)] }]} />
+                            <Text style={s.badgeText}>{chat.status.replace(/[_-]/g, ' ')}</Text>
+                          </View>
+                        ) : null}
                         <Ionicons name="chevron-forward" size={14} color={t.textSecondary} />
                       </Pressable>
                     ))}
@@ -139,4 +147,7 @@ const styles = (t: Theme) => StyleSheet.create({
   empty: { padding: 18, gap: 6, alignItems: 'center' },
   title: { color: t.text, fontSize: 15, fontWeight: '600' },
   muted: { color: t.textSecondary, fontSize: 13 },
+  badge: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 12, backgroundColor: t.active },
+  dot: { width: 6, height: 6, borderRadius: 3 },
+  badgeText: { color: t.textSecondary, fontSize: 12, fontWeight: '600' },
 });
