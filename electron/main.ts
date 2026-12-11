@@ -3,7 +3,6 @@ import {
   BrowserWindow,
   clipboard,
   ClipboardItem as ElectronClipboardItem,
-  desktopCapturer,
   dialog,
   ipcMain,
   nativeImage,
@@ -702,48 +701,6 @@ async function createMainWindow(): Promise<void> {
   });
 
   mainWindow = win;
-  win.webContents.session.setDisplayMediaRequestHandler((request, callback) => {
-    if (win.isDestroyed() || request.frame !== win.webContents.mainFrame ||
-        !request.userGesture || !request.videoRequested || request.audioRequested) {
-      callback({});
-      return;
-    }
-    void (async () => {
-      try {
-        const windows = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } });
-        if (win.isDestroyed() || request.frame !== win.webContents.mainFrame) {
-          callback({});
-          return;
-        }
-        const appWindowIds = new Set(BrowserWindow.getAllWindows().map(window => window.getMediaSourceId()));
-        const sources = windows.filter(source => source.id.startsWith('window:') && !appWindowIds.has(source.id));
-        if (sources.length === 0) {
-          await dialog.showMessageBox(win, {
-            type: 'info',
-            title: 'No windows available',
-            message: 'Open Chrome or Edge and try choosing a window again.',
-          });
-          callback({});
-          return;
-        }
-        const { response } = await dialog.showMessageBox(win, {
-          type: 'question',
-          title: 'Share browser window',
-          message: 'Choose the browser window to show in Spacron',
-          buttons: ['Cancel', ...sources.map(({ name }) => name)],
-          defaultId: 0,
-          cancelId: 0,
-          noLink: true,
-        });
-        const source = sources[response - 1];
-        callback(source && !win.isDestroyed() && request.frame === win.webContents.mainFrame
-          ? { video: source }
-          : {});
-      } catch {
-        callback({});
-      }
-    })();
-  });
   allowWindowClose = false;
   hasCloseRequestedListeners = false;
   browserManager = new BrowserManager(win, emitToRenderer, getSystemAppIcon);

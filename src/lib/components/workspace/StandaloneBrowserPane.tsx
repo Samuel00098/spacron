@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type FormEvent, type PointerEvent as React
 import { useStore } from '$lib/react/useStore';
 import { useAgentBrowserAddress } from '$lib/react/useAgentBrowserAddress';
 import { getElectronBridge } from '$lib/platform/bridge';
-import BrowserWindowView from '../preview/BrowserWindowView';
 import { activeTheme } from '$lib/stores/theme';
 import { browserThemeMode } from '$lib/stores/settings';
 import {
@@ -251,7 +250,6 @@ export default function StandaloneBrowserPane({ visible }: StandaloneBrowserPane
             onBlur={() => setUrlFocused(false)}
             onChange={(e) => setUrlDraft(e.target.value)}
           />
-          <BrowserWindowView url={activeTab?.url} className="bot-browser-nav-btn" />
         </form>
 
         <div className="bot-browser-stage">

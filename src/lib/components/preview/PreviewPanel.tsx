@@ -70,7 +70,6 @@ import DesignModePanel from './DesignModePanel';
 import ElectronBrowserHost from './ElectronBrowserHost';
 import PreviewAnnotationOverlay from './PreviewAnnotationOverlay';
 import { getElectronBridge, isElectronRuntime } from '$lib/platform/bridge';
-import BrowserWindowView from './BrowserWindowView';
 import { browserAddressTarget, resolveBrowserSearchEngine } from '$lib/services/browser-search';
 import YouTubeSearch from './YouTubeSearch';
 import { dispatchPromptToAgent } from '$lib/services/agent-target';
@@ -2091,7 +2090,6 @@ export default function PreviewPanel() {
           </button>
 
         {/* Open in system browser button */}
-        <BrowserWindowView url={normalizeUrl(currentUrlValue)} className="nav-btn" />
         {isAbsoluteUrl(currentUrlValue) && (
           <button className="nav-btn open-external-btn" onClick={openInBrowser} title="Open in system browser" aria-label="Open in system browser">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
