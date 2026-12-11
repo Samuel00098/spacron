@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, FlatList, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, useColorScheme, useWindowDimensions, View } from 'react-native';
+import { AppState, FlatList, KeyboardAvoidingView, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, useColorScheme, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
@@ -13,10 +13,11 @@ import { socketFactoryFor } from './src/socket';
 import { darkTheme, lightTheme, type Theme, type ThemePreference } from './src/theme';
 import UsageCards, { type UsageProvider } from './src/UsageCards';
 import { AgentMark, IconMark, IconPicker, type IconKind, type IconTarget } from './src/BrandIcons';
+import ChatComposer, { type ChatAgent, type ChatModel, type ChatState } from './src/ChatComposer';
 
-type ChatMessage = { id: string; kind: 'user' | 'assistant'; text: string };
+type ChatMessage = { id: string; kind: 'user' | 'assistant'; text: string; author?: string };
 type Tab = 'chats' | 'agents' | 'tasks' | 'automations' | 'usage' | 'settings';
-type Row = { id: string; title: string; sub?: string; status?: string; tone?: 'ok' | 'warn' | 'bad' | 'idle'; brand?: string; avatar?: string; projectId?: string | null };
+type Row = { id: string; title: string; sub?: string; status?: string; tone?: 'ok' | 'warn' | 'bad' | 'idle'; brand?: string; avatar?: string; projectId?: string | null; author?: string };
 type Project = { id: string; name: string; icon?: string };
 const SAMPLE_PROJECT_ID = 'demo-project';
 const TABS: { key: Tab; label: string; title?: string; icon: keyof typeof Ionicons.glyphMap }[] = [
@@ -29,6 +30,10 @@ const TABS: { key: Tab; label: string; title?: string; icon: keyof typeof Ionico
 ];
 const EXAMPLE_TASK = 'Review the onboarding checklist';
 const EXAMPLE_TITLE = 'Onboarding review';
+const SAMPLE_AGENTS: ChatAgent[] = [
+  { id: 'codex', name: 'Codex', brand: 'codex' },
+  { id: 'claude', name: 'Claude Code', brand: 'claude' },
+];
 const EXAMPLE_CHATS: Record<string, ChatMessage[]> = {
   planning: [
     { id: 'prompt', kind: 'user', text: 'Help me plan a short product demo.' },
@@ -126,6 +131,13 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [usageLoading, setUsageLoading] = useState(false);
   const [chatScope, setChatScope] = useState<'standalone' | 'project'>('standalone');
   const [openChat, setOpenChat] = useState<Row | null>(null);
+  const [chatDetails, setChatDetails] = useState<{ id: string; value: ChatState }>();
+  const [sampleMessages, setSampleMessages] = useState<ChatMessage[]>([]);
+  const [chatRefresh, setChatRefresh] = useState(0);
+  const [createError, setCreateError] = useState('');
+  const creatingChat = useRef(false);
+  const threadList = useRef<FlatList<ChatMessage>>(null);
+  const followThread = useRef(true);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [historyStatus, setHistoryStatus] = useState('');
   const [agentsView, setAgentsView] = useState<'agents' | 'bots'>('agents');
@@ -180,10 +192,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     };
     try {
       if (which === 'chats') {
-        const { chats } = await c.call<{ chats: { id: string; title: string; provider: string; project?: string; projectId?: string; brand?: string; phase: string }[] }>('chats.list', { scope: chatScope, projectId: project });
+        const { chats } = await c.call<{ chats: { id: string; title: string; provider: string; author?: string; project?: string; projectId?: string; brand?: string; phase: string }[] }>('chats.list', { scope: chatScope, projectId: project });
         updateRows(chats.map((chat) => ({
           id: chat.id, title: chat.title, sub: [chat.project, chat.provider].filter(Boolean).join(' · '), status: chat.phase,
-          tone: tone(chat.phase), brand: chat.brand, projectId: chat.projectId,
+          tone: tone(chat.phase), brand: chat.brand, projectId: chat.projectId, author: chat.author ?? chat.provider,
         })));
       } else if (which === 'agents') {
         const r = await c.call('agents.status', { projectId: project });
@@ -280,7 +292,13 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   }, [pairing, state, notificationsEnabled, pushRefresh]);
 
   useEffect(() => {
+    followThread.current = true;
     setMessages([]);
+    setSampleMessages([]);
+    setChatDetails(undefined);
+  }, [openChat?.id]);
+
+  useEffect(() => {
     if (!openChat || preview) return;
     const c = client.current;
     if (!c || state !== 'online') {
@@ -295,9 +313,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       if (loading || !c) return;
       loading = true;
       try {
-        const result = await c.call<{ messages: ChatMessage[]; limited: boolean }>('chats.history', { id });
+        const result = await c.call<{ messages: ChatMessage[]; limited: boolean; chat?: ChatState }>('chats.history', { id });
         if (!active) return;
         setMessages(result.messages);
+        if (result.chat) setChatDetails({ id, value: result.chat });
         setHistoryStatus(result.limited ? 'Showing recent messages.' : '');
       } catch {
         if (active) setHistoryStatus('Could not load this conversation.');
@@ -308,7 +327,34 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     void refresh();
     const timer = setInterval(() => { void refresh(); }, 4000);
     return () => { active = false; clearInterval(timer); };
-  }, [openChat, state, preview]);
+  }, [openChat, state, preview, chatRefresh]);
+
+  const chat = chatDetails?.id === openChat?.id ? chatDetails?.value : undefined;
+  const activeChat = chat ?? (preview ? { provider: 'codex', author: 'Codex', brand: 'codex', model: null, busy: false, writable: true } : undefined);
+
+  function chatCall<T>(method: string, params: object = {}) {
+    if (!openChat || !client.current) throw new Error('Connect to the desktop first.');
+    return client.current.call<T>(method, { ...params, id: openChat.id }, 65_000);
+  }
+
+  const createChat = async () => {
+    if (creatingChat.current) return;
+    setCreateError('');
+    if (preview) {
+      setOpenChat({ id: 'new-sample', title: 'New sample chat', brand: 'codex' });
+      return;
+    }
+    if (chatScope === 'project' && !projectId) {
+      setCreateError('Choose a project in Settings → Projects first.');
+      return;
+    }
+    creatingChat.current = true;
+    try {
+      const row = await client.current?.call<Row>('chats.create', chatScope === 'project' ? { projectId } : {});
+      if (row) setOpenChat(row);
+    } catch (e) { setCreateError(e instanceof Error ? e.message : 'Could not create a chat.'); }
+    finally { creatingChat.current = false; }
+  };
 
   const view = tab === 'agents' ? agentsView : tab;
   useEffect(() => {
@@ -473,6 +519,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         </View>
       )}
       {tab === 'chats' && (
+        <>
         <View style={s.segment}>
           {(['standalone', 'project'] as const).map((scope) => (
             <Pressable key={scope} accessibilityRole="button" accessibilityState={{ selected: chatScope === scope }}
@@ -480,7 +527,13 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               <Text style={chatScope === scope ? s.title : s.muted}>{scope === 'standalone' ? 'Standalone' : 'Projects'}</Text>
             </Pressable>
           ))}
+          {(preview || (pairing && state === 'online')) && <Pressable accessibilityRole="button" accessibilityLabel="New chat"
+            onPress={() => void createChat()} style={s.iconAction}>
+            <Ionicons name="add" size={22} color={t.text} />
+          </Pressable>}
         </View>
+        {Boolean(createError) && <Text accessibilityRole="alert" style={[s.muted, s.previewBar]}>{createError}</Text>}
+        </>
       )}
       {tab === 'agents' && (
         <View style={s.segment}>
@@ -666,28 +719,63 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
 
       <Modal visible={openChat !== null} animationType="slide" onRequestClose={() => setOpenChat(null)}>
         <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
+          <KeyboardAvoidingView style={s.threadSurface} behavior="padding">
           <View style={s.header}>
             <Pressable style={s.tile} accessibilityRole="button" accessibilityLabel="Back to chats" onPress={() => setOpenChat(null)} hitSlop={6}>
               <Ionicons name="arrow-back" size={24} color={t.text} />
             </Pressable>
             <View style={s.rowCopy}>
               <Text style={s.threadTitle} numberOfLines={2}>{openChat?.title}</Text>
-              {preview && <Text style={s.muted}>Sample conversation</Text>}
+              <Text style={s.muted}>{preview ? 'Sample conversation' : activeChat?.author ?? openChat?.author}</Text>
             </View>
           </View>
           <View style={s.threadSurface}>
-          {openChat?.brand && <View pointerEvents="none" style={s.threadBrand}><AgentMark brand={openChat.brand} size={184} color={t.text} /></View>}
-          <FlatList data={preview ? previewMessages : messages} keyExtractor={(message) => message.id} contentContainerStyle={s.threadBody}
+          <View pointerEvents="none" style={s.threadBrand}><AgentMark brand={activeChat?.brand ?? openChat?.brand} size={184} color={t.text} /></View>
+          <FlatList ref={threadList} data={preview ? [...previewMessages, ...sampleMessages] : messages} keyExtractor={(message) => message.id} contentContainerStyle={s.threadBody}
+            keyboardShouldPersistTaps="handled"
+            scrollEventThrottle={32}
+            onScroll={({ nativeEvent: { contentSize, contentOffset, layoutMeasurement } }) => {
+              followThread.current = contentSize.height - layoutMeasurement.height - contentOffset.y < 100;
+            }}
+            onContentSizeChange={() => { if (followThread.current) threadList.current?.scrollToEnd({ animated: false }); }}
             ListHeaderComponent={!preview && historyStatus ? <Text style={s.muted}>{historyStatus}</Text> : null}
             ListEmptyComponent={historyStatus ? null : <Text style={s.muted}>No messages yet.</Text>}
             ItemSeparatorComponent={() => <View style={s.threadGap} />}
             renderItem={({ item }) => (
               <View style={[s.card, s.message, item.kind === 'user' && s.userMessage]}>
-                <Text style={s.badgeText}>{item.kind === 'user' ? 'You' : 'Agent'}</Text>
+                <Text style={s.badgeText}>{item.kind === 'user' ? 'You' : item.author ?? (preview ? 'Codex' : activeChat?.author ?? openChat?.author ?? 'Assistant')}</Text>
                 <Text selectable style={s.messageText}>{item.text}</Text>
               </View>
             )} />
           </View>
+          {openChat && <ChatComposer key={openChat.id} chat={activeChat} connected={preview || state === 'online'} theme={t}
+            agents={async () => preview ? SAMPLE_AGENTS : (await chatCall<{ agents: ChatAgent[] }>('chats.agents')).agents}
+            models={async (agent) => preview
+              ? (agent === 'claude' ? [{ id: 'sonnet', label: 'Sonnet' }, { id: 'opus', label: 'Opus' }] : [{ id: 'codex', label: 'Codex' }, { id: 'codex-mini', label: 'Codex Mini' }])
+              : (await chatCall<{ models: ChatModel[] }>('chats.models', { agent })).models}
+            configure={async (agent, model) => {
+              if (preview) {
+                const entry = SAMPLE_AGENTS.find(({ id }) => id === agent)!;
+                setChatDetails({ id: openChat.id, value: { provider: agent, author: entry.name, brand: entry.brand, model, busy: false, writable: true } });
+              } else {
+                const value = await chatCall<ChatState>('chats.configure', { agent, model });
+                setChatDetails({ id: openChat.id, value });
+                setChatRefresh((value) => value + 1);
+              }
+            }}
+            send={async (text) => {
+              if (preview) {
+                const id = Date.now().toString();
+                setSampleMessages((items) => [...items, { id, kind: 'user', text }, {
+                  id: `${id}-reply`, kind: 'assistant', author: activeChat?.author, text: 'This is a sample reply. Pair with Spacron to send messages to your desktop agent.',
+                }]);
+              } else {
+                const value = await chatCall<ChatState>('chats.send', { text });
+                setChatDetails({ id: openChat.id, value });
+                setChatRefresh((value) => value + 1);
+              }
+            }} />}
+          </KeyboardAvoidingView>
         </SafeAreaView>
       </Modal>
 

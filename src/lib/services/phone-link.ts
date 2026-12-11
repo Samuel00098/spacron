@@ -7,7 +7,7 @@ import { listen } from '@tauri-apps/api/event';
 import { isElectronRuntime } from '$lib/platform/bridge';
 import { get } from '$lib/stores/storeCompat';
 import { agentTurnStates } from '$lib/stores/agentTurnState';
-import { sessions } from '$lib/stores/terminal';
+import { getAgentDisplayName, sessions } from '$lib/stores/terminal';
 import { tasks } from '$lib/stores/tasks';
 import { usageState } from '$lib/stores/usage';
 import { automationSnapshot } from '$lib/services/automations/automations';
@@ -16,7 +16,10 @@ import { DEFAULT_AVATAR } from '$lib/services/bots/avatars';
 import { agentBrandKey } from '$lib/components/shared/agentBrands';
 import { PROJECT_EMOJIS, PROJECT_SVG_ICONS } from '$lib/components/shared/ProjectIcons';
 import { allProjectSettings, projectIconFor, setProjectIcon } from '$lib/stores/projectSettings';
-import { listStandaloneStructuredRecords, listStructuredSessions, structuredSessionHistory, structuredSessions } from '$lib/services/structured-chat/session-store';
+import { findPaneForRecord, listStandaloneStructuredRecords, listStructuredSessions, retargetStandaloneRecord, structuredSessionHistory, structuredSessions, switchStructuredAgent, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
+import { getStructuredAgentEntries, loadStructuredAgentModels, resolveStructuredAgentModels, STRUCTURED_AGENT_DEFS } from '$lib/services/structured-chat/agent-catalog';
+import { getStructuredChat, sendStructuredChat } from '$lib/services/structured-chat/registry';
+import { createDraftStandaloneStructuredChat, createProjectListChat, sendStandaloneStructuredMessage } from '$lib/services/structured-chat/standalone-structured';
 import { projects } from '$lib/stores/workspace';
 
 export interface PhoneAgentStatus {
@@ -51,6 +54,45 @@ export function snapshotAgentStatus(): PhoneAgentStatus[] {
 
 const MAX_ITEMS = 200;
 const PROJECT_ICON_CHOICES = new Set<string>([...PROJECT_EMOJIS, ...PROJECT_SVG_ICONS.map(({ id }) => id)]);
+const phoneChatWrites = new Set<string>();
+
+function phoneChat(id: unknown): StructuredSessionRecord {
+  const records = get(structuredSessions);
+  const record = typeof id === 'string' && Object.prototype.hasOwnProperty.call(records, id) ? records[id] : undefined;
+  if (!record || record.archived || record.hidden || record.side
+      || (!record.standalone && (!record.projectId || !get(projects).has(record.projectId)))) {
+    throw new Error('Chat is unavailable');
+  }
+  return record;
+}
+
+function phoneChatState(record: StructuredSessionRecord) {
+  const pane = findPaneForRecord(record.id);
+  const state = pane === null ? null : getStructuredChat(record.provider, pane);
+  return {
+    provider: record.provider,
+    author: STRUCTURED_AGENT_DEFS.find(({ agent }) => agent === record.provider)?.name
+      ?? getAgentDisplayName(record.preset) ?? record.provider,
+    brand: agentBrandKey(record.preset ?? record.provider, ''),
+    model: state?.model ?? record.model,
+    busy: phoneChatWrites.has(record.id) || state?.status === 'working' || state?.status === 'starting',
+    writable: record.standalone || Boolean(record.listChat) || state?.status === 'ready' || state?.status === 'working',
+  };
+}
+
+async function writePhoneChat(id: unknown, work: (record: StructuredSessionRecord) => Promise<void>) {
+  const record = phoneChat(id);
+  const chat = phoneChatState(record);
+  if (chat.busy) throw new Error('Wait for the current turn to finish.');
+  if (!chat.writable) throw new Error('Open this chat on the desktop to continue.');
+  phoneChatWrites.add(record.id);
+  try {
+    await work(record);
+  } finally {
+    phoneChatWrites.delete(record.id);
+  }
+  return phoneChatState(phoneChat(id));
+}
 
 function iconReference(icon: string): string {
   return icon.startsWith('data:') || /^https?:\/\//i.test(icon) ? 'custom' : icon;
@@ -146,25 +188,83 @@ function handleRequest(method: string, params: unknown): unknown {
         : listStructuredSessions({ projectId: typeof p.projectId === 'string' ? p.projectId : undefined, standalone: false })
           .filter((record) => !record.side && !record.hidden && record.projectId && names.has(record.projectId));
       return { chats: records.slice(0, MAX_ITEMS).map((record) => ({
-        id: record.id, title: record.title || 'Untitled chat', provider: record.provider,
-        brand: agentBrandKey(record.provider, ''),
+        id: record.id, title: record.title || 'Untitled chat', ...phoneChatState(record),
         projectId: record.projectId,
         project: record.projectId ? names.get(record.projectId)?.name : undefined,
         phase: record.turnId ? 'Running' : record.lifecycle,
       })) };
     }
     case 'chats.history': {
-      const record = typeof p.id === 'string' && Object.prototype.hasOwnProperty.call(get(structuredSessions), p.id)
-        ? get(structuredSessions)[p.id] : undefined;
-      if (!record || record.archived || record.hidden || record.side
-          || (!record.standalone && (!record.projectId || !get(projects).has(record.projectId)))) {
-        throw new Error('Chat is unavailable');
-      }
+      const record = phoneChat(p.id);
+      const chat = phoneChatState(record);
       const history = structuredSessionHistory(record.id, 40);
-      return { messages: history.items
-        .filter((item) => item.kind === 'user' || item.kind === 'assistant')
-        .map(({ id, kind, text }) => ({ id, kind, text: text.length > 8000 ? text.slice(0, 8000) + '…' : text })),
-        limited: history.hasMore };
+      let author = chat.author;
+      const messages = [];
+      for (const item of [...history.items].reverse()) {
+        if (item.agentSwitch) author = item.agentSwitch.from.name;
+        if (item.kind === 'user' || item.kind === 'assistant') {
+          messages.push({ id: item.id, kind: item.kind, author, text: item.text.length > 8000 ? item.text.slice(0, 8000) + '…' : item.text });
+        }
+      }
+      return { messages: messages.reverse(), limited: history.hasMore, chat };
+    }
+    case 'chats.create': {
+      if (p.projectId === undefined) {
+        const record = createDraftStandaloneStructuredChat();
+        return { id: record.id, title: 'Untitled chat', ...phoneChatState(record) };
+      }
+      const project = typeof p.projectId === 'string' ? get(projects).get(p.projectId) : undefined;
+      if (!project) throw new Error('Select a project first.');
+      const record = createProjectListChat(project.id, project.root_path);
+      return { id: record.id, title: 'Untitled chat', ...phoneChatState(record) };
+    }
+    case 'chats.agents': {
+      const record = phoneChat(p.id);
+      return { agents: getStructuredAgentEntries().filter(({ agent, installed }) => installed || agent === record.provider).map(({ agent, name, command }) => ({
+        id: agent, name, brand: agentBrandKey(command, name),
+      })) };
+    }
+    case 'chats.models':
+    case 'chats.configure': {
+      const record = phoneChat(p.id);
+      const agent = getStructuredAgentEntries().find(({ agent, installed }) => agent === p.agent && (installed || agent === record.provider));
+      if (!agent) throw new Error('This agent is unavailable on the desktop.');
+      const pane = findPaneForRecord(record.id);
+      const live = pane !== null && record.provider === agent.agent ? getStructuredChat(record.provider, pane) : null;
+      const models = async () => {
+        const resolved = resolveStructuredAgentModels(agent.agent, live);
+        const loaded = live?.models?.length ? resolved : await loadStructuredAgentModels(agent.agent, false, record.cwd).catch(() => []);
+        return (loaded.length ? loaded : resolved).filter(({ supported }) => supported !== false);
+      };
+      if (method === 'chats.models') return models().then((list) => ({
+        models: [...new Map(list.map(({ id, label }) => [id, { id, label }])).values()].slice(0, MAX_ITEMS),
+      }));
+      const { model } = p;
+      if (model !== null && typeof model !== 'string') throw new Error('Choose a model.');
+      return writePhoneChat(record.id, async (current) => {
+        if (model && !(await models()).some(({ id }) => id === model)) throw new Error('This model is unavailable.');
+        const currentPane = findPaneForRecord(current.id);
+        if (model === null && current.provider === agent.agent) return;
+        if (currentPane === null) {
+          retargetStandaloneRecord(current.id, agent.agent, { model, effort: current.provider === agent.agent ? current.effort : null });
+        } else if (!await switchStructuredAgent(currentPane, agent.agent, { model, ...(current.provider !== agent.agent ? { effort: null } : {}) })) {
+          throw new Error('The desktop could not switch this chat.');
+        }
+      });
+    }
+    case 'chats.send': {
+      const text = typeof p.text === 'string' ? p.text.trim() : '';
+      if (!text || text.length > 16000) throw new Error('Enter a message of up to 16,000 characters.');
+      return writePhoneChat(p.id, async (record) => {
+        const pane = findPaneForRecord(record.id);
+        const previousStop = pane === null ? undefined : getStructuredChat(record.provider, pane)?.stoppedTurn;
+        if (record.standalone || record.listChat) await sendStandaloneStructuredMessage(record.id, text);
+        else if (pane !== null) await sendStructuredChat(record.provider, pane, text);
+        else throw new Error('Open this chat on the desktop to continue.');
+        const activePane = findPaneForRecord(record.id);
+        const stopped = activePane === null ? undefined : getStructuredChat(record.provider, activePane)?.stoppedTurn;
+        if (stopped?.reason === 'error' && stopped !== previousStop) throw new Error(stopped.detail || 'The desktop could not send this message.');
+      });
     }
     case 'bots.list': return {
       bots: visibleBots().slice(0, MAX_ITEMS).map(({ id, name, agent, schedule, enabled, avatar }) => ({

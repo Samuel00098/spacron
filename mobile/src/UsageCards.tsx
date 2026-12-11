@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { Theme } from './theme';
+import { AgentMark } from './BrandIcons';
+
+const appIcon = require('../assets/icon.png');
 
 export type UsageWindow = {
   label: string;
@@ -84,10 +87,14 @@ export default function UsageCards({ providers, t }: { providers: UsageProvider[
       {busiest.length > 0 && (
         <View style={card}>
           <View style={s.titleRow}>
-            <Ionicons name="stats-chart-outline" size={20} color={t.text} />
-            <Text style={[s.title, { color: t.text }]}>Usage overview</Text>
+            <View style={[s.icon, { backgroundColor: t.raised }]}>
+              <Image source={appIcon} style={s.appIcon} resizeMode="contain" />
+            </View>
+            <View style={s.titleCopy}>
+              <Text style={[s.title, { color: t.text }]}>Usage overview</Text>
+              <Text style={[s.detail, { color: t.textSecondary }]}>Most-used window for each provider</Text>
+            </View>
           </View>
-          <Text style={[s.detail, { color: t.textSecondary }]}>Most-used window for each provider</Text>
           {busiest.map(({ provider, window, used }) => (
             <View key={provider.provider} style={s.chartRow} accessible accessibilityLabel={`${provider.name}, ${window.label}, ${Math.round(used)} percent used`}>
               <View style={s.heading}>
@@ -123,7 +130,9 @@ export default function UsageCards({ providers, t }: { providers: UsageProvider[
           <View key={provider.provider} style={card}>
             <View style={s.titleRow}>
               <View style={[s.icon, { backgroundColor: t.raised }]}>
-                <Ionicons name="hardware-chip-outline" size={18} color={t.textSecondary} />
+                {['codex', 'claude', 'copilot', 'agy'].includes(provider.provider)
+                  ? <AgentMark brand={provider.provider} size={19} color={t.text} />
+                  : <Ionicons name="hardware-chip-outline" size={18} color={t.textSecondary} />}
               </View>
               <View style={s.windowLabel}>
                 <Text style={[s.title, { color: t.text }]}>{provider.name}</Text>
@@ -144,6 +153,8 @@ const s = StyleSheet.create({
   stack: { gap: 14 },
   card: { padding: 16, borderWidth: 1, borderRadius: 18, gap: 12 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  titleCopy: { flex: 1, minWidth: 0, gap: 3 },
+  appIcon: { width: 28, height: 28, borderRadius: 7 },
   title: { fontSize: 16, fontWeight: '700' },
   detail: { fontSize: 13, lineHeight: 18 },
   heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },

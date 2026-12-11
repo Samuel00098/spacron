@@ -23,7 +23,8 @@ async function make(port: number, sendPush?: (t: string[], title: string, body: 
       if (method === 'chats.history') setTimeout(() => ref.s!.reply(reqId, { messages: [] }), 5);
       if (method === 'bots.list') setTimeout(() => ref.s!.reply(reqId, { bots: [{ id: 'b1', name: 'Bot' }] }), 5);
       if (method === 'projects.icon.get' || method === 'projects.icon.set'
-          || method === 'bots.avatar.get' || method === 'bots.avatar.set') {
+          || method === 'bots.avatar.get' || method === 'bots.avatar.set'
+          || ['chats.create', 'chats.agents', 'chats.models', 'chats.configure', 'chats.send'].includes(method)) {
         setTimeout(() => ref.s!.reply(reqId, { method, params }), 5);
       }
     },
@@ -102,6 +103,11 @@ describe('PhoneLinkServer', () => {
       ['projects.icon.set', { id: 'p1', icon: 'icon:code' }],
       ['bots.avatar.get', { id: 'b1' }],
       ['bots.avatar.set', { id: 'b1', icon: 'owl' }],
+      ['chats.create', { projectId: 'p1' }],
+      ['chats.agents', { id: 'c1' }],
+      ['chats.models', { id: 'c1', agent: 'claude' }],
+      ['chats.configure', { id: 'c1', agent: 'claude', model: 'sonnet' }],
+      ['chats.send', { id: 'c1', text: 'Hello' }],
     ] as const) {
       expect((await call(ws, method, params)).result).toEqual({ method, params });
     }

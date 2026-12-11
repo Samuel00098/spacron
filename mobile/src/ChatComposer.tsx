@@ -1,0 +1,126 @@
+import { useState } from 'react';
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { AgentMark } from './BrandIcons';
+import type { Theme } from './theme';
+
+export type ChatState = {
+  provider: string; author: string; brand?: string | null; model: string | null; busy: boolean; writable: boolean;
+};
+export type ChatAgent = { id: string; name: string; brand?: string | null };
+export type ChatModel = { id: string; label: string };
+
+export default function ChatComposer({ chat, connected, theme, agents, models, configure, send }: {
+  chat?: ChatState; connected: boolean; theme: Theme;
+  agents: () => Promise<ChatAgent[]>; models: (agent: string) => Promise<ChatModel[]>;
+  configure: (agent: string, model: string | null) => Promise<void>; send: (text: string) => Promise<void>;
+}) {
+  const [draft, setDraft] = useState('');
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState('');
+  const [choices, setChoices] = useState<ChatAgent[] | null>(null);
+  const [agent, setAgent] = useState<ChatAgent | null>(null);
+  const [modelChoices, setModelChoices] = useState<ChatModel[]>([]);
+  const disabled = !connected || !chat?.writable || chat.busy || working;
+
+  const run = async (work: () => Promise<void>) => {
+    if (disabled) return;
+    setWorking(true);
+    setError('');
+    try { await work(); }
+    catch (e) { setError(e instanceof Error ? e.message : 'The desktop did not respond.'); }
+    finally { setWorking(false); }
+  };
+  const close = () => { setChoices(null); setAgent(null); setModelChoices([]); };
+  const choose = (item: ChatAgent) => run(async () => {
+    const options = await models(item.id);
+    setModelChoices(options);
+    setAgent(item);
+  });
+  const apply = (model: string | null) => run(async () => {
+    if (agent) await configure(agent.id, model);
+    close();
+  });
+
+  return (
+    <View style={[s.shell, { backgroundColor: theme.card, borderColor: theme.border }]}>
+      {choices && (
+        <View style={s.picker}>
+          <View style={s.row}>
+            <Text style={[s.label, s.grow, { color: theme.text }]}>{agent ? `${agent.name} models` : 'Choose an agent'}</Text>
+            {agent && <Pressable disabled={working} onPress={() => setAgent(null)} accessibilityRole="button" style={s.action}>
+              <Text style={{ color: theme.text }}>Agents</Text>
+            </Pressable>}
+            <Pressable disabled={working} onPress={close} accessibilityRole="button" accessibilityLabel="Close model picker" style={s.action}>
+              <Ionicons name="close" color={theme.text} size={20} />
+            </Pressable>
+          </View>
+          <ScrollView style={s.options} keyboardShouldPersistTaps="handled">
+            {agent ? <>
+              {agent.id !== chat?.provider && <Pressable disabled={disabled} onPress={() => void apply(null)} style={s.option} accessibilityRole="button">
+                <Text style={{ color: theme.text }}>Use agent default</Text>
+              </Pressable>}
+              {modelChoices.map((item) => {
+                const selected = agent.id === chat?.provider && item.id === chat.model;
+                return <Pressable key={item.id} disabled={disabled} onPress={() => void apply(item.id)}
+                  accessibilityRole="button" accessibilityState={{ selected }} style={s.option}>
+                  <Text style={[s.grow, { color: theme.text }]}>{item.label}</Text>
+                  {selected && <Ionicons name="checkmark" size={18} color={theme.text} />}
+                </Pressable>;
+              })}
+              {!modelChoices.length && <Text style={[s.note, { color: theme.textSecondary }]}>No models listed by the desktop.</Text>}
+            </> : choices.map((item) => (
+              <Pressable key={item.id} disabled={disabled} onPress={() => void choose(item)} style={s.option} accessibilityRole="button">
+                <AgentMark brand={item.brand ?? undefined} color={theme.text} size={20} />
+                <Text style={[s.grow, { color: theme.text }]}>{item.name}</Text>
+                <Ionicons name="chevron-forward" size={15} color={theme.textSecondary} />
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+      )}
+      <TextInput accessibilityLabel="Message" placeholder="Message…" placeholderTextColor={theme.textSecondary}
+        multiline maxLength={16000} editable={connected && Boolean(chat?.writable) && !working} value={draft} onChangeText={setDraft}
+        onFocus={close}
+        style={[s.input, { color: theme.text }]} />
+      {Boolean(error) && <Text accessibilityRole="alert" style={{ color: theme.error }}>{error}</Text>}
+      <View style={s.row}>
+        <Pressable style={[s.selector, s.grow, { backgroundColor: theme.raised }]} disabled={disabled}
+          accessibilityRole="button" accessibilityLabel="Choose agent and model" onPress={() => {
+            Keyboard.dismiss();
+            if (choices) close();
+            else void run(async () => { setChoices(await agents()); });
+          }}>
+          <AgentMark brand={chat?.brand ?? undefined} color={theme.text} size={16} />
+          <Text numberOfLines={1} style={[s.grow, s.label, { color: theme.text }]}>
+            {chat ? [chat.author, chat.model || 'Default model'].join(' · ') : 'Loading chat'}
+          </Text>
+          <Ionicons name="chevron-down" size={14} color={theme.textSecondary} />
+        </Pressable>
+        <Pressable disabled={disabled || !draft.trim()} accessibilityRole="button" accessibilityLabel="Send message"
+          style={[s.send, { backgroundColor: theme.accent, opacity: disabled || !draft.trim() ? 0.45 : 1 }]}
+          onPress={() => void run(async () => { await send(draft.trim()); setDraft(''); close(); Keyboard.dismiss(); })}>
+          <Ionicons name="arrow-up" color={theme.onAccent} size={22} />
+        </Pressable>
+      </View>
+      {(!connected || working || chat?.busy || (chat && !chat.writable)) && <Text style={{ color: theme.textSecondary }}>
+        {!connected ? 'Connect to the desktop to send.' : working ? 'Waiting for the desktop…' : chat?.busy ? `${chat.author} is working…` : 'Open this chat on the desktop to continue.'}
+      </Text>}
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  shell: { marginHorizontal: 14, marginBottom: 8, borderWidth: 1, borderRadius: 20, padding: 10, gap: 8 },
+  grow: { flex: 1, minWidth: 0 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  picker: { paddingHorizontal: 6 },
+  options: { maxHeight: 170 },
+  option: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  action: { minHeight: 42, paddingHorizontal: 6, justifyContent: 'center' },
+  label: { fontWeight: '600' },
+  note: { paddingVertical: 8 },
+  input: { minHeight: 46, maxHeight: 96, paddingHorizontal: 7, paddingVertical: 10, fontSize: 16, textAlignVertical: 'top' },
+  selector: { flexDirection: 'row', alignItems: 'center', borderRadius: 16, minHeight: 42, gap: 6, paddingHorizontal: 10 },
+  send: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+});
