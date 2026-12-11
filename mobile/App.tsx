@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, FlatList, KeyboardAvoidingView, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, useColorScheme, useWindowDimensions, View } from 'react-native';
+import { Alert, AppState, FlatList, KeyboardAvoidingView, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, useColorScheme, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
@@ -15,6 +15,7 @@ import UsageCards, { type UsageProvider } from './src/UsageCards';
 import { AgentMark, IconMark, IconPicker, type IconKind, type IconTarget } from './src/BrandIcons';
 import BotEditor, { type BotEdit, type BotValues } from './src/BotEditor';
 import ChatComposer, { type ChatAgent, type ChatModel, type ChatState } from './src/ChatComposer';
+import TerminalRoom from './src/TerminalRoom';
 
 type ChatMessage = { id: string; kind: 'user' | 'assistant' | 'divider'; text: string; author?: string };
 type Tab = 'chats' | 'bots' | 'tasks' | 'automations' | 'usage' | 'settings';
@@ -142,6 +143,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [usageLoading, setUsageLoading] = useState(false);
   const [chatScope, setChatScope] = useState<'standalone' | 'project'>('standalone');
   const [openChat, setOpenChat] = useState<Row | null>(null);
+  const [terminalsOpen, setTerminalsOpen] = useState(false);
+  const [deletingChat, setDeletingChat] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const [botConversation, setBotConversation] = useState<{ botId: string; number: number }>();
   const [chatDetails, setChatDetails] = useState<{ id: string; value: ChatState }>();
   const [sampleMessages, setSampleMessages] = useState<ChatMessage[]>([]);
   const [chatRefresh, setChatRefresh] = useState(0);
@@ -326,15 +331,17 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     let active = true;
     let loading = false;
     const id = openChat.id;
+    setBotConversation(undefined);
     setHistoryStatus('Loading conversation…');
     async function refresh() {
       if (loading || !c) return;
       loading = true;
       try {
-        const result = await c.call<{ messages: ChatMessage[]; limited: boolean; chat?: ChatState; hasArchived?: boolean }>(openChat?.bot ? 'bots.chat.history' : 'chats.history', { id, showArchived: showArchivedBotChats }, 65_000);
+        const result = await c.call<{ messages: ChatMessage[]; limited: boolean; chat?: ChatState; hasArchived?: boolean; canDelete?: boolean; conversation?: number }>(openChat?.bot ? 'bots.chat.history' : 'chats.history', { id, showArchived: showArchivedBotChats }, 65_000);
         if (!active) return;
         setMessages(result.messages);
         setHasArchivedBotChats(!!result.hasArchived);
+        setBotConversation(result.canDelete && typeof result.conversation === 'number' ? { botId: id, number: result.conversation } : undefined);
         if (result.chat) setChatDetails({ id, value: result.chat });
         setHistoryStatus(result.limited ? 'Showing recent messages.' : '');
       } catch {
@@ -455,6 +462,34 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   };
 
   const view = tab;
+  useEffect(() => setDeleteError(''), [openChat]);
+
+  const canDeleteChat = openChat?.bot ? botConversation?.botId === openChat.id : Boolean(activeChat?.canDelete);
+  const confirmDeleteChat = () => {
+    const c = client.current;
+    const item = openChat;
+    if (!c || !item || !canDeleteChat || activeChat?.busy || deletingChat) return;
+    Alert.alert(item.bot ? 'Delete current conversation?' : 'Delete chat?', item.bot
+      ? 'This clears the current conversation on the bot’s host. Earlier conversations stay in your history.'
+      : `“${item.title}” will be permanently deleted from Spacron.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => {
+        setDeletingChat(true);
+        setDeleteError('');
+        void c.call(item.bot ? 'bots.chat.delete' : 'chats.delete', { id: item.id, conversation: botConversation?.number }, 65_000)
+          .then(() => {
+            if (item.bot) {
+              setBotConversation(undefined);
+              setChatRefresh((value) => value + 1);
+            } else {
+              setOpenChat(null);
+              setRows((items) => items.filter(({ id }) => id !== item.id));
+              void load('chats', projectId);
+            }
+          }).catch((e: Error) => setDeleteError(e.message)).finally(() => setDeletingChat(false));
+      } },
+    ]);
+  };
   useEffect(() => {
     latestLoad.current++;
     setRows([]);
@@ -622,6 +657,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           {(preview || (pairing && state === 'online')) && <Pressable accessibilityRole="button" accessibilityLabel={chatScope === 'project' ? "New project chat" : "New chat"}
             onPress={() => void createChat()} style={s.iconAction}>
             <Ionicons name="add" size={22} color={t.text} />
+          </Pressable>}
+          {pairing && <Pressable accessibilityRole="button" accessibilityLabel="Terminals"
+            onPress={() => setTerminalsOpen(true)} style={s.iconAction}>
+            <Ionicons name="terminal-outline" size={21} color={t.text} />
           </Pressable>}
         </View>
         {Boolean(createError) && <Text accessibilityRole="alert" style={[s.muted, s.previewBar]}>{createError}</Text>}
@@ -824,11 +863,13 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       </Modal>}
       {iconTarget && <IconPicker target={iconTarget} theme={t} onClose={() => setIconTarget(null)} onSave={saveIcon} />}
 
-      <Modal visible={openChat !== null} animationType="slide" onRequestClose={() => setOpenChat(null)}>
+      {terminalsOpen && pairing && client.current && <TerminalRoom client={client.current} online={state === 'online'}
+        projects={projects} initialProject={chatScope === 'project' ? projectId : null} theme={t} onClose={() => setTerminalsOpen(false)} />}
+      <Modal visible={openChat !== null} animationType="slide" onRequestClose={() => { if (!deletingChat) setOpenChat(null); }}>
         <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
           <KeyboardAvoidingView style={s.threadSurface} behavior="padding">
           <View style={s.header}>
-            <Pressable style={s.tile} accessibilityRole="button" accessibilityLabel={openChat?.bot ? 'Back to bots' : 'Back to chats'} onPress={() => setOpenChat(null)} hitSlop={6}>
+            <Pressable style={s.tile} accessibilityRole="button" accessibilityLabel={openChat?.bot ? 'Back to bots' : 'Back to chats'} disabled={deletingChat} onPress={() => setOpenChat(null)} hitSlop={6}>
               <Ionicons name="arrow-back" size={24} color={t.text} />
             </Pressable>
             <View style={s.rowCopy}>
@@ -836,12 +877,19 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               <Text style={s.muted}>{preview ? 'Sample conversation' : openChat?.bot ? openChat.sub : activeChat?.author ?? openChat?.author}</Text>
             </View>
             {openChat?.bot && <IconMark kind="bot" id={openChat.id} icon={openChat.avatar} load={loadIcon} size={38} color={t.text} />}
+            {canDeleteChat && !preview && <Pressable style={s.iconAction} accessibilityRole="button"
+              accessibilityLabel={openChat?.bot ? 'Delete current conversation' : 'Delete chat'}
+              disabled={state !== 'online' || activeChat?.busy || startingBotChat || deletingChat}
+              onPress={confirmDeleteChat}>
+              <Ionicons name="trash-outline" size={20} color={t.error} />
+            </Pressable>}
           </View>
+          {!!deleteError && <Text accessibilityRole="alert" style={[s.previewBar, { color: t.error }]}>{deleteError}</Text>}
           {openChat?.bot && <View style={s.botChatActions}>
             {hasArchivedBotChats && <Button kind="secondary" title={showArchivedBotChats ? 'Hide archived' : 'Show archived'}
               onPress={() => setShowArchivedBotChats((value) => !value)} />}
             <Pressable accessibilityRole="button" accessibilityLabel="New conversation"
-              disabled={!activeChat || activeChat.busy || startingBotChat || (!preview && state !== 'online')}
+              disabled={!activeChat || activeChat.busy || startingBotChat || deletingChat || (!preview && state !== 'online')}
               onPress={() => void startBotChat()} style={[s.badge, (!activeChat || activeChat.busy || startingBotChat) && { opacity: 0.5 }]}>
               <Ionicons name="add" size={17} color={t.text} /><Text style={s.badgeText}>New conversation</Text>
             </Pressable>
@@ -868,7 +916,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               </View>
             )} />
           </View>
-          {openChat && <ChatComposer key={openChat.id} chat={activeChat && startingBotChat ? { ...activeChat, busy: true } : activeChat}
+          {openChat && <ChatComposer key={openChat.id} chat={activeChat && (startingBotChat || deletingChat) ? { ...activeChat, busy: true } : activeChat}
             fixedProvider={openChat.bot} connected={preview || state === 'online'} theme={t}
             agents={async () => preview ? SAMPLE_AGENTS : (await chatCall<{ agents: ChatAgent[] }>('chats.agents')).agents}
             models={async (agent) => preview

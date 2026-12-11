@@ -7,11 +7,16 @@ import { listen } from '@tauri-apps/api/event';
 import { isElectronRuntime } from '$lib/platform/bridge';
 import { get } from '$lib/stores/storeCompat';
 import { agentTurnStates } from '$lib/stores/agentTurnState';
-import { getAgentDisplayName, sessions } from '$lib/stores/terminal';
+import { getAgentDisplayName, getSessionOutputLength, getSessionOutputProduced, getSessionOutputTail, getTerminalGeometry, sessions, writeToSession } from '$lib/stores/terminal';
+import { getPresetRuns, filterInstalledAgents } from '$lib/stores/runs';
+import { customAgents } from '$lib/stores/customAgents';
+import { quickSpawnAgent } from '$lib/services/quick-spawn';
+import { isDeepSeekHarness } from '$lib/services/deepseek-harness';
+import { structuredChatPanes } from '$lib/services/structured-chat/panes';
 import { tasks } from '$lib/stores/tasks';
-import { usageState } from '$lib/stores/usage';
+import { haveAgentDetection, installedAgentCommands, usageState } from '$lib/stores/usage';
 import { automationSnapshot } from '$lib/services/automations/automations';
-import { agentProgram, botAgents, connectorChoices, fetchBotLog, LOCAL_HOST, refreshBotState, runsFor, saveBot, sendBotMessage, setBotAvatar, validAvatar, visibleBots } from '$lib/services/bots/bots';
+import { agentProgram, botAgents, connectorChoices, deleteBotChat, fetchBotLog, LOCAL_HOST, refreshBotState, runsFor, saveBot, sendBotMessage, setBotAvatar, validAvatar, visibleBots } from '$lib/services/bots/bots';
 import { botChats, botTimeline, splitChats, startNextBotChat } from '$lib/services/bots/botChats';
 import { botChatReply } from '$lib/services/bots/botVisuals';
 import { botMediaProviders } from '$lib/services/media-generation';
@@ -25,8 +30,10 @@ import { allProjectSettings, projectIconFor, setProjectIcon } from '$lib/stores/
 import { findPaneForRecord, listStandaloneStructuredRecords, listStructuredSessions, retargetStandaloneRecord, structuredSessionHistory, structuredSessions, switchStructuredAgent, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { getStructuredAgentEntries, loadStructuredAgentModels, resolveStructuredAgentModels, STRUCTURED_AGENT_DEFS } from '$lib/services/structured-chat/agent-catalog';
 import { getStructuredChat, sendStructuredChat } from '$lib/services/structured-chat/registry';
-import { createDraftStandaloneStructuredChat, createProjectListChat, sendStandaloneStructuredMessage } from '$lib/services/structured-chat/standalone-structured';
+import { createDraftStandaloneStructuredChat, createProjectListChat, removeStandaloneStructuredChat, sendStandaloneStructuredMessage } from '$lib/services/structured-chat/standalone-structured';
 import { projects } from '$lib/stores/workspace';
+import { closeProjectListChat, projectListChat, selectedStandaloneChatId, showStandaloneStructuredChat, standaloneChatOpen, startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
+import { openNextProjectChat } from '$lib/stores/defaultChat';
 
 export interface PhoneAgentStatus {
   sessionId: number;
@@ -61,6 +68,23 @@ export function snapshotAgentStatus(): PhoneAgentStatus[] {
 const MAX_ITEMS = 200;
 const PROJECT_ICON_CHOICES = new Set<string>([...PROJECT_EMOJIS, ...PROJECT_SVG_ICONS.map(({ id }) => id)]);
 const phoneChatWrites = new Set<string>();
+const phoneTerminalLaunches = new Set<string>();
+
+function phoneTerminals() {
+  const panes = get(structuredChatPanes);
+  const openProjects = get(projects);
+  return get(sessions).filter(({ id, hidden, projectId }) =>
+    !hidden && !panes[id] && (!projectId || openProjects.has(projectId)));
+}
+
+function terminalAgents(projectId: string) {
+  const usage = get(usageState);
+  return filterInstalledAgents(getPresetRuns(projectId).filter(({ isAgent, command }) => isAgent && !isDeepSeekHarness(command)), {
+    installedCommands: installedAgentCommands(usage),
+    haveDetection: haveAgentDetection(usage),
+    customCommands: new Set(get(customAgents).map(({ command }) => command)),
+  });
+}
 
 function phoneChat(id: unknown): StructuredSessionRecord {
   const records = get(structuredSessions);
@@ -82,6 +106,7 @@ function phoneChatState(record: StructuredSessionRecord) {
     brand: agentBrandKey(record.preset ?? record.provider, ''),
     model: state?.model ?? record.model,
     busy: phoneChatWrites.has(record.id) || state?.status === 'working' || state?.status === 'starting',
+    canDelete: record.standalone || Boolean(record.listChat),
     writable: record.standalone || Boolean(record.listChat) || state?.status === 'ready' || state?.status === 'working',
   };
 }
@@ -169,6 +194,50 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
     case 'tasks.list': return snapshotTasks(typeof p.projectId === 'string' ? p.projectId : undefined);
     case 'usage.limits': return snapshotUsage();
     case 'automations.runs': return snapshotAutomationRuns();
+    case 'terminals.list': {
+      const names = get(projects);
+      return { terminals: phoneTerminals().filter((session) => p.projectId === undefined || session.projectId === p.projectId)
+        .slice(0, MAX_ITEMS).map(({ id, paneTitle, title, projectId, agentPreset, agentName, isRunning }) => ({
+          id, title: paneTitle || agentName || title, projectId, project: projectId ? names.get(projectId)?.name : undefined,
+          brand: agentBrandKey(agentPreset ?? '', agentName ?? ''), running: isRunning,
+        })) };
+    }
+    case 'terminals.agents':
+    case 'terminals.launch': {
+      const projectId = p.projectId;
+      if (typeof projectId !== 'string' || !get(projects).has(projectId)) throw new Error('Select a project first.');
+      const agents = terminalAgents(projectId);
+      if (method === 'terminals.agents') return { agents: agents.map(({ command, name }) => ({ command, name, brand: agentBrandKey(command, name) })) };
+      const selected = agents.find(({ command }) => command === p.command);
+      if (!selected) throw new Error('This CLI is unavailable in the desktop launcher.');
+      if (phoneTerminalLaunches.has(projectId)) throw new Error('A terminal is already starting in this project.');
+      phoneTerminalLaunches.add(projectId);
+      try {
+        const id = await quickSpawnAgent(selected.command, { projectId, view: 'terminal', worktreePath: null });
+        if (id === null) throw new Error('Spacron could not launch this CLI.');
+        return { id, title: selected.name, projectId, project: get(projects).get(projectId)?.name,
+          brand: agentBrandKey(selected.command, selected.name), running: true };
+      } finally {
+        phoneTerminalLaunches.delete(projectId);
+      }
+    }
+    case 'terminals.read':
+    case 'terminals.input': {
+      const session = phoneTerminals().find(({ id }) => id === p.id);
+      if (!session) throw new Error('This terminal is no longer available.');
+      if (method === 'terminals.input') {
+        if (!session.isRunning) throw new Error('This terminal has stopped.');
+        if (typeof p.data !== 'string' || !p.data.length || p.data.length > 8000) throw new Error('Invalid terminal input.');
+        writeToSession(session.id, p.data);
+        return { accepted: true };
+      }
+      const end = getSessionOutputProduced(session.id);
+      const available = getSessionOutputLength(session.id);
+      const cursor = typeof p.cursor === 'number' && Number.isSafeInteger(p.cursor) ? p.cursor : -1;
+      const reset = cursor < end - available || cursor < 0 || cursor > end;
+      const output = getSessionOutputTail(session.id, reset ? available : end - cursor);
+      return { output, cursor: end, reset, running: session.isRunning, ...getTerminalGeometry(session.id) };
+    }
     case 'projects.list': {
       const settings = get(allProjectSettings);
       return { projects: Array.from(get(projects).values(), ({ id, name, root_path }) => ({
@@ -227,6 +296,28 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       if (!project) throw new Error('Select a project first.');
       const record = createProjectListChat(project.id, project.root_path);
       return { id: record.id, title: 'Untitled chat', projectId: project.id, ...phoneChatState(record) };
+    }
+    case 'chats.delete': {
+      const record = phoneChat(p.id);
+      if (!record.standalone && !record.listChat) throw new Error('Manage this pane chat on the desktop.');
+      if (phoneChatState(record).busy) throw new Error('Wait for the current turn to finish.');
+      phoneChatWrites.add(record.id);
+      try {
+        if (!await removeStandaloneStructuredChat(record.id)) throw new Error('Chat is unavailable.');
+        if (record.standalone && get(selectedStandaloneChatId) === record.id) {
+          const next = listStandaloneStructuredRecords()[0];
+          if (!get(standaloneChatOpen)) selectedStandaloneChatId.set(next?.id ?? null);
+          else if (next) showStandaloneStructuredChat(next.id);
+          else startStandaloneStructuredChat();
+        } else if (record.listChat && record.projectId && get(projectListChat)?.recordId === record.id) {
+          await openNextProjectChat(record.projectId, record.id, record.cwd).catch(() => {
+            if (get(projectListChat)?.recordId === record.id) closeProjectListChat();
+          });
+        }
+        return { deleted: true };
+      } finally {
+        phoneChatWrites.delete(record.id);
+      }
     }
     case 'chats.agents': {
       const record = phoneChat(p.id);
@@ -360,12 +451,14 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
     }
     case 'bots.chat.history':
     case 'bots.chat.new':
+    case 'bots.chat.delete':
     case 'bots.chat.send': {
       const bot = visibleBots().find((entry) => entry.id === p.id);
       if (!bot) throw new Error('This bot is unreachable.');
       const text = typeof p.text === 'string' ? p.text.trim() : '';
       const sending = method === 'bots.chat.send';
-      const writing = sending || method === 'bots.chat.new';
+      const deleting = method === 'bots.chat.delete';
+      const writing = sending || deleting || method === 'bots.chat.new';
       if (sending && (!text || text.length > 16000)) throw new Error('Enter a message of up to 16,000 characters.');
       if (writing && phoneChatWrites.has(bot.id)) throw new Error('The bot is already updating.');
       if (writing) phoneChatWrites.add(bot.id);
@@ -386,7 +479,10 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
         }
         if (writing) {
           if (chat.busy) throw new Error('Wait for the bot to finish its current run.');
-          startNextBotChat(bot.id, runs);
+          if (deleting) {
+            if (p.conversation !== current.id) throw new Error('The bot conversation changed. Reopen it and try again.');
+            await deleteBotChat(bot, current);
+          } else startNextBotChat(bot.id, runs);
           return chat;
         }
         const { sections, hidden } = botTimeline(chats, p.showArchived === true, 16);
@@ -402,7 +498,7 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
           }));
           return [...(section.id > 0 ? [{ id: `chat-${section.id}`, kind: 'divider', text: 'New conversation' }] : []), ...entries.flat()];
         }));
-        return { chat, messages: messages.flat(), limited: hidden > 0, hasArchived: chats.some(({ archived }) => archived) };
+        return { chat, conversation: current.id, canDelete: current.runs.length > 0, messages: messages.flat(), limited: hidden > 0, hasArchived: chats.some(({ archived }) => archived) };
       } finally {
         if (writing) phoneChatWrites.delete(bot.id);
       }

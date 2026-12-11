@@ -5,7 +5,7 @@ import { AgentMark } from './BrandIcons';
 import type { Theme } from './theme';
 
 export type ChatState = {
-  provider: string; author: string; brand?: string | null; model: string | null; busy: boolean; writable: boolean;
+  provider: string; author: string; brand?: string | null; model: string | null; busy: boolean; writable: boolean; canDelete?: boolean;
 };
 export type ChatAgent = { id: string; name: string; brand?: string | null };
 export type ChatModel = { id: string; label: string };

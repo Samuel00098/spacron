@@ -31,8 +31,10 @@ export const RENDERER_METHODS = new Set([
   'bots.list', 'bots.avatar.get', 'bots.avatar.set', 'bots.edit.get', 'bots.edit.models', 'bots.edit.save',
   'bots.chat.history', 'bots.chat.new', 'bots.chat.send', 'chats.list', 'chats.history',
   'chats.create', 'chats.agents', 'chats.models', 'chats.configure', 'chats.send',
+  'chats.delete', 'bots.chat.delete', 'terminals.list', 'terminals.agents',
+  'terminals.launch', 'terminals.read', 'terminals.input',
 ]);
-const SLOW_CHAT_METHODS = new Set(['chats.models', 'chats.configure', 'chats.send', 'bots.chat.history', 'bots.chat.new', 'bots.chat.send', 'bots.edit.models']);
+const SLOW_METHODS = new Set(['chats.models', 'chats.configure', 'chats.send', 'bots.chat.history', 'bots.chat.new', 'bots.chat.send', 'bots.edit.models', 'bots.chat.delete', 'terminals.launch']);
 /** Answered in main, scoped to the calling phone. */
 const DEVICE_METHODS = new Set(['push.register', 'settings.get', 'settings.set']);
 
@@ -375,6 +377,7 @@ export class PhoneLinkServer {
   }
 
   private accept(ws: WebSocket, device: PhoneDevice): void {
+    const control = { terminalId: null as number | null };
     const set = this.online.get(device.id) ?? new Set<WebSocket>();
     set.add(ws);
     this.online.set(device.id, set);
@@ -383,7 +386,7 @@ export class PhoneLinkServer {
 
     ws.on('message', (data, isBinary) => {
       if (isBinary) return;
-      void this.handleFrame(ws, data.toString('utf8'), device);
+      void this.handleFrame(ws, data.toString('utf8'), device, control);
     });
     ws.on('close', () => {
       set.delete(ws);
@@ -397,13 +400,13 @@ export class PhoneLinkServer {
     if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(frame));
   }
 
-  private async handleFrame(ws: WebSocket, text: string, device: PhoneDevice): Promise<void> {
+  private async handleFrame(ws: WebSocket, text: string, device: PhoneDevice, control: { terminalId: number | null }): Promise<void> {
     let id: unknown = null;
     try {
       const frame = JSON.parse(text) as { id?: unknown; method?: unknown; params?: unknown };
       id = frame.id ?? null;
       if (typeof frame.method !== 'string') throw new PhoneLinkError('bad_request', 'Missing method.');
-      const result = await this.dispatch(frame.method, frame.params, device);
+      const result = await this.dispatch(frame.method, frame.params, device, control);
       this.send(ws, { id, result });
     } catch (e) {
       const err = e instanceof PhoneLinkError ? e : new PhoneLinkError('internal', (e as Error).message);
@@ -412,8 +415,22 @@ export class PhoneLinkServer {
   }
 
   /** Exposed for tests: route one allowlisted request. */
-  async dispatch(method: string, params: unknown, device?: PhoneDevice): Promise<unknown> {
+  async dispatch(method: string, params: unknown, device?: PhoneDevice, control?: { terminalId: number | null }): Promise<unknown> {
     if (method === 'ping') return { pong: Date.now() };
+    if (method === 'terminals.control' || method === 'terminals.input') {
+      const { id } = (params ?? {}) as { id?: unknown };
+      if (!device || !control) throw new PhoneLinkError('bad_request', 'No paired connection.');
+      if (method === 'terminals.control') {
+        if (id !== null && (typeof id !== 'number' || !Number.isSafeInteger(id))) {
+          throw new PhoneLinkError('bad_request', 'Select a terminal.');
+        }
+        control.terminalId = id;
+        return { controlling: id !== null };
+      }
+      if (control.terminalId === null || id !== control.terminalId) {
+        throw new PhoneLinkError('forbidden', 'Take control of this terminal first.');
+      }
+    }
     if (DEVICE_METHODS.has(method)) {
       if (!device) throw new PhoneLinkError('bad_request', 'No device context.');
       return this.deviceMethod(method, params, device);
@@ -424,7 +441,7 @@ export class PhoneLinkServer {
       const timer = setTimeout(() => {
         this.pending.delete(reqId);
         reject(new PhoneLinkError('timeout', 'Spacron did not answer in time.'));
-      }, SLOW_CHAT_METHODS.has(method) ? 60_000 : REQUEST_TIMEOUT_MS);
+      }, SLOW_METHODS.has(method) ? 60_000 : REQUEST_TIMEOUT_MS);
       this.pending.set(reqId, { resolve, reject, timer });
       this.opts.askRenderer(reqId, method, params ?? null);
     });

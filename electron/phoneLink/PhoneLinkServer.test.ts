@@ -24,7 +24,8 @@ async function make(port: number, sendPush?: (t: string[], title: string, body: 
       if (method === 'bots.list') setTimeout(() => ref.s!.reply(reqId, { bots: [{ id: 'b1', name: 'Bot' }] }), 5);
       if (method === 'projects.icon.get' || method === 'projects.icon.set'
           || method === 'bots.avatar.get' || method === 'bots.avatar.set'
-          || ['chats.create', 'chats.agents', 'chats.models', 'chats.configure', 'chats.send',
+          || ['chats.create', 'chats.agents', 'chats.models', 'chats.configure', 'chats.send', 'chats.delete',
+            'bots.chat.delete', 'terminals.list', 'terminals.agents', 'terminals.launch', 'terminals.read', 'terminals.input',
             'bots.chat.history', 'bots.chat.new', 'bots.chat.send', 'bots.edit.get', 'bots.edit.models', 'bots.edit.save'].includes(method)) {
         setTimeout(() => ref.s!.reply(reqId, { method, params }), 5);
       }
@@ -109,9 +110,11 @@ describe('PhoneLinkServer', () => {
       ['chats.models', { id: 'c1', agent: 'claude' }],
       ['chats.configure', { id: 'c1', agent: 'claude', model: 'sonnet' }],
       ['chats.send', { id: 'c1', text: 'Hello' }],
+      ['chats.delete', { id: 'c1' }],
       ['bots.chat.history', { id: 'bot1' }],
       ['bots.chat.new', { id: 'bot1' }],
       ['bots.chat.send', { id: 'bot1', text: 'Hello' }],
+      ['bots.chat.delete', { id: 'bot1', conversation: 123 }],
       ['bots.edit.get', { id: 'bot1' }],
       ['bots.edit.models', { id: 'bot1', agent: 'codex' }],
       ['bots.edit.save', { id: 'bot1', name: 'Weekly digest', instructions: 'Summarize the week.', enabled: true }],
@@ -131,5 +134,27 @@ describe('PhoneLinkServer', () => {
     expect(sent.map((x) => x.title)).toEqual(['Bot done', 'Bot failed']);
     expect(s.status().devices[0].pushRegistered).toBe(true);
     ws.close();
+  });
+
+  it('keeps terminal input scoped to the socket and selected terminal', async () => {
+    const port = 48000 + Math.floor(Math.random() * 90);
+    const s = await make(port);
+    const pair = await s.createPairing('Terminal test');
+    const first = await connect(port, pair.token, pair.fingerprint);
+    const second = await connect(port, pair.token, pair.fingerprint);
+    expect((await call(first, 'terminals.list')).result.method).toBe('terminals.list');
+    expect((await call(first, 'terminals.agents', { projectId: 'p1' })).result.method).toBe('terminals.agents');
+    expect((await call(first, 'terminals.launch', { projectId: 'p1', command: 'codex' })).result.method).toBe('terminals.launch');
+    const input = { id: 8, data: '\x03' };
+    expect((await call(first, 'terminals.read', { id: 8 })).result.method).toBe('terminals.read');
+    expect((await call(first, 'terminals.input', input)).error.code).toBe('forbidden');
+    expect((await call(first, 'terminals.control', { id: 8 })).result.controlling).toBe(true);
+    expect((await call(first, 'terminals.input', input)).result.params).toEqual(input);
+    expect((await call(first, 'terminals.input', { ...input, id: 9 })).error.code).toBe('forbidden');
+    expect((await call(second, 'terminals.input', input)).error.code).toBe('forbidden');
+    expect((await call(first, 'terminals.control', { id: null })).result.controlling).toBe(false);
+    expect((await call(first, 'terminals.input', input)).error.code).toBe('forbidden');
+    first.close();
+    second.close();
   });
 });

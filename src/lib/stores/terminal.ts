@@ -1288,6 +1288,12 @@ export function recordTerminalGeometry(cols: number, rows: number): void {
 }
 
 /** Size to open a new PTY at: measured this session, else last session's, else the fallback. */
+const sessionGeometry = new Map<number, { cols: number; rows: number }>();
+
+export function getTerminalGeometry(id: number): { cols: number; rows: number } {
+  return sessionGeometry.get(id) ?? defaultSpawnGeometry();
+}
+
 function defaultSpawnGeometry(): { cols: number; rows: number } {
   if (lastMeasuredGeometry) return lastMeasuredGeometry;
   if (typeof localStorage !== 'undefined') {
@@ -1504,6 +1510,7 @@ export async function createTerminalSession(
     }, resolvedCwd, get(terminalShell) || undefined, env);
 
     pty = await ptyPromise;
+    sessionGeometry.set(pty.id, { cols, rows });
     // The token is already in the process's environment; this is what makes it
     // mean "session N" rather than "an agent this app started".
     if (agentChannel) void bindAgentChannel(agentChannel, pty.id);
@@ -2937,6 +2944,7 @@ export async function spawnAgentPreset(
 export function resizeSession(id: number, rows: number, cols: number) {
   const pty = ptyInstances.get(id);
   if (pty) {
+    sessionGeometry.set(id, { cols, rows });
     pty.resize(cols, rows).catch((err) => console.error('Failed to resize terminal:', err));
   }
 }
@@ -2947,6 +2955,7 @@ export async function killAllSessions() {
   dataCallbacks.clear();
   exitCallbacks.clear();
   sessionOutputBuffers.clear();
+  sessionGeometry.clear();
   sessionOutputDecoders.clear();
   releaseStartupShellClaim();
   sessionInputBuffers.clear();
@@ -3051,6 +3060,7 @@ export async function killSession(id: number, opts?: { preserveWorktree?: boolea
   dataCallbacks.delete(id);
   exitCallbacks.delete(id);
   sessionOutputBuffers.delete(id);
+  sessionGeometry.delete(id);
   sessionOutputDecoders.delete(id);
   sessionInputBuffers.delete(id);
   agentLaunchStartLengths.delete(id);
