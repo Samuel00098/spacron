@@ -249,8 +249,9 @@ type SettingsModalProps = {
 const SHOW_ACP_REGISTRY_SECTION = false;
 
 /**
- * Settings > Agents > Long-running work (auto-settling idle Chat threads) is
- * hidden for the same reason: there is no Chat mode for it to act on.
+ * Settings > Agents > Running out of usage (orchestrator pre-limit handover)
+ * and Long-running work (auto-settling idle Chat threads) are hidden for the
+ * same reason: there is no Chat mode for them to act on.
  */
 const SHOW_CHAT_THREAD_SETTINGS = false;
 
@@ -373,7 +374,9 @@ const settingsSearchEntries: SettingsSearchEntry[] = [
   { id: 'terminal-renderer', tab: 'terminal', section: 'Appearance', label: 'Renderer', keywords: 'terminal webgl canvas dom' },
   { id: 'terminal-scrollback', tab: 'terminal', section: 'Appearance', label: 'Scrollback', keywords: 'terminal history lines' },
   { id: 'default-shell', tab: 'terminal', section: 'Default shell', label: 'Default shell', keywords: 'terminal command prompt', target: 'section' },
-  { id: 'agent-handoff-options', tab: 'agents', section: 'Running out of usage', label: 'Handoff options', keywords: 'handover failover quota threshold 5% continue agent main isolated worktree', target: 'section' },
+  ...(SHOW_CHAT_THREAD_SETTINGS
+    ? [{ id: 'agent-handoff-options', tab: 'agents' as const, section: 'Running out of usage', label: 'Handoff options', keywords: 'handover failover quota threshold 5% continue agent main isolated worktree', target: 'section' as const }]
+    : []),
   { id: 'stay-awake', tab: 'agents', section: 'Power', label: 'Stay awake while agents work', keywords: 'sleep idle power' },
   { id: 'agent-status-hooks', tab: 'agents', section: 'Local Windows', label: 'Agent status hooks', keywords: 'claude turn status working waiting done' },
   { id: 'auto-agent-titles', tab: 'agents', section: 'Local Windows', label: 'Auto-generate agent titles', keywords: 'first prompt rename tab title' },
@@ -5078,7 +5081,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                   </SettingRow>
                 </Section>
 
-                <Section title="Running out of usage">
+                {SHOW_CHAT_THREAD_SETTINGS && <Section title="Running out of usage">
                   <p className="shell-hint" style={{ marginTop: 0, marginBottom: '14px' }}>
                     Automatically transfer in-progress work to another agent before usage limits are reached.
                   </p>
@@ -5148,7 +5151,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                       />
                     </SettingRow>
                   </details>
-                </Section>
+                </Section>}
 
                 <Section title="Power">
                   <p className="shell-hint" style={{ marginTop: 0, marginBottom: '14px' }}>
