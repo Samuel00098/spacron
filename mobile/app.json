@@ -9,7 +9,11 @@
     "ios": {
       "bundleIdentifier": "app.spacron.mobile",
       "infoPlist": {
-        "NSCameraUsageDescription": "Scan the pairing code shown in Spacron on your computer."
+        "NSCameraUsageDescription": "Scan the pairing code shown in Spacron on your computer.",
+        "NSLocalNetworkUsageDescription": "Connect to Spacron running on your computer or server on your local network.",
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
       }
     },
     "android": {
