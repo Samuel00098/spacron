@@ -9,10 +9,10 @@ import { getPushToken } from './src/push';
 import { socketFactoryFor } from './src/socket';
 import { theme as t } from './src/theme';
 
-type Tab = 'agents' | 'tasks' | 'usage' | 'alerts';
+type Tab = 'agents' | 'tasks' | 'automations' | 'usage' | 'alerts';
 type Row = { id: string; title: string; sub?: string; tone?: 'ok' | 'warn' | 'bad' | 'idle' };
 const TABS: { key: Tab; label: string }[] = [
-  { key: 'agents', label: 'Agents' }, { key: 'tasks', label: 'Tasks' },
+  { key: 'agents', label: 'Agents' }, { key: 'tasks', label: 'Tasks' }, { key: 'automations', label: 'Auto' },
   { key: 'usage', label: 'Usage' }, { key: 'alerts', label: 'Alerts' },
 ];
 const KINDS = [
@@ -23,6 +23,7 @@ const KINDS = [
 
 function tone(status?: string): Row['tone'] {
   const v = (status ?? '').toLowerCase();
+  if (/(success|done|complete)/.test(v)) return 'ok';
   if (/(run|work|active|progress)/.test(v)) return 'ok';
   if (/(input|wait|block)/.test(v)) return 'warn';
   if (/(fail|error)/.test(v)) return 'bad';
@@ -85,6 +86,12 @@ function Main({ pairing, onUnpair }: { pairing: PairingPayload; onUnpair: () => 
       } else if (which === 'tasks') {
         const r = await c.call('tasks.list');
         setRows((r.tasks ?? []).map((x: any) => ({ id: x.id, title: x.title, sub: x.status, tone: tone(x.status) })));
+      } else if (which === 'automations') {
+        const r = await c.call('automations.runs');
+        const when = (n?: number) => (n ? new Date(n).toLocaleString() : '');
+        const autos: Row[] = (r.automations ?? []).map((a: any) => ({ id: `a-${a.id}`, title: a.name, sub: `${a.enabled ? 'On' : 'Off'} · ${a.schedule}${a.nextRunAt ? ` · next ${when(a.nextRunAt)}` : ''}`, tone: a.enabled ? 'ok' : 'idle' }));
+        const runs: Row[] = (r.runs ?? []).slice(0, 20).map((x: any) => ({ id: `r-${x.id}`, title: x.name, sub: `${x.status} · ${when(x.startedAt)}`, tone: tone(x.status) }));
+        setRows([...autos, ...runs]);
       } else if (which === 'usage') {
         const r = await c.call('usage.limits');
         setRows((r.providers ?? []).map((p: any, i: number) => ({ id: String(i), title: p.name, sub: (p.windows ?? []).map((w: any) => `${w.label} ${Math.round(w.usedPercent)}%`).join(' · ') })));

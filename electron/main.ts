@@ -238,7 +238,14 @@ function registerIpcHandlers(): void {
   // ── Core Rust daemon RPC bridge ──────────────────────────────────────────
   ipcMain.handle('spacron:rpc', async (_e, cmd: string, args: Record<string, unknown>) => {
     if (cmd === 'prepare_factory_reset' || cmd === 'factory_reset_credentials') throw new Error('Factory reset requires native confirmation.');
-    if (cmd.startsWith('phone_link_')) return await handlePhoneLinkCommand(cmd, args ?? {});
+    if (cmd.startsWith('phone_link_')) {
+      // The preload bridge unwraps `{ kind: 'json', value }`, same as daemon replies.
+      try {
+        return { kind: 'json', value: (await handlePhoneLinkCommand(cmd, args ?? {})) ?? null };
+      } catch (error) {
+        return { kind: 'error', message: error instanceof Error ? error.message : String(error) };
+      }
+    }
     if (!daemon) throw new Error('Spacron daemon is not running');
     try {
       return await daemon.invoke(cmd, args);
