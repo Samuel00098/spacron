@@ -30,7 +30,9 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
   const [effortOpen, setEffortOpen] = useState(false);
   const disabled = !connected || !chat?.writable || chat.busy || working;
   const [stopping, setStopping] = useState(false);
-  const canStop = Boolean(stop && connected && chat?.busy && !fixedProvider);
+  const canStop = Boolean(stop && connected && chat?.busy);
+  const locked = working || Boolean(chat?.busy);
+  useEffect(() => { if (locked) { setChoices(null); setAgent(null); setModelChoices([]); setEffortOpen(false); } }, [locked]);
 
   const run = async (work: () => Promise<void>) => {
     if (disabled) return;
@@ -124,7 +126,7 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
         style={[s.input, { color: theme.text, backgroundColor: theme.card, borderColor: theme.border }]} />
       {Boolean(error) && <Text accessibilityRole="alert" style={{ color: theme.error }}>{error}</Text>}
       <View style={s.row}>
-        <Pressable style={[s.selector, s.grow, { backgroundColor: theme.raised }]} disabled={disabled || fixedProvider}
+        <Pressable style={[s.selector, s.grow, { backgroundColor: theme.raised, opacity: locked ? 0.4 : 1 }]} disabled={disabled || fixedProvider}
           accessibilityRole={fixedProvider ? undefined : "button"} accessibilityLabel={fixedProvider ? undefined : "Choose agent and model"} onPress={() => {
             Keyboard.dismiss();
             if (choices) close();
@@ -137,7 +139,7 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
           {!fixedProvider && <Ionicons name="chevron-down" size={14} color={theme.textSecondary} />}
         </Pressable>
         {!fixedProvider && Boolean(efforts?.length) && <Pressable disabled={disabled} accessibilityRole="button"
-          accessibilityLabel="Choose reasoning level" style={[s.selector, { backgroundColor: theme.raised }]}
+          accessibilityLabel="Choose reasoning level" style={[s.selector, { backgroundColor: theme.raised, opacity: locked ? 0.4 : 1 }]}
           onPress={() => { Keyboard.dismiss(); setChoices(null); setAgent(null); setEffortOpen((open) => !open); }}>
           <Ionicons name="bulb-outline" size={16} color={theme.text} />
           <Text numberOfLines={1} style={[s.label, { color: theme.text }]}>{effortLabel(chat?.effort)}</Text>

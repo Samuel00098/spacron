@@ -17,7 +17,7 @@ import { structuredChatPanes } from '$lib/services/structured-chat/panes';
 import { tasks } from '$lib/stores/tasks';
 import { haveAgentDetection, installedAgentCommands, usageState } from '$lib/stores/usage';
 import { automationSnapshot } from '$lib/services/automations/automations';
-import { agentProgram, botAgents, connectorChoices, deleteBotChat, fetchBotLog, LOCAL_HOST, refreshBotState, runsFor, saveBot, sendBotMessage, setBotAvatar, validAvatar, visibleBots } from '$lib/services/bots/bots';
+import { agentProgram, botAgents, connectorChoices, deleteBotChat, fetchBotLog, LOCAL_HOST, refreshBotState, runsFor, saveBot, sendBotMessage, setBotAvatar, stopBotRun, validAvatar, visibleBots } from '$lib/services/bots/bots';
 import { botChats, botTimeline, splitChats, startNextBotChat } from '$lib/services/bots/botChats';
 import { botChatReply } from '$lib/services/bots/botVisuals';
 import { botMediaProviders } from '$lib/services/media-generation';
@@ -286,8 +286,10 @@ function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number) {
 export function buildServerSnapshot() {
   const chats = buildChatList();
   const histories: Record<string, unknown[]> = {};
-  for (const chat of chats.slice(0, 200)) {
-    try { histories[chat.id] = buildChatHistory(phoneChat(chat.id), 200).messages.slice(-200); } catch { /* chat vanished */ }
+  // The newest chats carry their full history; older ones a shorter tail so the snapshot stays small.
+  for (const [index, chat] of chats.slice(0, 200).entries()) {
+    const cap = index < 25 ? 2000 : 200;
+    try { histories[chat.id] = buildChatHistory(phoneChat(chat.id), cap).messages.slice(-cap); } catch { /* chat vanished */ }
   }
   return { chats, histories };
 }
@@ -560,6 +562,14 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       });
       return { name: saved.name };
     }
+    case 'bots.chat.stop': {
+      const bot = visibleBots().find((entry) => entry.id === p.id);
+      if (!bot) throw new Error('This bot is unreachable.');
+      const state = await refreshBotState();
+      if (!state[bot.boxId]) throw new Error('This bot is unreachable.');
+      for (const run of runsFor(state, bot)) if (run.status === 'running') await stopBotRun(bot, run.id);
+      return { ok: true };
+    }
     case 'bots.chat.history':
     case 'bots.chat.new':
     case 'bots.chat.delete':
@@ -684,8 +694,9 @@ async function drainOutbox(): Promise<void> {
   if (draining || !get(remoteTarget)) return;
   draining = true;
   try {
-    const taken = await backendInvokeRemote<{ messages?: Array<{ chatId?: string; text?: string }> }>('phone_outbox_take', {});
+    const taken = await backendInvokeRemote<{ messages?: Array<{ chatId?: string; text?: string; stop?: boolean }> }>('phone_outbox_take', {});
     for (const m of taken?.messages ?? []) {
+      if (m?.chatId && m.stop) { try { await handleRequest('chats.stop', { id: m.chatId }); } catch { /* chat gone */ } continue; }
       if (!m?.chatId || !m?.text) continue;
       try { await handleRequest('chats.send', { id: m.chatId, text: m.text }); } catch { /* chat gone: drop it */ }
     }

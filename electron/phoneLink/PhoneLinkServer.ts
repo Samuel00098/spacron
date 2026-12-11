@@ -29,7 +29,7 @@ export const RENDERER_METHODS = new Set([
   'agents.status', 'tasks.list', 'usage.limits', 'automations.runs',
   'projects.list', 'projects.icon.get', 'projects.icon.set',
   'bots.list', 'bots.avatar.get', 'bots.avatar.set', 'bots.edit.get', 'bots.edit.models', 'bots.edit.save',
-  'bots.chat.history', 'bots.chat.new', 'bots.chat.send', 'chats.list', 'chats.history',
+  'bots.chat.history', 'bots.chat.new', 'bots.chat.send', 'bots.chat.stop', 'chats.list', 'chats.history',
   'chats.create', 'chats.agents', 'chats.models', 'chats.configure', 'chats.send', 'chats.stop',
   'chats.delete', 'bots.chat.delete', 'terminals.list', 'terminals.agents',
   'terminals.launch', 'terminals.read', 'terminals.input',

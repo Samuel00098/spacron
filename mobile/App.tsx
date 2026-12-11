@@ -996,8 +996,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               }
             }}
             stop={async () => {
-              if (preview || openChat.bot) return;
-              await chatCall('chats.stop');
+              if (preview) return;
+              await chatCall(openChat.bot ? 'bots.chat.stop' : 'chats.stop');
               setChatRefresh((value) => value + 1);
             }}
             send={async (text) => {

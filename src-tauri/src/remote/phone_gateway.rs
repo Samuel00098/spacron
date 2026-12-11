@@ -33,7 +33,7 @@ use super::{acp_bridge, ct_eq, ServerState, FAILED_AUTH_DELAY, TOKEN_PROTO_PREFI
 /// Most chats and messages per chat a snapshot may carry, so one publish cannot
 /// grow the file without bound.
 const MAX_CHATS: usize = 200;
-const MAX_MESSAGES: usize = 80;
+const MAX_MESSAGES: usize = 2000;
 /// Largest `events.since` answer.
 const MAX_TAIL: usize = 500;
 
@@ -70,6 +70,24 @@ fn read_outbox(workspace: &Path) -> Vec<Value> {
         .ok()
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or_default()
+}
+
+/// A stop request waits in the outbox like a message; the desktop interrupts the chat when it picks it up.
+fn queue_stop(workspace: &Path, chat: &str) -> Result<Value, String> {
+    if chat.is_empty() {
+        return Err("Choose a chat to stop.".into());
+    }
+    let _g = store_lock().lock();
+    let mut items = read_outbox(workspace);
+    if items.len() >= MAX_OUTBOX {
+        return Err("Too many unsent requests. Open Spacron on your computer to deliver them.".into());
+    }
+    let key = format!("queued-{}-{}", now_ms(), items.len());
+    items.push(json!({ "key": key, "chatId": chat, "stop": true, "at": now_ms() }));
+    write_atomic(&outbox_file(workspace), &Value::Array(items).to_string())?;
+    drop(_g);
+    send_all(&json!({ "event": "chats.changed", "data": { "queued": true } }));
+    Ok(json!({ "queued": true, "key": key }))
 }
 
 /// A phone message waits here until the desktop picks it up (`phone_outbox_take`).
@@ -356,7 +374,7 @@ fn answer(text: &str, workspace: &Path) -> Value {
             // Messages sent from the phone that the desktop has not picked up yet.
             let queued: Vec<Value> = read_outbox(workspace)
                 .into_iter()
-                .filter(|m| m.get("chatId").and_then(|v| v.as_str()) == Some(chat))
+                .filter(|m| m.get("chatId").and_then(|v| v.as_str()) == Some(chat) && m.get("stop").is_none())
                 .map(|m| json!({ "id": m["key"], "kind": "user", "text": m["text"], "queued": true }))
                 .collect();
             if let Some(msgs) = history.get_mut("messages").and_then(|m| m.as_array_mut()) {
@@ -368,6 +386,13 @@ fn answer(text: &str, workspace: &Path) -> Value {
             let chat = params.get("id").and_then(|v| v.as_str()).unwrap_or("");
             let text = params.get("text").and_then(|v| v.as_str()).unwrap_or("");
             match queue_message(workspace, chat, text) {
+                Ok(v) => json!({ "id": id, "result": v }),
+                Err(e) => json!({ "id": id, "error": { "message": e } }),
+            }
+        }
+        "chats.stop" => {
+            let chat = params.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            match queue_stop(workspace, chat) {
                 Ok(v) => json!({ "id": id, "result": v }),
                 Err(e) => json!({ "id": id, "error": { "message": e } }),
             }
@@ -453,7 +478,7 @@ mod tests {
     #[test]
     fn publish_then_read_back_through_the_phone_methods() {
         let dir = tmp();
-        let many: Vec<Value> = (0..120).map(|i| json!({ "id": format!("m{i}"), "kind": "user", "text": "hi" })).collect();
+        let many: Vec<Value> = (0..MAX_MESSAGES + 40).map(|i| json!({ "id": format!("m{i}"), "kind": "user", "text": "hi" })).collect();
         invoke(
             "phone_publish",
             &json!({
@@ -469,10 +494,22 @@ mod tests {
         assert_eq!(list["result"]["source"], "server");
         let hist = answer(r#"{"id":2,"method":"chats.history","params":{"id":"c1"}}"#, dir.path());
         assert_eq!(hist["result"]["messages"].as_array().unwrap().len(), MAX_MESSAGES);
-        assert_eq!(hist["result"]["messages"][MAX_MESSAGES - 1]["id"], "m119");
+        assert_eq!(hist["result"]["messages"][MAX_MESSAGES - 1]["id"], format!("m{}", MAX_MESSAGES + 39));
         // Histories for chats that are not in the list are dropped.
         let ghost = answer(r#"{"id":3,"method":"chats.history","params":{"id":"ghost"}}"#, dir.path());
         assert_eq!(ghost["result"]["messages"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn stop_is_queued_for_the_desktop_and_hidden_from_history() {
+        let dir = tmp();
+        let r = answer(r#"{"id":1,"method":"chats.stop","params":{"id":"c1"}}"#, dir.path());
+        assert_eq!(r["result"]["queued"], true);
+        let hist = answer(r#"{"id":2,"method":"chats.history","params":{"id":"c1"}}"#, dir.path());
+        assert_eq!(hist["result"]["messages"].as_array().unwrap().len(), 0);
+        let taken = invoke("phone_outbox_take", &json!({}), dir.path()).unwrap().unwrap();
+        assert_eq!(taken["messages"][0]["stop"], true);
+        assert_eq!(taken["messages"][0]["chatId"], "c1");
     }
 
     #[test]
