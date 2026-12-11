@@ -55,6 +55,27 @@ export async function openProjectStartChat(projectId: string, rootPath: string):
   showProjectListChat(projectId, target.id);
 }
 
+/**
+ * A project chat was closed (or removed): show another chat of the project,
+ * whichever is available, else a fresh one, so the empty stage with its
+ * "New chat" button does not appear in the middle of the page.
+ */
+export async function openNextProjectChat(projectId: string, closedId: string, rootPath: string): Promise<void> {
+  const [{ topProjectListChat, emptyOrNewProjectListChat }, { showProjectListChat }] = await Promise.all([
+    import('$lib/services/structured-chat/standalone-structured'),
+    import('$lib/stores/chatNavigation'),
+  ]);
+  // The user moved on to another chat meanwhile.
+  const current = get(projectListChat);
+  if (current && current.recordId !== closedId) return;
+  const state = get((await import('$lib/services/structured-chat/session-store')).structuredSessions);
+  const others = { ...state };
+  delete others[closedId];
+  const target = topProjectListChat(projectId, rootPath, others) ?? emptyOrNewProjectListChat(projectId, rootPath, others);
+  noteProjectChatShown(projectId);
+  showProjectListChat(projectId, target.id);
+}
+
 export function __resetDefaultChatForTests(): void {
   standaloneShown = false;
   handledProject = null;

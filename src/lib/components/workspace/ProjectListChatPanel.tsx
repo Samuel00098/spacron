@@ -6,6 +6,7 @@ import { useStore } from '$lib/react/useStore';
 import { projects } from '$lib/stores/workspace';
 import { closeProjectListChat, projectListChat } from '$lib/stores/chatNavigation';
 import { clearStructuredChatUnread, commandForStructuredAgent, structuredChatUnread } from '$lib/services/structured-chat/panes';
+import { openNextProjectChat } from '$lib/stores/defaultChat';
 import { structuredAccessFor } from '$lib/services/structured-chat/defaults';
 import {
   findPaneForRecord,
@@ -38,8 +39,15 @@ export default function ProjectListChatPanel() {
   const liveRecord = useStructuredSessionRecord(virtualPaneId ?? 0);
 
   // The chat was deleted or archived elsewhere: nothing left to show.
+  // Another chat of the project opens in its place.
+  function leaveChat() {
+    if (!open) return;
+    const root = allProjects.get(open.projectId)?.root_path ?? record?.cwd ?? '';
+    void openNextProjectChat(open.projectId, open.recordId, root).catch(() => closeProjectListChat());
+  }
+
   useEffect(() => {
-    if (open && (!record || !record.listChat || record.archived)) closeProjectListChat();
+    if (open && (!record || !record.listChat || record.archived)) leaveChat();
   }, [open, record]);
 
   useEffect(() => {
@@ -84,7 +92,7 @@ export default function ProjectListChatPanel() {
           className="standalone-structured-close-btn"
           aria-label="Close chat"
           title="Close chat"
-          onClick={closeProjectListChat}
+          onClick={leaveChat}
         >
           ×
         </button>

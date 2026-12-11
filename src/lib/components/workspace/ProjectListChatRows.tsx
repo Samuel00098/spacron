@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { closeProjectListChat, projectListChat } from '$lib/stores/chatNavigation';
+import { openNextProjectChat } from '$lib/stores/defaultChat';
 import { getAgentDisplayName } from '$lib/stores/terminal';
 import { commandForStructuredAgent } from '$lib/services/structured-chat/panes';
 import {
@@ -42,7 +43,7 @@ export default function ProjectListChatRows({ records, onOpen, worktreeName = nu
     if (open?.recordId !== recordId) return;
     const next = records.find((other) => other.id !== recordId);
     if (next) onOpen(next.id);
-    else closeProjectListChat();
+    else if (open) void openNextProjectChat(open.projectId, recordId, records.find((r) => r.id === recordId)?.cwd ?? '').catch(() => closeProjectListChat());
   }
 
   return (
