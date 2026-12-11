@@ -52,6 +52,24 @@ export function deriveThreadBranch(threadId: string, title?: string | null): str
   return deriveWorktreeBranch(threadId, title);
 }
 
+const PLACEHOLDER_TITLES = new Set(['', 'new thread', 'new chat', 'general', 'conversation']);
+
+/**
+ * What to name a thread's branch after. A fresh thread is still called "New
+ * thread", which made branches like `thread/new-thread-ab12cd`; in that case
+ * name it after the first thing the user asked for.
+ */
+export function threadWorktreeLabel(
+  title: string | null | undefined,
+  messages: ReadonlyArray<{ role: string; text: string }> = [],
+): string {
+  const named = (title ?? '').trim();
+  if (!PLACEHOLDER_TITLES.has(named.toLowerCase())) return named;
+  const first = messages.find((m) => m.role === 'user' && m.text.trim());
+  if (!first) return named;
+  return first.text.trim().split(/\r?\n/)[0].split(/\s+/).slice(0, 6).join(' ');
+}
+
 /** Create this thread's checkout. Throws with the git reason when it can't. */
 export async function createThreadWorktree(args: {
   projectId: string;

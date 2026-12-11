@@ -199,3 +199,13 @@ describe('ship summary wording', () => {
     expect(clean.detail).toContain('Nothing new to commit');
   });
 });
+
+describe('threadWorktreeLabel', () => {
+  it('uses a real title, and the first request for a placeholder one', async () => {
+    const { threadWorktreeLabel } = await import('./thread-worktree');
+    expect(threadWorktreeLabel('Fix login', [])).toBe('Fix login');
+    expect(threadWorktreeLabel('New thread', [{ role: 'user', text: 'Add dark mode to the settings page please\nthanks' }]))
+      .toBe('Add dark mode to the settings');
+    expect(threadWorktreeLabel('New thread', [])).toBe('New thread');
+  });
+});

@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import type { ChatThread } from '$lib/types/chat';
-import { setChatThreadPullRequest, setChatThreadWorktree, STANDALONE_CHAT_SCOPE } from '$lib/stores/chatThreads';
+import { getThreadMessageSnapshot, setChatThreadPullRequest, setChatThreadWorktree, STANDALONE_CHAT_SCOPE } from '$lib/stores/chatThreads';
 import {
   commitAndOpenPullRequest,
   createThreadWorktree,
+  threadWorktreeLabel,
   removeThreadWorktree,
   shipSummary,
   toThreadPullRequest,
@@ -43,7 +44,7 @@ export default function ThreadWorktreeBar({ thread, projectId }: { thread: ChatT
       const created = await createThreadWorktree({
         projectId,
         threadId: thread.id,
-        title: thread.title,
+        title: threadWorktreeLabel(thread.title, getThreadMessageSnapshot(thread.id)),
       });
       setChatThreadWorktree(thread.id, created);
       setNote(`Working in ${created.branch}. Every new turn runs in that checkout.`);
