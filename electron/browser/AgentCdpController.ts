@@ -372,6 +372,9 @@ export class AgentCdpController {
         wc.debugger.sendCommand('Network.enable'),
         wc.debugger.sendCommand('Accessibility.enable'),
         wc.debugger.sendCommand('Log.enable'),
+        // Keep the page believing it is focused so injected input stays inside
+        // this tab and never depends on (or leaks to) the app's own focus.
+        wc.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }),
       ]);
     }
 
@@ -1123,6 +1126,20 @@ export class AgentCdpController {
     this.browser.reportAgentActivity(tabId, 'typing');
 
     this.ensureAgentControl(tabId);
+    // Refuse to type when nothing in THIS page can receive text, so keystrokes
+    // can't land in the app (e.g. another project's composer).
+    const editable = await wc.debugger.sendCommand('Runtime.evaluate', {
+      expression: `(() => {
+        let el = document.activeElement;
+        while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+        if (!el || el === document.body || el === document.documentElement) return false;
+        return el.isContentEditable || /^(INPUT|TEXTAREA|SELECT|IFRAME|CANVAS|EMBED)$/.test(el.tagName) || el.getAttribute('role') === 'textbox';
+      })()`,
+      returnByValue: true,
+    }).catch(() => undefined) as { result?: { value?: boolean } } | undefined;
+    if (editable?.result?.value === false) {
+      throw new Error(`Nothing editable is focused in this tab${target ? ` after clicking '${target}'` : ''}; click a text field first. Nothing was typed.`);
+    }
     if (args.clear) {
       const modifiers = process.platform === 'darwin' ? 4 : 2; // Meta on macOS, Ctrl on Windows/Linux
       await wc.debugger.sendCommand('Input.dispatchKeyEvent', {

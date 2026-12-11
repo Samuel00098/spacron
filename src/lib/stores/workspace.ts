@@ -1918,6 +1918,28 @@ export function closeProject(projectId: string) {
     const nextId = remainingIds.length > 0 ? remainingIds[remainingIds.length - 1] : null;
     activeProjectId.set(nextId);
 
+    // A chat of the closed project must not stay on screen: move to the next
+    // project's chat, or drop the overlay when no project is left.
+    void (async () => {
+      try {
+        const { projectListChat } = await import('./projectListChatOpen');
+        const open = get(projectListChat);
+        if (!open || open.projectId !== projectId) return;
+        const nextProject = nextId ? get(projects).get(nextId) : null;
+        if (nextId && nextProject) {
+          const { openNextProjectChat } = await import('./defaultChat');
+          await openNextProjectChat(nextId, open.recordId, nextProject.root_path);
+        } else {
+          const { closeProjectListChat } = await import('./chatNavigation');
+          closeProjectListChat();
+        }
+      } catch (e) {
+        console.error('Moving chat off the closed project failed:', e);
+        const { closeProjectListChat } = await import('./chatNavigation');
+        closeProjectListChat();
+      }
+    })();
+
     if (nextId) {
       const nextProject = get(projects).get(nextId);
       if (nextProject) {
