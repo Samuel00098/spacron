@@ -12,6 +12,7 @@ import { getPresetRuns, filterInstalledAgents } from '$lib/stores/runs';
 import { customAgents } from '$lib/stores/customAgents';
 import { quickSpawnAgent } from '$lib/services/quick-spawn';
 import { isDeepSeekHarness } from '$lib/services/deepseek-harness';
+import { REASONING_LABELS } from '$lib/services/orchestrator/reasoning-levels';
 import { structuredChatPanes } from '$lib/services/structured-chat/panes';
 import { tasks } from '$lib/stores/tasks';
 import { haveAgentDetection, installedAgentCommands, usageState } from '$lib/stores/usage';
@@ -105,6 +106,7 @@ function phoneChatState(record: StructuredSessionRecord) {
       ?? getAgentDisplayName(record.preset) ?? record.provider,
     brand: agentBrandKey(record.preset ?? record.provider, ''),
     model: state?.model ?? record.model,
+    effort: state?.effort ?? record.effort ?? 'default',
     busy: phoneChatWrites.has(record.id) || state?.status === 'working' || state?.status === 'starting',
     canDelete: record.standalone || Boolean(record.listChat),
     writable: record.standalone || Boolean(record.listChat) || state?.status === 'ready' || state?.status === 'working',
@@ -338,17 +340,31 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
         return (loaded.length ? loaded : resolved).filter(({ supported }) => supported !== false);
       };
       if (method === 'chats.models') return models().then((list) => ({
-        models: [...new Map(list.map(({ id, label }) => [id, { id, label }])).values()].slice(0, MAX_ITEMS),
+        models: [...new Map(list.map(({ id, label, reasoningEfforts }) => [id, {
+          id, label,
+          efforts: (reasoningEfforts ?? []).filter((level) => level !== 'default')
+            .map((level) => ({ id: level, label: REASONING_LABELS[level] ?? level })),
+        }]) ).values()].slice(0, MAX_ITEMS),
       }));
-      const { model } = p;
-      if (model !== null && typeof model !== 'string') throw new Error('Choose a model.');
+      const { model, effort } = p;
+      if (model !== undefined && model !== null && typeof model !== 'string') throw new Error('Choose a model.');
+      if (effort !== undefined && typeof effort !== 'string') throw new Error('Choose a reasoning level.');
+      if (model === undefined && effort === undefined) throw new Error('Choose a model.');
       return writePhoneChat(record.id, async (current) => {
-        if (model && !(await models()).some(({ id }) => id === model)) throw new Error('This model is unavailable.');
+        const sameAgent = current.provider === agent.agent;
+        const targetModel = model === undefined ? (sameAgent ? current.model : null) : model;
+        const list = await models();
+        if (model && !list.some(({ id }) => id === model)) throw new Error('This model is unavailable.');
+        if (effort !== undefined && effort !== 'default') {
+          const found = list.find(({ id }) => id === (targetModel ?? list.find(({ isDefault }) => isDefault)?.id));
+          if (!found?.reasoningEfforts?.includes(effort as never)) throw new Error('This model does not support that reasoning level.');
+        }
+        const nextEffort = effort ?? (sameAgent ? current.effort : null);
         const currentPane = findPaneForRecord(current.id);
-        if (model === null && current.provider === agent.agent) return;
+        if (model === null && effort === undefined && sameAgent) return;
         if (currentPane === null) {
-          retargetStandaloneRecord(current.id, agent.agent, { model, effort: current.provider === agent.agent ? current.effort : null });
-        } else if (!await switchStructuredAgent(currentPane, agent.agent, { model, ...(current.provider !== agent.agent ? { effort: null } : {}) })) {
+          retargetStandaloneRecord(current.id, agent.agent, { model: targetModel, effort: nextEffort });
+        } else if (!await switchStructuredAgent(currentPane, agent.agent, { model: targetModel, ...(effort !== undefined || !sameAgent ? { effort: nextEffort } : {}) })) {
           throw new Error('The desktop could not switch this chat.');
         }
       });

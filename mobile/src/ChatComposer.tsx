@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -6,16 +6,17 @@ import { AgentMark } from './BrandIcons';
 import type { Theme } from './theme';
 
 export type ChatState = {
-  provider: string; author: string; brand?: string | null; model: string | null; busy: boolean; writable: boolean; canDelete?: boolean;
+  provider: string; author: string; brand?: string | null; model: string | null; effort?: string; busy: boolean; writable: boolean; canDelete?: boolean;
 };
 export type ChatAgent = { id: string; name: string; brand?: string | null };
-export type ChatModel = { id: string; label: string };
+export type ChatEffort = { id: string; label: string };
+export type ChatModel = { id: string; label: string; efforts?: ChatEffort[] };
 
 export default function ChatComposer({ chat, connected, theme, fixedProvider, agents, models, configure, send }: {
   chat?: ChatState; connected: boolean; theme: Theme;
   fixedProvider?: boolean;
   agents: () => Promise<ChatAgent[]>; models: (agent: string) => Promise<ChatModel[]>;
-  configure: (agent: string, model: string | null) => Promise<void>; send: (text: string) => Promise<void>;
+  configure: (agent: string, model: string | null | undefined, effort?: string) => Promise<void>; send: (text: string) => Promise<void>;
 }) {
   const insets = useSafeAreaInsets();
   const [draft, setDraft] = useState('');
@@ -24,6 +25,8 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
   const [choices, setChoices] = useState<ChatAgent[] | null>(null);
   const [agent, setAgent] = useState<ChatAgent | null>(null);
   const [modelChoices, setModelChoices] = useState<ChatModel[]>([]);
+  const [efforts, setEfforts] = useState<ChatEffort[] | null>(null);
+  const [effortOpen, setEffortOpen] = useState(false);
   const disabled = !connected || !chat?.writable || chat.busy || working;
 
   const run = async (work: () => Promise<void>) => {
@@ -34,7 +37,17 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
     catch (e) { setError(e instanceof Error ? e.message : 'The desktop did not respond.'); }
     finally { setWorking(false); }
   };
-  const close = () => { setChoices(null); setAgent(null); setModelChoices([]); };
+  const close = () => { setChoices(null); setAgent(null); setModelChoices([]); setEffortOpen(false); };
+  const effortLabel = (id?: string) => (efforts?.find((e) => e.id === id)?.label ?? (id && id !== 'default' ? id : 'Default'));
+  // Reasoning levels depend on the chosen model, so ask the desktop for the current model's list.
+  const loadEfforts = async () => {
+    if (!chat) return;
+    const list = await models(chat.provider);
+    const found = list.find((m) => m.id === chat.model) ?? (chat.model ? undefined : list[0]);
+    setEfforts(found?.efforts ?? []);
+  };
+  useEffect(() => { setEfforts(null); if (connected && chat && !fixedProvider) void loadEfforts().catch(() => setEfforts([])); }, [chat?.provider, chat?.model, connected]); // eslint-disable-line react-hooks/exhaustive-deps
+  const applyEffort = (level: string) => run(async () => { if (chat) await configure(chat.provider, undefined, level); close(); });
   const choose = (item: ChatAgent) => run(async () => {
     const options = await models(item.id);
     setModelChoices(options);
@@ -47,6 +60,26 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
 
   return (
     <View style={[s.shell, { backgroundColor: theme.bg, borderColor: theme.border, paddingBottom: Math.max(insets.bottom, 8) }]}>
+      {effortOpen && efforts && (
+        <View style={s.picker}>
+          <View style={s.row}>
+            <Text style={[s.label, s.grow, { color: theme.text }]}>Reasoning level</Text>
+            <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Close reasoning picker" style={s.action}>
+              <Ionicons name="close" color={theme.text} size={20} />
+            </Pressable>
+          </View>
+          <ScrollView style={s.options} keyboardShouldPersistTaps="handled">
+            {[{ id: 'default', label: 'Default' }, ...efforts].map((item) => {
+              const selected = (chat?.effort ?? 'default') === item.id;
+              return <Pressable key={item.id} disabled={disabled} onPress={() => void applyEffort(item.id)}
+                accessibilityRole="button" accessibilityState={{ selected }} style={s.option}>
+                <Text style={[s.grow, { color: theme.text }]}>{item.label}</Text>
+                {selected && <Ionicons name="checkmark" size={18} color={theme.text} />}
+              </Pressable>;
+            })}
+          </ScrollView>
+        </View>
+      )}
       {choices && (
         <View style={s.picker}>
           <View style={s.row}>
@@ -100,6 +133,12 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
           </Text>
           {!fixedProvider && <Ionicons name="chevron-down" size={14} color={theme.textSecondary} />}
         </Pressable>
+        {!fixedProvider && Boolean(efforts?.length) && <Pressable disabled={disabled} accessibilityRole="button"
+          accessibilityLabel="Choose reasoning level" style={[s.selector, { backgroundColor: theme.raised }]}
+          onPress={() => { Keyboard.dismiss(); setChoices(null); setAgent(null); setEffortOpen((open) => !open); }}>
+          <Ionicons name="bulb-outline" size={16} color={theme.text} />
+          <Text numberOfLines={1} style={[s.label, { color: theme.text }]}>{effortLabel(chat?.effort)}</Text>
+        </Pressable>}
         <Pressable disabled={disabled || !draft.trim()} accessibilityRole="button" accessibilityLabel="Send message"
           style={[s.send, { backgroundColor: theme.accent, opacity: disabled || !draft.trim() ? 0.45 : 1 }]}
           onPress={() => {

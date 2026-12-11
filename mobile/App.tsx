@@ -42,6 +42,7 @@ const TABS: { key: Tab; label: string; title?: string; icon: keyof typeof Ionico
 ];
 const EXAMPLE_TASK = 'Review the onboarding checklist';
 const EXAMPLE_TITLE = 'Onboarding review';
+const SAMPLE_EFFORTS = [{ id: 'low', label: 'Low' }, { id: 'medium', label: 'Medium' }, { id: 'high', label: 'High' }];
 const SAMPLE_AGENTS: ChatAgent[] = [
   { id: 'codex', name: 'Codex', brand: 'codex' },
   { id: 'claude', name: 'Claude Code', brand: 'claude' },
@@ -947,17 +948,17 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             fixedProvider={openChat.bot} connected={preview || state === 'online'} theme={t}
             agents={async () => preview ? SAMPLE_AGENTS : (await chatCall<{ agents: ChatAgent[] }>('chats.agents')).agents}
             models={async (agent) => preview
-              ? (agent === 'claude' ? [{ id: 'sonnet', label: 'Sonnet' }, { id: 'opus', label: 'Opus' }] : [{ id: 'codex', label: 'Codex' }, { id: 'codex-mini', label: 'Codex Mini' }])
+              ? (agent === 'claude' ? [{ id: 'sonnet', label: 'Sonnet', efforts: SAMPLE_EFFORTS }, { id: 'opus', label: 'Opus', efforts: SAMPLE_EFFORTS }] : [{ id: 'codex', label: 'Codex' }, { id: 'codex-mini', label: 'Codex Mini' }])
               : (await chatCall<{ models: ChatModel[] }>('chats.models', { agent })).models}
-            configure={async (agent, model) => {
+            configure={async (agent, model, effort) => {
               if (preview) {
                 const entry = SAMPLE_AGENTS.find(({ id }) => id === agent)!;
                 if (activeChat && activeChat.provider !== agent) setSampleMessages((items) => [...items, {
                   id: `switch-${Date.now()}`, kind: 'divider', text: `Switched from ${activeChat.author} to ${entry.name}`,
                 }]);
-                setChatDetails({ id: openChat.id, value: { provider: agent, author: entry.name, brand: entry.brand, model, busy: false, writable: true } });
+                setChatDetails({ id: openChat.id, value: { provider: agent, author: entry.name, brand: entry.brand, model: model === undefined ? activeChat?.model ?? null : model, effort: effort ?? activeChat?.effort, busy: false, writable: true } });
               } else {
-                const value = await chatCall<ChatState>('chats.configure', { agent, model });
+                const value = await chatCall<ChatState>('chats.configure', { agent, model, effort });
                 setChatDetails({ id: openChat.id, value });
                 setChatRefresh((value) => value + 1);
               }
