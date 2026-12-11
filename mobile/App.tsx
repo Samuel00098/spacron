@@ -598,6 +598,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const displayedProjects = preview ? [{ id: SAMPLE_PROJECT_ID, name: 'Example project', icon: sampleProjectIcon }] : projects;
   const selectedProject = displayedProjects.find((project) => project.id === projectId);
   const projectView = view === 'tasks' || (view === 'chats' && chatScope === 'project');
+  const wide = width >= 720;
   const grid = width >= 390 && fontScale <= 1.25 && view === 'bots';
   const displayedUsage = preview ? sampleUsage : usageProviders;
   const tabPillWidth = Math.max(28, Math.min(48, (width - 34) / TABS.length - 4));
@@ -894,8 +895,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
 
       {terminalsOpen && pairing && client.current && <TerminalRoom client={client.current} online={state === 'online'}
         projects={projects} initialProject={chatScope === 'project' ? projectId : null} theme={t} onClose={() => setTerminalsOpen(false)} />}
-      <Modal visible={openChat !== null} animationType="slide" onRequestClose={() => { if (!deletingChat) setOpenChat(null); }}>
-        <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: t.bg }}>
+      <Modal visible={openChat !== null} transparent={wide} animationType={wide ? 'fade' : 'slide'} onRequestClose={() => { if (!deletingChat) setOpenChat(null); }} supportedOrientations={['portrait', 'landscape']}>
+        <View style={{ flex: 1, flexDirection: 'row', backgroundColor: wide ? 'rgba(0,0,0,0.45)' : t.bg }}>
+        {wide && <Pressable style={{ flex: 1 }} accessibilityLabel="Close chat" disabled={deletingChat} onPress={() => setOpenChat(null)} />}
+        <SafeAreaView edges={['top', 'left', 'right']} style={wide ? { width: Math.min(width * 0.62, 760), backgroundColor: t.bg, borderLeftWidth: 1, borderLeftColor: t.border } : { flex: 1, backgroundColor: t.bg }}>
           <KeyboardAvoidingView style={s.threadSurface} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
           <View style={[s.header, s.threadHeader]}>
             <Pressable style={s.tile} accessibilityRole="button" accessibilityLabel={openChat?.bot ? 'Back to bots' : 'Back to chats'} disabled={deletingChat} onPress={() => setOpenChat(null)} hitSlop={6}>
@@ -986,6 +989,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             }} />}
           </KeyboardAvoidingView>
         </SafeAreaView>
+        </View>
       </Modal>
 
       <View style={s.tabBar} accessibilityRole="tablist">
@@ -1040,6 +1044,7 @@ export default function App() {
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <ThemeContext.Provider value={appearance}>
         <StatusBar style={isLight ? 'dark' : 'light'} />
+        <View style={{ flex: 1, backgroundColor: theme.bg }}>
         <Main pairing={pairing} onConnect={() => setScanning(true)}
           onUnpair={() => { void clearPairing().then(() => setPairing(null)); }}
           themePreference={themePreference} onThemeChange={(value) => {
@@ -1049,6 +1054,7 @@ export default function App() {
             setNotificationsEnabled(enabled);
             persistPreference(() => saveNotificationsEnabled(enabled));
           }} settingsError={settingsError} />
+        </View>
         <Modal visible={scanning} animationType="slide" onRequestClose={() => setScanning(false)}>
           {scanning && <SafeAreaProvider><Scan onCancel={() => setScanning(false)} onPair={async (p) => {
             await savePairing(p);
@@ -1063,7 +1069,7 @@ export default function App() {
 
 function createStyles(t: Theme) {
   return StyleSheet.create({
-    root: { flex: 1, backgroundColor: t.bg },
+    root: { flex: 1, backgroundColor: t.bg, width: '100%', maxWidth: 900, alignSelf: 'center' },
     body: { flex: 1, minHeight: 0 },
     center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
     pad: { padding: 16 },
