@@ -51,6 +51,14 @@ type DragDropHandler = (event: { payload: DragDropPayload }) => void;
 const dragDropHandlers = new Set<DragDropHandler>();
 let domDndWired = false;
 
+// Drops whose files were all resolved to OS paths and broadcast to the
+// `onDragDropEvent` listeners. The same drop still bubbles to React `onDrop`
+// handlers, which would attach the file a second time — they check this first.
+const bridgeHandledDrops = new WeakSet<DataTransfer>();
+export function isBridgeHandledDrop(dt: DataTransfer | null | undefined): boolean {
+  return Boolean(dt && bridgeHandledDrops.has(dt));
+}
+
 function ensureDomDragDropBridge(): void {
   if (domDndWired || typeof window === 'undefined') return;
   domDndWired = true;
@@ -120,6 +128,9 @@ function ensureDomDragDropBridge(): void {
       dragDepth = 0;
       const paths = extractPaths(e.dataTransfer);
       const pos = { x: e.clientX, y: e.clientY };
+      if (e.dataTransfer && dragDropHandlers.size > 0 && paths.length > 0 && paths.length === e.dataTransfer.files.length) {
+        bridgeHandledDrops.add(e.dataTransfer);
+      }
       for (const h of dragDropHandlers) {
         h({ payload: { type: 'drop', paths, position: pos } });
       }

@@ -3,6 +3,7 @@ import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { customProviders } from '$lib/stores/customProviders';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { isBridgeHandledDrop } from '$lib/platform/shims/window';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { get } from '$lib/stores/storeCompat';
@@ -1709,6 +1710,8 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
     event.preventDefault();
     event.stopPropagation();
     setIsComposerDragOver(false);
+    // The window-level drag-drop listener already attached these by path.
+    if (isBridgeHandledDrop(event.nativeEvent.dataTransfer)) return;
     await handleFiles(files);
   }
 

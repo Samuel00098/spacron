@@ -146,6 +146,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [chatScope, setChatScope] = useState<'standalone' | 'project'>('standalone');
   const [openChat, setOpenChat] = useState<Row | null>(null);
   const [terminalsOpen, setTerminalsOpen] = useState(false);
+  const [terminalProject, setTerminalProject] = useState<string | null>(null);
   const [deletingChat, setDeletingChat] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [botConversation, setBotConversation] = useState<{ botId: string; number: number }>();
@@ -667,14 +668,11 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       )}
       {tab === 'chats' && (
         <>
+        <View style={s.chatHeader}>
         <View style={s.segment}>
-          {(preview || (pairing && state === 'online')) && <Pressable accessibilityRole="button" accessibilityLabel={chatScope === 'project' ? "New project chat" : "New chat"}
+          {chatScope === 'standalone' && (preview || (pairing && state === 'online')) && <Pressable accessibilityRole="button" accessibilityLabel="New chat"
             onPress={() => void createChat()} style={s.iconAction}>
             <Ionicons name="add" size={22} color={t.text} />
-          </Pressable>}
-          {pairing && <Pressable accessibilityRole="button" accessibilityLabel="Terminals"
-            onPress={() => setTerminalsOpen(true)} style={s.iconAction}>
-            <Ionicons name="terminal-outline" size={21} color={t.text} />
           </Pressable>}
           <Pressable accessibilityRole="button" accessibilityLabel="Choose project" accessibilityState={{ expanded: projectMenu }}
             onPress={() => setProjectMenu((open) => !open)} style={[s.segmentItem, s.projectPicker]}>
@@ -684,27 +682,50 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         </View>
         {projectMenu && (
           <View style={[s.card, s.projectMenu]}>
-            <ScrollView style={{ maxHeight: 260 }} keyboardShouldPersistTaps="handled">
-              {[{ id: '__standalone', name: 'Standalone chats', icon: undefined }, ...(preview ? [] : [{ id: '__all', name: 'All projects', icon: undefined }]), ...displayedProjects].map((entry, index) => {
-                const selected = entry.id === '__standalone' ? chatScope === 'standalone'
-                  : entry.id === '__all' ? chatScope === 'project' && !projectId : chatScope === 'project' && entry.id === projectId;
+            <ScrollView style={{ maxHeight: 320 }} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+              <Pressable accessibilityRole="button" accessibilityState={{ selected: chatScope === 'standalone' }} style={s.line}
+                onPress={() => { setChatScope('standalone'); setProjectMenu(false); }}>
+                <Ionicons name="chatbubbles-outline" size={19} color={t.textSecondary} />
+                <Text style={[s.title, s.rowCopy]}>Standalone chats</Text>
+                {chatScope === 'standalone' && <Ionicons name="checkmark" size={20} color={t.text} />}
+              </Pressable>
+              <Sep s={s} />
+              <Text style={[s.muted, { paddingHorizontal: 14, paddingTop: 10, paddingBottom: 4 }]}>Projects</Text>
+              {!preview && (
+                <Pressable accessibilityRole="button" accessibilityState={{ selected: chatScope === 'project' && !projectId }} style={s.line}
+                  onPress={() => { setChatScope('project'); setProjectId(null); setProjectMenu(false); }}>
+                  <Ionicons name="albums-outline" size={19} color={t.textSecondary} />
+                  <Text style={[s.title, s.rowCopy]}>All projects</Text>
+                  {chatScope === 'project' && !projectId && <Ionicons name="checkmark" size={20} color={t.text} />}
+                </Pressable>
+              )}
+              {displayedProjects.map((entry) => {
+                const selected = chatScope === 'project' && entry.id === projectId;
+                const canAct = preview || (pairing && state === 'online');
                 return (
-                  <Pressable key={entry.id} accessibilityRole="button" accessibilityState={{ selected }} style={s.line}
-                    onPress={() => {
-                      if (entry.id === '__standalone') setChatScope('standalone');
-                      else { setChatScope('project'); setProjectId(entry.id === '__all' ? null : entry.id); }
-                      setProjectMenu(false);
-                    }}>
-                    {index > 0 && <Sep s={s} />}
-                    <Text style={[s.title, s.rowCopy]}>{entry.name}</Text>
-                    {selected && <Ionicons name="checkmark" size={20} color={t.text} />}
-                  </Pressable>
+                  <View key={entry.id} style={s.projectRow}>
+                    <Pressable accessibilityRole="button" accessibilityState={{ selected }} style={[s.projectRowMain]}
+                      onPress={() => { setChatScope('project'); setProjectId(entry.id); setProjectMenu(false); }}>
+                      <Ionicons name="folder-outline" size={19} color={t.textSecondary} />
+                      <Text numberOfLines={1} style={[s.title, s.rowCopy]}>{entry.name}</Text>
+                      {selected && <Ionicons name="checkmark" size={20} color={t.text} />}
+                    </Pressable>
+                    {canAct && <Pressable accessibilityRole="button" accessibilityLabel={`New chat in ${entry.name}`} hitSlop={6}
+                      onPress={() => { setProjectMenu(false); void createChat(entry.id); }} style={s.iconAction}>
+                      <Ionicons name="add" size={22} color={t.text} />
+                    </Pressable>}
+                    {pairing && <Pressable accessibilityRole="button" accessibilityLabel={`Terminals in ${entry.name}`} hitSlop={6}
+                      onPress={() => { setProjectMenu(false); setTerminalProject(entry.id); setTerminalsOpen(true); }} style={s.iconAction}>
+                      <Ionicons name="terminal-outline" size={21} color={t.text} />
+                    </Pressable>}
+                  </View>
                 );
               })}
             </ScrollView>
           </View>
         )}
         {Boolean(createError) && <Text accessibilityRole="alert" style={[s.muted, s.previewBar]}>{createError}</Text>}
+        </View>
         </>
       )}
       {tab === 'settings' ? (
@@ -905,7 +926,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       {iconTarget && <IconPicker target={iconTarget} theme={t} onClose={() => setIconTarget(null)} onSave={saveIcon} />}
 
       {terminalsOpen && pairing && client.current && <TerminalRoom client={client.current} online={state === 'online'}
-        projects={projects} initialProject={chatScope === 'project' ? projectId : null} theme={t} onClose={() => setTerminalsOpen(false)} />}
+        projects={projects} initialProject={terminalProject} theme={t} onClose={() => { setTerminalsOpen(false); setTerminalProject(null); }} />}
       <Modal visible={openChat !== null} transparent={wide} animationType={wide ? 'fade' : 'slide'} onRequestClose={() => { if (!deletingChat) setOpenChat(null); }} supportedOrientations={['portrait', 'landscape']}>
         <View style={{ flex: 1, flexDirection: 'row', backgroundColor: wide ? 'rgba(0,0,0,0.45)' : t.bg }}>
         {wide && <Pressable style={{ flex: 1 }} accessibilityLabel="Close chat" disabled={deletingChat} onPress={() => setOpenChat(null)} />}
@@ -1096,7 +1117,10 @@ function createStyles(t: Theme) {
     nextSection: { marginTop: 22 },
     segment: { flexDirection: 'row', gap: 4, marginHorizontal: 16, padding: 4, backgroundColor: t.card, borderRadius: 24, borderWidth: 1, borderColor: t.border },
     projectPicker: { flexDirection: 'row', gap: 6, paddingHorizontal: 12 },
-    projectMenu: { marginHorizontal: 16, marginTop: 6, overflow: 'hidden' },
+    projectMenu: { marginHorizontal: 16, marginTop: 6, marginBottom: 8, overflow: 'hidden', backgroundColor: t.card },
+    chatHeader: { backgroundColor: t.bg, zIndex: 20, elevation: 8 },
+    projectRow: { flexDirection: 'row', alignItems: 'center', paddingRight: 8, gap: 2 },
+    projectRowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, minWidth: 0 },
     segmentItem: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 38, borderRadius: 20, paddingHorizontal: 6 },
     muted: { color: t.textSecondary, fontSize: 13, lineHeight: 18 },
     connectionValue: { color: t.textSecondary, fontSize: 13, lineHeight: 18, maxWidth: '65%', textAlign: 'right' },

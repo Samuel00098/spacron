@@ -1,6 +1,7 @@
 import { visibleAgentPrompt } from '$lib/services/orchestrator/agent-charter';
 import LiveAgentVoice from './LiveAgentVoice';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { isBridgeHandledDrop } from '$lib/platform/shims/window';
 import { dropPositionToCss, isTauriRuntime } from '$lib/utils/tauri';
 import { revealAgentChat } from '$lib/services/reveal-agent-chat';
 import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
@@ -2093,6 +2094,8 @@ export default function TerminalChatView({
       requestAnimationFrame(() => textareaRef.current?.focus());
       return;
     }
+    // The window-level drag-drop listener already attached these by path.
+    if (isBridgeHandledDrop(event.nativeEvent.dataTransfer)) return;
     for (const file of files) {
       if (!file.type.startsWith('image/')) continue;
       try {

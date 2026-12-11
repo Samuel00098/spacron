@@ -197,7 +197,7 @@ function buildChatList(scope?: 'standalone' | string) {
   const records = scope === 'standalone'
     ? listStandaloneStructuredRecords()
     : listStructuredSessions({ projectId: scope, standalone: false })
-      .filter((record) => !record.side && !record.hidden && record.projectId && names.has(record.projectId));
+      .filter((record) => record.listChat === true && !record.side && !record.hidden && record.projectId && names.has(record.projectId));
   return records.slice(0, MAX_ITEMS).map((record) => ({
     id: record.id, title: record.title || 'Untitled chat', ...phoneChatState(record),
     projectId: record.projectId,
