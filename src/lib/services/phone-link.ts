@@ -8,6 +8,9 @@ import { isElectronRuntime } from '$lib/platform/bridge';
 import { get } from '$lib/stores/storeCompat';
 import { agentTurnStates } from '$lib/stores/agentTurnState';
 import { sessions } from '$lib/stores/terminal';
+import { tasks } from '$lib/stores/tasks';
+import { usageState } from '$lib/stores/usage';
+import { automationSnapshot } from '$lib/services/automations/automations';
 
 export interface PhoneAgentStatus {
   sessionId: number;
@@ -37,9 +40,87 @@ export function snapshotAgentStatus(): PhoneAgentStatus[] {
     });
 }
 
-function handleRequest(method: string): unknown {
-  if (method === 'agents.status') return { agents: snapshotAgentStatus() };
-  throw new Error(`Unsupported: ${method}`);
+const MAX_ITEMS = 200;
+
+export function snapshotTasks(projectId?: string) {
+  const all = get(tasks).filter((t) => !projectId || t.projectId === projectId);
+  const done = all.filter((t) => t.status === 'done').length;
+  return {
+    progress: { total: all.length, done, doing: all.filter((t) => t.status === 'doing').length },
+    // Titles and status only: descriptions can carry prompts or pasted code.
+    tasks: all.slice(0, MAX_ITEMS).map((t) => ({
+      id: t.id, title: t.title, status: t.status, projectId: t.projectId,
+      priority: t.priority ?? null, dueDate: t.dueDate ?? null,
+    })),
+  };
+}
+
+export function snapshotUsage() {
+  return {
+    lastFetchedAt: get(usageState).lastFetchedAt,
+    providers: get(usageState).providers.map((p) => ({
+      provider: p.provider, name: p.name, status: p.status, plan: p.plan,
+      windows: p.windows.map((w) => ({
+        label: w.label, usedPercent: w.usedPercent,
+        resetsAt: w.resetsAtIso ?? (w.resetsAtEpochSecs ? new Date(w.resetsAtEpochSecs * 1000).toISOString() : null),
+      })),
+    })),
+  };
+}
+
+export function snapshotAutomationRuns() {
+  const a = automationSnapshot();
+  return {
+    automations: a.automations.slice(0, MAX_ITEMS).map((x) => ({
+      id: x.id, name: x.name, enabled: x.enabled, schedule: x.schedule, nextRunAt: x.nextRunAt,
+    })),
+    runs: [...a.runs].sort((x, y) => y.startedAt - x.startedAt).slice(0, 50).map((r) => ({
+      id: r.id, automationId: r.automationId, name: r.name, startedAt: r.startedAt,
+      finishedAt: r.finishedAt ?? null, status: r.status,
+    })),
+  };
+}
+
+function handleRequest(method: string, params: unknown): unknown {
+  const p = (params && typeof params === 'object' ? params : {}) as Record<string, unknown>;
+  switch (method) {
+    case 'agents.status': return { agents: snapshotAgentStatus() };
+    case 'tasks.list': return snapshotTasks(typeof p.projectId === 'string' ? p.projectId : undefined);
+    case 'usage.limits': return snapshotUsage();
+    case 'automations.runs': return snapshotAutomationRuns();
+    default: throw new Error(`Unsupported: ${method}`);
+  }
+}
+
+type AlertKind = 'finished' | 'needs_input' | 'failed';
+const ALERT_TEXT: Record<AlertKind, string> = {
+  finished: 'finished its turn',
+  needs_input: 'needs your input',
+  failed: 'hit a failure',
+};
+
+/** Fire a push alert when a session's turn newly lands in finished/blocked/failed. */
+function watchTurnAlerts(): void {
+  const prev = new Map<number, string>();
+  let primed = false;
+  agentTurnStates.subscribe((states) => {
+    const label = (id: number) => {
+      const s = get(sessions).find((x) => x.id === id);
+      return s?.agentName || s?.paneTitle || s?.title || 'Agent';
+    };
+    for (const [key, st] of Object.entries(states)) {
+      const id = Number(key);
+      const marker = `${st.phase}@${st.since}`;
+      const before = prev.get(id);
+      prev.set(id, marker);
+      if (!primed || before === marker) continue;
+      const kind: AlertKind | null =
+        st.phase === 'finished' ? 'finished' : st.phase === 'blocked' ? 'needs_input' : st.phase === 'failed' ? 'failed' : null;
+      if (!kind) continue;
+      void invoke('phone_link_notify', { kind, title: `${label(id)} ${ALERT_TEXT[kind]}`, body: 'Open Spacron to take a look.' }).catch(() => {});
+    }
+    primed = true;
+  });
 }
 
 let started = false;
@@ -50,7 +131,7 @@ export function initPhoneLink(): void {
 
   void listen<{ reqId: string; method: string; params: unknown }>('phone-link:request', async ({ payload }) => {
     try {
-      const result = handleRequest(payload.method);
+      const result = handleRequest(payload.method, payload.params);
       await invoke('phone_link_reply', { reqId: payload.reqId, result });
     } catch (e) {
       await invoke('phone_link_reply', { reqId: payload.reqId, error: e instanceof Error ? e.message : String(e) });
@@ -70,6 +151,7 @@ export function initPhoneLink(): void {
       void invoke('phone_link_broadcast', { event: 'agents.status', data: { agents } }).catch(() => {});
     }, 500);
   };
+  watchTurnAlerts();
   agentTurnStates.subscribe(push);
   sessions.subscribe(push);
 }

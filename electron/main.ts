@@ -138,6 +138,12 @@ async function handlePhoneLinkCommand(cmd: string, args: Record<string, unknown>
     case 'phone_link_set_port': return await pl.setPort(Number(args.port));
     case 'phone_link_pair': return await pl.createPairing(typeof args.name === 'string' ? args.name : 'Phone');
     case 'phone_link_revoke': return pl.revoke(String(args.deviceId ?? ''));
+    case 'phone_link_set_alerts': return pl.setAlerts(String(args.deviceId ?? ''), args.alerts);
+    case 'phone_link_notify': {
+      const kind = args.kind;
+      if (kind !== 'finished' && kind !== 'needs_input' && kind !== 'failed') return 0;
+      return await pl.notify(kind, String(args.title ?? '').slice(0, 80), String(args.body ?? '').slice(0, 160));
+    }
     case 'phone_link_reply':
       pl.reply(String(args.reqId ?? ''), args.result, typeof args.error === 'string' ? args.error : null);
       return true;

@@ -8,13 +8,15 @@ import { PhoneLinkServer, PHONE_LINK_PROTOCOL } from './PhoneLinkServer';
 const dirs: string[] = [];
 const servers: PhoneLinkServer[] = [];
 
-async function make(port: number) {
+async function make(port: number, sendPush?: (t: string[], title: string, body: string) => Promise<boolean>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'phonelink-'));
   dirs.push(dir);
   const ref: { s?: PhoneLinkServer } = {};
   const s = new PhoneLinkServer({
     dataDir: dir,
+    sendPush,
     askRenderer: (reqId, method) => {
+      if (method === 'tasks.list') setTimeout(() => ref.s!.reply(reqId, { tasks: [] }), 5);
       if (method === 'agents.status') setTimeout(() => ref.s!.reply(reqId, { agents: [{ name: 'bot' }] }), 5);
     },
   });
@@ -29,8 +31,8 @@ function connect(port: number, token: string, fingerprint: string): Promise<WebS
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`wss://127.0.0.1:${port}`, [PHONE_LINK_PROTOCOL, `token.${token}`], {
       rejectUnauthorized: false,
-      checkServerIdentity: (_h, cert) =>
-        cert.fingerprint256 === fingerprint ? undefined : new Error('fingerprint mismatch'),
+      checkServerIdentity: ((_h: string, cert: { fingerprint256?: string }) =>
+        cert.fingerprint256 === fingerprint ? undefined : new Error('fingerprint mismatch')) as never,
     });
     ws.once('open', () => resolve(ws));
     ws.once('error', reject);
@@ -38,7 +40,7 @@ function connect(port: number, token: string, fingerprint: string): Promise<WebS
   });
 }
 
-function call(ws: WebSocket, method: string): Promise<any> {
+function call(ws: WebSocket, method: string, params: unknown = {}): Promise<any> {
   return new Promise((resolve) => {
     const id = Math.random().toString(36).slice(2);
     const on = (raw: WebSocket.RawData) => {
@@ -46,7 +48,7 @@ function call(ws: WebSocket, method: string): Promise<any> {
       if (m.id === id) { ws.off('message', on); resolve(m); }
     };
     ws.on('message', on);
-    ws.send(JSON.stringify({ id, method, params: {} }));
+    ws.send(JSON.stringify({ id, method, params }));
   });
 }
 
@@ -74,4 +76,26 @@ describe('PhoneLinkServer', () => {
     await closed;
     await expect(connect(port, pair.token, pair.fingerprint)).rejects.toThrow();
   }, 30000);
+
+  it('registers a push token, honors alert settings, and forwards D4 methods', async () => {
+    const port = 47900 + Math.floor(Math.random() * 90);
+    const sent: Array<{ tokens: string[]; title: string }> = [];
+    const s = await make(port, async (tokens, title) => { sent.push({ tokens, title }); return true; });
+    const pairing = await s.createPairing('Test phone');
+    const ws = await connect(port, pairing.token, pairing.fingerprint);
+
+    expect((await call(ws, 'push.register', { token: 'nope' })).error.code).toBe('bad_request');
+    expect((await call(ws, 'push.register', { token: 'ExponentPushToken[abcdEFGH1234]' })).result.registered).toBe(true);
+    expect((await call(ws, 'tasks.list')).result.tasks).toEqual([]);
+
+    expect(await s.notify('finished', 'Bot done', 'x')).toBe(1);
+    const set = await call(ws, 'settings.set', { alerts: { finished: false, evil: true } });
+    expect(set.result.alerts.finished).toBe(false);
+    expect(set.result.alerts.evil).toBeUndefined();
+    expect(await s.notify('finished', 'Bot done', 'x')).toBe(0);
+    expect(await s.notify('failed', 'Bot failed', 'x')).toBe(1);
+    expect(sent.map((x) => x.title)).toEqual(['Bot done', 'Bot failed']);
+    expect(s.status().devices[0].pushRegistered).toBe(true);
+    ws.close();
+  });
 });

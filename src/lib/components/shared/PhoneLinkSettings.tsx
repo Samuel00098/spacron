@@ -3,7 +3,14 @@ import QRCode from 'qrcode';
 import { invoke } from '@tauri-apps/api/core';
 import { isElectronRuntime } from '$lib/platform/bridge';
 
-interface PhoneDevice { id: string; name: string; createdAt: number; lastSeen: number | null; connected: boolean }
+interface AlertPrefs {
+  finished: boolean; needs_input: boolean; failed: boolean;
+  quietHours: { enabled: boolean; start: string; end: string };
+}
+interface PhoneDevice {
+  id: string; name: string; createdAt: number; lastSeen: number | null; connected: boolean;
+  pushRegistered: boolean; alerts: AlertPrefs;
+}
 interface PhoneLinkStatus {
   enabled: boolean;
   listening: boolean;
@@ -63,6 +70,10 @@ export default function PhoneLinkSettings() {
     await invoke('phone_link_revoke', { deviceId: id });
   });
 
+  const setAlerts = (id: string, alerts: Partial<AlertPrefs>) => run(async () => {
+    await invoke('phone_link_set_alerts', { deviceId: id, alerts });
+  });
+
   return (
     <div>
       <div style={card}>
@@ -100,12 +111,37 @@ export default function PhoneLinkSettings() {
         <strong>Paired phones</strong>
         {status && status.devices.length === 0 && <p style={muted}>No phones paired yet.</p>}
         {status?.devices.map((d) => (
-          <div key={d.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0' }}>
-            <div>
-              <div>{d.name}{d.connected ? ' · connected' : ''}</div>
-              <div style={muted}>Last seen {when(d.lastSeen)}</div>
+          <div key={d.id} style={{ padding: '8px 0' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <div>{d.name}{d.connected ? ' · connected' : ''}</div>
+                <div style={muted}>Last seen {when(d.lastSeen)} · {d.pushRegistered ? 'alerts ready' : 'alerts not set up on the phone yet'}</div>
+              </div>
+              <button type="button" disabled={busy} onClick={() => void revoke(d.id)}>Revoke</button>
             </div>
-            <button type="button" disabled={busy} onClick={() => void revoke(d.id)}>Revoke</button>
+            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginTop: 6, alignItems: 'center' }}>
+              {(['finished', 'needs_input', 'failed'] as const).map((k) => (
+                <label key={k} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <input type="checkbox" checked={d.alerts[k]} disabled={busy}
+                    onChange={(e) => void setAlerts(d.id, { [k]: e.target.checked })} />
+                  {k === 'finished' ? 'Finished' : k === 'needs_input' ? 'Needs input' : 'Failed'}
+                </label>
+              ))}
+              <label style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <input type="checkbox" checked={d.alerts.quietHours.enabled} disabled={busy}
+                  onChange={(e) => void setAlerts(d.id, { quietHours: { ...d.alerts.quietHours, enabled: e.target.checked } })} />
+                Quiet hours
+              </label>
+              {d.alerts.quietHours.enabled && (
+                <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <input type="time" value={d.alerts.quietHours.start} disabled={busy}
+                    onChange={(e) => e.target.value && void setAlerts(d.id, { quietHours: { ...d.alerts.quietHours, start: e.target.value } })} />
+                  to
+                  <input type="time" value={d.alerts.quietHours.end} disabled={busy}
+                    onChange={(e) => e.target.value && void setAlerts(d.id, { quietHours: { ...d.alerts.quietHours, end: e.target.value } })} />
+                </span>
+              )}
+            </div>
           </div>
         ))}
       </div>

@@ -12,6 +12,7 @@
  *  - Only the methods in `RENDERER_METHODS` (plus `ping`) are answered. This is
  *    not a generic invoke bridge.
  */
+import { DEFAULT_ALERT_PREFS, isExpoPushToken, sanitizePrefs, sendExpoPush, shouldAlert, type AlertKind, type AlertPrefs } from './pushAlerts';
 import { createHash, randomBytes, randomUUID, timingSafeEqual, X509Certificate } from 'node:crypto';
 import fs from 'node:fs';
 import https from 'node:https';
@@ -24,7 +25,9 @@ export const PHONE_LINK_PROTOCOL = 'spacron.v1';
 export const DEFAULT_PHONE_LINK_PORT = 47821;
 
 /** Methods forwarded to the renderer, which owns agents, threads and the inbox. */
-export const RENDERER_METHODS = new Set(['agents.status']);
+export const RENDERER_METHODS = new Set(['agents.status', 'tasks.list', 'usage.limits', 'automations.runs']);
+/** Answered in main, scoped to the calling phone. */
+const DEVICE_METHODS = new Set(['push.register', 'settings.get', 'settings.set']);
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_FRAME_BYTES = 256 * 1024;
@@ -37,6 +40,9 @@ export interface PhoneDevice {
   tokenHash: string;
   createdAt: number;
   lastSeen: number | null;
+  /** Expo push token, registered by the phone after pairing. */
+  pushToken?: string | null;
+  alerts?: AlertPrefs;
 }
 
 export interface PublicPhoneDevice {
@@ -45,6 +51,8 @@ export interface PublicPhoneDevice {
   createdAt: number;
   lastSeen: number | null;
   connected: boolean;
+  pushRegistered: boolean;
+  alerts: AlertPrefs;
 }
 
 interface PersistedState {
@@ -82,6 +90,8 @@ export interface PhoneLinkOptions {
   /** Optional at-rest protection for the private key (Electron safeStorage). */
   protect?: { encrypt: (plain: string) => Buffer; decrypt: (data: Buffer) => string } | null;
   generateCert?: () => Promise<{ cert: string; key: string }>;
+  /** Test hook: replaces the Expo sender. */
+  sendPush?: (tokens: string[], title: string, body: string) => Promise<boolean>;
   hostname?: () => string;
 }
 
@@ -326,6 +336,8 @@ export class PhoneLinkServer {
         createdAt: d.createdAt,
         lastSeen: d.lastSeen,
         connected: (this.online.get(d.id)?.size ?? 0) > 0,
+        pushRegistered: !!d.pushToken,
+        alerts: d.alerts ?? DEFAULT_ALERT_PREFS,
       })),
     };
   }
@@ -364,7 +376,7 @@ export class PhoneLinkServer {
 
     ws.on('message', (data, isBinary) => {
       if (isBinary) return;
-      void this.handleFrame(ws, data.toString('utf8'));
+      void this.handleFrame(ws, data.toString('utf8'), device);
     });
     ws.on('close', () => {
       set.delete(ws);
@@ -378,13 +390,13 @@ export class PhoneLinkServer {
     if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(frame));
   }
 
-  private async handleFrame(ws: WebSocket, text: string): Promise<void> {
+  private async handleFrame(ws: WebSocket, text: string, device: PhoneDevice): Promise<void> {
     let id: unknown = null;
     try {
       const frame = JSON.parse(text) as { id?: unknown; method?: unknown; params?: unknown };
       id = frame.id ?? null;
       if (typeof frame.method !== 'string') throw new PhoneLinkError('bad_request', 'Missing method.');
-      const result = await this.dispatch(frame.method, frame.params);
+      const result = await this.dispatch(frame.method, frame.params, device);
       this.send(ws, { id, result });
     } catch (e) {
       const err = e instanceof PhoneLinkError ? e : new PhoneLinkError('internal', (e as Error).message);
@@ -393,8 +405,12 @@ export class PhoneLinkServer {
   }
 
   /** Exposed for tests: route one allowlisted request. */
-  async dispatch(method: string, params: unknown): Promise<unknown> {
+  async dispatch(method: string, params: unknown, device?: PhoneDevice): Promise<unknown> {
     if (method === 'ping') return { pong: Date.now() };
+    if (DEVICE_METHODS.has(method)) {
+      if (!device) throw new PhoneLinkError('bad_request', 'No device context.');
+      return this.deviceMethod(method, params, device);
+    }
     if (!RENDERER_METHODS.has(method)) throw new PhoneLinkError('unknown_method', `Unknown method: ${method}`);
     const reqId = randomUUID();
     return await new Promise<unknown>((resolve, reject) => {
@@ -405,6 +421,38 @@ export class PhoneLinkServer {
       this.pending.set(reqId, { resolve, reject, timer });
       this.opts.askRenderer(reqId, method, params ?? null);
     });
+  }
+
+  private deviceMethod(method: string, params: unknown, device: PhoneDevice): unknown {
+    const p = (params && typeof params === 'object' ? params : {}) as Record<string, unknown>;
+    if (method === 'push.register') {
+      if (p.token === null) device.pushToken = null;
+      else if (isExpoPushToken(p.token)) device.pushToken = p.token;
+      else throw new PhoneLinkError('bad_request', 'Not an Expo push token.');
+      this.save();
+      return { registered: !!device.pushToken };
+    }
+    if (method === 'settings.set') {
+      device.alerts = sanitizePrefs(p.alerts ?? p, device.alerts ?? DEFAULT_ALERT_PREFS);
+      this.save();
+    }
+    return { alerts: device.alerts ?? DEFAULT_ALERT_PREFS };
+  }
+
+  /** Update one phone's alert preferences from the desktop Settings screen. */
+  setAlerts(deviceId: string, alerts: unknown): PhoneLinkStatus {
+    const d = this.state.devices.find((x) => x.id === deviceId);
+    if (d) { d.alerts = sanitizePrefs(alerts, d.alerts ?? DEFAULT_ALERT_PREFS); this.save(); }
+    return this.status();
+  }
+
+  /** Push a short status alert to every phone that wants it. Returns how many were sent. */
+  async notify(kind: AlertKind, title: string, body: string, now: Date = new Date()): Promise<number> {
+    const tokens = this.state.devices
+      .filter((d) => d.pushToken && shouldAlert(d.alerts ?? DEFAULT_ALERT_PREFS, kind, now))
+      .map((d) => d.pushToken as string);
+    if (tokens.length === 0) return 0;
+    return (await (this.opts.sendPush ?? sendExpoPush)(tokens, title, body)) ? tokens.length : 0;
   }
 
   /** The renderer's answer to a forwarded request. */
