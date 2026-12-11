@@ -2,6 +2,19 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.3.6] - 2026-12-11
+
+Keeps agent typing inside the agent's own browser tab, moves to another project's chat when a project closes, and makes agents reuse tabs that are already open on a site.
+
+### Fixed
+
+- **Agent typing leaking into the app.** Browser typing now keeps focus inside the agent's own tab and refuses to type if nothing editable is focused there, so text no longer lands in another project's composer.
+- **Closing a project.** The closed project's chat window no longer stays on screen; Spacron moves to the next available project and opens its chat.
+
+### Changed
+
+- **Agents reuse open tabs for a site.** When an agent goes to a site that is already open in a tab nobody else is using, it switches to that tab and navigates there instead of opening another, including when it already had a tab, in background mode, and in isolated sessions.
+
 ## [v5.3.5] - 2026-12-11
 
 Shares saved website sessions across visible Spacron browser tabs, improves Google connector sign-in, and fixes wrapping in the bot browser tab strip.
