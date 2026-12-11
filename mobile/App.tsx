@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, FlatList, Linking, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, useColorScheme, useWindowDimensions, View } from 'react-native';
+import { AppState, FlatList, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, useColorScheme, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
@@ -11,6 +11,7 @@ import { clearPairing, loadNotificationsEnabled, loadPairing, loadTheme, saveNot
 import { getPushToken } from './src/push';
 import { socketFactoryFor } from './src/socket';
 import { darkTheme, lightTheme, type Theme, type ThemePreference } from './src/theme';
+import UsageCards, { type UsageProvider } from './src/UsageCards';
 
 type ChatMessage = { id: string; kind: 'user' | 'assistant'; text: string };
 type Tab = 'chats' | 'agents' | 'tasks' | 'automations' | 'usage' | 'settings';
@@ -118,6 +119,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [state, setState] = useState<'connecting' | 'online' | 'offline'>('connecting');
   const [tab, setTab] = useState<Tab>('chats');
   const [rows, setRows] = useState<Row[]>([]);
+  const [usageProviders, setUsageProviders] = useState<UsageProvider[]>([]);
+  const [usageLoading, setUsageLoading] = useState(false);
   const [chatScope, setChatScope] = useState<'standalone' | 'project'>('standalone');
   const [openChat, setOpenChat] = useState<Row | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -125,6 +128,20 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [agentsView, setAgentsView] = useState<'agents' | 'bots'>('agents');
   const [previewStep, setPreviewStep] = useState<'ready' | 'running' | 'finished' | null>(null);
   const preview = pairing === null && previewStep !== null;
+  const sampleUsage = useMemo<UsageProvider[]>(() => {
+    if (!preview) return [];
+    const resetsAt = (hours: number) => new Date(Date.now() + hours * 3600000).toISOString();
+    return [
+      { provider: 'codex', name: 'Codex', status: 'ok', plan: 'Pro', windows: [
+        { label: '5-hour', usedPercent: 79, resetsAt: resetsAt(2), windowMinutes: 300 },
+        { label: 'Weekly', usedPercent: 25, resetsAt: resetsAt(58), windowMinutes: 10080 },
+      ] },
+      { provider: 'claude', name: 'Claude Code', status: 'ok', windows: [
+        { label: '5-hour', usedPercent: 34, resetsAt: resetsAt(3), windowMinutes: 300 },
+        { label: 'Weekly', usedPercent: 12, resetsAt: resetsAt(76), windowMinutes: 10080 },
+      ] },
+    ];
+  }, [preview]);
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [projectsUnavailable, setProjectsUnavailable] = useState(false);
@@ -148,6 +165,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     const c = client.current;
     if (!c) return;
     const request = ++latestLoad.current;
+    if (which === 'usage') setUsageLoading(true);
     const updateRows = (next: Row[]) => {
       if (request === latestLoad.current && client.current === c) {
         setRows(next);
@@ -185,8 +203,11 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         const runs: Row[] = (r.runs ?? []).slice(0, 20).map((x: any) => ({ id: `r-${x.id}`, title: x.name, sub: `${x.status} · ${when(x.startedAt)}`, tone: tone(x.status) }));
         updateRows([...autos, ...runs]);
       } else if (which === 'usage') {
-        const r = await c.call('usage.limits');
-        updateRows((r.providers ?? []).map((p: any, i: number) => ({ id: String(i), title: p.name, sub: (p.windows ?? []).map((w: any) => `${w.label} ${Math.round(w.usedPercent)}%`).join(' · ') })));
+        const r = await c.call<{ providers: UsageProvider[] }>('usage.limits');
+        if (request === latestLoad.current && client.current === c) {
+          setUsageProviders(r.providers);
+          setLoadError(null);
+        }
       } else {
         const r = await c.call('settings.get');
         if (request === latestLoad.current && client.current === c) setAlerts(r.alerts);
@@ -197,6 +218,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           ? `Could not load ${which}. Check that the desktop app is up to date, then pull to refresh.`
           : 'Could not load this view. Pull to refresh.');
       }
+    } finally {
+      if (which === 'usage' && request === latestLoad.current && client.current === c) setUsageLoading(false);
     }
   }, [chatScope]);
 
@@ -284,6 +307,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   useEffect(() => {
     latestLoad.current++;
     setRows([]);
+    setUsageProviders([]);
+    setUsageLoading(false);
     setLoadError(null);
     if (state !== 'online' || !pairing) return;
     void load(view, projectId);
@@ -357,10 +382,12 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
 
   const dot = state === 'online' ? t.success : state === 'connecting' ? t.warning : t.error;
   const activeTab = TABS.find((item) => item.key === tab)!;
-  const empty = state === 'online' ? loadError ?? `No ${view} right now.` : state === 'connecting' ? 'Connecting to your computer…' : 'Your computer is not reachable. Make sure Spacron is open and on the same network.';
+  const empty = state === 'online' ? loadError ?? (view === 'usage' && usageLoading ? 'Loading usage…' : `No ${view} right now.`) : state === 'connecting' ? 'Connecting to your computer…' : 'Your computer is not reachable. Make sure Spacron is open and on the same network.';
   const projectName = projects.find((project) => project.id === projectId)?.name;
   const projectView = view === 'agents' || view === 'tasks' || (view === 'chats' && chatScope === 'project');
-  const grid = width >= 390 && fontScale <= 1.25 && (view === 'agents' || view === 'bots' || view === 'usage');
+  const grid = width >= 390 && fontScale <= 1.25 && (view === 'agents' || view === 'bots');
+  const displayedUsage = preview ? sampleUsage : usageProviders;
+  const tabPillWidth = Math.max(28, Math.min(48, (width - 34) / TABS.length - 4));
   const viewIcon = view === 'bots' ? 'hardware-chip-outline' : activeTab.icon;
   const exampleStatus = previewStep === 'finished' ? 'Finished' : previewStep === 'running' ? 'Running' : 'Idle';
   const exampleTone = tone(exampleStatus);
@@ -375,7 +402,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     bots: [{ id: 'digest', title: 'Weekly digest', sub: 'Codex · Weekly schedule', status: 'Enabled' }],
     tasks: [{ id: 'review', title: EXAMPLE_TASK, status: exampleStatus, tone: exampleTone }],
     automations: [{ id: 'automation', title: 'Weekly digest', sub: 'Mondays at 9:00 AM', status: 'Enabled' }],
-    usage: [{ id: 'codex', title: 'Codex', sub: 'Weekly 25% used' }, { id: 'claude', title: 'Claude Code', sub: 'Weekly 12% used' }],
+    usage: [],
     settings: [],
   };
   const previewMessages = openChat ? [...(EXAMPLE_CHATS[openChat.id] ?? [])] : [];
@@ -515,9 +542,15 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             <Text style={s.muted}>{Constants.expoConfig?.version}</Text>
           </View>
         </ScrollView>
+      ) : view === 'usage' && displayedUsage.length > 0 ? (
+        <ScrollView style={s.body} contentContainerStyle={s.pad}
+          refreshControl={pairing ? <RefreshControl refreshing={usageLoading} onRefresh={() => load('usage', projectId)} /> : undefined}>
+          {loadError && <Text style={[s.muted, s.previewTask]} accessibilityRole="alert">{loadError}</Text>}
+          <UsageCards providers={displayedUsage} t={t} />
+        </ScrollView>
       ) : (
         <FlatList key={grid ? 'grid' : 'list'} style={s.body} data={preview ? exampleRows[view] : pairing ? rows : []} numColumns={grid ? 2 : 1}
-          columnWrapperStyle={grid ? s.gridRow : undefined} keyExtractor={(r) => r.id} refreshing={false}
+          columnWrapperStyle={grid ? s.gridRow : undefined} keyExtractor={(r) => r.id} refreshing={view === 'usage' && usageLoading}
           onRefresh={pairing ? () => load(view, projectId) : undefined} contentContainerStyle={s.pad}
           ListHeaderComponent={preview && (view === 'agents' || view === 'chats') ? (
             <View style={[s.card, s.emptyCard, s.previewTask]}>
@@ -577,12 +610,15 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             <Pressable style={s.tile} accessibilityRole="button" accessibilityLabel="Back to chats" onPress={() => setOpenChat(null)} hitSlop={6}>
               <Ionicons name="arrow-back" size={24} color={t.text} />
             </Pressable>
-            <Text style={[s.title, s.rowCopy]} numberOfLines={1}>{openChat?.title}</Text>
+            <View style={s.rowCopy}>
+              <Text style={s.threadTitle} numberOfLines={2}>{openChat?.title}</Text>
+              {preview && <Text style={s.muted}>Sample conversation</Text>}
+            </View>
           </View>
-          <FlatList data={preview ? previewMessages : messages} keyExtractor={(message) => message.id} contentContainerStyle={s.pad}
-            ListHeaderComponent={preview ? <Text style={s.muted}>Sample conversation</Text> : historyStatus ? <Text style={s.muted}>{historyStatus}</Text> : null}
+          <FlatList data={preview ? previewMessages : messages} keyExtractor={(message) => message.id} contentContainerStyle={s.threadBody}
+            ListHeaderComponent={!preview && historyStatus ? <Text style={s.muted}>{historyStatus}</Text> : null}
             ListEmptyComponent={historyStatus ? null : <Text style={s.muted}>No messages yet.</Text>}
-            ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
+            ItemSeparatorComponent={() => <View style={s.threadGap} />}
             renderItem={({ item }) => (
               <View style={[s.card, s.message, item.kind === 'user' && s.userMessage]}>
                 <Text style={s.badgeText}>{item.kind === 'user' ? 'You' : 'Agent'}</Text>
@@ -596,7 +632,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         {TABS.map((x) => (
           <Pressable key={x.key} style={s.tab} onPress={() => setTab(x.key)}
             accessibilityRole="tab" accessibilityLabel={x.title ?? x.label} accessibilityState={{ selected: x.key === tab }}>
-            <View style={[s.tabIcon, x.key === tab && s.tabActive]}>
+            <View style={s.tabIcon}>
+              {x.key === tab && <View style={[s.tabPill, { width: tabPillWidth }]} />}
               <Ionicons name={x.icon} size={21} color={x.key === tab ? t.text : t.textSecondary} />
             </View>
             <Text numberOfLines={1} style={[s.tabText, x.key === tab && { color: t.text }]}>{x.label}</Text>
@@ -689,8 +726,11 @@ function createStyles(t: Theme) {
     previewBar: { marginHorizontal: 16, marginBottom: 10 },
     previewTask: { marginBottom: 10 },
     emptyCard: { padding: 20, gap: 12, alignItems: 'flex-start' },
-    message: { padding: 14, gap: 6, alignSelf: 'stretch' },
-    userMessage: { alignSelf: 'flex-end', maxWidth: '90%', backgroundColor: t.raised },
+    threadTitle: { color: t.text, fontSize: 19, fontWeight: '700' },
+    threadBody: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 24 },
+    threadGap: { height: 14 },
+    message: { padding: 16, gap: 7, alignSelf: 'flex-start', maxWidth: '95%', borderTopLeftRadius: 6 },
+    userMessage: { alignSelf: 'flex-end', maxWidth: '90%', backgroundColor: t.raised, borderTopLeftRadius: 16, borderTopRightRadius: 6 },
     messageText: { color: t.text, fontSize: 15, lineHeight: 22 },
     line: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12 },
     rowCopy: { flex: 1, minWidth: 0 },
@@ -702,7 +742,8 @@ function createStyles(t: Theme) {
     scanFrame: { flex: 1, margin: 16, borderRadius: t.radius.lg, overflow: 'hidden', borderWidth: 1, borderColor: t.border, backgroundColor: t.card },
     tabBar: { flexDirection: 'row', borderWidth: 1, borderColor: t.border, borderRadius: 22, backgroundColor: t.card, marginHorizontal: 12, marginBottom: 4, paddingHorizontal: 4, paddingVertical: 6 },
     tab: { flex: 1, minWidth: 0, minHeight: 44, alignItems: 'center', justifyContent: 'center', gap: 3 },
-    tabIcon: { width: 52, maxWidth: '100%', height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+    tabIcon: { alignSelf: 'stretch', marginHorizontal: 2, height: 30, alignItems: 'center', justifyContent: 'center' },
+    tabPill: { position: 'absolute', height: 30, borderRadius: 15, backgroundColor: t.active },
     tabActive: { backgroundColor: t.active },
     tabText: { color: t.textSecondary, fontSize: 11, fontWeight: '600', maxWidth: '100%' },
   });
