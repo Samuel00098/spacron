@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FlatList, Pressable, SafeAreaView, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { FlatList, Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { StatusBar } from 'expo-status-bar';
 import { GatewayClient } from './src/client';
@@ -39,9 +39,9 @@ function Button({ title, onPress, kind = 'primary' }: { title: string; onPress: 
   );
 }
 
-function Scan({ onPair }: { onPair: (p: PairingPayload) => void }) {
+function Scan({ onPair, onCancel }: { onPair: (p: PairingPayload) => Promise<void>; onCancel: () => void }) {
   const [perm, ask] = useCameraPermissions();
-  const [bad, setBad] = useState(false);
+  const [error, setError] = useState('');
   const done = useRef(false);
   return (
     <SafeAreaView style={s.root}>
@@ -54,8 +54,14 @@ function Scan({ onPair }: { onPair: (p: PairingPayload) => void }) {
           <CameraView style={{ flex: 1 }} barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
             onBarcodeScanned={({ data }) => {
               const p = parsePairing(data);
-              if (!p) return setBad(true);
-              if (!done.current) { done.current = true; onPair(p); }
+              if (done.current) return;
+              if (!p) return setError('That is not a Spacron pairing code.');
+              done.current = true;
+              setError('');
+              void onPair(p).catch(() => {
+                done.current = false;
+                setError('Could not save the connection. Try scanning again.');
+              });
             }} />
         ) : (
           <View style={s.center}>
@@ -64,12 +70,13 @@ function Scan({ onPair }: { onPair: (p: PairingPayload) => void }) {
           </View>
         )}
       </View>
-      {bad && <Text style={[s.muted, { color: t.error, textAlign: 'center', padding: 12 }]}>That is not a Spacron pairing code.</Text>}
+      {error ? <Text style={[s.muted, { color: t.error, textAlign: 'center', padding: 12 }]}>{error}</Text> : null}
+      <View style={s.pad}><Button title="Back to Settings" kind="secondary" onPress={onCancel} /></View>
     </SafeAreaView>
   );
 }
 
-function Main({ pairing, onUnpair }: { pairing: PairingPayload; onUnpair: () => void }) {
+function Main({ pairing, onUnpair, onConnect }: { pairing: PairingPayload | null | undefined; onUnpair: () => void; onConnect: () => void }) {
   const [state, setState] = useState<'connecting' | 'online' | 'offline'>('connecting');
   const [tab, setTab] = useState<Tab>('agents');
   const [rows, setRows] = useState<Row[]>([]);
@@ -102,6 +109,9 @@ function Main({ pairing, onUnpair }: { pairing: PairingPayload; onUnpair: () => 
   }, []);
 
   useEffect(() => {
+    setState('connecting');
+    setAlerts(null);
+    if (!pairing) return;
     const c = new GatewayClient(pairing, socketFactoryFor(pairing));
     client.current = c;
     c.onState = (st) => {
@@ -110,10 +120,15 @@ function Main({ pairing, onUnpair }: { pairing: PairingPayload; onUnpair: () => 
     };
     const off = c.on((ev) => { if (ev === 'agents.status') void load('agents'); });
     c.start();
-    return () => { off(); c.stop(); };
+    return () => {
+      client.current = null;
+      c.onState = () => {};
+      off();
+      c.stop();
+    };
   }, [pairing, load]);
 
-  useEffect(() => { setRows([]); if (state === 'online') void load(tab); }, [state, tab, load]);
+  useEffect(() => { setRows([]); if (state === 'online' && pairing) void load(tab); }, [pairing, state, tab, load]);
 
   const setKind = (k: string, v: boolean) =>
     client.current?.call('settings.set', { alerts: { [k]: v } }).then((r) => setAlerts(r.alerts)).catch(() => {});
@@ -126,36 +141,45 @@ function Main({ pairing, onUnpair }: { pairing: PairingPayload; onUnpair: () => 
       <View style={s.header}>
         <View style={{ flex: 1 }}>
           <Text style={s.h1}>{TABS.find((x) => x.key === tab)!.label}</Text>
-          <View style={s.statusRow}><View style={[s.dot, { backgroundColor: dot }]} /><Text style={s.muted}>{pairing.name} · {state}</Text></View>
+          <View style={s.statusRow}>
+            <View style={[s.dot, { backgroundColor: pairing ? dot : t.textMuted }]} />
+            <Text style={s.muted}>{pairing ? `${pairing.name} · ${state}` : pairing === undefined ? 'Loading connection…' : 'No computer connected'}</Text>
+          </View>
         </View>
       </View>
 
       {tab === 'settings' ? (
         <ScrollView contentContainerStyle={s.pad}>
           <Text style={s.section}>Connection</Text>
-          <View style={s.card}>
-            <View style={s.line}><Text style={[s.title, { flex: 1 }]}>Computer</Text><Text style={s.muted}>{pairing.name}</Text></View>
-            <View style={[s.line, s.lineBorder]}><Text style={[s.title, { flex: 1 }]}>Status</Text><Text style={s.muted}>{state}</Text></View>
-            <View style={[s.line, s.lineBorder]}><Text style={[s.title, { flex: 1 }]}>Address</Text><Text style={s.muted}>{pairing.hosts[0]}:{pairing.port}</Text></View>
-            <View style={[s.line, s.lineBorder]}><Text style={[s.title, { flex: 1 }]}>Certificate</Text><Text style={s.muted}>{pairing.fingerprint.slice(0, 11)}…</Text></View>
-          </View>
-          <Text style={[s.section, { marginTop: 20 }]}>Alerts</Text>
-          <View style={s.card}>
-            {KINDS.map((k, i) => (
-              <View key={k.key} style={[s.line, i > 0 && s.lineBorder]}>
-                <View style={{ flex: 1 }}><Text style={s.title}>{k.title}</Text><Text style={s.muted}>{k.detail}</Text></View>
-                <Switch value={!!alerts?.[k.key]} onValueChange={(v) => setKind(k.key, v)}
-                  trackColor={{ true: t.success, false: t.raised }} thumbColor="#fff" />
-              </View>
-            ))}
-          </View>
-          <View style={{ height: 20 }} />
-          <Button title="Unpair this phone" kind="danger" onPress={onUnpair} />
+          {pairing ? <>
+            <View style={s.card}>
+              <View style={s.line}><Text style={[s.title, { flex: 1 }]}>Computer</Text><Text style={s.muted}>{pairing.name}</Text></View>
+              <View style={[s.line, s.lineBorder]}><Text style={[s.title, { flex: 1 }]}>Status</Text><Text style={s.muted}>{state}</Text></View>
+              <View style={[s.line, s.lineBorder]}><Text style={[s.title, { flex: 1 }]}>Address</Text><Text style={s.muted}>{pairing.hosts[0]}:{pairing.port}</Text></View>
+              <View style={[s.line, s.lineBorder]}><Text style={[s.title, { flex: 1 }]}>Certificate</Text><Text style={s.muted}>{pairing.fingerprint.slice(0, 11)}…</Text></View>
+            </View>
+            <Text style={[s.section, { marginTop: 20 }]}>Alerts</Text>
+            <View style={s.card}>
+              {KINDS.map((k, i) => (
+                <View key={k.key} style={[s.line, i > 0 && s.lineBorder]}>
+                  <View style={{ flex: 1 }}><Text style={s.title}>{k.title}</Text><Text style={s.muted}>{k.detail}</Text></View>
+                  <Switch disabled={state !== 'online' || !alerts} value={!!alerts?.[k.key]} onValueChange={(v) => setKind(k.key, v)}
+                    trackColor={{ true: t.success, false: t.raised }} thumbColor="#fff" />
+                </View>
+              ))}
+            </View>
+            <View style={{ height: 20 }} />
+            <Button title="Unpair this phone" kind="danger" onPress={onUnpair} />
+          </> : pairing === null ? (
+            <Button title="Connect a computer" onPress={onConnect} />
+          ) : <Text style={s.muted}>Loading connection…</Text>}
         </ScrollView>
       ) : (
-        <FlatList data={rows} keyExtractor={(r) => r.id} refreshing={false} onRefresh={() => load(tab)}
+        <FlatList data={pairing ? rows : []} keyExtractor={(r) => r.id} refreshing={false} onRefresh={pairing ? () => load(tab) : undefined}
           contentContainerStyle={rows.length ? s.pad : { flexGrow: 1 }}
-          ListEmptyComponent={<View style={s.center}><Text style={[s.muted, { textAlign: 'center' }]}>{empty}</Text></View>}
+          ListEmptyComponent={<View style={s.center}><Text style={[s.muted, { textAlign: 'center' }]}>
+            {pairing ? empty : pairing === undefined ? 'Loading connection…' : 'Connect a computer in Settings to see its activity.'}
+          </Text></View>}
           ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
           renderItem={({ item }) => (
             <View style={[s.card, s.line]}>
@@ -178,14 +202,20 @@ function Main({ pairing, onUnpair }: { pairing: PairingPayload; onUnpair: () => 
 
 export default function App() {
   const [pairing, setPairing] = useState<PairingPayload | null | undefined>(undefined);
-  useEffect(() => { void loadPairing().then(setPairing); }, []);
-  if (pairing === undefined) return <View style={s.root} />;
+  const [scanning, setScanning] = useState(false);
+  useEffect(() => { void loadPairing().then(setPairing, () => setPairing(null)); }, []);
   return (
     <>
       <StatusBar style="light" />
-      {pairing
-        ? <Main pairing={pairing} onUnpair={() => { void clearPairing().then(() => setPairing(null)); }} />
-        : <Scan onPair={(p) => { void savePairing(p).then(() => setPairing(p)); }} />}
+      <Main pairing={pairing} onConnect={() => setScanning(true)}
+        onUnpair={() => { void clearPairing().then(() => setPairing(null)); }} />
+      <Modal visible={scanning} animationType="slide" onRequestClose={() => setScanning(false)}>
+        {scanning && <Scan onCancel={() => setScanning(false)} onPair={async (p) => {
+          await savePairing(p);
+          setPairing(p);
+          setScanning(false);
+        }} />}
+      </Modal>
     </>
   );
 }
