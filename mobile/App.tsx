@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FlatList, Pressable, SafeAreaView, StyleSheet, Switch, Text, View } from 'react-native';
+import { FlatList, Pressable, SafeAreaView, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { StatusBar } from 'expo-status-bar';
 import { GatewayClient } from './src/client';
@@ -9,11 +9,11 @@ import { getPushToken } from './src/push';
 import { socketFactoryFor } from './src/socket';
 import { theme as t } from './src/theme';
 
-type Tab = 'agents' | 'tasks' | 'automations' | 'usage' | 'alerts';
+type Tab = 'agents' | 'tasks' | 'automations' | 'usage' | 'settings';
 type Row = { id: string; title: string; sub?: string; tone?: 'ok' | 'warn' | 'bad' | 'idle' };
 const TABS: { key: Tab; label: string }[] = [
   { key: 'agents', label: 'Agents' }, { key: 'tasks', label: 'Tasks' }, { key: 'automations', label: 'Auto' },
-  { key: 'usage', label: 'Usage' }, { key: 'alerts', label: 'Alerts' },
+  { key: 'usage', label: 'Usage' }, { key: 'settings', label: 'Settings' },
 ];
 const KINDS = [
   { key: 'finished', title: 'Finished', detail: 'An agent completed its turn.' },
@@ -82,7 +82,7 @@ function Main({ pairing, onUnpair }: { pairing: PairingPayload; onUnpair: () => 
     try {
       if (which === 'agents') {
         const r = await c.call('agents.status');
-        setRows((r.agents ?? []).map((a: any, i: number) => ({ id: String(a.sessionId ?? i), title: a.name ?? 'Agent', sub: a.phase ?? a.state, tone: tone(a.phase ?? a.state) })));
+        setRows((r.agents ?? []).map((a: any, i: number) => ({ id: String(a.sessionId ?? i), title: a.name ?? 'Agent', sub: [a.phase ?? a.state, a.task, a.since ? `since ${new Date(a.since).toLocaleTimeString()}` : ''].filter(Boolean).join(' · '), tone: a.running && /idle/.test(String(a.phase)) ? 'idle' : tone(a.phase ?? a.state) })));
       } else if (which === 'tasks') {
         const r = await c.call('tasks.list');
         setRows((r.tasks ?? []).map((x: any) => ({ id: x.id, title: x.title, sub: x.status, tone: tone(x.status) })));
@@ -130,8 +130,16 @@ function Main({ pairing, onUnpair }: { pairing: PairingPayload; onUnpair: () => 
         </View>
       </View>
 
-      {tab === 'alerts' ? (
-        <View style={s.pad}>
+      {tab === 'settings' ? (
+        <ScrollView contentContainerStyle={s.pad}>
+          <Text style={s.section}>Connection</Text>
+          <View style={s.card}>
+            <View style={s.line}><Text style={[s.title, { flex: 1 }]}>Computer</Text><Text style={s.muted}>{pairing.name}</Text></View>
+            <View style={[s.line, s.lineBorder]}><Text style={[s.title, { flex: 1 }]}>Status</Text><Text style={s.muted}>{state}</Text></View>
+            <View style={[s.line, s.lineBorder]}><Text style={[s.title, { flex: 1 }]}>Address</Text><Text style={s.muted}>{pairing.hosts[0]}:{pairing.port}</Text></View>
+            <View style={[s.line, s.lineBorder]}><Text style={[s.title, { flex: 1 }]}>Certificate</Text><Text style={s.muted}>{pairing.fingerprint.slice(0, 11)}…</Text></View>
+          </View>
+          <Text style={[s.section, { marginTop: 20 }]}>Alerts</Text>
           <View style={s.card}>
             {KINDS.map((k, i) => (
               <View key={k.key} style={[s.line, i > 0 && s.lineBorder]}>
@@ -141,9 +149,9 @@ function Main({ pairing, onUnpair }: { pairing: PairingPayload; onUnpair: () => 
               </View>
             ))}
           </View>
-          <View style={{ height: 16 }} />
+          <View style={{ height: 20 }} />
           <Button title="Unpair this phone" kind="danger" onPress={onUnpair} />
-        </View>
+        </ScrollView>
       ) : (
         <FlatList data={rows} keyExtractor={(r) => r.id} refreshing={false} onRefresh={() => load(tab)}
           contentContainerStyle={rows.length ? s.pad : { flexGrow: 1 }}
@@ -189,6 +197,7 @@ const s = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 16, paddingBottom: 8 },
   h1: { color: t.text, fontSize: 24, fontWeight: '600', marginBottom: 4 },
   title: { color: t.text, fontSize: 15, fontWeight: '500' },
+  section: { color: t.textMuted, fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 8 },
   muted: { color: t.textSecondary, fontSize: 13, lineHeight: 18 },
   statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   dot: { width: 8, height: 8, borderRadius: 4 },
