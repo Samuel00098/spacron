@@ -626,6 +626,16 @@ export class AgentCdpController {
       }
       if (action === 'new') {
         const url = typeof args.url === 'string' ? args.url : 'about:blank';
+        const sameSiteTab = /^https?:/i.test(url)
+          ? tabs.find((t) => AgentCdpController.sameSite(t.url, url))
+          : undefined;
+        if (sameSiteTab) {
+          this.agentTabBindings.set(agentId, sameSiteTab.id);
+          if (!AgentCdpController.sameDestination(sameSiteTab.url, url)) {
+            await this.browser.navigate(sameSiteTab.id, url).catch(() => {});
+          }
+          return { content: [{ type: 'text', text: `Reused already-open tab ${sameSiteTab.id} at ${url}` }] };
+        }
         const tab = this.browser.createHiddenTab({
           url,
           partition: ctx.partition || (normalProjectAgent ? 'persist:spacron-browser' : undefined),
@@ -676,8 +686,14 @@ export class AgentCdpController {
     }
     if (action === 'new') {
       const url = typeof args.url === 'string' ? args.url : 'about:blank';
-      const idleId = isolated ? null : this.findIdleTabForUrl(url, agentId, ctx.partition);
+      const idleId = isolated
+        ? (/^https?:/i.test(url) ? tabs.find((t) => AgentCdpController.sameSite(t.url, url))?.id ?? null : null)
+        : this.findIdleTabForUrl(url, agentId, ctx.partition);
       if (idleId) {
+        const idleUrl = tabs.find((t) => t.id === idleId)?.url ?? '';
+        if (!AgentCdpController.sameDestination(idleUrl, url)) {
+          await this.browser.navigate(idleId, url).catch(() => {});
+        }
         this.ensureAgentControl(idleId);
         this.browser.selectTab(idleId);
         this.browser.requestRevealPreview({ agentName, snapToSidebar: true, tabId: idleId });
