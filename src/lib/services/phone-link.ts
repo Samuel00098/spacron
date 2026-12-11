@@ -11,7 +11,10 @@ import { getAgentDisplayName, sessions } from '$lib/stores/terminal';
 import { tasks } from '$lib/stores/tasks';
 import { usageState } from '$lib/stores/usage';
 import { automationSnapshot } from '$lib/services/automations/automations';
-import { setBotAvatar, validAvatar, visibleBots } from '$lib/services/bots/bots';
+import { fetchBotLog, refreshBotState, runsFor, sendBotMessage, setBotAvatar, validAvatar, visibleBots } from '$lib/services/bots/bots';
+import { botChats, splitChats } from '$lib/services/bots/botChats';
+import { botChatReply } from '$lib/services/bots/botVisuals';
+import { stripFollowUp } from '$lib/services/follow-up-suggestions';
 import { DEFAULT_AVATAR } from '$lib/services/bots/avatars';
 import { agentBrandKey } from '$lib/components/shared/agentBrands';
 import { PROJECT_EMOJIS, PROJECT_SVG_ICONS } from '$lib/components/shared/ProjectIcons';
@@ -156,7 +159,7 @@ export function snapshotAutomationRuns() {
   };
 }
 
-function handleRequest(method: string, params: unknown): unknown {
+async function handleRequest(method: string, params: unknown): Promise<unknown> {
   const p = (params && typeof params === 'object' ? params : {}) as Record<string, unknown>;
   switch (method) {
     case 'agents.status': return { agents: snapshotAgentStatus().filter((agent) => typeof p.projectId !== 'string' || agent.projectId === p.projectId) };
@@ -271,6 +274,44 @@ function handleRequest(method: string, params: unknown): unknown {
         id, name, agent, schedule, enabled, avatar: iconReference(avatar ?? DEFAULT_AVATAR), brand: agentBrandKey(agent, ''),
       })),
     };
+    case 'bots.chat.history':
+    case 'bots.chat.send': {
+      const bot = visibleBots().find((entry) => entry.id === p.id);
+      if (!bot) throw new Error('This bot is unreachable.');
+      const text = typeof p.text === 'string' ? p.text.trim() : '';
+      const sending = method === 'bots.chat.send';
+      if (sending && (!text || text.length > 16000)) throw new Error('Enter a message of up to 16,000 characters.');
+      if (sending && phoneChatWrites.has(bot.id)) throw new Error('This bot is already receiving a message.');
+      if (sending) phoneChatWrites.add(bot.id);
+      try {
+        const state = await refreshBotState();
+        if (!state[bot.boxId]) throw new Error('This bot is unreachable.');
+        const runs = runsFor(state, bot);
+        const current = splitChats(get(botChats)[bot.id], runs)[0];
+        const chat = {
+          provider: bot.agent, author: bot.name, brand: agentBrandKey(bot.agent, ''),
+          model: bot.model ?? null, busy: runs.some((run) => run.status === 'running'), writable: true,
+        };
+        if (sending) {
+          if (chat.busy) throw new Error('Wait for the bot to finish its current run.');
+          await sendBotMessage(bot.id, text, [], current.id);
+          return { ...chat, busy: true };
+        }
+        const recent = current.runs.slice(0, 10).reverse();
+        const messages = await Promise.all(recent.map(async (run) => {
+          const items = [];
+          const prompt = stripFollowUp(run.message ?? '').trim();
+          if (prompt) items.push({ id: `${run.id}-user`, kind: 'user', text: prompt.slice(0, 5000) });
+          const log = run.log ? await fetchBotLog(bot, run.id).catch(() => null) : null;
+          const reply = log ? stripFollowUp(botChatReply(log)).trim() : '';
+          if (reply) items.push({ id: `${run.id}-bot`, kind: 'assistant', author: bot.name, text: reply.slice(0, 5000) });
+          return items;
+        }));
+        return { chat, messages: messages.flat(), limited: current.runs.length > recent.length };
+      } finally {
+        if (sending) phoneChatWrites.delete(bot.id);
+      }
+    }
     case 'bots.avatar.get':
     case 'bots.avatar.set': {
       const bot = visibleBots().find((entry) => entry.id === p.id);

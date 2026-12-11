@@ -28,10 +28,10 @@ export const DEFAULT_PHONE_LINK_PORT = 47821;
 export const RENDERER_METHODS = new Set([
   'agents.status', 'tasks.list', 'usage.limits', 'automations.runs',
   'projects.list', 'projects.icon.get', 'projects.icon.set',
-  'bots.list', 'bots.avatar.get', 'bots.avatar.set', 'chats.list', 'chats.history',
+  'bots.list', 'bots.avatar.get', 'bots.avatar.set', 'bots.chat.history', 'bots.chat.send', 'chats.list', 'chats.history',
   'chats.create', 'chats.agents', 'chats.models', 'chats.configure', 'chats.send',
 ]);
-const SLOW_CHAT_METHODS = new Set(['chats.models', 'chats.configure', 'chats.send']);
+const SLOW_CHAT_METHODS = new Set(['chats.models', 'chats.configure', 'chats.send', 'bots.chat.history', 'bots.chat.send']);
 /** Answered in main, scoped to the calling phone. */
 const DEVICE_METHODS = new Set(['push.register', 'settings.get', 'settings.set']);
 

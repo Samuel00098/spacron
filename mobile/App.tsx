@@ -16,13 +16,13 @@ import { AgentMark, IconMark, IconPicker, type IconKind, type IconTarget } from 
 import ChatComposer, { type ChatAgent, type ChatModel, type ChatState } from './src/ChatComposer';
 
 type ChatMessage = { id: string; kind: 'user' | 'assistant'; text: string; author?: string };
-type Tab = 'chats' | 'agents' | 'tasks' | 'automations' | 'usage' | 'settings';
-type Row = { id: string; title: string; sub?: string; status?: string; tone?: 'ok' | 'warn' | 'bad' | 'idle'; brand?: string; avatar?: string; projectId?: string | null; author?: string };
+type Tab = 'chats' | 'bots' | 'tasks' | 'automations' | 'usage' | 'settings';
+type Row = { id: string; title: string; sub?: string; status?: string; tone?: 'ok' | 'warn' | 'bad' | 'idle'; brand?: string; avatar?: string; projectId?: string | null; author?: string; bot?: boolean };
 type Project = { id: string; name: string; icon?: string };
 const SAMPLE_PROJECT_ID = 'demo-project';
 const TABS: { key: Tab; label: string; title?: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { key: 'chats', label: 'Chats', icon: 'chatbubbles-outline' },
-  { key: 'agents', label: 'Agents', icon: 'people-outline' },
+  { key: 'bots', label: 'Bots', icon: 'hardware-chip-outline' },
   { key: 'tasks', label: 'Tasks', icon: 'checkbox-outline' },
   { key: 'automations', label: 'Auto', title: 'Automations', icon: 'flash-outline' },
   { key: 'usage', label: 'Usage', icon: 'stats-chart-outline' },
@@ -140,7 +140,6 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const followThread = useRef(true);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [historyStatus, setHistoryStatus] = useState('');
-  const [agentsView, setAgentsView] = useState<'agents' | 'bots'>('agents');
   const [previewStep, setPreviewStep] = useState<'ready' | 'running' | 'finished' | null>(null);
   const preview = pairing === null && previewStep !== null;
   const sampleUsage = useMemo<UsageProvider[]>(() => {
@@ -179,7 +178,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     return () => clearTimeout(timer);
   }, [previewStep]);
 
-  const load = useCallback(async (which: Tab | 'bots', project: string | null) => {
+  const load = useCallback(async (which: Tab, project: string | null) => {
     const c = client.current;
     if (!c) return;
     const request = ++latestLoad.current;
@@ -197,20 +196,13 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           id: chat.id, title: chat.title, sub: [chat.project, chat.provider].filter(Boolean).join(' · '), status: chat.phase,
           tone: tone(chat.phase), brand: chat.brand, projectId: chat.projectId, author: chat.author ?? chat.provider,
         })));
-      } else if (which === 'agents') {
-        const r = await c.call('agents.status', { projectId: project });
-        updateRows((r.agents ?? []).map((a: any, i: number) => ({
-          id: String(a.sessionId ?? i), title: a.name ?? 'Agent', status: a.phase ?? a.state,
-          sub: [a.task, a.since ? `since ${new Date(a.since).toLocaleTimeString()}` : ''].filter(Boolean).join(' · '),
-          tone: tone(a.phase ?? a.state), brand: a.brand, projectId: a.projectId,
-        })));
       } else if (which === 'tasks') {
         const r = await c.call('tasks.list', { projectId: project });
         updateRows((r.tasks ?? []).map((x: any) => ({ id: x.id, title: x.title, status: x.status, tone: tone(x.status) })));
       } else if (which === 'bots') {
         const r = await c.call<{ bots: { id: string; name: string; agent: string; schedule: string; enabled: boolean; avatar?: string; brand?: string }[] }>('bots.list');
         updateRows(r.bots.map((bot) => ({
-          id: bot.id,
+          id: bot.id, bot: true,
           title: bot.name,
           avatar: bot.avatar, brand: bot.brand,
           sub: `${bot.agent} · ${bot.schedule === 'manual' ? 'Manual' : `${bot.schedule} schedule ${bot.enabled ? 'on' : 'off'}`}`,
@@ -313,7 +305,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       if (loading || !c) return;
       loading = true;
       try {
-        const result = await c.call<{ messages: ChatMessage[]; limited: boolean; chat?: ChatState }>('chats.history', { id });
+        const result = await c.call<{ messages: ChatMessage[]; limited: boolean; chat?: ChatState }>(openChat?.bot ? 'bots.chat.history' : 'chats.history', { id }, 65_000);
         if (!active) return;
         setMessages(result.messages);
         if (result.chat) setChatDetails({ id, value: result.chat });
@@ -330,7 +322,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   }, [openChat, state, preview, chatRefresh]);
 
   const chat = chatDetails?.id === openChat?.id ? chatDetails?.value : undefined;
-  const activeChat = chat ?? (preview ? { provider: 'codex', author: 'Codex', brand: 'codex', model: null, busy: false, writable: true } : undefined);
+  const activeChat = chat ?? (preview ? { provider: 'codex', author: openChat?.bot ? openChat.title : 'Codex', brand: 'codex', model: null, busy: false, writable: true } : undefined);
 
   function chatCall<T>(method: string, params: object = {}) {
     if (!openChat || !client.current) throw new Error('Connect to the desktop first.');
@@ -356,7 +348,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     finally { creatingChat.current = false; }
   };
 
-  const view = tab === 'agents' ? agentsView : tab;
+  const view = tab;
   useEffect(() => {
     latestLoad.current++;
     setRows([]);
@@ -369,9 +361,6 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       const timer = setInterval(() => { void load(view, projectId); }, 8000);
       return () => clearInterval(timer);
     }
-    if (view === 'agents') return client.current?.on((event) => {
-      if (event === 'agents.status') void load(view, projectId);
-    });
   }, [pairing, state, view, projectId, load]);
 
   useEffect(() => {
@@ -461,22 +450,18 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const empty = state === 'online' ? loadError ?? (view === 'usage' && usageLoading ? 'Loading usage…' : `No ${view} right now.`) : state === 'connecting' ? 'Connecting to your computer…' : 'Your computer is not reachable. Make sure Spacron is open and on the same network.';
   const displayedProjects = preview ? [{ id: SAMPLE_PROJECT_ID, name: 'Example project', icon: sampleProjectIcon }] : projects;
   const selectedProject = displayedProjects.find((project) => project.id === projectId);
-  const projectView = view === 'agents' || view === 'tasks' || (view === 'chats' && chatScope === 'project');
-  const grid = width >= 390 && fontScale <= 1.25 && (view === 'agents' || view === 'bots');
+  const projectView = view === 'tasks' || (view === 'chats' && chatScope === 'project');
+  const grid = width >= 390 && fontScale <= 1.25 && view === 'bots';
   const displayedUsage = preview ? sampleUsage : usageProviders;
   const tabPillWidth = Math.max(28, Math.min(48, (width - 34) / TABS.length - 4));
   const viewIcon = view === 'bots' ? 'hardware-chip-outline' : activeTab.icon;
   const exampleStatus = previewStep === 'finished' ? 'Finished' : previewStep === 'running' ? 'Running' : 'Idle';
   const exampleTone = tone(exampleStatus);
-  const exampleRows: Record<Tab | 'bots', Row[]> = {
+  const exampleRows: Record<Tab, Row[]> = {
     chats: chatScope === 'standalone'
       ? [{ id: 'planning', title: 'Plan a product demo', sub: 'Codex', status: 'Ready', brand: 'codex' }]
       : [{ id: 'onboarding', title: EXAMPLE_TITLE, sub: 'Example project · Codex', status: exampleStatus, tone: exampleTone, brand: 'codex', projectId: SAMPLE_PROJECT_ID }],
-    agents: [
-      { id: 'codex', title: 'Codex', sub: EXAMPLE_TASK, status: exampleStatus, tone: exampleTone, brand: 'codex' },
-      { id: 'claude', title: 'Claude Code', sub: 'Example project', status: 'Idle', brand: 'claude' },
-    ],
-    bots: [{ id: 'digest', title: 'Weekly digest', sub: 'Codex · Weekly schedule', status: 'Enabled', avatar: sampleBotAvatar, brand: 'codex' }],
+    bots: [{ id: 'digest', bot: true, title: 'Weekly digest', sub: 'Codex · Weekly schedule', status: 'Enabled', avatar: sampleBotAvatar, brand: 'codex' }],
     tasks: [{ id: 'review', title: EXAMPLE_TASK, status: exampleStatus, tone: exampleTone }],
     automations: [{ id: 'automation', title: 'Weekly digest', sub: 'Mondays at 9:00 AM', status: 'Enabled' }],
     usage: [],
@@ -534,16 +519,6 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         </View>
         {Boolean(createError) && <Text accessibilityRole="alert" style={[s.muted, s.previewBar]}>{createError}</Text>}
         </>
-      )}
-      {tab === 'agents' && (
-        <View style={s.segment}>
-          {(['agents', 'bots'] as const).map((item) => (
-            <Pressable key={item} onPress={() => setAgentsView(item)} accessibilityRole="button"
-              accessibilityState={{ selected: agentsView === item }} style={[s.segmentItem, agentsView === item && s.tabActive]}>
-              <Text style={agentsView === item ? s.title : s.muted}>{item === 'agents' ? 'Sessions' : 'Bots'}</Text>
-            </Pressable>
-          ))}
-        </View>
       )}
       {tab === 'settings' ? (
         <ScrollView style={s.body} contentContainerStyle={s.pad}>
@@ -649,14 +624,13 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         <FlatList key={grid ? 'grid' : 'list'} style={s.body} data={preview ? exampleRows[view] : pairing ? rows : []} numColumns={grid ? 2 : 1}
           columnWrapperStyle={grid ? s.gridRow : undefined} keyExtractor={(r) => r.id} refreshing={view === 'usage' && usageLoading}
           onRefresh={pairing ? () => load(view, projectId) : undefined} contentContainerStyle={s.pad}
-          ListHeaderComponent={preview && (view === 'agents' || view === 'chats') ? (
+          ListHeaderComponent={preview && (view === 'tasks' || view === 'chats') ? (
             <View style={[s.card, s.emptyCard, s.previewTask]}>
               <Text style={s.title}>{EXAMPLE_TASK}</Text>
               <Text style={s.muted}>{previewStep === 'running' ? 'Codex is reviewing the checklist…' : previewStep === 'finished' ? 'Finished. Open the project chat to read the result.' : 'Run a sample task to watch its status change.'}</Text>
               {previewStep !== 'running' && <Button title={previewStep === 'finished' ? 'Run again' : 'Run sample task'} onPress={() => {
                 setPreviewStep('running');
-                setTab('agents');
-                setAgentsView('agents');
+                setTab('tasks');
               }} />}
               {previewStep === 'finished' && <Button kind="secondary" title="Open project chat" onPress={() => {
                 setTab('chats');
@@ -704,7 +678,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             ) : (
               <View style={[s.card, s.brandedCard, grid ? s.gridCard : s.itemRow]}>
                 {item.brand && <View pointerEvents="none" style={s.cardBrand}><AgentMark brand={item.brand} size={94} color={t.text} /></View>}
-                {icon}{copy}
+                {view === 'bots' ? <Pressable accessibilityRole="button" accessibilityLabel={`Chat with ${item.title}`}
+                  style={[s.botOpen, grid && s.botOpenGrid]} onPress={() => setOpenChat(item)}>
+                  {icon}{copy}{!grid && <Ionicons name="chevron-forward" size={16} color={t.textSecondary} />}
+                </Pressable> : <>{icon}{copy}</>}
                 {view === 'bots' && <Pressable accessibilityRole="button" accessibilityLabel={`Change avatar for ${item.title}`}
                   disabled={!preview && state !== 'online'} style={grid ? s.gridIconAction : s.iconAction}
                   onPress={() => setIconTarget({ kind: 'bot', id: item.id, name: item.title, icon: item.avatar })}>
@@ -721,13 +698,14 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
           <KeyboardAvoidingView style={s.threadSurface} behavior="padding">
           <View style={s.header}>
-            <Pressable style={s.tile} accessibilityRole="button" accessibilityLabel="Back to chats" onPress={() => setOpenChat(null)} hitSlop={6}>
+            <Pressable style={s.tile} accessibilityRole="button" accessibilityLabel={openChat?.bot ? 'Back to bots' : 'Back to chats'} onPress={() => setOpenChat(null)} hitSlop={6}>
               <Ionicons name="arrow-back" size={24} color={t.text} />
             </Pressable>
             <View style={s.rowCopy}>
               <Text style={s.threadTitle} numberOfLines={2}>{openChat?.title}</Text>
-              <Text style={s.muted}>{preview ? 'Sample conversation' : activeChat?.author ?? openChat?.author}</Text>
+              <Text style={s.muted}>{preview ? 'Sample conversation' : openChat?.bot ? openChat.sub : activeChat?.author ?? openChat?.author}</Text>
             </View>
+            {openChat?.bot && <IconMark kind="bot" id={openChat.id} icon={openChat.avatar} load={loadIcon} size={38} color={t.text} />}
           </View>
           <View style={s.threadSurface}>
           <View pointerEvents="none" style={s.threadBrand}><AgentMark brand={activeChat?.brand ?? openChat?.brand} size={184} color={t.text} /></View>
@@ -748,7 +726,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               </View>
             )} />
           </View>
-          {openChat && <ChatComposer key={openChat.id} chat={activeChat} connected={preview || state === 'online'} theme={t}
+          {openChat && <ChatComposer key={openChat.id} chat={activeChat} fixedProvider={openChat.bot} connected={preview || state === 'online'} theme={t}
             agents={async () => preview ? SAMPLE_AGENTS : (await chatCall<{ agents: ChatAgent[] }>('chats.agents')).agents}
             models={async (agent) => preview
               ? (agent === 'claude' ? [{ id: 'sonnet', label: 'Sonnet' }, { id: 'opus', label: 'Opus' }] : [{ id: 'codex', label: 'Codex' }, { id: 'codex-mini', label: 'Codex Mini' }])
@@ -770,7 +748,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                   id: `${id}-reply`, kind: 'assistant', author: activeChat?.author, text: 'This is a sample reply. Pair with Spacron to send messages to your desktop agent.',
                 }]);
               } else {
-                const value = await chatCall<ChatState>('chats.send', { text });
+                const value = await chatCall<ChatState>(openChat.bot ? 'bots.chat.send' : 'chats.send', { text });
                 setChatDetails({ id: openChat.id, value });
                 setChatRefresh((value) => value + 1);
               }
@@ -872,7 +850,9 @@ function createStyles(t: Theme) {
     itemCopy: { flex: 1, minWidth: 0, gap: 5 },
     itemRow: { flexDirection: 'row', alignItems: 'center', padding: 12, gap: 12, minHeight: 66 },
     gridRow: { gap: 10 },
-    gridCard: { flex: 1, maxWidth: '50%', minWidth: 0, padding: 12, gap: 12 },
+    botOpen: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
+    botOpenGrid: { flexDirection: 'column', alignItems: 'stretch' },
+  gridCard: { flex: 1, maxWidth: '50%', minWidth: 0, padding: 12, gap: 12 },
     cardGap: { height: 10 },
     previewBar: { marginHorizontal: 16, marginBottom: 10 },
     previewTask: { marginBottom: 10 },

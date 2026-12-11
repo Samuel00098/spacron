@@ -10,8 +10,9 @@ export type ChatState = {
 export type ChatAgent = { id: string; name: string; brand?: string | null };
 export type ChatModel = { id: string; label: string };
 
-export default function ChatComposer({ chat, connected, theme, agents, models, configure, send }: {
+export default function ChatComposer({ chat, connected, theme, fixedProvider, agents, models, configure, send }: {
   chat?: ChatState; connected: boolean; theme: Theme;
+  fixedProvider?: boolean;
   agents: () => Promise<ChatAgent[]>; models: (agent: string) => Promise<ChatModel[]>;
   configure: (agent: string, model: string | null) => Promise<void>; send: (text: string) => Promise<void>;
 }) {
@@ -85,8 +86,8 @@ export default function ChatComposer({ chat, connected, theme, agents, models, c
         style={[s.input, { color: theme.text }]} />
       {Boolean(error) && <Text accessibilityRole="alert" style={{ color: theme.error }}>{error}</Text>}
       <View style={s.row}>
-        <Pressable style={[s.selector, s.grow, { backgroundColor: theme.raised }]} disabled={disabled}
-          accessibilityRole="button" accessibilityLabel="Choose agent and model" onPress={() => {
+        <Pressable style={[s.selector, s.grow, { backgroundColor: theme.raised }]} disabled={disabled || fixedProvider}
+          accessibilityRole={fixedProvider ? undefined : "button"} accessibilityLabel={fixedProvider ? undefined : "Choose agent and model"} onPress={() => {
             Keyboard.dismiss();
             if (choices) close();
             else void run(async () => { setChoices(await agents()); });
@@ -95,7 +96,7 @@ export default function ChatComposer({ chat, connected, theme, agents, models, c
           <Text numberOfLines={1} style={[s.grow, s.label, { color: theme.text }]}>
             {chat ? [chat.author, chat.model || 'Default model'].join(' · ') : 'Loading chat'}
           </Text>
-          <Ionicons name="chevron-down" size={14} color={theme.textSecondary} />
+          {!fixedProvider && <Ionicons name="chevron-down" size={14} color={theme.textSecondary} />}
         </Pressable>
         <Pressable disabled={disabled || !draft.trim()} accessibilityRole="button" accessibilityLabel="Send message"
           style={[s.send, { backgroundColor: theme.accent, opacity: disabled || !draft.trim() ? 0.45 : 1 }]}
