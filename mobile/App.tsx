@@ -1143,19 +1143,6 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           </View>
           {!!deleteError && <Text accessibilityRole="alert" style={[s.previewBar, { color: t.error }]}>{deleteError}</Text>}
           {openChat?.bot && <View style={s.botChatActions}>
-            <Pressable accessibilityRole="button" accessibilityLabel="New chat"
-              disabled={!activeChat || activeChat.busy || startingBotChat || deletingChat || (!preview && state !== 'online')}
-              onPress={() => void startBotChat()}
-              style={({ pressed }) => [
-                s.botToolbarBtn,
-                (!activeChat || activeChat.busy || startingBotChat) && { opacity: 0.45 },
-                pressed && { backgroundColor: t.raised },
-              ]}>
-              {startingBotChat
-                ? <ActivityIndicator size="small" color={t.text} />
-                : <Ionicons name="add" size={16} color={t.text} />}
-              <Text style={s.botToolbarText}>New chat</Text>
-            </Pressable>
             {hasArchivedBotChats && (
               <Pressable accessibilityRole="button" accessibilityLabel={showArchivedBotChats ? 'Hide archived chats' : 'Show archived chats'}
                 onPress={() => setShowArchivedBotChats((value) => !value)}
@@ -1165,6 +1152,20 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               </Pressable>
             )}
             {!!botChatError && <Text style={[s.muted, { color: t.error }]} accessibilityRole="alert">{botChatError}</Text>}
+            <Pressable accessibilityRole="button" accessibilityLabel="New chat"
+              disabled={!activeChat || activeChat.busy || startingBotChat || deletingChat || (!preview && state !== 'online')}
+              onPress={() => void startBotChat()}
+              style={({ pressed }) => [
+                s.botToolbarBtn,
+                s.botNewChatBtn,
+                (!activeChat || activeChat.busy || startingBotChat) && { opacity: 0.45 },
+                pressed && { backgroundColor: t.raised },
+              ]}>
+              {startingBotChat
+                ? <ActivityIndicator size="small" color={t.text} />
+                : <Ionicons name="add" size={16} color={t.text} />}
+              <Text style={s.botToolbarText}>New chat</Text>
+            </Pressable>
           </View>}
           <View style={[s.threadSurface, s.threadClip]}>
           {!openChat?.bot && <View pointerEvents="none" style={s.threadBrand}><AgentMark brand={activeChat?.brand ?? openChat?.brand} size={184} color={t.text} /></View>}
@@ -1440,6 +1441,7 @@ function createStyles(t: Theme) {
     threadHeader: { backgroundColor: t.bg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border, paddingTop: 10, paddingBottom: 10, zIndex: 2 },
     botChatActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border },
     botToolbarBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 34, paddingHorizontal: 12, borderRadius: 999, backgroundColor: t.card, borderWidth: 1, borderColor: t.borderStrong },
+    botNewChatBtn: { marginLeft: 'auto' },
     botToolbarText: { color: t.text, fontSize: 13, fontWeight: '600' },
     chatDivider: { alignItems: 'center', paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderColor: t.border },
     threadBrand: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', opacity: 0.09 },
