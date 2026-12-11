@@ -2,6 +2,16 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.3.5] - 2026-12-11
+
+Shares saved website sessions across visible Spacron browser tabs, improves Google connector sign-in, and fixes wrapping in the bot browser tab strip.
+
+### Fixed
+
+- **Saved website sign-ins across visible browser tabs.** Preview, Bot Browser, and standalone Chat Browser reuse the same persistent browser profile. Background bot runs use isolated sessions.
+- **Google connector sign-in.** Google authorization opens in the system browser and returns to Spacron through the connector's OAuth callback.
+- **Bot and chat browser tab spacing.** Long labels truncate to leave room for each tab's close button, and the tab strip scrolls horizontally when space runs out.
+
 ## [v5.3.4] - 2026-12-11
 
 Raises the local skill folder import limit to 200 MB, sharpens the chat composer send button, hides the retired usage handover settings, and fixes scroll lag on the Plugins Add button.
