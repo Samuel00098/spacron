@@ -1,5 +1,12 @@
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
+import { Camera } from 'expo-camera';
+
+/** Asks for notification and camera access once, at first launch. Never throws. */
+export async function requestStartupPermissions(): Promise<void> {
+  try { if (!(await Notifications.getPermissionsAsync()).granted) await Notifications.requestPermissionsAsync(); } catch {}
+  try { if (!(await Camera.getCameraPermissionsAsync()).granted) await Camera.requestCameraPermissionsAsync(); } catch {}
+}
 
 /** Returns this phone's Expo push token, requesting permission only when asked. */
 export async function getPushToken(requestPermission = false): Promise<string | null> {

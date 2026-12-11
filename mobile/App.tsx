@@ -8,7 +8,7 @@ import { StatusBar } from 'expo-status-bar';
 import { GatewayClient } from './src/client';
 import { parsePairing, type PairingPayload } from './src/pairing';
 import { clearPairing, loadNotificationsEnabled, loadPairing, loadTheme, saveNotificationsEnabled, savePairing, saveTheme } from './src/storage';
-import { getPushToken } from './src/push';
+import { getPushToken, requestStartupPermissions } from './src/push';
 import { socketFactoryFor } from './src/socket';
 import { darkTheme, lightTheme, type Theme, type ThemePreference } from './src/theme';
 import UsageCards, { type UsageProvider } from './src/UsageCards';
@@ -198,6 +198,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [pushState, setPushState] = useState<'checking' | 'ready' | 'unavailable' | 'error'>('checking');
   const [pushRefresh, setPushRefresh] = useState(0);
   const requestPushPermission = useRef(false);
+  useEffect(() => { void requestStartupPermissions(); }, []);
   const client = useRef<GatewayClient | null>(null);
   const latestLoad = useRef(0);
 
