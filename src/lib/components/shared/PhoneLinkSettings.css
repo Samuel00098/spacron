@@ -1,0 +1,23 @@
+/* Settings > Phone: pairing row, QR panel and paired-device blocks. */
+.phone-settings .settings-control-row { column-gap: 24px; overflow-wrap: anywhere; }
+.phone-pair-control { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; width: 100%; }
+.phone-pair-control .settings-input { flex: 1 1 120px; min-width: 0; margin: 0; }
+.phone-pair-control .settings-primary { flex-shrink: 0; white-space: nowrap; }
+
+.phone-qr {
+  display: flex; flex-direction: column; align-items: center; gap: 12px;
+  padding: 20px;
+}
+.phone-qr img { background: #fff; border-radius: 12px; display: block; max-width: 100%; height: auto; }
+.phone-qr small { color: var(--text-muted); text-align: center; max-width: 320px; line-height: 1.5; }
+
+.phone-empty, .phone-device-head { padding: 14px 28px; }
+.phone-device + .phone-device { border-top: 1px solid var(--settings-divider); }
+.phone-device-head { display: flex; align-items: center; gap: 16px; }
+.phone-device-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.phone-device-name { display: flex; align-items: center; gap: 8px; color: var(--text-primary); font-weight: 600; overflow-wrap: anywhere; }
+.phone-device-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-muted); flex-shrink: 0; }
+.phone-device-dot.on { background: var(--success, #3fb950); }
+.phone-device-copy small { color: var(--text-muted); line-height: 1.4; }
+.phone-quiet { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
+.phone-quiet .settings-input { width: 104px; max-width: 100%; margin: 0; }

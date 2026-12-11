@@ -5,6 +5,7 @@ import { isElectronRuntime } from '$lib/platform/bridge';
 import './ChatSettingsPane.css';
 import './AutomationSettingsSection.css';
 import './SettingsDetailRows.css';
+import './PhoneLinkSettings.css';
 
 interface AlertPrefs {
   finished: boolean; needs_input: boolean; failed: boolean;
@@ -51,7 +52,7 @@ const ALERT_ROWS = [
 export default function PhoneLinkSettings() {
   const [status, setStatus] = useState<PhoneLinkStatus | null>(null);
   const [name, setName] = useState('My phone');
-  const [qr, setQr] = useState<string | null>(null);
+  const [qr, setQr] = useState<{ src: string; name: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -81,8 +82,10 @@ export default function PhoneLinkSettings() {
     if (!enabled) setQr(null);
   });
   const pair = () => run(async () => {
-    const payload = await invoke('phone_link_pair', { name });
-    setQr(await QRCode.toDataURL(JSON.stringify(payload), { width: 260, margin: 1 }));
+    const phoneName = name.trim();
+    const payload = await invoke('phone_link_pair', { name: phoneName });
+    const src = await QRCode.toDataURL(JSON.stringify(payload), { width: 260 });
+    setQr({ src, name: phoneName });
   });
   const revoke = (id: string) => run(async () => { await invoke('phone_link_revoke', { deviceId: id }); });
   const setAlerts = (id: string, alerts: Partial<AlertPrefs>) => run(async () => {
@@ -94,7 +97,7 @@ export default function PhoneLinkSettings() {
   const err = error ?? status?.error;
 
   return (
-    <div className="automation-settings">
+    <div className="automation-settings phone-settings">
       <Section title="Phone link">
         <Row title="Allow phones to connect"
           detail="Opens an encrypted connection on your home network (or Tailscale) so the Spacron phone app can see your agents. Off by default. Each phone gets its own key that you can revoke.">
@@ -112,28 +115,29 @@ export default function PhoneLinkSettings() {
       {listening && (
         <Section title="Pair a phone">
           <Row title="Phone name" detail="Shown in the list below. The code is a one-time key for that phone only; treat it like a password.">
-            <div className="settings-detail-control">
+            <div className="phone-pair-control">
               <input className="settings-input" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} aria-label="Phone name" />
-              <div className="settings-detail-actions">
-                <button type="button" className="settings-primary" disabled={busy || !name.trim()} onClick={() => void pair()}>Show pairing code</button>
-              </div>
+              <button type="button" className="settings-primary" disabled={busy || !name.trim()} onClick={() => void pair()}>Show pairing code</button>
             </div>
           </Row>
           {qr && (
-            <div style={{ display: 'flex', justifyContent: 'center', padding: '6px 20px 18px' }}>
-              <img src={qr} alt="Pairing QR code" width={220} height={220} style={{ background: '#fff', borderRadius: 10, padding: 6 }} />
+            <div className="phone-qr">
+              <img src={qr.src} alt="Pairing QR code" width={260} height={260} />
+              <small>Scan this one-time code with the Spacron phone app to pair “{qr.name}”.</small>
             </div>
           )}
         </Section>
       )}
 
       <Section title="Paired phones">
-        {status && status.devices.length === 0 && <div className="settings-detail-empty" style={{ padding: '14px 20px' }}>No phones paired yet.</div>}
+        <div className="settings-detail-empty phone-empty" role="status" hidden={!!status?.devices.length}>
+          {status ? 'No phones paired yet.' : error ? 'Could not load paired phones.' : 'Loading paired phones…'}
+        </div>
         {status?.devices.map((d) => (
-          <div key={d.id}>
-            <div className="automation-settings-item">
-              <div className="automation-settings-item-copy">
-                <strong>{d.name}{d.connected ? ' · connected' : ''}</strong>
+          <div key={d.id} className="phone-device">
+            <div className="phone-device-head">
+              <div className="phone-device-copy">
+                <span className="phone-device-name"><i className={`phone-device-dot${d.connected ? ' on' : ''}`} />{d.name}{d.connected ? ' · connected' : ''}</span>
                 <small>Last seen {when(d.lastSeen)} · {d.pushRegistered ? 'alerts ready' : 'alerts not set up on the phone yet'}</small>
               </div>
               <div className="automation-settings-item-actions">
@@ -147,7 +151,7 @@ export default function PhoneLinkSettings() {
               </Row>
             ))}
             <Row title="Quiet hours" detail="No alerts between these times.">
-              <div className="settings-detail-actions" style={{ alignItems: 'center' }}>
+              <div className="phone-quiet">
                 {d.alerts.quietHours.enabled && (<>
                   <input type="time" className="settings-input" value={d.alerts.quietHours.start} disabled={busy} aria-label="Quiet hours start"
                     onChange={(e) => e.target.value && void setAlerts(d.id, { quietHours: { ...d.alerts.quietHours, start: e.target.value } })} />
