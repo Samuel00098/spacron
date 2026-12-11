@@ -18,6 +18,8 @@ async function make(port: number, sendPush?: (t: string[], title: string, body: 
     askRenderer: (reqId, method) => {
       if (method === 'tasks.list') setTimeout(() => ref.s!.reply(reqId, { tasks: [] }), 5);
       if (method === 'agents.status') setTimeout(() => ref.s!.reply(reqId, { agents: [{ name: 'bot' }] }), 5);
+      if (method === 'projects.list') setTimeout(() => ref.s!.reply(reqId, { projects: [{ id: 'p1', name: 'Project' }] }), 5);
+      if (method === 'bots.list') setTimeout(() => ref.s!.reply(reqId, { bots: [{ id: 'b1', name: 'Bot' }] }), 5);
     },
   });
   ref.s = s;
@@ -87,6 +89,8 @@ describe('PhoneLinkServer', () => {
     expect((await call(ws, 'push.register', { token: 'nope' })).error.code).toBe('bad_request');
     expect((await call(ws, 'push.register', { token: 'ExponentPushToken[abcdEFGH1234]' })).result.registered).toBe(true);
     expect((await call(ws, 'tasks.list')).result.tasks).toEqual([]);
+    expect((await call(ws, 'projects.list')).result.projects).toEqual([{ id: 'p1', name: 'Project' }]);
+    expect((await call(ws, 'bots.list')).result.bots).toEqual([{ id: 'b1', name: 'Bot' }]);
 
     expect(await s.notify('finished', 'Bot done', 'x')).toBe(1);
     const set = await call(ws, 'settings.set', { alerts: { finished: false, evil: true } });

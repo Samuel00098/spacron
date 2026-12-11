@@ -11,6 +11,8 @@ import { sessions } from '$lib/stores/terminal';
 import { tasks } from '$lib/stores/tasks';
 import { usageState } from '$lib/stores/usage';
 import { automationSnapshot } from '$lib/services/automations/automations';
+import { visibleBots } from '$lib/services/bots/bots';
+import { projects } from '$lib/stores/workspace';
 
 export interface PhoneAgentStatus {
   sessionId: number;
@@ -84,10 +86,14 @@ export function snapshotAutomationRuns() {
 function handleRequest(method: string, params: unknown): unknown {
   const p = (params && typeof params === 'object' ? params : {}) as Record<string, unknown>;
   switch (method) {
-    case 'agents.status': return { agents: snapshotAgentStatus() };
+    case 'agents.status': return { agents: snapshotAgentStatus().filter((agent) => typeof p.projectId !== 'string' || agent.projectId === p.projectId) };
     case 'tasks.list': return snapshotTasks(typeof p.projectId === 'string' ? p.projectId : undefined);
     case 'usage.limits': return snapshotUsage();
     case 'automations.runs': return snapshotAutomationRuns();
+    case 'projects.list': return { projects: Array.from(get(projects).values(), ({ id, name }) => ({ id, name })) };
+    case 'bots.list': return {
+      bots: visibleBots().slice(0, MAX_ITEMS).map(({ id, name, agent, schedule, enabled }) => ({ id, name, agent, schedule, enabled })),
+    };
     default: throw new Error(`Unsupported: ${method}`);
   }
 }
