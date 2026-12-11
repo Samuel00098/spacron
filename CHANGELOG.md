@@ -2,6 +2,32 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.3.9] - 2026-12-11
+
+A major mobile companion polish release with live working chat sync, an expandable All Projects page, bot hiding, project reordering, direct live-link notifications for Android and iOS, dynamic agent brand icons, and inline per-file diff dropdowns on desktop.
+
+### Added
+
+- **All Projects page and synced reordering on mobile.** The mobile Chats switcher now toggles between **Standalone chats** and **All projects**. All projects lists every desktop project without requiring it to be open first, with search/filter, sort chips, expandable per-project chats, quick **New chat** and **Terminal** actions, and a **Reorder** mode that updates your desktop sidebar order immediately.
+- **Stop active turns on mobile.** While an agent or bot is working, the mobile composer send button switches to a **Stop** button and locks the model and reasoning pickers until the turn finishes. Stops also queue through the Spacron server when your laptop is offline and apply on reconnect.
+- **Hide and unhide bots on mobile.** Hide any bot directly from the mobile Bots tab and restore individual bots or all hidden bots from the **Hidden bots** view, synced with the desktop sidebar.
+- **Inline file diff dropdowns on desktop.** Inside a turn's **Changed files** card, clicking any file row now expands an inline syntax-highlighted diff preview directly underneath it (with **Open file** and **Open in diff view** actions), while **View changes** continues to open the right-side diff review panel.
+- **Live-link notifications for Android and iOS.** Direct WebSocket alert delivery now works on local APK and iOS builds without requiring an EAS project ID or Firebase setup, while keeping Expo Push support when configured. Includes a high-importance Android notification channel, explicit iOS alert/sound permissions, chat-title alert labels, and a **Send test notification** button in mobile Settings.
+
+### Changed
+
+- **Refined native mobile UI and UX.** Updated the mobile dark and light color systems, added floating translucent overlays with dark/light fade scrims behind both the top Chats selector and the bottom navigation dock, upgraded navigation icons to crisp active-filled/outline pairs, made assistant replies plain full-width text everywhere, aligned the bot toolbar's **New chat** button to the right, and made every screen and modal responsive across compact phones, landscape orientation, and tablets.
+- **Redesigned Usage panel with automatic agent icons.** Replaced hatched meters and hardcoded provider icon checks with clean pill progress tracks, a **Remaining / Used** overview toggle, humanized provider statuses, a compact **Unavailable** section, and dynamic icon resolution across all bundled agents (Grok, OpenCode, Cursor, Codex, Claude, Copilot, Antigravity, Gemini, and more).
+- **Full chat history on mobile and server.** Raised chat history limits to 5,000 messages from the desktop and 2,000 messages in remote server snapshots (for the 25 newest chats, 200 for older ones), removing the truncation notice.
+- **Website update.** Updated the marketing site with v5.3.8 features and the mobile companion app.
+
+### Fixed
+
+- **Live working chat sync on mobile.** Leaving a working chat on mobile and returning now merges live in-memory desktop items and active tool progress with durable history so you see what is currently shown on desktop.
+- **Idle chat status on mobile.** Non-running standalone and project chats now show **Idle** instead of staying stuck on **Running** after a turn finishes.
+- **Hidden internal prompt wrappers on mobile.** Mobile chats now unwrap internal Spacron project-brief and side-chat context envelopes so only your actual message is displayed.
+- **Duplicate composer drops.** Fixed duplicate file drop handling in the desktop chat composer.
+
 ## [v5.3.8] - 2026-12-11
 
 The mobile app can now follow your chats through a remote Spacron server when your laptop is off, and the mobile UI is tidier.
