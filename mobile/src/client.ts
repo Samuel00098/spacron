@@ -19,6 +19,10 @@ export class GatewayClient {
   private stopped = false;
   private retry = 0;
   onState: (s: 'connecting' | 'online' | 'offline') => void = () => {};
+  /** Which side answered: the laptop app, or the remote server (laptop off). */
+  source: 'desktop' | 'server' | null = null;
+  onSource: (s: 'desktop' | 'server' | null) => void = () => {};
+  private reprobe: ReturnType<typeof setInterval> | null = null;
 
   constructor(
     private pairing: PairingPayload,
@@ -32,6 +36,7 @@ export class GatewayClient {
 
   stop(): void {
     this.stopped = true;
+    if (this.reprobe) clearInterval(this.reprobe);
     this.ws?.close();
     this.fail(new Error('closed'));
   }
@@ -61,22 +66,26 @@ export class GatewayClient {
     const hosts = [...this.pairing.hosts].sort((a, b) => Number(isTs(b)) - Number(isTs(a)));
     for (const host of hosts) {
       if (this.stopped) return;
-      if (await this.tryHost(host)) return;
+      if (await this.tryUrl(`wss://${host}:${this.pairing.port}`, this.pairing.token, 'desktop')) return;
     }
+    const sv = this.pairing.server;
+    if (sv && !this.stopped && (await this.tryUrl(sv.url, sv.token, 'server'))) return;
     this.scheduleRetry();
   }
 
-  private tryHost(host: string): Promise<boolean> {
+  private tryUrl(url: string, token: string, source: 'desktop' | 'server', swap = false): Promise<boolean> {
     return new Promise((resolve) => {
-      const url = `wss://${host}:${this.pairing.port}`;
       let opened = false;
-      const ws = this.socketFactory(url, [PROTOCOL, `token.${this.pairing.token}`]);
+      const ws = this.socketFactory(url, [PROTOCOL, `token.${token}`]);
       const giveUp = setTimeout(() => ws.close(), 4000);
       ws.onopen = () => {
         opened = true;
         clearTimeout(giveUp);
+        const old = this.ws;
         this.ws = ws;
+        if (swap && old) old.close();
         this.retry = 0;
+        this.setSource(source);
         this.onState('online');
         resolve(true);
       };
@@ -85,12 +94,31 @@ export class GatewayClient {
       ws.onclose = () => {
         clearTimeout(giveUp);
         if (!opened) return resolve(false);
-        if (this.ws === ws) this.ws = null;
+        if (this.ws !== ws) return; // replaced by a better connection
+        this.ws = null;
+        this.setSource(null);
         this.fail(new Error('offline'));
         this.onState('offline');
         this.scheduleRetry();
       };
     });
+  }
+
+  private setSource(s: 'desktop' | 'server' | null): void {
+    if (this.reprobe) { clearInterval(this.reprobe); this.reprobe = null; }
+    this.source = s;
+    this.onSource(s);
+    // On the server, look again for the laptop now and then and move back to it.
+    if (s === 'server') {
+      this.reprobe = setInterval(() => void this.probeDesktop(), 60000);
+    }
+  }
+
+  private async probeDesktop(): Promise<void> {
+    for (const host of this.pairing.hosts) {
+      if (this.stopped || this.source !== 'server') return;
+      if (await this.tryUrl(`wss://${host}:${this.pairing.port}`, this.pairing.token, 'desktop', true)) return;
+    }
   }
 
   private scheduleRetry(): void {

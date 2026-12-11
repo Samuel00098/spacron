@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import QRCode from 'qrcode';
+import { activeServerPhoneUrl, createServerDevice, listServerDevices, revokeServerDevice, type ServerPhoneDevice } from '$lib/services/phone-server-link';
 import { invoke } from '@tauri-apps/api/core';
 import { isElectronRuntime } from '$lib/platform/bridge';
 import './ChatSettingsPane.css';
@@ -55,11 +56,15 @@ export default function PhoneLinkSettings() {
   const [qr, setQr] = useState<{ src: string; name: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [serverDevices, setServerDevices] = useState<ServerPhoneDevice[]>([]);
+  const [serverNote, setServerNote] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try { setStatus(await invoke<PhoneLinkStatus>('phone_link_status')); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   }, []);
+
+  useEffect(() => { listServerDevices().then(setServerDevices, () => setServerDevices([])); }, [qr]);
 
   useEffect(() => {
     void refresh();
@@ -83,11 +88,19 @@ export default function PhoneLinkSettings() {
   });
   const pair = () => run(async () => {
     const phoneName = name.trim();
-    const payload = await invoke('phone_link_pair', { name: phoneName });
+    const payload = await invoke<Record<string, unknown>>('phone_link_pair', { name: phoneName });
+    // With a remote workspace active, also pair the phone with the box so it works while this laptop is off.
+    let server: { url: string; token: string } | null = null;
+    try { server = await createServerDevice(phoneName); } catch { /* box unreachable or without phone support: pair with the laptop only */ }
+    if (server) payload.server = { url: server.url, token: server.token };
+    setServerNote(server ? 'Also paired with your remote server (read-only while your laptop is off).'
+      : activeServerPhoneUrl() ? 'Could not reach the remote server, so this pairing works only while your laptop is on.'
+      : null);
     const src = await QRCode.toDataURL(JSON.stringify(payload), { width: 260 });
     setQr({ src, name: phoneName });
   });
   const revoke = (id: string) => run(async () => { await invoke('phone_link_revoke', { deviceId: id }); });
+  const revokeServer = (id: string) => run(async () => { await revokeServerDevice(id); setServerDevices(await listServerDevices()); });
   const setAlerts = (id: string, alerts: Partial<AlertPrefs>) => run(async () => {
     await invoke('phone_link_set_alerts', { deviceId: id, alerts });
   });
@@ -126,6 +139,25 @@ export default function PhoneLinkSettings() {
               <small>Scan this one-time code with the Spacron phone app to pair “{qr.name}”.</small>
             </div>
           )}
+        </Section>
+      )}
+
+      {(serverDevices.length > 0 || serverNote) && (
+        <Section title="Remote server phones">
+          {serverNote && <div className="settings-detail-empty phone-empty" role="status">{serverNote}</div>}
+          {serverDevices.map((d) => (
+            <div key={d.id} className="phone-device">
+              <div className="phone-device-head">
+                <div className="phone-device-copy">
+                  <span className="phone-device-name">{d.name}</span>
+                  <small>Read-only access through your remote server while your laptop is off</small>
+                </div>
+                <div className="automation-settings-item-actions">
+                  <button type="button" className="settings-secondary danger" disabled={busy} onClick={() => void revokeServer(d.id)}>Revoke</button>
+                </div>
+              </div>
+            </div>
+          ))}
         </Section>
       )}
 

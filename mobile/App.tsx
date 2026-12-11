@@ -152,6 +152,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [chatDetails, setChatDetails] = useState<{ id: string; value: ChatState }>();
   const [sampleMessages, setSampleMessages] = useState<ChatMessage[]>([]);
   const [chatRefresh, setChatRefresh] = useState(0);
+  const [source, setSource] = useState<'desktop' | 'server' | null>(null);
   const [createError, setCreateError] = useState('');
   const creatingChat = useRef(false);
   const threadList = useRef<FlatList<ChatMessage>>(null);
@@ -276,10 +277,15 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     const c = new GatewayClient(pairing, socketFactoryFor(pairing));
     client.current = c;
     c.onState = setState;
+    c.onSource = setSource;
+    const off = c.on((event) => { if (event === 'chats.changed') setChatRefresh((n) => n + 1); });
     c.start();
     return () => {
       client.current = null;
       c.onState = () => {};
+      c.onSource = () => {};
+      off();
+      setSource(null);
       c.stop();
     };
   }, [pairing]);
@@ -355,9 +361,9 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       }
     }
     void refresh();
-    const timer = setInterval(() => { void refresh(); }, 1000);
+    const timer = setInterval(() => { void refresh(); }, source === 'server' ? 5000 : 1000);
     return () => { active = false; clearInterval(timer); };
-  }, [openChat, state, preview, chatRefresh, showArchivedBotChats]);
+  }, [openChat, state, preview, chatRefresh, showArchivedBotChats, source]);
 
   const chat = chatDetails?.id === openChat?.id ? chatDetails?.value : undefined;
   const activeChat = chat ?? (preview ? {
@@ -507,7 +513,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       const timer = setInterval(() => { void load(view, projectId); }, 8000);
       return () => clearInterval(timer);
     }
-  }, [pairing, state, view, projectId, load]);
+  }, [pairing, state, source, view, projectId, load]);
 
   useEffect(() => {
     const c = client.current;
@@ -594,7 +600,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
 
   const dot = state === 'online' ? t.success : state === 'connecting' ? t.warning : t.error;
   const activeTab = TABS.find((item) => item.key === tab)!;
-  const empty = state === 'online' ? loadError ?? (view === 'usage' && usageLoading ? 'Loading usage…' : `No ${view} right now.`) : state === 'connecting' ? 'Connecting to your computer…' : 'Your computer is not reachable. Make sure Spacron is open and on the same network.';
+  const empty = state === 'online' && source === 'server' && view !== 'chats' ? 'Not available while your laptop is off. Chats are read-only from the server.' : state === 'online' ? loadError ?? (view === 'usage' && usageLoading ? 'Loading usage…' : `No ${view} right now.`) : state === 'connecting' ? 'Connecting to your computer…' : 'Your computer is not reachable. Make sure Spacron is open and on the same network.';
+  const viaServer = state === 'online' && source === 'server';
   const displayedProjects = preview ? [{ id: SAMPLE_PROJECT_ID, name: 'Example project', icon: sampleProjectIcon }] : projects;
   const selectedProject = displayedProjects.find((project) => project.id === projectId);
   const projectView = view === 'tasks' || (view === 'chats' && chatScope === 'project');
@@ -620,7 +627,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     previewMessages.push({ id: 'result', kind: 'assistant', text: 'Move the setup check to the top so people can confirm they’re ready before following the rest of the checklist.' });
   }
   const connectionLabel = pairing
-    ? { online: 'Connected', connecting: 'Connecting', offline: 'Offline' }[state]
+    ? (state === 'online' && source === 'server' ? 'Server (laptop offline, read-only)' : { online: 'Connected', connecting: 'Connecting', offline: 'Offline' }[state])
     : pairing === undefined ? 'Connecting' : 'Unpaired';
 
   return (
@@ -748,7 +755,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           {pairing ? <>
             <View style={s.card}>
               <View style={s.line}><Text style={[s.title, { flex: 1 }]}>Paired as</Text><Text style={s.connectionValue}>{pairing.name}</Text></View>
-              <View style={[s.line, s.lineBorder]}><Text style={[s.title, { flex: 1 }]}>Status</Text><Text style={s.muted}>{state}</Text></View>
+              <View style={[s.line, s.lineBorder]}><Text style={[s.title, { flex: 1 }]}>Status</Text><Text style={s.muted}>{state === 'online' && source === 'server' ? 'online via server (read-only)' : state}</Text></View>
               <View style={[s.line, s.lineBorder]}><Text style={[s.title, { flex: 1 }]}>Address</Text><Text style={s.connectionValue}>{pairing.hosts[0]}:{pairing.port}</Text></View>
               <View style={[s.line, s.lineBorder]}><Text style={[s.title, { flex: 1 }]}>Certificate</Text><Text style={s.muted}>{pairing.fingerprint.slice(0, 11)}…</Text></View>
             </View>
@@ -949,7 +956,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             )} />
           </View>
           {openChat && <ChatComposer key={openChat.id} chat={activeChat && (startingBotChat || deletingChat) ? { ...activeChat, busy: true } : activeChat}
-            fixedProvider={openChat.bot} connected={preview || state === 'online'} theme={t}
+            fixedProvider={openChat.bot} connected={preview || (state === 'online' && source !== 'server')} theme={t}
             agents={async () => preview ? SAMPLE_AGENTS : (await chatCall<{ agents: ChatAgent[] }>('chats.agents')).agents}
             models={async (agent) => preview
               ? (agent === 'claude' ? [{ id: 'sonnet', label: 'Sonnet', efforts: SAMPLE_EFFORTS }, { id: 'opus', label: 'Opus', efforts: SAMPLE_EFFORTS }] : [{ id: 'codex', label: 'Codex' }, { id: 'codex-mini', label: 'Codex Mini' }])

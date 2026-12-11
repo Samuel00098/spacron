@@ -7,6 +7,8 @@ export interface PairingPayload {
   token: string;
   deviceId: string;
   name: string;
+  /** Remote spacron-server this phone may fall back to when the laptop is off. */
+  server?: { url: string; token: string };
 }
 
 export function parsePairing(text: string): PairingPayload | null {
@@ -16,7 +18,13 @@ export function parsePairing(text: string): PairingPayload | null {
     if (!p.hosts.every((h) => typeof h === 'string' && h.length < 256)) return null;
     if (typeof p.port !== 'number' || typeof p.token !== 'string' || !p.token) return null;
     if (typeof p.fingerprint !== 'string' || typeof p.deviceId !== 'string') return null;
-    return { v: 1, hosts: p.hosts, port: p.port, fingerprint: p.fingerprint, token: p.token, deviceId: p.deviceId, name: String(p.name ?? 'This phone') };
+    const out: PairingPayload = { v: 1, hosts: p.hosts, port: p.port, fingerprint: p.fingerprint, token: p.token, deviceId: p.deviceId, name: String(p.name ?? 'This phone') };
+    const sv = p.server;
+    // Only an encrypted socket: the token would otherwise cross the internet in clear.
+    if (sv && typeof sv.url === 'string' && /^wss:\/\/[^\s]+$/.test(sv.url) && sv.url.length < 512 && typeof sv.token === 'string' && /^[A-Za-z0-9_-]{16,256}$/.test(sv.token)) {
+      out.server = { url: sv.url, token: sv.token };
+    }
+    return out;
   } catch {
     return null;
   }

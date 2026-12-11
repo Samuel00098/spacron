@@ -52,6 +52,48 @@ fn broadcast(workspace: &Path, name: &str, payload: Value) {
     if let Ok(mut list) = clients().lock() {
         list.retain(|c| c.send(Message::Text(frame.clone().into())).is_ok());
     }
+    if let Some(seq) = seq {
+        if let Some(tail) = tail_entry(seq, name, &payload) {
+            super::phone_gateway::push_tail(tail);
+        }
+    }
+}
+
+/// The part of an event a phone may see: assistant text only, never tool
+/// calls, file contents or permission requests. `None` for anything else.
+fn tail_entry(seq: u64, name: &str, payload: &Value) -> Option<Value> {
+    let id: u32 = name.strip_prefix("acp://")?.strip_suffix("/notification")?.parse().ok()?;
+    let update = payload.get("params")?.get("update")?;
+    if update.get("sessionUpdate")?.as_str()? != "agent_message_chunk" {
+        return None;
+    }
+    let text = update.get("content")?.get("text")?.as_str()?;
+    Some(json!({ "seq": seq, "acpId": id, "text": text }))
+}
+
+#[cfg(test)]
+pub(super) fn tail_entry_for_test(seq: u64, name: &str, payload: &Value) -> Option<Value> {
+    tail_entry(seq, name, payload)
+}
+
+/// Assistant-text events with `seq > after`, for a phone catching up.
+pub(super) fn tail_since(workspace: &Path, after: u64) -> Vec<Value> {
+    events_since(workspace, after)
+        .iter()
+        .filter_map(|e| tail_entry(e.get("seq")?.as_u64()?, e.get("name")?.as_str()?, e.get("payload")?))
+        .collect()
+}
+
+/// The newest journaled sequence number (0 when nothing was journaled yet).
+pub(super) fn latest_seq(workspace: &Path) -> u64 {
+    let mut all = match journals().lock() {
+        Ok(a) => a,
+        Err(_) => return 0,
+    };
+    let journal = all
+        .entry(workspace.to_path_buf())
+        .or_insert_with(|| Journal::open(journal_file(workspace), JOURNAL_CAP_BYTES));
+    journal.next_seq.saturating_sub(1)
 }
 
 /// Past this size the journal rolls over and the previous file is replaced, so

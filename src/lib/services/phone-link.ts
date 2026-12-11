@@ -35,6 +35,8 @@ import { createDraftStandaloneStructuredChat, createProjectListChat, removeStand
 import { projects } from '$lib/stores/workspace';
 import { closeProjectListChat, projectListChat, selectedStandaloneChatId, showStandaloneStructuredChat, standaloneChatOpen, startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
 import { openNextProjectChat } from '$lib/stores/defaultChat';
+import { remoteTarget } from '$lib/stores/remoteWorkspace';
+import { backendInvokeRemote } from '$lib/services/pty-bridge-remote';
 
 export interface PhoneAgentStatus {
   sessionId: number;
@@ -189,6 +191,49 @@ export function snapshotAutomationRuns() {
   };
 }
 
+
+function buildChatList(scope?: 'standalone' | string) {
+  const names = get(projects);
+  const records = scope === 'standalone'
+    ? listStandaloneStructuredRecords()
+    : listStructuredSessions({ projectId: scope, standalone: false })
+      .filter((record) => !record.side && !record.hidden && record.projectId && names.has(record.projectId));
+  return records.slice(0, MAX_ITEMS).map((record) => ({
+    id: record.id, title: record.title || 'Untitled chat', ...phoneChatState(record),
+    projectId: record.projectId,
+    project: record.projectId ? names.get(record.projectId)?.name : undefined,
+    phase: record.turnId ? 'Running' : record.lifecycle,
+  }));
+}
+
+function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number) {
+  const chat = phoneChatState(record);
+  const history = structuredSessionHistory(record.id, limit);
+  let author = chat.author;
+  const messages = [];
+  for (const item of [...history.items].reverse()) {
+    if (item.agentSwitch) {
+      const { from, to, carriesContext } = item.agentSwitch;
+      messages.push({ id: item.id, kind: 'divider', text: `Switched from ${from.name} to ${to.name}${carriesContext ? ' · Context carried forward' : ''}` });
+      author = from.name;
+    }
+    if (item.kind === 'user' || item.kind === 'assistant') {
+      messages.push({ id: item.id, kind: item.kind, author, text: item.text.length > 8000 ? item.text.slice(0, 8000) + '…' : item.text });
+    }
+  }
+  return { messages: messages.reverse(), limited: history.hasMore, chat };
+}
+
+/** Snapshot the box serves to phones while this laptop is offline. */
+export function buildServerSnapshot() {
+  const chats = buildChatList();
+  const histories: Record<string, unknown[]> = {};
+  for (const chat of chats.slice(0, 200)) {
+    try { histories[chat.id] = buildChatHistory(phoneChat(chat.id), 60).messages.slice(-80); } catch { /* chat vanished */ }
+  }
+  return { chats, histories };
+}
+
 async function handleRequest(method: string, params: unknown): Promise<unknown> {
   const p = (params && typeof params === 'object' ? params : {}) as Record<string, unknown>;
   switch (method) {
@@ -258,37 +303,8 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       const icon = projectIconFor(get(allProjectSettings), project.root_path, project.id);
       return /^https:\/\//i.test(icon) ? { uri: icon } : mobileIconImage(icon).then((uri) => ({ uri }));
     }
-    case 'chats.list': {
-      const names = get(projects);
-      const records = p.scope === 'standalone'
-        ? listStandaloneStructuredRecords()
-        : listStructuredSessions({ projectId: typeof p.projectId === 'string' ? p.projectId : undefined, standalone: false })
-          .filter((record) => !record.side && !record.hidden && record.projectId && names.has(record.projectId));
-      return { chats: records.slice(0, MAX_ITEMS).map((record) => ({
-        id: record.id, title: record.title || 'Untitled chat', ...phoneChatState(record),
-        projectId: record.projectId,
-        project: record.projectId ? names.get(record.projectId)?.name : undefined,
-        phase: record.turnId ? 'Running' : record.lifecycle,
-      })) };
-    }
-    case 'chats.history': {
-      const record = phoneChat(p.id);
-      const chat = phoneChatState(record);
-      const history = structuredSessionHistory(record.id, 40);
-      let author = chat.author;
-      const messages = [];
-      for (const item of [...history.items].reverse()) {
-        if (item.agentSwitch) {
-          const { from, to, carriesContext } = item.agentSwitch;
-          messages.push({ id: item.id, kind: 'divider', text: `Switched from ${from.name} to ${to.name}${carriesContext ? ' · Context carried forward' : ''}` });
-          author = from.name;
-        }
-        if (item.kind === 'user' || item.kind === 'assistant') {
-          messages.push({ id: item.id, kind: item.kind, author, text: item.text.length > 8000 ? item.text.slice(0, 8000) + '…' : item.text });
-        }
-      }
-      return { messages: messages.reverse(), limited: history.hasMore, chat };
-    }
+    case 'chats.list': return { chats: buildChatList(p.scope === 'standalone' ? 'standalone' : typeof p.projectId === 'string' ? p.projectId : undefined) };
+    case 'chats.history': return buildChatHistory(phoneChat(p.id), 40);
     case 'chats.create': {
       if (p.projectId === undefined) {
         const record = createDraftStandaloneStructuredChat();
@@ -565,6 +581,30 @@ function watchTurnAlerts(): void {
   });
 }
 
+let lastPublished = '';
+let publishTimer: ReturnType<typeof setTimeout> | null = null;
+
+function schedulePublish(): void {
+  if (publishTimer) return;
+  publishTimer = setTimeout(async () => {
+    publishTimer = null;
+    if (!get(remoteTarget)) { lastPublished = ''; return; }
+    try {
+      const snap = buildServerSnapshot();
+      const key = JSON.stringify(snap);
+      if (key === lastPublished) return;
+      await backendInvokeRemote('phone_publish', snap);
+      lastPublished = key;
+    } catch { /* box unreachable or older server: try again on the next change */ }
+  }, 2000);
+}
+
+function startServerPublisher(): void {
+  structuredSessions.subscribe(schedulePublish);
+  remoteTarget.subscribe(schedulePublish);
+  agentTurnStates.subscribe(schedulePublish);
+}
+
 let started = false;
 
 export function initPhoneLink(): void {
@@ -594,6 +634,7 @@ export function initPhoneLink(): void {
     }, 500);
   };
   watchTurnAlerts();
+  startServerPublisher();
   agentTurnStates.subscribe(push);
   sessions.subscribe(push);
 }

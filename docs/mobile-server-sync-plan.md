@@ -94,3 +94,18 @@ TLS, a cloud relay for hosts that cannot expose a port.
   verified; check `src/lib/services/box-agents.ts` and the acp client before
   step 2.
 - Is `wss://` the default when the wizard deploys a VPS, or only optional?
+
+## Status: phone through the remote server (read-only)
+
+Built after the plan above. Where it differs from the plan:
+
+- **One journal per workspace, not per chat.** `acp_bridge` appends every chat agent event to `<workspace>/.spacron/chats/events.jsonl` with a single global `seq` (8 MiB cap, rotating).
+- **Phone gateway** (`src-tauri/src/remote/phone_gateway.rs`), route `/phone` on `spacron-server`.
+  - Phone devices live in `<workspace>/.spacron/phone/devices.json` (token stored only as a SHA-256 hash; shown once at pairing).
+  - The box does not know chat titles, projects or rendered messages, so the desktop publishes a snapshot (`phone_publish`: chats plus the last 80 messages of each) to `<workspace>/.spacron/phone/snapshot.json`.
+  - Methods: `ping`, `chats.list`, `chats.history`, `events.since`. Everything else is refused. Pushes: `chats.changed`, and `chat.tail` (assistant text only).
+  - Admin commands (main token only): `phone_device_create`, `phone_device_list`, `phone_device_revoke`, `phone_publish`.
+- **Pairing**: while a remote workspace is active, Settings → Phone adds `server: {url, token}` to the QR. The URL must be `wss://` with a trusted certificate; `ws://` is refused on both ends.
+- **Phone**: tries the laptop first, then the server, and re-checks the laptop every 60 s. In server mode the composer is disabled and the app says so.
+
+Limits: read-only (no sending, new chats or terminals through the server); the snapshot is only as fresh as the last desktop publish, so chats started on the box while no desktop is open appear only as raw `chat.tail` text; the desktop does not yet replay `acp_events_since` on reconnect (plan step 2). Not yet exercised on a real device or a real VPS.
