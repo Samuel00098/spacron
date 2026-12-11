@@ -12,9 +12,11 @@ import { getPushToken } from './src/push';
 import { socketFactoryFor } from './src/socket';
 import { darkTheme, lightTheme, type Theme, type ThemePreference } from './src/theme';
 
-type Tab = 'agents' | 'tasks' | 'automations' | 'usage' | 'settings';
+type ChatMessage = { id: string; kind: 'user' | 'assistant'; text: string };
+type Tab = 'chats' | 'agents' | 'tasks' | 'automations' | 'usage' | 'settings';
 type Row = { id: string; title: string; sub?: string; tone?: 'ok' | 'warn' | 'bad' | 'idle' };
 const TABS: { key: Tab; label: string; title?: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { key: 'chats', label: 'Chats', icon: 'chatbubbles-outline' },
   { key: 'agents', label: 'Agents', icon: 'people-outline' },
   { key: 'tasks', label: 'Tasks', icon: 'checkbox-outline' },
   { key: 'automations', label: 'Auto', title: 'Automations', icon: 'flash-outline' },
@@ -104,8 +106,12 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const { t, s } = useContext(ThemeContext);
   const toneColor = { ok: t.success, warn: t.warning, bad: t.error, idle: t.textMuted };
   const [state, setState] = useState<'connecting' | 'online' | 'offline'>('connecting');
-  const [tab, setTab] = useState<Tab>('agents');
+  const [tab, setTab] = useState<Tab>('chats');
   const [rows, setRows] = useState<Row[]>([]);
+  const [chatScope, setChatScope] = useState<'standalone' | 'project'>('standalone');
+  const [openChat, setOpenChat] = useState<Row | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [historyStatus, setHistoryStatus] = useState('');
   const [agentsView, setAgentsView] = useState<'agents' | 'bots'>('agents');
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
   const [projectId, setProjectId] = useState<string | null>(null);
@@ -131,7 +137,13 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       }
     };
     try {
-      if (which === 'agents') {
+      if (which === 'chats') {
+        const { chats } = await c.call<{ chats: { id: string; title: string; provider: string; project?: string; phase: string }[] }>('chats.list', { scope: chatScope, projectId: project });
+        updateRows(chats.map((chat) => ({
+          id: chat.id, title: chat.title, sub: [chat.project, chat.provider, chat.phase].filter(Boolean).join(' · '),
+          tone: tone(chat.phase),
+        })));
+      } else if (which === 'agents') {
         const r = await c.call('agents.status', { projectId: project });
         updateRows((r.agents ?? []).map((a: any, i: number) => ({ id: String(a.sessionId ?? i), title: a.name ?? 'Agent', sub: [a.phase ?? a.state, a.task, a.since ? `since ${new Date(a.since).toLocaleTimeString()}` : ''].filter(Boolean).join(' · '), tone: a.running && /idle/.test(String(a.phase)) ? 'idle' : tone(a.phase ?? a.state) })));
       } else if (which === 'tasks') {
@@ -159,10 +171,12 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       }
     } catch {
       if (request === latestLoad.current && client.current === c && which !== 'settings') {
-        setLoadError(which === 'bots' ? 'Could not load bots. Check that the desktop app is up to date.' : 'Could not load this view. Pull to refresh.');
+        setLoadError(which === 'bots' || which === 'chats'
+          ? `Could not load ${which}. Check that the desktop app is up to date, then pull to refresh.`
+          : 'Could not load this view. Pull to refresh.');
       }
     }
-  }, []);
+  }, [chatScope]);
 
   useEffect(() => {
     setState('connecting');
@@ -213,6 +227,37 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     return () => { cancelled = true; };
   }, [pairing, state, notificationsEnabled, pushRefresh]);
 
+  useEffect(() => {
+    setMessages([]);
+    if (!openChat) return;
+    const c = client.current;
+    if (!c || state !== 'online') {
+      setHistoryStatus('Connecting to your computer…');
+      return;
+    }
+    let active = true;
+    let loading = false;
+    const id = openChat.id;
+    setHistoryStatus('Loading conversation…');
+    async function refresh() {
+      if (loading || !c) return;
+      loading = true;
+      try {
+        const result = await c.call<{ messages: ChatMessage[]; limited: boolean }>('chats.history', { id });
+        if (!active) return;
+        setMessages(result.messages);
+        setHistoryStatus(result.limited ? 'Showing recent messages.' : '');
+      } catch {
+        if (active) setHistoryStatus('Could not load this conversation.');
+      } finally {
+        loading = false;
+      }
+    }
+    void refresh();
+    const timer = setInterval(() => { void refresh(); }, 4000);
+    return () => { active = false; clearInterval(timer); };
+  }, [openChat, state]);
+
   const view = tab === 'agents' ? agentsView : tab;
   useEffect(() => {
     latestLoad.current++;
@@ -220,6 +265,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     setLoadError(null);
     if (state !== 'online' || !pairing) return;
     void load(view, projectId);
+    if (view === 'chats') {
+      const timer = setInterval(() => { void load(view, projectId); }, 8000);
+      return () => clearInterval(timer);
+    }
     if (view === 'agents') return client.current?.on((event) => {
       if (event === 'agents.status') void load(view, projectId);
     });
@@ -301,6 +350,16 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         </View>
       </View>
 
+      {tab === 'chats' && (
+        <View style={s.segment}>
+          {(['standalone', 'project'] as const).map((scope) => (
+            <Pressable key={scope} accessibilityRole="button" accessibilityState={{ selected: chatScope === scope }}
+              onPress={() => setChatScope(scope)} style={[s.segmentItem, chatScope === scope && s.tabActive]}>
+              <Text style={chatScope === scope ? s.title : s.muted}>{scope === 'standalone' ? 'Standalone' : 'Projects'}</Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
       {tab === 'agents' && (
         <View style={s.segment}>
           {(['agents', 'bots'] as const).map((item) => (
@@ -368,7 +427,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               <View style={[s.line, s.lineBorder]}><Text style={[s.title, { flex: 1 }]}>Certificate</Text><Text style={s.muted}>{pairing.fingerprint.slice(0, 11)}…</Text></View>
             </View>
             <Text style={[s.section, s.nextSection]}>Project</Text>
-            <Text style={[s.muted, s.sectionDetail]}>Choose which project to show in Agents and Tasks on this phone.</Text>
+            <Text style={[s.muted, s.sectionDetail]}>Choose which project to show in Chats, Agents and Tasks on this phone.</Text>
             <View style={s.card}>
               {[{ id: null, name: 'All projects' }, ...projects].map((project, index) => (
                 <Pressable key={project.id ?? ''} style={[s.line, index > 0 && s.lineBorder]}
@@ -404,13 +463,39 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             {pairing ? empty : pairing === undefined ? 'Loading connection…' : 'Connect a computer in Settings to see its activity.'}
           </Text></View>}
           ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
-          renderItem={({ item }) => (
+          renderItem={({ item }) => tab === 'chats' ? (
+            <Pressable style={[s.card, s.line]} accessibilityRole="button" onPress={() => setOpenChat(item)}>
+              <View style={s.rowCopy}><Text style={s.title}>{item.title}</Text><Text style={s.muted}>{item.sub}</Text></View>
+              <Ionicons name="chevron-forward" size={18} color={t.textSecondary} />
+            </Pressable>
+          ) : (
             <View style={[s.card, s.line]}>
               {item.tone && <View style={[s.dot, { backgroundColor: toneColor[item.tone], marginRight: 12 }]} />}
               <View style={{ flex: 1 }}><Text style={s.title}>{item.title}</Text>{item.sub ? <Text style={s.muted}>{item.sub}</Text> : null}</View>
             </View>
           )} />
       )}
+
+      <Modal visible={openChat !== null} animationType="slide" onRequestClose={() => setOpenChat(null)}>
+        <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
+          <View style={s.line}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Back to chats" onPress={() => setOpenChat(null)} hitSlop={12}>
+              <Ionicons name="arrow-back" size={24} color={t.text} />
+            </Pressable>
+            <Text style={[s.title, s.rowCopy]} numberOfLines={1}>{openChat?.title}</Text>
+          </View>
+          <FlatList data={messages} keyExtractor={(message) => message.id} contentContainerStyle={s.pad}
+            ListHeaderComponent={historyStatus ? <Text style={s.muted}>{historyStatus}</Text> : null}
+            ListEmptyComponent={historyStatus ? null : <Text style={s.muted}>No messages yet.</Text>}
+            ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
+            renderItem={({ item }) => (
+              <View style={[s.card, s.pad]}>
+                <Text style={s.muted}>{item.kind === 'user' ? 'You' : 'Agent'}</Text>
+                <Text selectable style={s.title}>{item.text}</Text>
+              </View>
+            )} />
+        </SafeAreaView>
+      </Modal>
 
       <View style={s.tabBar} accessibilityRole="tablist">
         {TABS.map((x) => (

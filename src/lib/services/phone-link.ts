@@ -12,6 +12,7 @@ import { tasks } from '$lib/stores/tasks';
 import { usageState } from '$lib/stores/usage';
 import { automationSnapshot } from '$lib/services/automations/automations';
 import { visibleBots } from '$lib/services/bots/bots';
+import { listStandaloneStructuredRecords, listStructuredSessions, structuredSessionHistory, structuredSessions } from '$lib/services/structured-chat/session-store';
 import { projects } from '$lib/stores/workspace';
 
 export interface PhoneAgentStatus {
@@ -91,6 +92,31 @@ function handleRequest(method: string, params: unknown): unknown {
     case 'usage.limits': return snapshotUsage();
     case 'automations.runs': return snapshotAutomationRuns();
     case 'projects.list': return { projects: Array.from(get(projects).values(), ({ id, name }) => ({ id, name })) };
+    case 'chats.list': {
+      const names = get(projects);
+      const records = p.scope === 'standalone'
+        ? listStandaloneStructuredRecords()
+        : listStructuredSessions({ projectId: typeof p.projectId === 'string' ? p.projectId : undefined, standalone: false })
+          .filter((record) => !record.side && !record.hidden && record.projectId && names.has(record.projectId));
+      return { chats: records.slice(0, MAX_ITEMS).map((record) => ({
+        id: record.id, title: record.title || 'Untitled chat', provider: record.provider,
+        project: record.projectId ? names.get(record.projectId)?.name : undefined,
+        phase: record.turnId ? 'Running' : record.lifecycle,
+      })) };
+    }
+    case 'chats.history': {
+      const record = typeof p.id === 'string' && Object.prototype.hasOwnProperty.call(get(structuredSessions), p.id)
+        ? get(structuredSessions)[p.id] : undefined;
+      if (!record || record.archived || record.hidden || record.side
+          || (!record.standalone && (!record.projectId || !get(projects).has(record.projectId)))) {
+        throw new Error('Chat is unavailable');
+      }
+      const history = structuredSessionHistory(record.id, 40);
+      return { messages: history.items
+        .filter((item) => item.kind === 'user' || item.kind === 'assistant')
+        .map(({ id, kind, text }) => ({ id, kind, text: text.length > 8000 ? text.slice(0, 8000) + '…' : text })),
+        limited: history.hasMore };
+    }
     case 'bots.list': return {
       bots: visibleBots().slice(0, MAX_ITEMS).map(({ id, name, agent, schedule, enabled }) => ({ id, name, agent, schedule, enabled })),
     };
