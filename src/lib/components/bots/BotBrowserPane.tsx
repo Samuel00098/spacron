@@ -136,9 +136,6 @@ export default function BotBrowserPane({ visible }: BotBrowserPaneProps) {
           <div className="bot-browser-heading">
             <span className="bot-browser-dot" aria-hidden="true" />
             <span className="bot-browser-title">Bot Browser</span>
-            <span className="bot-browser-badge" title="Separate temporary session — does not share cookies or tabs with your projects">
-              Isolated
-            </span>
           </div>
           <div className="bot-browser-header-actions">
             {tabs.length > 1 && (

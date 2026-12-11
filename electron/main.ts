@@ -515,6 +515,10 @@ function registerDaemonShellHandlers(supervisor: DaemonSupervisor): void {
   supervisor.registerShellHandler('browser.openSignIn', async (params) => {
     const url = new URL(String(params.url ?? ''));
     if (url.protocol !== 'https:') throw new Error('Invalid sign-in URL');
+    if (url.hostname === 'accounts.google.com') {
+      await shell.openExternal(url.href);
+      return { ok: true };
+    }
     const win = new BrowserWindow({
       width: 760,
       height: 780,

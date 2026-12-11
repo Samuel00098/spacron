@@ -144,12 +144,6 @@ export default function StandaloneBrowserPane({ visible }: StandaloneBrowserPane
           <div className="bot-browser-heading">
             <span className="bot-browser-dot" aria-hidden="true" />
             <span className="bot-browser-title">Chat Browser</span>
-            <span
-              className="bot-browser-badge"
-              title="Dedicated browser for Standalone Chat — separate from project Preview and Bots"
-            >
-              Isolated
-            </span>
           </div>
           <div className="bot-browser-header-actions">
             {tabs.length > 1 && (

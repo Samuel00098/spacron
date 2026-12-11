@@ -365,8 +365,8 @@ export default function BrowserSettingsSection() {
 
       <Section title="Data, Cache & History">
         <SettingRow
-          title="Preview cookies & cache"
-          detail="Clear all stored cookies, localStorage data, and cached resources for previewed sites."
+          title="Browser cookies & cache"
+          detail="Clear site data and sign-ins shared by Preview, Bot Browser, and Chat Browser."
         >
           <button
             type="button"

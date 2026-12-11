@@ -678,7 +678,6 @@ export class BrowserManager {
     if (!wc || wc.isDestroyed()) return null;
 
     const partition = opts?.partition || DEFAULT_PARTITION;
-    this.ensurePartitionConfigured(partition);
     this.ensureSessionConfigured(wc.session);
 
     const existing = this.tabs.get(tabId);
@@ -935,10 +934,11 @@ export class BrowserManager {
     }
 
     const partition = opts?.partition || DEFAULT_PARTITION;
-    this.ensurePartitionConfigured(partition);
+    const storagePartition = isDedicatedPartition(partition) ? DEFAULT_PARTITION : partition;
+    this.ensurePartitionConfigured(storagePartition);
     const view = new WebContentsView({
       webPreferences: {
-        partition,
+        partition: storagePartition,
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,

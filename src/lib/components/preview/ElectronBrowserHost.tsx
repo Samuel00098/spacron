@@ -256,7 +256,8 @@ function ElectronWebviewTab({
     ref: (node: ElectronWebviewElement | null) => {
       webviewRef.current = node;
     },
-    partition,
+    // Keep the routing partition in tab metadata while using the saved browser profile.
+    partition: DEFAULT_PARTITION,
     allowpopups: '',
     src: initialUrlRef.current,
     'data-blank-page': !tab.url?.trim() || tab.url.trim() === 'about:blank' ? '' : undefined,

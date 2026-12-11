@@ -92,17 +92,6 @@
   white-space: nowrap;
 }
 
-.bot-browser-badge {
-  font-size: 10.5px;
-  font-weight: 600;
-  padding: 2px 7px;
-  border-radius: 999px;
-  color: var(--text-muted);
-  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
-  border: 1px solid var(--border);
-  white-space: nowrap;
-}
-
 .bot-browser-header-actions {
   display: flex;
   align-items: center;
@@ -148,6 +137,7 @@
 
 .bot-browser-tabs {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 4px;
   padding: 6px 8px;
@@ -161,7 +151,7 @@
   align-items: center;
   gap: 6px;
   max-width: 210px;
-  min-width: 0;
+  min-width: 48px;
   padding: 4px 6px 4px 8px;
   border-radius: 8px;
   border: 1px solid transparent;
@@ -191,6 +181,9 @@
   background: color-mix(in srgb, var(--accent) 16%, transparent);
   color: var(--accent);
   white-space: nowrap;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   flex-shrink: 0;
 }
 
