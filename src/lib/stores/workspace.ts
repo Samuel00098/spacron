@@ -2368,10 +2368,64 @@ export function moveProjectBetweenCollections(
   });
 }
 
+/**
+ * Snapshot the project list chat when it belongs to one of `removedPaths`, so
+ * `followChatOffRemovedProject` can move it once the removal has settled.
+ */
+async function chatOnRemovedProject(removedPaths: string[]): Promise<{ projectId: string; recordId: string } | null> {
+  try {
+    const { projectListChat } = await import('./projectListChatOpen');
+    const open = get(projectListChat);
+    if (!open) return null;
+    const root = get(projects).get(open.projectId)?.root_path;
+    return root && removedPaths.includes(root) ? open : null;
+  } catch {
+    return null;
+  }
+}
+
+/** After a project is removed from the list, show the active project's chat instead of the removed one's. */
+async function followChatOffRemovedProject(
+  open: { projectId: string; recordId: string } | null,
+): Promise<void> {
+  if (!open) return;
+  try {
+    const { projectListChat } = await import('./projectListChatOpen');
+    const now = get(projectListChat);
+    if (!now || now.recordId !== open.recordId) return;
+    const nextId = get(activeProjectId);
+    const next = nextId && nextId !== open.projectId ? get(projects).get(nextId) : null;
+    if (next && nextId) {
+      const { openNextProjectChat } = await import('./defaultChat');
+      await openNextProjectChat(nextId, open.recordId, next.root_path);
+    } else {
+      const { closeProjectListChat } = await import('./chatNavigation');
+      closeProjectListChat();
+    }
+  } catch (e) {
+    console.error('Moving chat off the removed project failed:', e);
+    const { closeProjectListChat } = await import('./chatNavigation');
+    closeProjectListChat();
+  }
+}
+
 export async function removeProjectFromCollection(workspaceId: string, projectPath: string) {
   const list = get(recentWorkspaces);
   const ws = list.find((w) => w.id === workspaceId);
   if (!ws) return;
+  const chatBefore = await chatOnRemovedProject([projectPath]);
+  try {
+    await removeProjectFromCollectionInner(workspaceId, projectPath, ws);
+  } finally {
+    await followChatOffRemovedProject(chatBefore);
+  }
+}
+
+async function removeProjectFromCollectionInner(
+  workspaceId: string,
+  projectPath: string,
+  ws: { project_paths?: string[]; active_project_path?: string | null },
+) {
 
   const remainingPaths = (ws.project_paths || []).filter((x) => x !== projectPath);
   if (remainingPaths.length === 0) {
@@ -2400,6 +2454,17 @@ export async function removeProjectFromCollection(workspaceId: string, projectPa
 }
 
 export async function deleteCollection(workspaceId: string) {
+  const chatBefore = await chatOnRemovedProject(
+    get(recentWorkspaces).find((w) => w.id === workspaceId)?.project_paths ?? [],
+  );
+  try {
+    await deleteCollectionInner(workspaceId);
+  } finally {
+    await followChatOffRemovedProject(chatBefore);
+  }
+}
+
+async function deleteCollectionInner(workspaceId: string) {
   const currentWsId = get(activeWorkspaceId);
   const list = get(recentWorkspaces);
   const removedIdx = list.findIndex((w) => w.id === workspaceId);
