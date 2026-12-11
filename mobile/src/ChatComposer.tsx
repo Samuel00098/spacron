@@ -135,39 +135,39 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
         style={[s.input, { color: theme.text, backgroundColor: theme.card, borderColor: theme.border }]} />
       {Boolean(error) && <Text accessibilityRole="alert" style={{ color: theme.error, fontSize: 13 }}>{error}</Text>}
       <View style={s.row}>
-        <Pressable style={[s.selector, s.grow, { backgroundColor: theme.raised, opacity: locked ? 0.4 : 1, paddingHorizontal: compact ? 8 : 10 }]} disabled={disabled || fixedProvider}
+        <Pressable style={({ pressed }) => [s.selector, s.grow, { backgroundColor: theme.raised, borderColor: theme.border, borderWidth: StyleSheet.hairlineWidth, opacity: locked ? 0.4 : pressed ? 0.75 : 1, paddingHorizontal: compact ? 8 : 11 }]} disabled={disabled || fixedProvider}
           accessibilityRole={fixedProvider ? undefined : "button"} accessibilityLabel={fixedProvider ? undefined : "Choose agent and model"} onPress={() => {
             Keyboard.dismiss();
             if (choices) close();
             else void run(async () => { setChoices(await agents()); });
           }}>
-          {!fixedProvider && <AgentMark brand={chat?.brand ?? undefined} color={theme.text} size={16} />}
+          {!fixedProvider && <AgentMark brand={chat?.brand ?? undefined} name={chat?.author} color={theme.text} size={16} />}
           <Text numberOfLines={1} style={[s.grow, s.label, compact && { fontSize: 13 }, { color: theme.text }]}>
             {chat ? [chat.author, chat.model || 'Default model'].join(' · ') : 'Loading chat'}
           </Text>
           {!fixedProvider && <Ionicons name="chevron-down" size={14} color={theme.textSecondary} />}
         </Pressable>
         {!fixedProvider && Boolean(efforts?.length) && <Pressable disabled={disabled} accessibilityRole="button"
-          accessibilityLabel="Choose reasoning level" style={[s.selector, s.effortSelector, { backgroundColor: theme.raised, opacity: locked ? 0.4 : 1, paddingHorizontal: compact ? 8 : 10 }]}
+          accessibilityLabel="Choose reasoning level" style={({ pressed }) => [s.selector, s.effortSelector, { backgroundColor: theme.raised, borderColor: theme.border, borderWidth: StyleSheet.hairlineWidth, opacity: locked ? 0.4 : pressed ? 0.75 : 1, paddingHorizontal: compact ? 8 : 10 }]}
           onPress={() => { Keyboard.dismiss(); setChoices(null); setAgent(null); setEffortOpen((open) => !open); }}>
-          <Ionicons name="sparkles-outline" size={15} color={theme.text} />
+          <Ionicons name="sparkles-outline" size={14} color={theme.text} />
           <Text numberOfLines={1} style={[s.label, compact && { fontSize: 13 }, { color: theme.text, flexShrink: 1 }]}>{effortLabel(chat?.effort)}</Text>
         </Pressable>}
         {canStop ? <Pressable disabled={stopping} accessibilityRole="button" accessibilityLabel="Stop"
-          style={[s.send, { backgroundColor: theme.accent, opacity: stopping ? 0.45 : 1 }]}
+          style={({ pressed }) => [s.send, { backgroundColor: theme.accent, opacity: stopping ? 0.45 : pressed ? 0.8 : 1 }]}
           onPress={() => {
             setStopping(true); setError('');
             stop!().catch((e) => setError(e instanceof Error ? e.message : 'Could not stop the turn.')).finally(() => setStopping(false));
           }}>
           <Ionicons name="stop" color={theme.onAccent} size={18} />
         </Pressable> : <Pressable disabled={disabled || !draft.trim()} accessibilityRole="button" accessibilityLabel="Send message"
-          style={[s.send, { backgroundColor: theme.accent, opacity: disabled || !draft.trim() ? 0.45 : 1 }]}
+          style={({ pressed }) => [s.send, { backgroundColor: theme.accent, opacity: disabled || !draft.trim() ? 0.35 : pressed ? 0.8 : 1 }]}
           onPress={() => {
             const text = draft.trim();
             setDraft(''); close(); Keyboard.dismiss();
             void run(async () => { try { await send(text); } catch (e) { setDraft((d) => d || text); throw e; } });
           }}>
-          <Ionicons name="arrow-up" color={theme.onAccent} size={22} />
+          <Ionicons name="arrow-up" color={theme.onAccent} size={21} />
         </Pressable>}
       </View>
       {(!connected || working || chat?.busy || (chat && !chat.writable)) && <Text numberOfLines={2} style={{ color: theme.textSecondary, fontSize: 13 }}>

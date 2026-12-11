@@ -1,15 +1,15 @@
 import { StyleSheet, View } from 'react-native';
 
-// Smooth multi-stop fade so scrolling cards soften behind floating top/bottom overlays
-// without requiring a native gradient module.
-const STOPS = [0.94, 0.86, 0.74, 0.6, 0.45, 0.31, 0.19, 0.1, 0.04, 0];
+// Smooth multi-stop fade matched to dark (#0B0B0D) and light (#F2F2F7) canvases
+// so scrolling content softens cleanly behind floating top/bottom overlays.
+const STOPS = [0.96, 0.88, 0.76, 0.62, 0.46, 0.31, 0.18, 0.09, 0.03, 0];
 
 export default function EdgeScrim({ edge, height, dark }: {
   edge: 'top' | 'bottom';
   height: number;
   dark: boolean;
 }) {
-  const rgb = dark ? '0,0,0' : '242,242,247';
+  const rgb = dark ? '11,11,13' : '242,242,247';
   const stops = edge === 'top' ? STOPS : [...STOPS].reverse();
   return (
     <View

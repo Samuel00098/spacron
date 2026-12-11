@@ -20,6 +20,25 @@ try {
 
 let channelReady = false;
 
+function isNotificationGranted(perms: Notifications.NotificationPermissionsStatus): boolean {
+  if (perms.granted) return true;
+  if (Platform.OS === 'ios') {
+    const iosStatus = perms.ios?.status;
+    return iosStatus === Notifications.IosAuthorizationStatus.AUTHORIZED
+      || iosStatus === Notifications.IosAuthorizationStatus.PROVISIONAL
+      || iosStatus === Notifications.IosAuthorizationStatus.EPHEMERAL;
+  }
+  return false;
+}
+
+const REQUEST_OPTIONS: Notifications.NotificationPermissionsRequest = {
+  ios: {
+    allowAlert: true,
+    allowBadge: false,
+    allowSound: true,
+  },
+};
+
 /** Creates the Android high-importance notification channel so alerts pop up with sound. */
 export async function ensureNotificationChannel(): Promise<void> {
   if (Platform.OS !== 'android' || channelReady) return;
@@ -37,7 +56,10 @@ export async function ensureNotificationChannel(): Promise<void> {
 /** Asks for notification and camera access once, at first launch. Never throws. */
 export async function requestStartupPermissions(): Promise<void> {
   await ensureNotificationChannel();
-  try { if (!(await Notifications.getPermissionsAsync()).granted) await Notifications.requestPermissionsAsync(); } catch {}
+  try {
+    const cur = await Notifications.getPermissionsAsync();
+    if (!isNotificationGranted(cur)) await Notifications.requestPermissionsAsync(REQUEST_OPTIONS);
+  } catch {}
   try { if (!(await Camera.getCameraPermissionsAsync()).granted) await Camera.requestCameraPermissionsAsync(); } catch {}
 }
 
@@ -46,15 +68,15 @@ export async function ensureNotificationPermission(requestPermission = false): P
   try {
     await ensureNotificationChannel();
     const cur = await Notifications.getPermissionsAsync();
-    if (cur.granted) return true;
+    if (isNotificationGranted(cur)) return true;
     if (!requestPermission) return false;
-    return (await Notifications.requestPermissionsAsync()).granted;
+    return isNotificationGranted(await Notifications.requestPermissionsAsync(REQUEST_OPTIONS));
   } catch {
     return false;
   }
 }
 
-/** Returns this phone's Expo push token when EAS/FCM is configured, otherwise null. */
+/** Returns this phone's Expo push token when EAS/APNs/FCM is configured, otherwise null. */
 export async function getPushToken(requestPermission = false): Promise<string | null> {
   try {
     if (!(await ensureNotificationPermission(requestPermission))) return null;
@@ -66,7 +88,7 @@ export async function getPushToken(requestPermission = false): Promise<string | 
   }
 }
 
-/** Displays a local notification immediately on the phone. */
+/** Displays a local notification immediately on iOS and Android. */
 export async function showLocalNotification(title: string, body: string): Promise<boolean> {
   try {
     if (!(await ensureNotificationPermission(false))) return false;

@@ -153,14 +153,15 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const { t, s } = useContext(ThemeContext);
   const { width, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const isDark = t.bg === '#000000';
+  const isDark = t.isDark;
   const compact = width < 360;
   const wide = width >= 720;
   const hPad = wide ? 24 : compact ? 12 : 16;
   const tabBarBottom = Math.max(insets.bottom, 8) + 4;
-  const contentBottomPad = tabBarBottom + 84;
+  const contentBottomPad = tabBarBottom + 86;
   const chatTopPad = 68;
   const toneColor = { ok: t.success, warn: t.warning, bad: t.error, idle: t.textMuted };
+  const toneTint = { ok: t.successTint, warn: t.warningTint, bad: t.errorTint, idle: 'transparent' };
   const [state, setState] = useState<'connecting' | 'online' | 'offline'>('connecting');
   const [tab, setTab] = useState<Tab>('chats');
   const [rows, setRows] = useState<Row[]>([]);
@@ -756,7 +757,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     previewMessages.push({ id: 'result', kind: 'assistant', text: 'Move the setup check to the top so people can confirm they’re ready before following the rest of the checklist.' });
   }
   const connectionLabel = pairing
-    ? (state === 'online' && source === 'server' ? 'Server (laptop offline; messages are delivered when it is back)' : { online: 'Connected', connecting: 'Connecting', offline: 'Offline' }[state])
+    ? (state === 'online' && source === 'server' ? 'Server' : { online: 'Connected', connecting: 'Connecting', offline: 'Offline' }[state])
     : pairing === undefined ? 'Connecting' : 'Unpaired';
 
   return (
@@ -769,14 +770,15 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             <Text numberOfLines={1} style={s.muted}>{selectedProject?.name ?? 'All projects'}</Text>
           </View>}
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel={`Theme: ${themePreference}. Tap to change`} style={[s.iconAction, compact && s.iconActionCompact]}
+        <Pressable accessibilityRole="button" accessibilityLabel={`Theme: ${themePreference}. Tap to change`}
+          style={({ pressed }) => [s.headerIconBtn, compact && s.iconActionCompact, pressed && { opacity: 0.7 }]}
           onPress={() => onThemeChange(themePreference === 'system' ? 'light' : themePreference === 'light' ? 'dark' : 'system')}>
-          <Ionicons name={themePreference === 'dark' ? 'moon-outline' : themePreference === 'light' ? 'sunny-outline' : 'contrast-outline'} size={20} color={t.text} />
+          <Ionicons name={themePreference === 'dark' ? 'moon-outline' : themePreference === 'light' ? 'sunny-outline' : 'contrast-outline'} size={18} color={t.text} />
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel={`${preview ? 'Preview' : connectionLabel}. Open connection settings`}
-          onPress={() => setTab('settings')} style={[s.badge, s.connectionBadge, compact && { minHeight: 36, paddingHorizontal: 8 }]}>
+          onPress={() => setTab('settings')} style={({ pressed }) => [s.badge, s.connectionBadge, compact && { minHeight: 34, paddingHorizontal: 8 }, pressed && { opacity: 0.75 }]}>
           <View style={[s.dot, { backgroundColor: pairing ? dot : t.textMuted }]} />
-          <Text numberOfLines={1} style={[s.badgeText, s.statusText]}>{preview ? 'Preview' : connectionLabel}</Text>
+          <Text numberOfLines={1} style={[s.badgeText, s.statusText, { color: t.text }]}>{preview ? 'Preview' : connectionLabel}</Text>
         </Pressable>
       </View>
 
@@ -833,22 +835,22 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       )}
       {tab === 'settings' ? (
         <ScrollView style={s.body} contentContainerStyle={[s.pad, { paddingHorizontal: hPad, paddingBottom: contentBottomPad }]}>
-          <Text style={s.section}>Appearance</Text>
+          <Text style={s.section}>APPEARANCE</Text>
           <View style={s.card}>
             {THEMES.map((option, index) => (
               <Pressable key={option.value} accessibilityRole="radio"
                 accessibilityState={{ checked: themePreference === option.value }}
-                onPress={() => onThemeChange(option.value)} style={s.line}>{index > 0 && <Sep s={s} />}
-                <Ionicons name={option.icon} size={20} color={t.textSecondary} />
+                onPress={() => onThemeChange(option.value)} style={({ pressed }) => [s.line, pressed && { backgroundColor: t.pressed }]}>{index > 0 && <Sep s={s} />}
+                <Ionicons name={option.icon} size={19} color={t.textSecondary} />
                 <Text style={[s.title, s.rowCopy]}>{option.label}</Text>
-                {themePreference === option.value && <Ionicons name="checkmark" size={20} color={t.text} />}
+                {themePreference === option.value && <Ionicons name="checkmark" size={19} color={t.text} />}
               </Pressable>
             ))}
           </View>
-          <Text style={[s.section, s.nextSection]}>Notifications</Text>
+          <Text style={[s.section, s.nextSection]}>NOTIFICATIONS</Text>
           <View style={s.card}>
             <View style={s.line}>
-              <Ionicons name="notifications-outline" size={20} color={t.textSecondary} />
+              <Ionicons name="notifications-outline" size={19} color={t.textSecondary} />
               <View style={s.rowCopy}>
                 <Text style={s.title}>Push notifications</Text>
                 <Text style={s.muted}>{pushDetail}</Text>
@@ -868,34 +870,34 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             ))}
             {pairing && state === 'online' && source === 'desktop' && (pushState === 'error' || (notificationsEnabled && (pushState === 'denied' || pushState === 'unavailable'))) && (
               <Pressable accessibilityRole="button" onPress={notificationsEnabled ? enablePushPermission : () => setPushRefresh((value) => value + 1)}
-                style={s.line}><Sep s={s} />
+                style={({ pressed }) => [s.line, pressed && { backgroundColor: t.pressed }]}><Sep s={s} />
                 <Text style={s.title}>{notificationsEnabled ? (pushState === 'denied' ? 'Allow notifications' : 'Retry notification setup') : 'Retry pause'}</Text>
               </Pressable>
             )}
             {notificationsEnabled && (pushState === 'ready' || pushState === 'direct') && (
               <Pressable accessibilityRole="button"
                 onPress={() => void showLocalNotification('Spacron notifications work', 'You will be alerted here when an agent finishes, needs input, or fails.')}
-                style={s.line}><Sep s={s} />
+                style={({ pressed }) => [s.line, pressed && { backgroundColor: t.pressed }]}><Sep s={s} />
                 <Text style={[s.title, s.rowCopy]}>Send test notification</Text>
                 <Ionicons name="notifications-outline" size={18} color={t.textSecondary} />
               </Pressable>
             )}
-            <Pressable accessibilityRole="button" onPress={() => void Linking.openSettings().catch(() => {})} style={s.line}><Sep s={s} />
+            <Pressable accessibilityRole="button" onPress={() => void Linking.openSettings().catch(() => {})} style={({ pressed }) => [s.line, pressed && { backgroundColor: t.pressed }]}><Sep s={s} />
               <Text style={[s.title, s.rowCopy]}>Phone app settings</Text>
-              <Ionicons name="open-outline" size={18} color={t.textSecondary} />
+              <Ionicons name="open-outline" size={17} color={t.textSecondary} />
             </Pressable>
           </View>
           {alertError && <Text style={[s.muted, s.sectionDetail]} accessibilityRole="alert">Could not save that alert setting. Try again.</Text>}
           {settingsError && <Text style={[s.muted, s.sectionDetail]} accessibilityRole="alert">{settingsError}</Text>}
-          <Text style={[s.section, s.nextSection]}>Connection</Text>
+          <Text style={[s.section, s.nextSection]}>CONNECTION</Text>
           {pairing ? <>
             <View style={s.card}>
-              <View style={s.line}><Text style={[s.title, { flex: 1 }]}>Paired as</Text><Text style={s.connectionValue}>{pairing.name}</Text></View>
-              <View style={s.line}><Sep s={s} /><Text style={[s.title, { flex: 1 }]}>Status</Text><Text style={s.muted}>{state === 'online' && source === 'server' ? 'online via server (messages queue)' : state}</Text></View>
-              <View style={s.line}><Sep s={s} /><Text style={[s.title, { flex: 1 }]}>Address</Text><Text style={s.connectionValue}>{pairing.hosts[0]}:{pairing.port}</Text></View>
+              <View style={s.line}><Text style={[s.title, { flex: 1 }]}>Paired as</Text><Text numberOfLines={1} style={s.connectionValue}>{pairing.name}</Text></View>
+              <View style={s.line}><Sep s={s} /><Text style={[s.title, { flex: 1 }]}>Status</Text><Text style={s.muted}>{state === 'online' && source === 'server' ? 'Online via server (messages queue)' : state}</Text></View>
+              <View style={s.line}><Sep s={s} /><Text style={[s.title, { flex: 1 }]}>Address</Text><Text numberOfLines={1} style={s.connectionValue}>{pairing.hosts[0]}:{pairing.port}</Text></View>
               <View style={s.line}><Sep s={s} /><Text style={[s.title, { flex: 1 }]}>Certificate</Text><Text style={s.muted}>{pairing.fingerprint.slice(0, 11)}…</Text></View>
             </View>
-            <View style={{ height: 20 }} />
+            <View style={{ height: 16 }} />
             <Button title="Unpair this phone" kind="danger" onPress={onUnpair} />
           </> : pairing === null ? (
             <>
@@ -905,29 +907,29 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             </>
           ) : <Text style={s.muted}>Loading connection…</Text>}
           {(pairing || preview) && <>
-            <Text style={[s.section, s.nextSection]}>Projects</Text>
+            <Text style={[s.section, s.nextSection]}>PROJECTS</Text>
             <Text style={[s.muted, s.sectionDetail]}>{preview ? 'Try changing the example project icon.' : 'Choose which project to show in Chats, Agents and Tasks.'}</Text>
             <View style={s.card}>
               {(preview ? displayedProjects : [{ id: null, name: 'All projects', icon: undefined }, ...displayedProjects]).map((project, index) => (
                 <View key={project.id ?? ''} style={s.line}>{index > 0 && <Sep s={s} />}
-                  <Pressable style={[s.rowCopy, s.projectChoice]} disabled={preview}
+                  <Pressable style={({ pressed }) => [s.rowCopy, s.projectChoice, pressed && { opacity: 0.7 }]} disabled={preview}
                     onPress={() => setProjectId(project.id)} accessibilityRole={preview ? undefined : 'radio'}
                     accessibilityState={preview ? undefined : { checked: project.id === projectId }}>
                     <IconMark kind="project" id={project.id ?? undefined} icon={project.icon} load={loadIcon} color={t.textSecondary} />
-                    <Text style={[s.title, s.rowCopy]}>{project.name}</Text>
-                    {!preview && project.id === projectId && <Ionicons name="checkmark" size={20} color={t.text} />}
+                    <Text numberOfLines={1} style={[s.title, s.rowCopy]}>{project.name}</Text>
+                    {!preview && project.id === projectId && <Ionicons name="checkmark" size={19} color={t.text} />}
                   </Pressable>
                   {project.id && <Pressable accessibilityRole="button" accessibilityLabel={`Change icon for ${project.name}`}
-                    disabled={!preview && state !== 'online'} style={s.iconAction}
+                    disabled={!preview && state !== 'online'} style={({ pressed }) => [s.iconAction, pressed && { opacity: 0.6 }]}
                     onPress={() => { if (project.id) setIconTarget({ kind: 'project', id: project.id, name: project.name, icon: project.icon }); }}>
-                    <Ionicons name="create-outline" size={20} color={t.textSecondary} />
+                    <Ionicons name="create-outline" size={19} color={t.textSecondary} />
                   </Pressable>}
                 </View>
               ))}
             </View>
             {projectsUnavailable && <Text style={[s.muted, s.sectionDetail]}>Project switching requires an updated desktop app.</Text>}
           </>}
-          <Text style={[s.section, s.nextSection]}>About</Text>
+          <Text style={[s.section, s.nextSection]}>ABOUT</Text>
           <View style={[s.card, s.line]}>
             <Text style={[s.title, { flex: 1 }]}>Spacron</Text>
             <Text style={s.muted}>{Constants.expoConfig?.version}</Text>
@@ -987,52 +989,65 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           </View>}
           ItemSeparatorComponent={() => <View style={s.cardGap} />}
           renderItem={({ item }) => {
+            const itemTone = item.tone ?? 'idle';
+            const quietStatus = itemTone === 'idle';
             const badge = item.status ? (
-              <View style={s.badge}>
-                <View style={[s.dot, { backgroundColor: toneColor[item.tone ?? 'idle'] }]} />
-                <Text numberOfLines={1} style={s.badgeText}>{item.status.replace(/[_-]/g, ' ')}</Text>
-              </View>
+              quietStatus ? (
+                <View style={s.quietStatus}>
+                  <View style={[s.dot, { backgroundColor: t.textMuted }]} />
+                  <Text numberOfLines={1} style={s.quietStatusText}>{item.status.replace(/[_-]/g, ' ')}</Text>
+                </View>
+              ) : (
+                <View style={[s.badge, { backgroundColor: toneTint[itemTone] }]}>
+                  <View style={[s.dot, { backgroundColor: toneColor[itemTone] }]} />
+                  <Text numberOfLines={1} style={[s.badgeText, { color: toneColor[itemTone] }]}>{item.status.replace(/[_-]/g, ' ')}</Text>
+                </View>
+              )
             ) : null;
             const copy = (
               <View style={s.itemCopy}>
                 <Text numberOfLines={2} style={s.itemTitle}>{item.title}</Text>
-                {item.sub ? <Text numberOfLines={2} style={s.muted}>{item.sub}</Text> : null}
-                {badge}
+                <View style={s.metaLine}>
+                  {item.sub ? <Text numberOfLines={1} style={[s.muted, { flexShrink: 1 }]}>{item.sub}</Text> : null}
+                  {quietStatus && item.sub && badge ? <Text style={s.metaDot}>·</Text> : null}
+                  {quietStatus ? badge : null}
+                </View>
+                {!quietStatus ? badge : null}
               </View>
             );
             const project = displayedProjects.find((entry) => entry.id === item.projectId);
             const icon = <View style={s.tile}>{view === 'bots'
-              ? <IconMark kind="bot" id={item.id} icon={item.avatar} load={loadIcon} size={32} color={t.text} />
+              ? <IconMark kind="bot" id={item.id} icon={item.avatar} load={loadIcon} size={30} color={t.text} />
               : tab === 'chats' && project
                 ? <IconMark kind="project" id={project.id} icon={project.icon} load={loadIcon} color={t.text} />
-                : item.brand ? <AgentMark brand={item.brand} size={22} color={t.text} />
+                : item.brand ? <AgentMark brand={item.brand} name={item.author} size={20} color={t.text} fallback />
                   : <TabIcon item={activeTab} active={false} size={19} color={t.textSecondary} />}</View>;
             const botCardWidth = `${100 / botCols}%` as const;
             return tab === 'chats' ? (
-              <Pressable style={({ pressed }) => [s.card, s.itemRow, pressed && s.tabActive]}
+              <Pressable style={({ pressed }) => [s.card, s.itemRow, pressed && { backgroundColor: t.raised }]}
                 accessibilityRole="button" onPress={() => setOpenChat(item)}>
-                {icon}{copy}<Ionicons name="chevron-forward" size={16} color={t.textSecondary} />
+                {icon}{copy}<Ionicons name="chevron-forward" size={15} color={t.textMuted} />
               </Pressable>
             ) : (
               <View style={[s.card, s.brandedCard, grid ? [s.gridCard, { maxWidth: botCardWidth }] : s.itemRow]}>
                 {!item.bot && item.brand && <View pointerEvents="none" style={s.cardBrand}><AgentMark brand={item.brand} size={94} color={t.text} /></View>}
                 {view === 'bots' ? <Pressable accessibilityRole="button" accessibilityLabel={`Chat with ${item.title}`}
-                  style={[s.botOpen, grid && s.botOpenGrid]} onPress={() => setOpenChat(item)}>
-                  {icon}{copy}{!grid && <Ionicons name="chevron-forward" size={16} color={t.textSecondary} />}
+                  style={({ pressed }) => [s.botOpen, grid && s.botOpenGrid, pressed && { opacity: 0.72 }]} onPress={() => setOpenChat(item)}>
+                  {icon}{copy}{!grid && <Ionicons name="chevron-forward" size={15} color={t.textMuted} />}
                 </Pressable> : <>{icon}{copy}</>}
                 {view === 'bots' && (
                   <View style={grid ? s.gridBotActions : s.listBotActions}>
                     <Pressable accessibilityRole="button" accessibilityLabel={`Hide ${item.title}`}
                       disabled={(!preview && state !== 'online') || hidingBotId !== null}
-                      style={s.botActionBtn}
+                      style={({ pressed }) => [s.botActionBtn, pressed && { backgroundColor: t.active }]}
                       onPress={() => void setBotHiddenState(item.id, true)}>
-                      <Ionicons name="eye-off-outline" size={18} color={t.textSecondary} />
+                      <Ionicons name="eye-off-outline" size={17} color={t.textSecondary} />
                     </Pressable>
                     <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${item.title}`}
                       disabled={!preview && state !== 'online'}
-                      style={s.botActionBtn}
+                      style={({ pressed }) => [s.botActionBtn, pressed && { backgroundColor: t.active }]}
                       onPress={() => editBot(item)}>
-                      <Ionicons name="create-outline" size={18} color={t.textSecondary} />
+                      <Ionicons name="create-outline" size={17} color={t.textSecondary} />
                     </Pressable>
                   </View>
                 )}
@@ -1310,20 +1325,21 @@ function Sep({ s }: { s: ReturnType<typeof createStyles> }) {
 }
 
 function createStyles(t: Theme) {
-  const isDark = t.bg === '#000000';
-  const glassBg = isDark ? 'rgba(22,22,26,0.9)' : 'rgba(255,255,255,0.92)';
-  const glassBorder = isDark ? 'rgba(255,255,255,0.11)' : 'rgba(0,0,0,0.09)';
+  const isDark = t.isDark;
+  const glassBg = isDark ? 'rgba(22,22,27,0.92)' : 'rgba(255,255,255,0.93)';
+  const glassBorder = t.borderStrong;
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: t.bg, width: '100%', maxWidth: 960, alignSelf: 'center' },
     stage: { flex: 1, minHeight: 0, position: 'relative' },
     body: { flex: 1, minHeight: 0 },
     center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
     pad: { padding: 16 },
-    header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10 },
-    h1: { color: t.text, fontSize: 28, fontWeight: '700', letterSpacing: -0.7 },
+    header: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 10 },
+    headerIconBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: t.card, borderWidth: 1, borderColor: t.border, alignItems: 'center', justifyContent: 'center' },
+    h1: { color: t.text, fontSize: 27, fontWeight: '700', letterSpacing: -0.6 },
     title: { color: t.text, fontSize: 15, fontWeight: '500' },
-    section: { color: t.textSecondary, fontSize: 13, fontWeight: '600', marginStart: 4, marginBottom: 8 },
-    sectionDetail: { marginVertical: 8 },
+    section: { color: t.textSecondary, fontSize: 11, fontWeight: '700', letterSpacing: 0.8, marginStart: 4, marginBottom: 8 },
+    sectionDetail: { marginVertical: 8, paddingHorizontal: 4 },
     nextSection: { marginTop: 22 },
     segment: {
       flexDirection: 'row',
@@ -1335,7 +1351,7 @@ function createStyles(t: Theme) {
       borderWidth: 1,
       borderColor: glassBorder,
       shadowColor: '#000000',
-      shadowOpacity: isDark ? 0.42 : 0.12,
+      shadowOpacity: isDark ? 0.42 : 0.1,
       shadowRadius: 14,
       shadowOffset: { width: 0, height: 6 },
       elevation: 10,
@@ -1348,7 +1364,7 @@ function createStyles(t: Theme) {
       backgroundColor: glassBg,
       borderColor: glassBorder,
       shadowColor: '#000000',
-      shadowOpacity: isDark ? 0.5 : 0.16,
+      shadowOpacity: isDark ? 0.5 : 0.14,
       shadowRadius: 18,
       shadowOffset: { width: 0, height: 8 },
       elevation: 14,
@@ -1361,15 +1377,19 @@ function createStyles(t: Theme) {
     muted: { color: t.textSecondary, fontSize: 13, lineHeight: 18 },
     connectionValue: { color: t.textSecondary, fontSize: 13, lineHeight: 18, maxWidth: '60%', textAlign: 'right', flexShrink: 1 },
     statusText: { flexShrink: 1 },
-    dot: { width: 7, height: 7, borderRadius: 4 },
+    dot: { width: 6.5, height: 6.5, borderRadius: 4 },
     card: { backgroundColor: t.card, borderRadius: 16, borderWidth: 1, borderColor: t.border },
-    badge: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 18, backgroundColor: t.active, maxWidth: '100%' },
+    badge: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, paddingHorizontal: 9, paddingVertical: 3.5, borderRadius: 999, backgroundColor: t.active, maxWidth: '100%' },
     badgeText: { color: t.textSecondary, fontSize: 12, fontWeight: '600', flexShrink: 1, textTransform: 'capitalize' },
-    connectionBadge: { alignSelf: 'center', maxWidth: '46%', minHeight: 38, backgroundColor: t.card, borderWidth: 1, borderColor: t.border },
-    tile: { width: 36, height: 36, borderRadius: 11, flexShrink: 0, backgroundColor: t.raised, alignItems: 'center', justifyContent: 'center' },
-    itemTitle: { color: t.text, fontSize: 16, fontWeight: '600' },
-    itemCopy: { flex: 1, minWidth: 0, gap: 5 },
-    itemRow: { flexDirection: 'row', alignItems: 'center', padding: 12, gap: 12, minHeight: 66 },
+    quietStatus: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+    quietStatusText: { color: t.textMuted, fontSize: 12, fontWeight: '500', textTransform: 'capitalize' },
+    metaLine: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+    metaDot: { color: t.textMuted, fontSize: 12 },
+    connectionBadge: { alignSelf: 'center', maxWidth: '46%', minHeight: 36, paddingHorizontal: 11, backgroundColor: t.card, borderWidth: 1, borderColor: t.border },
+    tile: { width: 38, height: 38, borderRadius: 11, flexShrink: 0, backgroundColor: t.raised, alignItems: 'center', justifyContent: 'center' },
+    itemTitle: { color: t.text, fontSize: 15.5, fontWeight: '600', letterSpacing: -0.15 },
+    itemCopy: { flex: 1, minWidth: 0, gap: 4 },
+    itemRow: { flexDirection: 'row', alignItems: 'center', padding: 12, gap: 12, minHeight: 64 },
     gridRow: { gap: 10 },
     botOpen: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minWidth: 0 },
     botOpenGrid: { flexDirection: 'column', alignItems: 'stretch', paddingTop: 22 },
@@ -1379,36 +1399,36 @@ function createStyles(t: Theme) {
     botActionBtn: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
     hiddenBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 12, marginBottom: 10 },
     unhideBtn: { alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 7 },
-    cardGap: { height: 10 },
+    cardGap: { height: 9 },
     previewBar: { marginHorizontal: 16, marginBottom: 10 },
     previewTask: { marginBottom: 10 },
     emptyCard: { padding: 20, gap: 12, alignItems: 'flex-start' },
-    threadTitle: { color: t.text, fontSize: 19, fontWeight: '700' },
-    threadBody: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 24 },
+    threadTitle: { color: t.text, fontSize: 18, fontWeight: '700', letterSpacing: -0.3 },
+    threadBody: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 24 },
     threadGap: { height: 14 },
-    message: { padding: 14, gap: 7, alignSelf: 'flex-start', maxWidth: '95%', borderTopLeftRadius: 6 },
-    userMessage: { alignSelf: 'flex-end', maxWidth: '90%', backgroundColor: t.raised, borderTopLeftRadius: 16, borderTopRightRadius: 6 },
-    messageText: { color: t.text, fontSize: 15, lineHeight: 22 },
-    assistantText: { paddingHorizontal: 4 },
-    activityRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 12, backgroundColor: t.card, borderWidth: 1, borderColor: t.border, alignSelf: 'flex-start', maxWidth: '94%' },
+    message: { paddingHorizontal: 15, paddingVertical: 12, gap: 6, alignSelf: 'flex-start', maxWidth: '95%', borderTopLeftRadius: 6 },
+    userMessage: { alignSelf: 'flex-end', maxWidth: '90%', backgroundColor: t.raised, borderColor: t.borderStrong, borderTopLeftRadius: 16, borderTopRightRadius: 6 },
+    messageText: { color: t.text, fontSize: 15.5, lineHeight: 23 },
+    assistantText: { paddingHorizontal: 2 },
+    activityRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 11, paddingVertical: 7, borderRadius: 10, backgroundColor: t.card, borderWidth: 1, borderColor: t.border, alignSelf: 'flex-start', maxWidth: '94%' },
     activityText: { color: t.textSecondary, fontSize: 13, lineHeight: 18, flexShrink: 1 },
     liveBanner: { flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 12, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 12, backgroundColor: t.card, borderWidth: 1, borderColor: t.border },
     line: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12 },
     rowCopy: { flex: 1, minWidth: 0 },
     projectChoice: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-    iconAction: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
-    iconActionCompact: { width: 36, height: 36 },
+    iconAction: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+    iconActionCompact: { width: 34, height: 34 },
     gridIconAction: { position: 'absolute', top: 0, right: 0, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     brandedCard: { overflow: 'hidden' },
-    cardBrand: { position: 'absolute', right: -12, bottom: -18, opacity: 0.12 },
+    cardBrand: { position: 'absolute', right: -12, bottom: -18, opacity: 0.08 },
     threadSurface: { flex: 1, minHeight: 0 },
     threadClip: { overflow: 'hidden' },
     threadHeader: { backgroundColor: t.bg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border, paddingTop: 10, paddingBottom: 10, zIndex: 2 },
     botChatActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingBottom: 8 },
     chatDivider: { alignItems: 'center', paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderColor: t.border },
-    threadBrand: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', opacity: 0.13 },
+    threadBrand: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', opacity: 0.09 },
     sep: { position: 'absolute', top: 0, left: 14, right: 14, height: StyleSheet.hairlineWidth, backgroundColor: t.border },
-    btn: { borderRadius: t.radius.md, paddingVertical: 12, paddingHorizontal: 18, alignItems: 'center' },
+    btn: { borderRadius: 12, paddingVertical: 12, paddingHorizontal: 18, alignItems: 'center' },
     btnPrimary: { backgroundColor: t.accent },
     btnGhost: { backgroundColor: t.card, borderWidth: 1, borderColor: t.border },
     btnText: { color: t.text, fontSize: 15, fontWeight: '600' },
@@ -1426,7 +1446,7 @@ function createStyles(t: Theme) {
       paddingVertical: 6,
       elevation: 12,
       shadowColor: '#000000',
-      shadowOpacity: isDark ? 0.48 : 0.15,
+      shadowOpacity: isDark ? 0.48 : 0.13,
       shadowRadius: 16,
       shadowOffset: { width: 0, height: 6 },
     },

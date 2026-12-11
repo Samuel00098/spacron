@@ -252,7 +252,11 @@ export function snapshotUsage() {
   return {
     lastFetchedAt: get(usageState).lastFetchedAt,
     providers: get(usageState).providers.map((p) => ({
-      provider: p.provider, name: p.name, status: p.status, plan: p.plan,
+      provider: p.provider,
+      brand: agentBrandKey(p.provider, p.name) ?? undefined,
+      name: p.name,
+      status: p.status,
+      plan: p.plan,
       windows: p.windows.map((w) => ({
         label: w.label, usedPercent: w.usedPercent, windowMinutes: w.windowMinutes,
         resetsAt: w.resetsAtIso ?? (w.resetsAtEpochSecs ? new Date(w.resetsAtEpochSecs * 1000).toISOString() : null),

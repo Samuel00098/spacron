@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { Theme } from './theme';
-import { IconMark } from './BrandIcons';
+import { AgentMark, IconMark } from './BrandIcons';
 import { filterProjects, type ProjectEntry, type ProjectSort } from './projectFilter';
 import { statusTone, type StatusTone } from './chatStatus';
 
@@ -36,6 +36,7 @@ export default function ProjectsPage({ theme: t, projects, unavailable, canAct, 
   const visible = useMemo(() => filterProjects(projects, query, sort), [projects, query, sort]);
   const s = useMemo(() => styles(t), [t]);
   const toneColor: Record<StatusTone, string> = { ok: t.success, warn: t.warning, bad: t.error, idle: t.textMuted };
+  const toneTint: Record<StatusTone, string> = { ok: t.successTint, warn: t.warningTint, bad: t.errorTint, idle: 'transparent' };
 
   const load = useCallback((id: string) => {
     setChats((c) => ({ ...c, [id]: c[id] && c[id] !== 'error' ? c[id] : 'loading' }));
@@ -162,22 +163,38 @@ export default function ProjectsPage({ theme: t, projects, unavailable, canAct, 
               {list === 'loading' || list === undefined ? <ActivityIndicator color={t.textSecondary} style={s.pad2} />
                 : list === 'error' ? <Pressable onPress={() => load(project.id)} style={s.pad2}><Text style={s.muted}>Couldn't load chats. Tap to retry.</Text></Pressable>
                   : shown && shown.length === 0 ? <Text style={[s.muted, s.pad2]}>No chats yet. Tap + to start one.</Text>
-                    : shown?.map((chat) => (
-                      <Pressable key={chat.id} accessibilityRole="button" onPress={() => onOpenChat(chat)} style={({ pressed }) => [s.chat, compact && { paddingHorizontal: 12 }, pressed && s.pressed]}>
-                        <Ionicons name="chatbubble-ellipses-outline" size={16} color={t.textSecondary} />
-                        <View style={s.copy}>
-                          <Text numberOfLines={1} style={s.title}>{chat.title}</Text>
-                          {chat.sub ? <Text numberOfLines={1} style={s.muted}>{chat.sub}</Text> : null}
-                        </View>
-                        {chat.status ? (
-                          <View style={s.badge}>
-                            <View style={[s.dot, { backgroundColor: toneColor[chat.tone ?? statusTone(chat.status)] }]} />
-                            <Text numberOfLines={1} style={s.badgeText}>{chat.status.replace(/[_-]/g, ' ')}</Text>
+                    : shown?.map((chat, idx) => {
+                      const cTone = chat.tone ?? statusTone(chat.status);
+                      const quiet = cTone === 'idle';
+                      return (
+                        <Pressable key={chat.id} accessibilityRole="button" onPress={() => onOpenChat(chat)}
+                          style={({ pressed }) => [s.chat, idx > 0 && s.chatBorder, compact && { paddingHorizontal: 12 }, pressed && s.pressed]}>
+                          <View style={s.chatMark}>
+                            {chat.brand
+                              ? <AgentMark brand={chat.brand} name={chat.sub} size={15} color={t.textSecondary} fallback />
+                              : <Ionicons name="chatbubble-ellipses-outline" size={15} color={t.textSecondary} />}
                           </View>
-                        ) : null}
-                        <Ionicons name="chevron-forward" size={14} color={t.textSecondary} />
-                      </Pressable>
-                    ))}
+                          <View style={s.copy}>
+                            <Text numberOfLines={1} style={s.title}>{chat.title}</Text>
+                            {chat.sub ? <Text numberOfLines={1} style={s.muted}>{chat.sub}</Text> : null}
+                          </View>
+                          {chat.status ? (
+                            quiet ? (
+                              <View style={s.quietStatus}>
+                                <View style={[s.dot, { backgroundColor: t.textMuted }]} />
+                                <Text numberOfLines={1} style={s.quietStatusText}>{chat.status.replace(/[_-]/g, ' ')}</Text>
+                              </View>
+                            ) : (
+                              <View style={[s.badge, { backgroundColor: toneTint[cTone] }]}>
+                                <View style={[s.dot, { backgroundColor: toneColor[cTone] }]} />
+                                <Text numberOfLines={1} style={[s.badgeText, { color: toneColor[cTone] }]}>{chat.status.replace(/[_-]/g, ' ')}</Text>
+                              </View>
+                            )
+                          ) : null}
+                          <Ionicons name="chevron-forward" size={14} color={t.textMuted} />
+                        </Pressable>
+                      );
+                    })}
             </View>}
           </View>
         );
@@ -206,14 +223,18 @@ const styles = (t: Theme) => StyleSheet.create({
   action: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   actionCompact: { width: 36, height: 36 },
   reorderActions: { flexDirection: 'row', alignItems: 'center' },
-  children: { borderTopWidth: 1, borderTopColor: t.border },
-  chat: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, paddingHorizontal: 16 },
-  pressed: { backgroundColor: t.active },
+  children: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border },
+  chat: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11, paddingHorizontal: 14 },
+  chatBorder: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border },
+  chatMark: { width: 26, height: 26, borderRadius: 8, backgroundColor: t.raised, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  pressed: { backgroundColor: t.pressed },
   pad2: { padding: 14 },
   empty: { padding: 20, gap: 8, alignItems: 'center' },
-  title: { color: t.text, fontSize: 15, fontWeight: '600' },
-  muted: { color: t.textSecondary, fontSize: 13 },
-  badge: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 12, backgroundColor: t.active, flexShrink: 0, maxWidth: '38%' },
+  title: { color: t.text, fontSize: 15, fontWeight: '600', letterSpacing: -0.1 },
+  muted: { color: t.textSecondary, fontSize: 12.5 },
+  badge: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: t.active, flexShrink: 0, maxWidth: '38%' },
+  quietStatus: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0 },
+  quietStatusText: { color: t.textMuted, fontSize: 12, fontWeight: '500' },
   dot: { width: 6, height: 6, borderRadius: 3 },
-  badgeText: { color: t.textSecondary, fontSize: 12, fontWeight: '600', flexShrink: 1 },
+  badgeText: { color: t.textSecondary, fontSize: 11.5, fontWeight: '600', flexShrink: 1 },
 });

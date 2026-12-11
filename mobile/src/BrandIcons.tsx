@@ -3,13 +3,12 @@ import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'rea
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import assets from './brand-assets.generated.json';
+import { getAgentAsset } from './agentBrand';
 import type { Theme } from './theme';
 
 export type IconKind = 'project' | 'bot';
 export type IconTarget = { kind: IconKind; id: string; name: string; icon?: string };
 type LoadIcon = (kind: IconKind, id: string) => Promise<string | null>;
-type Asset = { uri: string; tint: boolean };
-const agents: Record<string, Asset> = assets.agents;
 const projects = new Map(assets.projects.map((icon) => [icon.id, icon]));
 const bots = new Map(assets.bots.map((icon) => [icon.id, icon]));
 
@@ -17,11 +16,25 @@ function projectIcon(icon?: string) {
   return !icon || icon === '📁' ? 'icon:folder' : icon;
 }
 
-export function AgentMark({ brand, size, color }: { brand?: string; size: number; color: string }) {
-  const asset = brand && Object.prototype.hasOwnProperty.call(agents, brand) ? agents[brand] : undefined;
-  if (!asset) return null;
-  return <Image source={{ uri: asset.uri }} resizeMode="contain"
-    style={{ width: size, height: size, tintColor: asset.tint ? color : undefined }} />;
+export function AgentMark({ brand, name, size, color, fallback = false }: {
+  brand?: string | null;
+  name?: string | null;
+  size: number;
+  color: string;
+  fallback?: boolean;
+}) {
+  const asset = getAgentAsset(brand, name);
+  if (asset) {
+    return <Image source={{ uri: asset.uri }} resizeMode="contain"
+      style={{ width: size, height: size, tintColor: asset.tint ? color : undefined }} />;
+  }
+  if (!fallback) return null;
+  const letter = ((name ?? brand ?? '?').trim()[0] || '?').toUpperCase();
+  return (
+    <Text style={{ color, fontSize: Math.max(12, Math.round(size * 0.72)), fontWeight: '700', includeFontPadding: false }}>
+      {letter}
+    </Text>
+  );
 }
 
 export function IconMark({ kind, id, icon, color, size = 24, load }: {
