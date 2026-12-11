@@ -209,3 +209,14 @@ describe('threadWorktreeLabel', () => {
     expect(threadWorktreeLabel('New thread', [])).toBe('New thread');
   });
 });
+
+describe('branchRenameFromRequest', () => {
+  it('renames only placeholder branches, once there is a request, keeping the id', async () => {
+    const { branchRenameFromRequest } = await import('./thread-worktree');
+    const msgs = [{ role: 'user', text: 'Fix the login redirect bug' }];
+    expect(branchRenameFromRequest({ branch: 'thread/new-thread-ab12cd' }, msgs)).toBe('thread/fix-the-login-redirect-b-ab12cd');
+    expect(branchRenameFromRequest({ branch: 'thread/new-thread-ab12cd' }, [])).toBeNull();
+    expect(branchRenameFromRequest({ branch: 'thread/fix-login-ab12cd' }, msgs)).toBeNull();
+    expect(branchRenameFromRequest({ branch: 'thread/agent-ab12cd', shared: true }, msgs)).toBeNull();
+  });
+});

@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { backendInvoke } from '$lib/services/backend';
-import { deriveThreadBranch as deriveWorktreeBranch } from '$lib/services/orchestrator/worktree-manager';
+import { deriveThreadBranch as deriveWorktreeBranch, renameTaskWorktree } from '$lib/services/orchestrator/worktree-manager';
 import type { ChatThreadPullRequest, ChatThreadWorktree } from '$lib/types/chat';
 
 /**
@@ -68,6 +68,37 @@ export function threadWorktreeLabel(
   const first = messages.find((m) => m.role === 'user' && m.text.trim());
   if (!first) return named;
   return first.text.trim().split(/\r?\n/)[0].split(/\s+/).slice(0, 6).join(' ');
+}
+
+const PLACEHOLDER_BRANCH = /^thread\/(new-thread|new-chat|general|conversation|agent)-[a-z0-9]+$/i;
+
+/**
+ * The branch a placeholder-named checkout should be renamed to once the user
+ * has said what the thread is for, or null when it is already meaningfully
+ * named, was joined rather than made for this thread, or has no request yet.
+ * Keeps the trailing short id, so a rename never collides with another thread.
+ */
+export function branchRenameFromRequest(
+  worktree: { branch: string; shared?: boolean } | null | undefined,
+  messages: ReadonlyArray<{ role: string; text: string }>,
+): string | null {
+  if (!worktree || worktree.shared || !PLACEHOLDER_BRANCH.test(worktree.branch)) return null;
+  const label = threadWorktreeLabel('', messages);
+  if (!label) return null;
+  const next = deriveWorktreeBranch(worktree.branch.split('-').pop() ?? '', label);
+  return next === worktree.branch ? null : next;
+}
+
+/** Rename a placeholder-named thread branch from the first request. Branch only; the folder stays. */
+export async function renameThreadBranchFromRequest(
+  projectId: string,
+  worktree: ChatThreadWorktree,
+  messages: ReadonlyArray<{ role: string; text: string }>,
+): Promise<ChatThreadWorktree | null> {
+  const next = branchRenameFromRequest(worktree, messages);
+  if (!next) return null;
+  const renamed = await renameTaskWorktree(projectId, worktree, next);
+  return renamed ? { ...worktree, branch: renamed } : null;
 }
 
 /** Create this thread's checkout. Throws with the git reason when it can't. */

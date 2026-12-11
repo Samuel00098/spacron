@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useStore } from '$lib/react/useStore';
 import type { ChatThread } from '$lib/types/chat';
-import { getThreadMessageSnapshot, setChatThreadPullRequest, setChatThreadWorktree, STANDALONE_CHAT_SCOPE } from '$lib/stores/chatThreads';
+import { getThreadMessages, getThreadMessageSnapshot, setChatThreadPullRequest, setChatThreadWorktree, STANDALONE_CHAT_SCOPE } from '$lib/stores/chatThreads';
 import {
   commitAndOpenPullRequest,
   createThreadWorktree,
+  renameThreadBranchFromRequest,
   threadWorktreeLabel,
   removeThreadWorktree,
   shipSummary,
@@ -25,6 +27,20 @@ export default function ThreadWorktreeBar({ thread, projectId }: { thread: ChatT
   const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+
+  // A checkout made before the thread had a name or a request starts with a
+  // placeholder branch; once the first message arrives, name it after that.
+  const messages = useStore(useMemo(() => getThreadMessages(thread.id), [thread.id]));
+  const renameTried = useRef<string | null>(null);
+  const currentWorktree = thread.worktree ?? null;
+  useEffect(() => {
+    if (!currentWorktree || !projectId || renameTried.current === currentWorktree.path) return;
+    if (!messages.some((m) => m.role === 'user' && m.text.trim())) return;
+    renameTried.current = currentWorktree.path;
+    void renameThreadBranchFromRequest(projectId, currentWorktree, messages).then((updated) => {
+      if (updated) setChatThreadWorktree(thread.id, updated);
+    });
+  }, [currentWorktree, messages, projectId, thread.id]);
 
   // A standalone conversation has no repository to isolate.
   if (!projectId || projectId === STANDALONE_CHAT_SCOPE) return null;
