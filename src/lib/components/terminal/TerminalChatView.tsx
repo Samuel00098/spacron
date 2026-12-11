@@ -2828,8 +2828,8 @@ export default function TerminalChatView({
                 disabled={!canSend}
                 onClick={() => void send()}
               >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M12 19V5M5 12l7-7 7 7" />
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M8 12.5V3.5M4 7.5 8 3.5 12 7.5" />
                 </svg>
               </button>
             )}
