@@ -99,3 +99,9 @@ cj.txt
 
 # Local compile-verification harnesses (not part of the app)
 .verify/
+
+# mobile companion (Expo)
+mobile/node_modules/
+mobile/.expo/
+mobile/ios/
+mobile/android/

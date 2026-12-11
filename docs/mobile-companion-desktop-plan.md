@@ -68,3 +68,9 @@ cannot see them until the desktop exposes them.
 ## Suggested first step
 Build D1 + D2 together as a connectivity spike with a throwaway phone client
 that only lists `agents.status`.
+
+## Status
+
+- D1–D4 done (gateway, pairing, push alerts, info endpoints).
+- Phone app: `mobile/` (Expo SDK 54). Pairing by QR, agents/tasks/usage/alerts, push registration. Needs a dev-client build for real pairing: RN's WebSocket cannot pin the gateway's self-signed cert (see `mobile/src/client.ts` `socketFactory`).
+- **D5 (laptop-off) not implemented — needs a decision.** The orchestrator and thread state are frontend TS, and `spacron-server`'s allowlist covers only `fs_*`, `workspace_git_*`, `lsp_*`, `workspace_info`. Laptop-off would need (1) minimal thread/task state moved server-side, (2) a phone-token registry and Expo push sender on the server, (3) the gateway protocol served from `spacron-server`. Suggest first doing only (2)+(3) for box agents' finished/needs-input events, which avoids moving the orchestrator.
