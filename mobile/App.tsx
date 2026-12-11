@@ -23,6 +23,15 @@ const TABS: { key: Tab; label: string; title?: string; icon: keyof typeof Ionico
   { key: 'usage', label: 'Usage', icon: 'stats-chart-outline' },
   { key: 'settings', label: 'Settings', icon: 'settings-outline' },
 ];
+const EXAMPLE_TASK = 'Review the onboarding checklist';
+const EXAMPLE_TITLE = 'Onboarding review';
+const EXAMPLE_CHATS: Record<string, ChatMessage[]> = {
+  planning: [
+    { id: 'prompt', kind: 'user', text: 'Help me plan a short product demo.' },
+    { id: 'reply', kind: 'assistant', text: 'Start with the problem, show one complete workflow, and end with what the audience can try next.' },
+  ],
+  onboarding: [{ id: 'prompt', kind: 'user', text: 'Review the onboarding checklist and suggest the first improvement.' }],
+};
 const KINDS = [
   { key: 'finished', title: 'Finished', detail: 'An agent completed its turn.' },
   { key: 'needs_input', title: 'Needs input', detail: 'An agent is waiting on you.' },
@@ -38,7 +47,7 @@ const ThemeContext = createContext({ t: darkTheme as Theme, s: createStyles(dark
 
 function tone(status?: string): Row['tone'] {
   const v = (status ?? '').toLowerCase();
-  if (/(success|done|complete)/.test(v)) return 'ok';
+  if (/(success|done|complete|finish)/.test(v)) return 'ok';
   if (/(run|work|active|progress)/.test(v)) return 'ok';
   if (/(input|wait|block)/.test(v)) return 'warn';
   if (/(fail|error)/.test(v)) return 'bad';
@@ -114,6 +123,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [historyStatus, setHistoryStatus] = useState('');
   const [agentsView, setAgentsView] = useState<'agents' | 'bots'>('agents');
+  const [previewStep, setPreviewStep] = useState<'ready' | 'running' | 'finished' | null>(null);
+  const preview = pairing === null && previewStep !== null;
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [projectsUnavailable, setProjectsUnavailable] = useState(false);
@@ -126,6 +137,12 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const requestPushPermission = useRef(false);
   const client = useRef<GatewayClient | null>(null);
   const latestLoad = useRef(0);
+
+  useEffect(() => {
+    if (previewStep !== 'running') return;
+    const timer = setTimeout(() => setPreviewStep('finished'), 6500);
+    return () => clearTimeout(timer);
+  }, [previewStep]);
 
   const load = useCallback(async (which: Tab | 'bots', project: string | null) => {
     const c = client.current;
@@ -234,7 +251,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
 
   useEffect(() => {
     setMessages([]);
-    if (!openChat) return;
+    if (!openChat || preview) return;
     const c = client.current;
     if (!c || state !== 'online') {
       setHistoryStatus('Connecting to your computer…');
@@ -261,7 +278,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     void refresh();
     const timer = setInterval(() => { void refresh(); }, 4000);
     return () => { active = false; clearInterval(timer); };
-  }, [openChat, state]);
+  }, [openChat, state, preview]);
 
   const view = tab === 'agents' ? agentsView : tab;
   useEffect(() => {
@@ -345,6 +362,26 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const projectView = view === 'agents' || view === 'tasks' || (view === 'chats' && chatScope === 'project');
   const grid = width >= 390 && fontScale <= 1.25 && (view === 'agents' || view === 'bots' || view === 'usage');
   const viewIcon = view === 'bots' ? 'hardware-chip-outline' : activeTab.icon;
+  const exampleStatus = previewStep === 'finished' ? 'Finished' : previewStep === 'running' ? 'Running' : 'Idle';
+  const exampleTone = tone(exampleStatus);
+  const exampleRows: Record<Tab | 'bots', Row[]> = {
+    chats: chatScope === 'standalone'
+      ? [{ id: 'planning', title: 'Plan a product demo', sub: 'Codex', status: 'Ready' }]
+      : [{ id: 'onboarding', title: EXAMPLE_TITLE, sub: 'Example project · Codex', status: exampleStatus, tone: exampleTone }],
+    agents: [
+      { id: 'codex', title: 'Codex', sub: EXAMPLE_TASK, status: exampleStatus, tone: exampleTone },
+      { id: 'claude', title: 'Claude Code', sub: 'Example project', status: 'Idle' },
+    ],
+    bots: [{ id: 'digest', title: 'Weekly digest', sub: 'Codex · Weekly schedule', status: 'Enabled' }],
+    tasks: [{ id: 'review', title: EXAMPLE_TASK, status: exampleStatus, tone: exampleTone }],
+    automations: [{ id: 'automation', title: 'Weekly digest', sub: 'Mondays at 9:00 AM', status: 'Enabled' }],
+    usage: [{ id: 'codex', title: 'Codex', sub: 'Weekly 25% used' }, { id: 'claude', title: 'Claude Code', sub: 'Weekly 12% used' }],
+    settings: [],
+  };
+  const previewMessages = openChat ? [...(EXAMPLE_CHATS[openChat.id] ?? [])] : [];
+  if (openChat?.id === 'onboarding' && previewStep === 'finished') {
+    previewMessages.push({ id: 'result', kind: 'assistant', text: 'Move the setup check to the top so people can confirm they’re ready before following the rest of the checklist.' });
+  }
   const connectionLabel = pairing
     ? { online: 'Connected', connecting: 'Connecting', offline: 'Offline' }[state]
     : pairing === undefined ? 'Connecting' : 'Unpaired';
@@ -356,13 +393,24 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           <Text style={s.h1}>{activeTab.title ?? activeTab.label}</Text>
           {projectView && pairing && <Text numberOfLines={1} style={s.muted}>{projectName ?? 'All projects'}</Text>}
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel={`${connectionLabel}. Open connection settings`}
+        <Pressable accessibilityRole="button" accessibilityLabel={`${preview ? 'Preview' : connectionLabel}. Open connection settings`}
           onPress={() => setTab('settings')} style={[s.badge, s.connectionBadge]}>
           <View style={[s.dot, { backgroundColor: pairing ? dot : t.textMuted }]} />
-          <Text numberOfLines={1} style={[s.badgeText, s.statusText]}>{connectionLabel}</Text>
+          <Text numberOfLines={1} style={[s.badgeText, s.statusText]}>{preview ? 'Preview' : connectionLabel}</Text>
         </Pressable>
       </View>
 
+      {preview && (
+        <View style={[s.card, s.line, s.previewBar]}>
+          <View style={s.rowCopy}>
+            <Text style={s.title}>Sample workspace</Text>
+            <Text style={s.muted}>Simulated activity</Text>
+          </View>
+          <Pressable accessibilityRole="button" onPress={() => { setPreviewStep(null); setOpenChat(null); }} hitSlop={8}>
+            <Text style={s.title}>Exit</Text>
+          </Pressable>
+        </View>
+      )}
       {tab === 'chats' && (
         <View style={s.segment}>
           {(['standalone', 'project'] as const).map((scope) => (
@@ -468,9 +516,25 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           </View>
         </ScrollView>
       ) : (
-        <FlatList key={grid ? 'grid' : 'list'} style={s.body} data={pairing ? rows : []} numColumns={grid ? 2 : 1}
+        <FlatList key={grid ? 'grid' : 'list'} style={s.body} data={preview ? exampleRows[view] : pairing ? rows : []} numColumns={grid ? 2 : 1}
           columnWrapperStyle={grid ? s.gridRow : undefined} keyExtractor={(r) => r.id} refreshing={false}
           onRefresh={pairing ? () => load(view, projectId) : undefined} contentContainerStyle={s.pad}
+          ListHeaderComponent={preview && (view === 'agents' || view === 'chats') ? (
+            <View style={[s.card, s.emptyCard, s.previewTask]}>
+              <Text style={s.title}>{EXAMPLE_TASK}</Text>
+              <Text style={s.muted}>{previewStep === 'running' ? 'Codex is reviewing the checklist…' : previewStep === 'finished' ? 'Finished. Open the project chat to read the result.' : 'Run a sample task to watch its status change.'}</Text>
+              {previewStep !== 'running' && <Button title={previewStep === 'finished' ? 'Run again' : 'Run sample task'} onPress={() => {
+                setPreviewStep('running');
+                setTab('agents');
+                setAgentsView('agents');
+              }} />}
+              {previewStep === 'finished' && <Button kind="secondary" title="Open project chat" onPress={() => {
+                setTab('chats');
+                setChatScope('project');
+                setOpenChat({ id: 'onboarding', title: EXAMPLE_TITLE });
+              }} />}
+            </View>
+          ) : null}
           ListEmptyComponent={<View style={[s.card, s.emptyCard]}>
             <View style={s.tile}><Ionicons name={viewIcon} size={22} color={t.text} /></View>
             <Text style={s.title}>{pairing === null ? 'Connect your computer' : activeTab.title ?? activeTab.label}</Text>
@@ -478,6 +542,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               {pairing ? empty : pairing === undefined ? 'Loading connection…' : 'Pair with Spacron desktop to see your work here.'}
             </Text>
             {pairing === null && <Button title="Set up connection" onPress={() => setTab('settings')} />}
+            {pairing === null && <Button kind="secondary" title="Try sample workspace" onPress={() => setPreviewStep('ready')} />}
           </View>}
           ItemSeparatorComponent={() => <View style={s.cardGap} />}
           renderItem={({ item }) => {
@@ -514,8 +579,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             </Pressable>
             <Text style={[s.title, s.rowCopy]} numberOfLines={1}>{openChat?.title}</Text>
           </View>
-          <FlatList data={messages} keyExtractor={(message) => message.id} contentContainerStyle={s.pad}
-            ListHeaderComponent={historyStatus ? <Text style={s.muted}>{historyStatus}</Text> : null}
+          <FlatList data={preview ? previewMessages : messages} keyExtractor={(message) => message.id} contentContainerStyle={s.pad}
+            ListHeaderComponent={preview ? <Text style={s.muted}>Sample conversation</Text> : historyStatus ? <Text style={s.muted}>{historyStatus}</Text> : null}
             ListEmptyComponent={historyStatus ? null : <Text style={s.muted}>No messages yet.</Text>}
             ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
             renderItem={({ item }) => (
@@ -621,6 +686,8 @@ function createStyles(t: Theme) {
     gridRow: { gap: 10 },
     gridCard: { flex: 1, maxWidth: '50%', minWidth: 0, padding: 12, gap: 12 },
     cardGap: { height: 10 },
+    previewBar: { marginHorizontal: 16, marginBottom: 10 },
+    previewTask: { marginBottom: 10 },
     emptyCard: { padding: 20, gap: 12, alignItems: 'flex-start' },
     message: { padding: 14, gap: 6, alignSelf: 'stretch' },
     userMessage: { alignSelf: 'flex-end', maxWidth: '90%', backgroundColor: t.raised },
