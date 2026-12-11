@@ -20,6 +20,16 @@ export default function DownloadPage() {
             </a>
           ))}
         </div>
+        <div className="download-companion" data-reveal>
+          <span className="download-companion-tag">Mobile Companion · iOS &amp; Android</span>
+          <p>
+            Pair your phone from <strong>Settings &rarr; Phone</strong> in the desktop app over LAN, Tailscale, or your
+            remote <code>spacron-server</code>. Build or inspect the companion app in{' '}
+            <a href="https://github.com/Samuel00098/spacron/tree/main/mobile" target="_blank" rel="noreferrer">
+              <code>mobile/</code> on GitHub &rarr;
+            </a>
+          </p>
+        </div>
       </div>
     </section>
   );

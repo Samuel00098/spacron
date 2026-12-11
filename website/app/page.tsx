@@ -93,7 +93,7 @@ function AgentIcon({ command, name, className = '' }: { command: string; name: s
 const agentNotes = [
   { cls: 'live', text: '35+ CLI & ACP presets, including MiniMax Code & custom agents' },
   { cls: '', text: 'Your subscriptions, your accounts, zero markup' },
-  { cls: 'live', text: 'Mid-chat agent switching & automatic quota failover' },
+  { cls: 'live', text: 'Mid-chat agent, model & reasoning switching with handover' },
   { cls: '', text: 'Manual-first · works cleanly with zero AI' },
 ];
 
@@ -105,10 +105,10 @@ const fleetRows = [
 ];
 
 const mcpRows = [
-  { name: 'MCP Registry, OAuth & Per-Agent Controls', detail: 'Discover servers, sign in with OAuth from Settings, and toggle globally or per project across supported CLIs.' },
-  { name: 'ACP Auto-Discovery & Permissions', detail: 'Detects ACP chat agents like MiniMax Code and custom CLIs automatically, reading live permission modes straight from each session.' },
-  { name: 'Plugin Marketplaces, Shared Skills & Token Doctor', detail: 'Share skills across agents, spot expensive runs, and keep long sessions lean with Token Saver and auto-compact.' },
-  { name: 'Remote Control From Your Phone', detail: 'Pick up active Claude Code and Codex chats from their mobile apps with live RC indicators.' },
+  { name: 'MCP Registry, OAuth & Per-Agent Controls', detail: 'Discover servers, sign in with system-browser OAuth from Settings, and toggle globally or per project across supported CLIs.' },
+  { name: 'ACP Auto-Discovery & Live Permissions', detail: 'Detects ACP chat agents like MiniMax Code and custom CLIs automatically, reading live permission modes straight from each session.' },
+  { name: 'Plugin Marketplaces & Large Local Skills', detail: 'Share skills across agents with local skill folder imports up to 200 MB and 5,000 files, skipping .git and __pycache__ automatically.' },
+  { name: 'Token Doctor, Token Saver & Usage Meters', detail: 'Diagnose expensive runs, keep long sessions lean with auto-compact limits, and monitor 5-hour and weekly provider usage across desktop and phone.' },
 ];
 
 const deckCards = [
@@ -120,7 +120,7 @@ const deckCards = [
   {
     tag: 'Code & Docs',
     name: 'CodeMirror 6 & Markdown Artifacts',
-    body: 'Right-sidebar editor (Ctrl+E) with 15+ languages, LSP diagnostics, Vim mode, plus flush Markdown artifact views with inline comments you send straight to agents.',
+    body: 'Right-sidebar editor (Ctrl+E) with 15+ languages, LSP diagnostics, Vim mode, themed pickers and DOCX preview, plus Markdown artifacts with one-click Copy and inline agent comments.',
   },
   {
     tag: 'Git & Planning',
@@ -164,8 +164,8 @@ const deckCards = [
   },
   {
     tag: 'Servers',
-    name: 'Remote Workspaces',
-    body: 'Deploy spacron-server to your own VPS and attach remote files, terminals, bots, and agents with state preserved across reconnects.',
+    name: 'Remote Workspaces & Event Replay',
+    body: 'Deploy spacron-server to your own VPS for remote files, terminals, bots, and agents, with sequenced chat event replay on reconnect and phone fallback when your laptop is off.',
   },
   {
     tag: 'Shell UX',
@@ -193,7 +193,7 @@ const GENERIC_CHANGELOG_HEADINGS = /^(added|changed|fixed|removed|deprecated|sec
 
 export default async function HomePage() {
   const allEntries = parseChangelog(await getChangelogContent());
-  const latestVersion = allEntries[0]?.version ?? '5.2';
+  const latestVersion = allEntries[0]?.version ?? '5.3.8';
   const entries = allEntries.slice(0, 3);
   const insights = entries.map((entry) => {
     const bullets = [...entry.body.matchAll(/^\s*[-*]\s+(.{20,160})/gm)]
@@ -250,9 +250,9 @@ export default async function HomePage() {
 
         <p className="hero-lead" data-reveal style={{ ['--reveal-delay' as string]: '.45s' }}>
           Spacron puts multi-agent project chats, standalone chats, isolated Git worktrees, a tabbed CodeMirror editor
-          and terminal sidebar, a real Chromium browser, scheduled bots, and 35+ coding CLIs in one fast desktop
-          window. Bring the subscriptions you already pay for, switch agents mid-chat with full context handover, and
-          stay in complete control.
+          and terminal sidebar, a real Chromium browser, scheduled bots, 35+ coding CLIs, and a paired mobile companion
+          in one local-first workspace. Bring the subscriptions you already pay for, switch agents mid-chat with full
+          context handover, and keep moving from your desk or your phone.
         </p>
 
         <div className="hero-actions" data-reveal style={{ ['--reveal-delay' as string]: '.55s' }}>
@@ -261,7 +261,7 @@ export default async function HomePage() {
         </div>
 
         <p className="hero-os" data-reveal style={{ ['--reveal-delay' as string]: '.62s' }}>
-          Windows (x64 &amp; ARM64) <span className="sep">&middot;</span> macOS (Apple Silicon) <span className="sep">&middot;</span> Linux (x64 &amp; ARM64)
+          Windows (x64 &amp; ARM64) <span className="sep">&middot;</span> macOS (Apple Silicon) <span className="sep">&middot;</span> Linux (x64 &amp; ARM64) <span className="sep">&middot;</span> Mobile Companion (iOS &amp; Android)
         </p>
 
         <WorkspaceShowcase />
@@ -272,7 +272,8 @@ export default async function HomePage() {
         <h2 className="section-title" data-reveal>Drive Every Agent You Already Use</h2>
         <p className="section-lead" data-reveal>
           No resold API keys, no artificial token limits, no vendor lock-in. Sign in with your own provider accounts,
-          mix agents freely in the same repo, and let automatic failover hand off work before a quota runs dry.
+          mix agents freely in the same repo, switch models or reasoning effort mid-thread with context carried forward,
+          and track your 5-hour and weekly usage meters on desktop and mobile.
         </p>
 
         <div className="marquee" data-reveal>
@@ -362,15 +363,16 @@ export default async function HomePage() {
 
         <div className="feature-row" id="worktrees">
           <div className="feature-copy" data-reveal="left">
-            <span className="feature-kicker">03 · Isolation, diffs &amp; failover</span>
-            <h3>Worktree Chats, Turn Diff Review &amp; Sessions</h3>
+            <span className="feature-kicker">03 · Isolation, diffs &amp; replay</span>
+            <h3>Auto-Named Worktrees, Turn Diff Review &amp; Sessions</h3>
             <p>
-              Run project chats directly on main or in isolated Git worktrees marked with a branch badge in the sidebar.
-              Click any turn&apos;s change summary to open <strong>Turn Diff Review</strong> in the right sidebar (
-              <code>Ctrl+Shift+R</code>), resume earlier session history cleanly in structured chats, and stage verified
-              branches from <strong>Sessions</strong> (<code>Ctrl+Shift+G</code>) with <strong>Bring in</strong>. When
-              a quota window runs low, configurable <strong>Agent Failover</strong> hands unfinished work to your chosen
-              successor in the current checkout, main, or an isolated worktree.
+              Run project chats directly on main or in isolated Git worktrees marked with a branch badge in the sidebar:
+              untitled worktree branches automatically name themselves from your first request. Click{' '}
+              <strong>View changes</strong> on any turn to open the full <strong>Review</strong> panel in the right
+              sidebar (<code>Ctrl+Shift+R</code>) with side-by-side or stacked diffs, resume earlier session history
+              cleanly, and stage verified branches from <strong>Sessions</strong> (<code>Ctrl+Shift+G</code>) with{' '}
+              <strong>Bring in</strong>. On remote workspaces, <code>spacron-server</code> journals every chat event
+              with a sequence number and replays missed output on reconnect.
             </p>
           </div>
           <div className="dark-panel" aria-hidden="true" data-reveal="right">
@@ -390,44 +392,75 @@ export default async function HomePage() {
         <div className="feature-row flip" id="browser">
           <div className="feature-copy" data-reveal="right">
             <span className="feature-kicker">04 · Embedded Chromium</span>
-            <h3>A Real Browser With Human-Like Agent Control</h3>
+            <h3>A Real Browser With Shared Logins &amp; Smart Tab Reuse</h3>
             <p>
-              Spacron embeds real Chromium tabs with persistent keychain-encrypted logins, isolated per-site partitions,
-              and safe-by-default site permissions (camera, mic, location, and notifications denied automatically, with
-              one-click <strong>Open in system browser</strong>). Watch agents glide the cursor, click, and type at a
-              natural pace across project, standalone, and bot browsers, click <strong>Take over</strong> anytime, copy
-              PNG <strong>Preview screenshots</strong>, translate pages in place, or inspect DOM nodes in{' '}
+              Spacron embeds real Chromium tabs with persistent keychain-encrypted sessions shared across Preview, Bot
+              Browser, and Standalone Chat Browser (while background bot runs stay isolated), safe-by-default site
+              permissions, and system-browser Google OAuth callbacks. Agents glide the cursor, click, and type inside
+              their own tab without leaking focus into other chats, automatically reuse idle tabs already open on the
+              same site, and hand control back whenever you click <strong>Take over</strong>. Copy PNG{' '}
+              <strong>Preview screenshots</strong>, translate pages in place, or inspect DOM nodes in{' '}
               <strong>Design Mode</strong>.
             </p>
           </div>
           <div className="dark-panel panel-list" aria-hidden="true" data-reveal="left">
             <div className="spec-row">
-              <strong>Human-Like Browsing &amp; Take Over</strong>
-              <span>Natural gliding cursor, clicks, and typing in the sidebar or background with a centered Take over pill.</span>
+              <strong>Human-Like Control &amp; Tab-Locked Typing</strong>
+              <span>Natural gliding cursor, clicks, and typing locked to the agent&apos;s tab with a centered Take over pill.</span>
             </div>
             <div className="spec-row">
-              <strong>Design Mode &amp; Preview Screenshots</strong>
-              <span>Select any DOM element to package styles and markup for your agent, or snap a PNG with one click.</span>
+              <strong>Shared Logins &amp; Idle Same-Site Tab Reuse</strong>
+              <span>Reuse saved logins across visible browser panes and let agents take over existing open tabs instead of spawning duplicates.</span>
             </div>
             <div className="spec-row">
-              <strong>Encrypted Logins &amp; Safer Defaults</strong>
-              <span>Keychain-backed sessions, default-deny risky permissions, in-place translation, and system browser handoff.</span>
+              <strong>Design Mode, Screenshots &amp; Safer Defaults</strong>
+              <span>Capture DOM context or PNG snapshots, deny risky site permissions by default, and finish Google OAuth in your system browser.</span>
             </div>
           </div>
         </div>
 
-        <div className="feature-row" id="control">
+        <div className="feature-row" id="mobile">
           <div className="feature-copy" data-reveal="left">
-            <span className="feature-kicker">05 · Tools, skills &amp; cost control</span>
-            <h3>MCP, Shared Skills, Token Doctor &amp; Mobile RC</h3>
+            <span className="feature-kicker">05 · Spacron on your phone</span>
+            <h3>Mobile Companion App &amp; Remote Server Continuity</h3>
             <p>
-              Manage your entire agent stack from one place. Browse the live MCP Registry and toggle servers per agent
-              or per project, install plugins and shared skills once for every supported CLI, track spend and diagnose
-              expensive runs with <strong>Token Doctor</strong>, and keep long sessions lean with{' '}
-              <strong>Token Saver</strong> and configurable auto-compact limits.
+              Pair your iOS or Android phone by scanning the QR code in <strong>Settings &rarr; Phone</strong> over LAN
+              or Tailscale. Browse standalone and project chats, start new threads from a project dropdown, switch
+              agents, models, and reasoning effort from a pinned desktop-style composer, delete chats in sync with the
+              host, edit bots, track tasks, automations, and provider usage meters, or watch live terminals and tap{' '}
+              <strong>Take control</strong> to type and send shortcuts like <code>Ctrl+C</code>. When a remote{' '}
+              <code>spacron-server</code> workspace is active and your laptop is off, the phone falls back to the server
+              so you can read chat history and queue messages that deliver the moment your desktop reconnects.
             </p>
           </div>
           <div className="dark-panel panel-list" aria-hidden="true" data-reveal="right">
+            <div className="spec-row">
+              <strong>QR Pairing &amp; Full Workspace Tabs</strong>
+              <span>Connect over LAN or Tailscale with Chats, Bots, Tasks, Automations, Usage, and Settings, plus an interactive sample workspace before pairing.</span>
+            </div>
+            <div className="spec-row">
+              <strong>Chat Controls, Model Switching &amp; Live Terminals</strong>
+              <span>Pick agents, models, and reasoning level per chat, edit bots, and watch desktop terminals in view-only mode with explicit Take control.</span>
+            </div>
+            <div className="spec-row">
+              <strong>Laptop-Off Server Fallback &amp; Push Alerts</strong>
+              <span>Read desktop snapshots and queue follow-ups through spacron-server when offline, with push alerts for Finished, Needs input, and Failed turns.</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="feature-row flip" id="control">
+          <div className="feature-copy" data-reveal="right">
+            <span className="feature-kicker">06 · Tools, skills &amp; cost control</span>
+            <h3>MCP, Shared Skills, Plugins &amp; Token Doctor</h3>
+            <p>
+              Manage your entire agent stack from one place. Browse the live MCP Registry, sign in to OAuth connectors
+              through your system browser, toggle servers per agent or per project, import local skill folders up to
+              200 MB across every supported CLI, diagnose expensive runs with <strong>Token Doctor</strong>, and keep
+              long sessions lean with <strong>Token Saver</strong> and configurable auto-compact limits.
+            </p>
+          </div>
+          <div className="dark-panel panel-list" aria-hidden="true" data-reveal="left">
             {mcpRows.map((item) => (
               <div className="spec-row" key={item.name}>
                 <strong>{item.name}</strong>
@@ -495,8 +528,8 @@ export default async function HomePage() {
       )}
 
       <section className="final-cta">
-        <h2 data-reveal="scale">One window for your code,<br />your browser, and your agents.</h2>
-        <p data-reveal>Download Spacron, connect the coding CLIs you already use, and ship faster on your own machine.</p>
+        <h2 data-reveal="scale">One workspace for your code,<br />your agents, and your phone.</h2>
+        <p data-reveal>Download Spacron, connect the coding CLIs you already use, and keep shipping from your desk or on the go.</p>
         <div className="hero-actions" data-reveal>
           <Link href="/download" className="btn btn-primary">Download Spacron</Link>
           <Link href="/changelog" className="btn btn-ghost">See what&apos;s new in v{latestVersion}</Link>

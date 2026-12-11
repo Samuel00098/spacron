@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { getAgentBrand } from '@/lib/agentBrands';
 
-type ShowcaseTab = 'project-chats' | 'standalone' | 'worktrees' | 'browser' | 'bots';
+type ShowcaseTab = 'project-chats' | 'standalone' | 'worktrees' | 'browser' | 'bots' | 'mobile';
 
 function BrandGlyph({ command, name }: { command: string; name: string }) {
   const brand = getAgentBrand(command, name);
@@ -24,6 +24,7 @@ const TABS: { id: ShowcaseTab; label: string; hint: string }[] = [
   { id: 'worktrees', label: 'Worktrees & Diffs', hint: 'Ctrl+Shift+R' },
   { id: 'browser', label: 'Chromium', hint: 'Ctrl+Shift+V' },
   { id: 'bots', label: 'Bots & SOUL.md', hint: 'Alt+Shift+B' },
+  { id: 'mobile', label: 'Mobile', hint: 'QR pair' },
 ];
 
 export default function WorkspaceShowcase() {
@@ -76,6 +77,11 @@ export default function WorkspaceShowcase() {
               <span className="showcase-nav-label">Bots</span>
               <div className={`showcase-nav-item${tab === 'bots' ? ' is-on' : ''}`}>PR Review Digest</div>
               <div className="showcase-nav-item">Sentry Error Watch</div>
+            </div>
+
+            <div className="showcase-nav-group">
+              <span className="showcase-nav-label">Phone Link</span>
+              <div className={`showcase-nav-item${tab === 'mobile' ? ' is-on' : ''}`}>iOS &amp; Android · QR paired</div>
             </div>
 
             <div className="showcase-nav-group">
@@ -162,6 +168,7 @@ export default function WorkspaceShowcase() {
                   </div>
                   <div className="pane-badges">
                     <span className="mode-pill is-on">Files</span>
+                    <span className="mode-pill">Copy MD</span>
                     <span className="mode-pill">Browser</span>
                     <span className="action-pill">Move to project</span>
                   </div>
@@ -170,13 +177,13 @@ export default function WorkspaceShowcase() {
                   <div className="standalone-chat-col">
                     <div className="msg-row user">
                       <span className="msg-role">You</span>
-                      <p>Draft the v5.3 release brief and outline the migration checklist in Markdown.</p>
+                      <p>Draft the v5.3 release brief and outline the mobile pairing checklist in Markdown.</p>
                     </div>
                     <div className="msg-row assistant">
                       <span className="msg-role">Claude Code · 2 files written</span>
                       <p>
-                        Created <code>release-brief.md</code> and <code>checklist.md</code>. Add inline comments on any
-                        section in the Files pane and send them back as a prompt.
+                        Created <code>release-brief.md</code> and <code>checklist.md</code>. Copy the full Markdown
+                        source in one click, or add inline comments in the Files pane and send them back as a prompt.
                       </p>
                     </div>
                   </div>
@@ -186,7 +193,7 @@ export default function WorkspaceShowcase() {
                     <div className="file-tree-item">checklist.md</div>
                     <div className="artifact-comment-box">
                       <span className="artifact-comment-tag">Artifact comment · L14</span>
-                      <p>&ldquo;Tighten the worktree section and mention auto-continue after limits.&rdquo;</p>
+                      <p>&ldquo;Note that worktree branches auto-name from the first request.&rdquo;</p>
                     </div>
                   </div>
                 </div>
@@ -209,7 +216,7 @@ export default function WorkspaceShowcase() {
                       <strong>wt/rate-limiter</strong>
                       <span className="wt-diff">+118 -14</span>
                     </div>
-                    <p className="wt-desc">Worktree project chat · turn diff open in right sidebar · 3 files verified</p>
+                    <p className="wt-desc">Auto-named from first request · full Review panel open in right sidebar · 3 files verified</p>
                     <div className="wt-files">
                       <code>api/rateLimiter.ts</code>
                       <code>api/middleware.ts</code>
@@ -227,10 +234,10 @@ export default function WorkspaceShowcase() {
                   <div className="wt-card">
                     <div className="wt-top">
                       <BrandGlyph command="cursor-agent" name="Cursor" />
-                      <strong>Quota failover · 4% headroom</strong>
-                      <span className="wt-diff">Auto-handoff</span>
+                      <strong>spacron-server · Event replay</strong>
+                      <span className="wt-diff">Seq #418</span>
                     </div>
-                    <p className="wt-desc">Continues in current checkout, main, or isolated worktree before limits hit</p>
+                    <p className="wt-desc">Remote server journals sequenced chat events and replays missed output on reconnect</p>
                   </div>
                 </div>
               </div>
@@ -264,11 +271,15 @@ export default function WorkspaceShowcase() {
                     </div>
                   </div>
                   <div className="browser-inspector">
-                    <span className="showcase-nav-label">Human-like control</span>
-                    <p>Gliding cursor, natural clicks &amp; typing, Design Mode context capture, and safe permission defaults.</p>
+                    <span className="showcase-nav-label">Shared sessions &amp; control</span>
+                    <p>
+                      Gliding cursor, tab-locked typing, automatic idle same-site tab reuse, and shared saved logins
+                      across Preview, Bot, and Chat browsers.
+                    </p>
                     <div className="msg-chips">
-                      <span className="stat-chip ok">Encrypted logins</span>
-                      <span className="stat-chip">In-place translate</span>
+                      <span className="stat-chip ok">Shared logins</span>
+                      <span className="stat-chip">Idle tab reuse</span>
+                      <span className="stat-chip">System OAuth</span>
                     </div>
                   </div>
                 </div>
@@ -312,6 +323,74 @@ export default function WorkspaceShowcase() {
                       <span className="mini-tag">Bot Browser</span>
                     </div>
                     <p>Browses tracked URLs in its own partition with human-like control and logs diffs.</p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {tab === 'mobile' && (
+              <div className="showcase-pane">
+                <div className="pane-head">
+                  <div className="pane-title">
+                    <strong>Spacron Mobile Companion</strong>
+                    <span className="pane-meta">LAN · Tailscale · spacron-server fallback</span>
+                  </div>
+                  <div className="pane-badges">
+                    <span className="mode-pill is-on">QR Paired</span>
+                    <span className="mode-pill">Push Alerts</span>
+                  </div>
+                </div>
+                <div className="mobile-showcase-grid">
+                  <div className="mobile-device-card">
+                    <div className="mobile-device-top">
+                      <BrandGlyph command="codex" name="Codex" />
+                      <strong>Project search</strong>
+                      <span className="mini-tag ok">Tailscale</span>
+                    </div>
+                    <div className="mobile-bubble you">
+                      Check if the new mobile pairing tests pass and bump the changelog.
+                    </div>
+                    <div className="mobile-bubble agent">
+                      All 14 pairing and replay tests pass. Queued messages sync automatically when your laptop wakes.
+                    </div>
+                    <div className="mobile-composer-bar">
+                      <span>Codex · High reasoning</span>
+                      <span className="composer-send">Send</span>
+                    </div>
+                    <div className="mobile-tab-strip">
+                      <span className="is-on">Chats</span>
+                      <span>Bots</span>
+                      <span>Tasks</span>
+                      <span>Auto</span>
+                      <span>Usage</span>
+                      <span>Settings</span>
+                    </div>
+                  </div>
+                  <div className="mobile-cards-col">
+                    <div className="mobile-stat-card">
+                      <div className="mobile-stat-head">
+                        <strong>Provider usage meters</strong>
+                        <span className="pane-meta">5-hour window</span>
+                      </div>
+                      <div className="mobile-meter-row">
+                        <span>Codex</span>
+                        <div className="mobile-meter-track"><span className="mobile-meter-fill warn" style={{ width: '74%' }} /></div>
+                        <span className="pane-meta">74%</span>
+                      </div>
+                      <div className="mobile-meter-row">
+                        <span>Claude Code</span>
+                        <div className="mobile-meter-track"><span className="mobile-meter-fill ok" style={{ width: '34%' }} /></div>
+                        <span className="pane-meta">34%</span>
+                      </div>
+                    </div>
+                    <div className="mobile-stat-card">
+                      <strong>Live terminals · Take control</strong>
+                      <p>Watch an active CLI or start a new project terminal in view-only mode, then tap Take control to type or send Ctrl+C.</p>
+                    </div>
+                    <div className="mobile-stat-card">
+                      <strong>Laptop closed? Keep reading &amp; queuing</strong>
+                      <p>Falls back to your remote spacron-server for chat history and queues follow-ups until the desktop reconnects.</p>
+                    </div>
                   </div>
                 </div>
               </div>

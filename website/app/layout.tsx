@@ -10,7 +10,7 @@ const atkinson = Atkinson_Hyperlegible({ subsets: ['latin'], weight: ['400', '70
 export const metadata: Metadata = {
   title: 'Spacron · One desktop workspace for every coding agent.',
   description:
-    'A local-first desktop workspace with multi-agent project chats, standalone chats, isolated Git worktrees, turn diff review, a tabbed right sidebar, built-in Chromium browser, and scheduled bots with SOUL.md. Powered by Electron, React, and a local Rust daemon.',
+    'A local-first desktop workspace with multi-agent project chats, standalone chats, auto-named Git worktrees, turn diff review, shared Chromium browser sessions, scheduled bots with SOUL.md, and a QR-paired mobile companion with remote-server continuity. Powered by Electron, React, and a local Rust daemon.',
   // Black mark on light browser chrome, white mark on dark. faviconThemeHook
   // below overrides this when the Spacron app's Preview supplies its theme.
   icons: {
@@ -23,7 +23,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: 'Spacron · Local-first agentic coding workspace',
     description:
-      'Run 35+ coding CLIs across project chats, standalone chats, and terminals, isolate work in Git worktrees, inspect apps in a real Chromium browser, and schedule bots in one local-first desktop app.',
+      'Run 35+ coding CLIs across project chats, standalone chats, and terminals, isolate work in Git worktrees, inspect apps in a real Chromium browser, schedule bots, and continue from your phone.',
     type: 'website',
     siteName: 'Spacron',
   },
@@ -62,7 +62,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: faviconThemeHook }} />
         <ScrollFX />
         <div className="banner">
-          Spacron 5.3 · Multi-agent project chats, standalone chats with Files &amp; Browser side panes, turn diff review, and Bot SOUL.md.{' '}
+          Spacron 5.3.8 · Mobile companion app with QR pairing, live terminals, and laptop-off server continuity, plus shared Chromium sessions and auto-named worktrees.{' '}
           <a href="https://github.com/Samuel00098/spacron">Open source on GitHub &rarr;</a>
         </div>
         <div className="page-clip">
@@ -75,6 +75,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <div className="nav-links">
                 <a href="/#agents">Agents</a>
                 <a href="/#features">Features</a>
+                <a href="/#mobile">Mobile</a>
                 <a href="/#deck">Workspace</a>
                 <Link href="/changelog">Changelog</Link>
                 <Link href="/download" className="nav-cta">Download</Link>
@@ -90,6 +91,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <div className="footer-links">
                   <a href="/#agents">Agents</a>
                   <a href="/#features">Features</a>
+                  <a href="/#mobile">Mobile</a>
                   <Link href="/changelog">Changelog</Link>
                   <Link href="/download">Download</Link>
                   <a href="https://github.com/Samuel00098/spacron-releases/releases" target="_blank" rel="noreferrer">
