@@ -2,6 +2,21 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.3.7] - 2026-12-11
+
+Spacron’s mobile companion opens before pairing and connects to the desktop from Settings. Pair by scanning the desktop’s QR code to see your workspace and continue working from your phone.
+
+### Added
+
+- **Chats and bots on mobile.** Browse standalone and project chats, start a chat in a selected project, and send messages from the phone. Switch agents and models in supported chats with context carried forward. Open bot conversations and edit bot settings from the phone.
+- **Synced chat deletion.** Delete standalone chats, project list chats, and a bot’s current conversation from the phone. The change applies on the host and keeps project files and other bot conversations.
+- **Live terminals.** Watch an existing terminal, or choose a project and CLI to start a session on the paired desktop. Terminals open in view-only mode, with an explicit **Take control** action for typing and shortcuts such as Ctrl+C.
+- **Mobile workspace and settings.** See tasks, automations, and provider usage. The mobile app includes light and dark themes, notification preferences, shared brand and project artwork, and an optional sample workspace.
+
+### Fixed
+
+- **Phone Link toggle.** The desktop’s Phone settings now receive connection status correctly so the pairing toggle becomes available.
+
 ## [v5.3.6] - 2026-12-11
 
 Keeps agent typing inside the agent's own browser tab, moves to another project's chat when a project closes, and makes agents reuse tabs that are already open on a site.
