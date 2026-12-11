@@ -257,7 +257,7 @@ const s = StyleSheet.create({
   emptyIcon: { width: 56, height: 56, borderRadius: 16, backgroundColor: t.card, alignItems: 'center', justifyContent: 'center', marginBottom: 14 },
   tabBar: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border, backgroundColor: t.bg, paddingHorizontal: 4, paddingVertical: 6 },
   tab: { flex: 1, minWidth: 0, alignItems: 'center', gap: 3, paddingBottom: 3 },
-  tabIcon: { width: 42, maxWidth: '100%', height: 30, borderRadius: t.radius.md, alignItems: 'center', justifyContent: 'center' },
+  tabIcon: { width: 52, maxWidth: '100%', height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   tabActive: { backgroundColor: t.active },
   tabText: { color: t.textSecondary, fontSize: 11, fontWeight: '600', maxWidth: '100%' },
 });
