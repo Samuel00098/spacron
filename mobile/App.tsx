@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FlatList, Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { FlatList, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { StatusBar } from 'expo-status-bar';
 import { GatewayClient } from './src/client';
@@ -11,9 +13,12 @@ import { theme as t } from './src/theme';
 
 type Tab = 'agents' | 'tasks' | 'automations' | 'usage' | 'settings';
 type Row = { id: string; title: string; sub?: string; tone?: 'ok' | 'warn' | 'bad' | 'idle' };
-const TABS: { key: Tab; label: string }[] = [
-  { key: 'agents', label: 'Agents' }, { key: 'tasks', label: 'Tasks' }, { key: 'automations', label: 'Auto' },
-  { key: 'usage', label: 'Usage' }, { key: 'settings', label: 'Settings' },
+const TABS: { key: Tab; label: string; title?: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { key: 'agents', label: 'Agents', icon: 'people-outline' },
+  { key: 'tasks', label: 'Tasks', icon: 'checkbox-outline' },
+  { key: 'automations', label: 'Auto', title: 'Automations', icon: 'flash-outline' },
+  { key: 'usage', label: 'Usage', icon: 'stats-chart-outline' },
+  { key: 'settings', label: 'Settings', icon: 'settings-outline' },
 ];
 const KINDS = [
   { key: 'finished', title: 'Finished', detail: 'An agent completed its turn.' },
@@ -134,28 +139,29 @@ function Main({ pairing, onUnpair, onConnect }: { pairing: PairingPayload | null
     client.current?.call('settings.set', { alerts: { [k]: v } }).then((r) => setAlerts(r.alerts)).catch(() => {});
 
   const dot = state === 'online' ? t.success : state === 'connecting' ? t.warning : t.error;
+  const activeTab = TABS.find((item) => item.key === tab)!;
   const empty = state === 'online' ? `No ${tab} right now.` : state === 'connecting' ? 'Connecting to your computer…' : 'Your computer is not reachable. Make sure Spacron is open and on the same network.';
 
   return (
     <SafeAreaView style={s.root}>
       <View style={s.header}>
         <View style={{ flex: 1 }}>
-          <Text style={s.h1}>{TABS.find((x) => x.key === tab)!.label}</Text>
+          <Text style={s.h1}>{activeTab.title ?? activeTab.label}</Text>
           <View style={s.statusRow}>
             <View style={[s.dot, { backgroundColor: pairing ? dot : t.textMuted }]} />
-            <Text style={s.muted}>{pairing ? `${pairing.name} · ${state}` : pairing === undefined ? 'Loading connection…' : 'No computer connected'}</Text>
+            <Text numberOfLines={1} style={[s.muted, s.statusText]}>{pairing ? `${pairing.name} · ${state}` : pairing === undefined ? 'Loading connection…' : 'No computer connected'}</Text>
           </View>
         </View>
       </View>
 
       {tab === 'settings' ? (
-        <ScrollView contentContainerStyle={s.pad}>
+        <ScrollView style={s.body} contentContainerStyle={s.pad}>
           <Text style={s.section}>Connection</Text>
           {pairing ? <>
             <View style={s.card}>
-              <View style={s.line}><Text style={[s.title, { flex: 1 }]}>Computer</Text><Text style={s.muted}>{pairing.name}</Text></View>
+              <View style={s.line}><Text style={[s.title, { flex: 1 }]}>Computer</Text><Text style={s.connectionValue}>{pairing.name}</Text></View>
               <View style={[s.line, s.lineBorder]}><Text style={[s.title, { flex: 1 }]}>Status</Text><Text style={s.muted}>{state}</Text></View>
-              <View style={[s.line, s.lineBorder]}><Text style={[s.title, { flex: 1 }]}>Address</Text><Text style={s.muted}>{pairing.hosts[0]}:{pairing.port}</Text></View>
+              <View style={[s.line, s.lineBorder]}><Text style={[s.title, { flex: 1 }]}>Address</Text><Text style={s.connectionValue}>{pairing.hosts[0]}:{pairing.port}</Text></View>
               <View style={[s.line, s.lineBorder]}><Text style={[s.title, { flex: 1 }]}>Certificate</Text><Text style={s.muted}>{pairing.fingerprint.slice(0, 11)}…</Text></View>
             </View>
             <Text style={[s.section, { marginTop: 20 }]}>Alerts</Text>
@@ -175,9 +181,11 @@ function Main({ pairing, onUnpair, onConnect }: { pairing: PairingPayload | null
           ) : <Text style={s.muted}>Loading connection…</Text>}
         </ScrollView>
       ) : (
-        <FlatList data={pairing ? rows : []} keyExtractor={(r) => r.id} refreshing={false} onRefresh={pairing ? () => load(tab) : undefined}
+        <FlatList style={s.body} data={pairing ? rows : []} keyExtractor={(r) => r.id} refreshing={false} onRefresh={pairing ? () => load(tab) : undefined}
           contentContainerStyle={rows.length ? s.pad : { flexGrow: 1 }}
-          ListEmptyComponent={<View style={s.center}><Text style={[s.muted, { textAlign: 'center' }]}>
+          ListEmptyComponent={<View style={s.center}>
+            <View style={s.emptyIcon}><Ionicons name={activeTab.icon} size={26} color={t.textSecondary} /></View>
+            <Text style={[s.muted, { textAlign: 'center' }]}>
             {pairing ? empty : pairing === undefined ? 'Loading connection…' : 'Connect a computer in Settings to see its activity.'}
           </Text></View>}
           ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
@@ -189,10 +197,14 @@ function Main({ pairing, onUnpair, onConnect }: { pairing: PairingPayload | null
           )} />
       )}
 
-      <View style={s.tabBar}>
+      <View style={s.tabBar} accessibilityRole="tablist">
         {TABS.map((x) => (
-          <Pressable key={x.key} style={[s.tab, x.key === tab && s.tabActive]} onPress={() => setTab(x.key)}>
-            <Text style={[s.tabText, x.key === tab && { color: t.text }]}>{x.label}</Text>
+          <Pressable key={x.key} style={s.tab} onPress={() => setTab(x.key)}
+            accessibilityRole="tab" accessibilityLabel={x.title ?? x.label} accessibilityState={{ selected: x.key === tab }}>
+            <View style={[s.tabIcon, x.key === tab && s.tabActive]}>
+              <Ionicons name={x.icon} size={21} color={x.key === tab ? t.text : t.textSecondary} />
+            </View>
+            <Text numberOfLines={1} style={[s.tabText, x.key === tab && { color: t.text }]}>{x.label}</Text>
           </Pressable>
         ))}
       </View>
@@ -205,31 +217,34 @@ export default function App() {
   const [scanning, setScanning] = useState(false);
   useEffect(() => { void loadPairing().then(setPairing, () => setPairing(null)); }, []);
   return (
-    <>
+    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <StatusBar style="light" />
       <Main pairing={pairing} onConnect={() => setScanning(true)}
         onUnpair={() => { void clearPairing().then(() => setPairing(null)); }} />
       <Modal visible={scanning} animationType="slide" onRequestClose={() => setScanning(false)}>
-        {scanning && <Scan onCancel={() => setScanning(false)} onPair={async (p) => {
+        {scanning && <SafeAreaProvider><Scan onCancel={() => setScanning(false)} onPair={async (p) => {
           await savePairing(p);
           setPairing(p);
           setScanning(false);
-        }} />}
+        }} /></SafeAreaProvider>}
       </Modal>
-    </>
+    </SafeAreaProvider>
   );
 }
 
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: t.bg },
+  body: { flex: 1, minHeight: 0 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   pad: { padding: 16 },
-  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 16, paddingBottom: 8 },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 14, paddingBottom: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border },
   h1: { color: t.text, fontSize: 24, fontWeight: '600', marginBottom: 4 },
   title: { color: t.text, fontSize: 15, fontWeight: '500' },
   section: { color: t.textMuted, fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 8 },
   muted: { color: t.textSecondary, fontSize: 13, lineHeight: 18 },
+  connectionValue: { color: t.textSecondary, fontSize: 13, lineHeight: 18, maxWidth: '65%', textAlign: 'right' },
   statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  statusText: { flexShrink: 1 },
   dot: { width: 8, height: 8, borderRadius: 4 },
   card: { backgroundColor: t.card, borderRadius: t.radius.lg, borderWidth: 1, borderColor: t.border },
   line: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12 },
@@ -239,8 +254,10 @@ const s = StyleSheet.create({
   btnGhost: { backgroundColor: t.card, borderWidth: 1, borderColor: t.border },
   btnText: { color: t.text, fontSize: 15, fontWeight: '600' },
   scanFrame: { flex: 1, margin: 16, borderRadius: t.radius.lg, overflow: 'hidden', borderWidth: 1, borderColor: t.border, backgroundColor: t.card },
-  tabBar: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: t.border, backgroundColor: t.bg, padding: 6, gap: 4 },
-  tab: { flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: t.radius.md },
+  emptyIcon: { width: 56, height: 56, borderRadius: 16, backgroundColor: t.card, alignItems: 'center', justifyContent: 'center', marginBottom: 14 },
+  tabBar: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border, backgroundColor: t.bg, paddingHorizontal: 4, paddingVertical: 6 },
+  tab: { flex: 1, minWidth: 0, alignItems: 'center', gap: 3, paddingBottom: 3 },
+  tabIcon: { width: 42, maxWidth: '100%', height: 30, borderRadius: t.radius.md, alignItems: 'center', justifyContent: 'center' },
   tabActive: { backgroundColor: t.active },
-  tabText: { color: t.textMuted, fontSize: 13, fontWeight: '600' },
+  tabText: { color: t.textSecondary, fontSize: 11, fontWeight: '600', maxWidth: '100%' },
 });
