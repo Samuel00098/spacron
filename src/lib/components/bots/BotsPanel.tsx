@@ -40,7 +40,7 @@ import {
   type Bot, type BotAccess, type BotRun, type BotSchedule, type BotTemplate,
 } from '$lib/services/bots/bots';
 import { BOT_NOTIFY_MODES, botNotifyModes, setBotNotifyMode, type BotNotifyMode } from '$lib/services/bots/botNotify';
-import { botAutoArchive, botChats, botTimeline, newBotChat, setBotAutoArchive, setBotChatArchived, splitChats, type BotChat as ChatThread } from '$lib/services/bots/botChats';
+import { botAutoArchive, botChats, botTimeline, newBotChat, setBotAutoArchive, setBotChatArchived, splitChats, startNextBotChat, type BotChat as ChatThread } from '$lib/services/bots/botChats';
 import {
   BOT_PARTITION_PREFIX,
   botBrowserOpen,
@@ -1032,10 +1032,7 @@ function BotView({ bot, runs, homeRoot, filesHost }: { bot: Bot; runs: BotRun[];
   const chatState = useStore(botChats)[bot.id];
   const chats = useMemo(() => splitChats(chatState, runs), [chatState, runs]);
   function startChat() {
-    // With "Archive the old chat" on in the bot's settings, the chat being left goes to the archive.
-    const leaving = chats.find((c) => c.current);
-    if (get(botAutoArchive)[bot.id] && leaving?.runs.length) setBotChatArchived(bot.id, leaving.id, true);
-    newBotChat(bot.id, runs);
+    startNextBotChat(bot.id, runs);
     setTab('chat');
   }
   function archive(target: ChatThread, archived: boolean) {

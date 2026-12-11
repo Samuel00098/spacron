@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, FlatList, KeyboardAvoidingView, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, TextInput, useColorScheme, useWindowDimensions, View } from 'react-native';
+import { AppState, FlatList, KeyboardAvoidingView, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, useColorScheme, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
@@ -13,13 +13,22 @@ import { socketFactoryFor } from './src/socket';
 import { darkTheme, lightTheme, type Theme, type ThemePreference } from './src/theme';
 import UsageCards, { type UsageProvider } from './src/UsageCards';
 import { AgentMark, IconMark, IconPicker, type IconKind, type IconTarget } from './src/BrandIcons';
+import BotEditor, { type BotEdit, type BotValues } from './src/BotEditor';
 import ChatComposer, { type ChatAgent, type ChatModel, type ChatState } from './src/ChatComposer';
 
-type ChatMessage = { id: string; kind: 'user' | 'assistant'; text: string; author?: string };
+type ChatMessage = { id: string; kind: 'user' | 'assistant' | 'divider'; text: string; author?: string };
 type Tab = 'chats' | 'bots' | 'tasks' | 'automations' | 'usage' | 'settings';
 type Row = { id: string; title: string; sub?: string; status?: string; tone?: 'ok' | 'warn' | 'bad' | 'idle'; brand?: string; avatar?: string; projectId?: string | null; author?: string; bot?: boolean };
-type BotEdit = { name: string; instructions: string; enabled: boolean; schedule: string };
-const SAMPLE_BOT: BotEdit = { name: 'Weekly digest', instructions: 'Summarize the work completed this week.', enabled: true, schedule: 'weekly' };
+const SAMPLE_BOT: BotEdit = {
+  values: {
+    name: 'Weekly digest', instructions: 'Summarize the work completed this week.', soul: '', starterPrompts: [],
+    agent: 'codex', model: '', access: 'folder', projectDir: '', enabled: true, schedule: 'weekly', time: '09:00', day: 1,
+    mcpKeys: [], browser: false, browserVisible: false, computerUse: false, canCreateBots: false,
+    voiceOver: false, voiceOverProvider: '', voiceOverModel: '', imageProvider: '', videoProvider: '',
+  },
+  local: true, agents: [{ command: 'codex', name: 'Codex' }, { command: 'claude', name: 'Claude Code' }],
+  connectors: [], folders: [], speechProviders: [], imageProviders: [], videoProviders: [],
+};
 type Project = { id: string; name: string; icon?: string };
 const SAMPLE_PROJECT_ID = 'demo-project';
 const TABS: { key: Tab; label: string; title?: string; icon: keyof typeof Ionicons.glyphMap }[] = [
@@ -163,7 +172,12 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [sampleChats, setSampleChats] = useState<Row[]>([]);
   const [sampleBot, setSampleBot] = useState(SAMPLE_BOT);
   const [botEditor, setBotEditor] = useState<Row | null>(null);
-  const [botDraft, setBotDraft] = useState<BotEdit | null>(null);
+  const [botConfig, setBotConfig] = useState<BotEdit | null>(null);
+  const [botDraft, setBotDraft] = useState<BotValues | null>(null);
+  const [showArchivedBotChats, setShowArchivedBotChats] = useState(false);
+  const [hasArchivedBotChats, setHasArchivedBotChats] = useState(false);
+  const [startingBotChat, setStartingBotChat] = useState(false);
+  const [botChatError, setBotChatError] = useState('');
   const [botEditError, setBotEditError] = useState('');
   const [botSaving, setBotSaving] = useState(false);
   const [iconTarget, setIconTarget] = useState<IconTarget | null>(null);
@@ -297,6 +311,9 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     setMessages([]);
     setSampleMessages([]);
     setChatDetails(undefined);
+    setShowArchivedBotChats(false);
+    setHasArchivedBotChats(false);
+    setBotChatError('');
   }, [openChat?.id]);
 
   useEffect(() => {
@@ -314,9 +331,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       if (loading || !c) return;
       loading = true;
       try {
-        const result = await c.call<{ messages: ChatMessage[]; limited: boolean; chat?: ChatState }>(openChat?.bot ? 'bots.chat.history' : 'chats.history', { id }, 65_000);
+        const result = await c.call<{ messages: ChatMessage[]; limited: boolean; chat?: ChatState; hasArchived?: boolean }>(openChat?.bot ? 'bots.chat.history' : 'chats.history', { id, showArchived: showArchivedBotChats }, 65_000);
         if (!active) return;
         setMessages(result.messages);
+        setHasArchivedBotChats(!!result.hasArchived);
         if (result.chat) setChatDetails({ id, value: result.chat });
         setHistoryStatus(result.limited ? 'Showing recent messages.' : '');
       } catch {
@@ -328,10 +346,17 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     void refresh();
     const timer = setInterval(() => { void refresh(); }, 4000);
     return () => { active = false; clearInterval(timer); };
-  }, [openChat, state, preview, chatRefresh]);
+  }, [openChat, state, preview, chatRefresh, showArchivedBotChats]);
 
   const chat = chatDetails?.id === openChat?.id ? chatDetails?.value : undefined;
-  const activeChat = chat ?? (preview ? { provider: 'codex', author: openChat?.bot ? openChat.title : 'Codex', brand: 'codex', model: null, busy: false, writable: true } : undefined);
+  const activeChat = chat ?? (preview ? {
+    provider: openChat?.bot ? sampleBot.values.agent : 'codex',
+    author: openChat?.bot ? openChat.title : 'Codex',
+    brand: openChat?.bot ? undefined : 'codex',
+    model: openChat?.bot ? sampleBot.values.model || null : null,
+    busy: false,
+    writable: true,
+  } : undefined);
 
   function chatCall<T>(method: string, params: object = {}) {
     if (!openChat || !client.current) throw new Error('Connect to the desktop first.');
@@ -365,7 +390,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   };
 
   const editBot = (row: Row) => {
-    setBotDraft(preview ? sampleBot : null);
+    setBotConfig(preview ? sampleBot : null);
+    setBotDraft(preview ? sampleBot.values : null);
     setBotEditError('');
     setBotEditor(row);
   };
@@ -380,7 +406,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     }
     let active = true;
     void c.call<BotEdit>('bots.edit.get', { id: botEditorId }).then(
-      (draft) => { if (active) setBotDraft(draft); },
+      (config) => { if (active) { setBotConfig(config); setBotDraft(config.values); } },
       (e: unknown) => { if (active) setBotEditError(e instanceof Error ? e.message : 'Could not load this bot.'); },
     );
     return () => { active = false; };
@@ -391,17 +417,41 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     setBotSaving(true);
     setBotEditError('');
     try {
-      if (preview) setSampleBot({ ...botDraft, name: botDraft.name.trim(), instructions: botDraft.instructions.trim() });
+      if (preview) setSampleBot((current) => ({ ...current, values: { ...botDraft, name: botDraft.name.trim(), instructions: botDraft.instructions.trim() } }));
       else {
         const c = client.current;
         if (!c) throw new Error('Connect to the desktop first.');
-        const { name, instructions, enabled } = botDraft;
-        await c.call('bots.edit.save', { id: botEditor.id, name, instructions, enabled });
+        await c.call('bots.edit.save', { id: botEditor.id, ...botDraft });
         await load('bots', projectId);
       }
       setBotEditor(null);
     } catch (e) { setBotEditError(e instanceof Error ? e.message : 'Could not save this bot.'); }
     finally { setBotSaving(false); }
+  };
+
+  const loadBotModels = useCallback(async (agent: string) => {
+    if (preview) return agent === 'claude' ? [{ id: 'sonnet', label: 'Sonnet' }] : [{ id: 'codex-mini', label: 'Codex Mini' }];
+    const c = client.current;
+    if (!c || !botEditorId) throw new Error('Connect to the desktop first.');
+    return (await c.call<{ models: ChatModel[] }>('bots.edit.models', { id: botEditorId, agent }, 65_000)).models;
+  }, [botEditorId, preview]);
+
+  const startBotChat = async () => {
+    if (!openChat?.bot || !activeChat || activeChat.busy || startingBotChat) return;
+    setStartingBotChat(true);
+    setBotChatError('');
+    try {
+      followThread.current = true;
+      if (preview) setSampleMessages((current) => current.length && current.at(-1)?.kind !== 'divider'
+        ? [...current, { id: `new-${Date.now()}`, kind: 'divider', text: 'New conversation' }]
+        : current);
+      else {
+        const value = await chatCall<ChatState>('bots.chat.new');
+        setChatDetails({ id: openChat.id, value });
+        setChatRefresh((value) => value + 1);
+      }
+    } catch (e) { setBotChatError(e instanceof Error ? e.message : 'Could not start a conversation.'); }
+    finally { setStartingBotChat(false); }
   };
 
   const view = tab;
@@ -518,7 +568,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     chats: chatScope === 'standalone'
       ? [{ id: 'planning', title: 'Plan a product demo', sub: 'Codex', status: 'Ready', brand: 'codex' }]
       : [{ id: 'onboarding', title: EXAMPLE_TITLE, sub: 'Example project · Codex', status: exampleStatus, tone: exampleTone, brand: 'codex', projectId: SAMPLE_PROJECT_ID }],
-    bots: [{ id: 'digest', bot: true, title: sampleBot.name, sub: 'Codex · Weekly schedule', status: sampleBot.enabled ? 'Enabled' : 'Paused', avatar: sampleBotAvatar }],
+    bots: [{ id: 'digest', bot: true, title: sampleBot.values.name, sub: 'Codex · Weekly schedule', status: sampleBot.values.enabled ? 'Enabled' : 'Paused', avatar: sampleBotAvatar }],
     tasks: [{ id: 'review', title: EXAMPLE_TASK, status: exampleStatus, tone: exampleTone }],
     automations: [{ id: 'automation', title: 'Weekly digest', sub: 'Mondays at 9:00 AM', status: 'Enabled' }],
     usage: [],
@@ -767,32 +817,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         </SafeAreaView>
       </Modal>
       {botEditor && !iconTarget && <Modal animationType="slide" onRequestClose={() => { if (!botSaving) setBotEditor(null); }}>
-        <SafeAreaView style={s.root}>
-          <KeyboardAvoidingView style={s.body} behavior="padding">
-            <View style={s.header}><Text style={[s.h1, s.rowCopy]}>Edit bot</Text>
-              {!botSaving && <Button kind="secondary" title="Cancel" onPress={() => setBotEditor(null)} />}
-            </View>
-            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.pad}>
-              {botEditError ? <Text accessibilityRole="alert" style={s.muted}>{botEditError}</Text> : null}
-              {botDraft ? <View style={[s.card, s.botForm]}>
-                {!botSaving && <Button kind="secondary" title="Change avatar" onPress={() => setIconTarget({ kind: 'bot', id: botEditor.id, name: botEditor.title, icon: botEditor.avatar })} />}
-                <Text style={s.title}>Name</Text>
-                <TextInput accessibilityLabel="Bot name" style={s.botInput} value={botDraft.name} maxLength={120}
-                  editable={!botSaving} onChangeText={(name) => setBotDraft({ ...botDraft, name })} />
-                <Text style={s.title}>Instructions</Text>
-                <TextInput accessibilityLabel="Bot instructions" style={[s.botInput, s.botInstructions]} value={botDraft.instructions}
-                  editable={!botSaving} multiline maxLength={20000} onChangeText={(instructions) => setBotDraft({ ...botDraft, instructions })} />
-                {botDraft.schedule !== 'manual' && <View style={s.line}>
-                  <Text style={[s.title, s.rowCopy]}>Schedule enabled</Text>
-                  <Switch accessibilityLabel="Schedule enabled" value={botDraft.enabled} disabled={botSaving}
-                    onValueChange={(enabled) => setBotDraft({ ...botDraft, enabled })} />
-                </View>}
-                {botSaving ? <Text style={s.muted}>Saving…</Text> : botDraft.name.trim() && botDraft.instructions.trim()
-                  ? <Button title="Save bot" onPress={() => void saveBotEdit()} /> : <Text style={s.muted}>Enter a name and instructions to save.</Text>}
-              </View> : !botEditError && <Text style={s.muted}>Loading bot…</Text>}
-            </ScrollView>
-          </KeyboardAvoidingView>
-        </SafeAreaView>
+        <BotEditor theme={t} name={botEditor.title} config={botConfig} values={botDraft} onChange={setBotDraft}
+          onAvatar={() => setIconTarget({ kind: 'bot', id: botEditor.id, name: botEditor.title, icon: botEditor.avatar })}
+          onClose={() => setBotEditor(null)} onSave={() => void saveBotEdit()} saving={botSaving} error={botEditError}
+          loadModels={loadBotModels} />
       </Modal>}
       {iconTarget && <IconPicker target={iconTarget} theme={t} onClose={() => setIconTarget(null)} onSave={saveIcon} />}
 
@@ -809,6 +837,16 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             </View>
             {openChat?.bot && <IconMark kind="bot" id={openChat.id} icon={openChat.avatar} load={loadIcon} size={38} color={t.text} />}
           </View>
+          {openChat?.bot && <View style={s.botChatActions}>
+            {hasArchivedBotChats && <Button kind="secondary" title={showArchivedBotChats ? 'Hide archived' : 'Show archived'}
+              onPress={() => setShowArchivedBotChats((value) => !value)} />}
+            <Pressable accessibilityRole="button" accessibilityLabel="New conversation"
+              disabled={!activeChat || activeChat.busy || startingBotChat || (!preview && state !== 'online')}
+              onPress={() => void startBotChat()} style={[s.badge, (!activeChat || activeChat.busy || startingBotChat) && { opacity: 0.5 }]}>
+              <Ionicons name="add" size={17} color={t.text} /><Text style={s.badgeText}>New conversation</Text>
+            </Pressable>
+            {!!botChatError && <Text style={s.muted} accessibilityRole="alert">{botChatError}</Text>}
+          </View>}
           <View style={s.threadSurface}>
           {!openChat?.bot && <View pointerEvents="none" style={s.threadBrand}><AgentMark brand={activeChat?.brand ?? openChat?.brand} size={184} color={t.text} /></View>}
           <FlatList ref={threadList} data={preview ? [...previewMessages, ...sampleMessages] : messages} keyExtractor={(message) => message.id} contentContainerStyle={s.threadBody}
@@ -821,14 +859,17 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             ListHeaderComponent={!preview && historyStatus ? <Text style={s.muted}>{historyStatus}</Text> : null}
             ListEmptyComponent={historyStatus ? null : <Text style={s.muted}>No messages yet.</Text>}
             ItemSeparatorComponent={() => <View style={s.threadGap} />}
-            renderItem={({ item }) => (
+            renderItem={({ item }) => item.kind === 'divider' ? (
+              <View style={s.chatDivider}><Text style={s.muted}>{item.text}</Text></View>
+            ) : (
               <View style={[s.card, s.message, item.kind === 'user' && s.userMessage]}>
                 <Text style={s.badgeText}>{item.kind === 'user' ? 'You' : item.author ?? (preview ? 'Codex' : activeChat?.author ?? openChat?.author ?? 'Assistant')}</Text>
                 <Text selectable style={s.messageText}>{item.text}</Text>
               </View>
             )} />
           </View>
-          {openChat && <ChatComposer key={openChat.id} chat={activeChat} fixedProvider={openChat.bot} connected={preview || state === 'online'} theme={t}
+          {openChat && <ChatComposer key={openChat.id} chat={activeChat && startingBotChat ? { ...activeChat, busy: true } : activeChat}
+            fixedProvider={openChat.bot} connected={preview || state === 'online'} theme={t}
             agents={async () => preview ? SAMPLE_AGENTS : (await chatCall<{ agents: ChatAgent[] }>('chats.agents')).agents}
             models={async (agent) => preview
               ? (agent === 'claude' ? [{ id: 'sonnet', label: 'Sonnet' }, { id: 'opus', label: 'Opus' }] : [{ id: 'codex', label: 'Codex' }, { id: 'codex-mini', label: 'Codex Mini' }])
@@ -836,6 +877,9 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             configure={async (agent, model) => {
               if (preview) {
                 const entry = SAMPLE_AGENTS.find(({ id }) => id === agent)!;
+                if (activeChat && activeChat.provider !== agent) setSampleMessages((items) => [...items, {
+                  id: `switch-${Date.now()}`, kind: 'divider', text: `Switched from ${activeChat.author} to ${entry.name}`,
+                }]);
                 setChatDetails({ id: openChat.id, value: { provider: agent, author: entry.name, brand: entry.brand, model, busy: false, writable: true } });
               } else {
                 const value = await chatCall<ChatState>('chats.configure', { agent, model });
@@ -952,9 +996,6 @@ function createStyles(t: Theme) {
     itemCopy: { flex: 1, minWidth: 0, gap: 5 },
     itemRow: { flexDirection: 'row', alignItems: 'center', padding: 12, gap: 12, minHeight: 66 },
     gridRow: { gap: 10 },
-    botForm: { padding: 16, gap: 12 },
-    botInput: { color: t.text, backgroundColor: t.raised, padding: 12, borderRadius: 10, fontSize: 16 },
-    botInstructions: { minHeight: 130, textAlignVertical: 'top' },
     botOpen: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
     botOpenGrid: { flexDirection: 'column', alignItems: 'stretch' },
   gridCard: { flex: 1, maxWidth: '50%', minWidth: 0, padding: 12, gap: 12 },
@@ -976,6 +1017,8 @@ function createStyles(t: Theme) {
     brandedCard: { overflow: 'hidden' },
     cardBrand: { position: 'absolute', right: -12, bottom: -18, opacity: 0.12 },
     threadSurface: { flex: 1 },
+    botChatActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingHorizontal: 20, paddingBottom: 8 },
+    chatDivider: { alignItems: 'center', paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderColor: t.border },
     threadBrand: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', opacity: 0.13 },
     lineBorder: { borderTopWidth: 1, borderTopColor: t.border },
     btn: { borderRadius: t.radius.md, paddingVertical: 12, paddingHorizontal: 18, alignItems: 'center' },

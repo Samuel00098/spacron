@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { get } from '$lib/stores/storeCompat';
-import { botChats, botTimeline, removeBotChat, splitChats, type BotChat } from './botChats';
+import { botAutoArchive, botChats, botTimeline, removeBotChat, splitChats, startNextBotChat, type BotChat } from './botChats';
 import type { BotRun } from './bots';
 
 const run = (id: string, startedAt: number, message: string): BotRun =>
@@ -52,6 +52,17 @@ describe('botTimeline', () => {
     expect(ids(timeline)).toEqual([['1-3'], ['2-1', '2-2'], []]);
     expect(timeline.hidden).toBe(2);
   });
+});
+
+it('starts a new conversation while keeping earlier runs available in the archive', () => {
+  const id = 'auto-archive-bot';
+  botAutoArchive.set({ [id]: true });
+  const runs = [run('first', 50, 'Original message')];
+  const next = startNextBotChat(id, runs);
+  const chats = splitChats(get(botChats)[id], runs);
+  expect(chats.map(({ id, current, archived }) => [id, current, archived])).toEqual([[next, true, false], [0, false, true]]);
+  expect(botTimeline(chats, false, 16).sections.flatMap(({ runs }) => runs)).toEqual([]);
+  expect(botTimeline(chats, true, 16).sections.flatMap(({ runs }) => runs)).toEqual(runs);
 });
 
 it('keeps the hidden follow-up instruction out of chat titles', () => {

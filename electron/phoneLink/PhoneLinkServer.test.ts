@@ -25,7 +25,7 @@ async function make(port: number, sendPush?: (t: string[], title: string, body: 
       if (method === 'projects.icon.get' || method === 'projects.icon.set'
           || method === 'bots.avatar.get' || method === 'bots.avatar.set'
           || ['chats.create', 'chats.agents', 'chats.models', 'chats.configure', 'chats.send',
-            'bots.chat.history', 'bots.chat.send', 'bots.edit.get', 'bots.edit.save'].includes(method)) {
+            'bots.chat.history', 'bots.chat.new', 'bots.chat.send', 'bots.edit.get', 'bots.edit.models', 'bots.edit.save'].includes(method)) {
         setTimeout(() => ref.s!.reply(reqId, { method, params }), 5);
       }
     },
@@ -110,8 +110,10 @@ describe('PhoneLinkServer', () => {
       ['chats.configure', { id: 'c1', agent: 'claude', model: 'sonnet' }],
       ['chats.send', { id: 'c1', text: 'Hello' }],
       ['bots.chat.history', { id: 'bot1' }],
+      ['bots.chat.new', { id: 'bot1' }],
       ['bots.chat.send', { id: 'bot1', text: 'Hello' }],
       ['bots.edit.get', { id: 'bot1' }],
+      ['bots.edit.models', { id: 'bot1', agent: 'codex' }],
       ['bots.edit.save', { id: 'bot1', name: 'Weekly digest', instructions: 'Summarize the week.', enabled: true }],
     ] as const) {
       expect((await call(ws, method, params)).result).toEqual({ method, params });

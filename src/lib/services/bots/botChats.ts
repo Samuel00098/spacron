@@ -17,7 +17,11 @@ function normalize(raw: unknown): ChatMap {
   if (!raw || typeof raw !== 'object') return out;
   for (const [id, value] of Object.entries(raw as Record<string, Partial<BotChatState>>)) {
     const nums = (list: unknown) => (Array.isArray(list) ? list.filter((n): n is number => Number.isFinite(n) && n > 0) : []);
-    out[id] = { starts: [...new Set(nums(value?.starts))].sort((a, b) => a - b), archived: nums(value?.archived) };
+    const archived = value?.archived;
+    out[id] = {
+      starts: [...new Set(nums(value?.starts))].sort((a, b) => a - b),
+      archived: Array.isArray(archived) ? archived.filter((n): n is number => Number.isFinite(n) && n >= 0) : [],
+    };
   }
   return out;
 }
@@ -72,6 +76,13 @@ export const botAutoArchive = persisted<Record<string, boolean>>('spacron_bot_au
   if (raw && typeof raw === 'object') for (const [id, on] of Object.entries(raw)) if (on === true) out[id] = true;
   return out;
 });
+
+/** Start the next conversation using this bot's desktop chat preferences. */
+export function startNextBotChat(botId: string, runs: BotRun[]): number {
+  const current = splitChats(get(botChats)[botId], runs)[0];
+  if (get(botAutoArchive)[botId] && current.runs.length) setBotChatArchived(botId, current.id, true);
+  return newBotChat(botId, runs);
+}
 
 export function setBotAutoArchive(botId: string, on: boolean) {
   botAutoArchive.update((all) => {

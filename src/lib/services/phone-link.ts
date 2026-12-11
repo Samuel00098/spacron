@@ -11,9 +11,12 @@ import { getAgentDisplayName, sessions } from '$lib/stores/terminal';
 import { tasks } from '$lib/stores/tasks';
 import { usageState } from '$lib/stores/usage';
 import { automationSnapshot } from '$lib/services/automations/automations';
-import { fetchBotLog, refreshBotState, runsFor, saveBot, sendBotMessage, setBotAvatar, validAvatar, visibleBots } from '$lib/services/bots/bots';
-import { botChats, splitChats } from '$lib/services/bots/botChats';
+import { agentProgram, botAgents, connectorChoices, fetchBotLog, LOCAL_HOST, refreshBotState, runsFor, saveBot, sendBotMessage, setBotAvatar, validAvatar, visibleBots } from '$lib/services/bots/bots';
+import { botChats, botTimeline, splitChats, startNextBotChat } from '$lib/services/bots/botChats';
 import { botChatReply } from '$lib/services/bots/botVisuals';
+import { botMediaProviders } from '$lib/services/media-generation';
+import { freshLiveAgentProviderModels } from '$lib/services/live-agent-models';
+import { BOT_SPEECH_ENGINES, isLocalSpeechEngine } from '$lib/stores/readAloud';
 import { stripFollowUp } from '$lib/services/follow-up-suggestions';
 import { DEFAULT_AVATAR } from '$lib/services/bots/avatars';
 import { agentBrandKey } from '$lib/components/shared/agentBrands';
@@ -204,7 +207,11 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       let author = chat.author;
       const messages = [];
       for (const item of [...history.items].reverse()) {
-        if (item.agentSwitch) author = item.agentSwitch.from.name;
+        if (item.agentSwitch) {
+          const { from, to, carriesContext } = item.agentSwitch;
+          messages.push({ id: item.id, kind: 'divider', text: `Switched from ${from.name} to ${to.name}${carriesContext ? ' · Context carried forward' : ''}` });
+          author = from.name;
+        }
         if (item.kind === 'user' || item.kind === 'assistant') {
           messages.push({ id: item.id, kind: item.kind, author, text: item.text.length > 8000 ? item.text.slice(0, 8000) + '…' : item.text });
         }
@@ -275,32 +282,99 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       })),
     };
     case 'bots.edit.get':
+    case 'bots.edit.models':
     case 'bots.edit.save': {
       const bot = visibleBots().find((entry) => entry.id === p.id);
       if (!bot) throw new Error('Bot is unavailable');
+      const agents = botAgents();
+      const connectors = connectorChoices(bot.boxId).map(({ key, name, usable }) => ({ key, name, usable }));
+      const local = bot.boxId === LOCAL_HOST;
+      const imageProviders = botMediaProviders('image');
+      const videoProviders = botMediaProviders('video');
       if (method === 'bots.edit.get') {
-        const { name, instructions, enabled, schedule } = bot;
+        const { name, instructions, enabled, schedule, time, day, agent, model, soul, starterPrompts, access, projectDir,
+          browser, browserVisible, canCreateBots, computerUse, voiceOver, voiceOverProvider, voiceOverModel, imageProvider, videoProvider } = bot;
+        return {
+          name, instructions, enabled, schedule,
+          values: { name, instructions, enabled, schedule, time, day, agent, model: model ?? '', soul: soul ?? '',
+            starterPrompts: starterPrompts ?? [], access, projectDir: projectDir ?? '', browser, browserVisible: !!browserVisible,
+            canCreateBots, computerUse, voiceOver: !!voiceOver, voiceOverProvider: voiceOverProvider ?? '',
+            voiceOverModel: voiceOverModel ?? '', imageProvider: imageProvider ?? '', videoProvider: videoProvider ?? '',
+            mcpKeys: bot.mcpKeys ?? (bot.connectors ? connectors.filter(({ usable }) => usable).map(({ key }) => key) : []) },
+          local, agents, connectors, speechProviders: BOT_SPEECH_ENGINES.map(({ id, label }) => ({ id, label, local: isLocalSpeechEngine(id) })),
+          imageProviders: imageProviders.map(({ id, label }) => ({ id, label })),
+          videoProviders: videoProviders.map(({ id, label }) => ({ id, label })),
+          folders: local ? [...get(projects).values()].map(({ name, root_path }) => ({ id: root_path, label: name })) : [],
+        };
+      }
+      const agent = agents.find(({ command }) => command === p.agent)?.command ?? (p.agent === bot.agent ? bot.agent : null);
+      if (method === 'bots.edit.models') {
+        if (!agent) throw new Error('This coding tool is unavailable.');
+        if (agentProgram(agent) === 'dsh') return { models: [] };
+        const models = await freshLiveAgentProviderModels(agentProgram(agent), false, local ? 'local' : `box:${bot.boxId}`);
+        return { models: models.filter(({ id, supported }) => id !== 'default' && supported !== false).slice(0, MAX_ITEMS).map(({ id, label }) => ({ id, label })) };
+      }
+      if (p.agent === undefined) {
+        if (typeof p.name !== 'string' || typeof p.instructions !== 'string' || typeof p.enabled !== 'boolean') {
+          throw new Error('Enter a valid name and instructions.');
+        }
+        const { name, instructions, enabled, schedule } = saveBot({ ...bot, name: p.name, instructions: p.instructions, enabled: p.enabled });
         return { name, instructions, enabled, schedule };
       }
-      if (typeof p.name !== 'string' || p.name.length > 120 || typeof p.instructions !== 'string' ||
-          typeof p.enabled !== 'boolean') throw new Error('Enter a valid name and instructions.');
-      const { name, instructions, enabled } = saveBot({ ...bot, name: p.name, instructions: p.instructions, enabled: p.enabled });
-      return { name, instructions, enabled, schedule: bot.schedule };
+      const string = (key: string) => {
+        const value = p[key];
+        if (typeof value !== 'string') throw new Error('Check the bot settings and try again.');
+        return value;
+      };
+      const flag = (key: string) => {
+        const value = p[key];
+        if (typeof value !== 'boolean') throw new Error('Check the bot settings and try again.');
+        return value;
+      };
+      const schedules = ['manual', 'hourly', 'daily', 'weekdays', 'weekly'] as const;
+      const schedule = schedules.find((entry) => entry === p.schedule);
+      const access = (['research', 'folder', 'full'] as const).find((entry) => entry === p.access);
+      const day = p.day;
+      if (!agent || !schedule || !access || typeof day !== 'number' || !Number.isInteger(day) || day < 0 || day > 6) {
+        throw new Error('Choose a valid coding tool, access level and schedule.');
+      }
+      const allowedKeys = new Set([...connectors.filter(({ usable }) => usable).map(({ key }) => key), ...(bot.mcpKeys ?? [])]);
+      const mcpKeys = Array.isArray(p.mcpKeys) ? p.mcpKeys.filter((key): key is string => typeof key === 'string' && allowedKeys.has(key)) : [];
+      const voiceOverProvider = BOT_SPEECH_ENGINES.find(({ id }) => id === p.voiceOverProvider)?.id;
+      const canUseMedia = local && access !== 'research' && !['agy', 'droid'].includes(agentProgram(agent));
+      const voiceOver = canUseMedia && flag('voiceOver');
+      if (voiceOver && !voiceOverProvider) throw new Error('Choose a voice-over provider.');
+      const browser = flag('browser');
+      const requestedFolder = string('projectDir').trim();
+      const saved = saveBot({
+        ...bot, name: string('name'), instructions: string('instructions'), soul: string('soul'), agent,
+        model: string('model').trim() || null, schedule, time: string('time'), day, access, enabled: flag('enabled'),
+        projectDir: requestedFolder || null, mcpKeys, connectors: mcpKeys.length > 0, browser,
+        browserVisible: local && browser && flag('browserVisible'), canCreateBots: flag('canCreateBots'), computerUse: flag('computerUse'),
+        starterPrompts: Array.isArray(p.starterPrompts) ? p.starterPrompts.filter((item): item is string => typeof item === 'string') : [],
+        voiceOver, voiceOverProvider, voiceOverModel: voiceOverProvider && isLocalSpeechEngine(voiceOverProvider) ? string('voiceOverModel').trim() : undefined,
+        imageProvider: canUseMedia ? imageProviders.find(({ id }) => id === p.imageProvider)?.id : undefined,
+        videoProvider: canUseMedia ? videoProviders.find(({ id }) => id === p.videoProvider)?.id : undefined,
+      });
+      return { name: saved.name };
     }
     case 'bots.chat.history':
+    case 'bots.chat.new':
     case 'bots.chat.send': {
       const bot = visibleBots().find((entry) => entry.id === p.id);
       if (!bot) throw new Error('This bot is unreachable.');
       const text = typeof p.text === 'string' ? p.text.trim() : '';
       const sending = method === 'bots.chat.send';
+      const writing = sending || method === 'bots.chat.new';
       if (sending && (!text || text.length > 16000)) throw new Error('Enter a message of up to 16,000 characters.');
-      if (sending && phoneChatWrites.has(bot.id)) throw new Error('This bot is already receiving a message.');
-      if (sending) phoneChatWrites.add(bot.id);
+      if (writing && phoneChatWrites.has(bot.id)) throw new Error('The bot is already updating.');
+      if (writing) phoneChatWrites.add(bot.id);
       try {
         const state = await refreshBotState();
         if (!state[bot.boxId]) throw new Error('This bot is unreachable.');
         const runs = runsFor(state, bot);
-        const current = splitChats(get(botChats)[bot.id], runs)[0];
+        const chats = splitChats(get(botChats)[bot.id], runs);
+        const current = chats[0];
         const chat = {
           provider: bot.agent, author: bot.name,
           model: bot.model ?? null, busy: runs.some((run) => run.status === 'running'), writable: true,
@@ -310,19 +384,27 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
           await sendBotMessage(bot.id, text, [], current.id);
           return { ...chat, busy: true };
         }
-        const recent = current.runs.slice(0, 10).reverse();
-        const messages = await Promise.all(recent.map(async (run) => {
-          const items = [];
-          const prompt = stripFollowUp(run.message ?? '').trim();
-          if (prompt) items.push({ id: `${run.id}-user`, kind: 'user', text: prompt.slice(0, 5000) });
-          const log = run.log ? await fetchBotLog(bot, run.id).catch(() => null) : null;
-          const reply = log ? stripFollowUp(botChatReply(log)).trim() : '';
-          if (reply) items.push({ id: `${run.id}-bot`, kind: 'assistant', author: bot.name, text: reply.slice(0, 5000) });
-          return items;
+        if (writing) {
+          if (chat.busy) throw new Error('Wait for the bot to finish its current run.');
+          startNextBotChat(bot.id, runs);
+          return chat;
+        }
+        const { sections, hidden } = botTimeline(chats, p.showArchived === true, 16);
+        const messages = await Promise.all(sections.map(async ({ chat: section, runs: recent }) => {
+          const entries = await Promise.all(recent.map(async (run) => {
+            const items = [];
+            const prompt = stripFollowUp(run.message ?? '').trim();
+            if (prompt) items.push({ id: `${run.id}-user`, kind: 'user', text: prompt.slice(0, 5000) });
+            const log = run.log ? await fetchBotLog(bot, run.id).catch(() => null) : null;
+            const reply = log ? stripFollowUp(botChatReply(log)).trim() : '';
+            if (reply) items.push({ id: `${run.id}-bot`, kind: 'assistant', author: bot.name, text: reply.slice(0, 5000) });
+            return items;
+          }));
+          return [...(section.id > 0 ? [{ id: `chat-${section.id}`, kind: 'divider', text: 'New conversation' }] : []), ...entries.flat()];
         }));
-        return { chat, messages: messages.flat(), limited: current.runs.length > recent.length };
+        return { chat, messages: messages.flat(), limited: hidden > 0, hasArchived: chats.some(({ archived }) => archived) };
       } finally {
-        if (sending) phoneChatWrites.delete(bot.id);
+        if (writing) phoneChatWrites.delete(bot.id);
       }
     }
     case 'bots.avatar.get':
