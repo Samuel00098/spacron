@@ -12,8 +12,9 @@ export type ChatAgent = { id: string; name: string; brand?: string | null };
 export type ChatEffort = { id: string; label: string };
 export type ChatModel = { id: string; label: string; efforts?: ChatEffort[] };
 
-export default function ChatComposer({ chat, connected, theme, fixedProvider, agents, models, configure, send }: {
+export default function ChatComposer({ chat, connected, theme, fixedProvider, agents, models, configure, send, stop }: {
   chat?: ChatState; connected: boolean; theme: Theme;
+  stop?: () => Promise<void>;
   fixedProvider?: boolean;
   agents: () => Promise<ChatAgent[]>; models: (agent: string) => Promise<ChatModel[]>;
   configure: (agent: string, model: string | null | undefined, effort?: string) => Promise<void>; send: (text: string) => Promise<void>;
@@ -28,6 +29,8 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
   const [efforts, setEfforts] = useState<ChatEffort[] | null>(null);
   const [effortOpen, setEffortOpen] = useState(false);
   const disabled = !connected || !chat?.writable || chat.busy || working;
+  const [stopping, setStopping] = useState(false);
+  const canStop = Boolean(stop && connected && chat?.busy && !fixedProvider);
 
   const run = async (work: () => Promise<void>) => {
     if (disabled) return;
@@ -139,7 +142,14 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
           <Ionicons name="bulb-outline" size={16} color={theme.text} />
           <Text numberOfLines={1} style={[s.label, { color: theme.text }]}>{effortLabel(chat?.effort)}</Text>
         </Pressable>}
-        <Pressable disabled={disabled || !draft.trim()} accessibilityRole="button" accessibilityLabel="Send message"
+        {canStop ? <Pressable disabled={stopping} accessibilityRole="button" accessibilityLabel="Stop"
+          style={[s.send, { backgroundColor: theme.accent, opacity: stopping ? 0.45 : 1 }]}
+          onPress={() => {
+            setStopping(true); setError('');
+            stop!().catch((e) => setError(e instanceof Error ? e.message : 'Could not stop the turn.')).finally(() => setStopping(false));
+          }}>
+          <Ionicons name="square" color={theme.onAccent} size={16} />
+        </Pressable> : <Pressable disabled={disabled || !draft.trim()} accessibilityRole="button" accessibilityLabel="Send message"
           style={[s.send, { backgroundColor: theme.accent, opacity: disabled || !draft.trim() ? 0.45 : 1 }]}
           onPress={() => {
             const text = draft.trim();
@@ -147,7 +157,7 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
             void run(async () => { try { await send(text); } catch (e) { setDraft((d) => d || text); throw e; } });
           }}>
           <Ionicons name="arrow-up" color={theme.onAccent} size={22} />
-        </Pressable>
+        </Pressable>}
       </View>
       {(!connected || working || chat?.busy || (chat && !chat.writable)) && <Text style={{ color: theme.textSecondary }}>
         {!connected ? 'Connect to the desktop to send.' : working ? 'Waiting for the desktop…' : chat?.busy ? `${chat.author} is working…` : 'Open this chat on the desktop to continue.'}

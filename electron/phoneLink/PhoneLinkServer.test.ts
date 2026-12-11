@@ -24,7 +24,7 @@ async function make(port: number, sendPush?: (t: string[], title: string, body: 
       if (method === 'bots.list') setTimeout(() => ref.s!.reply(reqId, { bots: [{ id: 'b1', name: 'Bot' }] }), 5);
       if (method === 'projects.icon.get' || method === 'projects.icon.set'
           || method === 'bots.avatar.get' || method === 'bots.avatar.set'
-          || ['chats.create', 'chats.agents', 'chats.models', 'chats.configure', 'chats.send', 'chats.delete',
+          || ['chats.create', 'chats.agents', 'chats.models', 'chats.configure', 'chats.send', 'chats.stop', 'chats.delete',
             'bots.chat.delete', 'terminals.list', 'terminals.agents', 'terminals.launch', 'terminals.read', 'terminals.input',
             'bots.chat.history', 'bots.chat.new', 'bots.chat.send', 'bots.edit.get', 'bots.edit.models', 'bots.edit.save'].includes(method)) {
         setTimeout(() => ref.s!.reply(reqId, { method, params }), 5);

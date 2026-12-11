@@ -30,7 +30,7 @@ import { PROJECT_EMOJIS, PROJECT_SVG_ICONS } from '$lib/components/shared/Projec
 import { allProjectSettings, projectIconFor, setProjectIcon } from '$lib/stores/projectSettings';
 import { findPaneForRecord, listStandaloneStructuredRecords, listStructuredSessions, retargetStandaloneRecord, structuredSessionHistory, structuredSessions, switchStructuredAgent, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { getStructuredAgentEntries, loadStructuredAgentModels, resolveStructuredAgentModels, STRUCTURED_AGENT_DEFS } from '$lib/services/structured-chat/agent-catalog';
-import { getStructuredChat, sendStructuredChat } from '$lib/services/structured-chat/registry';
+import { getStructuredChat, interruptStructuredChat, sendStructuredChat } from '$lib/services/structured-chat/registry';
 import { createDraftStandaloneStructuredChat, createProjectListChat, removeStandaloneStructuredChat, sendStandaloneStructuredMessage } from '$lib/services/structured-chat/standalone-structured';
 import { projects } from '$lib/stores/workspace';
 import { closeProjectListChat, projectListChat, selectedStandaloneChatId, showStandaloneStructuredChat, standaloneChatOpen, startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
@@ -218,7 +218,7 @@ function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number) {
       author = from.name;
     }
     if (item.kind === 'user' || item.kind === 'assistant') {
-      messages.push({ id: item.id, kind: item.kind, author, text: item.text.length > 8000 ? item.text.slice(0, 8000) + '…' : item.text });
+      messages.push({ id: item.id, kind: item.kind, author, text: item.text.length > 60000 ? item.text.slice(0, 60000) + '…' : item.text });
     }
   }
   return { messages: messages.reverse(), limited: history.hasMore, chat };
@@ -229,7 +229,7 @@ export function buildServerSnapshot() {
   const chats = buildChatList();
   const histories: Record<string, unknown[]> = {};
   for (const chat of chats.slice(0, 200)) {
-    try { histories[chat.id] = buildChatHistory(phoneChat(chat.id), 60).messages.slice(-80); } catch { /* chat vanished */ }
+    try { histories[chat.id] = buildChatHistory(phoneChat(chat.id), 200).messages.slice(-200); } catch { /* chat vanished */ }
   }
   return { chats, histories };
 }
@@ -304,7 +304,7 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       return /^https:\/\//i.test(icon) ? { uri: icon } : mobileIconImage(icon).then((uri) => ({ uri }));
     }
     case 'chats.list': return { chats: buildChatList(p.scope === 'standalone' ? 'standalone' : typeof p.projectId === 'string' ? p.projectId : undefined) };
-    case 'chats.history': return buildChatHistory(phoneChat(p.id), 40);
+    case 'chats.history': return buildChatHistory(phoneChat(p.id), 5000);
     case 'chats.create': {
       if (p.projectId === undefined) {
         const record = createDraftStandaloneStructuredChat();
@@ -384,6 +384,12 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
           throw new Error('The desktop could not switch this chat.');
         }
       });
+    }
+    case 'chats.stop': {
+      const record = phoneChat(p.id);
+      const pane = findPaneForRecord(record.id);
+      if (pane !== null) await interruptStructuredChat(record.provider, pane);
+      return { ok: true };
     }
     case 'chats.send': {
       const text = typeof p.text === 'string' ? p.text.trim() : '';

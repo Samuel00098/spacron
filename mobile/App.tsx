@@ -354,7 +354,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         setHasArchivedBotChats(!!result.hasArchived);
         setBotConversation(result.canDelete && typeof result.conversation === 'number' ? { botId: id, number: result.conversation } : undefined);
         if (result.chat) setChatDetails({ id, value: result.chat });
-        setHistoryStatus(result.limited ? 'Showing recent messages.' : '');
+        setHistoryStatus('');
       } catch {
         if (active) setHistoryStatus('Could not load this conversation.');
       } finally {
@@ -973,11 +973,12 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             ItemSeparatorComponent={() => <View style={s.threadGap} />}
             renderItem={({ item }) => item.kind === 'divider' ? (
               <View style={s.chatDivider}><Text style={s.muted}>{item.text}</Text></View>
-            ) : (
-              <View style={[s.card, s.message, item.kind === 'user' && s.userMessage]}>
-                <Text style={s.badgeText}>{item.kind === 'user' ? 'You' : item.author ?? (preview ? 'Codex' : activeChat?.author ?? openChat?.author ?? 'Assistant')}</Text>
+            ) : item.kind === 'user' ? (
+              <View style={[s.card, s.message, s.userMessage]}>
                 <Text selectable style={s.messageText}>{item.text}</Text>
               </View>
+            ) : (
+              <Text selectable style={[s.messageText, s.assistantText]}>{item.text}</Text>
             )} />
           </View>
           {openChat && <ChatComposer key={openChat.id} chat={activeChat && (startingBotChat || deletingChat) ? { ...activeChat, busy: true } : activeChat}
@@ -998,6 +999,11 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                 setChatDetails({ id: openChat.id, value });
                 setChatRefresh((value) => value + 1);
               }
+            }}
+            stop={async () => {
+              if (preview || openChat.bot) return;
+              await chatCall('chats.stop');
+              setChatRefresh((value) => value + 1);
             }}
             send={async (text) => {
               if (preview) {
@@ -1148,6 +1154,7 @@ function createStyles(t: Theme) {
     message: { padding: 16, gap: 7, alignSelf: 'flex-start', maxWidth: '95%', borderTopLeftRadius: 6 },
     userMessage: { alignSelf: 'flex-end', maxWidth: '90%', backgroundColor: t.raised, borderTopLeftRadius: 16, borderTopRightRadius: 6 },
     messageText: { color: t.text, fontSize: 15, lineHeight: 22 },
+    assistantText: { paddingHorizontal: 4 },
     line: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12 },
     rowCopy: { flex: 1, minWidth: 0 },
     projectChoice: { flexDirection: 'row', alignItems: 'center', gap: 8 },
