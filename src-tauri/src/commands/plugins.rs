@@ -819,8 +819,8 @@ fn import_skill_into(source: &Path, store: &Path) -> Result<PluginSummary, Strin
     let result = (|| {
         let target = root.join("skills").join(kebab(&name));
         if folder {
-            let mut entries = 1024;
-            let mut bytes = 32 * 1024 * 1024;
+            let mut entries = MAX_FILES;
+            let mut bytes = MAX_EXTRACTED_BYTES;
             copy_skill_assets(source, &target, 0, &mut entries, &mut bytes)?;
         } else {
             std::fs::create_dir_all(&target).map_err(|error| error.to_string())?;
@@ -859,13 +859,14 @@ fn copy_skill_assets(source: &Path, target: &Path, depth: usize, entries: &mut u
     std::fs::create_dir_all(target).map_err(|error| error.to_string())?;
     for entry in std::fs::read_dir(source).map_err(|error| error.to_string())? {
         let entry = entry.map_err(|error| error.to_string())?;
-        if entry.file_name() == ".git" || (depth == 0 && entry.file_name() == "SKILL.md") {
+        let name = entry.file_name();
+        if name == ".git" || name == "__pycache__" || (depth == 0 && name == "SKILL.md") {
             continue;
         }
         *entries = entries.checked_sub(1).ok_or("The skill folder contains too many files.")?;
         let path = entry.path();
         let metadata = skill_source_metadata(&path)?;
-        let destination = target.join(entry.file_name());
+        let destination = target.join(&name);
         if metadata.is_dir() {
             copy_skill_assets(&path, &destination, depth + 1, entries, bytes)?;
         } else {
@@ -873,7 +874,8 @@ fn copy_skill_assets(source: &Path, target: &Path, depth: usize, entries: &mut u
             let mut input = std::fs::File::open(&path).map_err(|error| error.to_string())?.take(*bytes + 1);
             let mut output = std::fs::File::create(&destination).map_err(|error| error.to_string())?;
             let written = std::io::copy(&mut input, &mut output).map_err(|error| error.to_string())?;
-            *bytes = bytes.checked_sub(written).ok_or("The skill folder exceeds 32 MB.")?;
+            *bytes = bytes.checked_sub(written)
+                .ok_or_else(|| format!("The skill folder exceeds {} MB.", MAX_EXTRACTED_BYTES / (1024 * 1024)))?;
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
@@ -1553,6 +1555,16 @@ mod tests {
         assert_ne!(file.id, folder.id);
         assert!(!Path::new(&file.path).join("skills/check-release/references").exists());
         assert!(import_skill_into(&source.join("references/checklist.md"), &store).is_err());
+
+        // Size budget matches MAX_EXTRACTED_BYTES (200 MB) and skips __pycache__.
+        std::fs::create_dir_all(source.join("__pycache__")).unwrap();
+        std::fs::write(source.join("__pycache__/helper.pyc"), "bytecode").unwrap();
+        let target = temp.path().join("budget-check");
+        let mut entries = MAX_FILES;
+        let mut small_budget = 4;
+        let err = copy_skill_assets(&source, &target, 0, &mut entries, &mut small_budget).unwrap_err();
+        assert_eq!(err, "The skill folder exceeds 200 MB.");
+        assert!(!target.join("__pycache__").exists());
     }
 
     #[test]
