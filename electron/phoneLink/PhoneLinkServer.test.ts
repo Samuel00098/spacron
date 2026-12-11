@@ -15,13 +15,17 @@ async function make(port: number, sendPush?: (t: string[], title: string, body: 
   const s = new PhoneLinkServer({
     dataDir: dir,
     sendPush,
-    askRenderer: (reqId, method) => {
+    askRenderer: (reqId, method, params) => {
       if (method === 'tasks.list') setTimeout(() => ref.s!.reply(reqId, { tasks: [] }), 5);
       if (method === 'agents.status') setTimeout(() => ref.s!.reply(reqId, { agents: [{ name: 'bot' }] }), 5);
       if (method === 'projects.list') setTimeout(() => ref.s!.reply(reqId, { projects: [{ id: 'p1', name: 'Project' }] }), 5);
       if (method === 'chats.list') setTimeout(() => ref.s!.reply(reqId, { chats: [{ id: 'c1' }] }), 5);
       if (method === 'chats.history') setTimeout(() => ref.s!.reply(reqId, { messages: [] }), 5);
       if (method === 'bots.list') setTimeout(() => ref.s!.reply(reqId, { bots: [{ id: 'b1', name: 'Bot' }] }), 5);
+      if (method === 'projects.icon.get' || method === 'projects.icon.set'
+          || method === 'bots.avatar.get' || method === 'bots.avatar.set') {
+        setTimeout(() => ref.s!.reply(reqId, { method, params }), 5);
+      }
     },
   });
   ref.s = s;
@@ -93,6 +97,14 @@ describe('PhoneLinkServer', () => {
     expect((await call(ws, 'tasks.list')).result.tasks).toEqual([]);
     expect((await call(ws, 'projects.list')).result.projects).toEqual([{ id: 'p1', name: 'Project' }]);
     expect((await call(ws, 'bots.list')).result.bots).toEqual([{ id: 'b1', name: 'Bot' }]);
+    for (const [method, params] of [
+      ['projects.icon.get', { id: 'p1' }],
+      ['projects.icon.set', { id: 'p1', icon: 'icon:code' }],
+      ['bots.avatar.get', { id: 'b1' }],
+      ['bots.avatar.set', { id: 'b1', icon: 'owl' }],
+    ] as const) {
+      expect((await call(ws, method, params)).result).toEqual({ method, params });
+    }
 
     expect((await call(ws, 'chats.list', { scope: 'standalone' })).result.chats).toEqual([{ id: 'c1' }]);
     expect((await call(ws, 'chats.history', { id: 'c1' })).result.messages).toEqual([]);

@@ -25,7 +25,11 @@ export const PHONE_LINK_PROTOCOL = 'spacron.v1';
 export const DEFAULT_PHONE_LINK_PORT = 47821;
 
 /** Methods forwarded to the renderer, which owns agents, threads and the inbox. */
-export const RENDERER_METHODS = new Set(['agents.status', 'tasks.list', 'usage.limits', 'automations.runs', 'projects.list', 'bots.list', 'chats.list', 'chats.history']);
+export const RENDERER_METHODS = new Set([
+  'agents.status', 'tasks.list', 'usage.limits', 'automations.runs',
+  'projects.list', 'projects.icon.get', 'projects.icon.set',
+  'bots.list', 'bots.avatar.get', 'bots.avatar.set', 'chats.list', 'chats.history',
+]);
 /** Answered in main, scoped to the calling phone. */
 const DEVICE_METHODS = new Set(['push.register', 'settings.get', 'settings.set']);
 

@@ -12,10 +12,13 @@ import { getPushToken } from './src/push';
 import { socketFactoryFor } from './src/socket';
 import { darkTheme, lightTheme, type Theme, type ThemePreference } from './src/theme';
 import UsageCards, { type UsageProvider } from './src/UsageCards';
+import { AgentMark, IconMark, IconPicker, type IconKind, type IconTarget } from './src/BrandIcons';
 
 type ChatMessage = { id: string; kind: 'user' | 'assistant'; text: string };
 type Tab = 'chats' | 'agents' | 'tasks' | 'automations' | 'usage' | 'settings';
-type Row = { id: string; title: string; sub?: string; status?: string; tone?: 'ok' | 'warn' | 'bad' | 'idle' };
+type Row = { id: string; title: string; sub?: string; status?: string; tone?: 'ok' | 'warn' | 'bad' | 'idle'; brand?: string; avatar?: string; projectId?: string | null };
+type Project = { id: string; name: string; icon?: string };
+const SAMPLE_PROJECT_ID = 'demo-project';
 const TABS: { key: Tab; label: string; title?: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { key: 'chats', label: 'Chats', icon: 'chatbubbles-outline' },
   { key: 'agents', label: 'Agents', icon: 'people-outline' },
@@ -142,7 +145,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       ] },
     ];
   }, [preview]);
-  const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [iconTarget, setIconTarget] = useState<IconTarget | null>(null);
+  const [sampleProjectIcon, setSampleProjectIcon] = useState('🚀');
+  const [sampleBotAvatar, setSampleBotAvatar] = useState('robot');
   const [projectId, setProjectId] = useState<string | null>(null);
   const [projectsUnavailable, setProjectsUnavailable] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -174,26 +180,27 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     };
     try {
       if (which === 'chats') {
-        const { chats } = await c.call<{ chats: { id: string; title: string; provider: string; project?: string; phase: string }[] }>('chats.list', { scope: chatScope, projectId: project });
+        const { chats } = await c.call<{ chats: { id: string; title: string; provider: string; project?: string; projectId?: string; brand?: string; phase: string }[] }>('chats.list', { scope: chatScope, projectId: project });
         updateRows(chats.map((chat) => ({
           id: chat.id, title: chat.title, sub: [chat.project, chat.provider].filter(Boolean).join(' · '), status: chat.phase,
-          tone: tone(chat.phase),
+          tone: tone(chat.phase), brand: chat.brand, projectId: chat.projectId,
         })));
       } else if (which === 'agents') {
         const r = await c.call('agents.status', { projectId: project });
         updateRows((r.agents ?? []).map((a: any, i: number) => ({
           id: String(a.sessionId ?? i), title: a.name ?? 'Agent', status: a.phase ?? a.state,
           sub: [a.task, a.since ? `since ${new Date(a.since).toLocaleTimeString()}` : ''].filter(Boolean).join(' · '),
-          tone: tone(a.phase ?? a.state),
+          tone: tone(a.phase ?? a.state), brand: a.brand, projectId: a.projectId,
         })));
       } else if (which === 'tasks') {
         const r = await c.call('tasks.list', { projectId: project });
         updateRows((r.tasks ?? []).map((x: any) => ({ id: x.id, title: x.title, status: x.status, tone: tone(x.status) })));
       } else if (which === 'bots') {
-        const r = await c.call<{ bots: { id: string; name: string; agent: string; schedule: string; enabled: boolean }[] }>('bots.list');
+        const r = await c.call<{ bots: { id: string; name: string; agent: string; schedule: string; enabled: boolean; avatar?: string; brand?: string }[] }>('bots.list');
         updateRows(r.bots.map((bot) => ({
           id: bot.id,
           title: bot.name,
+          avatar: bot.avatar, brand: bot.brand,
           sub: `${bot.agent} · ${bot.schedule === 'manual' ? 'Manual' : `${bot.schedule} schedule ${bot.enabled ? 'on' : 'off'}`}`,
         })));
       } else if (which === 'automations') {
@@ -323,9 +330,9 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
 
   useEffect(() => {
     const c = client.current;
-    if (tab !== 'settings' || state !== 'online' || !c) return;
+    if (state !== 'online' || !c) return;
     let active = true;
-    void c.call<{ projects: { id: string; name: string }[] }>('projects.list').then((result) => {
+    void c.call<{ projects: Project[] }>('projects.list').then((result) => {
       if (!active) return;
       setProjects(result.projects);
       setProjectId((id) => result.projects.some((project) => project.id === id) ? id : null);
@@ -333,6 +340,29 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     }).catch(() => { if (active) setProjectsUnavailable(true); });
     return () => { active = false; };
   }, [pairing, state, tab]);
+
+  const loadIcon = useCallback(async (kind: IconKind, id: string) => {
+    const result = await client.current?.call<{ uri: string | null }>(
+      kind === 'project' ? 'projects.icon.get' : 'bots.avatar.get', { id },
+    );
+    return result?.uri ?? null;
+  }, []);
+
+  const saveIcon = async (icon: string) => {
+    if (!iconTarget) return;
+    const { kind, id } = iconTarget;
+    if (preview) {
+      if (kind === 'project') setSampleProjectIcon(icon);
+      else setSampleBotAvatar(icon);
+    } else {
+      const c = client.current;
+      if (!c || state !== 'online') throw new Error('Connection unavailable');
+      await c.call(kind === 'project' ? 'projects.icon.set' : 'bots.avatar.set', { id, icon });
+      if (kind === 'project') setProjects((current) => current.map((project) => project.id === id ? { ...project, icon } : project));
+      else await load('bots', projectId);
+    }
+    setIconTarget(null);
+  };
 
   const setKind = async (key: typeof KINDS[number]['key'], value: boolean) => {
     const c = client.current;
@@ -383,7 +413,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const dot = state === 'online' ? t.success : state === 'connecting' ? t.warning : t.error;
   const activeTab = TABS.find((item) => item.key === tab)!;
   const empty = state === 'online' ? loadError ?? (view === 'usage' && usageLoading ? 'Loading usage…' : `No ${view} right now.`) : state === 'connecting' ? 'Connecting to your computer…' : 'Your computer is not reachable. Make sure Spacron is open and on the same network.';
-  const projectName = projects.find((project) => project.id === projectId)?.name;
+  const displayedProjects = preview ? [{ id: SAMPLE_PROJECT_ID, name: 'Example project', icon: sampleProjectIcon }] : projects;
+  const selectedProject = displayedProjects.find((project) => project.id === projectId);
   const projectView = view === 'agents' || view === 'tasks' || (view === 'chats' && chatScope === 'project');
   const grid = width >= 390 && fontScale <= 1.25 && (view === 'agents' || view === 'bots');
   const displayedUsage = preview ? sampleUsage : usageProviders;
@@ -393,13 +424,13 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const exampleTone = tone(exampleStatus);
   const exampleRows: Record<Tab | 'bots', Row[]> = {
     chats: chatScope === 'standalone'
-      ? [{ id: 'planning', title: 'Plan a product demo', sub: 'Codex', status: 'Ready' }]
-      : [{ id: 'onboarding', title: EXAMPLE_TITLE, sub: 'Example project · Codex', status: exampleStatus, tone: exampleTone }],
+      ? [{ id: 'planning', title: 'Plan a product demo', sub: 'Codex', status: 'Ready', brand: 'codex' }]
+      : [{ id: 'onboarding', title: EXAMPLE_TITLE, sub: 'Example project · Codex', status: exampleStatus, tone: exampleTone, brand: 'codex', projectId: SAMPLE_PROJECT_ID }],
     agents: [
-      { id: 'codex', title: 'Codex', sub: EXAMPLE_TASK, status: exampleStatus, tone: exampleTone },
-      { id: 'claude', title: 'Claude Code', sub: 'Example project', status: 'Idle' },
+      { id: 'codex', title: 'Codex', sub: EXAMPLE_TASK, status: exampleStatus, tone: exampleTone, brand: 'codex' },
+      { id: 'claude', title: 'Claude Code', sub: 'Example project', status: 'Idle', brand: 'claude' },
     ],
-    bots: [{ id: 'digest', title: 'Weekly digest', sub: 'Codex · Weekly schedule', status: 'Enabled' }],
+    bots: [{ id: 'digest', title: 'Weekly digest', sub: 'Codex · Weekly schedule', status: 'Enabled', avatar: sampleBotAvatar, brand: 'codex' }],
     tasks: [{ id: 'review', title: EXAMPLE_TASK, status: exampleStatus, tone: exampleTone }],
     automations: [{ id: 'automation', title: 'Weekly digest', sub: 'Mondays at 9:00 AM', status: 'Enabled' }],
     usage: [],
@@ -418,7 +449,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       <View style={s.header}>
         <View style={s.rowCopy}>
           <Text style={s.h1}>{activeTab.title ?? activeTab.label}</Text>
-          {projectView && pairing && <Text numberOfLines={1} style={s.muted}>{projectName ?? 'All projects'}</Text>}
+          {projectView && pairing && <View style={s.projectChoice}>
+            {selectedProject && <IconMark kind="project" id={selectedProject.id} icon={selectedProject.icon} load={loadIcon} size={15} color={t.textSecondary} />}
+            <Text numberOfLines={1} style={s.muted}>{selectedProject?.name ?? 'All projects'}</Text>
+          </View>}
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel={`${preview ? 'Preview' : connectionLabel}. Open connection settings`}
           onPress={() => setTab('settings')} style={[s.badge, s.connectionBadge]}>
@@ -514,19 +548,6 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               <View style={[s.line, s.lineBorder]}><Text style={[s.title, { flex: 1 }]}>Address</Text><Text style={s.connectionValue}>{pairing.hosts[0]}:{pairing.port}</Text></View>
               <View style={[s.line, s.lineBorder]}><Text style={[s.title, { flex: 1 }]}>Certificate</Text><Text style={s.muted}>{pairing.fingerprint.slice(0, 11)}…</Text></View>
             </View>
-            <Text style={[s.section, s.nextSection]}>Project</Text>
-            <Text style={[s.muted, s.sectionDetail]}>Choose which project to show in Chats, Agents and Tasks on this phone.</Text>
-            <View style={s.card}>
-              {[{ id: null, name: 'All projects' }, ...projects].map((project, index) => (
-                <Pressable key={project.id ?? ''} style={[s.line, index > 0 && s.lineBorder]}
-                  onPress={() => setProjectId(project.id)} accessibilityRole="radio"
-                  accessibilityState={{ checked: project.id === projectId }}>
-                  <Text style={[s.title, { flex: 1 }]}>{project.name}</Text>
-                  {project.id === projectId && <Ionicons name="checkmark" size={20} color={t.text} />}
-                </Pressable>
-              ))}
-            </View>
-            {projectsUnavailable && <Text style={[s.muted, s.sectionDetail]}>Project switching requires an updated desktop app.</Text>}
             <View style={{ height: 20 }} />
             <Button title="Unpair this phone" kind="danger" onPress={onUnpair} />
           </> : pairing === null ? (
@@ -536,6 +557,29 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               <Text style={[s.muted, s.sectionDetail]}>Pairing uses the QR code and requires no account.</Text>
             </>
           ) : <Text style={s.muted}>Loading connection…</Text>}
+          {(pairing || preview) && <>
+            <Text style={[s.section, s.nextSection]}>Projects</Text>
+            <Text style={[s.muted, s.sectionDetail]}>{preview ? 'Try changing the example project icon.' : 'Choose which project to show in Chats, Agents and Tasks.'}</Text>
+            <View style={s.card}>
+              {(preview ? displayedProjects : [{ id: null, name: 'All projects', icon: undefined }, ...displayedProjects]).map((project, index) => (
+                <View key={project.id ?? ''} style={[s.line, index > 0 && s.lineBorder]}>
+                  <Pressable style={[s.rowCopy, s.projectChoice]} disabled={preview}
+                    onPress={() => setProjectId(project.id)} accessibilityRole={preview ? undefined : 'radio'}
+                    accessibilityState={preview ? undefined : { checked: project.id === projectId }}>
+                    <IconMark kind="project" id={project.id ?? undefined} icon={project.icon} load={loadIcon} color={t.textSecondary} />
+                    <Text style={[s.title, s.rowCopy]}>{project.name}</Text>
+                    {!preview && project.id === projectId && <Ionicons name="checkmark" size={20} color={t.text} />}
+                  </Pressable>
+                  {project.id && <Pressable accessibilityRole="button" accessibilityLabel={`Change icon for ${project.name}`}
+                    disabled={!preview && state !== 'online'} style={s.iconAction}
+                    onPress={() => { if (project.id) setIconTarget({ kind: 'project', id: project.id, name: project.name, icon: project.icon }); }}>
+                    <Ionicons name="create-outline" size={20} color={t.textSecondary} />
+                  </Pressable>}
+                </View>
+              ))}
+            </View>
+            {projectsUnavailable && <Text style={[s.muted, s.sectionDetail]}>Project switching requires an updated desktop app.</Text>}
+          </>}
           <Text style={[s.section, s.nextSection]}>About</Text>
           <View style={[s.card, s.line]}>
             <Text style={[s.title, { flex: 1 }]}>Spacron</Text>
@@ -564,7 +608,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               {previewStep === 'finished' && <Button kind="secondary" title="Open project chat" onPress={() => {
                 setTab('chats');
                 setChatScope('project');
-                setOpenChat({ id: 'onboarding', title: EXAMPLE_TITLE });
+                setOpenChat({ id: 'onboarding', title: EXAMPLE_TITLE, brand: 'codex', projectId: SAMPLE_PROJECT_ID });
               }} />}
             </View>
           ) : null}
@@ -592,17 +636,33 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                 {badge}
               </View>
             );
-            const icon = <View style={s.tile}><Ionicons name={viewIcon} size={19} color={t.textSecondary} /></View>;
+            const project = displayedProjects.find((entry) => entry.id === item.projectId);
+            const icon = <View style={s.tile}>{view === 'bots'
+              ? <IconMark kind="bot" id={item.id} icon={item.avatar} load={loadIcon} size={32} color={t.text} />
+              : tab === 'chats' && project
+                ? <IconMark kind="project" id={project.id} icon={project.icon} load={loadIcon} color={t.text} />
+                : item.brand ? <AgentMark brand={item.brand} size={22} color={t.text} />
+                  : <Ionicons name={viewIcon} size={19} color={t.textSecondary} />}</View>;
             return tab === 'chats' ? (
               <Pressable style={({ pressed }) => [s.card, s.itemRow, pressed && s.tabActive]}
                 accessibilityRole="button" onPress={() => setOpenChat(item)}>
                 {icon}{copy}<Ionicons name="chevron-forward" size={16} color={t.textSecondary} />
               </Pressable>
             ) : (
-              <View style={[s.card, grid ? s.gridCard : s.itemRow]}>{icon}{copy}</View>
+              <View style={[s.card, s.brandedCard, grid ? s.gridCard : s.itemRow]}>
+                {item.brand && <View pointerEvents="none" style={s.cardBrand}><AgentMark brand={item.brand} size={94} color={t.text} /></View>}
+                {icon}{copy}
+                {view === 'bots' && <Pressable accessibilityRole="button" accessibilityLabel={`Change avatar for ${item.title}`}
+                  disabled={!preview && state !== 'online'} style={grid ? s.gridIconAction : s.iconAction}
+                  onPress={() => setIconTarget({ kind: 'bot', id: item.id, name: item.title, icon: item.avatar })}>
+                  <Ionicons name="create-outline" size={20} color={t.textSecondary} />
+                </Pressable>}
+              </View>
             );
           }} />
       )}
+
+      {iconTarget && <IconPicker target={iconTarget} theme={t} onClose={() => setIconTarget(null)} onSave={saveIcon} />}
 
       <Modal visible={openChat !== null} animationType="slide" onRequestClose={() => setOpenChat(null)}>
         <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
@@ -615,6 +675,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               {preview && <Text style={s.muted}>Sample conversation</Text>}
             </View>
           </View>
+          <View style={s.threadSurface}>
+          {openChat?.brand && <View pointerEvents="none" style={s.threadBrand}><AgentMark brand={openChat.brand} size={184} color={t.text} /></View>}
           <FlatList data={preview ? previewMessages : messages} keyExtractor={(message) => message.id} contentContainerStyle={s.threadBody}
             ListHeaderComponent={!preview && historyStatus ? <Text style={s.muted}>{historyStatus}</Text> : null}
             ListEmptyComponent={historyStatus ? null : <Text style={s.muted}>No messages yet.</Text>}
@@ -625,6 +687,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                 <Text selectable style={s.messageText}>{item.text}</Text>
               </View>
             )} />
+          </View>
         </SafeAreaView>
       </Modal>
 
@@ -734,6 +797,13 @@ function createStyles(t: Theme) {
     messageText: { color: t.text, fontSize: 15, lineHeight: 22 },
     line: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12 },
     rowCopy: { flex: 1, minWidth: 0 },
+    projectChoice: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    iconAction: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+    gridIconAction: { position: 'absolute', top: 0, right: 0, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+    brandedCard: { overflow: 'hidden' },
+    cardBrand: { position: 'absolute', right: -12, bottom: -18, opacity: 0.12 },
+    threadSurface: { flex: 1 },
+    threadBrand: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', opacity: 0.13 },
     lineBorder: { borderTopWidth: 1, borderTopColor: t.border },
     btn: { borderRadius: t.radius.md, paddingVertical: 12, paddingHorizontal: 18, alignItems: 'center' },
     btnPrimary: { backgroundColor: t.accent },

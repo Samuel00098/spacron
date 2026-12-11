@@ -606,6 +606,14 @@ export function saveBot(input: BotInput): Bot {
   return bot;
 }
 
+export function setBotAvatar(id: string, avatar: string): void {
+  if (!isBuiltInAvatar(avatar)) throw new Error('Unknown bot avatar');
+  const entries = get(bots);
+  const bot = visibleBots(entries).find((entry) => entry.id === id);
+  if (!bot) throw new Error('Bot is unavailable');
+  commit(entries.map((entry) => entry.id === id ? { ...entry, avatar } : entry), [bot.boxId]);
+}
+
 export function toggleBot(id: string) {
   const bot = get(bots).find((b) => b.id === id);
   if (!bot) return;

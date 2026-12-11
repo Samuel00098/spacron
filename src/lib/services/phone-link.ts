@@ -11,7 +11,11 @@ import { sessions } from '$lib/stores/terminal';
 import { tasks } from '$lib/stores/tasks';
 import { usageState } from '$lib/stores/usage';
 import { automationSnapshot } from '$lib/services/automations/automations';
-import { visibleBots } from '$lib/services/bots/bots';
+import { setBotAvatar, validAvatar, visibleBots } from '$lib/services/bots/bots';
+import { DEFAULT_AVATAR } from '$lib/services/bots/avatars';
+import { agentBrandKey } from '$lib/components/shared/agentBrands';
+import { PROJECT_EMOJIS, PROJECT_SVG_ICONS } from '$lib/components/shared/ProjectIcons';
+import { allProjectSettings, projectIconFor, setProjectIcon } from '$lib/stores/projectSettings';
 import { listStandaloneStructuredRecords, listStructuredSessions, structuredSessionHistory, structuredSessions } from '$lib/services/structured-chat/session-store';
 import { projects } from '$lib/stores/workspace';
 
@@ -19,6 +23,7 @@ export interface PhoneAgentStatus {
   sessionId: number;
   projectId: string | null;
   name: string;
+  brand?: string;
   phase: string;
   since: number | null;
   task: string | null;
@@ -35,6 +40,7 @@ export function snapshotAgentStatus(): PhoneAgentStatus[] {
         sessionId: s.id,
         projectId: s.projectId ?? null,
         name: s.agentName || s.paneTitle || s.title,
+        brand: agentBrandKey(s.agentPreset ?? '', s.agentName || s.paneTitle || s.title) ?? undefined,
         phase: turn?.phase ?? 'idle',
         since: turn?.since ?? null,
         task: turn?.task ?? s.taskSummary ?? null,
@@ -44,6 +50,30 @@ export function snapshotAgentStatus(): PhoneAgentStatus[] {
 }
 
 const MAX_ITEMS = 200;
+const PROJECT_ICON_CHOICES = new Set<string>([...PROJECT_EMOJIS, ...PROJECT_SVG_ICONS.map(({ id }) => id)]);
+
+function iconReference(icon: string): string {
+  return icon.startsWith('data:') || /^https?:\/\//i.test(icon) ? 'custom' : icon;
+}
+
+async function mobileIconImage(icon: string): Promise<string | null> {
+  if (icon.length > 2_000_000 || !/^data:image\/(?:png|jpeg|webp|gif|svg\+xml)[;,]/i.test(icon)) return null;
+  const image = new Image();
+  image.src = icon;
+  try {
+    await image.decode();
+    const scale = Math.min(128 / Math.max(image.naturalWidth, image.naturalHeight), 1);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL();
+  } catch {
+    return null;
+  }
+}
 
 export function snapshotTasks(projectId?: string) {
   const all = get(tasks).filter((t) => !projectId || t.projectId === projectId);
@@ -91,7 +121,24 @@ function handleRequest(method: string, params: unknown): unknown {
     case 'tasks.list': return snapshotTasks(typeof p.projectId === 'string' ? p.projectId : undefined);
     case 'usage.limits': return snapshotUsage();
     case 'automations.runs': return snapshotAutomationRuns();
-    case 'projects.list': return { projects: Array.from(get(projects).values(), ({ id, name }) => ({ id, name })) };
+    case 'projects.list': {
+      const settings = get(allProjectSettings);
+      return { projects: Array.from(get(projects).values(), ({ id, name, root_path }) => ({
+        id, name, icon: iconReference(projectIconFor(settings, root_path, id)),
+      })) };
+    }
+    case 'projects.icon.get':
+    case 'projects.icon.set': {
+      const project = typeof p.id === 'string' ? get(projects).get(p.id) : undefined;
+      if (!project) throw new Error('Project is unavailable');
+      if (method === 'projects.icon.set') {
+        if (typeof p.icon !== 'string' || !PROJECT_ICON_CHOICES.has(p.icon)) throw new Error('Unknown project icon');
+        setProjectIcon(project.id, project.root_path, p.icon);
+        return { icon: p.icon };
+      }
+      const icon = projectIconFor(get(allProjectSettings), project.root_path, project.id);
+      return /^https:\/\//i.test(icon) ? { uri: icon } : mobileIconImage(icon).then((uri) => ({ uri }));
+    }
     case 'chats.list': {
       const names = get(projects);
       const records = p.scope === 'standalone'
@@ -100,6 +147,8 @@ function handleRequest(method: string, params: unknown): unknown {
           .filter((record) => !record.side && !record.hidden && record.projectId && names.has(record.projectId));
       return { chats: records.slice(0, MAX_ITEMS).map((record) => ({
         id: record.id, title: record.title || 'Untitled chat', provider: record.provider,
+        brand: agentBrandKey(record.provider, ''),
+        projectId: record.projectId,
         project: record.projectId ? names.get(record.projectId)?.name : undefined,
         phase: record.turnId ? 'Running' : record.lifecycle,
       })) };
@@ -118,8 +167,21 @@ function handleRequest(method: string, params: unknown): unknown {
         limited: history.hasMore };
     }
     case 'bots.list': return {
-      bots: visibleBots().slice(0, MAX_ITEMS).map(({ id, name, agent, schedule, enabled }) => ({ id, name, agent, schedule, enabled })),
+      bots: visibleBots().slice(0, MAX_ITEMS).map(({ id, name, agent, schedule, enabled, avatar }) => ({
+        id, name, agent, schedule, enabled, avatar: iconReference(avatar ?? DEFAULT_AVATAR), brand: agentBrandKey(agent, ''),
+      })),
     };
+    case 'bots.avatar.get':
+    case 'bots.avatar.set': {
+      const bot = visibleBots().find((entry) => entry.id === p.id);
+      if (!bot) throw new Error('Bot is unavailable');
+      if (method === 'bots.avatar.get') {
+        return { uri: validAvatar(bot.avatar) && bot.avatar.startsWith('data:image/') ? bot.avatar : null };
+      }
+      if (typeof p.icon !== 'string') throw new Error('Unknown bot avatar');
+      setBotAvatar(bot.id, p.icon);
+      return { icon: p.icon };
+    }
     default: throw new Error(`Unsupported: ${method}`);
   }
 }
@@ -163,7 +225,7 @@ export function initPhoneLink(): void {
 
   void listen<{ reqId: string; method: string; params: unknown }>('phone-link:request', async ({ payload }) => {
     try {
-      const result = handleRequest(payload.method, payload.params);
+      const result = await handleRequest(payload.method, payload.params);
       await invoke('phone_link_reply', { reqId: payload.reqId, result });
     } catch (e) {
       await invoke('phone_link_reply', { reqId: payload.reqId, error: e instanceof Error ? e.message : String(e) });

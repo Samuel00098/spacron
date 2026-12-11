@@ -321,13 +321,20 @@ const NAME_HINTS: [RegExp, string][] = [
  * so callers can decide whether to fall back to a letter glyph (`getAgentBrand`)
  * or try to fetch a real logo off the web (`useAgentBrand`).
  */
-export function lookupAgentBrand(command: string, name: string): AgentBrand | null {
+export const AGENT_BRAND_KEYS = Object.keys(BRANDS);
+
+export function agentBrandKey(command: string, name: string): string | null {
   const cmd = command.trim().toLowerCase();
-  if (BRANDS[cmd]) return BRANDS[cmd];
+  if (Object.prototype.hasOwnProperty.call(BRANDS, cmd)) return cmd;
   for (const [re, key] of NAME_HINTS) {
-    if (re.test(name) || re.test(command)) return BRANDS[key];
+    if (re.test(name) || re.test(command)) return key;
   }
   return null;
+}
+
+export function lookupAgentBrand(command: string, name: string): AgentBrand | null {
+  const key = agentBrandKey(command, name);
+  return key ? BRANDS[key] : null;
 }
 
 /** A letter-in-a-tile mark, used as the last-resort fallback. */
