@@ -17,13 +17,16 @@ import { structuredChatPanes } from '$lib/services/structured-chat/panes';
 import { tasks } from '$lib/stores/tasks';
 import { haveAgentDetection, installedAgentCommands, usageState } from '$lib/stores/usage';
 import { automationSnapshot } from '$lib/services/automations/automations';
-import { agentProgram, botAgents, connectorChoices, deleteBotChat, fetchBotLog, LOCAL_HOST, refreshBotState, runsFor, saveBot, sendBotMessage, setBotAvatar, stopBotRun, validAvatar, visibleBots } from '$lib/services/bots/bots';
+import { agentProgram, botAgents, connectorChoices, deleteBotChat, fetchBotLog, hiddenBotIds, LOCAL_HOST, refreshBotState, runsFor, saveBot, sendBotMessage, setBotAvatar, setBotHidden, stopBotRun, unhideAllBots, validAvatar, visibleBots } from '$lib/services/bots/bots';
 import { botChats, botTimeline, splitChats, startNextBotChat } from '$lib/services/bots/botChats';
 import { botChatReply } from '$lib/services/bots/botVisuals';
 import { botMediaProviders } from '$lib/services/media-generation';
 import { freshLiveAgentProviderModels } from '$lib/services/live-agent-models';
 import { BOT_SPEECH_ENGINES, isLocalSpeechEngine } from '$lib/stores/readAloud';
 import { stripFollowUp } from '$lib/services/follow-up-suggestions';
+import { visibleAgentPrompt } from '$lib/services/orchestrator/agent-charter';
+import { stripSideChatContext } from '$lib/services/side-chat-context';
+import type { TerminalChatItem } from '$lib/services/terminal-chat';
 import { DEFAULT_AVATAR } from '$lib/services/bots/avatars';
 import { agentBrandKey } from '$lib/components/shared/agentBrands';
 import { PROJECT_EMOJIS, PROJECT_SVG_ICONS } from '$lib/components/shared/ProjectIcons';
@@ -32,12 +35,11 @@ import { findPaneForRecord, listStandaloneStructuredRecords, listStructuredSessi
 import { getStructuredAgentEntries, loadStructuredAgentModels, resolveStructuredAgentModels, STRUCTURED_AGENT_DEFS } from '$lib/services/structured-chat/agent-catalog';
 import { getStructuredChat, interruptStructuredChat, sendStructuredChat } from '$lib/services/structured-chat/registry';
 import { createDraftStandaloneStructuredChat, createProjectListChat, removeStandaloneStructuredChat, sendStandaloneStructuredMessage } from '$lib/services/structured-chat/standalone-structured';
-import { projects } from '$lib/stores/workspace';
+import { openProjectByPath, projects, reorderRecentWorkspaces, reorderWorkspaceProject } from '$lib/stores/workspace';
 import { useWorkspaceStore } from '$lib/stores/zustand/workspace';
 import { projectConfigFor } from '$lib/stores/projectSettings';
 import { applyProjectPrefs, HIDDEN_PROJECTS_KEY, loadPathSet, PINNED_PROJECTS_KEY } from '$lib/components/workspace/projectListPrefs';
 import { normalizeProjectPath } from '$lib/utils/paths';
-import { openProjectByPath } from '$lib/stores/workspace';
 import { closeProjectListChat, projectListChat, selectedStandaloneChatId, showStandaloneStructuredChat, standaloneChatOpen, startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
 import { openNextProjectChat } from '$lib/stores/defaultChat';
 import { remoteTarget } from '$lib/stores/remoteWorkspace';
@@ -99,7 +101,7 @@ async function listAllPhoneProjects() {
   for (const project of get(projects).values()) idByPath.set(normalizeProjectPath(project.root_path), project.id);
   const settings = get(allProjectSettings);
   const seen = new Set<string>();
-  const items: Array<{ id: string; name: string; path: string; lastOpened: string }> = [];
+  const items: Array<{ id: string; workspaceId: string; name: string; path: string; lastOpened: string }> = [];
   for (const ws of useWorkspaceStore.getState().recentWorkspaces) {
     const paths = ws.project_paths ?? [];
     for (const path of paths) {
@@ -110,7 +112,7 @@ async function listAllPhoneProjects() {
       const folder = path.split(/[\\/]/).filter(Boolean).pop() ?? path;
       const fallback = paths.length > 1 ? folder : (ws.name || folder);
       const known = knownPhoneProjects.get(id);
-      items.push({ id, path, lastOpened: ws.last_opened, name: projectConfigFor(settings, path, id).displayName || fallback });
+      items.push({ id, workspaceId: ws.id, path, lastOpened: ws.last_opened, name: projectConfigFor(settings, path, id).displayName || fallback });
       if (known && known.root_path !== path) knownPhoneProjects.set(id, { ...known, root_path: path });
     }
   }
@@ -120,6 +122,22 @@ async function listAllPhoneProjects() {
     ...item,
     pinned: pinned.has(normalizeProjectPath(item.path)),
   }));
+}
+
+async function serializePhoneProjects() {
+  const settings = get(allProjectSettings);
+  const list = await listAllPhoneProjects();
+  return list.map((item) => {
+    const project = knownPhoneProjects.get(item.id);
+    const chats = listStructuredSessions({ projectId: item.id, standalone: false })
+      .filter((record) => record.listChat === true && !record.side && !record.hidden);
+    return {
+      id: item.id, name: item.name, path: item.path, lastOpened: item.lastOpened, pinned: item.pinned,
+      icon: iconReference(projectIconFor(settings, project?.root_path ?? item.path, item.id)),
+      chatCount: chats.length,
+      chatTitles: chats.slice(0, 50).map((record) => record.title || 'Untitled chat'),
+    };
+  });
 }
 
 async function resolvePhoneProject(id: unknown): Promise<KnownPhoneProject | undefined> {
@@ -159,6 +177,13 @@ function phoneChat(id: unknown): StructuredSessionRecord {
 function phoneChatState(record: StructuredSessionRecord) {
   const pane = findPaneForRecord(record.id);
   const state = pane === null ? null : getStructuredChat(record.provider, pane);
+  const turn = pane === null ? undefined : get(agentTurnStates)[pane];
+  const liveTool = state?.items ? [...state.items].reverse().find((item) => item.kind === 'tool' && item.toolStatus === 'running') : undefined;
+  const activity = liveTool
+    ? formatToolActivity(liveTool)
+    : state?.approvals?.length
+      ? 'Waiting for approval'
+      : undefined;
   return {
     provider: record.provider,
     author: STRUCTURED_AGENT_DEFS.find(({ agent }) => agent === record.provider)?.name
@@ -166,7 +191,8 @@ function phoneChatState(record: StructuredSessionRecord) {
     brand: agentBrandKey(record.preset ?? record.provider, ''),
     model: state?.model ?? record.model,
     effort: state?.effort ?? record.effort ?? 'default',
-    busy: phoneChatWrites.has(record.id) || state?.status === 'working' || state?.status === 'starting',
+    busy: phoneChatWrites.has(record.id) || state?.status === 'working' || state?.status === 'starting' || turn?.phase === 'working',
+    activity,
     canDelete: record.standalone || Boolean(record.listChat),
     writable: record.standalone || Boolean(record.listChat) || state?.status === 'ready' || state?.status === 'working',
   };
@@ -277,19 +303,73 @@ function buildChatList(scope?: 'standalone' | string) {
   });
 }
 
-function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number) {
+function formatToolActivity(item: TerminalChatItem): string {
+  const rawName = (item.toolName ?? '').trim();
+  const text = (item.text ?? '').trim().split(/\r?\n/)[0] ?? '';
+  if (rawName && text && text.toLowerCase() !== rawName.toLowerCase()) {
+    return `${rawName}: ${text}`.slice(0, 140);
+  }
+  if (rawName) return rawName.slice(0, 140);
+  if (text) return text.slice(0, 140);
+  return 'Working…';
+}
+
+function mergeLiveItems(historyItems: readonly TerminalChatItem[], liveItems: readonly TerminalChatItem[]): TerminalChatItem[] {
+  if (!liveItems.length) return [...historyItems];
+  const merged = [...historyItems];
+  const indexById = new Map<string, number>();
+  merged.forEach((item, index) => indexById.set(item.id, index));
+  for (const item of liveItems) {
+    const existing = indexById.get(item.id);
+    if (existing !== undefined) {
+      merged[existing] = item;
+    } else {
+      indexById.set(item.id, merged.length);
+      merged.push(item);
+    }
+  }
+  return merged;
+}
+
+function cleanUserText(raw: string): string {
+  return stripSideChatContext(visibleAgentPrompt(raw)).trim();
+}
+
+function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, includeLiveActivity = true) {
   const chat = phoneChatState(record);
   const history = structuredSessionHistory(record.id, limit);
+  const pane = findPaneForRecord(record.id);
+  const liveState = pane === null ? null : getStructuredChat(record.provider, pane);
+  const combined = mergeLiveItems(history.items, liveState?.items ?? []);
+  let lastUserIndex = -1;
+  for (let i = combined.length - 1; i >= 0; i -= 1) {
+    if (combined[i].kind === 'user') { lastUserIndex = i; break; }
+  }
   let author = chat.author;
-  const messages = [];
-  for (const item of [...history.items].reverse()) {
+  const messages: Array<{ id: string; kind: 'user' | 'assistant' | 'divider' | 'activity'; text: string; author?: string; status?: 'running' | 'done' | 'error' }> = [];
+  for (let idx = combined.length - 1; idx >= 0; idx -= 1) {
+    const item = combined[idx];
     if (item.agentSwitch) {
       const { from, to, carriesContext } = item.agentSwitch;
       messages.push({ id: item.id, kind: 'divider', text: `Switched from ${from.name} to ${to.name}${carriesContext ? ' · Context carried forward' : ''}` });
       author = from.name;
     }
-    if (item.kind === 'user' || item.kind === 'assistant') {
-      messages.push({ id: item.id, kind: item.kind, author, text: item.text.length > 60000 ? item.text.slice(0, 60000) + '…' : item.text });
+    if (item.kind === 'user') {
+      const text = cleanUserText(item.text);
+      if (text) messages.push({ id: item.id, kind: 'user', author, text: text.length > 60000 ? text.slice(0, 60000) + '…' : text });
+    } else if (item.kind === 'assistant') {
+      const text = stripFollowUp(item.text).trim();
+      if (text) messages.push({ id: item.id, kind: 'assistant', author, text: text.length > 60000 ? text.slice(0, 60000) + '…' : text });
+    } else if (includeLiveActivity && idx > lastUserIndex && (item.kind === 'tool' || item.kind === 'progress' || item.kind === 'notice')) {
+      const summary = item.kind === 'tool' ? formatToolActivity(item) : (item.text ?? '').trim().slice(0, 200);
+      if (summary) {
+        messages.push({
+          id: item.id,
+          kind: 'activity',
+          text: summary,
+          status: item.toolStatus ?? (chat.busy && item.kind === 'progress' ? 'running' : 'done'),
+        });
+      }
     }
   }
   return { messages: messages.reverse(), limited: history.hasMore, chat };
@@ -302,7 +382,7 @@ export function buildServerSnapshot() {
   // The newest chats carry their full history; older ones a shorter tail so the snapshot stays small.
   for (const [index, chat] of chats.slice(0, 200).entries()) {
     const cap = index < 25 ? 2000 : 200;
-    try { histories[chat.id] = buildChatHistory(phoneChat(chat.id), cap).messages.slice(-cap); } catch { /* chat vanished */ }
+    try { histories[chat.id] = buildChatHistory(phoneChat(chat.id), cap, false).messages.slice(-cap); } catch { /* chat vanished */ }
   }
   return { chats, histories };
 }
@@ -365,19 +445,38 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       return { output, cursor: end, reset, running: session.isRunning, ...getTerminalGeometry(session.id) };
     }
     case 'projects.list': {
-      const settings = get(allProjectSettings);
+      return { projects: await serializePhoneProjects() };
+    }
+    case 'projects.reorder': {
+      const id = typeof p.id === 'string' ? p.id : '';
+      const direction = p.direction === 'up' || p.direction === 'down' ? p.direction : null;
+      if (!id || !direction) throw new Error('Choose a project and direction.');
       const list = await listAllPhoneProjects();
-      return { projects: list.map((item) => {
-        const project = knownPhoneProjects.get(item.id);
-        const chats = listStructuredSessions({ projectId: item.id, standalone: false })
-          .filter((record) => record.listChat === true && !record.side && !record.hidden);
-        return {
-          id: item.id, name: item.name, path: item.path, lastOpened: item.lastOpened, pinned: item.pinned,
-          icon: iconReference(projectIconFor(settings, project?.root_path ?? item.path, item.id)),
-          chatCount: chats.length,
-          chatTitles: chats.slice(0, 50).map((record) => record.title || 'Untitled chat'),
-        };
-      }) };
+      const currentIndex = list.findIndex((item) => item.id === id);
+      if (currentIndex < 0) throw new Error('Project is unavailable');
+      const targetIndex = direction === 'up' ? currentIndex - 1 : currentIndex + 1;
+      if (targetIndex >= 0 && targetIndex < list.length) {
+        const current = list[currentIndex];
+        const target = list[targetIndex];
+        if (current.pinned === target.pinned) {
+          const recents = useWorkspaceStore.getState().recentWorkspaces;
+          if (current.workspaceId === target.workspaceId) {
+            const paths = recents.find((w) => w.id === current.workspaceId)?.project_paths ?? [];
+            const from = paths.indexOf(current.path);
+            const to = paths.indexOf(target.path);
+            if (from >= 0 && to >= 0) reorderWorkspaceProject(current.workspaceId, from, to);
+          } else {
+            const from = recents.findIndex((w) => w.id === current.workspaceId);
+            const to = recents.findIndex((w) => w.id === target.workspaceId);
+            if (from >= 0 && to >= 0) reorderRecentWorkspaces(from, to);
+          }
+          try {
+            localStorage.setItem('spacron.hud.projectSort', 'custom');
+            window.dispatchEvent(new CustomEvent('spacron:project-sort-changed', { detail: 'custom' }));
+          } catch { /* storage/window unavailable */ }
+        }
+      }
+      return { projects: await serializePhoneProjects() };
     }
     case 'projects.icon.get':
     case 'projects.icon.set': {
@@ -493,11 +592,28 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
         if (stopped?.reason === 'error' && stopped !== previousStop) throw new Error(stopped.detail || 'The desktop could not send this message.');
       });
     }
-    case 'bots.list': return {
-      bots: visibleBots().slice(0, MAX_ITEMS).map(({ id, name, agent, schedule, enabled, avatar }) => ({
+    case 'bots.list': {
+      const hidden = new Set(get(hiddenBotIds));
+      const all = visibleBots().slice(0, MAX_ITEMS);
+      const serialize = ({ id, name, agent, schedule, enabled, avatar }: (typeof all)[number]) => ({
         id, name, agent, schedule, enabled, avatar: iconReference(avatar ?? DEFAULT_AVATAR),
-      })),
-    };
+      });
+      return {
+        bots: all.filter((bot) => !hidden.has(bot.id)).map(serialize),
+        hiddenBots: all.filter((bot) => hidden.has(bot.id)).map(serialize),
+      };
+    }
+    case 'bots.hide': {
+      if (p.all === true && p.hidden === false) {
+        unhideAllBots();
+        return { ok: true };
+      }
+      const bot = visibleBots().find((entry) => entry.id === p.id);
+      if (!bot) throw new Error('Bot is unavailable');
+      const hidden = Boolean(p.hidden);
+      setBotHidden(bot.id, hidden);
+      return { ok: true, id: bot.id, hidden };
+    }
     case 'bots.edit.get':
     case 'bots.edit.models':
     case 'bots.edit.save': {

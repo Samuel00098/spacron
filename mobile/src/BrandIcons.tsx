@@ -59,8 +59,9 @@ export function IconPicker({ target, theme, onClose, onSave }: {
     ...assets.emojis.map((emoji) => ({ id: emoji, label: emoji })),
   ];
   return (
-    <Modal visible animationType="slide" onRequestClose={() => { if (!saving) onClose(); }}>
+    <Modal visible animationType="slide" onRequestClose={() => { if (!saving) onClose(); }} supportedOrientations={['portrait', 'landscape']}>
       <SafeAreaView style={[styles.screen, { backgroundColor: theme.bg }]}>
+        <View style={styles.container}>
         <View style={styles.header}>
           <View style={styles.copy}>
             <Text style={[styles.title, { color: theme.text }]}>{target.kind === 'bot' ? 'Bot avatar' : 'Project icon'}</Text>
@@ -86,6 +87,7 @@ export function IconPicker({ target, theme, onClose, onSave }: {
             </Pressable>
           ))}
         </ScrollView>
+        </View>
       </SafeAreaView>
     </Modal>
   );
@@ -93,6 +95,7 @@ export function IconPicker({ target, theme, onClose, onSave }: {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
+  container: { flex: 1, width: '100%', maxWidth: 760, alignSelf: 'center' },
   header: { flexDirection: 'row', alignItems: 'center', padding: 18, gap: 12 },
   copy: { flex: 1, gap: 4 },
   title: { fontSize: 24, fontWeight: '700' },

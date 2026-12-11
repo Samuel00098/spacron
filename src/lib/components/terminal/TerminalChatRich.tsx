@@ -142,6 +142,7 @@ export function TurnChanges({ files, changesFor, onOpen, standalone = false }: {
   const listId = useId();
   const [collapsed, setCollapsed] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const [expandedFiles, setExpandedFiles] = useState<ReadonlySet<string>>(() => new Set());
   function openReview(path: string) {
     chatDiffReview.set({
       kind: 'turn',
@@ -151,6 +152,14 @@ export function TurnChanges({ files, changesFor, onOpen, standalone = false }: {
         path, added, removed, patches: changesFor(path).filter((change) => change.lines.length > 0),
       })),
       onOpenFile: onOpen,
+    });
+  }
+  function toggleFile(path: string) {
+    setExpandedFiles((prev) => {
+      const next = new Set(prev);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
     });
   }
   const added = files.reduce((n, f) => n + f.added, 0);
@@ -171,13 +180,31 @@ export function TurnChanges({ files, changesFor, onOpen, standalone = false }: {
         {files[0] && <button type="button" className="tcr-link-btn tcr-turn-review" onClick={() => openReview(files[0].path)}>View changes</button>}
       </div>
       <div id={listId} hidden={collapsed} className="tcr-turn-file-list">
-        {(showAll ? files : files.slice(0, previewCount)).map((file) => (
-          <button key={file.path} type="button" className="tcr-turn-file-row" title={file.path} onClick={() => openReview(file.path)}>
-            <span className={`tcr-file-badge${file.created ? ' new' : file.deleted ? ' gone' : ''}`}>{file.created ? 'A' : file.deleted ? 'D' : 'M'}</span>
-            <bdi className="tcr-turn-file-path">{file.path}</bdi>
-            <Counts added={file.added} removed={file.removed} />
-          </button>
-        ))}
+        {(showAll ? files : files.slice(0, previewCount)).map((file) => {
+          const expanded = expandedFiles.has(file.path);
+          const patches = expanded ? changesFor(file.path).filter((change) => change.lines.length > 0) : [];
+          return (
+            <div key={file.path} className={`tcr-turn-file-item${expanded ? ' open' : ''}`}>
+              <button type="button" className="tcr-turn-file-row" title={file.path} aria-expanded={expanded} onClick={() => toggleFile(file.path)}>
+                <svg className="tcr-chevron tcr-turn-file-chevron" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 6.5 5l-3 3" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                <span className={`tcr-file-badge${file.created ? ' new' : file.deleted ? ' gone' : ''}`}>{file.created ? 'A' : file.deleted ? 'D' : 'M'}</span>
+                <bdi className="tcr-turn-file-path">{file.path}</bdi>
+                <Counts added={file.added} removed={file.removed} />
+              </button>
+              {expanded && (
+                <div className="tcr-turn-file-diff">
+                  {patches.length > 0
+                    ? patches.map((change, index) => <DiffCard key={`${file.path}-${index}`} change={change} bare />)
+                    : <div className="tcr-turn-file-empty">No diff preview available for this file.</div>}
+                  <div className="tcr-turn-file-diff-actions">
+                    {!file.deleted && <button type="button" className="tcr-link-btn" onClick={() => onOpen(file.path)}>Open file</button>}
+                    <button type="button" className="tcr-link-btn" onClick={() => openReview(file.path)}>Open in diff view</button>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
         {files.length > previewCount && (
           <button type="button" className="tcr-link-btn tcr-turn-more" onClick={() => setShowAll(!showAll)}>
             {showAll ? 'Show fewer files' : `Show ${files.length - previewCount} more ${files.length - previewCount === 1 ? 'file' : 'files'}`}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AppState, FlatList, KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AppState, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { Terminal } from '@xterm/headless';
@@ -305,9 +305,9 @@ export default function TerminalRoom({ client, online, projects, initialProject,
       <Ionicons name="chevron-forward" size={17} color={theme.textMuted} />
     </Pressable>;
 
-  return <Modal visible animationType="slide" onRequestClose={back}>
+  return <Modal visible animationType="slide" onRequestClose={back} supportedOrientations={['portrait', 'landscape']}>
     <SafeAreaView style={[styles.fill, { backgroundColor: theme.bg }]}>
-      <KeyboardAvoidingView style={styles.fill} behavior="padding">
+      <KeyboardAvoidingView style={[styles.fill, styles.container]} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <View style={styles.header}>
           <Pressable accessibilityRole="button" accessibilityLabel="Back" disabled={launching} onPress={back} hitSlop={8}>
             <Ionicons name="arrow-back" size={24} color={theme.text} />
@@ -340,6 +340,7 @@ export default function TerminalRoom({ client, online, projects, initialProject,
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  container: { width: '100%', maxWidth: 900, alignSelf: 'center' },
   header: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16 },
   copy: { flex: 1, minWidth: 0 },
   title: { fontSize: 22, fontWeight: '700' },

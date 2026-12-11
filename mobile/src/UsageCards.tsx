@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { Theme } from './theme';
 import { AgentMark } from './BrandIcons';
@@ -69,6 +69,8 @@ function Meter({ window, display, now, t }: { window: UsageWindow; display: Disp
 }
 
 export default function UsageCards({ providers, t }: { providers: UsageProvider[]; t: Theme }) {
+  const { width, fontScale } = useWindowDimensions();
+  const twoCol = width >= 700 && fontScale <= 1.25;
   const [display, setDisplay] = useState<Display>('left');
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -113,40 +115,44 @@ export default function UsageCards({ providers, t }: { providers: UsageProvider[
           ))}
         </View>
       </View>
-      {providers.map((provider) => {
-        const windows = provider.windows.filter((window) => Number.isFinite(window.usedPercent));
-        return (
-          <View key={provider.provider} style={card}>
-            <View style={s.titleRow}>
-              <View style={[s.icon, { backgroundColor: t.raised }]}>
-                {['codex', 'claude', 'copilot', 'agy'].includes(provider.provider)
-                  ? <AgentMark brand={provider.provider} size={19} color={t.text} />
-                  : <Ionicons name="hardware-chip-outline" size={18} color={t.textSecondary} />}
+      <View style={twoCol ? s.grid : s.stack}>
+        {providers.map((provider) => {
+          const windows = provider.windows.filter((window) => Number.isFinite(window.usedPercent));
+          return (
+            <View key={provider.provider} style={[...card, twoCol && s.gridCard]}>
+              <View style={s.titleRow}>
+                <View style={[s.icon, { backgroundColor: t.raised }]}>
+                  {['codex', 'claude', 'copilot', 'agy'].includes(provider.provider)
+                    ? <AgentMark brand={provider.provider} size={19} color={t.text} />
+                    : <Ionicons name="sparkles-outline" size={18} color={t.textSecondary} />}
+                </View>
+                <View style={s.windowLabel}>
+                  <Text numberOfLines={1} style={[s.title, { color: t.text }]}>{provider.name}</Text>
+                  {provider.plan ? <Text numberOfLines={1} style={[s.detail, { color: t.textSecondary }]}>{provider.plan}</Text> : null}
+                </View>
               </View>
-              <View style={s.windowLabel}>
-                <Text style={[s.title, { color: t.text }]}>{provider.name}</Text>
-                {provider.plan ? <Text style={[s.detail, { color: t.textSecondary }]}>{provider.plan}</Text> : null}
-              </View>
+              {windows.length ? windows.map((window, index) =>
+                <Meter key={`${window.label}-${index}`} window={window} display={display} now={now} t={t} />
+              ) : <Text style={[s.detail, { color: t.textSecondary }]}>No usage limits available{provider.status && provider.status !== 'ok' ? ` · ${provider.status.replace(/[_-]/g, ' ')}` : ''}</Text>}
             </View>
-            {windows.length ? windows.map((window, index) =>
-              <Meter key={`${window.label}-${index}`} window={window} display={display} now={now} t={t} />
-            ) : <Text style={[s.detail, { color: t.textSecondary }]}>No usage limits available{provider.status && provider.status !== 'ok' ? ` · ${provider.status.replace(/[_-]/g, ' ')}` : ''}</Text>}
-          </View>
-        );
-      })}
+          );
+        })}
+      </View>
     </View>
   );
 }
 
 const s = StyleSheet.create({
   stack: { gap: 14 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 14 },
+  gridCard: { flexGrow: 1, flexBasis: '47%', minWidth: 300 },
   card: { padding: 16, borderWidth: 1, borderRadius: 18, gap: 12 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   titleCopy: { flex: 1, minWidth: 0, gap: 3 },
   appIcon: { width: 28, height: 28, borderRadius: 7 },
   title: { fontSize: 16, fontWeight: '700' },
   detail: { fontSize: 13, lineHeight: 18 },
-  heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  heading: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   windowLabel: { flex: 1, minWidth: 0, fontSize: 13, fontWeight: '600' },
   value: { fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
   toggle: { flexDirection: 'row', padding: 3, borderWidth: 1, borderRadius: 24 },

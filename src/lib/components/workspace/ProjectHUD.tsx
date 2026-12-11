@@ -395,6 +395,17 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
     } catch {}
   }
 
+  useEffect(() => {
+    const onSortChanged = (event: Event) => {
+      const detail = (event as CustomEvent<SortMode>).detail;
+      if (detail === 'custom' || detail === 'az' || detail === 'za' || detail === 'recent' || detail === 'time') {
+        setProjectSort(detail);
+      }
+    };
+    window.addEventListener('spacron:project-sort-changed', onSortChanged);
+    return () => window.removeEventListener('spacron:project-sort-changed', onSortChanged);
+  }, []);
+
   const [expandedProjects, setExpandedProjects] = useState<Set<string>>(() => {
     try {
       const raw = localStorage.getItem(EXPANDED_PROJECTS_KEY);

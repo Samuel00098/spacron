@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, FlatList, KeyboardAvoidingView, Linking, Platform, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, useColorScheme, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, FlatList, KeyboardAvoidingView, Linking, Platform, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, useColorScheme, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -11,6 +12,8 @@ import { parsePairing, type PairingPayload } from './src/pairing';
 import { clearPairing, loadNotificationsEnabled, loadPairing, loadTheme, saveNotificationsEnabled, savePairing, saveTheme } from './src/storage';
 import { ensureNotificationPermission, getPushToken, requestStartupPermissions, showLocalNotification } from './src/push';
 import { chatPhase, statusTone } from './src/chatStatus';
+import { visibleUserMessage } from './src/messageFormat';
+import EdgeScrim from './src/EdgeScrim';
 import { socketFactoryFor } from './src/socket';
 import { darkTheme, lightTheme, type Theme, type ThemePreference } from './src/theme';
 import UsageCards, { type UsageProvider } from './src/UsageCards';
@@ -21,7 +24,7 @@ import BotEditor, { type BotEdit, type BotValues } from './src/BotEditor';
 import ChatComposer, { type ChatAgent, type ChatModel, type ChatState } from './src/ChatComposer';
 import TerminalRoom from './src/TerminalRoom';
 
-type ChatMessage = { id: string; kind: 'user' | 'assistant' | 'divider'; text: string; author?: string };
+type ChatMessage = { id: string; kind: 'user' | 'assistant' | 'divider' | 'activity'; text: string; author?: string; status?: 'running' | 'done' | 'error' };
 type Tab = 'chats' | 'bots' | 'tasks' | 'automations' | 'usage' | 'settings';
 type Row = { id: string; title: string; sub?: string; status?: string; tone?: 'ok' | 'warn' | 'bad' | 'idle'; brand?: string; avatar?: string; projectId?: string | null; author?: string; bot?: boolean };
 const SAMPLE_BOT: BotEdit = {
@@ -36,14 +39,30 @@ const SAMPLE_BOT: BotEdit = {
 };
 type Project = ProjectEntry;
 const SAMPLE_PROJECT_ID = 'demo-project';
-const TABS: { key: Tab; label: string; title?: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { key: 'chats', label: 'Chats', icon: 'chatbubbles-outline' },
-  { key: 'bots', label: 'Bots', icon: 'hardware-chip-outline' },
-  { key: 'tasks', label: 'Tasks', icon: 'checkbox-outline' },
-  { key: 'automations', label: 'Auto', title: 'Automations', icon: 'flash-outline' },
-  { key: 'usage', label: 'Usage', icon: 'stats-chart-outline' },
-  { key: 'settings', label: 'Settings', icon: 'settings-outline' },
+type TabDef = {
+  key: Tab;
+  label: string;
+  title?: string;
+  family?: 'ion' | 'mci';
+  icon: string;
+  activeIcon: string;
+};
+const TABS: TabDef[] = [
+  { key: 'chats', label: 'Chats', icon: 'chatbubble-ellipses-outline', activeIcon: 'chatbubble-ellipses' },
+  { key: 'bots', label: 'Bots', family: 'mci', icon: 'robot-outline', activeIcon: 'robot' },
+  { key: 'tasks', label: 'Tasks', icon: 'checkmark-circle-outline', activeIcon: 'checkmark-circle' },
+  { key: 'automations', label: 'Auto', title: 'Automations', icon: 'flash-outline', activeIcon: 'flash' },
+  { key: 'usage', label: 'Usage', icon: 'bar-chart-outline', activeIcon: 'bar-chart' },
+  { key: 'settings', label: 'Settings', icon: 'settings-outline', activeIcon: 'settings' },
 ];
+
+function TabIcon({ item, active, size, color }: { item: TabDef; active: boolean; size: number; color: string }) {
+  const name = active ? item.activeIcon : item.icon;
+  if (item.family === 'mci') {
+    return <MaterialCommunityIcons name={name as keyof typeof MaterialCommunityIcons.glyphMap} size={size} color={color} />;
+  }
+  return <Ionicons name={name as keyof typeof Ionicons.glyphMap} size={size} color={color} />;
+}
 const EXAMPLE_TASK = 'Review the onboarding checklist';
 const EXAMPLE_TITLE = 'Onboarding review';
 const SAMPLE_EFFORTS = [{ id: 'low', label: 'Low' }, { id: 'medium', label: 'Medium' }, { id: 'high', label: 'High' }];
@@ -134,12 +153,21 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const { t, s } = useContext(ThemeContext);
   const { width, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const isDark = t.bg === '#000000';
+  const compact = width < 360;
+  const wide = width >= 720;
+  const hPad = wide ? 24 : compact ? 12 : 16;
   const tabBarBottom = Math.max(insets.bottom, 8) + 4;
-  const contentBottomPad = tabBarBottom + 80;
+  const contentBottomPad = tabBarBottom + 84;
+  const chatTopPad = 68;
   const toneColor = { ok: t.success, warn: t.warning, bad: t.error, idle: t.textMuted };
   const [state, setState] = useState<'connecting' | 'online' | 'offline'>('connecting');
   const [tab, setTab] = useState<Tab>('chats');
   const [rows, setRows] = useState<Row[]>([]);
+  const [hiddenBots, setHiddenBots] = useState<Row[]>([]);
+  const [hiddenBotsOpen, setHiddenBotsOpen] = useState(false);
+  const [hidingBotId, setHidingBotId] = useState<string | null>(null);
+  const [sampleBotHidden, setSampleBotHidden] = useState(false);
   const [usageProviders, setUsageProviders] = useState<UsageProvider[]>([]);
   const [usageLoading, setUsageLoading] = useState(false);
   const [chatScope, setChatScope] = useState<'standalone' | 'project'>('standalone');
@@ -238,13 +266,18 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         const r = await c.call('tasks.list', { projectId: project });
         updateRows((r.tasks ?? []).map((x: any) => ({ id: x.id, title: x.title, status: x.status, tone: tone(x.status) })));
       } else if (which === 'bots') {
-        const r = await c.call<{ bots: { id: string; name: string; agent: string; schedule: string; enabled: boolean; avatar?: string }[] }>('bots.list');
-        updateRows(r.bots.map((bot) => ({
+        type BotSummary = { id: string; name: string; agent: string; schedule: string; enabled: boolean; avatar?: string };
+        const r = await c.call<{ bots: BotSummary[]; hiddenBots?: BotSummary[] }>('bots.list');
+        const mapBot = (bot: BotSummary): Row => ({
           id: bot.id, bot: true,
           title: bot.name,
           avatar: bot.avatar,
           sub: `${bot.agent} · ${bot.schedule === 'manual' ? 'Manual' : `${bot.schedule} schedule ${bot.enabled ? 'on' : 'off'}`}`,
-        })));
+        });
+        updateRows(r.bots.map(mapBot));
+        if (request === latestLoad.current && client.current === c) {
+          setHiddenBots((r.hiddenBots ?? []).map(mapBot));
+        }
       } else if (which === 'automations') {
         const r = await c.call('automations.runs');
         const when = (n?: number) => (n ? new Date(n).toLocaleString() : '');
@@ -480,6 +513,55 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     return (await c.call<{ models: ChatModel[] }>('bots.edit.models', { id: botEditorId, agent }, 65_000)).models;
   }, [botEditorId, preview]);
 
+  const setBotHiddenState = async (botId: string, hidden: boolean) => {
+    if (hidingBotId) return;
+    if (preview) {
+      setSampleBotHidden(hidden);
+      if (!hidden) setHiddenBotsOpen(false);
+      return;
+    }
+    const c = client.current;
+    if (!c || state !== 'online') return;
+    setHidingBotId(botId);
+    try {
+      await c.call('bots.hide', { id: botId, hidden });
+      await load('bots', projectId);
+      if (!hidden && hiddenBots.length <= 1) setHiddenBotsOpen(false);
+    } catch {
+      setLoadError(hidden ? 'Could not hide this bot. Check that the desktop app is up to date.' : 'Could not unhide this bot.');
+    } finally {
+      setHidingBotId(null);
+    }
+  };
+
+  const unhideAllHiddenBots = async () => {
+    if (hidingBotId) return;
+    if (preview) {
+      setSampleBotHidden(false);
+      setHiddenBotsOpen(false);
+      return;
+    }
+    const c = client.current;
+    if (!c || state !== 'online') return;
+    setHidingBotId('__all__');
+    try {
+      await c.call('bots.hide', { all: true, hidden: false });
+      await load('bots', projectId);
+      setHiddenBotsOpen(false);
+    } catch {
+      setLoadError('Could not unhide bots. Check that the desktop app is up to date.');
+    } finally {
+      setHidingBotId(null);
+    }
+  };
+
+  const reorderProject = useCallback(async (id: string, direction: 'up' | 'down') => {
+    const c = client.current;
+    if (!c || state !== 'online') throw new Error('Connect to the desktop to reorder projects.');
+    const result = await c.call<{ projects: Project[] }>('projects.reorder', { id, direction });
+    if (Array.isArray(result.projects)) setProjects(result.projects);
+  }, [state]);
+
   const startBotChat = async () => {
     if (!openChat?.bot || !activeChat || activeChat.busy || startingBotChat) return;
     setStartingBotChat(true);
@@ -650,18 +732,20 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const displayedProjects = preview ? [{ id: SAMPLE_PROJECT_ID, name: 'Example project', icon: sampleProjectIcon }] : projects;
   const selectedProject = displayedProjects.find((project) => project.id === projectId);
   const projectView = view === 'tasks' || (view === 'chats' && chatScope === 'project');
-  const wide = width >= 720;
-  const grid = width >= 390 && fontScale <= 1.25 && view === 'bots';
+  const botCols = view !== 'bots' ? 1 : width >= 720 && fontScale <= 1.25 ? 3 : width >= 390 && fontScale <= 1.25 ? 2 : 1;
+  const grid = botCols > 1;
   const displayedUsage = preview ? sampleUsage : usageProviders;
-  const tabPillWidth = Math.max(28, Math.min(48, (width - 34) / TABS.length - 4));
-  const viewIcon = view === 'bots' ? 'hardware-chip-outline' : activeTab.icon;
+  const tabBarInnerWidth = Math.min(width - Math.max(insets.left, insets.right, 12) * 2, 580);
+  const tabPillWidth = Math.max(28, Math.min(48, (tabBarInnerWidth - 16) / TABS.length - 6));
+  const sampleBotRow: Row = { id: 'digest', bot: true, title: sampleBot.values.name, sub: 'Codex · Weekly schedule', status: sampleBot.values.enabled ? 'Enabled' : 'Paused', avatar: sampleBotAvatar };
+  const displayedHiddenBots = preview ? (sampleBotHidden ? [sampleBotRow] : []) : hiddenBots;
   const exampleStatus = previewStep === 'finished' ? 'Finished' : previewStep === 'running' ? 'Running' : 'Idle';
   const exampleTone = tone(exampleStatus);
   const exampleRows: Record<Tab, Row[]> = {
     chats: chatScope === 'standalone'
       ? [{ id: 'planning', title: 'Plan a product demo', sub: 'Codex', status: 'Idle', brand: 'codex' }]
       : [{ id: 'onboarding', title: EXAMPLE_TITLE, sub: 'Example project · Codex', status: exampleStatus, tone: exampleTone, brand: 'codex', projectId: SAMPLE_PROJECT_ID }],
-    bots: [{ id: 'digest', bot: true, title: sampleBot.values.name, sub: 'Codex · Weekly schedule', status: sampleBot.values.enabled ? 'Enabled' : 'Paused', avatar: sampleBotAvatar }],
+    bots: sampleBotHidden ? [] : [sampleBotRow],
     tasks: [{ id: 'review', title: EXAMPLE_TASK, status: exampleStatus, tone: exampleTone }],
     automations: [{ id: 'automation', title: 'Weekly digest', sub: 'Mondays at 9:00 AM', status: 'Enabled' }],
     usage: [],
@@ -677,27 +761,27 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
 
   return (
     <SafeAreaView style={s.root} edges={['top', 'left', 'right']}>
-      <View style={s.header}>
+      <View style={[s.header, { paddingHorizontal: hPad }]}>
         <View style={s.rowCopy}>
-          <Text style={s.h1}>{activeTab.title ?? activeTab.label}</Text>
+          <Text numberOfLines={1} style={[s.h1, compact && { fontSize: 25 }]}>{activeTab.title ?? activeTab.label}</Text>
           {projectView && pairing && <View style={s.projectChoice}>
             {selectedProject && <IconMark kind="project" id={selectedProject.id} icon={selectedProject.icon} load={loadIcon} size={15} color={t.textSecondary} />}
             <Text numberOfLines={1} style={s.muted}>{selectedProject?.name ?? 'All projects'}</Text>
           </View>}
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel={`Theme: ${themePreference}. Tap to change`} style={s.iconAction}
+        <Pressable accessibilityRole="button" accessibilityLabel={`Theme: ${themePreference}. Tap to change`} style={[s.iconAction, compact && s.iconActionCompact]}
           onPress={() => onThemeChange(themePreference === 'system' ? 'light' : themePreference === 'light' ? 'dark' : 'system')}>
-          <Ionicons name={themePreference === 'dark' ? 'moon-outline' : themePreference === 'light' ? 'sunny-outline' : 'contrast-outline'} size={21} color={t.text} />
+          <Ionicons name={themePreference === 'dark' ? 'moon-outline' : themePreference === 'light' ? 'sunny-outline' : 'contrast-outline'} size={20} color={t.text} />
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel={`${preview ? 'Preview' : connectionLabel}. Open connection settings`}
-          onPress={() => setTab('settings')} style={[s.badge, s.connectionBadge]}>
+          onPress={() => setTab('settings')} style={[s.badge, s.connectionBadge, compact && { minHeight: 36, paddingHorizontal: 8 }]}>
           <View style={[s.dot, { backgroundColor: pairing ? dot : t.textMuted }]} />
           <Text numberOfLines={1} style={[s.badgeText, s.statusText]}>{preview ? 'Preview' : connectionLabel}</Text>
         </Pressable>
       </View>
 
       {preview && (
-        <View style={[s.card, s.line, s.previewBar]}>
+        <View style={[s.card, s.line, s.previewBar, { marginHorizontal: hPad }]}>
           <View style={s.rowCopy}>
             <Text style={s.title}>Sample workspace</Text>
             <Text style={s.muted}>Simulated activity</Text>
@@ -707,16 +791,19 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           </Pressable>
         </View>
       )}
+      <View style={s.stage}>
       {tab === 'chats' && (
         <>
-        <View style={s.chatHeader}>
+        <EdgeScrim edge="top" height={84} dark={isDark} />
+        <View pointerEvents="box-none" style={[s.chatHeader, { paddingHorizontal: hPad }]}>
         <View style={s.segment}>
           {chatScope === 'standalone' && (preview || (pairing && state === 'online')) && <Pressable accessibilityRole="button" accessibilityLabel="New chat"
-            onPress={() => void createChat()} style={s.iconAction}>
-            <Ionicons name="add" size={22} color={t.text} />
+            onPress={() => void createChat()} style={s.segmentAdd}>
+            <Ionicons name="add" size={21} color={t.text} />
           </Pressable>}
           <Pressable accessibilityRole="button" accessibilityLabel="Choose project" accessibilityState={{ expanded: projectMenu }}
             onPress={() => setProjectMenu((open) => !open)} style={[s.segmentItem, s.projectPicker]}>
+            <Ionicons name={chatScope === 'standalone' ? 'chatbubble-ellipses-outline' : 'folder-open-outline'} size={16} color={t.textSecondary} />
             <Text numberOfLines={1} style={[s.title, s.rowCopy]}>{chatScope === 'standalone' ? 'Standalone chats' : 'All projects'}</Text>
             <Ionicons name={projectMenu ? 'chevron-up' : 'chevron-down'} size={16} color={t.textSecondary} />
           </Pressable>
@@ -726,26 +813,26 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             <ScrollView style={{ maxHeight: 320 }} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
               <Pressable accessibilityRole="button" accessibilityState={{ selected: chatScope === 'standalone' }} style={s.line}
                 onPress={() => { setChatScope('standalone'); setProjectMenu(false); }}>
-                <Ionicons name="chatbubbles-outline" size={19} color={t.textSecondary} />
+                <Ionicons name="chatbubble-ellipses-outline" size={19} color={t.textSecondary} />
                 <Text style={[s.title, s.rowCopy]}>Standalone chats</Text>
                 {chatScope === 'standalone' && <Ionicons name="checkmark" size={20} color={t.text} />}
               </Pressable>
               <Sep s={s} />
               <Pressable accessibilityRole="button" accessibilityState={{ selected: chatScope === 'project' }} style={s.line}
                 onPress={() => { setChatScope('project'); setProjectId(null); setProjectMenu(false); }}>
-                <Ionicons name="albums-outline" size={19} color={t.textSecondary} />
+                <Ionicons name="folder-open-outline" size={19} color={t.textSecondary} />
                 <Text style={[s.title, s.rowCopy]}>All projects</Text>
                 {chatScope === 'project' && <Ionicons name="checkmark" size={20} color={t.text} />}
               </Pressable>
             </ScrollView>
           </View>
         )}
-        {Boolean(createError) && <Text accessibilityRole="alert" style={[s.muted, s.previewBar]}>{createError}</Text>}
+        {Boolean(createError) && <Text accessibilityRole="alert" style={[s.muted, s.createError]}>{createError}</Text>}
         </View>
         </>
       )}
       {tab === 'settings' ? (
-        <ScrollView style={s.body} contentContainerStyle={[s.pad, { paddingBottom: contentBottomPad }]}>
+        <ScrollView style={s.body} contentContainerStyle={[s.pad, { paddingHorizontal: hPad, paddingBottom: contentBottomPad }]}>
           <Text style={s.section}>Appearance</Text>
           <View style={s.card}>
             {THEMES.map((option, index) => (
@@ -847,7 +934,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           </View>
         </ScrollView>
       ) : view === 'usage' && displayedUsage.length > 0 ? (
-        <ScrollView style={s.body} contentContainerStyle={[s.pad, { paddingBottom: contentBottomPad }]}
+        <ScrollView style={s.body} contentContainerStyle={[s.pad, { paddingHorizontal: hPad, paddingBottom: contentBottomPad }]}
           refreshControl={pairing ? <RefreshControl refreshing={usageLoading} onRefresh={() => load('usage', projectId)} /> : undefined}>
           {loadError && <Text style={[s.muted, s.previewTask]} accessibilityRole="alert">{loadError}</Text>}
           <UsageCards providers={displayedUsage} t={t} />
@@ -856,13 +943,25 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         <ProjectsPage theme={t} projects={displayedProjects} unavailable={projectsUnavailable && !preview}
           canAct={Boolean(preview || (pairing && state === 'online'))} canTerminal={!preview && Boolean(pairing)}
           loadIcon={loadIcon} fetchChats={fetchProjectChats} onRefresh={preview ? undefined : refreshProjects}
+          onReorder={preview ? undefined : reorderProject}
           onOpenChat={(chat) => setOpenChat(chat as Row)} onNewChat={(id) => void createChat(id)}
-          onTerminal={(id) => { setTerminalProject(id); setTerminalsOpen(true); }} bottomInset={contentBottomPad} />
+          onTerminal={(id) => { setTerminalProject(id); setTerminalsOpen(true); }} topInset={chatTopPad} bottomInset={contentBottomPad} />
       ) : (
-        <FlatList key={grid ? 'grid' : 'list'} style={s.body} data={preview ? (view === 'chats' ? [...sampleChats.filter((chat) => Boolean(chat.projectId) === (chatScope === 'project')), ...exampleRows.chats] : exampleRows[view]) : pairing ? rows : []} numColumns={grid ? 2 : 1}
+        <FlatList key={`cols-${botCols}`} style={s.body} data={preview ? (view === 'chats' ? [...sampleChats.filter((chat) => Boolean(chat.projectId) === (chatScope === 'project')), ...exampleRows.chats] : exampleRows[view]) : pairing ? rows : []} numColumns={botCols}
           columnWrapperStyle={grid ? s.gridRow : undefined} keyExtractor={(r) => r.id} refreshing={view === 'usage' && usageLoading}
-          onRefresh={pairing ? () => load(view, projectId) : undefined} contentContainerStyle={[s.pad, { paddingBottom: contentBottomPad }]}
-          ListHeaderComponent={preview && (view === 'tasks' || view === 'chats') ? (
+          onRefresh={pairing ? () => load(view, projectId) : undefined}
+          contentContainerStyle={[s.pad, { paddingHorizontal: hPad, paddingTop: tab === 'chats' ? chatTopPad : 16, paddingBottom: contentBottomPad }]}
+          ListHeaderComponent={view === 'bots' && displayedHiddenBots.length > 0 ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={`Hidden bots (${displayedHiddenBots.length})`}
+              onPress={() => setHiddenBotsOpen(true)} style={[s.card, s.hiddenBanner]}>
+              <Ionicons name="eye-off-outline" size={18} color={t.textSecondary} />
+              <Text style={[s.title, s.rowCopy]}>
+                {displayedHiddenBots.length === 1 ? '1 hidden bot' : `${displayedHiddenBots.length} hidden bots`}
+              </Text>
+              <Text style={s.muted}>Show</Text>
+              <Ionicons name="chevron-forward" size={15} color={t.textSecondary} />
+            </Pressable>
+          ) : preview && (view === 'tasks' || view === 'chats') ? (
             <View style={[s.card, s.emptyCard, s.previewTask]}>
               <Text style={s.title}>{EXAMPLE_TASK}</Text>
               <Text style={s.muted}>{previewStep === 'running' ? 'Codex is reviewing the checklist…' : previewStep === 'finished' ? 'Finished. Open the project chat to read the result.' : 'Run a sample task to watch its status change.'}</Text>
@@ -878,7 +977,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             </View>
           ) : null}
           ListEmptyComponent={<View style={[s.card, s.emptyCard]}>
-            <View style={s.tile}><Ionicons name={viewIcon} size={22} color={t.text} /></View>
+            <View style={s.tile}><TabIcon item={activeTab} active={false} size={22} color={t.text} /></View>
             <Text style={s.title}>{pairing === null ? 'Connect your computer' : activeTab.title ?? activeTab.label}</Text>
             <Text style={s.muted}>
               {pairing ? empty : pairing === undefined ? 'Loading connection…' : 'Pair with Spacron desktop to see your work here.'}
@@ -891,13 +990,13 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             const badge = item.status ? (
               <View style={s.badge}>
                 <View style={[s.dot, { backgroundColor: toneColor[item.tone ?? 'idle'] }]} />
-                <Text style={s.badgeText}>{item.status.replace(/[_-]/g, ' ')}</Text>
+                <Text numberOfLines={1} style={s.badgeText}>{item.status.replace(/[_-]/g, ' ')}</Text>
               </View>
             ) : null;
             const copy = (
               <View style={s.itemCopy}>
-                <Text style={s.itemTitle}>{item.title}</Text>
-                {item.sub ? <Text style={s.muted}>{item.sub}</Text> : null}
+                <Text numberOfLines={2} style={s.itemTitle}>{item.title}</Text>
+                {item.sub ? <Text numberOfLines={2} style={s.muted}>{item.sub}</Text> : null}
                 {badge}
               </View>
             );
@@ -907,47 +1006,96 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               : tab === 'chats' && project
                 ? <IconMark kind="project" id={project.id} icon={project.icon} load={loadIcon} color={t.text} />
                 : item.brand ? <AgentMark brand={item.brand} size={22} color={t.text} />
-                  : <Ionicons name={viewIcon} size={19} color={t.textSecondary} />}</View>;
+                  : <TabIcon item={activeTab} active={false} size={19} color={t.textSecondary} />}</View>;
+            const botCardWidth = `${100 / botCols}%` as const;
             return tab === 'chats' ? (
               <Pressable style={({ pressed }) => [s.card, s.itemRow, pressed && s.tabActive]}
                 accessibilityRole="button" onPress={() => setOpenChat(item)}>
                 {icon}{copy}<Ionicons name="chevron-forward" size={16} color={t.textSecondary} />
               </Pressable>
             ) : (
-              <View style={[s.card, s.brandedCard, grid ? s.gridCard : s.itemRow]}>
+              <View style={[s.card, s.brandedCard, grid ? [s.gridCard, { maxWidth: botCardWidth }] : s.itemRow]}>
                 {!item.bot && item.brand && <View pointerEvents="none" style={s.cardBrand}><AgentMark brand={item.brand} size={94} color={t.text} /></View>}
                 {view === 'bots' ? <Pressable accessibilityRole="button" accessibilityLabel={`Chat with ${item.title}`}
                   style={[s.botOpen, grid && s.botOpenGrid]} onPress={() => setOpenChat(item)}>
                   {icon}{copy}{!grid && <Ionicons name="chevron-forward" size={16} color={t.textSecondary} />}
                 </Pressable> : <>{icon}{copy}</>}
-                {view === 'bots' && <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${item.title}`}
-                  disabled={!preview && state !== 'online'} style={grid ? s.gridIconAction : s.iconAction}
-                  onPress={() => editBot(item)}>
-                  <Ionicons name="create-outline" size={20} color={t.textSecondary} />
-                </Pressable>}
+                {view === 'bots' && (
+                  <View style={grid ? s.gridBotActions : s.listBotActions}>
+                    <Pressable accessibilityRole="button" accessibilityLabel={`Hide ${item.title}`}
+                      disabled={(!preview && state !== 'online') || hidingBotId !== null}
+                      style={s.botActionBtn}
+                      onPress={() => void setBotHiddenState(item.id, true)}>
+                      <Ionicons name="eye-off-outline" size={18} color={t.textSecondary} />
+                    </Pressable>
+                    <Pressable accessibilityRole="button" accessibilityLabel={`Edit ${item.title}`}
+                      disabled={!preview && state !== 'online'}
+                      style={s.botActionBtn}
+                      onPress={() => editBot(item)}>
+                      <Ionicons name="create-outline" size={18} color={t.textSecondary} />
+                    </Pressable>
+                  </View>
+                )}
               </View>
             );
           }} />
       )}
 
-      <Modal visible={choosingChatProject} animationType="slide" onRequestClose={() => setChoosingChatProject(false)}>
+      <Modal visible={hiddenBotsOpen} animationType="slide" onRequestClose={() => setHiddenBotsOpen(false)} supportedOrientations={['portrait', 'landscape']}>
         <SafeAreaView style={s.root}>
-          <View style={s.header}><Text style={[s.h1, s.rowCopy]}>New project chat</Text>
+          <View style={[s.header, { paddingHorizontal: hPad }]}>
+            <Pressable style={s.tile} accessibilityRole="button" accessibilityLabel="Close hidden bots" onPress={() => setHiddenBotsOpen(false)} hitSlop={6}>
+              <Ionicons name="arrow-back" size={22} color={t.text} />
+            </Pressable>
+            <View style={s.rowCopy}>
+              <Text style={s.threadTitle}>Hidden bots</Text>
+              <Text style={s.muted}>Hidden bots stay synced with Spacron desktop.</Text>
+            </View>
+            {displayedHiddenBots.length > 1 && (
+              <Button kind="secondary" title="Unhide all" onPress={() => void unhideAllHiddenBots()} />
+            )}
+          </View>
+          <FlatList data={displayedHiddenBots} keyExtractor={(bot) => bot.id}
+            contentContainerStyle={[s.pad, { paddingHorizontal: hPad }]}
+            ItemSeparatorComponent={() => <View style={s.cardGap} />}
+            ListEmptyComponent={<Text style={s.muted}>No hidden bots.</Text>}
+            renderItem={({ item }) => (
+              <View style={[s.card, s.itemRow]}>
+                <View style={s.tile}><IconMark kind="bot" id={item.id} icon={item.avatar} load={loadIcon} size={30} color={t.text} /></View>
+                <View style={s.itemCopy}>
+                  <Text numberOfLines={1} style={s.itemTitle}>{item.title}</Text>
+                  {item.sub ? <Text numberOfLines={1} style={s.muted}>{item.sub}</Text> : null}
+                </View>
+                <Pressable accessibilityRole="button" accessibilityLabel={`Unhide ${item.title}`}
+                  disabled={(!preview && state !== 'online') || hidingBotId !== null}
+                  onPress={() => void setBotHiddenState(item.id, false)}
+                  style={[s.badge, s.unhideBtn]}>
+                  <Ionicons name="eye-outline" size={15} color={t.text} />
+                  <Text style={[s.badgeText, { color: t.text }]}>Unhide</Text>
+                </Pressable>
+              </View>
+            )} />
+        </SafeAreaView>
+      </Modal>
+
+      <Modal visible={choosingChatProject} animationType="slide" onRequestClose={() => setChoosingChatProject(false)} supportedOrientations={['portrait', 'landscape']}>
+        <SafeAreaView style={s.root}>
+          <View style={[s.header, { paddingHorizontal: hPad }]}><Text style={[s.h1, s.rowCopy, compact && { fontSize: 24 }]}>New project chat</Text>
             <Button kind="secondary" title="Cancel" onPress={() => setChoosingChatProject(false)} />
           </View>
-          <FlatList data={displayedProjects} keyExtractor={(project) => project.id} contentContainerStyle={s.pad}
+          <FlatList data={displayedProjects} keyExtractor={(project) => project.id} contentContainerStyle={[s.pad, { paddingHorizontal: hPad }]}
             ItemSeparatorComponent={() => <View style={s.cardGap} />}
             ListEmptyComponent={<Text style={s.muted}>Open or add a project on the desktop to start a chat here.</Text>}
             renderItem={({ item }) => (
               <Pressable accessibilityRole="button" style={[s.card, s.itemRow]} onPress={() => void createChat(item.id)}>
                 <IconMark kind="project" id={item.id} icon={item.icon} load={loadIcon} color={t.text} />
-                <Text style={[s.title, s.rowCopy]}>{item.name}</Text>
+                <Text numberOfLines={1} style={[s.title, s.rowCopy]}>{item.name}</Text>
                 <Ionicons name="chevron-forward" size={16} color={t.textSecondary} />
               </Pressable>
             )} />
         </SafeAreaView>
       </Modal>
-      {botEditor && !iconTarget && <Modal animationType="slide" onRequestClose={() => { if (!botSaving) setBotEditor(null); }}>
+      {botEditor && !iconTarget && <Modal animationType="slide" onRequestClose={() => { if (!botSaving) setBotEditor(null); }} supportedOrientations={['portrait', 'landscape']}>
         <BotEditor theme={t} name={botEditor.title} config={botConfig} values={botDraft} onChange={setBotDraft}
           onAvatar={() => setIconTarget({ kind: 'bot', id: botEditor.id, name: botEditor.title, icon: botEditor.avatar })}
           onClose={() => setBotEditor(null)} onSave={() => void saveBotEdit()} saving={botSaving} error={botEditError}
@@ -1000,12 +1148,27 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             onContentSizeChange={() => { if (followThread.current) threadList.current?.scrollToEnd({ animated: false }); }}
             ListHeaderComponent={!preview && historyStatus ? <Text style={s.muted}>{historyStatus}</Text> : null}
             ListEmptyComponent={historyStatus ? null : <Text style={s.muted}>No messages yet.</Text>}
+            ListFooterComponent={activeChat?.busy ? (
+              <View style={s.liveBanner}>
+                <ActivityIndicator size="small" color={t.textSecondary} />
+                <Text numberOfLines={2} style={[s.muted, s.rowCopy]}>
+                  {activeChat.activity || `${activeChat.author} is working…`}
+                </Text>
+              </View>
+            ) : null}
             ItemSeparatorComponent={() => <View style={s.threadGap} />}
             renderItem={({ item }) => item.kind === 'divider' ? (
               <View style={s.chatDivider}><Text style={s.muted}>{item.text}</Text></View>
+            ) : item.kind === 'activity' ? (
+              <View style={s.activityRow}>
+                {item.status === 'running'
+                  ? <ActivityIndicator size="small" color={t.textSecondary} />
+                  : <Ionicons name={item.status === 'error' ? 'alert-circle-outline' : 'checkmark-circle-outline'} size={15} color={item.status === 'error' ? t.error : t.textSecondary} />}
+                <Text numberOfLines={2} style={[s.activityText, item.status === 'error' && { color: t.error }]}>{item.text}</Text>
+              </View>
             ) : item.kind === 'user' ? (
-              <View style={[s.card, s.message, s.userMessage]}>
-                <Text selectable style={s.messageText}>{item.text}</Text>
+              <View style={[s.card, s.message, s.userMessage, wide && { maxWidth: '78%' }]}>
+                <Text selectable style={s.messageText}>{visibleUserMessage(item.text)}</Text>
               </View>
             ) : (
               <Text selectable style={[s.messageText, s.assistantText]}>{item.text}</Text>
@@ -1060,17 +1223,24 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         </View>
       </Modal>
 
-      <View style={[s.tabBar, { bottom: tabBarBottom }]} accessibilityRole="tablist">
-        {TABS.map((x) => (
-          <Pressable key={x.key} style={s.tab} onPress={() => setTab(x.key)}
-            accessibilityRole="tab" accessibilityLabel={x.title ?? x.label} accessibilityState={{ selected: x.key === tab }}>
-            <View style={s.tabIcon}>
-              {x.key === tab && <View style={[s.tabPill, { width: tabPillWidth }]} />}
-              <Ionicons name={x.icon} size={21} color={x.key === tab ? t.text : t.textSecondary} />
-            </View>
-            <Text numberOfLines={1} style={[s.tabText, x.key === tab && { color: t.text }]}>{x.label}</Text>
-          </Pressable>
-        ))}
+      <EdgeScrim edge="bottom" height={tabBarBottom + 80} dark={isDark} />
+      <View style={[s.tabBarWrap, { bottom: tabBarBottom, paddingHorizontal: Math.max(insets.left, insets.right, 12) }]} pointerEvents="box-none">
+      <View style={s.tabBar} accessibilityRole="tablist">
+        {TABS.map((x) => {
+          const selected = x.key === tab;
+          return (
+            <Pressable key={x.key} style={s.tab} onPress={() => setTab(x.key)}
+              accessibilityRole="tab" accessibilityLabel={x.title ?? x.label} accessibilityState={{ selected }}>
+              <View style={s.tabIcon}>
+                {selected && <View style={[s.tabPill, { width: tabPillWidth }]} />}
+                <TabIcon item={x} active={selected} size={compact ? 19 : 21} color={selected ? t.text : t.textSecondary} />
+              </View>
+              <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={[s.tabText, compact && { fontSize: 10 }, selected && { color: t.text }]}>{x.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      </View>
       </View>
     </SafeAreaView>
   );
@@ -1123,7 +1293,7 @@ export default function App() {
             persistPreference(() => saveNotificationsEnabled(enabled));
           }} settingsError={settingsError} />
         </View>
-        <Modal visible={scanning} animationType="slide" onRequestClose={() => setScanning(false)}>
+        <Modal visible={scanning} animationType="slide" onRequestClose={() => setScanning(false)} supportedOrientations={['portrait', 'landscape']}>
           {scanning && <SafeAreaProvider><Scan onCancel={() => setScanning(false)} onPair={async (p) => {
             await savePairing(p);
             setPairing(p);
@@ -1140,40 +1310,75 @@ function Sep({ s }: { s: ReturnType<typeof createStyles> }) {
 }
 
 function createStyles(t: Theme) {
+  const isDark = t.bg === '#000000';
+  const glassBg = isDark ? 'rgba(22,22,26,0.9)' : 'rgba(255,255,255,0.92)';
+  const glassBorder = isDark ? 'rgba(255,255,255,0.11)' : 'rgba(0,0,0,0.09)';
   return StyleSheet.create({
-    root: { flex: 1, backgroundColor: t.bg, width: '100%', maxWidth: 900, alignSelf: 'center' },
+    root: { flex: 1, backgroundColor: t.bg, width: '100%', maxWidth: 960, alignSelf: 'center' },
+    stage: { flex: 1, minHeight: 0, position: 'relative' },
     body: { flex: 1, minHeight: 0 },
     center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
     pad: { padding: 16 },
-    header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 12 },
-    h1: { color: t.text, fontSize: 30, fontWeight: '700', letterSpacing: -0.8 },
+    header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10 },
+    h1: { color: t.text, fontSize: 28, fontWeight: '700', letterSpacing: -0.7 },
     title: { color: t.text, fontSize: 15, fontWeight: '500' },
     section: { color: t.textSecondary, fontSize: 13, fontWeight: '600', marginStart: 4, marginBottom: 8 },
     sectionDetail: { marginVertical: 8 },
     nextSection: { marginTop: 22 },
-    segment: { flexDirection: 'row', gap: 4, marginHorizontal: 16, padding: 4, backgroundColor: t.card, borderRadius: 24, borderWidth: 1, borderColor: t.border },
-    projectPicker: { flexDirection: 'row', gap: 6, paddingHorizontal: 12 },
-    projectMenu: { marginHorizontal: 16, marginTop: 6, marginBottom: 8, overflow: 'hidden', backgroundColor: t.card },
-    chatHeader: { backgroundColor: t.bg, zIndex: 20, elevation: 8 },
+    segment: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      padding: 4,
+      backgroundColor: glassBg,
+      borderRadius: 26,
+      borderWidth: 1,
+      borderColor: glassBorder,
+      shadowColor: '#000000',
+      shadowOpacity: isDark ? 0.42 : 0.12,
+      shadowRadius: 14,
+      shadowOffset: { width: 0, height: 6 },
+      elevation: 10,
+    },
+    segmentAdd: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
+    projectPicker: { flexDirection: 'row', gap: 8, paddingHorizontal: 12 },
+    projectMenu: {
+      marginTop: 8,
+      overflow: 'hidden',
+      backgroundColor: glassBg,
+      borderColor: glassBorder,
+      shadowColor: '#000000',
+      shadowOpacity: isDark ? 0.5 : 0.16,
+      shadowRadius: 18,
+      shadowOffset: { width: 0, height: 8 },
+      elevation: 14,
+    },
+    chatHeader: { position: 'absolute', top: 6, left: 0, right: 0, zIndex: 25 },
+    createError: { marginTop: 6, paddingHorizontal: 8 },
     projectRow: { flexDirection: 'row', alignItems: 'center', paddingRight: 8, gap: 2 },
     projectRowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, minWidth: 0 },
-    segmentItem: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 38, borderRadius: 20, paddingHorizontal: 6 },
+    segmentItem: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 38, borderRadius: 20, paddingHorizontal: 6, minWidth: 0 },
     muted: { color: t.textSecondary, fontSize: 13, lineHeight: 18 },
-    connectionValue: { color: t.textSecondary, fontSize: 13, lineHeight: 18, maxWidth: '65%', textAlign: 'right' },
+    connectionValue: { color: t.textSecondary, fontSize: 13, lineHeight: 18, maxWidth: '60%', textAlign: 'right', flexShrink: 1 },
     statusText: { flexShrink: 1 },
     dot: { width: 7, height: 7, borderRadius: 4 },
     card: { backgroundColor: t.card, borderRadius: 16, borderWidth: 1, borderColor: t.border },
     badge: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 18, backgroundColor: t.active, maxWidth: '100%' },
     badgeText: { color: t.textSecondary, fontSize: 12, fontWeight: '600', flexShrink: 1, textTransform: 'capitalize' },
-    connectionBadge: { alignSelf: 'center', maxWidth: '45%', minHeight: 40, backgroundColor: t.card, borderWidth: 1, borderColor: t.border },
+    connectionBadge: { alignSelf: 'center', maxWidth: '46%', minHeight: 38, backgroundColor: t.card, borderWidth: 1, borderColor: t.border },
     tile: { width: 36, height: 36, borderRadius: 11, flexShrink: 0, backgroundColor: t.raised, alignItems: 'center', justifyContent: 'center' },
     itemTitle: { color: t.text, fontSize: 16, fontWeight: '600' },
     itemCopy: { flex: 1, minWidth: 0, gap: 5 },
     itemRow: { flexDirection: 'row', alignItems: 'center', padding: 12, gap: 12, minHeight: 66 },
     gridRow: { gap: 10 },
-    botOpen: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
-    botOpenGrid: { flexDirection: 'column', alignItems: 'stretch' },
-  gridCard: { flex: 1, maxWidth: '50%', minWidth: 0, padding: 12, gap: 12 },
+    botOpen: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minWidth: 0 },
+    botOpenGrid: { flexDirection: 'column', alignItems: 'stretch', paddingTop: 22 },
+    gridCard: { flex: 1, minWidth: 0, padding: 12, gap: 10 },
+    listBotActions: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+    gridBotActions: { position: 'absolute', top: 4, right: 4, flexDirection: 'row', alignItems: 'center' },
+    botActionBtn: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+    hiddenBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 12, marginBottom: 10 },
+    unhideBtn: { alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 7 },
     cardGap: { height: 10 },
     previewBar: { marginHorizontal: 16, marginBottom: 10 },
     previewTask: { marginBottom: 10 },
@@ -1181,21 +1386,25 @@ function createStyles(t: Theme) {
     threadTitle: { color: t.text, fontSize: 19, fontWeight: '700' },
     threadBody: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 24 },
     threadGap: { height: 14 },
-    message: { padding: 16, gap: 7, alignSelf: 'flex-start', maxWidth: '95%', borderTopLeftRadius: 6 },
+    message: { padding: 14, gap: 7, alignSelf: 'flex-start', maxWidth: '95%', borderTopLeftRadius: 6 },
     userMessage: { alignSelf: 'flex-end', maxWidth: '90%', backgroundColor: t.raised, borderTopLeftRadius: 16, borderTopRightRadius: 6 },
     messageText: { color: t.text, fontSize: 15, lineHeight: 22 },
     assistantText: { paddingHorizontal: 4 },
+    activityRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 12, backgroundColor: t.card, borderWidth: 1, borderColor: t.border, alignSelf: 'flex-start', maxWidth: '94%' },
+    activityText: { color: t.textSecondary, fontSize: 13, lineHeight: 18, flexShrink: 1 },
+    liveBanner: { flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 12, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 12, backgroundColor: t.card, borderWidth: 1, borderColor: t.border },
     line: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12 },
     rowCopy: { flex: 1, minWidth: 0 },
     projectChoice: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-    iconAction: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+    iconAction: { width: 42, height: 42, alignItems: 'center', justifyContent: 'center' },
+    iconActionCompact: { width: 36, height: 36 },
     gridIconAction: { position: 'absolute', top: 0, right: 0, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     brandedCard: { overflow: 'hidden' },
     cardBrand: { position: 'absolute', right: -12, bottom: -18, opacity: 0.12 },
     threadSurface: { flex: 1, minHeight: 0 },
     threadClip: { overflow: 'hidden' },
     threadHeader: { backgroundColor: t.bg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border, paddingTop: 10, paddingBottom: 10, zIndex: 2 },
-    botChatActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingHorizontal: 20, paddingBottom: 8 },
+    botChatActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingBottom: 8 },
     chatDivider: { alignItems: 'center', paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderColor: t.border },
     threadBrand: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', opacity: 0.13 },
     sep: { position: 'absolute', top: 0, left: 14, right: 14, height: StyleSheet.hairlineWidth, backgroundColor: t.border },
@@ -1204,21 +1413,20 @@ function createStyles(t: Theme) {
     btnGhost: { backgroundColor: t.card, borderWidth: 1, borderColor: t.border },
     btnText: { color: t.text, fontSize: 15, fontWeight: '600' },
     scanFrame: { flex: 1, margin: 16, borderRadius: t.radius.lg, overflow: 'hidden', borderWidth: 1, borderColor: t.border, backgroundColor: t.card },
+    tabBarWrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center', zIndex: 30 },
     tabBar: {
-      position: 'absolute',
-      left: 12,
-      right: 12,
+      width: '100%',
+      maxWidth: 580,
       flexDirection: 'row',
       borderWidth: 1,
-      borderColor: t.border,
-      borderRadius: 24,
-      backgroundColor: t.bg === '#000000' ? 'rgba(20,20,22,0.92)' : 'rgba(255,255,255,0.92)',
+      borderColor: glassBorder,
+      borderRadius: 26,
+      backgroundColor: glassBg,
       paddingHorizontal: 4,
       paddingVertical: 6,
-      zIndex: 30,
       elevation: 12,
       shadowColor: '#000000',
-      shadowOpacity: t.bg === '#000000' ? 0.45 : 0.14,
+      shadowOpacity: isDark ? 0.48 : 0.15,
       shadowRadius: 16,
       shadowOffset: { width: 0, height: 6 },
     },

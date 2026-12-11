@@ -37,9 +37,18 @@ it('collapses the preview and opens recorded patches in the diff reviewer', () =
 
   expect(screen.queryByRole('button', { name: /four.txt/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Show 1 more file' }));
+  // Clicking a file row opens its inline diff dropdown instead of the diff sidebar.
   fireEvent.click(screen.getByRole('button', { name: /four.txt/ }));
+  expect(screen.getByText('Added to four.txt')).toBeTruthy();
+  expect(screen.queryByRole('complementary', { name: 'Right sidebar' })).toBeNull();
+  expect(screen.getByRole('complementary', { name: 'Chat context' })).toBeTruthy();
+  // Clicking the file row again collapses its inline diff dropdown.
+  fireEvent.click(screen.getByRole('button', { name: /four.txt/ }));
+  expect(screen.queryByText('Added to four.txt')).toBeNull();
+  // Clicking "View changes" opens the diff reviewer sidebar.
+  fireEvent.click(screen.getByRole('button', { name: 'View changes' }));
   const sidebar = screen.getByRole('complementary', { name: 'Right sidebar' });
-  expect(within(sidebar).getByText('Added to four.txt')).toBeTruthy();
+  expect(within(sidebar).getByText('Added to one.txt')).toBeTruthy();
   expect(screen.queryByRole('complementary', { name: 'Chat context' })).toBeNull();
   fireEvent.click(within(sidebar).getByRole('button', { name: /two.txt/ }));
   expect(within(sidebar).getByText('Added to two.txt')).toBeTruthy();

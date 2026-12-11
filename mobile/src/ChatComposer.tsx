@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { AgentMark } from './BrandIcons';
 import type { Theme } from './theme';
 
 export type ChatState = {
-  provider: string; author: string; brand?: string | null; model: string | null; effort?: string; busy: boolean; writable: boolean; canDelete?: boolean;
+  provider: string; author: string; brand?: string | null; model: string | null; effort?: string; busy: boolean; activity?: string; writable: boolean; canDelete?: boolean;
 };
 export type ChatAgent = { id: string; name: string; brand?: string | null };
 export type ChatEffort = { id: string; label: string };
@@ -20,6 +20,9 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
   configure: (agent: string, model: string | null | undefined, effort?: string) => Promise<void>; send: (text: string) => Promise<void>;
 }) {
   const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+  const compact = width < 360;
+  const optionsMaxHeight = Math.min(200, Math.max(115, Math.round(height * 0.28)));
   const [draft, setDraft] = useState('');
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
@@ -64,21 +67,27 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
   });
 
   return (
-    <View style={[s.shell, { backgroundColor: theme.bg, borderColor: theme.border, paddingBottom: Math.max(insets.bottom, 8) }]}>
+    <View style={[s.shell, {
+      backgroundColor: theme.bg,
+      borderColor: theme.border,
+      paddingBottom: Math.max(insets.bottom, 10),
+      paddingLeft: Math.max(insets.left, 12),
+      paddingRight: Math.max(insets.right, 12),
+    }]}>
       {effortOpen && efforts && (
-        <View style={s.picker}>
+        <View style={[s.picker, { backgroundColor: theme.card, borderColor: theme.border }]}>
           <View style={s.row}>
             <Text style={[s.label, s.grow, { color: theme.text }]}>Reasoning level</Text>
             <Pressable onPress={close} accessibilityRole="button" accessibilityLabel="Close reasoning picker" style={s.action}>
               <Ionicons name="close" color={theme.text} size={20} />
             </Pressable>
           </View>
-          <ScrollView style={s.options} keyboardShouldPersistTaps="handled">
+          <ScrollView style={{ maxHeight: optionsMaxHeight }} keyboardShouldPersistTaps="handled">
             {[{ id: 'default', label: 'Default' }, ...efforts].map((item) => {
               const selected = (chat?.effort ?? 'default') === item.id;
               return <Pressable key={item.id} disabled={disabled} onPress={() => void applyEffort(item.id)}
                 accessibilityRole="button" accessibilityState={{ selected }} style={s.option}>
-                <Text style={[s.grow, { color: theme.text }]}>{item.label}</Text>
+                <Text numberOfLines={1} style={[s.grow, { color: theme.text }]}>{item.label}</Text>
                 {selected && <Ionicons name="checkmark" size={18} color={theme.text} />}
               </Pressable>;
             })}
@@ -86,17 +95,17 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
         </View>
       )}
       {choices && (
-        <View style={s.picker}>
+        <View style={[s.picker, { backgroundColor: theme.card, borderColor: theme.border }]}>
           <View style={s.row}>
-            <Text style={[s.label, s.grow, { color: theme.text }]}>{agent ? `${agent.name} models` : 'Choose an agent'}</Text>
+            <Text numberOfLines={1} style={[s.label, s.grow, { color: theme.text }]}>{agent ? `${agent.name} models` : 'Choose an agent'}</Text>
             {agent && <Pressable disabled={working} onPress={() => setAgent(null)} accessibilityRole="button" style={s.action}>
-              <Text style={{ color: theme.text }}>Agents</Text>
+              <Text style={{ color: theme.text, fontWeight: '600' }}>Agents</Text>
             </Pressable>}
             <Pressable disabled={working} onPress={close} accessibilityRole="button" accessibilityLabel="Close model picker" style={s.action}>
               <Ionicons name="close" color={theme.text} size={20} />
             </Pressable>
           </View>
-          <ScrollView style={s.options} keyboardShouldPersistTaps="handled">
+          <ScrollView style={{ maxHeight: optionsMaxHeight }} keyboardShouldPersistTaps="handled">
             {agent ? <>
               {agent.id !== chat?.provider && <Pressable disabled={disabled} onPress={() => void apply(null)} style={s.option} accessibilityRole="button">
                 <Text style={{ color: theme.text }}>Use agent default</Text>
@@ -105,7 +114,7 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
                 const selected = agent.id === chat?.provider && item.id === chat.model;
                 return <Pressable key={item.id} disabled={disabled} onPress={() => void apply(item.id)}
                   accessibilityRole="button" accessibilityState={{ selected }} style={s.option}>
-                  <Text style={[s.grow, { color: theme.text }]}>{item.label}</Text>
+                  <Text numberOfLines={1} style={[s.grow, { color: theme.text }]}>{item.label}</Text>
                   {selected && <Ionicons name="checkmark" size={18} color={theme.text} />}
                 </Pressable>;
               })}
@@ -113,7 +122,7 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
             </> : choices.map((item) => (
               <Pressable key={item.id} disabled={disabled} onPress={() => void choose(item)} style={s.option} accessibilityRole="button">
                 <AgentMark brand={item.brand ?? undefined} color={theme.text} size={20} />
-                <Text style={[s.grow, { color: theme.text }]}>{item.name}</Text>
+                <Text numberOfLines={1} style={[s.grow, { color: theme.text }]}>{item.name}</Text>
                 <Ionicons name="chevron-forward" size={15} color={theme.textSecondary} />
               </Pressable>
             ))}
@@ -124,25 +133,25 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
         multiline maxLength={16000} editable={connected && Boolean(chat?.writable) && !working} value={draft} onChangeText={setDraft}
         onFocus={close}
         style={[s.input, { color: theme.text, backgroundColor: theme.card, borderColor: theme.border }]} />
-      {Boolean(error) && <Text accessibilityRole="alert" style={{ color: theme.error }}>{error}</Text>}
+      {Boolean(error) && <Text accessibilityRole="alert" style={{ color: theme.error, fontSize: 13 }}>{error}</Text>}
       <View style={s.row}>
-        <Pressable style={[s.selector, s.grow, { backgroundColor: theme.raised, opacity: locked ? 0.4 : 1 }]} disabled={disabled || fixedProvider}
+        <Pressable style={[s.selector, s.grow, { backgroundColor: theme.raised, opacity: locked ? 0.4 : 1, paddingHorizontal: compact ? 8 : 10 }]} disabled={disabled || fixedProvider}
           accessibilityRole={fixedProvider ? undefined : "button"} accessibilityLabel={fixedProvider ? undefined : "Choose agent and model"} onPress={() => {
             Keyboard.dismiss();
             if (choices) close();
             else void run(async () => { setChoices(await agents()); });
           }}>
           {!fixedProvider && <AgentMark brand={chat?.brand ?? undefined} color={theme.text} size={16} />}
-          <Text numberOfLines={1} style={[s.grow, s.label, { color: theme.text }]}>
+          <Text numberOfLines={1} style={[s.grow, s.label, compact && { fontSize: 13 }, { color: theme.text }]}>
             {chat ? [chat.author, chat.model || 'Default model'].join(' · ') : 'Loading chat'}
           </Text>
           {!fixedProvider && <Ionicons name="chevron-down" size={14} color={theme.textSecondary} />}
         </Pressable>
         {!fixedProvider && Boolean(efforts?.length) && <Pressable disabled={disabled} accessibilityRole="button"
-          accessibilityLabel="Choose reasoning level" style={[s.selector, { backgroundColor: theme.raised, opacity: locked ? 0.4 : 1 }]}
+          accessibilityLabel="Choose reasoning level" style={[s.selector, s.effortSelector, { backgroundColor: theme.raised, opacity: locked ? 0.4 : 1, paddingHorizontal: compact ? 8 : 10 }]}
           onPress={() => { Keyboard.dismiss(); setChoices(null); setAgent(null); setEffortOpen((open) => !open); }}>
-          <Ionicons name="bulb-outline" size={16} color={theme.text} />
-          <Text numberOfLines={1} style={[s.label, { color: theme.text }]}>{effortLabel(chat?.effort)}</Text>
+          <Ionicons name="sparkles-outline" size={15} color={theme.text} />
+          <Text numberOfLines={1} style={[s.label, compact && { fontSize: 13 }, { color: theme.text, flexShrink: 1 }]}>{effortLabel(chat?.effort)}</Text>
         </Pressable>}
         {canStop ? <Pressable disabled={stopping} accessibilityRole="button" accessibilityLabel="Stop"
           style={[s.send, { backgroundColor: theme.accent, opacity: stopping ? 0.45 : 1 }]}
@@ -150,7 +159,7 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
             setStopping(true); setError('');
             stop!().catch((e) => setError(e instanceof Error ? e.message : 'Could not stop the turn.')).finally(() => setStopping(false));
           }}>
-          <Ionicons name="square" color={theme.onAccent} size={16} />
+          <Ionicons name="stop" color={theme.onAccent} size={18} />
         </Pressable> : <Pressable disabled={disabled || !draft.trim()} accessibilityRole="button" accessibilityLabel="Send message"
           style={[s.send, { backgroundColor: theme.accent, opacity: disabled || !draft.trim() ? 0.45 : 1 }]}
           onPress={() => {
@@ -161,24 +170,24 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
           <Ionicons name="arrow-up" color={theme.onAccent} size={22} />
         </Pressable>}
       </View>
-      {(!connected || working || chat?.busy || (chat && !chat.writable)) && <Text style={{ color: theme.textSecondary }}>
-        {!connected ? 'Connect to the desktop to send.' : working ? 'Waiting for the desktop…' : chat?.busy ? `${chat.author} is working…` : 'Open this chat on the desktop to continue.'}
+      {(!connected || working || chat?.busy || (chat && !chat.writable)) && <Text numberOfLines={2} style={{ color: theme.textSecondary, fontSize: 13 }}>
+        {!connected ? 'Connect to the desktop to send.' : working ? 'Waiting for the desktop…' : chat?.busy ? (chat.activity ? `${chat.author} · ${chat.activity}` : `${chat.author} is working…`) : 'Open this chat on the desktop to continue.'}
       </Text>}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  shell: { borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingTop: 10, gap: 8 },
+  shell: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10, gap: 8 },
   grow: { flex: 1, minWidth: 0 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  picker: { paddingHorizontal: 6 },
-  options: { maxHeight: 170 },
+  picker: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, borderWidth: 1 },
   option: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  action: { minHeight: 42, paddingHorizontal: 6, justifyContent: 'center' },
+  action: { minHeight: 40, paddingHorizontal: 6, justifyContent: 'center' },
   label: { fontWeight: '600' },
   note: { paddingVertical: 8 },
-  input: { minHeight: 46, maxHeight: 120, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, textAlignVertical: 'top', borderWidth: 1, borderRadius: 12 },
-  selector: { flexDirection: 'row', alignItems: 'center', borderRadius: 8, minHeight: 42, gap: 6, paddingHorizontal: 10 },
-  send: { width: 44, height: 44, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  input: { minHeight: 46, maxHeight: 120, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, textAlignVertical: 'top', borderWidth: 1, borderRadius: 14 },
+  selector: { flexDirection: 'row', alignItems: 'center', borderRadius: 10, minHeight: 42, gap: 6, paddingHorizontal: 10, minWidth: 0 },
+  effortSelector: { maxWidth: '38%', flexShrink: 1 },
+  send: { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
 });

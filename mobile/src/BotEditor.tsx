@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Theme } from './theme';
@@ -99,7 +99,7 @@ export default function BotEditor({ theme, name, config, values, onChange, onAva
 
   return (
     <SafeAreaView style={[s.root, { backgroundColor: theme.bg }]}>
-      <KeyboardAvoidingView style={s.grow} behavior="padding">
+      <KeyboardAvoidingView style={[s.grow, s.container]} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <View style={s.header}>
           <Pressable accessibilityRole="button" accessibilityLabel="Cancel editing bot" disabled={saving} onPress={onClose}
             style={[s.tile, { backgroundColor: theme.raised }]}><Ionicons name="arrow-back" size={22} color={theme.text} /></Pressable>
@@ -190,6 +190,7 @@ export default function BotEditor({ theme, name, config, values, onChange, onAva
 
 const s = StyleSheet.create({
   root: { flex: 1 }, grow: { flex: 1, minWidth: 0 },
+  container: { width: '100%', maxWidth: 760, alignSelf: 'center' },
   header: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16 },
   title: { fontSize: 26, fontWeight: '700', letterSpacing: -0.5 },
   content: { padding: 16, gap: 12 },

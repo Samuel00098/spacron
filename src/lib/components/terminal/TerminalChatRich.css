@@ -163,6 +163,26 @@
   text-align: left;
 }
 .terminal-chat-view .tcr-turn-file-row:hover { background: var(--tc-surface-strong); }
+.tcr-turn-file-item { display: flex; flex-direction: column; }
+.tcr-turn-file-chevron { flex: none; color: var(--text-muted); transition: transform 140ms ease; }
+.tcr-turn-file-item.open .tcr-turn-file-chevron { transform: rotate(90deg); }
+.tcr-turn-file-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 4px 8px 22px;
+}
+.tcr-turn-file-diff-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.tcr-turn-file-empty {
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
 .tcr-turn-file-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tcr-turn-more { margin: 4px 0 0; }
 
