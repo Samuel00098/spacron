@@ -210,6 +210,7 @@ import ChatSettingsPane from './ChatSettingsPane';
 import BrowserSettingsSection from './BrowserSettingsSection';
 import ProjectSettingsSection from './ProjectSettingsSection';
 import WorkspaceCleanupSection from './WorkspaceCleanupSection';
+import PhoneLinkSettings from './PhoneLinkSettings';
 import AutomationSettingsSection from './AutomationSettingsSection';
 import BotSettingsSection from './BotSettingsSection';
 import { ProjectIconBadge } from '$lib/components/shared/ProjectIcons';
@@ -272,6 +273,7 @@ const tabs: { id: Tab; label: string; kicker: string; description: string }[] = 
   { id: 'shortcuts', label: 'Shortcuts', kicker: 'Keyboard map', description: 'Keyboard shortcuts across the app.' },
   { id: 'automations', label: 'Automations', kicker: 'Scheduled agent work', description: 'Every scheduled automation in one place, plus how and when they run.' },
   { id: 'bots', label: 'Bots', kicker: 'Agents outside projects', description: 'How bots run on this PC and on your box: schedules, permissions, tools and results.' },
+  { id: 'phone', label: 'Phone', kicker: 'Mobile companion', description: 'Let the Spacron phone app see your agents over your own network.' },
   { id: 'cleanup', label: 'Workspace Cleanup', kicker: 'Workspace Hygiene', description: 'Remove workspaces you’re done with and reclaim stale worktree resources.' },
   { id: 'about', label: 'About', kicker: 'Version and reset', description: 'Version details and resetting Spacron.' },
 ];
@@ -281,7 +283,7 @@ const settingsNavGroups: { label?: string; tabs: Tab[] }[] = [
   // 'orchestrator' is left out while there is no Chat mode to configure; its
   // pane and search entries are kept so it can be listed here again.
   { label: 'Agents', tabs: ['agents', 'mcp', 'automations', 'bots'] },
-  { label: 'Connections', tabs: ['models', 'source-control'] },
+  { label: 'Connections', tabs: ['models', 'source-control', 'phone'] },
   { label: 'Projects', tabs: ['project'] },
   { label: 'Workspace', tabs: ['cleanup'] },
   { label: 'Maintenance', tabs: ['about'] },
@@ -304,6 +306,7 @@ const settingsTabIconPaths: Record<Tab, string> = {
   shortcuts: 'M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12H3V6ZM7 8h.01M11 8h.01M15 8h.01M7 12h.01M11 12h.01M15 12h.01M8 16h8',
   automations: 'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18Z M12 7v5l3 2',
   bots: 'M7 8h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3Z M12 4v4 M9 14h.01 M15 14h.01',
+  phone: 'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2ZM12 18h.01',
   cleanup: 'M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2',
   about: 'M12 11v6M12 7h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
 };
@@ -326,6 +329,7 @@ const settingsSearchEntries: SettingsSearchEntry[] = [
   { id: 'bots-access', tab: 'bots', section: 'Permissions and tools', label: 'New bots start with', keywords: 'bot permission access files sandbox' },
   { id: 'bots-mcp', tab: 'bots', section: 'Permissions and tools', label: 'Spacron tools for bots on this PC', keywords: 'bot mcp spacron tools connectors' },
   { id: 'bots-notify', tab: 'bots', section: 'Results', label: 'Notify when a run finishes', keywords: 'bot notification result alert' },
+  { id: 'phone-link', tab: 'phone', section: 'Phone', label: 'Allow phones to connect', keywords: 'phone mobile companion pair qr tailscale' },
   { id: 'cleanup-rules', tab: 'cleanup', section: 'Workspace Cleanup', label: 'Automatic cleanup', keywords: 'worktree prune sweep delete merged' },
   { id: 'cleanup-manual', tab: 'cleanup', section: 'Workspace Cleanup', label: 'Manual cleanup', keywords: 'review delete workspaces' },
   { id: 'editor-font-size', tab: 'general', section: 'Editor', label: 'Font size', keywords: 'editor text code' },
@@ -5744,6 +5748,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
 
             {activeTab === 'automations' && <AutomationSettingsSection />}
             {activeTab === 'bots' && <BotSettingsSection onOpenBots={onclose} />}
+            {activeTab === 'phone' && <PhoneLinkSettings />}
             {activeTab === 'cleanup' && (
               <WorkspaceCleanupSection onCloseSettings={onclose} />
             )}

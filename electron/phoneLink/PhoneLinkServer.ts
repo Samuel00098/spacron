@@ -1,0 +1,433 @@
+/**
+ * Phone link gateway: a small TLS WebSocket server the (future) phone app
+ * connects to. Off until the user turns it on in Settings > Phone.
+ *
+ * Security model
+ *  - Each phone gets its own random token. Only the SHA-256 of it is stored, so
+ *    a copy of the state file cannot be replayed. The phone sends the token as
+ *    the `token.<TOKEN>` WebSocket subprotocol (never in the URL, so it never
+ *    reaches a log).
+ *  - The TLS certificate is self-signed and generated on first use. The QR code
+ *    carries its SHA-256 fingerprint, and the phone pins it.
+ *  - Only the methods in `RENDERER_METHODS` (plus `ping`) are answered. This is
+ *    not a generic invoke bridge.
+ */
+import { createHash, randomBytes, randomUUID, timingSafeEqual, X509Certificate } from 'node:crypto';
+import fs from 'node:fs';
+import https from 'node:https';
+import type { IncomingMessage } from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { WebSocketServer, WebSocket } from 'ws';
+
+export const PHONE_LINK_PROTOCOL = 'spacron.v1';
+export const DEFAULT_PHONE_LINK_PORT = 47821;
+
+/** Methods forwarded to the renderer, which owns agents, threads and the inbox. */
+export const RENDERER_METHODS = new Set(['agents.status']);
+
+const REQUEST_TIMEOUT_MS = 10_000;
+const MAX_FRAME_BYTES = 256 * 1024;
+const MAX_AUTH_FAILURES = 10;
+const AUTH_WINDOW_MS = 60_000;
+
+export interface PhoneDevice {
+  id: string;
+  name: string;
+  tokenHash: string;
+  createdAt: number;
+  lastSeen: number | null;
+}
+
+export interface PublicPhoneDevice {
+  id: string;
+  name: string;
+  createdAt: number;
+  lastSeen: number | null;
+  connected: boolean;
+}
+
+interface PersistedState {
+  enabled: boolean;
+  port: number;
+  devices: PhoneDevice[];
+}
+
+export interface PairingPayload {
+  v: 1;
+  /** Candidate hosts, most likely first. */
+  hosts: string[];
+  port: number;
+  /** SHA-256 of the TLS certificate (colon-separated hex). */
+  fingerprint: string;
+  token: string;
+  deviceId: string;
+  name: string;
+}
+
+export interface PhoneLinkStatus {
+  enabled: boolean;
+  listening: boolean;
+  port: number;
+  hosts: string[];
+  fingerprint: string | null;
+  error: string | null;
+  devices: PublicPhoneDevice[];
+}
+
+export interface PhoneLinkOptions {
+  dataDir: string;
+  /** Ask the renderer to answer an allowlisted request. */
+  askRenderer: (reqId: string, method: string, params: unknown) => void;
+  /** Optional at-rest protection for the private key (Electron safeStorage). */
+  protect?: { encrypt: (plain: string) => Buffer; decrypt: (data: Buffer) => string } | null;
+  generateCert?: () => Promise<{ cert: string; key: string }>;
+  hostname?: () => string;
+}
+
+interface Pending {
+  resolve: (value: unknown) => void;
+  reject: (error: Error) => void;
+  timer: NodeJS.Timeout;
+}
+
+export function hashToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+function safeEqualHex(a: string, b: string): boolean {
+  const ba = Buffer.from(a, 'hex');
+  const bb = Buffer.from(b, 'hex');
+  return ba.length === bb.length && ba.length > 0 && timingSafeEqual(ba, bb);
+}
+
+/** Extract `token.<TOKEN>` from a Sec-WebSocket-Protocol header. */
+export function tokenFromProtocolHeader(header: string | string[] | undefined): string | null {
+  const raw = Array.isArray(header) ? header.join(',') : header ?? '';
+  for (const part of raw.split(',')) {
+    const p = part.trim();
+    if (p.startsWith('token.') && p.length > 6) return p.slice(6);
+  }
+  return null;
+}
+
+export function lanHosts(extra?: string): string[] {
+  const lan: string[] = [];
+  const tailscale: string[] = [];
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const nic of list ?? []) {
+      if (nic.family !== 'IPv4' || nic.internal) continue;
+      const [a, b] = nic.address.split('.').map(Number);
+      // 100.64.0.0/10 is Tailscale's CGNAT range.
+      if (a === 100 && b >= 64 && b <= 127) tailscale.push(nic.address);
+      else lan.push(nic.address);
+    }
+  }
+  return [...lan, ...tailscale, ...(extra ? [extra] : [])];
+}
+
+async function defaultGenerateCert(name: string): Promise<{ cert: string; key: string }> {
+  const { generate } = await import('selfsigned');
+  const notAfterDate = new Date(Date.now() + 10 * 365 * 24 * 3600 * 1000);
+  const pems = await generate([{ name: 'commonName', value: name }], {
+    keyType: 'ec',
+    curve: 'P-256',
+    algorithm: 'sha256',
+    notAfterDate,
+  } as never);
+  return { cert: pems.cert, key: pems.private };
+}
+
+export class PhoneLinkServer {
+  private state: PersistedState = { enabled: false, port: DEFAULT_PHONE_LINK_PORT, devices: [] };
+  private server: https.Server | null = null;
+  private wss: WebSocketServer | null = null;
+  private cert: string | null = null;
+  private key: string | null = null;
+  private fingerprint: string | null = null;
+  private error: string | null = null;
+  private readonly pending = new Map<string, Pending>();
+  private readonly online = new Map<string, Set<WebSocket>>();
+  private readonly failures = new Map<string, { count: number; since: number }>();
+
+  constructor(private readonly opts: PhoneLinkOptions) {
+    this.load();
+  }
+
+  // ── persistence ──────────────────────────────────────────────────────────
+  private get stateFile(): string { return path.join(this.opts.dataDir, 'state.json'); }
+  private get certFile(): string { return path.join(this.opts.dataDir, 'cert.pem'); }
+  private get keyFile(): string { return path.join(this.opts.dataDir, 'key.bin'); }
+
+  private load(): void {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(this.stateFile, 'utf8')) as Partial<PersistedState>;
+      this.state = {
+        enabled: parsed.enabled === true,
+        port: Number.isInteger(parsed.port) && parsed.port! > 0 && parsed.port! < 65536 ? parsed.port! : DEFAULT_PHONE_LINK_PORT,
+        devices: Array.isArray(parsed.devices)
+          ? parsed.devices.filter((d) => d && typeof d.id === 'string' && typeof d.tokenHash === 'string')
+          : [],
+      };
+    } catch { /* first run */ }
+  }
+
+  private save(): void {
+    fs.mkdirSync(this.opts.dataDir, { recursive: true });
+    fs.writeFileSync(this.stateFile, JSON.stringify(this.state, null, 2), { mode: 0o600 });
+  }
+
+  private async ensureCert(): Promise<void> {
+    if (this.cert && this.key) return;
+    try {
+      const cert = fs.readFileSync(this.certFile, 'utf8');
+      const raw = fs.readFileSync(this.keyFile);
+      const key = this.opts.protect ? this.opts.protect.decrypt(raw) : raw.toString('utf8');
+      this.cert = cert;
+      this.key = key;
+    } catch {
+      const name = this.opts.hostname?.() ?? os.hostname();
+      const made = await (this.opts.generateCert ?? (() => defaultGenerateCert(name)))();
+      fs.mkdirSync(this.opts.dataDir, { recursive: true });
+      fs.writeFileSync(this.certFile, made.cert, { mode: 0o600 });
+      fs.writeFileSync(
+        this.keyFile,
+        this.opts.protect ? this.opts.protect.encrypt(made.key) : Buffer.from(made.key, 'utf8'),
+        { mode: 0o600 },
+      );
+      this.cert = made.cert;
+      this.key = made.key;
+    }
+    this.fingerprint = new X509Certificate(this.cert!).fingerprint256;
+  }
+
+  // ── lifecycle ────────────────────────────────────────────────────────────
+  /** Start on app launch when the user left it on. */
+  async resume(): Promise<void> {
+    if (this.state.enabled) await this.start();
+  }
+
+  async setEnabled(enabled: boolean): Promise<PhoneLinkStatus> {
+    this.state.enabled = enabled;
+    this.save();
+    if (enabled) await this.start();
+    else await this.stop();
+    return this.status();
+  }
+
+  async setPort(port: number): Promise<PhoneLinkStatus> {
+    if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Port must be between 1024 and 65535.');
+    this.state.port = port;
+    this.save();
+    if (this.server) {
+      await this.stop();
+      await this.start();
+    }
+    return this.status();
+  }
+
+  async start(): Promise<void> {
+    if (this.server) return;
+    this.error = null;
+    try {
+      await this.ensureCert();
+      const server = https.createServer({ key: this.key!, cert: this.cert!, minVersion: 'TLSv1.2' }, (_req, res) => {
+        res.writeHead(404).end();
+      });
+      const wss = new WebSocketServer({
+        noServer: true,
+        maxPayload: MAX_FRAME_BYTES,
+        handleProtocols: (protocols) => (protocols.has(PHONE_LINK_PROTOCOL) ? PHONE_LINK_PROTOCOL : false),
+      });
+      server.on('upgrade', (req, socket, head) => {
+        const device = this.authenticate(req);
+        if (!device) {
+          socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+          socket.destroy();
+          return;
+        }
+        wss.handleUpgrade(req, socket, head, (ws) => this.accept(ws, device));
+      });
+      await new Promise<void>((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(this.state.port, '0.0.0.0', () => {
+          server.off('error', reject);
+          resolve();
+        });
+      });
+      server.on('error', (e) => { this.error = (e as Error).message; });
+      this.server = server;
+      this.wss = wss;
+    } catch (e) {
+      this.error = (e as Error).message;
+      this.server = null;
+      this.wss = null;
+    }
+  }
+
+  async stop(): Promise<void> {
+    for (const set of this.online.values()) for (const ws of set) ws.close(1001, 'Phone link turned off');
+    this.online.clear();
+    for (const [id, p] of this.pending) {
+      clearTimeout(p.timer);
+      p.reject(new Error('Phone link stopped'));
+      this.pending.delete(id);
+    }
+    const server = this.server;
+    this.wss?.close();
+    this.server = null;
+    this.wss = null;
+    if (server) await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+
+  // ── pairing and devices ──────────────────────────────────────────────────
+  async createPairing(name: string): Promise<PairingPayload> {
+    await this.ensureCert();
+    const token = randomBytes(32).toString('base64url');
+    const device: PhoneDevice = {
+      id: randomUUID(),
+      name: name.trim().slice(0, 60) || 'Phone',
+      tokenHash: hashToken(token),
+      createdAt: Date.now(),
+      lastSeen: null,
+    };
+    this.state.devices.push(device);
+    this.save();
+    return {
+      v: 1,
+      hosts: lanHosts(),
+      port: this.state.port,
+      fingerprint: this.fingerprint!,
+      token,
+      deviceId: device.id,
+      name: device.name,
+    };
+  }
+
+  revoke(deviceId: string): PhoneLinkStatus {
+    this.state.devices = this.state.devices.filter((d) => d.id !== deviceId);
+    this.save();
+    for (const ws of this.online.get(deviceId) ?? []) ws.close(4401, 'Revoked');
+    this.online.delete(deviceId);
+    return this.status();
+  }
+
+  status(): PhoneLinkStatus {
+    return {
+      enabled: this.state.enabled,
+      listening: this.server !== null,
+      port: this.state.port,
+      hosts: lanHosts(),
+      fingerprint: this.fingerprint,
+      error: this.error,
+      devices: this.state.devices.map((d) => ({
+        id: d.id,
+        name: d.name,
+        createdAt: d.createdAt,
+        lastSeen: d.lastSeen,
+        connected: (this.online.get(d.id)?.size ?? 0) > 0,
+      })),
+    };
+  }
+
+  // ── connections ──────────────────────────────────────────────────────────
+  private authenticate(req: IncomingMessage): PhoneDevice | null {
+    const ip = req.socket.remoteAddress ?? 'unknown';
+    const now = Date.now();
+    const f = this.failures.get(ip);
+    if (f && now - f.since < AUTH_WINDOW_MS && f.count >= MAX_AUTH_FAILURES) return null;
+
+    const token = tokenFromProtocolHeader(req.headers['sec-websocket-protocol']);
+    let found: PhoneDevice | null = null;
+    if (token) {
+      const hash = hashToken(token);
+      // Compare against every device so timing doesn't reveal which matched.
+      for (const d of this.state.devices) {
+        if (safeEqualHex(hash, d.tokenHash)) found = d;
+      }
+    }
+    if (!found) {
+      if (!f || now - f.since >= AUTH_WINDOW_MS) this.failures.set(ip, { count: 1, since: now });
+      else f.count += 1;
+      return null;
+    }
+    this.failures.delete(ip);
+    return found;
+  }
+
+  private accept(ws: WebSocket, device: PhoneDevice): void {
+    const set = this.online.get(device.id) ?? new Set<WebSocket>();
+    set.add(ws);
+    this.online.set(device.id, set);
+    device.lastSeen = Date.now();
+    this.save();
+
+    ws.on('message', (data, isBinary) => {
+      if (isBinary) return;
+      void this.handleFrame(ws, data.toString('utf8'));
+    });
+    ws.on('close', () => {
+      set.delete(ws);
+      if (set.size === 0) this.online.delete(device.id);
+    });
+    ws.on('error', () => { /* close follows */ });
+    this.send(ws, { event: 'hello', data: { protocol: PHONE_LINK_PROTOCOL, device: device.name } });
+  }
+
+  private send(ws: WebSocket, frame: unknown): void {
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(frame));
+  }
+
+  private async handleFrame(ws: WebSocket, text: string): Promise<void> {
+    let id: unknown = null;
+    try {
+      const frame = JSON.parse(text) as { id?: unknown; method?: unknown; params?: unknown };
+      id = frame.id ?? null;
+      if (typeof frame.method !== 'string') throw new PhoneLinkError('bad_request', 'Missing method.');
+      const result = await this.dispatch(frame.method, frame.params);
+      this.send(ws, { id, result });
+    } catch (e) {
+      const err = e instanceof PhoneLinkError ? e : new PhoneLinkError('internal', (e as Error).message);
+      this.send(ws, { id, error: { code: err.code, message: err.message } });
+    }
+  }
+
+  /** Exposed for tests: route one allowlisted request. */
+  async dispatch(method: string, params: unknown): Promise<unknown> {
+    if (method === 'ping') return { pong: Date.now() };
+    if (!RENDERER_METHODS.has(method)) throw new PhoneLinkError('unknown_method', `Unknown method: ${method}`);
+    const reqId = randomUUID();
+    return await new Promise<unknown>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(reqId);
+        reject(new PhoneLinkError('timeout', 'Spacron did not answer in time.'));
+      }, REQUEST_TIMEOUT_MS);
+      this.pending.set(reqId, { resolve, reject, timer });
+      this.opts.askRenderer(reqId, method, params ?? null);
+    });
+  }
+
+  /** The renderer's answer to a forwarded request. */
+  reply(reqId: string, result: unknown, error?: string | null): void {
+    const p = this.pending.get(reqId);
+    if (!p) return;
+    this.pending.delete(reqId);
+    clearTimeout(p.timer);
+    if (error) p.reject(new PhoneLinkError('failed', error));
+    else p.resolve(result);
+  }
+
+  /** Push a live event to every connected phone. */
+  broadcast(event: string, data: unknown): void {
+    const frame = JSON.stringify({ event, data });
+    for (const set of this.online.values()) {
+      for (const ws of set) if (ws.readyState === WebSocket.OPEN) ws.send(frame);
+    }
+  }
+}
+
+export class PhoneLinkError extends Error {
+  constructor(readonly code: string, message: string) {
+    super(message);
+  }
+}

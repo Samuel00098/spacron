@@ -10,6 +10,7 @@ import {
   net,
   Notification,
   protocol,
+  safeStorage,
   screen,
   shell,
 } from 'electron';
@@ -31,6 +32,7 @@ import {
   relaunchApp,
 } from './native/updater';
 import { BrowserBounds, BrowserManager, DeviceEmulationParams } from './browser/BrowserManager';
+import { PhoneLinkServer } from './phoneLink/PhoneLinkServer';
 import { AgentCdpController, AgentToolContext } from './browser/AgentCdpController';
 import { renderHtmlOffscreen, OffscreenRenderParams } from './browser/OffscreenHtmlRenderer';
 
@@ -111,7 +113,40 @@ let allowWindowClose = false;
 let hasCloseRequestedListeners = false;
 let gotInstanceLock = true;
 let resetting = false;
+let phoneLink: PhoneLinkServer | null = null;
 let restartForFactoryReset = false;
+
+function getPhoneLink(): PhoneLinkServer {
+  if (!phoneLink) {
+    phoneLink = new PhoneLinkServer({
+      dataDir: path.join(app.getPath('userData'), 'phone-link'),
+      askRenderer: (reqId, method, params) => emitToRenderer('phone-link:request', { reqId, method, params }),
+      protect: safeStorage.isEncryptionAvailable()
+        ? { encrypt: (v) => safeStorage.encryptString(v), decrypt: (b) => safeStorage.decryptString(b) }
+        : null,
+    });
+  }
+  return phoneLink;
+}
+
+/** Renderer commands for Settings > Phone. Returns undefined when `cmd` isn't one of ours. */
+async function handlePhoneLinkCommand(cmd: string, args: Record<string, unknown>): Promise<unknown> {
+  const pl = getPhoneLink();
+  switch (cmd) {
+    case 'phone_link_status': return pl.status();
+    case 'phone_link_set_enabled': return await pl.setEnabled(args.enabled === true);
+    case 'phone_link_set_port': return await pl.setPort(Number(args.port));
+    case 'phone_link_pair': return await pl.createPairing(typeof args.name === 'string' ? args.name : 'Phone');
+    case 'phone_link_revoke': return pl.revoke(String(args.deviceId ?? ''));
+    case 'phone_link_reply':
+      pl.reply(String(args.reqId ?? ''), args.result, typeof args.error === 'string' ? args.error : null);
+      return true;
+    case 'phone_link_broadcast':
+      pl.broadcast(String(args.event ?? ''), args.data);
+      return true;
+    default: throw new Error(`Unknown phone link command: ${cmd}`);
+  }
+}
 
 function emitToRenderer(event: string, payload: unknown): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -197,6 +232,7 @@ function registerIpcHandlers(): void {
   // ── Core Rust daemon RPC bridge ──────────────────────────────────────────
   ipcMain.handle('spacron:rpc', async (_e, cmd: string, args: Record<string, unknown>) => {
     if (cmd === 'prepare_factory_reset' || cmd === 'factory_reset_credentials') throw new Error('Factory reset requires native confirmation.');
+    if (cmd.startsWith('phone_link_')) return await handlePhoneLinkCommand(cmd, args ?? {});
     if (!daemon) throw new Error('Spacron daemon is not running');
     try {
       return await daemon.invoke(cmd, args);
@@ -776,6 +812,7 @@ app.whenReady().then(async () => {
     app.exit(1);
     return;
   }
+  void getPhoneLink().resume();
   if (process.platform === 'darwin') {
     const dockIcon = getSystemAppIcon();
     if (dockIcon) app.dock?.setIcon(dockIcon);
@@ -878,6 +915,7 @@ app.on('before-quit', (e) => {
   quitting = true;
   e.preventDefault();
   unregisterAllShortcuts();
+  void phoneLink?.stop();
   binaryBatcher?.dispose();
   desktopIndicator?.destroy();
   browserManager?.destroyAll();

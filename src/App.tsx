@@ -67,6 +67,7 @@ import {
 import { initNavigationHistory } from '$lib/stores/navigation';
 import { initApiKeyCache } from '$lib/services/ai-keychain';
 import { initMcpBridge } from '$lib/stores/mcpBridge';
+import { initPhoneLink } from '$lib/services/phone-link';
 import { initComputerUse } from '$lib/stores/computerUse';
 import { initModelCapabilities } from '$lib/services/model-capabilities';
 import DesktopGrantHost from '$lib/components/shared/DesktopGrantHost';
@@ -204,6 +205,7 @@ export default function App() {
       // only that invalid geometry and leave normal user sizing untouched.
       void ensureWindowUsable();
       initMcpBridge();
+      initPhoneLink();
       // After the bridge: pushes the computer-use switch to the MCP server and
       // listens for the permission requests `DesktopGrantHost` answers.
       initComputerUse();
