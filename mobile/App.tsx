@@ -14,6 +14,8 @@ import { socketFactoryFor } from './src/socket';
 import { darkTheme, lightTheme, type Theme, type ThemePreference } from './src/theme';
 import UsageCards, { type UsageProvider } from './src/UsageCards';
 import { AgentMark, IconMark, IconPicker, type IconKind, type IconTarget } from './src/BrandIcons';
+import ProjectsPage from './src/ProjectsPage';
+import type { ProjectEntry } from './src/projectFilter';
 import BotEditor, { type BotEdit, type BotValues } from './src/BotEditor';
 import ChatComposer, { type ChatAgent, type ChatModel, type ChatState } from './src/ChatComposer';
 import TerminalRoom from './src/TerminalRoom';
@@ -31,7 +33,7 @@ const SAMPLE_BOT: BotEdit = {
   local: true, agents: [{ command: 'codex', name: 'Codex' }, { command: 'claude', name: 'Claude Code' }],
   connectors: [], folders: [], speechProviders: [], imageProviders: [], videoProviders: [],
 };
-type Project = { id: string; name: string; icon?: string };
+type Project = ProjectEntry;
 const SAMPLE_PROJECT_ID = 'demo-project';
 const TABS: { key: Tab; label: string; title?: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { key: 'chats', label: 'Chats', icon: 'chatbubbles-outline' },
@@ -519,9 +521,9 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     }
   }, [pairing, state, source, view, projectId, load]);
 
-  useEffect(() => {
+  const refreshProjects = useCallback(() => {
     const c = client.current;
-    if (state !== 'online' || !c) return;
+    if (state !== 'online' || !c) return () => {};
     let active = true;
     void c.call<{ projects: Project[] }>('projects.list').then((result) => {
       if (!active) return;
@@ -530,7 +532,19 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       setProjectsUnavailable(false);
     }).catch(() => { if (active) setProjectsUnavailable(true); });
     return () => { active = false; };
-  }, [pairing, state, tab]);
+  }, [state]);
+  useEffect(() => refreshProjects(), [pairing, tab, chatScope, refreshProjects]);
+
+  const fetchProjectChats = useCallback(async (id: string): Promise<Row[]> => {
+    if (preview) return sampleChats.filter((chat) => chat.projectId === id);
+    const c = client.current;
+    if (!c) throw new Error('offline');
+    const { chats } = await c.call<{ chats: { id: string; title: string; provider: string; author?: string; project?: string; projectId?: string; brand?: string; phase: string }[] }>('chats.list', { scope: 'project', projectId: id });
+    return chats.map((chat) => ({
+      id: chat.id, title: chat.title, sub: chat.provider, status: chat.phase,
+      tone: tone(chat.phase), brand: chat.brand, projectId: chat.projectId ?? id, author: chat.author ?? chat.provider,
+    }));
+  }, [preview, sampleChats]);
 
   const loadIcon = useCallback(async (kind: IconKind, id: string) => {
     const result = await client.current?.call<{ uri: string | null }>(
@@ -676,7 +690,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           </Pressable>}
           <Pressable accessibilityRole="button" accessibilityLabel="Choose project" accessibilityState={{ expanded: projectMenu }}
             onPress={() => setProjectMenu((open) => !open)} style={[s.segmentItem, s.projectPicker]}>
-            <Text numberOfLines={1} style={[s.title, s.rowCopy]}>{chatScope === 'standalone' ? 'Standalone chats' : selectedProject?.name ?? 'All projects'}</Text>
+            <Text numberOfLines={1} style={[s.title, s.rowCopy]}>{chatScope === 'standalone' ? 'Standalone chats' : 'All projects'}</Text>
             <Ionicons name={projectMenu ? 'chevron-up' : 'chevron-down'} size={16} color={t.textSecondary} />
           </Pressable>
         </View>
@@ -690,37 +704,12 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                 {chatScope === 'standalone' && <Ionicons name="checkmark" size={20} color={t.text} />}
               </Pressable>
               <Sep s={s} />
-              <Text style={[s.muted, { paddingHorizontal: 14, paddingTop: 10, paddingBottom: 4 }]}>Projects</Text>
-              {!preview && (
-                <Pressable accessibilityRole="button" accessibilityState={{ selected: chatScope === 'project' && !projectId }} style={s.line}
-                  onPress={() => { setChatScope('project'); setProjectId(null); setProjectMenu(false); }}>
-                  <Ionicons name="albums-outline" size={19} color={t.textSecondary} />
-                  <Text style={[s.title, s.rowCopy]}>All projects</Text>
-                  {chatScope === 'project' && !projectId && <Ionicons name="checkmark" size={20} color={t.text} />}
-                </Pressable>
-              )}
-              {displayedProjects.map((entry) => {
-                const selected = chatScope === 'project' && entry.id === projectId;
-                const canAct = preview || (pairing && state === 'online');
-                return (
-                  <View key={entry.id} style={s.projectRow}>
-                    <Pressable accessibilityRole="button" accessibilityState={{ selected }} style={[s.projectRowMain]}
-                      onPress={() => { setChatScope('project'); setProjectId(entry.id); setProjectMenu(false); }}>
-                      <Ionicons name="folder-outline" size={19} color={t.textSecondary} />
-                      <Text numberOfLines={1} style={[s.title, s.rowCopy]}>{entry.name}</Text>
-                      {selected && <Ionicons name="checkmark" size={20} color={t.text} />}
-                    </Pressable>
-                    {canAct && <Pressable accessibilityRole="button" accessibilityLabel={`New chat in ${entry.name}`} hitSlop={6}
-                      onPress={() => { setProjectMenu(false); void createChat(entry.id); }} style={s.iconAction}>
-                      <Ionicons name="add" size={22} color={t.text} />
-                    </Pressable>}
-                    {pairing && <Pressable accessibilityRole="button" accessibilityLabel={`Terminals in ${entry.name}`} hitSlop={6}
-                      onPress={() => { setProjectMenu(false); setTerminalProject(entry.id); setTerminalsOpen(true); }} style={s.iconAction}>
-                      <Ionicons name="terminal-outline" size={21} color={t.text} />
-                    </Pressable>}
-                  </View>
-                );
-              })}
+              <Pressable accessibilityRole="button" accessibilityState={{ selected: chatScope === 'project' }} style={s.line}
+                onPress={() => { setChatScope('project'); setProjectId(null); setProjectMenu(false); }}>
+                <Ionicons name="albums-outline" size={19} color={t.textSecondary} />
+                <Text style={[s.title, s.rowCopy]}>All projects</Text>
+                {chatScope === 'project' && <Ionicons name="checkmark" size={20} color={t.text} />}
+              </Pressable>
             </ScrollView>
           </View>
         )}
@@ -828,6 +817,12 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           {loadError && <Text style={[s.muted, s.previewTask]} accessibilityRole="alert">{loadError}</Text>}
           <UsageCards providers={displayedUsage} t={t} />
         </ScrollView>
+      ) : view === 'chats' && chatScope === 'project' ? (
+        <ProjectsPage theme={t} projects={displayedProjects} unavailable={projectsUnavailable && !preview}
+          canAct={Boolean(preview || (pairing && state === 'online'))} canTerminal={!preview && Boolean(pairing)}
+          loadIcon={loadIcon} fetchChats={fetchProjectChats} onRefresh={preview ? undefined : refreshProjects}
+          onOpenChat={(chat) => setOpenChat(chat as Row)} onNewChat={(id) => void createChat(id)}
+          onTerminal={(id) => { setTerminalProject(id); setTerminalsOpen(true); }} />
       ) : (
         <FlatList key={grid ? 'grid' : 'list'} style={s.body} data={preview ? (view === 'chats' ? [...sampleChats.filter((chat) => Boolean(chat.projectId) === (chatScope === 'project')), ...exampleRows.chats] : exampleRows[view]) : pairing ? rows : []} numColumns={grid ? 2 : 1}
           columnWrapperStyle={grid ? s.gridRow : undefined} keyExtractor={(r) => r.id} refreshing={view === 'usage' && usageLoading}

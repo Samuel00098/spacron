@@ -33,6 +33,11 @@ import { getStructuredAgentEntries, loadStructuredAgentModels, resolveStructured
 import { getStructuredChat, interruptStructuredChat, sendStructuredChat } from '$lib/services/structured-chat/registry';
 import { createDraftStandaloneStructuredChat, createProjectListChat, removeStandaloneStructuredChat, sendStandaloneStructuredMessage } from '$lib/services/structured-chat/standalone-structured';
 import { projects } from '$lib/stores/workspace';
+import { useWorkspaceStore } from '$lib/stores/zustand/workspace';
+import { projectConfigFor } from '$lib/stores/projectSettings';
+import { applyProjectPrefs, HIDDEN_PROJECTS_KEY, loadPathSet, PINNED_PROJECTS_KEY } from '$lib/components/workspace/projectListPrefs';
+import { normalizeProjectPath } from '$lib/utils/paths';
+import { openProjectByPath } from '$lib/stores/workspace';
 import { closeProjectListChat, projectListChat, selectedStandaloneChatId, showStandaloneStructuredChat, standaloneChatOpen, startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
 import { openNextProjectChat } from '$lib/stores/defaultChat';
 import { remoteTarget } from '$lib/stores/remoteWorkspace';
@@ -73,6 +78,58 @@ const PROJECT_ICON_CHOICES = new Set<string>([...PROJECT_EMOJIS, ...PROJECT_SVG_
 const phoneChatWrites = new Set<string>();
 const phoneTerminalLaunches = new Set<string>();
 
+type KnownPhoneProject = { id: string; name: string; root_path: string };
+const knownPhoneProjects = new Map<string, KnownPhoneProject>();
+
+function rememberOpenProjects() {
+  for (const { id, name, root_path } of get(projects).values()) knownPhoneProjects.set(id, { id, name, root_path });
+}
+
+/** Every project the desktop sidebar lists, in sidebar order, whether or not its workspace is open. */
+async function listAllPhoneProjects() {
+  rememberOpenProjects();
+  try {
+    const recents = await invoke<Array<{ id: string; name: string; root_path: string }>>('workspace_get_recent');
+    for (const { id, name, root_path } of recents) {
+      if (!knownPhoneProjects.has(id)) knownPhoneProjects.set(id, { id, name, root_path: String(root_path) });
+    }
+  } catch { /* backend unavailable: open projects still resolve */ }
+  const idByPath = new Map<string, string>();
+  for (const project of knownPhoneProjects.values()) idByPath.set(normalizeProjectPath(project.root_path), project.id);
+  for (const project of get(projects).values()) idByPath.set(normalizeProjectPath(project.root_path), project.id);
+  const settings = get(allProjectSettings);
+  const seen = new Set<string>();
+  const items: Array<{ id: string; name: string; path: string; lastOpened: string }> = [];
+  for (const ws of useWorkspaceStore.getState().recentWorkspaces) {
+    const paths = ws.project_paths ?? [];
+    for (const path of paths) {
+      const key = normalizeProjectPath(path);
+      const id = idByPath.get(key);
+      if (!id || seen.has(key)) continue;
+      seen.add(key);
+      const folder = path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+      const fallback = paths.length > 1 ? folder : (ws.name || folder);
+      const known = knownPhoneProjects.get(id);
+      items.push({ id, path, lastOpened: ws.last_opened, name: projectConfigFor(settings, path, id).displayName || fallback });
+      if (known && known.root_path !== path) knownPhoneProjects.set(id, { ...known, root_path: path });
+    }
+  }
+  const hidden = loadPathSet(HIDDEN_PROJECTS_KEY);
+  const pinned = loadPathSet(PINNED_PROJECTS_KEY);
+  return applyProjectPrefs(items, hidden, pinned).map((item) => ({
+    ...item,
+    pinned: pinned.has(normalizeProjectPath(item.path)),
+  }));
+}
+
+async function resolvePhoneProject(id: unknown): Promise<KnownPhoneProject | undefined> {
+  if (typeof id !== 'string') return undefined;
+  const open = get(projects).get(id);
+  if (open) return open;
+  if (!knownPhoneProjects.has(id)) await listAllPhoneProjects();
+  return knownPhoneProjects.get(id);
+}
+
 function phoneTerminals() {
   const panes = get(structuredChatPanes);
   const openProjects = get(projects);
@@ -93,7 +150,7 @@ function phoneChat(id: unknown): StructuredSessionRecord {
   const records = get(structuredSessions);
   const record = typeof id === 'string' && Object.prototype.hasOwnProperty.call(records, id) ? records[id] : undefined;
   if (!record || record.archived || record.hidden || record.side
-      || (!record.standalone && (!record.projectId || !get(projects).has(record.projectId)))) {
+      || (!record.standalone && !record.projectId)) {
     throw new Error('Chat is unavailable');
   }
   return record;
@@ -193,11 +250,12 @@ export function snapshotAutomationRuns() {
 
 
 function buildChatList(scope?: 'standalone' | string) {
-  const names = get(projects);
+  rememberOpenProjects();
+  const names = knownPhoneProjects;
   const records = scope === 'standalone'
     ? listStandaloneStructuredRecords()
     : listStructuredSessions({ projectId: scope, standalone: false })
-      .filter((record) => record.listChat === true && !record.side && !record.hidden && record.projectId && names.has(record.projectId));
+      .filter((record) => record.listChat === true && !record.side && !record.hidden && record.projectId);
   return records.slice(0, MAX_ITEMS).map((record) => ({
     id: record.id, title: record.title || 'Untitled chat', ...phoneChatState(record),
     projectId: record.projectId,
@@ -242,7 +300,8 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
     case 'usage.limits': return snapshotUsage();
     case 'automations.runs': return snapshotAutomationRuns();
     case 'terminals.list': {
-      const names = get(projects);
+      rememberOpenProjects();
+      const names = knownPhoneProjects;
       return { terminals: phoneTerminals().filter((session) => p.projectId === undefined || session.projectId === p.projectId)
         .slice(0, MAX_ITEMS).map(({ id, paneTitle, title, projectId, agentPreset, agentName, isRunning }) => ({
           id, title: paneTitle || agentName || title, projectId, project: projectId ? names.get(projectId)?.name : undefined,
@@ -252,7 +311,12 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
     case 'terminals.agents':
     case 'terminals.launch': {
       const projectId = p.projectId;
-      if (typeof projectId !== 'string' || !get(projects).has(projectId)) throw new Error('Select a project first.');
+      const target = await resolvePhoneProject(projectId);
+      if (typeof projectId !== 'string' || !target) throw new Error('Select a project first.');
+      if (method === 'terminals.launch' && !get(projects).has(projectId)) {
+        await openProjectByPath(target.root_path);
+        if (!get(projects).has(projectId)) throw new Error('Open this project on the desktop first.');
+      }
       const agents = terminalAgents(projectId);
       if (method === 'terminals.agents') return { agents: agents.map(({ command, name }) => ({ command, name, brand: agentBrandKey(command, name) })) };
       const selected = agents.find(({ command }) => command === p.command);
@@ -262,7 +326,7 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       try {
         const id = await quickSpawnAgent(selected.command, { projectId, view: 'terminal', worktreePath: null });
         if (id === null) throw new Error('Spacron could not launch this CLI.');
-        return { id, title: selected.name, projectId, project: get(projects).get(projectId)?.name,
+        return { id, title: selected.name, projectId, project: target.name,
           brand: agentBrandKey(selected.command, selected.name), running: true };
       } finally {
         phoneTerminalLaunches.delete(projectId);
@@ -287,13 +351,22 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
     }
     case 'projects.list': {
       const settings = get(allProjectSettings);
-      return { projects: Array.from(get(projects).values(), ({ id, name, root_path }) => ({
-        id, name, icon: iconReference(projectIconFor(settings, root_path, id)),
-      })) };
+      const list = await listAllPhoneProjects();
+      return { projects: list.map((item) => {
+        const project = knownPhoneProjects.get(item.id);
+        const chats = listStructuredSessions({ projectId: item.id, standalone: false })
+          .filter((record) => record.listChat === true && !record.side && !record.hidden);
+        return {
+          id: item.id, name: item.name, path: item.path, lastOpened: item.lastOpened, pinned: item.pinned,
+          icon: iconReference(projectIconFor(settings, project?.root_path ?? item.path, item.id)),
+          chatCount: chats.length,
+          chatTitles: chats.slice(0, 50).map((record) => record.title || 'Untitled chat'),
+        };
+      }) };
     }
     case 'projects.icon.get':
     case 'projects.icon.set': {
-      const project = typeof p.id === 'string' ? get(projects).get(p.id) : undefined;
+      const project = await resolvePhoneProject(p.id);
       if (!project) throw new Error('Project is unavailable');
       if (method === 'projects.icon.set') {
         if (typeof p.icon !== 'string' || !PROJECT_ICON_CHOICES.has(p.icon)) throw new Error('Unknown project icon');
@@ -310,7 +383,7 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
         const record = createDraftStandaloneStructuredChat();
         return { id: record.id, title: 'Untitled chat', ...phoneChatState(record) };
       }
-      const project = typeof p.projectId === 'string' ? get(projects).get(p.projectId) : undefined;
+      const project = await resolvePhoneProject(p.projectId);
       if (!project) throw new Error('Select a project first.');
       const record = createProjectListChat(project.id, project.root_path);
       return { id: record.id, title: 'Untitled chat', projectId: project.id, ...phoneChatState(record) };
