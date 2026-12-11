@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { FlatList, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, FlatList, Linking, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, useColorScheme, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
@@ -7,10 +7,10 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { StatusBar } from 'expo-status-bar';
 import { GatewayClient } from './src/client';
 import { parsePairing, type PairingPayload } from './src/pairing';
-import { clearPairing, loadPairing, savePairing } from './src/storage';
+import { clearPairing, loadNotificationsEnabled, loadPairing, loadTheme, saveNotificationsEnabled, savePairing, saveTheme } from './src/storage';
 import { getPushToken } from './src/push';
 import { socketFactoryFor } from './src/socket';
-import { theme as t } from './src/theme';
+import { darkTheme, lightTheme, type Theme, type ThemePreference } from './src/theme';
 
 type Tab = 'agents' | 'tasks' | 'automations' | 'usage' | 'settings';
 type Row = { id: string; title: string; sub?: string; tone?: 'ok' | 'warn' | 'bad' | 'idle' };
@@ -26,6 +26,13 @@ const KINDS = [
   { key: 'needs_input', title: 'Needs input', detail: 'An agent is waiting on you.' },
   { key: 'failed', title: 'Failed', detail: 'An agent could not complete.' },
 ] as const;
+const THEMES: { value: ThemePreference; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { value: 'system', label: 'System', icon: 'phone-portrait-outline' },
+  { value: 'light', label: 'Light', icon: 'sunny-outline' },
+  { value: 'dark', label: 'Dark', icon: 'moon-outline' },
+];
+
+const ThemeContext = createContext({ t: darkTheme as Theme, s: createStyles(darkTheme) });
 
 function tone(status?: string): Row['tone'] {
   const v = (status ?? '').toLowerCase();
@@ -35,9 +42,8 @@ function tone(status?: string): Row['tone'] {
   if (/(fail|error)/.test(v)) return 'bad';
   return 'idle';
 }
-const toneColor = { ok: t.success, warn: t.warning, bad: t.error, idle: t.textMuted };
-
 function Button({ title, onPress, kind = 'primary' }: { title: string; onPress: () => void; kind?: 'primary' | 'secondary' | 'danger' }) {
+  const { t, s } = useContext(ThemeContext);
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [s.btn, kind === 'primary' && s.btnPrimary, kind !== 'primary' && s.btnGhost, pressed && { opacity: 0.7 }]}>
       <Text style={[s.btnText, kind === 'primary' && { color: t.onAccent }, kind === 'danger' && { color: t.error }]}>{title}</Text>
@@ -46,6 +52,7 @@ function Button({ title, onPress, kind = 'primary' }: { title: string; onPress: 
 }
 
 function Scan({ onPair, onCancel }: { onPair: (p: PairingPayload) => Promise<void>; onCancel: () => void }) {
+  const { t, s } = useContext(ThemeContext);
   const [perm, ask] = useCameraPermissions();
   const [error, setError] = useState('');
   const done = useRef(false);
@@ -82,7 +89,20 @@ function Scan({ onPair, onCancel }: { onPair: (p: PairingPayload) => Promise<voi
   );
 }
 
-function Main({ pairing, onUnpair, onConnect }: { pairing: PairingPayload | null | undefined; onUnpair: () => void; onConnect: () => void }) {
+interface MainProps {
+  pairing: PairingPayload | null | undefined;
+  onUnpair: () => void;
+  onConnect: () => void;
+  themePreference: ThemePreference;
+  onThemeChange: (value: ThemePreference) => void;
+  notificationsEnabled: boolean | null;
+  onNotificationsChange: (enabled: boolean) => void;
+  settingsError: string | null;
+}
+
+function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, notificationsEnabled, onNotificationsChange, settingsError }: MainProps) {
+  const { t, s } = useContext(ThemeContext);
+  const toneColor = { ok: t.success, warn: t.warning, bad: t.error, idle: t.textMuted };
   const [state, setState] = useState<'connecting' | 'online' | 'offline'>('connecting');
   const [tab, setTab] = useState<Tab>('agents');
   const [rows, setRows] = useState<Row[]>([]);
@@ -92,6 +112,11 @@ function Main({ pairing, onUnpair, onConnect }: { pairing: PairingPayload | null
   const [projectsUnavailable, setProjectsUnavailable] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [alerts, setAlerts] = useState<any>(null);
+  const [alertSaving, setAlertSaving] = useState(false);
+  const [alertError, setAlertError] = useState(false);
+  const [pushState, setPushState] = useState<'checking' | 'ready' | 'unavailable' | 'error'>('checking');
+  const [pushRefresh, setPushRefresh] = useState(0);
+  const requestPushPermission = useRef(false);
   const client = useRef<GatewayClient | null>(null);
   const latestLoad = useRef(0);
 
@@ -148,10 +173,7 @@ function Main({ pairing, onUnpair, onConnect }: { pairing: PairingPayload | null
     if (!pairing) return;
     const c = new GatewayClient(pairing, socketFactoryFor(pairing));
     client.current = c;
-    c.onState = (st) => {
-      setState(st);
-      if (st === 'online') void getPushToken().then((token) => token && c.call('push.register', { token }).catch(() => {}));
-    };
+    c.onState = setState;
     c.start();
     return () => {
       client.current = null;
@@ -159,6 +181,37 @@ function Main({ pairing, onUnpair, onConnect }: { pairing: PairingPayload | null
       c.stop();
     };
   }, [pairing]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (status) => {
+      if (status === 'active') setPushRefresh((value) => value + 1);
+    });
+    return () => subscription.remove();
+  }, []);
+
+  useEffect(() => {
+    const c = client.current;
+    if (!c || !pairing || state !== 'online' || notificationsEnabled === null) return;
+    let cancelled = false;
+    const requestPermission = requestPushPermission.current && notificationsEnabled;
+    requestPushPermission.current = false;
+    setPushState('checking');
+    void (async () => {
+      const token = notificationsEnabled ? await getPushToken(requestPermission) : null;
+      if (cancelled) return;
+      if (notificationsEnabled && !token) {
+        setPushState('unavailable');
+        return;
+      }
+      try {
+        const result = await c.call<{ registered: boolean }>('push.register', { token });
+        if (!cancelled) setPushState(result.registered ? 'ready' : 'unavailable');
+      } catch {
+        if (!cancelled) setPushState('error');
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [pairing, state, notificationsEnabled, pushRefresh]);
 
   const view = tab === 'agents' ? agentsView : tab;
   useEffect(() => {
@@ -185,8 +238,51 @@ function Main({ pairing, onUnpair, onConnect }: { pairing: PairingPayload | null
     return () => { active = false; };
   }, [pairing, state, tab]);
 
-  const setKind = (k: string, v: boolean) =>
-    client.current?.call('settings.set', { alerts: { [k]: v } }).then((r) => setAlerts(r.alerts)).catch(() => {});
+  const setKind = async (key: typeof KINDS[number]['key'], value: boolean) => {
+    const c = client.current;
+    if (!c || alertSaving) return;
+    setAlertSaving(true);
+    setAlertError(false);
+    try {
+      const result = await c.call('settings.set', { alerts: { [key]: value } });
+      if (client.current === c) setAlerts(result.alerts);
+    } catch {
+      if (client.current === c) setAlertError(true);
+    } finally {
+      setAlertSaving(false);
+    }
+  };
+
+  const toggleNotifications = (enabled: boolean) => {
+    requestPushPermission.current = enabled && state === 'online';
+    onNotificationsChange(enabled);
+  };
+
+  const enablePushPermission = () => {
+    requestPushPermission.current = true;
+    setPushRefresh((value) => value + 1);
+  };
+
+  let pushDetail = 'Connect a computer to receive alerts.';
+  if (pairing) {
+    if (notificationsEnabled === null) pushDetail = 'Loading notification settings…';
+    else if (state !== 'online') pushDetail = 'Changes sync when your computer reconnects.';
+    else if (!notificationsEnabled) {
+      pushDetail = {
+        checking: 'Pausing notifications…',
+        ready: 'Pausing notifications…',
+        unavailable: 'Paused',
+        error: 'Could not pause notifications.',
+      }[pushState];
+    } else {
+      pushDetail = {
+        checking: 'Checking notification setup…',
+        ready: 'Enabled for this phone',
+        unavailable: 'Notification setup is incomplete.',
+        error: 'Could not sync notification settings.',
+      }[pushState];
+    }
+  }
 
   const dot = state === 'online' ? t.success : state === 'connecting' ? t.warning : t.error;
   const activeTab = TABS.find((item) => item.key === tab)!;
@@ -217,7 +313,53 @@ function Main({ pairing, onUnpair, onConnect }: { pairing: PairingPayload | null
       )}
       {tab === 'settings' ? (
         <ScrollView style={s.body} contentContainerStyle={s.pad}>
-          <Text style={s.section}>Connection</Text>
+          <Text style={s.section}>Appearance</Text>
+          <View style={s.card}>
+            {THEMES.map((option, index) => (
+              <Pressable key={option.value} accessibilityRole="radio"
+                accessibilityState={{ checked: themePreference === option.value }}
+                onPress={() => onThemeChange(option.value)} style={[s.line, index > 0 && s.lineBorder]}>
+                <Ionicons name={option.icon} size={20} color={t.textSecondary} />
+                <Text style={[s.title, s.rowCopy]}>{option.label}</Text>
+                {themePreference === option.value && <Ionicons name="checkmark" size={20} color={t.text} />}
+              </Pressable>
+            ))}
+          </View>
+          <Text style={[s.section, s.nextSection]}>Notifications</Text>
+          <View style={s.card}>
+            <View style={s.line}>
+              <Ionicons name="notifications-outline" size={20} color={t.textSecondary} />
+              <View style={s.rowCopy}>
+                <Text style={s.title}>Push notifications</Text>
+                <Text style={s.muted}>{pushDetail}</Text>
+              </View>
+              <Switch accessibilityLabel="Push notifications" disabled={notificationsEnabled === null}
+                value={notificationsEnabled === true} onValueChange={toggleNotifications}
+                trackColor={{ true: t.success, false: t.raised }} />
+            </View>
+            {KINDS.map((kind) => (
+              <View key={kind.key} style={[s.line, s.lineBorder]}>
+                <View style={s.rowCopy}><Text style={s.title}>{kind.title}</Text><Text style={s.muted}>{kind.detail}</Text></View>
+                <Switch accessibilityLabel={kind.title} value={!!alerts?.[kind.key]}
+                  disabled={!notificationsEnabled || state !== 'online' || !alerts || alertSaving}
+                  onValueChange={(value) => void setKind(kind.key, value)}
+                  trackColor={{ true: t.success, false: t.raised }} />
+              </View>
+            ))}
+            {pairing && state === 'online' && (pushState === 'error' || (notificationsEnabled && pushState === 'unavailable')) && (
+              <Pressable accessibilityRole="button" onPress={notificationsEnabled ? enablePushPermission : () => setPushRefresh((value) => value + 1)}
+                style={[s.line, s.lineBorder]}>
+                <Text style={s.title}>{notificationsEnabled ? 'Set up notifications' : 'Retry pause'}</Text>
+              </Pressable>
+            )}
+            <Pressable accessibilityRole="button" onPress={() => void Linking.openSettings().catch(() => {})} style={[s.line, s.lineBorder]}>
+              <Text style={[s.title, s.rowCopy]}>Phone app settings</Text>
+              <Ionicons name="open-outline" size={18} color={t.textSecondary} />
+            </Pressable>
+          </View>
+          {alertError && <Text style={[s.muted, s.sectionDetail]} accessibilityRole="alert">Could not save that alert setting. Try again.</Text>}
+          {settingsError && <Text style={[s.muted, s.sectionDetail]} accessibilityRole="alert">{settingsError}</Text>}
+          <Text style={[s.section, s.nextSection]}>Connection</Text>
           {pairing ? <>
             <View style={s.card}>
               <View style={s.line}><Text style={[s.title, { flex: 1 }]}>Paired as</Text><Text style={s.connectionValue}>{pairing.name}</Text></View>
@@ -225,7 +367,7 @@ function Main({ pairing, onUnpair, onConnect }: { pairing: PairingPayload | null
               <View style={[s.line, s.lineBorder]}><Text style={[s.title, { flex: 1 }]}>Address</Text><Text style={s.connectionValue}>{pairing.hosts[0]}:{pairing.port}</Text></View>
               <View style={[s.line, s.lineBorder]}><Text style={[s.title, { flex: 1 }]}>Certificate</Text><Text style={s.muted}>{pairing.fingerprint.slice(0, 11)}…</Text></View>
             </View>
-            <Text style={[s.section, { marginTop: 20 }]}>Project</Text>
+            <Text style={[s.section, s.nextSection]}>Project</Text>
             <Text style={[s.muted, s.sectionDetail]}>Choose which project to show in Agents and Tasks on this phone.</Text>
             <View style={s.card}>
               {[{ id: null, name: 'All projects' }, ...projects].map((project, index) => (
@@ -238,16 +380,6 @@ function Main({ pairing, onUnpair, onConnect }: { pairing: PairingPayload | null
               ))}
             </View>
             {projectsUnavailable && <Text style={[s.muted, s.sectionDetail]}>Project switching requires an updated desktop app.</Text>}
-            <Text style={[s.section, { marginTop: 20 }]}>Alerts</Text>
-            <View style={s.card}>
-              {KINDS.map((k, i) => (
-                <View key={k.key} style={[s.line, i > 0 && s.lineBorder]}>
-                  <View style={{ flex: 1 }}><Text style={s.title}>{k.title}</Text><Text style={s.muted}>{k.detail}</Text></View>
-                  <Switch disabled={state !== 'online' || !alerts} value={!!alerts?.[k.key]} onValueChange={(v) => setKind(k.key, v)}
-                    trackColor={{ true: t.success, false: t.raised }} thumbColor="#fff" />
-                </View>
-              ))}
-            </View>
             <View style={{ height: 20 }} />
             <Button title="Unpair this phone" kind="danger" onPress={onUnpair} />
           </> : pairing === null ? (
@@ -257,7 +389,7 @@ function Main({ pairing, onUnpair, onConnect }: { pairing: PairingPayload | null
               <Text style={[s.muted, s.sectionDetail]}>Pairing uses the QR code and requires no account.</Text>
             </>
           ) : <Text style={s.muted}>Loading connection…</Text>}
-          <Text style={[s.section, { marginTop: 20 }]}>About</Text>
+          <Text style={[s.section, s.nextSection]}>About</Text>
           <View style={[s.card, s.line]}>
             <Text style={[s.title, { flex: 1 }]}>Spacron</Text>
             <Text style={s.muted}>{Constants.expoConfig?.version}</Text>
@@ -298,52 +430,86 @@ function Main({ pairing, onUnpair, onConnect }: { pairing: PairingPayload | null
 export default function App() {
   const [pairing, setPairing] = useState<PairingPayload | null | undefined>(undefined);
   const [scanning, setScanning] = useState(false);
+  const [themePreference, setThemePreference] = useState<ThemePreference>('system');
+  const [notificationsEnabled, setNotificationsEnabled] = useState<boolean | null>(null);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+  const pendingPreferenceWrite = useRef(Promise.resolve());
+  const systemTheme = useColorScheme();
+  const isLight = (themePreference === 'system' ? systemTheme : themePreference) === 'light';
+  const theme = isLight ? lightTheme : darkTheme;
+  const appearance = useMemo(() => ({ t: theme, s: createStyles(theme) }), [theme]);
+
   useEffect(() => { void loadPairing().then(setPairing, () => setPairing(null)); }, []);
+  useEffect(() => {
+    void loadTheme().then(setThemePreference, () => {});
+    void loadNotificationsEnabled().then(setNotificationsEnabled, () => setNotificationsEnabled(true));
+  }, []);
+
+  const persistPreference = (save: () => Promise<void>) => {
+    pendingPreferenceWrite.current = pendingPreferenceWrite.current.then(save).then(
+      () => setSettingsError(null),
+      () => setSettingsError('Could not save this preference on your phone.'),
+    );
+  };
+
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-      <StatusBar style="light" />
-      <Main pairing={pairing} onConnect={() => setScanning(true)}
-        onUnpair={() => { void clearPairing().then(() => setPairing(null)); }} />
-      <Modal visible={scanning} animationType="slide" onRequestClose={() => setScanning(false)}>
-        {scanning && <SafeAreaProvider><Scan onCancel={() => setScanning(false)} onPair={async (p) => {
-          await savePairing(p);
-          setPairing(p);
-          setScanning(false);
-        }} /></SafeAreaProvider>}
-      </Modal>
+      <ThemeContext.Provider value={appearance}>
+        <StatusBar style={isLight ? 'dark' : 'light'} />
+        <Main pairing={pairing} onConnect={() => setScanning(true)}
+          onUnpair={() => { void clearPairing().then(() => setPairing(null)); }}
+          themePreference={themePreference} onThemeChange={(value) => {
+            setThemePreference(value);
+            persistPreference(() => saveTheme(value));
+          }} notificationsEnabled={notificationsEnabled} onNotificationsChange={(enabled) => {
+            setNotificationsEnabled(enabled);
+            persistPreference(() => saveNotificationsEnabled(enabled));
+          }} settingsError={settingsError} />
+        <Modal visible={scanning} animationType="slide" onRequestClose={() => setScanning(false)}>
+          {scanning && <SafeAreaProvider><Scan onCancel={() => setScanning(false)} onPair={async (p) => {
+            await savePairing(p);
+            setPairing(p);
+            setScanning(false);
+          }} /></SafeAreaProvider>}
+        </Modal>
+      </ThemeContext.Provider>
     </SafeAreaProvider>
   );
 }
 
-const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: t.bg },
-  body: { flex: 1, minHeight: 0 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  pad: { padding: 16 },
-  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 14, paddingBottom: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border },
-  h1: { color: t.text, fontSize: 24, fontWeight: '600', marginBottom: 4 },
-  title: { color: t.text, fontSize: 15, fontWeight: '500' },
-  section: { color: t.textMuted, fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 8 },
-  sectionDetail: { marginVertical: 8 },
-  segment: { flexDirection: 'row', gap: 4, marginHorizontal: 16, marginTop: 12, padding: 4, backgroundColor: t.card, borderRadius: t.radius.lg },
-  segmentItem: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 36, borderRadius: t.radius.md },
-  muted: { color: t.textSecondary, fontSize: 13, lineHeight: 18 },
-  connectionValue: { color: t.textSecondary, fontSize: 13, lineHeight: 18, maxWidth: '65%', textAlign: 'right' },
-  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  statusText: { flexShrink: 1 },
-  dot: { width: 8, height: 8, borderRadius: 4 },
-  card: { backgroundColor: t.card, borderRadius: t.radius.lg, borderWidth: 1, borderColor: t.border },
-  line: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12 },
-  lineBorder: { borderTopWidth: 1, borderTopColor: t.border },
-  btn: { borderRadius: t.radius.md, paddingVertical: 12, paddingHorizontal: 18, alignItems: 'center' },
-  btnPrimary: { backgroundColor: t.accent },
-  btnGhost: { backgroundColor: t.card, borderWidth: 1, borderColor: t.border },
-  btnText: { color: t.text, fontSize: 15, fontWeight: '600' },
-  scanFrame: { flex: 1, margin: 16, borderRadius: t.radius.lg, overflow: 'hidden', borderWidth: 1, borderColor: t.border, backgroundColor: t.card },
-  emptyIcon: { width: 56, height: 56, borderRadius: 16, backgroundColor: t.card, alignItems: 'center', justifyContent: 'center', marginBottom: 14 },
-  tabBar: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border, backgroundColor: t.bg, paddingHorizontal: 4, paddingVertical: 6 },
-  tab: { flex: 1, minWidth: 0, alignItems: 'center', gap: 3, paddingBottom: 3 },
-  tabIcon: { width: 52, maxWidth: '100%', height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
-  tabActive: { backgroundColor: t.active },
-  tabText: { color: t.textSecondary, fontSize: 11, fontWeight: '600', maxWidth: '100%' },
-});
+function createStyles(t: Theme) {
+  return StyleSheet.create({
+    root: { flex: 1, backgroundColor: t.bg },
+    body: { flex: 1, minHeight: 0 },
+    center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
+    pad: { padding: 16 },
+    header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 14, paddingBottom: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border },
+    h1: { color: t.text, fontSize: 24, fontWeight: '600', marginBottom: 4 },
+    title: { color: t.text, fontSize: 15, fontWeight: '500' },
+    section: { color: t.textMuted, fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 8 },
+    sectionDetail: { marginVertical: 8 },
+    nextSection: { marginTop: 22 },
+    segment: { flexDirection: 'row', gap: 4, marginHorizontal: 16, marginTop: 12, padding: 4, backgroundColor: t.card, borderRadius: t.radius.lg },
+    segmentItem: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 36, borderRadius: t.radius.md },
+    muted: { color: t.textSecondary, fontSize: 13, lineHeight: 18 },
+    connectionValue: { color: t.textSecondary, fontSize: 13, lineHeight: 18, maxWidth: '65%', textAlign: 'right' },
+    statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    statusText: { flexShrink: 1 },
+    dot: { width: 8, height: 8, borderRadius: 4 },
+    card: { backgroundColor: t.card, borderRadius: t.radius.lg, borderWidth: 1, borderColor: t.border },
+    line: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12 },
+    rowCopy: { flex: 1, minWidth: 0 },
+    lineBorder: { borderTopWidth: 1, borderTopColor: t.border },
+    btn: { borderRadius: t.radius.md, paddingVertical: 12, paddingHorizontal: 18, alignItems: 'center' },
+    btnPrimary: { backgroundColor: t.accent },
+    btnGhost: { backgroundColor: t.card, borderWidth: 1, borderColor: t.border },
+    btnText: { color: t.text, fontSize: 15, fontWeight: '600' },
+    scanFrame: { flex: 1, margin: 16, borderRadius: t.radius.lg, overflow: 'hidden', borderWidth: 1, borderColor: t.border, backgroundColor: t.card },
+    emptyIcon: { width: 56, height: 56, borderRadius: 16, backgroundColor: t.card, alignItems: 'center', justifyContent: 'center', marginBottom: 14 },
+    tabBar: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border, backgroundColor: t.bg, paddingHorizontal: 4, paddingVertical: 6 },
+    tab: { flex: 1, minWidth: 0, alignItems: 'center', gap: 3, paddingBottom: 3 },
+    tabIcon: { width: 52, maxWidth: '100%', height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+    tabActive: { backgroundColor: t.active },
+    tabText: { color: t.textSecondary, fontSize: 11, fontWeight: '600', maxWidth: '100%' },
+  });
+}

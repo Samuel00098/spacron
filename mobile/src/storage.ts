@@ -1,5 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
 import { parsePairing, type PairingPayload } from './pairing';
+import type { ThemePreference } from './theme';
 
 const KEY = 'spacron.pairing';
 
@@ -9,3 +10,20 @@ export async function loadPairing(): Promise<PairingPayload | null> {
 }
 export const savePairing = (p: PairingPayload) => SecureStore.setItemAsync(KEY, JSON.stringify(p));
 export const clearPairing = () => SecureStore.deleteItemAsync(KEY);
+
+const THEME_KEY = 'spacron.theme';
+const NOTIFICATIONS_KEY = 'spacron.notifications';
+
+export async function loadTheme(): Promise<ThemePreference> {
+  const value = await SecureStore.getItemAsync(THEME_KEY);
+  return value === 'light' || value === 'dark' ? value : 'system';
+}
+
+export const saveTheme = (value: ThemePreference) => SecureStore.setItemAsync(THEME_KEY, value);
+
+export async function loadNotificationsEnabled(): Promise<boolean> {
+  return (await SecureStore.getItemAsync(NOTIFICATIONS_KEY)) !== 'off';
+}
+
+export const saveNotificationsEnabled = (enabled: boolean) =>
+  SecureStore.setItemAsync(NOTIFICATIONS_KEY, enabled ? 'on' : 'off');
