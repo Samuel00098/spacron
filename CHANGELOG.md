@@ -11,6 +11,11 @@ Shares saved website sessions across visible Spacron browser tabs, improves Goog
 - **Saved website sign-ins across visible browser tabs.** Preview, Bot Browser, and standalone Chat Browser reuse the same persistent browser profile. Background bot runs use isolated sessions.
 - **Google connector sign-in.** Google authorization opens in the system browser and returns to Spacron through the connector's OAuth callback.
 - **Bot and chat browser tab spacing.** Long labels truncate to leave room for each tab's close button, and the tab strip scrolls horizontally when space runs out.
+- **Closing a project chat.** Closing a chat in a project now opens another available chat in that project instead of showing the empty **New chat** stage.
+
+### Changed
+
+- **Browser agent reuses idle tabs.** When an agent opens a page that is already open in a visible tab nobody else is using, it takes control of that tab instead of opening a duplicate.
 
 ## [v5.3.4] - 2026-12-11
 
