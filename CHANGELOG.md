@@ -2,6 +2,23 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.3.8] - 2026-12-11
+
+The mobile app can now follow your chats through a remote Spacron server when your laptop is off, and the mobile UI is tidier.
+
+### Added
+
+- **Phone through the remote server.** While a remote workspace is active, the pairing QR includes the server. The phone falls back to it when the laptop is unreachable and shows your chats and their history (the desktop publishes a snapshot every 15 seconds).
+- **Send while the laptop is off.** Messages to existing chats are queued on the server and delivered by the desktop when it reconnects. Starting new chats, terminals and bots still needs the desktop.
+- **Event replay.** After a reconnect to a remote workspace, the desktop fetches the chat events it missed and replays them in order. The server now journals chat events with a sequence number.
+- **Plain `ws://` on private networks.** Server URLs on localhost, LAN and Tailscale addresses no longer need `wss://`; public hosts still do. Android allows cleartext traffic and iOS allows local-network `ws://`.
+- **Mobile chat controls.** Choose the reasoning level per chat from the composer, and pick the project from a dropdown in Chats with new-chat and terminal buttons.
+
+### Changed
+
+- **Mobile look.** Desktop-style pinned composer, row separators inset from the card edges, rotation allowed with capped content width and a side-panel chat on wide screens, a black app icon and a splash screen that follows light and dark themes, and permission prompts for notifications and camera at launch.
+- **Thread worktrees.** A placeholder worktree branch is renamed from the first request, and new branches are named after it when the thread is still untitled.
+
 ## [v5.3.7] - 2026-12-11
 
 Spacron’s mobile companion opens before pairing and connects to the desktop from Settings. Pair by scanning the desktop’s QR code to see your workspace and continue working from your phone.
