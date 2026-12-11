@@ -58,6 +58,39 @@ fn snapshot_file(workspace: &Path) -> PathBuf {
     dir(workspace).join("snapshot.json")
 }
 
+fn outbox_file(workspace: &Path) -> PathBuf {
+    dir(workspace).join("outbox.json")
+}
+
+const MAX_OUTBOX: usize = 50;
+const MAX_SEND_CHARS: usize = 16_000;
+
+fn read_outbox(workspace: &Path) -> Vec<Value> {
+    std::fs::read_to_string(outbox_file(workspace))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
+}
+
+/// A phone message waits here until the desktop picks it up (`phone_outbox_take`).
+fn queue_message(workspace: &Path, chat: &str, text: &str) -> Result<Value, String> {
+    let text = text.trim();
+    if chat.is_empty() || text.is_empty() || text.chars().count() > MAX_SEND_CHARS {
+        return Err("Enter a message of up to 16,000 characters.".into());
+    }
+    let _g = store_lock().lock();
+    let mut items = read_outbox(workspace);
+    if items.len() >= MAX_OUTBOX {
+        return Err("Too many unsent messages. Open Spacron on your computer to deliver them.".into());
+    }
+    let key = format!("queued-{}-{}", now_ms(), items.len());
+    items.push(json!({ "key": key, "chatId": chat, "text": text, "at": now_ms() }));
+    write_atomic(&outbox_file(workspace), &Value::Array(items).to_string())?;
+    drop(_g);
+    send_all(&json!({ "event": "chats.changed", "data": { "queued": true } }));
+    Ok(json!({ "queued": true, "key": key }))
+}
+
 fn store_lock() -> &'static Mutex<()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))
@@ -181,6 +214,16 @@ pub(super) fn invoke(cmd: &str, args: &Value, workspace: &Path) -> Option<Result
             Ok(json!({ "revoked": removed }))
         }
         "phone_publish" => publish(args, workspace),
+        "phone_outbox_take" => {
+            let _g = store_lock().lock();
+            let items = read_outbox(workspace);
+            if !items.is_empty() {
+                if let Err(e) = write_atomic(&outbox_file(workspace), "[]") {
+                    return Some(Err(e));
+                }
+            }
+            Ok(json!({ "messages": items }))
+        }
         _ => return None,
     })
 }
@@ -305,9 +348,28 @@ fn answer(text: &str, workspace: &Path) -> Value {
         }
         "chats.history" => {
             let chat = params.get("id").and_then(|v| v.as_str()).unwrap_or("");
-            match read_snapshot(workspace).get("histories").and_then(|h| h.get(chat)) {
-                Some(h) => json!({ "id": id, "result": h }),
-                None => json!({ "id": id, "result": { "messages": [], "limited": false, "chat": null } }),
+            let mut history = read_snapshot(workspace)
+                .get("histories")
+                .and_then(|h| h.get(chat))
+                .cloned()
+                .unwrap_or_else(|| json!({ "messages": [], "limited": false, "chat": null }));
+            // Messages sent from the phone that the desktop has not picked up yet.
+            let queued: Vec<Value> = read_outbox(workspace)
+                .into_iter()
+                .filter(|m| m.get("chatId").and_then(|v| v.as_str()) == Some(chat))
+                .map(|m| json!({ "id": m["key"], "kind": "user", "text": m["text"], "queued": true }))
+                .collect();
+            if let Some(msgs) = history.get_mut("messages").and_then(|m| m.as_array_mut()) {
+                msgs.extend(queued);
+            }
+            json!({ "id": id, "result": history })
+        }
+        "chats.send" => {
+            let chat = params.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let text = params.get("text").and_then(|v| v.as_str()).unwrap_or("");
+            match queue_message(workspace, chat, text) {
+                Ok(v) => json!({ "id": id, "result": v }),
+                Err(e) => json!({ "id": id, "error": { "message": e } }),
             }
         }
         "events.since" => {
@@ -371,6 +433,24 @@ mod tests {
     }
 
     #[test]
+    fn phone_messages_queue_show_in_history_and_drain_once() {
+        let dir = tmp();
+        let sent = answer(r#"{"id":1,"method":"chats.send","params":{"id":"c1","text":"  run the tests "}}"#, dir.path());
+        assert_eq!(sent["result"]["queued"], true);
+        let empty = answer(r#"{"id":2,"method":"chats.send","params":{"id":"c1","text":"   "}}"#, dir.path());
+        assert!(empty["error"].is_object());
+        let hist = answer(r#"{"id":3,"method":"chats.history","params":{"id":"c1"}}"#, dir.path());
+        assert_eq!(hist["result"]["messages"][0]["text"], "run the tests");
+        assert_eq!(hist["result"]["messages"][0]["queued"], true);
+        let other = answer(r#"{"id":4,"method":"chats.history","params":{"id":"c2"}}"#, dir.path());
+        assert_eq!(other["result"]["messages"].as_array().unwrap().len(), 0);
+        let taken = invoke("phone_outbox_take", &json!({}), dir.path()).unwrap().unwrap();
+        assert_eq!(taken["messages"][0]["chatId"], "c1");
+        let again = invoke("phone_outbox_take", &json!({}), dir.path()).unwrap().unwrap();
+        assert_eq!(again["messages"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
     fn publish_then_read_back_through_the_phone_methods() {
         let dir = tmp();
         let many: Vec<Value> = (0..120).map(|i| json!({ "id": format!("m{i}"), "kind": "user", "text": "hi" })).collect();
@@ -398,7 +478,7 @@ mod tests {
     #[test]
     fn unknown_and_write_methods_are_refused() {
         let dir = tmp();
-        let r = answer(r#"{"id":1,"method":"chats.send","params":{"id":"c1","text":"rm -rf"}}"#, dir.path());
+        let r = answer(r#"{"id":1,"method":"terminals.write","params":{"id":"c1","text":"rm -rf"}}"#, dir.path());
         assert!(r["error"]["message"].as_str().unwrap().contains("unsupported"));
     }
 

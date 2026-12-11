@@ -15,6 +15,8 @@ describe('parsePairing', () => {
     const token = 'a'.repeat(64);
     expect(parsePairing(JSON.stringify({ ...base, server: { url: 'wss://box.example.com:9000/phone', token } }))?.server?.url).toBe('wss://box.example.com:9000/phone');
     expect(parsePairing(JSON.stringify({ ...base, server: { url: 'ws://box.example.com/phone', token } }))?.server).toBeUndefined();
+    expect(parsePairing(JSON.stringify({ ...base, server: { url: 'ws://100.101.1.2:9000/phone', token } }))?.server?.url).toBe('ws://100.101.1.2:9000/phone');
+    expect(parsePairing(JSON.stringify({ ...base, server: { url: 'ws://8.8.8.8/phone', token } }))?.server).toBeUndefined();
     expect(parsePairing(JSON.stringify({ ...base, server: { url: 'wss://box.example.com/phone', token: 'short' } }))?.server).toBeUndefined();
   });
 });

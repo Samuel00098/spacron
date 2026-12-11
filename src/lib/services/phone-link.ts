@@ -599,10 +599,26 @@ function schedulePublish(): void {
   }, 2000);
 }
 
+/** Messages typed on the phone while the laptop was off wait on the box; run them here. */
+let draining = false;
+async function drainOutbox(): Promise<void> {
+  if (draining || !get(remoteTarget)) return;
+  draining = true;
+  try {
+    const taken = await backendInvokeRemote<{ messages?: Array<{ chatId?: string; text?: string }> }>('phone_outbox_take', {});
+    for (const m of taken?.messages ?? []) {
+      if (!m?.chatId || !m?.text) continue;
+      try { await handleRequest('chats.send', { id: m.chatId, text: m.text }); } catch { /* chat gone: drop it */ }
+    }
+    if (taken?.messages?.length) { lastPublished = ''; schedulePublish(); }
+  } catch { /* box unreachable or older server */ } finally { draining = false; }
+}
+
 function startServerPublisher(): void {
   structuredSessions.subscribe(schedulePublish);
-  remoteTarget.subscribe(schedulePublish);
   agentTurnStates.subscribe(schedulePublish);
+  remoteTarget.subscribe(() => { schedulePublish(); void drainOutbox(); });
+  setInterval(() => { void drainOutbox(); schedulePublish(); }, 15_000);
 }
 
 let started = false;

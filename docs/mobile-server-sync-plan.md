@@ -105,7 +105,9 @@ Built after the plan above. Where it differs from the plan:
   - The box does not know chat titles, projects or rendered messages, so the desktop publishes a snapshot (`phone_publish`: chats plus the last 80 messages of each) to `<workspace>/.spacron/phone/snapshot.json`.
   - Methods: `ping`, `chats.list`, `chats.history`, `events.since`. Everything else is refused. Pushes: `chats.changed`, and `chat.tail` (assistant text only).
   - Admin commands (main token only): `phone_device_create`, `phone_device_list`, `phone_device_revoke`, `phone_publish`.
-- **Pairing**: while a remote workspace is active, Settings → Phone adds `server: {url, token}` to the QR. The URL must be `wss://` with a trusted certificate; `ws://` is refused on both ends.
+- **Pairing**: while a remote workspace is active, Settings → Phone adds `server: {url, token}` to the QR. The URL must be `wss://`; plain `ws://` is accepted only for private hosts (localhost, LAN, Tailscale `100.64/10` / `*.ts.net`), on both ends. Android builds allow cleartext for this.
 - **Phone**: tries the laptop first, then the server, and re-checks the laptop every 60 s. In server mode the composer is disabled and the app says so.
 
-Limits: read-only (no sending, new chats or terminals through the server); the snapshot is only as fresh as the last desktop publish, so chats started on the box while no desktop is open appear only as raw `chat.tail` text; the desktop does not yet replay `acp_events_since` on reconnect (plan step 2). Not yet exercised on a real device or a real VPS.
+Sending: a message to an existing chat while the laptop is off is queued on the box (`.spacron/phone/outbox.json`, shown in history as queued) and the desktop delivers it when it connects (on connect and every 15 s). The desktop republishes the snapshot every 15 s (deduped). The desktop now replays `acp_events_since` after a reconnect.
+
+Remaining limits: new chats, terminals and bots cannot be started through the server; the snapshot is only as fresh as the last desktop publish; nothing has been exercised on a real device or a real VPS.

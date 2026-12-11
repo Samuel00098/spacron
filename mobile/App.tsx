@@ -366,6 +366,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   }, [openChat, state, preview, chatRefresh, showArchivedBotChats, source]);
 
   const chat = chatDetails?.id === openChat?.id ? chatDetails?.value : undefined;
+  const viaServerChat = state === 'online' && source === 'server' && !openChat?.bot;
   const activeChat = chat ?? (preview ? {
     provider: openChat?.bot ? sampleBot.values.agent : 'codex',
     author: openChat?.bot ? openChat.title : 'Codex',
@@ -373,6 +374,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     model: openChat?.bot ? sampleBot.values.model || null : null,
     busy: false,
     writable: true,
+  } : viaServerChat && openChat ? {
+    provider: 'server', author: openChat.title, model: null, busy: false, writable: true,
   } : undefined);
 
   function chatCall<T>(method: string, params: object = {}) {
@@ -600,7 +603,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
 
   const dot = state === 'online' ? t.success : state === 'connecting' ? t.warning : t.error;
   const activeTab = TABS.find((item) => item.key === tab)!;
-  const empty = state === 'online' && source === 'server' && view !== 'chats' ? 'Not available while your laptop is off. Chats are read-only from the server.' : state === 'online' ? loadError ?? (view === 'usage' && usageLoading ? 'Loading usage…' : `No ${view} right now.`) : state === 'connecting' ? 'Connecting to your computer…' : 'Your computer is not reachable. Make sure Spacron is open and on the same network.';
+  const empty = state === 'online' && source === 'server' && view !== 'chats' ? 'Not available while your laptop is off. Messages you send are delivered when it is back.' : state === 'online' ? loadError ?? (view === 'usage' && usageLoading ? 'Loading usage…' : `No ${view} right now.`) : state === 'connecting' ? 'Connecting to your computer…' : 'Your computer is not reachable. Make sure Spacron is open and on the same network.';
   const viaServer = state === 'online' && source === 'server';
   const displayedProjects = preview ? [{ id: SAMPLE_PROJECT_ID, name: 'Example project', icon: sampleProjectIcon }] : projects;
   const selectedProject = displayedProjects.find((project) => project.id === projectId);
@@ -627,7 +630,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     previewMessages.push({ id: 'result', kind: 'assistant', text: 'Move the setup check to the top so people can confirm they’re ready before following the rest of the checklist.' });
   }
   const connectionLabel = pairing
-    ? (state === 'online' && source === 'server' ? 'Server (laptop offline, read-only)' : { online: 'Connected', connecting: 'Connecting', offline: 'Offline' }[state])
+    ? (state === 'online' && source === 'server' ? 'Server (laptop offline; messages are delivered when it is back)' : { online: 'Connected', connecting: 'Connecting', offline: 'Offline' }[state])
     : pairing === undefined ? 'Connecting' : 'Unpaired';
 
   return (
@@ -686,12 +689,13 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                 const selected = entry.id === '__standalone' ? chatScope === 'standalone'
                   : entry.id === '__all' ? chatScope === 'project' && !projectId : chatScope === 'project' && entry.id === projectId;
                 return (
-                  <Pressable key={entry.id} accessibilityRole="button" accessibilityState={{ selected }} style={[s.line, index > 0 && s.lineBorder]}
+                  <Pressable key={entry.id} accessibilityRole="button" accessibilityState={{ selected }} style={s.line}
                     onPress={() => {
                       if (entry.id === '__standalone') setChatScope('standalone');
                       else { setChatScope('project'); setProjectId(entry.id === '__all' ? null : entry.id); }
                       setProjectMenu(false);
                     }}>
+                    {index > 0 && <Sep s={s} />}
                     <Text style={[s.title, s.rowCopy]}>{entry.name}</Text>
                     {selected && <Ionicons name="checkmark" size={20} color={t.text} />}
                   </Pressable>
@@ -710,7 +714,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             {THEMES.map((option, index) => (
               <Pressable key={option.value} accessibilityRole="radio"
                 accessibilityState={{ checked: themePreference === option.value }}
-                onPress={() => onThemeChange(option.value)} style={[s.line, index > 0 && s.lineBorder]}>
+                onPress={() => onThemeChange(option.value)} style={s.line}>{index > 0 && <Sep s={s} />}
                 <Ionicons name={option.icon} size={20} color={t.textSecondary} />
                 <Text style={[s.title, s.rowCopy]}>{option.label}</Text>
                 {themePreference === option.value && <Ionicons name="checkmark" size={20} color={t.text} />}
@@ -730,7 +734,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                 trackColor={{ true: t.success, false: t.raised }} />
             </View>
             {KINDS.map((kind) => (
-              <View key={kind.key} style={[s.line, s.lineBorder]}>
+              <View key={kind.key} style={s.line}><Sep s={s} />
                 <View style={s.rowCopy}><Text style={s.title}>{kind.title}</Text><Text style={s.muted}>{kind.detail}</Text></View>
                 <Switch accessibilityLabel={kind.title} value={!!alerts?.[kind.key]}
                   disabled={!notificationsEnabled || state !== 'online' || !alerts || alertSaving}
@@ -740,11 +744,11 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             ))}
             {pairing && state === 'online' && (pushState === 'error' || (notificationsEnabled && pushState === 'unavailable')) && (
               <Pressable accessibilityRole="button" onPress={notificationsEnabled ? enablePushPermission : () => setPushRefresh((value) => value + 1)}
-                style={[s.line, s.lineBorder]}>
+                style={s.line}><Sep s={s} />
                 <Text style={s.title}>{notificationsEnabled ? 'Set up notifications' : 'Retry pause'}</Text>
               </Pressable>
             )}
-            <Pressable accessibilityRole="button" onPress={() => void Linking.openSettings().catch(() => {})} style={[s.line, s.lineBorder]}>
+            <Pressable accessibilityRole="button" onPress={() => void Linking.openSettings().catch(() => {})} style={s.line}><Sep s={s} />
               <Text style={[s.title, s.rowCopy]}>Phone app settings</Text>
               <Ionicons name="open-outline" size={18} color={t.textSecondary} />
             </Pressable>
@@ -755,9 +759,9 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           {pairing ? <>
             <View style={s.card}>
               <View style={s.line}><Text style={[s.title, { flex: 1 }]}>Paired as</Text><Text style={s.connectionValue}>{pairing.name}</Text></View>
-              <View style={[s.line, s.lineBorder]}><Text style={[s.title, { flex: 1 }]}>Status</Text><Text style={s.muted}>{state === 'online' && source === 'server' ? 'online via server (read-only)' : state}</Text></View>
-              <View style={[s.line, s.lineBorder]}><Text style={[s.title, { flex: 1 }]}>Address</Text><Text style={s.connectionValue}>{pairing.hosts[0]}:{pairing.port}</Text></View>
-              <View style={[s.line, s.lineBorder]}><Text style={[s.title, { flex: 1 }]}>Certificate</Text><Text style={s.muted}>{pairing.fingerprint.slice(0, 11)}…</Text></View>
+              <View style={s.line}><Sep s={s} /><Text style={[s.title, { flex: 1 }]}>Status</Text><Text style={s.muted}>{state === 'online' && source === 'server' ? 'online via server (messages queue)' : state}</Text></View>
+              <View style={s.line}><Sep s={s} /><Text style={[s.title, { flex: 1 }]}>Address</Text><Text style={s.connectionValue}>{pairing.hosts[0]}:{pairing.port}</Text></View>
+              <View style={s.line}><Sep s={s} /><Text style={[s.title, { flex: 1 }]}>Certificate</Text><Text style={s.muted}>{pairing.fingerprint.slice(0, 11)}…</Text></View>
             </View>
             <View style={{ height: 20 }} />
             <Button title="Unpair this phone" kind="danger" onPress={onUnpair} />
@@ -773,7 +777,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             <Text style={[s.muted, s.sectionDetail]}>{preview ? 'Try changing the example project icon.' : 'Choose which project to show in Chats, Agents and Tasks.'}</Text>
             <View style={s.card}>
               {(preview ? displayedProjects : [{ id: null, name: 'All projects', icon: undefined }, ...displayedProjects]).map((project, index) => (
-                <View key={project.id ?? ''} style={[s.line, index > 0 && s.lineBorder]}>
+                <View key={project.id ?? ''} style={s.line}>{index > 0 && <Sep s={s} />}
                   <Pressable style={[s.rowCopy, s.projectChoice]} disabled={preview}
                     onPress={() => setProjectId(project.id)} accessibilityRole={preview ? undefined : 'radio'}
                     accessibilityState={preview ? undefined : { checked: project.id === projectId }}>
@@ -956,7 +960,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             )} />
           </View>
           {openChat && <ChatComposer key={openChat.id} chat={activeChat && (startingBotChat || deletingChat) ? { ...activeChat, busy: true } : activeChat}
-            fixedProvider={openChat.bot} connected={preview || (state === 'online' && source !== 'server')} theme={t}
+            fixedProvider={openChat.bot} connected={preview || (state === 'online' && (source !== 'server' || viaServerChat))} theme={t}
             agents={async () => preview ? SAMPLE_AGENTS : (await chatCall<{ agents: ChatAgent[] }>('chats.agents')).agents}
             models={async (agent) => preview
               ? (agent === 'claude' ? [{ id: 'sonnet', label: 'Sonnet', efforts: SAMPLE_EFFORTS }, { id: 'opus', label: 'Opus', efforts: SAMPLE_EFFORTS }] : [{ id: 'codex', label: 'Codex' }, { id: 'codex-mini', label: 'Codex Mini' }])
@@ -985,8 +989,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                 followThread.current = true;
                 setMessages((items) => [...items, pending]);
                 try {
-                  const value = await chatCall<ChatState>(openChat.bot ? 'bots.chat.send' : 'chats.send', { text });
-                  setChatDetails({ id: openChat.id, value });
+                  const value = await chatCall<ChatState & { queued?: boolean }>(openChat.bot ? 'bots.chat.send' : 'chats.send', { text });
+                  if (!value.queued) setChatDetails({ id: openChat.id, value });
                   setChatRefresh((value) => value + 1);
                 } catch (error) {
                   setMessages((items) => items.filter((item) => item.id !== pending.id));
@@ -1074,6 +1078,10 @@ export default function App() {
   );
 }
 
+function Sep({ s }: { s: ReturnType<typeof createStyles> }) {
+  return <View pointerEvents="none" style={s.sep} />;
+}
+
 function createStyles(t: Theme) {
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: t.bg, width: '100%', maxWidth: 900, alignSelf: 'center' },
@@ -1129,7 +1137,7 @@ function createStyles(t: Theme) {
     botChatActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingHorizontal: 20, paddingBottom: 8 },
     chatDivider: { alignItems: 'center', paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderColor: t.border },
     threadBrand: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', opacity: 0.13 },
-    lineBorder: { borderTopWidth: 1, borderTopColor: t.border },
+    sep: { position: 'absolute', top: 0, left: 14, right: 14, height: StyleSheet.hairlineWidth, backgroundColor: t.border },
     btn: { borderRadius: t.radius.md, paddingVertical: 12, paddingHorizontal: 18, alignItems: 'center' },
     btnPrimary: { backgroundColor: t.accent },
     btnGhost: { backgroundColor: t.card, borderWidth: 1, borderColor: t.border },

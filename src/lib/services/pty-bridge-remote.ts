@@ -129,6 +129,7 @@ class RemotePtyConnection {
             this.resumeSessions();
             this.rearmWatches();
             resolve();
+            this.replayMissedEvents();
           };
           ws.onerror = () => reject(new Error('Remote workspace WebSocket error'));
           ws.onclose = () => this.handleClose();
@@ -204,6 +205,30 @@ class RemotePtyConnection {
 
   /** After a reconnect, re-attach every live session so its output resumes.
    *  The replay frame is suppressed (see file header) — we only want live data. */
+  /** Highest journaled event seq delivered so far; 0 until the first one. */
+  private lastEventSeq = 0;
+
+  /** After a reconnect, fetch the chat events journaled while the socket was
+   *  down and deliver them in order (spacron-server's acp_events_since). Live
+   *  frames that race the replay are de-duplicated by seq. Best effort. */
+  private replayMissedEvents() {
+    const after = this.lastEventSeq;
+    if (after === 0) return;
+    this.invoke<{ events?: Array<{ seq?: number; name?: string; payload?: unknown }> }>(
+      'acp_events_since',
+      { after },
+    )
+      .then((res) => {
+        for (const e of res?.events ?? []) {
+          if (typeof e.seq !== 'number' || typeof e.name !== 'string' || e.seq <= this.lastEventSeq) continue;
+          this.lastEventSeq = e.seq;
+          const listeners = remoteEventListeners.get(e.name);
+          if (listeners) for (const listener of [...listeners]) listener(e.payload);
+        }
+      })
+      .catch(() => {});
+  }
+
   private resumeSessions() {
     for (const id of this.sessions.keys()) {
       const reqId = this.reqSeq++;
@@ -304,6 +329,12 @@ class RemotePtyConnection {
       case 'event': {
         // Events from processes the box runs for us (chat-view agents, see
         // remote/acp_bridge.rs), addressed by the same names Tauri events use.
+        const seq = typeof msg.seq === 'number' ? msg.seq : null;
+        // A live frame that the replay already delivered (or an older one) is dropped.
+        if (seq !== null) {
+          if (seq <= this.lastEventSeq) break;
+          this.lastEventSeq = seq;
+        }
         const listeners = remoteEventListeners.get(String(msg.name));
         if (listeners) for (const listener of [...listeners]) listener(msg.payload);
         break;

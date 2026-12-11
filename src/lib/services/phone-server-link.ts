@@ -5,12 +5,22 @@ import { backendInvokeRemote } from '$lib/services/pty-bridge-remote';
 
 export interface ServerPhoneDevice { id: string; name: string; created?: number }
 
-/** The box's /phone endpoint, or null when no remote is active or it is not wss://. */
+/** Plain ws:// is fine only on a private network (LAN, Tailscale, loopback); public hosts must use wss://. */
+export function isPrivateHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, '');
+  if (h === 'localhost' || h === '::1' || h.endsWith('.local') || h.endsWith('.ts.net')) return true;
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 100 && b >= 64 && b <= 127);
+}
+
+/** The box's /phone endpoint, or null when no remote is active or it is plain ws:// on a public host. */
 export function serverPhoneUrl(ptyUrl: string | undefined): string | null {
   if (!ptyUrl) return null;
   try {
     const u = new URL(ptyUrl);
-    if (u.protocol !== 'wss:') return null;
+    if (u.protocol !== 'wss:' && !(u.protocol === 'ws:' && isPrivateHost(u.hostname))) return null;
     u.pathname = '/phone';
     u.search = '';
     u.hash = '';
