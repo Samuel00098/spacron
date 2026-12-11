@@ -48,6 +48,7 @@ pub(crate) use automations::kill_tree;
 pub(crate) mod bot_mcp;
 pub(crate) mod bots;
 mod box_agents;
+mod phone_push;
 mod box_mcp;
 mod box_proxy;
 mod tunnel;
@@ -639,6 +640,8 @@ fn handle_control(
                 "box_mcp_info" => box_proxy::mcp_info(&state.workspace),
                 "box_agents_config_sync" => box_agents::config_sync(args, &state.workspace),
                 "box_agents_list" => box_agents::list(state),
+                "box_phone_register" => phone_push::register(args, &state.workspace),
+                "box_phone_unregister" => phone_push::unregister(args, &state.workspace),
                 "box_global_agent_config_read" => crate::commands::mcp::mcp_read_global_agent_config(str_arg(&args, "agent").unwrap_or_default()).map(Value::String),
                 "box_global_agent_config_write" => crate::commands::mcp::mcp_write_global_agent_config(str_arg(&args, "agent").unwrap_or_default(), str_arg(&args, "content").unwrap_or_default()).map(|_| json!({ "ok": true })),
                 "workspace_git_log" => git_log(args, &root),

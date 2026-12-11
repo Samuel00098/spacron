@@ -1,0 +1,14 @@
+apply plugin: 'com.android.library'
+apply plugin: 'kotlin-android'
+apply plugin: 'expo-module-gradle-plugin'
+
+group = 'app.spacron.pinnedsocket'
+version = '0.1.0'
+
+android {
+  namespace "app.spacron.pinnedsocket"
+}
+
+dependencies {
+  implementation "com.squareup.okhttp3:okhttp:4.12.0"
+}

@@ -1,0 +1,5 @@
+{
+  "platforms": ["android", "apple"],
+  "apple": { "modules": ["PinnedSocketModule"] },
+  "android": { "modules": ["app.spacron.pinnedsocket.PinnedSocketModule"] }
+}

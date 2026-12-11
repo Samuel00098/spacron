@@ -1,47 +1,91 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Button, FlatList, SafeAreaView, StyleSheet, Switch, Text, View } from 'react-native';
+import { FlatList, Pressable, SafeAreaView, StyleSheet, Switch, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { StatusBar } from 'expo-status-bar';
 import { GatewayClient } from './src/client';
 import { parsePairing, type PairingPayload } from './src/pairing';
 import { clearPairing, loadPairing, savePairing } from './src/storage';
 import { getPushToken } from './src/push';
+import { socketFactoryFor } from './src/socket';
+import { theme as t } from './src/theme';
 
 type Tab = 'agents' | 'tasks' | 'usage' | 'alerts';
-type Row = { id: string; title: string; sub?: string };
-const KINDS = ['finished', 'needs_input', 'failed'] as const;
+type Row = { id: string; title: string; sub?: string; tone?: 'ok' | 'warn' | 'bad' | 'idle' };
+const TABS: { key: Tab; label: string }[] = [
+  { key: 'agents', label: 'Agents' }, { key: 'tasks', label: 'Tasks' },
+  { key: 'usage', label: 'Usage' }, { key: 'alerts', label: 'Alerts' },
+];
+const KINDS = [
+  { key: 'finished', title: 'Finished', detail: 'An agent completed its turn.' },
+  { key: 'needs_input', title: 'Needs input', detail: 'An agent is waiting on you.' },
+  { key: 'failed', title: 'Failed', detail: 'An agent could not complete.' },
+] as const;
+
+function tone(status?: string): Row['tone'] {
+  const v = (status ?? '').toLowerCase();
+  if (/(run|work|active|progress)/.test(v)) return 'ok';
+  if (/(input|wait|block)/.test(v)) return 'warn';
+  if (/(fail|error)/.test(v)) return 'bad';
+  return 'idle';
+}
+const toneColor = { ok: t.success, warn: t.warning, bad: t.error, idle: t.textMuted };
+
+function Button({ title, onPress, kind = 'primary' }: { title: string; onPress: () => void; kind?: 'primary' | 'secondary' | 'danger' }) {
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => [s.btn, kind === 'primary' && s.btnPrimary, kind !== 'primary' && s.btnGhost, pressed && { opacity: 0.7 }]}>
+      <Text style={[s.btnText, kind === 'primary' && { color: t.onAccent }, kind === 'danger' && { color: t.error }]}>{title}</Text>
+    </Pressable>
+  );
+}
 
 function Scan({ onPair }: { onPair: (p: PairingPayload) => void }) {
   const [perm, ask] = useCameraPermissions();
+  const [bad, setBad] = useState(false);
   const done = useRef(false);
-  if (!perm?.granted) return <View style={s.center}><Text style={s.text}>Camera access is needed to scan the pairing code.</Text><Button title="Allow camera" onPress={ask} /></View>;
   return (
-    <CameraView style={{ flex: 1 }} barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-      onBarcodeScanned={({ data }) => {
-        const p = parsePairing(data);
-        if (p && !done.current) { done.current = true; onPair(p); }
-      }} />
+    <SafeAreaView style={s.root}>
+      <View style={s.pad}>
+        <Text style={s.h1}>Connect to Spacron</Text>
+        <Text style={s.muted}>On your computer open Settings → Phone, turn on "Allow phones to connect", then choose "Show pairing code" and scan it here.</Text>
+      </View>
+      <View style={s.scanFrame}>
+        {perm?.granted ? (
+          <CameraView style={{ flex: 1 }} barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+            onBarcodeScanned={({ data }) => {
+              const p = parsePairing(data);
+              if (!p) return setBad(true);
+              if (!done.current) { done.current = true; onPair(p); }
+            }} />
+        ) : (
+          <View style={s.center}>
+            <Text style={[s.muted, { textAlign: 'center', marginBottom: 16 }]}>Camera access is needed to scan the pairing code.</Text>
+            <Button title="Allow camera" onPress={ask} />
+          </View>
+        )}
+      </View>
+      {bad && <Text style={[s.muted, { color: t.error, textAlign: 'center', padding: 12 }]}>That is not a Spacron pairing code.</Text>}
+    </SafeAreaView>
   );
 }
 
 function Main({ pairing, onUnpair }: { pairing: PairingPayload; onUnpair: () => void }) {
-  const [state, setState] = useState('connecting');
+  const [state, setState] = useState<'connecting' | 'online' | 'offline'>('connecting');
   const [tab, setTab] = useState<Tab>('agents');
   const [rows, setRows] = useState<Row[]>([]);
   const [alerts, setAlerts] = useState<any>(null);
   const client = useRef<GatewayClient | null>(null);
 
-  const load = useCallback(async (t: Tab) => {
+  const load = useCallback(async (which: Tab) => {
     const c = client.current;
     if (!c) return;
     try {
-      if (t === 'agents') {
+      if (which === 'agents') {
         const r = await c.call('agents.status');
-        setRows((r.agents ?? []).map((a: any, i: number) => ({ id: String(a.sessionId ?? i), title: a.name ?? 'Agent', sub: a.phase ?? a.state })));
-      } else if (t === 'tasks') {
+        setRows((r.agents ?? []).map((a: any, i: number) => ({ id: String(a.sessionId ?? i), title: a.name ?? 'Agent', sub: a.phase ?? a.state, tone: tone(a.phase ?? a.state) })));
+      } else if (which === 'tasks') {
         const r = await c.call('tasks.list');
-        setRows((r.tasks ?? []).map((x: any) => ({ id: x.id, title: x.title, sub: x.status })));
-      } else if (t === 'usage') {
+        setRows((r.tasks ?? []).map((x: any) => ({ id: x.id, title: x.title, sub: x.status, tone: tone(x.status) })));
+      } else if (which === 'usage') {
         const r = await c.call('usage.limits');
         setRows((r.providers ?? []).map((p: any, i: number) => ({ id: String(i), title: p.name, sub: (p.windows ?? []).map((w: any) => `${w.label} ${Math.round(w.usedPercent)}%`).join(' · ') })));
       } else {
@@ -51,7 +95,7 @@ function Main({ pairing, onUnpair }: { pairing: PairingPayload; onUnpair: () => 
   }, []);
 
   useEffect(() => {
-    const c = new GatewayClient(pairing);
+    const c = new GatewayClient(pairing, socketFactoryFor(pairing));
     client.current = c;
     c.onState = (st) => {
       setState(st);
@@ -62,24 +106,57 @@ function Main({ pairing, onUnpair }: { pairing: PairingPayload; onUnpair: () => 
     return () => { off(); c.stop(); };
   }, [pairing, load]);
 
-  useEffect(() => { if (state === 'online') void load(tab); }, [state, tab, load]);
+  useEffect(() => { setRows([]); if (state === 'online') void load(tab); }, [state, tab, load]);
 
   const setKind = (k: string, v: boolean) =>
     client.current?.call('settings.set', { alerts: { [k]: v } }).then((r) => setAlerts(r.alerts)).catch(() => {});
 
+  const dot = state === 'online' ? t.success : state === 'connecting' ? t.warning : t.error;
+  const empty = state === 'online' ? `No ${tab} right now.` : state === 'connecting' ? 'Connecting to your computer…' : 'Your computer is not reachable. Make sure Spacron is open and on the same network.';
+
   return (
     <SafeAreaView style={s.root}>
-      <Text style={s.text}>{pairing.name} — {state}</Text>
-      <View style={s.tabs}>{(['agents', 'tasks', 'usage', 'alerts'] as Tab[]).map((t) => <Button key={t} title={t} color={t === tab ? '#7c9cff' : '#555'} onPress={() => setTab(t)} />)}</View>
+      <View style={s.header}>
+        <View style={{ flex: 1 }}>
+          <Text style={s.h1}>{TABS.find((x) => x.key === tab)!.label}</Text>
+          <View style={s.statusRow}><View style={[s.dot, { backgroundColor: dot }]} /><Text style={s.muted}>{pairing.name} · {state}</Text></View>
+        </View>
+      </View>
+
       {tab === 'alerts' ? (
-        <View style={s.pad}>{KINDS.map((k) => (
-          <View key={k} style={s.line}><Text style={s.text}>{k.replace('_', ' ')}</Text><Switch value={!!alerts?.[k]} onValueChange={(v) => setKind(k, v)} /></View>
-        ))}</View>
+        <View style={s.pad}>
+          <View style={s.card}>
+            {KINDS.map((k, i) => (
+              <View key={k.key} style={[s.line, i > 0 && s.lineBorder]}>
+                <View style={{ flex: 1 }}><Text style={s.title}>{k.title}</Text><Text style={s.muted}>{k.detail}</Text></View>
+                <Switch value={!!alerts?.[k.key]} onValueChange={(v) => setKind(k.key, v)}
+                  trackColor={{ true: t.success, false: t.raised }} thumbColor="#fff" />
+              </View>
+            ))}
+          </View>
+          <View style={{ height: 16 }} />
+          <Button title="Unpair this phone" kind="danger" onPress={onUnpair} />
+        </View>
       ) : (
         <FlatList data={rows} keyExtractor={(r) => r.id} refreshing={false} onRefresh={() => load(tab)}
-          renderItem={({ item }) => <View style={s.pad}><Text style={s.text}>{item.title}</Text>{item.sub ? <Text style={s.sub}>{item.sub}</Text> : null}</View>} />
+          contentContainerStyle={rows.length ? s.pad : { flexGrow: 1 }}
+          ListEmptyComponent={<View style={s.center}><Text style={[s.muted, { textAlign: 'center' }]}>{empty}</Text></View>}
+          ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
+          renderItem={({ item }) => (
+            <View style={[s.card, s.line]}>
+              {item.tone && <View style={[s.dot, { backgroundColor: toneColor[item.tone], marginRight: 12 }]} />}
+              <View style={{ flex: 1 }}><Text style={s.title}>{item.title}</Text>{item.sub ? <Text style={s.muted}>{item.sub}</Text> : null}</View>
+            </View>
+          )} />
       )}
-      <Button title="Unpair this phone" color="#c55" onPress={onUnpair} />
+
+      <View style={s.tabBar}>
+        {TABS.map((x) => (
+          <Pressable key={x.key} style={[s.tab, x.key === tab && s.tabActive]} onPress={() => setTab(x.key)}>
+            <Text style={[s.tabText, x.key === tab && { color: t.text }]}>{x.label}</Text>
+          </Pressable>
+        ))}
+      </View>
     </SafeAreaView>
   );
 }
@@ -93,17 +170,31 @@ export default function App() {
       <StatusBar style="light" />
       {pairing
         ? <Main pairing={pairing} onUnpair={() => { void clearPairing().then(() => setPairing(null)); }} />
-        : <SafeAreaView style={s.root}><Scan onPair={(p) => { void savePairing(p).then(() => setPairing(p)); }} /></SafeAreaView>}
+        : <Scan onPair={(p) => { void savePairing(p).then(() => setPairing(p)); }} />}
     </>
   );
 }
 
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#0b0d12' },
+  root: { flex: 1, backgroundColor: t.bg },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  text: { color: '#e8eaf0', fontSize: 16, padding: 8 },
-  sub: { color: '#8b90a0', fontSize: 13, paddingHorizontal: 8 },
-  tabs: { flexDirection: 'row', justifyContent: 'space-around' },
-  pad: { padding: 12 },
-  line: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  pad: { padding: 16 },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 16, paddingBottom: 8 },
+  h1: { color: t.text, fontSize: 24, fontWeight: '600', marginBottom: 4 },
+  title: { color: t.text, fontSize: 15, fontWeight: '500' },
+  muted: { color: t.textSecondary, fontSize: 13, lineHeight: 18 },
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  dot: { width: 8, height: 8, borderRadius: 4 },
+  card: { backgroundColor: t.card, borderRadius: t.radius.lg, borderWidth: 1, borderColor: t.border },
+  line: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12 },
+  lineBorder: { borderTopWidth: 1, borderTopColor: t.border },
+  btn: { borderRadius: t.radius.md, paddingVertical: 12, paddingHorizontal: 18, alignItems: 'center' },
+  btnPrimary: { backgroundColor: t.accent },
+  btnGhost: { backgroundColor: t.card, borderWidth: 1, borderColor: t.border },
+  btnText: { color: t.text, fontSize: 15, fontWeight: '600' },
+  scanFrame: { flex: 1, margin: 16, borderRadius: t.radius.lg, overflow: 'hidden', borderWidth: 1, borderColor: t.border, backgroundColor: t.card },
+  tabBar: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: t.border, backgroundColor: t.bg, padding: 6, gap: 4 },
+  tab: { flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: t.radius.md },
+  tabActive: { backgroundColor: t.active },
+  tabText: { color: t.textMuted, fontSize: 13, fontWeight: '600' },
 });

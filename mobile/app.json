@@ -5,8 +5,28 @@
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
-    "ios": { "bundleIdentifier": "app.spacron.mobile", "infoPlist": { "NSCameraUsageDescription": "Scan the pairing code shown in Spacron on your computer." } },
-    "android": { "package": "app.spacron.mobile", "permissions": ["CAMERA"] },
-    "plugins": ["expo-secure-store", "expo-notifications", ["expo-camera", { "cameraPermission": "Scan the pairing code shown in Spacron on your computer." }]]
+    "ios": {
+      "bundleIdentifier": "app.spacron.mobile",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Scan the pairing code shown in Spacron on your computer."
+      }
+    },
+    "android": {
+      "package": "app.spacron.mobile",
+      "permissions": [
+        "CAMERA"
+      ]
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-notifications",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Scan the pairing code shown in Spacron on your computer."
+        }
+      ],
+      "expo-dev-client"
+    ]
   }
 }

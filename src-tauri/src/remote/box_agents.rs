@@ -311,6 +311,9 @@ pub(crate) fn report(state: &ServerState, agent: &str, status: &str, summary: Op
             found = true;
         }
     });
+    if found {
+        super::phone_push::notify(&state.workspace, agent.trim(), status, summary.as_deref());
+    }
     Ok(if found { format!("Recorded: {agent} is {status}.") } else { "Noted.".into() })
 }
 
