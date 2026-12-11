@@ -138,7 +138,7 @@ export function AddMenu({ onPick }: { onPick: (action: AddAction) => void }) {
     { id: 'custom', label: 'Add custom MCP server', icon: 'M5 12h4l2-5 3 10 2-5h3' },
   ];
   return (
-    <div className="mcp-add" ref={ref}>
+    <div className={`mcp-add${open ? ' is-open' : ''}`} ref={ref}>
       <button className="mcp-add-button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         Add <ChevronIcon />
       </button>

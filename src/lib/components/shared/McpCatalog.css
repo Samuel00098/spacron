@@ -277,8 +277,11 @@
 /* ── Add menu ─────────────────────────────────────────────────────────── */
 
 .mcp-add {
-  position: relative;
   flex: 0 0 auto;
+}
+
+.mcp-add.is-open {
+  position: relative;
 }
 
 .mcp-add-button {
@@ -647,16 +650,24 @@
   background: var(--app-surface);
 }
 
-/* No springy hover inside the plugins panel. The global button rule scales
-   and lifts every button with a spring transition; while scrolling, the
-   pointer sweeps across the white Add button and that animation made it
-   look as if it moved with the scroll and snapped back. */
+/* No springy hover or transitions inside the plugins panel. The global button
+   rule attaches spring transform/box-shadow transitions (and SVG hover scale)
+   to every button, and `.mcp-add` stays static until opened so the Add pill
+   paints in the exact same scroll layer as the search bar beside it. */
 .mcp-catalog button,
 .mcp-catalog button:hover:not(:disabled),
 .mcp-catalog button:active:not(:disabled),
+.mcp-catalog button svg,
 .mcp-catalog button:hover svg {
   transform: none !important;
   filter: none !important;
+  transition: none !important;
+}
+
+.mcp-catalog .mcp-add-button,
+.mcp-catalog .mcp-add-button:hover:not(:disabled),
+.mcp-catalog .mcp-add-button:active:not(:disabled) {
+  box-shadow: none !important;
 }
 
 /* ── Toolbar: search, Add and tabs ────────────────────────────────────── */
