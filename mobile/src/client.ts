@@ -56,7 +56,10 @@ export class GatewayClient {
 
   private async connectAny(): Promise<void> {
     this.onState('connecting');
-    for (const host of this.pairing.hosts) {
+    // Prefer Tailscale (100.64.0.0/10) over the local network, also for older pairings.
+    const isTs = (h: string) => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(h) || h.endsWith('.ts.net');
+    const hosts = [...this.pairing.hosts].sort((a, b) => Number(isTs(b)) - Number(isTs(a)));
+    for (const host of hosts) {
       if (this.stopped) return;
       if (await this.tryHost(host)) return;
     }

@@ -142,7 +142,8 @@ export function lanHosts(extra?: string): string[] {
       else lan.push(nic.address);
     }
   }
-  return [...lan, ...tailscale, ...(extra ? [extra] : [])];
+  // Tailscale first: it keeps working when the phone leaves the home Wi-Fi or the router misbehaves.
+  return [...tailscale, ...lan, ...(extra ? [extra] : [])];
 }
 
 async function defaultGenerateCert(name: string): Promise<{ cert: string; key: string }> {

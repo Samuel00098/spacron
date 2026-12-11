@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { AgentMark } from './BrandIcons';
@@ -16,6 +17,7 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
   agents: () => Promise<ChatAgent[]>; models: (agent: string) => Promise<ChatModel[]>;
   configure: (agent: string, model: string | null) => Promise<void>; send: (text: string) => Promise<void>;
 }) {
+  const insets = useSafeAreaInsets();
   const [draft, setDraft] = useState('');
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
@@ -44,7 +46,7 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
   });
 
   return (
-    <View style={[s.shell, { backgroundColor: theme.card, borderColor: theme.border }]}>
+    <View style={[s.shell, { backgroundColor: theme.bg, borderColor: theme.border, paddingBottom: Math.max(insets.bottom, 8) }]}>
       {choices && (
         <View style={s.picker}>
           <View style={s.row}>
@@ -83,7 +85,7 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
       <TextInput accessibilityLabel="Message" placeholder="Message…" placeholderTextColor={theme.textSecondary}
         multiline maxLength={16000} editable={connected && Boolean(chat?.writable) && !working} value={draft} onChangeText={setDraft}
         onFocus={close}
-        style={[s.input, { color: theme.text }]} />
+        style={[s.input, { color: theme.text, backgroundColor: theme.card, borderColor: theme.border }]} />
       {Boolean(error) && <Text accessibilityRole="alert" style={{ color: theme.error }}>{error}</Text>}
       <View style={s.row}>
         <Pressable style={[s.selector, s.grow, { backgroundColor: theme.raised }]} disabled={disabled || fixedProvider}
@@ -100,7 +102,11 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
         </Pressable>
         <Pressable disabled={disabled || !draft.trim()} accessibilityRole="button" accessibilityLabel="Send message"
           style={[s.send, { backgroundColor: theme.accent, opacity: disabled || !draft.trim() ? 0.45 : 1 }]}
-          onPress={() => void run(async () => { await send(draft.trim()); setDraft(''); close(); Keyboard.dismiss(); })}>
+          onPress={() => {
+            const text = draft.trim();
+            setDraft(''); close(); Keyboard.dismiss();
+            void run(async () => { try { await send(text); } catch (e) { setDraft((d) => d || text); throw e; } });
+          }}>
           <Ionicons name="arrow-up" color={theme.onAccent} size={22} />
         </Pressable>
       </View>
@@ -112,7 +118,7 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
 }
 
 const s = StyleSheet.create({
-  shell: { marginHorizontal: 14, marginBottom: 8, borderWidth: 1, borderRadius: 20, padding: 10, gap: 8 },
+  shell: { borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingTop: 10, gap: 8 },
   grow: { flex: 1, minWidth: 0 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   picker: { paddingHorizontal: 6 },
@@ -121,7 +127,7 @@ const s = StyleSheet.create({
   action: { minHeight: 42, paddingHorizontal: 6, justifyContent: 'center' },
   label: { fontWeight: '600' },
   note: { paddingVertical: 8 },
-  input: { minHeight: 46, maxHeight: 96, paddingHorizontal: 7, paddingVertical: 10, fontSize: 16, textAlignVertical: 'top' },
-  selector: { flexDirection: 'row', alignItems: 'center', borderRadius: 16, minHeight: 42, gap: 6, paddingHorizontal: 10 },
-  send: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  input: { minHeight: 46, maxHeight: 120, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, textAlignVertical: 'top', borderWidth: 1, borderRadius: 12 },
+  selector: { flexDirection: 'row', alignItems: 'center', borderRadius: 8, minHeight: 42, gap: 6, paddingHorizontal: 10 },
+  send: { width: 44, height: 44, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
 });

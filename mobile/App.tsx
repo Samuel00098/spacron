@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, FlatList, KeyboardAvoidingView, Linking, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, useColorScheme, useWindowDimensions, View } from 'react-native';
+import { Alert, AppState, FlatList, KeyboardAvoidingView, Linking, Platform, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, useColorScheme, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
@@ -34,10 +34,6 @@ type Project = { id: string; name: string; icon?: string };
 const SAMPLE_PROJECT_ID = 'demo-project';
 const TABS: { key: Tab; label: string; title?: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { key: 'chats', label: 'Chats', icon: 'chatbubbles-outline' },
-  { key: 'bots', label: 'Bots', icon: 'hardware-chip-outline' },
-  { key: 'tasks', label: 'Tasks', icon: 'checkbox-outline' },
-  { key: 'automations', label: 'Auto', title: 'Automations', icon: 'flash-outline' },
-  { key: 'usage', label: 'Usage', icon: 'stats-chart-outline' },
   { key: 'settings', label: 'Settings', icon: 'settings-outline' },
 ];
 const EXAMPLE_TASK = 'Review the onboarding checklist';
@@ -351,7 +347,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       }
     }
     void refresh();
-    const timer = setInterval(() => { void refresh(); }, 4000);
+    const timer = setInterval(() => { void refresh(); }, 1000);
     return () => { active = false; clearInterval(timer); };
   }, [openChat, state, preview, chatRefresh, showArchivedBotChats]);
 
@@ -627,6 +623,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             <Text numberOfLines={1} style={s.muted}>{selectedProject?.name ?? 'All projects'}</Text>
           </View>}
         </View>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Theme: ${themePreference}. Tap to change`} style={s.iconAction}
+          onPress={() => onThemeChange(themePreference === 'system' ? 'light' : themePreference === 'light' ? 'dark' : 'system')}>
+          <Ionicons name={themePreference === 'dark' ? 'moon-outline' : themePreference === 'light' ? 'sunny-outline' : 'contrast-outline'} size={21} color={t.text} />
+        </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel={`${preview ? 'Preview' : connectionLabel}. Open connection settings`}
           onPress={() => setTab('settings')} style={[s.badge, s.connectionBadge]}>
           <View style={[s.dot, { backgroundColor: pairing ? dot : t.textMuted }]} />
@@ -776,7 +776,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               <Text style={s.muted}>{previewStep === 'running' ? 'Codex is reviewing the checklist…' : previewStep === 'finished' ? 'Finished. Open the project chat to read the result.' : 'Run a sample task to watch its status change.'}</Text>
               {previewStep !== 'running' && <Button title={previewStep === 'finished' ? 'Run again' : 'Run sample task'} onPress={() => {
                 setPreviewStep('running');
-                setTab('tasks');
+                setTab('chats');
               }} />}
               {previewStep === 'finished' && <Button kind="secondary" title="Open project chat" onPress={() => {
                 setTab('chats');
@@ -866,9 +866,9 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       {terminalsOpen && pairing && client.current && <TerminalRoom client={client.current} online={state === 'online'}
         projects={projects} initialProject={chatScope === 'project' ? projectId : null} theme={t} onClose={() => setTerminalsOpen(false)} />}
       <Modal visible={openChat !== null} animationType="slide" onRequestClose={() => { if (!deletingChat) setOpenChat(null); }}>
-        <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
-          <KeyboardAvoidingView style={s.threadSurface} behavior="padding">
-          <View style={s.header}>
+        <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: t.bg }}>
+          <KeyboardAvoidingView style={s.threadSurface} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+          <View style={[s.header, s.threadHeader]}>
             <Pressable style={s.tile} accessibilityRole="button" accessibilityLabel={openChat?.bot ? 'Back to bots' : 'Back to chats'} disabled={deletingChat} onPress={() => setOpenChat(null)} hitSlop={6}>
               <Ionicons name="arrow-back" size={24} color={t.text} />
             </Pressable>
@@ -895,7 +895,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             </Pressable>
             {!!botChatError && <Text style={s.muted} accessibilityRole="alert">{botChatError}</Text>}
           </View>}
-          <View style={s.threadSurface}>
+          <View style={[s.threadSurface, s.threadClip]}>
           {!openChat?.bot && <View pointerEvents="none" style={s.threadBrand}><AgentMark brand={activeChat?.brand ?? openChat?.brand} size={184} color={t.text} /></View>}
           <FlatList ref={threadList} data={preview ? [...previewMessages, ...sampleMessages] : messages} keyExtractor={(message) => message.id} contentContainerStyle={s.threadBody}
             keyboardShouldPersistTaps="handled"
@@ -942,9 +942,17 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                   id: `${id}-reply`, kind: 'assistant', author: openChat.bot ? openChat.title : activeChat?.author, text: 'This is a sample reply. Pair with Spacron to send messages to your desktop agent.',
                 }]);
               } else {
-                const value = await chatCall<ChatState>(openChat.bot ? 'bots.chat.send' : 'chats.send', { text });
-                setChatDetails({ id: openChat.id, value });
-                setChatRefresh((value) => value + 1);
+                const pending: ChatMessage = { id: `pending-${Date.now()}`, kind: 'user', text };
+                followThread.current = true;
+                setMessages((items) => [...items, pending]);
+                try {
+                  const value = await chatCall<ChatState>(openChat.bot ? 'bots.chat.send' : 'chats.send', { text });
+                  setChatDetails({ id: openChat.id, value });
+                  setChatRefresh((value) => value + 1);
+                } catch (error) {
+                  setMessages((items) => items.filter((item) => item.id !== pending.id));
+                  throw error;
+                }
               }
             }} />}
           </KeyboardAvoidingView>
@@ -1064,7 +1072,9 @@ function createStyles(t: Theme) {
     gridIconAction: { position: 'absolute', top: 0, right: 0, width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     brandedCard: { overflow: 'hidden' },
     cardBrand: { position: 'absolute', right: -12, bottom: -18, opacity: 0.12 },
-    threadSurface: { flex: 1 },
+    threadSurface: { flex: 1, minHeight: 0 },
+    threadClip: { overflow: 'hidden' },
+    threadHeader: { backgroundColor: t.bg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border, paddingTop: 10, paddingBottom: 10, zIndex: 2 },
     botChatActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingHorizontal: 20, paddingBottom: 8 },
     chatDivider: { alignItems: 'center', paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderColor: t.border },
     threadBrand: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', opacity: 0.13 },
