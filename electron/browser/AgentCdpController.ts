@@ -158,9 +158,41 @@ export class AgentCdpController {
     return state;
   }
 
+  private static sameDestination(a: string, b: string): boolean {
+    const norm = (raw: string) => {
+      try {
+        const u = new URL(raw);
+        u.hash = '';
+        return `${u.origin}${u.pathname.replace(/\/+$/, '')}${u.search}`.toLowerCase();
+      } catch {
+        return raw.trim().toLowerCase();
+      }
+    };
+    return Boolean(a) && Boolean(b) && norm(a) === norm(b);
+  }
+
+  /** An already-open visible tab on `url` that no agent owns and the user hasn't paused. */
+  private findIdleTabForUrl(url: string | undefined, agentId: string, partition?: string): string | null {
+    if (!url || url === 'about:blank') return null;
+    for (const t of this.browser.listTabs()) {
+      if (partition && t.partition !== partition) continue;
+      if (t.agentPaused || this.browser.isAgentPaused(t.id)) continue;
+      if (t.ownerAgent && t.ownerAgent.sessionId !== agentId) continue;
+      const boundElsewhere = Array.from(this.agentTabBindings.entries()).some(
+        ([other, tid]) => other !== agentId && tid === t.id,
+      );
+      if (boundElsewhere) continue;
+      const wc = this.browser.getTabWebContents(t.id);
+      if (!wc || wc.isDestroyed() || !this.browser.isHostedTab(t.id, wc)) continue;
+      if (AgentCdpController.sameDestination(t.url, url)) return t.id;
+    }
+    return null;
+  }
+
   private async resolveTabForAgent(
     ctx: AgentToolContext,
     isNavigate = false,
+    targetUrl?: string,
   ): Promise<string> {
     const agentId = ctx.agentId || 'default';
     const agentName = ctx.agentName || 'Agent';
@@ -235,6 +267,16 @@ export class AgentCdpController {
       this.agentTabBindings.set(agentId, tab.id);
       this.browser.setTabAgentControl(tab.id, { sessionId: agentId, name: agentName });
       return tab.id;
+    }
+
+    // The page is already open and nobody is using it: take over that tab instead of opening another.
+    const idleId = this.findIdleTabForUrl(targetUrl, agentId, ctx.partition);
+    if (idleId) {
+      this.agentTabBindings.set(agentId, idleId);
+      this.browser.setTabAgentControl(idleId, { sessionId: agentId, name: agentName });
+      this.browser.selectTab(idleId);
+      this.browser.requestRevealPreview({ agentName, snapToSidebar: true, tabId: idleId });
+      return idleId;
     }
 
     // Check whether another agent already owns the active tab.
@@ -461,7 +503,11 @@ export class AgentCdpController {
       }
 
       const isNavigate = tool === 'browser_navigate' || tool === 'browser_navigate_back';
-      tabId = await this.resolveTabForAgent(ctx, isNavigate);
+      tabId = await this.resolveTabForAgent(
+        ctx,
+        isNavigate,
+        tool === 'browser_navigate' && typeof args.url === 'string' ? args.url.trim() : undefined,
+      );
       if (tool === 'browser_wait_for' || tool === 'browser_navigate_back') {
         this.browser.reportAgentActivity(tabId, 'waiting');
       }
@@ -592,6 +638,15 @@ export class AgentCdpController {
     }
     if (action === 'new') {
       const url = typeof args.url === 'string' ? args.url : 'about:blank';
+      const idleId = isolated ? null : this.findIdleTabForUrl(url, agentId, ctx.partition);
+      if (idleId) {
+        this.ensureAgentControl(idleId);
+        this.browser.selectTab(idleId);
+        this.browser.requestRevealPreview({ agentName, snapToSidebar: true, tabId: idleId });
+        this.agentTabBindings.set(agentId, idleId);
+        this.browser.setTabAgentControl(idleId, { sessionId: agentId, name: agentName });
+        return { content: [{ type: 'text', text: `Reused already-open tab ${idleId} at ${url}` }] };
+      }
       const existingIds = new Set(allTabs.map((t) => t.id));
       let attachedId: string | null = null;
       if (isolated) {
