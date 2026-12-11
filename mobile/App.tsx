@@ -34,6 +34,10 @@ type Project = { id: string; name: string; icon?: string };
 const SAMPLE_PROJECT_ID = 'demo-project';
 const TABS: { key: Tab; label: string; title?: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { key: 'chats', label: 'Chats', icon: 'chatbubbles-outline' },
+  { key: 'bots', label: 'Bots', icon: 'hardware-chip-outline' },
+  { key: 'tasks', label: 'Tasks', icon: 'checkbox-outline' },
+  { key: 'automations', label: 'Auto', title: 'Automations', icon: 'flash-outline' },
+  { key: 'usage', label: 'Usage', icon: 'stats-chart-outline' },
   { key: 'settings', label: 'Settings', icon: 'settings-outline' },
 ];
 const EXAMPLE_TASK = 'Review the onboarding checklist';
@@ -185,6 +189,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [sampleProjectIcon, setSampleProjectIcon] = useState('🚀');
   const [sampleBotAvatar, setSampleBotAvatar] = useState('robot');
   const [projectId, setProjectId] = useState<string | null>(null);
+  const [projectMenu, setProjectMenu] = useState(false);
   const [projectsUnavailable, setProjectsUnavailable] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [alerts, setAlerts] = useState<any>(null);
@@ -369,6 +374,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const createChat = async (targetProjectId?: string) => {
     if (creatingChat.current) return;
     setCreateError('');
+    if (chatScope === 'project' && !targetProjectId && projectId) targetProjectId = projectId;
     if (chatScope === 'project' && !targetProjectId) {
       setChoosingChatProject(true);
       return;
@@ -648,12 +654,6 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       {tab === 'chats' && (
         <>
         <View style={s.segment}>
-          {(['standalone', 'project'] as const).map((scope) => (
-            <Pressable key={scope} accessibilityRole="button" accessibilityState={{ selected: chatScope === scope }}
-              onPress={() => setChatScope(scope)} style={[s.segmentItem, chatScope === scope && s.tabActive]}>
-              <Text style={chatScope === scope ? s.title : s.muted}>{scope === 'standalone' ? 'Standalone' : 'Projects'}</Text>
-            </Pressable>
-          ))}
           {(preview || (pairing && state === 'online')) && <Pressable accessibilityRole="button" accessibilityLabel={chatScope === 'project' ? "New project chat" : "New chat"}
             onPress={() => void createChat()} style={s.iconAction}>
             <Ionicons name="add" size={22} color={t.text} />
@@ -662,7 +662,33 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             onPress={() => setTerminalsOpen(true)} style={s.iconAction}>
             <Ionicons name="terminal-outline" size={21} color={t.text} />
           </Pressable>}
+          <Pressable accessibilityRole="button" accessibilityLabel="Choose project" accessibilityState={{ expanded: projectMenu }}
+            onPress={() => setProjectMenu((open) => !open)} style={[s.segmentItem, s.projectPicker]}>
+            <Text numberOfLines={1} style={[s.title, s.rowCopy]}>{chatScope === 'standalone' ? 'Standalone chats' : selectedProject?.name ?? 'All projects'}</Text>
+            <Ionicons name={projectMenu ? 'chevron-up' : 'chevron-down'} size={16} color={t.textSecondary} />
+          </Pressable>
         </View>
+        {projectMenu && (
+          <View style={[s.card, s.projectMenu]}>
+            <ScrollView style={{ maxHeight: 260 }} keyboardShouldPersistTaps="handled">
+              {[{ id: '__standalone', name: 'Standalone chats', icon: undefined }, ...(preview ? [] : [{ id: '__all', name: 'All projects', icon: undefined }]), ...displayedProjects].map((entry, index) => {
+                const selected = entry.id === '__standalone' ? chatScope === 'standalone'
+                  : entry.id === '__all' ? chatScope === 'project' && !projectId : chatScope === 'project' && entry.id === projectId;
+                return (
+                  <Pressable key={entry.id} accessibilityRole="button" accessibilityState={{ selected }} style={[s.line, index > 0 && s.lineBorder]}
+                    onPress={() => {
+                      if (entry.id === '__standalone') setChatScope('standalone');
+                      else { setChatScope('project'); setProjectId(entry.id === '__all' ? null : entry.id); }
+                      setProjectMenu(false);
+                    }}>
+                    <Text style={[s.title, s.rowCopy]}>{entry.name}</Text>
+                    {selected && <Ionicons name="checkmark" size={20} color={t.text} />}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
+        )}
         {Boolean(createError) && <Text accessibilityRole="alert" style={[s.muted, s.previewBar]}>{createError}</Text>}
         </>
       )}
@@ -1038,6 +1064,8 @@ function createStyles(t: Theme) {
     sectionDetail: { marginVertical: 8 },
     nextSection: { marginTop: 22 },
     segment: { flexDirection: 'row', gap: 4, marginHorizontal: 16, padding: 4, backgroundColor: t.card, borderRadius: 24, borderWidth: 1, borderColor: t.border },
+    projectPicker: { flexDirection: 'row', gap: 6, paddingHorizontal: 12 },
+    projectMenu: { marginHorizontal: 16, marginTop: 6, overflow: 'hidden' },
     segmentItem: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 38, borderRadius: 20, paddingHorizontal: 6 },
     muted: { color: t.textSecondary, fontSize: 13, lineHeight: 18 },
     connectionValue: { color: t.textSecondary, fontSize: 13, lineHeight: 18, maxWidth: '65%', textAlign: 'right' },
