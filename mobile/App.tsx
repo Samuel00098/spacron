@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, FlatList, Linking, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, useColorScheme, View } from 'react-native';
+import { AppState, FlatList, Linking, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, useColorScheme, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
@@ -14,7 +14,7 @@ import { darkTheme, lightTheme, type Theme, type ThemePreference } from './src/t
 
 type ChatMessage = { id: string; kind: 'user' | 'assistant'; text: string };
 type Tab = 'chats' | 'agents' | 'tasks' | 'automations' | 'usage' | 'settings';
-type Row = { id: string; title: string; sub?: string; tone?: 'ok' | 'warn' | 'bad' | 'idle' };
+type Row = { id: string; title: string; sub?: string; status?: string; tone?: 'ok' | 'warn' | 'bad' | 'idle' };
 const TABS: { key: Tab; label: string; title?: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { key: 'chats', label: 'Chats', icon: 'chatbubbles-outline' },
   { key: 'agents', label: 'Agents', icon: 'people-outline' },
@@ -104,6 +104,7 @@ interface MainProps {
 
 function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, notificationsEnabled, onNotificationsChange, settingsError }: MainProps) {
   const { t, s } = useContext(ThemeContext);
+  const { width, fontScale } = useWindowDimensions();
   const toneColor = { ok: t.success, warn: t.warning, bad: t.error, idle: t.textMuted };
   const [state, setState] = useState<'connecting' | 'online' | 'offline'>('connecting');
   const [tab, setTab] = useState<Tab>('chats');
@@ -140,15 +141,19 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       if (which === 'chats') {
         const { chats } = await c.call<{ chats: { id: string; title: string; provider: string; project?: string; phase: string }[] }>('chats.list', { scope: chatScope, projectId: project });
         updateRows(chats.map((chat) => ({
-          id: chat.id, title: chat.title, sub: [chat.project, chat.provider, chat.phase].filter(Boolean).join(' · '),
+          id: chat.id, title: chat.title, sub: [chat.project, chat.provider].filter(Boolean).join(' · '), status: chat.phase,
           tone: tone(chat.phase),
         })));
       } else if (which === 'agents') {
         const r = await c.call('agents.status', { projectId: project });
-        updateRows((r.agents ?? []).map((a: any, i: number) => ({ id: String(a.sessionId ?? i), title: a.name ?? 'Agent', sub: [a.phase ?? a.state, a.task, a.since ? `since ${new Date(a.since).toLocaleTimeString()}` : ''].filter(Boolean).join(' · '), tone: a.running && /idle/.test(String(a.phase)) ? 'idle' : tone(a.phase ?? a.state) })));
+        updateRows((r.agents ?? []).map((a: any, i: number) => ({
+          id: String(a.sessionId ?? i), title: a.name ?? 'Agent', status: a.phase ?? a.state,
+          sub: [a.task, a.since ? `since ${new Date(a.since).toLocaleTimeString()}` : ''].filter(Boolean).join(' · '),
+          tone: tone(a.phase ?? a.state),
+        })));
       } else if (which === 'tasks') {
         const r = await c.call('tasks.list', { projectId: project });
-        updateRows((r.tasks ?? []).map((x: any) => ({ id: x.id, title: x.title, sub: x.status, tone: tone(x.status) })));
+        updateRows((r.tasks ?? []).map((x: any) => ({ id: x.id, title: x.title, status: x.status, tone: tone(x.status) })));
       } else if (which === 'bots') {
         const r = await c.call<{ bots: { id: string; name: string; agent: string; schedule: string; enabled: boolean }[] }>('bots.list');
         updateRows(r.bots.map((bot) => ({
@@ -337,17 +342,25 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const activeTab = TABS.find((item) => item.key === tab)!;
   const empty = state === 'online' ? loadError ?? `No ${view} right now.` : state === 'connecting' ? 'Connecting to your computer…' : 'Your computer is not reachable. Make sure Spacron is open and on the same network.';
   const projectName = projects.find((project) => project.id === projectId)?.name;
+  const projectView = view === 'agents' || view === 'tasks' || (view === 'chats' && chatScope === 'project');
+  const grid = width >= 390 && fontScale <= 1.25 && (view === 'agents' || view === 'bots' || view === 'usage');
+  const viewIcon = view === 'bots' ? 'hardware-chip-outline' : activeTab.icon;
+  const connectionLabel = pairing
+    ? { online: 'Connected', connecting: 'Connecting', offline: 'Offline' }[state]
+    : pairing === undefined ? 'Connecting' : 'Unpaired';
 
   return (
     <SafeAreaView style={s.root}>
       <View style={s.header}>
-        <View style={{ flex: 1 }}>
+        <View style={s.rowCopy}>
           <Text style={s.h1}>{activeTab.title ?? activeTab.label}</Text>
-          <View style={s.statusRow}>
-            <View style={[s.dot, { backgroundColor: pairing ? dot : t.textMuted }]} />
-            <Text numberOfLines={1} style={[s.muted, s.statusText]}>{pairing ? [state, (view === 'agents' || view === 'tasks') && projectName].filter(Boolean).join(' · ') : pairing === undefined ? 'Loading connection…' : 'No computer connected'}</Text>
-          </View>
+          {projectView && pairing && <Text numberOfLines={1} style={s.muted}>{projectName ?? 'All projects'}</Text>}
         </View>
+        <Pressable accessibilityRole="button" accessibilityLabel={`${connectionLabel}. Open connection settings`}
+          onPress={() => setTab('settings')} style={[s.badge, s.connectionBadge]}>
+          <View style={[s.dot, { backgroundColor: pairing ? dot : t.textMuted }]} />
+          <Text numberOfLines={1} style={[s.badgeText, s.statusText]}>{connectionLabel}</Text>
+        </Pressable>
       </View>
 
       {tab === 'chats' && (
@@ -455,31 +468,48 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           </View>
         </ScrollView>
       ) : (
-        <FlatList style={s.body} data={pairing ? rows : []} keyExtractor={(r) => r.id} refreshing={false} onRefresh={pairing ? () => load(view, projectId) : undefined}
-          contentContainerStyle={rows.length ? s.pad : { flexGrow: 1 }}
-          ListEmptyComponent={<View style={s.center}>
-            <View style={s.emptyIcon}><Ionicons name={view === 'bots' ? 'hardware-chip-outline' : activeTab.icon} size={26} color={t.textSecondary} /></View>
-            <Text style={[s.muted, { textAlign: 'center' }]}>
-            {pairing ? empty : pairing === undefined ? 'Loading connection…' : 'Connect a computer in Settings to see its activity.'}
-          </Text></View>}
-          ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
-          renderItem={({ item }) => tab === 'chats' ? (
-            <Pressable style={[s.card, s.line]} accessibilityRole="button" onPress={() => setOpenChat(item)}>
-              <View style={s.rowCopy}><Text style={s.title}>{item.title}</Text><Text style={s.muted}>{item.sub}</Text></View>
-              <Ionicons name="chevron-forward" size={18} color={t.textSecondary} />
-            </Pressable>
-          ) : (
-            <View style={[s.card, s.line]}>
-              {item.tone && <View style={[s.dot, { backgroundColor: toneColor[item.tone], marginRight: 12 }]} />}
-              <View style={{ flex: 1 }}><Text style={s.title}>{item.title}</Text>{item.sub ? <Text style={s.muted}>{item.sub}</Text> : null}</View>
-            </View>
-          )} />
+        <FlatList key={grid ? 'grid' : 'list'} style={s.body} data={pairing ? rows : []} numColumns={grid ? 2 : 1}
+          columnWrapperStyle={grid ? s.gridRow : undefined} keyExtractor={(r) => r.id} refreshing={false}
+          onRefresh={pairing ? () => load(view, projectId) : undefined} contentContainerStyle={s.pad}
+          ListEmptyComponent={<View style={[s.card, s.emptyCard]}>
+            <View style={s.tile}><Ionicons name={viewIcon} size={22} color={t.text} /></View>
+            <Text style={s.title}>{pairing === null ? 'Connect your computer' : activeTab.title ?? activeTab.label}</Text>
+            <Text style={s.muted}>
+              {pairing ? empty : pairing === undefined ? 'Loading connection…' : 'Pair with Spacron desktop to see your work here.'}
+            </Text>
+            {pairing === null && <Button title="Set up connection" onPress={() => setTab('settings')} />}
+          </View>}
+          ItemSeparatorComponent={() => <View style={s.cardGap} />}
+          renderItem={({ item }) => {
+            const badge = item.status ? (
+              <View style={s.badge}>
+                <View style={[s.dot, { backgroundColor: toneColor[item.tone ?? 'idle'] }]} />
+                <Text style={s.badgeText}>{item.status.replace(/[_-]/g, ' ')}</Text>
+              </View>
+            ) : null;
+            const copy = (
+              <View style={s.itemCopy}>
+                <Text style={s.itemTitle}>{item.title}</Text>
+                {item.sub ? <Text style={s.muted}>{item.sub}</Text> : null}
+                {badge}
+              </View>
+            );
+            const icon = <View style={s.tile}><Ionicons name={viewIcon} size={19} color={t.textSecondary} /></View>;
+            return tab === 'chats' ? (
+              <Pressable style={({ pressed }) => [s.card, s.itemRow, pressed && s.tabActive]}
+                accessibilityRole="button" onPress={() => setOpenChat(item)}>
+                {icon}{copy}<Ionicons name="chevron-forward" size={16} color={t.textSecondary} />
+              </Pressable>
+            ) : (
+              <View style={[s.card, grid ? s.gridCard : s.itemRow]}>{icon}{copy}</View>
+            );
+          }} />
       )}
 
       <Modal visible={openChat !== null} animationType="slide" onRequestClose={() => setOpenChat(null)}>
         <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
-          <View style={s.line}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Back to chats" onPress={() => setOpenChat(null)} hitSlop={12}>
+          <View style={s.header}>
+            <Pressable style={s.tile} accessibilityRole="button" accessibilityLabel="Back to chats" onPress={() => setOpenChat(null)} hitSlop={6}>
               <Ionicons name="arrow-back" size={24} color={t.text} />
             </Pressable>
             <Text style={[s.title, s.rowCopy]} numberOfLines={1}>{openChat?.title}</Text>
@@ -489,9 +519,9 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             ListEmptyComponent={historyStatus ? null : <Text style={s.muted}>No messages yet.</Text>}
             ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
             renderItem={({ item }) => (
-              <View style={[s.card, s.pad]}>
-                <Text style={s.muted}>{item.kind === 'user' ? 'You' : 'Agent'}</Text>
-                <Text selectable style={s.title}>{item.text}</Text>
+              <View style={[s.card, s.message, item.kind === 'user' && s.userMessage]}>
+                <Text style={s.badgeText}>{item.kind === 'user' ? 'You' : 'Agent'}</Text>
+                <Text selectable style={s.messageText}>{item.text}</Text>
               </View>
             )} />
         </SafeAreaView>
@@ -568,20 +598,33 @@ function createStyles(t: Theme) {
     body: { flex: 1, minHeight: 0 },
     center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
     pad: { padding: 16 },
-    header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 14, paddingBottom: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border },
-    h1: { color: t.text, fontSize: 24, fontWeight: '600', marginBottom: 4 },
+    header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 12 },
+    h1: { color: t.text, fontSize: 30, fontWeight: '700', letterSpacing: -0.8 },
     title: { color: t.text, fontSize: 15, fontWeight: '500' },
-    section: { color: t.textMuted, fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 8 },
+    section: { color: t.textSecondary, fontSize: 13, fontWeight: '600', marginStart: 4, marginBottom: 8 },
     sectionDetail: { marginVertical: 8 },
     nextSection: { marginTop: 22 },
-    segment: { flexDirection: 'row', gap: 4, marginHorizontal: 16, marginTop: 12, padding: 4, backgroundColor: t.card, borderRadius: t.radius.lg },
-    segmentItem: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 36, borderRadius: t.radius.md },
+    segment: { flexDirection: 'row', gap: 4, marginHorizontal: 16, padding: 4, backgroundColor: t.card, borderRadius: 24, borderWidth: 1, borderColor: t.border },
+    segmentItem: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 38, borderRadius: 20, paddingHorizontal: 6 },
     muted: { color: t.textSecondary, fontSize: 13, lineHeight: 18 },
     connectionValue: { color: t.textSecondary, fontSize: 13, lineHeight: 18, maxWidth: '65%', textAlign: 'right' },
-    statusRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     statusText: { flexShrink: 1 },
-    dot: { width: 8, height: 8, borderRadius: 4 },
-    card: { backgroundColor: t.card, borderRadius: t.radius.lg, borderWidth: 1, borderColor: t.border },
+    dot: { width: 7, height: 7, borderRadius: 4 },
+    card: { backgroundColor: t.card, borderRadius: 16, borderWidth: 1, borderColor: t.border },
+    badge: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 18, backgroundColor: t.active, maxWidth: '100%' },
+    badgeText: { color: t.textSecondary, fontSize: 12, fontWeight: '600', flexShrink: 1, textTransform: 'capitalize' },
+    connectionBadge: { alignSelf: 'center', maxWidth: '45%', minHeight: 40, backgroundColor: t.card, borderWidth: 1, borderColor: t.border },
+    tile: { width: 36, height: 36, borderRadius: 11, flexShrink: 0, backgroundColor: t.raised, alignItems: 'center', justifyContent: 'center' },
+    itemTitle: { color: t.text, fontSize: 16, fontWeight: '600' },
+    itemCopy: { flex: 1, minWidth: 0, gap: 5 },
+    itemRow: { flexDirection: 'row', alignItems: 'center', padding: 12, gap: 12, minHeight: 66 },
+    gridRow: { gap: 10 },
+    gridCard: { flex: 1, maxWidth: '50%', minWidth: 0, padding: 12, gap: 12 },
+    cardGap: { height: 10 },
+    emptyCard: { padding: 20, gap: 12, alignItems: 'flex-start' },
+    message: { padding: 14, gap: 6, alignSelf: 'stretch' },
+    userMessage: { alignSelf: 'flex-end', maxWidth: '90%', backgroundColor: t.raised },
+    messageText: { color: t.text, fontSize: 15, lineHeight: 22 },
     line: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12 },
     rowCopy: { flex: 1, minWidth: 0 },
     lineBorder: { borderTopWidth: 1, borderTopColor: t.border },
@@ -590,9 +633,8 @@ function createStyles(t: Theme) {
     btnGhost: { backgroundColor: t.card, borderWidth: 1, borderColor: t.border },
     btnText: { color: t.text, fontSize: 15, fontWeight: '600' },
     scanFrame: { flex: 1, margin: 16, borderRadius: t.radius.lg, overflow: 'hidden', borderWidth: 1, borderColor: t.border, backgroundColor: t.card },
-    emptyIcon: { width: 56, height: 56, borderRadius: 16, backgroundColor: t.card, alignItems: 'center', justifyContent: 'center', marginBottom: 14 },
-    tabBar: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border, backgroundColor: t.bg, paddingHorizontal: 4, paddingVertical: 6 },
-    tab: { flex: 1, minWidth: 0, alignItems: 'center', gap: 3, paddingBottom: 3 },
+    tabBar: { flexDirection: 'row', borderWidth: 1, borderColor: t.border, borderRadius: 22, backgroundColor: t.card, marginHorizontal: 12, marginBottom: 4, paddingHorizontal: 4, paddingVertical: 6 },
+    tab: { flex: 1, minWidth: 0, minHeight: 44, alignItems: 'center', justifyContent: 'center', gap: 3 },
     tabIcon: { width: 52, maxWidth: '100%', height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
     tabActive: { backgroundColor: t.active },
     tabText: { color: t.textSecondary, fontSize: 11, fontWeight: '600', maxWidth: '100%' },
