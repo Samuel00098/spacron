@@ -105,3 +105,4 @@ mobile/node_modules/
 mobile/.expo/
 mobile/ios/
 mobile/android/
+mobile/modules/pinned-socket/android/build/

@@ -7,6 +7,10 @@ version = '0.1.0'
 
 android {
   namespace "app.spacron.pinnedsocket"
+
+  defaultConfig {
+    versionName project.version.toString()
+  }
 }
 
 dependencies {
