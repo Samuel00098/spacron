@@ -171,10 +171,29 @@ export class AgentCdpController {
     return Boolean(a) && Boolean(b) && norm(a) === norm(b);
   }
 
-  /** An already-open visible tab on `url` that no agent owns and the user hasn't paused. */
-  private findIdleTabForUrl(url: string | undefined, agentId: string, partition?: string): string | null {
+  private static sameSite(a: string, b: string): boolean {
+    try {
+      return new URL(a).origin === new URL(b).origin;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * An already-open visible tab on `url` that no agent owns and the user hasn't paused.
+   * An exact page match wins; otherwise any tab on the same site (origin) is reused.
+   */
+  private findIdleTabForUrl(
+    url: string | undefined,
+    agentId: string,
+    partition?: string,
+    excludeId?: string,
+  ): string | null {
     if (!url || url === 'about:blank') return null;
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(url)) url = `https://${url}`;
+    let sameSiteId: string | null = null;
     for (const t of this.browser.listTabs()) {
+      if (t.id === excludeId) continue;
       if (partition && t.partition !== partition) continue;
       if (t.agentPaused || this.browser.isAgentPaused(t.id)) continue;
       if (t.ownerAgent && t.ownerAgent.sessionId !== agentId) continue;
@@ -185,8 +204,9 @@ export class AgentCdpController {
       const wc = this.browser.getTabWebContents(t.id);
       if (!wc || wc.isDestroyed() || !this.browser.isHostedTab(t.id, wc)) continue;
       if (AgentCdpController.sameDestination(t.url, url)) return t.id;
+      if (!sameSiteId && /^https?:/i.test(url) && AgentCdpController.sameSite(t.url, url)) sameSiteId = t.id;
     }
-    return null;
+    return sameSiteId;
   }
 
   private async resolveTabForAgent(
@@ -220,6 +240,21 @@ export class AgentCdpController {
         // User switched back to visible sidebar mode mid-session: close the hidden tab and open/reuse a visible one.
         this.releaseAgent(agentId, { closeHidden: true });
       } else {
+        // Navigating to a site that's already open in another idle tab: switch to that tab instead of
+        // re-using (or opening) one more. Stay put if the bound tab is already on that site.
+        const boundUrl = this.browser.listTabs({ includeHidden: true, includeBot: true }).find((t) => t.id === bound)?.url ?? '';
+        const wantsOther =
+          isNavigate && targetUrl && !ctx.forceNewTab && !this.browser.isTabHidden(bound) &&
+          !AgentCdpController.sameSite(boundUrl, /^[a-z][a-z0-9+.-]*:/i.test(targetUrl) ? targetUrl : `https://${targetUrl}`);
+        const otherId = wantsOther ? this.findIdleTabForUrl(targetUrl, agentId, ctx.partition, bound) : null;
+        if (otherId) {
+          this.browser.setTabAgentControl(bound, null);
+          this.agentTabBindings.set(agentId, otherId);
+          this.browser.setTabAgentControl(otherId, { sessionId: agentId, name: agentName });
+          this.browser.selectTab(otherId);
+          this.browser.requestRevealPreview({ agentName, snapToSidebar: true, tabId: otherId });
+          return otherId;
+        }
         this.ensureAgentControl(bound);
         this.browser.setTabAgentControl(bound, { sessionId: agentId, name: agentName });
         if (!hidden && normalProjectAgent && isNavigate) {
