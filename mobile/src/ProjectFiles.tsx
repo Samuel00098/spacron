@@ -8,7 +8,7 @@ import type { ProjectEntry } from './projectFilter';
 import type { Theme } from './theme';
 import { fileLink } from './fileLink';
 import { imageSources, parseMarkdown } from './markdown';
-import { syntaxColors, tokenizeCode } from './codeHighlight';
+import { fileAccentColor, languageLabel, syntaxColors, tokenizeCodeLines } from './codeHighlight';
 import { Reply } from './Reply';
 import { ImageLightbox } from './ImageLightbox';
 import { buildVisualDocument } from './VisualCard';
@@ -126,10 +126,11 @@ export default function ProjectFiles({ project, initial='', client, theme:t, clo
 
   const sourceExt = useMemo(() => path.split('.').pop()?.toLowerCase() ?? '', [path]);
   const sourcePalette = useMemo(() => syntaxColors(t.isDark), [t.isDark]);
-  const sourceTokens = useMemo(
-    () => (file?.kind === 'text' && (!artifact || source) ? tokenizeCode(file.text, sourceExt) : []),
+  const sourceLines = useMemo(
+    () => (file?.kind === 'text' && (!artifact || source) ? tokenizeCodeLines(file.text, sourceExt) : []),
     [file, artifact, source, sourceExt],
   );
+  const gutterWidth = useMemo(() => Math.max(30, String(Math.max(1, sourceLines.length)).length * 8 + 14), [sourceLines.length]);
 
   const segments = path ? path.split('/').filter(Boolean) : [];
   const headerTitle = segments.length ? segments[segments.length - 1] : project.name;
@@ -202,29 +203,40 @@ export default function ProjectFiles({ project, initial='', client, theme:t, clo
                 <Pressable accessibilityRole="button" accessibilityLabel="Clear filter" hitSlop={8} onPress={()=>filter('')}>
                   <Ionicons name="close-circle" size={18} color={t.textSecondary}/>
                 </Pressable>
-              ) : null}
+              ) : (
+                <View style={s.langBadge}>
+                  <Ionicons name="code-slash-outline" size={13} color={fileAccentColor(headerTitle, false, t.isDark) ?? t.textSecondary}/>
+                  <Text style={s.langBadgeText}>{languageLabel(sourceExt)} · {sourceLines.length} {sourceLines.length === 1 ? 'line' : 'lines'}</Text>
+                </View>
+              )}
             </View>
           </View>
-          <FlatList key={path} keyboardShouldPersistTaps="handled"
-            contentContainerStyle={s.listContent}
-            data={file.entries.filter(e=>e.name.toLowerCase().includes(search.toLowerCase()))}
-            keyExtractor={e=>e.name}
-            ListEmptyComponent={
-              <View style={s.emptyCard}>
-                <Ionicons name={search ? 'search-outline' : 'folder-open-outline'} size={22} color={t.textMuted}/>
-                <Text style={s.emptyText}>{search ? 'No matching files' : 'Empty folder'}</Text>
-              </View>
-            }
-            renderItem={({item})=>(
-              <Pressable accessibilityRole="button" onPress={()=>open(path ? path+'/'+item.name : item.name)}
-                style={({ pressed }) => [s.entryRow, pressed && s.pressed]}>
-                <View style={[s.entryIcon, item.folder && s.entryIconFolder]}>
-                  <Ionicons name={fileIcon(item.name, item.folder)} color={item.folder ? t.text : t.textSecondary} size={17}/>
+          <View style={s.listClip}>
+            <FlatList key={path} style={s.flex} keyboardShouldPersistTaps="handled"
+              removeClippedSubviews
+              contentContainerStyle={s.listContent}
+              data={file.entries.filter(e=>e.name.toLowerCase().includes(search.toLowerCase()))}
+              keyExtractor={e=>e.name}
+              ListEmptyComponent={
+                <View style={s.emptyCard}>
+                  <Ionicons name={search ? 'search-outline' : 'folder-open-outline'} size={22} color={t.textMuted}/>
+                  <Text style={s.emptyText}>{search ? 'No matching files' : 'Empty folder'}</Text>
                 </View>
-                <Text style={[s.entryName, item.folder && s.entryNameFolder]} numberOfLines={1} ellipsizeMode="middle">{item.name}</Text>
-                {item.folder ? <Ionicons name="chevron-forward" size={15} color={t.textMuted}/> : null}
-              </Pressable>
-            )}/>
+              }
+              renderItem={({item})=>{
+                const accent = fileAccentColor(item.name, item.folder, t.isDark);
+                return (
+                  <Pressable accessibilityRole="button" onPress={()=>open(path ? path+'/'+item.name : item.name)}
+                    style={({ pressed }) => [s.entryRow, pressed && s.pressed]}>
+                    <View style={[s.entryIcon, item.folder && s.entryIconFolder]}>
+                      <Ionicons name={fileIcon(item.name, item.folder)} color={item.folder ? t.text : (accent ?? t.textSecondary)} size={17}/>
+                    </View>
+                    <Text style={[s.entryName, item.folder && s.entryNameFolder]} numberOfLines={1} ellipsizeMode="middle">{item.name}</Text>
+                    {item.folder ? <Ionicons name="chevron-forward" size={15} color={t.textMuted}/> : null}
+                  </Pressable>
+                );
+              }}/>
+          </View>
         </View>
       ) : file.kind==='image' ? (
         <View style={s.flex}>
@@ -261,7 +273,12 @@ export default function ProjectFiles({ project, initial='', client, theme:t, clo
                     <Text style={[s.segmentText, source && s.segmentTextActive]}>Source</Text>
                   </Pressable>
                 </View>
-              ) : null}
+              ) : (
+                <View style={s.langBadge}>
+                  <Ionicons name="code-slash-outline" size={13} color={fileAccentColor(headerTitle, false, t.isDark) ?? t.textSecondary}/>
+                  <Text style={s.langBadgeText}>{languageLabel(sourceExt)} · {sourceLines.length} {sourceLines.length === 1 ? 'line' : 'lines'}</Text>
+                </View>
+              )}
               <View style={s.spacer}/>
               <Pressable accessibilityRole="button" accessibilityLabel="Share text"
                 onPress={()=>{void Share.share({message:file.text}).catch(e=>setError(String(e)));}}
@@ -291,37 +308,50 @@ export default function ProjectFiles({ project, initial='', client, theme:t, clo
           </View>
 
           {artifact && !source && html ? <HtmlPage text={file.text} theme={t}/> : (
-            <ScrollView ref={scroll} key={path+':'+String(source)} style={s.flex}
-              onScroll={onDocScroll} scrollEventThrottle={64}
-              contentContainerStyle={artifact && !source ? s.docContent : s.sourceContent}>
-              {artifact && !source ? (
-                <Reply
-                  artifact
-                  resolvedImages={resolvedImages}
-                  loadingImages={loadingImages}
-                  onImagePress={(uri, label) => setPreviewImage({ uri, label })}
-                  heading={(i,y)=>{offsets.current[i]=y;}}
-                  localLink={href=>{
-                    const next = fileLink(href,project.path,path);
-                    return next===undefined ? undefined : ()=>open(next);
-                  }}
-                  text={file.text}
-                  theme={t}
-                />
-              ) : (
-                <View style={s.sourceCard}>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                    <Text selectable style={s.sourceText}>
-                      {sourceTokens.map((tok, idx) => (
-                        <Text key={idx} style={{ color: sourcePalette[tok.kind], fontStyle: tok.kind === 'comment' ? 'italic' : undefined }}>
-                          {tok.text}
-                        </Text>
-                      ))}
-                    </Text>
-                  </ScrollView>
-                </View>
-              )}
-            </ScrollView>
+            <View style={s.listClip}>
+              <ScrollView ref={scroll} key={path+':'+String(source)} style={s.flex}
+                onScroll={onDocScroll} scrollEventThrottle={64}
+                contentContainerStyle={artifact && !source ? s.docContent : s.sourceContent}>
+                {artifact && !source ? (
+                  <Reply
+                    artifact
+                    resolvedImages={resolvedImages}
+                    loadingImages={loadingImages}
+                    onImagePress={(uri, label) => setPreviewImage({ uri, label })}
+                    heading={(i,y)=>{offsets.current[i]=y;}}
+                    localLink={href=>{
+                      const next = fileLink(href,project.path,path);
+                      return next===undefined ? undefined : ()=>open(next);
+                    }}
+                    text={file.text}
+                    theme={t}
+                  />
+                ) : (
+                  <View style={s.sourceCard}>
+                    <View style={s.codeGrid}>
+                      <View style={[s.gutter, { width: gutterWidth }]}>
+                        {sourceLines.map((_, lineIdx) => (
+                          <Text key={lineIdx} style={s.gutterLine}>{lineIdx + 1}</Text>
+                        ))}
+                      </View>
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.flex} contentContainerStyle={s.codeBodyScroll}>
+                        <View>
+                          {sourceLines.map((lineTokens, lineIdx) => (
+                            <Text key={lineIdx} selectable style={s.sourceText}>
+                              {lineTokens.length === 0 ? ' ' : lineTokens.map((tok, tokIdx) => (
+                                <Text key={tokIdx} style={{ color: sourcePalette[tok.kind], fontStyle: tok.kind === 'comment' ? 'italic' : undefined }}>
+                                  {tok.text}
+                                </Text>
+                              ))}
+                            </Text>
+                          ))}
+                        </View>
+                      </ScrollView>
+                    </View>
+                  </View>
+                )}
+              </ScrollView>
+            </View>
           )}
         </View>
       )}
@@ -342,6 +372,8 @@ const createStyles = (t: Theme) => StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 10,
     paddingBottom: 12,
+    backgroundColor: t.bg,
+    zIndex: 3,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: t.border,
   },
@@ -364,6 +396,7 @@ const createStyles = (t: Theme) => StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: t.border,
     backgroundColor: t.bg,
+    zIndex: 2,
   },
   toolbar: {
     flexDirection: 'row',
@@ -427,11 +460,66 @@ const createStyles = (t: Theme) => StyleSheet.create({
     backgroundColor: t.card,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: t.border,
-    padding: 14,
+    borderColor: t.borderStrong,
+    overflow: 'hidden',
   },
-  sourceText: { color: t.text, fontFamily: MONO, fontSize: 13, lineHeight: 20 },
-  searchWrap: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8 },
+  codeGrid: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  gutter: {
+    paddingVertical: 12,
+    paddingRight: 8,
+    paddingLeft: 6,
+    backgroundColor: t.raised,
+    borderRightWidth: StyleSheet.hairlineWidth,
+    borderRightColor: t.border,
+    alignItems: 'flex-end',
+  },
+  gutterLine: {
+    color: t.textMuted,
+    fontFamily: MONO,
+    fontSize: 12,
+    lineHeight: 20,
+    includeFontPadding: false,
+  },
+  codeBodyScroll: {
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    minWidth: '100%',
+  },
+  sourceText: {
+    color: t.text,
+    fontFamily: MONO,
+    fontSize: 13,
+    lineHeight: 20,
+    includeFontPadding: false,
+  },
+  langBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: t.card,
+    borderWidth: 1,
+    borderColor: t.border,
+  },
+  langBadgeText: {
+    color: t.textSecondary,
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  searchWrap: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 10,
+    backgroundColor: t.bg,
+    zIndex: 2,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: t.border,
+  },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -442,9 +530,13 @@ const createStyles = (t: Theme) => StyleSheet.create({
     borderColor: t.border,
     paddingHorizontal: 12,
     minHeight: 44,
+    width: '100%',
+    maxWidth: 860,
+    alignSelf: 'center',
   },
   searchInput: { flex: 1, minWidth: 0, color: t.text, fontSize: 15, paddingVertical: 9 },
-  listContent: { paddingHorizontal: 16, paddingBottom: 32, width: '100%', maxWidth: 860, alignSelf: 'center' },
+  listClip: { flex: 1, minHeight: 0, overflow: 'hidden', backgroundColor: t.bg },
+  listContent: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 32, width: '100%', maxWidth: 860, alignSelf: 'center' },
   entryRow: {
     flexDirection: 'row',
     alignItems: 'center',
