@@ -28,7 +28,7 @@ export function QuestionCard({ ask, theme: t, submit }: {
     setError('');
     try {
       const text = labels.length === 1 ? labels[0] :
-        labels.map((label,i) => ask.questions[i].text + ' ' + label).join('\n');
+        labels.map((label,i) => (i + 1) + '. ' + label).join('\n');
       await submit(answers, text);
       setSent(true);
     } catch (e) {

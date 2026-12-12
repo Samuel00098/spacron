@@ -1,3 +1,4 @@
+import { panelHistory } from './src/panelHistory';
 import { QuestionCard, type ChatAsk } from './src/QuestionCard';
 import { Image } from 'react-native';
 import { Reply } from './src/Reply';
@@ -34,7 +35,7 @@ import { ChangedFilesModal, TurnChangesStrip, type ChangedFileEntry, type Change
 import { useDeviceLayout } from './src/deviceLayout';
 import TerminalRoom from './src/TerminalRoom';
 
-type ChatMessage = { images?: string[]; visuals?: Record<string,string>; changes?: ChangedFileSummary[]; calls?: ChatMessage[]; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity'; text: string; author?: string; status?: 'running' | 'done' | 'error' };
+type ChatMessage = { pastQuestions?: string[]; images?: string[]; visuals?: Record<string,string>; changes?: ChangedFileSummary[]; calls?: ChatMessage[]; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity'; text: string; author?: string; status?: 'running' | 'done' | 'error' };
 type Tab = 'chats' | 'bots' | 'tasks' | 'automations' | 'usage' | 'settings';
 type Row = { id: string; title: string; sub?: string; status?: string; tone?: 'ok' | 'warn' | 'bad' | 'idle'; brand?: string; avatar?: string; projectId?: string | null; author?: string; bot?: boolean };
 const SAMPLE_BOT: BotEdit = {
@@ -545,15 +546,12 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         if (!active) return;
         if (result.title) setOpenChat(chat => chat?.id === id && chat.title !== result.title
           ? {...chat,title:result.title!} : chat);
-        setAsk(result.ask);
+
         setChangedFiles(Array.isArray(result.changedFiles) ? result.changedFiles : []);
         setChatQueue(Array.isArray(result.queue) ? result.queue : []);
-        // Keep the introduction, then show the choices once in the interactive card.
-        const incoming = result.ask;
-        const rows = incoming?.id && incoming.intro !== undefined && source === 'desktop'
-          ? result.messages.flatMap(message => message.id !== incoming.id ? [message]
-            : incoming.intro ? [{...message, text:incoming.intro}] : [])
-          : result.messages;
+        const { rows, ask: incoming } = panelHistory(result.messages,
+          source === 'desktop' ? result.ask : undefined, Boolean(result.chat?.busy));
+        setAsk(incoming);
         const merged = rows.map(message => {
           if (message.images?.length || message.visuals) {
             const prev = media.get(message.id);
@@ -1027,7 +1025,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             ListEmptyComponent={historyStatus ? null : <Text style={s.muted}>No messages yet.</Text>}
             ListFooterComponent={<>
               {!preview && activeChat?.backgroundTasks?.length ? <BackgroundTasks tasks={activeChat.backgroundTasks} t={t}/> : null}
-              {ask && !preview && source === 'desktop' ? (
+              {ask && !preview && (source === 'desktop' || (viaServerChat && ask.requestId === undefined)) ? (
               <QuestionCard key={openChat.id + ask.key} ask={ask} theme={t} submit={async (answers,text) => {
                 if (ask.requestId !== undefined) {
                   await chatCall('chats.answer', {key:ask.key, requestId:ask.requestId, answers});
@@ -1058,10 +1056,14 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               </View>
             ) : (
               <View>
-                <Reply onImagePress={(uri, label) => setPreviewImage({ uri, label })} localLink={desktop && threadProject ? href=>{
+                {!!item.text && <Reply onImagePress={(uri, label) => setPreviewImage({ uri, label })} localLink={desktop && threadProject ? href=>{
                   const initial=fileLink(href,threadProject.path);
                   return initial===undefined ? undefined : ()=>openFiles({project:threadProject,initial});
-                }:undefined} text={item.text} visuals={item.visuals} theme={t}/>
+                }:undefined} text={item.text} visuals={item.visuals} theme={t}/>}
+                {item.pastQuestions && <View style={[s.card, { padding: 14 }]}>
+                  <Text style={s.muted}>Questions</Text>
+                  {item.pastQuestions.map((question, i) => <Text key={i} style={{color:t.text}}>{question}</Text>)}
+                </View>}
                 <Pressable accessibilityRole="button" accessibilityLabel="Report this reply" hitSlop={8} onPress={reportReply}
                   style={({ pressed }) => ({ alignSelf: 'flex-start', paddingVertical: 4, opacity: pressed ? 0.5 : 1 })}>
                   <Ionicons name="flag-outline" size={14} color={t.textSecondary} />
