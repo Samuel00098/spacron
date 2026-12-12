@@ -47,6 +47,17 @@ only marks it Latest when all succeed. It does not run check or test.
 Old Tauri installs migrate through the `latest.json` written by
 `scripts/tauri-bridge-manifest.mjs`, so the Tauri signing secrets stay needed.
 
+## Android APK (manual, not built by CI)
+
+- Mobile has its own version sequence (0.1.0, 0.1.1, ...), not the desktop's:
+  set `version` in `mobile/app.json` and bump
+  `android.versionCode` (major*10000 + minor*100 + patch; 0.1.0 is 100). `mobile/android/` is gitignored, so set the same number in its
+  `app/build.gradle` or re-run `expo prebuild`.
+- Sign with the key in `~/.spacron-signing/` (never commit it) by passing
+  `-Pandroid.injected.signing.*` to `gradlew assembleRelease`.
+- Upload it to the release as `spacron-mobile.apk`; the `latest/download` link
+  depends on that name.
+
 ## Changelog voice
 
 Look at the file, not at generic keep-a-changelog advice. Each release opens

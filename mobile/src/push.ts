@@ -88,6 +88,12 @@ export async function getPushToken(requestPermission = false): Promise<string | 
   }
 }
 
+/** Removes this app's delivered notifications, which also clears the count on its icon. */
+export async function clearNotifications(): Promise<void> {
+  try { await Notifications.dismissAllNotificationsAsync(); } catch {}
+  try { await Notifications.setBadgeCountAsync(0); } catch {}
+}
+
 /** Displays a local notification immediately on iOS and Android. */
 export async function showLocalNotification(title: string, body: string): Promise<boolean> {
   try {

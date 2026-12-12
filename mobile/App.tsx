@@ -13,7 +13,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { GatewayClient } from './src/client';
 import { parsePairing, type PairingPayload } from './src/pairing';
 import { clearPairing, loadNotificationsEnabled, loadPairing, loadTheme, saveNotificationsEnabled, savePairing, saveTheme } from './src/storage';
-import { ensureNotificationPermission, getPushToken, requestStartupPermissions, showLocalNotification } from './src/push';
+import { clearNotifications, ensureNotificationPermission, getPushToken, requestStartupPermissions, showLocalNotification } from './src/push';
 import { chatPhase, statusTone } from './src/chatStatus';
 import { visibleUserMessage } from './src/messageFormat';
 import EdgeScrim from './src/EdgeScrim';
@@ -413,6 +413,16 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       c.stop();
     };
   }, [pairing]);
+
+  // Opening the app counts as seeing its alerts. Clearing again on the way out
+  // covers the ones that arrived while it was open.
+  useEffect(() => {
+    void clearNotifications();
+    const subscription = AppState.addEventListener('change', (status) => {
+      if (status === 'active' || status === 'background') void clearNotifications();
+    });
+    return () => subscription.remove();
+  }, []);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (status) => {

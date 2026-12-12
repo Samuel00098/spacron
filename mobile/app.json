@@ -19,6 +19,7 @@
     },
     "android": {
       "package": "app.spacron.mobile",
+      "versionCode": 100,
       "permissions": [
         "CAMERA",
         "POST_NOTIFICATIONS",
