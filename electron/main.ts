@@ -548,6 +548,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle('spacron:browser:pauseAgentControl', (_e, tabId: string) =>
     agentCdp?.pauseTabForUser(tabId),
   );
+  ipcMain.handle('spacron:browser:releaseAgentControl', (_e, agentId: string) => agentCdp?.endAgentTurn(agentId));
   ipcMain.handle('spacron:browser:resumeAgentControl', (_e, tabId: string) =>
     agentCdp?.resumeTabForAgent(tabId),
   );

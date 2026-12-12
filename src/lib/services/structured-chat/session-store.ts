@@ -33,6 +33,7 @@ import {
   sessions,
   updateSessionTitle,
 } from '$lib/stores/terminal';
+import { releaseBrowserAgent } from '$lib/platform/releaseBrowserAgent';
 import { noteAgentLaunched, syncStructuredTurn } from '$lib/stores/agentTurnState';
 import {
   markStructuredChatPane,
@@ -374,6 +375,11 @@ function recordState(paneId: number): void {
   const added = journal.record(drafts);
   // The Agent Fleet and everything else that asks "is it working?" reads this.
   syncStructuredTurn(paneId, state, attachment.last);
+  // A standalone chat drives its own browser, under its workspace's name.
+  const busy = (s: typeof state) => s.status === 'working' || s.approvals.length > 0;
+  if (record.standalone && attachment.last && busy(attachment.last) && !busy(state)) {
+    releaseBrowserAgent(`standalone-${record.standaloneWorkspaceId || record.id}`);
+  }
   attachment.last = state;
   if (state.status === 'ready' && state.models.length) rememberModelCatalog(attachment.agent, state.models);
   const nativeId = provider?.conversationId?.(paneId) ?? state.threadId ?? record.nativeSessionId;

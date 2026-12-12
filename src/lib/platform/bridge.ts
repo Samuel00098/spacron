@@ -119,6 +119,7 @@ export interface SpacronBridge {
     }>;
     clearBrowsingData(partition?: string): Promise<void>;
     pauseAgentControl(tabId: string): Promise<void>;
+    releaseAgentControl?: (agentId: string) => Promise<void>;
     resumeAgentControl(tabId: string): Promise<void>;
     callAgentTool(
       tool: string,

@@ -66,12 +66,17 @@ export interface AgentToolContext {
   forceNewTab?: boolean;
 }
 
+/** Quiet time after a tool call before the agent is taken to be done with the tab. */
+const AGENT_IDLE_RELEASE_MS = 2 * 60_000;
+
 export class AgentCdpController {
   private browser: BrowserManager;
   private tabStates = new Map<string, TabCdpState>();
   /** Where the agent's pointer last was per tab, so the next move glides from there. */
   private pointerPositions = new Map<string, { x: number; y: number }>();
   private agentTabBindings = new Map<string, string>(); // agentId -> tabId
+  private callsInFlight = new Map<string, number>(); // agentId -> running tool calls
+  private idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private defaultReuseActiveTab = true;
   private defaultAgentBrowserAutoShow = true;
 
@@ -103,7 +108,18 @@ export class AgentCdpController {
     this.browser.setAgentPaused(tabId, false);
   }
 
+  /** The agent's turn is over: take its name off every visible tab. The binding stays, so its next turn resumes the same tab. */
+  endAgentTurn(agentId: string): void {
+    clearTimeout(this.idleTimers.get(agentId));
+    this.idleTimers.delete(agentId);
+    // Hidden tabs keep their owner: closing the run's tabs looks them up by it.
+    for (const tab of this.browser.listTabs({ includeBot: true })) {
+      if (tab.ownerAgent?.sessionId === agentId) this.browser.setTabAgentControl(tab.id, null);
+    }
+  }
+
   releaseAgent(agentId: string, opts?: { closeHidden?: boolean }): void {
+    this.endAgentTurn(agentId);
     const tabId = this.agentTabBindings.get(agentId);
     if (tabId) {
       this.browser.setTabAgentControl(tabId, null);
@@ -499,7 +515,26 @@ export class AgentCdpController {
    * Dispatch a Playwright-compatible `browser_*` tool call directly against
    * Spacron's in-app Chromium `WebContentsView` via in-process CDP.
    */
-  async callTool(
+  /** Runs one tool call; an agent that then stays quiet gives the tab back even if nothing reported its turn over. */
+  async callTool(tool: string, args: Record<string, unknown>, ctx: AgentToolContext): ReturnType<AgentCdpController['runTool']> {
+    const agentId = ctx.agentId || 'default';
+    clearTimeout(this.idleTimers.get(agentId));
+    this.callsInFlight.set(agentId, (this.callsInFlight.get(agentId) ?? 0) + 1);
+    try {
+      return await this.runTool(tool, args, ctx);
+    } finally {
+      const left = (this.callsInFlight.get(agentId) ?? 1) - 1;
+      if (left > 0) {
+        this.callsInFlight.set(agentId, left);
+      } else {
+        this.callsInFlight.delete(agentId);
+        clearTimeout(this.idleTimers.get(agentId));
+        this.idleTimers.set(agentId, setTimeout(() => this.endAgentTurn(agentId), AGENT_IDLE_RELEASE_MS));
+      }
+    }
+  }
+
+  private async runTool(
     tool: string,
     args: Record<string, unknown>,
     ctx: AgentToolContext,

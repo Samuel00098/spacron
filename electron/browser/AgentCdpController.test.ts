@@ -2,6 +2,22 @@ import { describe, expect, it, vi } from 'vitest';
 import { AgentCdpController } from './AgentCdpController';
 import type { BrowserManager } from './BrowserManager';
 
+describe('AgentCdpController.endAgentTurn', () => {
+  it('takes the name off that agent\'s tabs only', () => {
+    const setTabAgentControl = vi.fn();
+    const browser = {
+      listTabs: () => [
+        { id: 'a', ownerAgent: { sessionId: 'agent-1', name: 'A' } },
+        { id: 'b', ownerAgent: { sessionId: 'agent-2', name: 'B' } },
+        { id: 'c', ownerAgent: null },
+      ],
+      setTabAgentControl,
+    };
+    new AgentCdpController(browser as unknown as BrowserManager).endAgentTurn('agent-1');
+    expect(setTabAgentControl.mock.calls).toEqual([['a', null]]);
+  });
+});
+
 describe('agent browser screenshots', () => {
   it('captures the selected Preview tab without taking control or revealing it', async () => {
     const sendCommand = vi.fn().mockResolvedValue({ data: 'screenshot' });

@@ -2742,6 +2742,8 @@ async fn handle_tool_call(
                     force_new_tab: true,
                 }
             } else {
+                // A chat with no terminal has its own id too; without it they all share one.
+                let caller_id = caller.session_id.or(caller.chat_id);
                 let agent_name = if let Some(sid) = caller.session_id {
                     state
                         .registry
@@ -2754,8 +2756,7 @@ async fn handle_tool_call(
                     None
                 };
                 browser_cdp::BrowserCallOptions {
-                    agent_id: caller
-                        .session_id
+                    agent_id: caller_id
                         .map(|sid| format!("agent-{sid}"))
                         .unwrap_or_else(|| "mcp-default".to_string()),
                     agent_name: agent_name.unwrap_or_else(|| "Agent".to_string()),

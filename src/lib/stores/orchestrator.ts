@@ -203,6 +203,7 @@ import {
   clearChatTurnTicker,
   type ChatThreadStatus,
 } from '$lib/stores/chatThreads';
+import { releaseBrowserAgent } from '$lib/platform/releaseBrowserAgent';
 import { requestAgentPlacement, defaultAgentPlacement, type AgentLaunchChoice, type AgentPlacement, type AgentPlacementAnswer } from '$lib/stores/agentPlacement';
 import { buildAgentCharter, buildProjectBriefMessage, type AgentRole } from '$lib/services/orchestrator/agent-charter';
 import { tokenSaver } from '$lib/stores/tokenSaver';
@@ -7984,6 +7985,8 @@ ${output}` };
       }
       } finally {
         activeBrainTurns.delete(turnKey);
+        // The name the browser tools ran under (browser_tools.rs sanitizes it).
+        releaseBrowserAgent(`chat-${turnKey.replace(/[^A-Za-z0-9-]/g, '_').slice(0, 64)}`);
         if (desktopUsed) {
           void invoke('mcp_desktop_end_chat_turn', { chatId: desktopTurnId }).catch(() => undefined);
         }

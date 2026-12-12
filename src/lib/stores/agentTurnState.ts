@@ -15,6 +15,7 @@
  * `task` is the text of the last prompt it was given, which is what the Agent
  * Fleet shows under the agent's name.
  */
+import { releaseBrowserAgent } from '$lib/platform/releaseBrowserAgent';
 import { writable } from '$lib/stores/storeCompat';
 
 export type AgentTurnPhase = 'idle' | 'working' | 'quiet' | 'finished' | 'blocked' | 'failed';
@@ -28,6 +29,21 @@ export interface AgentTurnState {
 }
 
 export const agentTurnStates = writable<Record<number, AgentTurnState>>({});
+
+// A turn that ends (or a session that goes) gives back its browser tab. A
+// blocked turn keeps it: the user may need to look at the page to answer.
+let previousPhases: Record<number, AgentTurnState> = {};
+agentTurnStates.subscribe((all) => {
+  for (const [key, before] of Object.entries(previousPhases)) {
+    if (before.phase !== 'working' && before.phase !== 'blocked') continue;
+    const phase = all[Number(key)]?.phase;
+    if (phase === 'working' || phase === 'blocked') continue;
+    // Mirrors chatIdentityId in mcpBridge.ts: virtual chat panes have negative ids.
+    const id = Number(key) > 0 ? Number(key) : 0x8000_0000 - Number(key);
+    releaseBrowserAgent(`agent-${id}`);
+  }
+  previousPhases = all;
+});
 
 /** One readable line from a prompt: first non-empty line, capped. */
 function taskLine(text: string | null | undefined): string | undefined {
