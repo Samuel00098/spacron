@@ -1,3 +1,5 @@
+import { structuredVisualsSpot } from './structured-chat/visuals';
+import { imageDataUrlsFor } from './structured-chat/attachments';
 /**
  * Renderer side of the phone link. The Electron main process owns the socket;
  * this answers the allowlisted requests it forwards and pushes live changes.
@@ -350,7 +352,7 @@ function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, i
     if (combined[i].kind === 'user') { lastUserIndex = i; break; }
   }
   let author = chat.author;
-  const messages: Array<{ id: string; kind: 'user' | 'assistant' | 'divider' | 'activity'; text: string; author?: string; status?: 'running' | 'done' | 'error' }> = [];
+  const messages: Array<{ images?: string[]; visuals?: Record<string,string>; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity'; text: string; author?: string; status?: 'running' | 'done' | 'error' }> = [];
   for (let idx = combined.length - 1; idx >= 0; idx -= 1) {
     const item = combined[idx];
     if (item.agentSwitch) {
@@ -360,7 +362,8 @@ function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, i
     }
     if (item.kind === 'user') {
       const text = cleanUserText(item.text);
-      if (text) messages.push({ id: item.id, kind: 'user', author, text: text.length > 60000 ? text.slice(0, 60000) + '…' : text });
+      if (text || item.images?.length) messages.push({ id: item.id, kind: 'user', author,
+        images: includeLiveActivity ? item.images : undefined, text: text.length > 60000 ? text.slice(0, 60000) + '…' : text });
     } else if (item.kind === 'assistant') {
       const text = stripFollowUp(item.text).trim();
       if (text) messages.push({ id: item.id, kind: 'assistant', author, text: text.length > 60000 ? text.slice(0, 60000) + '…' : text });
@@ -495,7 +498,40 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       return /^https:\/\//i.test(icon) ? { uri: icon } : mobileIconImage(icon).then((uri) => ({ uri }));
     }
     case 'chats.list': return { chats: buildChatList(p.scope === 'standalone' ? 'standalone' : typeof p.projectId === 'string' ? p.projectId : undefined) };
-    case 'chats.history': return buildChatHistory(phoneChat(p.id), 5000);
+    case 'chats.history': {
+      const record = phoneChat(p.id);
+      const result = buildChatHistory(record, 5000);
+      const pane = findPaneForRecord(record.id);
+      const key = pane === null ? undefined : structuredVisualsSpot(pane)?.baseUrl.split('/').at(-2);
+      const cached = new Set(Array.isArray(p.cachedMedia) ? p.cachedMedia : []);
+      let remaining = 2_000_000;
+      let reads = 12;
+      for (const message of [...result.messages].reverse()) {
+        const paths = message.images;
+        delete message.images;
+        if (cached.has(message.id) || remaining <= 0 || reads <= 0) continue;
+        if (paths?.length) {
+          const images = await imageDataUrlsFor(paths.slice(0, Math.min(reads, 4)));
+          reads -= Math.min(paths.length, 4);
+          message.images = images.filter(uri => {
+            if (uri.length > remaining) return false;
+            remaining -= uri.length;
+            return true;
+          });
+        }
+        if (!key || message.kind !== 'assistant') continue;
+        for (const match of message.text.matchAll(/^ *::spacron-visual\{[^\n]*?file="([\w.-]+\.html)"/gm)) {
+          if (reads-- <= 0) break;
+          const file = match[1];
+          const html = await invoke<string>('chat_visuals_read', {key, file}).catch(() => '');
+          if (html && html.length <= remaining) {
+            remaining -= html.length;
+            (message.visuals ??= {})[file] = html;
+          }
+        }
+      }
+      return result;
+    }
     case 'chats.create': {
       if (p.projectId === undefined) {
         const record = createDraftStandaloneStructuredChat();
@@ -587,9 +623,19 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       if (!text || text.length > 16000) throw new Error('Enter a message of up to 16,000 characters.');
       return writePhoneChat(p.id, async (record) => {
         const pane = findPaneForRecord(record.id);
+        const images: string[] = [];
+        const photo = p.photo;
+        if (photo !== undefined) {
+          if (typeof photo !== 'string' || photo.length > 150000 || !/^\/9j\/[A-Za-z0-9+/]+=*$/.test(photo)) {
+            throw new Error('Invalid phone photo.');
+          }
+          images.push(await invoke<string>('save_pasted_image', {
+            name: 'phone-' + crypto.randomUUID() + '.jpg', data: Array.from(atob(photo), c => c.charCodeAt(0)),
+          }));
+        }
         const previousStop = pane === null ? undefined : getStructuredChat(record.provider, pane)?.stoppedTurn;
-        if (record.standalone || record.listChat) await sendStandaloneStructuredMessage(record.id, text);
-        else if (pane !== null) await sendStructuredChat(record.provider, pane, text);
+        if (record.standalone || record.listChat) await sendStandaloneStructuredMessage(record.id, text, images);
+        else if (pane !== null) await sendStructuredChat(record.provider, pane, text, images);
         else throw new Error('Open this chat on the desktop to continue.');
         const activePane = findPaneForRecord(record.id);
         const stopped = activePane === null ? undefined : getStructuredChat(record.provider, activePane)?.stoppedTurn;

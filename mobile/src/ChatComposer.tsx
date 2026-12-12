@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { launchImageLibraryAsync } from 'expo-image-picker';
+import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
+import { Image, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { AgentMark } from './BrandIcons';
 import type { Theme } from './theme';
@@ -17,7 +19,7 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
   stop?: () => Promise<void>;
   fixedProvider?: boolean;
   agents: () => Promise<ChatAgent[]>; models: (agent: string) => Promise<ChatModel[]>;
-  configure: (agent: string, model: string | null | undefined, effort?: string) => Promise<void>; send: (text: string) => Promise<void>;
+  configure: (agent: string, model: string | null | undefined, effort?: string) => Promise<void>; send: (text: string, photo?: string) => Promise<void>;
 }) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
@@ -31,10 +33,12 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
   const [modelChoices, setModelChoices] = useState<ChatModel[]>([]);
   const [efforts, setEfforts] = useState<ChatEffort[] | null>(null);
   const [effortOpen, setEffortOpen] = useState(false);
-  const disabled = !connected || !chat?.writable || chat.busy || working;
+  const [photo, setPhoto] = useState<string>();
+  const [next, setNext] = useState<{agent: ChatAgent; model: string | null}>();
+  const disabled = !connected || !chat?.writable || working;
   const [stopping, setStopping] = useState(false);
   const canStop = Boolean(stop && connected && chat?.busy);
-  const locked = working || Boolean(chat?.busy);
+  const locked = disabled;
   useEffect(() => { if (locked) { setChoices(null); setAgent(null); setModelChoices([]); setEffortOpen(false); } }, [locked]);
 
   const run = async (work: () => Promise<void>) => {
@@ -55,6 +59,26 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
     setEfforts(found?.efforts ?? []);
   };
   useEffect(() => { setEfforts(null); if (connected && chat && !fixedProvider) void loadEfforts().catch(() => setEfforts([])); }, [chat?.provider, chat?.model, connected]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!next || disabled || chat?.busy) return;
+    setNext(undefined);
+    void run(() => configure(next.agent.id, next.model));
+  }, [next, disabled, chat?.busy]);
+
+  const pick = () => run(async () => {
+    const result = await launchImageLibraryAsync({ mediaTypes: ['images'] });
+    if (result.canceled) return;
+    const { uri, width, height } = result.assets[0];
+    for (const size of [1280, 900, 640, 440]) {
+      const image = await manipulateAsync(uri, [{resize: width > height ? {width: Math.min(width,size)} : {height: Math.min(height,size)}}],
+        {format: SaveFormat.JPEG, compress: 0.75, base64: true});
+      if (image.base64 && image.base64.length <= 150000) {
+        setPhoto(image.base64);
+        return;
+      }
+    }
+    throw new Error('Choose a smaller image.');
+  });
   const applyEffort = (level: string) => run(async () => { if (chat) await configure(chat.provider, undefined, level); close(); });
   const choose = (item: ChatAgent) => run(async () => {
     const options = await models(item.id);
@@ -62,7 +86,8 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
     setAgent(item);
   });
   const apply = (model: string | null) => run(async () => {
-    if (agent) await configure(agent.id, model);
+    if (agent && chat?.busy) setNext({ agent, model });
+    else if (agent) await configure(agent.id, model);
     close();
   });
 
@@ -129,10 +154,20 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
           </ScrollView>
         </View>
       )}
+      {next && <Pressable onPress={() => setNext(undefined)}><Text style={{color:theme.text}}>Next turn ? {next.agent.name} ? {next.model ?? 'Default'}  ?</Text></Pressable>}
+      {photo && <Pressable disabled={working} accessibilityLabel="Remove image" onPress={() => setPhoto(undefined)}>
+        <Image source={{uri:'data:image/jpeg;base64,'+photo}} style={{width:72,height:72,borderRadius:10}} />
+        <Text style={{color:theme.textSecondary}}>Remove image</Text>
+      </Pressable>}
+      <View style={s.row}>
+      {!fixedProvider && chat?.provider !== 'server' && <Pressable accessibilityLabel="Attach photo" disabled={disabled} onPress={pick} style={s.action}>
+        <Ionicons name="image-outline" color={theme.text} size={22}/>
+      </Pressable>}
       <TextInput accessibilityLabel="Message" placeholder="Message…" placeholderTextColor={theme.textSecondary}
         multiline maxLength={16000} editable={connected && Boolean(chat?.writable) && !working} value={draft} onChangeText={setDraft}
         onFocus={close}
-        style={[s.input, { color: theme.text, backgroundColor: theme.card, borderColor: theme.border }]} />
+        style={[s.input, s.grow, { color: theme.text, backgroundColor: theme.card, borderColor: theme.border }]} />
+      </View>
       {Boolean(error) && <Text accessibilityRole="alert" style={{ color: theme.error, fontSize: 13 }}>{error}</Text>}
       <View style={s.row}>
         <Pressable style={({ pressed }) => [s.selector, s.grow, { backgroundColor: theme.raised, borderColor: theme.border, borderWidth: StyleSheet.hairlineWidth, opacity: locked ? 0.4 : pressed ? 0.75 : 1, paddingHorizontal: compact ? 8 : 11 }]} disabled={disabled || fixedProvider}
@@ -147,7 +182,7 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
           </Text>
           {!fixedProvider && <Ionicons name="chevron-down" size={14} color={theme.textSecondary} />}
         </Pressable>
-        {!fixedProvider && Boolean(efforts?.length) && <Pressable disabled={disabled} accessibilityRole="button"
+        {!fixedProvider && !chat?.busy && Boolean(efforts?.length) && <Pressable disabled={disabled} accessibilityRole="button"
           accessibilityLabel="Choose reasoning level" style={({ pressed }) => [s.selector, s.effortSelector, { backgroundColor: theme.raised, borderColor: theme.border, borderWidth: StyleSheet.hairlineWidth, opacity: locked ? 0.4 : pressed ? 0.75 : 1, paddingHorizontal: compact ? 8 : 10 }]}
           onPress={() => { Keyboard.dismiss(); setChoices(null); setAgent(null); setEffortOpen((open) => !open); }}>
           <Ionicons name="sparkles-outline" size={14} color={theme.text} />
@@ -160,12 +195,12 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
             stop!().catch((e) => setError(e instanceof Error ? e.message : 'Could not stop the turn.')).finally(() => setStopping(false));
           }}>
           <Ionicons name="stop" color={theme.onAccent} size={18} />
-        </Pressable> : <Pressable disabled={disabled || !draft.trim()} accessibilityRole="button" accessibilityLabel="Send message"
-          style={({ pressed }) => [s.send, { backgroundColor: theme.accent, opacity: disabled || !draft.trim() ? 0.35 : pressed ? 0.8 : 1 }]}
+        </Pressable> : <Pressable disabled={disabled || chat?.busy || !!next || (!draft.trim() && !photo)} accessibilityRole="button" accessibilityLabel="Send message"
+          style={({ pressed }) => [s.send, { backgroundColor: theme.accent, opacity: disabled || chat?.busy || !!next || (!draft.trim() && !photo) ? 0.35 : pressed ? 0.8 : 1 }]}
           onPress={() => {
-            const text = draft.trim();
+            const text = draft.trim() || 'See attached image.';
             setDraft(''); close(); Keyboard.dismiss();
-            void run(async () => { try { await send(text); } catch (e) { setDraft((d) => d || text); throw e; } });
+            void run(async () => { try { await send(text, photo); setPhoto(undefined); } catch (e) { setDraft((d) => d || text); throw e; } });
           }}>
           <Ionicons name="arrow-up" color={theme.onAccent} size={21} />
         </Pressable>}

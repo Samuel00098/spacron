@@ -52,7 +52,8 @@
         }
       ],
       "expo-secure-store",
-      "expo-notifications",
+      ["expo-notifications", { "icon": "./assets/adaptive-icon.png" }],
+      ["expo-image-picker", { "microphonePermission": false }],
       [
         "expo-camera",
         {

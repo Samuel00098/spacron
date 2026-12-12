@@ -1,3 +1,5 @@
+import { Image } from 'react-native';
+import { Reply } from './src/Reply';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, FlatList, KeyboardAvoidingView, Linking, Platform, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, useColorScheme, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -24,7 +26,7 @@ import BotEditor, { type BotEdit, type BotValues } from './src/BotEditor';
 import ChatComposer, { type ChatAgent, type ChatModel, type ChatState } from './src/ChatComposer';
 import TerminalRoom from './src/TerminalRoom';
 
-type ChatMessage = { id: string; kind: 'user' | 'assistant' | 'divider' | 'activity'; text: string; author?: string; status?: 'running' | 'done' | 'error' };
+type ChatMessage = { images?: string[]; visuals?: Record<string,string>; calls?: ChatMessage[]; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity'; text: string; author?: string; status?: 'running' | 'done' | 'error' };
 type Tab = 'chats' | 'bots' | 'tasks' | 'automations' | 'usage' | 'settings';
 type Row = { id: string; title: string; sub?: string; status?: string; tone?: 'ok' | 'warn' | 'bad' | 'idle'; brand?: string; avatar?: string; projectId?: string | null; author?: string; bot?: boolean };
 const SAMPLE_BOT: BotEdit = {
@@ -70,6 +72,31 @@ const SAMPLE_AGENTS: ChatAgent[] = [
   { id: 'codex', name: 'Codex', brand: 'codex' },
   { id: 'claude', name: 'Claude Code', brand: 'claude' },
 ];
+function groupCalls(messages: ChatMessage[]) {
+  const rows: ChatMessage[] = [];
+  for (const message of messages) {
+    const previous = rows[rows.length-1];
+    if (message.kind !== 'activity') rows.push(message);
+    else if (previous?.calls) previous.calls.push(message);
+    else rows.push({...message, calls:[message]});
+  }
+  return rows;
+}
+
+function ToolStrip({calls,t}: {calls:ChatMessage[]; t:Theme}) {
+  const [open,setOpen] = useState(false);
+  const running = calls.some(call => call.status === 'running');
+  const errors = calls.filter(call => call.status === 'error').length;
+  return <View style={{backgroundColor:t.card,borderRadius:12,padding:12,gap:8}}>
+    <Pressable accessibilityRole="button" accessibilityState={{expanded:open}} onPress={() => setOpen(!open)} style={{flexDirection:'row',alignItems:'center',gap:8}}>
+      {running && <ActivityIndicator size="small" color={t.textSecondary}/>}
+      <Text style={{flex:1,color:errors?t.error:t.textSecondary}}>{calls.length} {calls.length===1?'action':'actions'}{errors?' ? '+errors+' failed':''}</Text>
+      <Ionicons name={open?'chevron-up':'chevron-down'} size={16} color={t.textSecondary}/>
+    </Pressable>
+    {open && calls.map(call => <Text selectable key={call.id} style={{color:call.status==='error'?t.error:t.textSecondary}}>{call.status} ? {call.text}</Text>)}
+  </View>;
+}
+
 const EXAMPLE_CHATS: Record<string, ChatMessage[]> = {
   planning: [
     { id: 'prompt', kind: 'user', text: 'Help me plan a short product demo.' },
@@ -398,15 +425,22 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     let active = true;
     let loading = false;
     const id = openChat.id;
+    // Keep media across the one-second history polls for this conversation.
+    const media = new Map<string, Pick<ChatMessage, 'images' | 'visuals'>>();
     setBotConversation(undefined);
     setHistoryStatus('Loading conversation…');
     async function refresh() {
       if (loading || !c) return;
       loading = true;
       try {
-        const result = await c.call<{ messages: ChatMessage[]; limited: boolean; chat?: ChatState; hasArchived?: boolean; canDelete?: boolean; conversation?: number }>(openChat?.bot ? 'bots.chat.history' : 'chats.history', { id, showArchived: showArchivedBotChats }, 65_000);
+        const result = await c.call<{ messages: ChatMessage[]; limited: boolean; chat?: ChatState; hasArchived?: boolean; canDelete?: boolean; conversation?: number }>(openChat?.bot ? 'bots.chat.history' : 'chats.history', { id, showArchived: showArchivedBotChats, cachedMedia: [...media.keys()] }, 65_000);
         if (!active) return;
-        setMessages(result.messages);
+        setMessages(result.messages.map(message => {
+          if (message.images?.length || message.visuals) {
+            media.set(message.id, {images: message.images, visuals: message.visuals});
+          }
+          return media.has(message.id) ? {...message, ...media.get(message.id)} : message;
+        }));
         setHasArchivedBotChats(!!result.hasArchived);
         setBotConversation(result.canDelete && typeof result.conversation === 'number' ? { botId: id, number: result.conversation } : undefined);
         if (result.chat) setChatDetails({ id, value: result.chat });
@@ -1169,7 +1203,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           </View>}
           <View style={[s.threadSurface, s.threadClip]}>
           {!openChat?.bot && <View pointerEvents="none" style={s.threadBrand}><AgentMark brand={activeChat?.brand ?? openChat?.brand} size={184} color={t.text} /></View>}
-          <FlatList ref={threadList} data={preview ? [...previewMessages, ...sampleMessages] : messages} keyExtractor={(message) => message.id} contentContainerStyle={s.threadBody}
+          <FlatList ref={threadList} data={groupCalls(preview ? [...previewMessages, ...sampleMessages] : messages)} keyExtractor={(message) => message.id} contentContainerStyle={s.threadBody}
             keyboardShouldPersistTaps="handled"
             scrollEventThrottle={32}
             onScroll={({ nativeEvent: { contentSize, contentOffset, layoutMeasurement } }) => {
@@ -1190,22 +1224,18 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             renderItem={({ item }) => item.kind === 'divider' ? (
               <View style={s.chatDivider}><Text style={s.muted}>{item.text}</Text></View>
             ) : item.kind === 'activity' ? (
-              <View style={s.activityRow}>
-                {item.status === 'running'
-                  ? <ActivityIndicator size="small" color={t.textSecondary} />
-                  : <Ionicons name={item.status === 'error' ? 'alert-circle-outline' : 'checkmark-circle-outline'} size={15} color={item.status === 'error' ? t.error : t.textSecondary} />}
-                <Text numberOfLines={2} style={[s.activityText, item.status === 'error' && { color: t.error }]}>{item.text}</Text>
-              </View>
+              <ToolStrip calls={item.calls ?? [item]} t={t}/>
             ) : item.kind === 'user' ? (
               <View style={[s.card, s.message, s.userMessage, wide && { maxWidth: '78%' }]}>
+                {item.images?.map((uri,i) => <Image key={i} source={{uri}} resizeMode="contain" style={{width:210,height:180}}/>)}
                 <Text selectable style={s.messageText}>{visibleUserMessage(item.text)}</Text>
               </View>
             ) : (
-              <Text selectable style={[s.messageText, s.assistantText]}>{item.text}</Text>
+              <Reply text={item.text} visuals={item.visuals} theme={t}/>
             )} />
           </View>
           {openChat && <ChatComposer key={openChat.id} chat={activeChat && (startingBotChat || deletingChat) ? { ...activeChat, busy: true } : activeChat}
-            fixedProvider={openChat.bot} connected={preview || (state === 'online' && (source !== 'server' || viaServerChat))} theme={t}
+            fixedProvider={openChat.bot || viaServerChat} connected={preview || (state === 'online' && (source !== 'server' || viaServerChat))} theme={t}
             agents={async () => preview ? SAMPLE_AGENTS : (await chatCall<{ agents: ChatAgent[] }>('chats.agents')).agents}
             models={async (agent) => preview
               ? (agent === 'claude' ? [{ id: 'sonnet', label: 'Sonnet', efforts: SAMPLE_EFFORTS }, { id: 'opus', label: 'Opus', efforts: SAMPLE_EFFORTS }] : [{ id: 'codex', label: 'Codex' }, { id: 'codex-mini', label: 'Codex Mini' }])
@@ -1228,18 +1258,19 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               await chatCall(openChat.bot ? 'bots.chat.stop' : 'chats.stop');
               setChatRefresh((value) => value + 1);
             }}
-            send={async (text) => {
+            send={async (text, photo) => {
+              const images = photo ? ['data:image/jpeg;base64,'+photo] : undefined;
               if (preview) {
                 const id = Date.now().toString();
-                setSampleMessages((items) => [...items, { id, kind: 'user', text }, {
+                setSampleMessages((items) => [...items, { id, kind: 'user', text, images }, {
                   id: `${id}-reply`, kind: 'assistant', author: openChat.bot ? openChat.title : activeChat?.author, text: 'This is a sample reply. Pair with Spacron to send messages to your desktop agent.',
                 }]);
               } else {
-                const pending: ChatMessage = { id: `pending-${Date.now()}`, kind: 'user', text };
+                const pending: ChatMessage = { id: `pending-${Date.now()}`, kind: 'user', text, images };
                 followThread.current = true;
                 setMessages((items) => [...items, pending]);
                 try {
-                  const value = await chatCall<ChatState & { queued?: boolean }>(openChat.bot ? 'bots.chat.send' : 'chats.send', { text });
+                  const value = await chatCall<ChatState & { queued?: boolean }>(openChat.bot ? 'bots.chat.send' : 'chats.send', { text, photo });
                   if (!value.queued) setChatDetails({ id: openChat.id, value });
                   setChatRefresh((value) => value + 1);
                 } catch (error) {

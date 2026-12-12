@@ -291,3 +291,19 @@ mod tests {
         assert!(fragment.starts_with("<!doctype html>") && fragment.contains("<div>hi</div>"));
     }
 }
+
+#[spacron_rpc_macro::spacron_command]
+pub async fn chat_visuals_read(key: String, file: String) -> Result<String, String> {
+    if !is_safe_key(&key) || !is_safe_visual_file(&file) {
+        return Err("Invalid visual".into());
+    }
+    let dir = visuals_root().join(key);
+    let path = dir.join(file);
+    for entry in [&dir, &path] {
+        let meta = tokio::fs::symlink_metadata(entry).await.map_err(|e| e.to_string())?;
+        if meta.is_symlink() || (entry == &path && (!meta.is_file() || meta.len() > MAX_VISUAL_BYTES)) {
+            return Err("Invalid visual".into());
+        }
+    }
+    tokio::fs::read_to_string(path).await.map_err(|e| e.to_string())
+}

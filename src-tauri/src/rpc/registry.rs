@@ -342,6 +342,7 @@ pub fn build_registry() -> RpcRegistry {
         crate::commands::chat_extras::chat_link_preview,
         crate::commands::chat_extras::chat_pr_status,
         crate::commands::chat_visuals::chat_visuals_prepare,
+        crate::commands::chat_visuals::chat_visuals_read,
         crate::commands::chat_visuals::chat_visuals_write,
         crate::commands::workspace::workspace_git_stage_paths,
         crate::commands::workspace::workspace_git_unstage_paths,
