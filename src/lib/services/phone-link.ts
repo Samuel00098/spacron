@@ -1,3 +1,4 @@
+import { listPullRequests, listWorkflowRuns, workItemsLoadError } from './work-items';
 import { favouriteAgentCommands } from '$lib/stores/agentFavourites';
 import { acpDisabledCommands, acpExplicitCommands, acpRegistryEnabled, acpCommandOverrides, discoveredAcpCommands } from '$lib/stores/acpRegistry';
 import { allAnswered, type AskAnswer } from './structured-chat/ask';
@@ -20,7 +21,8 @@ import { quickSpawnAgent } from '$lib/services/quick-spawn';
 import { isDeepSeekHarness } from '$lib/services/deepseek-harness';
 import { REASONING_LABELS } from '$lib/services/orchestrator/reasoning-levels';
 import { commandForStructuredAgent, structuredChatPanes } from '$lib/services/structured-chat/panes';
-import { tasks } from '$lib/stores/tasks';
+import { tasks, type Task } from '$lib/stores/tasks';
+import { readProjectState } from '$lib/services/project-state';
 import { haveAgentDetection, installedAgentCommands, usageState } from '$lib/stores/usage';
 import { automationSnapshot } from '$lib/services/automations/automations';
 import { bots, botHostState, agentProgram, botAgents, connectorChoices, deleteBotChat, fetchBotLog, hiddenBotIds, LOCAL_HOST, refreshBotState, runsFor, saveBot, sendBotMessage, setBotAvatar, setBotHidden, stopBotRun, unhideAllBots, validAvatar, visibleBots } from '$lib/services/bots/bots';
@@ -243,8 +245,8 @@ async function mobileIconImage(icon: string): Promise<string | null> {
   }
 }
 
-export function snapshotTasks(projectId?: string) {
-  const all = get(tasks).filter((t) => !projectId || t.projectId === projectId);
+export function snapshotTasks(projectId?: string, board:Task[]=get(tasks)) {
+  const all = board.filter((t) => !projectId || t.projectId === projectId);
   const done = all.filter((t) => t.status === 'done').length;
   return {
     progress: { total: all.length, done, doing: all.filter((t) => t.status === 'doing').length },
@@ -415,7 +417,45 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       return phoneAgentIcons(get(usageState).providers);
     }
     case 'agents.status': return { agents: snapshotAgentStatus().filter((agent) => typeof p.projectId !== 'string' || agent.projectId === p.projectId) };
-    case 'tasks.list': return snapshotTasks(typeof p.projectId === 'string' ? p.projectId : undefined);
+    case 'projects.file':
+    case 'tasks.github': {
+      const target = await resolvePhoneProject(p.projectId);
+      if (!target) throw new Error('Choose a project.');
+      if (!get(projects).has(target.id)) await openProjectByPath(target.root_path);
+      if (!get(projects).has(target.id)) throw new Error('Open this project on the desktop first.');
+      if (method === 'projects.file') {
+        if (typeof p.relative !== 'string' || p.relative.length > 4096) throw new Error('Invalid path.');
+        return invoke('phone_project_file', {projectId:target.id,relative:p.relative});
+      }
+      const page = typeof p.page === 'number' && Number.isSafeInteger(p.page) && p.page > 0 ? p.page : 1;
+      const actions = p.section === 'actions';
+      try {
+        const items = actions
+          ? (await listWorkflowRuns(target.id,{page})).map(run => ({
+              id:run.id, title:run.displayTitle || run.name, status:run.conclusion || run.status,
+              detail:[run.name,run.headBranch,run.actor?.login].filter(Boolean).join(' / '),
+              url:run.htmlUrl, updated:run.updatedAt, number:run.runNumber,
+            }))
+          : (await listPullRequests(target.id,'all',page)).map(pr => ({
+              id:pr.id,title:pr.title,status:pr.draft ? 'draft' : pr.state,
+              detail:[pr.author?.login,pr.headBranch+' -> '+pr.baseBranch].filter(Boolean).join(' / '),
+              body:pr.body?.slice(0,3000),url:pr.htmlUrl,updated:pr.updatedAt,number:pr.number,
+            }));
+        return {items};
+      } catch (error) {
+        throw new Error(workItemsLoadError(error, actions ? 'actions' : 'pull requests'));
+      }
+    }
+    case 'tasks.list': {
+      const id = typeof p.projectId === 'string' ? p.projectId : undefined;
+      if (!id || get(tasks).some(t => t.projectId === id)) return snapshotTasks(id);
+      // The desktop loads boards lazily. Read a closed board without changing the active one.
+      const target = await resolvePhoneProject(id);
+      if (!target) throw new Error('Project unavailable.');
+      const saved = await readProjectState(id, target.root_path, 'tasks.json');
+      const board = saved ? JSON.parse(saved) : [];
+      return snapshotTasks(id, Array.isArray(board) ? board.filter(t => t?.projectId === id) : []);
+    }
     case 'usage.limits': return snapshotUsage();
     case 'automations.runs': return snapshotAutomationRuns();
     case 'terminals.list': {
@@ -992,6 +1032,7 @@ export function initPhoneLink(): void {
   });
   agentTurnStates.subscribe(() => changed('chats'));
   for (const {agent} of STRUCTURED_AGENT_DEFS) subscribeStructuredChat(agent, () => changed('thread'));
+  tasks.subscribe(() => changed('tasks'));
   botChats.subscribe(() => changed('bots'));
   projects.subscribe(() => changed('projects'));
   allProjectSettings.subscribe(() => changed('projects'));

@@ -13,12 +13,13 @@ const SORTS: { key: ProjectSort; label: string }[] = [
 ];
 
 /** The "All projects" page: every desktop project, filterable, reorderable, each expandable to its chats. */
-export default function ProjectsPage({ revision, removed, theme: t, projects, unavailable, canAct, canTerminal, loadIcon, fetchChats, onOpenChat, onNewChat, onTerminal, onRefresh, onReorder, topInset = 16, bottomInset = 40 }: {
+export default function ProjectsPage({ onFiles, revision, removed, theme: t, projects, unavailable, canAct, canTerminal, loadIcon, fetchChats, onOpenChat, onNewChat, onTerminal, onRefresh, onReorder, topInset = 16, bottomInset = 40 }: {
   theme: Theme; projects: ProjectEntry[]; unavailable: boolean; canAct: boolean; canTerminal: boolean;
   loadIcon: (kind: 'project' | 'bot', id: string) => Promise<string | null>;
   revision: number; removed: string[];
   fetchChats: (projectId: string) => Promise<ProjectChat[]>;
   onOpenChat: (chat: ProjectChat) => void; onNewChat: (projectId: string) => void; onTerminal: (projectId: string) => void;
+  onFiles?: (project:ProjectEntry)=>void;
   onRefresh?: () => void;
   onReorder?: (projectId: string, direction: 'up' | 'down') => Promise<void>;
   topInset?: number;
@@ -172,6 +173,9 @@ export default function ProjectsPage({ revision, removed, theme: t, projects, un
               )}
             </View>
             {expanded && <View style={s.children}>
+              {onFiles && <Pressable onPress={()=>onFiles(project)} style={{flexDirection:'row',gap:10,padding:14}}>
+                <Ionicons name="folder-open-outline" size={20} color={t.text}/><Text style={{color:t.text}}>Browse files</Text>
+              </Pressable>}
               {list === 'loading' || list === undefined ? <ActivityIndicator color={t.textSecondary} style={s.pad2} />
                 : list === 'error' ? <Pressable onPress={() => load(project.id)} style={s.pad2}><Text style={s.muted}>Couldn't load chats. Tap to retry.</Text></Pressable>
                   : shown && shown.length === 0 ? <Text style={[s.muted, s.pad2]}>No chats yet. Tap + to start one.</Text>

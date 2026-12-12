@@ -24,7 +24,7 @@ async function make(port: number, sendPush?: (t: string[], title: string, body: 
       if (method === 'bots.list') setTimeout(() => ref.s!.reply(reqId, { bots: [{ id: 'b1', name: 'Bot' }] }), 5);
       if (method === 'projects.icon.get' || method === 'projects.icon.set'
           || method === 'bots.avatar.get' || method === 'bots.avatar.set'
-          || ['agents.icons', 'chats.create', 'chats.agents', 'chats.models', 'chats.configure', 'chats.answer', 'chats.send', 'chats.stop', 'chats.delete',
+          || ['projects.file', 'tasks.github', 'agents.icons', 'chats.create', 'chats.agents', 'chats.models', 'chats.configure', 'chats.answer', 'chats.send', 'chats.stop', 'chats.delete',
             'bots.chat.delete', 'terminals.list', 'terminals.agents', 'terminals.launch', 'terminals.read', 'terminals.input',
             'bots.chat.history', 'bots.chat.new', 'bots.chat.send', 'bots.chat.stop', 'bots.edit.get', 'bots.edit.models', 'bots.edit.save'].includes(method)) {
         setTimeout(() => ref.s!.reply(reqId, { method, params }), 5);
@@ -118,6 +118,8 @@ describe('PhoneLinkServer', () => {
       ['chats.models', { id: 'c1', agent: 'claude' }],
       ['chats.configure', { id: 'c1', agent: 'claude', model: 'sonnet' }],
       ['agents.icons', {}],
+      ['projects.file', {projectId:'p1', relative:'docs'}],
+      ['tasks.github', {projectId:'p1', section:'actions'}],
       ['chats.answer', { id: 'c1', requestId: 7, answers: [{optionIds:['a'], other:''}] }],
       ['chats.send', { id: 'c1', text: 'Hello' }],
       ['chats.delete', { id: 'c1' }],

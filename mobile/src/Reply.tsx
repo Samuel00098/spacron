@@ -13,7 +13,7 @@ function Visual({html}: {html:string}) {
     onOpenWindow={()=>{}} /></View>;
 }
 
-export const Reply = memo(function Reply({text,theme:t,visuals}:{text:string;theme:Theme;visuals?:Record<string,string>}) {
+export const Reply = memo(function Reply({text,theme:t,visuals,localLink,heading}:{localLink?:(href:string)=>(()=>void)|undefined;heading?:(index:number,y:number)=>void;text:string;theme:Theme;visuals?:Record<string,string>}) {
   const parts = useMemo(()=>parseMarkdown(text),[text]);
   const body = {fontSize:16,lineHeight:24,color:t.text};
   function inline(nodes:InlineNode[],size=16) {
@@ -23,15 +23,16 @@ export const Reply = memo(function Reply({text,theme:t,visuals}:{text:string;the
         if(uri && /^(https:\/\/|data:image\/(png|jpeg|gif|webp);base64,)/i.test(uri))
           return <Image key={i} accessibilityLabel={n.image?.alt} source={{uri}} resizeMode="contain" style={{width:240,height:180}}/>;
         const link=n.href && /^https?:\/\//i.test(n.href)?n.href:undefined;
-        return <Text key={i} onPress={link?()=>void Linking.openURL(link).catch(()=>{}):undefined}
+        const open = !link && (n.href || uri) ? localLink?.((n.href || uri)!) : undefined;
+        return <Text key={i} onPress={link?()=>void Linking.openURL(link).catch(()=>{}):open}
           style={{fontWeight:n.bold?'700':undefined,fontStyle:n.italic?'italic':undefined,
-            textDecorationLine:n.strike?'line-through':link?'underline':undefined,
+            textDecorationLine:n.strike?'line-through':link || open?'underline':undefined,
             fontFamily:n.code?'monospace':undefined,backgroundColor:n.code?t.raised:undefined}}>{n.text}</Text>;
       })}
     </Text>;
   }
   function blocks(list:Block[]) {
-    return <View style={{gap:10,flexShrink:1}}>{list.map((b,i)=><Fragment key={i}>{block(b)}</Fragment>)}</View>;
+    return <View style={{gap:10,flexShrink:1}}>{list.map((b,i)=>heading && list===parts && b.type==="heading" ? <View key={i} onLayout={e=>heading(i,e.nativeEvent.layout.y)}>{block(b)}</View> : <Fragment key={i}>{block(b)}</Fragment>)}</View>;
   }
   function block(b:Block): React.ReactNode {
     switch(b.type) {

@@ -85,6 +85,7 @@ export default function EditorPanel() {
   const markdownCodeModePaths = useEditorStore((s) => s.markdownCodeModePaths);
   const setMarkdownPreview = useEditorStore((s) => s.setMarkdownPreview);
   const setFileLanguage = useEditorStore((s) => s.setFileLanguage);
+  const [htmlArtifact, setHtmlArtifact] = useState<string | null>(null);
   const [markdownTocOpen, setMarkdownTocOpen] = useState(false);
   // Markdown files default to Artifact reader mode; users can switch any tab
   // into WYSIWYG Edit mode (RichMarkdownEditor) or raw Source mode (CodeEditor).
@@ -233,6 +234,11 @@ export default function EditorPanel() {
               </div>
             </>
           )}
+          {canPreviewHtml && file && <button type="button" className="html-preview-btn"
+            aria-pressed={htmlArtifact === file.path}
+            onClick={() => setHtmlArtifact(htmlArtifact === file.path ? null : file.path)}>
+            {htmlArtifact === file.path ? 'Source' : 'Artifact'}
+          </button>}
           {canPreviewHtml && (
             <button
               type="button"
@@ -281,6 +287,10 @@ export default function EditorPanel() {
             mimeType={file.mimeType}
             size={file.size}
           />
+        ) : canPreviewHtml && htmlArtifact === file.path && file.kind === 'text' ? (
+          <iframe title="HTML artifact" sandbox="" referrerPolicy="no-referrer"
+            style={{flex:1,width:'100%',height:'100%',border:0,background:'white'}}
+            srcDoc={`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'">${file.content}`} />
         ) : file.language === 'markdown' && markdownMode === 'artifact' ? (
           <MarkdownArtifactView
             key={file.path}

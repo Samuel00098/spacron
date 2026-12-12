@@ -21,6 +21,9 @@ import { socketFactoryFor } from './src/socket';
 import { darkTheme, lightTheme, type Theme, type ThemePreference } from './src/theme';
 import UsageCards, { type UsageProvider } from './src/UsageCards';
 import { DesktopIconContext, type DesktopIcons, AgentMark, IconMark, IconPicker, type IconKind, type IconTarget } from './src/BrandIcons';
+import { fileLink } from './src/fileLink';
+import ProjectFiles from './src/ProjectFiles';
+import TaskTools, { type Section } from './src/TaskTools';
 import ProjectsPage from './src/ProjectsPage';
 import type { ProjectEntry } from './src/projectFilter';
 import BotEditor, { type BotEdit, type BotValues } from './src/BotEditor';
@@ -255,6 +258,9 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [iconTarget, setIconTarget] = useState<IconTarget | null>(null);
   const [sampleProjectIcon, setSampleProjectIcon] = useState('🚀');
   const [sampleBotAvatar, setSampleBotAvatar] = useState('robot');
+  const [files,openFiles] = useState<{project:Project;initial?:string}>();
+  const setFiles = (project:Project) => openFiles({project});
+  const [section,setSection] = useState<Section>('tasks');
   const [projectId, setProjectId] = useState<string | null>(null);
   const [projectMenu, setProjectMenu] = useState(false);
   const [projectsUnavailable, setProjectsUnavailable] = useState(false);
@@ -825,7 +831,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const viaServer = state === 'online' && source === 'server';
   const displayedProjects = preview ? [{ id: SAMPLE_PROJECT_ID, name: 'Example project', icon: sampleProjectIcon }] : projects;
   const selectedProject = displayedProjects.find((project) => project.id === projectId);
-  const projectView = view === 'tasks' || (view === 'chats' && chatScope === 'project');
+  const desktop = !preview && state==='online' && source==='desktop' ? client.current : null;
+  const threadProject = displayedProjects.find(p=>p.id===openChat?.projectId);
+  const viewer = files && desktop && <ProjectFiles theme={t} {...files} client={desktop} close={()=>openFiles(undefined)}/>;
+  const projectView = (view === 'chats' && chatScope === 'project');
   const botCols = view !== 'bots' ? 1 : width >= 720 && fontScale <= 1.25 ? 3 : width >= 390 && fontScale <= 1.25 ? 2 : 1;
   const grid = botCols > 1;
   const displayedUsage = preview ? sampleUsage : usageProviders;
@@ -927,7 +936,9 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         </View>
         </>
       )}
-      {tab === 'settings' ? (
+      {view==='tasks' && !preview && <TaskTools key={section+projectId} theme={t} projects={displayedProjects} project={selectedProject}
+        choose={setProjectId} files={setFiles} section={section} change={setSection} client={desktop} bottom={contentBottomPad}/>}
+      {view==='tasks' && !preview && section!=='tasks' ? null : tab === 'settings' ? (
         <ScrollView style={s.body} contentContainerStyle={[s.pad, { paddingHorizontal: hPad, paddingBottom: contentBottomPad }]}>
           <Text style={s.section}>APPEARANCE</Text>
           <View style={s.card}>
@@ -1036,7 +1047,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           <UsageCards providers={displayedUsage} t={t} />
         </ScrollView>
       ) : view === 'chats' && chatScope === 'project' ? (
-        <ProjectsPage theme={t} projects={displayedProjects} unavailable={projectsUnavailable && !preview}
+        <ProjectsPage onFiles={desktop ? setFiles : undefined} theme={t} projects={displayedProjects} unavailable={projectsUnavailable && !preview}
           canAct={Boolean(preview || (pairing && state === 'online'))} canTerminal={!preview && Boolean(pairing)}
           removed={removed} revision={projectVersion} loadIcon={loadIcon} fetchChats={fetchProjectChats} onRefresh={preview ? undefined : refreshProjects}
           onReorder={preview ? undefined : reorderProject}
@@ -1212,6 +1223,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       </Modal>}
       {iconTarget && <IconPicker target={iconTarget} theme={t} onClose={() => setIconTarget(null)} onSave={saveIcon} />}
 
+      {!openChat && viewer}
       {terminalsOpen && pairing && client.current && <TerminalRoom catalogVersion={catalogVersion} client={client.current} online={state === 'online'}
         projects={projects} initialProject={terminalProject} theme={t} onClose={() => { setTerminalsOpen(false); setTerminalProject(null); }} />}
       <Modal visible={openChat !== null} transparent={wide} animationType={wide ? 'fade' : 'slide'} onRequestClose={() => { if (!deletingChat) setOpenChat(null); }} supportedOrientations={['portrait', 'landscape']}>
@@ -1230,6 +1242,9 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               <Text style={s.muted}>{preview ? 'Sample conversation' : openChat?.bot ? openChat.sub : activeChat?.author ?? openChat?.author}</Text>
             </View>
             {openChat?.bot && <IconMark kind="bot" id={openChat.id} icon={openChat.avatar} load={loadIcon} size={38} color={t.text} />}
+            {desktop && threadProject && <Pressable accessibilityLabel="Browse files" style={s.iconAction} onPress={()=>setFiles(threadProject)}>
+              <Ionicons name="folder-open-outline" size={21} color={t.text}/>
+            </Pressable>}
             {canDeleteChat && !preview && <Pressable style={s.iconAction} accessibilityRole="button"
               accessibilityLabel={openChat?.bot ? 'Delete current conversation' : 'Delete chat'}
               disabled={state !== 'online' || activeChat?.busy || startingBotChat || deletingChat}
@@ -1299,7 +1314,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                 <Text selectable style={s.messageText}>{visibleUserMessage(item.text)}</Text>
               </View>
             ) : (
-              <Reply text={item.text} visuals={item.visuals} theme={t}/>
+              <Reply localLink={desktop && threadProject ? href=>{
+                const initial=fileLink(href,threadProject.path);
+                return initial===undefined ? undefined : ()=>openFiles({project:threadProject,initial});
+              }:undefined} text={item.text} visuals={item.visuals} theme={t}/>
             )} />
           </View>
           <View style={s.composerOverlay} onLayout={e => setComposerHeight(e.nativeEvent.layout.height)}>
@@ -1350,6 +1368,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             }} />}
           </View>
           </View>
+          {openChat && viewer}
           </KeyboardAvoidingView>
         </SafeAreaView>
         </View>
@@ -1542,7 +1561,7 @@ function createStyles(t: Theme) {
     cardBrand: { position: 'absolute', right: -12, bottom: -18, opacity: 0.08 },
     threadSurface: { flex: 1, minHeight: 0 },
     threadClip: { overflow: 'hidden' },
-    threadHeader: { position:'absolute', top:6, left:8, right:8, backgroundColor:t.bg+'F2', borderRadius:22, borderColor:t.border, borderWidth:StyleSheet.hairlineWidth, zIndex:2, overflow:'hidden' },
+    threadHeader: { position:'absolute', top:6, left:8, right:8, backgroundColor:t.bg, borderRadius:22, borderColor:t.border, borderWidth:StyleSheet.hairlineWidth, zIndex:2, overflow:'hidden' },
     composerOverlay: { position:'absolute', left:0, right:0, bottom:0, zIndex:3 },
     botChatActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 8 },
     botToolbarBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 34, paddingHorizontal: 12, borderRadius: 999, backgroundColor: t.card, borderWidth: 1, borderColor: t.borderStrong },

@@ -97,7 +97,7 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
 
   return (
     <View style={[s.shell, {
-      backgroundColor: theme.bg + 'F5',
+      backgroundColor: theme.bg,
       borderColor: theme.border,
       marginBottom: Math.max(insets.bottom, 6),
       paddingBottom: 8,

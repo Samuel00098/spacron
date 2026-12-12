@@ -1015,3 +1015,76 @@ mod agent_file_tests {
         assert_eq!(paths, vec!["a/b/c/d/e/f/g/h/target.ts"]);
     }
 }
+
+
+/// Phone requests never supply a root. Resolve the project again at the disk boundary.
+#[spacron_rpc_macro::spacron_command(async)]
+pub fn phone_project_file(project_id: String, relative: String, state: State<AppState>) -> Result<serde_json::Value, String> {
+    let project = state.workspace_manager.list_projects().into_iter()
+        .find(|p| p.id == project_id).ok_or("Open this project on the desktop first.")?;
+    phone_file_at(&project.root_path, &relative)
+}
+
+fn phone_file_at(root: &Path, relative: &str) -> Result<serde_json::Value, String> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use serde_json::json;
+    use std::io::Read;
+    let root = root.canonicalize().map_err(|_| "Project unavailable")?;
+    let mut path = root.clone();
+    if !relative.is_empty() {
+        for part in relative.split('/') {
+            if part.is_empty() || part == "." || part == ".." || part.contains(['\\', ':', '\0']) {
+                return Err("Invalid project path".into());
+            }
+            path.push(part);
+        }
+    }
+    let path = path.canonicalize().map_err(|_| "File unavailable")?;
+    if !path.starts_with(&root) { return Err("Outside this project".into()); }
+    if path.is_dir() {
+        let mut entries = Vec::new();
+        for entry in std::fs::read_dir(path).map_err(|_| "Cannot list this folder")?.flatten() {
+            let Ok(kind) = entry.file_type() else { continue };
+            if !kind.is_file() && !kind.is_dir() { continue; }
+            let Ok(name) = entry.file_name().into_string() else { continue };
+            entries.push((!kind.is_dir(), name));
+        }
+        entries.sort_by_cached_key(|(file,name)| (*file,name.to_lowercase()));
+        let entries: Vec<_> = entries.into_iter().map(|(file,name)| json!({"name":name,"folder":!file})).collect();
+        return Ok(json!({"kind":"folder","entries":entries}));
+    }
+    if !path.is_file() { return Err("Unsupported file".into()); }
+    let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase();
+    let mime = match ext.as_str() {
+        "png" => "image/png", "jpg"|"jpeg" => "image/jpeg", "gif" => "image/gif",
+        "webp" => "image/webp", _ => "",
+    };
+    let limit = if mime.is_empty() { 512 * 1024 } else { 3 * 1024 * 1024 };
+    let mut bytes = Vec::new();
+    std::fs::File::open(path).map_err(|_| "Cannot open this file")?.take(limit + 1)
+        .read_to_end(&mut bytes).map_err(|_| "Cannot read this file")?;
+    if bytes.len() as u64 > limit { return Err("Preview limit is 512 KB for text or 3 MB for images.".into()); }
+    if !mime.is_empty() {
+        return Ok(json!({"kind":"image","uri":format!("data:{mime};base64,{}", STANDARD.encode(bytes))}));
+    }
+    if bytes.contains(&0) { return Err("Binary file. Open it on desktop.".into()); }
+    let text = String::from_utf8(bytes).map_err(|_| "Preview requires UTF-8 text.")?;
+    Ok(json!({"kind":"text","text":text}))
+}
+
+#[test]
+fn phone_file_scope() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("project");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::write(root.join("demo.html"), "<p>Hello</p>").unwrap();
+    assert_eq!(phone_file_at(&root, "").unwrap()["entries"][0]["name"], "demo.html");
+    assert_eq!(phone_file_at(&root, "demo.html").unwrap()["text"], "<p>Hello</p>");
+    for path in ["../outside", "/absolute", "C:/outside", "demo.html:other", "..\\outside"] {
+        assert!(phone_file_at(&root,path).is_err());
+    }
+    #[cfg(unix)] {
+        std::os::unix::fs::symlink(dir.path(), root.join("outside")).unwrap();
+        assert!(phone_file_at(&root,"outside").is_err());
+    }
+}
