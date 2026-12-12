@@ -90,6 +90,39 @@ function webBrand(dataUri: string): AgentBrand {
   };
 }
 
+function requestLogo(cmd:string, nm:string, slug:string) {
+  if (slug.length < 2) return;
+  if (get(fetchedLogos)[slug] !== undefined || inFlight.has(slug)) return;
+  inFlight.add(slug);
+  fetchedLogos.update((prev) => ({ ...prev, [slug]: { status: 'pending' } }));
+  invoke<AgentLogo>('fetch_agent_logo', { command: cmd.trim(), name: nm.trim() })
+    .then((logo) => {
+      fetchedLogos.update((prev) => ({ ...prev, [slug]: { status: 'ok', logo } }));
+    })
+    .catch(() => {
+      fetchedLogos.update((prev) => ({ ...prev, [slug]: { status: 'failed' } }));
+    })
+    .finally(() => inFlight.delete(slug));
+}
+
+// Phone snapshots never wait for a network lookup. A completed logo refreshes the catalog.
+export function discoveredAgentBrand(command:string, name:string, theme:'dark'|'light') {
+  if (lookupAgentBrand(command,name)) return null;
+  const slug = slugFor(command,name);
+  requestLogo(command,name,slug);
+  const entry = get(fetchedLogos)[slug];
+  return entry?.status === 'ok' ? webBrand(entry.logo[theme]) : null;
+}
+
+export function onAgentLogoReady(callback:()=>void) {
+  let count = 0;
+  return fetchedLogos.subscribe(entries=>{
+    const ready = Object.values(entries).filter(entry=>entry.status==='ok').length;
+    if (ready>count) callback();
+    count = ready;
+  });
+}
+
 /**
  * Resolve the best available brand for an agent: a bundled CLI mark if known,
  * else a web-fetched logo once it lands, else a letter glyph in the meantime.
@@ -110,20 +143,7 @@ export function useAgentBrand(
   );
 
   useEffect(() => {
-    if (bundled) return; // known CLI — never hit the network
-    if (slug.length < 2) return;
-    if (get(fetchedLogos)[slug] !== undefined || inFlight.has(slug)) return;
-
-    inFlight.add(slug);
-    fetchedLogos.update((prev) => ({ ...prev, [slug]: { status: 'pending' } }));
-    invoke<AgentLogo>('fetch_agent_logo', { command: cmd.trim(), name: nm.trim() })
-      .then((logo) => {
-        fetchedLogos.update((prev) => ({ ...prev, [slug]: { status: 'ok', logo } }));
-      })
-      .catch(() => {
-        fetchedLogos.update((prev) => ({ ...prev, [slug]: { status: 'failed' } }));
-      })
-      .finally(() => inFlight.delete(slug));
+    if (!bundled) requestLogo(cmd, nm, slug);
   }, [bundled, slug, cmd, nm]);
 
   if (bundled) return bundled;

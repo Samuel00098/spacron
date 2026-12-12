@@ -1,6 +1,8 @@
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { AGENT_BRAND_KEYS, lookupAgentBrand, type AgentBrand } from '$lib/components/shared/agentBrands';
+import { discoveredAgentBrand } from '$lib/components/shared/useAgentBrand';
+import { getStructuredAgentEntries } from './structured-chat/agent-catalog';
 import { getProviderBrand } from '$lib/components/shared/providerBrands';
 
 type Icon = { uri: string; tint: boolean };
@@ -44,7 +46,7 @@ async function rasterize(brand: AgentBrand): Promise<Icon | null> {
 }
 
 const bundled = new Map<string, Promise<Icon | null>>();
-export async function phoneAgentIcons(providers: { provider:string; name:string }[]) {
+export async function phoneAgentIcons(providers: { provider:string; name:string }[], theme:'dark'|'light'='dark') {
   const icons: Record<string,Icon> = Object.create(null);
   for (const key of AGENT_BRAND_KEYS) {
     const brand = lookupAgentBrand(key, '');
@@ -58,6 +60,13 @@ export async function phoneAgentIcons(providers: { provider:string; name:string 
     if (icons[provider]) continue;
     const icon = await rasterize(getProviderBrand(provider,name)).catch(() => null);
     if (icon) icons[provider] = icon;
+  }
+  for (const {command,name,installed} of getStructuredAgentEntries()) {
+    if (!installed || lookupAgentBrand(command,name)) continue;
+    const discovered = discoveredAgentBrand(command,name,theme);
+    if (!discovered) continue;
+    const icon = await rasterize(discovered).catch(()=>null);
+    if (icon) icons[command] = icon;
   }
   return {icons};
 }

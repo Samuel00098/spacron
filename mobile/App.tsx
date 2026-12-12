@@ -705,11 +705,11 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     const c = client.current;
     if (!c || state !== 'online' || source !== 'desktop') return;
     let active = true;
-    void c.call<{icons:DesktopIcons}>('agents.icons', {}, 30000).then(result => {
+    void c.call<{icons:DesktopIcons}>('agents.icons', {theme:isDark?'dark':'light'}, 30000).then(result => {
       if (active) setIcons(result.icons);
     }).catch(() => {}); // Older desktops use the bundled fallback.
     return () => { active = false; };
-  }, [state, source, catalogVersion, pairing]);
+  }, [state, source, catalogVersion, pairing, isDark]);
 
   const refreshProjects = useCallback(() => {
     const c = client.current;

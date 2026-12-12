@@ -140,6 +140,7 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
       {!locked && choices && (
         <View style={[s.picker, { backgroundColor: theme.card, borderColor: theme.border }]}>
           <View style={s.row}>
+            {agent && <AgentMark brand={agent.brand ?? agent.id} name={agent.name} fallback color={theme.text} size={22}/>}
             <Text numberOfLines={1} style={[s.label, s.grow, { color: theme.text }]}>{agent ? `${agent.name} models` : 'Choose an agent'}</Text>
             {agent && <Pressable disabled={working} onPress={() => setAgent(null)} accessibilityRole="button" style={s.action}>
               <Text style={{ color: theme.text, fontWeight: '600' }}>Agents</Text>
@@ -151,21 +152,24 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
           <ScrollView style={{ maxHeight: optionsMaxHeight }} keyboardShouldPersistTaps="handled">
             {agent ? <>
               {agent.id !== chat?.provider && <Pressable disabled={disabled} onPress={() => void apply(null)} style={s.option} accessibilityRole="button">
+                <AgentMark brand={agent.brand ?? agent.id} name={agent.name} fallback color={theme.text} size={20}/>
                 <Text style={{ color: theme.text }}>Use agent default</Text>
               </Pressable>}
               {modelChoices.map((item) => {
                 const selected = agent.id === chat?.provider && item.id === chat.model;
                 return <Pressable key={item.id} disabled={disabled} onPress={() => void apply(item.id)}
                   accessibilityRole="button" accessibilityState={{ selected }} style={s.option}>
+                  <AgentMark brand={agent.brand ?? agent.id} name={agent.name} fallback color={theme.text} size={20}/>
                   <Text numberOfLines={1} style={[s.grow, { color: theme.text }]}>{item.label}</Text>
                   {selected && <Ionicons name="checkmark" size={18} color={theme.text} />}
                 </Pressable>;
               })}
               {!modelChoices.length && <Text style={[s.note, { color: theme.textSecondary }]}>No models listed by the desktop.</Text>}
             </> : choices.map((item) => (
-              <Pressable key={item.id} disabled={disabled} onPress={() => void choose(item)} style={s.option} accessibilityRole="button">
+              <Pressable key={item.id} disabled={disabled} onPress={() => void choose(item)} accessibilityState={{selected:item.id===chat?.provider}} style={s.option} accessibilityRole="button">
                 <AgentMark brand={item.brand ?? item.id} name={item.name} fallback color={theme.text} size={20} />
                 <Text numberOfLines={1} style={[s.grow, { color: theme.text }]}>{item.name}</Text>
+                {item.id===chat?.provider && <Ionicons name="checkmark" size={18} color={theme.text}/>}
                 <Ionicons name="chevron-forward" size={15} color={theme.textSecondary} />
               </Pressable>
             ))}

@@ -36,6 +36,7 @@ import { visibleAgentPrompt } from '$lib/services/orchestrator/agent-charter';
 import { stripSideChatContext } from '$lib/services/side-chat-context';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
 import { DEFAULT_AVATAR } from '$lib/services/bots/avatars';
+import { onAgentLogoReady } from '$lib/components/shared/useAgentBrand';
 import { agentBrandKey } from '$lib/components/shared/agentBrands';
 import { PROJECT_EMOJIS, PROJECT_SVG_ICONS } from '$lib/components/shared/ProjectIcons';
 import { allProjectSettings, projectIconFor, setProjectIcon } from '$lib/stores/projectSettings';
@@ -414,7 +415,7 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
   switch (method) {
     case 'agents.icons': {
       const { phoneAgentIcons } = await import('./phone-agent-icons');
-      return phoneAgentIcons(get(usageState).providers);
+      return phoneAgentIcons(get(usageState).providers, p.theme === 'light' ? 'light' : 'dark');
     }
     case 'agents.status': return { agents: snapshotAgentStatus().filter((agent) => typeof p.projectId !== 'string' || agent.projectId === p.projectId) };
     case 'projects.file':
@@ -649,7 +650,7 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
     case 'chats.agents': {
       const record = phoneChat(p.id);
       return { agents: getStructuredAgentEntries().filter(({ agent, installed }) => installed || agent === record.provider).map(({ agent, name, command }) => ({
-        id: agent, name, brand: agentBrandKey(command, name) ?? agent,
+        id: agent, name, brand: agentBrandKey(command, name) ?? command,
       })) };
     }
     case 'chats.models':
@@ -1055,6 +1056,7 @@ export function initPhoneLink(): void {
     if (runKey !== key) { runKey = key; changed('bots'); }
   });
   const catalogChanged = () => changed('catalog');
+  onAgentLogoReady(catalogChanged);
   customAgents.subscribe(catalogChanged);
   favouriteAgentCommands.subscribe(catalogChanged);
   acpDisabledCommands.subscribe(catalogChanged);
