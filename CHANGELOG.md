@@ -2,6 +2,25 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.3.12] - 2026-12-12
+
+Watch an agent browse from your phone and step in when you need to. Pair desktop 5.3.12 with Android 1.0.1 to follow a visible browser tab, answer questions from a dedicated panel and see when an agent has help.
+
+### Added
+
+- **Live browser view on Android.** Tap the globe in Chats or an open conversation to follow the desktop browser or choose a visible tab by agent or page title. Zoom in, switch to full screen or take control to tap, scroll and type. For local bots, enable Show browser window in Tools. Hidden browser sessions stay private.
+- **Sub-agent count in mobile chats.** The chat header shows how many sub-agents are starting, working or waiting for input.
+
+### Changed
+
+- **Question panels across desktop and mobile.** Bot conversations, terminal chats, Chat Mode and standalone and project chats now recognize more plain-text questions. You can answer in the panel without a duplicate question in the reply while the panel is open.
+
+### Fixed
+
+- **Dictation after tapping Done.** Android keeps listening for the final transcript before closing the speech session, preserving the text already in the composer.
+- **Scrolling in active mobile chats.** Incoming updates stop pulling you away from earlier messages. Return to the bottom to follow new replies again.
+- **Notification badges.** Opening the mobile app clears the notification badge.
+
 ## [v5.3.11] - 2026-12-12
 
 Makes the mobile companion at home on tablets and much closer to the desktop: voice input, queued follow-ups, GitHub issues, pull requests and Actions you can read in full and hand to an agent, and richer file, diff and reply views. On desktop, the agent activity strip now leaves the browser tab as soon as the agent is done with it.
