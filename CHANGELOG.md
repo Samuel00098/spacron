@@ -2,6 +2,32 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.3.11] - 2026-12-12
+
+Makes the mobile companion at home on tablets and much closer to the desktop: voice input, queued follow-ups, GitHub issues, pull requests and Actions you can read in full and hand to an agent, and richer file, diff and reply views. On desktop, the agent activity strip now leaves the browser tab as soon as the agent is done with it.
+
+### Added
+
+- **Tablet and split-screen layouts on mobile.** The app now detects the kind of device and window it is in and shows chat and bot lists beside the open thread when there is room, with safe-area insets handled around the composer and headers.
+- **Voice input on mobile.** A microphone button in the composer turns speech into message text. It asks for microphone and speech recognition permission the first time.
+- **Queued follow-ups from the phone.** Send another message while an agent or bot is still working and it waits its turn, shown above the composer where it can be removed before it goes.
+- **GitHub details and Send to agent on mobile.** The Tasks tab has live filters for issues, pull requests and Actions, opens each one in full with checks, changed files, jobs and comments, can cancel or re-run a workflow, and can send a task, issue, pull request or failed run to a coding agent on your desktop.
+- **Changed files in mobile chats.** Each reply can show the files its turn touched, with a diff viewer for reading the changes.
+- **Image lightbox on mobile.** Tap an image in a chat, a file preview or a GitHub description to view it full screen.
+
+### Changed
+
+- **Richer replies and visuals on mobile.** Markdown, code blocks and inline HTML visuals were reworked to read like their desktop counterparts, with syntax colouring.
+- **A better mobile file browser.** Source files open with line numbers and syntax colouring, a back arrow replaces the Up button, and the list scrolls cleanly under the search bar.
+- **Alerts cover every kind of agent.** Phone notifications now fire when a standalone chat or a bot finishes, needs input or fails, not only terminal sessions, and bots show their status in the list. The Android notification icon is larger.
+
+### Fixed
+
+- **The browser activity strip no longer lingers.** It used to stay on a browser tab after the agent had finished. It now goes when a terminal, project chat, standalone or orchestrator turn ends, with a two-minute idle fallback for anything else, and stays while an agent is blocked waiting on you. Chats without a terminal also get their own browser identity and no longer share one between them.
+- **Mobile chat history and questions.** Messages you have just sent no longer vanish before the desktop echoes them back, long conversations keep their history in order, and question cards update live.
+- **Mobile composer and scrolling.** Corrected the composer's height and stopped content bleeding through the top of scrolling screens.
+- **Moving a standalone chat into a project.** Promotion now carries the conversation across cleanly.
+
 ## [v5.3.10] - 2026-12-12
 
 Brings rich Markdown replies, inline visuals, photo and file attachments, interactive question cards, project file browsing, and GitHub PRs and Actions to the mobile companion, while adding HTML artifact preview on desktop and making agent CLI updates wait for active runs before installing.
