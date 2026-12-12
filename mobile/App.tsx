@@ -24,7 +24,7 @@ import { DesktopIconContext, type DesktopIcons, AgentMark, IconMark, IconPicker,
 import { fileLink } from './src/fileLink';
 import ProjectFiles from './src/ProjectFiles';
 import { ImageLightbox } from './src/ImageLightbox';
-import TaskTools, { type Section } from './src/TaskTools';
+import TaskTools, { SendToAgentModal, TaskTopOverlay, type Section, type SendAgentDraft } from './src/TaskTools';
 import ProjectsPage from './src/ProjectsPage';
 import type { ProjectEntry } from './src/projectFilter';
 import BotEditor, { type BotEdit, type BotValues } from './src/BotEditor';
@@ -263,6 +263,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [files,openFiles] = useState<{project:Project;initial?:string}>();
   const setFiles = (project:Project) => openFiles({project});
   const [section,setSection] = useState<Section>('tasks');
+  const [tasksTopPad, setTasksTopPad] = useState(112);
+  const [agentDraft, setAgentDraft] = useState<SendAgentDraft | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [projectMenu, setProjectMenu] = useState(false);
   const [projectsUnavailable, setProjectsUnavailable] = useState(false);
@@ -308,7 +310,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         }));
       } else if (which === 'tasks') {
         const r = await c.call('tasks.list', { projectId: project });
-        updateRows((r.tasks ?? []).map((x: any) => ({ id: x.id, title: x.title, status: x.status, tone: tone(x.status) })));
+        updateRows((r.tasks ?? []).map((x: any) => ({ id: x.id, title: x.title, status: x.status, tone: tone(x.status), projectId: x.projectId ?? project ?? null })));
       } else if (which === 'bots') {
         type BotSummary = { id: string; name: string; agent: string; schedule: string; enabled: boolean; avatar?: string };
         const r = await c.call<{ bots: BotSummary[]; hiddenBots?: BotSummary[] }>('bots.list');
@@ -939,9 +941,18 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         </View>
         </>
       )}
-      {view==='tasks' && !preview && <TaskTools key={section+projectId} theme={t} projects={displayedProjects} project={selectedProject}
-        choose={setProjectId} files={setFiles} section={section} change={setSection} client={desktop} bottom={contentBottomPad}/>}
-      {view==='tasks' && !preview && section!=='tasks' ? null : tab === 'settings' ? (
+      {view === 'tasks' && !preview && section !== 'tasks' ? (
+        <TaskTools
+          theme={t}
+          project={selectedProject}
+          section={section}
+          client={desktop}
+          topInset={tasksTopPad}
+          bottom={contentBottomPad}
+          hPad={hPad}
+          onSendToAgent={setAgentDraft}
+        />
+      ) : tab === 'settings' ? (
         <ScrollView style={s.body} contentContainerStyle={[s.pad, { paddingHorizontal: hPad, paddingBottom: contentBottomPad }]}>
           <Text style={s.section}>APPEARANCE</Text>
           <View style={s.card}>
@@ -1060,7 +1071,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         <FlatList key={`cols-${botCols}`} style={s.body} data={preview ? (view === 'chats' ? [...sampleChats.filter((chat) => Boolean(chat.projectId) === (chatScope === 'project')), ...exampleRows.chats] : exampleRows[view]) : pairing ? rows : []} numColumns={botCols}
           columnWrapperStyle={grid ? s.gridRow : undefined} keyExtractor={(r) => r.id} refreshing={view === 'usage' && usageLoading}
           onRefresh={pairing ? () => load(view, projectId) : undefined}
-          contentContainerStyle={[s.pad, { paddingHorizontal: hPad, paddingTop: tab === 'chats' ? chatTopPad : 16, paddingBottom: contentBottomPad }]}
+          contentContainerStyle={[s.pad, { paddingHorizontal: hPad, paddingTop: tab === 'chats' ? chatTopPad : view === 'tasks' && !preview ? tasksTopPad : 16, paddingBottom: contentBottomPad }]}
           ListHeaderComponent={view === 'bots' && displayedHiddenBots.length > 0 ? (
             <Pressable accessibilityRole="button" accessibilityLabel={`Hidden bots (${displayedHiddenBots.length})`}
               onPress={() => setHiddenBotsOpen(true)} style={[s.card, s.hiddenBanner]}>
@@ -1159,10 +1170,55 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                     </Pressable>
                   </View>
                 )}
+                {view === 'tasks' && !preview && desktop && (item.projectId || projectId) && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Send ${item.title} to agent`}
+                    style={({ pressed }) => [s.botActionBtn, pressed && { backgroundColor: t.active }]}
+                    onPress={() => {
+                      const targetProjectId = item.projectId ?? projectId;
+                      if (!targetProjectId) return;
+                      setAgentDraft({
+                        projectId: targetProjectId,
+                        title: item.title,
+                        subtitle: displayedProjects.find((p) => p.id === targetProjectId)?.name ?? 'Task',
+                        prompt: item.sub ? `${item.title}\n\n${item.sub}` : item.title,
+                      });
+                    }}
+                  >
+                    <Ionicons name="sparkles-outline" size={17} color={t.textSecondary} />
+                  </Pressable>
+                )}
               </View>
             );
           }} />
       )}
+
+      {view === 'tasks' && !preview && (
+        <TaskTopOverlay
+          theme={t}
+          projects={displayedProjects}
+          project={selectedProject}
+          choose={setProjectId}
+          files={setFiles}
+          section={section}
+          change={setSection}
+          canOpenFiles={Boolean(desktop)}
+          hPad={hPad}
+          onHeightChange={(h) => setTasksTopPad((prev) => (Math.abs(prev - h) > 2 ? h : prev))}
+        />
+      )}
+
+      <SendToAgentModal
+        theme={t}
+        draft={agentDraft}
+        client={desktop}
+        onClose={() => setAgentDraft(null)}
+        onSent={(chat) => {
+          setOpenChat(chat);
+          setChatRefresh((value) => value + 1);
+        }}
+      />
 
       <Modal visible={hiddenBotsOpen} animationType="slide" onRequestClose={() => setHiddenBotsOpen(false)} supportedOrientations={['portrait', 'landscape']}>
         <SafeAreaView style={s.root}>

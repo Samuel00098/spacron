@@ -1,5 +1,18 @@
 import { phoneAttachments } from './phone-attachments';
-import { listPullRequests, listWorkflowRuns, workItemsLoadError } from './work-items';
+import {
+  cancelWorkflowRun,
+  getIssueDetails,
+  getPullRequestChecks,
+  getPullRequestDetails,
+  getPullRequestFiles,
+  getWorkflowJobLog,
+  getWorkflowRunJobs,
+  listIssues,
+  listPullRequests,
+  listWorkflowRuns,
+  rerunWorkflow,
+  workItemsLoadError,
+} from './work-items';
 import { favouriteAgentCommands } from '$lib/stores/agentFavourites';
 import { acpDisabledCommands, acpExplicitCommands, acpRegistryEnabled, acpCommandOverrides, discoveredAcpCommands } from '$lib/stores/acpRegistry';
 import { allAnswered, type AskAnswer } from './structured-chat/ask';
@@ -420,7 +433,9 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
     }
     case 'agents.status': return { agents: snapshotAgentStatus().filter((agent) => typeof p.projectId !== 'string' || agent.projectId === p.projectId) };
     case 'projects.file':
-    case 'tasks.github': {
+    case 'tasks.github':
+    case 'tasks.github.detail':
+    case 'tasks.github.action': {
       const target = await resolvePhoneProject(p.projectId);
       if (!target) throw new Error('Choose a project.');
       if (!get(projects).has(target.id)) await openProjectByPath(target.root_path);
@@ -429,24 +444,174 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
         if (typeof p.relative !== 'string' || p.relative.length > 4096) throw new Error('Invalid path.');
         return invoke('phone_project_file', {projectId:target.id,relative:p.relative});
       }
-      const page = typeof p.page === 'number' && Number.isSafeInteger(p.page) && p.page > 0 ? p.page : 1;
-      const actions = p.section === 'actions';
-      try {
-        const items = actions
-          ? (await listWorkflowRuns(target.id,{page})).map(run => ({
-              id:run.id, title:run.displayTitle || run.name, status:run.conclusion || run.status,
-              detail:[run.name,run.headBranch,run.actor?.login].filter(Boolean).join(' / '),
-              url:run.htmlUrl, updated:run.updatedAt, number:run.runNumber,
-            }))
-          : (await listPullRequests(target.id,'all',page)).map(pr => ({
-              id:pr.id,title:pr.title,status:pr.draft ? 'draft' : pr.state,
-              detail:[pr.author?.login,pr.headBranch+' -> '+pr.baseBranch].filter(Boolean).join(' / '),
-              body:pr.body?.slice(0,3000),url:pr.htmlUrl,updated:pr.updatedAt,number:pr.number,
-            }));
-        return {items};
-      } catch (error) {
-        throw new Error(workItemsLoadError(error, actions ? 'actions' : 'pull requests'));
+      if (method === 'tasks.github.action') {
+        const runId = typeof p.runId === 'number' && Number.isSafeInteger(p.runId) && p.runId > 0 ? p.runId : 0;
+        if (!runId) throw new Error('Invalid workflow run.');
+        if (p.action === 'rerun') return { ok: await rerunWorkflow(target.id, runId) };
+        if (p.action === 'cancel') return { ok: await cancelWorkflowRun(target.id, runId) };
+        throw new Error('Unknown workflow action.');
       }
+      if (method === 'tasks.github.detail') {
+        const section = p.section === 'issues' || p.section === 'actions' ? p.section : 'prs';
+        const feature = section === 'issues' ? 'issues' : section === 'actions' ? 'actions' : 'pull requests';
+        try {
+          if (section === 'issues') {
+            const num = typeof p.number === 'number' && Number.isSafeInteger(p.number) && p.number > 0 ? p.number : 0;
+            if (!num) throw new Error('Invalid issue number.');
+            const { issue, comments } = await getIssueDetails(target.id, num);
+            return {
+              issue: {
+                id: issue.id, number: issue.number, title: issue.title, body: issue.body?.slice(0, 16000) ?? '',
+                status: issue.state, author: issue.author?.login || '',
+                labels: issue.labels.map(l => ({ name: l.name, color: l.color })),
+                assignees: issue.assignees.map(a => a.login),
+                commentsCount: issue.commentsCount, created: issue.createdAt, updated: issue.updatedAt,
+                url: issue.htmlUrl,
+              },
+              comments: comments.slice(0, 40).map(c => ({
+                id: c.id, author: c.author?.login || '', body: c.body?.slice(0, 4000) ?? '', created: c.createdAt,
+              })),
+            };
+          }
+          if (section === 'actions') {
+            if (typeof p.jobId === 'number' && Number.isSafeInteger(p.jobId) && p.jobId > 0) {
+              const raw = await getWorkflowJobLog(target.id, p.jobId);
+              const trimmed = raw.length > 12000 ? '…(earlier log truncated)\n' + raw.slice(-12000) : raw;
+              return { log: trimmed };
+            }
+            const runId = typeof p.id === 'number' && Number.isSafeInteger(p.id) && p.id > 0 ? p.id : 0;
+            if (!runId) throw new Error('Invalid workflow run.');
+            const jobs = await getWorkflowRunJobs(target.id, runId);
+            return {
+              jobs: jobs.slice(0, 40).map(job => ({
+                id: job.id, name: job.name, status: job.status, conclusion: job.conclusion ?? '',
+                startedAt: job.startedAt, completedAt: job.completedAt, htmlUrl: job.htmlUrl,
+                failureReason: job.failureReason,
+                steps: job.steps.slice(0, 60).map(step => ({
+                  number: step.number, name: step.name, status: step.status, conclusion: step.conclusion ?? '',
+                })),
+              })),
+            };
+          }
+          const num = typeof p.number === 'number' && Number.isSafeInteger(p.number) && p.number > 0 ? p.number : 0;
+          if (!num) throw new Error('Invalid pull request number.');
+          const { pr, comments } = await getPullRequestDetails(target.id, num);
+          const [files, checks] = await Promise.all([
+            getPullRequestFiles(target.id, num).catch(() => []),
+            pr.headSha ? getPullRequestChecks(target.id, pr.headSha).catch(() => null) : Promise.resolve(null),
+          ]);
+          return {
+            pr: {
+              id: pr.id, number: pr.number, title: pr.title, body: pr.body?.slice(0, 16000) ?? '',
+              status: pr.draft ? 'draft' : pr.state, state: pr.state, draft: pr.draft,
+              author: pr.author?.login || '', headBranch: pr.headBranch, baseBranch: pr.baseBranch,
+              headSha: pr.headSha, mergeable: pr.mergeable, mergeableState: pr.mergeableState,
+              additions: pr.additions, deletions: pr.deletions, changedFiles: pr.changedFiles,
+              commentsCount: pr.commentsCount, created: pr.createdAt, updated: pr.updatedAt,
+              mergedAt: pr.mergedAt, url: pr.htmlUrl,
+            },
+            comments: comments.slice(0, 40).map(c => ({
+              id: c.id, author: c.author?.login || '', body: c.body?.slice(0, 4000) ?? '',
+              created: c.createdAt, path: c.path, line: c.line,
+            })),
+            files: files.slice(0, 80).map(f => ({
+              filename: f.filename, status: f.status, additions: f.additions, deletions: f.deletions,
+            })),
+            checks: checks ? {
+              total: checks.total, passed: checks.passed, failed: checks.failed, running: checks.running,
+              checks: checks.checks.slice(0, 40).map(c => ({
+                id: c.id, name: c.name, status: c.status, conclusion: c.conclusion ?? '', htmlUrl: c.htmlUrl,
+              })),
+            } : null,
+          };
+        } catch (error) {
+          throw new Error(workItemsLoadError(error, feature));
+        }
+      }
+      const page = typeof p.page === 'number' && Number.isSafeInteger(p.page) && p.page > 0 ? p.page : 1;
+      const section = p.section === 'issues' || p.section === 'actions' ? p.section : 'prs';
+      const stateFilter = p.state === 'open' || p.state === 'closed' || p.state === 'all' ? p.state : 'all';
+      const statusFilter = typeof p.statusFilter === 'string' && p.statusFilter && p.statusFilter !== 'all' ? p.statusFilter : undefined;
+      const branch = typeof p.branch === 'string' && p.branch && p.branch !== 'all' ? p.branch : undefined;
+      const feature = section === 'issues' ? 'issues' : section === 'actions' ? 'actions' : 'pull requests';
+      try {
+        const items = section === 'actions'
+          ? (await listWorkflowRuns(target.id, { page, statusFilter, branch })).map(run => ({
+              id: run.id, title: run.displayTitle || run.name, status: run.conclusion || run.status,
+              runStatus: run.status, conclusion: run.conclusion ?? '', workflowName: run.name,
+              event: run.event, headBranch: run.headBranch, headSha: run.headSha,
+              author: run.actor?.login || '',
+              detail: [run.name, run.headBranch, run.actor?.login ? '@' + run.actor.login : ''].filter(Boolean).join(' · '),
+              url: run.htmlUrl, created: run.createdAt, updated: run.updatedAt, number: run.runNumber,
+            }))
+          : section === 'issues'
+          ? (await listIssues(target.id, stateFilter, page)).map(issue => ({
+              id: issue.id, title: issue.title, status: issue.state,
+              author: issue.author?.login || '',
+              labels: issue.labels.map(l => ({ name: l.name, color: l.color })),
+              commentsCount: issue.commentsCount,
+              detail: [issue.author?.login ? '@' + issue.author.login : '', issue.commentsCount ? `${issue.commentsCount} comments` : ''].filter(Boolean).join(' · '),
+              body: issue.body?.slice(0, 4000), url: issue.htmlUrl, created: issue.createdAt, updated: issue.updatedAt, number: issue.number,
+            }))
+          : (await listPullRequests(target.id, stateFilter, page)).map(pr => ({
+              id: pr.id, title: pr.title, status: pr.draft ? 'draft' : pr.state,
+              state: pr.state, draft: pr.draft, author: pr.author?.login || '',
+              headBranch: pr.headBranch, baseBranch: pr.baseBranch, headSha: pr.headSha,
+              commentsCount: pr.commentsCount,
+              additions: pr.additions, deletions: pr.deletions, changedFiles: pr.changedFiles,
+              detail: [pr.author?.login ? '@' + pr.author.login : '', pr.headBranch + ' → ' + pr.baseBranch].filter(Boolean).join(' · '),
+              body: pr.body?.slice(0, 4000), url: pr.htmlUrl, created: pr.createdAt, updated: pr.updatedAt, number: pr.number,
+            }));
+        return { items };
+      } catch (error) {
+        throw new Error(workItemsLoadError(error, feature));
+      }
+    }
+    case 'tasks.agents': {
+      return {
+        agents: getStructuredAgentEntries()
+          .filter(({ installed }) => installed)
+          .map(({ agent, name, command }) => ({
+            id: agent, name, brand: agentBrandKey(command, name) ?? command,
+          })),
+      };
+    }
+    case 'tasks.sendToAgent': {
+      const target = await resolvePhoneProject(p.projectId);
+      if (!target) throw new Error('Choose a project first.');
+      const text = typeof p.prompt === 'string' ? p.prompt.trim() : '';
+      if (!text || text.length > 16000) throw new Error('Enter a prompt of up to 16,000 characters.');
+      const installed = getStructuredAgentEntries().filter((entry) => entry.installed);
+      if (!installed.length) throw new Error('No installed coding agents are available on the desktop.');
+      const chosen = typeof p.agent === 'string' && p.agent
+        ? installed.find(({ agent }) => agent === p.agent)
+        : installed[0];
+      if (!chosen) throw new Error('That agent is unavailable on the desktop.');
+      const record = createProjectListChat(target.id, target.root_path);
+      if (record.provider !== chosen.agent) {
+        retargetStandaloneRecord(record.id, chosen.agent, { model: null, effort: null });
+      }
+      const state = await writePhoneChat(record.id, async (current) => {
+        const pane = findPaneForRecord(current.id);
+        const previousStop = pane === null ? undefined : getStructuredChat(current.provider, pane)?.stoppedTurn;
+        await sendStandaloneStructuredMessage(current.id, text, []);
+        const activePane = findPaneForRecord(current.id);
+        const stopped = activePane === null ? undefined : getStructuredChat(current.provider, activePane)?.stoppedTurn;
+        if (stopped?.reason === 'error' && stopped !== previousStop) {
+          throw new Error(stopped.detail || 'The desktop could not send this message.');
+        }
+      });
+      const updated = phoneChat(record.id);
+      return {
+        chat: {
+          ...state,
+          id: updated.id,
+          title: updated.title || (typeof p.title === 'string' && p.title.trim()) || 'Untitled chat',
+          sub: `${target.name} · ${chosen.name}`,
+          projectId: target.id,
+          brand: state.brand || agentBrandKey(chosen.command, chosen.name) || chosen.command,
+        },
+      };
     }
     case 'tasks.list': {
       const id = typeof p.projectId === 'string' ? p.projectId : undefined;
