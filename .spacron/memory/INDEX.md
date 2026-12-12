@@ -107,6 +107,7 @@ short enough that it says what the note is *about*, never what it says.
 - [agent-browser-install](agent-browser-install.md) — the pinned Playwright MCP install, its PATH trap, and what must change together on a version bump
 
 ## Build, release & repo hygiene
+- [android-windows-link](android-windows-link.md) - Windows NDK linker failures on emulator builds
 
 - [electron-migration](electron-migration.md) — Electron shell + `spacron-daemon` RPC/WS bridge, Vite shims, WebContentsView airspace, and in-process CDP agent browser invariants
 - [lost-uncommitted-work](lost-uncommitted-work.md) — recovering uncommitted work wiped by a dropped stash (dangling commit → patch)

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { getDocumentAsync } from 'expo-document-picker';
-import { File } from 'expo-file-system';
+import { requireOptionalNativeModule } from 'expo';
 import { launchImageLibraryAsync } from 'expo-image-picker';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { Alert, Image, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
@@ -63,6 +62,12 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
   };
   useEffect(() => { setEfforts(null); if (connected && chat && !fixedProvider) void loadEfforts().catch(() => setEfforts([])); }, [chat?.provider, chat?.model, connected]); // eslint-disable-line react-hooks/exhaustive-deps
   const pickFile = () => run(async () => {
+    // Older development builds may receive this JS before the native picker is installed.
+    if (!requireOptionalNativeModule('ExpoDocumentPicker')) {
+      throw new Error('Update the Spacron mobile app to attach files. You can still send photos.');
+    }
+    const { getDocumentAsync } = await import('expo-document-picker');
+    const { File } = await import('expo-file-system');
     const result = await getDocumentAsync({copyToCacheDirectory:true, multiple:false});
     if (result.canceled) return;
     const asset = result.assets[0];
