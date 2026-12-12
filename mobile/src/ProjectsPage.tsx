@@ -13,7 +13,7 @@ const SORTS: { key: ProjectSort; label: string }[] = [
 ];
 
 /** The "All projects" page: every desktop project, filterable, reorderable, each expandable to its chats. */
-export default function ProjectsPage({ onFiles, revision, removed, theme: t, projects, unavailable, canAct, canTerminal, loadIcon, fetchChats, onOpenChat, onNewChat, onTerminal, onRefresh, onReorder, topInset = 16, bottomInset = 40 }: {
+export default function ProjectsPage({ onFiles, revision, removed, theme: t, projects, unavailable, canAct, canTerminal, loadIcon, fetchChats, onOpenChat, onNewChat, onTerminal, onRefresh, onReorder, topInset = 16, bottomInset = 40, activeChatId, sidebarMode = false }: {
   theme: Theme; projects: ProjectEntry[]; unavailable: boolean; canAct: boolean; canTerminal: boolean;
   loadIcon: (kind: 'project' | 'bot', id: string) => Promise<string | null>;
   revision: number; removed: string[];
@@ -24,10 +24,12 @@ export default function ProjectsPage({ onFiles, revision, removed, theme: t, pro
   onReorder?: (projectId: string, direction: 'up' | 'down') => Promise<void>;
   topInset?: number;
   bottomInset?: number;
+  activeChatId?: string;
+  sidebarMode?: boolean;
 }) {
   const { width } = useWindowDimensions();
-  const compact = width < 360;
-  const wide = width >= 720;
+  const compact = sidebarMode || width < 360;
+  const wide = !sidebarMode && width >= 720;
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<ProjectSort>('desktop');
   const [reordering, setReordering] = useState(false);
@@ -184,7 +186,7 @@ export default function ProjectsPage({ onFiles, revision, removed, theme: t, pro
                       const quiet = cTone === 'idle';
                       return (
                         <Pressable key={chat.id} accessibilityRole="button" onPress={() => onOpenChat(chat)}
-                          style={({ pressed }) => [s.chat, idx > 0 && s.chatBorder, compact && { paddingHorizontal: 12 }, pressed && s.pressed]}>
+                          style={({ pressed }) => [s.chat, idx > 0 && s.chatBorder, compact && { paddingHorizontal: 12 }, activeChatId === chat.id && { backgroundColor: t.active }, pressed && s.pressed]}>
                           <View style={s.chatMark}>
                             {chat.brand
                               ? <AgentMark brand={chat.brand} name={chat.sub} size={15} color={t.textSecondary} fallback />

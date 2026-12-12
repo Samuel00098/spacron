@@ -55,7 +55,7 @@ import { onAgentLogoReady } from '$lib/components/shared/useAgentBrand';
 import { agentBrandKey } from '$lib/components/shared/agentBrands';
 import { PROJECT_EMOJIS, PROJECT_SVG_ICONS } from '$lib/components/shared/ProjectIcons';
 import { allProjectSettings, projectIconFor, setProjectIcon } from '$lib/stores/projectSettings';
-import { findPaneForRecord, listStandaloneStructuredRecords, listStructuredSessions, retargetStandaloneRecord, structuredSessionHistory, structuredSessions, switchStructuredAgent, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
+import { findPaneForRecord, listStandaloneStructuredRecords, listStructuredSessions, recordForPane, retargetStandaloneRecord, structuredSessionHistory, structuredSessions, subscribeStructuredEvents, switchStructuredAgent, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { getStructuredAgentEntries, loadStructuredAgentModels, resolveStructuredAgentModels, STRUCTURED_AGENT_DEFS } from '$lib/services/structured-chat/agent-catalog';
 import { answerStructuredChatApproval, getStructuredChat, subscribeStructuredChat, interruptStructuredChat, sendStructuredChat } from '$lib/services/structured-chat/registry';
 import { createDraftStandaloneStructuredChat, createProjectListChat, removeStandaloneStructuredChat, sendStandaloneStructuredMessage } from '$lib/services/structured-chat/standalone-structured';
@@ -103,6 +103,154 @@ const MAX_ITEMS = 200;
 const PROJECT_ICON_CHOICES = new Set<string>([...PROJECT_EMOJIS, ...PROJECT_SVG_ICONS.map(({ id }) => id)]);
 const phoneChatWrites = new Set<string>();
 const phoneTerminalLaunches = new Set<string>();
+
+export interface PhoneQueuedSummary {
+  id: string;
+  text: string;
+}
+type PhoneQueuedChatItem = { id: string; text: string; images: string[]; display: string };
+type PhoneQueuedBotItem = { id: string; text: string; attachments: string[]; display: string };
+const phoneChatQueues = new Map<string, PhoneQueuedChatItem[]>();
+const phoneBotQueues = new Map<string, PhoneQueuedBotItem[]>();
+const chatDrainTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const botDrainTimers = new Map<string, ReturnType<typeof setTimeout>>();
+let phoneQueueSeq = 0;
+let notifyChanged: (scope: string) => void = () => {};
+let botRunPoller: ReturnType<typeof setInterval> | null = null;
+
+function listPhoneChatQueue(recordId: string): PhoneQueuedSummary[] {
+  return (phoneChatQueues.get(recordId) ?? []).map(({ id, display }) => ({ id, text: display }));
+}
+
+function listPhoneBotQueue(botId: string): PhoneQueuedSummary[] {
+  return (phoneBotQueues.get(botId) ?? []).map(({ id, display }) => ({ id, text: display }));
+}
+
+function enqueuePhoneChat(recordId: string, item: Omit<PhoneQueuedChatItem, 'id'>): PhoneQueuedSummary[] {
+  const next: PhoneQueuedChatItem = { ...item, id: `cq-${++phoneQueueSeq}` };
+  phoneChatQueues.set(recordId, [...(phoneChatQueues.get(recordId) ?? []), next]);
+  notifyChanged('thread');
+  notifyChanged('chats');
+  scheduleChatQueueDrain(recordId);
+  return listPhoneChatQueue(recordId);
+}
+
+function removePhoneChatQueued(recordId: string, queueId: string): PhoneQueuedSummary[] {
+  const list = (phoneChatQueues.get(recordId) ?? []).filter((item) => item.id !== queueId);
+  if (list.length) phoneChatQueues.set(recordId, list);
+  else phoneChatQueues.delete(recordId);
+  notifyChanged('thread');
+  return listPhoneChatQueue(recordId);
+}
+
+function enqueuePhoneBot(botId: string, item: Omit<PhoneQueuedBotItem, 'id'>): PhoneQueuedSummary[] {
+  const next: PhoneQueuedBotItem = { ...item, id: `bq-${++phoneQueueSeq}` };
+  phoneBotQueues.set(botId, [...(phoneBotQueues.get(botId) ?? []), next]);
+  notifyChanged('bots');
+  ensureBotRunPoller();
+  return listPhoneBotQueue(botId);
+}
+
+function removePhoneBotQueued(botId: string, queueId: string): PhoneQueuedSummary[] {
+  const list = (phoneBotQueues.get(botId) ?? []).filter((item) => item.id !== queueId);
+  if (list.length) phoneBotQueues.set(botId, list);
+  else phoneBotQueues.delete(botId);
+  notifyChanged('bots');
+  return listPhoneBotQueue(botId);
+}
+
+function scheduleChatQueueDrain(recordId: string): void {
+  const queue = phoneChatQueues.get(recordId);
+  if (!queue?.length || chatDrainTimers.has(recordId)) return;
+  let record: StructuredSessionRecord;
+  try { record = phoneChat(recordId); } catch { phoneChatQueues.delete(recordId); return; }
+  const state = phoneChatState(record);
+  const pane = findPaneForRecord(record.id);
+  const live = pane === null ? null : getStructuredChat(record.provider, pane);
+  if (state.busy || live?.approvals?.length || live?.status === 'failed' || live?.stoppedTurn?.reason === 'error') return;
+  const timer = setTimeout(() => {
+    chatDrainTimers.delete(recordId);
+    const items = phoneChatQueues.get(recordId);
+    if (!items?.length) return;
+    let current: StructuredSessionRecord;
+    try { current = phoneChat(recordId); } catch { phoneChatQueues.delete(recordId); return; }
+    const currentState = phoneChatState(current);
+    const currentPane = findPaneForRecord(current.id);
+    const currentLive = currentPane === null ? null : getStructuredChat(current.provider, currentPane);
+    if (currentState.busy || currentLive?.approvals?.length || currentLive?.status === 'failed' || currentLive?.stoppedTurn?.reason === 'error') return;
+    const [next, ...rest] = items;
+    if (rest.length) phoneChatQueues.set(recordId, rest);
+    else phoneChatQueues.delete(recordId);
+    notifyChanged('thread');
+    void writePhoneChat(recordId, async (rec) => {
+      const targetPane = findPaneForRecord(rec.id);
+      if (rec.standalone || rec.listChat) await sendStandaloneStructuredMessage(rec.id, next.text, next.images);
+      else if (targetPane !== null) await sendStructuredChat(rec.provider, targetPane, next.text, next.images);
+    }).catch(() => {
+      // Restore item at front on transient send failure so it is not silently lost.
+      phoneChatQueues.set(recordId, [next, ...(phoneChatQueues.get(recordId) ?? [])]);
+      notifyChanged('thread');
+    });
+  }, 550);
+  chatDrainTimers.set(recordId, timer);
+}
+
+function scheduleBotQueueDrain(botId: string): void {
+  const queue = phoneBotQueues.get(botId);
+  if (!queue?.length || botDrainTimers.has(botId)) return;
+  const bot = visibleBots().find((entry) => entry.id === botId);
+  if (!bot) { phoneBotQueues.delete(botId); return; }
+  const hosts = get(botHostState);
+  if (!hosts[bot.boxId]) return;
+  const runs = runsFor(hosts, bot);
+  if (runs.some((run) => run.status === 'running') || phoneChatWrites.has(bot.id)) return;
+  const timer = setTimeout(() => {
+    botDrainTimers.delete(botId);
+    const items = phoneBotQueues.get(botId);
+    if (!items?.length || phoneChatWrites.has(botId)) return;
+    const target = visibleBots().find((entry) => entry.id === botId);
+    if (!target) { phoneBotQueues.delete(botId); return; }
+    const latestHosts = get(botHostState);
+    if (!latestHosts[target.boxId]) return;
+    const latestRuns = runsFor(latestHosts, target);
+    if (latestRuns.some((run) => run.status === 'running')) return;
+    const currentChat = splitChats(get(botChats)[target.id], latestRuns)[0];
+    const [next, ...rest] = items;
+    if (rest.length) phoneBotQueues.set(botId, rest);
+    else phoneBotQueues.delete(botId);
+    phoneChatWrites.add(target.id);
+    notifyChanged('bots');
+    void sendBotMessage(target.id, next.text, next.attachments, currentChat.id)
+      .then(() => {
+        ensureBotRunPoller();
+        return refreshBotState().catch(() => {});
+      })
+      .catch(() => {
+        phoneBotQueues.set(botId, [next, ...(phoneBotQueues.get(botId) ?? [])]);
+        notifyChanged('bots');
+      })
+      .finally(() => {
+        phoneChatWrites.delete(target.id);
+      });
+  }, 550);
+  botDrainTimers.set(botId, timer);
+}
+
+function hasRunningBots(hosts: Record<string, { runs: Array<{ status: string }> }>): boolean {
+  return Object.values(hosts).some((host) => host.runs.some((run) => run.status === 'running'));
+}
+
+function ensureBotRunPoller(): void {
+  if (botRunPoller) return;
+  botRunPoller = setInterval(() => {
+    void refreshBotState().then((hosts) => {
+      if (!hasRunningBots(hosts) && phoneBotQueues.size === 0 && botRunPoller) {
+        clearInterval(botRunPoller);
+        botRunPoller = null;
+      }
+    }).catch(() => {});
+  }, 4_000);
+}
 
 type KnownPhoneProject = { id: string; name: string; root_path: string };
 const knownPhoneProjects = new Map<string, KnownPhoneProject>();
@@ -841,7 +989,7 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
           }
         }
       }
-      return {...result, title:record.title || 'Untitled chat'};
+      return {...result, title:record.title || 'Untitled chat', queue: listPhoneChatQueue(record.id)};
     }
     case 'chats.create': {
       if (p.projectId === undefined) {
@@ -929,11 +1077,35 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       if (pane !== null) await interruptStructuredChat(record.provider, pane);
       return { ok: true };
     }
+    case 'chats.queue.remove': {
+      const record = phoneChat(p.id);
+      const queueId = typeof p.queueId === 'string' ? p.queueId : '';
+      if (!queueId) throw new Error('Choose a queued message.');
+      return { ok: true, queue: removePhoneChatQueued(record.id, queueId) };
+    }
     case 'chats.send': {
       let text = typeof p.text === 'string' ? p.text.trim() : '';
       if (!text || text.length > 16000) throw new Error('Enter a message of up to 16,000 characters.');
-      return writePhoneChat(p.id, async (record) => {
-        const pane = findPaneForRecord(record.id);
+      const record = phoneChat(p.id);
+      const currentState = phoneChatState(record);
+      if (!currentState.writable) throw new Error('Open this chat on the desktop to continue.');
+      const display = text;
+      const shouldQueue = p.queue === true || currentState.busy || (phoneChatQueues.get(record.id)?.length ?? 0) > 0;
+      if (shouldQueue) {
+        const images: string[] = [];
+        for (const attachment of phoneAttachments(p)) {
+          const path = await invoke<string>('save_pasted_image', {
+            name: attachment.photo ? attachment.name : 'phone-' + attachment.name,
+            data: Array.from(attachment.bytes),
+          });
+          if (attachment.photo) images.push(path);
+          else text += '\n\nAttached file: ' + path;
+        }
+        const queue = enqueuePhoneChat(record.id, { text, images, display });
+        return { ...phoneChatState(record), queued: true, queue };
+      }
+      return writePhoneChat(p.id, async (activeRecord) => {
+        const pane = findPaneForRecord(activeRecord.id);
         const images: string[] = [];
         for (const attachment of phoneAttachments(p)) {
           const path = await invoke<string>('save_pasted_image', {
@@ -943,21 +1115,31 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
           if (attachment.photo) images.push(path);
           else text += '\n\nAttached file: '+path;
         }
-        const previousStop = pane === null ? undefined : getStructuredChat(record.provider, pane)?.stoppedTurn;
-        if (record.standalone || record.listChat) await sendStandaloneStructuredMessage(record.id, text, images);
-        else if (pane !== null) await sendStructuredChat(record.provider, pane, text, images);
+        const previousStop = pane === null ? undefined : getStructuredChat(activeRecord.provider, pane)?.stoppedTurn;
+        if (activeRecord.standalone || activeRecord.listChat) await sendStandaloneStructuredMessage(activeRecord.id, text, images);
+        else if (pane !== null) await sendStructuredChat(activeRecord.provider, pane, text, images);
         else throw new Error('Open this chat on the desktop to continue.');
-        const activePane = findPaneForRecord(record.id);
-        const stopped = activePane === null ? undefined : getStructuredChat(record.provider, activePane)?.stoppedTurn;
+        const activePane = findPaneForRecord(activeRecord.id);
+        const stopped = activePane === null ? undefined : getStructuredChat(activeRecord.provider, activePane)?.stoppedTurn;
         if (stopped?.reason === 'error' && stopped !== previousStop) throw new Error(stopped.detail || 'The desktop could not send this message.');
       });
     }
     case 'bots.list': {
       const hidden = new Set(get(hiddenBotIds));
+      let hostState = get(botHostState);
+      if (!Object.keys(hostState).length) {
+        hostState = await refreshBotState().catch(() => hostState);
+      }
       const all = visibleBots().slice(0, MAX_ITEMS);
-      const serialize = ({ id, name, agent, schedule, enabled, avatar }: (typeof all)[number]) => ({
-        id, name, agent, schedule, enabled, avatar: iconReference(avatar ?? DEFAULT_AVATAR),
-      });
+      const serialize = (bot: (typeof all)[number]) => {
+        const running = runsFor(hostState, bot).some((run) => run.status === 'running');
+        return {
+          id: bot.id, name: bot.name, agent: bot.agent, schedule: bot.schedule, enabled: bot.enabled,
+          avatar: iconReference(bot.avatar ?? DEFAULT_AVATAR),
+          running,
+          status: running ? 'Running' : undefined,
+        };
+      };
       return {
         bots: all.filter((bot) => !hidden.has(bot.id)).map(serialize),
         hiddenBots: all.filter((bot) => hidden.has(bot.id)).map(serialize),
@@ -1059,6 +1241,13 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       for (const run of runsFor(state, bot)) if (run.status === 'running') await stopBotRun(bot, run.id);
       return { ok: true };
     }
+    case 'bots.chat.queue.remove': {
+      const bot = visibleBots().find((entry) => entry.id === p.id);
+      if (!bot) throw new Error('This bot is unreachable.');
+      const queueId = typeof p.queueId === 'string' ? p.queueId : '';
+      if (!queueId) throw new Error('Choose a queued message.');
+      return { ok: true, queue: removePhoneBotQueued(bot.id, queueId) };
+    }
     case 'bots.chat.history':
     case 'bots.chat.new':
     case 'bots.chat.delete':
@@ -1083,14 +1272,18 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
           model: bot.model ?? null, busy: runs.some((run) => run.status === 'running'), writable: true,
         };
         if (sending) {
-          if (chat.busy) throw new Error('Wait for the bot to finish its current run.');
           const paths:string[] = [];
           for (const attachment of phoneAttachments(p)) {
             const file = new File([attachment.bytes], attachment.photo ? 'Photo.jpg' : attachment.name);
             paths.push(await attachToBot(bot, file));
           }
+          if (chat.busy || p.queue === true || (phoneBotQueues.get(bot.id)?.length ?? 0) > 0) {
+            const queue = enqueuePhoneBot(bot.id, { text, attachments: paths, display: text });
+            return { ...chat, busy: true, queued: true, queue };
+          }
           await sendBotMessage(bot.id, text, paths, current.id);
-          return { ...chat, busy: true };
+          ensureBotRunPoller();
+          return { ...chat, busy: true, queue: listPhoneBotQueue(bot.id) };
         }
         if (writing) {
           if (chat.busy) throw new Error('Wait for the bot to finish its current run.');
@@ -1154,7 +1347,7 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
         const ask = questions && latest ? {
           key: latest.id, id: latest.id, questions, intro: stripTextAskBlock(latest.text),
         } : undefined;
-        return { chat, ask, conversation: current.id, canDelete: current.runs.length > 0, messages: messages.flat(), limited: hidden > 0, hasArchived: chats.some(({ archived }) => archived) };
+        return { chat, ask, queue: listPhoneBotQueue(bot.id), conversation: current.id, canDelete: current.runs.length > 0, messages: messages.flat(), limited: hidden > 0, hasArchived: chats.some(({ archived }) => archived) };
       } finally {
         if (writing) phoneChatWrites.delete(bot.id);
       }
@@ -1181,17 +1374,28 @@ const ALERT_TEXT: Record<AlertKind, string> = {
   failed: 'hit a failure',
 };
 
-/** Fire a push alert when a session's turn newly lands in finished/blocked/failed. */
+/** Fire a push alert when any session, standalone chat, or bot finishes, needs input, or fails. */
 function watchTurnAlerts(): void {
   const prev = new Map<number, string>();
+  const recentAlerts = new Map<string, number>();
   let primed = false;
+
+  const sendAlert = (dedupeKey: string, kind: AlertKind, title: string, body = 'Open Spacron to take a look.') => {
+    const now = Date.now();
+    const lastAt = recentAlerts.get(dedupeKey) ?? 0;
+    if (now - lastAt < 1500) return;
+    recentAlerts.set(dedupeKey, now);
+    void invoke('phone_link_notify', { kind, title, body }).catch(() => {});
+  };
+
+  const label = (id: number) => {
+    const s = get(sessions).find((x) => x.id === id);
+    if (s) return s.agentName || s.paneTitle || s.title || 'Agent';
+    const record = recordForPane(id) ?? Object.values(get(structuredSessions)).find((r) => findPaneForRecord(r.id) === id);
+    return record?.title || (record ? phoneChatState(record).author : null) || 'Agent';
+  };
+
   agentTurnStates.subscribe((states) => {
-    const label = (id: number) => {
-      const s = get(sessions).find((x) => x.id === id);
-      if (s) return s.agentName || s.paneTitle || s.title || 'Agent';
-      const record = Object.values(get(structuredSessions)).find((r) => findPaneForRecord(r.id) === id);
-      return record?.title || (record ? phoneChatState(record).author : null) || 'Agent';
-    };
     for (const [key, st] of Object.entries(states)) {
       const id = Number(key);
       const marker = `${st.phase}@${st.since}`;
@@ -1201,9 +1405,50 @@ function watchTurnAlerts(): void {
       const kind: AlertKind | null =
         st.phase === 'finished' ? 'finished' : st.phase === 'blocked' ? 'needs_input' : st.phase === 'failed' ? 'failed' : null;
       if (!kind) continue;
-      void invoke('phone_link_notify', { kind, title: `${label(id)} ${ALERT_TEXT[kind]}`, body: 'Open Spacron to take a look.' }).catch(() => {});
+      sendAlert(`pane:${id}:${kind}`, kind, `${label(id)} ${ALERT_TEXT[kind]}`);
     }
     primed = true;
+  });
+
+  // Also listen directly to structured chat events so fast standalone/list chat
+  // turns never miss notifications if agentTurnStates debounced across states.
+  subscribeStructuredEvents((paneId, event) => {
+    const record = recordForPane(paneId);
+    if (!record || record.side) return;
+    if (event.type === 'turn.completed') {
+      sendAlert(`pane:${paneId}:finished`, 'finished', `${label(paneId)} ${ALERT_TEXT.finished}`);
+      scheduleChatQueueDrain(record.id);
+    } else if (event.type === 'approval.requested') {
+      sendAlert(`pane:${paneId}:needs_input`, 'needs_input', `${label(paneId)} ${ALERT_TEXT.needs_input}`);
+    } else if (event.type === 'error') {
+      sendAlert(`pane:${paneId}:failed`, 'failed', `${label(paneId)} ${ALERT_TEXT.failed}`);
+    }
+  });
+
+  // Watch bot runs for completion/failure and notify the phone.
+  const botRunStatus = new Map<string, string>();
+  let botsPrimed = false;
+  botHostState.subscribe((hosts) => {
+    const allBots = get(bots);
+    const botNames = new Map(allBots.map((bot) => [bot.id, bot.name]));
+    const hostEntries = Object.values(hosts);
+    for (const host of hostEntries) {
+      for (const run of host.runs) {
+        const before = botRunStatus.get(run.id);
+        botRunStatus.set(run.id, run.status);
+        if (!botsPrimed) continue;
+        const newlyFinished = before === 'running'
+          || (before === undefined && Boolean(run.finishedAt) && Date.now() - (run.finishedAt ?? 0) < 30_000);
+        if (newlyFinished && (run.status === 'completed' || run.status === 'failed')) {
+          const kind: AlertKind = run.status === 'failed' ? 'failed' : 'finished';
+          const name = botNames.get(run.botId) || run.name || 'Bot';
+          sendAlert(`bot:${run.id}:${kind}`, kind, `${name} ${ALERT_TEXT[kind]}`);
+        }
+      }
+    }
+    if (hostEntries.length > 0) botsPrimed = true;
+    if (hasRunningBots(hosts)) ensureBotRunPoller();
+    for (const botId of phoneBotQueues.keys()) scheduleBotQueueDrain(botId);
   });
 }
 
@@ -1290,6 +1535,7 @@ export function initPhoneLink(): void {
       void invoke('phone_link_broadcast', {event:'desktop.changed', data:{scopes}}).catch(() => {});
     }, 180);
   }
+  notifyChanged = changed;
   let known = new Set<string>();
   structuredSessions.subscribe(records => {
     const visible = new Set(Object.values(records).filter(r => !r.hidden && !r.archived && !r.side && (r.standalone || r.projectId)).map(r => r.id));
@@ -1299,7 +1545,12 @@ export function initPhoneLink(): void {
     changed('chats');
   });
   agentTurnStates.subscribe(() => changed('chats'));
-  for (const {agent} of STRUCTURED_AGENT_DEFS) subscribeStructuredChat(agent, () => changed('thread'));
+  for (const {agent} of STRUCTURED_AGENT_DEFS) {
+    subscribeStructuredChat(agent, () => {
+      changed('thread');
+      for (const recordId of phoneChatQueues.keys()) scheduleChatQueueDrain(recordId);
+    });
+  }
   tasks.subscribe(() => changed('tasks'));
   botChats.subscribe(() => changed('bots'));
   projects.subscribe(() => changed('projects'));

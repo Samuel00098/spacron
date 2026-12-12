@@ -20,7 +20,8 @@
       "package": "app.spacron.mobile",
       "permissions": [
         "CAMERA",
-        "POST_NOTIFICATIONS"
+        "POST_NOTIFICATIONS",
+        "RECORD_AUDIO"
       ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
@@ -53,7 +54,14 @@
       ],
       "expo-secure-store",
       ["expo-notifications", { "icon": "./assets/notification-icon.png" }],
-      ["expo-image-picker", { "microphonePermission": false }],
+      "expo-image-picker",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow Spacron to use the microphone for voice input.",
+          "speechRecognitionPermission": "Allow Spacron to convert your speech into chat messages."
+        }
+      ],
       [
         "expo-camera",
         {

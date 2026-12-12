@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { requireOptionalNativeModule } from 'expo';
 import { launchImageLibraryAsync } from 'expo-image-picker';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
-import { Alert, Image, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { AgentMark } from './BrandIcons';
+import { useVoiceDictation } from './voiceInput';
 import type { Theme } from './theme';
 
 export type ChatState = {
@@ -14,20 +15,27 @@ export type ChatState = {
 export type ChatAgent = { id: string; name: string; brand?: string | null };
 export type ChatEffort = { id: string; label: string };
 export type ChatModel = { id: string; label: string; efforts?: ChatEffort[] };
+export type QueuedItem = { id: string; text: string };
 
-export default function ChatComposer({ catalogVersion, chat, connected, theme, fixedProvider, keyboardOpen, agents, models, configure, send, stop }: {
+export default function ChatComposer({ catalogVersion, chat, connected, theme, fixedProvider, keyboardOpen, queue, removeQueued, agents, models, configure, send, stop }: {
   chat?: ChatState; connected: boolean; theme: Theme;
   stop?: () => Promise<void>;
   catalogVersion: number; fixedProvider?: boolean; keyboardOpen?: boolean;
+  queue?: QueuedItem[];
+  removeQueued?: (queueId: string) => Promise<void>;
   agents: () => Promise<ChatAgent[]>; models: (agent: string) => Promise<ChatModel[]>;
-  configure: (agent: string, model: string | null | undefined, effort?: string) => Promise<void>; send: (text: string, photo?: string, file?: {name:string; data:string}) => Promise<void>;
+  configure: (agent: string, model: string | null | undefined, effort?: string) => Promise<void>;
+  send: (text: string, photo?: string, file?: {name:string; data:string}, queue?: boolean) => Promise<void>;
 }) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const compact = width < 360;
   const optionsMaxHeight = Math.min(200, Math.max(115, Math.round(height * 0.28)));
   const [draft, setDraft] = useState('');
+  const draftRef = useRef('');
+  draftRef.current = draft;
   const [working, setWorking] = useState(false);
+  const [removingQueueId, setRemovingQueueId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [choices, setChoices] = useState<ChatAgent[] | null>(null);
   const [agent, setAgent] = useState<ChatAgent | null>(null);
@@ -36,15 +44,33 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
   const [effortOpen, setEffortOpen] = useState(false);
   const [file,setFile] = useState<{name:string; data:string}>();
   const [photo, setPhoto] = useState<string>();
-  // Fetching models disables taps but must not dismiss the open picker.
-  const locked = !connected || !chat?.writable || Boolean(chat.busy);
-  const disabled = locked || working;
+  // Switching agent/model is locked while busy; composing & queueing stay open.
+  const configLocked = !connected || !chat?.writable || Boolean(chat.busy);
+  const configDisabled = configLocked || working;
+  const composeLocked = !connected || !chat?.writable;
+  const composeDisabled = composeLocked || working;
   const [stopping, setStopping] = useState(false);
   const canStop = Boolean(stop && connected && chat?.busy);
-  useEffect(() => { if (locked) { setChoices(null); setAgent(null); setModelChoices([]); setEffortOpen(false); } }, [locked]);
+  const hasPayload = Boolean(draft.trim() || photo || file);
+  const canQueue = Boolean(chat?.busy) && chat?.provider !== 'server';
+  const voice = useVoiceDictation({
+    getDraft: () => draftRef.current,
+    setDraft,
+    onError: setError,
+  });
+  useEffect(() => { if (configLocked) { setChoices(null); setAgent(null); setModelChoices([]); setEffortOpen(false); } }, [configLocked]);
+  useEffect(() => { if (composeLocked && (voice.listening || voice.starting)) voice.stop(); }, [composeLocked, voice]);
 
-  const run = async (work: () => Promise<void>) => {
-    if (disabled) return;
+  const runConfig = async (work: () => Promise<void>) => {
+    if (configDisabled) return;
+    setWorking(true);
+    setError('');
+    try { await work(); }
+    catch (e) { setError(e instanceof Error ? e.message : 'The desktop did not respond.'); }
+    finally { setWorking(false); }
+  };
+  const runCompose = async (work: () => Promise<void>) => {
+    if (composeDisabled) return;
     setWorking(true);
     setError('');
     try { await work(); }
@@ -61,7 +87,7 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
     setEfforts(found?.efforts ?? []);
   };
   useEffect(() => { setEfforts(null); if (connected && chat && !fixedProvider) void loadEfforts().catch(() => setEfforts([])); }, [chat?.provider, chat?.model, connected]); // eslint-disable-line react-hooks/exhaustive-deps
-  const pickFile = () => run(async () => {
+  const pickFile = () => runCompose(async () => {
     // Older development builds may receive this JS before the native picker is installed.
     if (!requireOptionalNativeModule('ExpoDocumentPicker')) {
       throw new Error('Update the Spacron mobile app to attach files. You can still send photos.');
@@ -77,7 +103,7 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
     const data = await doc.base64();
     setFile({name:asset.name, data});
   });
-  const pick = () => run(async () => {
+  const pick = () => runCompose(async () => {
     const result = await launchImageLibraryAsync({ mediaTypes: ['images'] });
     if (result.canceled) return;
     const { uri, width, height } = result.assets[0];
@@ -92,7 +118,7 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
     throw new Error('Choose a smaller image.');
   });
   useEffect(() => {
-    if (!choices || locked) return;
+    if (!choices || configLocked) return;
     let active = true;
     void agents().then(list => {
       if (!active) return;
@@ -102,16 +128,32 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
     return () => { active = false; };
   }, [catalogVersion]);
 
-  const applyEffort = (level: string) => run(async () => { if (chat) await configure(chat.provider, undefined, level); close(); });
-  const choose = (item: ChatAgent) => run(async () => {
+  const applyEffort = (level: string) => runConfig(async () => { if (chat) await configure(chat.provider, undefined, level); close(); });
+  const choose = (item: ChatAgent) => runConfig(async () => {
     const options = await models(item.id);
     setModelChoices(options);
     setAgent(item);
   });
-  const apply = (model: string | null) => run(async () => {
+  const apply = (model: string | null) => runConfig(async () => {
     if (agent) await configure(agent.id, model);
     close();
   });
+
+  const submitMessage = (shouldQueue: boolean) => {
+    if (voice.listening || voice.starting) voice.stop();
+    const text = draft.trim() || (file ? 'See attached file.' : 'See attached image.');
+    setDraft(''); close(); Keyboard.dismiss();
+    void runCompose(async () => {
+      try {
+        await send(text, photo, file, shouldQueue);
+        setPhoto(undefined);
+        setFile(undefined);
+      } catch (e) {
+        setDraft((d) => d || text);
+        throw e;
+      }
+    });
+  };
 
   return (
     <View style={[s.shell, {
@@ -122,7 +164,7 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
       paddingLeft: 9,
       paddingRight: 9,
     }]}>
-      {!locked && effortOpen && efforts && (
+      {!configLocked && effortOpen && efforts && (
         <View style={[s.picker, { backgroundColor: theme.card, borderColor: theme.border }]}>
           <View style={s.row}>
             <Text style={[s.label, s.grow, { color: theme.text }]}>Reasoning level</Text>
@@ -133,7 +175,7 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
           <ScrollView style={{ maxHeight: optionsMaxHeight }} keyboardShouldPersistTaps="handled">
             {[{ id: 'default', label: 'Default' }, ...efforts].map((item) => {
               const selected = (chat?.effort ?? 'default') === item.id;
-              return <Pressable key={item.id} disabled={disabled} onPress={() => void applyEffort(item.id)}
+              return <Pressable key={item.id} disabled={configDisabled} onPress={() => void applyEffort(item.id)}
                 accessibilityRole="button" accessibilityState={{ selected }} style={s.option}>
                 <Text numberOfLines={1} style={[s.grow, { color: theme.text }]}>{item.label}</Text>
                 {selected && <Ionicons name="checkmark" size={18} color={theme.text} />}
@@ -142,7 +184,7 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
           </ScrollView>
         </View>
       )}
-      {!locked && choices && (
+      {!configLocked && choices && (
         <View style={[s.picker, { backgroundColor: theme.card, borderColor: theme.border }]}>
           <View style={s.row}>
             {agent && <AgentMark brand={agent.brand ?? agent.id} name={agent.name} fallback color={theme.text} size={22}/>}
@@ -156,13 +198,13 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
           </View>
           <ScrollView style={{ maxHeight: optionsMaxHeight }} keyboardShouldPersistTaps="handled">
             {agent ? <>
-              {agent.id !== chat?.provider && <Pressable disabled={disabled} onPress={() => void apply(null)} style={s.option} accessibilityRole="button">
+              {agent.id !== chat?.provider && <Pressable disabled={configDisabled} onPress={() => void apply(null)} style={s.option} accessibilityRole="button">
                 <AgentMark brand={agent.brand ?? agent.id} name={agent.name} fallback color={theme.text} size={20}/>
                 <Text style={{ color: theme.text }}>Use agent default</Text>
               </Pressable>}
               {modelChoices.map((item) => {
                 const selected = agent.id === chat?.provider && item.id === chat.model;
-                return <Pressable key={item.id} disabled={disabled} onPress={() => void apply(item.id)}
+                return <Pressable key={item.id} disabled={configDisabled} onPress={() => void apply(item.id)}
                   accessibilityRole="button" accessibilityState={{ selected }} style={s.option}>
                   <AgentMark brand={agent.brand ?? agent.id} name={agent.name} fallback color={theme.text} size={20}/>
                   <Text numberOfLines={1} style={[s.grow, { color: theme.text }]}>{item.label}</Text>
@@ -171,7 +213,7 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
               })}
               {!modelChoices.length && <Text style={[s.note, { color: theme.textSecondary }]}>No models listed by the desktop.</Text>}
             </> : choices.map((item) => (
-              <Pressable key={item.id} disabled={disabled} onPress={() => void choose(item)} accessibilityState={{selected:item.id===chat?.provider}} style={s.option} accessibilityRole="button">
+              <Pressable key={item.id} disabled={configDisabled} onPress={() => void choose(item)} accessibilityState={{selected:item.id===chat?.provider}} style={s.option} accessibilityRole="button">
                 <AgentMark brand={item.brand ?? item.id} name={item.name} fallback color={theme.text} size={20} />
                 <Text numberOfLines={1} style={[s.grow, { color: theme.text }]}>{item.name}</Text>
                 {item.id===chat?.provider && <Ionicons name="checkmark" size={18} color={theme.text}/>}
@@ -179,6 +221,50 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
               </Pressable>
             ))}
           </ScrollView>
+        </View>
+      )}
+      {Boolean(queue?.length) && (
+        <View style={[s.queueBox, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          <View style={s.queueHead}>
+            <Ionicons name="layers-outline" size={13} color={theme.textSecondary} />
+            <Text style={[s.queueLabel, { color: theme.textSecondary }]}>
+              {queue!.length === 1 ? 'Queued · sends next' : `${queue!.length} queued · sends in order`}
+            </Text>
+          </View>
+          {queue!.slice(0, 4).map((item) => (
+            <View key={item.id} style={[s.queueRow, { borderTopColor: theme.border }]}>
+              <Text numberOfLines={2} style={[s.queueText, { color: theme.text }]}>{item.text}</Text>
+              {removeQueued && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Remove queued message"
+                  disabled={removingQueueId === item.id}
+                  onPress={() => {
+                    setRemovingQueueId(item.id);
+                    setError('');
+                    void removeQueued(item.id)
+                      .catch((e) => setError(e instanceof Error ? e.message : 'Could not remove queued message.'))
+                      .finally(() => setRemovingQueueId(null));
+                  }}
+                  hitSlop={8}
+                  style={s.queueRemove}
+                >
+                  <Ionicons name="close" size={16} color={theme.textSecondary} />
+                </Pressable>
+              )}
+            </View>
+          ))}
+        </View>
+      )}
+      {(voice.listening || voice.starting) && (
+        <View style={[s.voiceBanner, { backgroundColor: theme.errorTint, borderColor: theme.border }]}>
+          <ActivityIndicator size="small" color={theme.error} />
+          <Text style={[s.voiceText, { color: theme.error }]}>
+            {voice.starting ? 'Starting microphone…' : 'Listening… speak now'}
+          </Text>
+          <Pressable accessibilityRole="button" accessibilityLabel="Stop voice input" onPress={voice.stop} hitSlop={8}>
+            <Text style={[s.voiceStop, { color: theme.error }]}>Done</Text>
+          </Pressable>
         </View>
       )}
       {file && <Pressable disabled={working} accessibilityLabel={'Remove '+file.name} onPress={()=>setFile(undefined)}
@@ -192,7 +278,7 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
         <Text style={{color:theme.textSecondary}}>Remove image</Text>
       </Pressable>}
       <View style={s.row}>
-      {(!fixedProvider || chat?.botAttachments) && chat?.provider !== 'server' && <Pressable accessibilityRole="button" accessibilityLabel="Add attachment" disabled={disabled}
+      {(!fixedProvider || chat?.botAttachments) && chat?.provider !== 'server' && <Pressable accessibilityRole="button" accessibilityLabel="Add attachment" disabled={composeDisabled}
         onPress={()=>{Keyboard.dismiss(); close(); Alert.alert('Add attachment', 'Files up to 5 MB', [
           {text:photo?'Replace photo':'Photo library',onPress:pick},
           {text:file?'Replace file':'Choose file',onPress:pickFile},
@@ -200,18 +286,18 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
         ]);}} style={s.action}>
         <Ionicons name="add" color={theme.text} size={22}/>
       </Pressable>}
-      <TextInput accessibilityLabel="Message" placeholder="Message…" placeholderTextColor={theme.textSecondary}
+      <TextInput accessibilityLabel="Message" placeholder={canQueue ? 'Queue a follow-up…' : 'Message…'} placeholderTextColor={theme.textSecondary}
         multiline maxLength={16000} editable={connected && Boolean(chat?.writable) && !working} value={draft} onChangeText={setDraft}
         onFocus={close}
-        style={[s.input, s.grow, { color: theme.text, backgroundColor: theme.card, borderColor: theme.border }]} />
+        style={[s.input, s.grow, { color: theme.text, backgroundColor: theme.card, borderColor: voice.listening ? theme.error : theme.border }]} />
       </View>
       {Boolean(error) && <Text accessibilityRole="alert" style={{ color: theme.error, fontSize: 13 }}>{error}</Text>}
       <View style={s.row}>
-        <Pressable style={({ pressed }) => [s.selector, s.grow, { backgroundColor: theme.raised, borderColor: theme.border, borderWidth: StyleSheet.hairlineWidth, opacity: locked ? 0.4 : pressed ? 0.75 : 1, paddingHorizontal: compact ? 8 : 11 }]} disabled={disabled || fixedProvider}
+        <Pressable style={({ pressed }) => [s.selector, s.grow, { backgroundColor: theme.raised, borderColor: theme.border, borderWidth: StyleSheet.hairlineWidth, opacity: configLocked ? 0.4 : pressed ? 0.75 : 1, paddingHorizontal: compact ? 8 : 11 }]} disabled={configDisabled || fixedProvider}
           accessibilityRole={fixedProvider ? undefined : "button"} accessibilityLabel={fixedProvider ? undefined : "Choose agent and model"} onPress={() => {
             Keyboard.dismiss();
             if (choices) close();
-            else void run(async () => { setChoices(await agents()); });
+            else void runConfig(async () => { setChoices(await agents()); });
           }}>
           {!fixedProvider && <AgentMark brand={chat?.brand ?? chat?.provider} name={chat?.author} fallback color={theme.text} size={16} />}
           <Text numberOfLines={1} style={[s.grow, s.label, compact && { fontSize: 13 }, { color: theme.text }]}>
@@ -219,28 +305,58 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
           </Text>
           {!fixedProvider && <Ionicons name="chevron-down" size={14} color={theme.textSecondary} />}
         </Pressable>
-        {!fixedProvider && !chat?.busy && Boolean(efforts?.length) && <Pressable disabled={disabled} accessibilityRole="button"
-          accessibilityLabel="Choose reasoning level" style={({ pressed }) => [s.selector, s.effortSelector, { backgroundColor: theme.raised, borderColor: theme.border, borderWidth: StyleSheet.hairlineWidth, opacity: locked ? 0.4 : pressed ? 0.75 : 1, paddingHorizontal: compact ? 8 : 10 }]}
+        {!fixedProvider && !chat?.busy && Boolean(efforts?.length) && <Pressable disabled={configDisabled} accessibilityRole="button"
+          accessibilityLabel="Choose reasoning level" style={({ pressed }) => [s.selector, s.effortSelector, { backgroundColor: theme.raised, borderColor: theme.border, borderWidth: StyleSheet.hairlineWidth, opacity: configLocked ? 0.4 : pressed ? 0.75 : 1, paddingHorizontal: compact ? 8 : 10 }]}
           onPress={() => { Keyboard.dismiss(); setChoices(null); setAgent(null); setEffortOpen((open) => !open); }}>
           <Ionicons name="sparkles-outline" size={14} color={theme.text} />
           <Text numberOfLines={1} style={[s.label, compact && { fontSize: 13 }, { color: theme.text, flexShrink: 1 }]}>{effortLabel(chat?.effort)}</Text>
         </Pressable>}
-        {canStop ? <Pressable disabled={stopping} accessibilityRole="button" accessibilityLabel="Stop"
-          style={({ pressed }) => [s.send, { backgroundColor: theme.accent, opacity: stopping ? 0.45 : pressed ? 0.8 : 1 }]}
-          onPress={() => {
-            setStopping(true); setError('');
-            stop!().catch((e) => setError(e instanceof Error ? e.message : 'Could not stop the turn.')).finally(() => setStopping(false));
-          }}>
-          <Ionicons name="stop" color={theme.onAccent} size={18} />
-        </Pressable> : <Pressable disabled={disabled || (!draft.trim() && !photo && !file)} accessibilityRole="button" accessibilityLabel="Send message"
-          style={({ pressed }) => [s.send, { backgroundColor: theme.accent, opacity: disabled || (!draft.trim() && !photo && !file) ? 0.35 : pressed ? 0.8 : 1 }]}
-          onPress={() => {
-            const text = draft.trim() || (file ? 'See attached file.' : 'See attached image.');
-            setDraft(''); close(); Keyboard.dismiss();
-            void run(async () => { try { await send(text, photo, file); setPhoto(undefined); setFile(undefined); } catch (e) { setDraft((d) => d || text); throw e; } });
-          }}>
-          <Ionicons name="arrow-up" color={theme.onAccent} size={21} />
-        </Pressable>}
+        <Pressable
+          disabled={composeDisabled}
+          accessibilityRole="button"
+          accessibilityLabel={voice.listening ? 'Stop voice input' : 'Voice input'}
+          onPress={() => { Keyboard.dismiss(); close(); voice.toggle(); }}
+          style={({ pressed }) => [
+            s.mic,
+            {
+              backgroundColor: voice.listening || voice.starting ? theme.errorTint : theme.raised,
+              borderColor: voice.listening || voice.starting ? theme.error : theme.border,
+              opacity: composeDisabled ? 0.35 : pressed ? 0.75 : 1,
+            },
+          ]}
+        >
+          <Ionicons
+            name={voice.listening ? 'mic' : 'mic-outline'}
+            size={19}
+            color={voice.listening || voice.starting ? theme.error : theme.text}
+          />
+        </Pressable>
+        {canStop && (
+          <Pressable disabled={stopping} accessibilityRole="button" accessibilityLabel="Stop"
+            style={({ pressed }) => [
+              s.send,
+              {
+                backgroundColor: hasPayload && canQueue ? theme.raised : theme.accent,
+                borderWidth: hasPayload && canQueue ? 1 : 0,
+                borderColor: theme.borderStrong,
+                opacity: stopping ? 0.45 : pressed ? 0.8 : 1,
+              },
+            ]}
+            onPress={() => {
+              setStopping(true); setError('');
+              stop!().catch((e) => setError(e instanceof Error ? e.message : 'Could not stop the turn.')).finally(() => setStopping(false));
+            }}>
+            <Ionicons name="stop" color={hasPayload && canQueue ? theme.error : theme.onAccent} size={18} />
+          </Pressable>
+        )}
+        {(!canStop || (canQueue && hasPayload)) && (
+          <Pressable disabled={composeDisabled || !hasPayload} accessibilityRole="button"
+            accessibilityLabel={canQueue ? 'Queue message' : 'Send message'}
+            style={({ pressed }) => [s.send, { backgroundColor: theme.accent, opacity: composeDisabled || !hasPayload ? 0.35 : pressed ? 0.8 : 1 }]}
+            onPress={() => submitMessage(canQueue)}>
+            <Ionicons name={canQueue ? 'return-down-forward' : 'arrow-up'} color={theme.onAccent} size={20} />
+          </Pressable>
+        )}
       </View>
       {(!connected || (chat && !chat.writable && !chat.busy)) && <Text style={{ color: theme.textSecondary, fontSize: 13 }}>
         {!connected ? 'Connect to the desktop to send.' : 'Open this chat on the desktop to continue.'}
@@ -261,5 +377,15 @@ const s = StyleSheet.create({
   input: { minHeight: 46, maxHeight: 120, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, textAlignVertical: 'top', borderWidth: 1, borderRadius: 14 },
   selector: { flexDirection: 'row', alignItems: 'center', borderRadius: 10, minHeight: 42, gap: 6, paddingHorizontal: 10, minWidth: 0 },
   effortSelector: { maxWidth: '38%', flexShrink: 1 },
+  mic: { width: 42, height: 42, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   send: { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  queueBox: { borderRadius: 14, borderWidth: 1, overflow: 'hidden' },
+  queueHead: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 11, paddingVertical: 6 },
+  queueLabel: { fontSize: 11.5, fontWeight: '600' },
+  queueRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 11, paddingVertical: 7, borderTopWidth: StyleSheet.hairlineWidth },
+  queueText: { flex: 1, fontSize: 13.5, lineHeight: 18 },
+  queueRemove: { width: 28, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  voiceBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 12, borderWidth: 1 },
+  voiceText: { flex: 1, fontSize: 13, fontWeight: '600' },
+  voiceStop: { fontSize: 13, fontWeight: '700' },
 });

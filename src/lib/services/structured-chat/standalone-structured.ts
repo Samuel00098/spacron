@@ -11,8 +11,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { get } from '$lib/stores/storeCompat';
 import { chatThreadState, getStandaloneChats } from '$lib/stores/chatThreads';
 import { createProjectFolder, newFolderPromptOpen } from '$lib/stores/workspace';
-import { selectedStandaloneChatId, showProjectChat } from '$lib/stores/chatNavigation';
-import { setInteractionMode } from '$lib/stores/interactionMode';
+import { selectedStandaloneChatId, showProjectChat, showProjectListChat } from '$lib/stores/chatNavigation';
 import { openStandaloneWorkspace, projectFromChat } from '$lib/services/standalone-chat';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
 import type { Project } from '$lib/types/workspace';
@@ -34,7 +33,6 @@ import {
   listStandaloneStructuredRecords,
   migrateLegacyStandaloneRecords,
   recordItemsSnapshot,
-  restoreStructuredSessions,
   retargetStandaloneRecord,
   structuredSessions,
   switchStructuredAgent,
@@ -309,21 +307,26 @@ export async function promoteStandaloneStructuredChatToProject(
   }
   recordVirtualPanes.delete(recordId);
 
+  const hasConversation = items.some((item) => item.kind === 'user');
   updateStandaloneStructuredRecord(recordId, {
     standalone: false,
+    listChat: true,
     projectId: project.id,
     cwd: project.root_path,
+    standaloneWorkspaceId: undefined,
     nativeSessionId: null,
     forkSourceId: null,
-    seedContext: items.some((item) => item.kind === 'user'),
+    seedContext: hasConversation || current.seedContext === true,
+    handoverFrom: hasConversation
+      ? current.handoverFrom ?? { agent: agentName(current), cwd: current.cwd, interrupted: false, at: Date.now() }
+      : null,
     lifecycle: 'detached',
   });
   flushSessionStore();
   pendingProjects.delete(recordId);
   projectFromChat.set(null);
   showProjectChat();
-  setInteractionMode('cli');
-  void restoreStructuredSessions(project.id);
+  showProjectListChat(project.id, recordId);
   return project;
 }
 

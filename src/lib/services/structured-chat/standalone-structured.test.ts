@@ -203,10 +203,12 @@ describe('standalone-structured', () => {
     }));
     expect(get(structuredSessions)[rec.id]).toMatchObject({
       standalone: false,
+      listChat: true,
       projectId: 'proj-99',
       cwd: 'C:/Projects/NewApp',
       seedContext: true,
     });
+    expect(openChatRecords('proj-99')).toEqual([]);
   });
 });
 

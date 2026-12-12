@@ -25,6 +25,7 @@ export { projectListChat };
 
 export function showProjectListChat(projectId: string, recordId: string): void {
   standaloneChatOpen.set(false);
+  if (get(chatScope) !== 'project') chatScope.set('project');
   projectListChat.set({ projectId, recordId });
 }
 

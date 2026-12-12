@@ -28,7 +28,7 @@ import TaskTools, { SendToAgentModal, TaskTopOverlay, type Section, type SendAge
 import ProjectsPage from './src/ProjectsPage';
 import type { ProjectEntry } from './src/projectFilter';
 import BotEditor, { type BotEdit, type BotValues } from './src/BotEditor';
-import ChatComposer, { type ChatAgent, type ChatModel, type ChatState } from './src/ChatComposer';
+import ChatComposer, { type ChatAgent, type ChatModel, type ChatState, type QueuedItem } from './src/ChatComposer';
 import TerminalRoom from './src/TerminalRoom';
 
 type ChatMessage = { images?: string[]; visuals?: Record<string,string>; calls?: ChatMessage[]; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity'; text: string; author?: string; status?: 'running' | 'done' | 'error' };
@@ -186,12 +186,14 @@ interface MainProps {
 
 function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, notificationsEnabled, onNotificationsChange, settingsError }: MainProps) {
   const { t, s } = useContext(ThemeContext);
-  const { width, fontScale } = useWindowDimensions();
+  const { width, height, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const isDark = t.isDark;
-  const compact = width < 360;
-  const wide = width >= 720;
-  const hPad = wide ? 24 : compact ? 12 : 16;
+  const splitLayout = width >= 760 || (width > height && width >= 640);
+  const sidebarWidth = splitLayout ? Math.min(400, Math.max(300, Math.round(width * 0.36))) : width;
+  const compact = (splitLayout ? sidebarWidth : width) < 360;
+  const wide = splitLayout;
+  const hPad = splitLayout ? 12 : compact ? 12 : 16;
   const tabBarBottom = Math.max(insets.bottom, 8) + 4;
   const contentBottomPad = tabBarBottom + 86;
   const chatTopPad = 68;
@@ -232,6 +234,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const pendingSendsRef = useRef<Map<string, ChatMessage[]>>(new Map());
   const refreshChatRef = useRef<() => void>(() => {});
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [chatQueue, setChatQueue] = useState<QueuedItem[]>([]);
+  const [sendingNow, setSendingNow] = useState(false);
   const [previewImage, setPreviewImage] = useState<{ uri: string; label?: string } | null>(null);
   const [historyStatus, setHistoryStatus] = useState('');
   const [previewStep, setPreviewStep] = useState<'ready' | 'running' | 'finished' | null>(null);
@@ -318,14 +322,19 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         const r = await c.call('tasks.list', { projectId: project });
         updateRows((r.tasks ?? []).map((x: any) => ({ id: x.id, title: x.title, status: x.status, tone: tone(x.status), projectId: x.projectId ?? project ?? null })));
       } else if (which === 'bots') {
-        type BotSummary = { id: string; name: string; agent: string; schedule: string; enabled: boolean; avatar?: string };
+        type BotSummary = { id: string; name: string; agent: string; schedule: string; enabled: boolean; avatar?: string; running?: boolean; status?: string };
         const r = await c.call<{ bots: BotSummary[]; hiddenBots?: BotSummary[] }>('bots.list');
-        const mapBot = (bot: BotSummary): Row => ({
-          id: bot.id, bot: true,
-          title: bot.name,
-          avatar: bot.avatar,
-          sub: `${bot.agent} · ${bot.schedule === 'manual' ? 'Manual' : `${bot.schedule} schedule ${bot.enabled ? 'on' : 'off'}`}`,
-        });
+        const mapBot = (bot: BotSummary): Row => {
+          const status = bot.status ?? (bot.running ? 'Running' : undefined);
+          return {
+            id: bot.id, bot: true,
+            title: bot.name,
+            avatar: bot.avatar,
+            status,
+            tone: status ? tone(status) : 'idle',
+            sub: `${bot.agent} · ${bot.schedule === 'manual' ? 'Manual' : `${bot.schedule} schedule ${bot.enabled ? 'on' : 'off'}`}`,
+          };
+        };
         updateRows(r.bots.map(mapBot));
         if (request === latestLoad.current && client.current === c) {
           setHiddenBots((r.hiddenBots ?? []).map(mapBot));
@@ -450,6 +459,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   useEffect(() => {
     followThread.current = true;
     setMessages([]);
+    setChatQueue([]);
+    setSendingNow(false);
     setAsk(undefined);
     setSampleMessages([]);
     setChatDetails(undefined);
@@ -477,11 +488,12 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       if (loading || !c) return;
       loading = true;
       try {
-        const result = await c.call<{ messages: ChatMessage[]; title?:string; ask?: ChatAsk; limited: boolean; chat?: ChatState; hasArchived?: boolean; canDelete?: boolean; conversation?: number }>(openChatIsBot ? 'bots.chat.history' : 'chats.history', { id, showArchived: showArchivedBotChats, cachedMedia: [...media.keys()] }, 65_000);
+        const result = await c.call<{ messages: ChatMessage[]; queue?: QueuedItem[]; title?:string; ask?: ChatAsk; limited: boolean; chat?: ChatState; hasArchived?: boolean; canDelete?: boolean; conversation?: number }>(openChatIsBot ? 'bots.chat.history' : 'chats.history', { id, showArchived: showArchivedBotChats, cachedMedia: [...media.keys()] }, 65_000);
         if (!active) return;
         if (result.title) setOpenChat(chat => chat?.id === id && chat.title !== result.title
           ? {...chat,title:result.title!} : chat);
         setAsk(result.ask);
+        setChatQueue(Array.isArray(result.queue) ? result.queue : []);
         // Keep the introduction, then show the choices once in the interactive card.
         const incoming = result.ask;
         const rows = incoming?.id && incoming.intro !== undefined && source === 'desktop'
@@ -745,7 +757,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     setLoadError(null);
     if (state !== 'online' || !pairing) return;
     void load(view, projectId);
-    if (view === 'chats') {
+    if (view === 'chats' || view === 'bots') {
       const timer = setInterval(() => { void load(view, projectId); }, 8000);
       return () => clearInterval(timer);
     }
@@ -885,11 +897,13 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const threadProject = displayedProjects.find(p=>p.id===openChat?.projectId);
   const viewer = files && desktop && <ProjectFiles theme={t} {...files} client={desktop} close={()=>openFiles(undefined)}/>;
   const projectView = (view === 'chats' && chatScope === 'project');
-  const botCols = view !== 'bots' ? 1 : width >= 720 && fontScale <= 1.25 ? 3 : width >= 390 && fontScale <= 1.25 ? 2 : 1;
+  const botCols = view !== 'bots' || splitLayout ? 1 : width >= 720 && fontScale <= 1.25 ? 3 : width >= 390 && fontScale <= 1.25 ? 2 : 1;
   const grid = botCols > 1;
   const displayedUsage = preview ? sampleUsage : usageProviders;
-  const tabBarInnerWidth = Math.min(width - Math.max(insets.left, insets.right, 12) * 2, 580);
-  const tabPillWidth = Math.max(28, Math.min(48, (tabBarInnerWidth - 16) / TABS.length - 6));
+  const tabBarHostWidth = splitLayout ? sidebarWidth : width;
+  const tabBarPadH = splitLayout ? 8 : Math.max(insets.left, insets.right, 12);
+  const tabBarInnerWidth = Math.min(tabBarHostWidth - tabBarPadH * 2, 580);
+  const tabPillWidth = Math.max(24, Math.min(48, (tabBarInnerWidth - 16) / TABS.length - 6));
   const sampleBotRow: Row = { id: 'digest', bot: true, title: sampleBot.values.name, sub: 'Codex · Weekly schedule', status: sampleBot.values.enabled ? 'Enabled' : 'Paused', avatar: sampleBotAvatar };
   const displayedHiddenBots = preview ? (sampleBotHidden ? [sampleBotRow] : []) : hiddenBots;
   const exampleStatus = previewStep === 'finished' ? 'Finished' : previewStep === 'running' ? 'Running' : 'Idle';
@@ -912,9 +926,217 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     ? (state === 'online' && source === 'server' ? 'Server' : { online: 'Connected', connecting: 'Connecting', offline: 'Offline' }[state])
     : pairing === undefined ? 'Connecting' : 'Unpaired';
 
+  const rawThread = preview ? [...previewMessages, ...sampleMessages] : messages;
+  const threadData = useMemo(() => {
+    const grouped = groupCalls(rawThread);
+    if (!preview && openChat && (activeChat?.busy || sendingNow)) {
+      const last = grouped[grouped.length - 1];
+      const hasRunning = last?.kind === 'activity' && (last.calls ?? [last]).some((c) => c.status === 'running');
+      if (!hasRunning && !ask) {
+        grouped.push({
+          id: '__local_working__',
+          kind: 'activity',
+          text: activeChat?.activity || 'Working…',
+          status: 'running',
+        });
+      }
+    }
+    return grouped;
+  }, [rawThread, preview, openChat, activeChat?.busy, activeChat?.activity, sendingNow, ask]);
+
+  const chatSurface = openChat ? (
+    <KeyboardAvoidingView style={s.threadSurface} behavior="padding" enabled={Platform.OS === 'ios' || chatKeyboardOpen}>
+      <View style={s.threadSurface}>
+        <View style={[s.threadSurface, s.threadClip]}>
+          {!openChat.bot && <View pointerEvents="none" style={s.threadBrand}><AgentMark brand={activeChat?.brand ?? openChat.brand} size={184} color={t.text} /></View>}
+          <FlatList ref={threadList} data={threadData} keyExtractor={(message) => message.id} contentContainerStyle={[s.threadBody, {paddingTop:headerHeight+12,paddingBottom:composerHeight+14}]}
+            scrollIndicatorInsets={{top:headerHeight,bottom:composerHeight}}
+            keyboardShouldPersistTaps="handled"
+            scrollEventThrottle={32}
+            onScroll={({ nativeEvent: { contentSize, contentOffset, layoutMeasurement } }) => {
+              followThread.current = contentSize.height - layoutMeasurement.height - contentOffset.y < 100;
+            }}
+            onContentSizeChange={() => { if (followThread.current) threadList.current?.scrollToEnd({ animated: false }); }}
+            ListHeaderComponent={!preview && historyStatus ? <Text style={s.muted}>{historyStatus}</Text> : null}
+            ListEmptyComponent={historyStatus ? null : <Text style={s.muted}>No messages yet.</Text>}
+            ListFooterComponent={ask && !preview && source === 'desktop' ? (
+              <QuestionCard key={openChat.id + ask.key} ask={ask} theme={t} submit={async (answers,text) => {
+                if (ask.requestId !== undefined) {
+                  await chatCall('chats.answer', {key:ask.key, requestId:ask.requestId, answers});
+                } else {
+                  await chatCall(openChat.bot ? 'bots.chat.send' : 'chats.send', {text});
+                }
+                followThread.current = true;
+                setChatRefresh(value => value + 1);
+              }}/>
+            ) : null}
+            ItemSeparatorComponent={() => <View style={s.threadGap} />}
+            renderItem={({ item }) => item.kind === 'divider' ? (
+              <View style={s.chatDivider}><Text style={s.muted}>{item.text}</Text></View>
+            ) : item.kind === 'activity' ? (
+              <ToolStrip calls={item.calls ?? [item]} t={t}/>
+            ) : item.kind === 'user' ? (
+              <View style={[s.message, s.userMessage, wide && { maxWidth: '78%' }]}>
+                <View pointerEvents="none" style={s.bubbleTail}/>
+                {item.images?.map((uri,i) => (
+                  <Pressable key={i} accessibilityRole="button" accessibilityLabel="View image"
+                    onPress={() => setPreviewImage({ uri })}
+                    style={({ pressed }) => ({ borderRadius: 12, overflow: 'hidden', opacity: pressed ? 0.85 : 1 })}>
+                    <Image source={{uri}} resizeMode="contain" style={{width:210,height:180}}/>
+                  </Pressable>
+                ))}
+                {visibleUserMessage(item.text) ? <Text selectable style={s.messageText}>{visibleUserMessage(item.text)}</Text> : null}
+              </View>
+            ) : (
+              <Reply onImagePress={(uri, label) => setPreviewImage({ uri, label })} localLink={desktop && threadProject ? href=>{
+                const initial=fileLink(href,threadProject.path);
+                return initial===undefined ? undefined : ()=>openFiles({project:threadProject,initial});
+              }:undefined} text={item.text} visuals={item.visuals} theme={t}/>
+            )} />
+        </View>
+        <EdgeScrim edge="top" height={headerHeight + 8} solid={14} dark={isDark} />
+        <View style={s.threadHeader} onLayout={e => setHeaderHeight(e.nativeEvent.layout.height + 8)}>
+          <View style={s.header}>
+            <Pressable style={s.tile} accessibilityRole="button" accessibilityLabel={splitLayout ? 'Close chat' : openChat.bot ? 'Back to bots' : 'Back to chats'} disabled={deletingChat} onPress={() => setOpenChat(null)} hitSlop={6}>
+              <Ionicons name={splitLayout ? 'close' : 'arrow-back'} size={22} color={t.text} />
+            </Pressable>
+            <View style={s.rowCopy}>
+              <Text style={s.threadTitle} numberOfLines={2}>{openChat.title}</Text>
+              <Text style={s.muted}>{preview ? 'Sample conversation' : openChat.bot ? (activeChat?.busy ? `${openChat.sub} · Running` : openChat.sub) : (activeChat?.busy ? `${activeChat.author} · Running` : activeChat?.author ?? openChat.author)}</Text>
+            </View>
+            {openChat.bot && <IconMark kind="bot" id={openChat.id} icon={openChat.avatar} load={loadIcon} size={38} color={t.text} />}
+            {desktop && threadProject && <Pressable accessibilityLabel="Browse files" style={s.iconAction} onPress={()=>setFiles(threadProject)}>
+              <Ionicons name="folder-open-outline" size={21} color={t.text}/>
+            </Pressable>}
+            {canDeleteChat && !preview && <Pressable style={s.iconAction} accessibilityRole="button"
+              accessibilityLabel={openChat.bot ? 'Delete current conversation' : 'Delete chat'}
+              disabled={state !== 'online' || activeChat?.busy || startingBotChat || deletingChat}
+              onPress={confirmDeleteChat}>
+              <Ionicons name="trash-outline" size={20} color={t.error} />
+            </Pressable>}
+          </View>
+          {!!deleteError && <Text accessibilityRole="alert" style={[s.previewBar, { color: t.error }]}>{deleteError}</Text>}
+          {openChat.bot && <View style={s.botChatActions}>
+            {hasArchivedBotChats && (
+              <Pressable accessibilityRole="button" accessibilityLabel={showArchivedBotChats ? 'Hide archived chats' : 'Show archived chats'}
+                onPress={() => setShowArchivedBotChats((value) => !value)}
+                style={({ pressed }) => [s.botToolbarBtn, showArchivedBotChats && { backgroundColor: t.active }, pressed && { opacity: 0.72 }]}>
+                <Ionicons name="time-outline" size={15} color={t.textSecondary} />
+                <Text style={[s.botToolbarText, { color: t.textSecondary }]}>{showArchivedBotChats ? 'Hide archived' : 'Archived'}</Text>
+              </Pressable>
+            )}
+            {!!botChatError && <Text style={[s.muted, { color: t.error }]} accessibilityRole="alert">{botChatError}</Text>}
+            <Pressable accessibilityRole="button" accessibilityLabel="New chat"
+              disabled={!activeChat || activeChat.busy || startingBotChat || deletingChat || (!preview && state !== 'online')}
+              onPress={() => void startBotChat()}
+              style={({ pressed }) => [
+                s.botToolbarBtn,
+                s.botNewChatBtn,
+                (!activeChat || activeChat.busy || startingBotChat) && { opacity: 0.45 },
+                pressed && { backgroundColor: t.raised },
+              ]}>
+              {startingBotChat
+                ? <ActivityIndicator size="small" color={t.text} />
+                : <Ionicons name="add" size={16} color={t.text} />}
+              <Text style={s.botToolbarText}>New chat</Text>
+            </Pressable>
+          </View>}
+        </View>
+        <View style={s.composerOverlay} onLayout={e => setComposerHeight(e.nativeEvent.layout.height)}>
+          <ChatComposer catalogVersion={catalogVersion} key={openChat.id} keyboardOpen={chatKeyboardOpen}
+            queue={preview ? undefined : chatQueue}
+            removeQueued={preview ? undefined : async (queueId) => {
+              const res = await chatCall<{ queue?: QueuedItem[] }>(openChat.bot ? 'bots.chat.queue.remove' : 'chats.queue.remove', { queueId });
+              if (Array.isArray(res.queue)) setChatQueue(res.queue);
+              setChatRefresh((value) => value + 1);
+            }}
+            chat={activeChat && (startingBotChat || deletingChat) ? { ...activeChat, busy: true } : activeChat}
+            fixedProvider={openChat.bot || viaServerChat} connected={preview || (state === 'online' && (source !== 'server' || viaServerChat))} theme={t}
+            agents={async () => preview ? SAMPLE_AGENTS : (await chatCall<{ agents: ChatAgent[] }>('chats.agents')).agents}
+            models={async (agent) => preview
+              ? (agent === 'claude' ? [{ id: 'sonnet', label: 'Sonnet', efforts: SAMPLE_EFFORTS }, { id: 'opus', label: 'Opus', efforts: SAMPLE_EFFORTS }] : [{ id: 'codex', label: 'Codex' }, { id: 'codex-mini', label: 'Codex Mini' }])
+              : (await chatCall<{ models: ChatModel[] }>('chats.models', { agent })).models}
+            configure={async (agent, model, effort) => {
+              if (preview) {
+                const entry = SAMPLE_AGENTS.find(({ id }) => id === agent)!;
+                if (activeChat && activeChat.provider !== agent) setSampleMessages((items) => [...items, {
+                  id: `switch-${Date.now()}`, kind: 'divider', text: `Switched from ${activeChat.author} to ${entry.name}`,
+                }]);
+                setChatDetails({ id: openChat.id, value: { provider: agent, author: entry.name, brand: entry.brand, model: model === undefined ? activeChat?.model ?? null : model, effort: effort ?? activeChat?.effort, busy: false, writable: true } });
+              } else {
+                const value = await chatCall<ChatState>('chats.configure', { agent, model, effort });
+                setChatDetails({ id: openChat.id, value });
+                setChatRefresh((value) => value + 1);
+              }
+            }}
+            stop={async () => {
+              if (preview) return;
+              await chatCall(openChat.bot ? 'bots.chat.stop' : 'chats.stop');
+              setChatRefresh((value) => value + 1);
+            }}
+            send={async (text, photo, file, shouldQueue) => {
+              const display = file ? text+'\n\nAttached file: '+file.name : text;
+              const images = photo ? ['data:image/jpeg;base64,'+photo] : undefined;
+              if (preview) {
+                const id = Date.now().toString();
+                setSampleMessages((items) => [...items, { id, kind: 'user', text:display, images }, {
+                  id: `${id}-reply`, kind: 'assistant', author: openChat.bot ? openChat.title : activeChat?.author, text: 'This is a sample reply. Pair with Spacron to send messages to your desktop agent.',
+                }]);
+              } else {
+                const targetId = openChat.id;
+                const queueing = Boolean(shouldQueue || activeChat?.busy);
+                const pending: ChatMessage | null = queueing ? null : { id: `pending-${Date.now()}`, kind: 'user', text:display, images };
+                followThread.current = true;
+                if (pending) {
+                  pendingSendsRef.current.set(targetId, [...(pendingSendsRef.current.get(targetId) ?? []), pending]);
+                  setMessages((items) => [...items, pending]);
+                  setSendingNow(true);
+                }
+                try {
+                  if ((file || photo) && !desktop) throw new Error('Connect to your desktop to send attachments.');
+                  let token:string|undefined;
+                  if (file) {
+                    for (let offset=0; offset<file.data.length; offset+=180000) {
+                      if (client.current?.source !== 'desktop') throw new Error('Desktop disconnected. Try again.');
+                      token = await chatCall<string>(openChat.bot ? 'bots.chat.fileChunk' : 'chats.fileChunk', {token,offset, chunk:file.data.slice(offset,offset+180000)});
+                    }
+                  }
+                  if ((file || photo) && client.current?.source !== 'desktop') throw new Error('Desktop disconnected. Try again.');
+                  const value = await chatCall<ChatState & { queued?: boolean; queue?: QueuedItem[] }>(openChat.bot ? 'bots.chat.send' : 'chats.send', { text, photo, queue: queueing || undefined, upload:file && {token,name:file.name,length:file.data.length} });
+                  if (Array.isArray(value.queue)) setChatQueue(value.queue);
+                  if (value.queued && pending) {
+                    const nextPending = (pendingSendsRef.current.get(targetId) ?? []).filter((item) => item.id !== pending.id);
+                    if (nextPending.length) pendingSendsRef.current.set(targetId, nextPending);
+                    else pendingSendsRef.current.delete(targetId);
+                    setMessages((items) => items.filter((item) => item.id !== pending.id));
+                  } else if (!value.queued) {
+                    setChatDetails({ id: targetId, value });
+                  }
+                  setChatRefresh((value) => value + 1);
+                } catch (error) {
+                  if (pending) {
+                    const nextPending = (pendingSendsRef.current.get(targetId) ?? []).filter((item) => item.id !== pending.id);
+                    if (nextPending.length) pendingSendsRef.current.set(targetId, nextPending);
+                    else pendingSendsRef.current.delete(targetId);
+                    setMessages((items) => items.filter((item) => item.id !== pending.id));
+                  }
+                  throw error;
+                } finally {
+                  if (pending) setSendingNow(false);
+                }
+              }
+            }} />
+        </View>
+      </View>
+      {viewer}
+      <ImageLightbox uri={previewImage?.uri} label={previewImage?.label} onClose={() => setPreviewImage(null)} />
+    </KeyboardAvoidingView>
+  ) : null;
+
   return (
     <DesktopIconContext.Provider value={icons}>
-    <SafeAreaView style={s.root} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={[s.root, splitLayout && s.rootSplit]} edges={['top', 'left', 'right']}>
+      <View style={splitLayout ? [s.sidebarPane, { width: sidebarWidth }] : s.fullPane}>
       <View style={[s.header, { paddingHorizontal: hPad }]}>
         <View style={s.rowCopy}>
           <Text numberOfLines={1} style={[s.h1, compact && { fontSize: 25 }]}>{activeTab.title ?? activeTab.label}</Text>
@@ -1071,6 +1293,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           canAct={Boolean(preview || (pairing && state === 'online'))} canTerminal={!preview && Boolean(pairing)}
           removed={removed} revision={projectVersion} loadIcon={loadIcon} fetchChats={fetchProjectChats} onRefresh={preview ? undefined : refreshProjects}
           onReorder={preview ? undefined : reorderProject}
+          activeChatId={splitLayout ? openChat?.id : undefined} sidebarMode={splitLayout}
           onOpenChat={(chat) => setOpenChat(chat as Row)} onNewChat={(id) => void createChat(id)}
           onTerminal={(id) => { setTerminalProject(id); setTerminalsOpen(true); }} topInset={chatTopPad} bottomInset={contentBottomPad} />
       ) : (
@@ -1148,13 +1371,14 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                 : item.brand ? <AgentMark brand={item.brand} name={item.author} size={20} color={t.text} fallback />
                   : <TabIcon item={activeTab} active={false} size={19} color={t.textSecondary} />}</View>;
             const botCardWidth = `${100 / botCols}%` as const;
+            const isSelectedRow = splitLayout && openChat?.id === item.id;
             return tab === 'chats' ? (
-              <Pressable style={({ pressed }) => [s.card, s.itemRow, pressed && { backgroundColor: t.raised }]}
+              <Pressable style={({ pressed }) => [s.card, s.itemRow, isSelectedRow && { backgroundColor: t.active, borderColor: t.borderStrong }, pressed && { backgroundColor: t.raised }]}
                 accessibilityRole="button" onPress={() => setOpenChat(item)}>
                 {icon}{copy}<Ionicons name="chevron-forward" size={15} color={t.textMuted} />
               </Pressable>
             ) : (
-              <View style={[s.card, s.brandedCard, grid ? [s.gridCard, { maxWidth: botCardWidth }] : s.itemRow]}>
+              <View style={[s.card, s.brandedCard, grid ? [s.gridCard, { maxWidth: botCardWidth }] : s.itemRow, isSelectedRow && { backgroundColor: t.active, borderColor: t.borderStrong }]}>
                 {!item.bot && item.brand && <View pointerEvents="none" style={s.cardBrand}><AgentMark brand={item.brand} size={94} color={t.text} /></View>}
                 {view === 'bots' ? <Pressable accessibilityRole="button" accessibilityLabel={`Chat with ${item.title}`}
                   style={({ pressed }) => [s.botOpen, grid && s.botOpenGrid, pressed && { opacity: 0.72 }]} onPress={() => setOpenChat(item)}>
@@ -1331,180 +1555,17 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       {!openChat && viewer}
       {terminalsOpen && pairing && client.current && <TerminalRoom catalogVersion={catalogVersion} client={client.current} online={state === 'online'}
         projects={projects} initialProject={terminalProject} theme={t} onClose={() => { setTerminalsOpen(false); setTerminalProject(null); }} />}
-      <Modal visible={openChat !== null} transparent={wide} animationType={wide ? 'fade' : 'slide'} onRequestClose={() => { if (!deletingChat) setOpenChat(null); }} supportedOrientations={['portrait', 'landscape']}>
-        <View style={{ flex: 1, flexDirection: 'row', backgroundColor: wide ? 'rgba(0,0,0,0.45)' : t.bg }}>
-        {wide && <Pressable style={{ flex: 1 }} accessibilityLabel="Close chat" disabled={deletingChat} onPress={() => setOpenChat(null)} />}
-        <SafeAreaView edges={['top', 'left', 'right']} style={wide ? { width: Math.min(width * 0.62, 760), backgroundColor: t.bg, borderLeftWidth: 1, borderLeftColor: t.border } : { flex: 1, backgroundColor: t.bg }}>
-          <KeyboardAvoidingView style={s.threadSurface} behavior="padding" enabled={Platform.OS === 'ios' || chatKeyboardOpen}>
-          <View style={s.threadSurface}>
-          <View style={[s.threadSurface, s.threadClip]}>
-          {!openChat?.bot && <View pointerEvents="none" style={s.threadBrand}><AgentMark brand={activeChat?.brand ?? openChat?.brand} size={184} color={t.text} /></View>}
-          <FlatList ref={threadList} data={groupCalls(preview ? [...previewMessages, ...sampleMessages] : messages)} keyExtractor={(message) => message.id} contentContainerStyle={[s.threadBody, {paddingTop:headerHeight+12,paddingBottom:composerHeight+14}]}
-            scrollIndicatorInsets={{top:headerHeight,bottom:composerHeight}}
-            keyboardShouldPersistTaps="handled"
-            scrollEventThrottle={32}
-            onScroll={({ nativeEvent: { contentSize, contentOffset, layoutMeasurement } }) => {
-              followThread.current = contentSize.height - layoutMeasurement.height - contentOffset.y < 100;
-            }}
-            onContentSizeChange={() => { if (followThread.current) threadList.current?.scrollToEnd({ animated: false }); }}
-            ListHeaderComponent={!preview && historyStatus ? <Text style={s.muted}>{historyStatus}</Text> : null}
-            ListEmptyComponent={historyStatus ? null : <Text style={s.muted}>No messages yet.</Text>}
-            ListFooterComponent={ask && openChat && !preview && source === 'desktop' ? (
-              <QuestionCard key={openChat.id + ask.key} ask={ask} theme={t} submit={async (answers,text) => {
-                if (ask.requestId !== undefined) {
-                  await chatCall('chats.answer', {key:ask.key, requestId:ask.requestId, answers});
-                } else {
-                  await chatCall(openChat.bot ? 'bots.chat.send' : 'chats.send', {text});
-                }
-                followThread.current = true;
-                setChatRefresh(value => value + 1);
-              }}/>
-            ) : null}
-            ItemSeparatorComponent={() => <View style={s.threadGap} />}
-            renderItem={({ item }) => item.kind === 'divider' ? (
-              <View style={s.chatDivider}><Text style={s.muted}>{item.text}</Text></View>
-            ) : item.kind === 'activity' ? (
-              <ToolStrip calls={item.calls ?? [item]} t={t}/>
-            ) : item.kind === 'user' ? (
-              <View style={[s.message, s.userMessage, wide && { maxWidth: '78%' }]}>
-                <View pointerEvents="none" style={s.bubbleTail}/>
-                {item.images?.map((uri,i) => (
-                  <Pressable key={i} accessibilityRole="button" accessibilityLabel="View image"
-                    onPress={() => setPreviewImage({ uri })}
-                    style={({ pressed }) => ({ borderRadius: 12, overflow: 'hidden', opacity: pressed ? 0.85 : 1 })}>
-                    <Image source={{uri}} resizeMode="contain" style={{width:210,height:180}}/>
-                  </Pressable>
-                ))}
-                {visibleUserMessage(item.text) ? <Text selectable style={s.messageText}>{visibleUserMessage(item.text)}</Text> : null}
-              </View>
-            ) : (
-              <Reply onImagePress={(uri, label) => setPreviewImage({ uri, label })} localLink={desktop && threadProject ? href=>{
-                const initial=fileLink(href,threadProject.path);
-                return initial===undefined ? undefined : ()=>openFiles({project:threadProject,initial});
-              }:undefined} text={item.text} visuals={item.visuals} theme={t}/>
-            )} />
-          </View>
-          <EdgeScrim edge="top" height={headerHeight + 8} solid={14} dark={isDark} />
-          <View style={s.threadHeader} onLayout={e => setHeaderHeight(e.nativeEvent.layout.height + 8)}>
-          <View style={s.header}>
-            <Pressable style={s.tile} accessibilityRole="button" accessibilityLabel={openChat?.bot ? 'Back to bots' : 'Back to chats'} disabled={deletingChat} onPress={() => setOpenChat(null)} hitSlop={6}>
-              <Ionicons name="arrow-back" size={24} color={t.text} />
-            </Pressable>
-            <View style={s.rowCopy}>
-              <Text style={s.threadTitle} numberOfLines={2}>{openChat?.title}</Text>
-              <Text style={s.muted}>{preview ? 'Sample conversation' : openChat?.bot ? openChat.sub : activeChat?.author ?? openChat?.author}</Text>
-            </View>
-            {openChat?.bot && <IconMark kind="bot" id={openChat.id} icon={openChat.avatar} load={loadIcon} size={38} color={t.text} />}
-            {desktop && threadProject && <Pressable accessibilityLabel="Browse files" style={s.iconAction} onPress={()=>setFiles(threadProject)}>
-              <Ionicons name="folder-open-outline" size={21} color={t.text}/>
-            </Pressable>}
-            {canDeleteChat && !preview && <Pressable style={s.iconAction} accessibilityRole="button"
-              accessibilityLabel={openChat?.bot ? 'Delete current conversation' : 'Delete chat'}
-              disabled={state !== 'online' || activeChat?.busy || startingBotChat || deletingChat}
-              onPress={confirmDeleteChat}>
-              <Ionicons name="trash-outline" size={20} color={t.error} />
-            </Pressable>}
-          </View>
-          {!!deleteError && <Text accessibilityRole="alert" style={[s.previewBar, { color: t.error }]}>{deleteError}</Text>}
-          {openChat?.bot && <View style={s.botChatActions}>
-            {hasArchivedBotChats && (
-              <Pressable accessibilityRole="button" accessibilityLabel={showArchivedBotChats ? 'Hide archived chats' : 'Show archived chats'}
-                onPress={() => setShowArchivedBotChats((value) => !value)}
-                style={({ pressed }) => [s.botToolbarBtn, showArchivedBotChats && { backgroundColor: t.active }, pressed && { opacity: 0.72 }]}>
-                <Ionicons name="time-outline" size={15} color={t.textSecondary} />
-                <Text style={[s.botToolbarText, { color: t.textSecondary }]}>{showArchivedBotChats ? 'Hide archived' : 'Archived'}</Text>
-              </Pressable>
-            )}
-            {!!botChatError && <Text style={[s.muted, { color: t.error }]} accessibilityRole="alert">{botChatError}</Text>}
-            <Pressable accessibilityRole="button" accessibilityLabel="New chat"
-              disabled={!activeChat || activeChat.busy || startingBotChat || deletingChat || (!preview && state !== 'online')}
-              onPress={() => void startBotChat()}
-              style={({ pressed }) => [
-                s.botToolbarBtn,
-                s.botNewChatBtn,
-                (!activeChat || activeChat.busy || startingBotChat) && { opacity: 0.45 },
-                pressed && { backgroundColor: t.raised },
-              ]}>
-              {startingBotChat
-                ? <ActivityIndicator size="small" color={t.text} />
-                : <Ionicons name="add" size={16} color={t.text} />}
-              <Text style={s.botToolbarText}>New chat</Text>
-            </Pressable>
-          </View>}
-          </View>
-          <View style={s.composerOverlay} onLayout={e => setComposerHeight(e.nativeEvent.layout.height)}>
-          {openChat && <ChatComposer catalogVersion={catalogVersion} key={openChat.id} keyboardOpen={chatKeyboardOpen} chat={activeChat && (startingBotChat || deletingChat) ? { ...activeChat, busy: true } : activeChat}
-            fixedProvider={openChat.bot || viaServerChat} connected={preview || (state === 'online' && (source !== 'server' || viaServerChat))} theme={t}
-            agents={async () => preview ? SAMPLE_AGENTS : (await chatCall<{ agents: ChatAgent[] }>('chats.agents')).agents}
-            models={async (agent) => preview
-              ? (agent === 'claude' ? [{ id: 'sonnet', label: 'Sonnet', efforts: SAMPLE_EFFORTS }, { id: 'opus', label: 'Opus', efforts: SAMPLE_EFFORTS }] : [{ id: 'codex', label: 'Codex' }, { id: 'codex-mini', label: 'Codex Mini' }])
-              : (await chatCall<{ models: ChatModel[] }>('chats.models', { agent })).models}
-            configure={async (agent, model, effort) => {
-              if (preview) {
-                const entry = SAMPLE_AGENTS.find(({ id }) => id === agent)!;
-                if (activeChat && activeChat.provider !== agent) setSampleMessages((items) => [...items, {
-                  id: `switch-${Date.now()}`, kind: 'divider', text: `Switched from ${activeChat.author} to ${entry.name}`,
-                }]);
-                setChatDetails({ id: openChat.id, value: { provider: agent, author: entry.name, brand: entry.brand, model: model === undefined ? activeChat?.model ?? null : model, effort: effort ?? activeChat?.effort, busy: false, writable: true } });
-              } else {
-                const value = await chatCall<ChatState>('chats.configure', { agent, model, effort });
-                setChatDetails({ id: openChat.id, value });
-                setChatRefresh((value) => value + 1);
-              }
-            }}
-            stop={async () => {
-              if (preview) return;
-              await chatCall(openChat.bot ? 'bots.chat.stop' : 'chats.stop');
-              setChatRefresh((value) => value + 1);
-            }}
-            send={async (text, photo, file) => {
-              const display = file ? text+'\n\nAttached file: '+file.name : text;
-              const images = photo ? ['data:image/jpeg;base64,'+photo] : undefined;
-              if (preview) {
-                const id = Date.now().toString();
-                setSampleMessages((items) => [...items, { id, kind: 'user', text:display, images }, {
-                  id: `${id}-reply`, kind: 'assistant', author: openChat.bot ? openChat.title : activeChat?.author, text: 'This is a sample reply. Pair with Spacron to send messages to your desktop agent.',
-                }]);
-              } else {
-                const targetId = openChat.id;
-                const pending: ChatMessage = { id: `pending-${Date.now()}`, kind: 'user', text:display, images };
-                followThread.current = true;
-                pendingSendsRef.current.set(targetId, [...(pendingSendsRef.current.get(targetId) ?? []), pending]);
-                setMessages((items) => [...items, pending]);
-                try {
-                  if ((file || photo) && !desktop) throw new Error('Connect to your desktop to send attachments.');
-                  let token:string|undefined;
-                  if (file) {
-                    for (let offset=0; offset<file.data.length; offset+=180000) {
-                      if (client.current?.source !== 'desktop') throw new Error('Desktop disconnected. Try again.');
-                      token = await chatCall<string>(openChat.bot ? 'bots.chat.fileChunk' : 'chats.fileChunk', {token,offset, chunk:file.data.slice(offset,offset+180000)});
-                    }
-                  }
-                  if ((file || photo) && client.current?.source !== 'desktop') throw new Error('Desktop disconnected. Try again.');
-                  const value = await chatCall<ChatState & { queued?: boolean }>(openChat.bot ? 'bots.chat.send' : 'chats.send', { text, photo, upload:file && {token,name:file.name,length:file.data.length} });
-                  if (!value.queued) setChatDetails({ id: targetId, value });
-                  setChatRefresh((value) => value + 1);
-                } catch (error) {
-                  const nextPending = (pendingSendsRef.current.get(targetId) ?? []).filter((item) => item.id !== pending.id);
-                  if (nextPending.length) pendingSendsRef.current.set(targetId, nextPending);
-                  else pendingSendsRef.current.delete(targetId);
-                  setMessages((items) => items.filter((item) => item.id !== pending.id));
-                  throw error;
-                }
-              }
-            }} />}
-          </View>
-          </View>
-          {openChat && viewer}
-          <ImageLightbox uri={previewImage?.uri} label={previewImage?.label} onClose={() => setPreviewImage(null)} />
-          </KeyboardAvoidingView>
-        </SafeAreaView>
-        </View>
-      </Modal>
+      {!splitLayout && (
+        <Modal visible={openChat !== null} animationType="slide" onRequestClose={() => { if (!deletingChat) setOpenChat(null); }} supportedOrientations={['portrait', 'landscape']}>
+          <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: t.bg }}>
+            {chatSurface}
+          </SafeAreaView>
+        </Modal>
+      )}
 
       <EdgeScrim edge="bottom" height={tabBarBottom + 80} dark={isDark} />
-      <View style={[s.tabBarWrap, { bottom: tabBarBottom, paddingHorizontal: Math.max(insets.left, insets.right, 12) }]} pointerEvents="box-none">
-      <View style={s.tabBar} accessibilityRole="tablist">
+      <View style={[s.tabBarWrap, { bottom: tabBarBottom, paddingHorizontal: tabBarPadH }]} pointerEvents="box-none">
+      <View style={[s.tabBar, splitLayout && s.tabBarCompact]} accessibilityRole="tablist">
         {TABS.map((x) => {
           const selected = x.key === tab;
           return (
@@ -1512,15 +1573,34 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               accessibilityRole="tab" accessibilityLabel={x.title ?? x.label} accessibilityState={{ selected }}>
               <View style={s.tabIcon}>
                 {selected && <View style={[s.tabPill, { width: tabPillWidth }]} />}
-                <TabIcon item={x} active={selected} size={compact ? 19 : 21} color={selected ? t.text : t.textSecondary} />
+                <TabIcon item={x} active={selected} size={compact || splitLayout ? 18 : 21} color={selected ? t.text : t.textSecondary} />
               </View>
-              <Text numberOfLines={1} maxFontSizeMultiplier={1.2} style={[s.tabText, compact && { fontSize: 10 }, selected && { color: t.text }]}>{x.label}</Text>
+              <Text numberOfLines={1} maxFontSizeMultiplier={1.15} style={[s.tabText, (compact || splitLayout) && { fontSize: 10 }, selected && { color: t.text }]}>{x.label}</Text>
             </Pressable>
           );
         })}
       </View>
       </View>
       </View>
+      </View>
+      {splitLayout && (
+        <View style={s.detailPane}>
+          {openChat ? chatSurface : (
+            <View style={s.detailEmpty}>
+              <View style={s.detailEmptyTile}>
+                <Ionicons name="chatbubble-ellipses-outline" size={28} color={t.textSecondary} />
+              </View>
+              <Text style={s.detailEmptyTitle}>Select a chat or bot</Text>
+              <Text style={[s.muted, { textAlign: 'center', maxWidth: 320 }]}>
+                Pick any conversation from the sidebar to read replies, dictate prompts, or queue follow-ups here.
+              </Text>
+              {(preview || (pairing && state === 'online')) && (
+                <Button title="Start new chat" onPress={() => { setTab('chats'); setChatScope('standalone'); void createChat(); }} />
+              )}
+            </View>
+          )}
+        </View>
+      )}
     </SafeAreaView>
     </DesktopIconContext.Provider>
   );
@@ -1595,6 +1675,14 @@ function createStyles(t: Theme) {
   const glassBorder = t.borderStrong;
   return StyleSheet.create({
     root: { flex: 1, backgroundColor: t.bg, width: '100%', maxWidth: 960, alignSelf: 'center' },
+    rootSplit: { maxWidth: undefined, flexDirection: 'row' },
+    fullPane: { flex: 1, minHeight: 0, minWidth: 0 },
+    sidebarPane: { height: '100%', minHeight: 0, borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: t.border, backgroundColor: t.bg },
+    detailPane: { flex: 1, minWidth: 0, minHeight: 0, backgroundColor: t.bg },
+    detailEmpty: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28, gap: 12 },
+    detailEmptyTile: { width: 60, height: 60, borderRadius: 18, backgroundColor: t.card, borderWidth: 1, borderColor: t.border, alignItems: 'center', justifyContent: 'center' },
+    detailEmptyTitle: { color: t.text, fontSize: 18, fontWeight: '700', letterSpacing: -0.3 },
+    tabBarCompact: { borderRadius: 22, paddingHorizontal: 2, paddingVertical: 5 },
     stage: { flex: 1, minHeight: 0, position: 'relative' },
     body: { flex: 1, minHeight: 0 },
     center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
