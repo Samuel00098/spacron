@@ -1,10 +1,11 @@
 ﻿import { Fragment, memo, useMemo } from 'react';
-import { Image, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { parseMarkdown, type Block, type InlineNode } from './markdown';
 import type { Theme } from './theme';
 
 const MONO = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
+const SAFE_IMG = /^(https:\/\/|data:image\/(png|jpeg|gif|webp);base64,)/i;
 
 function Visual({html}: {html:string}) {
   const escaped = html.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
@@ -15,7 +16,7 @@ function Visual({html}: {html:string}) {
     onOpenWindow={()=>{}} /></View>;
 }
 
-export const Reply = memo(function Reply({text,theme:t,visuals,localLink,heading}:{localLink?:(href:string)=>(()=>void)|undefined;heading?:(index:number,y:number)=>void;text:string;theme:Theme;visuals?:Record<string,string>}) {
+export const Reply = memo(function Reply({text,theme:t,visuals,localLink,heading,onImagePress}:{localLink?:(href:string)=>(()=>void)|undefined;heading?:(index:number,y:number)=>void;onImagePress?:(uri:string,alt?:string)=>void;text:string;theme:Theme;visuals?:Record<string,string>}) {
   const parts = useMemo(()=>parseMarkdown(text),[text]);
   const body = {fontSize:15.5,lineHeight:24,color:t.text};
   function inline(nodes:InlineNode[],size=15.5) {
@@ -28,8 +29,12 @@ export const Reply = memo(function Reply({text,theme:t,visuals,localLink,heading
     }]}>
       {nodes.map((n,i)=>{
         const uri=n.image?.src;
-        if(uri && /^(https:\/\/|data:image\/(png|jpeg|gif|webp);base64,)/i.test(uri))
-          return <Image key={i} accessibilityLabel={n.image?.alt} source={{uri}} resizeMode="contain" style={{width:240,height:180}}/>;
+        if(uri && SAFE_IMG.test(uri)) {
+          const img = <Image accessibilityLabel={n.image?.alt} source={{uri}} resizeMode="contain" style={{width:240,height:180}}/>;
+          return onImagePress
+            ? <Text key={i} onPress={()=>onImagePress(uri,n.image?.alt)}>{img}</Text>
+            : <Fragment key={i}>{img}</Fragment>;
+        }
         const link=n.href && /^https?:\/\//i.test(n.href)?n.href:undefined;
         const open = !link && (n.href || uri) ? localLink?.((n.href || uri)!) : undefined;
         return <Text key={i} onPress={link?()=>void Linking.openURL(link).catch(()=>{}):open}
@@ -65,6 +70,14 @@ export const Reply = memo(function Reply({text,theme:t,visuals,localLink,heading
           : inline(b.inline,size);
       }
       case 'paragraph': {
+        const onlyImage = b.inline.length === 1 ? b.inline[0].image : undefined;
+        if (onlyImage?.src && SAFE_IMG.test(onlyImage.src)) {
+          return <Pressable accessibilityRole="button" accessibilityLabel={onlyImage.alt || 'View image'}
+            disabled={!onImagePress} onPress={()=>onImagePress?.(onlyImage.src, onlyImage.alt)}
+            style={({pressed})=>({alignSelf:'flex-start',borderRadius:12,overflow:'hidden',opacity:pressed?0.85:1})}>
+            <Image accessibilityLabel={onlyImage.alt} source={{uri:onlyImage.src}} resizeMode="contain" style={{width:240,height:180}}/>
+          </Pressable>;
+        }
         const file=/^\s*::spacron-visual\{.*?file="([\w.-]+\.html)"/.exec(b.inline.map(n=>n.text).join(''))?.[1];
         if(file) return visuals?.[file]?<Visual html={visuals[file]}/>:<Text style={body}>Open {file} on desktop</Text>;
         return inline(b.inline);

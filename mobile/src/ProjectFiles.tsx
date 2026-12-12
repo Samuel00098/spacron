@@ -9,6 +9,7 @@ import type { Theme } from './theme';
 import { fileLink } from './fileLink';
 import { parseMarkdown } from './markdown';
 import { Reply } from './Reply';
+import { ImageLightbox } from './ImageLightbox';
 
 type FileResult = { kind:'folder'; entries:{ name:string; folder:boolean }[] }
   | { kind:'text'; text:string } | { kind:'image'; uri:string };
@@ -42,6 +43,7 @@ export default function ProjectFiles({ project, initial='', client, theme:t, clo
   const [source, showSource] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [activeHeading, setActiveHeading] = useState<number | null>(null);
+  const [previewImage, setPreviewImage] = useState<{ uri: string; label?: string } | null>(null);
   const s = useMemo(() => createStyles(t), [t]);
 
   useEffect(() => {
@@ -232,7 +234,7 @@ export default function ProjectFiles({ project, initial='', client, theme:t, clo
               onScroll={onDocScroll} scrollEventThrottle={64}
               contentContainerStyle={artifact && !source ? s.docContent : s.sourceContent}>
               {artifact && !source ? (
-                <Reply heading={(i,y)=>{offsets.current[i]=y;}} localLink={href=>{
+                <Reply onImagePress={(uri, label) => setPreviewImage({ uri, label })} heading={(i,y)=>{offsets.current[i]=y;}} localLink={href=>{
                   const next = fileLink(href,project.path,path);
                   return next===undefined ? undefined : ()=>open(next);
                 }} text={file.text} theme={t}/>
@@ -245,6 +247,7 @@ export default function ProjectFiles({ project, initial='', client, theme:t, clo
           )}
         </View>
       )}
+      <ImageLightbox uri={previewImage?.uri} label={previewImage?.label} onClose={() => setPreviewImage(null)} />
     </SafeAreaView>
   </Modal>;
 }

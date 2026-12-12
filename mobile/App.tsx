@@ -23,6 +23,7 @@ import UsageCards, { type UsageProvider } from './src/UsageCards';
 import { DesktopIconContext, type DesktopIcons, AgentMark, IconMark, IconPicker, type IconKind, type IconTarget } from './src/BrandIcons';
 import { fileLink } from './src/fileLink';
 import ProjectFiles from './src/ProjectFiles';
+import { ImageLightbox } from './src/ImageLightbox';
 import TaskTools, { type Section } from './src/TaskTools';
 import ProjectsPage from './src/ProjectsPage';
 import type { ProjectEntry } from './src/projectFilter';
@@ -225,6 +226,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const threadList = useRef<FlatList<ChatMessage>>(null);
   const followThread = useRef(true);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [previewImage, setPreviewImage] = useState<{ uri: string; label?: string } | null>(null);
   const [historyStatus, setHistoryStatus] = useState('');
   const [previewStep, setPreviewStep] = useState<'ready' | 'running' | 'finished' | null>(null);
   const preview = pairing === null && previewStep !== null;
@@ -1311,11 +1313,17 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             ) : item.kind === 'user' ? (
               <View style={[s.message, s.userMessage, wide && { maxWidth: '78%' }]}>
                 <View pointerEvents="none" style={s.bubbleTail}/>
-                {item.images?.map((uri,i) => <Image key={i} source={{uri}} resizeMode="contain" style={{width:210,height:180}}/>)}
-                <Text selectable style={s.messageText}>{visibleUserMessage(item.text)}</Text>
+                {item.images?.map((uri,i) => (
+                  <Pressable key={i} accessibilityRole="button" accessibilityLabel="View image"
+                    onPress={() => setPreviewImage({ uri })}
+                    style={({ pressed }) => ({ borderRadius: 12, overflow: 'hidden', opacity: pressed ? 0.85 : 1 })}>
+                    <Image source={{uri}} resizeMode="contain" style={{width:210,height:180}}/>
+                  </Pressable>
+                ))}
+                {visibleUserMessage(item.text) ? <Text selectable style={s.messageText}>{visibleUserMessage(item.text)}</Text> : null}
               </View>
             ) : (
-              <Reply localLink={desktop && threadProject ? href=>{
+              <Reply onImagePress={(uri, label) => setPreviewImage({ uri, label })} localLink={desktop && threadProject ? href=>{
                 const initial=fileLink(href,threadProject.path);
                 return initial===undefined ? undefined : ()=>openFiles({project:threadProject,initial});
               }:undefined} text={item.text} visuals={item.visuals} theme={t}/>
@@ -1380,6 +1388,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           </View>
           </View>
           {openChat && viewer}
+          <ImageLightbox uri={previewImage?.uri} label={previewImage?.label} onClose={() => setPreviewImage(null)} />
           </KeyboardAvoidingView>
         </SafeAreaView>
         </View>
