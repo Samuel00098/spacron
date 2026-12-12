@@ -56,7 +56,7 @@ export function QuestionCard({ ask, theme: t, submit }: {
               other: q.multiple ? answer.other : '',
             })}
             style={{padding:12,gap:4,borderRadius:14,backgroundColor:t.raised,borderWidth:1,borderColor:selected?t.text:t.border}}>
-            <Text style={{color:t.text,fontWeight:'600'}}>{selected?'?  ':''}{o.label}</Text>
+            <Text style={{color:t.text,fontWeight:'600'}}>{selected?'✓  ':''}{o.label}</Text>
             {!!o.description && <Text style={{color:t.textSecondary}}>{o.description}</Text>}
           </Pressable>;
         })}
@@ -70,7 +70,7 @@ export function QuestionCard({ ask, theme: t, submit }: {
     {!!error && <Text accessibilityRole="alert" style={{color:t.error}}>{error}</Text>}
     <Pressable accessibilityRole="button" disabled={disabled} onPress={send}
       style={{padding:13,borderRadius:18,backgroundColor:t.accent,opacity:disabled?0.45:1}}>
-      <Text style={{textAlign:'center',color:t.bg,fontWeight:'700'}}>{pending?'Sending?':'Submit answers'}</Text>
+      <Text style={{textAlign:'center',color:t.bg,fontWeight:'700'}}>{pending?'Sending…':'Submit answers'}</Text>
     </Pressable>
   </View>;
 }

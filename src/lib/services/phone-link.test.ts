@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest';
+import type { TerminalChatItem } from '$lib/services/terminal-chat';
+import { approvalQuestionsFor, cleanUserText, mergeLiveItems } from './phone-link';
+
+const msg = (id: string, kind: TerminalChatItem['kind'], text: string): TerminalChatItem => ({ id, kind, text });
+
+describe('mergeLiveItems', () => {
+  it('keeps chronological order when journal history compacted older items still in liveState', () => {
+    const live = [
+      msg('u1', 'user', 'first question'),
+      msg('a1', 'assistant', 'first reply'),
+      msg('u2', 'user', 'second question'),
+      msg('a2', 'assistant', 'second reply'),
+      msg('u3', 'user', 'latest question'),
+      msg('a3', 'assistant', 'streaming reply'),
+    ];
+    // Simulate MAX_ITEMS journal compaction dropping u1 and a1.
+    const compactedHistory = live.slice(2, 5);
+    const merged = mergeLiveItems(compactedHistory, live);
+    expect(merged.map((item) => item.id)).toEqual(['u1', 'a1', 'u2', 'a2', 'u3', 'a3']);
+  });
+
+  it('preserves earlier history before a provider restart/reconnect', () => {
+    const history = [
+      msg('old-u1', 'user', 'earlier question'),
+      msg('old-a1', 'assistant', 'earlier reply'),
+      msg('new-u1', 'user', 'after reconnect'),
+    ];
+    const live = [
+      msg('new-u1', 'user', 'after reconnect'),
+      msg('new-a1', 'assistant', 'live reply'),
+    ];
+    const merged = mergeLiveItems(history, live);
+    expect(merged.map((item) => item.id)).toEqual(['old-u1', 'old-a1', 'new-u1', 'new-a1']);
+  });
+
+  it('appends disjoint new live items not yet flushed to the journal', () => {
+    const history = [msg('u1', 'user', 'hello'), msg('a1', 'assistant', 'hi')];
+    const live = [msg('u2', 'user', 'next')];
+    const merged = mergeLiveItems(history, live);
+    expect(merged.map((item) => item.id)).toEqual(['u1', 'a1', 'u2']);
+  });
+});
+
+describe('cleanUserText', () => {
+  it('unwraps the project brief even when follow-up instructions and side-chat context are attached', () => {
+    const raw = [
+      '<spacron-side-chat-context>',
+      'Earlier summary',
+      '</spacron-side-chat-context>',
+      '',
+      'Before taking any action, read and follow ".spacron/project-brief/SKILL.md". Resolve a relative path from your working directory.',
+      'YOUR TASK (follow the project brief before acting):',
+      '<<<SPACRON_TASK',
+      'why is the composer floating high?',
+      'SPACRON_TASK>>>',
+      '',
+      '<spacron-follow-up-instruction>Suggest one follow-up.</spacron-follow-up-instruction>',
+    ].join('\n');
+    expect(cleanUserText(raw)).toBe('why is the composer floating high?');
+  });
+});
+
+describe('approvalQuestionsFor', () => {
+  it('returns native questions untouched when present', () => {
+    const questions = [{ header: 'Workspace', text: 'Which branch?', options: [{ id: 'a', label: 'main', description: null }], multiple: false, allowOther: true }];
+    expect(approvalQuestionsFor({ requestId: 'r1', kind: 'other', title: 'Question', detail: null, questions })).toBe(questions);
+  });
+
+  it('maps command approval requests without native questions into interactive options', () => {
+    const result = approvalQuestionsFor({ requestId: 'r2', kind: 'command', title: 'Run this command?', detail: 'npm test' });
+    expect(result).toHaveLength(1);
+    expect(result[0].header).toBe('Command approval');
+    expect(result[0].text).toContain('npm test');
+    expect(result[0].options.map((o) => o.id)).toEqual(['accept', 'acceptForSession', 'decline']);
+  });
+
+  it('uses provider-supplied options when present', () => {
+    const result = approvalQuestionsFor({
+      requestId: 'r3',
+      kind: 'other',
+      title: 'Allow tool?',
+      detail: null,
+      options: [
+        { id: 'allow_once', label: 'Allow once', kind: 'allow_once' },
+        { id: 'reject_once', label: 'Reject', kind: 'reject_once' },
+      ],
+    });
+    expect(result[0].options.map((o) => o.id)).toEqual(['allow_once', 'reject_once']);
+  });
+});

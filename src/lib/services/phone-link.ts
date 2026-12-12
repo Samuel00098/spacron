@@ -15,7 +15,8 @@ import {
 } from './work-items';
 import { favouriteAgentCommands } from '$lib/stores/agentFavourites';
 import { acpDisabledCommands, acpExplicitCommands, acpRegistryEnabled, acpCommandOverrides, discoveredAcpCommands } from '$lib/stores/acpRegistry';
-import { allAnswered, type AskAnswer } from './structured-chat/ask';
+import { allAnswered, type AskAnswer, type AskQuestion } from './structured-chat/ask';
+import type { StructuredApproval } from './structured-chat/codex-session';
 import { extractTextQuestions, stripTextAskBlock, trailingAssistantTextAsk } from './structured-chat/text-questions';
 import { structuredVisualsSpot } from './structured-chat/visuals';
 import { imageDataUrlsFor } from './structured-chat/attachments';
@@ -45,7 +46,7 @@ import { botChatReply } from '$lib/services/bots/botVisuals';
 import { botMediaProviders } from '$lib/services/media-generation';
 import { freshLiveAgentProviderModels } from '$lib/services/live-agent-models';
 import { BOT_SPEECH_ENGINES, isLocalSpeechEngine } from '$lib/stores/readAloud';
-import { stripFollowUp } from '$lib/services/follow-up-suggestions';
+import { stripFollowUp, stripFollowUpItems } from '$lib/services/follow-up-suggestions';
 import { visibleAgentPrompt } from '$lib/services/orchestrator/agent-charter';
 import { stripSideChatContext } from '$lib/services/side-chat-context';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
@@ -332,9 +333,25 @@ function buildChatList(scope?: 'standalone' | string) {
   });
 }
 
+function toolInputSummary(raw: string | null | undefined): string {
+  const trimmed = (raw ?? '').trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+      for (const key of ['command', 'cmd', 'path', 'file_path', 'file', 'pattern', 'query', 'url', 'description']) {
+        if (typeof parsed[key] === 'string' && parsed[key].trim()) return parsed[key].trim();
+      }
+    } catch { /* fall through */ }
+    return '';
+  }
+  if (trimmed.startsWith('*** Begin Patch')) return '';
+  return trimmed.split(/\r?\n/)[0]?.trim() ?? '';
+}
+
 function formatToolActivity(item: TerminalChatItem): string {
   const rawName = (item.toolName ?? '').trim();
-  const text = (item.text ?? '').trim().split(/\r?\n/)[0] ?? '';
+  const text = ((item.text ?? '').trim().split(/\r?\n/)[0] ?? '').trim() || toolInputSummary(item.toolInput);
   if (rawName && text && text.toLowerCase() !== rawName.toLowerCase()) {
     return `${rawName}: ${text}`.slice(0, 140);
   }
@@ -343,25 +360,41 @@ function formatToolActivity(item: TerminalChatItem): string {
   return 'Working…';
 }
 
-function mergeLiveItems(historyItems: readonly TerminalChatItem[], liveItems: readonly TerminalChatItem[]): TerminalChatItem[] {
+export function mergeLiveItems(historyItems: readonly TerminalChatItem[], liveItems: readonly TerminalChatItem[]): TerminalChatItem[] {
   if (!liveItems.length) return [...historyItems];
-  const merged = [...historyItems];
-  const indexById = new Map<string, number>();
-  merged.forEach((item, index) => indexById.set(item.id, index));
-  for (const item of liveItems) {
-    const existing = indexById.get(item.id);
-    if (existing !== undefined) {
-      merged[existing] = item;
-    } else {
-      indexById.set(item.id, merged.length);
-      merged.push(item);
-    }
-  }
-  return merged;
+  if (!historyItems.length) return [...liveItems];
+  const liveIds = new Set(liveItems.map((item) => item.id));
+  // `liveItems` is the authoritative ordered tail from the running provider
+  // (including older items that the 400-item journal may have compacted out).
+  // Keep only earlier history items that strictly precede the live overlap.
+  const firstLiveInHistory = historyItems.findIndex((item) => liveIds.has(item.id));
+  if (firstLiveInHistory === -1) return [...historyItems, ...liveItems];
+  const prefix = historyItems.slice(0, firstLiveInHistory).filter((item) => !liveIds.has(item.id));
+  return [...prefix, ...liveItems];
 }
 
-function cleanUserText(raw: string): string {
-  return stripSideChatContext(visibleAgentPrompt(raw)).trim();
+export function cleanUserText(raw: string): string {
+  return stripSideChatContext(visibleAgentPrompt(stripSideChatContext(raw))).trim();
+}
+
+export function approvalQuestionsFor(approval: StructuredApproval): AskQuestion[] {
+  if (approval.questions?.length) return approval.questions;
+  const header = approval.kind === 'command'
+    ? 'Command approval'
+    : approval.kind === 'fileChange'
+      ? 'File change approval'
+      : 'Approval needed';
+  const prompt = approval.detail?.trim()
+    ? `${approval.title}\n${approval.detail.trim().slice(0, 1200)}`
+    : approval.title;
+  const options = approval.options?.length
+    ? approval.options.map((option) => ({ id: option.id, label: option.label, description: null }))
+    : [
+        { id: 'accept', label: 'Allow once', description: null },
+        { id: 'acceptForSession', label: 'Allow for this chat', description: null },
+        { id: 'decline', label: 'Decline', description: null },
+      ];
+  return [{ header, text: prompt, options, multiple: false, allowOther: false }];
 }
 
 function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, includeLiveActivity = true) {
@@ -372,10 +405,11 @@ function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, i
   const combined = mergeLiveItems(history.items, liveState?.items ?? []);
   let lastUserIndex = -1;
   for (let i = combined.length - 1; i >= 0; i -= 1) {
-    if (combined[i].kind === 'user') { lastUserIndex = i; break; }
+    if (combined[i].kind === 'user' || combined[i].kind === 'command') { lastUserIndex = i; break; }
   }
   let author = chat.author;
   const messages: Array<{ images?: string[]; visuals?: Record<string,string>; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity'; text: string; author?: string; status?: 'running' | 'done' | 'error' }> = [];
+  let hasRunningActivity = false;
   for (let idx = combined.length - 1; idx >= 0; idx -= 1) {
     const item = combined[idx];
     if (item.agentSwitch) {
@@ -383,33 +417,49 @@ function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, i
       messages.push({ id: item.id, kind: 'divider', text: `Switched from ${from.name} to ${to.name}${carriesContext ? ' · Context carried forward' : ''}` });
       author = from.name;
     }
-    if (item.kind === 'user') {
+    if (item.kind === 'user' || item.kind === 'command') {
       const text = cleanUserText(item.text);
       if (text || item.images?.length) messages.push({ id: item.id, kind: 'user', author,
         images: includeLiveActivity ? item.images : undefined, text: text.length > 60000 ? text.slice(0, 60000) + '…' : text });
-    } else if (item.kind === 'assistant') {
+    } else if (item.kind === 'assistant' || item.kind === 'progress' || item.kind === 'command-output') {
       const text = stripFollowUp(item.text).trim();
       if (text) messages.push({ id: item.id, kind: 'assistant', author, text: text.length > 60000 ? text.slice(0, 60000) + '…' : text });
-    } else if (includeLiveActivity && idx > lastUserIndex && (item.kind === 'tool' || item.kind === 'progress' || item.kind === 'notice')) {
-      const summary = item.kind === 'tool' ? formatToolActivity(item) : (item.text ?? '').trim().slice(0, 200);
+    } else if (item.kind === 'notice') {
+      const text = (item.text ?? '').trim();
+      if (text) messages.push({ id: item.id, kind: 'divider', text: text.length > 800 ? text.slice(0, 800) + '…' : text });
+    } else if (includeLiveActivity && idx > lastUserIndex && item.kind === 'tool') {
+      const summary = formatToolActivity(item);
       if (summary) {
+        const status = item.toolStatus ?? (chat.busy ? 'running' : 'done');
+        if (status === 'running') hasRunningActivity = true;
         messages.push({
           id: item.id,
           kind: 'activity',
           text: summary,
-          status: item.toolStatus ?? (chat.busy && item.kind === 'progress' ? 'running' : 'done'),
+          status,
         });
       }
     }
   }
-  const asking = liveState?.approvals.find(a => a.questions?.length);
+  const ordered = messages.reverse();
+  const asking = liveState?.approvals.find(a => a.questions?.length) ?? liveState?.approvals[0];
+  const askingQuestions = asking ? approvalQuestionsFor(asking) : null;
+  const cleanedCombined = stripFollowUpItems(combined);
   const detected = includeLiveActivity && !chat.busy && !liveState?.approvals.length
-    ? trailingAssistantTextAsk(combined) : null;
-  const ask = asking ? { key: JSON.stringify([pane, record.provider, asking.requestId, asking.questions]),
-    requestId: asking.requestId, questions: asking.questions } : detected ? {
-      ...detected, intro: stripTextAskBlock(messages.find(m => m.id === detected.id)?.text ?? ''),
+    ? trailingAssistantTextAsk(cleanedCombined) : null;
+  if (includeLiveActivity && chat.busy && !asking && !hasRunningActivity) {
+    ordered.push({
+      id: '__working__',
+      kind: 'activity',
+      text: chat.activity || 'Working…',
+      status: 'running',
+    });
+  }
+  const ask = asking && askingQuestions ? { key: JSON.stringify([pane, record.provider, asking.requestId, askingQuestions]),
+    requestId: asking.requestId, questions: askingQuestions } : detected ? {
+      ...detected, intro: stripTextAskBlock(ordered.find(m => m.id === detected.id)?.text ?? ''),
     } : undefined;
-  return { messages: messages.reverse(), limited: history.hasMore, chat, ask };
+  return { messages: ordered, limited: history.hasMore, chat, ask };
 }
 
 /** Snapshot the box serves to phones while this laptop is offline. */
@@ -726,9 +776,8 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       const record = phoneChat(p.id);
       const pane = findPaneForRecord(record.id);
       if (pane === null) throw new Error('This question is no longer active.');
-      const asking = getStructuredChat(record.provider, pane)?.approvals.find(a =>
-        a.requestId === p.requestId && a.questions?.length);
-      const questions = asking?.questions;
+      const asking = getStructuredChat(record.provider, pane)?.approvals.find(a => a.requestId === p.requestId);
+      const questions = asking ? approvalQuestionsFor(asking) : undefined;
       if (!asking || !questions || p.key !== JSON.stringify([pane, record.provider, asking.requestId, questions])) {
         throw new Error('This question has changed. Refresh the chat.');
       }
@@ -744,7 +793,20 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
         return {optionIds: a.optionIds, other: a.other.trim()};
       });
       if (!allAnswered(questions, answers)) throw new Error('Answer each question.');
-      await answerStructuredChatApproval(record.provider, pane, asking.requestId, 'accept', undefined, answers);
+      if (asking.questions?.length) {
+        await answerStructuredChatApproval(record.provider, pane, asking.requestId, 'accept', undefined, answers);
+      } else {
+        const chosenId = answers[0]?.optionIds[0];
+        if (asking.options?.length) {
+          const picked = asking.options.find((option) => option.id === chosenId);
+          const kind = (picked?.kind ?? '').toLowerCase();
+          const decision = kind.includes('reject') ? 'decline' : kind.includes('always') ? 'acceptForSession' : 'accept';
+          await answerStructuredChatApproval(record.provider, pane, asking.requestId, decision, picked?.id);
+        } else {
+          const decision = chosenId === 'decline' ? 'decline' : chosenId === 'acceptForSession' ? 'acceptForSession' : 'accept';
+          await answerStructuredChatApproval(record.provider, pane, asking.requestId, decision);
+        }
+      }
       return { answered: true };
     }
     case 'chats.history': {
@@ -1050,7 +1112,7 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
             if (prompt || files.length) {
               const id = run.id+'-user';
               const names = files.map(path => path.replace(/^attachments\/[0-9a-f]{8}-/, ''));
-              const text = [prompt.slice(0,5000), ...names.map(name=>'Attached file: '+name)].filter(Boolean).join('\n\n');
+              const text = [prompt.slice(0, 60000), ...names.map(name=>'Attached file: '+name)].filter(Boolean).join('\n\n');
               const images:string[] = [];
               if (!cached.has(id)) {
                 for (const path of files) {
@@ -1066,9 +1128,22 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
               }
               items.push({id,kind:'user',text,images});
             }
-            const log = run.log ? await fetchBotLog(bot, run.id).catch(() => null) : null;
+            const log = (run.log || run.status === 'running') ? await fetchBotLog(bot, run.id).catch(() => null) : null;
             const reply = log ? stripFollowUp(botChatReply(log)).trim() : '';
-            if (reply) items.push({ id: `${run.id}-bot`, kind: 'assistant', author: bot.name, text: reply.slice(0, 5000) });
+            if (reply) {
+              items.push({ id: `${run.id}-bot`, kind: 'assistant', author: bot.name, text: reply.length > 60000 ? reply.slice(0, 60000) + '…' : reply });
+            }
+            if (run.status === 'running') {
+              const count = log?.toolCount ?? 0;
+              items.push({
+                id: `${run.id}-working`,
+                kind: 'activity',
+                text: count > 0 ? `Working… (${count} ${count === 1 ? 'action' : 'actions'})` : 'Working…',
+                status: 'running',
+              });
+            } else if (!reply && run.status === 'failed' && run.detail?.trim()) {
+              items.push({ id: `${run.id}-error`, kind: 'divider', text: run.detail.trim().slice(0, 400) });
+            }
             return items;
           }));
           return [...(section.id > 0 ? [{ id: `chat-${section.id}`, kind: 'divider', text: 'New conversation' }] : []), ...entries.flat()];

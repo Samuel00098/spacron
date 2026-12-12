@@ -15,10 +15,10 @@ export type ChatAgent = { id: string; name: string; brand?: string | null };
 export type ChatEffort = { id: string; label: string };
 export type ChatModel = { id: string; label: string; efforts?: ChatEffort[] };
 
-export default function ChatComposer({ catalogVersion, chat, connected, theme, fixedProvider, agents, models, configure, send, stop }: {
+export default function ChatComposer({ catalogVersion, chat, connected, theme, fixedProvider, keyboardOpen, agents, models, configure, send, stop }: {
   chat?: ChatState; connected: boolean; theme: Theme;
   stop?: () => Promise<void>;
-  catalogVersion: number; fixedProvider?: boolean;
+  catalogVersion: number; fixedProvider?: boolean; keyboardOpen?: boolean;
   agents: () => Promise<ChatAgent[]>; models: (agent: string) => Promise<ChatModel[]>;
   configure: (agent: string, model: string | null | undefined, effort?: string) => Promise<void>; send: (text: string, photo?: string, file?: {name:string; data:string}) => Promise<void>;
 }) {
@@ -117,7 +117,7 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
     <View style={[s.shell, {
       backgroundColor: theme.bg,
       borderColor: theme.border,
-      marginBottom: Math.max(insets.bottom, 6),
+      marginBottom: keyboardOpen ? 6 : Math.max(insets.bottom, 6),
       paddingBottom: 8,
       paddingLeft: 9,
       paddingRight: 9,
