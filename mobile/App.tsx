@@ -33,6 +33,7 @@ import BotEditor, { type BotEdit, type BotValues } from './src/BotEditor';
 import ChatComposer, { type ChatAgent, type ChatModel, type ChatState, type QueuedItem } from './src/ChatComposer';
 import { ChangedFilesModal, TurnChangesStrip, type ChangedFileEntry, type ChangedFileSummary } from './src/ChangedFilesModal';
 import { useDeviceLayout } from './src/deviceLayout';
+import BrowserRoom from './src/BrowserRoom';
 import TerminalRoom from './src/TerminalRoom';
 
 type ChatMessage = { pastQuestions?: string[]; images?: string[]; visuals?: Record<string,string>; changes?: ChangedFileSummary[]; calls?: ChatMessage[]; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity'; text: string; author?: string; status?: 'running' | 'done' | 'error' };
@@ -243,6 +244,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [usageLoading, setUsageLoading] = useState(false);
   const [chatScope, setChatScope] = useState<'standalone' | 'project'>('standalone');
   const [openChat, setOpenChat] = useState<Row | null>(null);
+  const [browserOpen, setBrowserOpen] = useState(false);
   const [terminalsOpen, setTerminalsOpen] = useState(false);
   const [terminalProject, setTerminalProject] = useState<string | null>(null);
   const [deletingChat, setDeletingChat] = useState(false);
@@ -948,6 +950,12 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const desktop = !preview && state==='online' && source==='desktop' ? client.current : null;
   const threadProject = displayedProjects.find(p=>p.id===openChat?.projectId);
   const viewer = files && desktop && <ProjectFiles theme={t} {...files} client={desktop} close={()=>openFiles(undefined)}/>;
+  useEffect(() => { if (!desktop) setBrowserOpen(false); }, [desktop]);
+  const browserViewer = browserOpen && desktop && <BrowserRoom client={desktop} theme={t} close={() => setBrowserOpen(false)} />;
+  const browserButton = desktop && <Pressable style={s.segmentAdd} accessibilityRole="button"
+    accessibilityLabel="View desktop browser" onPress={() => setBrowserOpen(true)}>
+    <Ionicons name="globe-outline" size={21} color={t.text} />
+  </Pressable>;
   const projectView = (view === 'chats' && chatScope === 'project');
   const botCols = view !== 'bots' ? 1 : layoutBotCols;
   const grid = botCols > 1;
@@ -1105,6 +1113,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                 <Text style={s.changesPillText}>{changedFiles.length}</Text>
               </Pressable>
             )}
+            {browserButton}
             {desktop && threadProject && <Pressable accessibilityLabel="Browse files" style={s.iconAction} onPress={()=>setFiles(threadProject)}>
               <Ionicons name="folder-open-outline" size={21} color={t.text}/>
             </Pressable>}
@@ -1229,6 +1238,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         </View>
       </View>
       {viewer}
+      {browserViewer}
       <ChangedFilesModal
         visible={changesSheet.open}
         files={changedFiles}
@@ -1557,6 +1567,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         <EdgeScrim edge="top" height={80} solid={16} dark={isDark} />
         <View pointerEvents="box-none" style={[s.chatHeader, { paddingHorizontal: hPad }]}>
         <View style={s.segment}>
+          {browserButton}
           {chatScope === 'standalone' && (preview || (pairing && state === 'online')) && <Pressable accessibilityRole="button" accessibilityLabel="New chat"
             onPress={() => void createChat()} style={s.segmentAdd}>
             <Ionicons name="add" size={21} color={t.text} />
@@ -1682,6 +1693,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       {iconTarget && <IconPicker target={iconTarget} theme={t} onClose={() => setIconTarget(null)} onSave={saveIcon} />}
 
       {!openChat && viewer}
+      {!openChat && browserViewer}
       {terminalsOpen && pairing && client.current && <TerminalRoom catalogVersion={catalogVersion} client={client.current} online={state === 'online'}
         projects={projects} initialProject={terminalProject} theme={t} onClose={() => { setTerminalsOpen(false); setTerminalProject(null); }} />}
       {!splitLayout && (

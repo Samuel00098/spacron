@@ -119,6 +119,7 @@ let restartForFactoryReset = false;
 function getPhoneLink(): PhoneLinkServer {
   if (!phoneLink) {
     phoneLink = new PhoneLinkServer({
+      browser: () => browserManager,
       dataDir: path.join(app.getPath('userData'), 'phone-link'),
       askRenderer: (reqId, method, params) => emitToRenderer('phone-link:request', { reqId, method, params }),
       protect: safeStorage.isEncryptionAvailable()

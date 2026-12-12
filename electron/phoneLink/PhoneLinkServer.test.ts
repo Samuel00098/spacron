@@ -3,17 +3,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import WebSocket from 'ws';
+import type { MirrorSource } from './BrowserMirror';
 import { PhoneLinkServer, PHONE_LINK_PROTOCOL } from './PhoneLinkServer';
 
 const dirs: string[] = [];
 const servers: PhoneLinkServer[] = [];
 
-async function make(port: number, sendPush?: (t: string[], title: string, body: string) => Promise<boolean>) {
+async function make(port: number, sendPush?: (t: string[], title: string, body: string) => Promise<boolean>, browser?: () => MirrorSource) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'phonelink-'));
   dirs.push(dir);
   const ref: { s?: PhoneLinkServer } = {};
   const s = new PhoneLinkServer({
     dataDir: dir,
+    browser,
     sendPush,
     askRenderer: (reqId, method, params) => {
       if (method === 'tasks.list') setTimeout(() => ref.s!.reply(reqId, { tasks: [] }), 5);
@@ -223,4 +225,55 @@ describe('PhoneLinkServer', () => {
     first.close();
     second.close();
   });
+});
+
+it('binds browser control to a paired socket and a visible tab, drops stale input and skips unchanged frames', async () => {
+  let url = 'https://example.org/page?private=abc';
+  const events: unknown[] = [];
+  const image = {
+    isEmpty: () => false, getSize: () => ({ width: 800, height: 600 }),
+    resize: () => ({ toJPEG: () => Buffer.from('image') }),
+  };
+  const wc = {
+    id: 8, getURL: () => url, capturePage: async () => image, isDestroyed: () => false,
+    sendInputEvent: (event: unknown) => events.push(event),
+  };
+  const browser = {
+    getActiveTabId: () => 'a',
+    listTabs: (options: { includeHidden?: boolean }) => [
+      { id: 'a', title: 'Tab', url }, ...(options?.includeHidden ? [{ id: 'private', url }] : []),
+    ],
+    getTabWebContents: () => wc,
+  } as unknown as MirrorSource;
+  const port = 48200 + Math.floor(Math.random() * 80);
+  const server = await make(port, undefined, () => browser);
+  await expect(server.dispatch('browser.frame', {})).rejects.toThrow('Pair');
+  const pair = await server.createPairing('Mirror');
+  const a = await connect(port, pair.token, pair.fingerprint);
+  const b = await connect(port, pair.token, pair.fingerprint);
+  const tap = { id: 'a', action: 'tap', x: .25, y: .5 };
+  try {
+    const frame = (await call(a, 'browser.frame')).result;
+    expect(frame.tabs).toEqual([{ id: 'a', title: 'Tab', host: 'example.org' }]);
+    expect(frame.jpeg).toBe(Buffer.from('image').toString('base64'));
+    expect((await call(a, 'browser.input', tap)).error.message).toContain('Take control');
+    expect((await call(a, 'browser.control', { id: 'a' })).result.controlling).toBe(true);
+    expect((await call(b, 'browser.frame', { id: 'private' })).result.id).toBeNull();
+    expect((await call(b, 'browser.input', tap)).error).toBeTruthy();
+    expect((await call(a, 'browser.input', { ...tap, x: -1 })).error).toBeTruthy();
+    expect((await call(a, 'browser.input', tap)).result.ok).toBe(true);
+    expect(events[1]).toMatchObject({ type: 'mouseDown', x: 200, y: 300 });
+    await new Promise(resolve => setTimeout(resolve, 170));
+    const next = (await call(a, 'browser.frame', { hash: frame.hash })).result;
+    expect(next.jpeg).toBeUndefined();
+    expect(next.controlling).toBe(true);
+    url = 'https://example.org/next';
+    expect((await call(a, 'browser.input', tap)).error).toBeTruthy();
+    expect(events).toHaveLength(3);
+    expect((await call(a, 'browser.control', { id: null })).result.controlling).toBe(false);
+    expect((await call(a, 'browser.execute')).error.code).toBe('unknown_method');
+  } finally {
+    a.close();
+    b.close();
+  }
 });

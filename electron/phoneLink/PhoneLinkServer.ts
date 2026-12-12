@@ -9,9 +9,10 @@
  *    reaches a log).
  *  - The TLS certificate is self-signed and generated on first use. The QR code
  *    carries its SHA-256 fingerprint, and the phone pins it.
- *  - Only the methods in `RENDERER_METHODS` (plus `ping`) are answered. This is
+ *  - Only explicitly allowlisted methods are answered. This is
  *    not a generic invoke bridge.
  */
+import { BrowserMirror, type MirrorSource } from './BrowserMirror';
 import { DEFAULT_ALERT_PREFS, isExpoPushToken, sanitizePrefs, sendExpoPush, shouldAlert, type AlertKind, type AlertPrefs } from './pushAlerts';
 import { createHash, randomBytes, randomUUID, timingSafeEqual, X509Certificate } from 'node:crypto';
 import fs from 'node:fs';
@@ -40,6 +41,7 @@ const DEVICE_METHODS = new Set(['push.register', 'settings.get', 'settings.set']
 
 const REQUEST_TIMEOUT_MS = 10_000;
 type ConnectionState = {
+  mirror?: BrowserMirror;
   terminalId:number|null;
   upload?: {bot:boolean; chat:string; token:string; data:string};
 };
@@ -99,6 +101,7 @@ export interface PhoneLinkStatus {
 }
 
 export interface PhoneLinkOptions {
+  browser?: () => MirrorSource | null;
   dataDir: string;
   /** Ask the renderer to answer an allowlisted request. */
   askRenderer: (reqId: string, method: string, params: unknown) => void;
@@ -425,6 +428,13 @@ export class PhoneLinkServer {
   async dispatch(method: string, params: unknown, device?: PhoneDevice, control?: ConnectionState): Promise<unknown> {
     if (method === 'ping') return { pong: Date.now() };
     // One bounded, ordered transfer per paired socket. Never accept a path from a phone.
+    if (method === 'browser.frame' || method === 'browser.control' || method === 'browser.input') {
+      if (!device || !control) throw new PhoneLinkError('forbidden', 'Pair with the desktop first.');
+      const browser = this.opts.browser?.();
+      if (!browser) throw new PhoneLinkError('unavailable', 'Desktop browser unavailable.');
+      control.mirror ??= new BrowserMirror();
+      return control.mirror.request(browser, method, params);
+    }
     const chunkRequest = method === 'chats.fileChunk' || method === 'bots.chat.fileChunk';
     if (chunkRequest || method === 'chats.send' || method === 'bots.chat.send') {
       const bot = method.startsWith('bots.');
