@@ -7,9 +7,11 @@ import type { GatewayClient } from './client';
 import type { ProjectEntry } from './projectFilter';
 import type { Theme } from './theme';
 import { fileLink } from './fileLink';
-import { parseMarkdown } from './markdown';
+import { imageSources, parseMarkdown } from './markdown';
+import { syntaxColors, tokenizeCode } from './codeHighlight';
 import { Reply } from './Reply';
 import { ImageLightbox } from './ImageLightbox';
+import { buildVisualDocument } from './VisualCard';
 
 type FileResult = { kind:'folder'; entries:{ name:string; folder:boolean }[] }
   | { kind:'text'; text:string } | { kind:'image'; uri:string };
@@ -24,12 +26,19 @@ function fileIcon(name: string, folder: boolean): keyof typeof Ionicons.glyphMap
   return 'document-outline';
 }
 
-function HtmlPage({ text }: { text:string }) {
-  const policy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
-  const doc = '<meta http-equiv="Content-Security-Policy" content="'+policy+'"><meta name="viewport" content="width=device-width, initial-scale=1">'+text;
-  const html = '<meta name="viewport" content="width=device-width, initial-scale=1"><iframe sandbox="" style="position:fixed;inset:0;width:100%;height:100%;border:0" srcdoc="'+doc.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')+'"></iframe>';
-  return <WebView source={{ html }} javaScriptEnabled={false} allowFileAccess={false} domStorageEnabled={false}
-    originWhitelist={['*']} onShouldStartLoadWithRequest={({url}) => url === 'about:blank' || url === 'about:srcdoc'} />;
+function HtmlPage({ text, theme: t }: { text: string; theme: Theme }) {
+  const html = useMemo(() => buildVisualDocument(text, t, { interactive: false }), [text, t]);
+  return (
+    <WebView
+      source={{ html }}
+      style={{ backgroundColor: t.card }}
+      javaScriptEnabled={false}
+      allowFileAccess={false}
+      domStorageEnabled={false}
+      originWhitelist={['*']}
+      onShouldStartLoadWithRequest={({ url }) => url === 'about:blank' || url === 'about:srcdoc'}
+    />
+  );
 }
 
 export default function ProjectFiles({ project, initial='', client, theme:t, close }: {
@@ -44,6 +53,8 @@ export default function ProjectFiles({ project, initial='', client, theme:t, clo
   const [zoom, setZoom] = useState(1);
   const [activeHeading, setActiveHeading] = useState<number | null>(null);
   const [previewImage, setPreviewImage] = useState<{ uri: string; label?: string } | null>(null);
+  const [resolvedImages, setResolvedImages] = useState<Record<string, string>>({});
+  const [loadingImages, setLoadingImages] = useState<Record<string, boolean>>({});
   const s = useMemo(() => createStyles(t), [t]);
 
   useEffect(() => {
@@ -67,8 +78,58 @@ export default function ProjectFiles({ project, initial='', client, theme:t, clo
   const scroll = useRef<ScrollView>(null);
   const offsets = useRef<Record<number,number>>({});
   const lockOutlineUntil = useRef(0);
-  const outline = useMemo(()=>file?.kind==='text' && artifact && !html ? parseMarkdown(file.text).flatMap((b,index)=>
-    b.type==='heading' ? [{index,label:b.inline.map(n=>n.text).join('')}] : []) : [],[file,artifact,html]);
+  const docBlocks = useMemo(
+    () => (file?.kind === 'text' && artifact && !html ? parseMarkdown(file.text) : []),
+    [file, artifact, html],
+  );
+  const outline = useMemo(
+    () => docBlocks.flatMap((b, index) => (b.type === 'heading' ? [{ index, label: b.inline.map((n) => n.text).join('') }] : [])),
+    [docBlocks],
+  );
+  const localImgTargets = useMemo(() => {
+    if (!docBlocks.length) return [] as Array<{ src: string; relative: string }>;
+    const out: Array<{ src: string; relative: string }> = [];
+    for (const src of imageSources(docBlocks)) {
+      if (/^(https:\/\/|data:image\/)/i.test(src)) continue;
+      const relative = fileLink(src, project.path, path);
+      if (relative !== undefined) out.push({ src, relative });
+      if (out.length >= 16) break;
+    }
+    return out;
+  }, [docBlocks, project.path, path]);
+
+  useEffect(() => {
+    let active = true;
+    setResolvedImages({});
+    if (!localImgTargets.length) {
+      setLoadingImages({});
+      return () => { active = false; };
+    }
+    const initLoading: Record<string, boolean> = {};
+    for (const { src } of localImgTargets) initLoading[src] = true;
+    setLoadingImages(initLoading);
+    for (const { src, relative } of localImgTargets) {
+      client.call<FileResult>('projects.file', { projectId: project.id, relative }, 30000)
+        .then((res) => {
+          if (!active) return;
+          if (res.kind === 'image' && res.uri) {
+            setResolvedImages((prev) => ({ ...prev, [src]: res.uri }));
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (active) setLoadingImages((prev) => ({ ...prev, [src]: false }));
+        });
+    }
+    return () => { active = false; };
+  }, [client, project.id, localImgTargets]);
+
+  const sourceExt = useMemo(() => path.split('.').pop()?.toLowerCase() ?? '', [path]);
+  const sourcePalette = useMemo(() => syntaxColors(t.isDark), [t.isDark]);
+  const sourceTokens = useMemo(
+    () => (file?.kind === 'text' && (!artifact || source) ? tokenizeCode(file.text, sourceExt) : []),
+    [file, artifact, source, sourceExt],
+  );
 
   const segments = path ? path.split('/').filter(Boolean) : [];
   const headerTitle = segments.length ? segments[segments.length - 1] : project.name;
@@ -229,18 +290,35 @@ export default function ProjectFiles({ project, initial='', client, theme:t, clo
             ) : null}
           </View>
 
-          {artifact && !source && html ? <HtmlPage text={file.text}/> : (
+          {artifact && !source && html ? <HtmlPage text={file.text} theme={t}/> : (
             <ScrollView ref={scroll} key={path+':'+String(source)} style={s.flex}
               onScroll={onDocScroll} scrollEventThrottle={64}
               contentContainerStyle={artifact && !source ? s.docContent : s.sourceContent}>
               {artifact && !source ? (
-                <Reply onImagePress={(uri, label) => setPreviewImage({ uri, label })} heading={(i,y)=>{offsets.current[i]=y;}} localLink={href=>{
-                  const next = fileLink(href,project.path,path);
-                  return next===undefined ? undefined : ()=>open(next);
-                }} text={file.text} theme={t}/>
+                <Reply
+                  artifact
+                  resolvedImages={resolvedImages}
+                  loadingImages={loadingImages}
+                  onImagePress={(uri, label) => setPreviewImage({ uri, label })}
+                  heading={(i,y)=>{offsets.current[i]=y;}}
+                  localLink={href=>{
+                    const next = fileLink(href,project.path,path);
+                    return next===undefined ? undefined : ()=>open(next);
+                  }}
+                  text={file.text}
+                  theme={t}
+                />
               ) : (
                 <View style={s.sourceCard}>
-                  <Text selectable style={s.sourceText}>{file.text}</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                    <Text selectable style={s.sourceText}>
+                      {sourceTokens.map((tok, idx) => (
+                        <Text key={idx} style={{ color: sourcePalette[tok.kind], fontStyle: tok.kind === 'comment' ? 'italic' : undefined }}>
+                          {tok.text}
+                        </Text>
+                      ))}
+                    </Text>
+                  </ScrollView>
                 </View>
               )}
             </ScrollView>
@@ -343,8 +421,8 @@ const createStyles = (t: Theme) => StyleSheet.create({
   outlineChipActive: { backgroundColor: t.accent, borderColor: t.accent },
   outlineText: { color: t.textSecondary, fontSize: 12.5, lineHeight: 17, fontWeight: '600' },
   outlineTextActive: { color: t.onAccent },
-  docContent: { paddingHorizontal: 18, paddingTop: 18, paddingBottom: 48 },
-  sourceContent: { padding: 14, paddingBottom: 48 },
+  docContent: { paddingHorizontal: 18, paddingTop: 20, paddingBottom: 56, width: '100%', maxWidth: 820, alignSelf: 'center' },
+  sourceContent: { padding: 14, paddingBottom: 48, width: '100%', maxWidth: 860, alignSelf: 'center' },
   sourceCard: {
     backgroundColor: t.card,
     borderRadius: 14,

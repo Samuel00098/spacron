@@ -27,11 +27,17 @@ export type ListItem = { blocks: Block[]; checked?: boolean };
 
 export type TableAlign = 'left' | 'center' | 'right';
 
+export type AlertKind = 'note' | 'tip' | 'important' | 'warning' | 'caution';
+
+export type VisualDirective = { file: string; title: string | null };
+
 export type Block =
   | { type: 'heading'; level: 1 | 2 | 3 | 4 | 5 | 6; inline: InlineNode[] }
   | { type: 'paragraph'; inline: InlineNode[] }
   | { type: 'code'; lang: string; text: string }
   | { type: 'quote'; blocks: Block[] }
+  | { type: 'alert'; kind: AlertKind; blocks: Block[] }
+  | { type: 'carousel'; slides: Block[][] }
   | { type: 'list'; ordered: boolean; start: number; items: ListItem[] }
   | { type: 'rule' }
   | { type: 'table'; header: InlineNode[][]; align: TableAlign[]; rows: InlineNode[][][] };
@@ -41,6 +47,8 @@ const HEADING = /^ {0,3}(#{1,6})[ \t]+(.*)$/;
 const SETEXT = /^ {0,3}(=+|-+)[ \t]*$/;
 const RULE = /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/;
 const QUOTE = /^ {0,3}>[ \t]?/;
+const ALERT_MARKER = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:[ \t]+([\s\S]*))?$/i;
+const SLIDE_SPLIT = /^[ \t]*<!--[ \t]*slide[ \t]*-->[ \t]*$/im;
 const BULLET = /^([ \t]*)([-*+])[ \t]+(.*)$/;
 const ORDERED = /^([ \t]*)(\d{1,9})[.)][ \t]+(.*)$/;
 const DIVIDER_ROW = /^ {0,3}\|?[ \t]*:?-{1,}:?[ \t]*(\|[ \t]*:?-{1,}:?[ \t]*)*\|?[ \t]*$/;
@@ -48,6 +56,23 @@ const ESCAPABLE = /[\\`*_~[\]()!#>+\-.|]/;
 
 /** The one-line visual directive. A reply's visuals are split out before this runs. */
 export const VISUAL_LINE = /^ {0,3}::spacron-visual\{[^\n]*\}[ \t]*$/;
+
+/** Parse `::spacron-visual{file="chart.html" title="Usage"}` into its file & optional title. */
+export function parseVisualDirective(line: string): VisualDirective | null {
+  const m = /^ {0,3}::spacron-visual\{([^\n]*)\}[ \t]*$/.exec(line);
+  if (!m) return null;
+  const attrs = new Map<string, string>();
+  let rest = m[1].trim();
+  while (rest) {
+    const attr = /^([a-z]+)="([^"\\\u0000-\u001f]*)"\s*/.exec(rest);
+    if (!attr || attrs.has(attr[1])) return null;
+    attrs.set(attr[1], attr[2]);
+    rest = rest.slice(attr[0].length);
+  }
+  const file = attrs.get('file') ?? '';
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*\.html$/.test(file) || file.includes('..') || file.length > 128) return null;
+  return { file, title: attrs.get('title')?.trim().slice(0, 120) || null };
+}
 
 function tabsOut(line: string): string {
   return line.replace(/\t/g, '    ');
@@ -249,7 +274,19 @@ export function parseMarkdown(text: string): Block[] {
         body.push(lines[i]);
         i += 1;
       }
-      blocks.push({ type: 'code', lang: fence[2].trim().split(/\s+/)[0] ?? '', text: body.join('\n') });
+      const lang = fence[2].trim().split(/\s+/)[0] ?? '';
+      const raw = body.join('\n');
+      if (lang.toLowerCase() === 'carousel') {
+        const slides = raw
+          .split(SLIDE_SPLIT)
+          .map((slide) => parseMarkdown(slide.trim()))
+          .filter((slideBlocks) => slideBlocks.length > 0);
+        if (slides.length > 0) {
+          blocks.push({ type: 'carousel', slides });
+          continue;
+        }
+      }
+      blocks.push({ type: 'code', lang, text: raw });
       continue;
     }
 
@@ -265,11 +302,19 @@ export function parseMarkdown(text: string): Block[] {
 
     if (QUOTE.test(line)) {
       const body: string[] = [];
-      while (i < lines.length && lines[i].trim() && (QUOTE.test(lines[i]) || !isBlockStart(lines[i]))) {
+      while (i < lines.length && (QUOTE.test(lines[i]) || (lines[i].trim() && !isBlockStart(lines[i])))) {
         body.push(lines[i].replace(QUOTE, ''));
         i += 1;
       }
-      blocks.push({ type: 'quote', blocks: parseMarkdown(body.join('\n')) });
+      const alertMatch = body.length ? ALERT_MARKER.exec(body[0].trim()) : null;
+      if (alertMatch) {
+        const kind = alertMatch[1].toLowerCase() as AlertKind;
+        const rest = (alertMatch[2] ?? '').trim();
+        const alertLines = rest ? [rest, ...body.slice(1)] : body.slice(1);
+        blocks.push({ type: 'alert', kind, blocks: parseMarkdown(alertLines.join('\n')) });
+      } else {
+        blocks.push({ type: 'quote', blocks: parseMarkdown(body.join('\n')) });
+      }
       continue;
     }
 
@@ -366,7 +411,8 @@ export function imageSources(blocks: Block[]): string[] {
   const walk = (list: Block[]) => {
     for (const block of list) {
       if (block.type === 'paragraph' || block.type === 'heading') walkInline(block.inline);
-      else if (block.type === 'quote') walk(block.blocks);
+      else if (block.type === 'quote' || block.type === 'alert') walk(block.blocks);
+      else if (block.type === 'carousel') for (const slide of block.slides) walk(slide);
       else if (block.type === 'list') for (const item of block.items) walk(item.blocks);
       else if (block.type === 'table') {
         block.header.forEach(walkInline);

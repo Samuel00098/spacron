@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { imageSources, parseInline, parseMarkdown, type Block } from './markdown';
+import { imageSources, parseInline, parseMarkdown, parseVisualDirective, type Block } from './markdown';
 
 /** The plain text of a run of inline nodes. */
 function flat(nodes: ReturnType<typeof parseInline>): string {
@@ -205,4 +205,58 @@ it('keeps a visual between paragraphs and consumes malformed tables', () => {
     type: 'paragraph', inline: [{text: directive}],
   });
   expect(parseMarkdown('a|b\n---|---|---')).toHaveLength(1);
+});
+
+
+describe('artifact extensions', () => {
+  it('parses GitHub / Antigravity callout alerts', () => {
+    const blocks = parseMarkdown('> [!WARNING]\n> Check **carefully**\n>\n> Second line');
+    expect(blocks).toEqual([
+      {
+        type: 'alert',
+        kind: 'warning',
+        blocks: [
+          { type: 'paragraph', inline: [{ text: 'Check ' }, { text: 'carefully', bold: true }] },
+          { type: 'paragraph', inline: [{ text: 'Second line' }] },
+        ],
+      },
+    ]);
+  });
+
+  it('parses same-line callout alerts', () => {
+    const [block] = parseMarkdown('> [!TIP] Fast shortcut');
+    expect(block).toEqual({
+      type: 'alert',
+      kind: 'tip',
+      blocks: [{ type: 'paragraph', inline: [{ text: 'Fast shortcut' }] }],
+    });
+  });
+
+  it('parses carousel blocks with nested code fences and images', () => {
+    const md = [
+      '````carousel',
+      '![First](one.png)',
+      '<!-- slide -->',
+      '```ts',
+      'const x = 1;',
+      '```',
+      '````',
+    ].join('\n');
+    const blocks = parseMarkdown(md);
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].type).toBe('carousel');
+    if (blocks[0].type === 'carousel') {
+      expect(blocks[0].slides).toHaveLength(2);
+      expect(blocks[0].slides[1][0]).toEqual({ type: 'code', lang: 'ts', text: 'const x = 1;' });
+    }
+    expect(imageSources(blocks)).toEqual(['one.png']);
+  });
+
+  it('parses visual directive file and optional title', () => {
+    expect(parseVisualDirective('::spacron-visual{file="metrics.html" title="Latency Overview"}')).toEqual({
+      file: 'metrics.html',
+      title: 'Latency Overview',
+    });
+    expect(parseVisualDirective('::spacron-visual{file="bad/../x.html"}')).toBeNull();
+  });
 });
