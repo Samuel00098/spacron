@@ -241,7 +241,7 @@ it('binds browser control to a paired socket and a visible tab, drops stale inpu
   const browser = {
     getActiveTabId: () => 'a',
     listTabs: (options: { includeHidden?: boolean }) => [
-      { id: 'a', title: 'Tab', url }, ...(options?.includeHidden ? [{ id: 'private', url }] : []),
+      { id: 'a', title: 'Tab', url, ownerAgent: { name: 'Research bot', sessionId: 'internal' } }, ...(options?.includeHidden ? [{ id: 'private', url }] : []),
     ],
     getTabWebContents: () => wc,
   } as unknown as MirrorSource;
@@ -254,7 +254,7 @@ it('binds browser control to a paired socket and a visible tab, drops stale inpu
   const tap = { id: 'a', action: 'tap', x: .25, y: .5 };
   try {
     const frame = (await call(a, 'browser.frame')).result;
-    expect(frame.tabs).toEqual([{ id: 'a', title: 'Tab', host: 'example.org' }]);
+    expect(frame.tabs).toEqual([{ id: 'a', title: 'Tab', host: 'example.org', agent: 'Research bot' }]);
     expect(frame.jpeg).toBe(Buffer.from('image').toString('base64'));
     expect((await call(a, 'browser.input', tap)).error.message).toContain('Take control');
     expect((await call(a, 'browser.control', { id: 'a' })).result.controlling).toBe(true);

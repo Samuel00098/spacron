@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { AppState, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AppState, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { GatewayClient } from './client';
 import type { Theme } from './theme';
 
-type Tab = { id: string; title: string; host: string };
+type Tab = { id: string; title: string; host: string; agent?: string };
 type Frame = { tabs: Tab[]; id: string | null; width: number; height: number; hash: string; jpeg?: string; controlling: boolean };
 type Icon = React.ComponentProps<typeof Ionicons>['name'];
 const clamp = (n: number, max: number) => Math.max(-max, Math.min(max, n));
@@ -13,6 +13,11 @@ const clamp = (n: number, max: number) => Math.max(-max, Math.min(max, n));
 export default function BrowserRoom({ client, theme: t, close }: {
   client: GatewayClient; theme: Theme; close: () => void;
 }) {
+  const { height, width, fontScale } = useWindowDimensions();
+  const short = height < 480 && width > height;
+  const [tabsOpen, setTabsOpen] = useState(false);
+  const [showInput, setShowInput] = useState(false);
+  const [keyboard, setKeyboard] = useState(false);
   const [active, setActive] = useState(AppState.currentState === 'active');
   const [selected, select] = useState<string | null>(null);
   const [frame, setFrame] = useState<Frame>();
@@ -31,12 +36,15 @@ export default function BrowserRoom({ client, theme: t, close }: {
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', state => setActive(state === 'active'));
-    return () => sub.remove();
+    const show = Keyboard.addListener('keyboardDidShow', () => setKeyboard(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboard(false));
+    return () => { sub.remove(); show.remove(); hide.remove(); };
   }, []);
 
   useEffect(() => {
     if (!active) {
       setFrame(undefined);
+      setTabsOpen(false);
       setControl(false);
       setText('');
       return;
@@ -111,32 +119,44 @@ export default function BrowserRoom({ client, theme: t, close }: {
   const dx = Math.max(0, (w - size.w) / 2), dy = Math.max(0, (h - size.h) / 2);
   const image = frame?.jpeg;
   const ready = active && !!image && !!id && !error;
+  const typing = keyboard && control && ready && (!short || showInput);
+  const compact = short || width < 500;
+  const showTabs = !compact || tabsOpen;
+  useEffect(() => {
+    if (!control) setShowInput(false);
+  }, [control]);
+  const bar = [s.bar, (short || typing) && { paddingVertical: 2 }, width < 360 && { paddingHorizontal: 6, gap: 4 }];
   return <Modal visible animationType="slide" onRequestClose={close}
     supportedOrientations={['portrait', 'landscape-left', 'landscape-right']}>
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        {!full && <>
-          <View style={s.bar}>
+        {!full && !typing && <>
+          <View style={bar}>
             {button('chevron-back', 'Return to chats', close)}
-            <View style={{ flex: 1 }}>
-              <Text style={[s.title, { color: t.text }]} numberOfLines={1}>{tab?.title || 'Desktop browser'}</Text>
+            <Pressable style={{ flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'center' }}
+              disabled={!compact || !frame?.tabs.length} accessibilityRole="button" accessibilityLabel="Choose browser tab"
+              accessibilityState={{ expanded: showTabs }} onPress={() => { setTabsOpen(!tabsOpen); setShowInput(false); }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Text style={[s.title, { color: t.text }]} numberOfLines={1}>{tab?.agent || tab?.title || 'Desktop browser'}</Text>
+              {compact && !!frame?.tabs.length && <Ionicons name={tabsOpen ? 'chevron-up' : 'chevron-down'} size={16} color={t.text} />}
+              </View>
               <Text style={{ color: ready ? t.success : t.textSecondary, fontSize: 12 }} numberOfLines={1}>
                 {ready ? (control ? 'Controlling' : 'Live view') : 'Desktop'}{tab?.host ? '  ·  ' + tab.host : ''}
               </Text>
-            </View>
+            </Pressable>
             {button(zoom ? 'remove' : 'add', zoom ? 'Fit to screen' : 'Zoom in', () => {
               setZoom(!zoom); setPan({ x: 0, y: 0 });
             })}
             {button('expand-outline', 'Full screen', () => setFull(true))}
           </View>
-          {!!frame?.tabs.length && <View style={{ height: 48 }}>
+          {showTabs && !!frame?.tabs.length && <View style={{ height: Math.max(48, 24 + 20 * fontScale) }}>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.tabs}>
-              {[{ id: '', title: 'Follow desktop' }, ...frame.tabs].map(item => {
+              {[{ id: '', title: 'Follow desktop', agent: '' }, ...frame.tabs].map(item => {
                 const chosen = item.id === (selected ?? '');
                 return <Pressable key={item.id} accessibilityRole="tab" accessibilityState={{ selected: chosen }}
                   style={[s.tab, { backgroundColor: chosen ? t.accent : t.raised }]}
-                  onPress={() => { if (!chosen) { setControl(false); setFrame(undefined); select(item.id || null); } }}>
-                  <Text numberOfLines={1} style={{ color: chosen ? t.onAccent : t.text }}>{item.title}</Text>
+                  onPress={() => { setTabsOpen(false); if (!chosen) { setControl(false); setFrame(undefined); select(item.id || null); } }}>
+                  <Text numberOfLines={1} style={{ color: chosen ? t.onAccent : t.text }}>{item.agent ? item.agent + ' / ' : ''}{item.title}</Text>
                 </Pressable>;
               })}
             </ScrollView>
@@ -164,30 +184,32 @@ export default function BrowserRoom({ client, theme: t, close }: {
             <Image style={StyleSheet.absoluteFill} fadeDuration={0} resizeMode="stretch"
               source={{ uri: 'data:image/jpeg;base64,' + image }} />
           </View> : <Text style={s.empty}>{error || (frame && !id ? 'Open a tab in the Spacron desktop browser to see it here.' : 'Connecting to the desktop browser…')}</Text>}
+          {typing && <View style={s.exit}>{button('chevron-down', 'Dismiss keyboard', Keyboard.dismiss)}</View>}
           {full && <View style={s.exit}>{button('contract-outline', 'Exit full screen', () => setFull(false))}</View>}
         </View>
         {!full && ready && <>
           {!!inputError && <Text accessibilityRole="alert" style={{ color: t.error, padding: 8 }}>{inputError}</Text>}
-          {control && <View style={s.bar}>
+          {control && (!short || showInput) && <View style={bar}>
             <TextInput style={[s.field, { backgroundColor: t.card, color: t.text }]} placeholderTextColor={t.textSecondary}
-              placeholder="Type into selected field" autoCapitalize="none" autoCorrect={false} maxLength={2000}
-              value={text} onChangeText={setText} />
+              accessibilityLabel="Type into selected field" placeholder="Type here" autoCapitalize="none" autoCorrect={false} maxLength={2000}
+              onFocus={() => setShowInput(true)} value={text} onChangeText={setText} />
             {button('arrow-up', 'Insert text', async () => {
               if (text && await input('text', { text })) setText(current => current === text ? '' : current);
             })}
             {button('backspace-outline', 'Backspace', () => void input('backspace'))}
             {button('return-down-back', 'Enter', () => void input('enter'))}
           </View>}
-          <View style={s.bar}>
-            <Text style={{ color: t.textSecondary, flex: 1, fontSize: 13 }}>{control ? 'Tap to click. Swipe to scroll.' : zoom ? 'Drag to move the view.' : 'View only'}</Text>
-            <Pressable accessibilityRole="button" style={[s.control, { backgroundColor: control ? t.raised : t.accent }]}
+          {!typing && <View style={bar}>
+            {short && control && button('keypad-outline', 'Toggle typing controls', () => { setShowInput(!showInput); setTabsOpen(false); }, showInput)}
+            {width >= 300 * fontScale && <Text style={{ color: t.textSecondary, flex: 1, fontSize: 13 }}>{control ? 'Tap to click. Swipe to scroll.' : zoom ? 'Drag to move the view.' : 'View only'}</Text>}
+            <Pressable accessibilityRole="button" style={[s.control, width < 300 * fontScale && { flex: 1, alignItems: 'center' }, { backgroundColor: control ? t.raised : t.accent }]}
               onPress={async () => {
                 if (control) { setControl(false); setText(''); void release(); }
                 else if (await command('browser.control', { id })) setControl(true);
               }}>
               <Text style={{ fontWeight: '600', color: control ? t.text : t.onAccent }}>{control ? 'Release control' : 'Take control'}</Text>
             </Pressable>
-          </View>
+          </View>}
         </>}
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -195,14 +217,14 @@ export default function BrowserRoom({ client, theme: t, close }: {
 }
 
 const s = StyleSheet.create({
-  title: { fontSize: 16, fontWeight: '600' },
+  title: { flexShrink: 1, fontSize: 16, fontWeight: '600' },
   bar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 8, gap: 8 },
-  button: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  button: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   tabs: { gap: 6, paddingHorizontal: 12, alignItems: 'center' },
-  tab: { paddingHorizontal: 14, paddingVertical: 9, maxWidth: 200, borderRadius: 18 },
+  tab: { paddingHorizontal: 14, paddingVertical: 9, maxWidth: 240, minHeight: 44, justifyContent: 'center', borderRadius: 22 },
   stage: { flex: 1, backgroundColor: '#08090b', overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   empty: { color: '#ccc', textAlign: 'center', padding: 32 },
   exit: { position: 'absolute', right: 10, top: 10 },
-  field: { flex: 1, paddingHorizontal: 12, borderRadius: 14, height: 42 },
-  control: { borderRadius: 22, paddingHorizontal: 18, paddingVertical: 12 },
+  field: { flex: 1, minWidth: 0, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, minHeight: 44 },
+  control: { maxWidth: '100%', minHeight: 44, justifyContent: 'center', borderRadius: 22, paddingHorizontal: 16, paddingVertical: 10 },
 });

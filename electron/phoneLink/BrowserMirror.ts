@@ -18,10 +18,10 @@ export class BrowserMirror {
       return { controlling: false };
     }
     // Include dedicated chat and bot tabs, but never hidden automation guests.
-    const tabs = browser.listTabs({ includeBot: true }).map(({ id, title, url }) => {
+    const tabs = browser.listTabs({ includeBot: true }).map(({ id, title, url, ownerAgent }) => {
       let host = '';
       try { host = new URL(url).host; } catch { /* empty tab */ }
-      return { id, title: (title || host || 'New tab').slice(0, 120), host };
+      return { id, title: (title || host || 'New tab').slice(0, 120), host, agent: ownerAgent?.name?.slice(0, 60) };
     });
     if (method === 'browser.frame') {
       if (this.capturing || Date.now() - this.lastCapture < 150) throw new Error('Frame requested too soon.');

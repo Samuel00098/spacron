@@ -222,7 +222,7 @@ interface MainProps {
 
 function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, notificationsEnabled, onNotificationsChange, settingsError }: MainProps) {
   const { t, s } = useContext(ThemeContext);
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const isDark = t.isDark;
   const layout = useDeviceLayout();
@@ -952,7 +952,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const viewer = files && desktop && <ProjectFiles theme={t} {...files} client={desktop} close={()=>openFiles(undefined)}/>;
   useEffect(() => { if (!desktop) setBrowserOpen(false); }, [desktop]);
   const browserViewer = browserOpen && desktop && <BrowserRoom client={desktop} theme={t} close={() => setBrowserOpen(false)} />;
-  const browserButton = desktop && <Pressable style={s.segmentAdd} accessibilityRole="button"
+  const browserButton = desktop && <Pressable hitSlop={3} style={s.segmentAdd} accessibilityRole="button"
     accessibilityLabel="View desktop browser" onPress={() => setBrowserOpen(true)}>
     <Ionicons name="globe-outline" size={21} color={t.text} />
   </Pressable>;
@@ -1005,6 +1005,11 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     return grouped;
   }, [rawThread, preview, openChat, activeChat?.busy, activeChat?.activity, sendingNow, ask]);
 
+  // Reserve space for the title before deciding whether to wrap the actions.
+  const headerActionsWidth = (desktop ? 48 : 0) + (desktop && threadProject ? 48 : 0)
+    + (changedFiles.length && !preview ? 80 : 0) + (canDeleteChat && !preview ? 48 : 0);
+  const wrapActions = headerActionsWidth > 0 && detailWidth < 104 + headerActionsWidth
+    + (openChat?.bot ? 46 : 0) + (activeChat?.activeSubagents ? 114 * fontScale : 0) + 115 * fontScale;
   const chatSurface = openChat ? (
     <KeyboardAvoidingView style={s.threadSurface} behavior="padding" enabled={Platform.OS === 'ios' || chatKeyboardOpen}>
       <View style={s.threadSurface}>
@@ -1088,7 +1093,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         </View>
         <EdgeScrim edge="top" height={headerHeight + 8} solid={14} dark={isDark} />
         <View style={s.threadHeader} onLayout={e => setHeaderHeight(e.nativeEvent.layout.height + 8)}>
-          <View style={[s.header, shortLandscape && s.headerCompact]}>
+          <View style={[s.header, shortLandscape && s.headerCompact, wrapActions && { flexWrap: 'wrap', paddingHorizontal: 10, rowGap: 4 }]}>
             <Pressable style={s.tile} accessibilityRole="button" accessibilityLabel={splitLayout ? 'Close chat' : openChat.bot ? 'Back to bots' : 'Back to chats'} disabled={deletingChat} onPress={() => setOpenChat(null)} hitSlop={6}>
               <Ionicons name={splitLayout ? 'close' : 'arrow-back'} size={22} color={t.text} />
             </Pressable>
@@ -1097,32 +1102,38 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               <Text numberOfLines={1} style={s.muted}>{preview ? 'Sample conversation' : openChat.bot ? (activeChat?.busy ? `${openChat.sub} · Running` : openChat.sub) : (activeChat?.busy ? `${activeChat.author} · Running` : activeChat?.author ?? openChat.author)}</Text>
             </View>
             {!!activeChat?.activeSubagents && (
-              <Text style={{ color: t.text, backgroundColor: t.raised, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 10, fontSize: 12 }}>
-                {activeChat.activeSubagents} sub-agent{activeChat.activeSubagents === 1 ? '' : 's'}
-              </Text>
+              <View accessible accessibilityLabel={activeChat.activeSubagents + ' active sub-agents'}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: t.raised, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 10 }}>
+                {wrapActions && <Ionicons name="people-outline" size={15} color={t.text} />}
+                <Text style={{ color: t.text, fontSize: 12 }}>
+                  {activeChat.activeSubagents}{!wrapActions && (activeChat.activeSubagents === 1 ? ' sub-agent' : ' sub-agents')}
+                </Text>
+              </View>
             )}
             {openChat.bot && <IconMark kind="bot" id={openChat.id} icon={openChat.avatar} load={loadIcon} size={38} color={t.text} />}
-            {changedFiles.length > 0 && !preview && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`${changedFiles.length} changed ${changedFiles.length === 1 ? 'file' : 'files'}`}
-                onPress={() => setChangesSheet({ open: true, focusPath: changedFiles[0]?.path })}
-                style={({ pressed }) => [s.changesPill, pressed && { opacity: 0.72 }]}
-              >
-                <Ionicons name="git-compare-outline" size={15} color={t.text} />
-                <Text style={s.changesPillText}>{changedFiles.length}</Text>
-              </Pressable>
-            )}
-            {browserButton}
-            {desktop && threadProject && <Pressable accessibilityLabel="Browse files" style={s.iconAction} onPress={()=>setFiles(threadProject)}>
-              <Ionicons name="folder-open-outline" size={21} color={t.text}/>
-            </Pressable>}
-            {canDeleteChat && !preview && <Pressable style={s.iconAction} accessibilityRole="button"
-              accessibilityLabel={openChat.bot ? 'Delete current conversation' : 'Delete chat'}
-              disabled={state !== 'online' || activeChat?.busy || startingBotChat || deletingChat}
-              onPress={confirmDeleteChat}>
-              <Ionicons name="trash-outline" size={20} color={t.error} />
-            </Pressable>}
+            <View style={wrapActions ? s.wrappedActions : s.headerActions}>
+              {changedFiles.length > 0 && !preview && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${changedFiles.length} changed ${changedFiles.length === 1 ? 'file' : 'files'}`}
+                  onPress={() => setChangesSheet({ open: true, focusPath: changedFiles[0]?.path })}
+                  style={({ pressed }) => [s.changesPill, pressed && { opacity: 0.72 }]}
+                >
+                  <Ionicons name="git-compare-outline" size={15} color={t.text} />
+                  <Text style={s.changesPillText}>{changedFiles.length}</Text>
+                </Pressable>
+              )}
+              {browserButton}
+              {desktop && threadProject && <Pressable accessibilityLabel="Browse files" style={s.iconAction} onPress={()=>setFiles(threadProject)}>
+                <Ionicons name="folder-open-outline" size={21} color={t.text}/>
+              </Pressable>}
+              {canDeleteChat && !preview && <Pressable style={s.iconAction} accessibilityRole="button"
+                accessibilityLabel={openChat.bot ? 'Delete current conversation' : 'Delete chat'}
+                disabled={state !== 'online' || activeChat?.busy || startingBotChat || deletingChat}
+                onPress={confirmDeleteChat}>
+                <Ionicons name="trash-outline" size={20} color={t.error} />
+              </Pressable>}
+            </View>
           </View>
           {!!deleteError && <Text accessibilityRole="alert" style={[s.previewBar, { color: t.error }]}>{deleteError}</Text>}
           {openChat.bot && <View style={s.botChatActions}>
@@ -1573,8 +1584,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             <Ionicons name="add" size={21} color={t.text} />
           </Pressable>}
           <Pressable accessibilityRole="button" accessibilityLabel="Choose project" accessibilityState={{ expanded: projectMenu }}
-            onPress={() => setProjectMenu((open) => !open)} style={[s.segmentItem, s.projectPicker]}>
-            <Ionicons name={chatScope === 'standalone' ? 'chatbubble-ellipses-outline' : 'folder-open-outline'} size={16} color={t.textSecondary} />
+            onPress={() => setProjectMenu((open) => !open)} style={[s.segmentItem, s.projectPicker, compact && { paddingHorizontal: 4, gap: 4 }]}>
+            {!compact && <Ionicons name={chatScope === 'standalone' ? 'chatbubble-ellipses-outline' : 'folder-open-outline'} size={16} color={t.textSecondary} />}
             <Text numberOfLines={1} style={[s.title, s.rowCopy]}>{chatScope === 'standalone' ? 'Standalone chats' : 'All projects'}</Text>
             <Ionicons name={projectMenu ? 'chevron-up' : 'chevron-down'} size={16} color={t.textSecondary} />
           </Pressable>
@@ -1836,6 +1847,8 @@ function createStyles(t: Theme) {
     center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
     pad: { padding: 16 },
     header: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 10 },
+    headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    wrappedActions: { width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-evenly', flexWrap: 'wrap' },
     headerCompact: { paddingTop: 6, paddingBottom: 6 },
     changesPill: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 34, paddingHorizontal: 10, borderRadius: 999, backgroundColor: t.card, borderWidth: 1, borderColor: t.borderStrong },
     changesPillText: { color: t.text, fontSize: 13, fontWeight: '700' },
