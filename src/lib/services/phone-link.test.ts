@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
-import { approvalQuestionsFor, cleanUserText, mergeLiveItems } from './phone-link';
+import { approvalQuestionsFor, cleanUserText, extractChatChanges, mergeLiveItems } from './phone-link';
 
 const msg = (id: string, kind: TerminalChatItem['kind'], text: string): TerminalChatItem => ({ id, kind, text });
 
@@ -87,5 +87,50 @@ describe('approvalQuestionsFor', () => {
       ],
     });
     expect(result[0].options.map((o) => o.id)).toEqual(['allow_once', 'reject_once']);
+  });
+});
+
+describe('extractChatChanges', () => {
+  it('extracts relative paths, line counts, and diffs from patch and JSON edit tool calls', () => {
+    const items: TerminalChatItem[] = [
+      {
+        id: 't1',
+        kind: 'tool',
+        text: '',
+        toolName: 'apply_patch',
+        toolStatus: 'done',
+        toolInput: [
+          '*** Begin Patch',
+          '*** Update File: C:/Projects/App/src/index.ts',
+          '@@',
+          ' const a = 1;',
+          '-const b = 2;',
+          '+const b = 3;',
+          '+const c = 4;',
+          '*** End Patch',
+        ].join('\n'),
+      },
+      {
+        id: 't2',
+        kind: 'tool',
+        text: '',
+        toolName: 'write_file',
+        toolStatus: 'done',
+        toolData: { Path: 'C:/Projects/App/src/new.ts', Content: 'export const x = 1;\nexport const y = 2;' },
+      },
+      {
+        id: 't3',
+        kind: 'tool',
+        text: '',
+        toolName: 'edit_file',
+        toolStatus: 'running',
+        toolData: { Path: 'C:/Projects/App/src/ignored.ts', Target: 'a', Replacement: 'b' },
+      },
+    ];
+    const files = extractChatChanges(items, 'C:/Projects/App');
+    expect(files).toHaveLength(2);
+    expect(files[0]).toMatchObject({ path: 'src/index.ts', kind: 'edit', added: 2, removed: 1 });
+    expect(files[0].diff?.some((line) => line === '+const b = 3;')).toBe(true);
+    expect(files[1]).toMatchObject({ path: 'src/new.ts', kind: 'write', added: 2, removed: 0 });
   });
 });

@@ -29,9 +29,11 @@ import ProjectsPage from './src/ProjectsPage';
 import type { ProjectEntry } from './src/projectFilter';
 import BotEditor, { type BotEdit, type BotValues } from './src/BotEditor';
 import ChatComposer, { type ChatAgent, type ChatModel, type ChatState, type QueuedItem } from './src/ChatComposer';
+import { ChangedFilesModal, TurnChangesStrip, type ChangedFileEntry, type ChangedFileSummary } from './src/ChangedFilesModal';
+import { useDeviceLayout } from './src/deviceLayout';
 import TerminalRoom from './src/TerminalRoom';
 
-type ChatMessage = { images?: string[]; visuals?: Record<string,string>; calls?: ChatMessage[]; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity'; text: string; author?: string; status?: 'running' | 'done' | 'error' };
+type ChatMessage = { images?: string[]; visuals?: Record<string,string>; changes?: ChangedFileSummary[]; calls?: ChatMessage[]; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity'; text: string; author?: string; status?: 'running' | 'done' | 'error' };
 type Tab = 'chats' | 'bots' | 'tasks' | 'automations' | 'usage' | 'settings';
 type Row = { id: string; title: string; sub?: string; status?: string; tone?: 'ok' | 'warn' | 'bad' | 'idle'; brand?: string; avatar?: string; projectId?: string | null; author?: string; bot?: boolean };
 const SAMPLE_BOT: BotEdit = {
@@ -186,16 +188,14 @@ interface MainProps {
 
 function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, notificationsEnabled, onNotificationsChange, settingsError }: MainProps) {
   const { t, s } = useContext(ThemeContext);
-  const { width, height, fontScale } = useWindowDimensions();
+  const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const isDark = t.isDark;
-  const splitLayout = width >= 760 || (width > height && width >= 640);
-  const sidebarWidth = splitLayout ? Math.min(400, Math.max(300, Math.round(width * 0.36))) : width;
-  const compact = (splitLayout ? sidebarWidth : width) < 360;
+  const layout = useDeviceLayout();
+  const { deviceLabel, splitLayout, shortLandscape, sidebarWidth, compact, hPad, botCols: layoutBotCols } = layout;
   const wide = splitLayout;
-  const hPad = splitLayout ? 12 : compact ? 12 : 16;
-  const tabBarBottom = Math.max(insets.bottom, 8) + 4;
-  const contentBottomPad = tabBarBottom + 86;
+  const tabBarBottom = Math.max(insets.bottom, shortLandscape ? 4 : 8) + (shortLandscape ? 2 : 4);
+  const contentBottomPad = tabBarBottom + (shortLandscape ? 72 : 86);
   const chatTopPad = 68;
   const toneColor = { ok: t.success, warn: t.warning, bad: t.error, idle: t.textMuted };
   const toneTint = { ok: t.successTint, warn: t.warningTint, bad: t.errorTint, idle: 'transparent' };
@@ -234,6 +234,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const pendingSendsRef = useRef<Map<string, ChatMessage[]>>(new Map());
   const refreshChatRef = useRef<() => void>(() => {});
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [changedFiles, setChangedFiles] = useState<ChangedFileEntry[]>([]);
+  const [changesSheet, setChangesSheet] = useState<{ open: boolean; focusPath?: string | null }>({ open: false });
   const [chatQueue, setChatQueue] = useState<QueuedItem[]>([]);
   const [sendingNow, setSendingNow] = useState(false);
   const [previewImage, setPreviewImage] = useState<{ uri: string; label?: string } | null>(null);
@@ -459,6 +461,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   useEffect(() => {
     followThread.current = true;
     setMessages([]);
+    setChangedFiles([]);
+    setChangesSheet({ open: false });
     setChatQueue([]);
     setSendingNow(false);
     setAsk(undefined);
@@ -488,11 +492,12 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       if (loading || !c) return;
       loading = true;
       try {
-        const result = await c.call<{ messages: ChatMessage[]; queue?: QueuedItem[]; title?:string; ask?: ChatAsk; limited: boolean; chat?: ChatState; hasArchived?: boolean; canDelete?: boolean; conversation?: number }>(openChatIsBot ? 'bots.chat.history' : 'chats.history', { id, showArchived: showArchivedBotChats, cachedMedia: [...media.keys()] }, 65_000);
+        const result = await c.call<{ messages: ChatMessage[]; changedFiles?: ChangedFileEntry[]; queue?: QueuedItem[]; title?:string; ask?: ChatAsk; limited: boolean; chat?: ChatState; hasArchived?: boolean; canDelete?: boolean; conversation?: number }>(openChatIsBot ? 'bots.chat.history' : 'chats.history', { id, showArchived: showArchivedBotChats, cachedMedia: [...media.keys()] }, 65_000);
         if (!active) return;
         if (result.title) setOpenChat(chat => chat?.id === id && chat.title !== result.title
           ? {...chat,title:result.title!} : chat);
         setAsk(result.ask);
+        setChangedFiles(Array.isArray(result.changedFiles) ? result.changedFiles : []);
         setChatQueue(Array.isArray(result.queue) ? result.queue : []);
         // Keep the introduction, then show the choices once in the interactive card.
         const incoming = result.ask;
@@ -897,7 +902,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const threadProject = displayedProjects.find(p=>p.id===openChat?.projectId);
   const viewer = files && desktop && <ProjectFiles theme={t} {...files} client={desktop} close={()=>openFiles(undefined)}/>;
   const projectView = (view === 'chats' && chatScope === 'project');
-  const botCols = view !== 'bots' || splitLayout ? 1 : width >= 720 && fontScale <= 1.25 ? 3 : width >= 390 && fontScale <= 1.25 ? 2 : 1;
+  const botCols = view !== 'bots' ? 1 : layoutBotCols;
   const grid = botCols > 1;
   const displayedUsage = preview ? sampleUsage : usageProviders;
   const tabBarHostWidth = splitLayout ? sidebarWidth : width;
@@ -988,23 +993,43 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                 {visibleUserMessage(item.text) ? <Text selectable style={s.messageText}>{visibleUserMessage(item.text)}</Text> : null}
               </View>
             ) : (
-              <Reply onImagePress={(uri, label) => setPreviewImage({ uri, label })} localLink={desktop && threadProject ? href=>{
-                const initial=fileLink(href,threadProject.path);
-                return initial===undefined ? undefined : ()=>openFiles({project:threadProject,initial});
-              }:undefined} text={item.text} visuals={item.visuals} theme={t}/>
+              <View>
+                <Reply onImagePress={(uri, label) => setPreviewImage({ uri, label })} localLink={desktop && threadProject ? href=>{
+                  const initial=fileLink(href,threadProject.path);
+                  return initial===undefined ? undefined : ()=>openFiles({project:threadProject,initial});
+                }:undefined} text={item.text} visuals={item.visuals} theme={t}/>
+                {item.changes && item.changes.length > 0 && (
+                  <TurnChangesStrip
+                    changes={item.changes}
+                    theme={t}
+                    onOpen={(focusPath) => setChangesSheet({ open: true, focusPath })}
+                  />
+                )}
+              </View>
             )} />
         </View>
         <EdgeScrim edge="top" height={headerHeight + 8} solid={14} dark={isDark} />
         <View style={s.threadHeader} onLayout={e => setHeaderHeight(e.nativeEvent.layout.height + 8)}>
-          <View style={s.header}>
+          <View style={[s.header, shortLandscape && s.headerCompact]}>
             <Pressable style={s.tile} accessibilityRole="button" accessibilityLabel={splitLayout ? 'Close chat' : openChat.bot ? 'Back to bots' : 'Back to chats'} disabled={deletingChat} onPress={() => setOpenChat(null)} hitSlop={6}>
               <Ionicons name={splitLayout ? 'close' : 'arrow-back'} size={22} color={t.text} />
             </Pressable>
             <View style={s.rowCopy}>
-              <Text style={s.threadTitle} numberOfLines={2}>{openChat.title}</Text>
-              <Text style={s.muted}>{preview ? 'Sample conversation' : openChat.bot ? (activeChat?.busy ? `${openChat.sub} · Running` : openChat.sub) : (activeChat?.busy ? `${activeChat.author} · Running` : activeChat?.author ?? openChat.author)}</Text>
+              <Text style={s.threadTitle} numberOfLines={shortLandscape ? 1 : 2}>{openChat.title}</Text>
+              <Text numberOfLines={1} style={s.muted}>{preview ? 'Sample conversation' : openChat.bot ? (activeChat?.busy ? `${openChat.sub} · Running` : openChat.sub) : (activeChat?.busy ? `${activeChat.author} · Running` : activeChat?.author ?? openChat.author)}</Text>
             </View>
             {openChat.bot && <IconMark kind="bot" id={openChat.id} icon={openChat.avatar} load={loadIcon} size={38} color={t.text} />}
+            {changedFiles.length > 0 && !preview && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${changedFiles.length} changed ${changedFiles.length === 1 ? 'file' : 'files'}`}
+                onPress={() => setChangesSheet({ open: true, focusPath: changedFiles[0]?.path })}
+                style={({ pressed }) => [s.changesPill, pressed && { opacity: 0.72 }]}
+              >
+                <Ionicons name="git-compare-outline" size={15} color={t.text} />
+                <Text style={s.changesPillText}>{changedFiles.length}</Text>
+              </Pressable>
+            )}
             {desktop && threadProject && <Pressable accessibilityLabel="Browse files" style={s.iconAction} onPress={()=>setFiles(threadProject)}>
               <Ionicons name="folder-open-outline" size={21} color={t.text}/>
             </Pressable>}
@@ -1129,6 +1154,18 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         </View>
       </View>
       {viewer}
+      <ChangedFilesModal
+        visible={changesSheet.open}
+        files={changedFiles}
+        initialPath={changesSheet.focusPath}
+        theme={t}
+        onClose={() => setChangesSheet({ open: false })}
+        onOpenFile={desktop && threadProject ? (file) => {
+          setChangesSheet({ open: false });
+          const rel = fileLink(file.fullPath || file.path, threadProject.path) ?? file.path;
+          openFiles({ project: threadProject, initial: rel });
+        } : undefined}
+      />
       <ImageLightbox uri={previewImage?.uri} label={previewImage?.label} onClose={() => setPreviewImage(null)} />
     </KeyboardAvoidingView>
   ) : null;
@@ -1137,7 +1174,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     <DesktopIconContext.Provider value={icons}>
     <SafeAreaView style={[s.root, splitLayout && s.rootSplit]} edges={['top', 'left', 'right']}>
       <View style={splitLayout ? [s.sidebarPane, { width: sidebarWidth }] : s.fullPane}>
-      <View style={[s.header, { paddingHorizontal: hPad }]}>
+      <View style={[s.header, shortLandscape && s.headerCompact, { paddingHorizontal: hPad }]}>
         <View style={s.rowCopy}>
           <Text numberOfLines={1} style={[s.h1, compact && { fontSize: 25 }]}>{activeTab.title ?? activeTab.label}</Text>
           {projectView && pairing && <View style={s.projectChoice}>
@@ -1277,9 +1314,16 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             {projectsUnavailable && <Text style={[s.muted, s.sectionDetail]}>Project switching requires an updated desktop app.</Text>}
           </>}
           <Text style={[s.section, s.nextSection]}>ABOUT</Text>
-          <View style={[s.card, s.line]}>
-            <Text style={[s.title, { flex: 1 }]}>Spacron</Text>
-            <Text style={s.muted}>{Constants.expoConfig?.version}</Text>
+          <View style={s.card}>
+            <View style={s.line}>
+              <Text style={[s.title, { flex: 1 }]}>Spacron</Text>
+              <Text style={s.muted}>{Constants.expoConfig?.version}</Text>
+            </View>
+            <View style={s.line}>
+              <Sep s={s} />
+              <Text style={[s.title, { flex: 1 }]}>Device layout</Text>
+              <Text style={s.muted}>{deviceLabel} · {splitLayout ? 'Split view' : 'Vertical'}</Text>
+            </View>
           </View>
         </ScrollView>
       ) : view === 'usage' && displayedUsage.length > 0 ? (
@@ -1688,6 +1732,9 @@ function createStyles(t: Theme) {
     center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
     pad: { padding: 16 },
     header: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 10 },
+    headerCompact: { paddingTop: 6, paddingBottom: 6 },
+    changesPill: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 34, paddingHorizontal: 10, borderRadius: 999, backgroundColor: t.card, borderWidth: 1, borderColor: t.borderStrong },
+    changesPillText: { color: t.text, fontSize: 13, fontWeight: '700' },
     headerIconBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: t.card, borderWidth: 1, borderColor: t.border, alignItems: 'center', justifyContent: 'center' },
     h1: { color: t.text, fontSize: 27, fontWeight: '700', letterSpacing: -0.6 },
     title: { color: t.text, fontSize: 15, fontWeight: '500' },

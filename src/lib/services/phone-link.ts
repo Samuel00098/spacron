@@ -50,6 +50,7 @@ import { stripFollowUp, stripFollowUpItems } from '$lib/services/follow-up-sugge
 import { visibleAgentPrompt } from '$lib/services/orchestrator/agent-charter';
 import { stripSideChatContext } from '$lib/services/side-chat-context';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
+import { fileChangesFor, withContext } from '$lib/services/terminal-chat-rich';
 import { DEFAULT_AVATAR } from '$lib/services/bots/avatars';
 import { onAgentLogoReady } from '$lib/components/shared/useAgentBrand';
 import { agentBrandKey } from '$lib/components/shared/agentBrands';
@@ -545,18 +546,122 @@ export function approvalQuestionsFor(approval: StructuredApproval): AskQuestion[
   return [{ header, text: prompt, options, multiple: false, allowOther: false }];
 }
 
+export interface PhoneChangedFile {
+  path: string;
+  fullPath: string;
+  kind: 'edit' | 'write' | 'delete';
+  added: number;
+  removed: number;
+  diff?: string[];
+}
+
+function normalizeToolForDiff(item: TerminalChatItem): TerminalChatItem {
+  if (item.kind !== 'tool' || item.toolData != null) return item;
+  const raw = item.toolInput?.trim();
+  if (!raw) return item;
+  if (/^\*\*\* (Add|Update|Delete) File:/.test(raw) || raw.startsWith('*** Begin Patch')) {
+    return { ...item, toolData: { patch: raw } };
+  }
+  if (raw.startsWith('{')) {
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return { ...item, toolData: parsed };
+    } catch { /* clipped JSON */ }
+  }
+  return item;
+}
+
+function relativeChangePath(rawPath: string, cwd?: string | null): string {
+  const clean = rawPath.replace(/\\/g, '/').replace(/^\.\//, '');
+  if (!cwd || cwd === '.') return clean;
+  const base = cwd.replace(/\\/g, '/').replace(/\/+$/, '');
+  if (!base) return clean;
+  const lowerClean = /^[a-z]:/i.test(clean) ? clean.toLowerCase() : clean;
+  const lowerBase = /^[a-z]:/i.test(base) ? base.toLowerCase() : base;
+  if (lowerClean.startsWith(lowerBase + '/')) return clean.slice(base.length + 1);
+  return clean;
+}
+
+export function extractChatChanges(items: readonly TerminalChatItem[], cwd?: string | null): PhoneChangedFile[] {
+  const byPath = new Map<string, PhoneChangedFile>();
+  for (const rawItem of items) {
+    if (rawItem.kind !== 'tool' || rawItem.toolStatus === 'running' || rawItem.toolStatus === 'error') continue;
+    const item = normalizeToolForDiff(rawItem);
+    for (const change of fileChangesFor(item)) {
+      const rel = relativeChangePath(change.path, cwd);
+      const key = /^[a-z]:/i.test(rel) ? rel.toLowerCase() : rel;
+      const existing = byPath.get(key);
+      const entry: PhoneChangedFile = existing ?? {
+        path: rel,
+        fullPath: change.path,
+        kind: change.kind,
+        added: 0,
+        removed: 0,
+      };
+      entry.added += change.added;
+      entry.removed += change.removed;
+      if (change.kind === 'delete') entry.kind = 'delete';
+      else if (existing && existing.kind === 'delete') entry.kind = change.kind;
+      if (change.lines.length) {
+        const formatted = withContext(change.lines, 2).map((line) =>
+          line === null ? '⋯' : `${line.type === 'add' ? '+' : line.type === 'del' ? '-' : ' '}${line.text.slice(0, 260)}`,
+        );
+        const currentDiff = entry.diff ?? [];
+        if (currentDiff.length < 100) {
+          if (currentDiff.length > 0 && currentDiff[currentDiff.length - 1] !== '⋯') currentDiff.push('⋯');
+          const room = 100 - currentDiff.length;
+          currentDiff.push(...formatted.slice(0, room));
+          entry.diff = currentDiff;
+        }
+      }
+      if (!existing && byPath.size < 60) byPath.set(key, entry);
+    }
+  }
+  return [...byPath.values()];
+}
+
 function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, includeLiveActivity = true) {
   const chat = phoneChatState(record);
   const history = structuredSessionHistory(record.id, limit);
   const pane = findPaneForRecord(record.id);
   const liveState = pane === null ? null : getStructuredChat(record.provider, pane);
   const combined = mergeLiveItems(history.items, liveState?.items ?? []);
+  const changedFiles = includeLiveActivity ? extractChatChanges(combined, record.cwd) : [];
+  // Group changed files per user turn so each turn's reply can show what it touched.
+  const turnChangesByAssistantId = new Map<string, Array<{ path: string; kind: 'edit' | 'write' | 'delete'; added: number; removed: number }>>();
+  if (includeLiveActivity && changedFiles.length) {
+    let turnTools: TerminalChatItem[] = [];
+    let lastAssistantId: string | null = null;
+    const flushTurn = () => {
+      if (lastAssistantId && turnTools.length) {
+        const files = extractChatChanges(turnTools, record.cwd);
+        if (files.length) {
+          turnChangesByAssistantId.set(
+            lastAssistantId,
+            files.map(({ path, kind, added, removed }) => ({ path, kind, added, removed })),
+          );
+        }
+      }
+      turnTools = [];
+      lastAssistantId = null;
+    };
+    for (const item of combined) {
+      if (item.kind === 'user' || item.kind === 'command') {
+        flushTurn();
+      } else if (item.kind === 'tool') {
+        turnTools.push(item);
+      } else if (item.kind === 'assistant' || item.kind === 'progress') {
+        if (stripFollowUp(item.text).trim()) lastAssistantId = item.id;
+      }
+    }
+    flushTurn();
+  }
   let lastUserIndex = -1;
   for (let i = combined.length - 1; i >= 0; i -= 1) {
     if (combined[i].kind === 'user' || combined[i].kind === 'command') { lastUserIndex = i; break; }
   }
   let author = chat.author;
-  const messages: Array<{ images?: string[]; visuals?: Record<string,string>; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity'; text: string; author?: string; status?: 'running' | 'done' | 'error' }> = [];
+  const messages: Array<{ images?: string[]; visuals?: Record<string,string>; changes?: Array<{ path: string; kind: 'edit' | 'write' | 'delete'; added: number; removed: number }>; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity'; text: string; author?: string; status?: 'running' | 'done' | 'error' }> = [];
   let hasRunningActivity = false;
   for (let idx = combined.length - 1; idx >= 0; idx -= 1) {
     const item = combined[idx];
@@ -571,7 +676,14 @@ function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, i
         images: includeLiveActivity ? item.images : undefined, text: text.length > 60000 ? text.slice(0, 60000) + '…' : text });
     } else if (item.kind === 'assistant' || item.kind === 'progress' || item.kind === 'command-output') {
       const text = stripFollowUp(item.text).trim();
-      if (text) messages.push({ id: item.id, kind: 'assistant', author, text: text.length > 60000 ? text.slice(0, 60000) + '…' : text });
+      if (text) {
+        const changes = turnChangesByAssistantId.get(item.id);
+        messages.push({
+          id: item.id, kind: 'assistant', author,
+          text: text.length > 60000 ? text.slice(0, 60000) + '…' : text,
+          ...(changes?.length ? { changes } : {}),
+        });
+      }
     } else if (item.kind === 'notice') {
       const text = (item.text ?? '').trim();
       if (text) messages.push({ id: item.id, kind: 'divider', text: text.length > 800 ? text.slice(0, 800) + '…' : text });
@@ -607,7 +719,7 @@ function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, i
     requestId: asking.requestId, questions: askingQuestions } : detected ? {
       ...detected, intro: stripTextAskBlock(ordered.find(m => m.id === detected.id)?.text ?? ''),
     } : undefined;
-  return { messages: ordered, limited: history.hasMore, chat, ask };
+  return { messages: ordered, changedFiles, limited: history.hasMore, chat, ask };
 }
 
 /** Snapshot the box serves to phones while this laptop is offline. */
