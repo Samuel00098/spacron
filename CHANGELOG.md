@@ -2,6 +2,28 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.3.10] - 2026-12-12
+
+Brings rich Markdown replies, inline visuals, photo and file attachments, interactive question cards, project file browsing, and GitHub PRs and Actions to the mobile companion, while adding HTML artifact preview on desktop and making agent CLI updates wait for active runs before installing.
+
+### Added
+
+- **Rich Markdown replies and inline visuals on mobile.** Assistant replies on mobile now render headings, lists, task checklists, blockquotes, tables, horizontal code blocks, inline images, and sandboxed `::spacron-visual` HTML cards via a new `chat_visuals_read` RPC, with media cached across polls so attachments are not re-transferred every second.
+- **Photo and file attachments in mobile chats and bots.** Added a `+` attachment menu to the mobile composer for attaching resized JPEG photos and bounded files up to 5 MB over chunked transfers (`chats.fileChunk` and `bots.chat.fileChunk`), with full validation before files are written to the desktop or bot host.
+- **Interactive question cards on mobile.** Structured agent questions now render as interactive single-choice, multi-choice, and free-text cards directly inside mobile chat threads and submit answers back to the desktop via `chats.answer`.
+- **Project file browser and HTML artifact preview.** Browse project folders, filter entries, read source files, zoom images, navigate Markdown headings with clickable relative links, and preview sandboxed HTML artifacts on mobile via `projects.file` and `read_file_binary`. Desktop's editor toolbar also gains an **Artifact / Source** toggle for previewing HTML files inside a sandboxed CSP iframe.
+- **GitHub PRs, Actions, and project switcher in mobile Tasks.** Switch the mobile Tasks tab to any desktop project (with a quick **Files** shortcut) and browse paginated GitHub pull requests and Actions runs with direct **Open on GitHub** links.
+- **Safe deferred agent CLI updates on desktop.** Before running an agent CLI update, Spacron now checks active terminals, working or approval-blocked structured chats, and running local bots, showing a **Waiting…** state in Update Center and on agent update buttons until both the agent and installer are free.
+
+### Changed
+
+- **Grouped tool activity and floating mobile chat controls.** Consecutive agent tool calls now collapse into expandable action strips showing counts and errors, redundant working banners were removed from the chat footer, chat controls float over the thread with message bubble tails, and model or reasoning changes can be queued cleanly.
+- **Live desktop sync and shared agent branding on mobile.** Desktop broadcasts `desktop.changed` and `chats.removed` events to connected phones so chat lists, task views, and catalogs stay current without manual refreshes. Mobile now reuses desktop's `useAgentBrand` logo discovery via `agents.icons` across the agent and model picker, and configures the Android notification icon with `adaptive-icon.png` while disabling unnecessary microphone permission in `expo-image-picker`.
+
+### Fixed
+
+- **Mobile chat compatibility without native document picker.** Guarded `expo-document-picker` behind `requireOptionalNativeModule('ExpoDocumentPicker')` so older development or native builds keep chat and photo sending working and display a clear update prompt instead of crashing when attaching files.
+
 ## [v5.3.9] - 2026-12-11
 
 A major mobile companion polish release with live working chat sync, an expandable All Projects page, bot hiding, project reordering, direct live-link notifications for Android and iOS, dynamic agent brand icons, and inline per-file diff dropdowns on desktop.
