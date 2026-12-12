@@ -890,14 +890,14 @@ img { display: block; }
   padding: 0.06rem 0.34rem;
 }
 
-.download-companion a {
+.download-companion a:not(.btn) {
   color: var(--text);
   text-decoration: underline;
   text-underline-offset: 3px;
   text-decoration-color: var(--text-muted);
 }
 
-.download-companion a:hover {
+.download-companion a:not(.btn):hover {
   text-decoration-color: var(--text);
 }
 
