@@ -140,9 +140,17 @@ describe('PhoneLinkServer', () => {
     expect((await call(ws,'chats.fileChunk',{...first,offset:8,token})).error.code).toBe('bad_request');
     expect((await call(ws,'chats.fileChunk',{...first,offset:4,token,chunk:'ZA=='})).result).toBe(token);
     const send = {id:'c1',text:'Read this',upload:{name:'notes.txt',length:8,token}};
+    expect((await call(ws,'bots.chat.send',send)).error.code).toBe('bad_request');
     expect((await call(ws,'chats.send',{...send,id:'c2'})).error.code).toBe('bad_request');
     expect((await call(ws,'chats.send',send)).result.params.upload).toEqual({name:'notes.txt',data:'YWJjZA=='});
     expect((await call(ws,'chats.send',send)).error.code).toBe('bad_request');
+
+    const botToken = (await call(ws,'bots.chat.fileChunk',first)).result;
+    const botSend = {...send,photo:'/9j/AAAA',upload:{...send.upload,length:4,token:botToken}};
+    expect((await call(ws,'chats.send',botSend)).error.code).toBe('bad_request');
+    expect((await call(ws,'bots.chat.send',botSend)).result.params).toEqual({
+      id:'c1',text:'Read this',photo:'/9j/AAAA',upload:{name:'notes.txt',data:'YWJj'},
+    });
 
     expect((await call(ws, 'chats.list', { scope: 'standalone' })).result.chats).toEqual([{ id: 'c1' }]);
     expect((await call(ws, 'chats.history', { id: 'c1' })).result.messages).toEqual([]);

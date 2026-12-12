@@ -498,6 +498,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const chat = chatDetails?.id === openChat?.id ? chatDetails?.value : undefined;
   const viaServerChat = state === 'online' && source === 'server' && !openChat?.bot;
   const activeChat = chat ?? (preview ? {
+    botAttachments: Boolean(openChat?.bot),
     provider: openChat?.bot ? sampleBot.values.agent : 'codex',
     author: openChat?.bot ? openChat.title : 'Codex',
     brand: openChat?.bot ? undefined : 'codex',
@@ -1363,7 +1364,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                   if (file) {
                     for (let offset=0; offset<file.data.length; offset+=180000) {
                       if (client.current?.source !== 'desktop') throw new Error('Desktop disconnected. Try again.');
-                      token = await chatCall<string>('chats.fileChunk', {token,offset, chunk:file.data.slice(offset,offset+180000)});
+                      token = await chatCall<string>(openChat.bot ? 'bots.chat.fileChunk' : 'chats.fileChunk', {token,offset, chunk:file.data.slice(offset,offset+180000)});
                     }
                   }
                   if ((file || photo) && client.current?.source !== 'desktop') throw new Error('Desktop disconnected. Try again.');

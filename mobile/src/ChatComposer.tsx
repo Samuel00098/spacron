@@ -10,7 +10,7 @@ import { AgentMark } from './BrandIcons';
 import type { Theme } from './theme';
 
 export type ChatState = {
-  provider: string; author: string; brand?: string | null; model: string | null; effort?: string; busy: boolean; activity?: string; writable: boolean; canDelete?: boolean;
+  provider: string; author: string; brand?: string | null; model: string | null; effort?: string; busy: boolean; activity?: string; writable: boolean; botAttachments?: boolean; canDelete?: boolean;
 };
 export type ChatAgent = { id: string; name: string; brand?: string | null };
 export type ChatEffort = { id: string; label: string };
@@ -187,7 +187,7 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
         <Text style={{color:theme.textSecondary}}>Remove image</Text>
       </Pressable>}
       <View style={s.row}>
-      {!fixedProvider && chat?.provider !== 'server' && <Pressable accessibilityRole="button" accessibilityLabel="Add attachment" disabled={disabled}
+      {(!fixedProvider || chat?.botAttachments) && chat?.provider !== 'server' && <Pressable accessibilityRole="button" accessibilityLabel="Add attachment" disabled={disabled}
         onPress={()=>{Keyboard.dismiss(); close(); Alert.alert('Add attachment', 'Files up to 5 MB', [
           {text:photo?'Replace photo':'Photo library',onPress:pick},
           {text:file?'Replace file':'Choose file',onPress:pickFile},

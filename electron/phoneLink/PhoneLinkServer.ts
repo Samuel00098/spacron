@@ -41,7 +41,7 @@ const DEVICE_METHODS = new Set(['push.register', 'settings.get', 'settings.set']
 const REQUEST_TIMEOUT_MS = 10_000;
 type ConnectionState = {
   terminalId:number|null;
-  upload?: {chat:string; token:string; data:string};
+  upload?: {bot:boolean; chat:string; token:string; data:string};
 };
 const MAX_FRAME_BYTES = 256 * 1024;
 const MAX_AUTH_FAILURES = 10;
@@ -425,17 +425,19 @@ export class PhoneLinkServer {
   async dispatch(method: string, params: unknown, device?: PhoneDevice, control?: ConnectionState): Promise<unknown> {
     if (method === 'ping') return { pong: Date.now() };
     // One bounded, ordered transfer per paired socket. Never accept a path from a phone.
-    if (method === 'chats.fileChunk' || method === 'chats.send') {
+    const chunkRequest = method === 'chats.fileChunk' || method === 'bots.chat.fileChunk';
+    if (chunkRequest || method === 'chats.send' || method === 'bots.chat.send') {
+      const bot = method.startsWith('bots.');
       const p = (params ?? {}) as Record<string,unknown>;
-      if (method === 'chats.fileChunk') {
+      if (chunkRequest) {
         const {id,offset,chunk} = p;
         if (!device || !control || typeof id !== 'string' || typeof chunk !== 'string' ||
             !chunk.length || chunk.length>180000 || chunk.length%4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(chunk)) {
           throw new PhoneLinkError('bad_request','Invalid file chunk.');
         }
-        if (offset===0) control.upload={chat:id,token:randomUUID(),data:''};
+        if (offset===0) control.upload={bot,chat:id,token:randomUUID(),data:''};
         const u = control.upload;
-        if (!u || u.chat!==id || (offset!==0 && u.token!==p.token) || u.data.length!==offset ||
+        if (!u || u.bot!==bot || u.chat!==id || (offset!==0 && u.token!==p.token) || u.data.length!==offset ||
             u.data.endsWith('=') || u.data.length+chunk.length>6990508) {
           throw new PhoneLinkError('bad_request','File transfer interrupted or too large. Try again.');
         }
@@ -445,7 +447,7 @@ export class PhoneLinkServer {
       if (p.upload!==undefined) {
         const meta = p.upload as {name?:unknown; length?:unknown; token?:unknown}|null;
         const u = control?.upload;
-        if (!device || !control || !u || !meta || meta.token!==u.token || p.id!==u.chat ||
+        if (!device || !control || !u || u.bot!==bot || !meta || meta.token!==u.token || p.id!==u.chat ||
             meta.length!==u.data.length || typeof meta.name!=='string' || Buffer.byteLength(u.data,'base64')>5*1024*1024) {
           throw new PhoneLinkError('bad_request','Incomplete file transfer. Try again.');
         }

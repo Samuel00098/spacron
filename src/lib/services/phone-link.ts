@@ -1,3 +1,4 @@
+import { phoneAttachments } from './phone-attachments';
 import { listPullRequests, listWorkflowRuns, workItemsLoadError } from './work-items';
 import { favouriteAgentCommands } from '$lib/stores/agentFavourites';
 import { acpDisabledCommands, acpExplicitCommands, acpRegistryEnabled, acpCommandOverrides, discoveredAcpCommands } from '$lib/stores/acpRegistry';
@@ -25,7 +26,7 @@ import { tasks, type Task } from '$lib/stores/tasks';
 import { readProjectState } from '$lib/services/project-state';
 import { haveAgentDetection, installedAgentCommands, usageState } from '$lib/stores/usage';
 import { automationSnapshot } from '$lib/services/automations/automations';
-import { bots, botHostState, agentProgram, botAgents, connectorChoices, deleteBotChat, fetchBotLog, hiddenBotIds, LOCAL_HOST, refreshBotState, runsFor, saveBot, sendBotMessage, setBotAvatar, setBotHidden, stopBotRun, unhideAllBots, validAvatar, visibleBots } from '$lib/services/bots/bots';
+import { attachToBot, attachmentPreview, bots, botHostState, agentProgram, botAgents, connectorChoices, deleteBotChat, fetchBotLog, hiddenBotIds, LOCAL_HOST, refreshBotState, runsFor, saveBot, sendBotMessage, setBotAvatar, setBotHidden, stopBotRun, unhideAllBots, validAvatar, visibleBots } from '$lib/services/bots/bots';
 import { botChats, botTimeline, splitChats, startNextBotChat } from '$lib/services/bots/botChats';
 import { botChatReply } from '$lib/services/bots/botVisuals';
 import { botMediaProviders } from '$lib/services/media-generation';
@@ -707,24 +708,13 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       return writePhoneChat(p.id, async (record) => {
         const pane = findPaneForRecord(record.id);
         const images: string[] = [];
-        const photo = p.photo;
-        if (photo !== undefined) {
-          if (typeof photo !== 'string' || photo.length > 150000 || !/^\/9j\/[A-Za-z0-9+/]+=*$/.test(photo)) {
-            throw new Error('Invalid phone photo.');
-          }
-          images.push(await invoke<string>('save_pasted_image', {
-            name: 'phone-' + crypto.randomUUID() + '.jpg', data: Array.from(atob(photo), c => c.charCodeAt(0)),
-          }));
-        }
-        if (p.upload !== undefined) {
-          const {name,data} = p.upload as {name:string;data:string};
-          if (typeof name !== 'string' || typeof data !== 'string' || !data || data.length>6990508)
-            throw new Error('Invalid phone file.');
-          const safeName = name.replace(/[^\p{L}\p{N}_. -]/gu,'_').slice(-60).trim() || 'attachment';
+        for (const attachment of phoneAttachments(p)) {
           const path = await invoke<string>('save_pasted_image', {
-            name:'phone-'+safeName, data:Array.from(atob(data), c=>c.charCodeAt(0)),
+            name:attachment.photo ? attachment.name : 'phone-'+attachment.name,
+            data:Array.from(attachment.bytes),
           });
-          text += '\n\nAttached file: '+path;
+          if (attachment.photo) images.push(path);
+          else text += '\n\nAttached file: '+path;
         }
         const previousStop = pane === null ? undefined : getStructuredChat(record.provider, pane)?.stoppedTurn;
         if (record.standalone || record.listChat) await sendStandaloneStructuredMessage(record.id, text, images);
@@ -862,12 +852,17 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
         const chats = splitChats(get(botChats)[bot.id], runs);
         const current = chats[0];
         const chat = {
-          provider: bot.agent, author: bot.name,
+          provider: bot.agent, author: bot.name, botAttachments: true,
           model: bot.model ?? null, busy: runs.some((run) => run.status === 'running'), writable: true,
         };
         if (sending) {
           if (chat.busy) throw new Error('Wait for the bot to finish its current run.');
-          await sendBotMessage(bot.id, text, [], current.id);
+          const paths:string[] = [];
+          for (const attachment of phoneAttachments(p)) {
+            const file = new File([attachment.bytes], attachment.photo ? 'Photo.jpg' : attachment.name);
+            paths.push(await attachToBot(bot, file));
+          }
+          await sendBotMessage(bot.id, text, paths, current.id);
           return { ...chat, busy: true };
         }
         if (writing) {
@@ -879,11 +874,33 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
           return chat;
         }
         const { sections, hidden } = botTimeline(chats, p.showArchived === true, 16);
+        const cached = new Set(Array.isArray(p.cachedMedia) ? p.cachedMedia : []);
+        let previewBudget = 2_000_000;
+        let reads = 12;
         const messages = await Promise.all(sections.map(async ({ chat: section, runs: recent }) => {
           const entries = await Promise.all(recent.map(async (run) => {
             const items = [];
             const prompt = stripFollowUp(run.message ?? '').trim();
-            if (prompt) items.push({ id: `${run.id}-user`, kind: 'user', text: prompt.slice(0, 5000) });
+            const files = run.attachments ?? [];
+            if (prompt || files.length) {
+              const id = run.id+'-user';
+              const names = files.map(path => path.replace(/^attachments\/[0-9a-f]{8}-/, ''));
+              const text = [prompt.slice(0,5000), ...names.map(name=>'Attached file: '+name)].filter(Boolean).join('\n\n');
+              const images:string[] = [];
+              if (!cached.has(id)) {
+                for (const path of files) {
+                  if (!/\.(png|jpe?g|gif|webp)$/i.test(path)) continue;
+                  if (reads<=0 || previewBudget<=0) break;
+                  reads--;
+                  const uri = await attachmentPreview(bot,path);
+                  if (uri && uri.length<=previewBudget) {
+                    images.push(uri);
+                    previewBudget-=uri.length;
+                  }
+                }
+              }
+              items.push({id,kind:'user',text,images});
+            }
             const log = run.log ? await fetchBotLog(bot, run.id).catch(() => null) : null;
             const reply = log ? stripFollowUp(botChatReply(log)).trim() : '';
             if (reply) items.push({ id: `${run.id}-bot`, kind: 'assistant', author: bot.name, text: reply.slice(0, 5000) });
