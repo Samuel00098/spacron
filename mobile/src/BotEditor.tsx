@@ -99,7 +99,7 @@ export default function BotEditor({ theme, name, config, values, onChange, onAva
 
   return (
     <SafeAreaView style={[s.root, { backgroundColor: theme.bg }]}>
-      <KeyboardAvoidingView style={[s.grow, s.container]} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <KeyboardAvoidingView style={[s.grow, s.container]} behavior="padding" enabled={Platform.OS === 'ios'}>
         <View style={s.header}>
           <Pressable accessibilityRole="button" accessibilityLabel="Cancel editing bot" disabled={saving} onPress={onClose}
             style={[s.tile, { backgroundColor: theme.raised }]}><Ionicons name="arrow-back" size={22} color={theme.text} /></Pressable>

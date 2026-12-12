@@ -17,10 +17,10 @@ export type ChatEffort = { id: string; label: string };
 export type ChatModel = { id: string; label: string; efforts?: ChatEffort[] };
 export type QueuedItem = { id: string; text: string };
 
-export default function ChatComposer({ catalogVersion, chat, connected, theme, fixedProvider, keyboardOpen, queue, removeQueued, agents, models, configure, send, stop }: {
+export default function ChatComposer({ catalogVersion, chat, connected, theme, fixedProvider, keyboardOpen, short = false, paneWidth, queue, removeQueued, agents, models, configure, send, stop }: {
   chat?: ChatState; connected: boolean; theme: Theme;
   stop?: () => Promise<void>;
-  catalogVersion: number; fixedProvider?: boolean; keyboardOpen?: boolean;
+  catalogVersion: number; fixedProvider?: boolean; keyboardOpen?: boolean; short?: boolean; paneWidth?: number;
   queue?: QueuedItem[];
   removeQueued?: (queueId: string) => Promise<void>;
   agents: () => Promise<ChatAgent[]>; models: (agent: string) => Promise<ChatModel[]>;
@@ -29,8 +29,9 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
 }) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const compact = width < 360;
-  const optionsMaxHeight = Math.min(200, Math.max(115, Math.round(height * 0.28)));
+  const effectiveWidth = paneWidth ?? width;
+  const compact = effectiveWidth < 360;
+  const optionsMaxHeight = Math.min(short ? 140 : 200, Math.max(96, Math.round(height * 0.28)));
   const [draft, setDraft] = useState('');
   const draftRef = useRef('');
   draftRef.current = draft;
@@ -156,11 +157,11 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
   };
 
   return (
-    <View style={[s.shell, {
+    <View style={[s.shell, short && s.shellShort, {
       backgroundColor: theme.bg,
       borderColor: theme.border,
-      marginBottom: keyboardOpen ? 6 : Math.max(insets.bottom, 6),
-      paddingBottom: 8,
+      marginBottom: keyboardOpen ? 4 : Math.max(insets.bottom, short ? 4 : 6),
+      paddingBottom: short ? 5 : 8,
       paddingLeft: 9,
       paddingRight: 9,
     }]}>
@@ -231,7 +232,7 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
               {queue!.length === 1 ? 'Queued · sends next' : `${queue!.length} queued · sends in order`}
             </Text>
           </View>
-          {queue!.slice(0, 4).map((item) => (
+          {queue!.slice(0, short ? 2 : 4).map((item) => (
             <View key={item.id} style={[s.queueRow, { borderTopColor: theme.border }]}>
               <Text numberOfLines={2} style={[s.queueText, { color: theme.text }]}>{item.text}</Text>
               {removeQueued && (
@@ -289,11 +290,11 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
       <TextInput accessibilityLabel="Message" placeholder={canQueue ? 'Queue a follow-up…' : 'Message…'} placeholderTextColor={theme.textSecondary}
         multiline maxLength={16000} editable={connected && Boolean(chat?.writable) && !working} value={draft} onChangeText={setDraft}
         onFocus={close}
-        style={[s.input, s.grow, { color: theme.text, backgroundColor: theme.card, borderColor: voice.listening ? theme.error : theme.border }]} />
+        style={[s.input, short && s.inputShort, s.grow, { color: theme.text, backgroundColor: theme.card, borderColor: voice.listening ? theme.error : theme.border }]} />
       </View>
       {Boolean(error) && <Text accessibilityRole="alert" style={{ color: theme.error, fontSize: 13 }}>{error}</Text>}
       <View style={s.row}>
-        <Pressable style={({ pressed }) => [s.selector, s.grow, { backgroundColor: theme.raised, borderColor: theme.border, borderWidth: StyleSheet.hairlineWidth, opacity: configLocked ? 0.4 : pressed ? 0.75 : 1, paddingHorizontal: compact ? 8 : 11 }]} disabled={configDisabled || fixedProvider}
+        <Pressable style={({ pressed }) => [s.selector, short && s.selectorShort, s.grow, { backgroundColor: theme.raised, borderColor: theme.border, borderWidth: StyleSheet.hairlineWidth, opacity: configLocked ? 0.4 : pressed ? 0.75 : 1, paddingHorizontal: compact ? 8 : 11 }]} disabled={configDisabled || fixedProvider}
           accessibilityRole={fixedProvider ? undefined : "button"} accessibilityLabel={fixedProvider ? undefined : "Choose agent and model"} onPress={() => {
             Keyboard.dismiss();
             if (choices) close();
@@ -306,7 +307,7 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
           {!fixedProvider && <Ionicons name="chevron-down" size={14} color={theme.textSecondary} />}
         </Pressable>
         {!fixedProvider && !chat?.busy && Boolean(efforts?.length) && <Pressable disabled={configDisabled} accessibilityRole="button"
-          accessibilityLabel="Choose reasoning level" style={({ pressed }) => [s.selector, s.effortSelector, { backgroundColor: theme.raised, borderColor: theme.border, borderWidth: StyleSheet.hairlineWidth, opacity: configLocked ? 0.4 : pressed ? 0.75 : 1, paddingHorizontal: compact ? 8 : 10 }]}
+          accessibilityLabel="Choose reasoning level" style={({ pressed }) => [s.selector, short && s.selectorShort, s.effortSelector, { backgroundColor: theme.raised, borderColor: theme.border, borderWidth: StyleSheet.hairlineWidth, opacity: configLocked ? 0.4 : pressed ? 0.75 : 1, paddingHorizontal: compact ? 8 : 10 }]}
           onPress={() => { Keyboard.dismiss(); setChoices(null); setAgent(null); setEffortOpen((open) => !open); }}>
           <Ionicons name="sparkles-outline" size={14} color={theme.text} />
           <Text numberOfLines={1} style={[s.label, compact && { fontSize: 13 }, { color: theme.text, flexShrink: 1 }]}>{effortLabel(chat?.effort)}</Text>
@@ -318,6 +319,7 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
           onPress={() => { Keyboard.dismiss(); close(); voice.toggle(); }}
           style={({ pressed }) => [
             s.mic,
+            short && s.actionBtnShort,
             {
               backgroundColor: voice.listening || voice.starting ? theme.errorTint : theme.raised,
               borderColor: voice.listening || voice.starting ? theme.error : theme.border,
@@ -335,6 +337,7 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
           <Pressable disabled={stopping} accessibilityRole="button" accessibilityLabel="Stop"
             style={({ pressed }) => [
               s.send,
+              short && s.actionBtnShort,
               {
                 backgroundColor: hasPayload && canQueue ? theme.raised : theme.accent,
                 borderWidth: hasPayload && canQueue ? 1 : 0,
@@ -352,7 +355,7 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
         {(!canStop || (canQueue && hasPayload)) && (
           <Pressable disabled={composeDisabled || !hasPayload} accessibilityRole="button"
             accessibilityLabel={canQueue ? 'Queue message' : 'Send message'}
-            style={({ pressed }) => [s.send, { backgroundColor: theme.accent, opacity: composeDisabled || !hasPayload ? 0.35 : pressed ? 0.8 : 1 }]}
+            style={({ pressed }) => [s.send, short && s.actionBtnShort, { backgroundColor: theme.accent, opacity: composeDisabled || !hasPayload ? 0.35 : pressed ? 0.8 : 1 }]}
             onPress={() => submitMessage(canQueue)}>
             <Ionicons name={canQueue ? 'return-down-forward' : 'arrow-up'} color={theme.onAccent} size={20} />
           </Pressable>
@@ -366,7 +369,8 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
 }
 
 const s = StyleSheet.create({
-  shell: { marginHorizontal: 8, borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, paddingTop: 8, gap: 6 },
+  shell: { borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, paddingTop: 8, gap: 6, width: '100%', maxWidth: 780, alignSelf: 'center' },
+  shellShort: { borderRadius: 18, paddingTop: 5, gap: 4 },
   grow: { flex: 1, minWidth: 0 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   picker: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, borderWidth: 1 },
@@ -375,10 +379,13 @@ const s = StyleSheet.create({
   label: { fontWeight: '600' },
   note: { paddingVertical: 8 },
   input: { minHeight: 46, maxHeight: 120, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, textAlignVertical: 'top', borderWidth: 1, borderRadius: 14 },
+  inputShort: { minHeight: 38, maxHeight: 72, paddingVertical: 7, fontSize: 15, borderRadius: 12 },
   selector: { flexDirection: 'row', alignItems: 'center', borderRadius: 10, minHeight: 42, gap: 6, paddingHorizontal: 10, minWidth: 0 },
+  selectorShort: { minHeight: 36, borderRadius: 9 },
   effortSelector: { maxWidth: '38%', flexShrink: 1 },
   mic: { width: 42, height: 42, borderRadius: 12, borderWidth: 1, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   send: { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  actionBtnShort: { width: 36, height: 36, borderRadius: 10 },
   queueBox: { borderRadius: 14, borderWidth: 1, overflow: 'hidden' },
   queueHead: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 11, paddingVertical: 6 },
   queueLabel: { fontSize: 11.5, fontWeight: '600' },

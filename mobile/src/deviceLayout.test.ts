@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('expo', () => ({ requireOptionalNativeModule: () => null }));
 vi.mock('react-native', () => ({ Platform: { OS: 'android' }, useWindowDimensions: () => ({ width: 412, height: 915, fontScale: 1 }) }));
+vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 
 import { resolveDeviceLayout } from './deviceLayout';
 
@@ -46,5 +47,13 @@ describe('resolveDeviceLayout', () => {
     const layout = resolveDeviceLayout({ width: 884, height: 717, nativeDeviceType: 1 });
     expect(layout.deviceClass).toBe('tablet');
     expect(layout.splitLayout).toBe(true);
+  });
+
+  it('accounts for horizontal notch/cutout insets when sizing split panes', () => {
+    const layout = resolveDeviceLayout({ width: 844, height: 390, horizontalInsets: 88, nativeDeviceType: 1 });
+    expect(layout.usableWidth).toBe(756);
+    expect(layout.sidebarWidth + layout.detailWidth).toBe(756);
+    expect(layout.splitLayout).toBe(true);
+    expect(layout.shortLandscape).toBe(true);
   });
 });

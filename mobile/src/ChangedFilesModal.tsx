@@ -264,7 +264,7 @@ const styles = (t: Theme) => StyleSheet.create({
   modalMeta: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   muted: { color: t.textSecondary, fontSize: 13, lineHeight: 18 },
   modalBody: { flex: 1 },
-  modalContent: { padding: 14, gap: 10, paddingBottom: 32 },
+  modalContent: { padding: 14, gap: 10, paddingBottom: 32, width: '100%', maxWidth: 860, alignSelf: 'center' },
   emptyCard: { backgroundColor: t.card, borderRadius: 16, borderWidth: 1, borderColor: t.border, padding: 20, gap: 8, alignItems: 'flex-start' },
   fileCard: { backgroundColor: t.card, borderRadius: 16, borderWidth: 1, borderColor: t.border, overflow: 'hidden' },
   fileHead: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12 },

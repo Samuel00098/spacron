@@ -192,7 +192,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const insets = useSafeAreaInsets();
   const isDark = t.isDark;
   const layout = useDeviceLayout();
-  const { deviceLabel, splitLayout, shortLandscape, sidebarWidth, compact, hPad, botCols: layoutBotCols } = layout;
+  const { deviceLabel, splitLayout, shortLandscape, sidebarWidth, detailWidth, compact, hPad, botCols: layoutBotCols } = layout;
   const wide = splitLayout;
   const tabBarBottom = Math.max(insets.bottom, shortLandscape ? 4 : 8) + (shortLandscape ? 2 : 4);
   const contentBottomPad = tabBarBottom + (shortLandscape ? 72 : 86);
@@ -906,9 +906,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const grid = botCols > 1;
   const displayedUsage = preview ? sampleUsage : usageProviders;
   const tabBarHostWidth = splitLayout ? sidebarWidth : width;
-  const tabBarPadH = splitLayout ? 8 : Math.max(insets.left, insets.right, 12);
+  const tabBarPadH = splitLayout ? 6 : Math.max(insets.left, insets.right, 12);
   const tabBarInnerWidth = Math.min(tabBarHostWidth - tabBarPadH * 2, 580);
-  const tabPillWidth = Math.max(24, Math.min(48, (tabBarInnerWidth - 16) / TABS.length - 6));
+  const tightTabs = tabBarInnerWidth < 310;
+  const tabPillWidth = Math.max(22, Math.min(48, (tabBarInnerWidth - 12) / TABS.length - 6));
   const sampleBotRow: Row = { id: 'digest', bot: true, title: sampleBot.values.name, sub: 'Codex · Weekly schedule', status: sampleBot.values.enabled ? 'Enabled' : 'Paused', avatar: sampleBotAvatar };
   const displayedHiddenBots = preview ? (sampleBotHidden ? [sampleBotRow] : []) : hiddenBots;
   const exampleStatus = previewStep === 'finished' ? 'Finished' : previewStep === 'running' ? 'Running' : 'Idle';
@@ -954,7 +955,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       <View style={s.threadSurface}>
         <View style={[s.threadSurface, s.threadClip]}>
           {!openChat.bot && <View pointerEvents="none" style={s.threadBrand}><AgentMark brand={activeChat?.brand ?? openChat.brand} size={184} color={t.text} /></View>}
-          <FlatList ref={threadList} data={threadData} keyExtractor={(message) => message.id} contentContainerStyle={[s.threadBody, {paddingTop:headerHeight+12,paddingBottom:composerHeight+14}]}
+          <FlatList ref={threadList} data={threadData} keyExtractor={(message) => message.id} contentContainerStyle={[s.threadBody, detailWidth > 780 && s.threadBodyWide, {paddingTop:headerHeight+12,paddingBottom:composerHeight+14}]}
             scrollIndicatorInsets={{top:headerHeight,bottom:composerHeight}}
             keyboardShouldPersistTaps="handled"
             scrollEventThrottle={32}
@@ -1067,8 +1068,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             </Pressable>
           </View>}
         </View>
-        <View style={s.composerOverlay} onLayout={e => setComposerHeight(e.nativeEvent.layout.height)}>
-          <ChatComposer catalogVersion={catalogVersion} key={openChat.id} keyboardOpen={chatKeyboardOpen}
+        <View style={[s.composerOverlay, { paddingHorizontal: detailWidth > 780 ? 16 : 8 }]} onLayout={e => setComposerHeight(e.nativeEvent.layout.height)}>
+          <ChatComposer catalogVersion={catalogVersion} key={openChat.id} keyboardOpen={chatKeyboardOpen} short={shortLandscape} paneWidth={detailWidth}
             queue={preview ? undefined : chatQueue}
             removeQueued={preview ? undefined : async (queueId) => {
               const res = await chatCall<{ queue?: QueuedItem[] }>(openChat.bot ? 'bots.chat.queue.remove' : 'chats.queue.remove', { queueId });
@@ -1330,7 +1331,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         <ScrollView style={s.body} contentContainerStyle={[s.pad, { paddingHorizontal: hPad, paddingBottom: contentBottomPad }]}
           refreshControl={pairing ? <RefreshControl refreshing={usageLoading} onRefresh={() => load('usage', projectId)} /> : undefined}>
           {loadError && <Text style={[s.muted, s.previewTask]} accessibilityRole="alert">{loadError}</Text>}
-          <UsageCards providers={displayedUsage} t={t} />
+          <UsageCards providers={displayedUsage} t={t} containerWidth={sidebarWidth} />
         </ScrollView>
       ) : view === 'chats' && chatScope === 'project' ? (
         <ProjectsPage onFiles={desktop ? setFiles : undefined} theme={t} projects={displayedProjects} unavailable={projectsUnavailable && !preview}
@@ -1519,6 +1520,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           change={setSection}
           canOpenFiles={Boolean(desktop)}
           hPad={hPad}
+          compact={compact}
           onHeightChange={(h) => setTasksTopPad((prev) => (Math.abs(prev - h) > 2 ? h : prev))}
         />
       )}
@@ -1609,17 +1611,17 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
 
       <EdgeScrim edge="bottom" height={tabBarBottom + 80} dark={isDark} />
       <View style={[s.tabBarWrap, { bottom: tabBarBottom, paddingHorizontal: tabBarPadH }]} pointerEvents="box-none">
-      <View style={[s.tabBar, splitLayout && s.tabBarCompact]} accessibilityRole="tablist">
+      <View style={[s.tabBar, (splitLayout || tightTabs) && s.tabBarCompact]} accessibilityRole="tablist">
         {TABS.map((x) => {
           const selected = x.key === tab;
           return (
-            <Pressable key={x.key} style={s.tab} onPress={() => setTab(x.key)}
+            <Pressable key={x.key} style={[s.tab, shortLandscape && s.tabShort]} onPress={() => setTab(x.key)}
               accessibilityRole="tab" accessibilityLabel={x.title ?? x.label} accessibilityState={{ selected }}>
-              <View style={s.tabIcon}>
-                {selected && <View style={[s.tabPill, { width: tabPillWidth }]} />}
-                <TabIcon item={x} active={selected} size={compact || splitLayout ? 18 : 21} color={selected ? t.text : t.textSecondary} />
+              <View style={[s.tabIcon, shortLandscape && { height: 24 }]}>
+                {selected && <View style={[s.tabPill, shortLandscape && { height: 24 }, { width: tabPillWidth }]} />}
+                <TabIcon item={x} active={selected} size={tightTabs || shortLandscape ? 17 : compact || splitLayout ? 18 : 21} color={selected ? t.text : t.textSecondary} />
               </View>
-              <Text numberOfLines={1} maxFontSizeMultiplier={1.15} style={[s.tabText, (compact || splitLayout) && { fontSize: 10 }, selected && { color: t.text }]}>{x.label}</Text>
+              <Text numberOfLines={1} maxFontSizeMultiplier={1.1} style={[s.tabText, (compact || splitLayout) && { fontSize: 10 }, tightTabs && { fontSize: 9.5, letterSpacing: -0.2 }, selected && { color: t.text }]}>{x.label}</Text>
             </Pressable>
           );
         })}
@@ -1726,7 +1728,8 @@ function createStyles(t: Theme) {
     detailEmpty: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28, gap: 12 },
     detailEmptyTile: { width: 60, height: 60, borderRadius: 18, backgroundColor: t.card, borderWidth: 1, borderColor: t.border, alignItems: 'center', justifyContent: 'center' },
     detailEmptyTitle: { color: t.text, fontSize: 18, fontWeight: '700', letterSpacing: -0.3 },
-    tabBarCompact: { borderRadius: 22, paddingHorizontal: 2, paddingVertical: 5 },
+    tabBarCompact: { borderRadius: 22, paddingHorizontal: 1, paddingVertical: 4 },
+    tabShort: { minHeight: 38, gap: 1 },
     stage: { flex: 1, minHeight: 0, position: 'relative' },
     body: { flex: 1, minHeight: 0 },
     center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
@@ -1805,6 +1808,7 @@ function createStyles(t: Theme) {
     emptyCard: { padding: 20, gap: 12, alignItems: 'flex-start' },
     threadTitle: { color: t.text, fontSize: 18, fontWeight: '700', letterSpacing: -0.3 },
     threadBody: { paddingHorizontal: 16 },
+    threadBodyWide: { width: '100%', maxWidth: 780, alignSelf: 'center' },
     threadGap: { height: 14 },
     message: { paddingHorizontal: 15, paddingVertical: 12, gap: 6, alignSelf: 'flex-start', maxWidth: '95%', borderTopLeftRadius: 6 },
     userMessage: { alignSelf:'flex-end', maxWidth:'88%', marginRight:4, backgroundColor:t.raised, borderRadius:22, borderTopLeftRadius:22, borderBottomRightRadius:6, paddingHorizontal:16 },

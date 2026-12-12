@@ -307,7 +307,7 @@ export default function TerminalRoom({ catalogVersion, client, online, projects,
 
   return <Modal visible animationType="slide" onRequestClose={back} supportedOrientations={['portrait', 'landscape']}>
     <SafeAreaView style={[styles.fill, { backgroundColor: theme.bg }]}>
-      <KeyboardAvoidingView style={[styles.fill, styles.container]} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <KeyboardAvoidingView style={[styles.fill, styles.container]} behavior="padding" enabled={Platform.OS === 'ios'}>
         <View style={styles.header}>
           <Pressable accessibilityRole="button" accessibilityLabel="Back" disabled={launching} onPress={back} hitSlop={8}>
             <Ionicons name="arrow-back" size={24} color={theme.text} />

@@ -274,6 +274,7 @@ export function TaskTopOverlay({
   change,
   canOpenFiles,
   hPad,
+  compact = false,
   onHeightChange,
 }: {
   theme: Theme;
@@ -285,6 +286,7 @@ export function TaskTopOverlay({
   change: (s: Section) => void;
   canOpenFiles: boolean;
   hPad: number;
+  compact?: boolean;
   onHeightChange?: (height: number) => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -383,7 +385,7 @@ export function TaskTopOverlay({
                 }}
                 style={[s.sectionTab, active && s.sectionTabActive]}
               >
-                <Text numberOfLines={1} style={[s.sectionTabText, active && s.sectionTabTextActive]}>
+                <Text numberOfLines={1} style={[s.sectionTabText, compact && { fontSize: 12 }, active && s.sectionTabTextActive]}>
                   {tab.label}
                 </Text>
               </Pressable>
@@ -472,7 +474,7 @@ export function SendToAgentModal({
   return (
     <Modal visible animationType="slide" onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
       <SafeAreaView style={s.modalRoot}>
-        <KeyboardAvoidingView style={s.flex1} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        <KeyboardAvoidingView style={s.flex1} behavior="padding" enabled={Platform.OS === 'ios'}>
           <View style={s.modalHeader}>
             <Pressable
               accessibilityRole="button"
@@ -1779,7 +1781,7 @@ const createStyles = (t: Theme) => {
       borderColor: t.border,
     },
     secondaryCtaText: { color: t.text, fontSize: 14.5, fontWeight: '600' },
-    sheetBody: { padding: 16, gap: 10, paddingBottom: 32 },
+    sheetBody: { padding: 16, gap: 10, paddingBottom: 32, width: '100%', maxWidth: 820, alignSelf: 'center' },
     inlineRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     mutedText: { color: t.textSecondary, fontSize: 13.5 },
     agentWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

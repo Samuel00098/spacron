@@ -115,10 +115,11 @@ function Meter({ window, display, now, t, compact = false }: {
   );
 }
 
-export default function UsageCards({ providers, t }: { providers: UsageProvider[]; t: Theme }) {
+export default function UsageCards({ providers, t, containerWidth }: { providers: UsageProvider[]; t: Theme; containerWidth?: number }) {
   const { width, fontScale } = useWindowDimensions();
-  const twoCol = width >= 700 && fontScale <= 1.25;
-  const compact = width < 370;
+  const effectiveWidth = containerWidth ?? width;
+  const twoCol = effectiveWidth >= 700 && fontScale <= 1.25;
+  const compact = effectiveWidth < 370;
   const [display, setDisplay] = useState<Display>('left');
   const [now, setNow] = useState(Date.now);
   useEffect(() => {

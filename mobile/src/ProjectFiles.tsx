@@ -366,7 +366,7 @@ const createStyles = (t: Theme) => StyleSheet.create({
     minHeight: 44,
   },
   searchInput: { flex: 1, minWidth: 0, color: t.text, fontSize: 15, paddingVertical: 9 },
-  listContent: { paddingHorizontal: 16, paddingBottom: 32 },
+  listContent: { paddingHorizontal: 16, paddingBottom: 32, width: '100%', maxWidth: 860, alignSelf: 'center' },
   entryRow: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Platform, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { requireOptionalNativeModule } from 'expo';
 
 export type DeviceClass = 'phone' | 'tablet' | 'desktop';
@@ -14,7 +15,9 @@ export interface DeviceLayout {
   orientation: Orientation;
   splitLayout: boolean;
   shortLandscape: boolean;
+  usableWidth: number;
   sidebarWidth: number;
+  detailWidth: number;
   compact: boolean;
   hPad: number;
   botCols: number;
@@ -24,15 +27,18 @@ export function resolveDeviceLayout({
   width,
   height,
   fontScale = 1,
+  horizontalInsets = 0,
   nativeDeviceType = null,
   isPad = false,
 }: {
   width: number;
   height: number;
   fontScale?: number;
+  horizontalInsets?: number;
   nativeDeviceType?: NativeDeviceType;
   isPad?: boolean;
 }): DeviceLayout {
+  const usableWidth = Math.max(240, width - Math.max(0, horizontalInsets));
   const shortestSide = Math.min(width, height);
   const orientation: Orientation = width > height ? 'landscape' : 'portrait';
 
@@ -50,26 +56,27 @@ export function resolveDeviceLayout({
 
   // Keep standard vertical layout in portrait; switch to horizontal split-pane
   // in landscape (tablets, foldables, wide landscape phones) and desktop windows.
-  const splitLayout = (orientation === 'landscape' && width >= 600)
-    || (deviceClass === 'desktop' && width >= 760);
+  const splitLayout = (orientation === 'landscape' && usableWidth >= 560)
+    || (deviceClass === 'desktop' && usableWidth >= 760);
 
   const sidebarWidth = splitLayout
     ? deviceClass === 'phone'
-      ? Math.min(340, Math.max(268, Math.round(width * 0.39)))
-      : Math.min(410, Math.max(310, Math.round(width * 0.35)))
-    : width;
+      ? Math.min(336, Math.max(264, Math.round(usableWidth * 0.39)))
+      : Math.min(410, Math.max(308, Math.round(usableWidth * 0.35)))
+    : usableWidth;
 
+  const detailWidth = splitLayout ? Math.max(280, usableWidth - sidebarWidth) : usableWidth;
   const shortLandscape = splitLayout && height < 500;
-  const compact = (splitLayout ? sidebarWidth : width) < 350;
+  const compact = (splitLayout ? sidebarWidth : usableWidth) < 350;
   const hPad = splitLayout
     ? (deviceClass === 'tablet' || deviceClass === 'desktop' ? 14 : 10)
     : (deviceClass === 'tablet' ? 24 : compact ? 12 : 16);
 
   const botCols = splitLayout
     ? 1
-    : deviceClass === 'tablet' && width >= 680 && fontScale <= 1.25
+    : deviceClass === 'tablet' && usableWidth >= 680 && fontScale <= 1.25
       ? 3
-      : width >= 390 && fontScale <= 1.25
+      : usableWidth >= 390 && fontScale <= 1.25
         ? 2
         : 1;
 
@@ -81,7 +88,9 @@ export function resolveDeviceLayout({
     orientation,
     splitLayout,
     shortLandscape,
+    usableWidth,
     sidebarWidth,
+    detailWidth,
     compact,
     hPad,
     botCols,
@@ -92,8 +101,10 @@ let cachedNativeType: NativeDeviceType | undefined;
 
 export function useDeviceLayout(): DeviceLayout {
   const { width, height, fontScale } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const [nativeType, setNativeType] = useState<NativeDeviceType>(cachedNativeType ?? null);
   const isPad = Platform.OS === 'ios' && Boolean((Platform as { isPad?: boolean }).isPad);
+  const horizontalInsets = insets.left + insets.right;
 
   useEffect(() => {
     if (cachedNativeType !== undefined) return;
@@ -116,7 +127,7 @@ export function useDeviceLayout(): DeviceLayout {
   }, []);
 
   return useMemo(
-    () => resolveDeviceLayout({ width, height, fontScale, nativeDeviceType: nativeType, isPad }),
-    [width, height, fontScale, nativeType, isPad],
+    () => resolveDeviceLayout({ width, height, fontScale, horizontalInsets, nativeDeviceType: nativeType, isPad }),
+    [width, height, fontScale, horizontalInsets, nativeType, isPad],
   );
 }
