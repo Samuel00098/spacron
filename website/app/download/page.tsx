@@ -29,6 +29,12 @@ export default function DownloadPage() {
               <code>mobile/</code> on GitHub &rarr;
             </a>
           </p>
+          <a
+            className="btn btn-primary"
+            href="https://github.com/Samuel00098/spacron-releases/releases/latest/download/spacron-mobile.apk"
+          >
+            Download for Android <span className="pill">.apk</span>
+          </a>
         </div>
       </div>
     </section>
