@@ -12,7 +12,8 @@ import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { GatewayClient } from './src/client';
 import { parsePairing, type PairingPayload } from './src/pairing';
-import { clearPairing, loadNotificationsEnabled, loadPairing, loadTheme, saveNotificationsEnabled, savePairing, saveTheme } from './src/storage';
+import { clearPairing, loadConsent, saveConsent, loadNotificationsEnabled, loadPairing, loadTheme, saveNotificationsEnabled, savePairing, saveTheme } from './src/storage';
+import { PRIVACY_URL, TERMS_URL, openLink, reportReply } from './src/legal';
 import { clearNotifications, ensureNotificationPermission, getPushToken, requestStartupPermissions, showLocalNotification } from './src/push';
 import { chatPhase, statusTone } from './src/chatStatus';
 import { visibleUserMessage } from './src/messageFormat';
@@ -145,6 +146,26 @@ function Button({ title, onPress, kind = 'primary' }: { title: string; onPress: 
     <Pressable onPress={onPress} style={({ pressed }) => [s.btn, kind === 'primary' && s.btnPrimary, kind !== 'primary' && s.btnGhost, pressed && { opacity: 0.7 }]}>
       <Text style={[s.btnText, kind === 'primary' && { color: t.onAccent }, kind === 'danger' && { color: t.error }]}>{title}</Text>
     </Pressable>
+  );
+}
+
+function FirstRunNotice({ onAgree }: { onAgree: () => void }) {
+  const { t, s } = useContext(ThemeContext);
+  const link = { color: t.text, textDecorationLine: 'underline' as const };
+  return (
+    <SafeAreaView style={s.root}>
+      <ScrollView contentContainerStyle={[s.pad, { flexGrow: 1, justifyContent: 'center', gap: 14 }]}>
+        <Text style={s.h1}>Before you start</Text>
+        <Text style={s.muted}>Spacron connects this phone to AI agents running on your own computer or server.</Text>
+        <Text style={s.muted}>Your messages, voice input, photos and files go to that computer, and from there to whichever AI service you use there. That service’s own privacy terms apply.</Text>
+        <Text style={s.muted}>Voice input is turned into text by your phone’s speech service. Notifications travel through Expo and Apple or Google.</Text>
+        <Text style={s.muted}>AI replies can be wrong or harmful. Check them before acting on them.</Text>
+        <Text style={s.muted}>
+          Read the <Text accessibilityRole="link" style={link} onPress={() => openLink(PRIVACY_URL)}>privacy policy</Text> and <Text accessibilityRole="link" style={link} onPress={() => openLink(TERMS_URL)}>terms</Text>.
+        </Text>
+        <Button title="Agree and continue" onPress={onAgree} />
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
@@ -1023,6 +1044,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                   const initial=fileLink(href,threadProject.path);
                   return initial===undefined ? undefined : ()=>openFiles({project:threadProject,initial});
                 }:undefined} text={item.text} visuals={item.visuals} theme={t}/>
+                <Pressable accessibilityRole="button" accessibilityLabel="Report this reply" hitSlop={8} onPress={reportReply}
+                  style={({ pressed }) => ({ alignSelf: 'flex-start', paddingVertical: 4, opacity: pressed ? 0.5 : 1 })}>
+                  <Ionicons name="flag-outline" size={14} color={t.textSecondary} />
+                </Pressable>
                 {item.changes && item.changes.length > 0 && (
                   <TurnChangesStrip
                     changes={item.changes}
@@ -1312,6 +1337,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             <>
               <Text style={[s.muted, s.sectionDetail]}>Use the same Wi-Fi or Tailscale network as your computer. On the desktop, go to Settings → Phone, turn on Allow phones to connect, and show a pairing code.</Text>
               <Button title="Connect a computer" onPress={onConnect} />
+              {!preview && <Button kind="secondary" title="Try without a computer" onPress={() => { setPreviewStep('ready'); setTab('chats'); }} />}
               <Text style={[s.muted, s.sectionDetail]}>Pairing uses the QR code and requires no account.</Text>
             </>
           ) : <Text style={s.muted}>Loading connection…</Text>}
@@ -1349,6 +1375,14 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               <Text style={[s.title, { flex: 1 }]}>Device layout</Text>
               <Text style={s.muted}>{deviceLabel} · {splitLayout ? 'Split view' : 'Vertical'}</Text>
             </View>
+            {([['Privacy policy', PRIVACY_URL], ['Terms of use', TERMS_URL]] as const).map(([label, url]) => (
+              <Pressable key={url} accessibilityRole="link" onPress={() => openLink(url)}
+                style={({ pressed }) => [s.line, pressed && { backgroundColor: t.pressed }]}>
+                <Sep s={s} />
+                <Text style={[s.title, s.rowCopy]}>{label}</Text>
+                <Ionicons name="open-outline" size={17} color={t.textSecondary} />
+              </Pressable>
+            ))}
           </View>
         </ScrollView>
       ) : view === 'usage' && displayedUsage.length > 0 ? (
@@ -1402,7 +1436,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               {pairing ? empty : pairing === undefined ? 'Loading connection…' : 'Pair with Spacron desktop to see your work here.'}
             </Text>
             {pairing === null && <Button title="Set up connection" onPress={() => setTab('settings')} />}
-            {pairing === null && <Button kind="secondary" title="Try sample workspace" onPress={() => setPreviewStep('ready')} />}
+            {pairing === null && <Button kind="secondary" title="Try without a computer" onPress={() => setPreviewStep('ready')} />}
           </View>}
           ItemSeparatorComponent={() => <View style={s.cardGap} />}
           renderItem={({ item }) => {
@@ -1684,6 +1718,7 @@ export default function App() {
   const [themePreference, setThemePreference] = useState<ThemePreference>('system');
   const [notificationsEnabled, setNotificationsEnabled] = useState<boolean | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
+  const [consented, setConsented] = useState<boolean | null>(null);
   const pendingPreferenceWrite = useRef(Promise.resolve());
   const systemTheme = useColorScheme();
   const isLight = (themePreference === 'system' ? systemTheme : themePreference) === 'light';
@@ -1698,6 +1733,7 @@ export default function App() {
   }, [pairing === undefined]);
   useEffect(() => {
     void loadTheme().then(setThemePreference, () => {});
+    void loadConsent().then(setConsented, () => setConsented(false));
     void loadNotificationsEnabled().then(setNotificationsEnabled, () => setNotificationsEnabled(true));
   }, []);
 
@@ -1713,15 +1749,19 @@ export default function App() {
       <ThemeContext.Provider value={appearance}>
         <StatusBar style={isLight ? 'dark' : 'light'} />
         <View style={{ flex: 1, backgroundColor: theme.bg }}>
-        <Main pairing={pairing} onConnect={() => setScanning(true)}
-          onUnpair={() => { void clearPairing().then(() => setPairing(null)); }}
-          themePreference={themePreference} onThemeChange={(value) => {
-            setThemePreference(value);
-            persistPreference(() => saveTheme(value));
-          }} notificationsEnabled={notificationsEnabled} onNotificationsChange={(enabled) => {
-            setNotificationsEnabled(enabled);
-            persistPreference(() => saveNotificationsEnabled(enabled));
-          }} settingsError={settingsError} />
+        {consented === false ? (
+          <FirstRunNotice onAgree={() => { setConsented(true); void saveConsent().catch(() => {}); }} />
+        ) : consented && (
+          <Main pairing={pairing} onConnect={() => setScanning(true)}
+            onUnpair={() => { void clearPairing().then(() => setPairing(null)); }}
+            themePreference={themePreference} onThemeChange={(value) => {
+              setThemePreference(value);
+              persistPreference(() => saveTheme(value));
+            }} notificationsEnabled={notificationsEnabled} onNotificationsChange={(enabled) => {
+              setNotificationsEnabled(enabled);
+              persistPreference(() => saveNotificationsEnabled(enabled));
+            }} settingsError={settingsError} />
+        )}
         </View>
         <Modal visible={scanning} animationType="slide" onRequestClose={() => setScanning(false)} supportedOrientations={['portrait', 'landscape']}>
           {scanning && <SafeAreaProvider><Scan onCancel={() => setScanning(false)} onPair={async (p) => {

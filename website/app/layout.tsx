@@ -94,6 +94,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                   <a href="/#mobile">Mobile</a>
                   <Link href="/changelog">Changelog</Link>
                   <Link href="/download">Download</Link>
+                  <Link href="/privacy">Privacy</Link>
+                  <Link href="/terms">Terms</Link>
                   <a href="https://github.com/Samuel00098/spacron-releases/releases" target="_blank" rel="noreferrer">
                     Releases
                   </a>

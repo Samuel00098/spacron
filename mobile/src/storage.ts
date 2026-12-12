@@ -27,3 +27,13 @@ export async function loadNotificationsEnabled(): Promise<boolean> {
 
 export const saveNotificationsEnabled = (enabled: boolean) =>
   SecureStore.setItemAsync(NOTIFICATIONS_KEY, enabled ? 'on' : 'off');
+
+const CONSENT_KEY = 'spacron.consent';
+
+export async function loadConsent(): Promise<boolean> {
+  return (await SecureStore.getItemAsync(CONSENT_KEY)) === 'agreed';
+}
+
+export async function saveConsent(): Promise<void> {
+  await SecureStore.setItemAsync(CONSENT_KEY, 'agreed');
+}

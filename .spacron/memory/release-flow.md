@@ -49,9 +49,9 @@ Old Tauri installs migrate through the `latest.json` written by
 
 ## Android APK (manual, not built by CI)
 
-- Mobile has its own version sequence (0.1.0, 0.1.1, ...), not the desktop's:
+- Mobile has its own version sequence (1.0.0, 1.0.1, ...), not the desktop's:
   set `version` in `mobile/app.json` and bump
-  `android.versionCode` (major*10000 + minor*100 + patch; 0.1.0 is 100). `mobile/android/` is gitignored, so set the same number in its
+  `android.versionCode` (major*10000 + minor*100 + patch; 1.0.0 is 10000). `mobile/android/` is gitignored, so set the same number in its
   `app/build.gradle` or re-run `expo prebuild`.
 - Sign with the key in `~/.spacron-signing/` (never commit it) by passing
   `-Pandroid.injected.signing.*` to `gradlew assembleRelease`.
