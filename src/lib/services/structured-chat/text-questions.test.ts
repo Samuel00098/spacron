@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
 import {
   extractTextQuestions,
+  replyPrompt,
+  withoutPanelPrompt,
   formatTextAskReply,
   stripTextAskBlock,
   trailingAssistantTextAsk,
@@ -87,8 +89,8 @@ Existing worktree (existing) — specify the worktree name, branch, or path`;
   });
 
   it('ignores ordinary prose and fenced code blocks so normal replies never open a card', () => {
-    expect(extractTextQuestions('Here are three ideas:\n- Option A\n- Option B\nWhich one do you like?')).toBeNull();
-    expect(extractTextQuestions('```ts\nconst modes = ["new_worktree", "main", "existing"];\n```\nDone! Anything else?')).toBeNull();
+    expect(extractTextQuestions('Here are three ideas:\n- Option A\n- Option B\nWhich one do you like?')?.[0].text).toBe('Which one do you like?');
+    expect(extractTextQuestions('```ts\nconst modes = ["new_worktree", "main", "existing"];\n```\nDone!')).toBeNull();
   });
 });
 
@@ -193,5 +195,26 @@ Which workspace should it run in?
 New isolated worktree (new_worktree) — fresh git worktree`)).toBe('Sure — I can delegate a task to Grok (grok).');
 
     expect(stripTextAskBlock('Which workspace should it run in?\n- new_worktree\n- main')).toBe('');
+  });
+});
+
+describe('desktop question panels', () => {
+  it('keeps context in bot and Chat Mode replies and offers a free text answer', () => {
+    const card = replyPrompt('run', 'Ready. What name should I use?');
+    expect(card?.intro).toBe('Ready.');
+    expect(card?.questions[0]).toMatchObject({ text: 'What name should I use?', allowOther: true });
+    expect(replyPrompt('run', 'Ready.')).toBeNull();
+  });
+
+  it('removes echoed native questions and split text prompts without changing history', () => {
+    const rows: TerminalChatItem[] = [
+      { id: 'one', kind: 'assistant', text: 'Ready. Which branch?' },
+      { id: 'two', kind: 'assistant', text: 'Which folder?' },
+    ];
+    const prompt = trailingAssistantTextAsk(rows);
+    expect(prompt?.questions).toHaveLength(2);
+    expect(withoutPanelPrompt(rows, prompt).map(item => item.text)).toEqual(['Ready.']);
+    expect(withoutPanelPrompt(rows, null, prompt!.questions).map(item => item.text)).toEqual(['Ready.']);
+    expect(rows[1].text).toBe('Which folder?');
   });
 });

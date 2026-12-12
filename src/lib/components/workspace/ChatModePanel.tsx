@@ -1,3 +1,5 @@
+import { AskCard } from '$lib/components/terminal/AskCard';
+import { formatTextAskReply, replyPrompt } from '$lib/services/structured-chat/text-questions';
 import ChatTurnChanges from './ChatTurnChanges';
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { customProviders } from '$lib/stores/customProviders';
@@ -869,6 +871,13 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
     };
   }, [pendingRequestMessage, boundTask]);
   const pendingRequest = pendingRequestMessage?.inlineRequest ?? derivedTaskRequest ?? null;
+  const [skippedPrompt, setSkippedPrompt] = useState('');
+  const latestReply = [...messages].reverse().find(m => m.type !== 'activity' && m.type !== 'completion');
+  const detected = !pendingRequest && !placementRequest && thread && thread.status !== 'working'
+    && latestReply && !latestReply.pending && (latestReply.type === 'agent' || latestReply.type === 'orchestrator')
+    ? replyPrompt(thread.id + ':' + latestReply.id, latestReply.text) : null;
+  const promptCard = detected && detected.key !== skippedPrompt ? detected : null;
+
   // Agents the orchestrator dispatched, each shown once as a card under the
   // LAST message that dispatched it (a later "send" to the same agent moves
   // its card down rather than duplicating it).
@@ -2134,7 +2143,7 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
               // the report from it, and the inbox files it), but Chat does not
               // show it as a strip of its own: the agent's card already says
               // Finished or Failed and shows the report.
-              if (message.type === 'completion') return null;
+              if (message.type === 'completion' || message === pendingRequestMessage) return null;
               if (message.completion?.taskId && cardTaskIds.has(message.completion.taskId)) return null;
               if (message.type === 'activity') {
                 const group = toolGroups.get(message.id);
@@ -2224,7 +2233,7 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
                         {message.role === 'assistant' && <button type="button" className="primary" disabled={!editingMessageDraft.trim() || thread?.status === 'working' || thread?.status === 'needs-input'} onClick={() => void saveEditedResponse(message.id)}>Save</button>}
                       </div>
                     </div>
-                  ) : <ChatMarkdownBody text={message.text} pending={message.pending} onOpenFile={openFileInViewer} />}
+                  ) : <ChatMarkdownBody text={promptCard && message === latestReply ? promptCard.intro : message.text} pending={message.pending} onOpenFile={openFileInViewer} />}
                   {message.files?.length && !message.pending ? (
                     <div className="chat-file-cards">
                       {message.files.map((file) => {
@@ -2487,6 +2496,9 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
             </div>
           )}
           {chatPlacementRequest && <ChatPlacementDialog request={chatPlacementRequest} />}
+          {promptCard && <AskCard key={promptCard.key} questions={promptCard.questions}
+            onSkip={() => setSkippedPrompt(promptCard.key)}
+            onSubmit={answers => void answerPendingRequest(formatTextAskReply(promptCard.questions, answers))} />}
           {pendingRequest && (
             <ChatInputDialog
               request={pendingRequest}

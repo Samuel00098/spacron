@@ -153,7 +153,7 @@ import { useStructuredChatHistory, type StructuredChatAgent } from '$lib/service
 import { AskCard } from './AskCard';
 import PermissionCard, { approvalChoices } from './PermissionCard';
 import { answerLabels, type AskAnswer } from '$lib/services/structured-chat/ask';
-import { formatTextAskReply, stripTextAskBlock, trailingAssistantTextAsk } from '$lib/services/structured-chat/text-questions';
+import { formatTextAskReply, withoutPanelPrompt, trailingAssistantTextAsk } from '$lib/services/structured-chat/text-questions';
 import { ownsUsageContinue } from '$lib/services/structured-chat/usage-continue';
 import { answerStructuredApproval, autoNameStructuredPane, hydrateStructuredHistory, reconnectStructuredSession, recordForPane, recordSubagentSpawnCommand, resumeStoppedTurn, subagentSpawnReceipts, useStructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { runStructuredCommand, STRUCTURED_COMMANDS } from '$lib/services/structured-chat/commands';
@@ -836,12 +836,13 @@ export default function TerminalChatView({
   const asking = structuredMode ? structuredState?.approvals.find((approval) => approval.questions?.length) : undefined;
   const [dismissedTextAskKeys, setDismissedTextAskKeys] = useState<string[]>([]);
   const textAsk = useMemo(() => {
-    if (!structuredMode || structuredState?.status !== 'ready' || sending || pending.length > 0) return null;
+    if (!isRunning || sending || pending.length > 0) return null;
+    if (structuredMode ? structuredState?.status !== 'ready' : transcriptBusy === true) return null;
     if (asking || (structuredState?.approvals.length ?? 0) > 0) return null;
     const detected = trailingAssistantTextAsk(items);
     if (!detected || dismissedTextAskKeys.includes(detected.key)) return null;
     return detected;
-  }, [structuredMode, structuredState?.status, structuredState?.approvals.length, sending, pending.length, asking, items, dismissedTextAskKeys]);
+  }, [isRunning, transcriptBusy, structuredMode, structuredState?.status, structuredState?.approvals.length, sending, pending.length, asking, items, dismissedTextAskKeys]);
 
   // Answered cards sit where they were answered.
   const receipts = useApprovalReceipts(sessionId);
@@ -854,21 +855,8 @@ export default function TerminalChatView({
     ? [...receipts.map((r) => r.afterItemId ?? ''), spawnReceipts[0]?.messageId ?? ''].join('\n')
     : '';
 
-  // While a plain-text AskCard is open, hide the duplicated question/options
-  // lines from the trailing assistant bubble so it looks clean like Codex.
-  const displayItems = useMemo(() => {
-    if (!textAsk) return items;
-    const out: TerminalChatItem[] = [];
-    for (const item of items) {
-      if (item.id === textAsk.id && item.kind === 'assistant') {
-        const trimmed = stripTextAskBlock(item.text);
-        if (trimmed) out.push({ ...item, text: trimmed });
-      } else {
-        out.push(item);
-      }
-    }
-    return out;
-  }, [items, textAsk]);
+  const displayItems = useMemo(() => withoutPanelPrompt(items, textAsk, asking?.questions),
+    [items, textAsk, asking?.questions]);
 
   // Sent commands sit where they were sent, between the transcript's rows.
   const blocks = useMemo(() => {

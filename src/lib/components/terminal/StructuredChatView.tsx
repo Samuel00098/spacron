@@ -82,7 +82,7 @@ import ImageViewer, { persistAnnotatedPng, type ViewerImage } from '$lib/compone
 import { ChatVisual, splitReply, visualReplyText } from './ChatVisual';
 import { AskCard } from './AskCard';
 import { answerLabels, type AskAnswer } from '$lib/services/structured-chat/ask';
-import { formatTextAskReply, stripTextAskBlock, trailingAssistantTextAsk } from '$lib/services/structured-chat/text-questions';
+import { formatTextAskReply, withoutPanelPrompt, trailingAssistantTextAsk } from '$lib/services/structured-chat/text-questions';
 import { structuredVisualsSpot } from '$lib/services/structured-chat/visuals';
 import { renderedVisuals } from '$lib/services/rendered-visuals';
 import {
@@ -463,15 +463,8 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
     return detected;
   }, [state?.status, state?.approvals.length, pendingSend, asking, items, dismissedTextAskKeys]);
 
-  const blocks = useMemo(() => {
-    if (!textAsk) return toBlocks(items);
-    const visibleItems = items.flatMap((item) => {
-      if (item.kind !== 'assistant' || item.id !== textAsk.id) return [item];
-      const text = stripTextAskBlock(item.text);
-      return text ? [{ ...item, text }] : [];
-    });
-    return toBlocks(visibleItems);
-  }, [items, textAsk]);
+  const blocks = useMemo(() => toBlocks(withoutPanelPrompt(items, textAsk, asking?.questions)),
+    [items, textAsk, asking?.questions]);
   // Tool rows are normalized once, so the diff and pull-request surfaces work
   // for providers that only send their arguments as text.
   const diffBlocks = useMemo(

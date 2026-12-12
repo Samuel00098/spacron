@@ -1,3 +1,4 @@
+import { questionBlock } from '../../../../mobile/src/questionBlock';
 /**
  * Turns plain-text delegation / workspace prompts from any structured chat
  * agent (Claude, Codex, Grok, OpenCode, Antigravity, Cursor, Copilot, Kimi,
@@ -166,15 +167,14 @@ export function extractTextQuestions(text: string): AskQuestion[] | null {
   const prose = stripCodeBlocks(text).trim();
   if (!prose) return null;
 
-  // Guard: require at least two of the three canonical workspace choices so
-  // ordinary messages with bullet points never open a question card.
+  // Prefer canonical workspace options when the agent names at least two.
   const lowerAll = prose.toLowerCase();
   const hasNew = /\bnew_worktree\b|\bnew\s+(?:isolated\s+)?(?:git\s+)?worktrees?\b|\bisolated\s+(?:git\s+)?worktrees?\b/.test(lowerAll);
   const hasMain = /\bmain\s+checkout\b|\(\s*main\s*\)|\bmain\b[^\n]{0,40}\b(?:shared|working\s+tree|current\s+branch|checkout)\b|\bnew_worktree\b[^\n]{0,30}\bmain\b/.test(lowerAll);
   const hasExisting = /\bexisting\s+worktrees?\b|\(\s*existing\s*\)/.test(lowerAll);
   const workspaceHits = Number(hasNew) + Number(hasMain) + Number(hasExisting);
   if (workspaceHits < 2) {
-    return extractFollowUpChoiceQuestion(prose);
+    return extractFollowUpChoiceQuestion(prose) ?? questionBlock(text)?.questions ?? null;
   }
 
   // Must actually be asking the user something (a question mark or prompt lead-in).
@@ -218,7 +218,7 @@ export function extractTextQuestions(text: string): AskQuestion[] | null {
     .filter((key) => parsedOptions.has(key) || (key === 'new_worktree' && hasNew) || (key === 'main' && hasMain) || (key === 'existing' && hasExisting))
     .map((key) => parsedOptions.get(key) ?? DEFAULT_WORKSPACE_OPTIONS[key]);
 
-  if (workspaceOptions.length < 2) return null;
+  if (workspaceOptions.length < 2) return questionBlock(text)?.questions ?? null;
 
   // Ensure there is a workspace question even if the agent wrote "Choose a workspace:" without `?`.
   if (!questionEntries.some((q) => q.isWorkspace)) {
@@ -263,7 +263,7 @@ export function trailingAssistantTextAsk(
   const trailing: TerminalChatItem[] = [];
   for (let i = items.length - 1; i >= 0; i -= 1) {
     const item = items[i];
-    if (item.kind === 'user') break;
+    if (item.kind === 'user' || item.kind === 'command') break;
     if (item.kind === 'assistant' && item.text.trim()) {
       trailing.unshift(item);
     } else if (item.kind === 'tool' && trailing.length > 0) {
@@ -304,6 +304,8 @@ export function formatTextAskReply(questions: AskQuestion[], answers: AskAnswer[
  * message was just the questions). Matches Codex's clean card-only look.
  */
 export function stripTextAskBlock(text: string): string {
+  const block = questionBlock(text);
+  if (block) return block.intro;
   const lines = text.split(/\r?\n/);
   const kept: string[] = [];
   for (const raw of lines) {
@@ -323,4 +325,37 @@ export function stripTextAskBlock(text: string): string {
     kept.push(raw);
   }
   return kept.join('\n').trim();
+}
+
+/** A settled bot or Chat Mode reply, scoped to its conversation and message. */
+export function replyPrompt(id: string, text: string) {
+  const questions = extractTextQuestions(text);
+  if (!questions) return null;
+  return { key: JSON.stringify([id, questions]), questions, intro: stripTextAskBlock(text) };
+}
+
+/** Keep a native tool question or a detected prompt in the dock only once. */
+export function withoutPanelPrompt(
+  items: TerminalChatItem[],
+  prompt: ReturnType<typeof trailingAssistantTextAsk>,
+  native?: AskQuestion[],
+): TerminalChatItem[] {
+  if (!prompt && !native?.length) return items;
+  const visible = [...items];
+  let found = false;
+  for (let i = visible.length - 1; i >= 0; i--) {
+    const item = visible[i];
+    if (item.kind === 'user' || item.kind === 'command') break;
+    if (item.kind !== 'assistant') continue;
+    if (prompt && !found && item.id !== prompt.id) continue;
+    const questions = native ?? prompt?.questions ?? [];
+    const matches = questions.some(q => item.text.includes(q.text));
+    if (!matches && (found || !prompt)) break;
+    const text = stripTextAskBlock(item.text);
+    if (text) visible[i] = { ...item, text };
+    else visible.splice(i, 1);
+    found = true;
+    if (text) break;
+  }
+  return visible;
 }

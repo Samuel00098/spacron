@@ -1,3 +1,5 @@
+import { AskCard } from '$lib/components/terminal/AskCard';
+import { formatTextAskReply, replyPrompt } from '$lib/services/structured-chat/text-questions';
 import { botChatReply } from '$lib/services/bots/botVisuals';
 import { BOT_SPEECH_ENGINES, isLocalSpeechEngine, localSpeechUrl, readAloudModelFor, readAloudSettings, type BackendReadAloudEngine, type LocalSpeechEngine } from '$lib/stores/readAloud';
 import { botMediaProviders } from '$lib/services/media-generation';
@@ -1192,6 +1194,10 @@ function BotChat({
   const suggestionsEnabled = useStore(chatFollowUpSuggestions);
   const latestRun = shown.filter((run) => run.startedAt >= current.id).at(-1);
   const [dismissedSuggestion, setDismissedSuggestion] = useState<string | null>(null);
+  const [skippedPrompt, setSkippedPrompt] = useState('');
+  const detected = !readOnly && !active && latestRun?.status === 'completed'
+    ? replyPrompt(latestRun.id, stripFollowUp(replies[latestRun.id]?.text ?? '').trim()) : null;
+  const promptCard = detected && detected.key !== skippedPrompt ? detected : null;
   const followUp = suggestionsEnabled && !active && !pending.length && latestRun?.status === 'completed' && dismissedSuggestion !== latestRun.id
     ? followUpSuggestion(replies[latestRun.id]?.text ?? '') : '';
   const finishedKey = shown.map((r) => `${r.id}:${r.status}`).join('|');
@@ -1458,7 +1464,8 @@ function BotChat({
               {chat.current && !runs.length && sections.length > 1 && <div className="terminal-chat-notice">{bot.name} starts fresh from here.</div>}
               {runs.map((run) => {
               const response = replies[run.id];
-              const reply = response && stripFollowUp(response.text).trim();
+              const fullReply = response && stripFollowUp(response.text).trim();
+              const reply = promptCard && run.id === latestRun?.id ? promptCard.intro : fullReply;
               const toolCount = response?.toolCount ?? 0;
               const segments = reply ? splitReply(reply) : [];
               const replyText = visualReplyText(segments);
@@ -1489,7 +1496,7 @@ function BotChat({
                 </div>}
                 {run.status === 'running' && <div className="terminal-chat-working"><Dots /><span>{bot.name} is working · {Math.max(0, Math.round((now - run.startedAt) / 1000))}s</span></div>}
                 {run.status === 'missed' && <div className="terminal-chat-notice">Missed its scheduled time.</div>}
-                {run.status === 'completed' && !reply && replies[run.id] !== undefined && <div className="terminal-chat-notice">No reply.</div>}
+                {run.status === 'completed' && !fullReply && replies[run.id] !== undefined && <div className="terminal-chat-notice">No reply.</div>}
                 {(run.status === 'failed' || run.status === 'stopped' || run.status === 'interrupted') && (
                   <div className={run.status === 'failed' ? 'terminal-chat-error' : 'terminal-chat-notice'} role={run.status === 'failed' ? 'alert' : undefined}>
                     <span>{STATUS_LABEL[run.status]}{run.detail ? `: ${run.detail}` : ''}</span>
@@ -1503,6 +1510,12 @@ function BotChat({
       </div>
       <div className="terminal-chat-dock">
         {error && <div className="terminal-chat-error" role="alert"><span>{error}</span></div>}
+        {promptCard && <AskCard key={promptCard.key} questions={promptCard.questions}
+          onSkip={() => setSkippedPrompt(promptCard.key)}
+          onSubmit={answers => {
+            const text = formatTextAskReply(promptCard.questions, answers);
+            void send({ text, paths: [] }).catch(e => setError(String(e)));
+          }} />}
         <div className="terminal-chat-composer">
           {pending.length > 0 && (
             <div className="terminal-chat-attachments">
