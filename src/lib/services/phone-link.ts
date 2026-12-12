@@ -1,3 +1,5 @@
+import { favouriteAgentCommands } from '$lib/stores/agentFavourites';
+import { acpDisabledCommands, acpExplicitCommands, acpRegistryEnabled, acpCommandOverrides, discoveredAcpCommands } from '$lib/stores/acpRegistry';
 import { allAnswered, type AskAnswer } from './structured-chat/ask';
 import { extractTextQuestions, stripTextAskBlock, trailingAssistantTextAsk } from './structured-chat/text-questions';
 import { structuredVisualsSpot } from './structured-chat/visuals';
@@ -17,11 +19,11 @@ import { customAgents } from '$lib/stores/customAgents';
 import { quickSpawnAgent } from '$lib/services/quick-spawn';
 import { isDeepSeekHarness } from '$lib/services/deepseek-harness';
 import { REASONING_LABELS } from '$lib/services/orchestrator/reasoning-levels';
-import { structuredChatPanes } from '$lib/services/structured-chat/panes';
+import { commandForStructuredAgent, structuredChatPanes } from '$lib/services/structured-chat/panes';
 import { tasks } from '$lib/stores/tasks';
 import { haveAgentDetection, installedAgentCommands, usageState } from '$lib/stores/usage';
 import { automationSnapshot } from '$lib/services/automations/automations';
-import { agentProgram, botAgents, connectorChoices, deleteBotChat, fetchBotLog, hiddenBotIds, LOCAL_HOST, refreshBotState, runsFor, saveBot, sendBotMessage, setBotAvatar, setBotHidden, stopBotRun, unhideAllBots, validAvatar, visibleBots } from '$lib/services/bots/bots';
+import { bots, botHostState, agentProgram, botAgents, connectorChoices, deleteBotChat, fetchBotLog, hiddenBotIds, LOCAL_HOST, refreshBotState, runsFor, saveBot, sendBotMessage, setBotAvatar, setBotHidden, stopBotRun, unhideAllBots, validAvatar, visibleBots } from '$lib/services/bots/bots';
 import { botChats, botTimeline, splitChats, startNextBotChat } from '$lib/services/bots/botChats';
 import { botChatReply } from '$lib/services/bots/botVisuals';
 import { botMediaProviders } from '$lib/services/media-generation';
@@ -37,7 +39,7 @@ import { PROJECT_EMOJIS, PROJECT_SVG_ICONS } from '$lib/components/shared/Projec
 import { allProjectSettings, projectIconFor, setProjectIcon } from '$lib/stores/projectSettings';
 import { findPaneForRecord, listStandaloneStructuredRecords, listStructuredSessions, retargetStandaloneRecord, structuredSessionHistory, structuredSessions, switchStructuredAgent, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { getStructuredAgentEntries, loadStructuredAgentModels, resolveStructuredAgentModels, STRUCTURED_AGENT_DEFS } from '$lib/services/structured-chat/agent-catalog';
-import { answerStructuredChatApproval, getStructuredChat, interruptStructuredChat, sendStructuredChat } from '$lib/services/structured-chat/registry';
+import { answerStructuredChatApproval, getStructuredChat, subscribeStructuredChat, interruptStructuredChat, sendStructuredChat } from '$lib/services/structured-chat/registry';
 import { createDraftStandaloneStructuredChat, createProjectListChat, removeStandaloneStructuredChat, sendStandaloneStructuredMessage } from '$lib/services/structured-chat/standalone-structured';
 import { openProjectByPath, projects, reorderRecentWorkspaces, reorderWorkspaceProject } from '$lib/stores/workspace';
 import { useWorkspaceStore } from '$lib/stores/zustand/workspace';
@@ -182,6 +184,9 @@ function phoneChatState(record: StructuredSessionRecord) {
   const pane = findPaneForRecord(record.id);
   const state = pane === null ? null : getStructuredChat(record.provider, pane);
   const turn = pane === null ? undefined : get(agentTurnStates)[pane];
+  const command = record.preset || commandForStructuredAgent(record.provider);
+  const author = STRUCTURED_AGENT_DEFS.find(entry => entry.agent === record.provider)?.name
+    ?? getAgentDisplayName(command) ?? command;
   const liveTool = state?.items ? [...state.items].reverse().find((item) => item.kind === 'tool' && item.toolStatus === 'running') : undefined;
   const activity = liveTool
     ? formatToolActivity(liveTool)
@@ -190,9 +195,8 @@ function phoneChatState(record: StructuredSessionRecord) {
       : undefined;
   return {
     provider: record.provider,
-    author: STRUCTURED_AGENT_DEFS.find(({ agent }) => agent === record.provider)?.name
-      ?? getAgentDisplayName(record.preset) ?? record.provider,
-    brand: agentBrandKey(record.preset ?? record.provider, ''),
+    author,
+    brand: agentBrandKey(command, author) ?? command,
     model: state?.model ?? record.model,
     effort: state?.effort ?? record.effort ?? 'default',
     busy: phoneChatWrites.has(record.id) || state?.status === 'working' || state?.status === 'starting' || turn?.phase === 'working',
@@ -406,6 +410,10 @@ export function buildServerSnapshot() {
 async function handleRequest(method: string, params: unknown): Promise<unknown> {
   const p = (params && typeof params === 'object' ? params : {}) as Record<string, unknown>;
   switch (method) {
+    case 'agents.icons': {
+      const { phoneAgentIcons } = await import('./phone-agent-icons');
+      return phoneAgentIcons(get(usageState).providers);
+    }
     case 'agents.status': return { agents: snapshotAgentStatus().filter((agent) => typeof p.projectId !== 'string' || agent.projectId === p.projectId) };
     case 'tasks.list': return snapshotTasks(typeof p.projectId === 'string' ? p.projectId : undefined);
     case 'usage.limits': return snapshotUsage();
@@ -429,7 +437,7 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
         if (!get(projects).has(projectId)) throw new Error('Open this project on the desktop first.');
       }
       const agents = terminalAgents(projectId);
-      if (method === 'terminals.agents') return { agents: agents.map(({ command, name }) => ({ command, name, brand: agentBrandKey(command, name) })) };
+      if (method === 'terminals.agents') return { agents: agents.map(({ command, name }) => ({ command, name, brand: agentBrandKey(command, name) ?? command })) };
       const selected = agents.find(({ command }) => command === p.command);
       if (!selected) throw new Error('This CLI is unavailable in the desktop launcher.');
       if (phoneTerminalLaunches.has(projectId)) throw new Error('A terminal is already starting in this project.');
@@ -564,7 +572,7 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
           }
         }
       }
-      return result;
+      return {...result, title:record.title || 'Untitled chat'};
     }
     case 'chats.create': {
       if (p.projectId === undefined) {
@@ -601,7 +609,7 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
     case 'chats.agents': {
       const record = phoneChat(p.id);
       return { agents: getStructuredAgentEntries().filter(({ agent, installed }) => installed || agent === record.provider).map(({ agent, name, command }) => ({
-        id: agent, name, brand: agentBrandKey(command, name),
+        id: agent, name, brand: agentBrandKey(command, name) ?? agent,
       })) };
     }
     case 'chats.models':
@@ -942,6 +950,7 @@ export function initPhoneLink(): void {
     try {
       const result = await handleRequest(payload.method, payload.params);
       await invoke('phone_link_reply', { reqId: payload.reqId, result });
+      if (/^bots\.(chat\.(delete|new|send|stop)|edit\.save|hide|show)$/.test(payload.method)) changed('bots');
     } catch (e) {
       await invoke('phone_link_reply', { reqId: payload.reqId, error: e instanceof Error ? e.message : String(e) });
     }
@@ -960,6 +969,54 @@ export function initPhoneLink(): void {
       void invoke('phone_link_broadcast', { event: 'agents.status', data: { agents } }).catch(() => {});
     }, 500);
   };
+  // Batch streaming updates without pushing transcripts or secrets to idle phones.
+  const pending = new Set<string>();
+  let notifyTimer: ReturnType<typeof setTimeout> | undefined;
+  function changed(scope: string) {
+    pending.add(scope);
+    if (notifyTimer) return;
+    notifyTimer = setTimeout(() => {
+      notifyTimer = undefined;
+      const scopes = [...pending];
+      pending.clear();
+      void invoke('phone_link_broadcast', {event:'desktop.changed', data:{scopes}}).catch(() => {});
+    }, 180);
+  }
+  let known = new Set<string>();
+  structuredSessions.subscribe(records => {
+    const visible = new Set(Object.values(records).filter(r => !r.hidden && !r.archived && !r.side && (r.standalone || r.projectId)).map(r => r.id));
+    const removed = [...known].filter(id => !visible.has(id));
+    known = visible;
+    if (removed.length) void invoke('phone_link_broadcast', {event:'chats.removed', data:{ids:removed}}).catch(() => {});
+    changed('chats');
+  });
+  agentTurnStates.subscribe(() => changed('chats'));
+  for (const {agent} of STRUCTURED_AGENT_DEFS) subscribeStructuredChat(agent, () => changed('thread'));
+  botChats.subscribe(() => changed('bots'));
+  projects.subscribe(() => changed('projects'));
+  allProjectSettings.subscribe(() => changed('projects'));
+  bots.subscribe(() => changed('bots'));
+  hiddenBotIds.subscribe(() => changed('bots'));
+  // History reads refresh the host store too. Notify only on a real run change.
+  let runKey = '';
+  botHostState.subscribe(hosts => {
+    const key = JSON.stringify(Object.values(hosts).map(host => host.runs.map(run => [run.id,run.status])));
+    if (runKey !== key) { runKey = key; changed('bots'); }
+  });
+  const catalogChanged = () => changed('catalog');
+  customAgents.subscribe(catalogChanged);
+  favouriteAgentCommands.subscribe(catalogChanged);
+  acpDisabledCommands.subscribe(catalogChanged);
+  acpExplicitCommands.subscribe(catalogChanged);
+  acpRegistryEnabled.subscribe(catalogChanged);
+  acpCommandOverrides.subscribe(catalogChanged);
+  discoveredAcpCommands.subscribe(catalogChanged);
+  let catalog = '';
+  usageState.subscribe(usage => {
+    const signature = JSON.stringify([usage.detected.map(d => [d.command,d.installed]), usage.providers.map(p => [p.provider,p.name])]);
+    if (signature !== catalog) { catalog = signature; changed('catalog'); }
+    changed('usage');
+  });
   watchTurnAlerts();
   startServerPublisher();
   agentTurnStates.subscribe(push);

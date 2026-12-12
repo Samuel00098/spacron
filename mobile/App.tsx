@@ -20,7 +20,7 @@ import EdgeScrim from './src/EdgeScrim';
 import { socketFactoryFor } from './src/socket';
 import { darkTheme, lightTheme, type Theme, type ThemePreference } from './src/theme';
 import UsageCards, { type UsageProvider } from './src/UsageCards';
-import { AgentMark, IconMark, IconPicker, type IconKind, type IconTarget } from './src/BrandIcons';
+import { DesktopIconContext, type DesktopIcons, AgentMark, IconMark, IconPicker, type IconKind, type IconTarget } from './src/BrandIcons';
 import ProjectsPage from './src/ProjectsPage';
 import type { ProjectEntry } from './src/projectFilter';
 import BotEditor, { type BotEdit, type BotValues } from './src/BotEditor';
@@ -208,6 +208,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [botConversation, setBotConversation] = useState<{ botId: string; number: number }>();
   const [chatDetails, setChatDetails] = useState<{ id: string; value: ChatState }>();
   const [sampleMessages, setSampleMessages] = useState<ChatMessage[]>([]);
+  const [icons,setIcons] = useState<DesktopIcons>({});
+  const [catalogVersion,setCatalogVersion] = useState(0);
+  const [projectVersion,setProjectVersion] = useState(0);
+  const [removed,setRemoved] = useState<string[]>([]);
   const [chatRefresh, setChatRefresh] = useState(0);
   const [source, setSource] = useState<'desktop' | 'server' | null>(null);
   const [createError, setCreateError] = useState('');
@@ -290,7 +294,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         updateRows(chats.map((chat) => {
           const status = chatPhase(chat);
           return {
-            id: chat.id, title: chat.title, sub: [chat.project, chat.provider].filter(Boolean).join(' · '), status,
+            id: chat.id, title: chat.title, sub: [chat.project, chat.author ?? chat.provider].filter(Boolean).join(' · '), status,
             tone: tone(status), brand: chat.brand, projectId: chat.projectId, author: chat.author ?? chat.provider,
           };
         }));
@@ -340,6 +344,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   useEffect(() => {
     setState('connecting');
     setAlerts(null);
+    setIcons({});
     setProjects([]);
     setProjectId(null);
     setProjectsUnavailable(false);
@@ -349,7 +354,13 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     c.onState = setState;
     c.onSource = setSource;
     const off = c.on((event, data) => {
-      if (event === 'chats.changed') setChatRefresh((n) => n + 1);
+      if (event === 'chats.removed' && Array.isArray(data?.ids)) {
+        const ids: string[] = data.ids;
+        setRemoved(ids);
+        setRows(rows => rows.filter(row => !ids.includes(row.id)));
+        setOpenChat(chat => chat && !chat.bot && ids.includes(chat.id) ? null : chat);
+      }
+      if (event === 'desktop.changed' && data?.scopes?.includes('catalog')) setCatalogVersion(n => n+1);
       if (event === 'alert' && notificationsEnabledRef.current && data && typeof data.title === 'string') {
         void showLocalNotification(data.title, typeof data.body === 'string' ? data.body : '');
       }
@@ -429,6 +440,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     }
     let active = true;
     let loading = false;
+    let dirty = false;
     const id = openChat.id;
     // Keep media across the one-second history polls for this conversation.
     const media = new Map<string, Pick<ChatMessage, 'images' | 'visuals'>>();
@@ -438,8 +450,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       if (loading || !c) return;
       loading = true;
       try {
-        const result = await c.call<{ messages: ChatMessage[]; ask?: ChatAsk; limited: boolean; chat?: ChatState; hasArchived?: boolean; canDelete?: boolean; conversation?: number }>(openChat?.bot ? 'bots.chat.history' : 'chats.history', { id, showArchived: showArchivedBotChats, cachedMedia: [...media.keys()] }, 65_000);
+        const result = await c.call<{ messages: ChatMessage[]; title?:string; ask?: ChatAsk; limited: boolean; chat?: ChatState; hasArchived?: boolean; canDelete?: boolean; conversation?: number }>(openChat?.bot ? 'bots.chat.history' : 'chats.history', { id, showArchived: showArchivedBotChats, cachedMedia: [...media.keys()] }, 65_000);
         if (!active) return;
+        if (result.title) setOpenChat(chat => chat?.id === id && chat.title !== result.title
+          ? {...chat,title:result.title!} : chat);
         setAsk(result.ask);
         // Keep the introduction, then show the choices once in the interactive card.
         const incoming = result.ask;
@@ -461,11 +475,18 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         if (active) setHistoryStatus('Could not load this conversation.');
       } finally {
         loading = false;
+        if (dirty && active) { dirty = false; void refresh(); }
       }
     }
+    const off = c.on((event,data) => {
+      if (event !== 'chats.changed' && !(event === 'desktop.changed' &&
+        data?.scopes?.some((scope:string) => openChat.bot ? scope === 'bots' : scope === 'thread' || scope === 'chats'))) return;
+      if (loading) dirty = true;
+      else void refresh();
+    });
     void refresh();
     const timer = setInterval(() => { void refresh(); }, source === 'server' ? 5000 : 1000);
-    return () => { active = false; clearInterval(timer); };
+    return () => { active = false; off(); clearInterval(timer); };
   }, [openChat, state, preview, chatRefresh, showArchivedBotChats, source]);
 
   const chat = chatDetails?.id === openChat?.id ? chatDetails?.value : undefined;
@@ -645,10 +666,14 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         void c.call(item.bot ? 'bots.chat.delete' : 'chats.delete', { id: item.id, conversation: botConversation?.number }, 65_000)
           .then(() => {
             if (item.bot) {
+              setMessages([]);
+              setAsk(undefined);
               setBotConversation(undefined);
               setChatRefresh((value) => value + 1);
             } else {
               setOpenChat(null);
+              setRemoved([item.id]);
+              setProjectVersion(n => n+1);
               setRows((items) => items.filter(({ id }) => id !== item.id));
               void load('chats', projectId);
             }
@@ -670,6 +695,16 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     }
   }, [pairing, state, source, view, projectId, load]);
 
+  useEffect(() => {
+    const c = client.current;
+    if (!c || state !== 'online' || source !== 'desktop') return;
+    let active = true;
+    void c.call<{icons:DesktopIcons}>('agents.icons', {}, 30000).then(result => {
+      if (active) setIcons(result.icons);
+    }).catch(() => {}); // Older desktops use the bundled fallback.
+    return () => { active = false; };
+  }, [state, source, catalogVersion, pairing]);
+
   const refreshProjects = useCallback(() => {
     const c = client.current;
     if (state !== 'online' || !c) return () => {};
@@ -684,6 +719,18 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   }, [state]);
   useEffect(() => refreshProjects(), [pairing, tab, chatScope, refreshProjects]);
 
+  useEffect(() => {
+    const c = client.current;
+    if (!c || state !== 'online') return;
+    return c.on((event,data) => {
+      const scopes: string[] = event === 'chats.changed' ? ['chats'] :
+        event === 'desktop.changed' && Array.isArray(data?.scopes) ? data.scopes : [];
+      if (scopes.includes('projects')) refreshProjects();
+      if (view === 'chats' && scopes.includes('chats')) setProjectVersion(n => n + 1);
+      if (scopes.includes(view) || scopes.includes('projects') || scopes.includes('catalog')) void load(view, projectId);
+    });
+  }, [state,source,pairing,view,projectId,load,refreshProjects]);
+
   const fetchProjectChats = useCallback(async (id: string): Promise<Row[]> => {
     if (preview) return sampleChats.filter((chat) => chat.projectId === id);
     const c = client.current;
@@ -692,7 +739,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     return chats.map((chat) => {
       const status = chatPhase(chat);
       return {
-        id: chat.id, title: chat.title, sub: chat.provider, status,
+        id: chat.id, title: chat.title, sub: chat.author ?? chat.provider, status,
         tone: tone(status), brand: chat.brand, projectId: chat.projectId ?? id, author: chat.author ?? chat.provider,
       };
     });
@@ -807,6 +854,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     : pairing === undefined ? 'Connecting' : 'Unpaired';
 
   return (
+    <DesktopIconContext.Provider value={icons}>
     <SafeAreaView style={s.root} edges={['top', 'left', 'right']}>
       <View style={[s.header, { paddingHorizontal: hPad }]}>
         <View style={s.rowCopy}>
@@ -990,7 +1038,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       ) : view === 'chats' && chatScope === 'project' ? (
         <ProjectsPage theme={t} projects={displayedProjects} unavailable={projectsUnavailable && !preview}
           canAct={Boolean(preview || (pairing && state === 'online'))} canTerminal={!preview && Boolean(pairing)}
-          loadIcon={loadIcon} fetchChats={fetchProjectChats} onRefresh={preview ? undefined : refreshProjects}
+          removed={removed} revision={projectVersion} loadIcon={loadIcon} fetchChats={fetchProjectChats} onRefresh={preview ? undefined : refreshProjects}
           onReorder={preview ? undefined : reorderProject}
           onOpenChat={(chat) => setOpenChat(chat as Row)} onNewChat={(id) => void createChat(id)}
           onTerminal={(id) => { setTerminalProject(id); setTerminalsOpen(true); }} topInset={chatTopPad} bottomInset={contentBottomPad} />
@@ -1164,7 +1212,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       </Modal>}
       {iconTarget && <IconPicker target={iconTarget} theme={t} onClose={() => setIconTarget(null)} onSave={saveIcon} />}
 
-      {terminalsOpen && pairing && client.current && <TerminalRoom client={client.current} online={state === 'online'}
+      {terminalsOpen && pairing && client.current && <TerminalRoom catalogVersion={catalogVersion} client={client.current} online={state === 'online'}
         projects={projects} initialProject={terminalProject} theme={t} onClose={() => { setTerminalsOpen(false); setTerminalProject(null); }} />}
       <Modal visible={openChat !== null} transparent={wide} animationType={wide ? 'fade' : 'slide'} onRequestClose={() => { if (!deletingChat) setOpenChat(null); }} supportedOrientations={['portrait', 'landscape']}>
         <View style={{ flex: 1, flexDirection: 'row', backgroundColor: wide ? 'rgba(0,0,0,0.45)' : t.bg }}>
@@ -1255,7 +1303,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             )} />
           </View>
           <View style={s.composerOverlay} onLayout={e => setComposerHeight(e.nativeEvent.layout.height)}>
-          {openChat && <ChatComposer key={openChat.id} chat={activeChat && (startingBotChat || deletingChat) ? { ...activeChat, busy: true } : activeChat}
+          {openChat && <ChatComposer catalogVersion={catalogVersion} key={openChat.id} chat={activeChat && (startingBotChat || deletingChat) ? { ...activeChat, busy: true } : activeChat}
             fixedProvider={openChat.bot || viaServerChat} connected={preview || (state === 'online' && (source !== 'server' || viaServerChat))} theme={t}
             agents={async () => preview ? SAMPLE_AGENTS : (await chatCall<{ agents: ChatAgent[] }>('chats.agents')).agents}
             models={async (agent) => preview
@@ -1327,6 +1375,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       </View>
       </View>
     </SafeAreaView>
+    </DesktopIconContext.Provider>
   );
 }
 

@@ -14,10 +14,10 @@ export type ChatAgent = { id: string; name: string; brand?: string | null };
 export type ChatEffort = { id: string; label: string };
 export type ChatModel = { id: string; label: string; efforts?: ChatEffort[] };
 
-export default function ChatComposer({ chat, connected, theme, fixedProvider, agents, models, configure, send, stop }: {
+export default function ChatComposer({ catalogVersion, chat, connected, theme, fixedProvider, agents, models, configure, send, stop }: {
   chat?: ChatState; connected: boolean; theme: Theme;
   stop?: () => Promise<void>;
-  fixedProvider?: boolean;
+  catalogVersion: number; fixedProvider?: boolean;
   agents: () => Promise<ChatAgent[]>; models: (agent: string) => Promise<ChatModel[]>;
   configure: (agent: string, model: string | null | undefined, effort?: string) => Promise<void>; send: (text: string, photo?: string) => Promise<void>;
 }) {
@@ -34,11 +34,11 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
   const [efforts, setEfforts] = useState<ChatEffort[] | null>(null);
   const [effortOpen, setEffortOpen] = useState(false);
   const [photo, setPhoto] = useState<string>();
-  const [next, setNext] = useState<{agent: ChatAgent; model: string | null}>();
-  const disabled = !connected || !chat?.writable || working;
+  // Fetching models disables taps but must not dismiss the open picker.
+  const locked = !connected || !chat?.writable || Boolean(chat.busy);
+  const disabled = locked || working;
   const [stopping, setStopping] = useState(false);
   const canStop = Boolean(stop && connected && chat?.busy);
-  const locked = disabled;
   useEffect(() => { if (locked) { setChoices(null); setAgent(null); setModelChoices([]); setEffortOpen(false); } }, [locked]);
 
   const run = async (work: () => Promise<void>) => {
@@ -59,12 +59,6 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
     setEfforts(found?.efforts ?? []);
   };
   useEffect(() => { setEfforts(null); if (connected && chat && !fixedProvider) void loadEfforts().catch(() => setEfforts([])); }, [chat?.provider, chat?.model, connected]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (!next || disabled || chat?.busy) return;
-    setNext(undefined);
-    void run(() => configure(next.agent.id, next.model));
-  }, [next, disabled, chat?.busy]);
-
   const pick = () => run(async () => {
     const result = await launchImageLibraryAsync({ mediaTypes: ['images'] });
     if (result.canceled) return;
@@ -79,6 +73,17 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
     }
     throw new Error('Choose a smaller image.');
   });
+  useEffect(() => {
+    if (!choices || locked) return;
+    let active = true;
+    void agents().then(list => {
+      if (!active) return;
+      setChoices(list);
+      if (agent && !list.some(entry => entry.id === agent.id)) setAgent(null);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [catalogVersion]);
+
   const applyEffort = (level: string) => run(async () => { if (chat) await configure(chat.provider, undefined, level); close(); });
   const choose = (item: ChatAgent) => run(async () => {
     const options = await models(item.id);
@@ -86,8 +91,7 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
     setAgent(item);
   });
   const apply = (model: string | null) => run(async () => {
-    if (agent && chat?.busy) setNext({ agent, model });
-    else if (agent) await configure(agent.id, model);
+    if (agent) await configure(agent.id, model);
     close();
   });
 
@@ -100,7 +104,7 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
       paddingLeft: 9,
       paddingRight: 9,
     }]}>
-      {effortOpen && efforts && (
+      {!locked && effortOpen && efforts && (
         <View style={[s.picker, { backgroundColor: theme.card, borderColor: theme.border }]}>
           <View style={s.row}>
             <Text style={[s.label, s.grow, { color: theme.text }]}>Reasoning level</Text>
@@ -120,7 +124,7 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
           </ScrollView>
         </View>
       )}
-      {choices && (
+      {!locked && choices && (
         <View style={[s.picker, { backgroundColor: theme.card, borderColor: theme.border }]}>
           <View style={s.row}>
             <Text numberOfLines={1} style={[s.label, s.grow, { color: theme.text }]}>{agent ? `${agent.name} models` : 'Choose an agent'}</Text>
@@ -147,7 +151,7 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
               {!modelChoices.length && <Text style={[s.note, { color: theme.textSecondary }]}>No models listed by the desktop.</Text>}
             </> : choices.map((item) => (
               <Pressable key={item.id} disabled={disabled} onPress={() => void choose(item)} style={s.option} accessibilityRole="button">
-                <AgentMark brand={item.brand ?? undefined} color={theme.text} size={20} />
+                <AgentMark brand={item.brand ?? item.id} name={item.name} fallback color={theme.text} size={20} />
                 <Text numberOfLines={1} style={[s.grow, { color: theme.text }]}>{item.name}</Text>
                 <Ionicons name="chevron-forward" size={15} color={theme.textSecondary} />
               </Pressable>
@@ -155,7 +159,6 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
           </ScrollView>
         </View>
       )}
-      {next && <Pressable onPress={() => setNext(undefined)}><Text style={{color:theme.text}}>Next turn ? {next.agent.name} ? {next.model ?? 'Default'}  ?</Text></Pressable>}
       {photo && <Pressable disabled={working} accessibilityLabel="Remove image" onPress={() => setPhoto(undefined)}>
         <Image source={{uri:'data:image/jpeg;base64,'+photo}} style={{width:72,height:72,borderRadius:10}} />
         <Text style={{color:theme.textSecondary}}>Remove image</Text>
@@ -177,7 +180,7 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
             if (choices) close();
             else void run(async () => { setChoices(await agents()); });
           }}>
-          {!fixedProvider && <AgentMark brand={chat?.brand ?? undefined} name={chat?.author} color={theme.text} size={16} />}
+          {!fixedProvider && <AgentMark brand={chat?.brand ?? chat?.provider} name={chat?.author} fallback color={theme.text} size={16} />}
           <Text numberOfLines={1} style={[s.grow, s.label, compact && { fontSize: 13 }, { color: theme.text }]}>
             {chat ? [chat.author, chat.model || 'Default model'].join(' · ') : 'Loading chat'}
           </Text>
@@ -196,8 +199,8 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
             stop!().catch((e) => setError(e instanceof Error ? e.message : 'Could not stop the turn.')).finally(() => setStopping(false));
           }}>
           <Ionicons name="stop" color={theme.onAccent} size={18} />
-        </Pressable> : <Pressable disabled={disabled || chat?.busy || !!next || (!draft.trim() && !photo)} accessibilityRole="button" accessibilityLabel="Send message"
-          style={({ pressed }) => [s.send, { backgroundColor: theme.accent, opacity: disabled || chat?.busy || !!next || (!draft.trim() && !photo) ? 0.35 : pressed ? 0.8 : 1 }]}
+        </Pressable> : <Pressable disabled={disabled || (!draft.trim() && !photo)} accessibilityRole="button" accessibilityLabel="Send message"
+          style={({ pressed }) => [s.send, { backgroundColor: theme.accent, opacity: disabled || (!draft.trim() && !photo) ? 0.35 : pressed ? 0.8 : 1 }]}
           onPress={() => {
             const text = draft.trim() || 'See attached image.';
             setDraft(''); close(); Keyboard.dismiss();

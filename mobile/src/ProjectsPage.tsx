@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useEffect, useRef, useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { Theme } from './theme';
@@ -13,9 +13,10 @@ const SORTS: { key: ProjectSort; label: string }[] = [
 ];
 
 /** The "All projects" page: every desktop project, filterable, reorderable, each expandable to its chats. */
-export default function ProjectsPage({ theme: t, projects, unavailable, canAct, canTerminal, loadIcon, fetchChats, onOpenChat, onNewChat, onTerminal, onRefresh, onReorder, topInset = 16, bottomInset = 40 }: {
+export default function ProjectsPage({ revision, removed, theme: t, projects, unavailable, canAct, canTerminal, loadIcon, fetchChats, onOpenChat, onNewChat, onTerminal, onRefresh, onReorder, topInset = 16, bottomInset = 40 }: {
   theme: Theme; projects: ProjectEntry[]; unavailable: boolean; canAct: boolean; canTerminal: boolean;
   loadIcon: (kind: 'project' | 'bot', id: string) => Promise<string | null>;
+  revision: number; removed: string[];
   fetchChats: (projectId: string) => Promise<ProjectChat[]>;
   onOpenChat: (chat: ProjectChat) => void; onNewChat: (projectId: string) => void; onTerminal: (projectId: string) => void;
   onRefresh?: () => void;
@@ -38,16 +39,27 @@ export default function ProjectsPage({ theme: t, projects, unavailable, canAct, 
   const toneColor: Record<StatusTone, string> = { ok: t.success, warn: t.warning, bad: t.error, idle: t.textMuted };
   const toneTint: Record<StatusTone, string> = { ok: t.successTint, warn: t.warningTint, bad: t.errorTint, idle: 'transparent' };
 
+  const versions = useRef<Record<string,number>>({});
   const load = useCallback((id: string) => {
+    const version = versions.current[id] = (versions.current[id] ?? 0) + 1;
     setChats((c) => ({ ...c, [id]: c[id] && c[id] !== 'error' ? c[id] : 'loading' }));
-    fetchChats(id).then((list) => setChats((c) => ({ ...c, [id]: list })))
-      .catch(() => setChats((c) => ({ ...c, [id]: 'error' })));
+    fetchChats(id).then((list) => versions.current[id] === version && setChats((c) => ({ ...c, [id]: list })))
+      .catch(() => versions.current[id] === version && setChats((c) => ({ ...c, [id]: 'error' })));
   }, [fetchChats]);
+
+  useEffect(() => {
+    for (const id of Object.keys(open)) if (open[id]) load(id);
+  }, [revision, load, open]);
+  useEffect(() => {
+    if (!removed.length) return;
+    setChats(current => Object.fromEntries(Object.entries(current).map(([id,rows]) =>
+      [id,Array.isArray(rows) ? rows.filter(chat => !removed.includes(chat.id)) : rows])));
+  }, [removed]);
 
   const toggle = (id: string) => {
     const next = !open[id];
     setOpen((o) => ({ ...o, [id]: next }));
-    if (next) load(id);
+
   };
 
   const searching = query.trim().length > 0;

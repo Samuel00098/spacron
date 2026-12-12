@@ -24,7 +24,7 @@ async function make(port: number, sendPush?: (t: string[], title: string, body: 
       if (method === 'bots.list') setTimeout(() => ref.s!.reply(reqId, { bots: [{ id: 'b1', name: 'Bot' }] }), 5);
       if (method === 'projects.icon.get' || method === 'projects.icon.set'
           || method === 'bots.avatar.get' || method === 'bots.avatar.set'
-          || ['chats.create', 'chats.agents', 'chats.models', 'chats.configure', 'chats.answer', 'chats.send', 'chats.stop', 'chats.delete',
+          || ['agents.icons', 'chats.create', 'chats.agents', 'chats.models', 'chats.configure', 'chats.answer', 'chats.send', 'chats.stop', 'chats.delete',
             'bots.chat.delete', 'terminals.list', 'terminals.agents', 'terminals.launch', 'terminals.read', 'terminals.input',
             'bots.chat.history', 'bots.chat.new', 'bots.chat.send', 'bots.chat.stop', 'bots.edit.get', 'bots.edit.models', 'bots.edit.save'].includes(method)) {
         setTimeout(() => ref.s!.reply(reqId, { method, params }), 5);
@@ -81,6 +81,14 @@ describe('PhoneLinkServer', () => {
     expect((await call(ws, 'ping')).result.pong).toBeTypeOf('number');
     expect((await call(ws, 'agents.status')).result.agents[0].name).toBe('bot');
     expect((await call(ws, 'shell.exec')).error.code).toBe('unknown_method');
+    for (const frame of [
+      {event:'desktop.changed', data:{scopes:['chats','catalog']}},
+      {event:'chats.removed', data:{ids:['c1']}},
+    ]) {
+      const message = new Promise(resolve => ws.once('message', raw => resolve(JSON.parse(raw.toString()))));
+      s.broadcast(frame.event, frame.data);
+      expect(await message).toEqual(frame);
+    }
 
     const closed = new Promise((r) => ws.once('close', r));
     s.revoke(pair.deviceId);
@@ -109,6 +117,7 @@ describe('PhoneLinkServer', () => {
       ['chats.agents', { id: 'c1' }],
       ['chats.models', { id: 'c1', agent: 'claude' }],
       ['chats.configure', { id: 'c1', agent: 'claude', model: 'sonnet' }],
+      ['agents.icons', {}],
       ['chats.answer', { id: 'c1', requestId: 7, answers: [{optionIds:['a'], other:''}] }],
       ['chats.send', { id: 'c1', text: 'Hello' }],
       ['chats.delete', { id: 'c1' }],

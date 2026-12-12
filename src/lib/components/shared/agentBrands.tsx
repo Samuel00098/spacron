@@ -226,6 +226,7 @@ function OmpMark() {
 }
 
 const BRANDS: Record<string, AgentBrand> = {
+  mcode: { color: MONO, mark: <img src="/provider-icons/minimax.png" alt="" draggable={false} /> },
   claude: { color: '#D97757', mark: logo(CLAUDE) },
   codex: { color: MONO, mark: logo(OPENAI) },
   agy: { color: MONO, mark: antigravityMark },
@@ -284,6 +285,7 @@ const BRANDS: Record<string, AgentBrand> = {
 };
 
 const NAME_HINTS: [RegExp, string][] = [
+  [/minimax|\bmcode\b/i, 'mcode'],
   [/claude|anthropic/i, 'claude'],
   [/codex|openai/i, 'codex'],
   [/antigravity|gemini|google/i, 'agy'],

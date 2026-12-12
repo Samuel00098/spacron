@@ -3,6 +3,7 @@ import { resolveAgentBrandKey } from './agentBrand';
 
 describe('resolveAgentBrandKey', () => {
   it('resolves exact and stem-matched agent keys automatically from the catalog', () => {
+    expect(resolveAgentBrandKey('mcode', 'MiniMax Code')).toBe('mcode');
     expect(resolveAgentBrandKey('grok', 'Grok')).toBe('grok');
     expect(resolveAgentBrandKey('opencode', 'OpenCode')).toBe('opencode');
     expect(resolveAgentBrandKey('cursor', 'Cursor')).toBe('cursor-agent');

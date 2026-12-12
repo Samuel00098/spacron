@@ -51,6 +51,7 @@ export interface AgentUpdatesState {
   byCommand: Record<string, AgentUpdateInfo>;
   /** Commands whose update is running right now. */
   updating: string[];
+  waiting?: string[];
   checking: boolean;
   lastCheckedAt: number;
 }
@@ -209,8 +210,34 @@ export function startAgentUpdateChecks(): () => void {
  * would close a cycle.
  */
 async function runningSessionsOf(command: string): Promise<number> {
-  const { sessions } = await import('$lib/stores/terminal');
-  return get(sessions).filter((s) => s.isRunning && agentExecutable(s.agentPreset) === command).length;
+  const [{ sessions }, { structuredChatPanes, structuredChatPreset, commandForStructuredAgent }, { getStructuredChat },
+    { agentTurnStates }, { botHostState, bots, LOCAL_HOST, runsFor }, { structuredSessions, findPaneForRecord }] = await Promise.all([
+    import('$lib/stores/terminal'), import('$lib/services/structured-chat/panes'),
+    import('$lib/services/structured-chat/registry'), import('$lib/stores/agentTurnState'),
+    import('$lib/services/bots/bots'), import('$lib/services/structured-chat/session-store'),
+  ]);
+  const panes = { ...get(structuredChatPanes) };
+  // Standalone and project list chats can use virtual panes without a PTY.
+  for (const record of Object.values(get(structuredSessions))) {
+    const id = findPaneForRecord(record.id);
+    if (id !== null) panes[id] ??= record.provider;
+  }
+  const turns = get(agentTurnStates);
+  let count = get(sessions).filter(s => s.isRunning && agentExecutable(s.agentPreset) === command).length;
+  for (const [key, agent] of Object.entries(panes)) {
+    const id = Number(key);
+    const executable = agentExecutable(commandForStructuredAgent(agent));
+    if (executable !== command && agentExecutable(structuredChatPreset(id)) !== command) continue;
+    const state = getStructuredChat(agent, id);
+    if (state?.status === 'working' || state?.status === 'starting' || state?.approvals.length ||
+        turns[id]?.phase === 'working' || turns[id]?.phase === 'blocked') count++;
+  }
+  const hosts = get(botHostState);
+  for (const bot of get(bots)) {
+    if (bot.boxId === LOCAL_HOST && agentExecutable(bot.agent) === command &&
+        runsFor(hosts, bot).some(run => run.status === 'running')) count++;
+  }
+  return count;
 }
 
 /**
@@ -220,19 +247,23 @@ async function runningSessionsOf(command: string): Promise<number> {
  */
 export async function installAgentUpdate(command: string): Promise<void> {
   const state = get(agentUpdates);
-  if (state.updating.includes(command)) return;
-  const info = updateFor(state, command);
+  if (state.updating.includes(command) || state.waiting?.includes(command) || !updateFor(state, command)) return;
   const name = agentName(command);
-  if (!info) return;
-
   const running = await runningSessionsOf(command);
-  if (get(agentUpdates).updating.includes(command)) return;
-  if (running > 0) {
-    showToast(
-      `Close ${name}'s ${running === 1 ? 'terminal' : `${running} terminals`} first. A running copy keeps its files locked, so the update would fail.`,
-      'warning',
-      7000,
-    );
+  const current = get(agentUpdates);
+  if (current.updating.includes(command) || current.waiting?.includes(command) || !updateFor(current, command)) return;
+  if (running || current.updating.length) {
+    agentUpdates.update(s => ({ ...s, waiting: [...(s.waiting ?? []), command] }));
+    showToast(`${name} will update when the agent and installer are free.`, 'info', 5000);
+    const retry = async () => {
+      if (get(agentUpdates).updating.length || await runningSessionsOf(command)) {
+        setTimeout(retry, 2000);
+        return;
+      }
+      agentUpdates.update(s => ({ ...s, waiting: s.waiting?.filter(c => c !== command) }));
+      await installAgentUpdate(command);
+    };
+    setTimeout(retry, 2000);
     return;
   }
 

@@ -276,6 +276,7 @@ export default function UpdateCenter() {
               </div>
               {outdated.map((agent) => {
                 const busy = agents.updating.includes(agent.command);
+                const waiting = agents.waiting?.includes(agent.command);
                 return (
                   <div className="update-center-agent" key={agent.command}>
                     <span className="update-center-agent-name">{nameOf(agent.command)}</span>
@@ -283,11 +284,11 @@ export default function UpdateCenter() {
                     <button
                       type="button"
                       className="update-center-action"
-                      disabled={busy}
+                      disabled={busy || waiting}
                       aria-label={`Update ${nameOf(agent.command)}`}
                       onClick={() => void installAgentUpdate(agent.command)}
                     >
-                      {busy ? 'Updating…' : 'Update'}
+                      {waiting ? 'Waiting...' : busy ? 'Updating…' : 'Update'}
                     </button>
                   </div>
                 );

@@ -213,8 +213,8 @@ function Action({ theme, title, disabled, onPress }: { theme: Theme; title: stri
   </Pressable>;
 }
 
-export default function TerminalRoom({ client, online, projects, initialProject, theme, onClose }: {
-  client: GatewayClient; online: boolean; projects: Project[]; initialProject: string | null; theme: Theme; onClose: () => void;
+export default function TerminalRoom({ catalogVersion, client, online, projects, initialProject, theme, onClose }: {
+  catalogVersion: number; client: GatewayClient; online: boolean; projects: Project[]; initialProject: string | null; theme: Theme; onClose: () => void;
 }) {
   const [project, setProject] = useState(initialProject);
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -263,7 +263,7 @@ export default function TerminalRoom({ client, online, projects, initialProject,
       .then(({ agents }) => { if (!cancelled) setAgents(agents); })
       .catch((e: Error) => { if (!cancelled) setError(e.message); });
     return () => { cancelled = true; };
-  }, [client, online, target]);
+  }, [client, online, target, catalogVersion]);
 
   const launch = async (agent: Agent) => {
     if (!target || launchingRef.current) return;
@@ -297,7 +297,7 @@ export default function TerminalRoom({ client, online, projects, initialProject,
   const row = (id: string | number, title: string, detail: string | undefined, select: () => void, brand?: string) =>
     <Pressable key={id} accessibilityRole="button" disabled={!online || launching} onPress={select}
       style={[styles.row, { backgroundColor: theme.card, borderColor: theme.border }]}>
-      <AgentMark brand={brand} size={21} color={theme.textSecondary} />
+      <AgentMark brand={brand} name={title} fallback size={21} color={theme.textSecondary} />
       <View style={styles.copy}>
         <Text style={[styles.label, { color: theme.text }]}>{title}</Text>
         {!!detail && <Text style={{ color: theme.textSecondary }}>{detail}</Text>}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -16,6 +16,9 @@ function projectIcon(icon?: string) {
   return !icon || icon === '📁' ? 'icon:folder' : icon;
 }
 
+export type DesktopIcons = Record<string, {uri:string; tint:boolean}>;
+export const DesktopIconContext = createContext<DesktopIcons>({});
+
 export function AgentMark({ brand, name, size, color, fallback = false }: {
   brand?: string | null;
   name?: string | null;
@@ -23,7 +26,9 @@ export function AgentMark({ brand, name, size, color, fallback = false }: {
   color: string;
   fallback?: boolean;
 }) {
-  const asset = getAgentAsset(brand, name);
+  const icons = useContext(DesktopIconContext);
+  const asset = (brand && Object.prototype.hasOwnProperty.call(icons,brand) ? icons[brand] : undefined)
+    ?? getAgentAsset(brand, name);
   if (asset) {
     return <Image source={{ uri: asset.uri }} resizeMode="contain"
       style={{ width: size, height: size, tintColor: asset.tint ? color : undefined }} />;

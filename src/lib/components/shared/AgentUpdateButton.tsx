@@ -14,7 +14,8 @@ export default function AgentUpdateButton({ command, name }: { command: string; 
   const info = updateFor(state, command);
   if (!info && !updating) return null;
 
-  const label = updating
+  const waiting = state.waiting?.includes(command);
+  const label = waiting ? `Waiting to update ${name} when free` : updating
     ? `Updating ${name}…`
     : `Update ${name} from ${info!.installed} to ${info!.latest}`;
 
@@ -27,7 +28,7 @@ export default function AgentUpdateButton({ command, name }: { command: string; 
         if (!updating) void installAgentUpdate(command);
       }}
       onKeyDown={(e) => e.stopPropagation()}
-      disabled={updating}
+      disabled={updating || waiting}
       aria-label={label}
       title={label}
     >
