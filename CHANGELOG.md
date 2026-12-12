@@ -2,6 +2,14 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.3.13] - 2026-12-12
+
+Includes the browser mirroring, question panel and sub-agent indicators from 5.3.12. Pair this release with Android 1.0.1.
+
+### Fixed
+
+- Desktop installers can now build without the mobile Expo dependencies.
+
 ## [v5.3.12] - 2026-12-12
 
 Watch an agent browse from your phone and step in when you need to. Pair desktop 5.3.12 with Android 1.0.1 to follow a visible browser tab, answer questions from a dedicated panel and see when an agent has help.

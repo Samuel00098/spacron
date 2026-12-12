@@ -1,5 +1,5 @@
-import { questionBlock } from './questionBlock';
-export { questionBlock } from './questionBlock';
+import { questionBlock } from '../shared/questionBlock';
+export { questionBlock } from '../shared/questionBlock';
 import type { ChatAsk } from './QuestionCard';
 
 type Row = { id: string; kind: string; text: string; changes?: unknown[]; visuals?: unknown };

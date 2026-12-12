@@ -1,4 +1,4 @@
-import { questionBlock } from '../../../../mobile/src/questionBlock';
+import { questionBlock } from '../../../../mobile/shared/questionBlock';
 /**
  * Turns plain-text delegation / workspace prompts from any structured chat
  * agent (Claude, Codex, Grok, OpenCode, Antigravity, Cursor, Copilot, Kimi,
