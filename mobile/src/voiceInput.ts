@@ -25,6 +25,8 @@ export function useVoiceDictation({
   const [starting, setStarting] = useState(false);
   const moduleRef = useRef<SpeechModule | null>(null);
   const subsRef = useRef<Sub[]>([]);
+  const generation = useRef(0);
+  const [finishing, setFinishing] = useState(false);
   const activeRef = useRef(false);
   const baseTextRef = useRef('');
   const committedRef = useRef('');
@@ -36,15 +38,34 @@ export function useVoiceDictation({
     subsRef.current = [];
   }, []);
 
-  const stop = useCallback(() => {
+  const cancel = useCallback(() => {
+    generation.current++;
+    setFinishing(false);
     activeRef.current = false;
     setListening(false);
     setStarting(false);
-    try { moduleRef.current?.stop(); } catch { /* ignore */ }
+    try { moduleRef.current?.abort(); } catch { /* ignore */ }
     clearSubs();
   }, [clearSubs]);
 
+  // stop() requests a final result. Keep listeners until the recognizer ends.
+  const stop = useCallback(() => {
+    if (!activeRef.current) return cancel();
+    setFinishing(true);
+    try { moduleRef.current?.stop(); } catch { cancel(); onError('Could not finish voice input.'); }
+  }, [cancel, onError]);
+
+  useEffect(() => {
+    if (!finishing) return;
+    const timer = setTimeout(() => {
+      cancel();
+      onError('Voice input timed out. Check the draft and try again.');
+    }, 8000);
+    return () => clearTimeout(timer);
+  }, [finishing, cancel, onError]);
+
   useEffect(() => () => {
+    generation.current++;
     activeRef.current = false;
     try { moduleRef.current?.abort(); } catch { /* ignore */ }
     clearSubs();
@@ -56,12 +77,16 @@ export function useVoiceDictation({
       onError('Update and rebuild the Spacron mobile app to use voice input.');
       return;
     }
+    const session = ++generation.current;
+    let heard = false;
     setStarting(true);
     onError('');
     try {
       const { ExpoSpeechRecognitionModule } = await import('expo-speech-recognition');
+      if (session !== generation.current) return;
       moduleRef.current = ExpoSpeechRecognitionModule;
       const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+      if (session !== generation.current) return;
       if (!perm.granted) {
         onError('Allow microphone and speech recognition permissions to use voice input.');
         setStarting(false);
@@ -87,6 +112,7 @@ export function useVoiceDictation({
           if (!activeRef.current) return;
           const transcript = event.results?.[0]?.transcript?.trim() ?? '';
           if (!transcript) return;
+          heard = true;
           if (event.isFinal) {
             const prev = committedRef.current;
             // Some engines return the cumulative transcript while others emit per-utterance segments.
@@ -104,15 +130,18 @@ export function useVoiceDictation({
         }),
         ExpoSpeechRecognitionModule.addListener('error', (event) => {
           if (!activeRef.current) return;
-          if (event.error !== 'aborted' && event.error !== 'no-speech') {
+          if (event.error !== 'aborted') {
             onError(event.message || 'Voice input failed. Try again.');
           }
+          setFinishing(false);
           activeRef.current = false;
           setListening(false);
           setStarting(false);
           clearSubs();
         }),
         ExpoSpeechRecognitionModule.addListener('end', () => {
+          if (!heard) onError('No speech detected. Try again.');
+          setFinishing(false);
           activeRef.current = false;
           setListening(false);
           setStarting(false);
@@ -126,6 +155,7 @@ export function useVoiceDictation({
         addsPunctuation: true,
       });
     } catch (e) {
+      if (session !== generation.current) return;
       activeRef.current = false;
       setListening(false);
       setStarting(false);
@@ -139,5 +169,5 @@ export function useVoiceDictation({
     else void start();
   }, [listening, starting, start, stop]);
 
-  return { listening, starting, toggle, stop };
+  return { listening, starting, finishing, toggle, stop, cancel };
 }

@@ -11,6 +11,7 @@ import type { Theme } from './theme';
 
 export type ChatState = {
   provider: string; author: string; brand?: string | null; model: string | null; effort?: string; busy: boolean; activity?: string; writable: boolean; botAttachments?: boolean; canDelete?: boolean;
+  activeSubagents?: number;
   backgroundTasks?: string[];
 };
 export type ChatAgent = { id: string; name: string; brand?: string | null };
@@ -61,7 +62,7 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
     onError: setError,
   });
   useEffect(() => { if (configLocked) { setChoices(null); setAgent(null); setModelChoices([]); setEffortOpen(false); } }, [configLocked]);
-  useEffect(() => { if (composeLocked && (voice.listening || voice.starting)) voice.stop(); }, [composeLocked, voice]);
+  useEffect(() => { if (composeLocked && (voice.listening || voice.starting)) voice.cancel(); }, [composeLocked, voice]);
 
   const runConfig = async (work: () => Promise<void>) => {
     if (configDisabled) return;
@@ -142,7 +143,7 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
   });
 
   const submitMessage = (shouldQueue: boolean) => {
-    if (voice.listening || voice.starting) voice.stop();
+    if (voice.listening || voice.starting) voice.cancel();
     const text = draft.trim() || (file ? 'See attached file.' : 'See attached image.');
     setDraft(''); close(); Keyboard.dismiss();
     void runCompose(async () => {
@@ -262,9 +263,9 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
         <View style={[s.voiceBanner, { backgroundColor: theme.errorTint, borderColor: theme.border }]}>
           <ActivityIndicator size="small" color={theme.error} />
           <Text style={[s.voiceText, { color: theme.error }]}>
-            {voice.starting ? 'Starting microphone…' : 'Listening… speak now'}
+            {voice.finishing ? 'Transcribing...' : voice.starting ? 'Starting microphone…' : 'Listening… speak now'}
           </Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Stop voice input" onPress={voice.stop} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Stop voice input" disabled={voice.finishing} onPress={voice.stop} hitSlop={8}>
             <Text style={[s.voiceStop, { color: theme.error }]}>Done</Text>
           </Pressable>
         </View>
@@ -314,7 +315,7 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
           <Text numberOfLines={1} style={[s.label, compact && { fontSize: 13 }, { color: theme.text, flexShrink: 1 }]}>{effortLabel(chat?.effort)}</Text>
         </Pressable>}
         <Pressable
-          disabled={composeDisabled}
+          disabled={composeDisabled || voice.finishing}
           accessibilityRole="button"
           accessibilityLabel={voice.listening ? 'Stop voice input' : 'Voice input'}
           onPress={() => { Keyboard.dismiss(); close(); voice.toggle(); }}
@@ -354,7 +355,7 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
           </Pressable>
         )}
         {(!canStop || (canQueue && hasPayload)) && (
-          <Pressable disabled={composeDisabled || !hasPayload} accessibilityRole="button"
+          <Pressable disabled={composeDisabled || voice.finishing || !hasPayload} accessibilityRole="button"
             accessibilityLabel={canQueue ? 'Queue message' : 'Send message'}
             style={({ pressed }) => [s.send, short && s.actionBtnShort, { backgroundColor: theme.accent, opacity: composeDisabled || !hasPayload ? 0.35 : pressed ? 0.8 : 1 }]}
             onPress={() => submitMessage(canQueue)}>

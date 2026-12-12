@@ -263,6 +263,13 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [ask, setAsk] = useState<ChatAsk>();
   const threadList = useRef<FlatList<ChatMessage>>(null);
   const followThread = useRef(true);
+  const threadSize = useRef({ content: 0, viewport: 0 });
+  const followLatest = () => {
+    const { content, viewport } = threadSize.current;
+    if (followThread.current && viewport > 0 && content > 0) {
+      threadList.current?.scrollToOffset({ offset: Math.max(0, content - viewport), animated: false });
+    }
+  };
   const pendingSendsRef = useRef<Map<string, ChatMessage[]>>(new Map());
   const refreshChatRef = useRef<() => void>(() => {});
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -997,14 +1004,25 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       <View style={s.threadSurface}>
         <View style={[s.threadSurface, s.threadClip]}>
           {!openChat.bot && <View pointerEvents="none" style={s.threadBrand}><AgentMark brand={activeChat?.brand ?? openChat.brand} size={184} color={t.text} /></View>}
-          <FlatList ref={threadList} data={threadData} keyExtractor={(message) => message.id} contentContainerStyle={[s.threadBody, detailWidth > 780 && s.threadBodyWide, {paddingTop:headerHeight+12,paddingBottom:composerHeight+14}]}
+          <FlatList key={openChat.id} ref={threadList} data={threadData} keyExtractor={(message) => message.id} contentContainerStyle={[s.threadBody, detailWidth > 780 && s.threadBodyWide, {paddingTop:headerHeight+12,paddingBottom:composerHeight+14}]}
             scrollIndicatorInsets={{top:headerHeight,bottom:composerHeight}}
             keyboardShouldPersistTaps="handled"
-            scrollEventThrottle={32}
-            onScroll={({ nativeEvent: { contentSize, contentOffset, layoutMeasurement } }) => {
-              followThread.current = contentSize.height - layoutMeasurement.height - contentOffset.y < 100;
+            bounces={false} overScrollMode="never"
+            onLayout={event => {
+              threadSize.current.viewport = event.nativeEvent.layout.height;
+              followLatest();
             }}
-            onContentSizeChange={() => { if (followThread.current) threadList.current?.scrollToEnd({ animated: false }); }}
+            onScrollBeginDrag={() => { followThread.current = false; }}
+            onScrollEndDrag={({ nativeEvent: { contentSize, contentOffset, layoutMeasurement } }) => {
+              followThread.current = contentSize.height - layoutMeasurement.height - contentOffset.y <= 8;
+            }}
+            onMomentumScrollEnd={({ nativeEvent: { contentSize, contentOffset, layoutMeasurement } }) => {
+              followThread.current = contentSize.height - layoutMeasurement.height - contentOffset.y <= 8;
+            }}
+            onContentSizeChange={(_, height) => {
+              threadSize.current.content = height;
+              followLatest();
+            }}
             ListHeaderComponent={!preview && historyStatus ? <Text style={s.muted}>{historyStatus}</Text> : null}
             ListEmptyComponent={historyStatus ? null : <Text style={s.muted}>No messages yet.</Text>}
             ListFooterComponent={<>
@@ -1068,6 +1086,11 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               <Text style={s.threadTitle} numberOfLines={shortLandscape ? 1 : 2}>{openChat.title}</Text>
               <Text numberOfLines={1} style={s.muted}>{preview ? 'Sample conversation' : openChat.bot ? (activeChat?.busy ? `${openChat.sub} · Running` : openChat.sub) : (activeChat?.busy ? `${activeChat.author} · Running` : activeChat?.author ?? openChat.author)}</Text>
             </View>
+            {!!activeChat?.activeSubagents && (
+              <Text style={{ color: t.text, backgroundColor: t.raised, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 10, fontSize: 12 }}>
+                {activeChat.activeSubagents} sub-agent{activeChat.activeSubagents === 1 ? '' : 's'}
+              </Text>
+            )}
             {openChat.bot && <IconMark kind="bot" id={openChat.id} icon={openChat.avatar} load={loadIcon} size={38} color={t.text} />}
             {changedFiles.length > 0 && !preview && (
               <Pressable

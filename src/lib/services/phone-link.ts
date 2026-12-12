@@ -58,7 +58,7 @@ import { PROJECT_EMOJIS, PROJECT_SVG_ICONS } from '$lib/components/shared/Projec
 import { allProjectSettings, projectIconFor, setProjectIcon } from '$lib/stores/projectSettings';
 import { findPaneForRecord, listStandaloneStructuredRecords, listStructuredSessions, recordForPane, retargetStandaloneRecord, structuredSessionHistory, structuredSessions, subscribeStructuredEvents, switchStructuredAgent, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { getStructuredAgentEntries, loadStructuredAgentModels, resolveStructuredAgentModels, STRUCTURED_AGENT_DEFS } from '$lib/services/structured-chat/agent-catalog';
-import { answerStructuredChatApproval, getStructuredChat, subscribeStructuredChat, interruptStructuredChat, sendStructuredChat } from '$lib/services/structured-chat/registry';
+import { getStructuredSubagents, answerStructuredChatApproval, getStructuredChat, subscribeStructuredChat, interruptStructuredChat, sendStructuredChat } from '$lib/services/structured-chat/registry';
 import { createDraftStandaloneStructuredChat, createProjectListChat, removeStandaloneStructuredChat, sendStandaloneStructuredMessage } from '$lib/services/structured-chat/standalone-structured';
 import { openProjectByPath, projects, reorderRecentWorkspaces, reorderWorkspaceProject } from '$lib/stores/workspace';
 import { useWorkspaceStore } from '$lib/stores/zustand/workspace';
@@ -368,6 +368,8 @@ function phoneChatState(record: StructuredSessionRecord) {
     effort: state?.effort ?? record.effort ?? 'default',
     busy: phoneChatWrites.has(record.id) || state?.status === 'working' || state?.status === 'starting' || turn?.phase === 'working',
     activity,
+    activeSubagents: pane === null ? 0 : getStructuredSubagents(record.provider, pane)
+      .filter(child => ['starting', 'running', 'needs-input'].includes(child.status)).length,
     backgroundTasks: state?.backgroundTasks?.map((task) => task.description),
     canDelete: record.standalone || Boolean(record.listChat),
     writable: record.standalone || Boolean(record.listChat) || state?.status === 'ready' || state?.status === 'working',
