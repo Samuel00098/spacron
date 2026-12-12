@@ -90,6 +90,17 @@ function groupCalls(messages: ChatMessage[]) {
   return rows;
 }
 
+/** Work the agent left running, such as a server or a build. It outlives the reply that started it. */
+function BackgroundTasks({tasks,t}: {tasks:string[]; t:Theme}) {
+  return <View accessibilityLiveRegion="polite" style={{marginTop:12,padding:12,gap:6,borderRadius:12,borderWidth:StyleSheet.hairlineWidth,borderColor:t.textSecondary}}>
+    <View style={{flexDirection:'row',alignItems:'center',gap:8}}>
+      <ActivityIndicator size="small" color={t.textSecondary}/>
+      <Text style={{color:t.text,fontWeight:'600',fontSize:13}}>{tasks.length === 1 ? '1 background task running' : `${tasks.length} background tasks running`}</Text>
+    </View>
+    {tasks.map((task,index) => <Text key={index} numberOfLines={2} style={{color:t.textSecondary,fontSize:12}}>{task}</Text>)}
+  </View>;
+}
+
 function ToolStrip({calls,t}: {calls:ChatMessage[]; t:Theme}) {
   const [open,setOpen] = useState(false);
   const running = calls.some(call => call.status === 'running');
@@ -965,7 +976,9 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             onContentSizeChange={() => { if (followThread.current) threadList.current?.scrollToEnd({ animated: false }); }}
             ListHeaderComponent={!preview && historyStatus ? <Text style={s.muted}>{historyStatus}</Text> : null}
             ListEmptyComponent={historyStatus ? null : <Text style={s.muted}>No messages yet.</Text>}
-            ListFooterComponent={ask && !preview && source === 'desktop' ? (
+            ListFooterComponent={<>
+              {!preview && activeChat?.backgroundTasks?.length ? <BackgroundTasks tasks={activeChat.backgroundTasks} t={t}/> : null}
+              {ask && !preview && source === 'desktop' ? (
               <QuestionCard key={openChat.id + ask.key} ask={ask} theme={t} submit={async (answers,text) => {
                 if (ask.requestId !== undefined) {
                   await chatCall('chats.answer', {key:ask.key, requestId:ask.requestId, answers});
@@ -976,6 +989,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                 setChatRefresh(value => value + 1);
               }}/>
             ) : null}
+            </>}
             ItemSeparatorComponent={() => <View style={s.threadGap} />}
             renderItem={({ item }) => item.kind === 'divider' ? (
               <View style={s.chatDivider}><Text style={s.muted}>{item.text}</Text></View>

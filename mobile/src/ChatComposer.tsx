@@ -11,6 +11,7 @@ import type { Theme } from './theme';
 
 export type ChatState = {
   provider: string; author: string; brand?: string | null; model: string | null; effort?: string; busy: boolean; activity?: string; writable: boolean; botAttachments?: boolean; canDelete?: boolean;
+  backgroundTasks?: string[];
 };
 export type ChatAgent = { id: string; name: string; brand?: string | null };
 export type ChatEffort = { id: string; label: string };

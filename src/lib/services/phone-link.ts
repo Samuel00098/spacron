@@ -368,6 +368,7 @@ function phoneChatState(record: StructuredSessionRecord) {
     effort: state?.effort ?? record.effort ?? 'default',
     busy: phoneChatWrites.has(record.id) || state?.status === 'working' || state?.status === 'starting' || turn?.phase === 'working',
     activity,
+    backgroundTasks: state?.backgroundTasks?.map((task) => task.description),
     canDelete: record.standalone || Boolean(record.listChat),
     writable: record.standalone || Boolean(record.listChat) || state?.status === 'ready' || state?.status === 'working',
   };

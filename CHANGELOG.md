@@ -8,6 +8,7 @@ Makes the mobile companion at home on tablets and much closer to the desktop: vo
 
 ### Added
 
+- **Background tasks in mobile chats.** When an agent leaves work running, such as a server or a build, the phone shows how many tasks are running and what each one is, as the desktop does.
 - **Tablet and split-screen layouts on mobile.** The app now detects the kind of device and window it is in and shows chat and bot lists beside the open thread when there is room, with safe-area insets handled around the composer and headers.
 - **Voice input on mobile.** A microphone button in the composer turns speech into message text. It asks for microphone and speech recognition permission the first time.
 - **Queued follow-ups from the phone.** Send another message while an agent or bot is still working and it waits its turn, shown above the composer where it can be removed before it goes.
