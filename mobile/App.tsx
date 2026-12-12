@@ -1,3 +1,4 @@
+import { QuestionCard, type ChatAsk } from './src/QuestionCard';
 import { Image } from 'react-native';
 import { Reply } from './src/Reply';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -211,6 +212,9 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [source, setSource] = useState<'desktop' | 'server' | null>(null);
   const [createError, setCreateError] = useState('');
   const creatingChat = useRef(false);
+  const [headerHeight, setHeaderHeight] = useState(88);
+  const [composerHeight, setComposerHeight] = useState(134);
+  const [ask, setAsk] = useState<ChatAsk>();
   const threadList = useRef<FlatList<ChatMessage>>(null);
   const followThread = useRef(true);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -408,6 +412,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   useEffect(() => {
     followThread.current = true;
     setMessages([]);
+    setAsk(undefined);
     setSampleMessages([]);
     setChatDetails(undefined);
     setShowArchivedBotChats(false);
@@ -433,9 +438,16 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       if (loading || !c) return;
       loading = true;
       try {
-        const result = await c.call<{ messages: ChatMessage[]; limited: boolean; chat?: ChatState; hasArchived?: boolean; canDelete?: boolean; conversation?: number }>(openChat?.bot ? 'bots.chat.history' : 'chats.history', { id, showArchived: showArchivedBotChats, cachedMedia: [...media.keys()] }, 65_000);
+        const result = await c.call<{ messages: ChatMessage[]; ask?: ChatAsk; limited: boolean; chat?: ChatState; hasArchived?: boolean; canDelete?: boolean; conversation?: number }>(openChat?.bot ? 'bots.chat.history' : 'chats.history', { id, showArchived: showArchivedBotChats, cachedMedia: [...media.keys()] }, 65_000);
         if (!active) return;
-        setMessages(result.messages.map(message => {
+        setAsk(result.ask);
+        // Keep the introduction, then show the choices once in the interactive card.
+        const incoming = result.ask;
+        const rows = incoming?.id && incoming.intro !== undefined && source === 'desktop'
+          ? result.messages.flatMap(message => message.id !== incoming.id ? [message]
+            : incoming.intro ? [{...message, text:incoming.intro}] : [])
+          : result.messages;
+        setMessages(rows.map(message => {
           if (message.images?.length || message.visuals) {
             media.set(message.id, {images: message.images, visuals: message.visuals});
           }
@@ -1159,7 +1171,9 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         {wide && <Pressable style={{ flex: 1 }} accessibilityLabel="Close chat" disabled={deletingChat} onPress={() => setOpenChat(null)} />}
         <SafeAreaView edges={['top', 'left', 'right']} style={wide ? { width: Math.min(width * 0.62, 760), backgroundColor: t.bg, borderLeftWidth: 1, borderLeftColor: t.border } : { flex: 1, backgroundColor: t.bg }}>
           <KeyboardAvoidingView style={s.threadSurface} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-          <View style={[s.header, s.threadHeader]}>
+          <View style={s.threadSurface}>
+          <View style={s.threadHeader} onLayout={e => setHeaderHeight(e.nativeEvent.layout.height + 8)}>
+          <View style={s.header}>
             <Pressable style={s.tile} accessibilityRole="button" accessibilityLabel={openChat?.bot ? 'Back to bots' : 'Back to chats'} disabled={deletingChat} onPress={() => setOpenChat(null)} hitSlop={6}>
               <Ionicons name="arrow-back" size={24} color={t.text} />
             </Pressable>
@@ -1201,9 +1215,11 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               <Text style={s.botToolbarText}>New chat</Text>
             </Pressable>
           </View>}
+          </View>
           <View style={[s.threadSurface, s.threadClip]}>
           {!openChat?.bot && <View pointerEvents="none" style={s.threadBrand}><AgentMark brand={activeChat?.brand ?? openChat?.brand} size={184} color={t.text} /></View>}
-          <FlatList ref={threadList} data={groupCalls(preview ? [...previewMessages, ...sampleMessages] : messages)} keyExtractor={(message) => message.id} contentContainerStyle={s.threadBody}
+          <FlatList ref={threadList} data={groupCalls(preview ? [...previewMessages, ...sampleMessages] : messages)} keyExtractor={(message) => message.id} contentContainerStyle={[s.threadBody, {paddingTop:headerHeight+12,paddingBottom:composerHeight+14}]}
+            scrollIndicatorInsets={{top:headerHeight,bottom:composerHeight}}
             keyboardShouldPersistTaps="handled"
             scrollEventThrottle={32}
             onScroll={({ nativeEvent: { contentSize, contentOffset, layoutMeasurement } }) => {
@@ -1212,13 +1228,16 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             onContentSizeChange={() => { if (followThread.current) threadList.current?.scrollToEnd({ animated: false }); }}
             ListHeaderComponent={!preview && historyStatus ? <Text style={s.muted}>{historyStatus}</Text> : null}
             ListEmptyComponent={historyStatus ? null : <Text style={s.muted}>No messages yet.</Text>}
-            ListFooterComponent={activeChat?.busy ? (
-              <View style={s.liveBanner}>
-                <ActivityIndicator size="small" color={t.textSecondary} />
-                <Text numberOfLines={2} style={[s.muted, s.rowCopy]}>
-                  {activeChat.activity || `${activeChat.author} is working…`}
-                </Text>
-              </View>
+            ListFooterComponent={ask && openChat && !preview && source === 'desktop' ? (
+              <QuestionCard key={openChat.id + ask.key} ask={ask} theme={t} submit={async (answers,text) => {
+                if (ask.requestId !== undefined) {
+                  await chatCall('chats.answer', {key:ask.key, requestId:ask.requestId, answers});
+                } else {
+                  await chatCall(openChat.bot ? 'bots.chat.send' : 'chats.send', {text});
+                }
+                followThread.current = true;
+                setChatRefresh(value => value + 1);
+              }}/>
             ) : null}
             ItemSeparatorComponent={() => <View style={s.threadGap} />}
             renderItem={({ item }) => item.kind === 'divider' ? (
@@ -1226,7 +1245,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             ) : item.kind === 'activity' ? (
               <ToolStrip calls={item.calls ?? [item]} t={t}/>
             ) : item.kind === 'user' ? (
-              <View style={[s.card, s.message, s.userMessage, wide && { maxWidth: '78%' }]}>
+              <View style={[s.message, s.userMessage, wide && { maxWidth: '78%' }]}>
+                <View pointerEvents="none" style={s.bubbleTail}/>
                 {item.images?.map((uri,i) => <Image key={i} source={{uri}} resizeMode="contain" style={{width:210,height:180}}/>)}
                 <Text selectable style={s.messageText}>{visibleUserMessage(item.text)}</Text>
               </View>
@@ -1234,6 +1254,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               <Reply text={item.text} visuals={item.visuals} theme={t}/>
             )} />
           </View>
+          <View style={s.composerOverlay} onLayout={e => setComposerHeight(e.nativeEvent.layout.height)}>
           {openChat && <ChatComposer key={openChat.id} chat={activeChat && (startingBotChat || deletingChat) ? { ...activeChat, busy: true } : activeChat}
             fixedProvider={openChat.bot || viaServerChat} connected={preview || (state === 'online' && (source !== 'server' || viaServerChat))} theme={t}
             agents={async () => preview ? SAMPLE_AGENTS : (await chatCall<{ agents: ChatAgent[] }>('chats.agents')).agents}
@@ -1279,6 +1300,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                 }
               }
             }} />}
+          </View>
+          </View>
           </KeyboardAvoidingView>
         </SafeAreaView>
         </View>
@@ -1450,15 +1473,16 @@ function createStyles(t: Theme) {
     previewTask: { marginBottom: 10 },
     emptyCard: { padding: 20, gap: 12, alignItems: 'flex-start' },
     threadTitle: { color: t.text, fontSize: 18, fontWeight: '700', letterSpacing: -0.3 },
-    threadBody: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 24 },
+    threadBody: { paddingHorizontal: 16 },
     threadGap: { height: 14 },
     message: { paddingHorizontal: 15, paddingVertical: 12, gap: 6, alignSelf: 'flex-start', maxWidth: '95%', borderTopLeftRadius: 6 },
-    userMessage: { alignSelf: 'flex-end', maxWidth: '90%', backgroundColor: t.raised, borderColor: t.borderStrong, borderTopLeftRadius: 16, borderTopRightRadius: 6 },
+    userMessage: { alignSelf:'flex-end', maxWidth:'88%', marginRight:4, backgroundColor:t.raised, borderRadius:22, borderTopLeftRadius:22, borderBottomRightRadius:6, paddingHorizontal:16 },
+    bubbleTail: { position:'absolute', bottom:0, right:-7, width:15, height:14, backgroundColor:t.raised, borderTopRightRadius:14, transform:[{skewX:'28deg'}] },
     messageText: { color: t.text, fontSize: 15.5, lineHeight: 23 },
     assistantText: { paddingHorizontal: 2 },
     activityRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 11, paddingVertical: 7, borderRadius: 10, backgroundColor: t.card, borderWidth: 1, borderColor: t.border, alignSelf: 'flex-start', maxWidth: '94%' },
     activityText: { color: t.textSecondary, fontSize: 13, lineHeight: 18, flexShrink: 1 },
-    liveBanner: { flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 12, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 12, backgroundColor: t.card, borderWidth: 1, borderColor: t.border },
+
     line: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12 },
     rowCopy: { flex: 1, minWidth: 0 },
     projectChoice: { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -1469,8 +1493,9 @@ function createStyles(t: Theme) {
     cardBrand: { position: 'absolute', right: -12, bottom: -18, opacity: 0.08 },
     threadSurface: { flex: 1, minHeight: 0 },
     threadClip: { overflow: 'hidden' },
-    threadHeader: { backgroundColor: t.bg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border, paddingTop: 10, paddingBottom: 10, zIndex: 2 },
-    botChatActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.border },
+    threadHeader: { position:'absolute', top:6, left:8, right:8, backgroundColor:t.bg+'F2', borderRadius:22, borderColor:t.border, borderWidth:StyleSheet.hairlineWidth, zIndex:2, overflow:'hidden' },
+    composerOverlay: { position:'absolute', left:0, right:0, bottom:0, zIndex:3 },
+    botChatActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 8 },
     botToolbarBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 34, paddingHorizontal: 12, borderRadius: 999, backgroundColor: t.card, borderWidth: 1, borderColor: t.borderStrong },
     botNewChatBtn: { marginLeft: 'auto' },
     botToolbarText: { color: t.text, fontSize: 13, fontWeight: '600' },

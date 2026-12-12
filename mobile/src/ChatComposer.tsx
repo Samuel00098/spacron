@@ -93,11 +93,12 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
 
   return (
     <View style={[s.shell, {
-      backgroundColor: theme.bg,
+      backgroundColor: theme.bg + 'F5',
       borderColor: theme.border,
-      paddingBottom: Math.max(insets.bottom, 10),
-      paddingLeft: Math.max(insets.left, 12),
-      paddingRight: Math.max(insets.right, 12),
+      marginBottom: Math.max(insets.bottom, 6),
+      paddingBottom: 8,
+      paddingLeft: 9,
+      paddingRight: 9,
     }]}>
       {effortOpen && efforts && (
         <View style={[s.picker, { backgroundColor: theme.card, borderColor: theme.border }]}>
@@ -205,15 +206,15 @@ export default function ChatComposer({ chat, connected, theme, fixedProvider, ag
           <Ionicons name="arrow-up" color={theme.onAccent} size={21} />
         </Pressable>}
       </View>
-      {(!connected || working || chat?.busy || (chat && !chat.writable)) && <Text numberOfLines={2} style={{ color: theme.textSecondary, fontSize: 13 }}>
-        {!connected ? 'Connect to the desktop to send.' : working ? 'Waiting for the desktop…' : chat?.busy ? (chat.activity ? `${chat.author} · ${chat.activity}` : `${chat.author} is working…`) : 'Open this chat on the desktop to continue.'}
+      {(!connected || (chat && !chat.writable && !chat.busy)) && <Text style={{ color: theme.textSecondary, fontSize: 13 }}>
+        {!connected ? 'Connect to the desktop to send.' : 'Open this chat on the desktop to continue.'}
       </Text>}
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  shell: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10, gap: 8 },
+  shell: { marginHorizontal: 8, borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, paddingTop: 8, gap: 6 },
   grow: { flex: 1, minWidth: 0 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   picker: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, borderWidth: 1 },

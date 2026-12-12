@@ -1,3 +1,5 @@
+import { allAnswered, type AskAnswer } from './structured-chat/ask';
+import { extractTextQuestions, stripTextAskBlock, trailingAssistantTextAsk } from './structured-chat/text-questions';
 import { structuredVisualsSpot } from './structured-chat/visuals';
 import { imageDataUrlsFor } from './structured-chat/attachments';
 /**
@@ -35,7 +37,7 @@ import { PROJECT_EMOJIS, PROJECT_SVG_ICONS } from '$lib/components/shared/Projec
 import { allProjectSettings, projectIconFor, setProjectIcon } from '$lib/stores/projectSettings';
 import { findPaneForRecord, listStandaloneStructuredRecords, listStructuredSessions, retargetStandaloneRecord, structuredSessionHistory, structuredSessions, switchStructuredAgent, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { getStructuredAgentEntries, loadStructuredAgentModels, resolveStructuredAgentModels, STRUCTURED_AGENT_DEFS } from '$lib/services/structured-chat/agent-catalog';
-import { getStructuredChat, interruptStructuredChat, sendStructuredChat } from '$lib/services/structured-chat/registry';
+import { answerStructuredChatApproval, getStructuredChat, interruptStructuredChat, sendStructuredChat } from '$lib/services/structured-chat/registry';
 import { createDraftStandaloneStructuredChat, createProjectListChat, removeStandaloneStructuredChat, sendStandaloneStructuredMessage } from '$lib/services/structured-chat/standalone-structured';
 import { openProjectByPath, projects, reorderRecentWorkspaces, reorderWorkspaceProject } from '$lib/stores/workspace';
 import { useWorkspaceStore } from '$lib/stores/zustand/workspace';
@@ -379,7 +381,14 @@ function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, i
       }
     }
   }
-  return { messages: messages.reverse(), limited: history.hasMore, chat };
+  const asking = liveState?.approvals.find(a => a.questions?.length);
+  const detected = includeLiveActivity && !chat.busy && !liveState?.approvals.length
+    ? trailingAssistantTextAsk(combined) : null;
+  const ask = asking ? { key: JSON.stringify([pane, record.provider, asking.requestId, asking.questions]),
+    requestId: asking.requestId, questions: asking.questions } : detected ? {
+      ...detected, intro: stripTextAskBlock(messages.find(m => m.id === detected.id)?.text ?? ''),
+    } : undefined;
+  return { messages: messages.reverse(), limited: history.hasMore, chat, ask };
 }
 
 /** Snapshot the box serves to phones while this laptop is offline. */
@@ -498,6 +507,31 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       return /^https:\/\//i.test(icon) ? { uri: icon } : mobileIconImage(icon).then((uri) => ({ uri }));
     }
     case 'chats.list': return { chats: buildChatList(p.scope === 'standalone' ? 'standalone' : typeof p.projectId === 'string' ? p.projectId : undefined) };
+    case 'chats.answer': {
+      const record = phoneChat(p.id);
+      const pane = findPaneForRecord(record.id);
+      if (pane === null) throw new Error('This question is no longer active.');
+      const asking = getStructuredChat(record.provider, pane)?.approvals.find(a =>
+        a.requestId === p.requestId && a.questions?.length);
+      const questions = asking?.questions;
+      if (!asking || !questions || p.key !== JSON.stringify([pane, record.provider, asking.requestId, questions])) {
+        throw new Error('This question has changed. Refresh the chat.');
+      }
+      const raw = p.answers;
+      if (!Array.isArray(raw) || raw.length !== questions.length) throw new Error('Answer each question.');
+      const answers: AskAnswer[] = questions.map((q,i) => {
+        const a = raw[i];
+        if (!Array.isArray(a?.optionIds) || typeof a.other !== 'string' || a.other.length > 4000 ||
+            (!q.allowOther && a.other) || (!q.multiple && a.optionIds.length > 1) ||
+            a.optionIds.some((id: unknown) => !q.options.some(o => o.id === id))) {
+          throw new Error('Invalid answer.');
+        }
+        return {optionIds: a.optionIds, other: a.other.trim()};
+      });
+      if (!allAnswered(questions, answers)) throw new Error('Answer each question.');
+      await answerStructuredChatApproval(record.provider, pane, asking.requestId, 'accept', undefined, answers);
+      return { answered: true };
+    }
     case 'chats.history': {
       const record = phoneChat(p.id);
       const result = buildChatHistory(record, 5000);
@@ -798,7 +832,13 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
           }));
           return [...(section.id > 0 ? [{ id: `chat-${section.id}`, kind: 'divider', text: 'New conversation' }] : []), ...entries.flat()];
         }));
-        return { chat, conversation: current.id, canDelete: current.runs.length > 0, messages: messages.flat(), limited: hidden > 0, hasArchived: chats.some(({ archived }) => archived) };
+        const latest = messages.flat().at(-1);
+        const questions = !chat.busy && latest?.kind === 'assistant' && latest.id === current.runs[0]?.id + '-bot'
+          ? extractTextQuestions(latest.text) : null;
+        const ask = questions && latest ? {
+          key: latest.id, id: latest.id, questions, intro: stripTextAskBlock(latest.text),
+        } : undefined;
+        return { chat, ask, conversation: current.id, canDelete: current.runs.length > 0, messages: messages.flat(), limited: hidden > 0, hasArchived: chats.some(({ archived }) => archived) };
       } finally {
         if (writing) phoneChatWrites.delete(bot.id);
       }
