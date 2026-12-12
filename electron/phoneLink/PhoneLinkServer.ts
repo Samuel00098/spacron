@@ -39,6 +39,10 @@ const SLOW_METHODS = new Set(['projects.file', 'tasks.github', 'chats.models', '
 const DEVICE_METHODS = new Set(['push.register', 'settings.get', 'settings.set']);
 
 const REQUEST_TIMEOUT_MS = 10_000;
+type ConnectionState = {
+  terminalId:number|null;
+  upload?: {chat:string; token:string; data:string};
+};
 const MAX_FRAME_BYTES = 256 * 1024;
 const MAX_AUTH_FAILURES = 10;
 const AUTH_WINDOW_MS = 60_000;
@@ -403,7 +407,7 @@ export class PhoneLinkServer {
     if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(frame));
   }
 
-  private async handleFrame(ws: WebSocket, text: string, device: PhoneDevice, control: { terminalId: number | null }): Promise<void> {
+  private async handleFrame(ws: WebSocket, text: string, device: PhoneDevice, control: ConnectionState): Promise<void> {
     let id: unknown = null;
     try {
       const frame = JSON.parse(text) as { id?: unknown; method?: unknown; params?: unknown };
@@ -418,8 +422,37 @@ export class PhoneLinkServer {
   }
 
   /** Exposed for tests: route one allowlisted request. */
-  async dispatch(method: string, params: unknown, device?: PhoneDevice, control?: { terminalId: number | null }): Promise<unknown> {
+  async dispatch(method: string, params: unknown, device?: PhoneDevice, control?: ConnectionState): Promise<unknown> {
     if (method === 'ping') return { pong: Date.now() };
+    // One bounded, ordered transfer per paired socket. Never accept a path from a phone.
+    if (method === 'chats.fileChunk' || method === 'chats.send') {
+      const p = (params ?? {}) as Record<string,unknown>;
+      if (method === 'chats.fileChunk') {
+        const {id,offset,chunk} = p;
+        if (!device || !control || typeof id !== 'string' || typeof chunk !== 'string' ||
+            !chunk.length || chunk.length>180000 || chunk.length%4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(chunk)) {
+          throw new PhoneLinkError('bad_request','Invalid file chunk.');
+        }
+        if (offset===0) control.upload={chat:id,token:randomUUID(),data:''};
+        const u = control.upload;
+        if (!u || u.chat!==id || (offset!==0 && u.token!==p.token) || u.data.length!==offset ||
+            u.data.endsWith('=') || u.data.length+chunk.length>6990508) {
+          throw new PhoneLinkError('bad_request','File transfer interrupted or too large. Try again.');
+        }
+        u.data+=chunk;
+        return u.token;
+      }
+      if (p.upload!==undefined) {
+        const meta = p.upload as {name?:unknown; length?:unknown; token?:unknown}|null;
+        const u = control?.upload;
+        if (!device || !control || !u || !meta || meta.token!==u.token || p.id!==u.chat ||
+            meta.length!==u.data.length || typeof meta.name!=='string' || Buffer.byteLength(u.data,'base64')>5*1024*1024) {
+          throw new PhoneLinkError('bad_request','Incomplete file transfer. Try again.');
+        }
+        delete control.upload;
+        params = {...p,upload:{name:meta.name,data:u.data}};
+      }
+    }
     if (method === 'terminals.control' || method === 'terminals.input') {
       const { id } = (params ?? {}) as { id?: unknown };
       if (!device || !control) throw new PhoneLinkError('bad_request', 'No paired connection.');

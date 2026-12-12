@@ -701,7 +701,7 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       return { ok: true };
     }
     case 'chats.send': {
-      const text = typeof p.text === 'string' ? p.text.trim() : '';
+      let text = typeof p.text === 'string' ? p.text.trim() : '';
       if (!text || text.length > 16000) throw new Error('Enter a message of up to 16,000 characters.');
       return writePhoneChat(p.id, async (record) => {
         const pane = findPaneForRecord(record.id);
@@ -714,6 +714,16 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
           images.push(await invoke<string>('save_pasted_image', {
             name: 'phone-' + crypto.randomUUID() + '.jpg', data: Array.from(atob(photo), c => c.charCodeAt(0)),
           }));
+        }
+        if (p.upload !== undefined) {
+          const {name,data} = p.upload as {name:string;data:string};
+          if (typeof name !== 'string' || typeof data !== 'string' || !data || data.length>6990508)
+            throw new Error('Invalid phone file.');
+          const safeName = name.replace(/[^\p{L}\p{N}_. -]/gu,'_').slice(-60).trim() || 'attachment';
+          const path = await invoke<string>('save_pasted_image', {
+            name:'phone-'+safeName, data:Array.from(atob(data), c=>c.charCodeAt(0)),
+          });
+          text += '\n\nAttached file: '+path;
         }
         const previousStop = pane === null ? undefined : getStructuredChat(record.provider, pane)?.stoppedTurn;
         if (record.standalone || record.listChat) await sendStandaloneStructuredMessage(record.id, text, images);

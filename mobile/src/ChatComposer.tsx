@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { getDocumentAsync } from 'expo-document-picker';
+import { File } from 'expo-file-system';
 import { launchImageLibraryAsync } from 'expo-image-picker';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
-import { Image, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Alert, Image, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { AgentMark } from './BrandIcons';
 import type { Theme } from './theme';
@@ -19,7 +21,7 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
   stop?: () => Promise<void>;
   catalogVersion: number; fixedProvider?: boolean;
   agents: () => Promise<ChatAgent[]>; models: (agent: string) => Promise<ChatModel[]>;
-  configure: (agent: string, model: string | null | undefined, effort?: string) => Promise<void>; send: (text: string, photo?: string) => Promise<void>;
+  configure: (agent: string, model: string | null | undefined, effort?: string) => Promise<void>; send: (text: string, photo?: string, file?: {name:string; data:string}) => Promise<void>;
 }) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
@@ -33,6 +35,7 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
   const [modelChoices, setModelChoices] = useState<ChatModel[]>([]);
   const [efforts, setEfforts] = useState<ChatEffort[] | null>(null);
   const [effortOpen, setEffortOpen] = useState(false);
+  const [file,setFile] = useState<{name:string; data:string}>();
   const [photo, setPhoto] = useState<string>();
   // Fetching models disables taps but must not dismiss the open picker.
   const locked = !connected || !chat?.writable || Boolean(chat.busy);
@@ -59,6 +62,16 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
     setEfforts(found?.efforts ?? []);
   };
   useEffect(() => { setEfforts(null); if (connected && chat && !fixedProvider) void loadEfforts().catch(() => setEfforts([])); }, [chat?.provider, chat?.model, connected]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pickFile = () => run(async () => {
+    const result = await getDocumentAsync({copyToCacheDirectory:true, multiple:false});
+    if (result.canceled) return;
+    const asset = result.assets[0];
+    const doc = new File(asset.uri);
+    if (doc.size > 5 * 1024 * 1024) throw new Error('Choose a file up to 5 MB.');
+    if (!doc.size) throw new Error('This file is empty or unavailable.');
+    const data = await doc.base64();
+    setFile({name:asset.name, data});
+  });
   const pick = () => run(async () => {
     const result = await launchImageLibraryAsync({ mediaTypes: ['images'] });
     if (result.canceled) return;
@@ -159,13 +172,24 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
           </ScrollView>
         </View>
       )}
+      {file && <Pressable disabled={working} accessibilityLabel={'Remove '+file.name} onPress={()=>setFile(undefined)}
+        style={{flexDirection:'row',alignItems:'center',gap:8,backgroundColor:theme.card,borderRadius:12,padding:12}}>
+        <Ionicons name="document-outline" color={theme.text} size={20}/>
+        <Text numberOfLines={1} ellipsizeMode="middle" style={{flex:1,color:theme.text}}>{file.name}</Text>
+        <Ionicons name="close-circle" color={theme.textSecondary} size={20}/>
+      </Pressable>}
       {photo && <Pressable disabled={working} accessibilityLabel="Remove image" onPress={() => setPhoto(undefined)}>
         <Image source={{uri:'data:image/jpeg;base64,'+photo}} style={{width:72,height:72,borderRadius:10}} />
         <Text style={{color:theme.textSecondary}}>Remove image</Text>
       </Pressable>}
       <View style={s.row}>
-      {!fixedProvider && chat?.provider !== 'server' && <Pressable accessibilityLabel="Attach photo" disabled={disabled} onPress={pick} style={s.action}>
-        <Ionicons name="image-outline" color={theme.text} size={22}/>
+      {!fixedProvider && chat?.provider !== 'server' && <Pressable accessibilityRole="button" accessibilityLabel="Add attachment" disabled={disabled}
+        onPress={()=>{Keyboard.dismiss(); close(); Alert.alert('Add attachment', 'Files up to 5 MB', [
+          {text:photo?'Replace photo':'Photo library',onPress:pick},
+          {text:file?'Replace file':'Choose file',onPress:pickFile},
+          {text:'Cancel',style:'cancel'},
+        ]);}} style={s.action}>
+        <Ionicons name="add" color={theme.text} size={22}/>
       </Pressable>}
       <TextInput accessibilityLabel="Message" placeholder="Message…" placeholderTextColor={theme.textSecondary}
         multiline maxLength={16000} editable={connected && Boolean(chat?.writable) && !working} value={draft} onChangeText={setDraft}
@@ -199,12 +223,12 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
             stop!().catch((e) => setError(e instanceof Error ? e.message : 'Could not stop the turn.')).finally(() => setStopping(false));
           }}>
           <Ionicons name="stop" color={theme.onAccent} size={18} />
-        </Pressable> : <Pressable disabled={disabled || (!draft.trim() && !photo)} accessibilityRole="button" accessibilityLabel="Send message"
-          style={({ pressed }) => [s.send, { backgroundColor: theme.accent, opacity: disabled || (!draft.trim() && !photo) ? 0.35 : pressed ? 0.8 : 1 }]}
+        </Pressable> : <Pressable disabled={disabled || (!draft.trim() && !photo && !file)} accessibilityRole="button" accessibilityLabel="Send message"
+          style={({ pressed }) => [s.send, { backgroundColor: theme.accent, opacity: disabled || (!draft.trim() && !photo && !file) ? 0.35 : pressed ? 0.8 : 1 }]}
           onPress={() => {
-            const text = draft.trim() || 'See attached image.';
+            const text = draft.trim() || (file ? 'See attached file.' : 'See attached image.');
             setDraft(''); close(); Keyboard.dismiss();
-            void run(async () => { try { await send(text, photo); setPhoto(undefined); } catch (e) { setDraft((d) => d || text); throw e; } });
+            void run(async () => { try { await send(text, photo, file); setPhoto(undefined); setFile(undefined); } catch (e) { setDraft((d) => d || text); throw e; } });
           }}>
           <Ionicons name="arrow-up" color={theme.onAccent} size={21} />
         </Pressable>}

@@ -4,7 +4,8 @@ const TASK_ENVELOPE = /(?:^|\r?\n)YOUR TASK \((?:follow the project brief before
 
 /** Strip Spacron's internal project-brief / side-chat wrapper so the phone only shows what the user typed. */
 export function visibleUserMessage(text: string): string {
-  let out = text.replace(SIDE_CHAT_BLOCK, '');
+  let out = text.replace(SIDE_CHAT_BLOCK, '')
+    .replace(/\n\nAttached file: [^\r\n]*[\\/]spacron[\\/]pasted[\\/]\d+-\d+-phone-([^\\/\r\n]+)$/i, '\n\nAttached file: $1');
   if (!BRIEF_START.test(out)) return out.trim();
   const envelope = TASK_ENVELOPE.exec(out);
   if (!envelope) return out.trim();

@@ -1345,19 +1345,29 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               await chatCall(openChat.bot ? 'bots.chat.stop' : 'chats.stop');
               setChatRefresh((value) => value + 1);
             }}
-            send={async (text, photo) => {
+            send={async (text, photo, file) => {
+              const display = file ? text+'\n\nAttached file: '+file.name : text;
               const images = photo ? ['data:image/jpeg;base64,'+photo] : undefined;
               if (preview) {
                 const id = Date.now().toString();
-                setSampleMessages((items) => [...items, { id, kind: 'user', text, images }, {
+                setSampleMessages((items) => [...items, { id, kind: 'user', text:display, images }, {
                   id: `${id}-reply`, kind: 'assistant', author: openChat.bot ? openChat.title : activeChat?.author, text: 'This is a sample reply. Pair with Spacron to send messages to your desktop agent.',
                 }]);
               } else {
-                const pending: ChatMessage = { id: `pending-${Date.now()}`, kind: 'user', text, images };
+                const pending: ChatMessage = { id: `pending-${Date.now()}`, kind: 'user', text:display, images };
                 followThread.current = true;
                 setMessages((items) => [...items, pending]);
                 try {
-                  const value = await chatCall<ChatState & { queued?: boolean }>(openChat.bot ? 'bots.chat.send' : 'chats.send', { text, photo });
+                  if ((file || photo) && !desktop) throw new Error('Connect to your desktop to send attachments.');
+                  let token:string|undefined;
+                  if (file) {
+                    for (let offset=0; offset<file.data.length; offset+=180000) {
+                      if (client.current?.source !== 'desktop') throw new Error('Desktop disconnected. Try again.');
+                      token = await chatCall<string>('chats.fileChunk', {token,offset, chunk:file.data.slice(offset,offset+180000)});
+                    }
+                  }
+                  if ((file || photo) && client.current?.source !== 'desktop') throw new Error('Desktop disconnected. Try again.');
+                  const value = await chatCall<ChatState & { queued?: boolean }>(openChat.bot ? 'bots.chat.send' : 'chats.send', { text, photo, upload:file && {token,name:file.name,length:file.data.length} });
                   if (!value.queued) setChatDetails({ id: openChat.id, value });
                   setChatRefresh((value) => value + 1);
                 } catch (error) {

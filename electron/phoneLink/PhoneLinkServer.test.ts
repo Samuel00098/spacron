@@ -134,6 +134,16 @@ describe('PhoneLinkServer', () => {
       expect((await call(ws, method, params)).result).toEqual({ method, params });
     }
 
+    const first = {id:'c1',offset:0,chunk:'YWJj'};
+    const token = (await call(ws,'chats.fileChunk',first)).result;
+    expect(typeof token).toBe('string');
+    expect((await call(ws,'chats.fileChunk',{...first,offset:8,token})).error.code).toBe('bad_request');
+    expect((await call(ws,'chats.fileChunk',{...first,offset:4,token,chunk:'ZA=='})).result).toBe(token);
+    const send = {id:'c1',text:'Read this',upload:{name:'notes.txt',length:8,token}};
+    expect((await call(ws,'chats.send',{...send,id:'c2'})).error.code).toBe('bad_request');
+    expect((await call(ws,'chats.send',send)).result.params.upload).toEqual({name:'notes.txt',data:'YWJjZA=='});
+    expect((await call(ws,'chats.send',send)).error.code).toBe('bad_request');
+
     expect((await call(ws, 'chats.list', { scope: 'standalone' })).result.chats).toEqual([{ id: 'c1' }]);
     expect((await call(ws, 'chats.history', { id: 'c1' })).result.messages).toEqual([]);
 

@@ -32,3 +32,8 @@ describe('visibleUserMessage', () => {
     expect(visibleUserMessage('Check why builds are failing')).toBe('Check why builds are failing');
   });
 });
+
+it('shows the phone filename without the desktop scratch path', () => {
+  expect(visibleUserMessage('Review\n\nAttached file: C:\\Temp\\spacron\\pasted\\123-0-phone-report.pdf'))
+    .toBe('Review\n\nAttached file: report.pdf');
+});
