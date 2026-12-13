@@ -913,6 +913,108 @@ export function createVoiceInputSession(
     }
   }
 
+  async function transcribeAudio(pcm: Float32Array, sampleRate: number, preview: boolean) {
+    const provider = get(voiceInputProvider);
+    let transcript = '';
+    // Send only terms explicitly configured for dictation. Models can echo
+    // unrelated editor vocabulary as if it had been spoken.
+    const vocabulary = dictationDictionary().map(({ preferred }) => preferred).join(', ') || undefined;
+    const context = options.getContext?.().trim() || undefined;
+    if (provider === 'local') {
+      const model = get(currentVoiceInputModel) || getDefaultVoiceInputModel(provider);
+      // Parakeet runs on ONNX Runtime, which no build ships: fetch it once.
+      if (!preview && model.startsWith('parakeet')) {
+        const runtime = await invoke<{ installed: boolean; supported: boolean } | null>('onnx_runtime_status');
+        if (runtime && !runtime.installed && runtime.supported) {
+          callbacks.onProcessingStart?.('Downloading ONNX Runtime…');
+          const { showToast } = await import('$lib/stores/notification');
+          showToast('Downloading ONNX Runtime (about 160 MB, once). Your words will be typed when it finishes.', 'info', 10000);
+          await invoke('onnx_runtime_download');
+        }
+      }
+      if (!preview) callbacks.onProcessingStart?.('Transcribing locally…');
+      // Combine custom vocabulary + recent context tail for Whisper conditioning.
+      const initialPrompt = [vocabulary, context?.slice(-200)].filter(Boolean).join('. ') || undefined;
+      transcript = await invokeSttAudio(
+        'local_stt_transcribe',
+        pcmToWavBytes([pcm], sampleRate),
+        {
+          modelId: model,
+          initialPrompt,
+        },
+      );
+    } else {
+      const providerId = (provider === 'webspeech' ? 'google' : provider) as AiProviderId;
+      const providerDef = getProviderDef(providerId);
+      const local = provider !== 'fish' && isLocalProvider(providerId);
+      const hasApiKey = provider === 'fish' || local || isProviderApiKeyConfiguredLocal(providerDef.id);
+      const baseUrl = local ? getProviderBaseUrl(providerId) : '';
+      if (!hasApiKey) {
+        throw new Error(`${providerDef.label} API key is missing. Add it in Settings to use voice mode.`);
+      }
+      if (local && !baseUrl) {
+        throw new Error(`${providerDef.label} server URL is missing. Add it in Settings to use voice mode.`);
+      }
+      const model = get(currentVoiceInputModel) || getDefaultVoiceInputModel(provider);
+      // Keep each request small and overlap two uploads at a time without
+      // flooding the provider or changing the order of the transcript.
+      const segmentSamples = sampleRate * 60;
+      const concurrency = 2;
+      const segments: string[] = [];
+      const transcribeSegment = (start: number) => {
+        const segment = pcm.subarray(start, start + segmentSamples);
+        return invokeSttAudio(
+          'ai_transcribe_audio',
+          pcmToWavBytes([segment], sampleRate),
+          {
+            mimeType: 'audio/wav',
+            provider,
+            model,
+            apiKey: '',
+            baseUrl: baseUrl || undefined,
+            vocabulary,
+            context,
+          },
+        );
+      };
+      for (let start = 0; start < pcm.length; start += segmentSamples * concurrency) {
+        const offsets = [start, start + segmentSamples].filter((offset) => offset < pcm.length);
+        const results = await Promise.allSettled(offsets.map(transcribeSegment));
+        for (const result of results) {
+          if (result.status === 'rejected') throw result.reason;
+          const cleaned = stripTranscriptCues(result.value);
+          if (cleaned) segments.push(cleaned);
+        }
+      }
+      transcript = segments.join(' ');
+    }
+    return transcript;
+  }
+
+  // Batch recognizers lack partial results. Decode one short prefix without
+  // cutting the audio or blocking the final pass. Never queue slow previews.
+  let previewBusy = false;
+  const previewed = new WeakSet<Float32Array[]>();
+  function previewSpeech() {
+    if (!callbacks.onInterim || previewBusy || previewed.has(capturedChunks) ||
+        !speechStartedAt || Date.now() - speechStartedAt < 900) return;
+    const turn = capturedChunks;
+    previewed.add(turn);
+    const pcm = downsamplePcmChunks(turn, captureSampleRate, STT_SAMPLE_RATE);
+    if (pcm.length > STT_SAMPLE_RATE * 2 || !hasAudibleSpeech(pcm, false)) return;
+    previewBusy = true;
+    const provider = get(voiceInputProvider);
+    void transcribeAudio(pcm, Math.min(captureSampleRate, STT_SAMPLE_RATE), true)
+      .then(text => {
+        if (turn !== capturedChunks || !listening || stopRequested || transcriptionPending ||
+            provider !== get(voiceInputProvider) || !options.shouldPreview?.()) return;
+        const partial = stripTranscriptCues(text);
+        if (partial) callbacks.onInterim?.(partial);
+      })
+      .catch(() => { /* The full pass handles errors and model setup. */ })
+      .finally(() => { previewBusy = false; });
+  }
+
   async function finishGoogleTranscription() {
     if (transcriptionPending) return;
     transcriptionPending = true;
@@ -956,80 +1058,7 @@ export function createVoiceInputSession(
     releaseOrParkGraph();
 
     try {
-      const provider = get(voiceInputProvider);
-      let transcript = '';
-      // Send only terms explicitly configured for dictation. Models can echo
-      // unrelated editor vocabulary as if it had been spoken.
-      const vocabulary = dictationDictionary().map(({ preferred }) => preferred).join(', ') || undefined;
-      const context = options.getContext?.().trim() || undefined;
-      if (provider === 'local') {
-        const model = get(currentVoiceInputModel) || getDefaultVoiceInputModel(provider);
-        // Parakeet runs on ONNX Runtime, which no build ships: fetch it once.
-        if (model.startsWith('parakeet')) {
-          const runtime = await invoke<{ installed: boolean; supported: boolean } | null>('onnx_runtime_status');
-          if (runtime && !runtime.installed && runtime.supported) {
-            callbacks.onProcessingStart?.('Downloading ONNX Runtime…');
-            const { showToast } = await import('$lib/stores/notification');
-            showToast('Downloading ONNX Runtime (about 160 MB, once). Your words will be typed when it finishes.', 'info', 10000);
-            await invoke('onnx_runtime_download');
-          }
-        }
-        callbacks.onProcessingStart?.('Transcribing locally…');
-        // Combine custom vocabulary + recent context tail for Whisper conditioning.
-        const initialPrompt = [vocabulary, context?.slice(-200)].filter(Boolean).join('. ') || undefined;
-        transcript = await invokeSttAudio(
-          'local_stt_transcribe',
-          pcmToWavBytes([pcm], sampleRate),
-          {
-            modelId: model,
-            initialPrompt,
-          },
-        );
-      } else {
-        const providerId = (provider === 'webspeech' ? 'google' : provider) as AiProviderId;
-        const providerDef = getProviderDef(providerId);
-        const local = provider !== 'fish' && isLocalProvider(providerId);
-        const hasApiKey = provider === 'fish' || local || isProviderApiKeyConfiguredLocal(providerDef.id);
-        const baseUrl = local ? getProviderBaseUrl(providerId) : '';
-        if (!hasApiKey) {
-          throw new Error(`${providerDef.label} API key is missing. Add it in Settings to use voice mode.`);
-        }
-        if (local && !baseUrl) {
-          throw new Error(`${providerDef.label} server URL is missing. Add it in Settings to use voice mode.`);
-        }
-        const model = get(currentVoiceInputModel) || getDefaultVoiceInputModel(provider);
-        // Keep each request small and overlap two uploads at a time without
-        // flooding the provider or changing the order of the transcript.
-        const segmentSamples = sampleRate * 60;
-        const concurrency = 2;
-        const segments: string[] = [];
-        const transcribeSegment = (start: number) => {
-          const segment = pcm.subarray(start, start + segmentSamples);
-          return invokeSttAudio(
-            'ai_transcribe_audio',
-            pcmToWavBytes([segment], sampleRate),
-            {
-              mimeType: 'audio/wav',
-              provider,
-              model,
-              apiKey: '',
-              baseUrl: baseUrl || undefined,
-              vocabulary,
-              context,
-            },
-          );
-        };
-        for (let start = 0; start < pcm.length; start += segmentSamples * concurrency) {
-          const offsets = [start, start + segmentSamples].filter((offset) => offset < pcm.length);
-          const results = await Promise.allSettled(offsets.map(transcribeSegment));
-          for (const result of results) {
-            if (result.status === 'rejected') throw result.reason;
-            const cleaned = stripTranscriptCues(result.value);
-            if (cleaned) segments.push(cleaned);
-          }
-        }
-        transcript = segments.join(' ');
-      }
+      const transcript = await transcribeAudio(pcm, sampleRate, false);
       callbacks.onResult(stripTranscriptCues(transcript));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -1219,7 +1248,7 @@ export function createVoiceInputSession(
             const hardLimit = liveComposerPreview && speechDetected
               ? previewInterval
               : continuousGap ? DICTATION_HARD_MAX_UTTERANCE_MS : VAD_HARD_MAX_UTTERANCE_MS;
-            if (Date.now() - startTime >= hardLimit) {
+            if (Date.now() - (liveComposerPreview && speechStartedAt ? speechStartedAt : startTime) >= hardLimit) {
               clearSilenceTimer();
               autoStopAfterSilence(liveComposerPreview && speechDetected);
               return;
@@ -1240,6 +1269,7 @@ export function createVoiceInputSession(
               : rms >= threshold;
 
             if (active) {
+              if (liveComposerPreview && speechDetected) previewSpeech();
               if (!speechDetected) {
                 // Confirm onset only after several consecutive loud buffers so
                 // a lone transient (keyboard click, cough, door slam) neither

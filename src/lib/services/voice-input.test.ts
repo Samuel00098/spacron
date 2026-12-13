@@ -171,6 +171,62 @@ beforeEach(() => {
 });
 
 describe('createVoiceInputSession', () => {
+  it('ignores a slow API preview after stop and final delivery', async () => {
+    vi.useFakeTimers();
+    try {
+      voiceInputProvider.set('google');
+      isProviderApiKeyConfiguredLocal.mockReturnValue(true);
+      let resolve!: (text: string) => void;
+      const late = new Promise<string>(done => { resolve = done; });
+      invoke.mockReturnValueOnce(late).mockResolvedValue('final phrase');
+      const onInterim = vi.fn();
+      const onResult = vi.fn();
+      const session = createVoiceInputSession({ onInterim, onResult }, { shouldPreview: () => true });
+      await session.start();
+      await vi.advanceTimersByTimeAsync(200);
+      feedSpeech(audioProcessors[0], 6);
+      await vi.advanceTimersByTimeAsync(950);
+      feedSpeech(audioProcessors[0]);
+      session.stop();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(onResult).toHaveBeenCalledExactlyOnceWith('final phrase');
+      resolve('stale');
+      await vi.advanceTimersByTimeAsync(1);
+      expect(onInterim).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(['local', 'google'] as const)('previews %s speech once before committing the full phrase', async provider => {
+    vi.useFakeTimers();
+    try {
+      voiceInputProvider.set(provider);
+      isProviderApiKeyConfiguredLocal.mockReturnValue(true);
+      const onInterim = vi.fn();
+      const onResult = vi.fn();
+      const command = provider === 'local' ? 'local_stt_transcribe' : 'ai_transcribe_audio';
+      let calls = 0;
+      invoke.mockImplementation(async name => name === command ? (++calls === 1 ? 'open' : 'open the terminal') : null);
+      const session = createVoiceInputSession({ onInterim, onResult }, { shouldPreview: () => true });
+      await session.start();
+      await vi.advanceTimersByTimeAsync(200);
+      feedSpeech(audioProcessors[0], 6);
+      await vi.advanceTimersByTimeAsync(950);
+      feedSpeech(audioProcessors[0]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(onInterim).toHaveBeenCalledWith('open');
+      expect(onResult).not.toHaveBeenCalled();
+      feedSpeech(audioProcessors[0]);
+      session.stop();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(calls).toBe(2);
+      expect(onResult).toHaveBeenCalledExactlyOnceWith('open the terminal');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('ignores aborted speech-recognition errors', async () => {
     const onError = vi.fn();
     const onEnd = vi.fn();

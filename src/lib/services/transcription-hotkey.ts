@@ -1008,13 +1008,14 @@ async function startListening(): Promise<void> {
         // One utterance, not the whole dictation. Bank it, type it live into
         // the composer/field, and keep the mic live; `finalizeListening` is
         // the only thing that ends a dictation.
+        const hadPreview = !!interimText;
         interimText = '';
         const piece = transcript.trim();
         if (piece) {
           accumulated.push(piece);
           publishWordCount();
-          publishLiveComposerText();
         }
+        if (piece || hadPreview) publishLiveComposerText();
         // The flush that `stop()` triggers arrives here too — `onEnd` delivers
         // right after, so don't re-arm into a session we're tearing down.
         if (finalizing || phase !== 'listening') return;
