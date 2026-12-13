@@ -2,6 +2,25 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.3.14] - 2026-12-13
+
+This release pairs Spacron desktop with Android 1.0.2. It brings interactive visuals to more mobile conversations, improves desktop dictation and makes long chats easier to navigate.
+
+### Added
+
+- **Live dictation previews.** See text as you speak with Gemini Live or OpenAI streaming, or use local transcription with previews as audio is processed. Gemini Flash finalizes the transcript, and completed dictation is available in voice history.
+- **Interactive visuals in paired bot chats.** Open diagrams, checklists and small tools directly in a reply. The paired desktop remembers supported checkbox, slider and menu selections. A visual can suggest text for your mobile draft, and you decide whether to add it.
+
+### Changed
+
+- **Cards that fit the conversation.** Diagrams can stack on narrow screens, token labels wrap as a group, and checklists have larger tap targets. Cards resize as their contents change and expand for a closer look.
+- **Questions above the mobile composer.** Answer prompts stay near the keyboard. Desktop bot answers now use the same subtle focus styling as other chats.
+
+### Fixed
+
+- **Long mobile chats.** The newest reply stays anchored at the end of the list. Unchanged history updates reuse existing messages, and background chats pause polling.
+- **Browser mirroring.** Opening the browser from a paired phone can start a desktop tab. The phone keeps the previous frame visible while the next one decodes to reduce flashing.
+
 ## [v5.3.13] - 2026-12-12
 
 Includes the browser mirroring, question panel and sub-agent indicators from 5.3.12. Pair this release with Android 1.0.1.
