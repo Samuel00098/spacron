@@ -2,6 +2,14 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.3.15] - 2026-12-13
+
+This release pairs Spacron desktop with Android 1.0.3. The browser on your phone now follows where you are, the way the desktop's does, so update both apps to get it.
+
+### Changed
+
+- **A browser for each project, bot and Standard chat on mobile.** The phone used to mirror every desktop tab in one list, so a bot's pages sat beside a project's. Opening the browser from a project or one of its chats now shows that project's tabs, and each bot and Standard chat shows its own, with its own sign-ins. Screens with nothing selected still show all tabs. An older phone app paired with this desktop, or a newer phone with an older desktop, keeps the single shared list.
+
 ## [v5.3.14] - 2026-12-13
 
 This release pairs Spacron desktop with Android 1.0.2. It brings interactive visuals to more mobile conversations, improves desktop dictation and makes long chats easier to navigate.
