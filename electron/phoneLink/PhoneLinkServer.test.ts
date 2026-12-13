@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import WebSocket from 'ws';
-import type { MirrorSource } from './BrowserMirror';
+import { BrowserMirror, type MirrorSource } from './BrowserMirror';
 import { PhoneLinkServer, PHONE_LINK_PROTOCOL } from './PhoneLinkServer';
 
 const dirs: string[] = [];
@@ -286,4 +286,32 @@ it('binds browser control to a paired socket and a visible tab, drops stale inpu
     a.close();
     b.close();
   }
+});
+
+it('shows each Project, Bot and Standard chat only its own browser', async () => {
+  const all = [
+    { id: 'p1', title: 'P1', url: 'https://one.test/', partition: 'persist:spacron-browser', projectId: 'one' },
+    { id: 'p2', title: 'P2', url: 'https://two.test/', partition: 'persist:spacron-browser', projectId: 'two' },
+    { id: 'bot', title: 'Bot', url: 'https://bot.test/', partition: 'spacron-bot-b1' },
+    { id: 'chat', title: 'Chat', url: 'https://chat.test/', partition: 'spacron-chat-c-1' },
+  ];
+  const created: unknown[] = [];
+  const source = {
+    getActiveTabId: () => 'p1', listTabs: () => all,
+    createTab: (options: unknown) => { created.push(options); return all[0]; },
+    getTabWebContents: () => undefined,
+  } as unknown as MirrorSource;
+  const seen = async (scope?: object) => {
+    // An id outside the scope returns the scoped list without capturing.
+    const frame = await new BrowserMirror().request(source, 'browser.frame', { id: 'none', scope });
+    return (frame as { tabs: { id: string }[] }).tabs.map(tab => tab.id);
+  };
+  expect(await seen()).toEqual(['p1', 'p2', 'bot', 'chat']);
+  expect(await seen({ kind: 'project', id: 'two' })).toEqual(['p2']);
+  expect(await seen({ kind: 'bot', id: 'b1' })).toEqual(['bot']);
+  expect(await seen({ kind: 'chat', id: 'c:1' })).toEqual(['chat']);
+  await expect(seen({ kind: 'other', id: 'x' })).rejects.toThrow('scope');
+  await new BrowserMirror().request(source, 'browser.frame', { openIfEmpty: true, scope: { kind: 'chat', id: 'new' } })
+    .catch(() => {});
+  expect(created).toEqual([{ url: 'https://www.google.com/', activate: false, partition: 'spacron-chat-new' }]);
 });

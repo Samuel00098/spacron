@@ -21,6 +21,7 @@ export interface BrowserTabInfo {
   canGoBack: boolean;
   canGoForward: boolean;
   partition: string;
+  projectId?: string;
   ownerAgent?: { sessionId: string; name: string } | null;
   agentPaused?: boolean;
 }
@@ -42,6 +43,8 @@ interface ManagedTab {
   hiddenWindow?: BrowserWindow | null;
   hidden?: boolean;
   partition: string;
+  /** Project whose Browser panel holds this tab; unset for bot and chat tabs. */
+  projectId?: string;
   url: string;
   pendingUrl: string | null;
   title: string;
@@ -516,6 +519,7 @@ export class BrowserManager {
       canGoBack: alive ? wc.navigationHistory.canGoBack() : false,
       canGoForward: alive ? wc.navigationHistory.canGoForward() : false,
       partition: t.partition,
+      projectId: t.projectId,
       ownerAgent: t.ownerAgent,
       agentPaused: t.agentPaused,
     };
@@ -680,7 +684,7 @@ export class BrowserManager {
   attachGuestWebContents(
     tabId: string,
     webContentsId: number,
-    opts?: { url?: string; partition?: string; activate?: boolean; pageTheme?: PageTheme },
+    opts?: { url?: string; partition?: string; projectId?: string; activate?: boolean; pageTheme?: PageTheme },
   ): BrowserTabInfo | null {
     const wc = webContents.fromId(webContentsId);
     if (!wc || wc.isDestroyed()) return null;
@@ -690,6 +694,7 @@ export class BrowserManager {
 
     const existing = this.tabs.get(tabId);
     if (existing && existing.wc === wc) {
+      if (opts?.projectId) existing.projectId = opts.projectId;
       if (opts?.activate && !isDedicatedPartition(partition)) this.activeTabId = tabId;
       if (opts?.pageTheme) {
         void this.setPageTheme(tabId, opts.pageTheme);
@@ -718,6 +723,7 @@ export class BrowserManager {
       wc,
       view: null,
       partition,
+      projectId: opts?.projectId,
       url: wc.getURL() || opts?.url || 'about:blank',
       pendingUrl: null,
       title: wc.getTitle() || 'New Tab',
@@ -921,6 +927,7 @@ export class BrowserManager {
     id?: string;
     url?: string;
     partition?: string;
+    projectId?: string;
     activate?: boolean;
     ownerAgent?: { sessionId: string; name: string } | null;
   }): BrowserTabInfo {
@@ -960,6 +967,7 @@ export class BrowserManager {
       wc: view.webContents,
       view,
       partition,
+      projectId: opts?.projectId,
       url: initialUrl,
       pendingUrl: initialUrl !== 'about:blank' ? initialUrl : null,
       title: 'New Tab',

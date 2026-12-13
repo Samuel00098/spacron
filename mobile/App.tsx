@@ -34,12 +34,12 @@ import BotEditor, { type BotEdit, type BotValues } from './src/BotEditor';
 import ChatComposer, { type ChatAgent, type ChatModel, type ChatState, type QueuedItem } from './src/ChatComposer';
 import { ChangedFilesModal, TurnChangesStrip, type ChangedFileEntry, type ChangedFileSummary } from './src/ChangedFilesModal';
 import { useDeviceLayout } from './src/deviceLayout';
-import BrowserRoom from './src/BrowserRoom';
+import BrowserRoom, { type BrowserScope } from './src/BrowserRoom';
 import TerminalRoom from './src/TerminalRoom';
 
 type ChatMessage = { pastQuestions?: string[]; images?: string[]; visuals?: Record<string,string>; changes?: ChangedFileSummary[]; calls?: ChatMessage[]; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity'; text: string; author?: string; status?: 'running' | 'done' | 'error' };
 type Tab = 'chats' | 'bots' | 'tasks' | 'automations' | 'usage' | 'settings';
-type Row = { id: string; title: string; sub?: string; status?: string; tone?: 'ok' | 'warn' | 'bad' | 'idle'; brand?: string; avatar?: string; projectId?: string | null; author?: string; bot?: boolean };
+type Row = { id: string; title: string; sub?: string; status?: string; tone?: 'ok' | 'warn' | 'bad' | 'idle'; brand?: string; avatar?: string; projectId?: string | null; author?: string; bot?: boolean; browserId?: string };
 const SAMPLE_BOT: BotEdit = {
   values: {
     name: 'Weekly digest', instructions: 'Summarize the work completed this week.', soul: '', starterPrompts: [],
@@ -343,12 +343,12 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     };
     try {
       if (which === 'chats') {
-        const { chats } = await c.call<{ chats: { id: string; title: string; provider: string; author?: string; project?: string; projectId?: string; brand?: string; phase?: string; busy?: boolean }[] }>('chats.list', { scope: chatScope, projectId: project });
+        const { chats } = await c.call<{ chats: { id: string; title: string; provider: string; author?: string; project?: string; projectId?: string; brand?: string; phase?: string; busy?: boolean; browserId?: string }[] }>('chats.list', { scope: chatScope, projectId: project });
         updateRows(chats.map((chat) => {
           const status = chatPhase(chat);
           return {
             id: chat.id, title: chat.title, sub: [chat.project, chat.author ?? chat.provider].filter(Boolean).join(' · '), status,
-            tone: tone(status), brand: chat.brand, projectId: chat.projectId, author: chat.author ?? chat.provider,
+            tone: tone(status), brand: chat.brand, projectId: chat.projectId, author: chat.author ?? chat.provider, browserId: chat.browserId,
           };
         }));
       } else if (which === 'tasks') {
@@ -967,7 +967,14 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const threadProject = displayedProjects.find(p=>p.id===openChat?.projectId);
   const viewer = files && desktop && <ProjectFiles theme={t} {...files} client={desktop} close={()=>openFiles(undefined)}/>;
   useEffect(() => { if (!desktop) setBrowserOpen(false); }, [desktop]);
-  const browserViewer = browserOpen && desktop && <BrowserRoom client={desktop} theme={t} close={() => setBrowserOpen(false)} />;
+  // Each Project, Bot and Standard chat has its own browser; with none picked, show them all.
+  const browserProject = openChat ? openChat.projectId : chatScope === 'project' ? projectId : undefined;
+  const browserScope: BrowserScope | undefined = openChat?.bot ? { kind: 'bot', id: openChat.id }
+    : openChat?.browserId ? { kind: 'chat', id: openChat.browserId }
+    : browserProject ? { kind: 'project', id: browserProject }
+    : openChat ? { kind: 'chat', id: openChat.id } : undefined;
+  const browserViewer = browserOpen && desktop && <BrowserRoom key={browserScope ? `${browserScope.kind}:${browserScope.id}` : ''}
+    client={desktop} theme={t} scope={browserScope} close={() => setBrowserOpen(false)} />;
   const browserButton = desktop && <Pressable hitSlop={3} style={s.segmentAdd} accessibilityRole="button"
     accessibilityLabel="View desktop browser" onPress={() => setBrowserOpen(true)}>
     <Ionicons name="globe-outline" size={21} color={t.text} />

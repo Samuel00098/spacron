@@ -7,6 +7,7 @@ import type { Theme } from './theme';
 
 type Tab = { id: string; title: string; host: string; agent?: string };
 type Frame = { tabs: Tab[]; id: string | null; width: number; height: number; hash: string; jpeg?: string; controlling: boolean };
+export type BrowserScope = { kind: 'project' | 'bot' | 'chat'; id: string };
 type Icon = React.ComponentProps<typeof Ionicons>['name'];
 const clamp = (n: number, max: number) => Math.max(-max, Math.min(max, n));
 
@@ -28,8 +29,9 @@ function MirrorImage({ jpeg, hash }: { jpeg: string; hash: string }) {
       onLoad={() => setShown(item)} />)}</>;
 }
 
-export default function BrowserRoom({ client, theme: t, close }: {
-  client: GatewayClient; theme: Theme; close: () => void;
+// Remount (via key) when the scope changes: one view shows one browser.
+export default function BrowserRoom({ client, theme: t, scope, close }: {
+  client: GatewayClient; theme: Theme; scope?: BrowserScope; close: () => void;
 }) {
   const { height, width, fontScale } = useWindowDimensions();
   const short = height < 480 && width > height;
@@ -75,7 +77,7 @@ export default function BrowserRoom({ client, theme: t, close }: {
     async function refresh() {
       let delay = 350;
       try {
-        const next = await client.call<Frame>('browser.frame', { id: selected, hash: previous?.hash, openIfEmpty: openIfEmpty.current }, 6000);
+        const next = await client.call<Frame>('browser.frame', { id: selected, hash: previous?.hash, openIfEmpty: openIfEmpty.current, scope }, 6000);
         if (stopped) return;
         openIfEmpty.current = false;
         failures = 0;

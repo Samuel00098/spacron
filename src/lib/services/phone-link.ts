@@ -363,6 +363,8 @@ function phoneChatState(record: StructuredSessionRecord) {
       : undefined;
   return {
     provider: record.provider,
+    // A Standard chat has its own browser, keyed like the desktop's panel.
+    browserId: record.standalone ? record.standaloneWorkspaceId || record.id : undefined,
     author,
     brand: agentBrandKey(command, author) ?? command,
     model: state?.model ?? record.model,

@@ -4,12 +4,25 @@ import { createHash } from 'node:crypto';
 export type MirrorSource = Pick<BrowserManager, 'listTabs' | 'getActiveTabId' | 'getTabWebContents' | 'createTab' | 'prepareMirrorViewport'>;
 type Target = { id: string; guest: number; url: string; width: number; height: number; seen: number };
 
+// The phone names whose browser it is looking at. No scope (older phone apps, or nothing
+// selected) keeps the general view of every tab.
+function scopeOf(value: unknown): { projectId?: string; partition?: string } | undefined {
+  if (value == null) return undefined;
+  const { kind, id } = value as { kind?: unknown; id?: unknown };
+  if (typeof id !== 'string' || !id || id.length > 200) throw new Error('Invalid browser scope.');
+  if (kind === 'project') return { projectId: id };
+  if (kind !== 'bot' && kind !== 'chat') throw new Error('Invalid browser scope.');
+  // Same partition names the desktop's Bot and Standard chat panels use.
+  return { partition: `spacron-${kind}-${id.replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 64)}` };
+}
+
 // One instance per paired socket. Never fall back to capturing the desktop window.
 export class BrowserMirror {
   private target?: Target;
   private controlling = false;
   private capturing = false;
   private lastCapture = 0;
+  private scope?: ReturnType<typeof scopeOf>;
 
   async request(browser: MirrorSource, method: string, params: unknown) {
     const p = (params ?? {}) as Record<string, unknown>;
@@ -17,12 +30,17 @@ export class BrowserMirror {
       this.controlling = false;
       return { controlling: false };
     }
-    if (method === 'browser.frame' && p.openIfEmpty === true && p.id == null &&
-        !browser.listTabs({ includeBot: true }).length) {
-      browser.createTab({ url: 'https://www.google.com/', activate: true });
+    // Control and input are checked against the scope of the last frame shown.
+    if (method === 'browser.frame') this.scope = scopeOf(p.scope);
+    const scope = this.scope;
+    const list = () => browser.listTabs({ includeBot: true }).filter(tab => !scope ||
+      (scope.partition ? tab.partition === scope.partition : tab.projectId === scope.projectId));
+    if (method === 'browser.frame' && p.openIfEmpty === true && p.id == null && !list().length) {
+      // A scoped tab must not take over the desktop's active tab.
+      browser.createTab({ url: 'https://www.google.com/', activate: !scope, ...scope });
     }
     // Include dedicated chat and bot tabs, but never hidden automation guests.
-    const tabs = browser.listTabs({ includeBot: true }).map(({ id, title, url, ownerAgent }) => {
+    const tabs = list().map(({ id, title, url, ownerAgent }) => {
       let host = '';
       try { host = new URL(url).host; } catch { /* empty tab */ }
       return { id, title: (title || host || 'New tab').slice(0, 120), host, agent: ownerAgent?.name?.slice(0, 60) };
@@ -45,7 +63,7 @@ export class BrowserMirror {
       try {
         const image = await wc.capturePage(undefined, { stayHidden: true });
         if (image.isEmpty() || wc.isDestroyed() || wc.getURL() !== url ||
-            browser.getTabWebContents(id) !== wc || !browser.listTabs({ includeBot: true }).some(t => t.id === id)) {
+            browser.getTabWebContents(id) !== wc || !list().some(t => t.id === id)) {
           throw new Error('Waiting for the tab to finish loading.');
         }
         const { width, height } = image.getSize();

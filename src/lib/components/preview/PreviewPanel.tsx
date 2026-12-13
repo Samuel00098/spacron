@@ -2658,6 +2658,7 @@ export default function PreviewPanel() {
                 <div className="preview-frame-stack">
                   {electronMode ? (
                     <ElectronBrowserHost
+                      projectId={project?.id}
                       tabs={(tabs || [])
                         .filter((t) => t.url !== YOUTUBE_PREVIEW_URL)
                         .map((t) => ({

@@ -42,6 +42,8 @@ export interface ElectronBrowserHostProps {
   viewportSize: { width: number; height: number };
   zoomFactor?: number;
   partition?: string;
+  /** Project whose tabs these are, so a paired phone can show only that project's browser. */
+  projectId?: string;
   /** Isolates project Browser tabs from global Bot Browser tabs when both hosts are mounted. */
   scope?: 'project' | 'bot' | 'standalone';
   onTabNavigated?: (tabId: string, url: string, title?: string) => void;
@@ -74,6 +76,7 @@ interface WebviewTabProps {
   isActive: boolean;
   allowActivate: boolean;
   partition: string;
+  projectId?: string;
   inspectMode: boolean;
   deviceMode: boolean;
   viewportSize: { width: number; height: number };
@@ -88,6 +91,7 @@ function ElectronWebviewTab({
   isActive,
   allowActivate,
   partition,
+  projectId,
   inspectMode,
   deviceMode,
   viewportSize,
@@ -96,6 +100,8 @@ function ElectronWebviewTab({
   lastReportedUrlRef,
   onWebviewUnsupported,
 }: WebviewTabProps) {
+  // Fixed at mount: during a project switch the old tabs outlive the active project id.
+  const projectIdRef = useRef(projectId);
   const webviewRef = useRef<ElectronWebviewElement | null>(null);
   const initialUrlRef = useRef<string>(tab.url?.trim() || 'about:blank');
   const lastCommandRef = useRef<{ url: string; navNonce: number }>({
@@ -136,6 +142,7 @@ function ElectronWebviewTab({
           .attachTab(tab.id, wcId, {
             url: desiredUrl,
             partition,
+            projectId: projectIdRef.current,
             activate: allowActivateRef.current && isActiveRef.current,
             pageTheme: pageThemeRef.current,
           })
@@ -300,6 +307,7 @@ export default function ElectronBrowserHost({
   zoomFactor = 1,
   partition = DEFAULT_PARTITION,
   scope = 'project',
+  projectId,
   onTabNavigated,
   onTabLoadingChange,
   onTabLoadError,
@@ -509,6 +517,7 @@ export default function ElectronBrowserHost({
         <ElectronWebviewTab
           key={tab.id}
           tab={tab}
+          projectId={projectId}
           isActive={tab.id === activeTabId}
           allowActivate={scope === 'project'}
           partition={tab.partition || partition}
