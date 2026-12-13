@@ -1,4 +1,4 @@
-import { newestFirst } from './src/threadRows';
+import { newestFirst, reconcileRows, stableValue } from './src/threadRows';
 import { panelHistory } from './src/panelHistory';
 import { QuestionCard, type ChatAsk } from './src/QuestionCard';
 import { Image } from 'react-native';
@@ -524,12 +524,24 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     let loading = false;
     let dirty = false;
     const id = openChatId;
+    let foreground = AppState.currentState !== 'background';
+    let scheduled: ReturnType<typeof setTimeout> | undefined;
+    function scheduleRefresh() {
+      if (!active || !foreground || scheduled) return;
+      scheduled = setTimeout(() => {
+        scheduled = undefined;
+        if (loading) dirty = true;
+        else void refresh();
+      }, 150);
+    }
     // Keep media across the one-second history polls for this conversation.
     const media = new Map<string, Pick<ChatMessage, 'images' | 'visuals'>>();
     setBotConversation(undefined);
     setHistoryStatus('Loading conversation…');
     async function refresh() {
-      if (loading || !c) return;
+      if (!active || !foreground || loading || !c) return;
+      clearTimeout(scheduled);
+      scheduled = undefined;
       loading = true;
       try {
         const result = await c.call<{ messages: ChatMessage[]; changedFiles?: ChangedFileEntry[]; queue?: QueuedItem[]; title?:string; ask?: ChatAsk; limited: boolean; chat?: ChatState; hasArchived?: boolean; canDelete?: boolean; conversation?: number }>(openChatIsBot ? 'bots.chat.history' : 'chats.history', { id, showArchived: showArchivedBotChats, cachedMedia: [...media.keys()] }, 65_000);
@@ -537,11 +549,15 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         if (result.title) setOpenChat(chat => chat?.id === id && chat.title !== result.title
           ? {...chat,title:result.title!} : chat);
 
-        setChangedFiles(Array.isArray(result.changedFiles) ? result.changedFiles : []);
-        setChatQueue(Array.isArray(result.queue) ? result.queue : []);
+        setChangedFiles(old => stableValue(old, Array.isArray(result.changedFiles) ? result.changedFiles : []));
+        setChatQueue(old => stableValue(old, Array.isArray(result.queue) ? result.queue : []));
+        if (media.size) {
+          const retained = new Set(result.messages.map(row => row.id));
+          for (const key of media.keys()) if (!retained.has(key)) media.delete(key);
+        }
         const { rows, ask: incoming } = panelHistory(result.messages,
           source === 'desktop' ? result.ask : undefined, Boolean(result.chat?.busy));
-        setAsk(incoming);
+        setAsk(old => stableValue(old, incoming));
         const merged = rows.map(message => {
           if (message.images?.length || message.visuals) {
             const prev = media.get(message.id);
@@ -567,16 +583,17 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             pendingSendsRef.current.delete(id);
           }
         }
-        setMessages(merged);
+        setMessages(old => reconcileRows(old, merged));
         setHasArchivedBotChats(!!result.hasArchived);
-        setBotConversation(result.canDelete && typeof result.conversation === 'number' ? { botId: id, number: result.conversation } : undefined);
-        if (result.chat) setChatDetails({ id, value: result.chat });
+        setBotConversation(old => stableValue(old, result.canDelete && typeof result.conversation === 'number' ? { botId: id, number: result.conversation } : undefined));
+        const value = result.chat;
+        if (value) setChatDetails(old => stableValue(old, { id, value }));
         setHistoryStatus('');
       } catch {
         if (active) setHistoryStatus('Could not load this conversation.');
       } finally {
         loading = false;
-        if (dirty && active) { dirty = false; void refresh(); }
+        if (dirty && active) { dirty = false; scheduleRefresh(); }
       }
     }
     refreshChatRef.current = () => {
@@ -586,12 +603,22 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     const off = c.on((event,data) => {
       if (event !== 'chats.changed' && !(event === 'desktop.changed' &&
         data?.scopes?.some((scope:string) => openChatIsBot ? scope === 'bots' : scope === 'thread' || scope === 'chats'))) return;
-      if (loading) dirty = true;
-      else void refresh();
+      scheduleRefresh();
+    });
+    const visibility = AppState.addEventListener('change', status => {
+      foreground = status === 'active';
+      if (foreground) scheduleRefresh();
     });
     void refresh();
     const timer = setInterval(() => { void refresh(); }, source === 'server' ? 5000 : 1000);
-    return () => { active = false; refreshChatRef.current = () => {}; off(); clearInterval(timer); };
+    return () => {
+      active = false;
+      refreshChatRef.current = () => {};
+      off();
+      visibility.remove();
+      clearTimeout(scheduled);
+      clearInterval(timer);
+    };
   }, [openChatId, openChatIsBot, state, preview, showArchivedBotChats, source]);
 
   useEffect(() => {
@@ -1017,7 +1044,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             scrollEventThrottle={16}
             onScroll={({ nativeEvent }) => {
               const away = nativeEvent.contentOffset.y > 8;
-              if (away !== readingHistory) setReadingHistory(away);
+              setReadingHistory(away);
             }}
             ListHeaderComponent={!preview && activeChat?.backgroundTasks?.length
               ? <BackgroundTasks tasks={activeChat.backgroundTasks} t={t}/> : null}
