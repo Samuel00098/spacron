@@ -2687,11 +2687,12 @@ pub async fn openai_realtime_connect(
 
     let model = model.trim().to_string();
     // OpenAI's realtime ids all say so; a custom provider names its own.
-    if !model_id_is_safe(&model) || (!custom && !model.contains("realtime")) {
+    let dictation = !custom && model == "gpt-live-transcribe";
+    if !model_id_is_safe(&model) || (!custom && !dictation && !model.contains("realtime")) {
         return Err("Invalid realtime model id".to_string());
     }
     let voice = if custom { voice.trim().to_string() } else { voice.trim().to_lowercase() };
-    if (custom && !model_id_is_safe(&voice)) || (!custom && !OPENAI_REALTIME_VOICES.contains(&voice.as_str())) {
+    if (custom && !model_id_is_safe(&voice)) || (!custom && !dictation && !OPENAI_REALTIME_VOICES.contains(&voice.as_str())) {
         return Err("Invalid voice id".to_string());
     }
     let offer_sdp = offer_sdp.trim().to_string();
@@ -2723,7 +2724,16 @@ pub async fn openai_realtime_connect(
         "tools": tools,
         "tool_choice": "auto"
     });
-    if custom {
+    if dictation {
+        session = json!({
+            "type": "transcription",
+            "audio": { "input": {
+                "format": { "type": "audio/pcm", "rate": 24000 },
+                "transcription": { "model": model },
+                "turn_detection": null
+            }}
+        });
+    } else if custom {
         // Compatible endpoints can use their own transcription model or omit captions.
         if let Some(input) = session["audio"]["input"].as_object_mut() {
             input.remove("transcription");

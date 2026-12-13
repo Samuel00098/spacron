@@ -142,6 +142,10 @@ function wordCount(text: string): number {
  * and a ratio over a handful of words means nothing.
  */
 export function refinementKeptTheContent(original: string, refined: string): boolean {
+  // Even a very short rewrite can silently change a version, port or flag.
+  const protectedTokens = (s: string) => new Set(s.match(/--[a-zA-Z][\w-]*|\b\d+(?:\.\d+)+\b|\b\d{3,}\b/g));
+  const output = protectedTokens(refined);
+  for (const token of protectedTokens(original)) if (!output.has(token)) return false;
   const before = wordCount(original);
   const after = wordCount(refined);
   if (after === 0) return false;

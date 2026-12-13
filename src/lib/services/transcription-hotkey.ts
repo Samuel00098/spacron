@@ -16,6 +16,8 @@ import {
   type VoiceInputSession,
 } from '$lib/services/voice-input';
 import { refineVoicePrompt } from '$lib/services/voice-refinement';
+import { correctDictation, restoreCodeNames } from './dictation-context';
+import { getActiveEditorVocabulary } from './editor-symbols';
 import { showToast } from '$lib/stores/notification';
 import { interactionMode } from '$lib/stores/interactionMode';
 
@@ -753,7 +755,7 @@ function scheduleRearm(): void {
  * shell-safe line with the casing exactly as spoken.
  */
 function cleanTranscript(raw: string, allowNewLines: boolean): string | null {
-  const text = refineVoiceTranscript(raw, {
+  const text = refineVoiceTranscript(allowNewLines ? correctDictation(raw) : raw, {
     allowNewLines,
     spokenPunctuation: true,
     capitalizeSentences: allowNewLines,
@@ -919,6 +921,9 @@ async function deliver(): Promise<void> {
   // "the remembered field is gone" — both want the terminal the user is in NOW.
   // In chat mode, never fallback to a terminal session under any circumstances.
   const sessionId = (field || get(interactionMode) === 'chat') ? null : targetSessionId ?? resolveTargetSession();
+  if (field && /\b(function|variable|method|class|component|property|interface) /i.test(finalText)) {
+    finalText = restoreCodeNames(finalText, getActiveEditorVocabulary());
+  }
   logToHistory({ mechanical: text, finalText, field, sessionId });
   try {
     // The field this dictation is aimed at wins: the one the caret was in when

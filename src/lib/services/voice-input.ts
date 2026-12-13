@@ -1,3 +1,4 @@
+import { liveDictation, LIVE_MODEL } from './live-dictation';
 import { invoke } from '@tauri-apps/api/core';
 import { get } from '$lib/stores/storeCompat';
 import {
@@ -846,6 +847,9 @@ export function createVoiceInputSession(
   }
 
   function clearCaptureState() {
+    live?.close();
+    live = undefined;
+    sentChunks = 0;
     clearSilenceTimer();
     captureProcessor?.disconnect();
     captureSource?.disconnect();
@@ -955,7 +959,8 @@ export function createVoiceInputSession(
       if (local && !baseUrl) {
         throw new Error(`${providerDef.label} server URL is missing. Add it in Settings to use voice mode.`);
       }
-      const model = get(currentVoiceInputModel) || getDefaultVoiceInputModel(provider);
+      const selected = get(currentVoiceInputModel) || getDefaultVoiceInputModel(provider);
+      const model = provider === 'openai' && selected === LIVE_MODEL ? 'gpt-4o-mini-transcribe' : selected;
       // Keep each request small and overlap two uploads at a time without
       // flooding the provider or changing the order of the transcript.
       const segmentSamples = sampleRate * 60;
@@ -993,16 +998,40 @@ export function createVoiceInputSession(
 
   // Batch recognizers lack partial results. Decode one short prefix without
   // cutting the audio or blocking the final pass. Never queue slow previews.
+  let live: ReturnType<typeof liveDictation> | undefined;
+  let sentChunks = 0;
+  function streamSpeech() {
+    if (!live && !sentChunks && typeof RTCPeerConnection !== 'undefined') {
+      try {
+        live = liveDictation(text => {
+          if (listening && !stopRequested && options.shouldPreview?.()) callbacks.onInterim?.(text);
+        });
+      } catch { return; }
+    }
+    if (!live || live.failed) return;
+    while (sentChunks < capturedChunks.length) {
+      const input = capturedChunks[sentChunks++];
+      const pcm = captureSampleRate >= 24000
+        ? downsamplePcmChunks([input], captureSampleRate, 24000)
+        : Float32Array.from({ length: Math.floor(input.length * 24000 / captureSampleRate) },
+            (_, i) => input[Math.floor(i * captureSampleRate / 24000)]);
+      live.append(bytesToBase64(pcmToWavBytes([pcm], 24000).subarray(44)));
+    }
+  }
+
   let previewBusy = false;
+  let previewDelay = 900;
+  let slowUntil = 0;
   const previewed = new WeakSet<Float32Array[]>();
   function previewSpeech() {
     if (!callbacks.onInterim || previewBusy || previewed.has(capturedChunks) ||
-        !speechStartedAt || Date.now() - speechStartedAt < 900) return;
+        !speechStartedAt || Date.now() < slowUntil || Date.now() - speechStartedAt < previewDelay) return;
     const turn = capturedChunks;
     previewed.add(turn);
     const pcm = downsamplePcmChunks(turn, captureSampleRate, STT_SAMPLE_RATE);
     if (pcm.length > STT_SAMPLE_RATE * 2 || !hasAudibleSpeech(pcm, false)) return;
     previewBusy = true;
+    const began = Date.now();
     const provider = get(voiceInputProvider);
     void transcribeAudio(pcm, Math.min(captureSampleRate, STT_SAMPLE_RATE), true)
       .then(text => {
@@ -1012,7 +1041,12 @@ export function createVoiceInputSession(
         if (partial) callbacks.onInterim?.(partial);
       })
       .catch(() => { /* The full pass handles errors and model setup. */ })
-      .finally(() => { previewBusy = false; });
+      .finally(() => {
+        previewBusy = false;
+        const latency = Date.now() - began;
+        if (latency > 1200) slowUntil = Date.now() + 10000;
+        previewDelay = latency < 400 ? 700 : 900;
+      });
   }
 
   async function finishGoogleTranscription() {
@@ -1020,12 +1054,16 @@ export function createVoiceInputSession(
     transcriptionPending = true;
     listening = false;
     clearSilenceTimer();
-    callbacks.onProcessingStart?.('Transcribing with Google…');
+    const streaming = live;
+    live = undefined;
+    sentChunks = 0;
+    callbacks.onProcessingStart?.('Transcribing…');
 
     const confirmedSpeech = speechDetected || (continuousGap && stopRequested && levelSpeechDetected);
     if (capturedChunks.length === 0 || !confirmedSpeech) {
       // Decide from the flags BEFORE anything mutates them: does this finalize
       // end the capture graph, or park it warm for the next turn?
+      streaming?.close();
       const graphEnded = !keepWarm || stopRequested || teardownRequested;
       releaseOrParkGraph();
       transcriptionPending = false;
@@ -1045,6 +1083,7 @@ export function createVoiceInputSession(
     const pcm = downsamplePcmChunks(capturedChunks, captureSampleRate, STT_SAMPLE_RATE);
     const sampleRate = Math.min(captureSampleRate, STT_SAMPLE_RATE);
     if (!hasAudibleSpeech(pcm, stopRequested)) {
+      streaming?.close();
       const graphEnded = !keepWarm || stopRequested || teardownRequested;
       releaseOrParkGraph();
       transcriptionPending = false;
@@ -1058,7 +1097,7 @@ export function createVoiceInputSession(
     releaseOrParkGraph();
 
     try {
-      const transcript = await transcribeAudio(pcm, sampleRate, false);
+      const transcript = (await streaming?.finish()) || await transcribeAudio(pcm, sampleRate, false);
       callbacks.onResult(stripTranscriptCues(transcript));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -1241,16 +1280,18 @@ export function createVoiceInputSession(
             // Prefer a natural pause, and stream short chunks into the composer
             // during continuous speech so words appear live as you talk.
             const liveComposerPreview = Boolean(options.shouldPreview?.());
+            const realtime = get(voiceInputProvider) === 'openai' && get(currentVoiceInputModel) === LIVE_MODEL;
+            if (realtime && speechDetected) streamSpeech();
             const previewInterval =
               get(voiceInputProvider) === 'local'
                 ? DICTATION_PREVIEW_INTERVAL_LOCAL_MS
                 : DICTATION_PREVIEW_INTERVAL_API_MS;
-            const hardLimit = liveComposerPreview && speechDetected
+            const hardLimit = realtime && live && !live.failed ? VAD_MAX_UTTERANCE_MS : liveComposerPreview && speechDetected
               ? previewInterval
               : continuousGap ? DICTATION_HARD_MAX_UTTERANCE_MS : VAD_HARD_MAX_UTTERANCE_MS;
             if (Date.now() - (liveComposerPreview && speechStartedAt ? speechStartedAt : startTime) >= hardLimit) {
               clearSilenceTimer();
-              autoStopAfterSilence(liveComposerPreview && speechDetected);
+              autoStopAfterSilence(!realtime && liveComposerPreview && speechDetected);
               return;
             }
 
@@ -1269,7 +1310,7 @@ export function createVoiceInputSession(
               : rms >= threshold;
 
             if (active) {
-              if (liveComposerPreview && speechDetected) previewSpeech();
+              if (!realtime && liveComposerPreview && speechDetected) previewSpeech();
               if (!speechDetected) {
                 // Confirm onset only after several consecutive loud buffers so
                 // a lone transient (keyboard click, cough, door slam) neither

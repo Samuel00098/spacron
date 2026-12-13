@@ -824,6 +824,7 @@ export const vercelVoiceInputModels: AiModelOption[] = [
 ];
 
 export const openAiVoiceInputModels: AiModelOption[] = [
+  { id: 'gpt-live-transcribe', label: 'GPT Live Transcribe', description: 'Live dictation. Falls back to GPT-4o Mini Transcribe if streaming fails.' },
   { id: 'gpt-4o-mini-transcribe', label: 'GPT-4o Mini Transcribe', description: 'Fast, context-aware OpenAI STT.' },
   { id: 'gpt-4o-transcribe', label: 'GPT-4o Transcribe', description: 'Highest-accuracy OpenAI STT.' },
   { id: 'whisper-1', label: 'Whisper 1', description: 'Classic OpenAI Whisper STT model.' },

@@ -188,3 +188,8 @@ describe('a provider that never answers', () => {
     }
   }, 20_000);
 });
+it('rejects short rewrites that change a version, port or command flag', () => {
+  expect(refinementKeptTheContent('Use 2.4.1', 'Use 2.4.2')).toBe(false);
+  expect(refinementKeptTheContent('Port 8080', 'Port 8000')).toBe(false);
+  expect(refinementKeptTheContent('Run with --dry-run', 'Run it')).toBe(false);
+});

@@ -297,6 +297,35 @@ pub fn transcribe_wav(
 mod tests {
     use super::*;
 
+    /// Run with SPACRON_BENCH_MODEL, SPACRON_BENCH_WAV and SPACRON_BENCH_TEXT.
+    #[test]
+    #[ignore = "requires a local Whisper model and a reference recording"]
+    fn dictation_benchmark() {
+        let model = PathBuf::from(std::env::var("SPACRON_BENCH_MODEL").unwrap());
+        let audio = std::fs::read(std::env::var("SPACRON_BENCH_WAV").unwrap()).unwrap();
+        let words = |s: &str| s.to_lowercase().split_whitespace()
+            .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_owned())
+            .filter(|w| !w.is_empty()).collect::<Vec<_>>();
+        let reference = words(&std::env::var("SPACRON_BENCH_TEXT").unwrap());
+        assert!(!reference.is_empty());
+        for pass in 1..=2 {
+            let start = std::time::Instant::now();
+            let text = transcribe_wav(&audio, model.clone(), None).unwrap();
+            let elapsed = start.elapsed();
+            let mut row: Vec<_> = (0..=reference.len()).collect();
+            for word in words(&text) {
+                let mut diag = row[0];
+                row[0] += 1;
+                for (i, expected) in reference.iter().enumerate() {
+                    let cost = (diag + usize::from(word != *expected)).min(1 + row[i].min(row[i+1]));
+                    diag = row[i+1];
+                    row[i+1] = cost;
+                }
+            }
+            eprintln!("pass {pass}: {elapsed:?}, word error rate {:.1}%", 100.0 * row[reference.len()] as f64 / reference.len() as f64);
+        }
+    }
+
     #[test]
     fn flags_stock_silence_phrases() {
         for phrase in ["Thank you.", "thanks for watching!", "  You  ", "Bye."] {

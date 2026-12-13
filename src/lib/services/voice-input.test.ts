@@ -171,6 +171,56 @@ beforeEach(() => {
 });
 
 describe('createVoiceInputSession', () => {
+  it.each([true, false])('streams buffered audio and handles completion (success=%s)', async success => {
+    vi.useFakeTimers();
+    const send = vi.fn();
+    const channel = { readyState: 'connecting', send } as any;
+    const close = vi.fn();
+    vi.stubGlobal('RTCPeerConnection', class {
+      addTransceiver() {}
+      createDataChannel() { return channel; }
+      async createOffer() { return { sdp: 'offer' }; }
+      async setLocalDescription() {}
+      async setRemoteDescription() {}
+      close = close;
+    });
+    try {
+      voiceInputProvider.set('openai');
+      setVoiceInputModel('openai', 'gpt-live-transcribe');
+      isProviderApiKeyConfiguredLocal.mockReturnValue(true);
+      invoke.mockImplementation(async name => name === 'openai_realtime_connect' ? 'answer' : 'batch');
+      const onInterim = vi.fn();
+      const onResult = vi.fn();
+      const session = createVoiceInputSession({ onInterim, onResult }, { shouldPreview: () => true });
+      await session.start();
+      await vi.advanceTimersByTimeAsync(200);
+      feedSpeech(audioProcessors[0], 8);
+      await vi.advanceTimersByTimeAsync(5);
+      expect(send).not.toHaveBeenCalled();
+      channel.readyState = 'open';
+      channel.onopen();
+      expect(send).toHaveBeenCalledTimes(8);
+      const emit = (suffix: string, fields: object) => channel.onmessage({ data: JSON.stringify({
+        type: 'conversation.item.input_audio_transcription.' + suffix, ...fields,
+      }) });
+      emit('delta', { delta: 'hello' });
+      emit('delta', { delta: ' there' });
+      expect(onInterim).toHaveBeenLastCalledWith('hello there');
+      session.stop();
+      expect(JSON.parse(send.mock.calls.at(-1)![0]).type).toBe('input_audio_buffer.commit');
+      if (success) emit('completed', { transcript: 'Hello there.' });
+      else channel.onerror();
+      await vi.advanceTimersByTimeAsync(5);
+      expect(onResult).toHaveBeenCalledExactlyOnceWith(success ? 'Hello there.' : 'batch');
+      expect(close).toHaveBeenCalledOnce();
+      if (!success) expect(invoke).toHaveBeenCalledWith('ai_transcribe_audio',
+        expect.objectContaining({ model: 'gpt-4o-mini-transcribe' }));
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
   it('ignores a slow API preview after stop and final delivery', async () => {
     vi.useFakeTimers();
     try {
