@@ -86,7 +86,9 @@ html,body{margin:0;background:var(--background,light-dark(#efefef,#101010));colo
    fast flick finish the visual and then shoot the chat along mid-gesture. */
 html,body,body *{overscroll-behavior:none!important}
 body{font-family:var(--font-sans,system-ui,sans-serif);font-size:14px;line-height:1.55;padding:16px}
-html[data-spacron-layout=inline] body{padding:10px 4px}
+html[data-spacron-layout=inline] body{padding:16px;overflow-wrap:break-word;display:flow-root}
+:where(img,svg,canvas,video){max-width:100%}
+@media(max-width:480px){html[data-spacron-layout=inline] body{padding:12px}:where(button,select){min-height:44px}}
 button,input,select,textarea{box-sizing:border-box;max-width:100%;font:inherit;color:var(--foreground,light-dark(#171717,#e5e7eb));accent-color:var(--accent,light-dark(#5345c7,#a49aff));background:var(--card,light-dark(#f8f8f8,#191919));border:1px solid var(--border,light-dark(#d2d2d2,#3a3a3a));border-radius:var(--radius,10px)}
 button,select{padding:.4em .7em}
 button{cursor:pointer}
@@ -95,10 +97,40 @@ button:disabled{cursor:default;opacity:.55}
 :where(button,input,textarea,select,a):focus-visible{outline:2px solid var(--ring,light-dark(#5345c7,#a49aff));outline-offset:2px}
 input::placeholder,textarea::placeholder{color:var(--muted-foreground,light-dark(#495467,#b0bac9))}
 a{color:var(--accent,light-dark(#5345c7,#a49aff))}
+[data-spacron="grid"]{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:10px}
+[data-spacron="step"]{padding:14px;border:1px solid var(--border,#7776);border-radius:12px;text-align:center;min-width:0}
+[data-spacron="chips"]{display:flex;flex-wrap:wrap;gap:8px}
+[data-spacron="chips"]>*{padding:6px 10px;border-radius:8px;background:var(--muted,#8882);max-width:100%}
+[data-spacron="checklist"] label{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer}
+[data-spacron="checklist"] input{flex:none;accent-color:var(--success,#15975b);width:20px;height:20px}
+[data-spacron="checklist"] label:has(input:checked){text-decoration:line-through;color:var(--muted-foreground,#888)}
+[data-spacron="checklist"] progress{width:100%;height:12px;accent-color:var(--success,#15975b)}
 </style>
 <script>(function(){
 var params=new URLSearchParams(location.search);
 var channel=params.get('c')||'';
+  const controls = () => Array.from(document.querySelectorAll('input[type=checkbox],input[type=radio],input[type=range],select:not([multiple])')).slice(0,128);
+  const read = el => el.type==='range' ? el.valueAsNumber : el.tagName==='SELECT' ? el.selectedIndex : el.checked;
+  let restoring=false;
+  addEventListener('message', e => {
+    if(!channel || e.source!==parent || e.data?.spacronVisual!==channel || !Array.isArray(e.data?.restore)) return;
+    restoring=true;
+    controls().forEach((el,i)=>{
+      const v=e.data.restore[i];
+      if(typeof read(el)!==typeof v || read(el)===v) return;
+      if(el.type==='range') el.valueAsNumber=v;
+      else if(el.tagName==='SELECT') el.selectedIndex=v;
+      else el.checked=v;
+      el.dispatchEvent(new Event('input',{bubbles:true}));
+      el.dispatchEvent(new Event('change',{bubbles:true}));
+    });
+    restoring=false;
+  });
+  document.addEventListener('change', e=>{
+    if(channel && !restoring && e.isTrusted && controls().includes(e.target))
+      parent.postMessage({spacronVisual:channel,controls:controls().map(read)},'*');
+  },true);
+
 if(params.get('layout')==='inline')document.documentElement.dataset.spacronLayout='inline';
 var currentTheme={}, lastTheme='';
 function applyTheme(t){
@@ -142,7 +174,7 @@ function usable(t,dy){for(var el=t&&t.nodeType===1?t:document.body;el;el=el.pare
 var latch=null,latchAt=0;
 if(channel)window.addEventListener('wheel',function(e){if(document.documentElement.dataset.spacronLayout!=='inline'||e.ctrlKey||e.defaultPrevented||Math.abs(e.deltaY)<Math.abs(e.deltaX))return;var dy=e.deltaMode===1?e.deltaY*16:e.deltaMode===2?e.deltaY*innerHeight:e.deltaY;if(!dy)return;var now=Date.now();if(!latch||now-latchAt>250)latch=usable(e.target,dy)?'page':'chat';latchAt=now;if(latch==='page'){if(!usable(e.target,dy))e.preventDefault();return}e.preventDefault();parent.postMessage({spacronVisual:channel,action:'wheel',dy:dy},'*')},{passive:false});
 var last=0;function report(){var b=document.body;if(!b)return;var h=Math.ceil(b.getBoundingClientRect().height+parseFloat(getComputedStyle(b).marginTop||0)+parseFloat(getComputedStyle(b).marginBottom||0));if(Math.abs(h-last)>1){last=h;parent.postMessage({spacronVisual:channel,height:h},'*')}}
-var ro=new ResizeObserver(report);ro.observe(document.documentElement);document.addEventListener('DOMContentLoaded',function(){ro.observe(document.body);report()});window.addEventListener('load',report);setInterval(report,1000);
+var ro=new ResizeObserver(report);ro.observe(document.documentElement);document.addEventListener('DOMContentLoaded',function(){ro.observe(document.body,{box:'border-box'});report()});window.addEventListener('load',report);setInterval(report,1000);
 })();</script>"#;
 
 const CONTRAST_SCRIPT: &str = include_str!("chat_visual_contrast.js");

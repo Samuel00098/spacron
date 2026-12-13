@@ -1598,8 +1598,10 @@ html:root .terminal-pane.chat-view.chat-view .xterm-container.xterm-container {
 :root.light-theme :is(.chat-visual, .chat-visual-modal) { color-scheme: light; }
 
 .chat-visual {
-  border-radius: 0;
-  overflow: visible;
+  border-radius: 16px;
+  outline: 1px solid var(--visual-line);
+  outline-offset: -1px;
+  overflow: hidden;
   background: transparent;
 }
 
@@ -2801,8 +2803,13 @@ dialog.chat-visual {
   border-radius: 8px;
   background: var(--visual-surface);
   opacity: 0;
+  pointer-events: none;
   transition: opacity 120ms ease;
 }
 .chat-visual:not(.missing):hover > .chat-visual-bar,
-.chat-visual:not(.missing):focus-within > .chat-visual-bar { opacity: 1; }
+.chat-visual:not(.missing):focus-within > .chat-visual-bar { opacity: 1; pointer-events: auto; }
+@media (hover: none) {
+  .chat-visual:not(.missing) > .chat-visual-bar { opacity: 1; pointer-events: auto; }
+  .chat-visual-bar .chat-visual-btn { min-width: 44px; min-height: 44px; }
+}
 .chat-visual:not(.missing) > .chat-visual-bar > .chat-visual-title { display: none; }

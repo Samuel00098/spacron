@@ -1,3 +1,4 @@
+import { readControls, saveControls, visualKey } from '$lib/services/visualControls';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { openUrlInPreviewPanel } from '$lib/stores/preview';
 import type { ChatVisualsSpot } from '$lib/stores/terminal';
@@ -233,7 +234,7 @@ function glideScroll(el: HTMLElement, dy: number): void {
 }
 
 const MIN_HEIGHT = 60;
-const MAX_INLINE_HEIGHT = 900;
+const MAX_INLINE_HEIGHT = 1800;
 
 function VisualFrame({ src, title, height, expanded, onHeight, onCompose, onOpenFile, onNavigate, onEscape, botMode, className }: {
   src: string;
@@ -252,8 +253,21 @@ function VisualFrame({ src, title, height, expanded, onHeight, onCompose, onOpen
   onEscape?: () => void;
   className: string;
 }) {
+  const [folder, file] = src.split('/').slice(-2);
+  const key = visualKey(folder, file);
   const channel = useMemo(() => crypto.randomUUID(), []);
   const frameRef = useRef<HTMLIFrameElement | null>(null);
+  function restoreControls() {
+    const restore = readControls(key);
+    if (restore) frameRef.current?.contentWindow?.postMessage({ spacronVisual: channel, restore }, '*');
+  }
+  useEffect(() => {
+    const update = (e: Event) => {
+      if ((e as CustomEvent).detail === key) restoreControls();
+    };
+    window.addEventListener('spacron:visual-controls', update);
+    return () => window.removeEventListener('spacron:visual-controls', update);
+  }, [key, channel]);
   // Only the inline card is glass; the expanded dialog is a floating panel and stays solid.
   const glass = !expanded;
   const [initialTheme] = useState(() => encodeURIComponent(JSON.stringify(themeTokens(glass))));
@@ -308,8 +322,9 @@ function VisualFrame({ src, title, height, expanded, onHeight, onCompose, onOpen
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
-      const data = event.data as { spacronVisual?: string; height?: number; action?: string; text?: string; path?: string; line?: number; target?: unknown; bot?: unknown } | null;
+      const data = event.data as { spacronVisual?: string; controls?: unknown; height?: number; action?: string; text?: string; path?: string; line?: number; target?: unknown; bot?: unknown } | null;
       if (!data || data.spacronVisual !== channel || event.source !== frameRef.current?.contentWindow) return;
+      if (data.controls) { saveControls(key, data.controls); return; }
       if (data.action === 'open-file') {
         if (typeof data.path === 'string' && data.path.trim()) {
           const line = typeof data.line === 'number' && Number.isFinite(data.line) ? Math.floor(data.line) : undefined;
@@ -352,7 +367,7 @@ function VisualFrame({ src, title, height, expanded, onHeight, onCompose, onOpen
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [channel, expanded, onHeight, onCompose, onOpenFile, onNavigate, onEscape, botMode]);
+  }, [key, channel, expanded, onHeight, onCompose, onOpenFile, onNavigate, onEscape, botMode]);
 
   return (
     <iframe
@@ -361,7 +376,7 @@ function VisualFrame({ src, title, height, expanded, onHeight, onCompose, onOpen
       aria-label={title}
       tabIndex={0}
       src={`${src}?c=${channel}&layout=inline#${initialTheme}`}
-      onLoad={() => { sendTheme(true); sendBots(); }}
+      onLoad={() => { sendTheme(true); sendBots(); restoreControls(); }}
       // The server's form-action 'none' blocks form navigation while allowing
       // local submit handlers. The frame stays isolated from the app origin.
       sandbox="allow-scripts allow-downloads allow-forms"

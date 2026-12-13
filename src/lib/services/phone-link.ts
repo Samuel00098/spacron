@@ -40,7 +40,8 @@ import { tasks, type Task } from '$lib/stores/tasks';
 import { readProjectState } from '$lib/services/project-state';
 import { haveAgentDetection, installedAgentCommands, usageState } from '$lib/stores/usage';
 import { automationSnapshot } from '$lib/services/automations/automations';
-import { attachToBot, attachmentPreview, bots, botHostState, agentProgram, botAgents, connectorChoices, deleteBotChat, fetchBotLog, hiddenBotIds, LOCAL_HOST, refreshBotState, runsFor, saveBot, sendBotMessage, setBotAvatar, setBotHidden, stopBotRun, unhideAllBots, validAvatar, visibleBots } from '$lib/services/bots/bots';
+import { readControls, saveControls, visualKey } from './visualControls';
+import { botVisualFolder, botVisualSpot, attachToBot, attachmentPreview, bots, botHostState, agentProgram, botAgents, connectorChoices, deleteBotChat, fetchBotLog, hiddenBotIds, LOCAL_HOST, refreshBotState, runsFor, saveBot, sendBotMessage, setBotAvatar, setBotHidden, stopBotRun, unhideAllBots, validAvatar, visibleBots } from '$lib/services/bots/bots';
 import { botChats, botTimeline, splitChats, startNextBotChat } from '$lib/services/bots/botChats';
 import { botChatReply } from '$lib/services/bots/botVisuals';
 import { botMediaProviders } from '$lib/services/media-generation';
@@ -1072,6 +1073,21 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       }
       return { answered: true };
     }
+    case 'visuals.controls': {
+      if (typeof p.file !== 'string' || !/^[A-Za-z0-9][\w.-]{0,250}\.html$/.test(p.file)) throw new Error('Invalid visual.');
+      let folder: string | undefined;
+      if (p.bot === true) {
+        const bot = visibleBots().find(entry => entry.id === p.id);
+        if (bot) folder = botVisualFolder(bot);
+      } else {
+        const pane = findPaneForRecord(phoneChat(p.id).id);
+        if (pane !== null) folder = structuredVisualsSpot(pane)?.baseUrl.split('/').at(-2);
+      }
+      if (!folder) return null;
+      const key = visualKey(folder, p.file);
+      if (p.controls !== undefined) saveControls(key, p.controls);
+      return readControls(key);
+    }
     case 'chats.history': {
       const record = phoneChat(p.id);
       const result = buildChatHistory(record, 5000);
@@ -1439,7 +1455,22 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
             const log = (run.log || run.status === 'running') ? await fetchBotLog(bot, run.id).catch(() => null) : null;
             const reply = log ? stripFollowUp(botChatReply(log)).trim() : '';
             if (reply) {
-              items.push({ id: `${run.id}-bot`, kind: 'assistant', author: bot.name, text: reply.length > 60000 ? reply.slice(0, 60000) + '…' : reply });
+              const id = run.id + '-bot';
+              const visuals: Record<string, string> = {};
+              if (!cached.has(id)) {
+                for (const match of reply.matchAll(/^ *::spacron-visual\{[^\n]*?file="([A-Za-z0-9][\w.-]{0,250}\.html)"/gm)) {
+                  if (reads <= 0 || previewBudget <= 0) break;
+                  reads--;
+                  const file = match[1];
+                  const html = await botVisualSpot(bot, file).then(() =>
+                    invoke<string>('chat_visuals_read', { key: botVisualFolder(bot), file })).catch(() => '');
+                  if (html && html.length <= previewBudget) {
+                    previewBudget -= html.length;
+                    visuals[file] = html;
+                  }
+                }
+              }
+              items.push({ id, visuals: Object.keys(visuals).length ? visuals : undefined, kind: 'assistant', author: bot.name, text: reply.length > 60000 ? reply.slice(0, 60000) + '…' : reply });
             }
             if (run.status === 'running') {
               const count = log?.toolCount ?? 0;

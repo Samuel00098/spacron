@@ -15,7 +15,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { syntaxColors, tokenizeCode } from './codeHighlight';
 import { parseMarkdown, parseVisualDirective, type AlertKind, type Block, type InlineNode } from './markdown';
 import type { Theme } from './theme';
-import { formatVisualTitle, VisualCard } from './VisualCard';
+import { formatVisualTitle, VisualCard, type VisualSync } from './VisualCard';
 
 const MONO = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
 const SAFE_IMG = /^(https:\/\/|data:image\/(png|jpeg|gif|webp);base64,)/i;
@@ -268,6 +268,8 @@ export const Reply = memo(function Reply({
   text,
   theme: t,
   visuals,
+  syncVisual,
+  onVisualCompose,
   localLink,
   heading,
   onImagePress,
@@ -283,6 +285,8 @@ export const Reply = memo(function Reply({
   artifact?: boolean;
   text: string;
   theme: Theme;
+  syncVisual?: VisualSync;
+  onVisualCompose?: (text: string) => void;
   visuals?: Record<string, string>;
 }) {
   const parts = useMemo(() => parseMarkdown(text), [text]);
@@ -412,7 +416,7 @@ export const Reply = memo(function Reply({
         if (visual) {
           const html = visuals?.[visual.file];
           if (html) {
-            return <VisualCard file={visual.file} title={visual.title} html={html} theme={t} />;
+            return <VisualCard key={visual.file} sync={syncVisual} onCompose={onVisualCompose} file={visual.file} title={visual.title} html={html} theme={t} />;
           }
           return (
             <View style={[s.visualMissing, { backgroundColor: t.card, borderColor: t.borderStrong }]}>

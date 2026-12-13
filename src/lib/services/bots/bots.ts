@@ -804,12 +804,16 @@ export async function attachToBot(bot: Pick<Bot, 'id' | 'boxId'>, file: File): P
  */
 const visualSpots = new Map<string, Promise<ChatVisualsSpot>>();
 
+export function botVisualFolder(bot: Pick<Bot, 'id'>) {
+  return `bot-${bot.id.replace(/[^A-Za-z0-9]/g, '-')}`.slice(0, 64);
+}
+
 export function botVisualSpot(bot: Pick<Bot, 'id' | 'boxId'>, file: string): Promise<ChatVisualsSpot> {
   const cacheKey = `${bot.boxId}:${bot.id}:${file}`;
   const cached = visualSpots.get(cacheKey);
   if (cached) return cached;
   // One folder per bot; the visuals server takes `[A-Za-z0-9-]{1,64}`.
-  const key = `bot-${bot.id.replace(/[^A-Za-z0-9]/g, '-')}`.slice(0, 64);
+  const key = botVisualFolder(bot);
   const pending = (async () => {
     const page = await call<{ text: string }>(bot.boxId, 'file', { botId: bot.id, path: `visuals/${file}` });
     const spot = await invoke<ChatVisualsSpot>('chat_visuals_prepare', { key });

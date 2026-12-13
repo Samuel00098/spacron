@@ -448,8 +448,7 @@ HTML file in the visuals folder of your home folder, under 512 KB, with a new fi
 . _ - only, ending in .html, for example latency-by-region-7c1e.html). It then appears above your answer by itself. If you \
 have the html_preview tool, check the page with it before saving. Only to place it somewhere else in your answer, add on its own line, \
 outside any code block: ::spacron-visual{file=\"latency-by-region-7c1e.html\" title=\"Latency by region\"} (file is the bare \
-name, never a path; at most 8 per answer). Put your data, styles and scripts inline; libraries may load only from \
-cdn.jsdelivr.net, unpkg.com, cdnjs.cloudflare.com or esm.sh, and the page cannot make network requests. Make it \
+name, never a path; at most 8 per answer). Put your data, styles and scripts inline; the page cannot make network requests. Design for a 300px-wide phone and large screens. Use the theme, clear type and no nested card shell. Stack diagrams on narrow screens, wrap whole chips, leave the top right clear for expand, and use 44px tap targets. Use native checkboxes, ranges or selects in stable order and update summaries on input and change. For built-in styles use data-spacron on containers: grid with step children for diagrams, chips for tokens, or checklist with progress and labeled checkboxes. Keep dependencies inline for mobile. Make it \
 interactive where it helps (controls, sliders, toggles) and style it with the CSS variables --background, --foreground, \
 --card, --muted, --muted-foreground, --accent, --accent-foreground, --border, --radius, --font-sans and --chart-1 through --chart-5, each with a fallback value. \
 Use these variables for every surface, label and control, and leave the host's root variables intact. Pair accent fills with \

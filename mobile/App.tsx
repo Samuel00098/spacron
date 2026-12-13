@@ -255,6 +255,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [threadHeight, setThreadHeight] = useState(0);
   const [chatKeyboardOpen, setChatKeyboardOpen] = useState(false);
   const [ask, setAsk] = useState<ChatAsk>();
+  const visualDraft = useRef<((text: string) => void) | null>(null);
   const threadList = useRef<FlatList<ChatMessage>>(null);
   const [readingHistory, setReadingHistory] = useState(false);
   const jumpToLatest = () => {
@@ -1072,7 +1073,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                 {!!item.text && <Reply onImagePress={(uri, label) => setPreviewImage({ uri, label })} localLink={desktop && threadProject ? href=>{
                   const initial=fileLink(href,threadProject.path);
                   return initial===undefined ? undefined : ()=>openFiles({project:threadProject,initial});
-                }:undefined} text={item.text} visuals={item.visuals} theme={t}/>}
+                }:undefined} text={item.text} onVisualCompose={text => visualDraft.current?.(text)} syncVisual={desktop && item.visuals ? (file, controls) =>
+                  chatCall('visuals.controls', { file, controls, bot: openChatIsBot }) : undefined} visuals={item.visuals} theme={t}/>}
                 {item.pastQuestions && <View style={[s.card, { padding: 14 }]}>
                   <Text style={s.muted}>Questions</Text>
                   {item.pastQuestions.map((question, i) => <Text key={i} style={{color:t.text}}>{question}</Text>)}
@@ -1175,7 +1177,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             }}/>
           ) : null}
           <View style={answering && answerFocused && threadHeight < 260 ? { display: 'none' } : undefined}>
-          <ChatComposer catalogVersion={catalogVersion} key={openChat.id} keyboardOpen={chatKeyboardOpen} short={shortLandscape || answering} paneWidth={detailWidth}
+          <ChatComposer visualDraft={visualDraft} catalogVersion={catalogVersion} key={openChat.id} keyboardOpen={chatKeyboardOpen} short={shortLandscape || answering} paneWidth={detailWidth}
             queue={preview ? undefined : chatQueue}
             removeQueued={preview ? undefined : async (queueId) => {
               const res = await chatCall<{ queue?: QueuedItem[] }>(openChat.bot ? 'bots.chat.queue.remove' : 'chats.queue.remove', { queueId });

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useImperativeHandle, useEffect, useRef, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { requireOptionalNativeModule } from 'expo';
 import { launchImageLibraryAsync } from 'expo-image-picker';
@@ -19,7 +19,8 @@ export type ChatEffort = { id: string; label: string };
 export type ChatModel = { id: string; label: string; efforts?: ChatEffort[] };
 export type QueuedItem = { id: string; text: string };
 
-export default function ChatComposer({ catalogVersion, chat, connected, theme, fixedProvider, keyboardOpen, short = false, paneWidth, queue, removeQueued, agents, models, configure, send, stop }: {
+export default function ChatComposer({ visualDraft, catalogVersion, chat, connected, theme, fixedProvider, keyboardOpen, short = false, paneWidth, queue, removeQueued, agents, models, configure, send, stop }: {
+  visualDraft?: React.Ref<(text: string) => void>;
   chat?: ChatState; connected: boolean; theme: Theme;
   stop?: () => Promise<void>;
   catalogVersion: number; fixedProvider?: boolean; keyboardOpen?: boolean; short?: boolean; paneWidth?: number;
@@ -35,6 +36,9 @@ export default function ChatComposer({ catalogVersion, chat, connected, theme, f
   const compact = effectiveWidth < 360;
   const optionsMaxHeight = Math.min(short ? 140 : 200, Math.max(96, Math.round(height * 0.28)));
   const [draft, setDraft] = useState('');
+  useImperativeHandle(visualDraft, () => (text: string) => {
+    setDraft(current => (current ? current + '\n' + text : text).slice(0, 16000));
+  }, []);
   const draftRef = useRef('');
   draftRef.current = draft;
   const [working, setWorking] = useState(false);
