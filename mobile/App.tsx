@@ -1,3 +1,4 @@
+import { newestFirst } from './src/threadRows';
 import { panelHistory } from './src/panelHistory';
 import { QuestionCard, type ChatAsk } from './src/QuestionCard';
 import { Image } from 'react-native';
@@ -82,17 +83,6 @@ const SAMPLE_AGENTS: ChatAgent[] = [
   { id: 'codex', name: 'Codex', brand: 'codex' },
   { id: 'claude', name: 'Claude Code', brand: 'claude' },
 ];
-function groupCalls(messages: ChatMessage[]) {
-  const rows: ChatMessage[] = [];
-  for (const message of messages) {
-    const previous = rows[rows.length-1];
-    if (message.kind !== 'activity') rows.push(message);
-    else if (previous?.calls) previous.calls.push(message);
-    else rows.push({...message, calls:[message]});
-  }
-  return rows;
-}
-
 /** Work the agent left running, such as a server or a build. It outlives the reply that started it. */
 function BackgroundTasks({tasks,t}: {tasks:string[]; t:Theme}) {
   return <View accessibilityLiveRegion="polite" style={{marginTop:12,padding:12,gap:6,borderRadius:12,borderWidth:StyleSheet.hairlineWidth,borderColor:t.textSecondary}}>
@@ -263,17 +253,13 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [headerHeight, setHeaderHeight] = useState(88);
   const [answerFocused, setAnswerFocused] = useState(false);
   const [threadHeight, setThreadHeight] = useState(0);
-  const [composerHeight, setComposerHeight] = useState(134);
   const [chatKeyboardOpen, setChatKeyboardOpen] = useState(false);
   const [ask, setAsk] = useState<ChatAsk>();
   const threadList = useRef<FlatList<ChatMessage>>(null);
-  const followThread = useRef(true);
-  const threadSize = useRef({ content: 0, viewport: 0 });
-  const followLatest = () => {
-    const { content, viewport } = threadSize.current;
-    if (followThread.current && viewport > 0 && content > 0) {
-      threadList.current?.scrollToOffset({ offset: Math.max(0, content - viewport), animated: false });
-    }
+  const [readingHistory, setReadingHistory] = useState(false);
+  const jumpToLatest = () => {
+    setReadingHistory(false);
+    threadList.current?.scrollToOffset({ offset: 0, animated: false });
   };
   const pendingSendsRef = useRef<Map<string, ChatMessage[]>>(new Map());
   const refreshChatRef = useRef<() => void>(() => {});
@@ -513,7 +499,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   }, [chatModalOpen]);
 
   useEffect(() => {
-    followThread.current = true;
+    setReadingHistory(false);
     setMessages([]);
     setChangedFiles([]);
     setChangesSheet({ open: false });
@@ -759,7 +745,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     setStartingBotChat(true);
     setBotChatError('');
     try {
-      followThread.current = true;
+      jumpToLatest();
       if (preview) setSampleMessages((current) => current.length && current.at(-1)?.kind !== 'divider'
         ? [...current, { id: `new-${Date.now()}`, kind: 'divider', text: 'New conversation' }]
         : current);
@@ -991,12 +977,12 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
 
   const rawThread = preview ? [...previewMessages, ...sampleMessages] : messages;
   const threadData = useMemo(() => {
-    const grouped = groupCalls(rawThread);
+    const grouped = newestFirst(rawThread);
     if (!preview && openChat && (activeChat?.busy || sendingNow)) {
-      const last = grouped[grouped.length - 1];
+      const last = grouped[0];
       const hasRunning = last?.kind === 'activity' && (last.calls ?? [last]).some((c) => c.status === 'running');
       if (!hasRunning && !ask) {
-        grouped.push({
+        grouped.unshift({
           id: '__local_working__',
           kind: 'activity',
           text: activeChat?.activity || 'Working…',
@@ -1016,34 +1002,27 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const answering = !!showQuestion && chatKeyboardOpen;
   const chatSurface = openChat ? (
     <KeyboardAvoidingView style={s.threadSurface} behavior="padding" enabled={Platform.OS === 'ios' || chatKeyboardOpen}>
-      <View style={s.threadSurface}>
+      <View style={s.threadSurface} onLayout={event => setThreadHeight(event.nativeEvent.layout.height)}>
         <View style={[s.threadSurface, s.threadClip]}>
           {!openChat.bot && <View pointerEvents="none" style={s.threadBrand}><AgentMark brand={activeChat?.brand ?? openChat.brand} size={184} color={t.text} /></View>}
-          <FlatList key={openChat.id} ref={threadList} data={threadData} keyExtractor={(message) => message.id} contentContainerStyle={[s.threadBody, detailWidth > 780 && s.threadBodyWide, {paddingTop:headerHeight+12,paddingBottom:composerHeight+14}]}
-            scrollIndicatorInsets={{top:headerHeight,bottom:composerHeight}}
+          {/* Offset zero is always the newest edge, independent of row measurements.
+              Only preserve a particular visible row while reading older replies. */}
+          <FlatList inverted key={openChat.id} ref={threadList} data={threadData} keyExtractor={message => message.id}
+            contentContainerStyle={[s.threadBody, detailWidth > 780 && s.threadBodyWide,
+              { paddingTop: 14, paddingBottom: answering ? 12 : headerHeight + 12 }]}
+            scrollIndicatorInsets={{bottom: answering ? 0 : headerHeight}}
             keyboardShouldPersistTaps="handled"
             bounces={false} overScrollMode="never"
-            onLayout={event => {
-              setThreadHeight(event.nativeEvent.layout.height);
-              threadSize.current.viewport = event.nativeEvent.layout.height;
-              followLatest();
+            maintainVisibleContentPosition={readingHistory ? { minIndexForVisible: 0 } : undefined}
+            scrollEventThrottle={16}
+            onScroll={({ nativeEvent }) => {
+              const away = nativeEvent.contentOffset.y > 8;
+              if (away !== readingHistory) setReadingHistory(away);
             }}
-            onScrollBeginDrag={() => { followThread.current = false; }}
-            onScrollEndDrag={({ nativeEvent: { contentSize, contentOffset, layoutMeasurement } }) => {
-              followThread.current = contentSize.height - layoutMeasurement.height - contentOffset.y <= 8;
-            }}
-            onMomentumScrollEnd={({ nativeEvent: { contentSize, contentOffset, layoutMeasurement } }) => {
-              followThread.current = contentSize.height - layoutMeasurement.height - contentOffset.y <= 8;
-            }}
-            onContentSizeChange={(_, height) => {
-              threadSize.current.content = height;
-              followLatest();
-            }}
-            ListHeaderComponent={!preview && historyStatus ? <Text style={s.muted}>{historyStatus}</Text> : null}
+            ListHeaderComponent={!preview && activeChat?.backgroundTasks?.length
+              ? <BackgroundTasks tasks={activeChat.backgroundTasks} t={t}/> : null}
             ListEmptyComponent={historyStatus ? null : <Text style={s.muted}>No messages yet.</Text>}
-            ListFooterComponent={<>
-              {!preview && activeChat?.backgroundTasks?.length ? <BackgroundTasks tasks={activeChat.backgroundTasks} t={t}/> : null}
-            </>}
+            ListFooterComponent={!preview && historyStatus ? <Text style={s.muted}>{historyStatus}</Text> : null}
             ItemSeparatorComponent={() => <View style={s.threadGap} />}
             renderItem={({ item }) => item.kind === 'divider' ? (
               <View style={s.chatDivider}><Text style={s.muted}>{item.text}</Text></View>
@@ -1156,7 +1135,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             </Pressable>
           </View>}
         </View>
-        <View style={[s.composerOverlay, showQuestion && { maxHeight: answering ? '100%' : '70%', gap: 8 }, { paddingHorizontal: detailWidth > 780 ? 16 : 8 }]} onLayout={e => setComposerHeight(e.nativeEvent.layout.height)}>
+        <View style={[s.composerDock, showQuestion && { maxHeight: answering ? '100%' : '70%', gap: 8 }, { paddingHorizontal: detailWidth > 780 ? 16 : 8 }]}>
           {showQuestion && ask ? (
             <QuestionCard key={openChat.id + ask.key} ask={ask} onEditing={setAnswerFocused} theme={t} compact={answering || shortLandscape} submit={async (answers,text) => {
               if (ask.requestId !== undefined) {
@@ -1164,7 +1143,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               } else {
                 await chatCall(openChat.bot ? 'bots.chat.send' : 'chats.send', {text});
               }
-              followThread.current = true;
+              jumpToLatest();
               setChatRefresh(value => value + 1);
             }}/>
           ) : null}
@@ -1212,7 +1191,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                 const targetId = openChat.id;
                 const queueing = Boolean(shouldQueue || activeChat?.busy);
                 const pending: ChatMessage | null = queueing ? null : { id: `pending-${Date.now()}`, kind: 'user', text:display, images };
-                followThread.current = true;
+                jumpToLatest();
                 if (pending) {
                   pendingSendsRef.current.set(targetId, [...(pendingSendsRef.current.get(targetId) ?? []), pending]);
                   setMessages((items) => [...items, pending]);
@@ -1928,7 +1907,7 @@ function createStyles(t: Theme) {
     previewTask: { marginBottom: 10 },
     emptyCard: { padding: 20, gap: 12, alignItems: 'flex-start' },
     threadTitle: { color: t.text, fontSize: 18, fontWeight: '700', letterSpacing: -0.3 },
-    threadBody: { paddingHorizontal: 16 },
+    threadBody: { paddingHorizontal: 16, flexGrow: 1, justifyContent: 'flex-end' },
     threadBodyWide: { width: '100%', maxWidth: 780, alignSelf: 'center' },
     threadGap: { height: 14 },
     message: { paddingHorizontal: 15, paddingVertical: 12, gap: 6, alignSelf: 'flex-start', maxWidth: '95%', borderTopLeftRadius: 6 },
@@ -1950,7 +1929,7 @@ function createStyles(t: Theme) {
     threadSurface: { flex: 1, minHeight: 0 },
     threadClip: { overflow: 'hidden' },
     threadHeader: { position:'absolute', top:6, left:8, right:8, backgroundColor:t.bg, borderRadius:22, borderColor:t.border, borderWidth:StyleSheet.hairlineWidth, zIndex:25, overflow:'hidden' },
-    composerOverlay: { position:'absolute', left:0, right:0, bottom:0, zIndex:26 },
+    composerDock: { flexShrink: 0, zIndex:26 },
     botChatActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 8 },
     botToolbarBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 34, paddingHorizontal: 12, borderRadius: 999, backgroundColor: t.card, borderWidth: 1, borderColor: t.borderStrong },
     botNewChatBtn: { marginLeft: 'auto' },
