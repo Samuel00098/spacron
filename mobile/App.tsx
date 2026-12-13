@@ -261,6 +261,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [createError, setCreateError] = useState('');
   const creatingChat = useRef(false);
   const [headerHeight, setHeaderHeight] = useState(88);
+  const [answerFocused, setAnswerFocused] = useState(false);
+  const [threadHeight, setThreadHeight] = useState(0);
   const [composerHeight, setComposerHeight] = useState(134);
   const [chatKeyboardOpen, setChatKeyboardOpen] = useState(false);
   const [ask, setAsk] = useState<ChatAsk>();
@@ -1010,6 +1012,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     + (changedFiles.length && !preview ? 80 : 0) + (canDeleteChat && !preview ? 48 : 0);
   const wrapActions = headerActionsWidth > 0 && detailWidth < 104 + headerActionsWidth
     + (openChat?.bot ? 46 : 0) + (activeChat?.activeSubagents ? 114 * fontScale : 0) + 115 * fontScale;
+  const showQuestion = ask && !preview && (source === 'desktop' || (viaServerChat && ask.requestId === undefined));
+  const answering = !!showQuestion && chatKeyboardOpen;
   const chatSurface = openChat ? (
     <KeyboardAvoidingView style={s.threadSurface} behavior="padding" enabled={Platform.OS === 'ios' || chatKeyboardOpen}>
       <View style={s.threadSurface}>
@@ -1020,6 +1024,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             keyboardShouldPersistTaps="handled"
             bounces={false} overScrollMode="never"
             onLayout={event => {
+              setThreadHeight(event.nativeEvent.layout.height);
               threadSize.current.viewport = event.nativeEvent.layout.height;
               followLatest();
             }}
@@ -1038,17 +1043,6 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             ListEmptyComponent={historyStatus ? null : <Text style={s.muted}>No messages yet.</Text>}
             ListFooterComponent={<>
               {!preview && activeChat?.backgroundTasks?.length ? <BackgroundTasks tasks={activeChat.backgroundTasks} t={t}/> : null}
-              {ask && !preview && (source === 'desktop' || (viaServerChat && ask.requestId === undefined)) ? (
-              <QuestionCard key={openChat.id + ask.key} ask={ask} theme={t} submit={async (answers,text) => {
-                if (ask.requestId !== undefined) {
-                  await chatCall('chats.answer', {key:ask.key, requestId:ask.requestId, answers});
-                } else {
-                  await chatCall(openChat.bot ? 'bots.chat.send' : 'chats.send', {text});
-                }
-                followThread.current = true;
-                setChatRefresh(value => value + 1);
-              }}/>
-            ) : null}
             </>}
             ItemSeparatorComponent={() => <View style={s.threadGap} />}
             renderItem={({ item }) => item.kind === 'divider' ? (
@@ -1091,8 +1085,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               </View>
             )} />
         </View>
-        <EdgeScrim edge="top" height={headerHeight + 8} solid={14} dark={isDark} />
-        <View style={s.threadHeader} onLayout={e => setHeaderHeight(e.nativeEvent.layout.height + 8)}>
+        {!answering && <EdgeScrim edge="top" height={headerHeight + 8} solid={14} dark={isDark} />}
+        <View style={[s.threadHeader, answering && { display: 'none' }]} onLayout={e => setHeaderHeight(e.nativeEvent.layout.height + 8)}>
           <View style={[s.header, shortLandscape && s.headerCompact, wrapActions && { flexWrap: 'wrap', paddingHorizontal: 10, rowGap: 4 }]}>
             <Pressable style={s.tile} accessibilityRole="button" accessibilityLabel={splitLayout ? 'Close chat' : openChat.bot ? 'Back to bots' : 'Back to chats'} disabled={deletingChat} onPress={() => setOpenChat(null)} hitSlop={6}>
               <Ionicons name={splitLayout ? 'close' : 'arrow-back'} size={22} color={t.text} />
@@ -1162,8 +1156,20 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             </Pressable>
           </View>}
         </View>
-        <View style={[s.composerOverlay, { paddingHorizontal: detailWidth > 780 ? 16 : 8 }]} onLayout={e => setComposerHeight(e.nativeEvent.layout.height)}>
-          <ChatComposer catalogVersion={catalogVersion} key={openChat.id} keyboardOpen={chatKeyboardOpen} short={shortLandscape} paneWidth={detailWidth}
+        <View style={[s.composerOverlay, showQuestion && { maxHeight: answering ? '100%' : '70%', gap: 8 }, { paddingHorizontal: detailWidth > 780 ? 16 : 8 }]} onLayout={e => setComposerHeight(e.nativeEvent.layout.height)}>
+          {showQuestion && ask ? (
+            <QuestionCard key={openChat.id + ask.key} ask={ask} onEditing={setAnswerFocused} theme={t} compact={answering || shortLandscape} submit={async (answers,text) => {
+              if (ask.requestId !== undefined) {
+                await chatCall('chats.answer', {key:ask.key, requestId:ask.requestId, answers});
+              } else {
+                await chatCall(openChat.bot ? 'bots.chat.send' : 'chats.send', {text});
+              }
+              followThread.current = true;
+              setChatRefresh(value => value + 1);
+            }}/>
+          ) : null}
+          <View style={answering && answerFocused && threadHeight < 260 ? { display: 'none' } : undefined}>
+          <ChatComposer catalogVersion={catalogVersion} key={openChat.id} keyboardOpen={chatKeyboardOpen} short={shortLandscape || answering} paneWidth={detailWidth}
             queue={preview ? undefined : chatQueue}
             removeQueued={preview ? undefined : async (queueId) => {
               const res = await chatCall<{ queue?: QueuedItem[] }>(openChat.bot ? 'bots.chat.queue.remove' : 'chats.queue.remove', { queueId });
@@ -1246,6 +1252,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                 }
               }
             }} />
+          </View>
         </View>
       </View>
       {viewer}

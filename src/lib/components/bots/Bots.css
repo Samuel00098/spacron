@@ -450,7 +450,7 @@
 .bots-editor-main .dropdown, .bots-editor-main .dd-trigger { width: 100%; box-sizing: border-box; }
 .bots-panel label, .bots-field-label { display: block; margin: 0 0 7px; color: var(--text-secondary); }
 .bots-panel label small { color: var(--text-muted); }
-:where(.bots-panel) input:not([type="checkbox"]),
+:where(.bots-panel) input:not([type="checkbox"]):not(:where(.ask-card-other input)),
 :where(.bots-panel) textarea {
   width: 100%;
   box-sizing: border-box;
@@ -464,18 +464,18 @@
   box-shadow: var(--surface-outline) !important;
   transition: box-shadow var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
 }
-:where(.bots-panel) input:not([type="checkbox"]):hover:not(:disabled),
+:where(.bots-panel) input:not([type="checkbox"]):not(:where(.ask-card-other input)):hover:not(:disabled),
 :where(.bots-panel) textarea:hover:not(:disabled) {
   background: color-mix(in srgb, var(--text-primary) 2%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 20%, transparent) !important;
 }
-:where(.bots-panel) input:not([type="checkbox"]):focus,
+:where(.bots-panel) input:not([type="checkbox"]):not(:where(.ask-card-other input)):focus,
 :where(.bots-panel) textarea:focus {
   outline: none;
   background: color-mix(in srgb, var(--text-primary) 2.5%, transparent);
   box-shadow: inset 0 0 0 1px var(--border-focus), 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent) !important;
 }
-:where(.bots-panel) input:not([type="checkbox"]) { height: 38px; }
+:where(.bots-panel) input:not([type="checkbox"]):not(:where(.ask-card-other input)) { height: 38px; }
 :where(.bots-panel) textarea { min-height: 164px; resize: vertical; line-height: 1.65; }
 :where(.bots-panel) input::placeholder,
 :where(.bots-panel) textarea::placeholder { color: var(--text-placeholder, var(--text-muted)); opacity: 0.78; }

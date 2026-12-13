@@ -1,12 +1,14 @@
 import { useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import type { AskQuestion, AskAnswer } from '../../src/lib/services/structured-chat/ask';
 import type { Theme } from './theme';
 
 export type ChatAsk = { key: string; id?: string; intro?: string; requestId?: string | number; questions: AskQuestion[] };
 
-export function QuestionCard({ ask, theme: t, submit }: {
+export function QuestionCard({ ask, theme: t, compact, onEditing, submit }: {
   ask: ChatAsk;
+  compact: boolean;
+  onEditing: (active: boolean) => void;
   theme: Theme;
   submit: (answers: AskAnswer[], text: string) => Promise<void>;
 }) {
@@ -39,7 +41,9 @@ export function QuestionCard({ ask, theme: t, submit }: {
   }
 
   if (sent) return <Text style={{color:t.textSecondary}}>Answers sent</Text>;
-  return <View style={{marginTop:14,padding:14,gap:16,borderRadius:20,backgroundColor:t.card,borderWidth:1,borderColor:t.border}}>
+  return <ScrollView keyboardShouldPersistTaps="handled" bounces={false}
+    contentContainerStyle={{padding:compact?8:14,gap:compact?8:16}}
+    style={{width:'100%',maxWidth:780,alignSelf:'center',flexGrow:0,flexShrink:1,borderRadius:20,backgroundColor:t.card,borderWidth:1,borderColor:t.border}}>
     {ask.questions.map((q,i) => {
       const answer = answers[i];
       return <View key={i} style={{gap:8}}>
@@ -61,16 +65,17 @@ export function QuestionCard({ ask, theme: t, submit }: {
           </Pressable>;
         })}
         {q.allowOther && <TextInput multiline maxLength={4000} editable={!pending}
+          onFocus={() => onEditing(true)} onBlur={() => onEditing(false)}
           accessibilityLabel={q.text} placeholder={q.otherPlaceholder || 'Type your answer'}
           placeholderTextColor={t.textSecondary} value={answer.other}
           onChangeText={other => update(i,{other,optionIds:q.multiple || !other.trim()?answer.optionIds:[]})}
-          style={{backgroundColor:t.raised,color:t.text,padding:12,borderRadius:14,maxHeight:120}}/>}
+          style={{backgroundColor:t.raised,color:t.text,padding:12,borderRadius:14,minHeight:44,maxHeight:compact?80:120}}/>}
       </View>;
     })}
     {!!error && <Text accessibilityRole="alert" style={{color:t.error}}>{error}</Text>}
     <Pressable accessibilityRole="button" disabled={disabled} onPress={send}
-      style={{padding:13,borderRadius:18,backgroundColor:t.accent,opacity:disabled?0.45:1}}>
+      style={{minHeight:44,justifyContent:'center',padding:10,borderRadius:18,backgroundColor:t.accent,opacity:disabled?0.45:1}}>
       <Text style={{textAlign:'center',color:t.bg,fontWeight:'700'}}>{pending?'Sending…':'Submit answers'}</Text>
     </Pressable>
-  </View>;
+  </ScrollView>;
 }
