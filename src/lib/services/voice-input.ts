@@ -1,4 +1,5 @@
 import { liveDictation, LIVE_MODEL } from './live-dictation';
+import { geminiDictation } from './gemini-dictation';
 import { invoke } from '@tauri-apps/api/core';
 import { get } from '$lib/stores/storeCompat';
 import {
@@ -960,7 +961,8 @@ export function createVoiceInputSession(
         throw new Error(`${providerDef.label} server URL is missing. Add it in Settings to use voice mode.`);
       }
       const selected = get(currentVoiceInputModel) || getDefaultVoiceInputModel(provider);
-      const model = provider === 'openai' && selected === LIVE_MODEL ? 'gpt-4o-mini-transcribe' : selected;
+      const model = provider === 'openai' && selected === LIVE_MODEL ? 'gpt-4o-mini-transcribe'
+        : provider === 'google' && selected === 'gemini-4-live' ? getDefaultVoiceInputModel('google') : selected;
       // Keep each request small and overlap two uploads at a time without
       // flooding the provider or changing the order of the transcript.
       const segmentSamples = sampleRate * 60;
@@ -1000,10 +1002,11 @@ export function createVoiceInputSession(
   // cutting the audio or blocking the final pass. Never queue slow previews.
   let live: ReturnType<typeof liveDictation> | undefined;
   let sentChunks = 0;
-  function streamSpeech() {
-    if (!live && !sentChunks && typeof RTCPeerConnection !== 'undefined') {
+  function streamSpeech(gemini: boolean) {
+    const rate = gemini ? 16000 : 24000;
+    if (!live && !sentChunks && (gemini ? typeof WebSocket !== 'undefined' : typeof RTCPeerConnection !== 'undefined')) {
       try {
-        live = liveDictation(text => {
+        live = (gemini ? geminiDictation : liveDictation)(text => {
           if (listening && !stopRequested && options.shouldPreview?.()) callbacks.onInterim?.(text);
         });
       } catch { return; }
@@ -1011,11 +1014,11 @@ export function createVoiceInputSession(
     if (!live || live.failed) return;
     while (sentChunks < capturedChunks.length) {
       const input = capturedChunks[sentChunks++];
-      const pcm = captureSampleRate >= 24000
-        ? downsamplePcmChunks([input], captureSampleRate, 24000)
-        : Float32Array.from({ length: Math.floor(input.length * 24000 / captureSampleRate) },
-            (_, i) => input[Math.floor(i * captureSampleRate / 24000)]);
-      live.append(bytesToBase64(pcmToWavBytes([pcm], 24000).subarray(44)));
+      const pcm = captureSampleRate >= rate
+        ? downsamplePcmChunks([input], captureSampleRate, rate)
+        : Float32Array.from({ length: Math.floor(input.length * rate / captureSampleRate) },
+            (_, i) => input[Math.floor(i * captureSampleRate / rate)]);
+      live.append(bytesToBase64(pcmToWavBytes([pcm], rate).subarray(44)));
     }
   }
 
@@ -1280,8 +1283,9 @@ export function createVoiceInputSession(
             // Prefer a natural pause, and stream short chunks into the composer
             // during continuous speech so words appear live as you talk.
             const liveComposerPreview = Boolean(options.shouldPreview?.());
-            const realtime = get(voiceInputProvider) === 'openai' && get(currentVoiceInputModel) === LIVE_MODEL;
-            if (realtime && speechDetected) streamSpeech();
+            const gemini = get(voiceInputProvider) === 'google' && get(currentVoiceInputModel) === 'gemini-4-live';
+            const realtime = gemini || (get(voiceInputProvider) === 'openai' && get(currentVoiceInputModel) === LIVE_MODEL);
+            if (realtime && speechDetected) streamSpeech(gemini);
             const previewInterval =
               get(voiceInputProvider) === 'local'
                 ? DICTATION_PREVIEW_INTERVAL_LOCAL_MS

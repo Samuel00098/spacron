@@ -3518,7 +3518,8 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
     const curated = getVoiceInputModelOptions(voiceInput);
     const live = providerSttModels[voiceInput as AiProviderId];
     // The batch transcription catalog may omit the realtime-only model.
-    const realtime = voiceInput === 'openai' && curated.find(m => m.id === 'gpt-live-transcribe');
+    const realtime = curated.find(m => (voiceInput === 'openai' && m.id === 'gpt-live-transcribe')
+      || (voiceInput === 'google' && m.id === 'gemini-4-live'));
     const base = !live?.length ? curated : realtime
       ? [realtime, ...live.filter(m => m.id !== realtime.id)]
       : live;

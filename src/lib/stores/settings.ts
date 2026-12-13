@@ -845,7 +845,10 @@ export const localVoiceInputModels: AiModelOption[] = [
 export function getVoiceInputModelOptions(provider: VoiceInputProviderId): AiModelOption[] {
   switch (provider) {
     case 'google':
-      return getProviderDef('google').models.filter((model) => model.id.startsWith('gemini'));
+      return [
+        { id: 'gemini-4-live', label: 'Gemini Live', description: 'Live previews plus a separate Gemini Flash transcription for the final text. Both may incur charges.' },
+        ...getProviderDef('google').models.filter(model => model.id.startsWith('gemini') && model.id !== 'gemini-4-live'),
+      ];
     case 'openrouter':
       return openRouterVoiceInputModels;
     case 'vercel':

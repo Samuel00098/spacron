@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { get } from '$lib/stores/storeCompat';
+import { transcriptionHistory, voiceHistoryRetention } from '$lib/stores/voiceHistory';
 
 /**
  * All mock handles live in vi.hoisted because vi.mock factories are hoisted
@@ -52,6 +54,7 @@ const h = vi.hoisted(() => {
 });
 
 type CapturedCallbacks = {
+  onInterim?: (text: string) => void;
   onStart?: () => void;
   onResult: (transcript: string) => void;
   onError?: (message: string) => void;
@@ -168,6 +171,28 @@ describe('transcription-hotkey', () => {
     h.micActive.value = false;
     h.onStartCount.value = 0;
     h.sendAgentPromptDirect.mockResolvedValue(true);
+  });
+
+  it('records one Gemini history entry across pauses and never saves interim words', async () => {
+    const previous = get(voiceHistoryRetention);
+    const history = get(transcriptionHistory);
+    try {
+      voiceHistoryRetention.set('7d');
+      transcriptionHistory.set([]);
+      h.voiceInputProvider.set('google');
+      toggleTerminalTranscription();
+      capturedCallbacks!.onInterim?.('discard this');
+      capturedCallbacks!.onResult('run');
+      await flush();
+      capturedCallbacks!.onResult('the tests');
+      expect(get(transcriptionHistory)).toHaveLength(0);
+      await finish();
+      expect(get(transcriptionHistory)).toEqual([expect.objectContaining({ provider: 'google', text: 'run the tests' })]);
+    } finally {
+      transcriptionHistory.set(history);
+      voiceHistoryRetention.set(previous);
+      h.voiceInputProvider.set('local');
+    }
   });
 
   it('delivers the dictation via auto-send once the user ends it', async () => {

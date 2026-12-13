@@ -171,6 +171,57 @@ beforeEach(() => {
 });
 
 describe('createVoiceInputSession', () => {
+  it.each([true, false])('finalizes Gemini dictation once with Flash (live available=%s)', async available => {
+    vi.useFakeTimers();
+    const send = vi.fn();
+    const close = vi.fn();
+    let ws: any;
+    vi.stubGlobal('WebSocket', class {
+      send = send;
+      close = close;
+      constructor() { ws = this; }
+    });
+    try {
+      voiceInputProvider.set('google');
+      setVoiceInputModel('google', 'gemini-4-live');
+      isProviderApiKeyConfiguredLocal.mockReturnValue(true);
+      invoke.mockImplementation(async name => {
+        if (name === 'google_live_client_token') {
+          if (!available) throw new Error('unavailable');
+          return 'auth_tokens/test';
+        }
+        return 'Hello there.';
+      });
+      const onInterim = vi.fn();
+      const onResult = vi.fn();
+      const session = createVoiceInputSession({ onInterim, onResult }, { shouldPreview: () => true });
+      await session.start();
+      await vi.advanceTimersByTimeAsync(200);
+      feedSpeech(audioProcessors[0], 8);
+      await vi.advanceTimersByTimeAsync(5);
+      if (available) {
+        ws.onopen();
+        expect(JSON.parse(send.mock.calls[0][0]).setup.model).toBe('models/gemini-4-live');
+        expect(send).toHaveBeenCalledOnce();
+        ws.onmessage({ data: '{"setupComplete":{}}' });
+        expect(JSON.parse(send.mock.calls[2][0]).realtimeInput.audio.mimeType).toBe('audio/pcm;rate=16000');
+        ws.onmessage({ data: new TextEncoder().encode('{"serverContent":{"inputTranscription":{"text":"Hello"}}}').buffer });
+        expect(onInterim).toHaveBeenCalledWith('Hello');
+      }
+      expect(onResult).not.toHaveBeenCalled();
+      session.stop();
+      await vi.advanceTimersByTimeAsync(5);
+      expect(onResult).toHaveBeenCalledExactlyOnceWith('Hello there.');
+      expect(invoke).toHaveBeenCalledWith('ai_transcribe_audio', expect.objectContaining({
+        model: 'gemini-2.5-flash', provider: 'google',
+      }));
+      if (available) expect(close).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
   it.each([true, false])('streams buffered audio and handles completion (success=%s)', async success => {
     vi.useFakeTimers();
     const send = vi.fn();
