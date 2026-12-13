@@ -239,6 +239,7 @@ it('binds browser control to a paired socket and a visible tab, drops stale inpu
     sendInputEvent: (event: unknown) => events.push(event),
   };
   const browser = {
+    prepareMirrorViewport: () => {},
     getActiveTabId: () => 'a',
     listTabs: (options: { includeHidden?: boolean }) => [
       { id: 'a', title: 'Tab', url, ownerAgent: { name: 'Research bot', sessionId: 'internal' } }, ...(options?.includeHidden ? [{ id: 'private', url }] : []),
@@ -253,7 +254,16 @@ it('binds browser control to a paired socket and a visible tab, drops stale inpu
   const b = await connect(port, pair.token, pair.fingerprint);
   const tap = { id: 'a', action: 'tap', x: .25, y: .5 };
   try {
-    const frame = (await call(a, 'browser.frame')).result;
+    const list = browser.listTabs;
+    let empty = true;
+    browser.listTabs = options => empty ? [] : list(options);
+    browser.createTab = () => {
+      expect(empty).toBe(true);
+      empty = false;
+      return list()[0];
+    };
+    expect((await call(a, 'browser.frame')).result.id).toBeNull();
+    const frame = (await call(a, 'browser.frame', { openIfEmpty: true })).result;
     expect(frame.tabs).toEqual([{ id: 'a', title: 'Tab', host: 'example.org', agent: 'Research bot' }]);
     expect(frame.jpeg).toBe(Buffer.from('image').toString('base64'));
     expect((await call(a, 'browser.input', tap)).error.message).toContain('Take control');

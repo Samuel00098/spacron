@@ -282,6 +282,14 @@ export class BrowserManager {
     this.ensurePartitionConfigured(DEFAULT_PARTITION);
   }
 
+  prepareMirrorViewport(id: string): void {
+    const view = this.tabs.get(id)?.view;
+    if (!view) return;
+    // The desktop panel may never have laid out this guest.
+    const { width, height } = view.getBounds();
+    if (!width || !height) view.setBounds({ x: 0, y: 0, width: 1280, height: 800 });
+  }
+
   getTabWebContents(tabId: string): WebContents | null {
     const tab = this.tabs.get(tabId);
     if (!tab || tab.wc.isDestroyed()) return null;

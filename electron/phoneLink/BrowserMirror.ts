@@ -1,7 +1,7 @@
 import type { BrowserManager } from '../browser/BrowserManager';
 import { createHash } from 'node:crypto';
 
-export type MirrorSource = Pick<BrowserManager, 'listTabs' | 'getActiveTabId' | 'getTabWebContents'>;
+export type MirrorSource = Pick<BrowserManager, 'listTabs' | 'getActiveTabId' | 'getTabWebContents' | 'createTab' | 'prepareMirrorViewport'>;
 type Target = { id: string; guest: number; url: string; width: number; height: number; seen: number };
 
 // One instance per paired socket. Never fall back to capturing the desktop window.
@@ -16,6 +16,10 @@ export class BrowserMirror {
     if (method === 'browser.control' && p.id === null) {
       this.controlling = false;
       return { controlling: false };
+    }
+    if (method === 'browser.frame' && p.openIfEmpty === true && p.id == null &&
+        !browser.listTabs({ includeBot: true }).length) {
+      browser.createTab({ url: 'https://www.google.com/', activate: true });
     }
     // Include dedicated chat and bot tabs, but never hidden automation guests.
     const tabs = browser.listTabs({ includeBot: true }).map(({ id, title, url, ownerAgent }) => {
@@ -34,6 +38,7 @@ export class BrowserMirror {
       }
       const wc = browser.getTabWebContents(id);
       if (!wc) throw new Error('Tab closed.');
+      browser.prepareMirrorViewport(id);
       const url = wc.getURL();
       this.capturing = true;
       this.lastCapture = Date.now();

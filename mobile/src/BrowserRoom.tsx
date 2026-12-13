@@ -10,6 +10,24 @@ type Frame = { tabs: Tab[]; id: string | null; width: number; height: number; ha
 type Icon = React.ComponentProps<typeof Ionicons>['name'];
 const clamp = (n: number, max: number) => Math.max(-max, Math.min(max, n));
 
+// Keep the loaded image mounted until the next JPEG finishes decoding.
+function MirrorImage({ jpeg, hash }: { jpeg: string; hash: string }) {
+  const [shown, setShown] = useState<{ jpeg: string; hash: string }>();
+  const [loading, setLoading] = useState({ jpeg, hash });
+  const [failed, setFailed] = useState('');
+  useEffect(() => {
+    if ((shown === loading || failed === loading.hash) && loading.hash !== hash) {
+      setFailed('');
+      setLoading(shown?.hash === hash ? shown : { jpeg, hash });
+    }
+  }, [shown, loading, jpeg, hash, failed]);
+  return <>{[shown, loading !== shown ? loading : undefined].map(item => item &&
+    <Image key={item.hash} style={StyleSheet.absoluteFill} fadeDuration={0} resizeMode="stretch"
+      source={{ uri: 'data:image/jpeg;base64,' + item.jpeg }}
+      onError={() => setFailed(item.hash)}
+      onLoad={() => setShown(item)} />)}</>;
+}
+
 export default function BrowserRoom({ client, theme: t, close }: {
   client: GatewayClient; theme: Theme; close: () => void;
 }) {
@@ -30,6 +48,7 @@ export default function BrowserRoom({ client, theme: t, close }: {
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [size, setSize] = useState({ w: 0, h: 0 });
   const touch = useRef({ x: 0, y: 0, left: 0, top: 0, id: '' });
+  const openIfEmpty = useRef(true);
   const id = frame?.id;
   const tab = frame?.tabs.find(item => item.id === id);
   const release = () => client.call('browser.control', { id: null }, 3000).catch(() => {});
@@ -52,11 +71,14 @@ export default function BrowserRoom({ client, theme: t, close }: {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     let previous: Frame | undefined;
+    let failures = 0;
     async function refresh() {
       let delay = 350;
       try {
-        const next = await client.call<Frame>('browser.frame', { id: selected, hash: previous?.hash }, 6000);
+        const next = await client.call<Frame>('browser.frame', { id: selected, hash: previous?.hash, openIfEmpty: openIfEmpty.current }, 6000);
         if (stopped) return;
+        openIfEmpty.current = false;
+        failures = 0;
         if (!next.id && selected) { select(null); return; }
         if (!next.jpeg && next.hash === previous?.hash) {
           next.jpeg = previous?.jpeg;
@@ -80,6 +102,12 @@ export default function BrowserRoom({ client, theme: t, close }: {
         const message = String(e);
         if (message.includes('too soon')) {
           timer = setTimeout(refresh, 200);
+          return;
+        }
+        if (previous?.jpeg && ++failures <= 2) {
+          setControl(false);
+          void release();
+          timer = setTimeout(refresh, 350);
           return;
         }
         setError(message.includes('Unknown method') ? 'Update Spacron on your desktop to use browser mirroring.' : 'Waiting for the desktop browser…');
@@ -181,9 +209,8 @@ export default function BrowserRoom({ client, theme: t, close }: {
               if (Math.hypot(moveX, moveY) < 8) void input('tap', point);
               else if (Math.abs(moveY) >= 8) void input('scroll', { ...point, dy: clamp(moveY / h, 1) });
             }}>
-            <Image style={StyleSheet.absoluteFill} fadeDuration={0} resizeMode="stretch"
-              source={{ uri: 'data:image/jpeg;base64,' + image }} />
-          </View> : <Text style={s.empty}>{error || (frame && !id ? 'Open a tab in the Spacron desktop browser to see it here.' : 'Connecting to the desktop browser…')}</Text>}
+            <MirrorImage key={id} jpeg={image} hash={frame!.hash} />
+          </View> : <Text style={s.empty}>{error || (frame && !id ? 'No tabs open. Reopen this view to start a tab, or update Spacron on desktop.' : 'Connecting to the desktop browser…')}</Text>}
           {typing && <View style={s.exit}>{button('chevron-down', 'Dismiss keyboard', Keyboard.dismiss)}</View>}
           {full && <View style={s.exit}>{button('contract-outline', 'Exit full screen', () => setFull(false))}</View>}
         </View>
