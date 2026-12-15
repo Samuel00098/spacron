@@ -2451,6 +2451,10 @@ async fn dispatch_message(
                 tools.retain(|tool| !matches!(tool["name"].as_str(), Some("generate_image" | "generate_video")));
             }
             tools.extend(generation_tools);
+            // Bots with Full access can message the other bots in the app.
+            if bot_may_talk(caller.bot.as_ref()) {
+                tools.extend(bot_talk_tools());
+            }
             // Computer use is listed only while the user has it switched on, so
             // an agent cannot even ask for it otherwise. Toggling it pings
             // `tools/list_changed` (see `mcp_set_computer_use`).
@@ -2497,6 +2501,49 @@ async fn dispatch_message(
 fn bot_generation_access(bot: Option<&BotBrowserContext>) -> Option<crate::remote::bots::GenerationAccess> {
     let bot = bot?;
     crate::remote::bots::generation_access(&bot.bot_id, bot.run_id.as_deref()?)
+}
+
+fn local_bots_root() -> std::path::PathBuf {
+    crate::commands::local_bots::local_root(&config_dir())
+}
+
+fn bot_may_talk(bot: Option<&BotBrowserContext>) -> bool {
+    bot.is_some_and(|b| crate::remote::bots::may_talk_to_bots(&local_bots_root(), &b.bot_id))
+}
+
+fn bot_talk_tools() -> Vec<serde_json::Value> {
+    vec![
+        serde_json::json!({
+            "name": "list_bots",
+            "description": "List the other bots in Spacron you can talk to, with what each is for and whether it is busy.",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+        }),
+        serde_json::json!({
+            "name": "ask_bot",
+            "description": "Send a message to another bot and wait for its reply. The bot runs once with your message, so make it self-contained. It cannot be asked while it is already running.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "bot": { "type": "string", "description": "The other bot's name or id (see list_bots)." },
+                    "message": { "type": "string", "description": "What to ask or tell it." }
+                },
+                "required": ["bot", "message"],
+                "additionalProperties": false
+            }
+        }),
+    ]
+}
+
+async fn bot_talk_call(bot: Option<&BotBrowserContext>, tool: &str, args: &serde_json::Value) -> Result<String, String> {
+    let bot = bot.filter(|_| bot_may_talk(bot)).ok_or("Only bots with Full access can talk to other bots.")?;
+    let root = local_bots_root();
+    if tool == "list_bots" {
+        let peers = crate::remote::bots::peers(&root, &bot.bot_id);
+        return serde_json::to_string_pretty(&peers).map_err(|e| e.to_string());
+    }
+    let target = args["bot"].as_str().ok_or("Missing \"bot\".")?;
+    let message = args["message"].as_str().ok_or("Missing \"message\".")?;
+    crate::remote::bots::ask_bot(&root, &bot.bot_id, target, message).await
 }
 
 fn bot_media_provider<'a>(grant: &'a crate::remote::bots::GenerationAccess, kind: &str) -> Option<&'a str> {
@@ -2674,6 +2721,17 @@ async fn handle_tool_call(
             generate_bot_voice(caller.bot.as_ref(), &params["arguments"]).await
         };
         let result = match response {
+            Ok(message) => text_content(message),
+            Err(message) => {
+                let mut result = text_content(message);
+                result["isError"] = serde_json::Value::Bool(true);
+                result
+            }
+        };
+        return Json(JsonRpcResponse::success(id, result));
+    }
+    if matches!(tool_name, "list_bots" | "ask_bot") {
+        let result = match bot_talk_call(caller.bot.as_ref(), tool_name, &params["arguments"]).await {
             Ok(message) => text_content(message),
             Err(message) => {
                 let mut result = text_content(message);

@@ -1156,6 +1156,70 @@ pub(crate) fn run_now(args: Value, root: &Path) -> Result<Value, String> {
     Ok(json!({ "runId": run_id }))
 }
 
+/// How long `ask_bot` waits for the other bot's answer.
+const ASK_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
+/// The other bots a bot may talk to: name, id and what they are for.
+pub(crate) fn peers(root: &Path, from_bot_id: &str) -> Vec<Value> {
+    let config: BotsConfig = read_json(&dir(root).join("bots.json"));
+    config.bots.iter().filter(|b| b.id != from_bot_id).map(|b| {
+        let about: String = b.instructions.trim().chars().take(160).collect();
+        json!({ "id": b.id, "name": b.name, "about": about, "busy": is_running(root, &b.id) })
+    }).collect()
+}
+
+/// Only Full-access bots may start other bots, so a limited bot cannot lend
+/// itself the reach of a stronger one.
+pub(crate) fn may_talk_to_bots(root: &Path, bot_id: &str) -> bool {
+    let config: BotsConfig = read_json(&dir(root).join("bots.json"));
+    config.bots.iter().any(|b| b.id == bot_id && b.access == Access::Full)
+}
+
+fn find_peer<'a>(config: &'a BotsConfig, target: &str) -> Option<&'a BoxBot> {
+    let t = target.trim();
+    config.bots.iter().find(|b| b.id == t)
+        .or_else(|| config.bots.iter().find(|b| b.name.trim().eq_ignore_ascii_case(t)))
+}
+
+/// One bot asks another a question and waits for its reply. The other bot
+/// runs once with the message, in its own home. A bot that is already running
+/// cannot be asked, which also stops two bots asking each other in a loop.
+pub(crate) async fn ask_bot(root: &Path, from_bot_id: &str, target: &str, message: &str) -> Result<String, String> {
+    let message = message.trim();
+    if message.is_empty() {
+        return Err("Say what you want to ask.".into());
+    }
+    let config: BotsConfig = read_json(&dir(root).join("bots.json"));
+    let peer = find_peer(&config, target).ok_or_else(|| format!("No bot called \"{}\". Use list_bots to see who is there.", target.trim()))?;
+    if peer.id == from_bot_id {
+        return Err("A bot cannot ask itself.".into());
+    }
+    let from_name = config.bots.iter().find(|b| b.id == from_bot_id).map(|b| b.name.clone()).unwrap_or_else(|| "another bot".into());
+    let text = format!("Message from the bot \"{from_name}\" (reply with what it needs; it will read your answer):\n{message}");
+    let peer_id = peer.id.clone();
+    let started = run_now(json!({ "id": peer_id, "message": text }), root)?;
+    let run_id = started["runId"].as_str().unwrap_or_default().to_string();
+    let deadline = std::time::Instant::now() + ASK_TIMEOUT;
+    loop {
+        tokio::time::sleep(Duration::from_millis(1000)).await;
+        let runs: Vec<BotRun> = read_json(&dir(root).join("runs.json"));
+        let Some(run) = runs.iter().find(|r| r.id == run_id) else {
+            return Err("The other bot's run disappeared.".into());
+        };
+        if run.status != "running" {
+            if run.status == "completed" {
+                let reply = reply_tail(root, run);
+                return Ok(if reply.is_empty() { "(The bot finished without a written answer.)".into() } else { reply });
+            }
+            return Err(format!("The other bot did not finish ({}){}.", run.status,
+                run.detail.as_deref().map(|d| format!(": {d}")).unwrap_or_default()));
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err("The other bot is still working; stopped waiting. Ask again later.".into());
+        }
+    }
+}
+
 /// Stop a run in progress. A run this process does not own (left over from
 /// a restart) is marked interrupted so it stops showing as running.
 pub(crate) fn stop(args: Value, root: &Path) -> Result<Value, String> {
@@ -1829,6 +1893,27 @@ mod tests {
         assert!(generation_access(&bot.id, "different-run").is_none());
         drop(grant);
         assert!(generation_access(&bot.id, &run).is_none());
+    }
+
+    #[test]
+    fn only_full_access_bots_talk_and_peers_skip_the_caller() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir(root.path())).unwrap();
+        let mut a = bot("a", vec![]);
+        a["access"] = json!("full");
+        let mut b = bot("b", vec![]);
+        b["name"] = json!("Writer");
+        write_json(&dir(root.path()).join("bots.json"), &json!({ "bots": [a, b] })).unwrap();
+        assert!(may_talk_to_bots(root.path(), "a"));
+        assert!(!may_talk_to_bots(root.path(), "b"));
+        let peers = peers(root.path(), "a");
+        assert_eq!(peers.len(), 1);
+        assert_eq!(peers[0]["id"], "b");
+        let config: BotsConfig = read_json(&dir(root.path()).join("bots.json"));
+        assert_eq!(find_peer(&config, " writer ").map(|p| p.id.as_str()), Some("b"));
+        let err = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap()
+            .block_on(ask_bot(root.path(), "a", "a", "hi")).unwrap_err();
+        assert!(err.contains("itself"));
     }
 
     #[test]
