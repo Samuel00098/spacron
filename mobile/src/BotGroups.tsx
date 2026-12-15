@@ -143,16 +143,18 @@ export default function BotGroups({ theme, call, onClose }: { theme: Theme; call
           <FlatList data={data.groups} keyExtractor={(g) => g.id} contentContainerStyle={s.pad}
             ListEmptyComponent={<Text style={c.muted}>No group chats yet. Tap + to make one, or ask a bot to create one.</Text>}
             renderItem={({ item }) => (
-              <Pressable onPress={() => { atEnd.current = true; setOpenId(item.id); }} accessibilityRole="button" style={[s.row, c.card]}>
-                <Ionicons name="people-outline" size={22} color={theme.text} />
-                <View style={s.flex}>
-                  <Text numberOfLines={1} style={[{ fontWeight: '600' }, c.text]}>{item.name}</Text>
-                  <Text numberOfLines={1} style={[s.small, c.muted]}>{item.members.map((m) => m.name).join(', ')}</Text>
-                </View>
-                <Pressable hitSlop={8} accessibilityRole="button" accessibilityLabel={`Delete ${item.name}`}
+              <View style={[s.row, s.groupRow, c.card]}>
+                <Pressable onPress={() => { atEnd.current = true; setOpenId(item.id); }} accessibilityRole="button" style={s.groupOpen}>
+                  <Ionicons name="people-outline" size={22} color={theme.text} />
+                  <View style={s.flex}>
+                    <Text numberOfLines={1} style={[{ fontWeight: '600' }, c.text]}>{item.name}</Text>
+                    <Text numberOfLines={1} style={[s.small, c.muted]}>{item.members.map((m) => m.name).join(', ')}</Text>
+                  </View>
+                </Pressable>
+                <Pressable style={s.groupDelete} accessibilityRole="button" accessibilityLabel={`Delete ${item.name}`}
                   onPress={() => void act('bots.groups.delete', { id: item.id })}>
-                  <Ionicons name="close-circle-outline" size={20} color={theme.textSecondary} /></Pressable>
-              </Pressable>
+                  <Ionicons name="close-circle-outline" size={22} color={theme.textSecondary} /></Pressable>
+              </View>
             )} />
         )}
       </SafeAreaView>
@@ -171,5 +173,8 @@ const s = StyleSheet.create({
   send: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
   field: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 12, borderWidth: StyleSheet.hairlineWidth, marginBottom: 8 },
+  groupRow: { padding: 0, gap: 0 },
+  groupOpen: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
+  groupDelete: { width: 52, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
   primary: { alignItems: 'center', padding: 14, borderRadius: 12, marginTop: 8 },
 });

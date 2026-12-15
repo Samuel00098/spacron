@@ -1996,7 +1996,7 @@ function createStyles(t: Theme) {
     threadHeader: { position:'absolute', top:6, left:8, right:8, backgroundColor:t.bg, borderRadius:22, borderColor:t.border, borderWidth:StyleSheet.hairlineWidth, zIndex:25, overflow:'hidden' },
     composerDock: { flexShrink: 0, zIndex:26 },
     botChatActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 8 },
-    botToolbarBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 34, paddingHorizontal: 12, borderRadius: 999, backgroundColor: t.card, borderWidth: 1, borderColor: t.borderStrong },
+    botToolbarBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 34, paddingHorizontal: 12, borderRadius: 999, flexShrink: 1, backgroundColor: t.card, borderWidth: 1, borderColor: t.borderStrong },
     botNewChatBtn: { marginLeft: 'auto' },
     botToolbarText: { color: t.text, fontSize: 13, fontWeight: '600' },
     chatDivider: { alignItems: 'center', paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderColor: t.border },
