@@ -300,13 +300,15 @@ export function unhideAllBots(ids?: readonly string[]): void {
 }
 /** The bot open in the Bots panel. */
 export const selectedBotId = writable<string | null>(null);
+/** The group chat open in the Bots panel, if any. */
+export const selectedGroupId = writable<string | null>(null);
 /** Whether the Bots home covers the workspace. Projects stay mounted underneath. */
 export const botsOpen = writable(false);
 /** Latest run records per host, refreshed by the panel and the watcher. */
 export const botHostState = writable<Record<string, BotHostState>>({});
 
 export function openBots(botId?: string | null): void {
-  if (botId !== undefined) selectedBotId.set(botId);
+  if (botId !== undefined) { selectedBotId.set(botId); selectedGroupId.set(null); }
   botsOpen.set(true);
 }
 

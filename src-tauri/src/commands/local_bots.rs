@@ -70,3 +70,29 @@ pub fn local_bot_attach(args: Value, state: State<AppState>) -> Result<Value, St
 pub fn local_bot_file(args: Value, state: State<AppState>) -> Result<Value, String> {
     bots::file(args, &local_root(&state.config_dir))
 }
+
+#[spacron_rpc_macro::spacron_command]
+pub fn local_bot_groups_state(state: State<AppState>) -> Result<Value, String> {
+    bots::groups_state(&local_root(&state.config_dir))
+}
+
+#[spacron_rpc_macro::spacron_command]
+pub fn local_bot_group_save(args: Value, state: State<AppState>) -> Result<Value, String> {
+    bots::group_save(args, &local_root(&state.config_dir))
+}
+
+#[spacron_rpc_macro::spacron_command]
+pub fn local_bot_group_delete(args: Value, state: State<AppState>) -> Result<Value, String> {
+    bots::group_delete(args, &local_root(&state.config_dir))
+}
+
+#[spacron_rpc_macro::spacron_command]
+pub fn local_bot_group_clear(args: Value, state: State<AppState>) -> Result<Value, String> {
+    bots::group_clear(args, &local_root(&state.config_dir))
+}
+
+#[spacron_rpc_macro::spacron_command]
+pub async fn local_bot_group_send(args: Value, state: State<'_, AppState>) -> Result<Value, String> {
+    // Async so the bots' turns are spawned on the runtime.
+    bots::group_send(args, &local_root(&state.config_dir))
+}

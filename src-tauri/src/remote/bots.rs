@@ -1220,6 +1220,256 @@ pub(crate) async fn ask_bot(root: &Path, from_bot_id: &str, target: &str, messag
     }
 }
 
+// ── Group chats ─────────────────────────────────────────────────────────────
+
+const MAX_GROUPS: usize = 40;
+const MAX_GROUP_MESSAGES: usize = 400;
+const GROUP_CONTEXT_MESSAGES: usize = 30;
+const GROUP_CONTEXT_CHARS: usize = 1_200;
+const GROUP_MAX_TURNS: usize = 12;
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+struct GroupMessage {
+    /// `"user"`, `"system"`, or a bot id.
+    from: String,
+    #[serde(default)]
+    name: String,
+    text: String,
+    ts: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+struct BotGroup {
+    id: String,
+    name: String,
+    #[serde(default)]
+    bot_ids: Vec<String>,
+    #[serde(default)]
+    messages: Vec<GroupMessage>,
+    #[serde(default)]
+    created_at: u64,
+}
+
+/// Which bot each group is waiting on right now (in memory only).
+fn group_work() -> &'static Mutex<HashMap<String, String>> {
+    static WORK: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    WORK.get_or_init(Default::default)
+}
+
+fn read_groups(root: &Path) -> Vec<BotGroup> {
+    read_json(&dir(root).join("groups.json"))
+}
+
+fn update_groups<T>(root: &Path, f: impl FnOnce(&mut Vec<BotGroup>) -> T) -> Result<T, String> {
+    let _guard = file_lock().lock();
+    let path = dir(root).join("groups.json");
+    let mut groups: Vec<BotGroup> = read_json(&path);
+    let out = f(&mut groups);
+    write_json(&path, &groups)?;
+    Ok(out)
+}
+
+pub(crate) fn groups_state(root: &Path) -> Result<Value, String> {
+    let work = group_work().lock().map(|w| w.clone()).unwrap_or_default();
+    let groups: Vec<Value> = read_groups(root).into_iter().map(|g| {
+        let mut v = serde_json::to_value(&g).unwrap_or_default();
+        if let Some(bot) = work.get(&g.id) {
+            v["working"] = json!(bot);
+        }
+        v
+    }).collect();
+    Ok(json!({ "groups": groups }))
+}
+
+/// Create a group (no `id`) or change its name and members (with `id`).
+pub(crate) fn group_save(args: Value, root: &Path) -> Result<Value, String> {
+    let name: String = args.get("name").and_then(|v| v.as_str()).unwrap_or("").trim().chars().take(80).collect();
+    if name.is_empty() {
+        return Err("Give the group a name.".into());
+    }
+    let ids: Vec<String> = args.get("botIds").and_then(|v| v.as_array()).map(|a| {
+        let mut seen: Vec<String> = Vec::new();
+        for id in a.iter().filter_map(|v| v.as_str()) {
+            if !seen.iter().any(|s| s == id) { seen.push(id.to_string()); }
+        }
+        seen
+    }).unwrap_or_default();
+    let config: BotsConfig = read_json(&dir(root).join("bots.json"));
+    let ids: Vec<String> = ids.into_iter().filter(|id| config.bots.iter().any(|b| &b.id == id)).collect();
+    let given = args.get("id").and_then(|v| v.as_str()).map(str::to_string);
+    update_groups(root, |groups| {
+        if let Some(id) = given {
+            let g = groups.iter_mut().find(|g| g.id == id).ok_or("This group no longer exists.")?;
+            g.name = name;
+            g.bot_ids = ids;
+            return Ok(json!({ "id": id }));
+        }
+        if groups.len() >= MAX_GROUPS {
+            return Err(format!("Keep to {MAX_GROUPS} groups or fewer."));
+        }
+        let now = now_ms();
+        let id = format!("grp-{now}");
+        groups.push(BotGroup { id: id.clone(), name, bot_ids: ids, messages: Vec::new(), created_at: now });
+        Ok(json!({ "id": id }))
+    })?
+}
+
+pub(crate) fn group_delete(args: Value, root: &Path) -> Result<Value, String> {
+    let id = args.get("id").and_then(|v| v.as_str()).ok_or("Missing group id.")?.to_string();
+    update_groups(root, |groups| groups.retain(|g| g.id != id))?;
+    Ok(json!({ "ok": true }))
+}
+
+/// Empty a group's shared transcript.
+pub(crate) fn group_clear(args: Value, root: &Path) -> Result<Value, String> {
+    let id = args.get("id").and_then(|v| v.as_str()).ok_or("Missing group id.")?.to_string();
+    if group_work().lock().map(|w| w.contains_key(&id)).unwrap_or(false) {
+        return Err("The bots are still answering. Wait for them first.".into());
+    }
+    update_groups(root, |groups| if let Some(g) = groups.iter_mut().find(|g| g.id == id) { g.messages.clear(); })?;
+    Ok(json!({ "ok": true }))
+}
+
+fn push_group_message(root: &Path, group_id: &str, from: &str, name: &str, text: &str) {
+    let msg = GroupMessage { from: from.into(), name: name.into(), text: text.into(), ts: now_ms() };
+    let _ = update_groups(root, |groups| {
+        if let Some(g) = groups.iter_mut().find(|g| g.id == group_id) {
+            g.messages.push(msg);
+            let extra = g.messages.len().saturating_sub(MAX_GROUP_MESSAGES);
+            if extra > 0 { g.messages.drain(..extra); }
+        }
+    });
+}
+
+fn group_prompt(group: &BotGroup, me: &BoxBot, members: &[BoxBot]) -> String {
+    let others: Vec<String> = members.iter().filter(|b| b.id != me.id).map(|b| {
+        let about: String = b.instructions.trim().chars().take(100).collect();
+        format!("- {} ({})", b.name, about.replace('\n', " "))
+    }).collect();
+    let start = group.messages.len().saturating_sub(GROUP_CONTEXT_MESSAGES);
+    let transcript: Vec<String> = group.messages[start..].iter().map(|m| {
+        let who = match m.from.as_str() { "user" => "User".to_string(), "system" => "Note".to_string(), _ => m.name.clone() };
+        let text: String = m.text.chars().take(GROUP_CONTEXT_CHARS).collect();
+        format!("{who}: {text}")
+    }).collect();
+    format!(
+        "You are \"{me_name}\", taking part in the group chat \"{g}\" with the user and these other bots:\n{others}\n\n\
+         The conversation so far:\n{transcript}\n\n\
+         Now write your next message in the group as {me_name}. Build on what the others said instead of repeating it, and do the work you are asked to do. \
+         To hand something to another bot, write @ and their exact name (for example @{first}); that bot will then answer next. \
+         Only mention a bot when you need their input. Keep it short unless the work needs more.",
+        me_name = me.name, g = group.name,
+        others = if others.is_empty() { "(nobody else yet)".into() } else { others.join("\n") },
+        transcript = transcript.join("\n\n"),
+        first = members.iter().find(|b| b.id != me.id).map(|b| b.name.as_str()).unwrap_or("Name"),
+    )
+}
+
+/// Members whose `@name` appears in `text`, longest names first so
+/// "@Research Bot" is not mistaken for "@Research".
+fn mentioned(text: &str, members: &[BoxBot]) -> Vec<String> {
+    let lower = text.to_lowercase();
+    let mut by_len: Vec<&BoxBot> = members.iter().filter(|b| !b.name.trim().is_empty()).collect();
+    by_len.sort_by_key(|b| std::cmp::Reverse(b.name.trim().chars().count()));
+    let mut found: Vec<(usize, String)> = Vec::new();
+    let mut taken: Vec<(usize, usize)> = Vec::new();
+    for b in by_len {
+        let needle = format!("@{}", b.name.trim().to_lowercase());
+        let mut from = 0;
+        while let Some(pos) = lower[from..].find(&needle) {
+            let at = from + pos;
+            let end = at + needle.len();
+            from = end;
+            if taken.iter().any(|(s, e)| at < *e && end > *s) { continue; }
+            // "@Ann" must not match the start of "@Annabel".
+            if lower[end..].chars().next().is_some_and(|c| c.is_alphanumeric()) { continue; }
+            taken.push((at, end));
+            found.push((at, b.id.clone()));
+        }
+    }
+    found.sort_by_key(|(at, _)| *at);
+    let mut ids: Vec<String> = Vec::new();
+    for (_, id) in found { if !ids.contains(&id) { ids.push(id); } }
+    ids
+}
+
+/// Send the user's message to a group. Returns at once; the bots answer in the
+/// background, one after another, each seeing what the earlier ones wrote.
+/// Poll `groups_state` to follow along.
+pub(crate) fn group_send(args: Value, root: &Path) -> Result<Value, String> {
+    let id = args.get("id").and_then(|v| v.as_str()).ok_or("Missing group id.")?.to_string();
+    let text = args.get("message").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+    if text.is_empty() { return Err("Type a message first.".into()); }
+    if text.chars().count() > MAX_MESSAGE { return Err(format!("Keep the message to {MAX_MESSAGE} characters or fewer.")); }
+    let group = read_groups(root).into_iter().find(|g| g.id == id).ok_or("This group no longer exists.")?;
+    if group.bot_ids.is_empty() { return Err("Add at least one bot to this group first.".into()); }
+    {
+        let mut work = group_work().lock().map_err(|e| e.to_string())?;
+        if work.contains_key(&id) { return Err("The bots are still answering. Wait for them to finish.".into()); }
+        work.insert(id.clone(), String::new());
+    }
+    push_group_message(root, &id, "user", "You", &text);
+    let root = root.to_path_buf();
+    crate::rpc::runtime::spawn(async move {
+        group_turns(&root, &id, &text).await;
+        if let Ok(mut work) = group_work().lock() { work.remove(&id); }
+    });
+    Ok(json!({ "ok": true }))
+}
+
+async fn group_turns(root: &Path, group_id: &str, user_text: &str) {
+    let config: BotsConfig = read_json(&dir(root).join("bots.json"));
+    let Some(group) = read_groups(root).into_iter().find(|g| g.id == group_id) else { return };
+    let members: Vec<BoxBot> = group.bot_ids.iter().filter_map(|id| config.bots.iter().find(|b| &b.id == id).cloned()).collect();
+    if members.is_empty() { return; }
+    // Naming bots with @ sends the message to just them; otherwise everyone answers in turn.
+    let named = mentioned(user_text, &members);
+    let mut queue: Vec<String> = if named.is_empty() { members.iter().map(|b| b.id.clone()).collect() } else { named };
+    let mut turn = 0;
+    while turn < queue.len() && turn < GROUP_MAX_TURNS {
+        let bot_id = queue[turn].clone();
+        turn += 1;
+        let Some(bot) = members.iter().find(|b| b.id == bot_id) else { continue };
+        if let Ok(mut work) = group_work().lock() { work.insert(group_id.to_string(), bot.id.clone()); }
+        // Re-read so this bot sees what the ones before it just wrote.
+        let Some(current) = read_groups(root).into_iter().find(|g| g.id == group_id) else { return };
+        let prompt = group_prompt(&current, bot, &members);
+        match ask_bot_run(root, &bot.id, &prompt).await {
+            Ok(reply) => {
+                push_group_message(root, group_id, &bot.id, &bot.name, &reply);
+                for next in mentioned(&reply, &members) {
+                    if next != bot.id && !queue[turn..].contains(&next) { queue.push(next); }
+                }
+            }
+            Err(e) => push_group_message(root, group_id, "system", "", &format!("{} could not answer: {e}", bot.name)),
+        }
+        // The group may have been deleted while the bots were working.
+        if !read_groups(root).iter().any(|g| g.id == group_id) { return; }
+    }
+}
+
+/// Start a bot with `message` and wait for its answer.
+async fn ask_bot_run(root: &Path, bot_id: &str, message: &str) -> Result<String, String> {
+    let started = run_now(json!({ "id": bot_id, "message": message }), root)?;
+    let run_id = started["runId"].as_str().unwrap_or_default().to_string();
+    let deadline = std::time::Instant::now() + ASK_TIMEOUT;
+    loop {
+        tokio::time::sleep(Duration::from_millis(1000)).await;
+        let runs: Vec<BotRun> = read_json(&dir(root).join("runs.json"));
+        let Some(run) = runs.iter().find(|r| r.id == run_id) else { return Err("the run disappeared".into()) };
+        if run.status != "running" {
+            if run.status == "completed" {
+                let reply = reply_tail(root, run);
+                return Ok(if reply.is_empty() { "(finished without a written answer)".into() } else { reply });
+            }
+            return Err(format!("it did not finish ({}){}", run.status, run.detail.as_deref().map(|d| format!(": {d}")).unwrap_or_default()));
+        }
+        if std::time::Instant::now() >= deadline { return Err("it took too long".into()); }
+    }
+}
+
 /// Stop a run in progress. A run this process does not own (left over from
 /// a restart) is marked interrupted so it stops showing as running.
 pub(crate) fn stop(args: Value, root: &Path) -> Result<Value, String> {

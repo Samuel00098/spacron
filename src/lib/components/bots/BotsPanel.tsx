@@ -1,6 +1,8 @@
 import { AskCard } from '$lib/components/terminal/AskCard';
 import { formatTextAskReply, replyPrompt } from '$lib/services/structured-chat/text-questions';
 import { botChatReply } from '$lib/services/bots/botVisuals';
+import { GroupEditor, GroupView, useGroupsPolling } from './BotGroups';
+import { openGroup } from '$lib/services/bots/groups';
 import { BOT_SPEECH_ENGINES, isLocalSpeechEngine, localSpeechUrl, readAloudModelFor, readAloudSettings, type BackendReadAloudEngine, type LocalSpeechEngine } from '$lib/stores/readAloud';
 import { botMediaProviders } from '$lib/services/media-generation';
 import { chatFollowUpSuggestions } from '$lib/stores/settings';
@@ -38,7 +40,7 @@ import {
   BOT_TEMPLATE_CATEGORIES, BOT_TEMPLATES, DEFAULT_BOT_SOUL_TEMPLATE, LOCAL_HOST, MAX_BOT_SOUL, MAX_BOT_STARTER_LENGTH, MAX_BOT_STARTER_PROMPTS, agentProgram, botAgents, botConnectorNames, botHostState, botSettings, botStarterPrompts, bots, canRunHeadless, closeBots,
   connectorChoices, deleteBotChat, fetchBotLog, latestRun, localAvailable, nextBotRun, refreshBotState, removeBot, runBotNow, runsFor,
   attachToBot, attachmentPreview, botVisualSpot, FILES_ONLY_MESSAGE, MAX_ATTACHMENTS,
-  botDraftQueue, saveBot, selectedBotId, sendBotMessage, stopBotRun, suggestBotAvatar, toggleBot, visibleBots,
+  botDraftQueue, saveBot, selectedBotId, selectedGroupId, sendBotMessage, stopBotRun, suggestBotAvatar, toggleBot, visibleBots,
   type Bot, type BotAccess, type BotRun, type BotSchedule, type BotTemplate,
 } from '$lib/services/bots/bots';
 import { BOT_NOTIFY_MODES, botNotifyModes, setBotNotifyMode, type BotNotifyMode } from '$lib/services/bots/botNotify';
@@ -152,6 +154,9 @@ export default function BotsPanel() {
   const state = useStore(botHostState);
   useStore(botSettings);
   const [stateError, setStateError] = useState('');
+  const groupId = useStore(selectedGroupId);
+  const [newGroup, setNewGroup] = useState(false);
+  useGroupsPolling();
   const mine = visibleBots(list);
   const anyRunning = Object.values(state).some((h) => h.runs.some((r) => r.status === 'running'));
   const canHost = localAvailable() || Boolean(remote);
@@ -180,6 +185,11 @@ export default function BotsPanel() {
   const [filesHost, setFilesHost] = useState<HTMLDivElement | null>(null);
   if (!canHost) return <NoHost />;
   const bot = mine.find((b) => b.id === selected) ?? null;
+  if (groupId) return (
+    <section className="bots-panel" aria-label="Group chat">
+      <GroupView id={groupId} />
+    </section>
+  );
   if (bot) return (
     <>
       <section className="bots-panel" aria-label={`Bot ${bot.name}`}>
@@ -196,12 +206,15 @@ export default function BotsPanel() {
           <h2>Bots</h2>
           <p>Chat with your bots or give them a job to run on a schedule.</p>
         </div>
+        {selected !== NEW_BOT && <button type="button" onClick={() => setNewGroup(true)}>+ New group</button>}
         {selected !== NEW_BOT && <button type="button" className="bots-primary" onClick={() => selectedBotId.set(NEW_BOT)}>+ New bot</button>}
         <BotBrowserToggle />
         <CloseButton />
       </header>
       {stateError && <p role="alert" className="bots-error">Could not load runs: {stateError}</p>}
-      {selected === NEW_BOT
+      {newGroup
+        ? <GroupEditor onCancel={() => setNewGroup(false)} onDone={(id) => { setNewGroup(false); openGroup(id); }} />
+        : selected === NEW_BOT
         ? <BotEditor onDone={(id) => selectedBotId.set(id)} />
         : <div className="bots-body"><BotList bots={mine} /></div>}
     </section>

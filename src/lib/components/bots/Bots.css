@@ -1403,3 +1403,30 @@ html.has-bg-media .bots-panel .bots-chat-suggestions button {
 html.has-bg-media .bots-panel .bots-chat-suggestions button:hover:not(:disabled) {
   background: color-mix(in srgb, var(--text-primary) 10%, transparent);
 }
+
+/* ── Group chats ─────────────────────────────────────────────────────────── */
+.bots-group-view { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
+.bots-group-head { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+.bots-group-head button { padding: 5px 10px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--text-primary); font: inherit; font-size: 12px; cursor: pointer; }
+.bots-group-head button:disabled { opacity: .5; cursor: default; }
+.bots-group-back { font-size: 18px !important; line-height: 1; }
+.bots-group-title { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; }
+.bots-group-title span { overflow: hidden; color: var(--text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.bots-group-log { display: flex; flex-direction: column; flex: 1 1 0; gap: 10px; min-height: 0; padding: 14px 16px; overflow-y: auto; }
+.bots-group-msg { display: flex; align-items: flex-end; gap: 8px; max-width: 85%; }
+.bots-group-msg.user { align-self: flex-end; }
+.bots-group-msg.system { align-self: center; color: var(--text-muted); font-size: 12px; }
+.bots-group-bubble { padding: 8px 12px; border-radius: 12px; background: color-mix(in srgb, var(--text-primary) 7%, transparent); }
+.bots-group-msg.user .bots-group-bubble { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.bots-group-bubble small { display: block; margin-bottom: 2px; color: var(--text-muted); font-size: 11px; font-weight: 600; }
+.bots-group-bubble p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.bots-group-typing { margin: 0; color: var(--text-muted); font-size: 12px; font-style: italic; }
+.bots-group-composer { display: flex; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--border); }
+.bots-group-composer textarea { flex: 1 1 0; resize: none; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--text-primary); font: inherit; font-size: 13px; }
+.bots-group-editor { display: flex; flex-direction: column; gap: 10px; max-width: 480px; padding: 16px; }
+.bots-group-editor input[type="text"], .bots-group-editor > input:not([type]) { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--text-primary); font: inherit; }
+.bots-group-picks { display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; }
+.bots-group-pick { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.bots-group-pick:hover { background: var(--bg-hover); }
+.bots-group-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.bots-sidebar-group-new { margin-left: auto; }

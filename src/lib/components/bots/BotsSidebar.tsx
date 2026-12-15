@@ -11,10 +11,12 @@ import {
   latestRun,
   openBots,
   selectedBotId,
+  selectedGroupId,
   setBotHidden,
   unhideAllBots,
   visibleBots,
 } from '$lib/services/bots/bots';
+import { botGroups, openGroup, refreshGroups } from '$lib/services/bots/groups';
 import { BotAvatar, BotIcon, NEW_BOT } from './BotsPanel';
 import './Bots.css';
 
@@ -33,6 +35,9 @@ export default function BotsSidebar() {
   const open = useStore(botsOpen);
   const selected = useStore(selectedBotId);
   const state = useStore(botHostState);
+  const groups = useStore(botGroups);
+  const groupId = useStore(selectedGroupId);
+  useEffect(() => { void refreshGroups().catch(() => {}); }, [open]);
   const [collapsed, setCollapsed] = useState(() => loadBoolean('spacron_bots_collapsed', true));
   const [hiddenMenuOpen, setHiddenMenuOpen] = useState(false);
   const [hiddenMenuDropUp, setHiddenMenuDropUp] = useState(false);
@@ -242,6 +247,13 @@ export default function BotsSidebar() {
         <button type="button" className={`bots-sidebar-row${open && !selected ? ' active' : ''}`} onClick={() => openBots(null)}>
           <BotIcon size={13} /><span>All bots</span>
         </button>
+        {groups.map((g) => (
+          <div key={g.id} className={`bots-sidebar-row-wrap${open && groupId === g.id ? ' active' : ''}`}>
+            <button type="button" className={`bots-sidebar-row${open && groupId === g.id ? ' active' : ''}`} onClick={() => openGroup(g.id)} title={g.name}>
+              <span aria-hidden="true">👥</span><span>{g.name}</span>
+            </button>
+          </div>
+        ))}
         {visibleMine.map((bot) => {
           const run = latestRun(state, bot);
           const active = open && selected === bot.id;
