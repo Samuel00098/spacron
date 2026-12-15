@@ -1,3 +1,4 @@
+import { applyBacktrack, applySpokenList } from './spoken-edits';
 import { liveDictation, LIVE_MODEL } from './live-dictation';
 import { geminiDictation } from './gemini-dictation';
 import { invoke } from '@tauri-apps/api/core';
@@ -94,6 +95,12 @@ export type VoiceInputSession = {
 
 export type VoiceRefineOptions = {
   allowNewLines?: boolean;
+  /**
+   * Prose-only spoken edits: self-correction ("scratch that", "2, actually 3")
+   * and spoken numbered lists. Off by default and never for terminal payloads,
+   * where deleting words the user said would be a surprise inside a command.
+   */
+  spokenEdits?: boolean;
   spokenPunctuation?: boolean;
   /**
    * Strip hesitation words ("um", "uh", …) — the WhisperFlow/Typeless cleanup
@@ -350,6 +357,7 @@ function dictationDictionary() {
 export function refineVoiceTranscript(input: string, options: VoiceRefineOptions = {}) {
   const {
     allowNewLines = false,
+    spokenEdits = false,
     spokenPunctuation = true,
     removeFillers = true,
     technicalTerms = true,
@@ -364,6 +372,8 @@ export function refineVoiceTranscript(input: string, options: VoiceRefineOptions
     const escaped = spoken.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     text = text.replace(new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, 'giu'), () => preferred);
   }
+
+  if (spokenEdits) text = applyBacktrack(text);
 
   // Before the punctuation table, which rewrites "dot" and "dash" to bare
   // symbols and so destroys the evidence that ".ts" and "--force" were ever
@@ -382,6 +392,8 @@ export function refineVoiceTranscript(input: string, options: VoiceRefineOptions
   if (removeFillers) {
     text = text.replace(FILLER_WORD_RE, '');
   }
+
+  if (spokenEdits && allowNewLines) text = applySpokenList(text);
 
   if (!allowNewLines) {
     text = text.replace(/\s*\n+\s*/g, ' ');

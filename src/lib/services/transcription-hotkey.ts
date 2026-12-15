@@ -757,6 +757,7 @@ function scheduleRearm(): void {
 function cleanTranscript(raw: string, allowNewLines: boolean): string | null {
   const text = refineVoiceTranscript(allowNewLines ? correctDictation(raw) : raw, {
     allowNewLines,
+    spokenEdits: allowNewLines,
     spokenPunctuation: true,
     capitalizeSentences: allowNewLines,
   });
