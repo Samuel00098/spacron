@@ -268,10 +268,10 @@ img { display: block; }
 }
 
 .hero-lead {
-  font-size: 1.2rem;
+  font-size: 1.15rem;
   color: var(--text-secondary);
-  max-width: 640px;
-  margin: 0 auto 2.4rem;
+  max-width: 560px;
+  margin: 0 auto 2.2rem;
   line-height: 1.65;
 }
 
@@ -675,7 +675,7 @@ img { display: block; }
   background: var(--bg-raised);
   border: 1px solid var(--border);
   border-radius: 12px;
-  padding: 1.5rem;
+  padding: 1.65rem;
   position: relative;
   overflow: hidden;
   transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease), transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
@@ -700,13 +700,13 @@ img { display: block; }
 
 .feature-card h3 {
   font-family: var(--font-heading);
-  font-size: 1rem;
+  font-size: 1.05rem;
   font-weight: 600;
-  margin-bottom: 0.35rem;
+  margin-bottom: 0.45rem;
 }
 
 .feature-card p {
-  font-size: 0.88rem;
+  font-size: 0.92rem;
   color: var(--text-secondary);
   line-height: 1.6;
 }
@@ -905,7 +905,7 @@ img { display: block; }
 
 .final-cta {
   text-align: center;
-  padding: 6.5rem 0 7rem;
+  padding: 5rem 0 5.5rem;
   border-top: 1px solid var(--border-subtle);
   background: radial-gradient(circle at 50% 40%, rgba(212, 212, 216, 0.08), transparent 60%);
 }
@@ -1238,16 +1238,17 @@ html.js [data-reveal].is-in {
 }
 
 .showcase-tabs {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 0.45rem;
+  gap: 0.35rem;
   margin: 0 auto 1rem;
   padding: 0.35rem;
   border-radius: 12px;
   background: var(--bg-raised);
   border: 1px solid var(--border);
-  width: 100%;
+  width: fit-content;
+  max-width: 100%;
 }
 
 .showcase-tab {
@@ -1257,8 +1258,7 @@ html.js [data-reveal].is-in {
   align-items: center;
   justify-content: center;
   gap: 0.45rem;
-  flex: 1 1 150px;
-  padding: 0.56rem 0.78rem;
+  padding: 0.5rem 1.15rem;
   border-radius: 8px;
   border: 1px solid transparent;
   background: transparent;
@@ -1340,8 +1340,8 @@ html.js [data-reveal].is-in {
 
 .showcase-shell {
   display: grid;
-  grid-template-columns: 220px 1fr;
-  min-height: 330px;
+  grid-template-columns: 205px 1fr;
+  min-height: 290px;
 }
 
 .showcase-sidebar {
