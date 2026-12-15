@@ -2,6 +2,22 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.3.16] - 2026-12-15
+
+This release pairs Spacron desktop with Android 1.0.4. It adds group chats between your bots and lets you browse a bot's files from your phone, so update both apps to get them.
+
+### Added
+
+- **Bot group chats.** Put several bots in one shared conversation and let them answer each other. Write to everyone, or type @BotName to ask just one. Groups work on this PC and on a remote server, and the group chat is also in the phone app.
+- **Bots can set up groups.** Ask a bot to create a group chat from a list of bots, including creating the bots themselves, for example to help with a business workflow.
+- **Bots can talk to each other.** Full-access local bots can see the other bots (`list_bots`) and ask one a question (`ask_bot`).
+- **Bot files on your phone.** A new Files button in a bot's chat opens its home folder with the same viewer as project files: folders, Markdown, code, HTML and images. Available for bots on this PC.
+
+### Changed
+
+- **Window.** Double-click the top bar to maximize or restore, and the window can now be resized smaller.
+- **Phone group chats.** The chat keeps its place while it refreshes, the message box stays above the keyboard on Android, and the new-group list scrolls with its Create button always visible. Deleting a group now has its own tap target.
+
 ## [v5.3.15] - 2026-12-13
 
 This release pairs Spacron desktop with Android 1.0.3. The browser on your phone now follows where you are, the way the desktop's does, so update both apps to get it.
