@@ -1025,6 +1025,13 @@ pub fn phone_project_file(project_id: String, relative: String, state: State<App
     phone_file_at(&project.root_path, &relative)
 }
 
+/// A bot's folder for the phone. The desktop picks the folder (the phone only
+/// names a bot); the path inside it is checked like a project's.
+#[spacron_rpc_macro::spacron_command(async)]
+pub fn phone_bot_file(root: String, relative: String) -> Result<serde_json::Value, String> {
+    phone_file_at(Path::new(&root), &relative)
+}
+
 fn phone_file_at(root: &Path, relative: &str) -> Result<serde_json::Value, String> {
     use base64::{Engine, engine::general_purpose::STANDARD};
     use serde_json::json;

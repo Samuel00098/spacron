@@ -252,6 +252,7 @@ pub fn build_registry() -> RpcRegistry {
         crate::commands::db::db_list_tables,
         crate::commands::db::db_execute_query,
         crate::commands::file_system::phone_project_file,
+        crate::commands::file_system::phone_bot_file,
         crate::commands::file_system::fs_read_dir,
         crate::commands::file_system::fs_create_file,
         crate::commands::file_system::fs_create_dir,

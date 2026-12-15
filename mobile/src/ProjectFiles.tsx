@@ -41,8 +41,8 @@ function HtmlPage({ text, theme: t }: { text: string; theme: Theme }) {
   );
 }
 
-export default function ProjectFiles({ project, initial='', client, theme:t, close }: {
-  project:ProjectEntry; initial?:string; client:GatewayClient; theme:Theme; close:()=>void;
+export default function ProjectFiles({ project, initial='', bot, client, theme:t, close }: {
+  project:ProjectEntry; initial?:string; bot?:boolean; client:GatewayClient; theme:Theme; close:()=>void;
 }) {
   const [path, setPath] = useState(initial);
   const [revision, reload] = useState(0);
@@ -56,13 +56,15 @@ export default function ProjectFiles({ project, initial='', client, theme:t, clo
   const [resolvedImages, setResolvedImages] = useState<Record<string, string>>({});
   const [loadingImages, setLoadingImages] = useState<Record<string, boolean>>({});
   const s = useMemo(() => createStyles(t), [t]);
+  const readFile = (relative: string, timeout: number) => client.call<FileResult>(
+    bot ? 'bots.files' : 'projects.file', bot ? { botId: project.id, relative } : { projectId: project.id, relative }, timeout);
 
   useEffect(() => {
     let active = true;
     setFile(undefined); setError('');
     offsets.current = {};
     setActiveHeading(null);
-    client.call<FileResult>('projects.file',{projectId:project.id, relative:path},65000)
+    readFile(path, 65000)
       .then(value => { if(active) setFile(value); })
       .catch(e => { if(active) setError(String(e.message || e)); });
     return () => { active = false; };
@@ -109,7 +111,7 @@ export default function ProjectFiles({ project, initial='', client, theme:t, clo
     for (const { src } of localImgTargets) initLoading[src] = true;
     setLoadingImages(initLoading);
     for (const { src, relative } of localImgTargets) {
-      client.call<FileResult>('projects.file', { projectId: project.id, relative }, 30000)
+      readFile(relative, 30000)
         .then((res) => {
           if (!active) return;
           if (res.kind === 'image' && res.uri) {

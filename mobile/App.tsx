@@ -305,7 +305,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [iconTarget, setIconTarget] = useState<IconTarget | null>(null);
   const [sampleProjectIcon, setSampleProjectIcon] = useState('🚀');
   const [sampleBotAvatar, setSampleBotAvatar] = useState('robot');
-  const [files,openFiles] = useState<{project:Project;initial?:string}>();
+  const [files,openFiles] = useState<{project:Project;initial?:string;bot?:boolean}>();
   const setFiles = (project:Project) => openFiles({project});
   const [section,setSection] = useState<Section>('tasks');
   const [tasksTopPad, setTasksTopPad] = useState(112);
@@ -1157,6 +1157,12 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               </Pressable>
             )}
             {!!botChatError && <Text style={[s.muted, { color: t.error }]} accessibilityRole="alert">{botChatError}</Text>}
+            {desktop && <Pressable accessibilityRole="button" accessibilityLabel="Bot files"
+              onPress={() => openFiles({ project: { id: openChat.id, name: openChat.title }, bot: true })}
+              style={({ pressed }) => [s.botToolbarBtn, pressed && { backgroundColor: t.raised }]}>
+              <Ionicons name="folder-open-outline" size={15} color={t.textSecondary} />
+              <Text style={[s.botToolbarText, { color: t.textSecondary }]}>Files</Text>
+            </Pressable>}
             <Pressable accessibilityRole="button" accessibilityLabel="New chat"
               disabled={!activeChat || activeChat.busy || startingBotChat || deletingChat || (!preview && state !== 'online')}
               onPress={() => void startBotChat()}

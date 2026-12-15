@@ -1382,6 +1382,16 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       if (!queueId) throw new Error('Choose a queued message.');
       return { ok: true, queue: removePhoneBotQueued(bot.id, queueId) };
     }
+    case 'bots.files': {
+      const bot = visibleBots().find((entry) => entry.id === p.botId);
+      if (!bot) throw new Error('This bot is unavailable.');
+      if (bot.boxId !== LOCAL_HOST) throw new Error('Files of bots on a server can only be opened on the desktop.');
+      if (typeof p.relative !== 'string' || p.relative.length > 4096) throw new Error('Invalid path.');
+      const homeRoot = get(botHostState)[bot.boxId]?.homeRoot ?? '';
+      const root = bot.projectDir || (homeRoot ? `${homeRoot.replace(/[\\/]+$/, '')}/${bot.id}` : '');
+      if (!root) throw new Error('This bot has no folder yet.');
+      return invoke('phone_bot_file', { root, relative: p.relative });
+    }
     case 'bots.groups.list':
     case 'bots.groups.save':
     case 'bots.groups.delete':
