@@ -86,7 +86,20 @@ export default function TitleBar() {
   }
 
   return (
-    <div className="titlebar" data-tauri-drag-region>
+    <div
+      className="titlebar"
+      data-tauri-drag-region
+      onDoubleClick={(e) => {
+        // Native drag regions swallow double-clicks, and the empty parts of the
+        // bar are no-drag so buttons stay clickable. Handle those here so a
+        // double-click on any blank part of the top bar maximizes / restores.
+        const el = e.target as HTMLElement;
+        if (el.closest('button, input, select, textarea, a, [role="button"], [role="menu"]')) return;
+        if (el.matches('.titlebar, .titlebar-left, .titlebar-center, .titlebar-right, .titlebar-brand, .titlebar-name, .titlebar-icon, .titlebar-app-icon, .titlebar-nav, .titlebar-parked-slot')) {
+          void toggleMaximize();
+        }
+      }}
+    >
       {/* Left: brand + sidebar toggle. Grows in step with the right group so the
           centre slot lands on the true middle of the bar (see TitleBar.css). */}
       <div className="titlebar-left" data-tauri-drag-region>
