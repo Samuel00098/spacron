@@ -42,6 +42,7 @@ import { haveAgentDetection, installedAgentCommands, usageState } from '$lib/sto
 import { automationSnapshot } from '$lib/services/automations/automations';
 import { readControls, saveControls, visualKey } from './visualControls';
 import { botVisualFolder, botVisualSpot, attachToBot, attachmentPreview, bots, botHostState, agentProgram, botAgents, connectorChoices, deleteBotChat, fetchBotLog, hiddenBotIds, LOCAL_HOST, refreshBotState, runsFor, saveBot, sendBotMessage, setBotAvatar, setBotHidden, stopBotRun, unhideAllBots, validAvatar, visibleBots } from '$lib/services/bots/bots';
+import { botGroups, clearGroup, deleteGroup, refreshGroups, saveGroup, sendGroupMessage } from '$lib/services/bots/groups';
 import { botChats, botTimeline, splitChats, startNextBotChat } from '$lib/services/bots/botChats';
 import { botChatReply } from '$lib/services/bots/botVisuals';
 import { botMediaProviders } from '$lib/services/media-generation';
@@ -1380,6 +1381,52 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       const queueId = typeof p.queueId === 'string' ? p.queueId : '';
       if (!queueId) throw new Error('Choose a queued message.');
       return { ok: true, queue: removePhoneBotQueued(bot.id, queueId) };
+    }
+    case 'bots.groups.list':
+    case 'bots.groups.save':
+    case 'bots.groups.delete':
+    case 'bots.groups.clear':
+    case 'bots.groups.send': {
+      const known = visibleBots();
+      const id = typeof p.id === 'string' ? p.id : '';
+      const owned = () => {
+        const group = get(botGroups).find((entry) => entry.id === id);
+        if (!group) throw new Error('This group is unavailable.');
+        return group;
+      };
+      if (method === 'bots.groups.save') {
+        const name = typeof p.name === 'string' ? p.name.trim() : '';
+        const ids = Array.isArray(p.botIds) ? [...new Set(p.botIds.filter((value): value is string => typeof value === 'string'))] : [];
+        const members = ids.map((botId) => known.find((bot) => bot.id === botId)).filter((bot): bot is (typeof known)[number] => !!bot);
+        if (!name || name.length > 80) throw new Error('Enter a group name of up to 80 characters.');
+        if (members.length < 2 || members.length !== ids.length) throw new Error('Pick at least two bots.');
+        const host = members[0].boxId;
+        if (members.some((bot) => bot.boxId !== host)) throw new Error('A group needs bots from one place: this PC or one box.');
+        await saveGroup(host, name, ids, id || undefined);
+      } else if (method === 'bots.groups.delete') {
+        owned();
+        await deleteGroup(id);
+      } else if (method === 'bots.groups.clear') {
+        owned();
+        await clearGroup(id);
+      } else if (method === 'bots.groups.send') {
+        const text = typeof p.text === 'string' ? p.text.trim() : '';
+        if (!text || text.length > 16000) throw new Error('Enter a message of up to 16,000 characters.');
+        owned();
+        await sendGroupMessage(id, text);
+      } else {
+        await refreshGroups();
+      }
+      const members = (botId: string) => known.find((bot) => bot.id === botId);
+      return {
+        groups: get(botGroups).slice(0, MAX_ITEMS).map((group) => ({
+          id: group.id, name: group.name, working: group.working ?? null, host: group.host,
+          members: group.botIds.map((botId) => members(botId)).filter((bot): bot is (typeof known)[number] => !!bot)
+            .map((bot) => ({ id: bot.id, name: bot.name, avatar: iconReference(bot.avatar ?? DEFAULT_AVATAR) })),
+          messages: group.messages.slice(-60).map(({ from, name, text, ts }) => ({ from, name, text: text.slice(0, 8000), ts })),
+        })),
+        bots: known.slice(0, MAX_ITEMS).map((bot) => ({ id: bot.id, name: bot.name, host: bot.boxId, avatar: iconReference(bot.avatar ?? DEFAULT_AVATAR) })),
+      };
     }
     case 'bots.chat.history':
     case 'bots.chat.new':

@@ -30,6 +30,7 @@ import { ImageLightbox } from './src/ImageLightbox';
 import TaskTools, { SendToAgentModal, TaskTopOverlay, type Section, type SendAgentDraft } from './src/TaskTools';
 import ProjectsPage from './src/ProjectsPage';
 import type { ProjectEntry } from './src/projectFilter';
+import BotGroups from './src/BotGroups';
 import BotEditor, { type BotEdit, type BotValues } from './src/BotEditor';
 import ChatComposer, { type ChatAgent, type ChatModel, type ChatState, type QueuedItem } from './src/ChatComposer';
 import { ChangedFilesModal, TurnChangesStrip, type ChangedFileEntry, type ChangedFileSummary } from './src/ChangedFilesModal';
@@ -228,6 +229,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [rows, setRows] = useState<Row[]>([]);
   const [hiddenBots, setHiddenBots] = useState<Row[]>([]);
   const [hiddenBotsOpen, setHiddenBotsOpen] = useState(false);
+  const [groupsOpen, setGroupsOpen] = useState(false);
   const [hidingBotId, setHidingBotId] = useState<string | null>(null);
   const [sampleBotHidden, setSampleBotHidden] = useState(false);
   const [usageProviders, setUsageProviders] = useState<UsageProvider[]>([]);
@@ -1472,7 +1474,26 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           columnWrapperStyle={grid ? s.gridRow : undefined} keyExtractor={(r) => r.id} refreshing={view === 'usage' && usageLoading}
           onRefresh={pairing ? () => load(view, projectId) : undefined}
           contentContainerStyle={[s.pad, { paddingHorizontal: hPad, paddingTop: tab === 'chats' ? chatTopPad : view === 'tasks' && !preview ? tasksTopPad : 16, paddingBottom: contentBottomPad }]}
-          ListHeaderComponent={view === 'bots' && displayedHiddenBots.length > 0 ? (
+          ListHeaderComponent={view === 'bots' && !preview && pairing ? (
+            <View>
+              <Pressable accessibilityRole="button" accessibilityLabel="Group chats" onPress={() => setGroupsOpen(true)} style={[s.card, s.hiddenBanner]}>
+                <Ionicons name="people-outline" size={18} color={t.textSecondary} />
+                <Text style={[s.title, s.rowCopy]}>Group chats</Text>
+                <Ionicons name="chevron-forward" size={15} color={t.textSecondary} />
+              </Pressable>
+              {displayedHiddenBots.length > 0 && (
+                <Pressable accessibilityRole="button" accessibilityLabel={`Hidden bots (${displayedHiddenBots.length})`}
+                  onPress={() => setHiddenBotsOpen(true)} style={[s.card, s.hiddenBanner]}>
+                  <Ionicons name="eye-off-outline" size={18} color={t.textSecondary} />
+                  <Text style={[s.title, s.rowCopy]}>
+                    {displayedHiddenBots.length === 1 ? '1 hidden bot' : `${displayedHiddenBots.length} hidden bots`}
+                  </Text>
+                  <Text style={s.muted}>Show</Text>
+                  <Ionicons name="chevron-forward" size={15} color={t.textSecondary} />
+                </Pressable>
+              )}
+            </View>
+          ) : view === 'bots' && displayedHiddenBots.length > 0 ? (
             <Pressable accessibilityRole="button" accessibilityLabel={`Hidden bots (${displayedHiddenBots.length})`}
               onPress={() => setHiddenBotsOpen(true)} style={[s.card, s.hiddenBanner]}>
               <Ionicons name="eye-off-outline" size={18} color={t.textSecondary} />
@@ -1662,6 +1683,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           setChatRefresh((value) => value + 1);
         }}
       />
+
+      {groupsOpen && client.current && <BotGroups theme={t} call={(method, params, timeout) => client.current!.call(method, params, timeout)} onClose={() => setGroupsOpen(false)} />}
 
       <Modal visible={hiddenBotsOpen} animationType="slide" onRequestClose={() => setHiddenBotsOpen(false)} supportedOrientations={['portrait', 'landscape']}>
         <SafeAreaView style={s.root}>

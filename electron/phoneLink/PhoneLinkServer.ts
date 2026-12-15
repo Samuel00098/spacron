@@ -30,12 +30,13 @@ export const RENDERER_METHODS = new Set([
   'agents.status', 'agents.icons', 'projects.file', 'tasks.github', 'tasks.github.detail', 'tasks.github.action', 'tasks.agents', 'tasks.sendToAgent', 'tasks.list', 'usage.limits', 'automations.runs',
   'projects.list', 'projects.icon.get', 'projects.icon.set', 'projects.reorder',
   'bots.list', 'bots.hide', 'bots.avatar.get', 'bots.avatar.set', 'bots.edit.get', 'bots.edit.models', 'bots.edit.save',
+  'bots.groups.list', 'bots.groups.save', 'bots.groups.delete', 'bots.groups.clear', 'bots.groups.send',
   'bots.chat.history', 'bots.chat.new', 'bots.chat.send', 'bots.chat.stop', 'bots.chat.queue.remove', 'chats.list', 'chats.history',
   'chats.create', 'chats.agents', 'chats.models', 'chats.configure', 'chats.answer', 'chats.send', 'chats.stop', 'chats.queue.remove',
   'chats.delete', 'bots.chat.delete', 'terminals.list', 'terminals.agents',
   'terminals.launch', 'terminals.read', 'terminals.input',
 ]);
-const SLOW_METHODS = new Set(['projects.file', 'tasks.github', 'tasks.github.detail', 'tasks.github.action', 'tasks.sendToAgent', 'chats.models', 'chats.configure', 'chats.answer', 'chats.send', 'bots.chat.history', 'bots.chat.new', 'bots.chat.send', 'bots.edit.models', 'bots.chat.delete', 'terminals.launch']);
+const SLOW_METHODS = new Set(['projects.file', 'tasks.github', 'tasks.github.detail', 'tasks.github.action', 'tasks.sendToAgent', 'chats.models', 'chats.configure', 'chats.answer', 'chats.send', 'bots.chat.history', 'bots.chat.new', 'bots.chat.send', 'bots.groups.list', 'bots.groups.save', 'bots.groups.delete', 'bots.groups.clear', 'bots.groups.send', 'bots.edit.models', 'bots.chat.delete', 'terminals.launch']);
 /** Answered in main, scoped to the calling phone. */
 const DEVICE_METHODS = new Set(['push.register', 'settings.get', 'settings.set']);
 
