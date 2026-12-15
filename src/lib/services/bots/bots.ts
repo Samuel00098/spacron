@@ -142,6 +142,8 @@ export interface BotProposal {
   creatorAccess: BotAccess;
   createdAt: number;
   spec: Record<string, unknown>;
+  /** A group a bot asked for: members already there, plus bots to create. */
+  group?: { name: string; members: string[]; newBots: Record<string, unknown>[] };
 }
 
 export interface BotHostState { runs: BotRun[]; homeRoot: string; proposals?: BotProposal[] }
@@ -635,14 +637,17 @@ export function updateBotSettings(patch: Partial<BotSettings>) {
 
 // ── talking to a host ───────────────────────────────────────────────────────
 
-type HostCommand = 'sync' | 'state' | 'run_now' | 'log' | 'stop' | 'ack' | 'attach' | 'file' | 'delete';
+type HostCommand = 'sync' | 'state' | 'run_now' | 'log' | 'stop' | 'ack' | 'attach' | 'file' | 'delete'
+  | 'groups' | 'group_save' | 'group_delete' | 'group_clear' | 'group_send';
 const LOCAL_COMMANDS: Record<HostCommand, string> = {
   sync: 'local_bots_sync', state: 'local_bots_state', run_now: 'local_bot_run_now', log: 'local_bot_log', stop: 'local_bot_stop', ack: 'local_bot_proposals_ack',
   attach: 'local_bot_attach', file: 'local_bot_file', delete: 'local_bot_delete',
+  groups: 'local_bot_groups_state', group_save: 'local_bot_group_save', group_delete: 'local_bot_group_delete', group_clear: 'local_bot_group_clear', group_send: 'local_bot_group_send',
 };
 const BOX_COMMANDS: Record<HostCommand, string> = {
   sync: 'box_bots_sync', state: 'box_bots_state', run_now: 'box_bot_run_now', log: 'box_bot_log', stop: 'box_bot_stop', ack: 'box_bot_proposals_ack',
   attach: 'box_bot_attach', file: 'box_bot_file', delete: 'box_bot_delete',
+  groups: 'box_bot_groups_state', group_save: 'box_bot_group_save', group_delete: 'box_bot_group_delete', group_clear: 'box_bot_group_clear', group_send: 'box_bot_group_send',
 };
 
 /** How long a call to a runner may take before the UI gives up waiting. */
@@ -652,7 +657,7 @@ const CALL_TIMEOUT_MS = 30_000;
  * Call the runner on `host`, giving up after CALL_TIMEOUT_MS so a stalled box
  * connection shows an error instead of leaving "Sending…" up forever.
  */
-async function call<T>(host: string, command: HostCommand, args?: Record<string, unknown>): Promise<T> {
+export async function call<T>(host: string, command: HostCommand, args?: Record<string, unknown>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error(host === LOCAL_HOST
@@ -671,7 +676,7 @@ async function callHost<T>(host: string, command: HostCommand, args?: Record<str
   if (host === LOCAL_HOST) {
     // Straight to this app, even while a remote is active (which would route
     // `backendInvoke` to the box).
-    return invoke<T>(LOCAL_COMMANDS[command], command === 'state' ? {} : { args: args ?? {} });
+    return invoke<T>(LOCAL_COMMANDS[command], command === 'state' || command === 'groups' ? {} : { args: args ?? {} });
   }
   if (get(activeRemoteId) !== host || !get(remoteTarget)) throw new Error('Connect to this bot’s box first.');
   return backendInvoke<T>(BOX_COMMANDS[command], args);
@@ -948,6 +953,16 @@ async function adoptProposals(host: string, proposals: BotProposal[]): Promise<v
   fresh.forEach((p) => adopting.add(p.id));
   const done: string[] = [];
   for (const p of fresh) {
+    if (p.group) {
+      try {
+        const { adoptGroupProposal } = await import('./groups');
+        notice?.(await adoptGroupProposal(host, p), 'success');
+      } catch (e) {
+        notice?.(`${p.createdByName || 'A bot'} tried to create a group, but ${e instanceof Error ? e.message : String(e)}.`, 'warning');
+      }
+      done.push(p.id);
+      continue;
+    }
     const input = botFromProposal(host, p);
     try {
       if (typeof input === 'string') throw new Error(input);

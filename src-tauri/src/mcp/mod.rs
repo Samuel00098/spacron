@@ -2519,6 +2519,33 @@ fn bot_talk_tools() -> Vec<serde_json::Value> {
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         }),
         serde_json::json!({
+            "name": "create_group",
+            "description": "Set up a group chat of bots for the user. List existing bots in \"bots\" and describe any bots that do not exist yet in \"new_bots\"; they are created (switched off, for the user to enable) and put in the group. The user's Spacron app finishes this within moments. At least two bots in total.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "The group's name." },
+                    "bots": { "type": "array", "items": { "type": "string" }, "description": "Names or ids of existing bots to include (see list_bots). You may include yourself." },
+                    "new_bots": {
+                        "type": "array",
+                        "description": "Bots to create and add. Each needs a name and instructions (its standing job).",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": { "type": "string" },
+                                "instructions": { "type": "string" },
+                                "soul": { "type": "string", "description": "Optional identity, voice and boundaries (Markdown)." },
+                                "access": { "type": "string", "description": "Optional: research, standard or full. Never more than yours." }
+                            },
+                            "required": ["name", "instructions"]
+                        }
+                    }
+                },
+                "required": ["name"],
+                "additionalProperties": false
+            }
+        }),
+        serde_json::json!({
             "name": "ask_bot",
             "description": "Send a message to another bot and wait for its reply. The bot runs once with your message, so make it self-contained. It cannot be asked while it is already running.",
             "inputSchema": {
@@ -2540,6 +2567,14 @@ async fn bot_talk_call(bot: Option<&BotBrowserContext>, tool: &str, args: &serde
     if tool == "list_bots" {
         let peers = crate::remote::bots::peers(&root, &bot.bot_id);
         return serde_json::to_string_pretty(&peers).map_err(|e| e.to_string());
+    }
+    if tool == "create_group" {
+        let name = args["name"].as_str().ok_or("Missing \"name\".")?;
+        let strings = |k: &str| -> Vec<String> {
+            args[k].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default()
+        };
+        let new_bots = args["new_bots"].as_array().cloned().unwrap_or_default();
+        return crate::remote::bots::propose_group(&root, &bot.bot_id, name, &strings("bots"), new_bots);
     }
     let target = args["bot"].as_str().ok_or("Missing \"bot\".")?;
     let message = args["message"].as_str().ok_or("Missing \"message\".")?;
@@ -2730,7 +2765,7 @@ async fn handle_tool_call(
         };
         return Json(JsonRpcResponse::success(id, result));
     }
-    if matches!(tool_name, "list_bots" | "ask_bot") {
+    if matches!(tool_name, "list_bots" | "ask_bot" | "create_group") {
         let result = match bot_talk_call(caller.bot.as_ref(), tool_name, &params["arguments"]).await {
             Ok(message) => text_content(message),
             Err(message) => {

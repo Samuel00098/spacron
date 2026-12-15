@@ -2099,6 +2099,43 @@ fn collect_proposals(root: &Path, bot: &BoxBot) {
     }
 }
 
+/// A bot asks for a group chat, optionally with new bots in it. Bots live in
+/// the desktop's own list, so the request goes in the same queue as bot
+/// proposals; the desktop adds the new bots, then makes the group.
+pub(crate) fn propose_group(root: &Path, creator_id: &str, name: &str, members: &[String], new_bots: Vec<Value>) -> Result<String, String> {
+    let name: String = name.trim().chars().take(80).collect();
+    if name.is_empty() { return Err("Give the group a name.".into()); }
+    if new_bots.len() > MAX_PROPOSALS { return Err(format!("Create at most {MAX_PROPOSALS} new bots at once.")); }
+    let config: BotsConfig = read_json(&dir(root).join("bots.json"));
+    let creator = config.bots.iter().find(|b| b.id == creator_id).ok_or("Only a bot can ask for a group.")?;
+    let mut specs = Vec::new();
+    for spec in new_bots {
+        let obj = spec.as_object().ok_or("Each new bot needs a name and instructions.")?;
+        let has = |k: &str| obj.get(k).and_then(|v| v.as_str()).is_some_and(|s| !s.trim().is_empty());
+        if !has("name") || !has("instructions") { return Err("Each new bot needs a name and instructions.".into()); }
+        if spec.to_string().len() as u64 > MAX_PROPOSAL_BYTES { return Err("A new bot's description is too long.".into()); }
+        specs.push(spec);
+    }
+    let members: Vec<String> = members.iter().map(|m| m.trim().to_string()).filter(|m| !m.is_empty()).collect();
+    if members.len() + specs.len() < 2 { return Err("A group needs at least two bots.".into()); }
+    for m in &members {
+        if find_peer(&config, m).is_none() {
+            return Err(format!("No bot called \"{m}\". Use list_bots, or describe it under new_bots."));
+        }
+    }
+    let queue = proposals_dir(root);
+    std::fs::create_dir_all(&queue).map_err(|e| e.to_string())?;
+    let id = uuid::Uuid::new_v4().to_string();
+    let proposal = json!({
+        "id": id, "createdBy": creator.id, "createdByName": creator.name, "creatorAccess": creator.access,
+        "createdAt": now_ms(), "spec": {},
+        "group": { "name": name, "members": members, "newBots": specs },
+    });
+    write_json(&queue.join(format!("{id}.json")), &proposal)?;
+    Ok(format!("Asked Spacron to create the group \"{name}\"{}. It appears in the Bots panel in a moment; new bots start switched off until the user reviews them.",
+        if specs.is_empty() { String::new() } else { format!(" with {} new bot(s)", specs.len()) }))
+}
+
 /// Bots waiting to be added by the desktop.
 fn proposals(root: &Path) -> Vec<Value> {
     let mut out: Vec<Value> = std::fs::read_dir(proposals_dir(root)).into_iter().flatten().flatten()
@@ -2164,6 +2201,22 @@ mod tests {
         let err = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap()
             .block_on(ask_bot(root.path(), "a", "a", "hi")).unwrap_err();
         assert!(err.contains("itself"));
+    }
+
+    #[test]
+    fn a_group_request_is_queued_for_the_app_to_adopt() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir(root.path())).unwrap();
+        let mut a = bot("a", vec![]);
+        a["access"] = json!("full");
+        write_json(&dir(root.path()).join("bots.json"), &json!({ "bots": [a] })).unwrap();
+        let new = vec![json!({ "name": "Sales", "instructions": "Follow up leads." })];
+        assert!(propose_group(root.path(), "a", "Flow", &[], vec![]).is_err());
+        assert!(propose_group(root.path(), "a", "Flow", &["ghost".into()], new.clone()).is_err());
+        assert!(propose_group(root.path(), "a", "Flow", &["a".into()], new).is_ok());
+        let queued = proposals(root.path());
+        assert_eq!(queued.len(), 1);
+        assert_eq!(queued[0]["group"]["name"], "Flow");
     }
 
     #[test]

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
-import { bots, selectedGroupId, visibleBots, LOCAL_HOST, type Bot } from '$lib/services/bots/bots';
+import { bots, selectedGroupId, visibleBots, reachableHosts, LOCAL_HOST, type Bot } from '$lib/services/bots/bots';
 import { botGroups, clearGroup, deleteGroup, refreshGroups, saveGroup, sendGroupMessage, type BotGroup } from '$lib/services/bots/groups';
 import { BotAvatar } from './BotsPanel';
 
-/** Local bots a group can include. */
-function localBots(list: Bot[]): Bot[] {
-  return visibleBots(list).filter((b) => b.boxId === LOCAL_HOST);
+/** Bots on one host that a group there can include. */
+function hostBots(list: Bot[], host: string): Bot[] {
+  return visibleBots(list).filter((b) => b.boxId === host);
 }
 
 /** Keeps the group list fresh; quickly while any group has a bot answering. */
@@ -24,7 +24,10 @@ export function useGroupsPolling(): void {
 
 /** Create a group, or edit its name and members. */
 export function GroupEditor({ group, onDone, onCancel }: { group?: BotGroup; onDone: (id: string) => void; onCancel: () => void }) {
-  const list = localBots(useStore(bots));
+  const all = useStore(bots);
+  const hosts = reachableHosts();
+  const [host, setHost] = useState(group?.host ?? hosts[0] ?? LOCAL_HOST);
+  const list = hostBots(all, host);
   const [name, setName] = useState(group?.name ?? '');
   const [picked, setPicked] = useState<string[]>(group?.botIds ?? []);
   const [error, setError] = useState('');
@@ -32,12 +35,17 @@ export function GroupEditor({ group, onDone, onCancel }: { group?: BotGroup; onD
   async function save() {
     if (!name.trim()) return setError('Give the group a name.');
     if (picked.length < 2) return setError('Pick at least two bots.');
-    try { onDone(await saveGroup(name.trim(), picked, group?.id)); } catch (e) { setError(String(e)); }
+    try { onDone(await saveGroup(host, name.trim(), picked, group?.id)); } catch (e) { setError(String(e)); }
   }
   return (
     <div className="bots-group-editor">
       <h3>{group ? 'Edit group' : 'New group chat'}</h3>
       <input value={name} placeholder="Group name" aria-label="Group name" onChange={(e) => setName(e.target.value)} />
+      {!group && hosts.length > 1 && (
+        <select value={host} aria-label="Where the group lives" onChange={(e) => { setHost(e.target.value); setPicked([]); }}>
+          {hosts.map((h) => <option key={h} value={h}>{h === LOCAL_HOST ? 'This PC' : 'Remote server'}</option>)}
+        </select>
+      )}
       <p className="bots-helper">Pick the bots that will talk in this group.</p>
       <div className="bots-group-picks">
         {list.map((b) => (
@@ -46,7 +54,7 @@ export function GroupEditor({ group, onDone, onCancel }: { group?: BotGroup; onD
             <BotAvatar avatar={b.avatar} size={22} /><span>{b.name}</span>
           </label>
         ))}
-        {!list.length && <p className="bots-helper">Create some bots on this PC first.</p>}
+        {!list.length && <p className="bots-helper">Create some bots here first.</p>}
       </div>
       {error && <p role="alert" className="bots-error">{error}</p>}
       <div className="bots-group-actions">
@@ -70,7 +78,7 @@ export function GroupView({ id }: { id: string }) {
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [count, group?.working]);
   if (!group) return <div className="bots-body"><p className="bots-helper">This group is gone.</p></div>;
   if (editing) return <div className="bots-body"><GroupEditor group={group} onDone={() => setEditing(false)} onCancel={() => setEditing(false)} /></div>;
-  const byId = new Map(list.map((b) => [b.id, b]));
+  const byId = new Map(list.filter((b) => b.boxId === group.host).map((b) => [b.id, b]));
   const members = group.botIds.map((b) => byId.get(b)).filter((b): b is Bot => Boolean(b));
   const working = group.working ? byId.get(group.working)?.name ?? 'A bot' : '';
   async function send() {
