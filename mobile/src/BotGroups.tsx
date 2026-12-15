@@ -23,6 +23,7 @@ export default function BotGroups({ theme, call, onClose }: { theme: Theme; call
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const list = useRef<FlatList<Message>>(null);
+  const atEnd = useRef(true);
 
   const run = useCallback(async (method: string, params?: Record<string, unknown>) => {
     try {
@@ -88,13 +89,15 @@ export default function BotGroups({ theme, call, onClose }: { theme: Theme; call
         {!!error && <Text style={[s.pad, { color: theme.error }]} accessibilityRole="alert">{error}</Text>}
 
         {group ? (
-          <KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <KeyboardAvoidingView style={s.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
             <Text style={[s.pad, s.small, c.muted]}>
               {group.members.map((m) => m.name).join(', ')} — type @BotName to ask one bot, or just write to all.
             </Text>
             <FlatList ref={list} style={s.flex} data={group.messages} keyExtractor={(m, i) => `${m.ts}-${i}`}
               contentContainerStyle={s.pad}
-              onContentSizeChange={() => list.current?.scrollToEnd({ animated: false })}
+              scrollEventThrottle={64}
+              onScroll={(e) => { const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent; atEnd.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 80; }}
+              onContentSizeChange={() => { if (atEnd.current) list.current?.scrollToEnd({ animated: false }); }}
               ListEmptyComponent={<Text style={c.muted}>No messages yet. Say something to start.</Text>}
               renderItem={({ item }) => item.from === 'system'
                 ? <Text style={[s.small, s.center, c.muted]}>{item.text}</Text>
@@ -121,7 +124,7 @@ export default function BotGroups({ theme, call, onClose }: { theme: Theme; call
             <TextInput style={[s.field, c.card, c.text]} value={name} onChangeText={setName} maxLength={80}
               placeholder="Group name" placeholderTextColor={theme.textMuted} />
             <Text style={[s.small, c.muted, { marginVertical: 8 }]}>Pick at least two bots (from this PC or one box).</Text>
-            <FlatList data={choices} keyExtractor={(b) => b.id} renderItem={({ item }) => {
+            <FlatList style={s.flex} keyboardShouldPersistTaps="handled" data={choices} keyExtractor={(b) => b.id} renderItem={({ item }) => {
               const on = picked.includes(item.id);
               return (
                 <Pressable onPress={() => setPicked(on ? picked.filter((id) => id !== item.id) : [...picked, item.id])}
@@ -140,7 +143,7 @@ export default function BotGroups({ theme, call, onClose }: { theme: Theme; call
           <FlatList data={data.groups} keyExtractor={(g) => g.id} contentContainerStyle={s.pad}
             ListEmptyComponent={<Text style={c.muted}>No group chats yet. Tap + to make one, or ask a bot to create one.</Text>}
             renderItem={({ item }) => (
-              <Pressable onPress={() => setOpenId(item.id)} accessibilityRole="button" style={[s.row, c.card]}>
+              <Pressable onPress={() => { atEnd.current = true; setOpenId(item.id); }} accessibilityRole="button" style={[s.row, c.card]}>
                 <Ionicons name="people-outline" size={22} color={theme.text} />
                 <View style={s.flex}>
                   <Text numberOfLines={1} style={[{ fontWeight: '600' }, c.text]}>{item.name}</Text>

@@ -137,7 +137,7 @@ export default function ProjectFiles({ project, initial='', bot, client, theme:t
   const segments = path ? path.split('/').filter(Boolean) : [];
   const headerTitle = segments.length ? segments[segments.length - 1] : project.name;
   const parentDir = segments.length > 1 ? segments.slice(0, -1).join('/') : '';
-  const headerSubtitle = segments.length ? (parentDir ? `${project.name} / ${parentDir}` : project.name) : 'Project files';
+  const headerSubtitle = segments.length ? (parentDir ? `${project.name} / ${parentDir}` : project.name) : (bot ? 'Bot files' : 'Project files');
   const showOutline = !source && outline.length > 1;
   const currentHeading = activeHeading ?? outline[0]?.index ?? null;
 
@@ -161,7 +161,7 @@ export default function ProjectFiles({ project, initial='', bot, client, theme:t
             <Ionicons name="arrow-back" size={20} color={t.text}/>
           </Pressable>
         ) : null}
-        <Pressable accessibilityRole="button" accessibilityLabel={path ? 'Go to project root' : project.name}
+        <Pressable accessibilityRole="button" accessibilityLabel={path ? (bot ? 'Go to bot root' : 'Go to project root') : project.name}
           style={s.titleWrap} onPress={()=>{ if (path) open(''); }}>
           <Text style={s.title} numberOfLines={1} ellipsizeMode="middle">{headerTitle}</Text>
           <Text style={s.subtitle} numberOfLines={1} ellipsizeMode="middle">{headerSubtitle}</Text>

@@ -1156,7 +1156,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                 <Text style={[s.botToolbarText, { color: t.textSecondary }]}>{showArchivedBotChats ? 'Hide archived' : 'Archived'}</Text>
               </Pressable>
             )}
-            {!!botChatError && <Text style={[s.muted, { color: t.error }]} accessibilityRole="alert">{botChatError}</Text>}
+            {!!botChatError && <Text style={[s.muted, { color: t.error, width: '100%' }]} accessibilityRole="alert">{botChatError}</Text>}
             {desktop && <Pressable accessibilityRole="button" accessibilityLabel="Bot files"
               onPress={() => openFiles({ project: { id: openChat.id, name: openChat.title }, bot: true })}
               style={({ pressed }) => [s.botToolbarBtn, pressed && { backgroundColor: t.raised }]}>
