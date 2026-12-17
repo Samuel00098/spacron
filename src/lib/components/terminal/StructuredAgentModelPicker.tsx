@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
 import { useStore } from '$lib/react/useStore';
 import { favouriteAgentCommands, isFavouriteAgent, toggleFavouriteAgent } from '$lib/stores/agentFavourites';
@@ -67,6 +67,29 @@ export default function StructuredAgentModelPicker({
   const [refreshingAgent, setRefreshingAgent] = useState<StructuredChatAgent | null>(null);
   const [probedModels, setProbedModels] = useState<Partial<Record<StructuredChatAgent, AgentProviderModel[]>>>({});
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const menu = menuRef.current;
+    const pane = root?.closest('.terminal-chat-view');
+    if (!open || !root || !menu || !pane) return;
+    const fit = () => {
+      const bounds = pane.getBoundingClientRect();
+      const trigger = root.getBoundingClientRect();
+      const width = Math.min(500, Math.max(0, bounds.width - 16));
+      const right = Math.min(bounds.right - 8, Math.max(trigger.right, bounds.left + 8 + width));
+      menu.style.width = `${width}px`;
+      menu.style.right = `${trigger.right - right}px`;
+      menu.style.maxHeight = `${Math.max(0, trigger.top - bounds.top - 16)}px`;
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(pane);
+    observer.observe(root);
+    const composer = root.closest('.terminal-chat-composer');
+    if (composer) observer.observe(composer);
+    return () => observer.disconnect();
+  }, [open]);
   const searchRef = useRef<HTMLInputElement | null>(null);
 
   const catalog = useStructuredAgentCatalog();
@@ -231,6 +254,7 @@ export default function StructuredAgentModelPicker({
       {open && (
         <div
           className="terminal-chat-menu right structured-agent-popover"
+          ref={menuRef}
           role="dialog"
           aria-label="Choose agent, model, and reasoning level"
           onWheel={(event) => event.stopPropagation()}

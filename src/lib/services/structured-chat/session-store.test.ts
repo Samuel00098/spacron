@@ -43,11 +43,12 @@ const fake = vi.hoisted(() => {
   });
   const provider = providerFor('codex', 'Codex');
   const claudeProvider = providerFor('claude', 'Claude Code');
+  const openCodeProvider = providerFor('opencode', 'OpenCode');
   const set = (id: number, patch: Record<string, unknown>) => {
     states.set(id, { ...(states.get(id) ?? {}), ...patch });
     listeners.forEach((l) => l());
   };
-  return { provider, claudeProvider, states, set };
+  return { provider, claudeProvider, openCodeProvider, states, set };
 });
 
 const terminal = vi.hoisted(() => ({ sessions: [] as { id: number; isRunning: boolean; agentPreset?: string | null; title?: string }[], nextPane: 50 }));
@@ -77,18 +78,20 @@ vi.mock('./panes', async () => {
   const structuredChatPanes = writable<Record<number, string>>({});
   const structuredChatHistory = writable<Record<number, unknown[]>>({});
   const newChats = new Set<number>();
+  const presets = new Map<number, string>();
   return {
     structuredChatPanes,
     structuredChatHistory,
     isNewStructuredChatPane: (id: number) => newChats.has(id),
-    markStructuredChatPane: (id: number, agent: string, _preset?: string, origin?: 'chat') => {
+    markStructuredChatPane: (id: number, agent: string, preset?: string, origin?: 'chat') => {
+      presets.set(id, preset ?? agent);
       if (origin === 'chat') newChats.add(id);
       else newChats.delete(id);
       structuredChatPanes.update((p) => ({ ...p, [id]: agent }));
     },
     forgetStructuredChatPane: (id: number) => structuredChatPanes.update((p) => { const n = { ...p }; delete n[id]; return n; }),
     setStructuredChatHistory: (id: number, items: unknown[]) => structuredChatHistory.update((h) => ({ ...h, [id]: items })),
-    structuredChatPreset: () => 'codex',
+    structuredChatPreset: (id: number) => presets.get(id) ?? null,
     commandForStructuredAgent: (agent: string) => (agent === 'antigravity' ? 'agy' : agent === 'cursor' ? 'cursor-agent' : agent),
     markStructuredChatUnread: vi.fn(),
   };
@@ -96,7 +99,7 @@ vi.mock('./panes', async () => {
 vi.mock('$lib/services/terminal-chat-commands', () => ({ forgetChatCommands: vi.fn() }));
 vi.mock('$lib/services/terminal-chat-queue', () => ({ clearQueue: vi.fn() }));
 vi.mock('./registry', () => ({
-  structuredChatProvider: (agent: string) => (agent === 'codex' ? fake.provider : agent === 'claude' ? fake.claudeProvider : null),
+  structuredChatProvider: (agent: string) => (agent === 'opencode' ? fake.openCodeProvider : agent === 'codex' ? fake.provider : agent === 'claude' ? fake.claudeProvider : null),
 }));
 // The store rebuilds a pane's subagent panel from the record; its engine pulls
 // in the terminal and MCP bridges, which this test does not stand up.
@@ -737,7 +740,11 @@ describe('structured session store', () => {
     expect(paneWireText(15, 'Continue from step 2').text).toContain('Plan the feature');
   });
 
-  it('hands the next agent a brief with the files edited, once, after a switch', async () => {
+  it.each([
+    ['codex', 'claude'],
+    ['opencode', 'claude'],
+    ['opencode', 'codex'],
+  ] as const)('hands a brief from %s to %s once after a switch', async (source, target) => {
     terminal.sessions = [{ id: 16, isRunning: true }];
     const seededItems = [
       { id: 'u1', kind: 'user', text: 'Add a login page' },
@@ -746,14 +753,15 @@ describe('structured session store', () => {
       { id: 'a1', kind: 'assistant', text: 'The login page is in.' },
     ];
     fake.set(16, ready({ items: seededItems }));
-    panes.markStructuredChatPane(16, 'codex', 'codex', 'chat');
+    panes.markStructuredChatPane(16, source, source, 'chat');
     await tick();
     const record = recordForPane(16)!;
-    expect(await switchStructuredAgent(16, 'claude')).toBe(true);
-    expect(recordForPane(16)!.handoverFrom).toMatchObject({ agent: 'codex', interrupted: false });
+    expect(await switchStructuredAgent(16, target)).toBe(true);
+    expect(recordForPane(16)!.handoverFrom).toMatchObject({ agent: source, interrupted: false });
 
     const first = paneWireText(16, 'Now add a logout button');
-    expect(first.text).toContain('You are taking over this chat from codex');
+    expect(first.text).toContain(`You are taking over this chat from ${source}`);
+    expect(first.text).toContain('The login page is in.');
     expect(first.text).toContain('- src/login.tsx');
     expect(first.text).toContain('- npm test');
     expect(first.text).toContain('Add a login page');

@@ -28,10 +28,13 @@
 }
 
 .terminal-chat-menu.structured-agent-popover {
-  min-width: min(500px, calc(100vw - 36px));
-  max-width: min(540px, calc(100vw - 24px));
+  min-width: 0;
+  max-width: 500px;
+  box-sizing: border-box;
+  container-type: inline-size;
+  width: min(500px, 95vw);
   max-height: none;
-  overflow: hidden;
+  overflow-y: auto;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -40,8 +43,31 @@
 .structured-agent-columns {
   display: grid;
   grid-template-columns: 188px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   min-height: 220px;
   max-height: 310px;
+}
+
+@container (max-width: 459px) {
+  .structured-agent-popover .structured-agent-columns {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 90px minmax(0, 1fr);
+    min-height: 220px;
+    height: 310px;
+  }
+
+  .structured-agent-popover .structured-agent-list {
+    border-right: 0;
+    border-bottom: 1px solid var(--tc-line);
+  }
+
+  .structured-agent-popover .structured-model-list {
+    min-height: 0;
+  }
+}
+
+.structured-agent-popover :is(.structured-agent-list, .structured-model-list) > * {
+  flex-shrink: 0;
 }
 
 .structured-agent-col {
@@ -320,6 +346,7 @@
 
 .structured-effort-strip {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
