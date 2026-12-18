@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { isWebkitGtk, viewTransitionsReliable } from '$lib/utils/tauri';
 import TitleBar from './TitleBar.tsx';
@@ -532,6 +532,26 @@ function SidebarContent({ tab, onOpenIssues }: { tab: SidebarTab; onOpenIssues: 
 
 import { useGlobalTooltips } from '$lib/react/useGlobalTooltips.ts';
 
+function subscribeWindowSize(onChange: () => void) {
+  const root = document.documentElement;
+  let timer = 0;
+  function resize() {
+    if (!timer) root.classList.add('window-resizing');
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      root.classList.remove('window-resizing');
+      timer = 0;
+    }, 150);
+    onChange();
+  }
+  window.addEventListener('resize', resize);
+  return () => {
+    window.removeEventListener('resize', resize);
+    window.clearTimeout(timer);
+    root.classList.remove('window-resizing');
+  };
+}
+
 export default function AppShell() {
   // 1 December through 5 January, local time.
   const [isChristmasSeason] = useState(() => {
@@ -814,7 +834,6 @@ export default function AppShell() {
   const auxTabsRef = useAction<HTMLDivElement>(clampHorizontalScroll);
   const layoutCommand = useStore(layoutControlCommand);
 
-  const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
   const [sidebarResizing, setSidebarResizing] = useState(false);
   const [leftPanelResizing, setLeftPanelResizing] = useState(false);
   const [rightDrawerResizing, setRightDrawerResizing] = useState(false);
@@ -1379,7 +1398,7 @@ export default function AppShell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ambientLayout, activeRoom, visibleRooms]);
 
-  function auxMaxWidth(width = windowWidth) {
+  function auxMaxWidth(width = window.innerWidth) {
     const sidebar = 48; // Sidebar is a pop-up and doesn't push panels anymore
     return width / (zoom / 100) - sidebar - 250 - 60;
   }
@@ -1389,34 +1408,6 @@ export default function AppShell() {
     setAuxEditorHeight(layoutState.auxEditorHeight);
   }, [layoutState.auxEditorHeight, layoutState.auxPanelWidth]);
 
-  useEffect(() => {
-    const handleResize = () => setWindowWidth(window.innerWidth);
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
-
-  // Keep the left navigator available at narrow widths. It is a user-owned
-  // choice now: the close button/title-bar toggle can hide it, but resizing the
-  // window must not silently change that choice underneath them.
-  useEffect(() => {
-    if (windowWidth < 500 || document.hidden) return;
-    const effectiveWindowWidth = windowWidth / (zoom / 100);
-    if (effectiveWindowWidth < 640) {
-      return;
-    }
-
-    const maxAllowedWidth = Math.min(LEFT_PANEL_MAX_WIDTH, effectiveWindowWidth - 250 - 48);
-    if (layoutState.leftPanelWidth > maxAllowedWidth) {
-      useLayoutStore.setState({ leftPanelWidth: Math.max(LEFT_PANEL_MIN_WIDTH, maxAllowedWidth) });
-    }
-  }, [layoutState.leftPanelWidth, layoutState.sidebarVisible, windowWidth, zoom]);
-
-  useEffect(() => {
-    if (windowWidth < 500 || document.hidden) return;
-    if (visiblePanels.length > 0 && auxPanelWidth > auxMaxWidth()) {
-      setAuxPanelWidth(Math.max(200, auxMaxWidth()));
-    }
-  }, [auxPanelWidth, layoutState.sidebarVisible, layoutState.leftPanelWidth, visiblePanels.length, windowWidth, zoom]);
 
   useEffect(() => {
     if (focusedRoom && !openRooms.includes(focusedRoom)) {
@@ -1470,13 +1461,13 @@ export default function AppShell() {
       const scale = zoom / 100;
       if (sidebarResizing) {
         const delta = (event.clientX - sidebarResizeRef.current.startX) / scale;
-        const maxAllowedWidth = Math.min(600, windowWidth / scale - 250 - 48);
+        const maxAllowedWidth = Math.min(600, window.innerWidth / scale - 250 - 48);
         useLayoutStore.setState({
           sidebarWidth: Math.max(180, Math.min(maxAllowedWidth, sidebarResizeRef.current.startWidth + delta)),
         });
       } else if (leftPanelResizing) {
         const delta = (event.clientX - leftPanelResizeRef.current.startX) / scale;
-        const maxAllowedWidth = Math.min(LEFT_PANEL_MAX_WIDTH, windowWidth / scale - 250 - 48);
+        const maxAllowedWidth = Math.min(LEFT_PANEL_MAX_WIDTH, window.innerWidth / scale - 250 - 48);
         useLayoutStore.setState({
           leftPanelWidth: Math.max(
             LEFT_PANEL_MIN_WIDTH,
@@ -1517,7 +1508,7 @@ export default function AppShell() {
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
     };
-  }, [auxEditorHeight, auxPanelWidth, auxResizing, auxRowResizing, sidebarResizing, leftPanelResizing, windowWidth, zoom]);
+  }, [auxEditorHeight, auxPanelWidth, auxResizing, auxRowResizing, sidebarResizing, leftPanelResizing, zoom]);
 
   const shortcutHandlerRef = useRef<(actionId: string, event: KeyboardEvent) => boolean>(() => false);
   shortcutHandlerRef.current = (actionId: string, event: KeyboardEvent) => {
@@ -1830,7 +1821,7 @@ export default function AppShell() {
     // leftwards (negative deltaX) widens it.
     const delta = (rightDrawerResizeRef.current.startX - event.clientX) / scale;
     const maxCap = wideRightSidebar ? PREVIEW_DRAWER_MAX_WIDTH : RIGHT_DRAWER_MAX_WIDTH;
-    const maxAllowedWidth = Math.min(maxCap, windowWidth / scale - 250 - 48);
+    const maxAllowedWidth = Math.min(maxCap, window.innerWidth / scale - 250 - 48);
     const raw = Math.min(maxAllowedWidth, rightDrawerResizeRef.current.startWidth + delta);
     const width = wideRightSidebar ? clampPreviewDrawerWidth(raw) : clampRightDrawerWidth(raw);
     useLayoutStore.setState(wideRightSidebar ? { previewDrawerWidth: width } : { rightDrawerWidth: width });
@@ -1914,17 +1905,52 @@ export default function AppShell() {
     if (previewDockedOpen && !was.open) showDockedPreview();
   }, [previewDockedOpen, activeProjectIdValue, projectSwitching]);
 
+  // Beyond this width only the fluid stage grows. Keep the snapshot stable
+  // so dragging the window doesn't re-render the entire shell on every pixel.
+  const stageMinWidth = wideRightSidebar ? 320 : STAGE_MIN_WIDTH;
+  const gutters = 16 + (leftDrawerOpen ? 20 : 0) + (rightSidebarOpen ? 20 : 0);
+  const fitWidth = Math.ceil((zoom / 100) * Math.max(
+    640,
+    gutters + stageMinWidth + (leftDrawerOpen ? layoutState.leftPanelWidth : 0)
+      + (rightSidebarOpen ? rightSidebarWidth : 0),
+    layoutState.leftPanelWidth + 298,
+    visiblePanels.length ? auxPanelWidth + 358 : 0,
+  ));
+  const windowWidth = useSyncExternalStore(subscribeWindowSize, () => Math.min(window.innerWidth, Math.max(500, fitWidth)));
+
+  // Keep the left navigator available at narrow widths. It is a user-owned
+  // choice now: the close button/title-bar toggle can hide it, but resizing the
+  // window must not silently change that choice underneath them.
+  useEffect(() => {
+    if (windowWidth < 500 || document.hidden) return;
+    const effectiveWindowWidth = windowWidth / (zoom / 100);
+    if (effectiveWindowWidth < 640) {
+      return;
+    }
+
+    const maxAllowedWidth = Math.min(LEFT_PANEL_MAX_WIDTH, effectiveWindowWidth - 250 - 48);
+    if (layoutState.leftPanelWidth > maxAllowedWidth) {
+      useLayoutStore.setState({ leftPanelWidth: Math.max(LEFT_PANEL_MIN_WIDTH, maxAllowedWidth) });
+    }
+  }, [layoutState.leftPanelWidth, layoutState.sidebarVisible, windowWidth, zoom]);
+
+  useEffect(() => {
+    if (windowWidth < 500 || document.hidden) return;
+    if (visiblePanels.length > 0 && auxPanelWidth > auxMaxWidth(windowWidth)) {
+      setAuxPanelWidth(Math.max(200, auxMaxWidth(windowWidth)));
+    }
+  }, [auxPanelWidth, layoutState.sidebarVisible, layoutState.leftPanelWidth, visiblePanels.length, windowWidth, zoom]);
+
   // Drawer widths as rendered: the saved widths, squeezed only when the window
   // is too narrow to also give the stage a usable width. Gutters are the 20px
   // outer margin beside each open drawer plus the stage's 8px on each side.
   const { left: leftPanelWidthFit, right: rightDrawerWidthFit } = fitDrawerWidths({
-    available:
-      windowWidth / (zoom / 100) - 16 - (leftDrawerOpen ? 20 : 0) - (rightSidebarOpen ? 20 : 0),
+    available: windowWidth / (zoom / 100) - gutters,
     left: layoutState.leftPanelWidth,
     right: rightSidebarWidth,
     leftOpen: leftDrawerOpen,
     rightOpen: rightSidebarOpen,
-    stageMinWidth: wideRightSidebar ? 320 : STAGE_MIN_WIDTH,
+    stageMinWidth,
   });
 
   useEffect(() => {

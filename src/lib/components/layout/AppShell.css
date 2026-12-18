@@ -168,6 +168,13 @@
   transition: width var(--dur-normal, 200ms) var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
 }
 
+/* Follow the native window edge directly while the available space changes. */
+:root.window-resizing .app-shell .left-utility-panel,
+:root.window-resizing .app-shell .right-utility-panel,
+:root.window-resizing .app-shell .rooms-workspace {
+  transition: none !important;
+}
+
 /* Left panel — frosted glass. No drawn edge: the 3D rim comes from the bevel
    tokens (`--edge-hi` / `--edge-lo`, defined in global.css), so the panel reads
    as a raised slab rather than an outlined box. */
