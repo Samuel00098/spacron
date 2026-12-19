@@ -230,6 +230,15 @@ const bridge = {
       ipcRenderer.invoke('spacron:browser:resumeAgentControl', tabId),
     callAgentTool: (tool: string, args: Record<string, unknown>, ctx?: Record<string, unknown>) =>
       ipcRenderer.invoke('spacron:browser:callAgentTool', tool, args, ctx ?? {}),
+    // Local bug recording + replay (memory-only, no model calls).
+    bugRecorder: {
+      start: (tabId: string) => ipcRenderer.invoke('spacron:browser:bugStart', tabId),
+      stop: () => ipcRenderer.invoke('spacron:browser:bugStop'),
+      discard: () => ipcRenderer.invoke('spacron:browser:bugDiscard'),
+      get: () => ipcRenderer.invoke('spacron:browser:bugGet'),
+      replay: (assertion: { kind: 'text' | 'urlPath'; value: string }) =>
+        ipcRenderer.invoke('spacron:browser:bugReplay', assertion),
+    },
   },
 };
 

@@ -1,0 +1,317 @@
+/* Local Record Bug + replay panel. Sits above the embedded <webview>. */
+
+.bug-recorder-panel {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 60;
+  width: min(320px, calc(100% - 20px));
+  max-height: calc(100% - 20px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-menu, var(--bg-secondary, #181a22));
+  color: var(--text-primary, #f8fafc);
+  box-shadow: var(--surface-menu-shadow, 0 12px 32px rgba(0, 0, 0, 0.45));
+  font-family: var(--font-sans, system-ui, -apple-system, sans-serif);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.bug-recorder-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bug-recorder-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bug-recorder-title strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.bug-recorder-title small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted, #94a3b8);
+  font-size: 11px;
+}
+
+.bug-recorder-dot {
+  flex: 0 0 auto;
+  width: 9px;
+  height: 9px;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: var(--text-muted, #94a3b8);
+}
+
+.bug-recorder-dot.is-live {
+  background: #ef4444;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.22);
+  animation: bugRecorderPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes bugRecorderPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+.bug-recorder-close {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted, #94a3b8);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.bug-recorder-close:hover {
+  background: var(--surface-hover, rgba(148, 163, 184, 0.14));
+  color: var(--text-primary, #f8fafc);
+}
+
+.bug-recorder-hint,
+.bug-recorder-note {
+  margin: 8px 0 0;
+  color: var(--text-muted, #94a3b8);
+  font-size: 11.5px;
+}
+
+.bug-recorder-steps {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 160px;
+  overflow-y: auto;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.2));
+  border-radius: 8px;
+}
+
+.bug-recorder-steps li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--border, rgba(148, 163, 184, 0.12));
+  overflow-wrap: anywhere;
+}
+
+.bug-recorder-steps li:last-child {
+  border-bottom: none;
+}
+
+.bug-recorder-steps li.is-pass .bug-recorder-step-mark {
+  color: #22c55e;
+}
+
+.bug-recorder-steps li.is-fail .bug-recorder-step-mark {
+  color: #ef4444;
+}
+
+.bug-recorder-step-index {
+  flex: 0 0 auto;
+  min-width: 16px;
+  color: var(--text-muted, #94a3b8);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+
+.bug-recorder-step-mark {
+  margin-left: auto;
+  font-weight: 700;
+}
+
+.bug-recorder-expected {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bug-recorder-expected-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bug-recorder-expected label {
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.bug-recorder-kind {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.25));
+  border-radius: 7px;
+  background: var(--bg-primary, transparent);
+}
+
+.bug-recorder-kind button {
+  border: none;
+  background: transparent;
+  color: var(--text-muted, #94a3b8);
+  padding: 3px 7px;
+  border-radius: 5px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.bug-recorder-kind button.is-active {
+  background: var(--accent, #6366f1);
+  color: #fff;
+}
+
+.bug-recorder-expected input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.3));
+  border-radius: 7px;
+  background: var(--bg-primary, #0f1117);
+  color: var(--text-primary, #f8fafc);
+  font: inherit;
+}
+
+.bug-recorder-expected small {
+  color: var(--text-muted, #94a3b8);
+  font-size: 11px;
+}
+
+.bug-recorder-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.bug-recorder-btn {
+  padding: 6px 10px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.3));
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-primary, #f8fafc);
+  font: inherit;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.bug-recorder-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.bug-recorder-btn.is-primary {
+  background: var(--accent, #6366f1);
+  border-color: transparent;
+  color: #fff;
+}
+
+.bug-recorder-error {
+  margin: 8px 0 0;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: rgba(239, 68, 68, 0.12);
+  color: #fca5a5;
+  font-size: 11.5px;
+}
+
+.bug-recorder-result {
+  margin-top: 8px;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.2));
+}
+
+.bug-recorder-result.is-pass {
+  background: rgba(34, 197, 94, 0.1);
+  border-color: rgba(34, 197, 94, 0.35);
+}
+
+.bug-recorder-result.is-fail {
+  background: rgba(239, 68, 68, 0.1);
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.bug-recorder-result > strong {
+  font-size: 12.5px;
+}
+
+.bug-recorder-result > p {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+}
+
+.bug-recorder-assertion {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  margin: 6px 0 0;
+  font-size: 11.5px;
+}
+
+.bug-recorder-assertion dt {
+  color: var(--text-muted, #94a3b8);
+}
+
+.bug-recorder-assertion dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.bug-recorder-failures {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  font-size: 11.5px;
+}
+
+.bug-recorder-evidence {
+  margin-top: 6px;
+  font-size: 11.5px;
+}
+
+.bug-recorder-evidence summary {
+  cursor: pointer;
+  color: var(--text-muted, #94a3b8);
+}
+
+.bug-recorder-shots {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.bug-recorder-shots figure {
+  margin: 0;
+}
+
+.bug-recorder-shots img {
+  display: block;
+  width: 100%;
+  border-radius: 6px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.2));
+}
+
+.bug-recorder-shots figcaption {
+  margin-top: 2px;
+  color: var(--text-muted, #94a3b8);
+  font-size: 11px;
+}

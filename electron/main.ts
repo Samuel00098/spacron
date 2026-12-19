@@ -32,6 +32,8 @@ import {
   relaunchApp,
 } from './native/updater';
 import { BrowserBounds, BrowserManager, DeviceEmulationParams } from './browser/BrowserManager';
+import { BugRecorder } from './browser/BugRecorder';
+import type { BugAssertion } from '../src/lib/services/bugRecorderTypes';
 import { PhoneLinkServer } from './phoneLink/PhoneLinkServer';
 import { AgentCdpController, AgentToolContext } from './browser/AgentCdpController';
 import { renderHtmlOffscreen, OffscreenRenderParams } from './browser/OffscreenHtmlRenderer';
@@ -108,6 +110,7 @@ let daemon: DaemonSupervisor | null = null;
 let binaryBatcher: BinaryChannelBatcher | null = null;
 let browserManager: BrowserManager | null = null;
 let agentCdp: AgentCdpController | null = null;
+let bugRecorder: BugRecorder | null = null;
 let desktopIndicator: DesktopIndicator | null = null;
 let allowWindowClose = false;
 let hasCloseRequestedListeners = false;
@@ -560,6 +563,20 @@ function registerIpcHandlers(): void {
       return agentCdp.callTool(tool, args, ctx);
     },
   );
+  // Local bug recording + replay (no model calls, memory-only).
+  ipcMain.handle('spacron:browser:bugStart', (_e, tabId: string) => {
+    if (!bugRecorder) return { ok: false, error: 'Bug recorder is not available.' };
+    return bugRecorder.start(String(tabId ?? ''));
+  });
+  ipcMain.handle('spacron:browser:bugStop', () => bugRecorder?.stop() ?? null);
+  ipcMain.handle('spacron:browser:bugDiscard', () => bugRecorder?.discard() ?? null);
+  ipcMain.handle('spacron:browser:bugGet', () => bugRecorder?.getSnapshot() ?? null);
+  ipcMain.handle('spacron:browser:bugReplay', (_e, assertion: Partial<BugAssertion> | undefined) => {
+    if (!bugRecorder) throw new Error('Bug recorder is not available.');
+    const kind: BugAssertion['kind'] = assertion?.kind === 'urlPath' ? 'urlPath' : 'text';
+    const value = typeof assertion?.value === 'string' ? assertion.value.slice(0, 300) : '';
+    return bugRecorder.replay({ kind, value });
+  });
 }
 
 function registerDaemonShellHandlers(supervisor: DaemonSupervisor): void {
@@ -759,6 +776,14 @@ async function createMainWindow(): Promise<void> {
   hasCloseRequestedListeners = false;
   browserManager = new BrowserManager(win, emitToRenderer, getSystemAppIcon);
   agentCdp = new AgentCdpController(browserManager);
+  bugRecorder = new BugRecorder({
+    getWebContents: (tabId) => browserManager?.getTabWebContents(tabId) ?? null,
+    emit: (snapshot) => emitToRenderer('browser:bug-recording', snapshot),
+    captureScreenshot: async (tabId) => {
+      const shot = await browserManager?.captureScreenshot({ tabId });
+      return shot ? { pngBase64: shot.pngBase64 } : null;
+    },
+  });
   desktopIndicator = new DesktopIndicator(STATIC_DIR);
 
   win.on('close', (e) => {
@@ -793,6 +818,8 @@ async function createMainWindow(): Promise<void> {
   win.on('closed', () => {
     nativeTheme.off('updated', handleThemeUpdated);
     binaryBatcher?.dispose();
+    bugRecorder?.dispose();
+    bugRecorder = null;
     browserManager?.destroyAll();
     desktopIndicator?.destroy();
     mainWindow = null;

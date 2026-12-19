@@ -123,3 +123,7 @@ short enough that it says what the note is *about*, never what it says.
 - [windows-arm64-whisper-build](windows-arm64-whisper-build.md) — why whisper needs clang-cl for Windows ARM64, and the env recipe that builds it
 - [webview2-grey-tile-glitch](webview2-grey-tile-glitch.md) — grey squares over the Windows app: what ruled out CSS, and the GPU/restart lead
 - [tauri-dev-restarts](tauri-dev-restarts.md) — why the dev app seems to close itself, and the no-watch script / ignore file that stop it
+
+## Verification & bug replay
+
+- [bug-recorder](bug-recorder.md) - Local Record Bug + replay: shared types, isolated-world console seam, preload/IPC surface, and the no-prompt-change rule

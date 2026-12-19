@@ -67,7 +67,10 @@ import {
 import { promptBarImage, focusPromptBar } from '$lib/stores/terminal';
 import type { SelectedElementInfo } from '$lib/services/element-prompt';
 import DesignModePanel from './DesignModePanel';
+import BugRecorderPanel from './BugRecorderPanel';
 import ElectronBrowserHost from './ElectronBrowserHost';
+import { startBugRecording } from '$lib/stores/bugRecorder';
+import { isLocalAppUrl } from '$lib/services/bugRecorderTypes';
 import PreviewAnnotationOverlay from './PreviewAnnotationOverlay';
 import { getElectronBridge, isElectronRuntime } from '$lib/platform/bridge';
 import { browserAddressTarget, resolveBrowserSearchEngine } from '$lib/services/browser-search';
@@ -2220,6 +2223,25 @@ export default function PreviewPanel() {
               </button>
               <button className={`browser-tools-item${inspectMode ? ' active' : ''}`} role="menuitemcheckbox" aria-checked={inspectMode} onClick={() => { toggleInspectMode(); setShowBrowserToolsMenu(false); }}><span>⌖</span><span>Design Mode<small>Pick an element and describe what to change</small></span>{inspectMode && <span className="preview-theme-check">✓</span>}</button>
               <button className={`browser-tools-item${showConsole ? ' active' : ''}`} role="menuitemcheckbox" aria-checked={showConsole} onClick={() => { setShowConsole((open) => !open); setShowBrowserToolsMenu(false); }}><span>›_</span><span>Developer console<small>{consoleCounts.errors} errors · {consoleCounts.warnings} warnings</small></span>{showConsole && <span className="preview-theme-check">✓</span>}</button>
+              {electronMode && (
+                <button
+                  type="button"
+                  className="browser-tools-item"
+                  role="menuitem"
+                  disabled={!activeTabId || !isLocalAppUrl(activeIframeSrc)}
+                  title={!isLocalAppUrl(activeIframeSrc) ? 'Record Bug works on localhost preview tabs only' : undefined}
+                  onClick={() => {
+                    setShowBrowserToolsMenu(false);
+                    if (!activeTabId) return;
+                    void startBugRecording(activeTabId).then((result) => {
+                      if (!result.ok && result.error) showToast(result.error, 'error');
+                    });
+                  }}
+                >
+                  <span aria-hidden="true">●</span>
+                  <span>Record a bug<small>Capture clicks and scrolls, then replay locally</small></span>
+                </button>
+              )}
               {isElectronRuntime() && (
                 <button
                   type="button"
@@ -2825,6 +2847,8 @@ export default function PreviewPanel() {
             )}
           </div>
         ) : null}
+
+        <BugRecorderPanel />
 
         {showConsole && (
           <div className="preview-console">

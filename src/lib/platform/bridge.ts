@@ -22,6 +22,13 @@ export interface SpacronBrowserTabInfo {
   agentPaused?: boolean;
 }
 
+import type {
+  BugAssertion,
+  BugRecorderSnapshot,
+  BugRecorderStartResult,
+  BugReplayResult,
+} from '../services/bugRecorderTypes';
+
 export interface SpacronBridge {
   runtime: 'electron';
   platform: string;
@@ -126,6 +133,13 @@ export interface SpacronBridge {
       args: Record<string, unknown>,
       ctx?: Record<string, unknown>,
     ): Promise<{ content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>; isError?: boolean }>;
+    bugRecorder: {
+      start(tabId: string): Promise<BugRecorderStartResult>;
+      stop(): Promise<BugRecorderSnapshot | null>;
+      discard(): Promise<BugRecorderSnapshot | null>;
+      get(): Promise<BugRecorderSnapshot | null>;
+      replay(assertion: BugAssertion): Promise<BugReplayResult>;
+    };
   };
 }
 

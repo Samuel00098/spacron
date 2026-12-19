@@ -4,6 +4,10 @@ import {
   applyColorSchemeHeader,
   responseUsesServerColorSchemeHint,
 } from './pageTheme';
+import {
+  BUG_RECORDER_STEP_PREFIX,
+  BUG_RECORDER_STOP_PREFIX,
+} from '../../src/lib/services/bugRecorderTypes';
 
 export interface BrowserBounds {
   x: number;
@@ -648,6 +652,10 @@ export class BrowserManager {
       if (message.startsWith(DESIGN_PICK_PREFIX)) {
         const raw = message.slice(DESIGN_PICK_PREFIX.length);
         void this.handleDesignPick(tab, raw);
+        return;
+      }
+      // Bug recorder traffic is consumed by BugRecorder, not the user console.
+      if (message.startsWith(BUG_RECORDER_STEP_PREFIX) || message.startsWith(BUG_RECORDER_STOP_PREFIX)) {
         return;
       }
 
