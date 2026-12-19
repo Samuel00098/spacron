@@ -41,7 +41,7 @@ export function useGlobalTooltips() {
 
     const handleMouseOver = (e: MouseEvent) => {
       const target = (e.target as HTMLElement).closest('[title], [data-tooltip]') as HTMLElement | null;
-      if (!target || target === activeElement) return;
+      if (!target || target.tagName === 'IFRAME' || target === activeElement) return;
 
       // Clear previous timeout
       if (showTimeout) {

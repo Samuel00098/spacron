@@ -81,19 +81,21 @@ it('opens independent chats concurrently and restores both without resending', a
   expect(await screen.findByText(/1:05.*~\$0.08/)).toBeTruthy();
   expect(screen.getByText(/0:10.*\$0.25/)).toBeTruthy();
   fireEvent.click(screen.getByText('Preview all'));
-  const frame = await screen.findByTitle('codex preview 1');
-  const other = await screen.findByTitle('claude preview 2');
+  const frame = await screen.findByLabelText('codex preview 1');
+  const other = await screen.findByLabelText('claude preview 2');
+  expect(frame.getAttribute('title')).toBeNull();
+  expect(other.getAttribute('title')).toBeNull();
   expect(frame.getAttribute('src')).not.toBe(other.getAttribute('src'));
   fireEvent.click(screen.getAllByText('Expand')[0]);
   expect(other.closest('section')?.hidden).toBe(true);
   fireEvent.click(screen.getByText('Restore'));
-  expect(screen.getByTitle('codex preview 1')).toBe(frame);
+  expect(screen.getByLabelText('codex preview 1')).toBe(frame);
   expect(other.closest('section')?.hidden).toBe(false);
   fireEvent.change(screen.getByLabelText('Output for codex preview 1'), {
     target: { value: saved.competitors[0].worktreePath + '/report.pdf' },
   });
   expect(await screen.findByText(/Viewing .*report.pdf/)).toBeTruthy();
-  expect(screen.getByTitle('claude preview 2')).toBe(other);
+  expect(screen.getByLabelText('claude preview 2')).toBe(other);
   fireEvent.click(screen.getByText('Show all chats'));
   expect(view.container.querySelectorAll('iframe')).toHaveLength(0);
   view.unmount();
@@ -102,7 +104,7 @@ it('opens independent chats concurrently and restores both without resending', a
   expect(await screen.findByText(/Viewing .*nested\/result.png/)).toBeTruthy();
   fireEvent.click(screen.getByText('Chat'));
   fireEvent.click(screen.getAllByText('Link')[1]);
-  expect((await screen.findByTitle('claude link preview')).getAttribute('src')).toBe('http://127.0.0.1:9090/dog');
+  expect((await screen.findByLabelText('claude link preview')).getAttribute('src')).toBe('http://127.0.0.1:9090/dog');
   fireEvent.click(screen.getByText('Chat'));
   mocks.oldDaemon = true;
   fireEvent.click(screen.getAllByText('Preview')[1]);
@@ -133,14 +135,14 @@ it('compares four sites and restores the grid with Escape', async () => {
   }));
   const view = render(<ArenaChats run={{ id: 'four', mode: 'arena', task: 'Site', createdAt: 0, competitors }} />);
   fireEvent.click(screen.getAllByText('Preview')[2]);
-  const third = await screen.findByTitle('c preview 3');
+  const third = await screen.findByLabelText('c preview 3');
   fireEvent.click(screen.getByText('Preview all'));
-  await screen.findByTitle('d preview 4');
+  await screen.findByLabelText('d preview 4');
   expect(view.container.querySelectorAll('iframe')).toHaveLength(4);
   fireEvent.click(screen.getAllByText('Expand')[2]);
   expect(view.container.querySelectorAll('section[hidden]')).toHaveLength(3);
   fireEvent.keyDown(window, { key: 'Escape' });
   expect(view.container.querySelectorAll('section[hidden]')).toHaveLength(0);
-  expect(screen.getByTitle('c preview 3')).toBe(third);
+  expect(screen.getByLabelText('c preview 3')).toBe(third);
   view.unmount();
 });

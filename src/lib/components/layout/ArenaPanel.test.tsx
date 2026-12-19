@@ -20,10 +20,16 @@ it('compares two models from the same agent and prevents duplicate launches', as
   const panel = (mode: 'visible' | 'hidden') =>
     <Activity mode={mode}><ArenaPanel projectId="test" rootPath="/repo" /></Activity>;
   const { rerender } = render(panel('visible'));
+  expect(screen.queryByText('repo')).toBeNull();
+  expect(screen.getByText('Compare agents and models')).toBeTruthy();
   const choose = async (label: string, name: string) => {
     fireEvent.click(screen.getByLabelText(label));
     fireEvent.click(await screen.findByRole('option', { name }));
   };
+  await choose('Workspace', 'Current project · Git worktrees');
+  expect(screen.getByText('repo')).toBeTruthy();
+  await choose('Workspace', 'Spacron Arena · Empty folders');
+  expect(screen.queryByText('repo')).toBeNull();
   fireEvent.change(screen.getByLabelText('Shared task'), { target: { value: 'Compare' } });
   await choose('Agent 1', 'Codex');
   await choose('Agent 2', 'Codex');

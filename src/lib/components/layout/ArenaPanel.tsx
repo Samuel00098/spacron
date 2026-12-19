@@ -122,7 +122,11 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
       </span>
       <div>
         <h2>Agent Arena</h2>
-        <p title={rootPath}>{rootPath?.split(/[\\/]/).filter(Boolean).pop() || 'Compare agents and models'}</p>
+        {(() => {
+          const projectName = rootPath?.split(/[\\/]/).filter(Boolean).pop();
+          const showProject = placement !== 'empty' && Boolean(projectName);
+          return <p title={showProject ? rootPath : undefined}>{showProject ? projectName : 'Compare agents and models'}</p>;
+        })()}
       </div>
       <button className="bots-subtle" onClick={() => arenaOpen.set(false)}>← Back to workspace</button>
     </header>

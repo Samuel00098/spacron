@@ -5685,7 +5685,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
             {activeTab === 'orchestrator' && <OrchestratorSettingsPane />}
             {activeTab === 'mcp' && <McpSettingsPane />}
             {activeTab === 'stats' && <UsageStatsPane />}
-            {activeTab === 'operations' && <OperationsSettingsPane />}
+            {activeTab === 'operations' && <OperationsSettingsPane projects={openProjectList} />}
 
             {activeTab === 'shortcuts' && (
               <>

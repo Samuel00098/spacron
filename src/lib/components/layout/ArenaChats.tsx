@@ -1,8 +1,9 @@
 import { invoke } from '@tauri-apps/api/core';
 import { backendInvoke } from '$lib/services/backend';
 import ArenaDelete from '../workspace/ArenaDelete';
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
+import { useThemeStore } from '$lib/stores/zustand/theme';
 import { arenaChatErrors, type ArenaCompetitor, type ArenaRun } from '$lib/stores/agentArena';
 import { findPaneForRecord, recordItemsSnapshot, structuredSessions } from '$lib/services/structured-chat/session-store';
 import {
@@ -17,9 +18,35 @@ type Entry = { modified?: string; name: string; is_dir: boolean; path: string };
 
 const FileViewer = lazy(() => import('../workspace/ChatFileViewer'));
 
+function syncArenaPreviewTheme(iframe: HTMLIFrameElement | null, src: string, themeType: 'light' | 'dark') {
+  const win = iframe?.contentWindow;
+  if (!win || !src) return;
+  let targetOrigin = '*';
+  try { targetOrigin = new URL(src).origin; } catch { /* keep * */ }
+  const isLight = themeType === 'light'
+    || (typeof document !== 'undefined' && document.documentElement.classList.contains('light-theme'));
+  const style = typeof document !== 'undefined' ? getComputedStyle(document.documentElement) : null;
+  const thumb = style?.getPropertyValue('--scrollbar-thumb').trim()
+    || (isLight ? 'rgba(0, 0, 0, 0.12)' : 'rgba(255, 255, 255, 0.10)');
+  const thumbHover = isLight
+    ? 'rgba(0, 0, 0, 0.24)'
+    : style?.getPropertyValue('--scrollbar-thumb-hover').trim() || 'rgba(255, 255, 255, 0.22)';
+  try {
+    win.postMessage({
+      type: 'forge-preview:theme',
+      theme: isLight ? 'light' : 'dark',
+      applyColorScheme: false,
+      scrollbarThumb: thumb,
+      scrollbarThumbHover: thumbHover,
+    }, targetOrigin);
+  } catch { /* ignore detached iframe */ }
+}
+
 function OutputPreview({ folder, title, chatId, close, linked }: {
   folder: string; title: string; chatId?: string; linked?: string; close: () => void;
 }) {
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const themeType: 'light' | 'dark' = useThemeStore(s => s.activeTheme?.type === 'light' ? 'light' : 'dark');
   const [folders, setFolders] = useState<string[]>([folder]);
   const [initial] = useState(() => linked ? {
     path: linked, name: linked.split(/[\\/]/).pop() || linked, is_dir: false,
@@ -77,6 +104,14 @@ function OutputPreview({ folder, title, chatId, close, linked }: {
     return () => { closed = true; if (key) stop(key); };
   }, [path, html]);
 
+  const postTheme = useCallback(() => {
+    syncArenaPreviewTheme(frameRef.current, url, themeType);
+  }, [url, themeType]);
+
+  useEffect(() => {
+    postTheme();
+  }, [postTheme]);
+
   return <>
     <div className="arena-controls">
       {folders.length > 1 && <button onClick={() => setFolders(folders.slice(0,-1))}>Up</button>}
@@ -90,7 +125,8 @@ function OutputPreview({ folder, title, chatId, close, linked }: {
       </select>
     </div>
     {!file ? <pre className="arena-response">{answer || message}</pre> :
-      html && !fallback ? url ? <iframe className="arena-site" title={title} src={url}
+      html && !fallback ? url ? <iframe ref={frameRef} className="arena-site" aria-label={title} src={url}
+        onLoad={postTheme}
         sandbox="allow-scripts allow-forms allow-same-origin" /> : <p role="status">Opening preview...</p>
       : <div className="arena-file">
         {fallback && <small>Static preview. Restart Spacron for interactive HTML.</small>}
@@ -144,6 +180,8 @@ function Metrics({ id }: { id: string }) {
 }
 
 function LinkPreview({ href, title }: { href: string; title: string }) {
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const themeType: 'light' | 'dark' = useThemeStore(s => s.activeTheme?.type === 'light' ? 'light' : 'dark');
   const [src, setSrc] = useState('');
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -162,13 +200,19 @@ function LinkPreview({ href, title }: { href: string; title: string }) {
     })().catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
   }, [href]);
+  const postTheme = useCallback(() => {
+    syncArenaPreviewTheme(frameRef.current, src, themeType);
+  }, [src, themeType]);
+  useEffect(() => {
+    postTheme();
+  }, [postTheme]);
   return <>
     <div className="arena-controls">
       <button onClick={() => void invoke('preview_open_in_browser', { url: href }).catch(() => setFailed(true))}>
         Open in browser
       </button>
     </div>
-    {src ? <iframe title={title} className="arena-site" sandbox="allow-scripts allow-forms" src={src} />
+    {src ? <iframe ref={frameRef} aria-label={title} className="arena-site" sandbox="allow-scripts allow-forms" src={src} onLoad={postTheme} />
       : <p role="status">{failed ? 'Could not load link.' : 'Opening link...'}</p>}
   </>;
 }

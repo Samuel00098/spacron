@@ -251,6 +251,7 @@ const INSPECTOR_SNIPPET: &str = r#"<script>
 
 const SCROLL_FLAG: &str = "spacron-scroll-sync";
 const VIEWPORT_EDGE_FLAG: &str = "spacron-viewport-edge";
+const PREVIEW_SCROLLBAR_FLAG: &str = "spacron-preview-scrollbar";
 // Keep the proxied document flush with the iframe viewport. Without this,
 // pages that rely on the browser's default body margin expose the iframe's
 // white canvas as a leading gutter, so the preview appears to float away from
@@ -264,6 +265,37 @@ html, body {
    site with overflow-x: hidden on html and body), this swallows the wheel. */
 html {
   overscroll-behavior: none;
+}
+</style>"#;
+
+// Match embedded preview scrollbars to Spacron's thin pill scrollbar instead
+// of the OS default bright track. Placed at head top so a page's own custom
+// scrollbar CSS still takes precedence if it defines one.
+const PREVIEW_SCROLLBAR_SNIPPET: &str = r#"<style data-spacron-preview-scrollbar>
+:root {
+  --spacron-scrollbar-thumb: rgba(255, 255, 255, 0.14);
+  --spacron-scrollbar-thumb-hover: rgba(255, 255, 255, 0.26);
+  --spacron-scrollbar-track: transparent;
+}
+:root[data-spacron-preview-theme="light"] {
+  --spacron-scrollbar-thumb: rgba(0, 0, 0, 0.12);
+  --spacron-scrollbar-thumb-hover: rgba(0, 0, 0, 0.24);
+}
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: var(--spacron-scrollbar-track); }
+::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: var(--spacron-scrollbar-thumb);
+  border-radius: 99px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--spacron-scrollbar-thumb-hover);
+}
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--spacron-scrollbar-thumb) var(--spacron-scrollbar-track);
+  }
 }
 </style>"#;
 
@@ -285,9 +317,17 @@ const PREVIEW_THEME_SNIPPET: &str = r#"<script data-spacron-preview-theme>
         root.dataset.spacronPreviewTheme = theme;
         root.classList.toggle('spacron-preview-theme-light', theme === 'light');
         root.classList.toggle('spacron-preview-theme-dark', theme === 'dark');
-        root.style.colorScheme = theme;
+        if (data.applyColorScheme !== false) {
+            root.style.colorScheme = theme;
+            if (document.body) document.body.style.colorScheme = theme;
+        }
         root.style.setProperty('--spacron-preview-theme', theme);
-        if (document.body) document.body.style.colorScheme = theme;
+        if (typeof data.scrollbarThumb === 'string' && data.scrollbarThumb) {
+            root.style.setProperty('--spacron-scrollbar-thumb', data.scrollbarThumb);
+        }
+        if (typeof data.scrollbarThumbHover === 'string' && data.scrollbarThumbHover) {
+            root.style.setProperty('--spacron-scrollbar-thumb-hover', data.scrollbarThumbHover);
+        }
         window.spacronPreviewTheme = theme;
         window.dispatchEvent(new CustomEvent('spacron-preview-theme-change', { detail: { theme } }));
     });
@@ -1748,7 +1788,14 @@ async fn arena_asset(
         return Err(missing);
     }
     let bytes = tokio::fs::read(file).await.map_err(|_| missing)?;
-    Ok(([("content-type", mime.as_str()), ("cache-control", "no-store"), ("referrer-policy", "no-referrer")], bytes).into_response())
+    let body = if mime.starts_with("text/html") {
+        let html = String::from_utf8_lossy(&bytes);
+        let html = inject_preview_scrollbar_style(&html);
+        inject_preview_theme_script(&html).into_bytes()
+    } else {
+        bytes
+    };
+    Ok(([("content-type", mime.as_str()), ("cache-control", "no-store"), ("referrer-policy", "no-referrer")], body).into_response())
 }
 
 async fn serve_local_file(
@@ -3274,6 +3321,7 @@ async fn build_preview_response(
         // the page's own styles load. A site's explicit body margin can still
         // override this normally; this only removes the user-agent default.
         let injected = inject_viewport_edge_style(&injected);
+        let injected = inject_preview_scrollbar_style(&injected);
         // The scroll-position bridge is harmless and useful everywhere, so inject
         // it into both local dev and external pages.
         let injected = inject_scroll_script(&injected);
@@ -3387,6 +3435,7 @@ async fn build_preview_response(
 // the same iframe bridges explicitly (including linked HTML subpages).
 fn inject_local_file_bridges(html: &str) -> String {
     let html = inject_viewport_edge_style(html);
+    let html = inject_preview_scrollbar_style(&html);
     let html = inject_inspector_script(&html);
     let html = inject_preview_theme_script(&html);
     let html = inject_scroll_script(&html);
@@ -3658,6 +3707,13 @@ fn inject_viewport_edge_style(html: &str) -> String {
     inject_at_head_top(html, VIEWPORT_EDGE_SNIPPET)
 }
 
+fn inject_preview_scrollbar_style(html: &str) -> String {
+    if html.contains(PREVIEW_SCROLLBAR_FLAG) {
+        return html.to_string();
+    }
+    inject_at_head_top(html, PREVIEW_SCROLLBAR_SNIPPET)
+}
+
 /// Parse `/proxy-ws/{ws|wss}/{host}{path}` (+ query) into the real socket URL.
 fn get_ws_target_from_proxy_path(path: &str, query: Option<&str>) -> Option<String> {
     let rest = path.strip_prefix("/proxy-ws/")?;
@@ -3865,7 +3921,8 @@ mod tests {
     use super::{
         bind_preferred_or_free, consent_form_params, cookies, encode_dir_for_base_href,
         get_ws_target_from_proxy_path, html_escape_attr, inject_bridge_snippet, inject_input_script,
-        inject_late, inject_local_location_script, inject_media_script, inject_preview_theme_script,
+        inject_late, inject_local_location_script, inject_media_script,
+        inject_preview_scrollbar_style, inject_preview_theme_script,
         inject_viewport_edge_style, inject_ytm_snippet, is_first_party_host,
         is_loopback_host_header, is_ytm_host, local_file_error, preferred_local_proxy_port,
         prefixed_like, preview_error_response, proxy_request_allowed, real_referer, wants_html_error, PreviewManager,
@@ -4012,6 +4069,17 @@ mod tests {
         assert!(injected.contains("margin: 0"));
         assert!(injected.contains("html {\n  overscroll-behavior: none;"));
         assert_eq!(inject_viewport_edge_style(&injected), injected);
+    }
+
+    #[test]
+    fn preview_scrollbar_style_is_head_first_and_idempotent() {
+        let html = "<!doctype html><html><head><title>t</title></head><body></body></html>";
+        let injected = inject_preview_scrollbar_style(html);
+        let head_end = injected.find("<head>").unwrap() + "<head>".len();
+        assert!(injected[head_end..].starts_with("<style data-spacron-preview-scrollbar>"));
+        assert!(injected.contains("::-webkit-scrollbar"));
+        assert!(injected.contains("--spacron-scrollbar-thumb"));
+        assert_eq!(inject_preview_scrollbar_style(&injected), injected);
     }
 
     #[test]
@@ -4517,7 +4585,10 @@ mod local_file_e2e {
         std::fs::write(dir.path().join("a b.css"), "body{}").unwrap();
         let (url, key) = super::start_arena_preview(page.to_string_lossy().into()).await.unwrap();
         let client = reqwest::Client::builder().no_proxy().build().unwrap();
-        assert_eq!(client.get(&url).send().await.unwrap().text().await.unwrap(), "arena");
+        let body = client.get(&url).send().await.unwrap().text().await.unwrap();
+        assert!(body.contains("arena"));
+        assert!(body.contains("data-spacron-preview-scrollbar"));
+        assert!(body.contains("data-spacron-preview-theme"));
         let base = url.split('?').next().unwrap();
         assert_eq!(client.get(base).send().await.unwrap().status().as_u16(), 403);
         let asset = client.get(format!("{base}a%20b.css")).header("sec-fetch-site", "same-origin");

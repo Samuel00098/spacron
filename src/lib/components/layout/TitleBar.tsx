@@ -14,7 +14,7 @@ import { findShortcutKeys } from '$lib/stores/settings';
 import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 import { isTauriRuntime, restoreWindowToRelativeSize } from '$lib/utils/tauri';
 import { useStore } from '$lib/react/useStore';
-import { botsOpen } from '$lib/services/bots/bots';
+import { arenaOpen, botsOpen } from '$lib/services/bots/bots';
 import { standaloneChatOpen } from '$lib/stores/chatNavigation';
 import { chatDiffReview } from '$lib/stores/chatDiffReview';
 import RemoteStatus from '$lib/components/layout/RemoteStatus';
@@ -39,10 +39,11 @@ export default function TitleBar() {
   const sidebarVisible = useLayoutStore((s) => s.sidebarVisible);
   const rightSidebarOpen = useStore(rightSidebarVisible);
   const isBotsOpen = useStore(botsOpen);
+  const isArenaOpen = useStore(arenaOpen);
   const isStandaloneOpen = useStore(standaloneChatOpen);
   const chatReview = useStore(chatDiffReview);
   const standaloneTurnReview = chatReview?.kind === 'turn' && chatReview.standalone;
-  const rightSidebarDisabled = isBotsOpen || (isStandaloneOpen && !standaloneTurnReview);
+  const rightSidebarDisabled = isBotsOpen || isArenaOpen || (isStandaloneOpen && !standaloneTurnReview);
   const shortcuts = useSettingsStore((s) => s.userShortcuts);
   const leftSidebarKey = formatShortcutLabel(findShortcutKeys(shortcuts, 'toggleSidebar'));
   const rightSidebarKey = formatShortcutLabel(findShortcutKeys(shortcuts, 'toggleRightSidebar'));
@@ -192,7 +193,7 @@ export default function TitleBar() {
           aria-pressed={!rightSidebarDisabled && rightSidebarOpen}
           title={
             rightSidebarDisabled
-              ? 'Right sidebar is unavailable in Bots and Standalone Chat'
+              ? 'Right sidebar is unavailable in Bots, Agent Arena, and Standalone Chat'
               : rightSidebarOpen
                 ? `Hide right sidebar (${rightSidebarKey})`
                 : `Show right sidebar (${rightSidebarKey})`
