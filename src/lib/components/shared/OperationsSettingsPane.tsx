@@ -33,10 +33,7 @@ import {
   arenaState,
   deleteArenaRun,
   loadArena,
-  startArenaRun,
-  startExploratoryRun,
 } from '$lib/stores/agentArena';
-import { useStructuredAgentCatalog } from '$lib/services/structured-chat/agent-catalog';
 import {
   DEPLOYMENT_PROVIDERS,
   executeDeployment,
@@ -504,141 +501,29 @@ function SavedTestsSection({ projectId, rootPath }: { projectId: string; rootPat
 
 function ArenaSection({ projectId, rootPath }: { projectId: string; rootPath: string }) {
   const arena = useStore(arenaState);
-  const catalog = useStructuredAgentCatalog();
-  const [task, setTask] = useState('');
-  const [selected, setSelected] = useState<Record<string, boolean>>({});
-  const [confirmed, setConfirmed] = useState(false);
-  const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
-
+  const runs = arena.projectId === projectId ? arena.runs : [];
   useEffect(() => {
-    setMessage('');
-    setError('');
-    if (projectId) void loadArena(projectId, rootPath || null);
-  }, [projectId, rootPath]);
-
-  const chosen = useMemo(
-    () =>
-      catalog
-        .filter((entry) => selected[entry.command])
-        .map((entry) => ({ command: entry.command, name: entry.name })),
-    [catalog, selected],
-  );
-
-  function toggle(command: string) {
-    setSelected((current) => ({ ...current, [command]: !current[command] }));
-  }
-
-  async function runArena() {
-    setError('');
-    setMessage('');
-    const result = await startArenaRun(projectId, rootPath || null, {
-      task,
-      agents: chosen,
-      confirmed,
-    });
-    if (result.run) {
-      setMessage(`Started ${result.run.competitors.length} agents in separate worktrees.`);
-      setConfirmed(false);
-    } else {
-      setError(result.error ?? 'Could not start the arena run.');
-    }
-  }
-
-  async function runExploratory() {
-    setError('');
-    setMessage('');
-    const result = await startExploratoryRun(projectId, rootPath || null, {
-      task,
-      agent: chosen.length === 1 ? chosen[0] : null,
-      confirmed,
-    });
-    if (result.run) {
-      setMessage('Started one exploratory run in its own worktree.');
-      setConfirmed(false);
-    } else {
-      setError(result.error ?? 'Could not start the exploratory run.');
-    }
-  }
+    if (projectId && !arena.launching) void loadArena(projectId, rootPath || null);
+  }, [projectId, rootPath, arena.launching]);
 
   return (
     <section className="settings-card operations-card" data-settings-section="agent-arena">
-      <h3>Agent Arena &amp; Exploratory Runs</h3>
+      <h3>Agent Arena ({runs.length} runs)</h3>
       <div className="settings-card-body operations-body">
-        <p className="operations-hint">
-          Choose the task and every competing agent explicitly. Each selected agent starts in its
-          own git worktree. Nothing runs in the background, and exploratory runs may use paid model
-          usage.
-        </p>
-        <textarea
-          className="operations-textarea"
-          value={task}
-          onChange={(event) => setTask(event.target.value)}
-          placeholder="What should the agents work on?"
-          aria-label="Arena task"
-          rows={3}
-        />
-        <div className="operations-agent-grid">
-          {catalog.map((entry) => (
-            <label key={entry.command} className="operations-check">
-              <input
-                type="checkbox"
-                checked={Boolean(selected[entry.command])}
-                onChange={() => toggle(entry.command)}
-              />
-              <span>
-                {entry.name}
-                {!entry.installed ? ' (not detected)' : ''}
-              </span>
-            </label>
-          ))}
-        </div>
-        {chosen.length > 0 && (
-          <p className="operations-meta">Selected: {chosen.map((agent) => agent.name).join(', ')}</p>
-        )}
-        <label className="operations-check">
-          <input
-            type="checkbox"
-            checked={confirmed}
-            onChange={(event) => setConfirmed(event.target.checked)}
-          />
-          <span>I understand selected agents will run and may use paid model usage.</span>
-        </label>
-        <div className="operations-actions">
-          <button
-            type="button"
-            className="operations-button is-primary"
-            disabled={!projectId || arena.launching || !confirmed || chosen.length < 2 || !task.trim()}
-            onClick={() => void runArena()}
-          >
-            {arena.launching ? 'Starting…' : 'Start arena with selected agents'}
-          </button>
-          <button
-            type="button"
-            className="operations-button"
-            disabled={!projectId || arena.launching || !confirmed || chosen.length !== 1 || !task.trim()}
-            onClick={() => void runExploratory()}
-          >
-            Run exploratory test (paid usage)
-          </button>
-        </div>
-        {error && <p className="operations-error">{error}</p>}
-        {message && <p className="operations-ok">{message}</p>}
-        {arena.error && <p className="operations-error">{arena.error}</p>}
-        {arena.runs.length === 0 ? (
+        {runs.length === 0 ? (
           <p className="operations-hint">No Arena or exploratory runs yet.</p>
         ) : (
           <ul className="operations-list">
-            {arena.runs.map((run) => (
+            {runs.map((run) => (
               <li key={run.id} className="operations-item">
                 <div className="operations-item-head">
                   <strong>{run.mode === 'arena' ? 'Arena' : 'Exploratory'}: {run.task}</strong>
                   <span className="operations-meta">{formatTime(run.createdAt)}</span>
                 </div>
                 <ul className="operations-path-list">
-                  {run.competitors.map((competitor) => (
-                    <li key={`${run.id}-${competitor.command}`}>
-                      {competitor.name} — {competitor.sessionId != null ? `session #${competitor.sessionId}` : 'not started'}
+                  {run.competitors.map((competitor, index) => (
+                    <li key={`${run.id}-${index}`}>
+                      {competitor.name} — {competitor.chatId ? competitor.model || 'CLI default' : competitor.sessionId != null ? `session #${competitor.sessionId}` : 'not started'}
                       {competitor.branch ? ` · ${competitor.branch}` : ''}
                       {competitor.error ? ` · ${competitor.error}` : ''}
                     </li>

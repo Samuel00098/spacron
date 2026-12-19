@@ -28,6 +28,7 @@ export interface ArenaCompetitor extends ArenaAgentSelection {
   worktreePath: string | null;
   branch: string | null;
   sessionId: number | null;
+  chatId?: string;
   error?: string;
 }
 
@@ -55,6 +56,8 @@ const EMPTY: ArenaState = {
   error: null,
 };
 
+export const selectedArenaRun = writable<string | null>(null);
+export const arenaChatErrors = writable<Record<string, string>>({});
 export const arenaState = writable<ArenaState>(EMPTY);
 
 const loadedProjects = new Set<string>();
@@ -92,6 +95,7 @@ function sanitizeRun(raw: unknown): ArenaRun | null {
       ...selection,
       worktreePath: typeof c.worktreePath === 'string' ? c.worktreePath : null,
       branch: typeof c.branch === 'string' ? c.branch : null,
+      ...(typeof c.chatId === 'string' && c.chatId ? { chatId: c.chatId } : {}),
       sessionId: typeof c.sessionId === 'number' ? c.sessionId : null,
       ...(typeof c.error === 'string' && c.error ? { error: c.error } : {}),
     });
@@ -172,8 +176,8 @@ export interface ArenaRunDeps {
   }) => Promise<WorktreeInfo>;
   spawnAgent: (
     command: string,
-    options: { model?: string; projectId: string; worktreePath: string; prompt: string; view: 'terminal' },
-  ) => Promise<number | null>;
+    options: { model?: string; projectId: string; worktreePath: string; prompt: string; view: 'chat' | 'terminal' },
+  ) => Promise<number | string | null>;
 }
 
 const defaultDeps: ArenaRunDeps = {
@@ -194,6 +198,22 @@ const defaultDeps: ArenaRunDeps = {
     });
   },
   spawnAgent: async (command, options) => {
+    if (options.view === 'chat') {
+      const { structuredChatAgentFor } = await import('$lib/services/structured-chat/panes');
+      const { structuredChatProvider } = await import('$lib/services/structured-chat/registry');
+      const provider = structuredChatAgentFor(command);
+      if (!provider || !structuredChatProvider(provider)) throw new Error(`${command} does not support Chat mode.`);
+      const { createProjectListChatRecord } = await import('$lib/services/structured-chat/session-store');
+      const { sendStandaloneStructuredMessage } = await import('$lib/services/structured-chat/standalone-structured');
+      const record = createProjectListChatRecord({
+        provider, projectId: options.projectId, cwd: options.worktreePath, model: options.model,
+      });
+      // Sending can last an entire turn. Let every competitor start independently.
+      void sendStandaloneStructuredMessage(record.id, options.prompt).catch(error => {
+        arenaChatErrors.update(errors => ({ ...errors, [record.id]: errorText(error) }));
+      });
+      return record.id;
+    }
     const { quickSpawnAgent } = await import('$lib/services/quick-spawn');
     return quickSpawnAgent(command, { ...options, prompt: options.prompt });
   },
@@ -290,13 +310,14 @@ async function launchRun(
           worktreePath: worktree.path,
           ...(agent.model ? { model: agent.model } : {}),
           prompt: arenaPrompt(mode, trimmedTask, runFolder ? worktree.path : undefined),
-          view: 'terminal',
+          view: mode === 'arena' ? 'chat' : 'terminal',
         });
         competitors.push({
           ...agent,
           worktreePath: worktree.path,
           branch: worktree.branch,
-          sessionId,
+          sessionId: typeof sessionId === 'number' ? sessionId : null,
+          ...(typeof sessionId === 'string' ? { chatId: sessionId } : {}),
           ...(sessionId === null ? { error: `${agent.name} did not start.` } : {}),
         });
       } catch (err) {
@@ -313,6 +334,7 @@ async function launchRun(
     const existing = get(arenaState).projectId === projectId ? get(arenaState).runs : [];
     await persistRuns(projectId, [run, ...existing.filter((item) => item.id !== id)]);
     arenaState.update((state) => ({ ...state, launching: false, error: null }));
+    if (mode === 'arena') selectedArenaRun.set(run.id);
     return { run };
   } catch (err) {
     const error = errorText(err);

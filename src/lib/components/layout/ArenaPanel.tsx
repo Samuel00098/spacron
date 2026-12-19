@@ -1,14 +1,15 @@
-﻿import { useEffect, useRef, useState } from 'react';
+﻿import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { arenaOpen } from '$lib/services/bots/bots';
-import { useStructuredAgentCatalog } from '$lib/services/structured-chat/agent-catalog';
-import { loadLiveAgentProviderModels } from '$lib/services/live-agent-models';
+import { useStructuredAgentCatalog, loadStructuredAgentModels } from '$lib/services/structured-chat/agent-catalog';
 import type { AgentProviderModel } from '$lib/services/chat-provider-adapters';
-import { arenaState, loadArena, startArenaRun, type ArenaAgentSelection, type ArenaPlacement } from '$lib/stores/agentArena';
+import { selectedArenaRun, arenaState, loadArena, startArenaRun, type ArenaAgentSelection, type ArenaPlacement } from '$lib/stores/agentArena';
 import Dropdown from '../shared/Dropdown';
 import { AgentBrandMark } from '../shared/useAgentBrand';
 import '../bots/Bots.css';
 import './ArenaPanel.css';
+
+const ArenaChats = lazy(() => import('./ArenaChats'));
 
 type Slot = ArenaAgentSelection & { id: number };
 const emptySlot = (id: number): Slot => ({ id, command: '', name: '' });
@@ -22,14 +23,15 @@ function Competitor({ slot, number, catalog, change, remove }: {
 }) {
   const [models, setModels] = useState<AgentProviderModel[] | null>(null);
   const { command, model, id } = slot;
+  const provider = catalog.find(entry => entry.command === command)?.agent;
   useEffect(() => {
-    if (!command) return;
+    if (!provider) return;
     let current = true;
-    loadLiveAgentProviderModels(command)
+    loadStructuredAgentModels(provider)
       .then(list => { if (current) setModels(list); })
       .catch(() => { if (current) setModels([]); });
     return () => { current = false; };
-  }, [command]);
+  }, [provider]);
 
   return <div className="arena-slot">
     <div className="arena-row">
@@ -71,8 +73,10 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
   const [error, setError] = useState('');
   const agents = slots.filter(a => a.command);
   const duplicate = new Set(agents.map(a => JSON.stringify([a.command, a.model || '']))).size < agents.length;
+  const selectedId = useStore(selectedArenaRun);
   const runs = arena.projectId === projectId ? arena.runs : [];
 
+  const current = runs.find(run => run.id === selectedId);
   useEffect(() => {
     if (projectId && !arena.launching) void loadArena(projectId, rootPath);
   }, [projectId, rootPath, arena.launching]);
@@ -89,6 +93,15 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
     const result = await startArenaRun(projectId ?? '', rootPath ?? null, { agents, task, confirmed, placement });
     setError(result.error ?? '');
   }
+
+  if (current) return <section className="arena-match" aria-label="Agent Arena">
+    <div className="arena-match-heading">
+      <button onClick={() => selectedArenaRun.set(null)}>← All runs</button>
+      <strong title={current.task}>{current.task}</strong>
+      <button onClick={() => arenaOpen.set(false)}>Back to workspace</button>
+    </div>
+    <Suspense fallback={<p>Opening chats…</p>}><ArenaChats key={current.id} run={current} /></Suspense>
+  </section>;
 
   return <section className="bots-panel arena-panel">
     <header className="bots-header">
@@ -113,10 +126,10 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
                   <div className="bots-label-row"><strong>Workspace</strong></div>
                   <Dropdown ariaLabel="Workspace" value={placement} disabled={arena.launching}
                     options={[
-                      ...(!remote ? [{ value: 'empty', label: 'Spacron Arena ? Empty folders' }] : []),
+                      ...(!remote ? [{ value: 'empty', label: 'Spacron Arena · Empty folders' }] : []),
                       ...(projectId && !remote && !rootPath?.match(/[\\/]Spacron Arena$/i)
-                        ? [{ value: 'copy', label: 'Spacron Arena ? Copy current project' }] : []),
-                      ...(projectId ? [{ value: 'git', label: 'Current project ? Git worktrees' }] : []),
+                        ? [{ value: 'copy', label: 'Spacron Arena · Copy current project' }] : []),
+                      ...(projectId ? [{ value: 'git', label: 'Current project · Git worktrees' }] : []),
                     ]}
                     onChange={value => { setPlacement(value as ArenaPlacement); setConfirmed(false); }} />
                   <p className="bots-helper">{placement === 'empty'
@@ -157,6 +170,8 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
               {runs.map(run => <article key={run.id}>
                 <p>{new Date(run.createdAt).toLocaleString()}</p>
                 <h4>{run.task}</h4>
+                {run.competitors.some(a => a.chatId) &&
+                  <button onClick={() => selectedArenaRun.set(run.id)}>Open chats</button>}
                 {run.competitors.map((a,i) => <div key={i}>
                   <strong>{a.name} · {a.model || 'CLI default'}</strong>
                   <p>{a.error || a.branch || a.worktreePath}</p>

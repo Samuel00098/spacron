@@ -6,14 +6,12 @@ import { startArenaRun } from '$lib/stores/agentArena';
 
 vi.mock('$lib/services/bots/bots', () => ({ arenaOpen: {} }));
 vi.mock('$lib/services/structured-chat/agent-catalog', () => ({
-  useStructuredAgentCatalog: () => [{ command: 'codex', name: 'Codex', installed: true }],
-}));
-vi.mock('$lib/services/live-agent-models', () => ({
-  loadLiveAgentProviderModels: async () => [{ id: 'alpha', label: 'Alpha' }, { id: 'beta', label: 'Beta' }],
+  useStructuredAgentCatalog: () => [{ agent: 'codex', command: 'codex', name: 'Codex', installed: true }],
+  loadStructuredAgentModels: async () => [{ id: 'alpha', label: 'Alpha' }, { id: 'beta', label: 'Beta' }],
 }));
 vi.mock('../shared/useAgentBrand', () => ({ AgentBrandMark: () => null }));
 vi.mock('$lib/stores/agentArena', () => ({
-  arenaState: {}, loadArena: vi.fn(), startArenaRun: vi.fn(async () => ({})),
+  selectedArenaRun: {}, arenaState: {}, loadArena: vi.fn(), startArenaRun: vi.fn(async () => ({})),
 }));
 vi.mock('$lib/react/useStore', () => ({ useStore: () => ({ runs: [] }) }));
 

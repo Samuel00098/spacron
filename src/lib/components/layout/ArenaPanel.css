@@ -47,3 +47,27 @@
 .arena-panel article { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
 .arena-panel article h4 { margin: 6px 0 12px; }
 .arena-panel article div + div { margin-top: 8px; }
+
+.arena-match-heading, .arena-chat > header { display: flex; align-items: center; gap: 10px; padding: 12px 16px; }
+.arena-match-heading button { flex: none; }
+.arena-match-heading strong, .arena-chat > header span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.arena-chats { display: flex; flex: 1; min-height: 0; overflow-x: auto; gap: 12px; padding: 0 12px 12px; }
+.arena-chat {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 min(380px, 100%);
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  box-shadow: var(--surface-outline);
+  background: var(--app-surface);
+}
+.arena-chat > header { border-bottom: 1px solid var(--border); }
+.arena-chat > header span, .arena-chat > header small { color: var(--text-muted); }
+.arena-chat > header small { margin-left: auto; }
+.arena-chat > p { padding: 0 16px; }
+.arena-match { display: flex; flex-direction: column; flex: 1; min-width: 0; color: var(--text-primary); background: var(--app-surface); border-radius: var(--bento-radius, 16px); }
+.arena-match-heading strong { flex: 1; }
+.arena-match-heading button { background: var(--bg-secondary); color: inherit; border: none; padding: 8px 12px; border-radius: 8px; cursor: pointer; }
+.arena-match-heading button:hover { background: var(--bg-hover); }
+.arena-chat > p[role="alert"] { color: var(--error, #f85149); overflow-wrap: anywhere; }
