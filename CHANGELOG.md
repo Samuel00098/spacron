@@ -2,6 +2,29 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.3.17] - 2026-12-19
+
+This release introduces Agent Arena for side-by-side agent and model comparisons, adds local Operations tools and a Cost dashboard in Settings, and brings local bug recording, replay and fix verification to preview tabs.
+
+### Added
+
+- **Agent Arena.** Compare coding agents or different models from the same agent side by side from the workspace sidebar. Launch competitors in isolated empty folders under `~/Spacron Arena`, a copy of the current project, or separate Git worktrees, watch their chats in parallel with live elapsed time and cost readouts, and preview each competitor's HTML sites, files, replies and links directly inside Arena. Runs stay in the sidebar and survive tab switches, and individual chats or whole runs can be deleted cleanly.
+- **Settings > Operations.** A new Operations pane gathers local, offline-first project tools in one place with a built-in project switcher: Time Machine for local text-file snapshots with diff preview and restore, Project Map for an incremental local source and dependency index with deterministic explanations, Saved Tests for one-click localhost replay, Agent Arena run history, Deployment Center for local manifest scanning and deploy hooks, and Integrations Marketplace for local dependency matching.
+- **Record Bug, replay and fix verification.** Record user steps on localhost preview tabs, edit the generated local bug report before a one-time handoff to an agent, replay saved recordings locally, and run opt-in fix verification with a local proof view.
+- **Cost dashboard in Usage Analytics.** Track local spend estimates, month-to-date and projected run-rate, per-session and per-turn averages, cache savings, optional monthly budget alerts, and top cost models and projects with zero model calls.
+
+### Changed
+
+- **Token Doctor.** Turned Token Doctor into an expandable dropdown matching the flat Settings style.
+- **Agent picker and OpenCode handoffs.** Sized the agent picker to fit its chat pane and expanded OpenCode handoff coverage.
+- **Window resizing.** Skipped redundant shell renders and drawer transitions during window resize for smoother resizing.
+- **Arena preview and chrome polish.** Matched Arena preview iframe scrollbars and backdrop to the active app theme, suppressed distracting iframe hover tooltips in preview mode, disabled the right sidebar toggle while Agent Arena is open, and kept the open project name hidden under Agent Arena when running in empty Arena folders.
+
+### Fixed
+
+- **Legacy Arena workspaces.** Recovered missing workspace markers for existing Arena runs and kept fresh Arena launches working even while an older desktop daemon is running.
+- **Mobile FormData startup.** Initialized React Native globals before Expo patches `FormData` on mobile.
+
 ## [v5.3.16] - 2026-12-15
 
 This release pairs Spacron desktop with Android 1.0.4. It adds group chats between your bots and lets you browse a bot's files from your phone, so update both apps to get them.
