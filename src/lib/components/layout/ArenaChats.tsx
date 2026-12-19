@@ -31,6 +31,10 @@ function syncArenaPreviewTheme(iframe: HTMLIFrameElement | null, src: string, th
   const thumbHover = isLight
     ? 'rgba(0, 0, 0, 0.24)'
     : style?.getPropertyValue('--scrollbar-thumb-hover').trim() || 'rgba(255, 255, 255, 0.22)';
+  const parentBg = iframe?.parentElement ? getComputedStyle(iframe.parentElement).backgroundColor : '';
+  const track = parentBg && parentBg !== 'rgba(0, 0, 0, 0)' && parentBg !== 'transparent'
+    ? parentBg
+    : (isLight ? '#ffffff' : '#111111');
   try {
     win.postMessage({
       type: 'forge-preview:theme',
@@ -38,6 +42,7 @@ function syncArenaPreviewTheme(iframe: HTMLIFrameElement | null, src: string, th
       applyColorScheme: false,
       scrollbarThumb: thumb,
       scrollbarThumbHover: thumbHover,
+      scrollbarTrack: track,
     }, targetOrigin);
   } catch { /* ignore detached iframe */ }
 }

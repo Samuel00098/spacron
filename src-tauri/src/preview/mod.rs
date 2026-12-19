@@ -269,27 +269,41 @@ html {
 </style>"#;
 
 // Match embedded preview scrollbars to Spacron's thin pill scrollbar instead
-// of the OS default bright track. Placed at head top so a page's own custom
-// scrollbar CSS still takes precedence if it defines one.
+// of the OS default bright track. Explicit dark/light track colors prevent
+// Chromium from painting a bright white gutter behind a transparent track.
 const PREVIEW_SCROLLBAR_SNIPPET: &str = r#"<style data-spacron-preview-scrollbar>
 :root {
   --spacron-scrollbar-thumb: rgba(255, 255, 255, 0.14);
   --spacron-scrollbar-thumb-hover: rgba(255, 255, 255, 0.26);
-  --spacron-scrollbar-track: transparent;
+  --spacron-scrollbar-track: #111111;
 }
 :root[data-spacron-preview-theme="light"] {
-  --spacron-scrollbar-thumb: rgba(0, 0, 0, 0.12);
-  --spacron-scrollbar-thumb-hover: rgba(0, 0, 0, 0.24);
+  --spacron-scrollbar-thumb: rgba(0, 0, 0, 0.14);
+  --spacron-scrollbar-thumb-hover: rgba(0, 0, 0, 0.26);
+  --spacron-scrollbar-track: #ffffff;
 }
-::-webkit-scrollbar { width: 5px; height: 5px; }
-::-webkit-scrollbar-track { background: var(--spacron-scrollbar-track); }
-::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar {
+  width: 6px !important;
+  height: 6px !important;
+  background: var(--spacron-scrollbar-track) !important;
+}
+::-webkit-scrollbar-track {
+  background: var(--spacron-scrollbar-track) !important;
+}
+::-webkit-scrollbar-corner {
+  background: var(--spacron-scrollbar-track) !important;
+}
 ::-webkit-scrollbar-thumb {
-  background: var(--spacron-scrollbar-thumb);
-  border-radius: 99px;
+  background: var(--spacron-scrollbar-thumb) !important;
+  border-radius: 99px !important;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--spacron-scrollbar-thumb-hover);
+  background: var(--spacron-scrollbar-thumb-hover) !important;
+}
+::-webkit-scrollbar-button {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
 }
 @supports not selector(::-webkit-scrollbar) {
   * {
@@ -327,6 +341,9 @@ const PREVIEW_THEME_SNIPPET: &str = r#"<script data-spacron-preview-theme>
         }
         if (typeof data.scrollbarThumbHover === 'string' && data.scrollbarThumbHover) {
             root.style.setProperty('--spacron-scrollbar-thumb-hover', data.scrollbarThumbHover);
+        }
+        if (typeof data.scrollbarTrack === 'string' && data.scrollbarTrack) {
+            root.style.setProperty('--spacron-scrollbar-track', data.scrollbarTrack);
         }
         window.spacronPreviewTheme = theme;
         window.dispatchEvent(new CustomEvent('spacron-preview-theme-change', { detail: { theme } }));
