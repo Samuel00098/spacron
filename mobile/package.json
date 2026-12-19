@@ -8,6 +8,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "android": "expo run:android",
+    "build:android:release": "node scripts/build-android-release.mjs",
+    "verify:android:release": "node scripts/build-android-release.mjs --verify-only",
     "ios": "expo run:ios"
   },
   "devDependencies": {

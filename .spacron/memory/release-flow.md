@@ -50,11 +50,14 @@ Old Tauri installs migrate through the `latest.json` written by
 ## Android APK (manual, not built by CI)
 
 - Mobile has its own version sequence (1.0.0, 1.0.1, ...), not the desktop's:
-  set `version` in `mobile/app.json` and bump
-  `android.versionCode` (major*10000 + minor*100 + patch; 1.0.0 is 10000). `mobile/android/` is gitignored, so set the same number in its
-  `app/build.gradle` or re-run `expo prebuild`.
-- Sign with the key in `~/.spacron-signing/` (never commit it) by passing
-  `-Pandroid.injected.signing.*` to `gradlew assembleRelease`.
+  set `version` in `mobile/app.json` + `mobile/package.json` and bump
+  `android.versionCode` (major*10000 + minor*100 + patch; 1.0.0 is 10000).
+- Always build with `npm run build:android:release` inside `mobile/` (runs
+  `mobile/scripts/build-android-release.mjs`): it syncs gitignored
+  `mobile/android/app/build.gradle`, uses the `C:\sw\android` junction on
+  Windows, requires `~/.spacron-signing/spacron-release.p12` (never silently
+  falling back to `debug.keystore`), and verifies the resulting APK with
+  `apksigner` (`CN=Spacron`).
 - Upload it to the release as `spacron-mobile.apk`; the `latest/download` link
   depends on that name.
 
