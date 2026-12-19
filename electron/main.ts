@@ -574,7 +574,10 @@ function registerIpcHandlers(): void {
   ipcMain.handle('spacron:browser:bugReplay', (_e, assertion: Partial<BugAssertion> | undefined) => {
     if (!bugRecorder) throw new Error('Bug recorder is not available.');
     const kind: BugAssertion['kind'] = assertion?.kind === 'urlPath' ? 'urlPath' : 'text';
-    const value = typeof assertion?.value === 'string' ? assertion.value.slice(0, 300) : '';
+    const value = typeof assertion?.value === 'string' ? assertion.value : '';
+    if (Array.from(value).length > 1200) {
+      throw new Error('Expected result is too long (1200 characters max).');
+    }
     return bugRecorder.replay({ kind, value });
   });
 }

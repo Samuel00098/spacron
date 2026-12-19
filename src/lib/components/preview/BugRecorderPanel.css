@@ -315,3 +315,176 @@
   color: var(--text-muted, #94a3b8);
   font-size: 11px;
 }
+
+/* Send to agent */
+.bug-recorder-send {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border, rgba(148, 163, 184, 0.2));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bug-recorder-send-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bug-recorder-send-head strong {
+  font-size: 12.5px;
+}
+
+.bug-recorder-send-tag {
+  padding: 1px 6px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.25));
+  border-radius: 999px;
+  color: var(--text-muted, #94a3b8);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.bug-recorder-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bug-recorder-field label {
+  font-weight: 600;
+  font-size: 11.5px;
+}
+
+.bug-recorder-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.3));
+  border-radius: 7px;
+  background: var(--bg-primary, #0f1117);
+  color: var(--text-primary, #f8fafc);
+  font: inherit;
+  resize: vertical;
+}
+
+.bug-recorder-field textarea.bug-recorder-report {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.bug-recorder-count {
+  color: var(--text-muted, #94a3b8);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.bug-recorder-count.is-over {
+  color: #f87171;
+  font-weight: 600;
+}
+
+.bug-recorder-report-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--text-muted, #94a3b8);
+  font-size: 10.5px;
+}
+
+.bug-recorder-link {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--accent, #818cf8);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.bug-recorder-target {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.2));
+  border-radius: 8px;
+  background: var(--bg-primary, rgba(15, 17, 23, 0.4));
+}
+
+.bug-recorder-target-summary {
+  margin: 0;
+  font-size: 11.5px;
+}
+
+.bug-recorder-target-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bug-recorder-target-row label {
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  color: var(--text-muted, #94a3b8);
+}
+
+.bug-recorder-target-row select {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.3));
+  border-radius: 6px;
+  background: var(--bg-secondary, #181a22);
+  color: var(--text-primary, #f8fafc);
+  font: inherit;
+}
+
+.bug-recorder-target-path {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted, #94a3b8);
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10.5px;
+}
+
+.bug-recorder-target-note {
+  margin: 0;
+  color: var(--text-muted, #94a3b8);
+  font-size: 10.5px;
+}
+
+.bug-recorder-send-btn {
+  width: 100%;
+}
+
+.bug-recorder-sent {
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(34, 197, 94, 0.35);
+  background: rgba(34, 197, 94, 0.1);
+}
+
+.bug-recorder-sent > strong {
+  font-size: 12px;
+}
+
+.bug-recorder-sent > p {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+}
+
+.bug-recorder-sent-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 10.5px;
+}
