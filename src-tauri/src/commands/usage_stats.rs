@@ -4592,16 +4592,7 @@ fn build_recent_sessions(
         // Codex rollout yields an empty, silently wrong row. The provider's
         // registered format picks the reader; convention-discovered providers
         // use the shared session format.
-        let (file_meta, turns) = match source_format(sources, &row_provider) {
-            SourceFormat::Codex => parse_codex_session(&path),
-            SourceFormat::OpenCode => parse_opencode_session(&path),
-            SourceFormat::Session => parse_session_jsonl(&path),
-            SourceFormat::Aider => parse_aider_log(&path),
-            SourceFormat::Claude => parse_session_turns(&path),
-            SourceFormat::Antigravity => parse_antigravity_db(&path),
-            SourceFormat::Grok => parse_grok_updates(&path),
-            SourceFormat::Gemini => parse_gemini_chat(&path),
-        };
+        let (file_meta, turns) = read_usage_unit(source_format(sources, &row_provider), &path);
         let parsed = aggregate_turns(&turns);
         if parsed.turns == 0 {
             continue;
@@ -4734,6 +4725,132 @@ async fn store_after_first_scan(config_dir: PathBuf) -> Result<StoreFile, String
     })
     .await
     .map_err(|e| format!("The usage scan crashed: {e}"))
+}
+
+fn read_usage_unit(format: SourceFormat, path: &Path) -> (FileMeta, Vec<ParsedTurn>) {
+    match format {
+        SourceFormat::Codex => parse_codex_session(path),
+        SourceFormat::OpenCode => parse_opencode_session(path),
+        SourceFormat::Session => parse_session_jsonl(path),
+        SourceFormat::Aider => parse_aider_log(path),
+        SourceFormat::Claude => parse_session_turns(path),
+        SourceFormat::Antigravity => parse_antigravity_db(path),
+        SourceFormat::Grok => parse_grok_updates(path),
+        SourceFormat::Gemini => parse_gemini_chat(path),
+    }
+}
+
+#[derive(Serialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ArenaUsage {
+    model: Option<String>,
+    tokens: u64,
+    estimated_usd: Option<f64>,
+    reported_usd: Option<f64>,
+}
+
+fn arena_usage(turns: Vec<ParsedTurn>, id: &str) -> Option<ArenaUsage> {
+    let mut seen = HashSet::new();
+    let turns: Vec<_> = turns.into_iter().filter(|t| t.session_id == id)
+        .filter(|t| t.dedupe_key.as_ref().map_or(true, |key| seen.insert(key.clone())))
+        .collect();
+    if turns.is_empty() {
+        return None;
+    }
+    let parsed = aggregate_turns(&turns);
+    // Price each model separately. A partially priced session isn't a total.
+    let estimated_usd = turns.iter().map(|t| estimated_cost(t.model.as_deref()?,
+        t.input_tokens, t.output_tokens, t.cache_read_tokens, t.cache_write_tokens)).sum();
+    Some(ArenaUsage {
+        model: parsed.model,
+        tokens: parsed.input_tokens + parsed.output_tokens + parsed.cache_read_tokens + parsed.cache_write_tokens,
+        estimated_usd,
+        reported_usd: turns.iter().map(|t| t.reported_cost_usd).sum(),
+    })
+}
+
+// Look up one native conversation without scanning or updating the dashboard ledger.
+fn arena_session_usage(config: &Path, home: &Path, provider: &str, id: &str) -> Option<ArenaUsage> {
+    if id.is_empty() || !provider.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_".contains(&c)) || provider.is_empty() {
+        return None;
+    }
+    let sources = load_provider_sources(config);
+    let format = source_format(&sources, provider);
+    let mut roots: Vec<_> = match sources.iter().find(|s| s.provider == provider) {
+        Some(spec) => spec.paths.iter().map(|p| home_join(home, p)).collect(),
+        None => [home.to_path_buf(), home.join(".config")].into_iter()
+            .flat_map(|base| {
+                let dir = base.join(format!(".{provider}"));
+                [dir.join("agent/sessions"), dir.join("sessions")]
+            }).collect(),
+    };
+    if provider == "cursor" {
+        roots.push(cursor_usage_dir(config));
+    }
+    if format == SourceFormat::Antigravity {
+        roots = antigravity_roots(&roots);
+    } else if format == SourceFormat::Grok {
+        if let Ok(base) = std::env::var("GROK_HOME") {
+            if !base.trim().is_empty() {
+                roots = vec![PathBuf::from(base.trim()).join("sessions")];
+            }
+        }
+    }
+    for root in roots {
+        let mut files = Vec::new();
+        match format {
+            SourceFormat::Antigravity => collect_antigravity_dbs(&root, &mut files, 0),
+            SourceFormat::OpenCode => {
+                for db in opencode_db_files(&root) {
+                    for layout in ["v2", "v1"] {
+                        if let Some(usage) = arena_usage(parse_opencode_db_session(&db, layout, id).1, id) {
+                            return Some(usage);
+                        }
+                    }
+                }
+                files.extend(fs::read_dir(&root).into_iter().flatten().flatten().map(|e| e.path()));
+            }
+            SourceFormat::Gemini => {
+                for project in fs::read_dir(&root).into_iter().flatten().flatten() {
+                    files.extend(fs::read_dir(project.path().join("chats")).into_iter().flatten().flatten().map(|e| e.path()));
+                }
+            }
+            _ => walk_jsonl_files(&root, &mut files),
+        }
+        for path in files {
+            let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+            let candidate = match format {
+                SourceFormat::Grok => stem == "updates" && path.parent().and_then(Path::file_name) == Some(id.as_ref()),
+                SourceFormat::Gemini => stem.ends_with(id.get(..8).unwrap_or(id)),
+                SourceFormat::Session | SourceFormat::Codex => stem.ends_with(id),
+                _ => stem == id,
+            };
+            if candidate {
+                if let Some(usage) = arena_usage(read_usage_unit(format, &path).1, id) {
+                    return Some(usage);
+                }
+            }
+        }
+    }
+    None
+}
+
+#[spacron_rpc_macro::spacron_command(async)]
+pub async fn stats_arena_usage(
+    state: crate::rpc::State<'_, AppState>,
+    provider: String,
+    session_id: String,
+) -> Result<Option<ArenaUsage>, String> {
+    let config = state.config_dir.clone();
+    let enabled = STORE.lock().ok().and_then(|s| s.as_ref().map(|s| s.enabled))
+        .unwrap_or_else(|| load_store(&config).enabled);
+    if !enabled {
+        return Ok(None);
+    }
+    ensure_model_rates(&config).await;
+    crate::rpc::runtime::spawn_blocking(move || {
+        arena_session_usage(&config, &dirs::home_dir()?, &provider, &session_id)
+    }).await.map_err(|e| e.to_string())
 }
 
 #[spacron_rpc_macro::spacron_command(async)]
@@ -5005,6 +5122,36 @@ mod tests {
             date_prefix("2026-08-10T10:00:00Z").as_deref(),
             Some("2026-08-10")
         );
+    }
+
+    #[test]
+    fn arena_usage_matches_only_the_requested_antigravity_conversation() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("arena-one.db");
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.execute("CREATE TABLE gen_metadata (data TEXT)", []).unwrap();
+        db.execute("INSERT INTO gen_metadata VALUES (?1)", [
+            r#"{"model":"claude-sonnet-4-5","usage":{"input_tokens":100,"output_tokens":50,"cache_read_tokens":20,"cache_write_tokens":10}}"#
+        ]).unwrap();
+        drop(db);
+        let turns = read_usage_unit(SourceFormat::Antigravity, &path).1;
+        assert!(arena_usage(read_usage_unit(SourceFormat::Antigravity, &path).1, "arena-two").is_none());
+        let result = arena_usage(turns, "arena-one").unwrap();
+        assert_eq!(result.tokens, 180);
+        assert_eq!(result.reported_usd, None);
+        assert_eq!(result.estimated_usd, estimated_cost("claude-sonnet-4-5", 100, 50, 20, 10));
+        assert!(result.estimated_usd.is_some());
+    }
+
+    #[test]
+    fn arena_usage_reads_claude_session_and_rejects_unrelated_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join(".claude/projects/example");
+        fs::create_dir_all(&root).unwrap();
+        write_fixture(&root, "s1.jsonl", &session_lines("/test", "claude-sonnet-4-5"));
+        let lookup = |id| arena_session_usage(dir.path(), dir.path(), "claude", id);
+        assert!(lookup("s1").unwrap().estimated_usd.is_some());
+        assert!(lookup("s2").is_none());
     }
 
     #[test]

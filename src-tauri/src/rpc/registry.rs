@@ -324,6 +324,7 @@ pub fn build_registry() -> RpcRegistry {
         crate::commands::usage_stats::stats_get_scan_state,
         crate::commands::usage_stats::stats_set_enabled,
         crate::commands::usage_stats::stats_refresh,
+        crate::commands::usage_stats::stats_arena_usage,
         crate::commands::usage_stats::stats_model_rate,
         crate::commands::usage_stats::stats_get_snapshot,
         crate::commands::usage_stats::stats_get_overview,

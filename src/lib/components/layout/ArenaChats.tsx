@@ -157,7 +157,38 @@ function OutputPreview({ folder, title, chatId, close, linked }: {
 
 type Rates = [number, number, number];
 
-function Metrics({ id }: { id: string }) {
+type LoggedUsage = {
+  model: string | null;
+  tokens: number;
+  estimatedUsd: number | null;
+  reportedUsd: number | null;
+};
+
+function useLoggedUsage(provider?: string, sessionId?: string | null, running = false) {
+  const [usage, setUsage] = useState<LoggedUsage | null>(null);
+  useEffect(() => {
+    setUsage(null);
+    if (!provider || !sessionId) return;
+    let closed = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const read = async (retry: boolean) => {
+      const result = await invoke<LoggedUsage | null>('stats_arena_usage', {
+        provider: provider.replace(/^acp:/, ''), sessionId,
+      }).catch(() => null);
+      if (closed) return;
+      if (result) setUsage(result);
+      // Antigravity writes usage to the conversation DB during the turn.
+      // Other providers use live events until their final log is available.
+      if (running && provider === 'antigravity') timer = setTimeout(() => void read(false), 20000);
+      else if (!running && !result && retry) timer = setTimeout(() => void read(false), 2500);
+    };
+    if (!running || provider === 'antigravity') void read(true);
+    return () => { closed = true; clearTimeout(timer); };
+  }, [provider, sessionId, running]);
+  return usage;
+}
+
+function Metrics({ id, logged }: { id: string; logged: LoggedUsage | null }) {
   const record = useStore(structuredSessions)[id];
   const metrics = record?.arenaMetrics;
   const running = record && (record.lifecycle === 'starting' || record.lifecycle === 'working')
@@ -169,7 +200,7 @@ function Metrics({ id }: { id: string }) {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [running]);
-  const model = metrics?.usage ? metrics.reportedModel || record.model : null;
+  const model = metrics?.usage && !logged ? metrics.reportedModel || record.model : null;
   const [rates, setRates] = useState<Rates | null>(null);
   useEffect(() => {
     let active = true;
@@ -184,12 +215,13 @@ function Metrics({ id }: { id: string }) {
   const seconds = Math.max(0, Math.floor(ms / 1000));
   const duration = Number.isFinite(seconds) ? Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') : '—';
   const usage = metrics?.usage;
-  const estimate = rates && usage ? (Math.max(0, usage.input - usage.cached) * rates[0]
-    + usage.output * rates[1] + usage.cached * rates[2]) / 1e6 : null;
+  // A matched log can contain several models. Never price that mix at one live rate.
+  const estimate = logged ? logged.estimatedUsd : (rates && usage ? (Math.max(0, usage.input - usage.cached) * rates[0]
+    + usage.output * rates[1] + usage.cached * rates[2]) / 1e6 : null);
   const money = (amount: number, currency = 'USD') =>
     (currency === 'USD' ? '$' : currency + ' ') + amount.toFixed(amount > 0 && amount < 0.01 ? 4 : 2);
-  const cost = metrics?.cost;
-  const tokens = metrics?.tokens ?? (usage ? usage.input + usage.output : null);
+  const cost = metrics?.cost ?? (logged?.reportedUsd != null ? { amount: logged.reportedUsd, currency: 'USD' } : null);
+  const tokens = logged?.tokens ?? metrics?.tokens ?? (usage ? usage.input + usage.output : null);
   return <span className="arena-metrics" title="Used is the provider-reported cost. Expected is the estimated USD price of reported tokens at model rates.">
     Time {duration} · Used {cost ? money(cost.amount, cost.currency) : 'unreported'}
     {' · Expected '}{estimate == null ? 'unavailable' : '~' + money(estimate)}
@@ -258,6 +290,8 @@ function CompetitorChat({ run, competitor, preview, expanded, hidden, toggle, ex
   const busy = !error && !!chatId && (sending.has(chatId) || (boundPane !== null &&
     (record?.lifecycle === 'working' || record?.lifecycle === 'starting')));
 
+  const logged = useLoggedUsage(record?.provider, record?.nativeSessionId, busy);
+
   useEffect(() => {
     // Reopening a run restores its transcript without sending another prompt.
     if (chatId) void hydrateStandaloneVirtualPane(chatId);
@@ -272,14 +306,14 @@ function CompetitorChat({ run, competitor, preview, expanded, hidden, toggle, ex
       {revealed && <AgentBrandMark command={command} name={name} className="bots-agent-mark" />}
       <strong>{label}</strong>
       {revealed && <>
-        <span>{record?.arenaMetrics?.reportedModel || record?.model || model || 'Model unavailable'}</span>
+        <span>{logged?.model || record?.arenaMetrics?.reportedModel || record?.model || model || 'Model unavailable'}</span>
         <small>Reasoning: {record?.effort || competitor.effort || 'Default'}</small>
       </>}
       <small>{error ? 'failed' : busy ? 'working' : record?.lifecycle}</small>
       <button className="arena-preview-toggle" onClick={() => { setHref(undefined); toggle(); }}>{preview ? 'Chat' : 'Preview'}</button>
     </header>
     <div className="arena-controls">
-      {chatId && <Metrics id={chatId} />}
+      {chatId && <Metrics id={chatId} logged={logged} />}
       {revealed && <ArenaDelete run={run} competitor={competitor} />}
       {preview && <>
         <button onClick={() => refresh(n => n + 1)}>Refresh</button>

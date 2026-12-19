@@ -24,7 +24,12 @@ vi.mock('$lib/stores/preview', () => ({
   ensureLocalDevProxy: async () => 9090,
 }));
 vi.mock('@tauri-apps/api/core', () => ({
-  invoke: async (cmd: string, args: { path: string }) => {
+  invoke: async (cmd: string, args: { path?: string; sessionId?: string }) => {
+    if (cmd === 'stats_arena_usage') {
+      return args.sessionId === 'native-2'
+        ? { model: 'gemini-test', estimatedUsd: 0.37, reportedUsd: null, tokens: 321 }
+        : null;
+    }
     if (mocks.oldDaemon && cmd === 'preview_arena_start') throw new Error('Unknown RPC command');
     return cmd === 'stats_model_rate'
     ? [10, 20, 2] : ['http://localhost:9000/' + args.path, args.path];
@@ -176,5 +181,17 @@ it('compares four sites and restores the grid with Escape', async () => {
   fireEvent.keyDown(window, { key: 'Escape' });
   expect(view.container.querySelectorAll('section[hidden]')).toHaveLength(0);
   expect(screen.getByLabelText('c preview 3')).toBe(third);
+  view.unmount();
+});
+
+it('uses the matched Antigravity log without revealing the model or inventing a billed cost', async () => {
+  mocks.sessions.anti = { id: 'anti', provider: 'antigravity', nativeSessionId: 'native-2', lifecycle: 'ready',
+    arenaMetrics: { elapsed: 12000 } };
+  const competitor = { name: 'Antigravity', command: 'agy', chatId: 'anti', worktreePath: '/arena/2', branch: null, sessionId: null };
+  const view = render(<ArenaChats run={{ id: 'logged', mode: 'arena', task: 'Build', createdAt: 0, competitors: [competitor] }} />);
+  expect(await screen.findByText(/Used unreported.*Expected ~\$0.37.*321 tokens/)).toBeTruthy();
+  expect(screen.queryByText('gemini-test')).toBeNull();
+  fireEvent.click(screen.getByText('Reveal'));
+  expect(screen.getByText('gemini-test')).toBeTruthy();
   view.unmount();
 });
