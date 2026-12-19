@@ -50,6 +50,9 @@ public class PinnedSocketModule: Module {
       self.tasks[id]?.cancel(with: .normalClosure, reason: nil)
       self.tasks[id] = nil; self.sessions[id]?.invalidateAndCancel(); self.sessions[id] = nil
     }
+    Function("isBackgroundAlertsSupported") { false }
+    Function("isBackgroundAlertsRunning") { false }
+    Function("configureBackgroundAlerts") { (_: [String: Any]?) in false }
   }
 
   private func receive(_ id: Int, _ task: URLSessionWebSocketTask) {

@@ -19,11 +19,11 @@ export type ChatEffort = { id: string; label: string };
 export type ChatModel = { id: string; label: string; efforts?: ChatEffort[] };
 export type QueuedItem = { id: string; text: string };
 
-export default function ChatComposer({ visualDraft, catalogVersion, chat, connected, theme, fixedProvider, keyboardOpen, short = false, paneWidth, queue, removeQueued, agents, models, configure, send, stop }: {
+export default function ChatComposer({ visualDraft, catalogVersion, chat, connected, theme, fixedProvider, anonymousLabel, keyboardOpen, short = false, paneWidth, queue, removeQueued, agents, models, configure, send, stop }: {
   visualDraft?: React.Ref<(text: string) => void>;
   chat?: ChatState; connected: boolean; theme: Theme;
   stop?: () => Promise<void>;
-  catalogVersion: number; fixedProvider?: boolean; keyboardOpen?: boolean; short?: boolean; paneWidth?: number;
+  catalogVersion: number; fixedProvider?: boolean; anonymousLabel?: string; keyboardOpen?: boolean; short?: boolean; paneWidth?: number;
   queue?: QueuedItem[];
   removeQueued?: (queueId: string) => Promise<void>;
   agents: () => Promise<ChatAgent[]>; models: (agent: string) => Promise<ChatModel[]>;
@@ -285,7 +285,7 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
         <Text style={{color:theme.textSecondary}}>Remove image</Text>
       </Pressable>}
       <View style={s.row}>
-      {(!fixedProvider || chat?.botAttachments) && chat?.provider !== 'server' && <Pressable accessibilityRole="button" accessibilityLabel="Add attachment" disabled={composeDisabled}
+      {(!fixedProvider || chat?.botAttachments || Boolean(anonymousLabel)) && chat?.provider !== 'server' && <Pressable accessibilityRole="button" accessibilityLabel="Add attachment" disabled={composeDisabled}
         onPress={()=>{Keyboard.dismiss(); close(); Alert.alert('Add attachment', 'Files up to 5 MB', [
           {text:photo?'Replace photo':'Photo library',onPress:pick},
           {text:file?'Replace file':'Choose file',onPress:pickFile},
@@ -308,7 +308,7 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
           }}>
           {!fixedProvider && <AgentMark brand={chat?.brand ?? chat?.provider} name={chat?.author} fallback color={theme.text} size={16} />}
           <Text numberOfLines={1} style={[s.grow, s.label, compact && { fontSize: 13 }, { color: theme.text }]}>
-            {chat ? [chat.author, chat.model || 'Default model'].join(' · ') : 'Loading chat'}
+            {anonymousLabel ? anonymousLabel : chat ? [chat.author, chat.model || 'Default model'].join(' · ') : 'Loading chat'}
           </Text>
           {!fixedProvider && <Ionicons name="chevron-down" size={14} color={theme.textSecondary} />}
         </Pressable>

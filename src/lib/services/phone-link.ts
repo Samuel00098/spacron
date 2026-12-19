@@ -58,10 +58,13 @@ import { onAgentLogoReady } from '$lib/components/shared/useAgentBrand';
 import { agentBrandKey } from '$lib/components/shared/agentBrands';
 import { PROJECT_EMOJIS, PROJECT_SVG_ICONS } from '$lib/components/shared/ProjectIcons';
 import { allProjectSettings, projectIconFor, setProjectIcon } from '$lib/stores/projectSettings';
-import { findPaneForRecord, listStandaloneStructuredRecords, listStructuredSessions, recordForPane, retargetStandaloneRecord, structuredSessionHistory, structuredSessions, subscribeStructuredEvents, switchStructuredAgent, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
+import { findPaneForRecord, listStandaloneStructuredRecords, listStructuredSessions, recordForPane, recordItemsSnapshot, retargetStandaloneRecord, structuredSessionHistory, structuredSessions, subscribeStructuredEvents, switchStructuredAgent, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { getStructuredAgentEntries, loadStructuredAgentModels, resolveStructuredAgentModels, STRUCTURED_AGENT_DEFS } from '$lib/services/structured-chat/agent-catalog';
 import { getStructuredSubagents, answerStructuredChatApproval, getStructuredChat, subscribeStructuredChat, interruptStructuredChat, sendStructuredChat } from '$lib/services/structured-chat/registry';
 import { createDraftStandaloneStructuredChat, createProjectListChat, removeStandaloneStructuredChat, sendStandaloneStructuredMessage } from '$lib/services/structured-chat/standalone-structured';
+import { arenaChatErrors, arenaHistory, arenaSending, arenaState, deleteArenaChats, preloadArenaHistory, startArenaRun, type ArenaAgentSelection, type ArenaCompetitor, type ArenaPlacement, type ArenaRun } from '$lib/stores/agentArena';
+import { arenaHistoryId } from '$lib/services/arena-project';
+import { getStructuredPaneAgentName } from '$lib/services/structured-chat/notifications';
 import { openProjectByPath, projects, reorderRecentWorkspaces, reorderWorkspaceProject } from '$lib/stores/workspace';
 import { useWorkspaceStore } from '$lib/stores/zustand/workspace';
 import { projectConfigFor } from '$lib/stores/projectSettings';
@@ -305,7 +308,7 @@ async function serializePhoneProjects() {
   return list.map((item) => {
     const project = knownPhoneProjects.get(item.id);
     const chats = listStructuredSessions({ projectId: item.id, standalone: false })
-      .filter((record) => record.listChat === true && !record.side && !record.hidden);
+      .filter((record) => record.listChat === true && !record.arenaMetrics && !record.side && !record.hidden);
     return {
       id: item.id, name: item.name, path: item.path, lastOpened: item.lastOpened, pinned: item.pinned,
       icon: iconReference(projectIconFor(settings, project?.root_path ?? item.path, item.id)),
@@ -477,7 +480,7 @@ function buildChatList(scope?: 'standalone' | string) {
   const records = scope === 'standalone'
     ? listStandaloneStructuredRecords()
     : listStructuredSessions({ projectId: scope, standalone: false })
-      .filter((record) => record.listChat === true && !record.side && !record.hidden && record.projectId);
+      .filter((record) => record.listChat === true && !record.arenaMetrics && !record.side && !record.hidden && record.projectId);
   return records.slice(0, MAX_ITEMS).map((record) => {
     const chat = phoneChatState(record);
     return {
@@ -1166,6 +1169,9 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
     case 'chats.models':
     case 'chats.configure': {
       const record = phoneChat(p.id);
+      if (method === 'chats.configure' && record.arenaMetrics) {
+        throw new Error('Arena competitors keep their assigned model.');
+      }
       const agent = getStructuredAgentEntries().find(({ agent, installed }) => agent === p.agent && (installed || agent === record.provider));
       if (!agent) throw new Error('This agent is unavailable on the desktop.');
       const pane = findPaneForRecord(record.id);
@@ -1568,8 +1574,197 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       setBotAvatar(bot.id, p.icon);
       return { icon: p.icon };
     }
+    case 'arena.list': {
+      await ensureArenaPreloaded();
+      return {
+        launching: get(arenaState).launching,
+        runs: await serializeArenaRuns(get(arenaHistory)),
+        agents: getStructuredAgentEntries().map(({ agent, command, name, installed }) => ({
+          id: agent,
+          command,
+          name,
+          installed,
+          brand: agentBrandKey(command, name) ?? command,
+        })),
+      };
+    }
+    case 'arena.models': {
+      const command = typeof p.command === 'string' ? p.command.trim() : '';
+      const entry = getStructuredAgentEntries().find((item) => item.command === command || item.agent === command);
+      if (!entry) throw new Error('This agent is unavailable on the desktop.');
+      const resolved = resolveStructuredAgentModels(entry.agent, null);
+      const loaded = await loadStructuredAgentModels(entry.agent).catch(() => []);
+      const list = (loaded.length ? loaded : resolved).filter(({ supported }) => supported !== false);
+      return {
+        models: [...new Map(list.map(({ id, label, isDefault, reasoningEfforts }) => [id, {
+          id,
+          label,
+          isDefault: Boolean(isDefault),
+          efforts: (reasoningEfforts ?? [])
+            .filter((level) => level !== 'default')
+            .map((level) => ({ id: level, label: REASONING_LABELS[level] ?? level })),
+        }])).values()].slice(0, MAX_ITEMS),
+      };
+    }
+    case 'arena.start': {
+      const task = typeof p.task === 'string' ? p.task.trim() : '';
+      const placement: ArenaPlacement = p.placement === 'copy' || p.placement === 'git' ? p.placement : 'empty';
+      const confirmed = p.confirmed === true;
+      const rawAgents = Array.isArray(p.agents) ? p.agents : [];
+      const catalog = getStructuredAgentEntries();
+      const agents: ArenaAgentSelection[] = [];
+      for (const raw of rawAgents) {
+        if (!raw || typeof raw !== 'object') continue;
+        const item = raw as Record<string, unknown>;
+        const command = typeof item.command === 'string' ? item.command.trim() : '';
+        const match = catalog.find((entry) => entry.command === command || entry.agent === command);
+        if (!match || !match.installed) throw new Error(`Agent "${command || 'unknown'}" is not installed on the desktop.`);
+        const model = typeof item.model === 'string' && item.model.trim() ? item.model.trim() : undefined;
+        const effort = typeof item.effort === 'string' && item.effort.trim() && item.effort !== 'default' ? item.effort.trim() : undefined;
+        agents.push({ command: match.command, name: match.name, ...(model ? { model } : {}), ...(effort ? { effort } : {}) });
+      }
+      let projectId = '';
+      let rootPath: string | null = null;
+      if (placement !== 'empty') {
+        const target = await resolvePhoneProject(p.projectId);
+        if (!target) throw new Error('Choose a project for this Arena workspace.');
+        if (!get(projects).has(target.id)) await openProjectByPath(target.root_path);
+        projectId = target.id;
+        rootPath = target.root_path;
+      }
+      const result = await startArenaRun(projectId, rootPath, { task, agents, placement, confirmed });
+      if (!result.run) throw new Error(result.error || 'Could not start Arena run.');
+      const [serialized] = await serializeArenaRuns([result.run]);
+      return { run: serialized };
+    }
+    case 'arena.delete': {
+      await ensureArenaPreloaded();
+      const runId = typeof p.runId === 'string' ? p.runId : '';
+      const chatId = typeof p.chatId === 'string' && p.chatId ? p.chatId : undefined;
+      const run = get(arenaHistory).find((entry) => entry.id === runId);
+      if (!run) throw new Error('This Arena run is unavailable.');
+      const competitor = chatId ? run.competitors.find((c) => c.chatId === chatId) : undefined;
+      if (chatId && !competitor) throw new Error('This competitor is unavailable.');
+      await deleteArenaChats(run, competitor);
+      return { ok: true, runs: await serializeArenaRuns(get(arenaHistory)) };
+    }
+    case 'arena.files': {
+      await ensureArenaPreloaded();
+      const runId = typeof p.runId === 'string' ? p.runId : '';
+      const chatId = typeof p.chatId === 'string' ? p.chatId : '';
+      const relative = typeof p.relative === 'string' ? p.relative : '';
+      if (relative.length > 4096) throw new Error('Invalid path.');
+      const run = get(arenaHistory).find((entry) => entry.id === runId);
+      const index = typeof p.index === 'number' && Number.isInteger(p.index) ? p.index : -1;
+      const competitor = run?.competitors.find((c) => (chatId ? c.chatId === chatId : false))
+        ?? (index >= 0 ? run?.competitors[index] : undefined);
+      const record = competitor?.chatId ? get(structuredSessions)[competitor.chatId] : undefined;
+      const root = competitor?.worktreePath || record?.cwd || '';
+      if (!root) throw new Error('This competitor has no output folder yet.');
+      return invoke('phone_bot_file', { root, relative });
+    }
     default: throw new Error(`Unsupported: ${method}`);
   }
+}
+
+async function ensureArenaPreloaded(): Promise<void> {
+  const historyId = await arenaHistoryId().catch(() => null);
+  const ids = new Set<string>();
+  if (historyId) ids.add(historyId);
+  for (const project of get(projects).values()) ids.add(project.id);
+  for (const id of knownPhoneProjects.keys()) ids.add(id);
+  await Promise.all([...ids].map((id) => preloadArenaHistory(id).catch(() => {})));
+}
+
+type ArenaLoggedUsage = {
+  model: string | null;
+  tokens: number;
+  estimatedUsd: number | null;
+  reportedUsd: number | null;
+};
+
+async function serializeArenaCompetitor(competitor: ArenaCompetitor, index: number) {
+  const records = get(structuredSessions);
+  const errors = get(arenaChatErrors);
+  const sending = get(arenaSending);
+  const record = competitor.chatId ? records[competitor.chatId] : undefined;
+  const chat = record ? phoneChatState(record) : null;
+  const error = competitor.error || (competitor.chatId ? errors[competitor.chatId] : undefined) || null;
+  const boundPane = record ? findPaneForRecord(record.id) : null;
+  const running = !error && Boolean(competitor.chatId) && (
+    sending.has(competitor.chatId!)
+    || (boundPane !== null && (record?.lifecycle === 'working' || record?.lifecycle === 'starting'))
+    || Boolean(chat?.busy)
+  );
+  const phase = error ? 'Failed' : record && chat ? phoneChatPhase(record, chat) : running ? 'Running' : 'Idle';
+
+  const metrics = record?.arenaMetrics;
+  const end = running ? Date.now() : (record?.updatedAt ?? Date.now());
+  const elapsedMs = record
+    ? Math.max(0, metrics ? metrics.elapsed + (metrics.since == null ? 0 : end - metrics.since) : end - record.createdAt)
+    : 0;
+
+  let logged: ArenaLoggedUsage | null = null;
+  if (record?.provider && record.nativeSessionId) {
+    const source = record.provider.replace(/^acp:/, '');
+    if (!running || source === 'antigravity') {
+      logged = await invoke<ArenaLoggedUsage | null>('stats_arena_usage', {
+        provider: source,
+        sessionId: record.nativeSessionId,
+      }).catch(() => null);
+    }
+  }
+
+  let estimatedUsd: number | null = logged?.estimatedUsd ?? null;
+  if (estimatedUsd == null && !logged && metrics?.usage) {
+    const rateModel = metrics.reportedModel || record?.model || competitor.model;
+    if (rateModel) {
+      const rates = await invoke<[number, number, number] | null>('stats_model_rate', { model: rateModel }).catch(() => null);
+      if (rates) {
+        const u = metrics.usage;
+        estimatedUsd = (Math.max(0, u.input - u.cached) * rates[0] + u.output * rates[1] + u.cached * rates[2]) / 1e6;
+      }
+    }
+  }
+
+  const cost = metrics?.cost ?? (logged?.reportedUsd != null ? { amount: logged.reportedUsd, currency: 'USD' } : null);
+  const tokens = logged?.tokens ?? metrics?.tokens ?? (metrics?.usage ? metrics.usage.input + metrics.usage.output : null);
+  const latestReply = competitor.chatId
+    ? [...recordItemsSnapshot(competitor.chatId)].reverse().find((item) => item.kind === 'assistant' && item.text?.trim())?.text?.trim().slice(0, 280) ?? null
+    : null;
+
+  return {
+    index: index + 1,
+    chatId: competitor.chatId ?? null,
+    command: competitor.command,
+    name: competitor.name,
+    brand: agentBrandKey(competitor.command, competitor.name) ?? competitor.command,
+    model: logged?.model || metrics?.reportedModel || record?.model || competitor.model || null,
+    effort: record?.effort || competitor.effort || null,
+    worktreePath: competitor.worktreePath,
+    branch: competitor.branch,
+    hasFiles: Boolean(competitor.worktreePath || record?.cwd),
+    error,
+    running,
+    phase,
+    elapsedMs,
+    since: running ? Date.now() : null,
+    cost,
+    estimatedUsd,
+    tokens,
+    latestReply,
+  };
+}
+
+async function serializeArenaRuns(runs: readonly ArenaRun[]) {
+  return Promise.all(
+    runs.slice(0, 30).map(async (run) => ({
+      id: run.id,
+      task: run.task,
+      createdAt: run.createdAt,
+      competitors: await Promise.all(run.competitors.map((c, idx) => serializeArenaCompetitor(c, idx))),
+    })),
+  );
 }
 
 type AlertKind = 'finished' | 'needs_input' | 'failed';
@@ -1597,6 +1792,7 @@ function watchTurnAlerts(): void {
     const s = get(sessions).find((x) => x.id === id);
     if (s) return s.agentName || s.paneTitle || s.title || 'Agent';
     const record = recordForPane(id) ?? Object.values(get(structuredSessions)).find((r) => findPaneForRecord(r.id) === id);
+    if (record?.arenaMetrics) return getStructuredPaneAgentName(id);
     return record?.title || (record ? phoneChatState(record).author : null) || 'Agent';
   };
 
@@ -1757,6 +1953,10 @@ export function initPhoneLink(): void {
     });
   }
   tasks.subscribe(() => changed('tasks'));
+  arenaHistory.subscribe(() => changed('arena'));
+  arenaState.subscribe(() => changed('arena'));
+  arenaSending.subscribe(() => changed('arena'));
+  arenaChatErrors.subscribe(() => changed('arena'));
   botChats.subscribe(() => changed('bots'));
   projects.subscribe(() => changed('projects'));
   allProjectSettings.subscribe(() => changed('projects'));

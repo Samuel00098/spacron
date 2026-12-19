@@ -1,10 +1,22 @@
 import { requireNativeModule } from 'expo-modules-core';
 
+export type BackgroundAlertConfig = {
+  hosts: string[];
+  port: number;
+  fingerprint: string;
+  token: string;
+  name: string;
+  enabled: boolean;
+};
+
 type Native = {
   connect(id: number, url: string, protocols: string[], fingerprint: string): void;
   send(id: number, text: string): void;
   close(id: number): void;
   addListener(event: string, fn: (e: any) => void): { remove(): void };
+  isBackgroundAlertsSupported?: () => boolean;
+  isBackgroundAlertsRunning?: () => boolean;
+  configureBackgroundAlerts?: (config: BackgroundAlertConfig | null) => boolean;
 };
 
 let native: Native | null = null;
@@ -16,6 +28,18 @@ function load(): Native | null {
 }
 
 export function pinnedSocketAvailable(): boolean { return load() !== null; }
+
+export function isBackgroundAlertsSupported(): boolean {
+  try { return load()?.isBackgroundAlertsSupported?.() === true; } catch { return false; }
+}
+
+export function isBackgroundAlertsRunning(): boolean {
+  try { return load()?.isBackgroundAlertsRunning?.() === true; } catch { return false; }
+}
+
+export function configureBackgroundAlerts(config: BackgroundAlertConfig | null): boolean {
+  try { return load()?.configureBackgroundAlerts?.(config) === true; } catch { return false; }
+}
 
 let nextId = 1;
 

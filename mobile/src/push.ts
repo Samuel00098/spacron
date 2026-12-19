@@ -2,8 +2,16 @@ import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
 import { Camera } from 'expo-camera';
+import {
+  configureBackgroundAlerts,
+  isBackgroundAlertsRunning,
+  isBackgroundAlertsSupported,
+} from '../modules/pinned-socket';
+import type { PairingPayload } from './pairing';
 
 const ALERT_CHANNEL_ID = 'agent-alerts';
+const recentAlertIds: string[] = [];
+const MAX_RECENT_ALERTS = 64;
 
 try {
   Notifications.setNotificationHandler({
@@ -95,7 +103,12 @@ export async function clearNotifications(): Promise<void> {
 }
 
 /** Displays a local notification immediately on iOS and Android. */
-export async function showLocalNotification(title: string, body: string): Promise<boolean> {
+export async function showLocalNotification(title: string, body: string, alertId?: string): Promise<boolean> {
+  if (alertId) {
+    if (recentAlertIds.includes(alertId)) return false;
+    recentAlertIds.push(alertId);
+    if (recentAlertIds.length > MAX_RECENT_ALERTS) recentAlertIds.shift();
+  }
   try {
     if (!(await ensureNotificationPermission(false))) return false;
     await Notifications.scheduleNotificationAsync({
@@ -106,4 +119,35 @@ export async function showLocalNotification(title: string, body: string): Promis
   } catch {
     return false;
   }
+}
+
+/** True while the native Android foreground alert service is actively listening. */
+export function isBackgroundAlertServiceActive(): boolean {
+  return Platform.OS === 'android' && isBackgroundAlertsSupported() && isBackgroundAlertsRunning();
+}
+
+/** Keeps the native Android background alert service synced with pairing and user preference. */
+export async function syncBackgroundAlerts(
+  pairing: PairingPayload | null | undefined,
+  enabled: boolean,
+): Promise<'active' | 'unsupported' | 'stopped'> {
+  if (!isBackgroundAlertsSupported()) return 'unsupported';
+  if (!pairing || !enabled) {
+    configureBackgroundAlerts(null);
+    return 'stopped';
+  }
+  const granted = await ensureNotificationPermission(false);
+  if (!granted) {
+    configureBackgroundAlerts(null);
+    return 'stopped';
+  }
+  const started = configureBackgroundAlerts({
+    hosts: pairing.hosts,
+    port: pairing.port,
+    fingerprint: pairing.fingerprint,
+    token: pairing.token,
+    name: pairing.name,
+    enabled: true,
+  });
+  return started ? 'active' : 'stopped';
 }

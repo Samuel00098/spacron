@@ -28,7 +28,8 @@ async function make(port: number, sendPush?: (t: string[], title: string, body: 
           || method === 'bots.avatar.get' || method === 'bots.avatar.set'
           || ['projects.file', 'tasks.github', 'tasks.github.detail', 'tasks.github.action', 'tasks.agents', 'tasks.sendToAgent', 'agents.icons', 'chats.create', 'chats.agents', 'chats.models', 'chats.configure', 'chats.answer', 'chats.send', 'chats.stop', 'chats.queue.remove', 'chats.delete',
             'bots.chat.delete', 'bots.chat.queue.remove', 'terminals.list', 'terminals.agents', 'terminals.launch', 'terminals.read', 'terminals.input',
-            'bots.chat.history', 'bots.chat.new', 'bots.chat.send', 'bots.chat.stop', 'bots.edit.get', 'bots.edit.models', 'bots.edit.save'].includes(method)) {
+            'bots.chat.history', 'bots.chat.new', 'bots.chat.send', 'bots.chat.stop', 'bots.edit.get', 'bots.edit.models', 'bots.edit.save',
+            'arena.list', 'arena.models', 'arena.start', 'arena.delete', 'arena.files'].includes(method)) {
         setTimeout(() => ref.s!.reply(reqId, { method, params }), 5);
       }
     },
@@ -193,7 +194,7 @@ describe('PhoneLinkServer', () => {
 
     expect(await s.notify('finished', 'Chat done', 'Open Spacron')).toBe(1);
     await new Promise((r) => setTimeout(r, 25));
-    expect(events).toEqual([{ kind: 'finished', title: 'Chat done', body: 'Open Spacron' }]);
+    expect(events).toMatchObject([{ kind: 'finished', title: 'Chat done', body: 'Open Spacron' }]);
 
     await call(ws, 'settings.set', { alerts: { finished: false } });
     expect(await s.notify('finished', 'Suppressed', 'body')).toBe(0);
@@ -315,3 +316,58 @@ it('shows each Project, Bot and Standard chat only its own browser', async () =>
     .catch(() => {});
   expect(created).toEqual([{ url: 'https://www.google.com/', activate: false, partition: 'spacron-chat-new' }]);
 });
+
+it('forwards arena methods, queues alerts while disconnected, and falls back when push fails', async () => {
+  const port = 48300 + Math.floor(Math.random() * 80);
+  let pushOk = false;
+  const s = await make(port, async () => pushOk);
+  const pair = await s.createPairing('Background phone');
+
+  // 1. Register direct alerts, verify Arena methods forward cleanly.
+  const ws1 = await connect(port, pair.token, pair.fingerprint);
+  expect((await call(ws1, 'push.register', { token: null, enabled: true })).result).toEqual({ registered: true, mode: 'direct' });
+  expect((await call(ws1, 'alerts.listen', { background: true })).result).toEqual({ ok: true, alertsEnabled: true });
+  for (const [method, params] of [
+    ['arena.list', {}],
+    ['arena.models', { command: 'codex' }],
+    ['arena.start', { task: 'Build a page', placement: 'empty', confirmed: true, agents: [] }],
+    ['arena.delete', { runId: 'r1' }],
+    ['arena.files', { runId: 'r1', chatId: 'c1', relative: '' }],
+  ] as const) {
+    expect((await call(ws1, method, params)).result).toEqual({ method, params });
+  }
+
+  // 2. Disconnect (simulating brief network drop), fire alert, reconnect and confirm flush.
+  const closed1 = new Promise((resolve) => ws1.once('close', resolve));
+  ws1.close();
+  await closed1;
+  expect(await s.notify('finished', 'Agent Arena · Competitor 1 finished', 'Open Spacron to review.')).toBe(0);
+
+  const received: any[] = [];
+  const ws2 = await new Promise<WebSocket>((resolve, reject) => {
+    const ws = new WebSocket(`wss://127.0.0.1:${port}`, [PHONE_LINK_PROTOCOL, `token.${pair.token}`], {
+      rejectUnauthorized: false,
+      checkServerIdentity: ((_h: string, cert: { fingerprint256?: string }) =>
+        cert.fingerprint256 === pair.fingerprint ? undefined : new Error('fingerprint mismatch')) as never,
+    });
+    ws.on('message', (raw) => {
+      const frame = JSON.parse(raw.toString());
+      if (frame.event === 'alert') received.push(frame.data);
+    });
+    ws.once('open', () => resolve(ws));
+    ws.once('error', reject);
+  });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  expect(received).toHaveLength(1);
+  expect(received[0]).toMatchObject({ kind: 'finished', title: 'Agent Arena · Competitor 1 finished' });
+  expect(typeof received[0].id).toBe('string');
+
+  // 3. When Expo Push fails, fall back to direct WebSocket delivery.
+  expect((await call(ws2, 'push.register', { token: 'ExponentPushToken[fallback1234]', enabled: true })).result.mode).toBe('push');
+  pushOk = false;
+  expect(await s.notify('needs_input', 'Codex needs input', 'Allow command?')).toBe(1);
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  expect(received).toHaveLength(2);
+  expect(received[1]).toMatchObject({ kind: 'needs_input', title: 'Codex needs input' });
+  ws2.close();
+}, 20000);

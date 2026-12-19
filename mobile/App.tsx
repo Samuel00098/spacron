@@ -16,7 +16,7 @@ import { GatewayClient } from './src/client';
 import { parsePairing, type PairingPayload } from './src/pairing';
 import { clearPairing, loadConsent, saveConsent, loadNotificationsEnabled, loadPairing, loadTheme, saveNotificationsEnabled, savePairing, saveTheme } from './src/storage';
 import { PRIVACY_URL, TERMS_URL, openLink, reportReply } from './src/legal';
-import { clearNotifications, ensureNotificationPermission, getPushToken, requestStartupPermissions, showLocalNotification } from './src/push';
+import { clearNotifications, ensureNotificationPermission, getPushToken, isBackgroundAlertServiceActive, requestStartupPermissions, showLocalNotification, syncBackgroundAlerts } from './src/push';
 import { chatPhase, statusTone } from './src/chatStatus';
 import { visibleUserMessage } from './src/messageFormat';
 import EdgeScrim from './src/EdgeScrim';
@@ -37,6 +37,8 @@ import { ChangedFilesModal, TurnChangesStrip, type ChangedFileEntry, type Change
 import { useDeviceLayout } from './src/deviceLayout';
 import BrowserRoom, { type BrowserScope } from './src/BrowserRoom';
 import TerminalRoom from './src/TerminalRoom';
+import { ArenaList, ArenaMatchView, ArenaSetupModal } from './src/ArenaRoom';
+import { sampleArenaRuns, type ArenaAgentOption, type ArenaCompetitorView, type ArenaRunView } from './src/arenaUtils';
 
 type ChatMessage = { pastQuestions?: string[]; images?: string[]; visuals?: Record<string,string>; changes?: ChangedFileSummary[]; calls?: ChatMessage[]; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity'; text: string; author?: string; status?: 'running' | 'done' | 'error' };
 type Tab = 'chats' | 'bots' | 'tasks' | 'automations' | 'usage' | 'settings';
@@ -234,8 +236,16 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [sampleBotHidden, setSampleBotHidden] = useState(false);
   const [usageProviders, setUsageProviders] = useState<UsageProvider[]>([]);
   const [usageLoading, setUsageLoading] = useState(false);
-  const [chatScope, setChatScope] = useState<'standalone' | 'project'>('standalone');
+  const [chatScope, setChatScope] = useState<'standalone' | 'project' | 'arena'>('standalone');
   const [openChat, setOpenChat] = useState<Row | null>(null);
+  const [arenaRuns, setArenaRuns] = useState<ArenaRunView[]>([]);
+  const [sampleArena, setSampleArena] = useState<ArenaRunView[]>(() => sampleArenaRuns());
+  const [arenaAgents, setArenaAgents] = useState<ArenaAgentOption[]>([]);
+  const [arenaLoading, setArenaLoading] = useState(false);
+  const [arenaError, setArenaError] = useState<string | null>(null);
+  const [openArenaRunId, setOpenArenaRunId] = useState<string | null>(null);
+  const [arenaSetupOpen, setArenaSetupOpen] = useState(false);
+  const [backgroundAlertsActive, setBackgroundAlertsActive] = useState(false);
   const [browserOpen, setBrowserOpen] = useState(false);
   const [terminalsOpen, setTerminalsOpen] = useState(false);
   const [terminalProject, setTerminalProject] = useState<string | null>(null);
@@ -422,7 +432,14 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       }
       if (event === 'desktop.changed' && data?.scopes?.includes('catalog')) setCatalogVersion(n => n+1);
       if (event === 'alert' && notificationsEnabledRef.current && data && typeof data.title === 'string') {
-        void showLocalNotification(data.title, typeof data.body === 'string' ? data.body : '');
+        // When the native Android background service is active, it posts alerts on its own socket to avoid duplicates.
+        if (!isBackgroundAlertServiceActive()) {
+          void showLocalNotification(
+            data.title,
+            typeof data.body === 'string' ? data.body : '',
+            typeof data.id === 'string' ? data.id : undefined,
+          );
+        }
       }
     });
     c.start();
@@ -436,12 +453,12 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     };
   }, [pairing]);
 
-  // Opening the app counts as seeing its alerts. Clearing again on the way out
-  // covers the ones that arrived while it was open.
+  // Opening the app counts as seeing its alerts. Only clear on becoming active
+  // so alerts arriving right as the user leaves the app are never dismissed.
   useEffect(() => {
     void clearNotifications();
     const subscription = AppState.addEventListener('change', (status) => {
-      if (status === 'active' || status === 'background') void clearNotifications();
+      if (status === 'active') void clearNotifications();
     });
     return () => subscription.remove();
   }, []);
@@ -452,6 +469,17 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     });
     return () => subscription.remove();
   }, []);
+
+  // Keep the native Android background alert listener synced with pairing & notification toggle
+  // so notifications still arrive even when the mobile app is closed.
+  useEffect(() => {
+    if (notificationsEnabled === null || pairing === undefined) return;
+    let cancelled = false;
+    void syncBackgroundAlerts(pairing, notificationsEnabled).then((status) => {
+      if (!cancelled) setBackgroundAlertsActive(status === 'active');
+    });
+    return () => { cancelled = true; };
+  }, [pairing, notificationsEnabled, pushState, pushRefresh]);
 
   useEffect(() => {
     const c = client.current;
@@ -493,6 +521,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const openChatId = openChat?.id ?? null;
   const openChatIsBot = Boolean(openChat?.bot);
   const chatModalOpen = openChatId !== null;
+  useEffect(() => { if (openChatId) setOpenArenaRunId(null); }, [openChatId]);
 
   useEffect(() => {
     if (!chatModalOpen) { setChatKeyboardOpen(false); return; }
@@ -845,6 +874,59 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     return () => { active = false; };
   }, [state, source, catalogVersion, pairing, isDark]);
 
+  const refreshArena = useCallback(async (showSpinner = false) => {
+    const c = client.current;
+    if (!c || state !== 'online' || source !== 'desktop') return;
+    if (showSpinner) setArenaLoading(true);
+    try {
+      const res = await c.call<{ runs: ArenaRunView[]; agents: ArenaAgentOption[] }>('arena.list', {}, 65_000);
+      if (client.current !== c) return;
+      setArenaRuns(Array.isArray(res.runs) ? res.runs : []);
+      setArenaAgents(Array.isArray(res.agents) ? res.agents : []);
+      setArenaError(null);
+    } catch (e) {
+      if (client.current === c) {
+        setArenaError(e instanceof Error ? e.message : 'Could not load Agent Arena. Check that the desktop app is up to date.');
+      }
+    } finally {
+      if (showSpinner && client.current === c) setArenaLoading(false);
+    }
+  }, [state, source]);
+
+  useEffect(() => {
+    if (preview || !pairing || state !== 'online' || source !== 'desktop') return;
+    if (tab !== 'chats' || (chatScope !== 'arena' && !openArenaRunId)) return;
+    void refreshArena(arenaRuns.length === 0);
+    const timer = setInterval(() => { void refreshArena(false); }, openArenaRunId ? 3000 : 8000);
+    return () => clearInterval(timer);
+  }, [preview, pairing, state, source, tab, chatScope, openArenaRunId, refreshArena]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const deleteArena = useCallback(async (run: ArenaRunView, competitor?: ArenaCompetitorView) => {
+    if (preview) {
+      setSampleArena((prev) => prev.flatMap((entry) => {
+        if (entry.id !== run.id) return [entry];
+        if (!competitor) return [];
+        const remaining = entry.competitors.filter((c) => c.chatId !== competitor.chatId);
+        return remaining.length ? [{ ...entry, competitors: remaining }] : [];
+      }));
+      if (!competitor && openArenaRunId === run.id) setOpenArenaRunId(null);
+      return;
+    }
+    const c = client.current;
+    if (!c || state !== 'online') return;
+    try {
+      const res = await c.call<{ ok: boolean; runs?: ArenaRunView[] }>('arena.delete', {
+        runId: run.id,
+        ...(competitor?.chatId ? { chatId: competitor.chatId } : {}),
+      }, 65_000);
+      if (Array.isArray(res.runs)) setArenaRuns(res.runs);
+      else void refreshArena(false);
+      if (!competitor && openArenaRunId === run.id) setOpenArenaRunId(null);
+    } catch (e) {
+      setArenaError(e instanceof Error ? e.message : 'Could not delete Arena run.');
+    }
+  }, [preview, state, openArenaRunId, refreshArena]);
+
   const refreshProjects = useCallback(() => {
     const c = client.current;
     if (state !== 'online' || !c) return () => {};
@@ -866,10 +948,11 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       const scopes: string[] = event === 'chats.changed' ? ['chats'] :
         event === 'desktop.changed' && Array.isArray(data?.scopes) ? data.scopes : [];
       if (scopes.includes('projects')) refreshProjects();
+      if (scopes.includes('arena') || scopes.includes('catalog')) void refreshArena();
       if (view === 'chats' && scopes.includes('chats')) setProjectVersion(n => n + 1);
       if (scopes.includes(view) || scopes.includes('projects') || scopes.includes('catalog')) void load(view, projectId);
     });
-  }, [state,source,pairing,view,projectId,load,refreshProjects]);
+  }, [state,source,pairing,view,projectId,load,refreshProjects,refreshArena]);
 
   const fetchProjectChats = useCallback(async (id: string): Promise<Row[]> => {
     if (preview) return sampleChats.filter((chat) => chat.projectId === id);
@@ -950,8 +1033,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     } else {
       pushDetail = {
         checking: 'Checking notification setup…',
-        ready: 'Enabled for this phone',
-        direct: 'Enabled while connected to your computer',
+        ready: 'Enabled for this phone (works when closed)',
+        direct: backgroundAlertsActive
+          ? 'Enabled (works even when the app is closed)'
+          : 'Enabled while connected to your computer',
         denied: 'Allow notifications on this phone to receive alerts.',
         unavailable: 'Restart Spacron on your computer to finish notification setup.',
         error: 'Could not sync notification settings.',
@@ -1473,8 +1558,28 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           removed={removed} revision={projectVersion} loadIcon={loadIcon} fetchChats={fetchProjectChats} onRefresh={preview ? undefined : refreshProjects}
           onReorder={preview ? undefined : reorderProject}
           activeChatId={splitLayout ? openChat?.id : undefined} sidebarMode={splitLayout}
-          onOpenChat={(chat) => setOpenChat(chat as Row)} onNewChat={(id) => void createChat(id)}
+          onOpenChat={(chat) => { setOpenArenaRunId(null); setOpenChat(chat as Row); }} onNewChat={(id) => void createChat(id)}
           onTerminal={(id) => { setTerminalProject(id); setTerminalsOpen(true); }} topInset={chatTopPad} bottomInset={contentBottomPad} />
+      ) : view === 'chats' && chatScope === 'arena' ? (
+        <ArenaList
+          theme={t}
+          runs={preview ? sampleArena : arenaRuns}
+          loading={!preview && arenaLoading}
+          error={preview ? null : arenaError}
+          canCreate={Boolean(preview || (desktop && state === 'online'))}
+          activeRunId={splitLayout ? openArenaRunId : undefined}
+          splitLayout={splitLayout}
+          hPad={hPad}
+          topInset={chatTopPad}
+          bottomInset={contentBottomPad}
+          onRefresh={preview ? undefined : () => void refreshArena(true)}
+          onNewRun={() => {
+            if (!preview && arenaAgents.length === 0) void refreshArena(false);
+            setArenaSetupOpen(true);
+          }}
+          onOpenRun={(run) => { setOpenChat(null); setOpenArenaRunId(run.id); }}
+          onDeleteRun={(run) => void deleteArena(run)}
+        />
       ) : (
         <FlatList key={`cols-${botCols}`} style={s.body} data={preview ? (view === 'chats' ? [...sampleChats.filter((chat) => Boolean(chat.projectId) === (chatScope === 'project')), ...exampleRows.chats] : exampleRows[view]) : pairing ? rows : []} numColumns={botCols}
           columnWrapperStyle={grid ? s.gridRow : undefined} keyExtractor={(r) => r.id} refreshing={view === 'usage' && usageLoading}
@@ -1628,14 +1733,33 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         <View pointerEvents="box-none" style={[s.chatHeader, { paddingHorizontal: hPad }]}>
         <View style={s.segment}>
           {browserButton}
-          {chatScope === 'standalone' && (preview || (pairing && state === 'online')) && <Pressable accessibilityRole="button" accessibilityLabel="New chat"
-            onPress={() => void createChat()} style={s.segmentAdd}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={chatScope === 'arena' ? 'Back to chats' : 'Open Agent Arena'}
+            accessibilityState={{ selected: chatScope === 'arena' }}
+            onPress={() => {
+              setProjectMenu(false);
+              setChatScope((cur) => (cur === 'arena' ? 'standalone' : 'arena'));
+            }}
+            style={[s.segmentAdd, chatScope === 'arena' && { backgroundColor: t.active }]}
+          >
+            <Ionicons name={chatScope === 'arena' ? 'trophy' : 'trophy-outline'} size={19} color={t.text} />
+          </Pressable>
+          {(chatScope === 'standalone' || chatScope === 'arena') && (preview || (pairing && state === 'online' && (chatScope !== 'arena' || source === 'desktop'))) && <Pressable accessibilityRole="button" accessibilityLabel={chatScope === 'arena' ? 'New Arena run' : 'New chat'}
+            onPress={() => {
+              if (chatScope === 'arena') {
+                if (!preview && arenaAgents.length === 0) void refreshArena(false);
+                setArenaSetupOpen(true);
+              } else {
+                void createChat();
+              }
+            }} style={s.segmentAdd}>
             <Ionicons name="add" size={21} color={t.text} />
           </Pressable>}
-          <Pressable accessibilityRole="button" accessibilityLabel="Choose project" accessibilityState={{ expanded: projectMenu }}
+          <Pressable accessibilityRole="button" accessibilityLabel="Choose chat section" accessibilityState={{ expanded: projectMenu }}
             onPress={() => setProjectMenu((open) => !open)} style={[s.segmentItem, s.projectPicker, compact && { paddingHorizontal: 4, gap: 4 }]}>
-            {!compact && <Ionicons name={chatScope === 'standalone' ? 'chatbubble-ellipses-outline' : 'folder-open-outline'} size={16} color={t.textSecondary} />}
-            <Text numberOfLines={1} style={[s.title, s.rowCopy]}>{chatScope === 'standalone' ? 'Standalone chats' : 'All projects'}</Text>
+            {!compact && <Ionicons name={chatScope === 'standalone' ? 'chatbubble-ellipses-outline' : chatScope === 'arena' ? 'trophy-outline' : 'folder-open-outline'} size={16} color={t.textSecondary} />}
+            <Text numberOfLines={1} style={[s.title, s.rowCopy]}>{chatScope === 'standalone' ? 'Standalone chats' : chatScope === 'arena' ? 'Agent Arena' : 'All projects'}</Text>
             <Ionicons name={projectMenu ? 'chevron-up' : 'chevron-down'} size={16} color={t.textSecondary} />
           </Pressable>
         </View>
@@ -1654,6 +1778,13 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                 <Ionicons name="folder-open-outline" size={19} color={t.textSecondary} />
                 <Text style={[s.title, s.rowCopy]}>All projects</Text>
                 {chatScope === 'project' && <Ionicons name="checkmark" size={20} color={t.text} />}
+              </Pressable>
+              <Sep s={s} />
+              <Pressable accessibilityRole="button" accessibilityState={{ selected: chatScope === 'arena' }} style={s.line}
+                onPress={() => { setChatScope('arena'); setProjectMenu(false); }}>
+                <Ionicons name="trophy-outline" size={19} color={t.textSecondary} />
+                <Text style={[s.title, s.rowCopy]}>Agent Arena</Text>
+                {chatScope === 'arena' && <Ionicons name="checkmark" size={20} color={t.text} />}
               </Pressable>
             </ScrollView>
           </View>
@@ -1754,8 +1885,26 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       </Modal>}
       {iconTarget && <IconPicker target={iconTarget} theme={t} onClose={() => setIconTarget(null)} onSave={saveIcon} />}
 
-      {!openChat && viewer}
-      {!openChat && browserViewer}
+      <ArenaSetupModal
+        visible={arenaSetupOpen}
+        theme={t}
+        agents={preview ? SAMPLE_AGENTS.map((a) => ({ id: a.id, command: a.id, name: a.name, brand: a.brand ?? a.id, installed: true })) : arenaAgents}
+        projects={displayedProjects}
+        selectedProjectId={projectId}
+        client={desktop}
+        preview={preview}
+        hPad={hPad}
+        onClose={() => setArenaSetupOpen(false)}
+        onStarted={(run) => {
+          setArenaSetupOpen(false);
+          if (preview) setSampleArena((prev) => [run, ...prev]);
+          else setArenaRuns((prev) => [run, ...prev.filter((item) => item.id !== run.id)]);
+          setOpenChat(null);
+          setOpenArenaRunId(run.id);
+        }}
+      />
+      {!openChat && !openArenaRunId && viewer}
+      {!openChat && !openArenaRunId && browserViewer}
       {terminalsOpen && pairing && client.current && <TerminalRoom catalogVersion={catalogVersion} client={client.current} online={state === 'online'}
         projects={projects} initialProject={terminalProject} theme={t} onClose={() => { setTerminalsOpen(false); setTerminalProject(null); }} />}
       {!splitLayout && (
@@ -1765,6 +1914,31 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           </SafeAreaView>
         </Modal>
       )}
+      {!splitLayout && (() => {
+        const activeRun = (preview ? sampleArena : arenaRuns).find((r) => r.id === openArenaRunId) ?? null;
+        return (
+          <Modal visible={activeRun !== null} animationType="slide" onRequestClose={() => setOpenArenaRunId(null)} supportedOrientations={['portrait', 'landscape']}>
+            <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: t.bg }}>
+              {activeRun && (
+                <ArenaMatchView
+                  run={activeRun}
+                  theme={t}
+                  client={desktop}
+                  online={state === 'online' && source === 'desktop'}
+                  preview={preview}
+                  splitLayout={false}
+                  shortLandscape={shortLandscape}
+                  detailWidth={detailWidth}
+                  catalogVersion={catalogVersion}
+                  onClose={() => setOpenArenaRunId(null)}
+                  onDeleteRun={(run) => void deleteArena(run)}
+                  onDeleteCompetitor={(run, comp) => void deleteArena(run, comp)}
+                />
+              )}
+            </SafeAreaView>
+          </Modal>
+        );
+      })()}
 
       <EdgeScrim edge="bottom" height={tabBarBottom + 80} dark={isDark} />
       <View style={[s.tabBarWrap, { bottom: tabBarBottom, paddingHorizontal: tabBarPadH }]} pointerEvents="box-none">
@@ -1786,24 +1960,56 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       </View>
       </View>
       </View>
-      {splitLayout && (
-        <View style={s.detailPane}>
-          {openChat ? chatSurface : (
-            <View style={s.detailEmpty}>
-              <View style={s.detailEmptyTile}>
-                <Ionicons name="chatbubble-ellipses-outline" size={28} color={t.textSecondary} />
+      {splitLayout && (() => {
+        const activeRun = (preview ? sampleArena : arenaRuns).find((r) => r.id === openArenaRunId) ?? null;
+        return (
+          <View style={s.detailPane}>
+            {activeRun ? (
+              <ArenaMatchView
+                run={activeRun}
+                theme={t}
+                client={desktop}
+                online={state === 'online' && source === 'desktop'}
+                preview={preview}
+                splitLayout
+                shortLandscape={shortLandscape}
+                detailWidth={detailWidth}
+                catalogVersion={catalogVersion}
+                onClose={() => setOpenArenaRunId(null)}
+                onDeleteRun={(run) => void deleteArena(run)}
+                onDeleteCompetitor={(run, comp) => void deleteArena(run, comp)}
+              />
+            ) : openChat ? chatSurface : (
+              <View style={s.detailEmpty}>
+                <View style={s.detailEmptyTile}>
+                  <Ionicons name={chatScope === 'arena' ? 'trophy-outline' : 'chatbubble-ellipses-outline'} size={28} color={t.textSecondary} />
+                </View>
+                <Text style={s.detailEmptyTitle}>{chatScope === 'arena' ? 'Select an Arena run' : 'Select a chat or bot'}</Text>
+                <Text style={[s.muted, { textAlign: 'center', maxWidth: 320 }]}>
+                  {chatScope === 'arena'
+                    ? 'Pick an Arena run from the sidebar to compare competitors anonymously, inspect outputs, and reveal identities.'
+                    : 'Pick any conversation from the sidebar to read replies, dictate prompts, or queue follow-ups here.'}
+                </Text>
+                {(preview || (pairing && state === 'online')) && (
+                  <Button
+                    title={chatScope === 'arena' ? 'Start Arena run' : 'Start new chat'}
+                    onPress={() => {
+                      if (chatScope === 'arena') {
+                        if (!preview && arenaAgents.length === 0) void refreshArena(false);
+                        setArenaSetupOpen(true);
+                      } else {
+                        setTab('chats');
+                        setChatScope('standalone');
+                        void createChat();
+                      }
+                    }}
+                  />
+                )}
               </View>
-              <Text style={s.detailEmptyTitle}>Select a chat or bot</Text>
-              <Text style={[s.muted, { textAlign: 'center', maxWidth: 320 }]}>
-                Pick any conversation from the sidebar to read replies, dictate prompts, or queue follow-ups here.
-              </Text>
-              {(preview || (pairing && state === 'online')) && (
-                <Button title="Start new chat" onPress={() => { setTab('chats'); setChatScope('standalone'); void createChat(); }} />
-              )}
-            </View>
-          )}
-        </View>
-      )}
+            )}
+          </View>
+        );
+      })()}
     </SafeAreaView>
     </DesktopIconContext.Provider>
   );
@@ -1852,7 +2058,7 @@ export default function App() {
           <FirstRunNotice onAgree={() => { setConsented(true); void saveConsent().catch(() => {}); }} />
         ) : consented && (
           <Main pairing={pairing} onConnect={() => setScanning(true)}
-            onUnpair={() => { void clearPairing().then(() => setPairing(null)); }}
+            onUnpair={() => { void syncBackgroundAlerts(null, false); void clearPairing().then(() => setPairing(null)); }}
             themePreference={themePreference} onThemeChange={(value) => {
               setThemePreference(value);
               persistPreference(() => saveTheme(value));

@@ -35,10 +35,11 @@ export const RENDERER_METHODS = new Set([
   'chats.create', 'chats.agents', 'chats.models', 'chats.configure', 'chats.answer', 'chats.send', 'chats.stop', 'chats.queue.remove',
   'chats.delete', 'bots.chat.delete', 'terminals.list', 'terminals.agents',
   'terminals.launch', 'terminals.read', 'terminals.input',
+  'arena.list', 'arena.models', 'arena.start', 'arena.delete', 'arena.files',
 ]);
-const SLOW_METHODS = new Set(['projects.file', 'bots.files', 'tasks.github', 'tasks.github.detail', 'tasks.github.action', 'tasks.sendToAgent', 'chats.models', 'chats.configure', 'chats.answer', 'chats.send', 'bots.chat.history', 'bots.chat.new', 'bots.chat.send', 'bots.groups.list', 'bots.groups.save', 'bots.groups.delete', 'bots.groups.clear', 'bots.groups.send', 'bots.edit.models', 'bots.chat.delete', 'terminals.launch']);
+const SLOW_METHODS = new Set(['projects.file', 'bots.files', 'tasks.github', 'tasks.github.detail', 'tasks.github.action', 'tasks.sendToAgent', 'chats.models', 'chats.configure', 'chats.answer', 'chats.send', 'bots.chat.history', 'bots.chat.new', 'bots.chat.send', 'bots.groups.list', 'bots.groups.save', 'bots.groups.delete', 'bots.groups.clear', 'bots.groups.send', 'bots.edit.models', 'bots.chat.delete', 'terminals.launch', 'arena.list', 'arena.models', 'arena.start', 'arena.delete', 'arena.files']);
 /** Answered in main, scoped to the calling phone. */
-const DEVICE_METHODS = new Set(['push.register', 'settings.get', 'settings.set']);
+const DEVICE_METHODS = new Set(['push.register', 'alerts.listen', 'settings.get', 'settings.set']);
 
 const REQUEST_TIMEOUT_MS = 10_000;
 type ConnectionState = {
@@ -49,6 +50,16 @@ type ConnectionState = {
 const MAX_FRAME_BYTES = 256 * 1024;
 const MAX_AUTH_FAILURES = 10;
 const AUTH_WINDOW_MS = 60_000;
+const MAX_QUEUED_ALERTS = 20;
+const ALERT_QUEUE_TTL_MS = 30 * 60_000;
+
+interface QueuedAlert {
+  id: string;
+  kind: AlertKind;
+  title: string;
+  body: string;
+  at: number;
+}
 
 export interface PhoneDevice {
   id: string;
@@ -179,6 +190,7 @@ export class PhoneLinkServer {
   private readonly pending = new Map<string, Pending>();
   private readonly online = new Map<string, Set<WebSocket>>();
   private readonly failures = new Map<string, { count: number; since: number }>();
+  private readonly queuedAlerts = new Map<string, QueuedAlert[]>();
 
   constructor(private readonly opts: PhoneLinkOptions) {
     this.load();
@@ -339,6 +351,7 @@ export class PhoneLinkServer {
     this.save();
     for (const ws of this.online.get(deviceId) ?? []) ws.close(4401, 'Revoked');
     this.online.delete(deviceId);
+    this.queuedAlerts.delete(deviceId);
     return this.status();
   }
 
@@ -405,6 +418,29 @@ export class PhoneLinkServer {
     });
     ws.on('error', () => { /* close follows */ });
     this.send(ws, { event: 'hello', data: { protocol: PHONE_LINK_PROTOCOL, device: device.name } });
+    this.flushQueuedAlerts(ws, device);
+  }
+
+  private enqueueAlert(deviceId: string, alert: QueuedAlert): void {
+    const cutoff = alert.at - ALERT_QUEUE_TTL_MS;
+    const list = (this.queuedAlerts.get(deviceId) ?? []).filter((entry) => entry.at >= cutoff);
+    list.push(alert);
+    if (list.length > MAX_QUEUED_ALERTS) list.splice(0, list.length - MAX_QUEUED_ALERTS);
+    this.queuedAlerts.set(deviceId, list);
+  }
+
+  private flushQueuedAlerts(ws: WebSocket, device: PhoneDevice): void {
+    if (device.alertsEnabled === false) {
+      this.queuedAlerts.delete(device.id);
+      return;
+    }
+    const list = this.queuedAlerts.get(device.id);
+    if (!list?.length) return;
+    this.queuedAlerts.delete(device.id);
+    const cutoff = Date.now() - ALERT_QUEUE_TTL_MS;
+    for (const alert of list) {
+      if (alert.at >= cutoff) this.send(ws, { event: 'alert', data: alert });
+    }
   }
 
   private send(ws: WebSocket, frame: unknown): void {
@@ -498,6 +534,13 @@ export class PhoneLinkServer {
 
   private deviceMethod(method: string, params: unknown, device: PhoneDevice): unknown {
     const p = (params && typeof params === 'object' ? params : {}) as Record<string, unknown>;
+    if (method === 'alerts.listen') {
+      if (p.enabled === true && device.alertsEnabled === undefined) {
+        device.alertsEnabled = true;
+        this.save();
+      }
+      return { ok: true, alertsEnabled: device.alertsEnabled !== false };
+    }
     if (method === 'push.register') {
       if (p.token === null) {
         device.pushToken = null;
@@ -508,6 +551,7 @@ export class PhoneLinkServer {
       } else {
         throw new PhoneLinkError('bad_request', 'Not an Expo push token.');
       }
+      if (!device.alertsEnabled) this.queuedAlerts.delete(device.id);
       this.save();
       const registered = Boolean(device.pushToken) || device.alertsEnabled === true;
       const mode = device.pushToken ? 'push' : device.alertsEnabled ? 'direct' : 'off';
@@ -532,28 +576,50 @@ export class PhoneLinkServer {
     const eligible = this.state.devices.filter(
       (d) => d.alertsEnabled !== false && shouldAlert(d.alerts ?? DEFAULT_ALERT_PREFS, kind, now),
     );
-    const tokens: string[] = [];
-    let directSent = 0;
-    const shortTitle = title.slice(0, 80);
-    const shortBody = body.slice(0, 160);
+    const pushDevices: PhoneDevice[] = [];
+    const directDevices: PhoneDevice[] = [];
+    const alert: QueuedAlert = {
+      id: randomUUID(),
+      kind,
+      title: title.slice(0, 80),
+      body: body.slice(0, 160),
+      at: now.getTime(),
+    };
     for (const d of eligible) {
-      if (d.pushToken) {
-        tokens.push(d.pushToken);
-        continue;
+      if (d.pushToken) pushDevices.push(d);
+      else if (d.alertsEnabled === true) directDevices.push(d);
+    }
+
+    let pushSent = 0;
+    if (pushDevices.length > 0) {
+      const tokens = pushDevices.map((d) => d.pushToken!);
+      const ok = await (this.opts.sendPush ?? sendExpoPush)(tokens, title, body);
+      if (ok) {
+        pushSent = tokens.length;
+      } else {
+        // Fall back to direct WebSocket delivery (or offline queue) when Expo Push cannot be reached.
+        directDevices.push(...pushDevices);
       }
-      if (d.alertsEnabled !== true) continue;
+    }
+
+    let directSent = 0;
+    for (const d of directDevices) {
       const sockets = this.online.get(d.id);
-      if (!sockets?.size) continue;
       let delivered = false;
-      for (const ws of sockets) {
-        if (ws.readyState === WebSocket.OPEN) {
-          this.send(ws, { event: 'alert', data: { kind, title: shortTitle, body: shortBody } });
-          delivered = true;
+      if (sockets?.size) {
+        for (const ws of sockets) {
+          if (ws.readyState === WebSocket.OPEN) {
+            this.send(ws, { event: 'alert', data: alert });
+            delivered = true;
+          }
         }
       }
-      if (delivered) directSent += 1;
+      if (delivered) {
+        directSent += 1;
+      } else {
+        this.enqueueAlert(d.id, alert);
+      }
     }
-    const pushSent = tokens.length > 0 && (await (this.opts.sendPush ?? sendExpoPush)(tokens, title, body)) ? tokens.length : 0;
     return pushSent + directSent;
   }
 
