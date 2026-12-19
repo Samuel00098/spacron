@@ -33,13 +33,14 @@ function CompetitorChat({ competitor }: { competitor: ArenaCompetitor }) {
       <small>{record?.lifecycle}</small>
     </header>
     {error && <p role="alert">{error}</p>}
+    {!chatId && !error && <p>{competitor.worktreePath || 'No saved chat for this run.'}</p>}
     {record && pane !== null ? <div className="standalone-structured-panel">
       <TerminalChatView sessionId={pane} agentPreset={command} cwd={record.cwd}
         isRunning={live} structuredAgent={record.provider} lazyStart={!live}
         pendingModel={record.model} pendingEffort={record.effort}
         onLazySend={(text, images) => sendStandaloneStructuredMessage(record.id, text, images)}
         onEnsureStarted={() => ensureStandaloneRecordStarted(record.id)} />
-    </div> : !error && <p>This chat is no longer available.</p>}
+    </div> : chatId && !error && <p>This chat is no longer available.</p>}
   </section>;
 }
 

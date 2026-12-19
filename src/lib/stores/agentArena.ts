@@ -7,7 +7,7 @@
  * an agent from loading state, polling or idle rendering. Each competitor gets
  * its own Arena folder or an isolated Git worktree.
  */
-import { get, writable } from '$lib/stores/storeCompat';
+import { derived, get, writable } from '$lib/stores/storeCompat';
 import { readProjectState, writeProjectState } from '$lib/services/project-state';
 import type { WorktreeInfo } from '$lib/services/orchestrator/worktree-manager';
 
@@ -56,6 +56,24 @@ const EMPTY: ArenaState = {
   error: null,
 };
 
+// The sidebar follows Arena across workspace switches. Reading history must
+// never switch the active project or start a provider.
+const historyByProject = writable(new Map<string, ArenaRun[]>());
+export const arenaHistory = derived(historyByProject, history =>
+  [...history.values()].flat().filter(run => run.mode === 'arena')
+    .sort((a, b) => b.createdAt - a.createdAt));
+export const arenaDraftId = writable(0);
+
+function rememberRuns(projectId: string, runs: ArenaRun[]) {
+  historyByProject.update(history => new Map(history).set(projectId, runs));
+}
+
+export async function preloadArenaHistory(projectId: string) {
+  if (!projectId || get(historyByProject).has(projectId)) return;
+  const raw = await readProjectState(projectId, null, ARENA_KEY);
+  if (raw && !get(historyByProject).has(projectId)) rememberRuns(projectId, parseArenaRuns(raw));
+}
+
 export const selectedArenaRun = writable<string | null>(null);
 export const arenaChatErrors = writable<Record<string, string>>({});
 export const arenaState = writable<ArenaState>(EMPTY);
@@ -64,6 +82,8 @@ const loadedProjects = new Set<string>();
 
 export function __resetArenaStoreForTests(): void {
   loadedProjects.clear();
+  historyByProject.set(new Map());
+  selectedArenaRun.set(null);
   arenaState.set(EMPTY);
 }
 
@@ -149,6 +169,7 @@ export async function loadArena(
   }
   const runs = parseArenaRuns(raw);
   loadedProjects.add(projectId);
+  rememberRuns(projectId, runs);
   arenaState.update((state) =>
     state.projectId === projectId ? { ...state, runs, loading: false } : state,
   );
@@ -157,6 +178,7 @@ export async function loadArena(
 
 async function persistRuns(projectId: string, runs: ArenaRun[]): Promise<void> {
   const bounded = runs.slice(0, ARENA_MAX_RUNS);
+  rememberRuns(projectId, bounded);
   arenaState.update((state) =>
     state.projectId === projectId ? { ...state, runs: bounded } : state,
   );

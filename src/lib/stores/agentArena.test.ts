@@ -13,6 +13,10 @@ vi.mock('$lib/services/project-state', () => ({
 import {
   __resetArenaStoreForTests,
   arenaState,
+  arenaHistory,
+  selectedArenaRun,
+  preloadArenaHistory,
+  deleteArenaRun,
   loadArena,
   parseArenaRuns,
   startArenaRun,
@@ -165,6 +169,23 @@ describe('agent arena', () => {
     );
     expect(ok.run?.mode).toBe('exploratory');
     expect(d.spawnAgent).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the selected run across project changes and updates the sidebar on deletion', async () => {
+    const agents = ['codex', 'claude'].map(command => ({ command, name: command }));
+    const { run } = await startArenaRun('a', '/a', { task: 'Build', agents, confirmed: true }, deps());
+    const saved = JSON.stringify({ runs: [run] });
+    await loadArena('b', '/b');
+    expect(get(selectedArenaRun)).toBe(run!.id);
+    expect(get(arenaHistory).map(item => item.task)).toEqual(['Build']);
+    __resetArenaStoreForTests();
+    await loadArena('b', '/b');
+    projectState.read.mockResolvedValue(saved);
+    await preloadArenaHistory('a');
+    expect(get(arenaState).projectId).toBe('b');
+    expect(get(arenaHistory)[0].id).toBe(run!.id);
+    await deleteArenaRun('a', run!.id, '/a');
+    expect(get(arenaHistory)).toEqual([]);
   });
 
   it('sanitises persisted runs and loads them newest first', async () => {

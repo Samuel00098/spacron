@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { Activity } from 'react';
 import { expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import ArenaPanel from './ArenaPanel';
@@ -11,12 +12,14 @@ vi.mock('$lib/services/structured-chat/agent-catalog', () => ({
 }));
 vi.mock('../shared/useAgentBrand', () => ({ AgentBrandMark: () => null }));
 vi.mock('$lib/stores/agentArena', () => ({
-  selectedArenaRun: {}, arenaState: {}, loadArena: vi.fn(), startArenaRun: vi.fn(async () => ({})),
+  arenaHistory: [], selectedArenaRun: {}, arenaState: {}, loadArena: vi.fn(), startArenaRun: vi.fn(async () => ({})),
 }));
-vi.mock('$lib/react/useStore', () => ({ useStore: () => ({ runs: [] }) }));
+vi.mock('$lib/react/useStore', () => ({ useStore: (store: unknown) => store }));
 
 it('compares two models from the same agent and prevents duplicate launches', async () => {
-  render(<ArenaPanel projectId="test" rootPath="/repo" />);
+  const panel = (mode: 'visible' | 'hidden') =>
+    <Activity mode={mode}><ArenaPanel projectId="test" rootPath="/repo" /></Activity>;
+  const { rerender } = render(panel('visible'));
   const choose = async (label: string, name: string) => {
     fireEvent.click(screen.getByLabelText(label));
     fireEvent.click(await screen.findByRole('option', { name }));
@@ -28,6 +31,12 @@ it('compares two models from the same agent and prevents duplicate launches', as
   await choose('Model 1', 'Alpha');
   await choose('Model 2', 'Beta');
   expect(screen.queryByRole('alert')).toBeNull();
+  rerender(panel('hidden'));
+  rerender(panel('visible'));
+  expect((screen.getByLabelText('Shared task') as HTMLTextAreaElement).value).toBe('Compare');
+  expect(screen.getByLabelText('Model 1').textContent).toContain('Alpha');
+  expect(screen.getByLabelText('Model 2').textContent).toContain('Beta');
+  expect(startArenaRun).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('checkbox'));
   fireEvent.click(screen.getByText('Start arena'));
   expect(startArenaRun).toHaveBeenCalledWith('test', '/repo', expect.objectContaining({

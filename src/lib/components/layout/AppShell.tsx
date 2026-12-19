@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Activity, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { isWebkitGtk, viewTransitionsReliable } from '$lib/utils/tauri';
 import TitleBar from './TitleBar.tsx';
@@ -58,6 +58,7 @@ import StandaloneBrowserPane from '$lib/components/workspace/StandaloneBrowserPa
 import BotsPanel from '$lib/components/bots/BotsPanel';
 import BotBrowserPane from '$lib/components/bots/BotBrowserPane';
 import ArenaPanel from './ArenaPanel';
+import { arenaDraftId } from '$lib/stores/agentArena';
 import { arenaOpen, botsOpen, closeBots, openBots, selectedBotId, startBotWatcher } from '$lib/services/bots/bots';
 import { botBrowserOpen, botBrowserTabs, botBrowserWidth } from '$lib/stores/botBrowser';
 import {
@@ -691,6 +692,7 @@ export default function AppShell() {
   );
   const currentInteractionMode = useStore(interactionMode);
   const showingArena = useStore(arenaOpen);
+  const draftId = useStore(arenaDraftId);
   const showingBots = useStore(botsOpen);
   const botsLayerOpen = showingBots || showingArena;
   const $botBrowserTabs = useStore(botBrowserTabs);
@@ -4615,9 +4617,11 @@ export default function AppShell() {
                   )}
                   {/* Bots live outside every project, so they cover the
                       workspace rather than a room; rooms stay mounted. */}
-                  {showingArena && <div className="bots-layer">
-                    <ArenaPanel key={project?.id} projectId={project?.id} rootPath={project?.root_path} />
-                  </div>}
+                  <Activity mode={showingArena ? 'visible' : 'hidden'}>
+                    <div className="bots-layer">
+                      <ArenaPanel key={draftId} projectId={project?.id} rootPath={project?.root_path} />
+                    </div>
+                  </Activity>
                   {showingBots && (
                     <div
                       className={`bots-layer${botBrowserVisible ? ' with-bot-browser' : ''}`}

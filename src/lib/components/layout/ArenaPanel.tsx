@@ -3,7 +3,7 @@ import { useStore } from '$lib/react/useStore';
 import { arenaOpen } from '$lib/services/bots/bots';
 import { useStructuredAgentCatalog, loadStructuredAgentModels } from '$lib/services/structured-chat/agent-catalog';
 import type { AgentProviderModel } from '$lib/services/chat-provider-adapters';
-import { selectedArenaRun, arenaState, loadArena, startArenaRun, type ArenaAgentSelection, type ArenaPlacement } from '$lib/stores/agentArena';
+import { arenaHistory, selectedArenaRun, arenaState, loadArena, startArenaRun, type ArenaAgentSelection, type ArenaPlacement } from '$lib/stores/agentArena';
 import Dropdown from '../shared/Dropdown';
 import { AgentBrandMark } from '../shared/useAgentBrand';
 import '../bots/Bots.css';
@@ -74,7 +74,15 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
   const agents = slots.filter(a => a.command);
   const duplicate = new Set(agents.map(a => JSON.stringify([a.command, a.model || '']))).size < agents.length;
   const selectedId = useStore(selectedArenaRun);
-  const runs = arena.projectId === projectId ? arena.runs : [];
+  const runs = useStore(arenaHistory);
+  const previousProject = useRef(projectId);
+  useEffect(() => {
+    if (previousProject.current === projectId) return;
+    previousProject.current = projectId;
+    // Never carry permission to launch against a different source folder.
+    setConfirmed(false);
+    setPlacement(remote ? 'git' : 'empty');
+  }, [projectId, remote]);
 
   const current = runs.find(run => run.id === selectedId);
   useEffect(() => {
