@@ -1183,6 +1183,9 @@ function makeProvider(agent: string): StructuredChatProvider {
               contextStats: {
                 ...(s.contextStats ?? {}),
                 ...(inputTokens != null ? { inputTokens } : {}),
+                ...(inputTokens != null && outputTokens != null ? {
+                  sessionUsage: { input: inputTokens, cached: cachedTokens ?? 0, output: outputTokens },
+                } : {}),
                 ...(cachedTokens != null ? { cachedTokens } : {}),
                 ...(cacheWriteTokens != null ? { cacheWriteTokens } : {}),
                 ...(outputTokens != null ? { outputTokens } : {}),

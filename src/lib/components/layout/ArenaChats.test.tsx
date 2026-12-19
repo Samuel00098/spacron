@@ -74,12 +74,13 @@ it('opens independent chats concurrently and restores both without resending', a
   mocks.sessions.codex = { ...mocks.sessions.codex as object, arenaMetrics: {
     elapsed: 65000, usage: { input: 10000, cached: 5000, output: 1000 },
   } };
-  mocks.sessions.claude = { ...mocks.sessions.claude as object, arenaMetrics: {
-    elapsed: 10000, cost: { currency: 'USD', amount: 0.25 },
+  mocks.sessions.claude = { ...mocks.sessions.claude as object, model: 'claude-resolved', arenaMetrics: {
+    elapsed: 10000, usage: { input: 10000, cached: 0, output: 1000 }, cost: { currency: 'USD', amount: 0.25 },
   } };
   const view = render(<ArenaChats run={saved} />);
   expect(await screen.findByText(/1:05.*~\$0.08/)).toBeTruthy();
-  expect(screen.getByText(/0:10.*\$0.25/)).toBeTruthy();
+  expect(screen.getByText('claude-resolved')).toBeTruthy();
+  expect(await screen.findByText(/0:10.*Used \$0.25.*Expected ~\$0.12/)).toBeTruthy();
   fireEvent.click(screen.getByText('Preview all'));
   const frame = await screen.findByLabelText('codex preview 1');
   const other = await screen.findByLabelText('claude preview 2');

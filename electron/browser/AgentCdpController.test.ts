@@ -51,6 +51,22 @@ describe('agent browser screenshots', () => {
     expect(browser.setTabAgentControl).not.toHaveBeenCalled();
   });
 
+  it('keeps Arena hidden with project auto-show enabled', async () => {
+    const browser = {
+      listTabs: vi.fn().mockReturnValue([]),
+      createHiddenTab: vi.fn().mockReturnValue({ id: 'private' }),
+      requestOpenPreview: vi.fn(),
+    };
+    const controller = new AgentCdpController(browser as unknown as BrowserManager);
+    controller.setDefaultAgentBrowserAutoShow(true);
+    await controller.callTool('browser_tabs', { action: 'new' }, {
+      agentId: 'arena-ss_1', hidden: true, partition: 'spacron-arena-ss_1', forceNewTab: true,
+    });
+    expect(browser.listTabs).toHaveBeenCalledWith({ hiddenOwnerAgentId: 'arena-ss_1' });
+    expect(browser.createHiddenTab).toHaveBeenCalledWith(expect.objectContaining({ partition: 'spacron-arena-ss_1' }));
+    expect(browser.requestOpenPreview).not.toHaveBeenCalled();
+  });
+
   it('keeps a project agent tab in the background with auto-show off', async () => {
     const browser = {
       listTabs: () => [],

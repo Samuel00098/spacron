@@ -165,7 +165,7 @@ function Metrics({ id }: { id: string }) {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [running]);
-  const model = metrics?.usage && !metrics.cost ? record.model : null;
+  const model = metrics?.usage ? metrics.reportedModel || record.model : null;
   const [rates, setRates] = useState<Rates | null>(null);
   useEffect(() => {
     let active = true;
@@ -182,14 +182,14 @@ function Metrics({ id }: { id: string }) {
   const usage = metrics?.usage;
   const estimate = rates && usage ? (Math.max(0, usage.input - usage.cached) * rates[0]
     + usage.output * rates[1] + usage.cached * rates[2]) / 1e6 : null;
-  const amount = metrics?.cost?.amount ?? estimate;
-  const currency = metrics?.cost?.currency ?? 'USD';
-  const value = amount == null ? '—' : (currency === 'USD' ? '$' : currency + ' ')
-    + amount.toFixed(amount > 0 && amount < 0.01 ? 4 : 2);
-  return <span className="arena-metrics" title={amount == null ? 'No cost or pricing data available' :
-    metrics?.cost ? 'Provider-reported cost' : 'Estimated from token usage and model rates'}>
-    Time {duration} · Cost {estimate != null && !metrics?.cost ? '~' : ''}{value}
-    {amount == null && metrics?.tokens ? ' · ' + metrics.tokens.toLocaleString() + ' tokens' : ''}
+  const money = (amount: number, currency = 'USD') =>
+    (currency === 'USD' ? '$' : currency + ' ') + amount.toFixed(amount > 0 && amount < 0.01 ? 4 : 2);
+  const cost = metrics?.cost;
+  const tokens = metrics?.tokens ?? (usage ? usage.input + usage.output : null);
+  return <span className="arena-metrics" title="Used is the provider-reported cost. Expected is the estimated USD price of reported tokens at model rates.">
+    Time {duration} · Used {cost ? money(cost.amount, cost.currency) : 'unreported'}
+    {' · Expected '}{estimate == null ? 'unavailable' : '~' + money(estimate)}
+    {tokens != null && ' · ' + tokens.toLocaleString() + ' tokens'}
   </span>;
 }
 
@@ -256,7 +256,7 @@ function CompetitorChat({ run, competitor, preview, expanded, hidden, toggle, ex
     <header>
       <AgentBrandMark command={command} name={name} className="bots-agent-mark" />
       <strong>{name}</strong>
-      <span>{model || 'CLI default'}</span>
+      <span>{record?.arenaMetrics?.reportedModel || record?.model || model || 'Model unavailable'}</span>
       <small>{record?.lifecycle}</small>
       <button className="arena-preview-toggle" onClick={() => { setHref(undefined); toggle(); }}>{preview ? 'Chat' : 'Preview'}</button>
     </header>

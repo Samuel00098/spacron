@@ -659,6 +659,7 @@ export async function typeSlashCommand(
 }
 
 export interface ContextTokenStats {
+  reportedModel?: string;
   /** Fresh / uncached input tokens (latest turn or reported total). */
   inputTokens?: number | null;
   /** Cached input tokens read from prompt cache. */

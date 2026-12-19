@@ -672,9 +672,12 @@ function onFrame(sessionId: number, frame: AcpNotification | Json): void {
   }
   if (type === 'assistant') {
     const used = promptTokensFrom(value);
-    const usage = !value.parent_tool_use_id ? rec(rec(value.message)?.usage) : null;
+    const message = !value.parent_tool_use_id ? rec(value.message) : null;
+    const usage = rec(message?.usage);
+    const reportedModel = str(message?.model);
     const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
     const statsPatch: Partial<ContextTokenStats> | null = usage ? {
+      ...(reportedModel ? { reportedModel } : {}),
       inputTokens: num(usage.input_tokens),
       cachedTokens: num(usage.cache_read_input_tokens),
       cacheWriteTokens: num(usage.cache_creation_input_tokens),
@@ -699,6 +702,8 @@ function onFrame(sessionId: number, frame: AcpNotification | Json): void {
       ? ['input_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens', 'output_tokens']
           .reduce((sum, key) => sum + (typeof resultUsage[key] === 'number' ? resultUsage[key] as number : 0), 0)
       : 0;
+    const cached = Number(resultUsage?.cache_read_input_tokens) || 0;
+    const output = Number(resultUsage?.output_tokens) || 0;
     const costUsd = typeof value.total_cost_usd === 'number' && Number.isFinite(value.total_cost_usd) ? value.total_cost_usd : null;
     stores.update(sessionId, (s) => ({
       status: 'ready',
@@ -719,7 +724,14 @@ function onFrame(sessionId: number, frame: AcpNotification | Json): void {
         ? {
             contextStats: {
               ...(s.contextStats ?? {}),
-              ...(resultSum > 0 ? { sessionTotalTokens: (s.contextStats?.sessionTotalTokens ?? 0) + resultSum } : {}),
+              ...(resultSum > 0 ? {
+                sessionTotalTokens: (s.contextStats?.sessionTotalTokens ?? 0) + resultSum,
+                sessionUsage: {
+                  input: (s.contextStats?.sessionUsage?.input ?? 0) + resultSum - output,
+                  cached: (s.contextStats?.sessionUsage?.cached ?? 0) + cached,
+                  output: (s.contextStats?.sessionUsage?.output ?? 0) + output,
+                },
+              } : {}),
               ...(costUsd != null ? { cost: { amount: costUsd, currency: 'USD' } } : {}),
             },
           }

@@ -1340,6 +1340,7 @@ function codexServerArgv(servers: Array<{ key: string; server: McpServer }>, spa
 }
 
 export interface StandaloneBrowserTag {
+  arena?: boolean;
   ownerId: string;
   label?: string;
 }
@@ -1363,7 +1364,7 @@ export function withStandaloneBrowserQuery(
   const nameParam = tag.label?.trim()
     ? `&browserName=${encodeURIComponent(tag.label.trim().slice(0, 80))}`
     : '';
-  return `${url}${sep}browserScope=standalone&browserOwner=${encodeURIComponent(cleanOwner)}${nameParam}`;
+  return `${url}${sep}browserScope=${tag.arena ? 'arena' : 'standalone'}&browserOwner=${encodeURIComponent(cleanOwner)}${nameParam}`;
 }
 
 /**

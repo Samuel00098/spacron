@@ -346,6 +346,13 @@ export const piProvider: StructuredChatProvider = {
               cachedTokens: num(tokensRec?.cacheRead),
               cacheWriteTokens: num(tokensRec?.cacheWrite),
               sessionTotalTokens: num(tokensRec?.total),
+              ...(num(tokensRec?.input) != null && num(tokensRec?.output) != null ? {
+                sessionUsage: {
+                  input: Number(tokensRec?.input) + (num(tokensRec?.cacheRead) ?? 0) + (num(tokensRec?.cacheWrite) ?? 0),
+                  cached: num(tokensRec?.cacheRead) ?? 0,
+                  output: Number(tokensRec?.output),
+                },
+              } : {}),
               cost: costNum != null ? { amount: costNum, currency: 'USD' } : null,
             } : null;
             stores.update(sessionId, {

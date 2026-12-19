@@ -88,6 +88,7 @@ pub struct BotBrowserContext {
 /// dedicated Standalone Chat Browser side pane instead of any project's Preview.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StandaloneBrowserContext {
+    pub arena: bool,
     pub owner_id: String,
     pub label: Option<String>,
 }
@@ -2824,14 +2825,16 @@ async fn handle_tool_call(
                     force_new_tab: bot.browser_visible,
                 }
             } else if let Some(standalone) = &caller.standalone_browser {
+                let scope = if standalone.arena { "arena" } else { "standalone" };
+                let partition = if standalone.arena { "arena" } else { "chat" };
                 browser_cdp::BrowserCallOptions {
-                    agent_id: format!("standalone-{}", standalone.owner_id),
+                    agent_id: format!("{scope}-{}", standalone.owner_id),
                     agent_name: standalone
                         .label
                         .clone()
                         .unwrap_or_else(|| "Chat".to_string()),
-                    hidden: false,
-                    partition: Some(format!("spacron-chat-{}", standalone.owner_id)),
+                    hidden: standalone.arena,
+                    partition: Some(format!("spacron-{partition}-{}", standalone.owner_id)),
                     force_new_tab: true,
                 }
             } else {
@@ -4370,7 +4373,7 @@ fn parse_bot_context(query: &AuthQuery) -> Option<BotBrowserContext> {
 }
 
 fn parse_standalone_browser_context(query: &AuthQuery) -> Option<StandaloneBrowserContext> {
-    if query.browser_scope.as_deref() != Some("standalone") {
+    if !matches!(query.browser_scope.as_deref(), Some("standalone" | "arena")) {
         return None;
     }
     let owner_id = query
@@ -4386,6 +4389,7 @@ fn parse_standalone_browser_context(query: &AuthQuery) -> Option<StandaloneBrows
         .filter(|n| !n.is_empty())
         .map(|n| n.chars().take(80).collect());
     Some(StandaloneBrowserContext {
+        arena: query.browser_scope.as_deref() == Some("arena"),
         owner_id: owner_id.to_string(),
         label,
     })
@@ -6218,6 +6222,9 @@ mod tests {
         query.browser_name = Some("Codex".into());
         let ctx = parse_standalone_browser_context(&query).unwrap();
         assert_eq!(ctx.owner_id, "chat_abc-1");
+        assert!(!ctx.arena);
+        query.browser_scope = Some("arena".into());
+        assert!(parse_standalone_browser_context(&query).unwrap().arena);
         assert_eq!(ctx.label.as_deref(), Some("Codex"));
 
         // Invalid owner falls back safely to "default".

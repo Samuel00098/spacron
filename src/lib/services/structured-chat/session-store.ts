@@ -118,6 +118,7 @@ export interface StructuredSessionRecord {
    */
   listChat?: boolean;
   arenaMetrics?: {
+    reportedModel?: string;
     elapsed: number;
     since?: number;
     cost?: { amount: number; currency: string };
@@ -403,8 +404,8 @@ function recordState(paneId: number): void {
   syncStructuredTurn(paneId, state, attachment.last);
   // A standalone chat drives its own browser, under its workspace's name.
   const busy = (s: typeof state) => s.status === 'working' || s.approvals.length > 0;
-  if (record.standalone && attachment.last && busy(attachment.last) && !busy(state)) {
-    releaseBrowserAgent(`standalone-${record.standaloneWorkspaceId || record.id}`);
+  if ((record.arenaMetrics || record.standalone) && attachment.last && busy(attachment.last) && !busy(state)) {
+    releaseBrowserAgent(record.arenaMetrics ? `arena-${record.id}` : `standalone-${record.standaloneWorkspaceId || record.id}`);
   }
   attachment.last = state;
   if (state.status === 'ready' && state.models.length) rememberModelCatalog(attachment.agent, state.models);
@@ -426,8 +427,9 @@ function recordState(paneId: number): void {
     const cost = stats?.cost ?? metrics.cost;
     const usage = stats?.sessionUsage ?? metrics.usage;
     const tokens = stats?.sessionTotalTokens ?? metrics.tokens;
-    if (cost !== metrics.cost || usage !== metrics.usage || tokens !== metrics.tokens) {
-      patch.arenaMetrics = { ...metrics, cost, usage, tokens };
+    const reportedModel = stats?.reportedModel ?? metrics.reportedModel;
+    if (reportedModel !== metrics.reportedModel || cost !== metrics.cost || usage !== metrics.usage || tokens !== metrics.tokens) {
+      patch.arenaMetrics = { ...metrics, reportedModel, cost, usage, tokens };
     }
   }
   // A chat that still carries its agent's name gets named after its first
@@ -744,7 +746,9 @@ async function openRecordInPane(paneId: number, record: StructuredSessionRecord)
   const access = accessFor(record);
   const history = journalFor(record).snapshot().items;
   setStructuredChatHistory(paneId, history);
-  const standaloneBrowser = record.standalone
+  const standaloneBrowser = record.arenaMetrics
+    ? { ownerId: record.id, arena: true, label: 'Arena' }
+    : record.standalone
     ? {
         ownerId: record.standaloneWorkspaceId || record.id,
         label: record.title?.trim() || 'Chat',

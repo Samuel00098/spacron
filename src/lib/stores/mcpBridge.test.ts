@@ -124,6 +124,16 @@ function writtenGlobal(agent: string): string | undefined {
   return call?.[1].content;
 }
 
+it('keeps Arena browser calls distinct from standalone chat and project calls', async () => {
+  const { withStandaloneBrowserQuery } = await import('./mcpBridge');
+  const url = 'http://localhost/mcp?chatId=42';
+  expect(withStandaloneBrowserQuery(url, { ownerId: 'ss_1', arena: true }))
+    .toBe(url + '&browserScope=arena&browserOwner=ss_1');
+  expect(withStandaloneBrowserQuery(url, { ownerId: 'ss_1' }))
+    .toBe(url + '&browserScope=standalone&browserOwner=ss_1');
+  expect(withStandaloneBrowserQuery(url)).toBe(url);
+});
+
 describe('mcpLaunchFlags', () => {
   beforeEach(() => {
     invokeMock.mockReset();

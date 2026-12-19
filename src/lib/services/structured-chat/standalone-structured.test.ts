@@ -221,6 +221,14 @@ describe('project list chats', () => {
     h.invoke.mockResolvedValue(undefined);
   });
 
+  it('assigns an Arena competitor its own browser on startup', async () => {
+    const rec = createProjectListChatRecord({ arena: true, projectId: 'arena', cwd: '/arena/1', provider: 'claude' });
+    await sendStandaloneStructuredMessage(rec.id, 'Check the site');
+    expect(h.claude.start).toHaveBeenCalledWith(expect.any(Number), '/arena/1', expect.objectContaining({
+      standaloneBrowser: { ownerId: rec.id, arena: true, label: 'Arena' },
+    }));
+  });
+
   it('runs in the project folder on a virtual pane, never in a scratch workspace', async () => {
     const rec = createProjectListChatRecord({ projectId: 'proj-1', cwd: 'C:/Projects/App', provider: 'claude' });
     expect(rec).toMatchObject({ listChat: true, standalone: false, projectId: 'proj-1', cwd: 'C:/Projects/App' });
