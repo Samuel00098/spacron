@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { get } from 'svelte/store';
 import { useWorkspaceStore } from '$lib/stores/zustand/workspace';
 import { useStore } from '$lib/react/useStore';
-import { closeBots } from '$lib/services/bots/bots';
+import { arenaOpen, closeBots } from '$lib/services/bots/bots';
 import { closeStandaloneChat } from '$lib/stores/chatNavigation';
 import {
   recentWorkspaces,
@@ -306,6 +306,7 @@ const ROOMS_WITHOUT_ROW_ICON = new Set(['deepseek', 'tasks', 'sketch', 'library'
 export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {}) {
   const rawWorkspaces = useWorkspaceStore((s) => s.recentWorkspaces) || [];
   const activeWsId = useWorkspaceStore((s) => s.activeWorkspaceId);
+  const showingArena = useStore(arenaOpen);
   const activeProjId = useWorkspaceStore((s) => s.activeProjectId);
   const projectsMap = useWorkspaceStore((s) => s.projects);
   const projectNavigation = useRef({ request: 0, pending: Promise.resolve() });
@@ -2249,6 +2250,11 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
           );
         })()}
 
+        {!query && <button type="button" className={`bots-sidebar-row${showingArena ? ' active' : ''}`}
+          aria-pressed={showingArena} onClick={() => { closeBots(); arenaOpen.set(!showingArena); }}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M7 3h10v6a5 5 0 0 1-10 0zM7 5H3q0 7 5 7m9-7h4q0 7-5 7m-4 2v6m-5 0h10"/></svg>
+          Agent Arena
+        </button>}
         {!query && <BotsSidebar />}
         {!query && <StandaloneChatsSidebar />}
 

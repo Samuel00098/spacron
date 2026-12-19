@@ -1,0 +1,32 @@
+.arena-panel {
+  flex: 1;
+  overflow: auto;
+  background: rgb(var(--bg-primary-rgb, 24, 24, 30));
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.5;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.arena-panel > div { max-width: 800px; margin: auto; padding: clamp(16px, 4vw, 48px); }
+.arena-panel header, .arena-picker { display: flex; align-items: center; gap: 10px; justify-content: space-between; flex-wrap: wrap; margin-bottom: 10px; }
+.arena-panel h2 { font-size: 24px; margin: 0; }
+.arena-panel h3 { margin: 22px 0 12px; }
+.arena-panel p { margin: 6px 0 16px; color: var(--text-secondary); }
+.arena-panel fieldset { border: none; padding: 0; margin: 0; min-width: 0; }
+.arena-panel :is(textarea, select, button) {
+  color: inherit;
+  font: inherit;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+.arena-panel textarea { display: block; width: 100%; box-sizing: border-box; resize: vertical; margin-top: 8px; }
+.arena-panel select { flex: 1 1 160px; min-width: 0; }
+.arena-panel option { background: rgb(var(--bg-primary-rgb, 24, 24, 30)); }
+.arena-panel button:enabled { cursor: pointer; }
+.arena-panel button:enabled:hover { border-color: var(--accent); }
+.arena-panel :disabled { opacity: .6; }
+.arena-panel .arena-start { display: block; margin-top: 14px; font-weight: 600; background: color-mix(in srgb, var(--accent) 22%, transparent); border-color: var(--accent); }
+.arena-panel article { border-top: 1px solid var(--border); padding-top: 12px; }

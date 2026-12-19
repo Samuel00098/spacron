@@ -57,7 +57,8 @@ import ProjectListChatPanel from '$lib/components/workspace/ProjectListChatPanel
 import StandaloneBrowserPane from '$lib/components/workspace/StandaloneBrowserPane';
 import BotsPanel from '$lib/components/bots/BotsPanel';
 import BotBrowserPane from '$lib/components/bots/BotBrowserPane';
-import { botsOpen, closeBots, openBots, selectedBotId, startBotWatcher } from '$lib/services/bots/bots';
+import ArenaPanel from './ArenaPanel';
+import { arenaOpen, botsOpen, closeBots, openBots, selectedBotId, startBotWatcher } from '$lib/services/bots/bots';
 import { botBrowserOpen, botBrowserTabs, botBrowserWidth } from '$lib/stores/botBrowser';
 import {
   standaloneBrowserOpen,
@@ -689,12 +690,14 @@ export default function AppShell() {
     ),
   );
   const currentInteractionMode = useStore(interactionMode);
-  const botsLayerOpen = useStore(botsOpen);
+  const showingArena = useStore(arenaOpen);
+  const showingBots = useStore(botsOpen);
+  const botsLayerOpen = showingBots || showingArena;
   const $botBrowserTabs = useStore(botBrowserTabs);
   const $botBrowserOpen = useStore(botBrowserOpen);
   const $botBrowserWidth = useStore(botBrowserWidth);
   const botBrowserMounted = $botBrowserTabs.length > 0;
-  const botBrowserVisible = botsLayerOpen && $botBrowserOpen && botBrowserMounted;
+  const botBrowserVisible = showingBots && $botBrowserOpen && botBrowserMounted;
   const standaloneLayerOpen = useStore(standaloneChatOpen);
   const $standaloneBrowserTabs = useStore(standaloneBrowserTabs);
   const $standaloneBrowserOpen = useStore(standaloneBrowserOpen);
@@ -718,7 +721,7 @@ export default function AppShell() {
     return () => window.clearTimeout(timer);
   }, []);
   useEffect(() => {
-    if (standaloneLayerOpen && get(botsOpen)) closeBots();
+    if (standaloneLayerOpen && (get(botsOpen) || get(arenaOpen))) closeBots();
   }, [standaloneLayerOpen]);
   const workspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
   // Home is an overlay on top of the still-mounted workspace (see
@@ -1629,7 +1632,7 @@ export default function AppShell() {
         return true;
       }
       case 'toggleBots': {
-        if (botsLayerOpen) closeBots();
+        if (showingBots) closeBots();
         else openBots(get(selectedBotId) ?? null);
         return true;
       }
@@ -2083,7 +2086,7 @@ export default function AppShell() {
     closeRightUtility();
   }
   function toggleRightTool(tool: RightTool) {
-    const leavingBots = get(botsOpen);
+    const leavingBots = get(botsOpen) || get(arenaOpen);
     if (leavingBots) closeBots();
     if (standaloneLayerOpen) dismissStandaloneChat();
     if (!leavingBots && rightSidebarOpen && rightActiveTool === tool) {
@@ -2903,7 +2906,7 @@ export default function AppShell() {
       return;
     }
     // The first click on a room covered by Bots or a chat overlay should reveal it.
-    const leavingBots = get(botsOpen);
+    const leavingBots = get(botsOpen) || get(arenaOpen);
     const leavingOverlay = leavingBots || get(standaloneChatOpen) || get(projectListChat) !== null;
     const isStageTool = isFullscreenRoom(id);
     const isOpen = Boolean(layoutState[PANEL_VISIBILITY_KEYS[id]]);
@@ -4612,7 +4615,10 @@ export default function AppShell() {
                   )}
                   {/* Bots live outside every project, so they cover the
                       workspace rather than a room; rooms stay mounted. */}
-                  {botsLayerOpen && (
+                  {showingArena && <div className="bots-layer">
+                    <ArenaPanel key={project?.id} projectId={project?.id} rootPath={project?.root_path} />
+                  </div>}
+                  {showingBots && (
                     <div
                       className={`bots-layer${botBrowserVisible ? ' with-bot-browser' : ''}`}
                       style={

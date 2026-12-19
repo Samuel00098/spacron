@@ -19,6 +19,7 @@ export type AgentRunMode = 'arena' | 'exploratory';
 export interface ArenaAgentSelection {
   /** Agent CLI command, e.g. `codex`, `claude`. */
   command: string;
+  model?: string;
   /** Display name shown in the UI and saved history. */
   name: string;
 }
@@ -72,7 +73,8 @@ function normalizeSelection(raw: unknown): ArenaAgentSelection | null {
   const value = raw as Record<string, unknown>;
   if (typeof value.command !== 'string' || !value.command.trim()) return null;
   if (typeof value.name !== 'string' || !value.name.trim()) return null;
-  return { command: value.command.trim(), name: value.name.trim() };
+  const model = typeof value.model === 'string' ? value.model.trim() : '';
+  return { ...(model ? { model } : {}), command: value.command.trim(), name: value.name.trim() };
 }
 
 function sanitizeRun(raw: unknown): ArenaRun | null {
@@ -168,7 +170,7 @@ export interface ArenaRunDeps {
   }) => Promise<WorktreeInfo>;
   spawnAgent: (
     command: string,
-    options: { projectId: string; worktreePath: string; prompt: string; view: 'terminal' },
+    options: { model?: string; projectId: string; worktreePath: string; prompt: string; view: 'terminal' },
   ) => Promise<number | null>;
 }
 
@@ -222,8 +224,9 @@ async function launchRun(
   for (const raw of agents) {
     const agent = normalizeSelection(raw);
     if (!agent) return { run: null, error: 'Choose each agent explicitly from the list.' };
-    if (seen.has(agent.command)) return { run: null, error: `Select ${agent.name} only once.` };
-    seen.add(agent.command);
+    const key = JSON.stringify([agent.command, agent.model]);
+    if (seen.has(key)) return { run: null, error: `Select ${agent.name} with this model only once.` };
+    seen.add(key);
     selected.push(agent);
   }
   const minimum = mode === 'arena' ? 2 : 1;
@@ -257,11 +260,12 @@ async function launchRun(
         worktree = await mergedDeps.createWorktree({
           projectId,
           taskId: `${id}-${index + 1}`,
-          label: `${mode === 'arena' ? 'arena' : 'explore'}-${slugName(agent.name)}`,
+          label: `${mode === 'arena' ? 'arena' : 'explore'}-${slugName(agent.name)}${agent.model ? '-' + (index + 1) : ''}`,
         });
         const sessionId = await mergedDeps.spawnAgent(agent.command, {
           projectId,
           worktreePath: worktree.path,
+          ...(agent.model ? { model: agent.model } : {}),
           prompt: arenaPrompt(mode, trimmedTask),
           view: 'terminal',
         });

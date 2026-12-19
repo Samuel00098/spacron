@@ -75,6 +75,17 @@ describe('agent arena', () => {
     expect(d.spawnAgent).not.toHaveBeenCalled();
   });
 
+  it('compares different models of one CLI and rejects repeated pairs', async () => {
+    const d = deps();
+    const agents = ['alpha', 'beta'].map(model => ({ command: 'codex', name: 'Codex', model }));
+    const input = { task: 'Compare', confirmed: true, agents };
+    await startArenaRun('p1', '/repo', { ...input, agents: [agents[0], agents[0]] }, d);
+    expect(d.spawnAgent).not.toHaveBeenCalled();
+    const { run } = await startArenaRun('p1', '/repo', input, d);
+    expect(d.spawnAgent.mock.calls.map(([, opts]) => (opts as { model: string }).model)).toEqual(['alpha', 'beta']);
+    expect(run?.competitors.map(c => c.model)).toEqual(['alpha', 'beta']);
+  });
+
   it('spawns each selected agent in its own worktree when confirmed', async () => {
     const d = deps();
     const result = await startArenaRun(
