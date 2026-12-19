@@ -2250,13 +2250,17 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
           );
         })()}
 
-        {!query && <button type="button" className={`bots-sidebar-row${showingArena ? ' active' : ''}`}
-          aria-pressed={showingArena} onClick={() => { closeBots(); arenaOpen.set(!showingArena); }}>
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M7 3h10v6a5 5 0 0 1-10 0zM7 5H3q0 7 5 7m9-7h4q0 7-5 7m-4 2v6m-5 0h10"/></svg>
-          Agent Arena
-        </button>}
         {!query && <BotsSidebar />}
         {!query && <StandaloneChatsSidebar />}
+        {!query && (
+          <section className="bots-sidebar" aria-label="Agent Arena" style={{ flex: '0 0 auto' }}>
+            <button type="button" className={`bots-sidebar-row${showingArena ? ' active' : ''}`}
+              aria-pressed={showingArena} onClick={() => { closeBots(); arenaOpen.set(!showingArena); }}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M7 3h10v6a5 5 0 0 1-10 0zM7 5H3q0 7 5 7m9-7h4q0 7-5 7m-4 2v6m-5 0h10"/></svg>
+              Agent Arena
+            </button>
+          </section>
+        )}
 
         {chatMatches.length > 0 && (
           <div className="projects-section-group" aria-label="Matching chats">
