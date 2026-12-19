@@ -1,33 +1,27 @@
-﻿import { useEffect, useState } from 'react';
+﻿import { useEffect, useRef, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { arenaOpen } from '$lib/services/bots/bots';
 import { useStructuredAgentCatalog } from '$lib/services/structured-chat/agent-catalog';
 import { loadLiveAgentProviderModels } from '$lib/services/live-agent-models';
 import type { AgentProviderModel } from '$lib/services/chat-provider-adapters';
 import { arenaState, loadArena, startArenaRun, type ArenaAgentSelection } from '$lib/stores/agentArena';
+import Dropdown from '../shared/Dropdown';
+import { AgentBrandMark } from '../shared/useAgentBrand';
+import '../bots/Bots.css';
 import './ArenaPanel.css';
 
-function describe(agent: ArenaAgentSelection) {
-  return agent.name + ' / ' + (agent.model || 'CLI default');
-}
+type Slot = ArenaAgentSelection & { id: number };
+const emptySlot = (id: number): Slot => ({ id, command: '', name: '' });
 
-export default function ArenaPanel({ projectId, rootPath }: { projectId?: string; rootPath?: string }) {
-  const catalog = useStructuredAgentCatalog();
-  const arena = useStore(arenaState);
-  const [agents, setAgents] = useState<ArenaAgentSelection[]>([]);
-  const [command, setCommand] = useState('');
+function Competitor({ slot, number, catalog, change, remove }: {
+  slot: Slot;
+  number: number;
+  catalog: ReturnType<typeof useStructuredAgentCatalog>;
+  change: (slot: Slot) => void;
+  remove?: () => void;
+}) {
   const [models, setModels] = useState<AgentProviderModel[] | null>(null);
-  const [model, setModel] = useState('');
-  const [task, setTask] = useState('');
-  const [confirmed, setConfirmed] = useState(false);
-  const [error, setError] = useState('');
-  const selected = catalog.find(entry => entry.command === command);
-  const duplicate = agents.some(a => a.command === command && (a.model || '') === model);
-
-  useEffect(() => {
-    if (projectId) void loadArena(projectId, rootPath);
-  }, [projectId, rootPath]);
-
+  const { command, model, id } = slot;
   useEffect(() => {
     if (!command) return;
     let current = true;
@@ -37,6 +31,56 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
     return () => { current = false; };
   }, [command]);
 
+  return <div className="arena-slot">
+    <div className="arena-row">
+      <strong>Competitor {number}</strong>
+      {remove && <button className="bots-subtle" aria-label={`Remove competitor ${number}`} onClick={remove}>Remove</button>}
+    </div>
+    <Dropdown ariaLabel={`Agent ${number}`} value={command} placeholder="Choose agent"
+      options={catalog.map(a => ({
+        value: a.command, label: a.name, disabled: !a.installed,
+        sublabel: a.installed ? undefined : 'Not installed',
+        icon: <AgentBrandMark command={a.command} name={a.name} className="bots-agent-mark" />,
+      }))}
+      onChange={value => {
+        const agent = catalog.find(a => a.command === value);
+        if (!agent || value === command) return;
+        setModels(null);
+        change({ id, command: value, name: agent.name });
+      }} />
+    <Dropdown ariaLabel={`Model ${number}`} value={model ?? ''} disabled={!models?.length}
+      placeholder={!command ? 'Choose model' : 'Loading models…'}
+      options={models ? [
+        { value: '', label: 'CLI default' },
+        ...models.map(m => ({ value: m.id, label: m.label, disabled: m.supported === false, tooltip: m.supportReason || m.id })),
+      ] : []}
+      onChange={value => change({ ...slot, model: value })} />
+    {models?.length === 0 && <p>No models reported. Using the CLI default.</p>}
+  </div>;
+}
+
+export default function ArenaPanel({ projectId, rootPath }: { projectId?: string; rootPath?: string }) {
+  const catalog = useStructuredAgentCatalog();
+  const arena = useStore(arenaState);
+  const [slots, setSlots] = useState(() => [emptySlot(1), emptySlot(2)]);
+  const nextId = useRef(3);
+  const [task, setTask] = useState('');
+  const [confirmed, setConfirmed] = useState(false);
+  const [error, setError] = useState('');
+  const agents = slots.filter(a => a.command);
+  const duplicate = new Set(agents.map(a => JSON.stringify([a.command, a.model || '']))).size < agents.length;
+  const runs = arena.projectId === projectId ? arena.runs : [];
+
+  useEffect(() => {
+    if (projectId) void loadArena(projectId, rootPath);
+  }, [projectId, rootPath]);
+
+  function update(next: Slot[]) {
+    setSlots(next);
+    setConfirmed(false);
+    setError('');
+  }
+
   async function launch() {
     if (!projectId) return;
     setError('');
@@ -45,53 +89,64 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
     setError(result.error ?? '');
   }
 
-  return <section className="arena-panel">
-    <div>
-      <header><h2>Agent Arena</h2><button onClick={() => arenaOpen.set(false)}>Back to workspace</button></header>
-      {!projectId ? <p>Open a project to compare agents.</p> : <>
-        <p>{rootPath}</p>
-        <fieldset disabled={arena.launching} onChange={() => setConfirmed(false)}>
-          <label>Shared task<textarea rows={4} value={task} placeholder="What should every competitor do?" onChange={e => setTask(e.target.value)} /></label>
-          <h3>Competitors ({agents.length})</h3>
-          {agents.map((a, i) => <header key={describe(a)}>
-            <strong>{i + 1}. {describe(a)}</strong>
-            <button onClick={() => { setAgents(agents.filter(item => item !== a)); setConfirmed(false); }}>Remove</button>
-          </header>)}
-          <div className="arena-picker">
-            <select aria-label="Agent" value={command} onChange={e => {
-              setCommand(e.target.value);
-              setModels(null);
-              setModel('');
-            }}>
-              <option value="">Choose agent</option>
-              {catalog.map(a => <option key={a.command} value={a.command} disabled={!a.installed}>
-                {a.name}{!a.installed && ' (not installed)'}
-              </option>)}
-            </select>
-            <select aria-label="Model" disabled={!models?.length} value={model} onChange={e => setModel(e.target.value)}>
-              <option value="">{command && !models ? 'Loading models…' : 'CLI default'}</option>
-              {models?.map(m => <option key={m.id} value={m.id} disabled={m.supported === false}>{m.label}</option>)}
-            </select>
-            <button disabled={!selected || duplicate || !models} onClick={() => {
-              if (selected) setAgents([...agents, { command, name: selected.name, model }]);
-              setConfirmed(false);
-            }}>{duplicate ? 'Already added' : '+ Add competitor'}</button>
+  return <section className="bots-panel arena-panel">
+    <header className="bots-header">
+      <span className="bots-header-icon">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true">
+          <path d="M7 3h10v6a5 5 0 0 1-10 0zM7 5H3q0 7 5 7m9-7h4q0 7-5 7m-4 2v6m-5 0h10"/>
+        </svg>
+      </span>
+      <div>
+        <h2>Agent Arena</h2>
+        <p title={rootPath}>{rootPath?.split(/[\\/]/).filter(Boolean).pop() || 'Compare agents and models'}</p>
+      </div>
+      <button className="bots-subtle" onClick={() => arenaOpen.set(false)}>← Back to workspace</button>
+    </header>
+    <div className="bots-body">
+      {!projectId ? <div className="bots-empty">Open a project to compare agents.</div> :
+        <div className="bots-editor-content">
+          <div className="bots-editor-grid">
+            <div className="bots-editor-card">
+              <fieldset disabled={arena.launching}>
+                <label htmlFor="arena-task"><strong>Shared task</strong></label>
+                <textarea id="arena-task" rows={5} value={task} placeholder="What should every competitor do?"
+                  onChange={e => { setTask(e.target.value); setConfirmed(false); }} />
+                <div className="arena-row">
+                  <h3>Competitors</h3>
+                  <button onClick={() => update([...slots, emptySlot(nextId.current++)])}>+ Add competitor</button>
+                </div>
+                <p>Compare different agents or try two models from the same agent.</p>
+                <div className="arena-slots">
+                  {slots.map((slot, i) => <Competitor key={slot.id} slot={slot} number={i + 1} catalog={catalog}
+                    change={next => update(slots.map(s => s.id === next.id ? next : s))}
+                    remove={slots.length > 2 ? () => update(slots.filter(s => s.id !== slot.id)) : undefined} />)}
+                </div>
+                {duplicate && <p role="alert">Choose a different agent or model for each competitor.</p>}
+              </fieldset>
+              <div className="arena-row arena-footer">
+                <label><input type="checkbox" checked={confirmed} disabled={arena.launching} onChange={e => setConfirmed(e.target.checked)} />
+                  <span>Run each competitor in a separate Git worktree.<br/>Model usage may incur charges.</span>
+                </label>
+                <button className="bots-primary" disabled={!confirmed || duplicate || agents.length !== slots.length || !task.trim() || arena.launching} onClick={launch}>
+                  {arena.launching ? 'Starting…' : 'Start arena'}
+                </button>
+              </div>
+              {(error || arena.error) && <p role="alert">{error || arena.error}</p>}
+            </div>
+            <aside className="bots-editor-card">
+              <div className="arena-row"><h3>Run history</h3><span>{runs.length}</span></div>
+              {!runs.length && <p className="arena-empty">{arena.loading ? 'Loading runs…' : 'Your runs and model choices will appear here.'}</p>}
+              {runs.map(run => <article key={run.id}>
+                <p>{new Date(run.createdAt).toLocaleString()}</p>
+                <h4>{run.task}</h4>
+                {run.competitors.map((a,i) => <div key={i}>
+                  <strong>{a.name} · {a.model || 'CLI default'}</strong>
+                  <p>{a.error || a.branch || a.worktreePath}</p>
+                </div>)}
+              </article>)}
+            </aside>
           </div>
-          {models?.length === 0 && <p>No models reported. Only the CLI default is available.</p>}
-          <p>Add at least two competitors. You can choose the same agent with different models.</p>
-        </fieldset>
-        <label><input type="checkbox" checked={confirmed} disabled={arena.launching} onChange={e => setConfirmed(e.target.checked)} /> Run each competitor in a separate git worktree. Model usage may incur charges.</label>
-        <button className="arena-start" disabled={!confirmed || agents.length < 2 || !task.trim() || arena.launching} onClick={launch}>
-          {arena.launching ? 'Starting…' : 'Start arena'}
-        </button>
-        {(error || arena.error) && <p role="alert">{error || arena.error}</p>}
-        <h3>Run history</h3>
-        {arena.projectId === projectId && arena.runs.map(run => <article key={run.id}>
-          <small>{new Date(run.createdAt).toLocaleString()}</small>
-          <h4>{run.task}</h4>
-          {run.competitors.map((a,i) => <p key={i}><strong>{describe(a)}</strong> · {a.error || a.branch || a.worktreePath}</p>)}
-        </article>)}
-      </>}
+        </div>}
     </div>
   </section>;
 }
