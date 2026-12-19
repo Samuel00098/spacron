@@ -32,6 +32,9 @@ import {
   installAgentUpdate,
   updateFor,
 } from '$lib/stores/agentUpdates';
+import { bugProofs, loadBugProofs } from '$lib/stores/bugProofs';
+import { proofInboxEntries } from '$lib/services/bug-proof';
+import BugProofCard from '$lib/components/bug/BugProofCard';
 import StatusIcon, { type StatusIconKind } from './statusIcons';
 import JevNeedsInputTag from './JevNeedsInputTag';
 import './InboxPanel.css';
@@ -48,6 +51,7 @@ const STATUS_ICON: Record<string, { kind: StatusIconKind; cls: string }> = {
   handoff: { kind: 'handoff', cls: 'accent' },
   ask: { kind: 'ask', cls: 'warn' },
   update: { kind: 'update', cls: 'accent' },
+  proof: { kind: 'report', cls: 'ok' },
 };
 
 function relativeTime(ts: number, now: number): string {
@@ -104,6 +108,8 @@ function statusLabel(entry: InboxEntry): string {
       return 'Report';
     case 'update':
       return 'Update available';
+    case 'proof':
+      return entry.proof?.outcome === 'passed' ? 'Fix verified' : 'Fix not verified';
     case 'done':
       if (entry.detail.endedBy === 'inferred') return 'Went quiet';
       if (entry.detail.endedBy === 'exit') return 'Exited';
@@ -115,6 +121,20 @@ function statusLabel(entry: InboxEntry): string {
 
 /** The whole entry as plain text, for the expanded row's copy button. */
 function copyText(entry: InboxEntry): string {
+  if (entry.kind === 'proof' && entry.proof) {
+    const proof = entry.proof;
+    return [
+      `${formatAgentIdentity(entry.agentName, entry.agentType)}: ${entry.title}`,
+      absoluteTime(entry.ts),
+      '',
+      `Expected: ${proof.expected.value}`,
+      `Result: ${proof.outcome === 'passed' ? 'Passed' : 'Failed'}`,
+      `Actual: ${proof.after.assertion?.actual || '(empty)'}`,
+      `Checkout: ${proof.checkout}`,
+      `Revision: ${proof.revision?.head ?? 'unknown'}`,
+      `Fingerprint: ${proof.revision?.fingerprint ?? 'unknown'}`,
+    ].join('\n');
+  }
   const { reason, summary } = entry.detail;
   const parts = [`${formatAgentIdentity(entry.agentName, entry.agentType)}: ${entry.title}`, absoluteTime(entry.ts)];
   if (entry.kind === 'mail' || entry.kind === 'update') {
@@ -160,6 +180,7 @@ export default function InboxPanel() {
   const checks = useStore(verificationResults);
   const updates = useStore(agentUpdates);
   const updateNotices = useStore(agentUpdateNotices);
+  const proofsByProject = useStore(bugProofs);
 
   const panelRef = useRef<HTMLDivElement>(null);
   /** The one open row, by entry id. Session state, never persisted: an inbox
@@ -167,19 +188,38 @@ export default function InboxPanel() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  useEffect(() => {
+    for (const project of knownProjects.values()) {
+      void loadBugProofs(project.id, project.root_path);
+    }
+  }, [knownProjects]);
+
   const entries = useMemo<InboxEntry[]>(() => {
-    const projectIds = new Set([...knownProjects.keys(), ...Object.keys(allChat), ...Object.keys(allMail)]);
+    const projectIds = new Set([
+      ...knownProjects.keys(),
+      ...Object.keys(allChat),
+      ...Object.keys(allMail),
+      ...Object.keys(proofsByProject),
+    ]);
     const combined = [...projectIds].flatMap((id) => {
       const cards = getMailboxCards(id, { limit: MAX_ENTRIES, actionableOnly: true, includeSeen: true });
       const completions = (allChat[id] ?? []).filter((message) => message.completion);
-      return mergeInboxEntries(cards, completions, getReadIds(id), getClearedIds(id), getClearedBefore(id))
-        .map((entry) => ({ ...entry, projectId: id }));
+      const proofs = proofInboxEntries(
+        proofsByProject[id] ?? [],
+        getReadIds(id),
+        getClearedIds(id),
+        getClearedBefore(id),
+      );
+      return [
+        ...mergeInboxEntries(cards, completions, getReadIds(id), getClearedIds(id), getClearedBefore(id)),
+        ...proofs,
+      ].map((entry) => ({ ...entry, projectId: id }));
     });
     const entries = [...combined, ...agentUpdateInboxEntries(updates, updateNotices)]
       .sort((a, b) => b.ts - a.ts).slice(0, MAX_ENTRIES);
     return entries;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allMail, allChat, inbox, knownProjects, updates, updateNotices]);
+  }, [allMail, allChat, inbox, knownProjects, updates, updateNotices, proofsByProject]);
 
   const unread = countUnread(entries);
 
@@ -510,7 +550,12 @@ function InboxRowDetail({
         <span className="inbox-detail-fact">{absoluteTime(entry.ts)}</span>
       </div>
 
-      {entry.kind !== 'completion' ? (
+      {entry.proof && (
+        <BugProofCard proof={entry.proof} />
+      )}
+      {entry.kind === 'proof' ? (
+        <p className="inbox-detail-message">{entry.body}</p>
+      ) : entry.kind !== 'completion' ? (
         <>
           <p className="inbox-detail-message">{entry.body}</p>
           {entry.detail.nextStep && (

@@ -31,13 +31,14 @@
 import { writable, get } from '$lib/stores/storeCompat';
 import { readProjectState, writeProjectState } from '$lib/services/project-state';
 import type { MailboxCard, MailboxKind } from './mailbox';
+import type { BugProof } from '$lib/services/bug-proof';
 
 /** Cap the id lists so a long-lived project can't grow this file without bound. */
 export const MAX_TRACKED_IDS = 500;
 /** Identical reports without a session identity are likely retried delivery. */
 export const ANONYMOUS_STATUS_REPORT_DEDUPE_MS = 2 * 60 * 1000;
 
-export type InboxStatus = 'done' | 'failed' | 'blocked' | 'update' | MailboxKind;
+export type InboxStatus = 'done' | 'failed' | 'blocked' | 'update' | 'proof' | MailboxKind;
 
 /**
  * The facts a row keeps back until the user opens it.
@@ -89,8 +90,8 @@ export interface InboxEntry {
   projectId?: string;
   /** The underlying message id — a mailbox message id or a chat message id. */
   id: string;
-  /** `update` rows come from `stores/agentUpdates.ts`, not from this module. */
-  kind: 'mail' | 'completion' | 'update';
+  /** `proof` rows come from the local bug-proof store, not from this module. */
+  kind: 'mail' | 'completion' | 'update' | 'proof';
   ts: number;
   read: boolean;
   /** The agent the entry is about, for the row's leading label. */
@@ -106,6 +107,8 @@ export interface InboxEntry {
   actionable: boolean;
   /** Everything the expanded row shows and the collapsed one doesn't. */
   detail: InboxEntryDetail;
+  /** Local proof carried only by `proof` rows; never persisted in inbox state. */
+  proof?: BugProof;
 }
 
 /**

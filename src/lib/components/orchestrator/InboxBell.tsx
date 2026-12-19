@@ -12,6 +12,8 @@ import {
   mergeInboxEntries,
   countUnread,
 } from '$lib/services/orchestrator/inbox';
+import { bugProofs, loadBugProofs } from '$lib/stores/bugProofs';
+import { proofInboxEntries } from '$lib/services/bug-proof';
 import { agentUpdates, agentUpdateNotices, agentUpdateInboxEntries } from '$lib/stores/agentUpdates';
 import { get } from '$lib/stores/storeCompat';
 import { loadProjectInbox } from '$lib/services/orchestrator/inbox';
@@ -37,36 +39,53 @@ export default function InboxBell() {
   const inbox = useStore(inboxState);
   const updates = useStore(agentUpdates);
   const updateNotices = useStore(agentUpdateNotices);
+  const proofsByProject = useStore(bugProofs);
 
   useEffect(() => {
     for (const project of knownProjects.values()) {
+      void loadBugProofs(project.id, project.root_path);
       if (get(inboxState)[project.id]) continue;
       void (async () => {
         if (!Object.prototype.hasOwnProperty.call(get(mailbox), project.id)) {
           await loadProjectMailbox(project.id, project.root_path);
         }
+        await loadBugProofs(project.id, project.root_path);
         if (get(inboxState)[project.id]) return;
         await loadProjectInbox(project.id, project.root_path, () => [
           ...getMailboxCards(project.id, { limit: 200, actionableOnly: true, includeSeen: true }).map((card) => card.id),
           ...(get(chatMessages)[project.id] ?? []).filter((message) => message.completion).map((message) => message.id),
+          ...(get(bugProofs)[project.id] ?? []).map((proof) => `bug-proof:${proof.id}`),
         ]);
       })();
     }
   }, [knownProjects]);
 
   const unread = useMemo(() => {
-    const projectIds = new Set([...knownProjects.keys(), ...Object.keys(allChat), ...Object.keys(allMail)]);
+    const projectIds = new Set([
+      ...knownProjects.keys(),
+      ...Object.keys(allChat),
+      ...Object.keys(allMail),
+      ...Object.keys(proofsByProject),
+    ]);
     const combined = [...projectIds].flatMap((id) => {
       const cards = getMailboxCards(id, { limit: MAX_ENTRIES, actionableOnly: true, includeSeen: true });
       const completions = (allChat[id] ?? []).filter((message) => message.completion);
-      return mergeInboxEntries(cards, completions, getReadIds(id), getClearedIds(id), getClearedBefore(id))
-        .map((entry) => ({ ...entry, projectId: id }));
+      const proofs = proofInboxEntries(
+        proofsByProject[id] ?? [],
+        getReadIds(id),
+        getClearedIds(id),
+        getClearedBefore(id),
+      );
+      return [
+        ...mergeInboxEntries(cards, completions, getReadIds(id), getClearedIds(id), getClearedBefore(id)),
+        ...proofs,
+      ].map((entry) => ({ ...entry, projectId: id }));
     });
     const entries = [...combined, ...agentUpdateInboxEntries(updates, updateNotices)]
       .sort((a, b) => b.ts - a.ts).slice(0, MAX_ENTRIES);
     return countUnread(entries);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allMail, allChat, inbox, knownProjects, updates, updateNotices]);
+  }, [allMail, allChat, inbox, knownProjects, updates, updateNotices, proofsByProject]);
 
   return (
     <button

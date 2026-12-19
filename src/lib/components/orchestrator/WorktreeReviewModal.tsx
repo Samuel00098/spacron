@@ -30,6 +30,9 @@ import {
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand.tsx';
 import HunkDiffView from '$lib/components/review/HunkDiffView.tsx';
 import FileIcon from '$lib/components/explorer/FileIcon.tsx';
+import BugProofCard from '$lib/components/bug/BugProofCard';
+import { useStore } from '$lib/react/useStore';
+import { bugProofs, loadBugProofs } from '$lib/stores/bugProofs';
 import './WorktreeReviewModal.css';
 
 /** How often the diff stat is refreshed while the pane is open — a live
@@ -97,6 +100,19 @@ export default function WorktreeReviewModal({
 }: Props) {
   const backdropRef = useRef<HTMLDivElement | null>(null);
   useModalFocus(backdropRef, onClose);
+  const proofsByProject = useStore(bugProofs);
+
+  useEffect(() => {
+    void loadBugProofs(projectId);
+  }, [projectId]);
+
+  const matchedProofs = useMemo(() => {
+    const norm = (value: string) => value.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+    const wanted = norm(repoPath);
+    return (proofsByProject[projectId] ?? [])
+      .filter((proof) => norm(proof.checkout) === wanted)
+      .sort((a, b) => b.verifiedAt - a.verifiedAt);
+  }, [proofsByProject, projectId, repoPath]);
 
   const [stat, setStat] = useState<DiffStat | null>(null);
   const [loading, setLoading] = useState(true);
@@ -469,6 +485,15 @@ export default function WorktreeReviewModal({
             </details>
           )}
         </section>
+
+        {matchedProofs.length > 0 && (
+          <section className="wrm-check wrm-proofs" aria-label="Local bug proofs">
+            <strong>Local bug proofs for this checkout</strong>
+            {matchedProofs.map((proof) => (
+              <BugProofCard key={proof.id} proof={proof} />
+            ))}
+          </section>
+        )}
 
         <footer className="wrm-foot">
           <span className="wrm-hint">

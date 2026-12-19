@@ -57,6 +57,7 @@ export type ProjectStateKey =
   | 'orchestrator-profile.json'
   | 'mailbox.json'
   | 'inbox.json'
+  | 'bug-proofs.json'
   | 'tasks.json';
 
 /**
@@ -71,6 +72,9 @@ const LEGACY_RELATIVE_PATH: Record<ProjectStateKey, string> = {
   // Never shipped in-repo (the key was added after the migration-out), so this
   // path only ever misses. Present because the map must cover every key.
   'inbox.json': '.spacron/inbox.json',
+  // Never shipped in-repo either; local bug proofs only live in app-private
+  // state. Present because the map must cover every key.
+  'bug-proofs.json': '.spacron/bug-proofs.json',
   'tasks.json': '.spacron/tasks.json',
 };
 

@@ -3804,6 +3804,63 @@ pub fn workspace_review_revision(
     review_revision(&root)
 }
 
+#[derive(serde::Serialize)]
+pub struct CheckoutRevision {
+    pub head: String,
+    pub fingerprint: String,
+}
+
+/// Resolve a project checkout or one of its managed agent worktrees. Used by
+/// local bug-proof verification to record and compare a checkout's HEAD and
+/// working-tree fingerprint without allowing arbitrary paths.
+fn checkout_root(
+    project_id: &str,
+    repo_path: Option<&str>,
+    state: &AppState,
+) -> Result<PathBuf, String> {
+    let project = get_project_path(project_id, state)?;
+    let project_root = std::fs::canonicalize(&project)
+        .map(crate::commands::clean_path_buf)
+        .map_err(|_| "The project checkout could not be opened.".to_string())?;
+    let requested = repo_path.map(str::trim).filter(|value| !value.is_empty());
+    let Some(path) = requested else {
+        if !project_root.join(".git").exists() {
+            return Err("The project checkout has no git repository.".into());
+        }
+        return Ok(project_root);
+    };
+    let root = std::fs::canonicalize(path)
+        .map(crate::commands::clean_path_buf)
+        .map_err(|_| "The checkout folder could not be opened.".to_string())?;
+    if root == project_root {
+        if !project_root.join(".git").exists() {
+            return Err("The project checkout has no git repository.".into());
+        }
+        return Ok(project_root);
+    }
+    if !root.join(".git").is_file()
+        || !(is_under(&root, &worktree_area(&project_root))
+            || legacy_worktree_area(&project_root).is_some_and(|area| is_under(&root, &area)))
+    {
+        return Err("Choose the project checkout or a managed agent worktree.".into());
+    }
+    Ok(root)
+}
+
+#[spacron_rpc_macro::spacron_command(async)]
+pub fn workspace_checkout_revision(
+    project_id: String,
+    repo_path: Option<String>,
+    state: State<AppState>,
+) -> Result<CheckoutRevision, String> {
+    let root = checkout_root(&project_id, repo_path.as_deref(), &state)?;
+    let head = run_git(&root, &["rev-parse", "HEAD"], "read checkout revision")?
+        .trim()
+        .to_string();
+    let fingerprint = review_revision(&root)?;
+    Ok(CheckoutRevision { head, fingerprint })
+}
+
 fn review_revision(root: &Path) -> Result<String, String> {
     use std::hash::{DefaultHasher, Hash, Hasher};
 

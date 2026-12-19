@@ -488,3 +488,73 @@
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 10.5px;
 }
+
+.bug-recorder-verify {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border, rgba(148, 163, 184, 0.2));
+}
+
+.bug-recorder-verify-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bug-recorder-verify-state {
+  padding: 7px 8px;
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.25));
+  border-radius: 7px;
+  font-size: 11.5px;
+}
+
+.bug-recorder-verify-state.is-passed {
+  border-color: rgba(34, 197, 94, 0.4);
+  background: rgba(34, 197, 94, 0.08);
+}
+
+.bug-recorder-verify-state.is-failed,
+.bug-recorder-verify-state.is-interrupted {
+  border-color: rgba(248, 113, 113, 0.4);
+  background: rgba(248, 113, 113, 0.08);
+}
+
+.bug-recorder-verify-state p,
+.bug-recorder-verify-state ul {
+  margin: 4px 0 0;
+  color: var(--text-muted, #94a3b8);
+  font-size: 11px;
+}
+
+.bug-recorder-verify-state ul {
+  padding-left: 16px;
+}
+
+.bug-recorder-verify-state .bug-recorder-btn {
+  margin-top: 6px;
+}
+
+.bug-recorder-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.bug-recorder-check input {
+  margin-top: 2px;
+}
+
+.bug-recorder-proof {
+  margin-top: 8px;
+}
+
+.bug-recorder-proof .bug-proof-card {
+  margin-top: 0;
+}

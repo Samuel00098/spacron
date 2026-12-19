@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { activeProject } from '$lib/stores/workspace';
 import { allProjectSettings, projectConfigFor } from '$lib/stores/projectSettings';
@@ -14,6 +14,7 @@ import {
 } from '$lib/services/bug-report';
 import {
   bugRecorderState,
+  cancelBugVerification,
   discardBugRecording,
   editBugReportText,
   effectiveBugReportText,
@@ -25,13 +26,37 @@ import {
   setBugAssertionKind,
   setBugAssertionValue,
   setBugObservedFailure,
+  startBugVerification,
   stopBugRecording,
   syncBugRecorder,
 } from '$lib/stores/bugRecorder';
+import { bugProofs, loadBugProofs } from '$lib/stores/bugProofs';
+import { classifyBugBaseline, isReproducibleBaseline, type BugVerificationPhase } from '$lib/services/bug-verification';
+import BugProofCard from '$lib/components/bug/BugProofCard';
 import { bugRouteOf, describeBugStep } from '$lib/services/bugRecorderTypes';
 import './BugRecorderPanel.css';
 
 const MAX_REPORTED_STEPS = 40;
+
+const VERIFICATION_LABEL: Record<BugVerificationPhase, string> = {
+  armed: 'Waiting for the matching agent turn…',
+  matched: 'Agent turn finished. Checking the preview build…',
+  'waiting-preview': 'Waiting for the preview to serve the changed checkout…',
+  verifying: 'Replaying the recorded steps once…',
+  passed: 'Replay passed after the fix.',
+  failed: 'The replay did not verify the fix.',
+  'manual-required': 'Manual replay needed.',
+  interrupted: 'The agent turn was interrupted.',
+  'timed-out': 'No matching agent turn completed in time.',
+  cancelled: 'Verification cancelled.',
+};
+
+const VERIFICATION_ACTIVE: ReadonlySet<BugVerificationPhase> = new Set([
+  'armed',
+  'matched',
+  'waiting-preview',
+  'verifying',
+]);
 
 /**
  * In-memory local bug recorder + replay panel.
@@ -51,10 +76,19 @@ export default function BugRecorderPanel() {
     () => catalog.filter((entry) => entry.installed && canSendToSharedAgent(entry.command)),
     [catalog],
   );
+  const proofsByProject = useStore(bugProofs);
+  const [verifyOptIn, setVerifyOptIn] = useState(false);
+  const [fixtureConfirmed, setFixtureConfirmed] = useState(false);
 
   useEffect(() => {
     void syncBugRecorder();
+    // Leaving the panel stops any live watcher; a cancelled watcher never replays.
+    return () => cancelBugVerification();
   }, []);
+
+  useEffect(() => {
+    if (project?.id) void loadBugProofs(project.id, project.root_path);
+  }, [project?.id, project?.root_path]);
 
   useEffect(() => {
     if (availableAgents.length === 0) return;
@@ -93,6 +127,15 @@ export default function BugRecorderPanel() {
     availableAgents.find((entry) => entry.command === state.agentCommand) ?? availableAgents[0] ?? null;
   const dispatchKey = bugReportDispatchKey(snapshot);
   const sentDispatch = state.dispatch && state.dispatch.key === dispatchKey ? state.dispatch : null;
+  const sentBaseline = sentDispatch && state.sentAssertion
+    ? classifyBugBaseline(state.sentBaseline, state.sentAssertion)
+    : null;
+  const baselineReproducible = sentBaseline ? isReproducibleBaseline(sentBaseline) : false;
+  const proofForDispatch = projectId && sentDispatch
+    ? (proofsByProject[projectId] ?? []).find((proof) => proof.dispatchKey === dispatchKey) ?? null
+    : null;
+  const verification = sentDispatch ? state.verification : null;
+  const verificationActive = Boolean(verification && VERIFICATION_ACTIVE.has(verification.phase));
   const sendValidation = validateBugReportDraft({
     text: reportText,
     observedFailure,
@@ -106,7 +149,8 @@ export default function BugRecorderPanel() {
       !state.sending &&
       !state.busy &&
       phase !== 'replaying' &&
-      !sentDispatch,
+      !sentDispatch &&
+      (!verifyOptIn || fixtureConfirmed),
   );
 
   const onReplay = () => {
@@ -116,13 +160,19 @@ export default function BugRecorderPanel() {
 
   const onSend = () => {
     if (!project || !selectedAgent || !canSend) return;
-    void sendBugReport({
-      command: selectedAgent.command,
-      providerName: selectedAgent.name,
-      projectId: project.id,
-      projectName,
-      checkout,
-    });
+    void sendBugReport(
+      {
+        command: selectedAgent.command,
+        providerName: selectedAgent.name,
+        projectId: project.id,
+        projectName,
+        checkout,
+      },
+      {
+        verifyOnce: verifyOptIn && fixtureConfirmed,
+        fixtureResettable: verifyOptIn && fixtureConfirmed,
+      },
+    );
   };
 
   return (
@@ -357,6 +407,95 @@ export default function BugRecorderPanel() {
                       : 'report turn not visible in chat state yet'}
                     . No recordings, screenshots, page HTML, logs or traces were attached.
                   </p>
+
+                  <div className="bug-recorder-verify" aria-label="Verify after fix">
+                    <div className="bug-recorder-verify-head">
+                      <strong>Verify after fix</strong>
+                      <span className="bug-recorder-send-tag">
+                        {verificationActive ? 'Watching one turn' : 'Opt-in'}
+                      </span>
+                    </div>
+
+                    {verification ? (
+                      <div className={`bug-recorder-verify-state is-${verification.phase}`} role="status">
+                        <strong>{VERIFICATION_LABEL[verification.phase]}</strong>
+                        {verification.reason && (
+                          <p>{verification.reason}</p>
+                        )}
+                        {verification.reasons.length > 1 && (
+                          <ul>
+                            {verification.reasons.map((reason, index) => (
+                              <li key={`${index}-${reason}`}>{reason}</li>
+                            ))}
+                          </ul>
+                        )}
+                        {verificationActive && (
+                          <button
+                            type="button"
+                            className="bug-recorder-btn"
+                            onClick={() => cancelBugVerification()}
+                          >
+                            Cancel verification
+                          </button>
+                        )}
+                        {!verificationActive &&
+                          verification.phase !== 'passed' &&
+                          verification.phase !== 'failed' && (
+                            <button
+                              type="button"
+                              className="bug-recorder-btn"
+                              disabled={busy || busyReplaying || !state.sentAssertion}
+                              onClick={() => void replayBugRecording()}
+                            >
+                              Replay manually
+                            </button>
+                          )}
+                      </div>
+                    ) : (
+                      <>
+                        <p className="bug-recorder-note">
+                          {baselineReproducible
+                            ? 'The baseline replay reproduced the failure. Opting in watches only the matching agent turn, then replays once against the changed checkout.'
+                            : sentBaseline === 'none'
+                              ? 'No baseline replay was recorded. Automatic verification is unavailable; replay manually after the fix.'
+                              : 'The baseline replay was not a clean assertion failure. Automatic verification is unavailable; replay manually after the fix.'}
+                        </p>
+                        {baselineReproducible && (
+                          <>
+                            <label className="bug-recorder-check">
+                              <input
+                                type="checkbox"
+                                checked={fixtureConfirmed}
+                                onChange={(event) => setFixtureConfirmed(event.target.checked)}
+                              />
+                              My test fixture is disposable and can be reset safely.
+                            </label>
+                            <label className="bug-recorder-check">
+                              <input
+                                type="checkbox"
+                                checked={verifyOptIn}
+                                disabled={!fixtureConfirmed}
+                                onChange={(event) => setVerifyOptIn(event.target.checked)}
+                              />
+                              After the matching agent turn finishes, verify once.
+                            </label>
+                            <button
+                              type="button"
+                              className="bug-recorder-btn"
+                              disabled={!verifyOptIn || !fixtureConfirmed}
+                              onClick={() => startBugVerification({ fixtureResettable: fixtureConfirmed })}
+                            >
+                              Start verification
+                            </button>
+                            <p className="bug-recorder-note">
+                              If the preview cannot prove it is serving the changed checkout and a new
+                              build, Spacron will ask for a manual replay instead of claiming a pass.
+                            </p>
+                          </>
+                        )}
+                      </>
+                    )}
+                  </div>
                 </div>
               ) : (
                 <>
@@ -470,11 +609,44 @@ export default function BugRecorderPanel() {
                     </p>
                   )}
 
+                  <div className="bug-recorder-verify" aria-label="Opt-in verification">
+                    <label className="bug-recorder-check">
+                      <input
+                        type="checkbox"
+                        checked={fixtureConfirmed}
+                        onChange={(event) => {
+                          setFixtureConfirmed(event.target.checked);
+                          if (!event.target.checked) setVerifyOptIn(false);
+                        }}
+                      />
+                      My test fixture is disposable and can be reset safely.
+                    </label>
+                    <label className="bug-recorder-check">
+                      <input
+                        type="checkbox"
+                        checked={verifyOptIn}
+                        disabled={!fixtureConfirmed}
+                        onChange={(event) => setVerifyOptIn(event.target.checked)}
+                      />
+                      Verify once after the matching agent turn finishes (opt-in; never sends follow-ups).
+                    </label>
+                    {verifyOptIn && !fixtureConfirmed && (
+                      <p className="bug-recorder-note">Confirm the fixture can be reset first.</p>
+                    )}
+                  </div>
+
                   <button
                     type="button"
                     className="bug-recorder-btn is-primary bug-recorder-send-btn"
                     disabled={!canSend}
-                    title={sendValidation ?? (!project ? 'Open a project first' : undefined)}
+                    title={
+                      sendValidation ??
+                      (verifyOptIn && !fixtureConfirmed
+                        ? 'Confirm the test fixture can be reset first'
+                        : !project
+                          ? 'Open a project first'
+                          : undefined)
+                    }
                     onClick={onSend}
                   >
                     {state.sending
@@ -485,6 +657,12 @@ export default function BugRecorderPanel() {
                   </button>
                 </>
               )}
+            </div>
+          )}
+
+          {proofForDispatch && (
+            <div className="bug-recorder-proof">
+              <BugProofCard proof={proofForDispatch} />
             </div>
           )}
         </>
