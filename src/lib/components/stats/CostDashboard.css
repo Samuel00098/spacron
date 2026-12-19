@@ -1,131 +1,293 @@
-/* Cost dashboard card inside Usage Analytics. Uses the stats pane's tokens. */
+/* Cost dashboard section inside Usage Analytics.
+   Follows the flat Settings look (1px rings via box-shadow to survive
+   global.css border resets, calm monochrome surfaces, generous spacing
+   designed for global.css's inherited UI typography). */
 
 .cost-dashboard {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  margin-top: 16px;
-  padding-top: 16px;
-  border-top: 1px solid var(--hairline, var(--border));
+  gap: 16px;
+  margin-top: 26px;
+  padding-top: 22px;
+  border-top: 1px solid var(--settings-divider, var(--hairline));
+}
+
+/* ── Header ── */
+.cost-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+.cost-head-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.cost-title {
+  margin: 0;
+  color: var(--text-primary);
+  line-height: 1.35;
 }
 
 .cost-budget-badge {
   display: inline-flex;
   align-items: center;
-  padding: 3px 8px;
-  border: 1px solid var(--border);
+  gap: 7px;
+  flex-shrink: 0;
+  padding: 4px 11px;
+  border: 0;
   border-radius: 999px;
-  font-size: 11px;
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
+  box-shadow: inset 0 0 0 1px var(--settings-divider, var(--border)) !important;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  color: var(--text-secondary);
 }
 
-.cost-budget-badge.is-warning {
-  border-color: var(--warning, #d89b3c);
-  color: var(--warning, #d89b3c);
-}
-
-.cost-budget-badge.is-over {
-  border-color: var(--danger, #e5484d);
-  color: var(--danger, #e5484d);
-}
-
-.cost-alerts {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.cost-alert {
-  padding: 6px 10px;
-  border: 1px solid var(--warning, #d89b3c);
-  border-radius: 6px;
-  background: rgba(216, 155, 60, 0.08);
-  font-size: 12px;
+.cost-budget-badge.is-ok {
   color: var(--text-primary);
 }
 
-.cost-alert.is-over {
-  border-color: var(--danger, #e5484d);
-  background: rgba(229, 72, 77, 0.08);
+.cost-budget-badge.is-warning {
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 8%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warning) 30%, transparent) !important;
 }
 
+.cost-budget-badge.is-over {
+  color: var(--error);
+  background: color-mix(in srgb, var(--error) 8%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--error) 30%, transparent) !important;
+}
+
+.cost-budget-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+/* ── Actionable budget alert (warning / over only) ── */
+.cost-alert {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 12px;
+  line-height: 1.45;
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--warning) 7%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warning) 26%, transparent) !important;
+}
+
+.cost-alert.is-warning .cost-alert-icon {
+  color: var(--warning);
+}
+
+.cost-alert.is-over {
+  background: color-mix(in srgb, var(--error) 7%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--error) 28%, transparent) !important;
+}
+
+.cost-alert.is-over .cost-alert-icon {
+  color: var(--error);
+}
+
+.cost-alert-icon {
+  flex-shrink: 0;
+}
+
+/* ── Metric cards ── */
 .cost-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
 }
 
 .cost-card {
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: rgba(var(--bg-secondary-rgb, 30, 30, 40), 0.35);
+  gap: 6px;
+  padding: 14px 16px;
+  border: 0;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--text-primary) 2.5%, transparent);
+  box-shadow: inset 0 0 0 1px var(--settings-divider, var(--border)) !important;
   min-width: 0;
 }
 
 .cost-card-label {
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
   color: var(--text-muted);
+  line-height: 1.35;
 }
 
+/* Size and weight apply because global.css excludes .cost-card-value from its
+   inherit-everything type rule; scaling off --ui-font-size keeps the UI font
+   size control working here too. */
 .cost-card-value {
-  font-size: 20px;
-  font-weight: 650;
   color: var(--text-primary);
+  font-size: calc(var(--ui-font-size, 14px) * 1.43);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
 }
 
 .cost-card-sub {
-  font-size: 11px;
-  color: var(--text-secondary);
+  margin-top: auto;
+  padding-top: 2px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
 }
 
-.cost-budget-row {
+/* ── Monthly budget bar ── */
+.cost-budget-bar {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 12px;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--settings-divider, var(--border)) !important;
 }
 
-.cost-budget-row label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-secondary);
+.cost-budget-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+.cost-budget-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.cost-budget-label {
+  color: var(--text-primary);
+  line-height: 1.35;
+}
+
+.cost-budget-meta {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+
+.cost-budget-meta.is-warning {
+  color: var(--warning);
+}
+
+.cost-budget-meta.is-over {
+  color: var(--error);
 }
 
 .cost-budget-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
-.cost-budget-actions input {
-  width: 110px;
-  padding: 5px 8px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--bg-primary, transparent);
+.cost-budget-field {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
+  box-shadow: var(--surface-outline) !important;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.cost-budget-field:focus-within {
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  box-shadow: inset 0 0 0 1px var(--accent) !important;
+}
+
+.cost-budget-prefix {
+  padding-left: 10px;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.cost-budget-field input {
+  width: 88px;
+  height: 100%;
+  padding: 0 10px 0 4px;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none;
   color: var(--text-primary);
-  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  appearance: textfield;
+  -moz-appearance: textfield;
 }
 
+.cost-budget-field input::-webkit-inner-spin-button,
+.cost-budget-field input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.cost-budget-field input::placeholder {
+  color: var(--text-muted);
+}
+
+/* Flat Settings-style action buttons. !important overrides global.css's
+   :where(button) bevel rule cleanly. */
 .cost-btn {
-  padding: 5px 10px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--bg-tertiary, rgba(255, 255, 255, 0.06));
-  color: var(--text-primary);
-  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
+  box-shadow: var(--surface-outline) !important;
+  color: var(--text-secondary);
   cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.cost-btn-primary {
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+}
+
+.cost-btn:hover:not(:disabled),
+.cost-btn:active:not(:disabled) {
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  box-shadow: var(--surface-outline) !important;
+}
+
+.cost-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .cost-btn:disabled {
@@ -133,44 +295,106 @@
   cursor: default;
 }
 
-.cost-budget-remaining {
-  font-size: 12px;
-  color: var(--text-secondary);
+.cost-budget-track {
+  height: 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  overflow: hidden;
 }
 
+.cost-budget-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--text-primary);
+  transition: width var(--dur-base) var(--ease-out);
+}
+
+.cost-budget-fill.is-warning {
+  background: var(--warning);
+}
+
+.cost-budget-fill.is-over {
+  background: var(--error);
+}
+
+/* ── Top cost lists ── */
 .cost-lists {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
 }
 
-.cost-list h5 {
-  margin: 0 0 6px;
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-secondary);
-}
-
-.cost-list ul {
+.cost-list-panel {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--settings-divider, var(--border)) !important;
+  min-width: 0;
+}
+
+.cost-list-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cost-list-title {
+  margin: 0;
+  color: var(--text-primary);
+  line-height: 1.35;
+}
+
+.cost-list-col-hint {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.cost-list-empty {
+  margin: 0;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.cost-list-rows {
+  display: flex;
+  flex-direction: column;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.cost-list li {
+.cost-list-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--settings-divider, var(--hairline));
+}
+
+.cost-list-row:first-child {
+  padding-top: 2px;
+}
+
+.cost-list-row:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.cost-row-top {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 8px;
+  gap: 12px;
   align-items: baseline;
-  font-size: 12px;
 }
 
 .cost-row-label {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -179,10 +403,53 @@
 
 .cost-row-tokens {
   color: var(--text-muted);
-  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-align: right;
 }
 
 .cost-row-value {
-  color: var(--text-secondary);
+  min-width: 68px;
+  color: var(--text-primary);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.cost-row-track {
+  height: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  overflow: hidden;
+}
+
+.cost-row-bar {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-primary) 34%, transparent);
+}
+
+/* ── Pricing footnote ── */
+.cost-footnote {
+  margin: 0;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+/* ── Responsive breakpoints ── */
+@media (max-width: 880px) {
+  .cost-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cost-lists {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 520px) {
+  .cost-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
