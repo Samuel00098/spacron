@@ -191,6 +191,7 @@ async function persistRuns(projectId: string, runs: ArenaRun[], deleting = false
 }
 
 export interface ArenaRunDeps {
+  random: () => number;
   prepareArena: (run: string, count: number, sourceId: string | null) => Promise<{ id: string; root_path: string }>;
   createWorktree: (args: {
     projectId: string;
@@ -204,6 +205,7 @@ export interface ArenaRunDeps {
 }
 
 const defaultDeps: ArenaRunDeps = {
+  random: Math.random,
   prepareArena: async (run, count, sourceId) => {
     const { prepareArenaProject } = await import('$lib/services/arena-project');
     return prepareArenaProject(run, count, sourceId);
@@ -319,6 +321,14 @@ async function launchRun(
       runFolder = arena.root_path + separator + id + separator;
       await loadArena(projectId, arena.root_path);
       arenaState.update(state => ({ ...state, launching: true }));
+    }
+    // Shuffle once before assigning folders, announcement numbers and saved slots.
+    // A guaranteed swap would give away both identities in a two-agent match.
+    if (mode === 'arena') {
+      for (let i = selected.length - 1; i > 0; i--) {
+        const j = Math.floor(mergedDeps.random() * (i + 1));
+        [selected[i], selected[j]] = [selected[j], selected[i]];
+      }
     }
     const competitors: ArenaCompetitor[] = [];
     for (let index = 0; index < selected.length; index += 1) {

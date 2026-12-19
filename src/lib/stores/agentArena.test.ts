@@ -26,6 +26,7 @@ import { get } from '$lib/stores/storeCompat';
 
 function deps() {
   return {
+    random: () => 0.99,
     createWorktree: vi.fn(async ({ taskId }: { projectId: string; taskId: string; label: string }) => ({
       path: `/wt/${taskId}`,
       branch: `thread/${taskId}`,
@@ -45,6 +46,19 @@ beforeEach(() => {
 });
 
 describe('agent arena', () => {
+  it.each([2, 3, 4])('shuffles %i competitors before assigning and saving their numbers', async count => {
+    const agents = ['a', 'b', 'c', 'd'].slice(0, count).map(model => ({ command: 'agy', name: 'Antigravity', model }));
+    const d = { ...deps(), random: () => 0 };
+    const { run } = await startArenaRun('p1', '/repo', { agents, task: 'Compare', confirmed: true }, d);
+    const expected = ['b', 'c', 'd'].slice(0, count - 1).concat('a');
+    expect(run?.competitors.map(c => c.model)).toEqual(expected);
+    expect(agents[0].model).toBe('a');
+    expected.forEach((model, i) => expect(d.spawnAgent).toHaveBeenNthCalledWith(i + 1, 'agy',
+      expect.objectContaining({ model, competitorNumber: i + 1 })));
+    const saved = parseArenaRuns(projectState.write.mock.calls[0][2]);
+    expect(saved[0].competitors.map(c => c.model)).toEqual(expected);
+  });
+
   it('starts nothing without explicit confirmation', async () => {
     const d = deps();
     const result = await startArenaRun(

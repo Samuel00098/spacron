@@ -66,7 +66,7 @@ it('opens independent chats concurrently and restores both without resending', a
   const agents = ['codex', 'claude'].map(command => ({ command, name: command, model: command + '-model', effort: 'high' }));
   const { run } = await startArenaRun('test', '/repo',
     { task: 'Build a site', agents, confirmed: true, placement: 'empty' },
-    { prepareArena: async () => ({ id: 'dedicated', root_path: '/arena' }) });
+    { random: () => 0.99, prepareArena: async () => ({ id: 'dedicated', root_path: '/arena' }) });
   expect(run).toBeTruthy();
   expect(get(selectedArenaRun)).toBe(run?.id);
   expect(mocks.send).toHaveBeenCalledTimes(2);
