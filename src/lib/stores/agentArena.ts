@@ -178,11 +178,9 @@ export interface ArenaRunDeps {
 
 const defaultDeps: ArenaRunDeps = {
   prepareArena: async (run, count, sourceId) => {
-    const { invoke } = await import('@tauri-apps/api/core');
+    const { prepareArenaProject } = await import('$lib/services/arena-project');
     const workspace = await import('./workspace');
-    const project = await invoke<import('$lib/types/workspace').Project>('workspace_prepare_arena', {
-      run, count, sourceId,
-    });
+    const project = await prepareArenaProject(run, count, sourceId);
     if (get(workspace.openProjectIds).includes(project.id)) workspace.switchToProject(project.id);
     else await workspace.attachProjectToActiveWorkspace(project, project.root_path);
     return project;
