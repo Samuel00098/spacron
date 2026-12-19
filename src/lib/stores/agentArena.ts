@@ -203,11 +203,7 @@ export interface ArenaRunDeps {
 const defaultDeps: ArenaRunDeps = {
   prepareArena: async (run, count, sourceId) => {
     const { prepareArenaProject } = await import('$lib/services/arena-project');
-    const workspace = await import('./workspace');
-    const project = await prepareArenaProject(run, count, sourceId);
-    if (get(workspace.openProjectIds).includes(project.id)) workspace.switchToProject(project.id);
-    else await workspace.attachProjectToActiveWorkspace(project, project.root_path);
-    return project;
+    return prepareArenaProject(run, count, sourceId);
   },
   createWorktree: async (args) => {
     const { createTaskWorktree } = await import('$lib/services/orchestrator/worktree-manager');

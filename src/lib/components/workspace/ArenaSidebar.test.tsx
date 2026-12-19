@@ -2,10 +2,11 @@
 import { expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { get } from '$lib/stores/storeCompat';
-import { arenaDraftId, loadArena, selectedArenaRun } from '$lib/stores/agentArena';
+import { arenaDraftId, selectedArenaRun } from '$lib/stores/agentArena';
 import { arenaOpen } from '$lib/services/bots/bots';
 import ArenaSidebar from './ArenaSidebar';
 
+vi.mock('$lib/services/arena-project', () => ({ arenaHistoryId: async () => 'project' }));
 vi.mock('$lib/services/bots/bots', async () => {
   const { writable } = await import('$lib/stores/storeCompat');
   const arenaOpen = writable(false);
@@ -26,9 +27,8 @@ vi.mock('$lib/services/project-state', () => ({
 }));
 
 it('resumes the selected run from the heading and only resets via New Arena run', async () => {
-  await loadArena('project');
-  render(<ArenaSidebar projects={new Map()} activeId="project" />);
-  expect(screen.getByLabelText('Running')).toBeTruthy();
+  render(<ArenaSidebar projects={new Map()} activeId={null} />);
+  expect(await screen.findByLabelText('Running')).toBeTruthy();
   fireEvent.click(screen.getByText('Dog play dates'));
   expect(get(arenaOpen)).toBe(true);
   expect(get(selectedArenaRun)).toBe('run');

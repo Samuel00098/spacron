@@ -1812,7 +1812,7 @@ export function listProjectListChatRecords(
 ): StructuredSessionRecord[] {
   const all = state ?? get(structuredSessions);
   return Object.values(all)
-    .filter((record) => record.listChat === true && record.projectId === projectId && !record.side && !record.archived)
+    .filter((record) => record.listChat === true && !record.arenaMetrics && record.projectId === projectId && !record.side && !record.archived)
     .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt || b.createdAt - a.createdAt);
 }
 
@@ -1823,7 +1823,7 @@ export function listArchivedProjectListChatRecords(
 ): StructuredSessionRecord[] {
   const all = state ?? get(structuredSessions);
   return Object.values(all)
-    .filter((record) => record.listChat === true && record.projectId === projectId && !record.side && record.archived === true)
+    .filter((record) => record.listChat === true && !record.arenaMetrics && record.projectId === projectId && !record.side && record.archived === true)
     .sort((a, b) => (b.archivedAt ?? b.updatedAt) - (a.archivedAt ?? a.updatedAt));
 }
 

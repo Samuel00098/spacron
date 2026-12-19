@@ -1,3 +1,4 @@
+import { arenaHistoryId } from '$lib/services/arena-project';
 import ArenaDelete from './ArenaDelete';
 import { useEffect, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
@@ -14,6 +15,10 @@ export default function ArenaSidebar({ projects, activeId }: {
   const history = useStore(arenaHistory);
   const sessions = useStore(structuredSessions);
   const [collapsed, setCollapsed] = useState(false);
+
+  useEffect(() => {
+    void arenaHistoryId().then(id => { if (id) void preloadArenaHistory(id); });
+  }, []);
 
   useEffect(() => {
     for (const project of projects.values()) {

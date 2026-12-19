@@ -571,6 +571,7 @@ describe('structured session store', () => {
 
   it('counts only active intervals across Arena follow-ups', () => {
     const { id } = createProjectListChatRecord({ arena: true, projectId: 'proj-1', cwd: '/project', provider: 'codex' });
+    expect(listProjectListChatRecords('proj-1').map(record => record.id)).not.toContain(id);
     const clock = vi.spyOn(Date, 'now');
     try {
       clock.mockReturnValue(1000);

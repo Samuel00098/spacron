@@ -27,6 +27,18 @@ fn snapshot(source: &Path, destination: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+pub(super) fn managed_root(home: &Path) -> Option<std::path::PathBuf> {
+    let root = home.join("Spacron Arena");
+    let marker = root.join(".arena-workspace");
+    if !fs::symlink_metadata(&root).ok()?.is_dir()
+        || !fs::symlink_metadata(&marker).ok()?.is_file()
+        || fs::read(marker).ok()? != b"Spacron Arena v1"
+    {
+        return None;
+    }
+    Some(root)
+}
+
 pub(super) fn prepare(
     home: &Path,
     source: Option<&Path>,
@@ -51,9 +63,7 @@ pub(super) fn prepare(
         fs::create_dir(&root).map_err(|e| e.to_string())?;
         fs::write(root.join(".arena-workspace"), b"Spacron Arena v1").map_err(|e| e.to_string())?;
     }
-    if !fs::symlink_metadata(&root).is_ok_and(|m| m.is_dir())
-        || !root.join(".arena-workspace").is_file()
-    {
+    if managed_root(home).is_none() {
         return Err("Spacron Arena already exists and is not an Arena workspace. Choose a different name for the existing folder.".into());
     }
     let dir = root.join(run);
@@ -79,11 +89,13 @@ mod tests {
     fn independent_folders_and_snapshots() {
         let home = std::env::temp_dir().join(format!("arena-test-{}", std::process::id()));
         fs::create_dir(&home).unwrap();
+        assert_eq!(managed_root(&home), None);
         let src = home.join("project");
         fs::create_dir_all(src.join("src")).unwrap();
         fs::write(src.join("src/index.html"), "original").unwrap();
         fs::write(src.join(".env"), "skip").unwrap();
         let root = prepare(&home, None, "arena-new", 2).unwrap();
+        assert_eq!(managed_root(&home), Some(root.clone()));
         assert!(root.join("arena-new/2").is_dir());
         prepare(&home, Some(&src), "arena-copy", 2).unwrap();
         fs::write(root.join("arena-copy/1/src/index.html"), "edited").unwrap();

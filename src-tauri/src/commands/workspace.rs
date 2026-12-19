@@ -12,7 +12,7 @@ use crate::rpc::State;
 mod arena_folders;
 
 #[spacron_rpc_macro::spacron_command(async)]
-pub fn workspace_prepare_arena(
+pub fn arena_prepare_folders(
     run: String,
     count: usize,
     source_id: Option<String>,
@@ -32,7 +32,19 @@ pub fn workspace_prepare_arena(
         None => None,
     };
     let root = arena_folders::prepare(&home, source.as_deref(), &run, count)?;
-    state.workspace_manager.open_project(root).map_err(|e| e.to_string())
+    // Preserve the original path-derived history key without registering a
+    // project, switching workspaces or adding an entry to Recent Projects.
+    Ok(Project::new(root))
+}
+
+pub(super) fn arena_root() -> Option<PathBuf> {
+    let home = crate::commands::clean_path_buf(dirs::home_dir()?.canonicalize().ok()?);
+    arena_folders::managed_root(&home)
+}
+
+#[spacron_rpc_macro::spacron_command]
+pub fn arena_history_id() -> Result<Option<String>, String> {
+    Ok(arena_root().map(|root| Project::new(root).id))
 }
 
 pub(crate) fn sanitize_git_error(stderr: &str) -> String {

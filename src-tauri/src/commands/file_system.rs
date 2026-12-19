@@ -19,6 +19,10 @@ pub fn project_roots(state: &AppState) -> Vec<PathBuf> {
         .into_iter()
         .map(|p| p.root_path)
         .collect();
+    // Arena outputs remain readable for chat and preview without an open project.
+    if let Some(root) = crate::commands::workspace::arena_root() {
+        roots.push(root);
+    }
     // Allow opening files created by local bots in their own home folder.
     let bots_root = crate::commands::local_bots::local_root(&state.config_dir);
     if bots_root.exists() {
