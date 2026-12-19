@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { get } from '$lib/stores/storeCompat';
 import { arenaDraftId, loadArena, selectedArenaRun } from '$lib/stores/agentArena';
 import { arenaOpen } from '$lib/services/bots/bots';
@@ -15,7 +15,10 @@ vi.mock('$lib/services/structured-chat/session-store', async () => {
   const { writable } = await import('$lib/stores/storeCompat');
   return { structuredSessions: writable({ one: { lifecycle: 'working' } }) };
 });
+const actions = vi.hoisted(() => ({ remove: vi.fn(), write: vi.fn() }));
+vi.mock('$lib/services/structured-chat/standalone-structured', () => ({ removeStandaloneStructuredChat: actions.remove }));
 vi.mock('$lib/services/project-state', () => ({
+  writeProjectState: actions.write,
   readProjectState: async () => JSON.stringify({ runs: [{
     id: 'run', mode: 'arena', createdAt: 100, task: 'Dog play dates',
     competitors: [{ name: 'Codex', command: 'codex', chatId: 'one' }],
@@ -36,4 +39,12 @@ it('resumes the selected run from the heading and only resets via New Arena run'
   expect(get(selectedArenaRun)).toBeNull();
   expect(get(arenaDraftId)).toBe(1);
   expect(screen.getByText('Dog play dates')).toBeTruthy();
+  actions.write.mockRejectedValueOnce(new Error('Disk full'));
+  fireEvent.click(screen.getByLabelText('Delete run Dog play dates'));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete run' }));
+  expect(await screen.findByText('Could not delete. Try again.')).toBeTruthy();
+  expect(actions.remove).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Delete run' }));
+  await waitFor(() => expect(screen.queryByText('Dog play dates')).toBeNull());
+  expect(actions.remove).toHaveBeenCalledWith('one');
 });

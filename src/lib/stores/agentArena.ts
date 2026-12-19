@@ -176,17 +176,15 @@ export async function loadArena(
   return runs;
 }
 
-async function persistRuns(projectId: string, runs: ArenaRun[]): Promise<void> {
+async function persistRuns(projectId: string, runs: ArenaRun[], deleting = false): Promise<void> {
   const bounded = runs.slice(0, ARENA_MAX_RUNS);
+  const content = JSON.stringify({ runs: bounded });
+  if (deleting) await writeProjectState(projectId, ARENA_KEY, content, { throwOnError: true });
   rememberRuns(projectId, bounded);
   arenaState.update((state) =>
     state.projectId === projectId ? { ...state, runs: bounded } : state,
   );
-  try {
-    await writeProjectState(projectId, ARENA_KEY, JSON.stringify({ runs: bounded }));
-  } catch (err) {
-    console.error('Failed to save arena runs:', err);
-  }
+  if (!deleting) await writeProjectState(projectId, ARENA_KEY, content);
 }
 
 export interface ArenaRunDeps {
@@ -418,5 +416,28 @@ export async function deleteArenaRun(
   if (!projectId || !runId) return;
   if (get(arenaState).projectId !== projectId) await loadArena(projectId, rootPath);
   const next = get(arenaState).runs.filter((run) => run.id !== runId);
-  await persistRuns(projectId, next);
+  await persistRuns(projectId, next, true);
+}
+
+// History combines several projects, so use the run's owner even when another
+// project is active. A stale confirmation must never delete a different chat.
+let deletion = Promise.resolve();
+export function deleteArenaChats(run: ArenaRun, competitor?: ArenaCompetitor) {
+  const pending = deletion.then(() => removeArenaChats(run, competitor));
+  deletion = pending.catch(() => {});
+  return pending;
+}
+
+async function removeArenaChats(run: ArenaRun, competitor?: ArenaCompetitor) {
+  const owner = [...get(historyByProject)].find(([, runs]) => runs.includes(run));
+  if (!owner || (competitor && !run.competitors.includes(competitor))) throw new Error('Run changed');
+  const [projectId, runs] = owner;
+  const remaining = competitor ? run.competitors.filter(c => c !== competitor) : [];
+  const next = runs.flatMap(r => r !== run ? [r] : remaining.length ? [{ ...run, competitors: remaining }] : []);
+  const { removeStandaloneStructuredChat } = await import('$lib/services/structured-chat/standalone-structured');
+  await persistRuns(projectId, next, true);
+  if (!remaining.length && get(selectedArenaRun) === run.id) selectedArenaRun.set(null);
+  for (const chat of competitor ? [competitor] : run.competitors) {
+    if (chat.chatId) await removeStandaloneStructuredChat(chat.chatId);
+  }
 }

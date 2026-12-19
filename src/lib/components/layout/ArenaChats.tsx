@@ -1,9 +1,10 @@
 import { invoke } from '@tauri-apps/api/core';
 import { backendInvoke } from '$lib/services/backend';
-import { useEffect, useState } from 'react';
+import ArenaDelete from '../workspace/ArenaDelete';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { arenaChatErrors, type ArenaCompetitor, type ArenaRun } from '$lib/stores/agentArena';
-import { findPaneForRecord, structuredSessions } from '$lib/services/structured-chat/session-store';
+import { findPaneForRecord, recordItemsSnapshot, structuredSessions } from '$lib/services/structured-chat/session-store';
 import {
   ensureStandaloneRecordStarted, hydrateStandaloneVirtualPane,
   sendStandaloneStructuredMessage, virtualPaneForStandaloneRecord,
@@ -12,53 +13,92 @@ import TerminalChatView from '../terminal/TerminalChatView';
 import { AgentBrandMark } from '../shared/useAgentBrand';
 import '../workspace/StandaloneChats.css';
 
-type Entry = { name: string; is_dir: boolean; path: string };
+type Entry = { modified?: string; name: string; is_dir: boolean; path: string };
 
-async function findSite(folder: string, depth = 0): Promise<string | undefined> {
-  const entries = await backendInvoke<Entry[]>('fs_read_dir', { path: folder });
-  for (const name of ['dist', 'build', 'out']) {
-    const dir = entries.find(e => e.is_dir && e.name === name);
-    if (!dir) continue;
-    const files = await backendInvoke<Entry[]>('fs_read_dir', { path: dir.path });
-    const page = files.find(e => !e.is_dir && e.name === 'index.html');
-    if (page) return page.path;
-  }
-  const pages = entries.filter(e => !e.is_dir && /\.html?$/i.test(e.name));
-  const index = pages.find(e => /^index\.html?$/i.test(e.name));
-  if (index || pages.length === 1) return (index ?? pages[0]).path;
-  if (!depth) {
-    const folders = entries.filter(e => e.is_dir && !e.name.startsWith('.') && e.name !== 'node_modules');
-    if (folders.length === 1) return findSite(folders[0].path, 1);
-  }
-}
+const FileViewer = lazy(() => import('../workspace/ChatFileViewer'));
 
-function SitePreview({ folder, title }: { folder: string; title: string }) {
+function OutputPreview({ folder, title, chatId, close, linked }: {
+  folder: string; title: string; chatId?: string; linked?: string; close: () => void;
+}) {
+  const [folders, setFolders] = useState<string[]>([folder]);
+  const [initial] = useState(() => linked ? {
+    path: linked, name: linked.split(/[\\/]/).pop() || linked, is_dir: false,
+  } : undefined);
+  const dir = folders[folders.length - 1];
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [file, setFile] = useState<Entry>();
+  const [message, setMessage] = useState('Looking for outputs...');
   const [url, setUrl] = useState('');
-  const [message, setMessage] = useState('Opening preview...');
+  const [fallback, setFallback] = useState(false);
+  const answer = chatId && [...recordItemsSnapshot(chatId)].reverse().find(item => item.kind === 'assistant' && item.text)?.text;
+
+  useEffect(() => {
+    let closed = false;
+    setFile(undefined);
+    setEntries([]);
+    setMessage('Looking for outputs...');
+    void (async () => {
+      const list = async (path: string) => (await backendInvoke<Entry[]>('fs_read_dir', { path }))
+        .filter(e => !e.name.startsWith('.') && e.name !== 'node_modules');
+      const files = dir ? await list(dir).catch(err => {
+        if (initial && dir === folder) return [] as Entry[];
+        throw err;
+      }) : [];
+      if (closed) return;
+      const index = (items: Entry[]) => items.find(e => !e.is_dir && /^index\.html?$/i.test(e.name));
+      const output = files.find(e => e.is_dir && ['dist', 'build', 'out'].includes(e.name));
+      const built = output && index(await list(output.path).catch(() => []));
+      if (closed) return;
+      if (built) files.unshift({ ...built, name: output!.name + '/' + built.name });
+      if (dir === folder && initial && !files.some(e => e.path === initial.path)) files.unshift(initial);
+      setEntries(files);
+      const first = index(files) ?? files.filter(e => !e.is_dir)
+        .sort((a,b) => Number(b.modified ?? 0) - Number(a.modified ?? 0))[0];
+      setFile(dir === folder ? initial ?? first : first);
+      setMessage(files.length ? 'Select a file or folder.' : 'No files yet. Refresh after the agent saves an output.');
+    })().catch(() => { if (!closed) setMessage('Could not read this folder. Refresh to try again.'); });
+    return () => { closed = true; };
+  }, [dir, folder, initial]);
+
+  const path = file?.path;
+  const html = !!path && /\.html?$/i.test(path);
   useEffect(() => {
     let closed = false;
     let key: string | undefined;
+    setUrl('');
+    setFallback(false);
+    if (!html) return;
     const stop = (id: string) => void invoke('preview_arena_stop', { key: id }).catch(() => {});
-    void (async () => {
-      const path = folder && await findSite(folder);
-      if (closed) return;
-      if (!path) {
-        setMessage('No website yet. Ask the agent to build an index.html file, then refresh.');
-        return;
-      }
-      const [src, id] = await invoke<[string, string]>('preview_arena_start', { path });
+    void invoke<[string, string]>('preview_arena_start', { path }).then(([src, id]) => {
       if (closed) return stop(id);
       key = id;
       setUrl(src);
-    })().catch(error => {
-      if (!closed) setMessage(String(error).includes('Unknown RPC')
-        ? 'Restart Spacron to enable Arena previews.'
-        : 'Could not open this site. Check the output folder and refresh.');
-    });
+    }).catch(() => { if (!closed) setFallback(true); });
     return () => { closed = true; if (key) stop(key); };
-  }, [folder]);
-  return url ? <iframe className="arena-site" title={title} src={url}
-    sandbox="allow-scripts allow-forms allow-same-origin" /> : <p role="status">{message}</p>;
+  }, [path, html]);
+
+  return <>
+    <div className="arena-controls">
+      {folders.length > 1 && <button onClick={() => setFolders(folders.slice(0,-1))}>Up</button>}
+      <select aria-label={'Output for ' + title} value={path ?? ''} onChange={event => {
+        const next = entries.find(e => e.path === event.target.value);
+        if (next?.is_dir) setFolders([...folders, next.path]);
+        else setFile(next);
+      }}>
+        <option value="">{answer ? 'Latest response' : 'Select output'}</option>
+        {entries.map(e => <option key={e.path} value={e.path}>{e.name}{e.is_dir ? '/' : ''}</option>)}
+      </select>
+    </div>
+    {!file ? <pre className="arena-response">{answer || message}</pre> :
+      html && !fallback ? url ? <iframe className="arena-site" title={title} src={url}
+        sandbox="allow-scripts allow-forms allow-same-origin" /> : <p role="status">Opening preview...</p>
+      : <div className="arena-file">
+        {fallback && <small>Static preview. Restart Spacron for interactive HTML.</small>}
+        <Suspense fallback={<p>Opening file...</p>}>
+          <FileViewer key={file.path} path={file.path} label={file.name} readOnly onClose={close} />
+        </Suspense>
+      </div>}
+  </>;
 }
 
 type Rates = [number, number, number];
@@ -103,10 +143,42 @@ function Metrics({ id }: { id: string }) {
   </span>;
 }
 
-function CompetitorChat({ competitor, preview, expanded, hidden, toggle, expand, index }: {
-  competitor: ArenaCompetitor; preview: boolean; expanded: boolean; hidden: boolean;
+function LinkPreview({ href, title }: { href: string; title: string }) {
+  const [src, setSrc] = useState('');
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      const { parseLocalPreviewUrl, ensureLocalDevProxy } = await import('$lib/stores/preview');
+      if (!/^https?:\/\//i.test(href)) throw new Error('Unsupported URL');
+      const local = parseLocalPreviewUrl(href);
+      if (!local) {
+        if (active) setSrc(href);
+        return;
+      }
+      const port = await ensureLocalDevProxy(local.port, local.host);
+      if (!port) throw new Error('Server unavailable');
+      if (active) setSrc('http://127.0.0.1:' + port + local.path);
+    })().catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [href]);
+  return <>
+    <div className="arena-controls">
+      <button onClick={() => void invoke('preview_open_in_browser', { url: href }).catch(() => setFailed(true))}>
+        Open in browser
+      </button>
+    </div>
+    {src ? <iframe title={title} className="arena-site" sandbox="allow-scripts allow-forms" src={src} />
+      : <p role="status">{failed ? 'Could not load link.' : 'Opening link...'}</p>}
+  </>;
+}
+
+function CompetitorChat({ run, competitor, preview, expanded, hidden, toggle, expand, index }: {
+  run: ArenaRun; competitor: ArenaCompetitor; preview: boolean; expanded: boolean; hidden: boolean;
   toggle: () => void; expand: () => void; index: number;
 }) {
+  const [href, setHref] = useState<string>();
+  const [linked, setLinked] = useState<string>();
   const [revision, refresh] = useState(0);
   const sessions = useStore(structuredSessions);
   const errors = useStore(arenaChatErrors);
@@ -128,21 +200,29 @@ function CompetitorChat({ competitor, preview, expanded, hidden, toggle, expand,
       <strong>{name}</strong>
       <span>{model || 'CLI default'}</span>
       <small>{record?.lifecycle}</small>
+      <button className="arena-preview-toggle" onClick={() => { setHref(undefined); toggle(); }}>{preview ? 'Chat' : 'Preview'}</button>
     </header>
     <div className="arena-controls">
       {chatId && <Metrics id={chatId} />}
-      <button onClick={toggle}>{preview ? 'Chat' : 'Preview'}</button>
+      <ArenaDelete run={run} competitor={competitor} />
       {preview && <>
         <button onClick={() => refresh(n => n + 1)}>Refresh</button>
         <button onClick={expand}>{expanded ? 'Restore' : 'Expand'}</button>
       </>}
     </div>
-    {preview && <SitePreview key={revision} folder={competitor.worktreePath || record?.cwd || ''}
+    {preview && href && <LinkPreview key={revision} href={href} title={name + ' link preview'} />}
+    {preview && !href && <OutputPreview linked={linked} chatId={chatId} close={toggle} key={revision} folder={competitor.worktreePath || record?.cwd || ''}
       title={name + ' preview ' + (index + 1)} />}
     {!preview && error && <p role="alert">{error}</p>}
     {!preview && !chatId && !error && <p>{competitor.worktreePath || 'No saved chat for this run.'}</p>}
     {record && pane !== null ? <div hidden={preview} className="standalone-structured-panel">
       <TerminalChatView sessionId={pane} agentPreset={command} cwd={record.cwd}
+        onOpenUrl={url => {
+          if (!/^https?:\/\//i.test(url)) return;
+          setHref(url);
+          if (!preview) toggle();
+        }}
+        onPreviewFile={path => { setHref(undefined); setLinked(path); if (!preview) toggle(); }}
         isRunning={live} structuredAgent={record.provider} lazyStart={!live}
         pendingModel={record.model} pendingEffort={record.effort}
         onLazySend={(text, images) => sendStandaloneStructuredMessage(record.id, text, images)}
@@ -151,10 +231,11 @@ function CompetitorChat({ competitor, preview, expanded, hidden, toggle, expand,
   </section>;
 }
 
-export default function ArenaChats({ run }: { run: ArenaRun }) {
-  const [previews, setPreviews] = useState<boolean[]>([]);
-  const [expanded, setExpanded] = useState<number | null>(null);
-  const all = run.competitors.every((_, i) => previews[i]);
+export default function ArenaChats({ run, previewAll = false }: { run: ArenaRun; previewAll?: boolean }) {
+  const [previews, setPreviews] = useState(() => new Set(previewAll ? run.competitors : []));
+  const [focused, setExpanded] = useState<ArenaCompetitor | null>(null);
+  const expanded = focused && run.competitors.includes(focused) ? focused : null;
+  const all = run.competitors.every(c => previews.has(c));
   useEffect(() => {
     if (expanded == null) return;
     const restore = (event: KeyboardEvent) => { if (event.key === 'Escape') setExpanded(null); };
@@ -165,17 +246,20 @@ export default function ArenaChats({ run }: { run: ArenaRun }) {
     <div className="arena-compare">
       <button onClick={() => {
         setExpanded(null);
-        setPreviews(run.competitors.map(() => !all || expanded != null));
+        setPreviews(new Set(!all || expanded ? run.competitors : []));
       }}>{expanded != null ? 'Compare all' : all ? 'Show all chats' : 'Preview all'}</button>
     </div>
     <div className="arena-chats" data-compare={all && expanded == null}>
       {run.competitors.map((competitor, i) =>
-        <CompetitorChat key={competitor.chatId ?? i} competitor={competitor} index={i}
-          preview={!!previews[i]} expanded={expanded === i} hidden={expanded != null && expanded !== i}
-          expand={() => setExpanded(expanded === i ? null : i)}
+        <CompetitorChat run={run} key={competitor.chatId ?? competitor.worktreePath ?? i} competitor={competitor} index={i}
+          preview={previews.has(competitor)} expanded={expanded === competitor} hidden={expanded != null && expanded !== competitor}
+          expand={() => setExpanded(expanded === competitor ? null : competitor)}
           toggle={() => {
             setExpanded(null);
-            setPreviews(run.competitors.map((_, j) => i === j ? !previews[j] : !!previews[j]));
+            const next = new Set(previews);
+            if (next.has(competitor)) next.delete(competitor);
+            else next.add(competitor);
+            setPreviews(next);
           }} />)}
     </div>
   </>;

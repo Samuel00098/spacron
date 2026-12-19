@@ -148,10 +148,12 @@ export async function writeProjectState(
   projectId: string,
   key: ProjectStateKeyInput,
   content: string,
+  options?: { throwOnError?: boolean },
 ): Promise<void> {
   try {
     await invoke('project_state_write', { projectId, key, content });
   } catch (err) {
+    if (options?.throwOnError) throw err;
     console.error(`Failed to save ${key}:`, err);
   }
 }

@@ -1,3 +1,4 @@
+import ArenaDelete from './ArenaDelete';
 import { useEffect, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { arenaOpen, closeBots } from '$lib/services/bots/bots';
@@ -48,7 +49,8 @@ export default function ArenaSidebar({ projects, activeId }: {
     {!collapsed && history.map(run => {
       const active = open && selected === run.id;
       const busy = run.competitors.some(a => a.chatId && sessions[a.chatId]?.lifecycle === 'working');
-      return <button type="button" key={run.id} className={`bots-sidebar-row${active ? ' active' : ''}`}
+      return <div key={run.id} className="arena-history-entry">
+        <button type="button" className={`bots-sidebar-row${active ? ' active' : ''}`}
         aria-current={active || undefined} title={run.task + '\n' + new Date(run.createdAt).toLocaleString()}
         onClick={() => { selectedArenaRun.set(run.id); show(); }}>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true" style={{ flex: 'none' }}>
@@ -56,7 +58,9 @@ export default function ArenaSidebar({ projects, activeId }: {
         </svg>
         {busy && <span aria-label="Running" style={{ color: 'var(--accent)' }}>&#9679;</span>}
         <span>{run.task}</span>
-      </button>;
+      </button>
+      <ArenaDelete run={run} />
+      </div>;
     })}
   </section>;
 }

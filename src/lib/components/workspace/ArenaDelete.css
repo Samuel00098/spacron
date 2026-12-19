@@ -1,0 +1,5 @@
+.arena-history-entry, .arena-delete { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.arena-history-entry > .bots-sidebar-row { flex: 1; min-width: 0; }
+.arena-history-entry > button:last-child, .arena-delete button { border: none; background: transparent; color: var(--text-muted); font-size: 12px; cursor: pointer; padding: 6px; }
+.arena-delete { font-size: 12px; padding: 6px; }
+.arena-delete button:last-child, .arena-history-entry > button:last-child:hover { color: var(--error, #f85149); }

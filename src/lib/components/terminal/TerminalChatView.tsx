@@ -365,6 +365,7 @@ export default function TerminalChatView({
   onFilesPaneOpen,
   closeFilesNonce,
   onOpenUrl,
+  onPreviewFile,
   showParentBackBar = false,
 }: {
   sessionId: number;
@@ -408,6 +409,8 @@ export default function TerminalChatView({
   onFilesPaneOpen?: () => void;
   /** Increment to close the Files pane from outside (e.g. when Browser opens). */
   closeFilesNonce?: number;
+  /** Keep file links inside the owning view when it covers the editor. */
+  onPreviewFile?: (path: string) => void;
   /** Optional override for external web links (e.g. Standalone Chat browser). */
   onOpenUrl?: (url: string) => void;
   /** Render the back-to-parent bar inside the chat header when no pane titlebar wraps it. */
@@ -1637,9 +1640,10 @@ export default function TerminalChatView({
         if (request === chatFileRequest.current) setChatFile({ path: target, label: path, line });
         return;
       }
+      if (onPreviewFile) return onPreviewFile(target);
       if (await openFile(target) && line && line > 0) jumpToLine.set({ path: target, line });
     })();
-  }, [root, standalone, onEnsureFileWorkspace]);
+  }, [root, standalone, onEnsureFileWorkspace, onPreviewFile]);
 
   // Each agent turn's file changes, shown under the turn's last block.
   // Receipts by the block they follow; -1 for none of them.

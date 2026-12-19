@@ -1,21 +1,34 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { get } from '$lib/stores/storeCompat';
-import { parseArenaRuns, selectedArenaRun, startArenaRun } from '$lib/stores/agentArena';
+import { arenaHistory, parseArenaRuns, selectedArenaRun, startArenaRun } from '$lib/stores/agentArena';
 import ArenaChats from './ArenaChats';
 
 const mocks = vi.hoisted(() => ({
+  oldDaemon: false,
+  remove: vi.fn(),
   send: vi.fn(() => new Promise<void>(() => {})),
   hydrate: vi.fn(),
   sessions: {} as Record<string, unknown>,
 }));
+vi.mock('../workspace/ChatFileViewer', () => ({ default: ({path}: {path: string}) => <div>Viewing {path}</div> }));
 vi.mock('$lib/services/backend', () => ({
-  backendInvoke: async (_: string, { path }: { path: string }) => [{ name: 'index.html', path: path + '/index.html' }],
+  backendInvoke: async (_: string, { path }: { path: string }) => [
+    { name: 'index.html', path: path + '/index.html' },
+    { name: 'report.pdf', path: path + '/report.pdf' },
+  ],
+}));
+vi.mock('$lib/stores/preview', () => ({
+  parseLocalPreviewUrl: () => ({ port: 8080, host: 'localhost', path: '/dog' }),
+  ensureLocalDevProxy: async () => 9090,
 }));
 vi.mock('@tauri-apps/api/core', () => ({
-  invoke: async (cmd: string, args: { path: string }) => cmd === 'stats_model_rate'
-    ? [10, 20, 2] : ['http://localhost:9000/' + args.path, args.path],
+  invoke: async (cmd: string, args: { path: string }) => {
+    if (mocks.oldDaemon && cmd === 'preview_arena_start') throw new Error('Unknown RPC command');
+    return cmd === 'stats_model_rate'
+    ? [10, 20, 2] : ['http://localhost:9000/' + args.path, args.path];
+  },
 }));
 vi.mock('$lib/services/project-state', () => ({ readProjectState: async () => null, writeProjectState: vi.fn() }));
 vi.mock('$lib/services/structured-chat/panes', () => ({ structuredChatAgentFor: (command: string) => command }));
@@ -24,7 +37,7 @@ vi.mock('$lib/services/structured-chat/session-store', async () => {
   const { writable } = await import('$lib/stores/storeCompat');
   const structuredSessions = writable(mocks.sessions);
   return {
-    structuredSessions, findPaneForRecord: () => null,
+    structuredSessions, recordItemsSnapshot: () => [], findPaneForRecord: () => null,
     createProjectListChatRecord: (opts: { provider: string }) => {
       const record = { ...opts, id: opts.provider };
       mocks.sessions[record.id] = record;
@@ -34,13 +47,14 @@ vi.mock('$lib/services/structured-chat/session-store', async () => {
   };
 });
 vi.mock('$lib/services/structured-chat/standalone-structured', () => ({
-  sendStandaloneStructuredMessage: mocks.send, hydrateStandaloneVirtualPane: mocks.hydrate,
+  removeStandaloneStructuredChat: mocks.remove, sendStandaloneStructuredMessage: mocks.send, hydrateStandaloneVirtualPane: mocks.hydrate,
   virtualPaneForStandaloneRecord: (id: string) => id === 'codex' ? -1 : -2,
 }));
 vi.mock('../shared/useAgentBrand', () => ({ AgentBrandMark: () => null }));
 vi.mock('../terminal/TerminalChatView', () => ({
-  default: (props: { cwd: string; structuredAgent: string; pendingModel: string }) =>
-    <div>{props.structuredAgent} {props.pendingModel} {props.cwd}</div>,
+  default: (props: { cwd: string; structuredAgent: string; pendingModel: string; onOpenUrl: (url: string) => void; onPreviewFile: (path: string) => void }) =>
+    <div>{props.structuredAgent} {props.pendingModel} {props.cwd}<button onClick={() => props.onPreviewFile(props.cwd + '/nested/result.png')}>File</button>
+      <button onClick={() => props.onOpenUrl('http://localhost:8080/dog')}>Link</button></div>,
 }));
 
 it('opens independent chats concurrently and restores both without resending', async () => {
@@ -75,10 +89,41 @@ it('opens independent chats concurrently and restores both without resending', a
   fireEvent.click(screen.getByText('Restore'));
   expect(screen.getByTitle('codex preview 1')).toBe(frame);
   expect(other.closest('section')?.hidden).toBe(false);
+  fireEvent.change(screen.getByLabelText('Output for codex preview 1'), {
+    target: { value: saved.competitors[0].worktreePath + '/report.pdf' },
+  });
+  expect(await screen.findByText(/Viewing .*report.pdf/)).toBeTruthy();
+  expect(screen.getByTitle('claude preview 2')).toBe(other);
   fireEvent.click(screen.getByText('Show all chats'));
   expect(view.container.querySelectorAll('iframe')).toHaveLength(0);
   view.unmount();
-  expect(mocks.hydrate).toHaveBeenCalledTimes(4);
+  const active = render(<ArenaChats run={run!} />);
+  fireEvent.click(screen.getAllByText('File')[0]);
+  expect(await screen.findByText(/Viewing .*nested\/result.png/)).toBeTruthy();
+  fireEvent.click(screen.getByText('Chat'));
+  fireEvent.click(screen.getAllByText('Link')[1]);
+  expect((await screen.findByTitle('claude link preview')).getAttribute('src')).toBe('http://127.0.0.1:9090/dog');
+  fireEvent.click(screen.getByText('Chat'));
+  mocks.oldDaemon = true;
+  fireEvent.click(screen.getAllByText('Preview')[1]);
+  expect(await screen.findByText(/Viewing .*index.html/)).toBeTruthy();
+  mocks.oldDaemon = false;
+  fireEvent.click(screen.getByText('Chat'));
+  fireEvent.click(screen.getByLabelText('Delete chat codex'));
+  fireEvent.click(screen.getByText('Cancel'));
+  expect(mocks.remove).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByLabelText('Delete chat codex'));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete chat' }));
+  await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith('codex'));
+  const [remaining] = get(arenaHistory);
+  expect(remaining.competitors.map(c => c.chatId)).toEqual(['claude']);
+  active.rerender(<ArenaChats run={remaining} />);
+  fireEvent.click(screen.getByLabelText('Delete chat claude'));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete chat' }));
+  await waitFor(() => expect(get(arenaHistory)).toHaveLength(0));
+  expect(get(selectedArenaRun)).toBeNull();
+  active.unmount();
+  expect(mocks.hydrate).toHaveBeenCalledTimes(6);
   expect(mocks.send).toHaveBeenCalledTimes(2);
 });
 

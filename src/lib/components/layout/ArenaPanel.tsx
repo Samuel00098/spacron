@@ -73,6 +73,7 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
   const [error, setError] = useState('');
   const agents = slots.filter(a => a.command);
   const duplicate = new Set(agents.map(a => JSON.stringify([a.command, a.model || '']))).size < agents.length;
+  const [previewRun, setPreviewRun] = useState<string | null>(null);
   const selectedId = useStore(selectedArenaRun);
   const runs = useStore(arenaHistory);
   const previousProject = useRef(projectId);
@@ -84,6 +85,7 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
     setPlacement(remote ? 'git' : 'empty');
   }, [projectId, remote]);
 
+  useEffect(() => { if (!selectedId) setPreviewRun(null); }, [selectedId]);
   const current = runs.find(run => run.id === selectedId);
   useEffect(() => {
     if (projectId && !arena.launching) void loadArena(projectId, rootPath);
@@ -108,7 +110,7 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
       <strong title={current.task}>{current.task}</strong>
       <button onClick={() => arenaOpen.set(false)}>Back to workspace</button>
     </div>
-    <Suspense fallback={<p>Opening chats…</p>}><ArenaChats key={current.id} run={current} /></Suspense>
+    <Suspense fallback={<p>Opening chats…</p>}><ArenaChats key={current.id} run={current} previewAll={previewRun === current.id} /></Suspense>
   </section>;
 
   return <section className="bots-panel arena-panel">
@@ -178,6 +180,7 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
               {runs.map(run => <article key={run.id}>
                 <p>{new Date(run.createdAt).toLocaleString()}</p>
                 <h4>{run.task}</h4>
+                <button onClick={() => { setPreviewRun(run.id); selectedArenaRun.set(run.id); }}>Preview all</button>
                 {run.competitors.some(a => a.chatId) &&
                   <button onClick={() => selectedArenaRun.set(run.id)}>Open chats</button>}
                 {run.competitors.map((a,i) => <div key={i}>
