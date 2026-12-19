@@ -20,6 +20,8 @@ import {
   stopWorktreeReconciler,
   reconcileNow,
   pendingWorktreeWork,
+  worktreeConflictAlerts,
+  computeWorktreeOverlaps,
   stageWorktreeNow,
   type TrackedWorktree,
 } from './worktree-reconciler';
@@ -52,13 +54,18 @@ type PersistFn = (projectId: string, worktreePath: string, patch: Partial<Worktr
 let persist: Mock<PersistFn>;
 let list: TrackedWorktree[];
 
-function start(opts?: { autoStage?: boolean; onFirstWork?: (entry: TrackedWorktree, delta: WorktreeDelta) => void }) {
+function start(opts?: {
+  autoStage?: boolean;
+  onFirstWork?: (entry: TrackedWorktree, delta: WorktreeDelta) => void;
+  onFileOverlap?: (alert: unknown) => void;
+}) {
   persist = vi.fn<PersistFn>();
   initWorktreeReconciler({
     list: () => list,
     persist,
     autoStage: () => opts?.autoStage ?? true,
     onFirstWork: opts?.onFirstWork,
+    onFileOverlap: opts?.onFileOverlap,
   });
 }
 
@@ -395,5 +402,100 @@ describe('stageWorktreeNow', () => {
     expect(persist).not.toHaveBeenCalledWith(
       'p1', worktree().path, expect.objectContaining({ lastStagedCommit: expect.anything() }),
     );
+  });
+});
+
+describe('local conflict alerts across worktrees', () => {
+  it('flags shared changed paths without any model or network call', async () => {
+    const pathA = worktree().path;
+    const pathB = '/proj/.spacron/worktrees/spacron-iris-2';
+    list = [
+      tracked({
+        agentName: 'Alex',
+        worktree: worktree({ path: pathA, branch: 'spacron/alex-1' }),
+      }),
+      tracked({
+        agentName: 'Iris',
+        worktree: worktree({ path: pathB, branch: 'spacron/iris-2' }),
+      }),
+    ];
+    getWorktreeDelta.mockImplementation(async (_projectId: string, w: WorktreeInfo) =>
+      w.path === pathA
+        ? delta({ changedPaths: ['src/checkout.ts', 'src/app.ts'] })
+        : delta({ changedPaths: ['src/app.ts', 'src/cart.ts'] }),
+    );
+    const onFileOverlap = vi.fn();
+    start({ autoStage: false, onFileOverlap });
+
+    await reconcileNow();
+
+    const alerts = get(worktreeConflictAlerts);
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toMatchObject({
+      projectId: 'p1',
+      agentA: 'Alex',
+      agentB: 'Iris',
+      sharedPaths: ['src/app.ts'],
+    });
+    expect(onFileOverlap).toHaveBeenCalledTimes(1);
+
+    // A second identical poll must not re-announce or re-publish the alert.
+    await reconcileNow();
+    expect(onFileOverlap).toHaveBeenCalledTimes(1);
+    expect(get(worktreeConflictAlerts)[0].detectedAt).toBe(alerts[0].detectedAt);
+  });
+
+  it('does not flag worktrees editing disjoint files or different projects', () => {
+    const base = {
+      projectId: 'p1',
+      agentName: 'A',
+      branch: 'a',
+      pendingFiles: 1,
+      conflicted: false,
+      conflictedFiles: [],
+      live: true,
+    };
+    const alerts = computeWorktreeOverlaps({
+      '/a': {
+        ...base,
+        worktree: worktree({ path: '/a' }),
+        changedPaths: ['src/a.ts'],
+      },
+      '/b': {
+        ...base,
+        agentName: 'B',
+        worktree: worktree({ path: '/b' }),
+        changedPaths: ['src/b.ts', 'src/c.ts'],
+      },
+      '/c': {
+        ...base,
+        projectId: 'p2',
+        agentName: 'C',
+        worktree: worktree({ path: '/c' }),
+        changedPaths: ['src/a.ts'],
+      },
+    });
+    expect(alerts).toEqual([]);
+  });
+
+  it('resolves alerts when the overlap clears', async () => {
+    const pathA = worktree().path;
+    const pathB = '/proj/.spacron/worktrees/spacron-iris-2';
+    list = [
+      tracked({ worktree: worktree({ path: pathA }) }),
+      tracked({ agentName: 'Iris', worktree: worktree({ path: pathB, branch: 'x' }) }),
+    ];
+    let irisChanged = ['src/app.ts'];
+    getWorktreeDelta.mockImplementation(async (_projectId: string, w: WorktreeInfo) =>
+      w.path === pathA ? delta({ changedPaths: ['src/app.ts'] }) : delta({ changedPaths: irisChanged }),
+    );
+    start({ autoStage: false });
+
+    await reconcileNow();
+    expect(get(worktreeConflictAlerts)).toHaveLength(1);
+
+    irisChanged = ['src/other.ts'];
+    await reconcileNow();
+    expect(get(worktreeConflictAlerts)).toHaveLength(0);
   });
 });

@@ -2279,6 +2279,29 @@ pub struct WorktreeDelta {
     /// Oldest commit subject in the `since_commit..branch` range — the agent's
     /// first committed work, and the best name source for that branch.
     pub first_subject: Option<String>,
+    /// Every path this worktree changes beyond `since_commit` (committed,
+    /// dirty and untracked), relative to the repository root, sorted and
+    /// deduplicated. Used locally by the reconciler to flag overlapping edits
+    /// across agent worktrees without any model call.
+    #[serde(default)]
+    pub changed_paths: Vec<String>,
+}
+
+/// Strip the status code from one `git status --porcelain` line and return the
+/// path it names. Renames (`old -> new`) report the destination path, which is
+/// what another worktree would collide on.
+fn porcelain_path(line: &str) -> Option<String> {
+    if line.len() < 4 {
+        return None;
+    }
+    let raw = line[3..].trim();
+    let path = raw.split(" -> ").last().unwrap_or(raw).trim();
+    let path = path.trim_matches('"');
+    if path.is_empty() {
+        None
+    } else {
+        Some(path.to_string())
+    }
 }
 
 /// Report what an agent worktree holds beyond `since_commit`.
@@ -2323,21 +2346,32 @@ pub fn workspace_git_worktree_delta(
     let head = git_capture(&cleaned, &["rev-parse", "HEAD"])
         .ok_or_else(|| "Could not resolve the worktree's HEAD.".to_string())?;
 
-    let dirty_files = git_capture(&cleaned, &["status", "--porcelain"])
-        .unwrap_or_default()
+    let porcelain = git_capture(&cleaned, &["status", "--porcelain"]).unwrap_or_default();
+    let dirty_paths: Vec<String> = porcelain
         .lines()
         .filter(|l| !l.trim().is_empty())
-        .count() as u32;
+        .filter_map(porcelain_path)
+        .collect();
+    let dirty_files = dirty_paths.len() as u32;
 
     // Range must be ONE argv entry — a bare ".." makes git read the rest as a
     // pathspec and the command fails. See the note on worktree_has_changes.
     let range = format!("{}..{}", since_commit.trim(), branch);
     let committed_paths = git_capture(root_path, &["diff", "--name-only", &range])
         .unwrap_or_default();
-    let committed_files = committed_paths
+    let committed_list: Vec<String> = committed_paths
         .lines()
-        .filter(|l| !l.trim().is_empty())
-        .count() as u32;
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(str::to_string)
+        .collect();
+    let committed_files = committed_list.len() as u32;
+    let changed_paths: Vec<String> = {
+        let mut set = std::collections::BTreeSet::new();
+        set.extend(committed_list.iter().cloned());
+        set.extend(dirty_paths.iter().cloned());
+        set.into_iter().collect()
+    };
 
     // First real work, for naming the branch from what the agent actually did
     // (see `deriveFirstWorkBranch` in worktree-manager.ts): the oldest commit
@@ -2354,20 +2388,10 @@ pub fn workspace_git_worktree_delta(
     } else {
         None
     };
-    let first_file = committed_paths
-        .lines()
-        .map(str::trim)
-        .find(|l| !l.is_empty())
-        .map(str::to_string)
-        .or_else(|| {
-            git_capture(&cleaned, &["status", "--porcelain"]).and_then(|s| {
-                s.lines()
-                    .map(str::trim)
-                    .find(|l| !l.is_empty())
-                    // Porcelain lines are `XY <path>`; strip the status code.
-                    .map(|l| l[3.min(l.len())..].trim().to_string())
-            })
-        });
+    let first_file = committed_list
+        .first()
+        .cloned()
+        .or_else(|| dirty_paths.first().cloned());
 
     Ok(WorktreeDelta {
         up_to_date: dirty_files == 0 && committed_files == 0,
@@ -2376,6 +2400,7 @@ pub fn workspace_git_worktree_delta(
         committed_files,
         first_file,
         first_subject,
+        changed_paths,
     })
 }
 
@@ -4244,6 +4269,17 @@ pub fn project_inspect_any(path: String) -> Result<ProjectInspectResult, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn porcelain_path_handles_status_renames_and_spaces() {
+        assert_eq!(porcelain_path(" M src/app.ts"), Some("src/app.ts".to_string()));
+        assert_eq!(porcelain_path("?? src/new file.ts"), Some("src/new file.ts".to_string()));
+        assert_eq!(
+            porcelain_path("R  src/old.ts -> src/new.ts"),
+            Some("src/new.ts".to_string())
+        );
+        assert_eq!(porcelain_path(""), None);
+    }
 
     // --- .git/info/exclude management ---
 

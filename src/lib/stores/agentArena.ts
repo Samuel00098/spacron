@@ -1,0 +1,349 @@
+/**
+ * Agent Arena + opt-in exploratory test runs.
+ *
+ * Explicit selection is the contract: an Arena run starts only with at least
+ * two selected agents AND `confirmed: true`; an exploratory run starts only
+ * with one explicitly chosen agent AND `confirmed: true`. Nothing here spawns
+ * an agent from loading state, polling or idle rendering. Each competitor gets
+ * its own isolated git worktree through the existing worktree manager.
+ */
+import { get, writable } from '$lib/stores/storeCompat';
+import { readProjectState, writeProjectState } from '$lib/services/project-state';
+import type { WorktreeInfo } from '$lib/services/orchestrator/worktree-manager';
+
+export const ARENA_KEY = 'arena.json';
+export const ARENA_MAX_RUNS = 20;
+
+export type AgentRunMode = 'arena' | 'exploratory';
+
+export interface ArenaAgentSelection {
+  /** Agent CLI command, e.g. `codex`, `claude`. */
+  command: string;
+  /** Display name shown in the UI and saved history. */
+  name: string;
+}
+
+export interface ArenaCompetitor extends ArenaAgentSelection {
+  worktreePath: string | null;
+  branch: string | null;
+  sessionId: number | null;
+  error?: string;
+}
+
+export interface ArenaRun {
+  id: string;
+  mode: AgentRunMode;
+  task: string;
+  createdAt: number;
+  competitors: ArenaCompetitor[];
+}
+
+export interface ArenaState {
+  projectId: string;
+  runs: ArenaRun[];
+  loading: boolean;
+  launching: boolean;
+  error: string | null;
+}
+
+const EMPTY: ArenaState = {
+  projectId: '',
+  runs: [],
+  loading: false,
+  launching: false,
+  error: null,
+};
+
+export const arenaState = writable<ArenaState>(EMPTY);
+
+const loadedProjects = new Set<string>();
+
+export function __resetArenaStoreForTests(): void {
+  loadedProjects.clear();
+  arenaState.set(EMPTY);
+}
+
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function normalizeSelection(raw: unknown): ArenaAgentSelection | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const value = raw as Record<string, unknown>;
+  if (typeof value.command !== 'string' || !value.command.trim()) return null;
+  if (typeof value.name !== 'string' || !value.name.trim()) return null;
+  return { command: value.command.trim(), name: value.name.trim() };
+}
+
+function sanitizeRun(raw: unknown): ArenaRun | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const value = raw as Record<string, unknown>;
+  if (typeof value.id !== 'string' || typeof value.task !== 'string') return null;
+  if (value.mode !== 'arena' && value.mode !== 'exploratory') return null;
+  if (!Array.isArray(value.competitors)) return null;
+  const competitors: ArenaCompetitor[] = [];
+  for (const item of value.competitors) {
+    const selection = normalizeSelection(item);
+    if (!selection) continue;
+    const c = item as Record<string, unknown>;
+    competitors.push({
+      ...selection,
+      worktreePath: typeof c.worktreePath === 'string' ? c.worktreePath : null,
+      branch: typeof c.branch === 'string' ? c.branch : null,
+      sessionId: typeof c.sessionId === 'number' ? c.sessionId : null,
+      ...(typeof c.error === 'string' && c.error ? { error: c.error } : {}),
+    });
+  }
+  if (competitors.length === 0) return null;
+  return {
+    id: value.id,
+    mode: value.mode,
+    task: value.task,
+    createdAt: typeof value.createdAt === 'number' ? value.createdAt : 0,
+    competitors,
+  };
+}
+
+export function parseArenaRuns(raw: string | null): ArenaRun[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as { runs?: unknown };
+    if (!parsed || !Array.isArray(parsed.runs)) return [];
+    return parsed.runs
+      .map(sanitizeRun)
+      .filter((run): run is ArenaRun => run !== null)
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, ARENA_MAX_RUNS);
+  } catch {
+    return [];
+  }
+}
+
+export async function loadArena(
+  projectId: string,
+  rootPath?: string | null,
+  force = false,
+): Promise<ArenaRun[]> {
+  if (!projectId) return [];
+  const current = get(arenaState);
+  if (!force && loadedProjects.has(projectId) && current.projectId === projectId) return current.runs;
+  // Keep runs for the same project while reloading; clear when switching.
+  arenaState.set({
+    ...EMPTY,
+    projectId,
+    loading: true,
+    runs: current.projectId === projectId ? current.runs : [],
+  });
+  let raw: string | null = null;
+  try {
+    raw = await readProjectState(projectId, rootPath ?? null, ARENA_KEY);
+  } catch {
+    raw = null;
+  }
+  const runs = parseArenaRuns(raw);
+  loadedProjects.add(projectId);
+  arenaState.update((state) =>
+    state.projectId === projectId ? { ...state, runs, loading: false } : state,
+  );
+  return runs;
+}
+
+async function persistRuns(projectId: string, runs: ArenaRun[]): Promise<void> {
+  const bounded = runs.slice(0, ARENA_MAX_RUNS);
+  arenaState.update((state) =>
+    state.projectId === projectId ? { ...state, runs: bounded } : state,
+  );
+  try {
+    await writeProjectState(projectId, ARENA_KEY, JSON.stringify({ runs: bounded }));
+  } catch (err) {
+    console.error('Failed to save arena runs:', err);
+  }
+}
+
+export interface ArenaRunDeps {
+  createWorktree: (args: {
+    projectId: string;
+    taskId: string;
+    label: string;
+  }) => Promise<WorktreeInfo>;
+  spawnAgent: (
+    command: string,
+    options: { projectId: string; worktreePath: string; prompt: string; view: 'terminal' },
+  ) => Promise<number | null>;
+}
+
+const defaultDeps: ArenaRunDeps = {
+  createWorktree: async (args) => {
+    const { createTaskWorktree } = await import('$lib/services/orchestrator/worktree-manager');
+    return createTaskWorktree({
+      projectId: args.projectId,
+      taskId: args.taskId,
+      label: args.label,
+    });
+  },
+  spawnAgent: async (command, options) => {
+    const { quickSpawnAgent } = await import('$lib/services/quick-spawn');
+    return quickSpawnAgent(command, { ...options, prompt: options.prompt });
+  },
+};
+
+function arenaPrompt(mode: AgentRunMode, task: string): string {
+  return [
+    mode === 'arena'
+      ? 'You are one competitor in a Spacron Agent Arena run.'
+      : 'Run an exploratory verification pass on this project.',
+    `Task: ${task.trim()}`,
+    'Work only in this isolated worktree. Do not stage, merge or modify the main checkout.',
+    'When finished, summarise what you changed and how you checked it.',
+  ].join('\n');
+}
+
+function slugName(name: string): string {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 24);
+  return slug || 'agent';
+}
+
+async function launchRun(
+  projectId: string,
+  rootPath: string | null | undefined,
+  mode: AgentRunMode,
+  task: string,
+  agents: Array<ArenaAgentSelection | null | undefined>,
+  deps?: Partial<ArenaRunDeps>,
+): Promise<{ run: ArenaRun | null; error?: string }> {
+  const trimmedTask = task.trim().slice(0, 4000);
+  if (!trimmedTask) return { run: null, error: 'Describe the task before starting.' };
+  const selected: ArenaAgentSelection[] = [];
+  const seen = new Set<string>();
+  for (const raw of agents) {
+    const agent = normalizeSelection(raw);
+    if (!agent) return { run: null, error: 'Choose each agent explicitly from the list.' };
+    if (seen.has(agent.command)) return { run: null, error: `Select ${agent.name} only once.` };
+    seen.add(agent.command);
+    selected.push(agent);
+  }
+  const minimum = mode === 'arena' ? 2 : 1;
+  if (selected.length < minimum) {
+    return {
+      run: null,
+      error: mode === 'arena' ? 'Select at least two competing agents.' : 'Choose one agent for the exploratory run.',
+    };
+  }
+  if (get(arenaState).launching) {
+    return { run: null, error: 'A run is already starting. Wait for it to finish.' };
+  }
+  const mergedDeps: ArenaRunDeps = { ...defaultDeps, ...(deps ?? {}) };
+  const now = Date.now();
+  const id = `${mode === 'arena' ? 'arena' : 'explore'}-${now.toString(36)}-${Math.random()
+    .toString(36)
+    .slice(2, 7)}`;
+  arenaState.update((state) => ({
+    ...state,
+    projectId,
+    launching: true,
+    error: null,
+    ...(state.projectId === projectId ? {} : { runs: [] }),
+  }));
+  try {
+    const competitors: ArenaCompetitor[] = [];
+    for (let index = 0; index < selected.length; index += 1) {
+      const agent = selected[index];
+      let worktree: WorktreeInfo | null = null;
+      try {
+        worktree = await mergedDeps.createWorktree({
+          projectId,
+          taskId: `${id}-${index + 1}`,
+          label: `${mode === 'arena' ? 'arena' : 'explore'}-${slugName(agent.name)}`,
+        });
+        const sessionId = await mergedDeps.spawnAgent(agent.command, {
+          projectId,
+          worktreePath: worktree.path,
+          prompt: arenaPrompt(mode, trimmedTask),
+          view: 'terminal',
+        });
+        competitors.push({
+          ...agent,
+          worktreePath: worktree.path,
+          branch: worktree.branch,
+          sessionId,
+          ...(sessionId === null ? { error: `${agent.name} did not start.` } : {}),
+        });
+      } catch (err) {
+        competitors.push({
+          ...agent,
+          worktreePath: worktree?.path ?? null,
+          branch: worktree?.branch ?? null,
+          sessionId: null,
+          error: errorText(err),
+        });
+      }
+    }
+    const run: ArenaRun = { id, mode, task: trimmedTask, createdAt: now, competitors };
+    const existing = get(arenaState).projectId === projectId ? get(arenaState).runs : [];
+    await persistRuns(projectId, [run, ...existing.filter((item) => item.id !== id)]);
+    arenaState.update((state) => ({ ...state, launching: false, error: null }));
+    return { run };
+  } catch (err) {
+    const error = errorText(err);
+    arenaState.update((state) => ({ ...state, launching: false, error }));
+    return { run: null, error };
+  }
+}
+
+/**
+ * Start an Arena run with explicitly selected competing agents. Requires
+ * `confirmed === true`; returns an error without creating worktrees or
+ * launching any agent otherwise.
+ */
+export async function startArenaRun(
+  projectId: string,
+  rootPath: string | null | undefined,
+  input: {
+    task: string;
+    agents: ArenaAgentSelection[];
+    confirmed: boolean;
+  },
+  deps?: Partial<ArenaRunDeps>,
+): Promise<{ run: ArenaRun | null; error?: string }> {
+  if (!projectId) return { run: null, error: 'Open a project first.' };
+  if (input.confirmed !== true) {
+    return { run: null, error: 'Confirm that you want to start the selected agents.' };
+  }
+  if (!loadedProjects.has(projectId)) await loadArena(projectId, rootPath);
+  return launchRun(projectId, rootPath, 'arena', input.task, input.agents, deps);
+}
+
+/** Start one explicitly chosen paid exploratory run, only with confirmation. */
+export async function startExploratoryRun(
+  projectId: string,
+  rootPath: string | null | undefined,
+  input: {
+    task: string;
+    agent: ArenaAgentSelection | null;
+    confirmed: boolean;
+  },
+  deps?: Partial<ArenaRunDeps>,
+): Promise<{ run: ArenaRun | null; error?: string }> {
+  if (!projectId) return { run: null, error: 'Open a project first.' };
+  if (input.confirmed !== true) {
+    return { run: null, error: 'Confirm that this exploratory run may use paid model usage.' };
+  }
+  if (!input.agent) return { run: null, error: 'Choose one agent for the exploratory run.' };
+  if (!loadedProjects.has(projectId)) await loadArena(projectId, rootPath);
+  return launchRun(projectId, rootPath, 'exploratory', input.task, [input.agent], deps);
+}
+
+export async function deleteArenaRun(
+  projectId: string,
+  runId: string,
+  rootPath?: string | null,
+): Promise<void> {
+  if (!projectId || !runId) return;
+  if (get(arenaState).projectId !== projectId) await loadArena(projectId, rootPath);
+  const next = get(arenaState).runs.filter((run) => run.id !== runId);
+  await persistRuns(projectId, next);
+}

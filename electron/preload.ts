@@ -238,6 +238,12 @@ const bridge = {
       get: () => ipcRenderer.invoke('spacron:browser:bugGet'),
       replay: (assertion: { kind: 'text' | 'urlPath'; value: string }) =>
         ipcRenderer.invoke('spacron:browser:bugReplay', assertion),
+      replaySaved: (request: {
+        tabId: string;
+        startUrl: string;
+        steps: unknown[];
+        assertion?: { kind: 'text' | 'urlPath'; value: string } | null;
+      }) => ipcRenderer.invoke('spacron:browser:bugReplaySaved', request),
     },
   },
 };

@@ -367,6 +367,8 @@ export interface WorktreeDelta {
   firstFile?: string | null;
   /** Oldest commit subject on the branch — the best name source when present. */
   firstSubject?: string | null;
+  /** All paths changed beyond the baseline (committed + dirty + untracked). */
+  changedPaths?: string[];
 }
 
 /**
@@ -389,6 +391,7 @@ export async function getWorktreeDelta(
       up_to_date: boolean;
       first_file?: string | null;
       first_subject?: string | null;
+      changed_paths?: string[] | null;
     }>('workspace_git_worktree_delta', {
       projectId,
       worktreePath: worktree.path,
@@ -403,6 +406,9 @@ export async function getWorktreeDelta(
       pendingFiles: Math.max(raw.dirty_files, raw.committed_files),
       firstFile: raw.first_file ?? null,
       firstSubject: raw.first_subject ?? null,
+      changedPaths: Array.isArray(raw.changed_paths)
+        ? raw.changed_paths.filter((path): path is string => typeof path === 'string' && path.length > 0)
+        : [],
     };
   } catch {
     return null;

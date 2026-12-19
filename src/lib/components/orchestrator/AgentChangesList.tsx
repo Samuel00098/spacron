@@ -2,7 +2,10 @@ import { useMemo, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { activeProject } from '$lib/stores/workspace';
 import { autoStageAgentChanges } from '$lib/stores/settings';
-import { pendingWorktreeWork } from '$lib/services/orchestrator/worktree-reconciler';
+import {
+  pendingWorktreeWork,
+  worktreeConflictAlerts,
+} from '$lib/services/orchestrator/worktree-reconciler';
 import { stageAgentWorktree } from '$lib/stores/orchestrator';
 import './AgentChangesList.css';
 
@@ -25,6 +28,7 @@ export default function AgentChangesList() {
   const project = useStore(activeProject);
   const projectId = project?.id ?? '';
   const pending = useStore(pendingWorktreeWork);
+  const overlapAlerts = useStore(worktreeConflictAlerts);
   const autoStage = useStore(autoStageAgentChanges);
   const [busy, setBusy] = useState<Set<string>>(new Set());
 
@@ -35,8 +39,12 @@ export default function AgentChangesList() {
         .sort((a, b) => a.agentName.localeCompare(b.agentName)),
     [pending, projectId],
   );
+  const alerts = useMemo(
+    () => overlapAlerts.filter((alert) => alert.projectId === projectId),
+    [overlapAlerts, projectId],
+  );
 
-  if (!projectId || rows.length === 0) return null;
+  if (!projectId || (rows.length === 0 && alerts.length === 0)) return null;
 
   async function stage(path: string, row: (typeof rows)[number]) {
     setBusy((prev) => new Set(prev).add(path));
@@ -65,6 +73,23 @@ export default function AgentChangesList() {
             : 'Not in your working tree yet'}
         </span>
       </header>
+
+      {alerts.length > 0 && (
+        <ul className="ac-alerts" aria-label="Overlapping agent edits">
+          {alerts.map((alert) => (
+            <li key={alert.key} className="ac-alert" role="status">
+              <span className="ac-alert-title">
+                {alert.agentA} and {alert.agentB} are both editing{' '}
+                {alert.sharedPaths.length} shared file{alert.sharedPaths.length === 1 ? '' : 's'}
+              </span>
+              <span className="ac-alert-files" title={alert.sharedPaths.join('\n')}>
+                {alert.sharedPaths.slice(0, 4).join(', ')}
+                {alert.sharedPaths.length > 4 ? ` +${alert.sharedPaths.length - 4} more` : ''}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
 
       <ul className="ac-rows">
         {rows.map((row) => {

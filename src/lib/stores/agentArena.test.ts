@@ -1,0 +1,157 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const projectState = vi.hoisted(() => ({
+  read: vi.fn(async (_projectId: string, _root: string | null, _key: string): Promise<string | null> => null),
+  write: vi.fn(async (_projectId: string, _key: string, _value: string): Promise<void> => {}),
+}));
+
+vi.mock('$lib/services/project-state', () => ({
+  readProjectState: projectState.read,
+  writeProjectState: projectState.write,
+}));
+
+import {
+  __resetArenaStoreForTests,
+  arenaState,
+  loadArena,
+  parseArenaRuns,
+  startArenaRun,
+  startExploratoryRun,
+} from './agentArena';
+import { get } from '$lib/stores/storeCompat';
+
+function deps() {
+  return {
+    createWorktree: vi.fn(async ({ taskId }: { projectId: string; taskId: string; label: string }) => ({
+      path: `/wt/${taskId}`,
+      branch: `thread/${taskId}`,
+      baseBranch: 'main',
+      baseCommit: 'abc123',
+      createdAt: 1,
+    })),
+    spawnAgent: vi.fn(async (_command: string, _options: unknown) => 42),
+  };
+}
+
+beforeEach(() => {
+  projectState.read.mockReset();
+  projectState.read.mockResolvedValue(null);
+  projectState.write.mockReset();
+  __resetArenaStoreForTests();
+});
+
+describe('agent arena', () => {
+  it('starts nothing without explicit confirmation', async () => {
+    const d = deps();
+    const result = await startArenaRun(
+      'p1',
+      '/repo',
+      {
+        task: 'Fix the login redirect',
+        agents: [
+          { command: 'codex', name: 'Codex' },
+          { command: 'claude', name: 'Claude Code' },
+        ],
+        confirmed: false,
+      },
+      d,
+    );
+    expect(result.run).toBeNull();
+    expect(result.error).toContain('Confirm');
+    expect(d.createWorktree).not.toHaveBeenCalled();
+    expect(d.spawnAgent).not.toHaveBeenCalled();
+  });
+
+  it('requires at least two explicitly selected arena agents', async () => {
+    const d = deps();
+    const result = await startArenaRun(
+      'p1',
+      '/repo',
+      { task: 'Compare fixes', agents: [{ command: 'codex', name: 'Codex' }], confirmed: true },
+      d,
+    );
+    expect(result.run).toBeNull();
+    expect(result.error).toContain('two');
+    expect(d.spawnAgent).not.toHaveBeenCalled();
+  });
+
+  it('spawns each selected agent in its own worktree when confirmed', async () => {
+    const d = deps();
+    const result = await startArenaRun(
+      'p1',
+      '/repo',
+      {
+        task: 'Fix the login redirect',
+        agents: [
+          { command: 'codex', name: 'Codex' },
+          { command: 'claude', name: 'Claude Code' },
+        ],
+        confirmed: true,
+      },
+      d,
+    );
+    expect(result.error).toBeUndefined();
+    expect(result.run?.competitors).toHaveLength(2);
+    expect(d.createWorktree).toHaveBeenCalledTimes(2);
+    expect(d.spawnAgent).toHaveBeenCalledTimes(2);
+    expect(d.spawnAgent.mock.calls[0][0]).toBe('codex');
+    expect(d.spawnAgent.mock.calls[1][0]).toBe('claude');
+    expect(result.run?.competitors.every((competitor) => competitor.sessionId === 42)).toBe(true);
+    expect(get(arenaState).runs).toHaveLength(1);
+    expect(projectState.write).toHaveBeenCalledWith('p1', 'arena.json', expect.stringContaining('arena-'));
+  });
+
+  it('requires confirmation and one agent for an exploratory run', async () => {
+    const d = deps();
+    const unconfirmed = await startExploratoryRun(
+      'p1',
+      '/repo',
+      { task: 'Explore the app', agent: { command: 'codex', name: 'Codex' }, confirmed: false },
+      d,
+    );
+    expect(unconfirmed.run).toBeNull();
+    expect(d.spawnAgent).not.toHaveBeenCalled();
+    const noAgent = await startExploratoryRun(
+      'p1',
+      '/repo',
+      { task: 'Explore the app', agent: null, confirmed: true },
+      d,
+    );
+    expect(noAgent.run).toBeNull();
+    const ok = await startExploratoryRun(
+      'p1',
+      '/repo',
+      { task: 'Explore the app', agent: { command: 'codex', name: 'Codex' }, confirmed: true },
+      d,
+    );
+    expect(ok.run?.mode).toBe('exploratory');
+    expect(d.spawnAgent).toHaveBeenCalledTimes(1);
+  });
+
+  it('sanitises persisted runs and loads them newest first', async () => {
+    projectState.read.mockResolvedValue(
+      JSON.stringify({
+        runs: [
+          {
+            id: 'old',
+            mode: 'arena',
+            task: 'old',
+            createdAt: 1,
+            competitors: [{ command: 'codex', name: 'Codex', worktreePath: null, branch: null, sessionId: 1 }],
+          },
+          {
+            id: 'new',
+            mode: 'exploratory',
+            task: 'new',
+            createdAt: 5,
+            competitors: [{ command: 'claude', name: 'Claude Code', worktreePath: '/wt', branch: 'b', sessionId: 2 }],
+          },
+          { id: 'bad', mode: 'other', task: 'x', competitors: [] },
+        ],
+      }),
+    );
+    const runs = await loadArena('p1', '/repo');
+    expect(runs.map((run) => run.id)).toEqual(['new', 'old']);
+    expect(parseArenaRuns('not json')).toEqual([]);
+  });
+});

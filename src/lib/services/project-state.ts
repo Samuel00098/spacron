@@ -58,7 +58,14 @@ export type ProjectStateKey =
   | 'mailbox.json'
   | 'inbox.json'
   | 'bug-proofs.json'
-  | 'tasks.json';
+  | 'tasks.json'
+  | 'timemachine.json'
+  | 'project-map.json'
+  | 'saved-tests.json'
+  | 'arena.json';
+
+/** App-private keys that are not fixed names (e.g. one per Time Machine snapshot). */
+export type ProjectStateKeyInput = ProjectStateKey | `timemachine-snap-${string}.json`;
 
 /**
  * Where each key used to live inside the project, relative to its root. Used
@@ -76,13 +83,18 @@ const LEGACY_RELATIVE_PATH: Record<ProjectStateKey, string> = {
   // state. Present because the map must cover every key.
   'bug-proofs.json': '.spacron/bug-proofs.json',
   'tasks.json': '.spacron/tasks.json',
+  // Later-release local stores; never shipped in-repo, so these only miss.
+  'timemachine.json': '.spacron/timemachine.json',
+  'project-map.json': '.spacron/project-map.json',
+  'saved-tests.json': '.spacron/saved-tests.json',
+  'arena.json': '.spacron/arena.json',
 };
 
 /** Projects whose legacy files we've already looked for, so the fallback read
  *  costs one miss per key per session rather than one on every save. */
 const migrated = new Set<string>();
 
-function migrationKey(projectId: string, key: ProjectStateKey) {
+function migrationKey(projectId: string, key: ProjectStateKeyInput) {
   return `${projectId}:${key}`;
 }
 
@@ -93,7 +105,7 @@ function migrationKey(projectId: string, key: ProjectStateKey) {
 export async function readProjectState(
   projectId: string,
   rootPath: string | null | undefined,
-  key: ProjectStateKey,
+  key: ProjectStateKeyInput,
 ): Promise<string | null> {
   let current: string | null = null;
   try {
@@ -110,7 +122,9 @@ export async function readProjectState(
   if (!rootPath || migrated.has(migrationKey(projectId, key))) return null;
   migrated.add(migrationKey(projectId, key));
 
-  const legacyPath = `${rootPath}/${LEGACY_RELATIVE_PATH[key]}`;
+  const legacyRel = LEGACY_RELATIVE_PATH[key as ProjectStateKey];
+  if (!legacyRel) return null;
+  const legacyPath = `${rootPath}/${legacyRel}`;
   let legacy: string;
   try {
     legacy = await backendInvoke<string>('fs_read_file', { path: legacyPath });
@@ -132,7 +146,7 @@ export async function readProjectState(
 /** Write one app-private state file. */
 export async function writeProjectState(
   projectId: string,
-  key: ProjectStateKey,
+  key: ProjectStateKeyInput,
   content: string,
 ): Promise<void> {
   try {

@@ -1,0 +1,188 @@
+/* Cost dashboard card inside Usage Analytics. Uses the stats pane's tokens. */
+
+.cost-dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hairline, var(--border));
+}
+
+.cost-budget-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 11px;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+.cost-budget-badge.is-warning {
+  border-color: var(--warning, #d89b3c);
+  color: var(--warning, #d89b3c);
+}
+
+.cost-budget-badge.is-over {
+  border-color: var(--danger, #e5484d);
+  color: var(--danger, #e5484d);
+}
+
+.cost-alerts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cost-alert {
+  padding: 6px 10px;
+  border: 1px solid var(--warning, #d89b3c);
+  border-radius: 6px;
+  background: rgba(216, 155, 60, 0.08);
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.cost-alert.is-over {
+  border-color: var(--danger, #e5484d);
+  background: rgba(229, 72, 77, 0.08);
+}
+
+.cost-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+}
+
+.cost-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(var(--bg-secondary-rgb, 30, 30, 40), 0.35);
+  min-width: 0;
+}
+
+.cost-card-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.cost-card-value {
+  font-size: 20px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.cost-card-sub {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.cost-budget-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.cost-budget-row label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.cost-budget-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cost-budget-actions input {
+  width: 110px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-primary, transparent);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.cost-btn {
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg-tertiary, rgba(255, 255, 255, 0.06));
+  color: var(--text-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cost-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.cost-budget-remaining {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.cost-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+}
+
+.cost-list h5 {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+}
+
+.cost-list ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cost-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 12px;
+}
+
+.cost-row-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+
+.cost-row-tokens {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.cost-row-value {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}

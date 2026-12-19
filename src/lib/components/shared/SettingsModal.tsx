@@ -172,6 +172,7 @@ import { ProviderBrandMark } from './providerBrands';
 import AgentsPane from '$lib/components/agents/AgentsPane';
 import VoiceHistoryPanel from './VoiceHistoryPanel';
 import UsageStatsPane from '$lib/components/stats/UsageStatsPane';
+import OperationsSettingsPane from '$lib/components/shared/OperationsSettingsPane';
 import AgentAccountsSection from '$lib/components/shared/AgentAccountsSection';
 import {
   customAgents,
@@ -270,6 +271,7 @@ const tabs: { id: Tab; label: string; kicker: string; description: string }[] = 
   { id: 'orchestrator', label: 'Orchestrator', kicker: 'Skills and learning', description: 'Orchestrator skills and what it learns.' },
   { id: 'mcp', label: 'MCP & plugins', kicker: 'Tools and plugins', description: 'Tool servers and plugins available to your agents.' },
   { id: 'stats', label: 'Usage', kicker: 'Model usage and cost', description: 'Token and cost analytics across the agents.' },
+  { id: 'operations', label: 'Operations', kicker: 'Local verification tools', description: 'Time Machine, project map, saved tests, Agent Arena, deployment and marketplace.' },
   { id: 'shortcuts', label: 'Shortcuts', kicker: 'Keyboard map', description: 'Keyboard shortcuts across the app.' },
   { id: 'automations', label: 'Automations', kicker: 'Scheduled agent work', description: 'Every scheduled automation in one place, plus how and when they run.' },
   { id: 'bots', label: 'Bots', kicker: 'Agents outside projects', description: 'How bots run on this PC and on your box: schedules, permissions, tools and results.' },
@@ -285,6 +287,7 @@ const settingsNavGroups: { label?: string; tabs: Tab[] }[] = [
   { label: 'Agents', tabs: ['agents', 'mcp', 'automations', 'bots'] },
   { label: 'Connections', tabs: ['models', 'source-control', 'phone'] },
   { label: 'Projects', tabs: ['project'] },
+  { label: 'Operations', tabs: ['operations'] },
   { label: 'Workspace', tabs: ['cleanup'] },
   { label: 'Maintenance', tabs: ['about'] },
 ];
@@ -303,6 +306,7 @@ const settingsTabIconPaths: Record<Tab, string> = {
   orchestrator: 'M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1M12 8l2.5 5.5L9 11l3-3Z',
   mcp: 'M8 7V4M16 7V4M5 7h14v6a7 7 0 0 1-14 0V7ZM12 20v2M9 4h.01M15 4h.01',
   stats: 'M4 19V5M4 19h16M8 15l3-4 3 2 5-7',
+  operations: 'M4 6h16M4 12h16M4 18h10M17 15l2 2 4-4',
   shortcuts: 'M3 6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12H3V6ZM7 8h.01M11 8h.01M15 8h.01M7 12h.01M11 12h.01M15 12h.01M8 16h8',
   automations: 'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18Z M12 7v5l3 2',
   bots: 'M7 8h10a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3Z M12 4v4 M9 14h.01 M15 14h.01',
@@ -321,6 +325,12 @@ type SettingsSearchEntry = {
 };
 
 const settingsSearchEntries: SettingsSearchEntry[] = [
+  { id: 'operations-timemachine', tab: 'operations', section: 'Time Machine', label: 'Time Machine snapshots', keywords: 'snapshot restore local version history rollback', target: 'section' },
+  { id: 'operations-project-map', tab: 'operations', section: 'Project Map', label: 'Project Map', keywords: 'project map imports dependencies index explanation local', target: 'section' },
+  { id: 'operations-saved-tests', tab: 'operations', section: 'Saved Tests', label: 'Saved Tests', keywords: 'saved tests replay recording local bug', target: 'section' },
+  { id: 'operations-arena', tab: 'operations', section: 'Agent Arena', label: 'Agent Arena and exploratory runs', keywords: 'agent arena competing agents exploratory paid confirmation', target: 'section' },
+  { id: 'operations-deployment', tab: 'operations', section: 'Deployment Center', label: 'Deployment Center', keywords: 'deploy vercel netlify cloudflare production hook token', target: 'section' },
+  { id: 'operations-marketplace', tab: 'operations', section: 'Integrations Marketplace', label: 'Integrations Marketplace', keywords: 'marketplace integrations packages registry npm', target: 'section' },
   { id: 'automations-schedule', tab: 'automations', section: 'Scheduling', label: 'Run automations on schedule', keywords: 'automation schedule cron pause timer recurring' },
   { id: 'automations-notify', tab: 'automations', section: 'Results', label: 'Notify when a run finishes', keywords: 'automation result notification alert toast' },
   { id: 'automations-list', tab: 'automations', section: 'All automations', label: 'All automations', keywords: 'automation list pause delete run', target: 'section' },
@@ -5675,6 +5685,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
             {activeTab === 'orchestrator' && <OrchestratorSettingsPane />}
             {activeTab === 'mcp' && <McpSettingsPane />}
             {activeTab === 'stats' && <UsageStatsPane />}
+            {activeTab === 'operations' && <OperationsSettingsPane />}
 
             {activeTab === 'shortcuts' && (
               <>

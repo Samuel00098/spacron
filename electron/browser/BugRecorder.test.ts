@@ -331,4 +331,40 @@ describe('BugRecorder main-process state machine', () => {
     expect(result.error).toMatch(/not found/);
     expect(wc.inputs).toHaveLength(0);
   });
+
+  it('replays a saved localhost test on the chosen tab without an active recording', async () => {
+    const { wc, recorder } = makeRecorder();
+    const result = await recorder.replaySaved({
+      tabId: 'tab-2',
+      startUrl: 'http://localhost:3000/checkout?token=ignored',
+      steps: [
+        { type: 'navigate', at: 0, url: 'http://localhost:3000/checkout' },
+        { type: 'click', at: 10, url: 'http://localhost:3000/checkout', locator: checkoutLocator },
+      ],
+      assertion: { kind: 'text', value: 'Order summary' },
+    });
+    expect(result.ok).toBe(true);
+    expect(wc.loadCalls[0]).toBe('http://localhost:3000/checkout');
+    expect(result.steps).toHaveLength(2);
+  });
+
+  it('refuses saved tests that are not localhost or when recording is active', async () => {
+    const { recorder } = makeRecorder();
+    const remote = await recorder.replaySaved({
+      tabId: 'tab-1',
+      startUrl: 'https://example.com/checkout',
+      steps: [{ type: 'navigate', at: 0, url: 'https://example.com/checkout' }],
+    });
+    expect(remote.ok).toBe(false);
+    expect(remote.error).toMatch(/invalid|localhost/);
+
+    recorder.start('tab-1');
+    const busy = await recorder.replaySaved({
+      tabId: 'tab-1',
+      startUrl: 'http://localhost:3000/checkout',
+      steps: [{ type: 'navigate', at: 0, url: 'http://localhost:3000/checkout' }],
+    });
+    expect(busy.ok).toBe(false);
+    expect(busy.error).toMatch(/stop recording/);
+  });
 });

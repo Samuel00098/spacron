@@ -580,6 +580,10 @@ function registerIpcHandlers(): void {
     }
     return bugRecorder.replay({ kind, value });
   });
+  ipcMain.handle('spacron:browser:bugReplaySaved', (_e, request: unknown) => {
+    if (!bugRecorder) throw new Error('Bug recorder is not available.');
+    return bugRecorder.replaySaved(request);
+  });
 }
 
 function registerDaemonShellHandlers(supervisor: DaemonSupervisor): void {

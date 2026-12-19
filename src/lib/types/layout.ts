@@ -23,6 +23,7 @@ export type SettingsTab =
   | 'orchestrator'
   | 'mcp'
   | 'stats'
+  | 'operations'
   | 'shortcuts'
   | 'automations'
   | 'bots'

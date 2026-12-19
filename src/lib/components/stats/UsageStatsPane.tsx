@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import TokenDoctor from './TokenDoctor';
+import CostDashboard from './CostDashboard';
 import { useStore } from '$lib/react/useStore';
 import { get } from '$lib/stores/storeCompat';
 import {
@@ -569,6 +570,13 @@ function OverviewPane({
           daily={overview.daily ?? []}
         />
       )}
+      <CostDashboard
+        summary={overview.summary}
+        modelBreakdown={overview.modelBreakdown}
+        projectBreakdown={overview.projectBreakdown}
+        daily={overview.daily ?? []}
+        range={range}
+      />
       <p className="stats-panel-sub stats-provider-note">
         Usage Analytics adds agents when it finds supported usage records.
         Cursor appears after a Spacron chat reports usage. Cost estimates depend
@@ -621,6 +629,13 @@ function ProviderPane({
         modelBreakdown={snapshot.modelBreakdown}
         projectBreakdown={snapshot.projectBreakdown}
         daily={snapshot.daily}
+      />
+      <CostDashboard
+        summary={summary}
+        modelBreakdown={snapshot.modelBreakdown}
+        projectBreakdown={snapshot.projectBreakdown}
+        daily={snapshot.daily}
+        range={snapshot.range}
       />
       <section className="stats-block">
         <h4 className="stats-block-title">Recent sessions</h4>

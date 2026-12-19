@@ -6,6 +6,7 @@ import {
   BUG_RECORDER_WORLD_ID,
   describeBugStep,
   isLocalAppUrl,
+  sanitizeBugReplaySavedRequest,
   type BugAssertion,
   type BugRecordedStep,
   type BugRecorderSnapshot,
@@ -178,8 +179,36 @@ export class BugRecorder {
     const session = this.session;
     if (!session) return failureResult('there is no recording yet.');
     if (session.active) this.stop();
+    return this.runReplay(
+      { tabId: session.tabId, startUrl: session.startUrl, steps: session.steps.slice() },
+      assertion,
+      timeoutMs,
+    );
+  }
 
-    const wc = this.deps.getWebContents(session.tabId);
+  /**
+   * Replay a saved test (validated, local-origin only) on a chosen preview tab.
+   * Leaves any current in-memory recording untouched; refuses while recording.
+   */
+  async replaySaved(rawInput: unknown, timeoutMs = DEFAULT_REPLAY_TIMEOUT_MS): Promise<BugReplayResult> {
+    if (this.session?.active) {
+      return failureResult('stop recording before replaying a saved test.');
+    }
+    const request = sanitizeBugReplaySavedRequest(rawInput);
+    if (!request) return failureResult('the saved test is invalid or is not a localhost recording.');
+    return this.runReplay(
+      { tabId: request.tabId, startUrl: request.startUrl, steps: request.steps },
+      request.assertion ?? { kind: 'text', value: '' },
+      timeoutMs,
+    );
+  }
+
+  private async runReplay(
+    plan: { tabId: string; startUrl: string; steps: BugRecordedStep[] },
+    assertion: BugAssertion,
+    timeoutMs: number,
+  ): Promise<BugReplayResult> {
+    const wc = this.deps.getWebContents(plan.tabId);
     if (!wc || wc.isDestroyed()) return failureResult('the preview tab has closed.');
 
     const startedAt = Date.now();
@@ -194,7 +223,7 @@ export class BugRecorder {
     const capture = async (): Promise<string | null> => {
       if (!this.deps.captureScreenshot) return null;
       try {
-        const shot = await this.deps.captureScreenshot(session.tabId);
+        const shot = await this.deps.captureScreenshot(plan.tabId);
         return shot?.pngBase64 ? `data:image/png;base64,${shot.pngBase64}` : null;
       } catch {
         return null;
@@ -214,7 +243,7 @@ export class BugRecorder {
 
     try {
       // Reset to the starting URL before replaying.
-      const loaded = await this.loadAndWait(wc, session.startUrl, Math.min(LOAD_TIMEOUT_MS, Math.max(1000, deadline - Date.now())));
+      const loaded = await this.loadAndWait(wc, plan.startUrl, Math.min(LOAD_TIMEOUT_MS, Math.max(1000, deadline - Date.now())));
       if (!loaded) {
         error = 'The starting page did not finish loading.';
       } else {
@@ -223,8 +252,8 @@ export class BugRecorder {
       }
 
       if (!error) {
-        for (let index = 0; index < session.steps.length; index += 1) {
-          const step = session.steps[index];
+        for (let index = 0; index < plan.steps.length; index += 1) {
+          const step = plan.steps[index];
           if (Date.now() > deadline) {
             error = 'Replay timed out.';
             break;
@@ -299,7 +328,7 @@ export class BugRecorder {
     const finishedAt = Date.now();
     const ok =
       !error &&
-      stepResults.length === session.steps.length &&
+      stepResults.length === plan.steps.length &&
       stepResults.every((result) => result.ok) &&
       (assertionResult === null || assertionResult.passed);
 
@@ -319,7 +348,7 @@ export class BugRecorder {
       const failed = stepResults.find((step) => !step.ok);
       if (failed) {
         result.error = `Stopped at step ${failed.index + 1}: ${this.humanReason(failed.reason)}.`;
-      } else if (stepResults.length < session.steps.length) {
+      } else if (stepResults.length < plan.steps.length) {
         result.error = 'Stopped before all steps ran.';
       } else if (assertionResult && !assertionResult.passed) {
         result.error = 'Expected result was not met.';

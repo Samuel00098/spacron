@@ -9046,6 +9046,16 @@ if (typeof window !== 'undefined') {
     onError: (work, message) => {
       showToast(`${work.agentName}: ${message}`, 'warning', 14000, true);
     },
+    onFileOverlap: (alert) => {
+      const files = alert.sharedPaths.slice(0, 3).join(', ');
+      const extra = alert.sharedPaths.length > 3 ? ` +${alert.sharedPaths.length - 3} more` : '';
+      showToast(
+        `${alert.agentA} and ${alert.agentB} are both editing ${files}${extra}`,
+        'warning',
+        10000,
+        true,
+      );
+    },
   });
 
   // Watch every working agent's headroom and move the work before it hits the

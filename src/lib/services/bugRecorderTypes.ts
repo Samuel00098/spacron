@@ -128,3 +128,117 @@ export function describeBugStep(step: BugRecordedStep): string {
   if (step.type === 'scroll') return `Scroll to ${Math.round(step.x)}, ${Math.round(step.y)}`;
   return `Open ${bugRouteOf(step.url)}`;
 }
+
+/** A saved test replay request sent to the Electron recorder on a chosen tab. */
+export interface BugReplaySavedRequest {
+  tabId: string;
+  startUrl: string;
+  steps: BugRecordedStep[];
+  assertion?: BugAssertion | null;
+}
+
+function boundedString(raw: unknown, max: number): string | null {
+  if (typeof raw !== 'string') return null;
+  const value = raw.trim();
+  if (!value || Array.from(value).length > max) return null;
+  return value;
+}
+
+function sanitizeLocator(raw: unknown): BugLocator | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const value = raw as Record<string, unknown>;
+  const strategy = value.strategy;
+  if (strategy !== 'testid' && strategy !== 'id' && strategy !== 'role' && strategy !== 'css') {
+    return null;
+  }
+  const locatorValue = boundedString(value.value, 400);
+  if (!locatorValue) return null;
+  const label = boundedString(value.label, 300) ?? locatorValue;
+  const tag = boundedString(value.tag, 80) ?? '';
+  const role = value.role == null ? undefined : boundedString(value.role, 120);
+  const name = value.name == null ? undefined : boundedString(value.name, 120);
+  return {
+    strategy,
+    value: locatorValue,
+    label,
+    tag,
+    ...(role ? { role } : {}),
+    ...(name ? { name } : {}),
+  };
+}
+
+/** Route-safe localhost URL for persistence: origin + path, no query or hash. */
+export function sanitizeReplayRoute(raw: unknown): string | null {
+  if (typeof raw !== 'string' || !isLocalAppUrl(raw)) return null;
+  const route = bugRouteOf(raw);
+  return isLocalAppUrl(route) ? route : null;
+}
+
+export function sanitizeBugAssertion(raw: unknown): BugAssertion | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const value = raw as Record<string, unknown>;
+  if (value.kind !== 'text' && value.kind !== 'urlPath') return null;
+  if (typeof value.value !== 'string') return null;
+  const text = value.value.trim();
+  if (!text || Array.from(text).length > 1200) return null;
+  return { kind: value.kind, value: text };
+}
+
+/**
+ * Validate and bound recorded steps before saving or replaying them from disk.
+ * Rejects non-local or cross-origin targets rather than guessing.
+ */
+export function sanitizeBugReplaySteps(rawStartUrl: unknown, rawSteps: unknown): {
+  startUrl: string;
+  steps: BugRecordedStep[];
+} | null {
+  const startUrl = sanitizeReplayRoute(rawStartUrl);
+  if (!startUrl) return null;
+  const origin = new URL(startUrl).origin;
+  if (!Array.isArray(rawSteps) || rawSteps.length === 0) return null;
+  if (rawSteps.length > BUG_RECORDER_MAX_STEPS) return null;
+  const steps: BugRecordedStep[] = [];
+  for (const raw of rawSteps) {
+    if (!raw || typeof raw !== 'object') return null;
+    const item = raw as Record<string, unknown>;
+    const at = typeof item.at === 'number' && Number.isFinite(item.at) ? item.at : 0;
+    if (item.type === 'navigate') {
+      const url = sanitizeReplayRoute(item.url);
+      if (!url || new URL(url).origin !== origin) return null;
+      steps.push({ type: 'navigate', at, url });
+      continue;
+    }
+    if (item.type === 'click') {
+      const locator = sanitizeLocator(item.locator);
+      const url = sanitizeReplayRoute(item.url);
+      if (!locator || !url || new URL(url).origin !== origin) return null;
+      steps.push({ type: 'click', at, url, locator });
+      continue;
+    }
+    if (item.type === 'scroll') {
+      if (typeof item.x !== 'number' || !Number.isFinite(item.x)) return null;
+      if (typeof item.y !== 'number' || !Number.isFinite(item.y)) return null;
+      const url = sanitizeReplayRoute(item.url);
+      if (!url || new URL(url).origin !== origin) return null;
+      const rawTarget = item.target;
+      const target = rawTarget == null ? null : sanitizeLocator(rawTarget);
+      if (rawTarget != null && !target) return null;
+      steps.push({ type: 'scroll', at, url, x: item.x, y: item.y, target });
+      continue;
+    }
+    return null;
+  }
+  return { startUrl, steps };
+}
+
+export function sanitizeBugReplaySavedRequest(raw: unknown): BugReplaySavedRequest | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const value = raw as Record<string, unknown>;
+  const tabId = boundedString(value.tabId, 160);
+  if (!tabId) return null;
+  const cleaned = sanitizeBugReplaySteps(value.startUrl, value.steps);
+  if (!cleaned) return null;
+  const assertion = value.assertion == null ? null : sanitizeBugAssertion(value.assertion);
+  if (value.assertion != null && !assertion) return null;
+  return { tabId, startUrl: cleaned.startUrl, steps: cleaned.steps, assertion };
+}

@@ -58,7 +58,24 @@ export interface PendingWork {
   /** True when a previous stage left conflict markers for the user to resolve. */
   conflicted: boolean;
   conflictedFiles: string[];
+  /** Paths this worktree changed beyond its baseline (local overlap detection). */
+  changedPaths: string[];
   live: boolean;
+}
+
+/** Two worktrees in one project that have edited at least one shared path. */
+export interface WorktreeConflictAlert {
+  /** Stable key for de-duplicating notifications. */
+  key: string;
+  projectId: string;
+  pathA: string;
+  pathB: string;
+  agentA: string;
+  agentB: string;
+  branchA: string;
+  branchB: string;
+  sharedPaths: string[];
+  detectedAt: number;
 }
 
 /**
@@ -67,6 +84,59 @@ export interface PendingWork {
  * agent, which is the steady state when auto-staging is on.
  */
 export const pendingWorktreeWork = writable<Record<string, PendingWork>>({});
+
+/**
+ * Worktree pairs whose outstanding changes touch the same files, computed
+ * locally from git path lists in the shared poller. Empty when no pair overlaps.
+ */
+export const worktreeConflictAlerts = writable<WorktreeConflictAlert[]>([]);
+
+/**
+ * Compare changed paths between tracked worktrees of the same project. Pure and
+ * local: no git calls, no network and no model calls.
+ */
+export function computeWorktreeOverlaps(
+  pending: Record<string, PendingWork>,
+  now = Date.now(),
+): WorktreeConflictAlert[] {
+  const byProject = new Map<string, PendingWork[]>();
+  for (const work of Object.values(pending)) {
+    if (!work.changedPaths || work.changedPaths.length === 0) continue;
+    const list = byProject.get(work.projectId) ?? [];
+    list.push(work);
+    byProject.set(work.projectId, list);
+  }
+  const alerts: WorktreeConflictAlert[] = [];
+  for (const [projectId, list] of byProject) {
+    const sorted = [...list].sort((a, b) => a.worktree.path.localeCompare(b.worktree.path));
+    for (let i = 0; i < sorted.length; i += 1) {
+      for (let j = i + 1; j < sorted.length; j += 1) {
+        const a = sorted[i];
+        const b = sorted[j];
+        const bPaths = new Set(b.changedPaths ?? []);
+        const sharedPaths = Array.from(new Set(a.changedPaths ?? []))
+          .filter((path) => bPaths.has(path))
+          .sort();
+        if (sharedPaths.length === 0) continue;
+        const pathA = a.worktree.path;
+        const pathB = b.worktree.path;
+        alerts.push({
+          key: `${projectId}|${pathA}|${pathB}|${sharedPaths.join('\0')}`,
+          projectId,
+          pathA,
+          pathB,
+          agentA: a.agentName,
+          agentB: b.agentName,
+          branchA: a.branch,
+          branchB: b.branch,
+          sharedPaths,
+          detectedAt: now,
+        });
+      }
+    }
+  }
+  return alerts.sort((a, b) => a.key.localeCompare(b.key));
+}
 
 /** How often to ask git. Matches the worktree badge's existing poll cadence. */
 const POLL_MS = 4000;
@@ -110,6 +180,11 @@ type Providers = {
    * failures, not per retry — otherwise a blocked worktree would toast forever.
    */
   onError?: (work: PendingWork, message: string) => void;
+  /**
+   * Two worktrees started changing the same path(s). Reported once per unique
+   * overlap signature until it clears; computed locally from git's path lists.
+   */
+  onFileOverlap?: (alert: WorktreeConflictAlert) => void;
 };
 
 let providers: Providers | null = null;
@@ -124,6 +199,8 @@ const inFlight = new Set<string>();
 const failures = new Map<string, { count: number; retryAt: number }>();
 /** Worktrees whose first-work hook has fired — the rename guard's in-memory half. */
 const firstWorkFired = new Set<string>();
+/** Overlap signatures already announced to the owner, so a poll never re-toasts. */
+const notifiedOverlaps = new Set<string>();
 
 export function initWorktreeReconciler(p: Providers): void {
   providers = p;
@@ -139,7 +216,9 @@ export function stopWorktreeReconciler(): void {
   inFlight.clear();
   failures.clear();
   firstWorkFired.clear();
+  notifiedOverlaps.clear();
   pendingWorktreeWork.set({});
+  worktreeConflictAlerts.set([]);
 }
 
 /**
@@ -177,8 +256,38 @@ export async function reconcileNow(): Promise<void> {
     for (const entry of tracked) {
       await reconcileOne(entry);
     }
+
+    refreshOverlaps();
   } finally {
     running = false;
+  }
+}
+
+/**
+ * Recompute path overlaps after a pass, publish them to the UI store, and tell
+ * the owner once for each newly detected pair. Overlaps that clear are pruned
+ * from the notified set so a later re-overlap still alerts.
+ */
+function refreshOverlaps(): void {
+  const alerts = computeWorktreeOverlaps(get(pendingWorktreeWork));
+  const previous = get(worktreeConflictAlerts);
+  const same =
+    previous.length === alerts.length &&
+    previous.every((old, index) => old.key === alerts[index]?.key);
+  if (!same) {
+    const detectedAtByKey = new Map(previous.map((alert) => [alert.key, alert.detectedAt]));
+    worktreeConflictAlerts.set(
+      alerts.map((alert) => ({ ...alert, detectedAt: detectedAtByKey.get(alert.key) ?? alert.detectedAt })),
+    );
+  }
+  const liveKeys = new Set(alerts.map((alert) => alert.key));
+  for (const key of Array.from(notifiedOverlaps)) {
+    if (!liveKeys.has(key)) notifiedOverlaps.delete(key);
+  }
+  for (const alert of alerts) {
+    if (notifiedOverlaps.has(alert.key)) continue;
+    notifiedOverlaps.add(alert.key);
+    providers?.onFileOverlap?.(alert);
   }
 }
 
@@ -229,6 +338,7 @@ async function reconcileOne(entry: TrackedWorktree): Promise<void> {
     pendingFiles: delta.pendingFiles,
     conflicted: worktree.stageConflict === true,
     conflictedFiles: [],
+    changedPaths: delta.changedPaths ?? [],
     live,
   };
   // Keep any conflicted-file list a previous stage recorded. A plain poll has no

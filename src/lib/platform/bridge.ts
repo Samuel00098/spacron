@@ -139,6 +139,12 @@ export interface SpacronBridge {
       discard(): Promise<BugRecorderSnapshot | null>;
       get(): Promise<BugRecorderSnapshot | null>;
       replay(assertion: BugAssertion): Promise<BugReplayResult>;
+      replaySaved?(request: {
+        tabId: string;
+        startUrl: string;
+        steps: unknown[];
+        assertion?: BugAssertion | null;
+      }): Promise<BugReplayResult>;
     };
   };
 }

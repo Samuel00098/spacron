@@ -35,6 +35,40 @@
   list-style: none;
 }
 
+.agent-changes .ac-alerts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent-changes .ac-alert {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 8px;
+  border: 1px solid var(--warning, #d89b3c);
+  border-radius: 6px;
+  background: rgba(216, 155, 60, 0.08);
+}
+
+.agent-changes .ac-alert-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.agent-changes .ac-alert-files {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .agent-changes .ac-row {
   display: grid;
   grid-template-columns: 1fr auto;
