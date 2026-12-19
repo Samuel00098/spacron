@@ -4,7 +4,11 @@ import ArenaDelete from '../workspace/ArenaDelete';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { useThemeStore } from '$lib/stores/zustand/theme';
-import { arenaChatErrors, type ArenaCompetitor, type ArenaRun } from '$lib/stores/agentArena';
+import { arenaChatErrors, arenaSending, type ArenaCompetitor, type ArenaRun } from '$lib/stores/agentArena';
+import { getStructuredChat, subscribeStructuredChat } from '$lib/services/structured-chat/registry';
+import { answerStructuredApproval, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
+import PermissionCard from '../terminal/PermissionCard';
+import { AskCard } from '../terminal/AskCard';
 import { findPaneForRecord, recordItemsSnapshot, structuredSessions } from '$lib/services/structured-chat/session-store';
 import {
   ensureStandaloneRecordStarted, hydrateStandaloneVirtualPane,
@@ -257,6 +261,7 @@ function CompetitorChat({ run, competitor, preview, expanded, hidden, toggle, ex
       <AgentBrandMark command={command} name={name} className="bots-agent-mark" />
       <strong>{name}</strong>
       <span>{record?.arenaMetrics?.reportedModel || record?.model || model || 'Model unavailable'}</span>
+      <small>Reasoning: {record?.effort || competitor.effort || 'Default'}</small>
       <small>{record?.lifecycle}</small>
       <button className="arena-preview-toggle" onClick={() => { setHref(undefined); toggle(); }}>{preview ? 'Chat' : 'Preview'}</button>
     </header>
@@ -289,7 +294,50 @@ function CompetitorChat({ run, competitor, preview, expanded, hidden, toggle, ex
   </section>;
 }
 
+function AnonymousRequests({ record, pane }: { record: StructuredSessionRecord; pane: number }) {
+  const [, refresh] = useState(0);
+  useEffect(() => subscribeStructuredChat(record.provider, () => refresh(n => n + 1)), [record.provider]);
+  const state = getStructuredChat(record.provider, pane);
+  return <>{state?.approvals.map(request => request.questions?.length
+    ? <AskCard key={request.requestId} questions={request.questions}
+        onSubmit={answers => void answerStructuredApproval(pane, request.requestId, 'accept', undefined, undefined, answers)}
+        onSkip={() => void answerStructuredApproval(pane, request.requestId, 'decline')} />
+    : <PermissionCard key={request.requestId} approval={request} agentLabel="A competitor" cwd={record.cwd}
+        onAnswer={choice => void answerStructuredApproval(pane, request.requestId, choice.decision, choice.optionId, choice.label)} />
+  )}</>;
+}
+
 export default function ArenaChats({ run, previewAll = false }: { run: ArenaRun; previewAll?: boolean }) {
+  const sessions = useStore(structuredSessions);
+  const sending = useStore(arenaSending);
+  const errors = useStore(arenaChatErrors);
+  const [reviewed, setReviewed] = useState<string | null>(null);
+  const pending = run.competitors.filter(({ chatId, error }) => {
+    if (!chatId || error || errors[chatId]) return false;
+    const status = sessions[chatId]?.lifecycle;
+    // A saved working status can outlive its process after a restart.
+    return sending.has(chatId) || ((status === 'starting' || status === 'working') && findPaneForRecord(chatId) !== null);
+  });
+  if (reviewed === run.id) return <ReviewedChats run={run} previewAll={previewAll} />;
+  const total = run.competitors.length;
+  const done = total - pending.length;
+  return <div className="arena-blind">
+    <div>
+      <h3>{pending.length ? 'Arena in progress' : 'Ready for review'}</h3>
+      <progress aria-label="Arena progress" value={done} max={total} />
+      <p role="status">{done} of {total} finished</p>
+      <p>Review reveals the agents, models, reasoning levels and costs.</p>
+      {pending.map(({ chatId }) => {
+        const record = sessions[chatId!];
+        const pane = record ? findPaneForRecord(record.id) : null;
+        return pane == null ? null : <AnonymousRequests key={chatId} record={record} pane={pane} />;
+      })}
+      <button className="bots-primary" disabled={pending.length > 0} onClick={() => setReviewed(run.id)}>Review</button>
+    </div>
+  </div>;
+}
+
+function ReviewedChats({ run, previewAll }: { run: ArenaRun; previewAll: boolean }) {
   const [previews, setPreviews] = useState(() => new Set(previewAll ? run.competitors : []));
   const [focused, setExpanded] = useState<ArenaCompetitor | null>(null);
   const expanded = focused && run.competitors.includes(focused) ? focused : null;

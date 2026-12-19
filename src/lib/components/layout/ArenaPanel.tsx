@@ -33,6 +33,8 @@ function Competitor({ slot, number, catalog, change, remove }: {
     return () => { current = false; };
   }, [provider]);
 
+  const selected = models?.find(m => model ? m.id === model : m.isDefault);
+  const levels = selected?.reasoningEfforts?.filter(level => level !== 'default') ?? [];
   return <div className="arena-slot">
     <div className="arena-row">
       <strong>Competitor {number}</strong>
@@ -56,7 +58,13 @@ function Competitor({ slot, number, catalog, change, remove }: {
         { value: '', label: 'CLI default' },
         ...models.map(m => ({ value: m.id, label: m.label, disabled: m.supported === false, tooltip: m.supportReason || m.id })),
       ] : []}
-      onChange={value => change({ ...slot, model: value })} />
+      onChange={value => change({ ...slot, model: value, effort: undefined })} />
+    <Dropdown ariaLabel={'Reasoning ' + number} value={slot.effort ?? ''} disabled={!levels.length}
+      options={[
+        { value: '', label: levels.length ? 'Reasoning: Default' : selected ? 'Reasoning: Automatic' : 'Choose model for reasoning' },
+        ...levels.map(value => ({ value, label: 'Reasoning: ' + value })),
+      ]}
+      onChange={value => change({ ...slot, effort: value || undefined })} />
     {models?.length === 0 && <p>No models reported. Using the CLI default.</p>}
   </div>;
 }
@@ -72,7 +80,7 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
   const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState('');
   const agents = slots.filter(a => a.command);
-  const duplicate = new Set(agents.map(a => JSON.stringify([a.command, a.model || '']))).size < agents.length;
+  const duplicate = new Set(agents.map(a => JSON.stringify([a.command, a.model || '', a.effort || '']))).size < agents.length;
   const [previewRun, setPreviewRun] = useState<string | null>(null);
   const selectedId = useStore(selectedArenaRun);
   const runs = useStore(arenaHistory);
@@ -101,9 +109,11 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
     setError('');
     setConfirmed(false);
     const result = await startArenaRun(projectId ?? '', rootPath ?? null, { agents, task, confirmed, placement });
+    if (result.run) setSlots([emptySlot(1), emptySlot(2)]);
     setError(result.error ?? '');
   }
 
+  if (arena.launching) return <section className="arena-match"><p role="status">Starting competitors...</p></section>;
   if (current) return <section className="arena-match" aria-label="Agent Arena">
     <div className="arena-match-heading">
       <button onClick={() => selectedArenaRun.set(null)}>← All runs</button>
@@ -166,7 +176,7 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
                     change={next => update(slots.map(s => s.id === next.id ? next : s))}
                     remove={slots.length > 2 ? () => update(slots.filter(s => s.id !== slot.id)) : undefined} />)}
                 </div>
-                {duplicate && <p role="alert">Choose a different agent or model for each competitor.</p>}
+                {duplicate && <p role="alert">Choose a different agent, model or reasoning level for each competitor.</p>}
               </fieldset>
               <div className="arena-row arena-footer">
                 <label><input type="checkbox" checked={confirmed} disabled={arena.launching} onChange={e => setConfirmed(e.target.checked)} />
@@ -187,10 +197,7 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
                 <button onClick={() => { setPreviewRun(run.id); selectedArenaRun.set(run.id); }}>Preview all</button>
                 {run.competitors.some(a => a.chatId) &&
                   <button onClick={() => selectedArenaRun.set(run.id)}>Open chats</button>}
-                {run.competitors.map((a,i) => <div key={i}>
-                  <strong>{a.name} · {a.model || 'CLI default'}</strong>
-                  <p>{a.error || a.branch || a.worktreePath}</p>
-                </div>)}
+                <p>{run.competitors.length} competitors</p>
               </article>)}
             </aside>
           </div>

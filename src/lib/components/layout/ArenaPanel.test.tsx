@@ -8,7 +8,7 @@ import { startArenaRun } from '$lib/stores/agentArena';
 vi.mock('$lib/services/bots/bots', () => ({ arenaOpen: {} }));
 vi.mock('$lib/services/structured-chat/agent-catalog', () => ({
   useStructuredAgentCatalog: () => [{ agent: 'codex', command: 'codex', name: 'Codex', installed: true }],
-  loadStructuredAgentModels: async () => [{ id: 'alpha', label: 'Alpha' }, { id: 'beta', label: 'Beta' }],
+  loadStructuredAgentModels: async () => [{ id: 'alpha', label: 'Alpha', reasoningEfforts: ['low', 'high'] }, { id: 'beta', label: 'Beta' }],
 }));
 vi.mock('../shared/useAgentBrand', () => ({ AgentBrandMark: () => null }));
 vi.mock('$lib/stores/agentArena', () => ({
@@ -35,6 +35,10 @@ it('compares two models from the same agent and prevents duplicate launches', as
   await choose('Agent 2', 'Codex');
   expect(screen.getByRole('alert')).toBeTruthy();
   await choose('Model 1', 'Alpha');
+  await choose('Model 2', 'Alpha');
+  expect(screen.getByRole('alert')).toBeTruthy();
+  await choose('Reasoning 1', 'Reasoning: high');
+  expect(screen.queryByRole('alert')).toBeNull();
   await choose('Model 2', 'Beta');
   expect(screen.queryByRole('alert')).toBeNull();
   rerender(panel('hidden'));
@@ -46,6 +50,6 @@ it('compares two models from the same agent and prevents duplicate launches', as
   fireEvent.click(screen.getByRole('checkbox'));
   fireEvent.click(screen.getByText('Start arena'));
   expect(startArenaRun).toHaveBeenCalledWith('test', '/repo', expect.objectContaining({
-    agents: [expect.objectContaining({ model: 'alpha' }), expect.objectContaining({ model: 'beta' })],
+    agents: [expect.objectContaining({ model: 'alpha', effort: 'high' }), expect.objectContaining({ model: 'beta' })],
   }));
 });

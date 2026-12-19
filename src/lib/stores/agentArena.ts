@@ -20,6 +20,7 @@ export interface ArenaAgentSelection {
   /** Agent CLI command, e.g. `codex`, `claude`. */
   command: string;
   model?: string;
+  effort?: string;
   /** Display name shown in the UI and saved history. */
   name: string;
 }
@@ -75,6 +76,7 @@ export async function preloadArenaHistory(projectId: string) {
 }
 
 export const selectedArenaRun = writable<string | null>(null);
+export const arenaSending = writable<Set<string>>(new Set());
 export const arenaChatErrors = writable<Record<string, string>>({});
 export const arenaState = writable<ArenaState>(EMPTY);
 
@@ -97,7 +99,8 @@ function normalizeSelection(raw: unknown): ArenaAgentSelection | null {
   if (typeof value.command !== 'string' || !value.command.trim()) return null;
   if (typeof value.name !== 'string' || !value.name.trim()) return null;
   const model = typeof value.model === 'string' ? value.model.trim() : '';
-  return { ...(model ? { model } : {}), command: value.command.trim(), name: value.name.trim() };
+  const effort = typeof value.effort === 'string' ? value.effort.trim() : '';
+  return { ...(effort ? { effort } : {}), ...(model ? { model } : {}), command: value.command.trim(), name: value.name.trim() };
 }
 
 function sanitizeRun(raw: unknown): ArenaRun | null {
@@ -196,7 +199,7 @@ export interface ArenaRunDeps {
   }) => Promise<WorktreeInfo>;
   spawnAgent: (
     command: string,
-    options: { model?: string; projectId: string; worktreePath: string; prompt: string; view: 'chat' | 'terminal' },
+    options: { effort?: string; model?: string; projectId: string; worktreePath: string; prompt: string; view: 'chat' | 'terminal' },
   ) => Promise<number | string | null>;
 }
 
@@ -222,12 +225,17 @@ const defaultDeps: ArenaRunDeps = {
       const { createProjectListChatRecord } = await import('$lib/services/structured-chat/session-store');
       const { sendStandaloneStructuredMessage } = await import('$lib/services/structured-chat/standalone-structured');
       const record = createProjectListChatRecord({
-        arena: true, provider, projectId: options.projectId, cwd: options.worktreePath, model: options.model,
+        arena: true, provider, projectId: options.projectId, cwd: options.worktreePath, model: options.model, effort: options.effort,
       });
       // Sending can last an entire turn. Let every competitor start independently.
+      arenaSending.update(ids => new Set(ids).add(record.id));
       void sendStandaloneStructuredMessage(record.id, options.prompt).catch(error => {
         arenaChatErrors.update(errors => ({ ...errors, [record.id]: errorText(error) }));
-      });
+      }).finally(() => arenaSending.update(ids => {
+        const next = new Set(ids);
+        next.delete(record.id);
+        return next;
+      }));
       return record.id;
     }
     const { quickSpawnAgent } = await import('$lib/services/quick-spawn');
@@ -275,8 +283,8 @@ async function launchRun(
   for (const raw of agents) {
     const agent = normalizeSelection(raw);
     if (!agent) return { run: null, error: 'Choose each agent explicitly from the list.' };
-    const key = JSON.stringify([agent.command, agent.model]);
-    if (seen.has(key)) return { run: null, error: `Select ${agent.name} with this model only once.` };
+    const key = JSON.stringify([agent.command, agent.model, agent.effort]);
+    if (seen.has(key)) return { run: null, error: `Select ${agent.name} with this model and reasoning level only once.` };
     seen.add(key);
     selected.push(agent);
   }
@@ -326,6 +334,7 @@ async function launchRun(
           projectId,
           worktreePath: worktree.path,
           ...(agent.model ? { model: agent.model } : {}),
+          ...(agent.effort ? { effort: agent.effort } : {}),
           prompt: arenaPrompt(mode, trimmedTask, runFolder ? worktree.path : undefined),
           view: mode === 'arena' ? 'chat' : 'terminal',
         });
