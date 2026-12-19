@@ -117,6 +117,13 @@ export interface StructuredSessionRecord {
    * Never restored into the grid; it starts when it is opened or sent to.
    */
   listChat?: boolean;
+  arenaMetrics?: {
+    elapsed: number;
+    since?: number;
+    cost?: { amount: number; currency: string };
+    usage?: { input: number; cached: number; output: number };
+    tokens?: number;
+  };
   /**
    * The usage-limit stop (its item id) already continued after its reset, so a
    * restart or a second look never sends "continue" for it twice.
@@ -171,7 +178,16 @@ function storage(): Storage | null {
 function loadRecords(): Record<string, StructuredSessionRecord> {
   try {
     const raw = storage()?.getItem(RECORDS_KEY);
-    return raw ? JSON.parse(raw) as Record<string, StructuredSessionRecord> : {};
+    const records = raw ? JSON.parse(raw) as Record<string, StructuredSessionRecord> : {};
+    // Time away from a closed app is never active agent time.
+    for (const record of Object.values(records)) {
+      const metrics = record?.arenaMetrics;
+      if (metrics?.since != null) {
+        metrics.elapsed += Math.max(0, record.updatedAt - metrics.since);
+        delete metrics.since;
+      }
+    }
+    return records;
   } catch {
     return {};
   }
@@ -283,7 +299,17 @@ function patchRecord(id: string, patch: Partial<StructuredSessionRecord>): void 
   structuredSessions.update((all) => {
     const prev = all[id];
     if (!prev) return all;
-    return { ...all, [id]: { ...prev, ...patch, updatedAt: Date.now() } };
+    const updatedAt = Date.now();
+    const next = { ...prev, ...patch, updatedAt };
+    const metrics = next.arenaMetrics;
+    if (metrics && patch.lifecycle) {
+      const running = patch.lifecycle === 'working' || patch.lifecycle === 'starting';
+      if (running && metrics.since == null) next.arenaMetrics = { ...metrics, since: updatedAt };
+      if (!running && metrics.since != null) next.arenaMetrics = {
+        ...metrics, since: undefined, elapsed: metrics.elapsed + Math.max(0, updatedAt - metrics.since),
+      };
+    }
+    return { ...all, [id]: next };
   });
   scheduleSave();
 }
@@ -394,6 +420,16 @@ function recordState(paneId: number): void {
     turnId: journal.currentTurnId,
     lastSeq: journal.lastSeq,
   };
+  const metrics = record.arenaMetrics;
+  if (metrics) {
+    const stats = state.contextStats;
+    const cost = stats?.cost ?? metrics.cost;
+    const usage = stats?.sessionUsage ?? metrics.usage;
+    const tokens = stats?.sessionTotalTokens ?? metrics.tokens;
+    if (cost !== metrics.cost || usage !== metrics.usage || tokens !== metrics.tokens) {
+      patch.arenaMetrics = { ...metrics, cost, usage, tokens };
+    }
+  }
   // A chat that still carries its agent's name gets named after its first
   // prompt, so an earlier chat is recognisable in /history and the tab strip.
   // `titleAuto` is cleared by a rename, and undefined on records written before
@@ -1688,6 +1724,7 @@ export function listStandaloneStructuredRecords(
 // ---------------------------------------------------------------------------
 
 export function createProjectListChatRecord(opts: {
+  arena?: boolean;
   projectId: string;
   cwd: string;
   provider?: StructuredChatAgent;
@@ -1717,6 +1754,7 @@ export function createProjectListChatRecord(opts: {
     projectId: opts.projectId,
     standalone: false,
     listChat: true,
+    ...(opts.arena ? { arenaMetrics: { elapsed: 0 } } : {}),
     pinned: false,
     origin: 'chat',
     view: 'chat',

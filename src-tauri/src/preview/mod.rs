@@ -1680,6 +1680,77 @@ async fn require_loopback_host(
     next.run(req).await
 }
 
+// Each Arena entry gets a distinct origin so absolute asset paths and browser
+// storage stay independent without changing the workspace preview root.
+static ARENA_SERVERS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, tokio::sync::oneshot::Sender<()>>>> =
+    std::sync::LazyLock::new(Default::default);
+
+pub fn stop_arena_preview(key: &str) {
+    if let Some(tx) = ARENA_SERVERS.lock().unwrap().remove(key) {
+        let _ = tx.send(());
+    }
+}
+
+pub async fn start_arena_preview(path: String) -> Result<(String, String), String> {
+    let entry = std::path::PathBuf::from(path);
+    let root = entry.parent().ok_or("Missing preview directory")?.canonicalize().map_err(|e| e.to_string())?;
+    let entry = entry.canonicalize().map_err(|e| e.to_string())?;
+    if !entry.starts_with(&root) || !entry.is_file() || !guess_local_file_mime(&entry).starts_with("text/html") {
+        return Err("Expected an HTML file inside the preview directory".into());
+    }
+    let key = uuid::Uuid::new_v4().simple().to_string();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.map_err(|e| e.to_string())?;
+    let url = format!("http://{}/?arena={key}", listener.local_addr().map_err(|e| e.to_string())?);
+    let app = Router::new()
+        .fallback(axum::routing::get(arena_asset))
+        .layer(axum::middleware::from_fn(require_loopback_host))
+        .with_state((root, entry, format!("arena={key}")));
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    ARENA_SERVERS.lock().unwrap().insert(key.clone(), tx);
+    let id = key.clone();
+    tokio::spawn(async move {
+        tokio::select! {
+            _ = std::future::IntoFuture::into_future(axum::serve(listener, app)) => (),
+            _ = rx => (),
+            _ = tokio::time::sleep(std::time::Duration::from_secs(12 * 3600)) => (),
+        }
+        stop_arena_preview(&id);
+    });
+    Ok((url, key))
+}
+
+async fn arena_asset(
+    State((root, entry, ticket)): State<(std::path::PathBuf, std::path::PathBuf, String)>,
+    req: Request<Body>,
+) -> Result<Response<Body>, StatusCode> {
+    let path = req.uri().path();
+    if !(path == "/" && req.uri().query() == Some(&ticket))
+        && req.headers().get("sec-fetch-site").and_then(|h| h.to_str().ok()) != Some("same-origin")
+    {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let decoded = percent_encoding::percent_decode_str(path).decode_utf8().map_err(|_| StatusCode::BAD_REQUEST)?;
+    let mut file = if path == "/" { entry } else { root.clone() };
+    for part in decoded.split('/').filter(|part| !part.is_empty()) {
+        if part.starts_with('.') || part.contains(['\\', ':']) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+        file.push(part);
+    }
+    let missing = StatusCode::NOT_FOUND;
+    let file = tokio::fs::canonicalize(file).await.map_err(|_| missing)?;
+    let mime = guess_local_file_mime(&file);
+    if !file.starts_with(root) || mime == "application/octet-stream" {
+        return Err(missing);
+    }
+    let meta = tokio::fs::metadata(&file).await.map_err(|_| missing)?;
+    if !meta.is_file() || meta.len() > 50 * 1024 * 1024 {
+        return Err(missing);
+    }
+    let bytes = tokio::fs::read(file).await.map_err(|_| missing)?;
+    Ok(([("content-type", mime.as_str()), ("cache-control", "no-store"), ("referrer-policy", "no-referrer")], bytes).into_response())
+}
+
 async fn serve_local_file(
     State(state): State<ProxyState>,
     req: Request<Body>,
@@ -4437,6 +4508,23 @@ mod local_file_e2e {
     use super::*;
     use axum::routing::any;
     use std::sync::RwLock;
+
+    #[tokio::test]
+    async fn arena_preview_serves_scoped_assets() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let page = dir.path().join("index.html");
+        std::fs::write(&page, "arena").unwrap();
+        std::fs::write(dir.path().join("a b.css"), "body{}").unwrap();
+        let (url, key) = super::start_arena_preview(page.to_string_lossy().into()).await.unwrap();
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        assert_eq!(client.get(&url).send().await.unwrap().text().await.unwrap(), "arena");
+        let base = url.split('?').next().unwrap();
+        assert_eq!(client.get(base).send().await.unwrap().status().as_u16(), 403);
+        let asset = client.get(format!("{base}a%20b.css")).header("sec-fetch-site", "same-origin");
+        assert_eq!(asset.send().await.unwrap().text().await.unwrap(), "body{}");
+        super::stop_arena_preview(&key);
+        assert!(!super::ARENA_SERVERS.lock().unwrap().contains_key(&key));
+    }
 
     /// Mirror of `start_proxy`'s router, minus the Tauri runtime.
     async fn spawn_test_proxy(project_root: Option<std::path::PathBuf>) -> u16 {

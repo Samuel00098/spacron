@@ -886,6 +886,12 @@ function onNotification(sessionId: number, n: AcpNotification) {
         outputTokens: num(current?.outputTokens),
         reasoningTokens: num(current?.reasoningOutputTokens),
         sessionTotalTokens: num(total?.totalTokens),
+        ...(num(total?.inputTokens) != null && num(total?.outputTokens) != null ? {
+          sessionUsage: {
+            input: Number(total?.inputTokens), cached: num(total?.cachedInputTokens) ?? 0,
+            output: Number(total?.outputTokens),
+          },
+        } : {}),
       } : null;
       update(sessionId, { contextUsed: used, contextWindow: window, ...(contextStats ? { contextStats } : {}) });
       break;

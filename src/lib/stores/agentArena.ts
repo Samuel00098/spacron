@@ -228,7 +228,7 @@ const defaultDeps: ArenaRunDeps = {
       const { createProjectListChatRecord } = await import('$lib/services/structured-chat/session-store');
       const { sendStandaloneStructuredMessage } = await import('$lib/services/structured-chat/standalone-structured');
       const record = createProjectListChatRecord({
-        provider, projectId: options.projectId, cwd: options.worktreePath, model: options.model,
+        arena: true, provider, projectId: options.projectId, cwd: options.worktreePath, model: options.model,
       });
       // Sending can last an entire turn. Let every competitor start independently.
       void sendStandaloneStructuredMessage(record.id, options.prompt).catch(error => {
@@ -249,6 +249,7 @@ function arenaPrompt(mode: AgentRunMode, task: string, folder?: string): string 
     `Task: ${task.trim()}`,
     folder ? `Work only in your assigned Arena folder: ${folder}. Do not access sibling folders. Git is not required.` :
     'Work only in this isolated worktree. Do not stage, merge or modify the main checkout.',
+    ...(mode === 'arena' ? ['For web tasks, leave a previewable index.html at the root or in dist, build or out, with relative asset URLs when possible.'] : []),
     'When finished, summarise what you changed and how you checked it.',
   ].join('\n');
 }

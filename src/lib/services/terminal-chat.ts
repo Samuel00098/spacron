@@ -670,6 +670,7 @@ export interface ContextTokenStats {
   /** Reasoning / thinking output tokens. */
   reasoningTokens?: number | null;
   /** Cumulative tokens across all calls/turns in this session, if reported. */
+  sessionUsage?: { input: number; cached: number; output: number };
   sessionTotalTokens?: number | null;
   /** Reported cost for the turn or session. */
   cost?: { amount: number; currency: string } | null;

@@ -569,6 +569,24 @@ describe('structured session store', () => {
     expect(get(structuredSessions)[created.id].title).toBe(expected);
   });
 
+  it('counts only active intervals across Arena follow-ups', () => {
+    const { id } = createProjectListChatRecord({ arena: true, projectId: 'proj-1', cwd: '/project', provider: 'codex' });
+    const clock = vi.spyOn(Date, 'now');
+    try {
+      clock.mockReturnValue(1000);
+      updateStandaloneStructuredRecord(id, { lifecycle: 'working' });
+      clock.mockReturnValue(3000);
+      updateStandaloneStructuredRecord(id, { lifecycle: 'ready' });
+      clock.mockReturnValue(9000);
+      updateStandaloneStructuredRecord(id, { lifecycle: 'working' });
+      clock.mockReturnValue(10000);
+      updateStandaloneStructuredRecord(id, { lifecycle: 'failed' });
+      expect(get(structuredSessions)[id].arenaMetrics?.elapsed).toBe(3000);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('titles a project list chat with its own agent, not the first message', async () => {
     titles.agent.mockImplementation(async (command: string) => (command === 'agent_cli_generate_commit_message' ? 'TITLE: Greeting check-in' : ''));
     const created = createProjectListChatRecord({ projectId: 'proj-1', cwd: '/project', provider: 'codex' });

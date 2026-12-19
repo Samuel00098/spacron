@@ -4736,6 +4736,15 @@ async fn store_after_first_scan(config_dir: PathBuf) -> Result<StoreFile, String
     .map_err(|e| format!("The usage scan crashed: {e}"))
 }
 
+#[spacron_rpc_macro::spacron_command(async)]
+pub async fn stats_model_rate(
+    state: crate::rpc::State<'_, AppState>,
+    model: String,
+) -> Result<Option<[f64; 3]>, String> {
+    ensure_model_rates(&state.config_dir).await;
+    Ok(rate_lookup(&model).map(|((input, output, cached, _), _)| [input, output, cached]))
+}
+
 /// Everything one provider's pane renders, in one call. Provider: any id from
 /// the source registry (see [`load_provider_sources`]), or `all`. Scope:
 /// `spacron` (managed worktrees only) or `all`. Range: `1d` / `7d` / `30d` / `90d` /

@@ -37,6 +37,23 @@ pub fn preview_set_project_root(path: Option<String>, state: State<AppState>) ->
     Ok(())
 }
 
+#[spacron_rpc_macro::spacron_command(async)]
+pub async fn preview_arena_start(
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<(String, String), String> {
+    use crate::commands::file_system::{project_roots, require_in_roots, require_path};
+    let file = require_path(&path)?;
+    require_in_roots(&file, &project_roots(&state))?;
+    crate::preview::start_arena_preview(path).await
+}
+
+#[spacron_rpc_macro::spacron_command]
+pub fn preview_arena_stop(key: String) -> Result<(), String> {
+    crate::preview::stop_arena_preview(&key);
+    Ok(())
+}
+
 fn validate_target_port(port: u16) -> Result<(), String> {
     if port == 0 {
         return Err("Port 0 is not a valid target port".to_string());
