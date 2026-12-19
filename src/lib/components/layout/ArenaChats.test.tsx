@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { get } from '$lib/stores/storeCompat';
 import { arenaHistory, parseArenaRuns, selectedArenaRun, startArenaRun } from '$lib/stores/agentArena';
-import ArenaChats from './ArenaChats';
+import ArenaChats, { arenaGridColumns } from './ArenaChats';
 
 const mocks = vi.hoisted(() => ({
   oldDaemon: false,
@@ -193,5 +193,36 @@ it('uses the matched Antigravity log without revealing the model or inventing a 
   expect(screen.queryByText('gemini-test')).toBeNull();
   fireEvent.click(screen.getByText('Reveal'));
   expect(screen.getByText('gemini-test')).toBeTruthy();
+  view.unmount();
+});
+
+it('toggles between balanced Grid (2x2 for four agents) and Row layout, and expands individual chats', () => {
+  expect(arenaGridColumns(1)).toBe(1);
+  expect(arenaGridColumns(2)).toBe(2);
+  expect(arenaGridColumns(3)).toBe(3);
+  expect(arenaGridColumns(4)).toBe(2);
+  expect(arenaGridColumns(6)).toBe(3);
+
+  const competitors = ['a', 'b', 'c', 'd'].map(name => ({
+    name, command: name, worktreePath: '/arena/' + name, branch: null, sessionId: null,
+  }));
+  const view = render(<ArenaChats run={{ id: 'grid-four', mode: 'arena', task: 'Quad', createdAt: 0, competitors }} />);
+  const container = view.container.querySelector('.arena-chats') as HTMLElement;
+  expect(container.getAttribute('data-layout')).toBe('grid');
+  expect(container.getAttribute('data-cols')).toBe('2');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Row' }));
+  expect(container.getAttribute('data-layout')).toBe('row');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Grid' }));
+  expect(container.getAttribute('data-layout')).toBe('grid');
+
+  fireEvent.click(screen.getAllByText('Expand')[1]);
+  expect(container.getAttribute('data-layout')).toBe('single');
+  expect(view.container.querySelectorAll('section[hidden]')).toHaveLength(3);
+
+  fireEvent.click(screen.getByText('Restore'));
+  expect(container.getAttribute('data-layout')).toBe('grid');
+  expect(view.container.querySelectorAll('section[hidden]')).toHaveLength(0);
   view.unmount();
 });

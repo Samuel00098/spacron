@@ -219,7 +219,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const insets = useSafeAreaInsets();
   const isDark = t.isDark;
   const layout = useDeviceLayout();
-  const { deviceLabel, splitLayout, shortLandscape, sidebarWidth, detailWidth, compact, hPad, botCols: layoutBotCols } = layout;
+  const { deviceLabel, splitLayout, shortLandscape, usableWidth, sidebarWidth, detailWidth, compact, hPad, botCols: layoutBotCols } = layout;
   const wide = splitLayout;
   const tabBarBottom = Math.max(insets.bottom, shortLandscape ? 4 : 8) + (shortLandscape ? 2 : 4);
   const contentBottomPad = tabBarBottom + (shortLandscape ? 72 : 86);
@@ -244,6 +244,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [arenaLoading, setArenaLoading] = useState(false);
   const [arenaError, setArenaError] = useState<string | null>(null);
   const [openArenaRunId, setOpenArenaRunId] = useState<string | null>(null);
+  const [arenaLayoutPref, setArenaLayoutPref] = useState<'single' | 'grid' | null>(null);
   const [arenaSetupOpen, setArenaSetupOpen] = useState(false);
   const [backgroundAlertsActive, setBackgroundAlertsActive] = useState(false);
   const [browserOpen, setBrowserOpen] = useState(false);
@@ -1381,10 +1382,23 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     </KeyboardAvoidingView>
   ) : null;
 
+  useEffect(() => {
+    setArenaLayoutPref(null);
+  }, [splitLayout]);
+
+  const activeArenaRun = (preview ? sampleArena : arenaRuns).find((r) => r.id === openArenaRunId) ?? null;
+  const arenaLayoutMode: 'single' | 'grid' = activeArenaRun && activeArenaRun.competitors.length > 1
+    ? (arenaLayoutPref ?? (splitLayout ? 'grid' : 'single'))
+    : 'single';
+  const arenaFullWidthGrid = Boolean(splitLayout && activeArenaRun && arenaLayoutMode === 'grid');
+
   return (
     <DesktopIconContext.Provider value={icons}>
     <SafeAreaView style={[s.root, splitLayout && s.rootSplit]} edges={['top', 'left', 'right']}>
-      <View style={splitLayout ? [s.sidebarPane, { width: sidebarWidth }] : s.fullPane}>
+      <View style={[
+        splitLayout ? [s.sidebarPane, { width: sidebarWidth }] : s.fullPane,
+        arenaFullWidthGrid && { display: 'none' },
+      ]}>
       <View style={[s.header, shortLandscape && s.headerCompact, { paddingHorizontal: hPad }]}>
         <View style={s.rowCopy}>
           <Text numberOfLines={1} style={[s.h1, compact && { fontSize: 25 }]}>{activeTab.title ?? activeTab.label}</Text>
@@ -1914,31 +1928,30 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           </SafeAreaView>
         </Modal>
       )}
-      {!splitLayout && (() => {
-        const activeRun = (preview ? sampleArena : arenaRuns).find((r) => r.id === openArenaRunId) ?? null;
-        return (
-          <Modal visible={activeRun !== null} animationType="slide" onRequestClose={() => setOpenArenaRunId(null)} supportedOrientations={['portrait', 'landscape']}>
-            <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: t.bg }}>
-              {activeRun && (
-                <ArenaMatchView
-                  run={activeRun}
-                  theme={t}
-                  client={desktop}
-                  online={state === 'online' && source === 'desktop'}
-                  preview={preview}
-                  splitLayout={false}
-                  shortLandscape={shortLandscape}
-                  detailWidth={detailWidth}
-                  catalogVersion={catalogVersion}
-                  onClose={() => setOpenArenaRunId(null)}
-                  onDeleteRun={(run) => void deleteArena(run)}
-                  onDeleteCompetitor={(run, comp) => void deleteArena(run, comp)}
-                />
-              )}
-            </SafeAreaView>
-          </Modal>
-        );
-      })()}
+      {!splitLayout && (
+        <Modal visible={activeArenaRun !== null} animationType="slide" onRequestClose={() => setOpenArenaRunId(null)} supportedOrientations={['portrait', 'landscape']}>
+          <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: t.bg }}>
+            {activeArenaRun && (
+              <ArenaMatchView
+                run={activeArenaRun}
+                theme={t}
+                client={desktop}
+                online={state === 'online' && source === 'desktop'}
+                preview={preview}
+                splitLayout={false}
+                shortLandscape={shortLandscape}
+                detailWidth={usableWidth}
+                catalogVersion={catalogVersion}
+                layoutMode={arenaLayoutMode}
+                onLayoutModeChange={setArenaLayoutPref}
+                onClose={() => setOpenArenaRunId(null)}
+                onDeleteRun={(run) => void deleteArena(run)}
+                onDeleteCompetitor={(run, comp) => void deleteArena(run, comp)}
+              />
+            )}
+          </SafeAreaView>
+        </Modal>
+      )}
 
       <EdgeScrim edge="bottom" height={tabBarBottom + 80} dark={isDark} />
       <View style={[s.tabBarWrap, { bottom: tabBarBottom, paddingHorizontal: tabBarPadH }]} pointerEvents="box-none">
@@ -1960,56 +1973,55 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       </View>
       </View>
       </View>
-      {splitLayout && (() => {
-        const activeRun = (preview ? sampleArena : arenaRuns).find((r) => r.id === openArenaRunId) ?? null;
-        return (
-          <View style={s.detailPane}>
-            {activeRun ? (
-              <ArenaMatchView
-                run={activeRun}
-                theme={t}
-                client={desktop}
-                online={state === 'online' && source === 'desktop'}
-                preview={preview}
-                splitLayout
-                shortLandscape={shortLandscape}
-                detailWidth={detailWidth}
-                catalogVersion={catalogVersion}
-                onClose={() => setOpenArenaRunId(null)}
-                onDeleteRun={(run) => void deleteArena(run)}
-                onDeleteCompetitor={(run, comp) => void deleteArena(run, comp)}
-              />
-            ) : openChat ? chatSurface : (
-              <View style={s.detailEmpty}>
-                <View style={s.detailEmptyTile}>
-                  <Ionicons name={chatScope === 'arena' ? 'trophy-outline' : 'chatbubble-ellipses-outline'} size={28} color={t.textSecondary} />
-                </View>
-                <Text style={s.detailEmptyTitle}>{chatScope === 'arena' ? 'Select an Arena run' : 'Select a chat or bot'}</Text>
-                <Text style={[s.muted, { textAlign: 'center', maxWidth: 320 }]}>
-                  {chatScope === 'arena'
-                    ? 'Pick an Arena run from the sidebar to compare competitors anonymously, inspect outputs, and reveal identities.'
-                    : 'Pick any conversation from the sidebar to read replies, dictate prompts, or queue follow-ups here.'}
-                </Text>
-                {(preview || (pairing && state === 'online')) && (
-                  <Button
-                    title={chatScope === 'arena' ? 'Start Arena run' : 'Start new chat'}
-                    onPress={() => {
-                      if (chatScope === 'arena') {
-                        if (!preview && arenaAgents.length === 0) void refreshArena(false);
-                        setArenaSetupOpen(true);
-                      } else {
-                        setTab('chats');
-                        setChatScope('standalone');
-                        void createChat();
-                      }
-                    }}
-                  />
-                )}
+      {splitLayout && (
+        <View style={s.detailPane}>
+          {activeArenaRun ? (
+            <ArenaMatchView
+              run={activeArenaRun}
+              theme={t}
+              client={desktop}
+              online={state === 'online' && source === 'desktop'}
+              preview={preview}
+              splitLayout
+              shortLandscape={shortLandscape}
+              detailWidth={arenaFullWidthGrid ? usableWidth : detailWidth}
+              catalogVersion={catalogVersion}
+              layoutMode={arenaLayoutMode}
+              onLayoutModeChange={setArenaLayoutPref}
+              onClose={() => setOpenArenaRunId(null)}
+              onDeleteRun={(run) => void deleteArena(run)}
+              onDeleteCompetitor={(run, comp) => void deleteArena(run, comp)}
+            />
+          ) : openChat ? chatSurface : (
+            <View style={s.detailEmpty}>
+              <View style={s.detailEmptyTile}>
+                <Ionicons name={chatScope === 'arena' ? 'trophy-outline' : 'chatbubble-ellipses-outline'} size={28} color={t.textSecondary} />
               </View>
-            )}
-          </View>
-        );
-      })()}
+              <Text style={s.detailEmptyTitle}>{chatScope === 'arena' ? 'Select an Arena run' : 'Select a chat or bot'}</Text>
+              <Text style={[s.muted, { textAlign: 'center', maxWidth: 320 }]}>
+                {chatScope === 'arena'
+                  ? 'Pick an Arena run from the sidebar to compare competitors anonymously, inspect outputs, and reveal identities.'
+                  : 'Pick any conversation from the sidebar to read replies, dictate prompts, or queue follow-ups here.'}
+              </Text>
+              {(preview || (pairing && state === 'online')) && (
+                <Button
+                  title={chatScope === 'arena' ? 'Start Arena run' : 'Start new chat'}
+                  onPress={() => {
+                    if (chatScope === 'arena') {
+                      if (!preview && arenaAgents.length === 0) void refreshArena(false);
+                      setArenaSetupOpen(true);
+                    } else {
+                      setTab('chats');
+                      setChatScope('standalone');
+                      void createChat();
+                    }
+                  }}
+                />
+              )}
+            </View>
+          )}
+        </View>
+      )}
     </SafeAreaView>
     </DesktopIconContext.Provider>
   );

@@ -16,6 +16,7 @@ import {
   Switch,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -43,6 +44,7 @@ import {
   formatArenaMoney,
   formatArenaTimestamp,
   hasDuplicateSlots,
+  resolveArenaGrid,
   type ArenaAgentOption,
   type ArenaCompetitorView,
   type ArenaPlacement,
@@ -820,6 +822,7 @@ function ArenaOutputPanel({
   client,
   theme: t,
   preview,
+  compact = false,
   onImagePress,
 }: {
   runId: string;
@@ -827,6 +830,7 @@ function ArenaOutputPanel({
   client: GatewayClient | null;
   theme: Theme;
   preview: boolean;
+  compact?: boolean;
   onImagePress: (img: { uri: string; label?: string }) => void;
 }) {
   const s = useMemo(() => createStyles(t), [t]);
@@ -872,10 +876,12 @@ function ArenaOutputPanel({
     [result, isHtml, t],
   );
 
+  const pad = compact ? 8 : 16;
+
   if (preview || !competitor.hasFiles) {
     return (
-      <ScrollView style={s.body} contentContainerStyle={{ padding: 16, gap: 12 }}>
-        <View style={[s.card, { padding: 16, gap: 8 }]}>
+      <ScrollView style={s.body} nestedScrollEnabled contentContainerStyle={{ padding: pad, gap: 8 }}>
+        <View style={[s.card, { padding: compact ? 10 : 16, gap: 6 }]}>
           <Text style={s.section}>LATEST RESPONSE</Text>
           {competitor.latestReply ? (
             <Reply text={competitor.latestReply} theme={t} onImagePress={(uri, label) => onImagePress({ uri, label })} />
@@ -888,8 +894,8 @@ function ArenaOutputPanel({
   }
 
   return (
-    <View style={{ flex: 1 }}>
-      <View style={s.outputBar}>
+    <View style={{ flex: 1, minHeight: 0 }}>
+      <View style={[s.outputBar, compact && { paddingHorizontal: 8, paddingTop: 6, paddingBottom: 4 }]}>
         {relPath ? (
           <Pressable
             accessibilityRole="button"
@@ -897,11 +903,11 @@ function ArenaOutputPanel({
             onPress={() => { setShowSource(false); setRelPath(relPath.split('/').slice(0, -1).join('/')); }}
             style={s.smallPill}
           >
-            <Ionicons name="arrow-up" size={14} color={t.text} />
-            <Text style={s.smallPillText}>Up</Text>
+            <Ionicons name="arrow-up" size={13} color={t.text} />
+            {!compact && <Text style={s.smallPillText}>Up</Text>}
           </Pressable>
         ) : null}
-        <Text numberOfLines={1} style={[s.muted, { flex: 1 }]}>{relPath || 'Output folder'}</Text>
+        <Text numberOfLines={1} style={[s.muted, { flex: 1, fontSize: compact ? 11.5 : 13 }]}>{relPath || 'Output folder'}</Text>
         {isHtml && result?.kind === 'text' && (
           <Pressable
             accessibilityRole="button"
@@ -917,7 +923,7 @@ function ArenaOutputPanel({
           onPress={() => setRevision((v) => v + 1)}
           style={s.smallPill}
         >
-          <Ionicons name="refresh-outline" size={14} color={t.text} />
+          <Ionicons name="refresh-outline" size={13} color={t.text} />
         </Pressable>
       </View>
 
@@ -931,7 +937,7 @@ function ArenaOutputPanel({
           <Text style={[s.muted, { color: t.error, textAlign: 'center' }]}>{error}</Text>
         </View>
       ) : result?.kind === 'folder' ? (
-        <ScrollView style={s.body} contentContainerStyle={{ padding: 16, gap: 12 }}>
+        <ScrollView style={s.body} nestedScrollEnabled contentContainerStyle={{ padding: pad, gap: 8 }}>
           {result.entries.length > 0 ? (
             <View style={s.card}>
               {result.entries.map((entry, idx) => (
@@ -939,21 +945,21 @@ function ArenaOutputPanel({
                   key={entry.name}
                   accessibilityRole="button"
                   onPress={() => setRelPath(relPath ? `${relPath}/${entry.name}` : entry.name)}
-                  style={({ pressed }) => [s.line, pressed && { backgroundColor: t.pressed }]}
+                  style={({ pressed }) => [s.line, compact && { padding: 10 }, pressed && { backgroundColor: t.pressed }]}
                 >
                   {idx > 0 && <Sep theme={t} />}
                   <Ionicons
                     name={entry.folder ? 'folder' : /\.html?$/i.test(entry.name) ? 'globe-outline' : 'document-text-outline'}
-                    size={18}
+                    size={compact ? 16 : 18}
                     color={t.textSecondary}
                   />
-                  <Text numberOfLines={1} style={[s.title, s.rowCopy]}>{entry.name}</Text>
-                  <Ionicons name="chevron-forward" size={15} color={t.textMuted} />
+                  <Text numberOfLines={1} style={[s.title, s.rowCopy, compact && { fontSize: 13 }]}>{entry.name}</Text>
+                  <Ionicons name="chevron-forward" size={14} color={t.textMuted} />
                 </Pressable>
               ))}
             </View>
           ) : (
-            <View style={[s.card, { padding: 16, gap: 8 }]}>
+            <View style={[s.card, { padding: compact ? 10 : 16, gap: 6 }]}>
               <Text style={s.section}>NO FILES YET</Text>
               <Text style={s.muted}>
                 {competitor.latestReply || 'Refresh after this competitor saves an output file.'}
@@ -962,14 +968,14 @@ function ArenaOutputPanel({
           )}
         </ScrollView>
       ) : result?.kind === 'image' ? (
-        <ScrollView style={s.body} contentContainerStyle={{ padding: 16, alignItems: 'center' }}>
+        <ScrollView style={s.body} nestedScrollEnabled contentContainerStyle={{ padding: pad, alignItems: 'center' }}>
           <Pressable onPress={() => onImagePress({ uri: result.uri, label: relPath })}>
-            <Image source={{ uri: result.uri }} resizeMode="contain" style={{ width: 300, height: 300, borderRadius: 12 }} />
+            <Image source={{ uri: result.uri }} resizeMode="contain" style={{ width: compact ? 180 : 300, height: compact ? 180 : 300, borderRadius: 12 }} />
           </Pressable>
         </ScrollView>
       ) : result?.kind === 'text' ? (
         isHtml && !showSource ? (
-          <View style={{ flex: 1, margin: 12, borderRadius: 16, overflow: 'hidden', borderWidth: 1, borderColor: t.border }}>
+          <View style={{ flex: 1, margin: compact ? 6 : 12, borderRadius: compact ? 10 : 16, overflow: 'hidden', borderWidth: 1, borderColor: t.border }}>
             <WebView
               source={{ html: htmlDoc }}
               style={{ flex: 1, backgroundColor: t.card }}
@@ -981,9 +987,9 @@ function ArenaOutputPanel({
             />
           </View>
         ) : (
-          <ScrollView style={s.body} contentContainerStyle={{ padding: 16 }}>
-            <View style={[s.card, { padding: 14 }]}>
-              <Text selectable style={{ color: t.text, fontFamily: MONO, fontSize: 12.5, lineHeight: 19 }}>
+          <ScrollView style={s.body} nestedScrollEnabled contentContainerStyle={{ padding: pad }}>
+            <View style={[s.card, { padding: compact ? 10 : 14 }]}>
+              <Text selectable style={{ color: t.text, fontFamily: MONO, fontSize: compact ? 11.5 : 12.5, lineHeight: compact ? 17 : 19 }}>
                 {result.text}
               </Text>
             </View>
@@ -994,88 +1000,39 @@ function ArenaOutputPanel({
   );
 }
 
-/** Active Arena match viewer with anonymous competitor tabs, metrics, Reveal, Chat, and Output preview. */
-export function ArenaMatchView({
-  run,
-  theme: t,
+function useArenaCompetitorThread({
+  competitor,
+  task,
   client,
   online,
   preview,
-  splitLayout,
-  shortLandscape,
-  detailWidth,
-  catalogVersion,
-  onClose,
-  onDeleteRun,
-  onDeleteCompetitor,
+  enabled,
+  pollMs,
 }: {
-  run: ArenaRunView;
-  theme: Theme;
+  competitor: ArenaCompetitorView | undefined;
+  task: string;
   client: GatewayClient | null;
   online: boolean;
   preview: boolean;
-  splitLayout: boolean;
-  shortLandscape: boolean;
-  detailWidth: number;
-  catalogVersion: number;
-  onClose: () => void;
-  onDeleteRun?: (run: ArenaRunView) => void;
-  onDeleteCompetitor?: (run: ArenaRunView, comp: ArenaCompetitorView) => void;
+  enabled: boolean;
+  pollMs: number;
 }) {
-  const s = useMemo(() => createStyles(t), [t]);
-  const toneColor: Record<StatusTone, string> = { ok: t.success, warn: t.warning, bad: t.error, idle: t.textMuted };
-  const toneTint: Record<StatusTone, string> = { ok: t.successTint, warn: t.warningTint, bad: t.errorTint, idle: 'transparent' };
-
-  const [selectedIdx, setSelectedIdx] = useState(0);
-  const [revealedKeys, setRevealedKeys] = useState<Record<string, boolean>>({});
-  const [mode, setMode] = useState<'chat' | 'output'>('chat');
-  const [now, setNow] = useState(Date.now);
+  const activeChatId = competitor?.chatId ?? null;
+  const compKey = competitor ? (competitor.chatId ?? `idx-${competitor.index}`) : '';
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [changedFiles, setChangedFiles] = useState<ChangedFileEntry[]>([]);
-  const [changesSheet, setChangesSheet] = useState<{ open: boolean; focusPath?: string | null }>({ open: false });
   const [chatQueue, setChatQueue] = useState<QueuedItem[]>([]);
   const [chatState, setChatState] = useState<ChatState | undefined>();
   const [ask, setAsk] = useState<ChatAsk | undefined>();
   const [historyStatus, setHistoryStatus] = useState('');
   const [chatRefresh, setChatRefresh] = useState(0);
   const [sendingNow, setSendingNow] = useState(false);
-  const [chatKeyboardOpen, setChatKeyboardOpen] = useState(false);
-  const [answerFocused, setAnswerFocused] = useState(false);
-  const [readingHistory, setReadingHistory] = useState(false);
-  const [previewImage, setPreviewImage] = useState<{ uri: string; label?: string } | null>(null);
   const [sampleExtra, setSampleExtra] = useState<Record<string, ChatMessage[]>>({});
-  const threadList = useRef<FlatList<ChatMessage>>(null);
-  const visualDraft = useRef<((text: string) => void) | null>(null);
   const pendingSendsRef = useRef<Map<string, ChatMessage[]>>(new Map());
 
   useEffect(() => {
-    if (selectedIdx >= run.competitors.length) setSelectedIdx(Math.max(0, run.competitors.length - 1));
-  }, [run.competitors.length, selectedIdx]);
-
-  const active = run.competitors[selectedIdx] ?? run.competitors[0];
-  const compKey = active ? (active.chatId ?? `idx-${active.index}`) : '';
-  const revealed = Boolean(compKey && revealedKeys[compKey]);
-  const summary = arenaRunSummary(run);
-
-  useEffect(() => {
-    if (!run.competitors.some((c) => c.running)) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [run.competitors]);
-
-  useEffect(() => {
-    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setChatKeyboardOpen(true));
-    const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setChatKeyboardOpen(false));
-    return () => { show.remove(); hide.remove(); };
-  }, []);
-
-  const activeChatId = active?.chatId ?? null;
-
-  useEffect(() => {
-    setReadingHistory(false);
     setMessages([]);
     setChangedFiles([]);
-    setChangesSheet({ open: false });
     setChatQueue([]);
     setChatState(undefined);
     setAsk(undefined);
@@ -1083,7 +1040,7 @@ export function ArenaMatchView({
   }, [activeChatId]);
 
   useEffect(() => {
-    if (!activeChatId || preview) return;
+    if (!enabled || !activeChatId || preview) return;
     if (!client || !online) {
       setHistoryStatus('Connecting to your computer…');
       return;
@@ -1166,7 +1123,7 @@ export function ArenaMatchView({
       if (foreground) scheduleRefresh();
     });
     void refresh();
-    const timer = setInterval(() => { void refresh(); }, 1200);
+    const timer = setInterval(() => { void refresh(); }, pollMs);
     return () => {
       alive = false;
       off();
@@ -1174,22 +1131,22 @@ export function ArenaMatchView({
       clearTimeout(scheduled);
       clearInterval(timer);
     };
-  }, [activeChatId, client, online, preview, chatRefresh]);
+  }, [enabled, activeChatId, client, online, preview, chatRefresh, pollMs]);
 
   const sampleMessages: ChatMessage[] = useMemo(() => {
-    if (!preview || !active) return [];
+    if (!preview || !competitor) return [];
     const base: ChatMessage[] = [
-      { id: `${compKey}-u`, kind: 'user', text: run.task },
-      ...(active.latestReply ? [{ id: `${compKey}-a`, kind: 'assistant' as const, text: active.latestReply }] : []),
+      { id: `${compKey}-u`, kind: 'user', text: task },
+      ...(competitor.latestReply ? [{ id: `${compKey}-a`, kind: 'assistant' as const, text: competitor.latestReply }] : []),
     ];
     return [...base, ...(sampleExtra[compKey] ?? [])];
-  }, [preview, active, compKey, run.task, sampleExtra]);
+  }, [preview, competitor, compKey, task, sampleExtra]);
 
-  const activeBusy = Boolean(active?.running || chatState?.busy || sendingNow);
+  const activeBusy = Boolean(competitor?.running || chatState?.busy || sendingNow);
   const rawThread = preview ? sampleMessages : messages;
   const threadData = useMemo(() => {
     const grouped = newestFirst(rawThread);
-    if (!preview && active && activeBusy) {
+    if (!preview && competitor && activeBusy) {
       const last = grouped[0];
       const hasRunning = last?.kind === 'activity' && (last.calls ?? [last]).some((c) => c.status === 'running');
       if (!hasRunning && !ask) {
@@ -1202,19 +1159,516 @@ export function ArenaMatchView({
       }
     }
     return grouped;
-  }, [rawThread, preview, active, activeBusy, chatState?.activity, ask]);
+  }, [rawThread, preview, competitor, activeBusy, chatState?.activity, ask]);
 
-  const chatCall = <T,>(method: string, params: object = {}) => {
+  const chatCall = useCallback(<T,>(method: string, params: object = {}) => {
     if (!activeChatId || !client) throw new Error('Connect to the desktop first.');
     return client.call<T>(method, { ...params, id: activeChatId }, 65_000);
+  }, [activeChatId, client]);
+
+  const send = useCallback(async (
+    text: string,
+    photo?: string,
+    file?: { name: string; data: string },
+    shouldQueue?: boolean,
+    onPending?: () => void,
+  ) => {
+    const display = file ? `${text}\n\nAttached file: ${file.name}` : text;
+    const images = photo ? [`data:image/jpeg;base64,${photo}`] : undefined;
+    if (preview) {
+      const id = String(Date.now());
+      setSampleExtra((prev) => ({
+        ...prev,
+        [compKey]: [
+          ...(prev[compKey] ?? []),
+          { id, kind: 'user', text: display, images },
+          { id: `${id}-r`, kind: 'assistant', text: 'Sample Arena follow-up reply. Pair with Spacron desktop to message live competitors.' },
+        ],
+      }));
+      return;
+    }
+    if (!activeChatId) throw new Error('This competitor has no saved chat.');
+    const queueing = Boolean(shouldQueue || chatState?.busy);
+    const pending: ChatMessage | null = queueing ? null : { id: `pending-${Date.now()}`, kind: 'user', text: display, images };
+    onPending?.();
+    if (pending) {
+      pendingSendsRef.current.set(activeChatId, [...(pendingSendsRef.current.get(activeChatId) ?? []), pending]);
+      setMessages((items) => [...items, pending]);
+      setSendingNow(true);
+    }
+    try {
+      let token: string | undefined;
+      if (file) {
+        for (let offset = 0; offset < file.data.length; offset += 180000) {
+          token = await chatCall<string>('chats.fileChunk', {
+            token,
+            offset,
+            chunk: file.data.slice(offset, offset + 180000),
+          });
+        }
+      }
+      const value = await chatCall<ChatState & { queued?: boolean; queue?: QueuedItem[] }>('chats.send', {
+        text,
+        photo,
+        queue: queueing || undefined,
+        upload: file && { token, name: file.name, length: file.data.length },
+      });
+      if (Array.isArray(value.queue)) setChatQueue(value.queue);
+      if (value.queued && pending) {
+        const next = (pendingSendsRef.current.get(activeChatId) ?? []).filter((item) => item.id !== pending.id);
+        if (next.length) pendingSendsRef.current.set(activeChatId, next);
+        else pendingSendsRef.current.delete(activeChatId);
+        setMessages((items) => items.filter((item) => item.id !== pending.id));
+      } else if (!value.queued) {
+        setChatState(value);
+      }
+      setChatRefresh((v) => v + 1);
+    } catch (err) {
+      if (pending) {
+        const next = (pendingSendsRef.current.get(activeChatId) ?? []).filter((item) => item.id !== pending.id);
+        if (next.length) pendingSendsRef.current.set(activeChatId, next);
+        else pendingSendsRef.current.delete(activeChatId);
+        setMessages((items) => items.filter((item) => item.id !== pending.id));
+      }
+      throw err;
+    } finally {
+      if (pending) setSendingNow(false);
+    }
+  }, [activeChatId, chatCall, chatState?.busy, compKey, preview]);
+
+  const stop = useCallback(async () => {
+    if (preview) return;
+    await chatCall('chats.stop');
+    setChatRefresh((v) => v + 1);
+  }, [chatCall, preview]);
+
+  const removeQueued = useCallback(async (queueId: string) => {
+    const res = await chatCall<{ queue?: QueuedItem[] }>('chats.queue.remove', { queueId });
+    if (Array.isArray(res.queue)) setChatQueue(res.queue);
+    setChatRefresh((v) => v + 1);
+  }, [chatCall]);
+
+  const answerAsk = useCallback(async (answers: Parameters<React.ComponentProps<typeof QuestionCard>['submit']>[0], text: string) => {
+    if (!ask) return;
+    if (ask.requestId !== undefined) {
+      await chatCall('chats.answer', { key: ask.key, requestId: ask.requestId, answers });
+    } else {
+      await chatCall('chats.send', { text });
+    }
+    setChatRefresh((v) => v + 1);
+  }, [ask, chatCall]);
+
+  return {
+    activeChatId,
+    compKey,
+    threadData,
+    changedFiles,
+    chatQueue,
+    chatState,
+    ask,
+    historyStatus,
+    activeBusy,
+    send,
+    stop,
+    removeQueued,
+    answerAsk,
   };
+}
+
+function ArenaGridTile({
+  run,
+  competitor,
+  revealed,
+  mode,
+  now,
+  theme: t,
+  client,
+  online,
+  preview,
+  tileWidth,
+  tileHeight,
+  onReveal,
+  onToggleMode,
+  onExpand,
+  onOpenChanges,
+  onImagePress,
+}: {
+  run: ArenaRunView;
+  competitor: ArenaCompetitorView;
+  revealed: boolean;
+  mode: 'chat' | 'output';
+  now: number;
+  theme: Theme;
+  client: GatewayClient | null;
+  online: boolean;
+  preview: boolean;
+  tileWidth: number;
+  tileHeight: number;
+  onReveal: () => void;
+  onToggleMode: () => void;
+  onExpand: () => void;
+  onOpenChanges: (files: ChangedFileEntry[], focusPath?: string | null) => void;
+  onImagePress: (img: { uri: string; label?: string }) => void;
+}) {
+  const s = useMemo(() => createStyles(t), [t]);
+  const toneColor: Record<StatusTone, string> = { ok: t.success, warn: t.warning, bad: t.error, idle: t.textMuted };
+  const toneTint: Record<StatusTone, string> = { ok: t.successTint, warn: t.warningTint, bad: t.errorTint, idle: 'transparent' };
+  const [draft, setDraft] = useState('');
+  const [draftSending, setDraftSending] = useState(false);
+
+  const thread = useArenaCompetitorThread({
+    competitor,
+    task: run.task,
+    client,
+    online,
+    preview,
+    enabled: true,
+    pollMs: 2000,
+  });
+
+  const cTone = competitor.error ? 'bad' : statusTone(competitor.phase);
+  const liveElapsedMs = competitor.elapsedMs + (competitor.running && competitor.since ? Math.max(0, now - competitor.since) : 0);
+  const label = competitorLabel(competitor, revealed);
+  const shortLabel = revealed ? competitor.name : (tileWidth < 220 ? `Comp ${competitor.index}` : label);
+  const tightHeight = tileHeight > 0 && tileHeight < 215;
+  const allowInlineInput = tileWidth >= 230 && tileHeight >= 250;
+
+  const submitQuick = async () => {
+    const trimmed = draft.trim();
+    if (!trimmed || draftSending) return;
+    setDraftSending(true);
+    try {
+      await thread.send(trimmed);
+      setDraft('');
+    } catch {
+      // Keep draft so user can retry or expand.
+    } finally {
+      setDraftSending(false);
+    }
+  };
+
+  return (
+    <View style={s.gridTile}>
+      <View style={s.gridTileHeader}>
+        {revealed ? (
+          <AgentMark brand={competitor.brand ?? competitor.command} name={competitor.name} size={14} color={t.text} fallback />
+        ) : (
+          <View style={[s.dot, { backgroundColor: toneColor[cTone] }]} />
+        )}
+        <Text numberOfLines={1} style={s.gridTileTitle}>{shortLabel}</Text>
+        <Text style={s.gridTileTime}>{formatArenaDuration(liveElapsedMs)}</Text>
+
+        {!revealed && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Reveal competitor ${competitor.index}`}
+            disabled={thread.activeBusy}
+            onPress={onReveal}
+            hitSlop={4}
+            style={({ pressed }) => [
+              s.gridChipBtn,
+              { backgroundColor: t.accent },
+              thread.activeBusy && { opacity: 0.4 },
+              pressed && { opacity: 0.72 },
+            ]}
+          >
+            <Ionicons name="eye-outline" size={12} color={t.onAccent} />
+            {tileWidth >= 260 && <Text style={[s.gridChipBtnText, { color: t.onAccent }]}>Reveal</Text>}
+          </Pressable>
+        )}
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={mode === 'chat' ? `Show output for ${label}` : `Show chat for ${label}`}
+          onPress={onToggleMode}
+          hitSlop={4}
+          style={({ pressed }) => [s.gridIconBtn, mode === 'output' && { backgroundColor: t.active }, pressed && { opacity: 0.7 }]}
+        >
+          <Ionicons name={mode === 'output' ? 'chatbubble-outline' : 'globe-outline'} size={13} color={t.text} />
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Expand ${label}`}
+          onPress={onExpand}
+          hitSlop={4}
+          style={({ pressed }) => [s.gridIconBtn, pressed && { opacity: 0.7 }]}
+        >
+          <Ionicons name="expand-outline" size={13} color={t.text} />
+        </Pressable>
+      </View>
+
+      {!tightHeight && (
+        <View style={s.gridTileMeta}>
+          <Text numberOfLines={1} style={s.gridTileMetaText}>
+            {[
+              revealed ? (competitor.model || 'Default') : (thread.activeBusy ? 'Working…' : 'Anonymous'),
+              competitor.cost ? formatArenaMoney(competitor.cost.amount, competitor.cost.currency)
+                : competitor.estimatedUsd != null ? `~${formatArenaMoney(competitor.estimatedUsd)}` : null,
+              competitor.tokens != null ? `${competitor.tokens.toLocaleString()} tok` : null,
+            ].filter(Boolean).join(' · ')}
+          </Text>
+          {thread.changedFiles.length > 0 && !preview && mode === 'chat' && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${thread.changedFiles.length} changed files`}
+              onPress={() => onOpenChanges(thread.changedFiles, thread.changedFiles[0]?.path)}
+              style={s.gridFilesPill}
+            >
+              <Ionicons name="git-compare-outline" size={11} color={t.text} />
+              <Text style={s.gridFilesText}>{thread.changedFiles.length}</Text>
+            </Pressable>
+          )}
+        </View>
+      )}
+
+      {competitor.error && (
+        <View style={[s.errorBanner, { backgroundColor: toneTint.bad, marginHorizontal: 6, marginTop: 4, padding: 6 }]}>
+          <Ionicons name="alert-circle-outline" size={13} color={t.error} />
+          <Text numberOfLines={2} style={{ flex: 1, fontSize: 11.5, color: t.error }}>
+            {revealed ? competitor.error : 'Failed. Reveal for details.'}
+          </Text>
+        </View>
+      )}
+
+      {mode === 'output' ? (
+        <ArenaOutputPanel
+          runId={run.id}
+          competitor={competitor}
+          client={client}
+          theme={t}
+          preview={preview}
+          compact
+          onImagePress={onImagePress}
+        />
+      ) : (
+        <View style={{ flex: 1, minHeight: 0 }}>
+          <FlatList
+            inverted
+            nestedScrollEnabled
+            data={thread.threadData}
+            keyExtractor={(item) => item.id}
+            contentContainerStyle={s.gridThreadBody}
+            keyboardShouldPersistTaps="handled"
+            bounces={false}
+            overScrollMode="never"
+            ListEmptyComponent={thread.historyStatus ? null : <Text style={[s.muted, { fontSize: 12 }]}>No messages yet.</Text>}
+            ListFooterComponent={!preview && thread.historyStatus ? <Text style={[s.muted, { fontSize: 12 }]}>{thread.historyStatus}</Text> : null}
+            ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
+            renderItem={({ item }) => item.kind === 'divider' ? (
+              <View style={s.chatDivider}><Text style={[s.muted, { fontSize: 11 }]}>{item.text}</Text></View>
+            ) : item.kind === 'activity' ? (
+              <ArenaToolStrip calls={item.calls ?? [item]} theme={t} />
+            ) : item.kind === 'user' ? (
+              <View style={s.gridUserMessage}>
+                {visibleUserMessage(item.text) ? (
+                  <Text selectable style={s.gridMessageText}>{visibleUserMessage(item.text)}</Text>
+                ) : null}
+              </View>
+            ) : (
+              <View>
+                {!!item.text && (
+                  <Reply
+                    text={item.text}
+                    visuals={item.visuals}
+                    theme={t}
+                    onImagePress={(uri, lbl) => onImagePress({ uri, label: lbl })}
+                  />
+                )}
+                {item.changes && item.changes.length > 0 && (
+                  <TurnChangesStrip
+                    changes={item.changes}
+                    theme={t}
+                    onOpen={(focusPath) => onOpenChanges(thread.changedFiles, focusPath)}
+                  />
+                )}
+              </View>
+            )}
+          />
+
+          {thread.ask && !preview && online && (
+            <View style={{ paddingHorizontal: 6, paddingBottom: 4 }}>
+              <QuestionCard
+                key={thread.compKey + thread.ask.key}
+                ask={thread.ask}
+                onEditing={() => {}}
+                theme={t}
+                compact
+                submit={thread.answerAsk}
+              />
+            </View>
+          )}
+
+          {Boolean(thread.activeChatId || preview) && (
+            allowInlineInput ? (
+              <View style={s.gridQuickBar}>
+                <TextInput
+                  accessibilityLabel={`Message ${label}`}
+                  value={draft}
+                  onChangeText={setDraft}
+                  placeholder={`Message ${shortLabel}…`}
+                  placeholderTextColor={t.textMuted}
+                  returnKeyType="send"
+                  onSubmitEditing={() => void submitQuick()}
+                  editable={(preview || online) && !draftSending}
+                  style={s.gridQuickInput}
+                />
+                {thread.activeBusy && !draft.trim() && !preview ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Stop ${label}`}
+                    onPress={() => void thread.stop()}
+                    style={[s.gridQuickBtn, { backgroundColor: t.errorTint }]}
+                  >
+                    <Ionicons name="stop" size={13} color={t.error} />
+                  </Pressable>
+                ) : (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Send to ${label}`}
+                    disabled={!draft.trim() || draftSending || (!preview && !online)}
+                    onPress={() => void submitQuick()}
+                    style={[s.gridQuickBtn, { backgroundColor: t.accent, opacity: draft.trim() ? 1 : 0.35 }]}
+                  >
+                    <Ionicons name="arrow-up" size={14} color={t.onAccent} />
+                  </Pressable>
+                )}
+              </View>
+            ) : (
+              <View style={s.gridCompactFooter}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Reply to ${label}`}
+                  onPress={onExpand}
+                  style={({ pressed }) => [s.gridFooterReply, pressed && { opacity: 0.7 }]}
+                >
+                  <Ionicons name="chatbubble-ellipses-outline" size={12} color={t.textSecondary} />
+                  <Text numberOfLines={1} style={s.gridFooterText}>
+                    {thread.activeBusy ? 'Working… tap to focus' : `Reply to ${shortLabel}…`}
+                  </Text>
+                </Pressable>
+                {thread.activeBusy && !preview && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Stop ${label}`}
+                    onPress={() => void thread.stop()}
+                    style={[s.gridChipBtn, { backgroundColor: t.errorTint }]}
+                  >
+                    <Ionicons name="stop" size={11} color={t.error} />
+                    <Text style={[s.gridChipBtnText, { color: t.error }]}>Stop</Text>
+                  </Pressable>
+                )}
+              </View>
+            )
+          )}
+        </View>
+      )}
+    </View>
+  );
+}
+
+/** Active Arena match viewer with Single focus mode and responsive Side-by-side Grid mode. */
+export function ArenaMatchView({
+  run,
+  theme: t,
+  client,
+  online,
+  preview,
+  splitLayout,
+  shortLandscape,
+  detailWidth,
+  catalogVersion,
+  layoutMode,
+  onLayoutModeChange,
+  onClose,
+  onDeleteRun,
+  onDeleteCompetitor,
+}: {
+  run: ArenaRunView;
+  theme: Theme;
+  client: GatewayClient | null;
+  online: boolean;
+  preview: boolean;
+  splitLayout: boolean;
+  shortLandscape: boolean;
+  detailWidth: number;
+  catalogVersion: number;
+  layoutMode?: 'single' | 'grid';
+  onLayoutModeChange?: (mode: 'single' | 'grid') => void;
+  onClose: () => void;
+  onDeleteRun?: (run: ArenaRunView) => void;
+  onDeleteCompetitor?: (run: ArenaRunView, comp: ArenaCompetitorView) => void;
+}) {
+  const s = useMemo(() => createStyles(t), [t]);
+  const { width: winWidth, height: winHeight } = useWindowDimensions();
+  const toneColor: Record<StatusTone, string> = { ok: t.success, warn: t.warning, bad: t.error, idle: t.textMuted };
+  const toneTint: Record<StatusTone, string> = { ok: t.successTint, warn: t.warningTint, bad: t.errorTint, idle: 'transparent' };
+
+  const [selectedIdx, setSelectedIdx] = useState(0);
+  const [internalLayout, setInternalLayout] = useState<'single' | 'grid'>('single');
+  const [revealedKeys, setRevealedKeys] = useState<Record<string, boolean>>({});
+  const [modesByKey, setModesByKey] = useState<Record<string, 'chat' | 'output'>>({});
+  const [now, setNow] = useState(Date.now);
+  const [changesSheet, setChangesSheet] = useState<{ open: boolean; files: ChangedFileEntry[]; focusPath?: string | null }>({ open: false, files: [] });
+  const [chatKeyboardOpen, setChatKeyboardOpen] = useState(false);
+  const [answerFocused, setAnswerFocused] = useState(false);
+  const [readingHistory, setReadingHistory] = useState(false);
+  const [previewImage, setPreviewImage] = useState<{ uri: string; label?: string } | null>(null);
+  const threadList = useRef<FlatList<ChatMessage>>(null);
+  const visualDraft = useRef<((text: string) => void) | null>(null);
+
+  const canGrid = run.competitors.length > 1;
+  const activeLayout: 'single' | 'grid' = canGrid ? (layoutMode ?? internalLayout) : 'single';
+  const setActiveLayout = (next: 'single' | 'grid') => {
+    setInternalLayout(next);
+    onLayoutModeChange?.(next);
+  };
+
+  useEffect(() => {
+    if (selectedIdx >= run.competitors.length) setSelectedIdx(Math.max(0, run.competitors.length - 1));
+  }, [run.competitors.length, selectedIdx]);
+
+  const active = run.competitors[selectedIdx] ?? run.competitors[0];
+  const compKey = active ? (active.chatId ?? `idx-${active.index}`) : '';
+  const revealed = Boolean(compKey && revealedKeys[compKey]);
+  const mode: 'chat' | 'output' = (compKey && modesByKey[compKey]) || 'chat';
+  const allOutput = run.competitors.length > 0
+    && run.competitors.every((c) => modesByKey[c.chatId ?? `idx-${c.index}`] === 'output');
+  const summary = arenaRunSummary(run);
+
+  useEffect(() => {
+    if (!run.competitors.some((c) => c.running)) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [run.competitors]);
+
+  useEffect(() => {
+    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setChatKeyboardOpen(true));
+    const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setChatKeyboardOpen(false));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
+
+  useEffect(() => {
+    setReadingHistory(false);
+    setChangesSheet({ open: false, files: [] });
+  }, [compKey]);
+
+  const singleThread = useArenaCompetitorThread({
+    competitor: active,
+    task: run.task,
+    client,
+    online,
+    preview,
+    enabled: activeLayout === 'single',
+    pollMs: 1200,
+  });
 
   const liveElapsedMs = active
     ? active.elapsedMs + (active.running && active.since ? Math.max(0, now - active.since) : 0)
     : 0;
 
   const activeLabel = active ? competitorLabel(active, revealed) : 'Arena';
-  const composerChat: ChatState | undefined = chatState ?? (preview && active ? {
+  const composerChat: ChatState | undefined = singleThread.chatState ?? (preview && active ? {
     provider: active.command,
     author: activeLabel,
     brand: revealed ? active.brand : undefined,
@@ -1228,34 +1682,89 @@ export function ArenaMatchView({
     threadList.current?.scrollToOffset({ offset: 0, animated: false });
   };
 
+  const gridAreaWidth = Math.max(240, detailWidth || winWidth);
+  const grid = useMemo(
+    () => resolveArenaGrid(run.competitors.length, gridAreaWidth, winHeight),
+    [run.competitors.length, gridAreaWidth, winHeight],
+  );
+  const gridRows = useMemo(() => {
+    const chunked: ArenaCompetitorView[][] = [];
+    for (let i = 0; i < run.competitors.length; i += grid.columns) {
+      chunked.push(run.competitors.slice(i, i + grid.columns));
+    }
+    return chunked;
+  }, [run.competitors, grid.columns]);
+  const estTileWidth = Math.floor((gridAreaWidth - 16 - (grid.columns - 1) * 6) / grid.columns);
+  const estTileHeight = grid.scrollable
+    ? grid.rowMinHeight
+    : Math.floor(Math.max(150, winHeight - 64 - (grid.rows - 1) * 6) / grid.rows);
+
+  const isGrid = activeLayout === 'grid';
+
   return (
     <KeyboardAvoidingView style={s.threadSurface} behavior="padding" enabled={Platform.OS === 'ios' || chatKeyboardOpen}>
-      <View style={s.matchHeaderCard}>
-        <View style={[s.header, shortLandscape && s.headerCompact, { paddingHorizontal: 12, paddingTop: 10, paddingBottom: 8 }]}>
+      <View style={[s.matchHeaderCard, isGrid && s.matchHeaderCardGrid]}>
+        <View style={[s.header, (shortLandscape || isGrid) && s.headerCompact, { paddingHorizontal: 10, paddingTop: isGrid ? 6 : 10, paddingBottom: isGrid ? 6 : 8 }]}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={splitLayout ? 'Close Arena run' : 'Back to Arena'}
+            accessibilityLabel={splitLayout && !isGrid ? 'Close Arena run' : 'Back to Arena'}
             onPress={onClose}
-            style={s.tile}
+            style={[s.tile, isGrid && s.tileCompact]}
             hitSlop={6}
           >
-            <Ionicons name={splitLayout ? 'close' : 'arrow-back'} size={22} color={t.text} />
+            <Ionicons name={splitLayout && !isGrid ? 'close' : 'arrow-back'} size={isGrid ? 19 : 22} color={t.text} />
           </Pressable>
           <View style={s.rowCopy}>
-            <Text numberOfLines={shortLandscape ? 1 : 2} style={s.threadTitle}>{run.task}</Text>
-            <Text numberOfLines={1} style={s.muted}>
+            <Text numberOfLines={(shortLandscape || isGrid) ? 1 : 2} style={[s.threadTitle, isGrid && { fontSize: 15.5 }]}>{run.task}</Text>
+            <Text numberOfLines={1} style={[s.muted, isGrid && { fontSize: 11.5, lineHeight: 15 }]}>
               Agent Arena · {summary.status} · {run.competitors.length} competitors
             </Text>
           </View>
-          {changedFiles.length > 0 && !preview && mode === 'chat' && (
+          {isGrid && (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`${changedFiles.length} changed files`}
-              onPress={() => setChangesSheet({ open: true, focusPath: changedFiles[0]?.path })}
+              accessibilityLabel={allOutput ? 'Show all chats' : 'Preview all outputs'}
+              onPress={() => {
+                const nextMode: 'chat' | 'output' = allOutput ? 'chat' : 'output';
+                const next: Record<string, 'chat' | 'output'> = {};
+                for (const c of run.competitors) next[c.chatId ?? `idx-${c.index}`] = nextMode;
+                setModesByKey(next);
+              }}
+              style={({ pressed }) => [s.layoutTogglePill, allOutput && s.layoutTogglePillOn, pressed && { opacity: 0.75 }]}
+            >
+              <Ionicons name={allOutput ? 'chatbubbles-outline' : 'globe-outline'} size={14} color={allOutput ? t.onAccent : t.text} />
+              {gridAreaWidth >= 460 && (
+                <Text style={[s.layoutToggleText, allOutput && { color: t.onAccent }]}>
+                  {allOutput ? 'Chats' : 'Outputs'}
+                </Text>
+              )}
+            </Pressable>
+          )}
+          {canGrid && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={isGrid ? 'Switch to single competitor view' : 'Switch to side-by-side grid view'}
+              accessibilityState={{ selected: isGrid }}
+              onPress={() => setActiveLayout(isGrid ? 'single' : 'grid')}
+              style={({ pressed }) => [s.layoutTogglePill, isGrid && s.layoutTogglePillOn, pressed && { opacity: 0.75 }]}
+            >
+              <Ionicons name={isGrid ? 'albums-outline' : 'grid-outline'} size={14} color={isGrid ? t.onAccent : t.text} />
+              {gridAreaWidth >= 380 && (
+                <Text style={[s.layoutToggleText, isGrid && { color: t.onAccent }]}>
+                  {isGrid ? 'Single' : 'Grid'}
+                </Text>
+              )}
+            </Pressable>
+          )}
+          {!isGrid && singleThread.changedFiles.length > 0 && !preview && mode === 'chat' && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${singleThread.changedFiles.length} changed files`}
+              onPress={() => setChangesSheet({ open: true, files: singleThread.changedFiles, focusPath: singleThread.changedFiles[0]?.path })}
               style={({ pressed }) => [s.changesPill, pressed && { opacity: 0.75 }]}
             >
               <Ionicons name="git-compare-outline" size={15} color={t.text} />
-              <Text style={s.changesPillText}>{changedFiles.length}</Text>
+              <Text style={s.changesPillText}>{singleThread.changedFiles.length}</Text>
             </Pressable>
           )}
           {onDeleteRun && (
@@ -1270,349 +1779,348 @@ export function ArenaMatchView({
               }}
               style={s.iconBtn}
             >
-              <Ionicons name="trash-outline" size={19} color={t.error} />
+              <Ionicons name="trash-outline" size={18} color={t.error} />
             </Pressable>
           )}
         </View>
 
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={s.competitorTabs}
-        >
-          {run.competitors.map((comp, idx) => {
-            const key = comp.chatId ?? `idx-${comp.index}`;
-            const isRevealed = Boolean(revealedKeys[key]);
-            const isSelected = idx === selectedIdx;
-            const cTone = comp.error ? 'bad' : statusTone(comp.phase);
-            return (
-              <Pressable
-                key={key}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: isSelected }}
-                onPress={() => setSelectedIdx(idx)}
-                style={[s.compTab, isSelected && s.compTabOn]}
-              >
-                {isRevealed ? (
-                  <AgentMark brand={comp.brand ?? comp.command} name={comp.name} size={14} color={isSelected ? t.onAccent : t.text} fallback />
-                ) : (
-                  <View style={[s.dot, { backgroundColor: isSelected ? (cTone === 'idle' ? t.onAccent : toneColor[cTone]) : toneColor[cTone] }]} />
-                )}
-                <Text numberOfLines={1} style={[s.compTabText, isSelected && s.compTabTextOn]}>
-                  {competitorLabel(comp, isRevealed)}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+        {!isGrid && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={s.competitorTabs}
+          >
+            {run.competitors.map((comp, idx) => {
+              const key = comp.chatId ?? `idx-${comp.index}`;
+              const isRevealed = Boolean(revealedKeys[key]);
+              const isSelected = idx === selectedIdx;
+              const cTone = comp.error ? 'bad' : statusTone(comp.phase);
+              return (
+                <Pressable
+                  key={key}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: isSelected }}
+                  onPress={() => setSelectedIdx(idx)}
+                  style={[s.compTab, isSelected && s.compTabOn]}
+                >
+                  {isRevealed ? (
+                    <AgentMark brand={comp.brand ?? comp.command} name={comp.name} size={14} color={isSelected ? t.onAccent : t.text} fallback />
+                  ) : (
+                    <View style={[s.dot, { backgroundColor: isSelected ? (cTone === 'idle' ? t.onAccent : toneColor[cTone]) : toneColor[cTone] }]} />
+                  )}
+                  <Text numberOfLines={1} style={[s.compTabText, isSelected && s.compTabTextOn]}>
+                    {competitorLabel(comp, isRevealed)}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        )}
       </View>
 
-      {active && (
-        <View style={[s.card, s.compInfoCard]}>
-          <View style={s.compInfoTop}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}>
-              {revealed ? (
-                <AgentMark brand={active.brand ?? active.command} name={active.name} size={20} color={t.text} fallback />
-              ) : (
-                <View style={s.compNumBadge}>
-                  <Text style={s.compNumText}>{active.index}</Text>
+      {isGrid ? (
+        grid.scrollable ? (
+          <ScrollView style={s.body} contentContainerStyle={s.gridContainerScroll}>
+            {gridRows.map((rowComps, rowIdx) => (
+              <View key={rowIdx} style={[s.gridRowWrap, { height: grid.rowMinHeight }]}>
+                {rowComps.map((comp) => {
+                  const key = comp.chatId ?? `idx-${comp.index}`;
+                  const compIdx = run.competitors.indexOf(comp);
+                  const tileMode = modesByKey[key] ?? 'chat';
+                  return (
+                    <ArenaGridTile
+                      key={key}
+                      run={run}
+                      competitor={comp}
+                      revealed={Boolean(revealedKeys[key])}
+                      mode={tileMode}
+                      now={now}
+                      theme={t}
+                      client={client}
+                      online={online}
+                      preview={preview}
+                      tileWidth={rowComps.length === 1 ? gridAreaWidth - 16 : estTileWidth}
+                      tileHeight={estTileHeight}
+                      onReveal={() => setRevealedKeys((prev) => ({ ...prev, [key]: true }))}
+                      onToggleMode={() => setModesByKey((prev) => ({ ...prev, [key]: tileMode === 'chat' ? 'output' : 'chat' }))}
+                      onExpand={() => { setSelectedIdx(Math.max(0, compIdx)); setActiveLayout('single'); }}
+                      onOpenChanges={(files, focusPath) => setChangesSheet({ open: true, files, focusPath })}
+                      onImagePress={setPreviewImage}
+                    />
+                  );
+                })}
+              </View>
+            ))}
+          </ScrollView>
+        ) : (
+          <View style={s.gridContainerFit}>
+            {gridRows.map((rowComps, rowIdx) => (
+              <View key={rowIdx} style={[s.gridRowWrap, { flex: 1 }]}>
+                {rowComps.map((comp) => {
+                  const key = comp.chatId ?? `idx-${comp.index}`;
+                  const compIdx = run.competitors.indexOf(comp);
+                  const tileMode = modesByKey[key] ?? 'chat';
+                  return (
+                    <ArenaGridTile
+                      key={key}
+                      run={run}
+                      competitor={comp}
+                      revealed={Boolean(revealedKeys[key])}
+                      mode={tileMode}
+                      now={now}
+                      theme={t}
+                      client={client}
+                      online={online}
+                      preview={preview}
+                      tileWidth={rowComps.length === 1 ? gridAreaWidth - 16 : estTileWidth}
+                      tileHeight={estTileHeight}
+                      onReveal={() => setRevealedKeys((prev) => ({ ...prev, [key]: true }))}
+                      onToggleMode={() => setModesByKey((prev) => ({ ...prev, [key]: tileMode === 'chat' ? 'output' : 'chat' }))}
+                      onExpand={() => { setSelectedIdx(Math.max(0, compIdx)); setActiveLayout('single'); }}
+                      onOpenChanges={(files, focusPath) => setChangesSheet({ open: true, files, focusPath })}
+                      onImagePress={setPreviewImage}
+                    />
+                  );
+                })}
+              </View>
+            ))}
+          </View>
+        )
+      ) : (
+        <>
+          {active && (
+            <View style={[s.card, s.compInfoCard]}>
+              <View style={s.compInfoTop}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}>
+                  {revealed ? (
+                    <AgentMark brand={active.brand ?? active.command} name={active.name} size={20} color={t.text} fallback />
+                  ) : (
+                    <View style={s.compNumBadge}>
+                      <Text style={s.compNumText}>{active.index}</Text>
+                    </View>
+                  )}
+                  <View style={s.rowCopy}>
+                    <Text numberOfLines={1} style={s.itemTitle}>{activeLabel}</Text>
+                    <Text numberOfLines={1} style={s.muted}>
+                      {revealed
+                        ? [active.model || 'Default model', active.effort ? `Reasoning: ${active.effort}` : null].filter(Boolean).join(' · ')
+                        : active.error ? 'Failed' : singleThread.activeBusy ? 'Working…' : 'Anonymous until revealed'}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  {!revealed && (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Reveal competitor ${active.index}`}
+                      disabled={singleThread.activeBusy}
+                      onPress={() => setRevealedKeys((prev) => ({ ...prev, [compKey]: true }))}
+                      style={({ pressed }) => [
+                        s.revealBtn,
+                        singleThread.activeBusy && { opacity: 0.42 },
+                        pressed && { opacity: 0.72 },
+                      ]}
+                    >
+                      <Ionicons name="eye-outline" size={14} color={t.onAccent} />
+                      <Text style={s.revealBtnText}>Reveal</Text>
+                    </Pressable>
+                  )}
+                  {revealed && onDeleteCompetitor && run.competitors.length > 1 && (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remove ${active.name} from run`}
+                      onPress={() => {
+                        Alert.alert('Delete competitor chat?', `Remove ${active.name} from this Arena run?`, [
+                          { text: 'Cancel', style: 'cancel' },
+                          { text: 'Delete', style: 'destructive', onPress: () => onDeleteCompetitor(run, active) },
+                        ]);
+                      }}
+                      style={s.smallPill}
+                    >
+                      <Ionicons name="trash-outline" size={14} color={t.error} />
+                    </Pressable>
+                  )}
+                  <View style={s.modeSegment}>
+                    {(['chat', 'output'] as const).map((tabMode) => (
+                      <Pressable
+                        key={tabMode}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: mode === tabMode }}
+                        onPress={() => setModesByKey((prev) => ({ ...prev, [compKey]: tabMode }))}
+                        style={[s.modeTab, mode === tabMode && s.modeTabOn]}
+                      >
+                        <Text style={[s.modeTabText, mode === tabMode && s.modeTabTextOn]}>
+                          {tabMode === 'chat' ? 'Chat' : 'Output'}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+              </View>
+
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.metricsRow}>
+                <View style={s.metricChip}>
+                  <Ionicons name="time-outline" size={12} color={t.textSecondary} />
+                  <Text style={s.metricText}>{formatArenaDuration(liveElapsedMs)}</Text>
+                </View>
+                <View style={s.metricChip}>
+                  <Text style={s.metricText}>
+                    Used {active.cost ? formatArenaMoney(active.cost.amount, active.cost.currency) : 'unreported'}
+                  </Text>
+                </View>
+                <View style={s.metricChip}>
+                  <Text style={s.metricText}>
+                    Est. {active.estimatedUsd != null ? `~${formatArenaMoney(active.estimatedUsd)}` : singleThread.activeBusy ? 'waiting…' : 'n/a'}
+                  </Text>
+                </View>
+                {active.tokens != null && (
+                  <View style={s.metricChip}>
+                    <Text style={s.metricText}>{active.tokens.toLocaleString()} tok</Text>
+                  </View>
+                )}
+              </ScrollView>
+
+              {active.error && (
+                <View style={[s.errorBanner, { backgroundColor: toneTint.bad }]}>
+                  <Ionicons name="alert-circle-outline" size={15} color={t.error} />
+                  <Text style={{ flex: 1, fontSize: 12.5, color: t.error }}>
+                    {revealed ? active.error : 'This competitor failed. Reveal for details.'}
+                  </Text>
                 </View>
               )}
-              <View style={s.rowCopy}>
-                <Text numberOfLines={1} style={s.itemTitle}>{activeLabel}</Text>
-                <Text numberOfLines={1} style={s.muted}>
-                  {revealed
-                    ? [active.model || 'Default model', active.effort ? `Reasoning: ${active.effort}` : null].filter(Boolean).join(' · ')
-                    : active.error ? 'Failed' : activeBusy ? 'Working…' : 'Anonymous until revealed'}
-                </Text>
-              </View>
-            </View>
-
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              {!revealed && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Reveal competitor ${active.index}`}
-                  disabled={activeBusy}
-                  onPress={() => setRevealedKeys((prev) => ({ ...prev, [compKey]: true }))}
-                  style={({ pressed }) => [
-                    s.revealBtn,
-                    activeBusy && { opacity: 0.42 },
-                    pressed && { opacity: 0.72 },
-                  ]}
-                >
-                  <Ionicons name="eye-outline" size={14} color={t.onAccent} />
-                  <Text style={s.revealBtnText}>Reveal</Text>
-                </Pressable>
-              )}
-              {revealed && onDeleteCompetitor && run.competitors.length > 1 && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Remove ${active.name} from run`}
-                  onPress={() => {
-                    Alert.alert('Delete competitor chat?', `Remove ${active.name} from this Arena run?`, [
-                      { text: 'Cancel', style: 'cancel' },
-                      { text: 'Delete', style: 'destructive', onPress: () => onDeleteCompetitor(run, active) },
-                    ]);
-                  }}
-                  style={s.smallPill}
-                >
-                  <Ionicons name="trash-outline" size={14} color={t.error} />
-                </Pressable>
-              )}
-              <View style={s.modeSegment}>
-                {(['chat', 'output'] as const).map((tabMode) => (
-                  <Pressable
-                    key={tabMode}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: mode === tabMode }}
-                    onPress={() => setMode(tabMode)}
-                    style={[s.modeTab, mode === tabMode && s.modeTabOn]}
-                  >
-                    <Text style={[s.modeTabText, mode === tabMode && s.modeTabTextOn]}>
-                      {tabMode === 'chat' ? 'Chat' : 'Output'}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-          </View>
-
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.metricsRow}>
-            <View style={s.metricChip}>
-              <Ionicons name="time-outline" size={12} color={t.textSecondary} />
-              <Text style={s.metricText}>{formatArenaDuration(liveElapsedMs)}</Text>
-            </View>
-            <View style={s.metricChip}>
-              <Text style={s.metricText}>
-                Used {active.cost ? formatArenaMoney(active.cost.amount, active.cost.currency) : 'unreported'}
-              </Text>
-            </View>
-            <View style={s.metricChip}>
-              <Text style={s.metricText}>
-                Est. {active.estimatedUsd != null ? `~${formatArenaMoney(active.estimatedUsd)}` : activeBusy ? 'waiting…' : 'n/a'}
-              </Text>
-            </View>
-            {active.tokens != null && (
-              <View style={s.metricChip}>
-                <Text style={s.metricText}>{active.tokens.toLocaleString()} tok</Text>
-              </View>
-            )}
-          </ScrollView>
-
-          {active.error && (
-            <View style={[s.errorBanner, { backgroundColor: toneTint.bad }]}>
-              <Ionicons name="alert-circle-outline" size={15} color={t.error} />
-              <Text style={{ flex: 1, fontSize: 12.5, color: t.error }}>
-                {revealed ? active.error : 'This competitor failed. Reveal for details.'}
-              </Text>
             </View>
           )}
-        </View>
-      )}
 
-      {active && mode === 'output' ? (
-        <ArenaOutputPanel
-          runId={run.id}
-          competitor={active}
-          client={client}
-          theme={t}
-          preview={preview}
-          onImagePress={setPreviewImage}
-        />
-      ) : active ? (
-        <View style={{ flex: 1, minHeight: 0 }}>
-          <FlatList
-            inverted
-            key={compKey}
-            ref={threadList}
-            data={threadData}
-            keyExtractor={(item) => item.id}
-            contentContainerStyle={[s.threadBody, detailWidth > 780 && s.threadBodyWide]}
-            keyboardShouldPersistTaps="handled"
-            bounces={false}
-            overScrollMode="never"
-            maintainVisibleContentPosition={readingHistory ? { minIndexForVisible: 0 } : undefined}
-            scrollEventThrottle={16}
-            onScroll={({ nativeEvent }) => setReadingHistory(nativeEvent.contentOffset.y > 8)}
-            ListEmptyComponent={historyStatus ? null : <Text style={s.muted}>No messages yet.</Text>}
-            ListFooterComponent={!preview && historyStatus ? <Text style={s.muted}>{historyStatus}</Text> : null}
-            ItemSeparatorComponent={() => <View style={{ height: 14 }} />}
-            renderItem={({ item }) => item.kind === 'divider' ? (
-              <View style={s.chatDivider}><Text style={s.muted}>{item.text}</Text></View>
-            ) : item.kind === 'activity' ? (
-              <ArenaToolStrip calls={item.calls ?? [item]} theme={t} />
-            ) : item.kind === 'user' ? (
-              <View style={[s.userMessage, splitLayout && { maxWidth: '78%' }]}>
-                {item.images?.map((uri, idx) => (
-                  <Pressable
-                    key={idx}
-                    accessibilityRole="button"
-                    accessibilityLabel="View image"
-                    onPress={() => setPreviewImage({ uri })}
-                    style={{ borderRadius: 12, overflow: 'hidden' }}
-                  >
-                    <Image source={{ uri }} resizeMode="contain" style={{ width: 210, height: 180 }} />
-                  </Pressable>
-                ))}
-                {visibleUserMessage(item.text) ? (
-                  <Text selectable style={s.messageText}>{visibleUserMessage(item.text)}</Text>
-                ) : null}
-              </View>
-            ) : (
-              <View>
-                {!!item.text && (
-                  <Reply
-                    text={item.text}
-                    visuals={item.visuals}
-                    theme={t}
-                    onImagePress={(uri, label) => setPreviewImage({ uri, label })}
-                    onVisualCompose={(text) => visualDraft.current?.(text)}
-                  />
-                )}
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Report this reply"
-                  hitSlop={8}
-                  onPress={reportReply}
-                  style={({ pressed }) => ({ alignSelf: 'flex-start', paddingVertical: 4, opacity: pressed ? 0.5 : 1 })}
-                >
-                  <Ionicons name="flag-outline" size={14} color={t.textSecondary} />
-                </Pressable>
-                {item.changes && item.changes.length > 0 && (
-                  <TurnChangesStrip
-                    changes={item.changes}
-                    theme={t}
-                    onOpen={(focusPath) => setChangesSheet({ open: true, focusPath })}
-                  />
-                )}
-              </View>
-            )}
-          />
-
-          <View style={{ paddingHorizontal: detailWidth > 780 ? 16 : 8, gap: 8 }}>
-            {ask && !preview && online && (
-              <QuestionCard
-                key={compKey + ask.key}
-                ask={ask}
-                onEditing={setAnswerFocused}
-                theme={t}
-                compact={shortLandscape || chatKeyboardOpen}
-                submit={async (answers, text) => {
-                  if (ask.requestId !== undefined) {
-                    await chatCall('chats.answer', { key: ask.key, requestId: ask.requestId, answers });
-                  } else {
-                    await chatCall('chats.send', { text });
-                  }
-                  jumpToLatest();
-                  setChatRefresh((v) => v + 1);
-                }}
-              />
-            )}
-            <View style={Boolean(ask && !preview && online && chatKeyboardOpen && answerFocused) ? { display: 'none' } : undefined}>
-            {Boolean(activeChatId || preview) && (
-              <ChatComposer
-                visualDraft={visualDraft}
-                catalogVersion={catalogVersion}
+          {active && mode === 'output' ? (
+            <ArenaOutputPanel
+              runId={run.id}
+              competitor={active}
+              client={client}
+              theme={t}
+              preview={preview}
+              onImagePress={setPreviewImage}
+            />
+          ) : active ? (
+            <View style={{ flex: 1, minHeight: 0 }}>
+              <FlatList
+                inverted
                 key={compKey}
-                keyboardOpen={chatKeyboardOpen}
-                short={shortLandscape}
-                paneWidth={detailWidth}
-                queue={preview ? undefined : chatQueue}
-                removeQueued={preview ? undefined : async (queueId) => {
-                  const res = await chatCall<{ queue?: QueuedItem[] }>('chats.queue.remove', { queueId });
-                  if (Array.isArray(res.queue)) setChatQueue(res.queue);
-                  setChatRefresh((v) => v + 1);
-                }}
-                chat={composerChat}
-                fixedProvider
-                anonymousLabel={revealed ? `${active.name}${active.model ? ` · ${active.model}` : ''}` : `Competitor ${active.index}`}
-                connected={preview || online}
-                theme={t}
-                agents={async () => []}
-                models={async () => []}
-                configure={async () => {}}
-                stop={async () => {
-                  if (preview) return;
-                  await chatCall('chats.stop');
-                  setChatRefresh((v) => v + 1);
-                }}
-                send={async (text, photo, file, shouldQueue) => {
-                  const display = file ? `${text}\n\nAttached file: ${file.name}` : text;
-                  const images = photo ? [`data:image/jpeg;base64,${photo}`] : undefined;
-                  if (preview) {
-                    const id = String(Date.now());
-                    setSampleExtra((prev) => ({
-                      ...prev,
-                      [compKey]: [
-                        ...(prev[compKey] ?? []),
-                        { id, kind: 'user', text: display, images },
-                        { id: `${id}-r`, kind: 'assistant', text: 'Sample Arena follow-up reply. Pair with Spacron desktop to message live competitors.' },
-                      ],
-                    }));
-                    return;
-                  }
-                  if (!activeChatId) throw new Error('This competitor has no saved chat.');
-                  const queueing = Boolean(shouldQueue || composerChat?.busy);
-                  const pending: ChatMessage | null = queueing ? null : { id: `pending-${Date.now()}`, kind: 'user', text: display, images };
-                  jumpToLatest();
-                  if (pending) {
-                    pendingSendsRef.current.set(activeChatId, [...(pendingSendsRef.current.get(activeChatId) ?? []), pending]);
-                    setMessages((items) => [...items, pending]);
-                    setSendingNow(true);
-                  }
-                  try {
-                    let token: string | undefined;
-                    if (file) {
-                      for (let offset = 0; offset < file.data.length; offset += 180000) {
-                        token = await chatCall<string>('chats.fileChunk', {
-                          token,
-                          offset,
-                          chunk: file.data.slice(offset, offset + 180000),
-                        });
-                      }
-                    }
-                    const value = await chatCall<ChatState & { queued?: boolean; queue?: QueuedItem[] }>('chats.send', {
-                      text,
-                      photo,
-                      queue: queueing || undefined,
-                      upload: file && { token, name: file.name, length: file.data.length },
-                    });
-                    if (Array.isArray(value.queue)) setChatQueue(value.queue);
-                    if (value.queued && pending) {
-                      const next = (pendingSendsRef.current.get(activeChatId) ?? []).filter((item) => item.id !== pending.id);
-                      if (next.length) pendingSendsRef.current.set(activeChatId, next);
-                      else pendingSendsRef.current.delete(activeChatId);
-                      setMessages((items) => items.filter((item) => item.id !== pending.id));
-                    } else if (!value.queued) {
-                      setChatState(value);
-                    }
-                    setChatRefresh((v) => v + 1);
-                  } catch (err) {
-                    if (pending) {
-                      const next = (pendingSendsRef.current.get(activeChatId) ?? []).filter((item) => item.id !== pending.id);
-                      if (next.length) pendingSendsRef.current.set(activeChatId, next);
-                      else pendingSendsRef.current.delete(activeChatId);
-                      setMessages((items) => items.filter((item) => item.id !== pending.id));
-                    }
-                    throw err;
-                  } finally {
-                    if (pending) setSendingNow(false);
-                  }
-                }}
+                ref={threadList}
+                data={singleThread.threadData}
+                keyExtractor={(item) => item.id}
+                contentContainerStyle={[s.threadBody, detailWidth > 780 && s.threadBodyWide]}
+                keyboardShouldPersistTaps="handled"
+                bounces={false}
+                overScrollMode="never"
+                maintainVisibleContentPosition={readingHistory ? { minIndexForVisible: 0 } : undefined}
+                scrollEventThrottle={16}
+                onScroll={({ nativeEvent }) => setReadingHistory(nativeEvent.contentOffset.y > 8)}
+                ListEmptyComponent={singleThread.historyStatus ? null : <Text style={s.muted}>No messages yet.</Text>}
+                ListFooterComponent={!preview && singleThread.historyStatus ? <Text style={s.muted}>{singleThread.historyStatus}</Text> : null}
+                ItemSeparatorComponent={() => <View style={{ height: 14 }} />}
+                renderItem={({ item }) => item.kind === 'divider' ? (
+                  <View style={s.chatDivider}><Text style={s.muted}>{item.text}</Text></View>
+                ) : item.kind === 'activity' ? (
+                  <ArenaToolStrip calls={item.calls ?? [item]} theme={t} />
+                ) : item.kind === 'user' ? (
+                  <View style={[s.userMessage, splitLayout && { maxWidth: '78%' }]}>
+                    {item.images?.map((uri, idx) => (
+                      <Pressable
+                        key={idx}
+                        accessibilityRole="button"
+                        accessibilityLabel="View image"
+                        onPress={() => setPreviewImage({ uri })}
+                        style={{ borderRadius: 12, overflow: 'hidden' }}
+                      >
+                        <Image source={{ uri }} resizeMode="contain" style={{ width: 210, height: 180 }} />
+                      </Pressable>
+                    ))}
+                    {visibleUserMessage(item.text) ? (
+                      <Text selectable style={s.messageText}>{visibleUserMessage(item.text)}</Text>
+                    ) : null}
+                  </View>
+                ) : (
+                  <View>
+                    {!!item.text && (
+                      <Reply
+                        text={item.text}
+                        visuals={item.visuals}
+                        theme={t}
+                        onImagePress={(uri, label) => setPreviewImage({ uri, label })}
+                        onVisualCompose={(text) => visualDraft.current?.(text)}
+                      />
+                    )}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Report this reply"
+                      hitSlop={8}
+                      onPress={reportReply}
+                      style={({ pressed }) => ({ alignSelf: 'flex-start', paddingVertical: 4, opacity: pressed ? 0.5 : 1 })}
+                    >
+                      <Ionicons name="flag-outline" size={14} color={t.textSecondary} />
+                    </Pressable>
+                    {item.changes && item.changes.length > 0 && (
+                      <TurnChangesStrip
+                        changes={item.changes}
+                        theme={t}
+                        onOpen={(focusPath) => setChangesSheet({ open: true, files: singleThread.changedFiles, focusPath })}
+                      />
+                    )}
+                  </View>
+                )}
               />
-            )}
+
+              <View style={{ paddingHorizontal: detailWidth > 780 ? 16 : 8, gap: 8 }}>
+                {singleThread.ask && !preview && online && (
+                  <QuestionCard
+                    key={compKey + singleThread.ask.key}
+                    ask={singleThread.ask}
+                    onEditing={setAnswerFocused}
+                    theme={t}
+                    compact={shortLandscape || chatKeyboardOpen}
+                    submit={async (answers, text) => {
+                      await singleThread.answerAsk(answers, text);
+                      jumpToLatest();
+                    }}
+                  />
+                )}
+                <View style={Boolean(singleThread.ask && !preview && online && chatKeyboardOpen && answerFocused) ? { display: 'none' } : undefined}>
+                {Boolean(singleThread.activeChatId || preview) && (
+                  <ChatComposer
+                    visualDraft={visualDraft}
+                    catalogVersion={catalogVersion}
+                    key={compKey}
+                    keyboardOpen={chatKeyboardOpen}
+                    short={shortLandscape}
+                    paneWidth={detailWidth}
+                    queue={preview ? undefined : singleThread.chatQueue}
+                    removeQueued={preview ? undefined : singleThread.removeQueued}
+                    chat={composerChat}
+                    fixedProvider
+                    anonymousLabel={revealed ? `${active.name}${active.model ? ` · ${active.model}` : ''}` : `Competitor ${active.index}`}
+                    connected={preview || online}
+                    theme={t}
+                    agents={async () => []}
+                    models={async () => []}
+                    configure={async () => {}}
+                    stop={singleThread.stop}
+                    send={(text, photo, file, shouldQueue) => singleThread.send(text, photo, file, shouldQueue, jumpToLatest)}
+                  />
+                )}
+                </View>
+              </View>
             </View>
-          </View>
-        </View>
-      ) : null}
+          ) : null}
+        </>
+      )}
 
       <ChangedFilesModal
         visible={changesSheet.open}
-        files={changedFiles}
+        files={changesSheet.files}
         initialPath={changesSheet.focusPath}
         theme={t}
-        onClose={() => setChangesSheet({ open: false })}
+        onClose={() => setChangesSheet({ open: false, files: [] })}
       />
       <ImageLightbox uri={previewImage?.uri} label={previewImage?.label} onClose={() => setPreviewImage(null)} />
     </KeyboardAvoidingView>
@@ -1627,6 +2135,7 @@ function createStyles(t: Theme) {
     header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 12, paddingBottom: 10 },
     headerCompact: { paddingTop: 6, paddingBottom: 6 },
     tile: { width: 38, height: 38, borderRadius: 11, flexShrink: 0, backgroundColor: t.raised, alignItems: 'center', justifyContent: 'center' },
+    tileCompact: { width: 32, height: 32, borderRadius: 9 },
     rowCopy: { flex: 1, minWidth: 0 },
     itemCopy: { flex: 1, minWidth: 0, gap: 4 },
     threadTitle: { color: t.text, fontSize: 18, fontWeight: '700', letterSpacing: -0.3 },
@@ -1775,5 +2284,144 @@ function createStyles(t: Theme) {
       borderColor: t.borderStrong,
     },
     changesPillText: { color: t.text, fontSize: 13, fontWeight: '700' },
+    matchHeaderCardGrid: { borderRadius: 16, marginTop: 4 },
+    layoutTogglePill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      height: 32,
+      paddingHorizontal: 10,
+      borderRadius: 999,
+      backgroundColor: t.raised,
+      borderWidth: 1,
+      borderColor: t.borderStrong,
+    },
+    layoutTogglePillOn: {
+      backgroundColor: t.accent,
+      borderColor: t.accent,
+    },
+    layoutToggleText: { color: t.text, fontSize: 12.5, fontWeight: '600' },
+    gridContainerFit: { flex: 1, minHeight: 0, padding: 6, gap: 6 },
+    gridContainerScroll: { padding: 6, gap: 6, paddingBottom: 14 },
+    gridRowWrap: { flexDirection: 'row', gap: 6, minHeight: 0 },
+    gridTile: {
+      flex: 1,
+      minWidth: 0,
+      minHeight: 0,
+      backgroundColor: t.card,
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: t.border,
+      overflow: 'hidden',
+    },
+    gridTileHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 8,
+      paddingVertical: 6,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: t.border,
+      backgroundColor: t.card,
+    },
+    gridTileTitle: { flex: 1, minWidth: 0, color: t.text, fontSize: 12.5, fontWeight: '700' },
+    gridTileTime: { color: t.textMuted, fontSize: 11, fontWeight: '600', fontVariant: ['tabular-nums'] },
+    gridChipBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 7,
+      paddingVertical: 4,
+      borderRadius: 999,
+    },
+    gridChipBtnText: { fontSize: 11, fontWeight: '700' },
+    gridIconBtn: {
+      width: 24,
+      height: 24,
+      borderRadius: 7,
+      backgroundColor: t.raised,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    gridTileMeta: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: t.border,
+    },
+    gridTileMetaText: { flex: 1, minWidth: 0, color: t.textSecondary, fontSize: 11, fontWeight: '500' },
+    gridFilesPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 3,
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+      borderRadius: 999,
+      backgroundColor: t.raised,
+    },
+    gridFilesText: { color: t.text, fontSize: 10.5, fontWeight: '700' },
+    gridThreadBody: { paddingHorizontal: 8, paddingVertical: 6, flexGrow: 1, justifyContent: 'flex-end' },
+    gridUserMessage: {
+      alignSelf: 'flex-end',
+      maxWidth: '90%',
+      backgroundColor: t.raised,
+      borderRadius: 14,
+      borderBottomRightRadius: 4,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+    },
+    gridMessageText: { color: t.text, fontSize: 13, lineHeight: 18 },
+    gridQuickBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 6,
+      paddingVertical: 5,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: t.border,
+      backgroundColor: t.card,
+    },
+    gridQuickInput: {
+      flex: 1,
+      minWidth: 0,
+      color: t.text,
+      fontSize: 13,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 999,
+      backgroundColor: t.raised,
+    },
+    gridQuickBtn: {
+      width: 28,
+      height: 28,
+      borderRadius: 14,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    gridCompactFooter: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 8,
+      paddingVertical: 5,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: t.border,
+      backgroundColor: t.card,
+    },
+    gridFooterReply: {
+      flex: 1,
+      minWidth: 0,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      borderRadius: 999,
+      backgroundColor: t.raised,
+    },
+    gridFooterText: { flex: 1, minWidth: 0, color: t.textSecondary, fontSize: 11.5 },
   });
 }

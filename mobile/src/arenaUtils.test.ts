@@ -5,6 +5,7 @@ import {
   formatArenaDuration,
   formatArenaMoney,
   hasDuplicateSlots,
+  resolveArenaGrid,
   sampleArenaRuns,
 } from './arenaUtils';
 
@@ -56,5 +57,23 @@ describe('arenaUtils', () => {
       ],
     };
     expect(arenaRunSummary(blockedRun).status).toBe('Needs input');
+  });
+
+  it('computes balanced side-by-side grids for 1 to 6 competitors in portrait and landscape', () => {
+    // 1 competitor -> 1x1
+    expect(resolveArenaGrid(1, 390, 844)).toMatchObject({ columns: 1, rows: 1, scrollable: false });
+    // 2 competitors -> 2 side-by-side
+    expect(resolveArenaGrid(2, 390, 844)).toMatchObject({ columns: 2, rows: 1, scrollable: false });
+    expect(resolveArenaGrid(2, 844, 390)).toMatchObject({ columns: 2, rows: 1, scrollable: false });
+    // 3 competitors -> 3x1 on wide landscape, 2x2 on portrait
+    expect(resolveArenaGrid(3, 844, 390)).toMatchObject({ columns: 3, rows: 1, scrollable: false });
+    expect(resolveArenaGrid(3, 390, 844)).toMatchObject({ columns: 2, rows: 2, scrollable: false });
+    // 4 competitors -> always 2 up, 2 at the bottom
+    expect(resolveArenaGrid(4, 390, 844)).toMatchObject({ columns: 2, rows: 2, scrollable: false });
+    expect(resolveArenaGrid(4, 844, 390)).toMatchObject({ columns: 2, rows: 2, scrollable: false });
+    expect(resolveArenaGrid(4, 1194, 834)).toMatchObject({ columns: 2, rows: 2, scrollable: false });
+    // 6 competitors -> 3x2 on wide screens, 2x3 scrollable on short narrow landscape
+    expect(resolveArenaGrid(6, 844, 390)).toMatchObject({ columns: 3, rows: 2, scrollable: false });
+    expect(resolveArenaGrid(6, 667, 375)).toMatchObject({ columns: 2, rows: 3, scrollable: true });
   });
 });

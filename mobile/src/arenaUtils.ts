@@ -90,6 +90,46 @@ export function competitorLabel(competitor: Pick<ArenaCompetitorView, 'index' | 
   return revealed ? competitor.name : `Competitor ${competitor.index}`;
 }
 
+export type ArenaGridLayout = {
+  columns: number;
+  rows: number;
+  scrollable: boolean;
+  rowMinHeight: number;
+};
+
+/**
+ * Computes a balanced side-by-side grid for N opened Arena competitors.
+ * - 1 -> 1x1
+ * - 2 -> 2x1 (side by side)
+ * - 3 -> 3x1 on wide screens (>= 760px), otherwise 2x2
+ * - 4 -> 2x2 (two up, two at the bottom)
+ * - 5..6+ -> 3 columns on wide screens (>= 820px), otherwise 2 columns
+ */
+export function resolveArenaGrid(count: number, width: number, height: number): ArenaGridLayout {
+  const n = Math.max(1, Math.floor(count));
+  if (n === 1) return { columns: 1, rows: 1, scrollable: false, rowMinHeight: 0 };
+
+  let columns: number;
+  if (n === 2) {
+    columns = 2;
+  } else if (n === 3) {
+    columns = width >= 760 ? 3 : 2;
+  } else if (n === 4) {
+    columns = 2;
+  } else {
+    columns = width >= 820 ? 3 : 2;
+  }
+
+  const rows = Math.ceil(n / columns);
+  const availableHeight = Math.max(160, height - 56);
+  const perRow = availableHeight / rows;
+  const minFitHeight = rows <= 2 ? 120 : 165;
+  const scrollable = perRow < minFitHeight;
+  const rowMinHeight = scrollable ? Math.max(180, Math.round(availableHeight * 0.48)) : 0;
+
+  return { columns, rows, scrollable, rowMinHeight };
+}
+
 export function formatArenaTimestamp(ts: number): string {
   if (!ts) return '';
   try {

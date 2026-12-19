@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { backendInvoke } from '$lib/services/backend';
 import ArenaDelete from '../workspace/ArenaDelete';
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { useThemeStore } from '$lib/stores/zustand/theme';
 import { arenaChatErrors, arenaSending, type ArenaCompetitor, type ArenaRun } from '$lib/stores/agentArena';
@@ -269,9 +269,9 @@ function LinkPreview({ href, title }: { href: string; title: string }) {
   </>;
 }
 
-function CompetitorChat({ run, competitor, preview, expanded, hidden, toggle, expand, index }: {
+function CompetitorChat({ run, competitor, preview, expanded, hidden, canExpand, toggle, expand, index }: {
   run: ArenaRun; competitor: ArenaCompetitor; preview: boolean; expanded: boolean; hidden: boolean;
-  toggle: () => void; expand: () => void; index: number;
+  canExpand: boolean; toggle: () => void; expand: () => void; index: number;
 }) {
   const [href, setHref] = useState<string>();
   const [linked, setLinked] = useState<string>();
@@ -317,10 +317,8 @@ function CompetitorChat({ run, competitor, preview, expanded, hidden, toggle, ex
     <div className="arena-controls">
       {chatId && <Metrics id={chatId} logged={logged} />}
       {revealed && <ArenaDelete run={run} competitor={competitor} />}
-      {preview && <>
-        <button onClick={() => refresh(n => n + 1)}>Refresh</button>
-        <button onClick={expand}>{expanded ? 'Restore' : 'Expand'}</button>
-      </>}
+      {preview && <button onClick={() => refresh(n => n + 1)}>Refresh</button>}
+      {canExpand && <button onClick={expand}>{expanded ? 'Restore' : 'Expand'}</button>}
     </div>
     {preview && href && <LinkPreview key={revision} href={href} title={label + ' link preview'} />}
     {preview && !href && <OutputPreview linked={linked} chatId={chatId} close={toggle} key={revision} folder={competitor.worktreePath || record?.cwd || ''}
@@ -343,28 +341,67 @@ function CompetitorChat({ run, competitor, preview, expanded, hidden, toggle, ex
   </section>;
 }
 
+export function arenaGridColumns(count: number): number {
+  if (count <= 1) return 1;
+  if (count === 2 || count === 4) return 2;
+  return 3;
+}
+
 export default function ArenaChats({ run }: { run: ArenaRun }) {
   const [previews, setPreviews] = useState(() => new Set<ArenaCompetitor>());
   const [focused, setExpanded] = useState<ArenaCompetitor | null>(null);
+  const [layout, setLayout] = useState<'grid' | 'row'>('grid');
   const expanded = focused && run.competitors.includes(focused) ? focused : null;
   const all = run.competitors.every(c => previews.has(c));
+  const multi = run.competitors.length > 1;
+  const cols = arenaGridColumns(run.competitors.length);
+  const activeLayout = expanded != null || !multi ? 'single' : layout;
+
   useEffect(() => {
     if (expanded == null) return;
     const restore = (event: KeyboardEvent) => { if (event.key === 'Escape') setExpanded(null); };
     window.addEventListener('keydown', restore);
     return () => window.removeEventListener('keydown', restore);
   }, [expanded]);
+
   return <>
     <div className="arena-compare">
+      {multi && expanded == null && (
+        <div className="arena-layout-toggle" role="group" aria-label="Arena layout">
+          <button
+            type="button"
+            aria-pressed={layout === 'grid'}
+            className={layout === 'grid' ? 'is-active' : undefined}
+            onClick={() => setLayout('grid')}
+          >
+            Grid
+          </button>
+          <button
+            type="button"
+            aria-pressed={layout === 'row'}
+            className={layout === 'row' ? 'is-active' : undefined}
+            onClick={() => setLayout('row')}
+          >
+            Row
+          </button>
+        </div>
+      )}
       <button onClick={() => {
         setExpanded(null);
         setPreviews(new Set(!all || expanded ? run.competitors : []));
       }}>{expanded != null ? 'Compare all' : all ? 'Show all chats' : 'Preview all'}</button>
     </div>
-    <div className="arena-chats" data-compare={all && expanded == null}>
+    <div
+      className="arena-chats"
+      data-compare={all && expanded == null}
+      data-layout={activeLayout}
+      data-cols={cols}
+      style={{ '--arena-cols': cols } as CSSProperties}
+    >
       {run.competitors.map((competitor, i) =>
         <CompetitorChat run={run} key={competitor.chatId ?? competitor.worktreePath ?? i} competitor={competitor} index={i}
           preview={previews.has(competitor)} expanded={expanded === competitor} hidden={expanded != null && expanded !== competitor}
+          canExpand={multi}
           expand={() => setExpanded(expanded === competitor ? null : competitor)}
           toggle={() => {
             setExpanded(null);
