@@ -31,13 +31,28 @@ export async function prepareArenaProject(run: string, count: number, sourceId: 
   } catch (error) {
     if (!String(error).includes('already exists here')) throw error;
     project = await invoke<Project>('workspace_open_project', { path });
-    if (project.root_path !== path || await invoke<string>('fs_read_file', { path: marker }) !== 'Spacron Arena v1') {
-      throw new Error('The existing folder is not an Arena workspace.');
-    }
   }
   if (project.root_path !== path) throw new Error('Unexpected Arena workspace location.');
-  const entries = await invoke<{ name: string }[]>('fs_read_dir', { path });
-  if (created) await invoke('fs_write_file', { path: marker, content: 'Spacron Arena v1' });
+  const entries = await invoke<{ name: string; is_dir: boolean }[]>('fs_read_dir', { path });
+  const signature = 'Spacron Arena v1';
+  if (created) {
+    await invoke('fs_write_file', { path: marker, content: signature });
+  } else if (entries.some(entry => entry.name === '.arena-workspace' && !entry.is_dir)) {
+    if (await invoke<string>('fs_read_file', { path: marker }) !== signature) {
+      throw new Error('The existing folder is not an Arena workspace.');
+    }
+  } else {
+    // Early builds could create a complete run without writing the marker.
+    // Only recover an Arena-shaped folder, never an unrelated namesake.
+    if (!entries.length || !entries.every(entry => entry.is_dir && /^arena-[a-z0-9]+-[a-z0-9]{5}$/.test(entry.name))) {
+      throw new Error('The existing folder is not a recognized Arena workspace.');
+    }
+    const children = await invoke<typeof entries>('fs_read_dir', { path: path + sep + entries[0].name });
+    if (!['1', '2'].every(name => children.some(child => child.is_dir && child.name === name))) {
+      throw new Error('The existing folder is missing its Arena competitor folders.');
+    }
+    await invoke('fs_write_file_checked', { path: marker, content: signature, expectedContent: null });
+  }
   if (entries.some(entry => entry.name.toLowerCase() === run)) throw new Error('Arena run already exists.');
   for (let i = 1; i <= count; i++) {
     await invoke('fs_create_dir', { path: [path, run, i].join(sep) });
