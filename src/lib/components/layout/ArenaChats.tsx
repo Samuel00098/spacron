@@ -307,8 +307,8 @@ function CompetitorChat({ run, competitor, preview, expanded, hidden, toggle, ex
   </section>;
 }
 
-export default function ArenaChats({ run, previewAll = false }: { run: ArenaRun; previewAll?: boolean }) {
-  const [previews, setPreviews] = useState(() => new Set(previewAll ? run.competitors : []));
+export default function ArenaChats({ run }: { run: ArenaRun }) {
+  const [previews, setPreviews] = useState(() => new Set<ArenaCompetitor>());
   const [focused, setExpanded] = useState<ArenaCompetitor | null>(null);
   const expanded = focused && run.competitors.includes(focused) ? focused : null;
   const all = run.competitors.every(c => previews.has(c));

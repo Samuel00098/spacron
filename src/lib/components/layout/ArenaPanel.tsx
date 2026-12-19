@@ -81,7 +81,6 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
   const [error, setError] = useState('');
   const agents = slots.filter(a => a.command);
   const duplicate = new Set(agents.map(a => JSON.stringify([a.command, a.model || '', a.effort || '']))).size < agents.length;
-  const [previewRun, setPreviewRun] = useState<string | null>(null);
   const selectedId = useStore(selectedArenaRun);
   const runs = useStore(arenaHistory);
   const previousProject = useRef(projectId);
@@ -93,7 +92,6 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
     setPlacement(remote ? 'git' : 'empty');
   }, [projectId, remote]);
 
-  useEffect(() => { if (!selectedId) setPreviewRun(null); }, [selectedId]);
   const current = runs.find(run => run.id === selectedId);
   useEffect(() => {
     if (projectId && !arena.launching) void loadArena(projectId, rootPath);
@@ -116,11 +114,11 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
   if (arena.launching) return <section className="arena-match"><p role="status">Starting competitors...</p></section>;
   if (current) return <section className="arena-match" aria-label="Agent Arena">
     <div className="arena-match-heading">
-      <button onClick={() => selectedArenaRun.set(null)}>← All runs</button>
+      <button onClick={() => selectedArenaRun.set(null)}>← Arena setup</button>
       <strong title={current.task}>{current.task}</strong>
       <button onClick={() => arenaOpen.set(false)}>Back to workspace</button>
     </div>
-    <Suspense fallback={<p>Opening chats…</p>}><ArenaChats key={current.id} run={current} previewAll={previewRun === current.id} /></Suspense>
+    <Suspense fallback={<p>Opening chats…</p>}><ArenaChats key={current.id} run={current} /></Suspense>
   </section>;
 
   return <section className="bots-panel arena-panel">
@@ -143,7 +141,6 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
     <div className="bots-body">
 
         <div className="bots-editor-content">
-          <div className="bots-editor-grid">
             <div className="bots-editor-card">
               <fieldset disabled={arena.launching}>
                 <div className="bots-subsection">
@@ -188,19 +185,6 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
               </div>
               {(error || arena.error) && <p role="alert">{error || arena.error}</p>}
             </div>
-            <aside className="bots-editor-card">
-              <div className="arena-row"><h3>Run history</h3><span>{runs.length}</span></div>
-              {!runs.length && <p className="arena-empty">{arena.loading ? 'Loading runs…' : 'Your runs and model choices will appear here.'}</p>}
-              {runs.map(run => <article key={run.id}>
-                <p>{new Date(run.createdAt).toLocaleString()}</p>
-                <h4>{run.task}</h4>
-                <button onClick={() => { setPreviewRun(run.id); selectedArenaRun.set(run.id); }}>Preview all</button>
-                {run.competitors.some(a => a.chatId) &&
-                  <button onClick={() => selectedArenaRun.set(run.id)}>Open chats</button>}
-                <p>{run.competitors.length} competitors</p>
-              </article>)}
-            </aside>
-          </div>
         </div>
     </div>
   </section>;

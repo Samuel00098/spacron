@@ -20,6 +20,7 @@ it('compares two models from the same agent and prevents duplicate launches', as
   const panel = (mode: 'visible' | 'hidden') =>
     <Activity mode={mode}><ArenaPanel projectId="test" rootPath="/repo" /></Activity>;
   const { rerender } = render(panel('visible'));
+  expect(screen.queryByText('Run history')).toBeNull();
   expect(screen.queryByText('repo')).toBeNull();
   expect(screen.getByText('Compare agents and models')).toBeTruthy();
   const choose = async (label: string, name: string) => {
