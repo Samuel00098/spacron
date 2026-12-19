@@ -2,6 +2,23 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.3.18] - 2026-12-19
+
+This release pairs Spacron desktop with Android 1.0.5. It brings Agent Arena and closed-app background notifications to the phone, makes Arena comparisons blind until you reveal each competitor, and adds a side-by-side grid layout toggle on both desktop and mobile, so update both apps to get them.
+
+### Added
+
+- **Agent Arena on mobile.** Browse Arena runs, launch new comparisons from paired desktop models, follow live competitor conversations, answer inline questions, and inspect HTML previews and workspace files directly in the mobile app.
+- **Side-by-side grid layout for Agent Arena.** Toggle between a balanced multi-pane grid (including a 2-up, 2-bottom layout for four open competitors) and single-pane or horizontal row views on both desktop and mobile, with per-competitor expand and restore controls and full-width landscape grids on mobile.
+- **Closed-app background notifications on Android.** A native pinned-TLS foreground alert service keeps listening for paired desktop turns even when the mobile app is closed, automatically reconnecting across network switches and device reboots, paired with a desktop offline alert queue and deduplication.
+- **Per-model reasoning levels in Agent Arena.** Configure reasoning effort per competitor model directly in Arena setup before launching a run.
+
+### Changed
+
+- **Blind Arena comparisons with independent reveal.** Competitor slots are randomized once before launch and stay anonymous across chat headers, composers, and turn notifications until you reveal each competitor individually, while elapsed time, costs, and previews stay visible throughout the run.
+- **Isolated Arena browsers and cost estimation.** Each competitor gets its own isolated browser session, and Arena cost badges combine direct usage reporting with matching Cost Dashboard session log estimates, resolving Antigravity Helium pricing aliases and retrying pending usage sooner.
+- **Arena UI cleanup.** Switched the Arena preview output selector to the shared Dropdown component and removed the duplicate run history card from the Arena setup panel.
+
 ## [v5.3.17] - 2026-12-19
 
 This release introduces Agent Arena for side-by-side agent and model comparisons, adds local Operations tools and a Cost dashboard in Settings, and brings local bug recording, replay and fix verification to preview tabs.
