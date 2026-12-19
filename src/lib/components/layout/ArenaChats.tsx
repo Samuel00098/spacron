@@ -169,20 +169,21 @@ function useLoggedUsage(provider?: string, sessionId?: string | null, running = 
   useEffect(() => {
     setUsage(null);
     if (!provider || !sessionId) return;
+    const source = provider.replace(/^acp:/, '');
     let closed = false;
     let timer: ReturnType<typeof setTimeout>;
     const read = async (retry: boolean) => {
       const result = await invoke<LoggedUsage | null>('stats_arena_usage', {
-        provider: provider.replace(/^acp:/, ''), sessionId,
+        provider: source, sessionId,
       }).catch(() => null);
       if (closed) return;
       if (result) setUsage(result);
       // Antigravity writes usage to the conversation DB during the turn.
       // Other providers use live events until their final log is available.
-      if (running && provider === 'antigravity') timer = setTimeout(() => void read(false), 20000);
+      if (running && source === 'antigravity') timer = setTimeout(() => void read(false), result ? 20000 : 3000);
       else if (!running && !result && retry) timer = setTimeout(() => void read(false), 2500);
     };
-    if (!running || provider === 'antigravity') void read(true);
+    if (!running || source === 'antigravity') void read(true);
     return () => { closed = true; clearTimeout(timer); };
   }, [provider, sessionId, running]);
   return usage;
@@ -224,7 +225,8 @@ function Metrics({ id, logged }: { id: string; logged: LoggedUsage | null }) {
   const tokens = logged?.tokens ?? metrics?.tokens ?? (usage ? usage.input + usage.output : null);
   return <span className="arena-metrics" title="Used is the provider-reported cost. Expected is the estimated USD price of reported tokens at model rates.">
     Time {duration} · Used {cost ? money(cost.amount, cost.currency) : 'unreported'}
-    {' · Expected '}{estimate == null ? 'unavailable' : '~' + money(estimate)}
+    {' · Expected '}{estimate != null ? '~' + money(estimate)
+      : logged ? 'rate unavailable' : running ? 'waiting for usage' : 'unavailable'}
     {tokens != null && ' · ' + tokens.toLocaleString() + ' tokens'}
   </span>;
 }

@@ -828,6 +828,20 @@ fn parse_rate_table(document: &Value) -> HashMap<String, Price> {
             table.insert(key, (input * 1e6, output * 1e6, cache_read * 1e6, cache_write * 1e6));
         }
     }
+    // LiteLLM can publish a model as an explicit alias with no rates of its
+    // own. Resolve these before deriving bare names for CLI usage logs.
+    for (name, entry) in entries {
+        let Some(mut target) = entry["alias_of"].as_str() else { continue };
+        let mut seen = HashSet::new();
+        while seen.insert(target) {
+            if let Some(price) = table.get(&target.trim().to_lowercase()).copied() {
+                table.entry(name.trim().to_lowercase()).or_insert(price);
+                break;
+            }
+            let Some(next) = document[target]["alias_of"].as_str() else { break };
+            target = next;
+        }
+    }
     let mut aliases: Vec<(String, Price, bool)> = Vec::new();
     for (key, price) in &table {
         let (alias, first_party) = match key.split_once('/') {
@@ -5846,6 +5860,19 @@ mod tests {
             "Claude cache writes are one-hour: without a listed rate, twice the input price"
         );
         assert!(!table.contains_key("sample_spec"), "entries without both rates are dropped");
+    }
+
+    #[test]
+    fn antigravity_log_names_resolve_explicit_pricing_aliases() {
+        let rates = parse_rate_table(&serde_json::json!({
+            "gemini/gemini-4-helium": { "alias_of": "gemini/gemini-helium" },
+            "gemini/gemini-helium": { "input_cost_per_token": 1.5e-6, "output_cost_per_token": 7.5e-6 },
+            "loop": { "alias_of": "loop" },
+            "missing": { "alias_of": "absent" }
+        }));
+        assert_eq!(rates["gemini-4-helium"], rates["gemini-helium"]);
+        assert!(!rates.contains_key("loop"));
+        assert!(!rates.contains_key("missing"));
     }
 
     #[test]
