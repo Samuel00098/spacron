@@ -74,8 +74,8 @@
 .arena-compare { display: flex; justify-content: flex-end; padding: 0 14px 10px; }
 .arena-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
 .arena-metrics { font-size: 12px; font-variant-numeric: tabular-nums; margin-right: auto; color: var(--text-muted); }
-.arena-controls button, .arena-compare button { border: 0; padding: 6px 10px; border-radius: 7px; color: inherit; background: var(--bg-secondary); cursor: pointer; font-size: 12px; }
-.arena-controls button:hover, .arena-compare button:hover { background: var(--bg-hover); }
+.arena-controls button:not(.dd-trigger):not(.dd-item), .arena-compare button { border: 0; padding: 6px 10px; border-radius: 7px; color: inherit; background: var(--bg-secondary); cursor: pointer; font-size: 12px; }
+.arena-controls button:not(.dd-trigger):not(.dd-item):hover, .arena-compare button:hover { background: var(--bg-hover); }
 .arena-chat[hidden], .arena-chat > .standalone-structured-panel[hidden] { display: none; }
 .arena-site { width: 100%; flex: 1; min-height: 0; border: 0; background: var(--app-surface); color-scheme: dark; }
 :root.light-theme .arena-site { color-scheme: light; }
@@ -89,7 +89,8 @@
 .arena-chat > header > span:not(.agent-brand-mark) { min-width: 0; flex: 1; }
 .arena-chat > header > .agent-brand-mark { flex: 0 0 18px; width: 18px; height: 18px; }
 .arena-preview-toggle { flex: none; padding: 6px 12px; background: var(--text-primary); color: var(--app-surface); border-radius: 7px; border: none; cursor: pointer; font-weight: 600; }
-.arena-controls select { flex: 1; min-width: 0; padding: 6px; color: inherit; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 6px; }
+.arena-controls > .dropdown { flex: 1; min-width: 0; }
+.arena-controls > .dropdown .dd-trigger { height: 32px; padding: 0 10px; }
 .arena-file { position: relative; flex: 1; min-height: 0; --chat-file-viewer-width: 100%; }
 .app-shell .arena-file > .chat-file-viewer { inset: 0; width: 100%; }
 .app-shell .arena-file > small + .chat-file-viewer { top: 24px; }

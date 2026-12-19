@@ -91,9 +91,8 @@ it('opens independent chats concurrently and restores both without resending', a
   fireEvent.click(screen.getByText('Restore'));
   expect(screen.getByLabelText('codex preview 1')).toBe(frame);
   expect(other.closest('section')?.hidden).toBe(false);
-  fireEvent.change(screen.getByLabelText('Output for codex preview 1'), {
-    target: { value: saved.competitors[0].worktreePath + '/report.pdf' },
-  });
+  fireEvent.click(screen.getByLabelText('Output for codex preview 1'));
+  fireEvent.click(await screen.findByRole('option', { name: 'report.pdf' }));
   expect(await screen.findByText(/Viewing .*report.pdf/)).toBeTruthy();
   expect(screen.getByLabelText('claude preview 2')).toBe(other);
   fireEvent.click(screen.getByText('Show all chats'));

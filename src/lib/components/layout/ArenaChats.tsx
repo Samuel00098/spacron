@@ -11,6 +11,7 @@ import {
   sendStandaloneStructuredMessage, virtualPaneForStandaloneRecord,
 } from '$lib/services/structured-chat/standalone-structured';
 import TerminalChatView from '../terminal/TerminalChatView';
+import Dropdown from '../shared/Dropdown';
 import { AgentBrandMark } from '../shared/useAgentBrand';
 import '../workspace/StandaloneChats.css';
 
@@ -120,14 +121,22 @@ function OutputPreview({ folder, title, chatId, close, linked }: {
   return <>
     <div className="arena-controls">
       {folders.length > 1 && <button onClick={() => setFolders(folders.slice(0,-1))}>Up</button>}
-      <select aria-label={'Output for ' + title} value={path ?? ''} onChange={event => {
-        const next = entries.find(e => e.path === event.target.value);
-        if (next?.is_dir) setFolders([...folders, next.path]);
-        else setFile(next);
-      }}>
-        <option value="">{answer ? 'Latest response' : 'Select output'}</option>
-        {entries.map(e => <option key={e.path} value={e.path}>{e.name}{e.is_dir ? '/' : ''}</option>)}
-      </select>
+      <Dropdown
+        ariaLabel={'Output for ' + title}
+        value={path ?? ''}
+        placeholder={answer ? 'Latest response' : 'Select output'}
+        boundarySelector=".arena-match"
+        disableTooltips
+        options={[
+          { value: '', label: answer ? 'Latest response' : 'Select output' },
+          ...entries.map(e => ({ value: e.path, label: e.name + (e.is_dir ? '/' : '') })),
+        ]}
+        onChange={value => {
+          const next = entries.find(e => e.path === value);
+          if (next?.is_dir) setFolders([...folders, next.path]);
+          else setFile(next);
+        }}
+      />
     </div>
     {!file ? <pre className="arena-response">{answer || message}</pre> :
       html && !fallback ? url ? <iframe ref={frameRef} className="arena-site" aria-label={title} src={url}
