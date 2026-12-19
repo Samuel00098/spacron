@@ -52,8 +52,8 @@ vi.mock('$lib/services/structured-chat/standalone-structured', () => ({
 }));
 vi.mock('../shared/useAgentBrand', () => ({ AgentBrandMark: () => null }));
 vi.mock('../terminal/TerminalChatView', () => ({
-  default: (props: { cwd: string; structuredAgent: string; pendingModel: string; onOpenUrl: (url: string) => void; onPreviewFile: (path: string) => void }) =>
-    <div>{props.structuredAgent} {props.pendingModel} {props.cwd}<button onClick={() => props.onPreviewFile(props.cwd + '/nested/result.png')}>File</button>
+  default: (props: { cwd: string; arenaLabel: string; onOpenUrl: (url: string) => void; onPreviewFile: (path: string) => void }) =>
+    <div><textarea aria-label={props.arenaLabel + " composer"} /><button onClick={() => props.onPreviewFile(props.cwd + '/nested/result.png')}>File</button>
       <button onClick={() => props.onOpenUrl('http://localhost:8080/dog')}>Link</button></div>,
 }));
 
@@ -70,6 +70,9 @@ it('opens independent chats concurrently and restores both without resending', a
   const first = render(<ArenaChats run={saved} />);
   expect(screen.queryByText(/codex|claude/i)).toBeNull();
   expect((screen.getByLabelText('Reveal competitor 1') as HTMLButtonElement).disabled).toBe(true);
+  const composer = screen.getByLabelText('Competitor 1 composer');
+  fireEvent.change(composer, { target: { value: 'Keep this draft' } });
+  expect(screen.getByLabelText('Competitor 2 composer')).toBeTruthy();
   expect(saved.competitors[0].effort).toBe('high');
   expect(mocks.sessions.codex).toMatchObject({ effort: 'high' });
   const { arenaSending } = await import('$lib/stores/agentArena');
@@ -86,8 +89,10 @@ it('opens independent chats concurrently and restores both without resending', a
   expect(screen.queryByText(/codex/i)).toBeNull();
   fireEvent.click(screen.getByLabelText('Reveal competitor 1'));
   expect(screen.getAllByText('Reasoning: high')).toHaveLength(2);
-  expect(screen.getByText(/codex codex-model .*\/1$/)).toBeTruthy();
-  expect(screen.getByText(/claude claude-model .*\/2$/)).toBeTruthy();
+  expect(screen.getByLabelText('codex composer')).toBe(composer);
+  expect((composer as HTMLTextAreaElement).value).toBe('Keep this draft');
+  expect(screen.getByText('codex-model')).toBeTruthy();
+  expect(screen.getByText('claude-model')).toBeTruthy();
   first.unmount();
   mocks.sessions.codex = { ...mocks.sessions.codex as object, arenaMetrics: {
     elapsed: 65000, usage: { input: 10000, cached: 5000, output: 1000 },

@@ -338,6 +338,7 @@ const forkedChatSessions = new Set<number>();
 export default function TerminalChatView({
   sessionId,
   agentPreset,
+  arenaLabel,
   isRunning: terminalRunning,
   worktree = null,
   structuredAgent = null,
@@ -370,6 +371,8 @@ export default function TerminalChatView({
 }: {
   sessionId: number;
   agentPreset: string;
+  /** Arena owns identity and model controls. Keep the provider intact for chat actions. */
+  arenaLabel?: string;
   isRunning: boolean;
   worktree?: WorktreeInfo | null;
   /** When set, the same chat UI is backed by the structured provider, not the PTY. */
@@ -452,7 +455,7 @@ export default function TerminalChatView({
     return () => clearTimeout(timer);
   }, [structuredMode, sessionId]);
   const agent = transcriptAgentFor(agentPreset) ?? (structuredAgent as NonNullable<ReturnType<typeof transcriptAgentFor>> | null);
-  const agentLabel = getAgentDisplayName(agentPreset) ?? agentPreset;
+  const agentLabel = arenaLabel ?? getAgentDisplayName(agentPreset) ?? agentPreset;
   const isRunning = structuredMode
     ? lazyStart || structuredState?.status === 'ready' || structuredState?.status === 'working'
     : terminalRunning;
@@ -2244,9 +2247,9 @@ export default function TerminalChatView({
         return filesNodes;
       })()}
       {/* The agent's mark lives only here, large and faint behind the thread. */}
-      <div className="terminal-chat-watermark" aria-hidden="true">
+      {!arenaLabel && <div className="terminal-chat-watermark" aria-hidden="true">
         <AgentBrandMark command={agentPreset} name={agentLabel} className="terminal-chat-watermark-mark" />
-      </div>
+      </div>}
       {standalone && (chatFilesRoot || (userTurns.length > 0 && onCreateProjectFromChat) || onToggleStandaloneBrowser || onCloseStandalone) && (
         <div className="standalone-structured-header">
           {chatFilesRoot && (
@@ -2707,18 +2710,18 @@ export default function TerminalChatView({
               </button>
             )}
             <span className="terminal-chat-bar-spacer" />
-            {structuredMode && <RemoteControlBadge agent={structuredAgent} sessionId={sessionId} state={structuredState} />}
-            {structuredMode && <AgentModeChip mode={structuredState?.mode ?? null} />}
+            {!arenaLabel && structuredMode && <RemoteControlBadge agent={structuredAgent} sessionId={sessionId} state={structuredState} />}
+            {!arenaLabel && structuredMode && <AgentModeChip mode={structuredState?.mode ?? null} />}
             {context && (
               <ContextRing
                 usage={context}
                 items={rawItems}
                 agentLabel={agentLabel}
-                modelLabel={currentModel?.label ?? currentModelId ?? null}
+                modelLabel={arenaLabel ? null : currentModel?.label ?? currentModelId ?? null}
               />
             )}
             {/* A grid project chat stays on its own agent; standalone and project list chats pick one. */}
-            {canSwitchAgent && structuredAgent ? (
+            {arenaLabel ? null : canSwitchAgent && structuredAgent ? (
               <StructuredAgentModelPicker
                 activeAgent={structuredAgent}
                 activeModel={currentModel?.id ?? currentModelId ?? null}

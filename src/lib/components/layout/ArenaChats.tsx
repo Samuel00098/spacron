@@ -5,10 +5,6 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useStore } from '$lib/react/useStore';
 import { useThemeStore } from '$lib/stores/zustand/theme';
 import { arenaChatErrors, arenaSending, type ArenaCompetitor, type ArenaRun } from '$lib/stores/agentArena';
-import { getStructuredChat, subscribeStructuredChat } from '$lib/services/structured-chat/registry';
-import { answerStructuredApproval, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
-import PermissionCard from '../terminal/PermissionCard';
-import { AskCard } from '../terminal/AskCard';
 import { findPaneForRecord, recordItemsSnapshot, structuredSessions } from '$lib/services/structured-chat/session-store';
 import {
   ensureStandaloneRecordStarted, hydrateStandaloneVirtualPane,
@@ -254,7 +250,7 @@ function CompetitorChat({ run, competitor, preview, expanded, hidden, toggle, ex
   const sending = useStore(arenaSending);
   const label = revealed ? name : 'Competitor ' + (index + 1);
   const boundPane = record ? findPaneForRecord(record.id) : null;
-  const pane = revealed && record ? virtualPaneForStandaloneRecord(record.id) : null;
+  const pane = record ? virtualPaneForStandaloneRecord(record.id) : null;
   const live = !!record && findPaneForRecord(record.id) !== null
     && (record.lifecycle === 'ready' || record.lifecycle === 'working');
   const error = competitor.error || (chatId && errors[chatId]);
@@ -290,44 +286,25 @@ function CompetitorChat({ run, competitor, preview, expanded, hidden, toggle, ex
         <button onClick={expand}>{expanded ? 'Restore' : 'Expand'}</button>
       </>}
     </div>
-    {preview && href && <LinkPreview key={revision} href={href} title={name + ' link preview'} />}
+    {preview && href && <LinkPreview key={revision} href={href} title={label + ' link preview'} />}
     {preview && !href && <OutputPreview linked={linked} chatId={chatId} close={toggle} key={revision} folder={competitor.worktreePath || record?.cwd || ''}
       title={revealed ? name + ' preview ' + (index + 1) : label + ' preview'} />}
-    {!revealed && record && boundPane !== null && busy && <AnonymousRequests record={record} pane={boundPane} />}
-    {!revealed && !preview && <pre className="arena-response">{error || record?.lifecycle === 'failed'
-      ? 'This competitor failed. Reveal for details.'
-      : latestAnswer(chatId) || (busy ? 'Working...' : 'No response saved. Check Preview for files.')}</pre>}
-    {revealed && <>
-      {!preview && error && <p role="alert">{error}</p>}
-      {!preview && !chatId && !error && <p>{competitor.worktreePath || 'No saved chat for this run.'}</p>}
-      {record && pane !== null ? <div hidden={preview} className="standalone-structured-panel">
-        <TerminalChatView sessionId={pane} agentPreset={command} cwd={record.cwd}
-          onOpenUrl={url => {
-            if (!/^https?:\/\//i.test(url)) return;
-            setHref(url);
-            if (!preview) toggle();
-          }}
-          onPreviewFile={path => { setHref(undefined); setLinked(path); if (!preview) toggle(); }}
-          isRunning={live} structuredAgent={record.provider} lazyStart={!live}
-          pendingModel={record.model} pendingEffort={record.effort}
-          onLazySend={(text, images) => sendStandaloneStructuredMessage(record.id, text, images)}
-          onEnsureStarted={() => ensureStandaloneRecordStarted(record.id)} />
-      </div> : !preview && chatId && !error && <p>This chat is no longer available.</p>}
-    </>}
+    {!preview && error && <p role="alert">{revealed ? error : 'This competitor failed. Reveal for details.'}</p>}
+    {!preview && !chatId && !error && <p>{(revealed && competitor.worktreePath) || 'No saved chat for this run.'}</p>}
+    {record && pane !== null ? <div hidden={preview} className="standalone-structured-panel">
+      <TerminalChatView arenaLabel={label} sessionId={pane} agentPreset={command} cwd={record.cwd}
+        onOpenUrl={url => {
+          if (!/^https?:\/\//i.test(url)) return;
+          setHref(url);
+          if (!preview) toggle();
+        }}
+        onPreviewFile={path => { setHref(undefined); setLinked(path); if (!preview) toggle(); }}
+        isRunning={live} structuredAgent={record.provider} lazyStart={!live}
+        pendingModel={record.model} pendingEffort={record.effort}
+        onLazySend={(text, images) => sendStandaloneStructuredMessage(record.id, text, images)}
+        onEnsureStarted={() => ensureStandaloneRecordStarted(record.id)} />
+    </div> : !preview && chatId && !error && <p>This chat is no longer available.</p>}
   </section>;
-}
-
-function AnonymousRequests({ record, pane }: { record: StructuredSessionRecord; pane: number }) {
-  const [, refresh] = useState(0);
-  useEffect(() => subscribeStructuredChat(record.provider, () => refresh(n => n + 1)), [record.provider]);
-  const state = getStructuredChat(record.provider, pane);
-  return <>{state?.approvals.map(request => request.questions?.length
-    ? <AskCard key={request.requestId} questions={request.questions}
-        onSubmit={answers => void answerStructuredApproval(pane, request.requestId, 'accept', undefined, undefined, answers)}
-        onSkip={() => void answerStructuredApproval(pane, request.requestId, 'decline')} />
-    : <PermissionCard key={request.requestId} approval={request} agentLabel="A competitor" cwd={record.cwd}
-        onAnswer={choice => void answerStructuredApproval(pane, request.requestId, choice.decision, choice.optionId, choice.label)} />
-  )}</>;
 }
 
 export default function ArenaChats({ run, previewAll = false }: { run: ArenaRun; previewAll?: boolean }) {
