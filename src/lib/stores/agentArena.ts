@@ -199,7 +199,7 @@ export interface ArenaRunDeps {
   }) => Promise<WorktreeInfo>;
   spawnAgent: (
     command: string,
-    options: { effort?: string; model?: string; projectId: string; worktreePath: string; prompt: string; view: 'chat' | 'terminal' },
+    options: { competitorNumber?: number; effort?: string; model?: string; projectId: string; worktreePath: string; prompt: string; view: 'chat' | 'terminal' },
   ) => Promise<number | string | null>;
 }
 
@@ -225,7 +225,7 @@ const defaultDeps: ArenaRunDeps = {
       const { createProjectListChatRecord } = await import('$lib/services/structured-chat/session-store');
       const { sendStandaloneStructuredMessage } = await import('$lib/services/structured-chat/standalone-structured');
       const record = createProjectListChatRecord({
-        arena: true, provider, projectId: options.projectId, cwd: options.worktreePath, model: options.model, effort: options.effort,
+        arena: true, competitorNumber: options.competitorNumber, provider, projectId: options.projectId, cwd: options.worktreePath, model: options.model, effort: options.effort,
       });
       // Sending can last an entire turn. Let every competitor start independently.
       arenaSending.update(ids => new Set(ids).add(record.id));
@@ -331,6 +331,7 @@ async function launchRun(
           label: `${mode === 'arena' ? 'arena' : 'explore'}-${slugName(agent.name)}${agent.model ? '-' + (index + 1) : ''}`,
         });
         const sessionId = await mergedDeps.spawnAgent(agent.command, {
+          ...(mode === 'arena' ? { competitorNumber: index + 1 } : {}),
           projectId,
           worktreePath: worktree.path,
           ...(agent.model ? { model: agent.model } : {}),

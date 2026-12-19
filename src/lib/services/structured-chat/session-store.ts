@@ -118,6 +118,7 @@ export interface StructuredSessionRecord {
    */
   listChat?: boolean;
   arenaMetrics?: {
+    competitorNumber?: number;
     reportedModel?: string;
     elapsed: number;
     since?: number;
@@ -1729,6 +1730,7 @@ export function listStandaloneStructuredRecords(
 
 export function createProjectListChatRecord(opts: {
   arena?: boolean;
+  competitorNumber?: number;
   projectId: string;
   cwd: string;
   provider?: StructuredChatAgent;
@@ -1758,7 +1760,7 @@ export function createProjectListChatRecord(opts: {
     projectId: opts.projectId,
     standalone: false,
     listChat: true,
-    ...(opts.arena ? { arenaMetrics: { elapsed: 0 } } : {}),
+    ...(opts.arena ? { arenaMetrics: { elapsed: 0, competitorNumber: opts.competitorNumber } } : {}),
     pinned: false,
     origin: 'chat',
     view: 'chat',

@@ -9,6 +9,7 @@
  * - Tab unread dot (markStructuredChatUnread) when the pane is not active
  * - In-app Toast with "View chat" button when the user is in another pane/room
  */
+import { arenaHistory } from '$lib/stores/agentArena';
 import { get } from '$lib/stores/storeCompat';
 import { revealAgentChat } from '$lib/services/reveal-agent-chat';
 import { activeSessionId, getAgentDisplayName } from '$lib/stores/terminal';
@@ -32,6 +33,15 @@ const recentFailures = new Map<number, number>();
 
 export function getStructuredPaneAgentName(paneId: number): string {
   const record = recordForPane(paneId);
+  if (record?.arenaMetrics) {
+    // Follow the visible order after deletions. A fast turn can finish before the run is saved.
+    for (const run of get(arenaHistory)) {
+      const index = run.competitors.findIndex(c => c.chatId === record.id);
+      if (index >= 0) return 'Agent Arena. Competitor ' + (index + 1);
+    }
+    const number = record.arenaMetrics.competitorNumber;
+    return number ? 'Agent Arena. Competitor ' + number : 'Agent Arena';
+  }
   const preset = record?.preset ?? structuredChatPreset(paneId) ?? record?.provider ?? 'Agent';
   const display = typeof getAgentDisplayName === 'function' ? getAgentDisplayName(preset) : null;
   return display ?? preset;
@@ -61,7 +71,7 @@ export function handleStructuredNotificationEvent(paneId: number, event: Structu
       playNudge('done');
     }
     if (shouldSpeak && typeof speakText === 'function') {
-      speakText(`${agentName} finished its turn.`);
+      speakText(record?.arenaMetrics ? `${agentName} done.` : `${agentName} finished its turn.`);
     }
     if (isAway) {
       if (typeof markStructuredChatUnread === 'function') {
@@ -99,10 +109,11 @@ export function handleStructuredNotificationEvent(paneId: number, event: Structu
       const title = typeof event.payload.title === 'string' && event.payload.title
         ? event.payload.title.replace(/`([^`]+)`/g, (_match, quoted: string) => quoted.split(/[\/]/).pop() ?? quoted)
         : 'Permission requested';
+      const notice = record?.arenaMetrics ? agentName + ' needs your approval' : `${agentName} needs your approval: ${title}`;
       if (isSystemAway && typeof showSystemNotification === 'function') {
-        showSystemNotification(`${agentName} needs your approval: ${title}`, 'warning');
+        showSystemNotification(notice, 'warning');
       } else if (typeof showToast === 'function') {
-        showToast(`${agentName} needs your approval: ${title}`, 'warning', 7000, false, {
+        showToast(notice, 'warning', 7000, false, {
           label: 'Review',
           onClick: () => { void revealAgentChat(paneId); },
         }, { hint: 'Open the chat to allow or decline it.' });
@@ -132,10 +143,11 @@ export function handleStructuredNotificationEvent(paneId: number, event: Structu
       const msg = typeof event.payload.message === 'string' && event.payload.message
         ? event.payload.message
         : 'Could not finish';
+      const notice = record?.arenaMetrics ? agentName + ' could not finish' : `${agentName} could not finish: ${msg}`;
       if (isSystemAway && typeof showSystemNotification === 'function') {
-        showSystemNotification(`${agentName} could not finish: ${msg}`, 'error');
+        showSystemNotification(notice, 'error');
       } else if (typeof showToast === 'function') {
-        showToast(`${agentName} could not finish: ${msg}`, 'error', 7000, false, {
+        showToast(notice, 'error', 7000, false, {
           label: 'View chat',
           onClick: () => { void revealAgentChat(paneId); },
         });
@@ -146,7 +158,7 @@ export function handleStructuredNotificationEvent(paneId: number, event: Structu
 }
 
 function chatTitle(record: ReturnType<typeof recordForPane>): string | null {
-  return record?.listChat && !record.side ? record.title?.trim() || null : null;
+  return record?.listChat && !record.arenaMetrics && !record.side ? record.title?.trim() || null : null;
 }
 
 /**

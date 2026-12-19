@@ -79,9 +79,19 @@ vi.mock('./panes', () => ({
   structuredChatPreset: (paneId: number) => (paneId === 1 ? 'codex' : 'claude'),
 }));
 
+vi.mock('$lib/stores/agentArena', () => ({
+  arenaHistory: {
+    subscribe(fn: (runs: unknown[]) => void) {
+      fn([{ competitors: [{ chatId: 'rec--4' }] }]);
+      return () => {};
+    },
+  },
+}));
+
 vi.mock('./session-store', () => ({
   recordForPane: (paneId: number) => ({
     id: `rec-${paneId}`,
+    ...(paneId < 0 ? { arenaMetrics: { competitorNumber: -paneId } } : {}),
     preset: paneId === 1 ? 'codex' : 'claude',
     provider: paneId === 1 ? 'codex' : 'claude',
   }),
@@ -114,6 +124,23 @@ describe('structured chat notifications', () => {
     speakVal.current = true;
     activeSessionVal.current = 1;
     systemAwayState.value = false;
+  });
+
+  it('uses the current Arena position when an earlier competitor was removed', () => {
+    handleStructuredNotificationEvent(-4, makeEvent('turn.completed', {}));
+    expect(mockSpeakText).toHaveBeenCalledWith('Agent Arena. Competitor 1 done.');
+  });
+
+  it('keeps Arena voice and notifications anonymous across turn events', () => {
+    handleStructuredNotificationEvent(-2, makeEvent('turn.completed', {}));
+    handleStructuredNotificationEvent(-1, makeEvent('approval.requested', { title: 'Claude approval' }));
+    handleStructuredNotificationEvent(-2, makeEvent('error', { message: 'Claude error' }));
+    expect(mockSpeakText.mock.calls).toEqual([
+      ['Agent Arena. Competitor 2 done.'],
+      ['Agent Arena. Competitor 1 needs your approval.'],
+      ['Agent Arena. Competitor 2 could not finish.'],
+    ]);
+    expect(JSON.stringify(mockShowToast.mock.calls)).not.toMatch(/Claude|Codex/i);
   });
 
   describe('turn.completed', () => {
