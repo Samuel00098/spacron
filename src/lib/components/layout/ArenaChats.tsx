@@ -52,6 +52,10 @@ function syncArenaPreviewTheme(iframe: HTMLIFrameElement | null, src: string, th
   } catch { /* ignore detached iframe */ }
 }
 
+function latestAnswer(chatId?: string) {
+  return chatId && [...recordItemsSnapshot(chatId)].reverse().find(item => item.kind === 'assistant' && item.text)?.text;
+}
+
 function OutputPreview({ folder, title, chatId, close, linked }: {
   folder: string; title: string; chatId?: string; linked?: string; close: () => void;
 }) {
@@ -67,7 +71,7 @@ function OutputPreview({ folder, title, chatId, close, linked }: {
   const [message, setMessage] = useState('Looking for outputs...');
   const [url, setUrl] = useState('');
   const [fallback, setFallback] = useState(false);
-  const answer = chatId && [...recordItemsSnapshot(chatId)].reverse().find(item => item.kind === 'assistant' && item.text)?.text;
+  const answer = latestAnswer(chatId);
 
   useEffect(() => {
     let closed = false;
@@ -246,28 +250,41 @@ function CompetitorChat({ run, competitor, preview, expanded, hidden, toggle, ex
   const errors = useStore(arenaChatErrors);
   const { chatId, command, name, model } = competitor;
   const record = chatId ? sessions[chatId] : null;
-  const pane = record ? virtualPaneForStandaloneRecord(record.id) : null;
+  const [revealed, setRevealed] = useState(false);
+  const sending = useStore(arenaSending);
+  const label = revealed ? name : 'Competitor ' + (index + 1);
+  const boundPane = record ? findPaneForRecord(record.id) : null;
+  const pane = revealed && record ? virtualPaneForStandaloneRecord(record.id) : null;
   const live = !!record && findPaneForRecord(record.id) !== null
     && (record.lifecycle === 'ready' || record.lifecycle === 'working');
   const error = competitor.error || (chatId && errors[chatId]);
+
+  const busy = !error && !!chatId && (sending.has(chatId) || (boundPane !== null &&
+    (record?.lifecycle === 'working' || record?.lifecycle === 'starting')));
 
   useEffect(() => {
     // Reopening a run restores its transcript without sending another prompt.
     if (chatId) void hydrateStandaloneVirtualPane(chatId);
   }, [chatId]);
 
-  return <section className="arena-chat" hidden={hidden} aria-label={name}>
+  return <section className="arena-chat" hidden={hidden} aria-label={label}>
     <header>
-      <AgentBrandMark command={command} name={name} className="bots-agent-mark" />
-      <strong>{name}</strong>
-      <span>{record?.arenaMetrics?.reportedModel || record?.model || model || 'Model unavailable'}</span>
-      <small>Reasoning: {record?.effort || competitor.effort || 'Default'}</small>
-      <small>{record?.lifecycle}</small>
+      {!revealed && <button className="arena-reveal" disabled={busy}
+        aria-label={'Reveal competitor ' + (index + 1)}
+        title={busy ? 'Available when this competitor finishes' : 'Show agent, model and reasoning'}
+        onClick={() => setRevealed(true)}>Reveal</button>}
+      {revealed && <AgentBrandMark command={command} name={name} className="bots-agent-mark" />}
+      <strong>{label}</strong>
+      {revealed && <>
+        <span>{record?.arenaMetrics?.reportedModel || record?.model || model || 'Model unavailable'}</span>
+        <small>Reasoning: {record?.effort || competitor.effort || 'Default'}</small>
+      </>}
+      <small>{error ? 'failed' : busy ? 'working' : record?.lifecycle}</small>
       <button className="arena-preview-toggle" onClick={() => { setHref(undefined); toggle(); }}>{preview ? 'Chat' : 'Preview'}</button>
     </header>
     <div className="arena-controls">
       {chatId && <Metrics id={chatId} />}
-      <ArenaDelete run={run} competitor={competitor} />
+      {revealed && <ArenaDelete run={run} competitor={competitor} />}
       {preview && <>
         <button onClick={() => refresh(n => n + 1)}>Refresh</button>
         <button onClick={expand}>{expanded ? 'Restore' : 'Expand'}</button>
@@ -275,22 +292,28 @@ function CompetitorChat({ run, competitor, preview, expanded, hidden, toggle, ex
     </div>
     {preview && href && <LinkPreview key={revision} href={href} title={name + ' link preview'} />}
     {preview && !href && <OutputPreview linked={linked} chatId={chatId} close={toggle} key={revision} folder={competitor.worktreePath || record?.cwd || ''}
-      title={name + ' preview ' + (index + 1)} />}
-    {!preview && error && <p role="alert">{error}</p>}
-    {!preview && !chatId && !error && <p>{competitor.worktreePath || 'No saved chat for this run.'}</p>}
-    {record && pane !== null ? <div hidden={preview} className="standalone-structured-panel">
-      <TerminalChatView sessionId={pane} agentPreset={command} cwd={record.cwd}
-        onOpenUrl={url => {
-          if (!/^https?:\/\//i.test(url)) return;
-          setHref(url);
-          if (!preview) toggle();
-        }}
-        onPreviewFile={path => { setHref(undefined); setLinked(path); if (!preview) toggle(); }}
-        isRunning={live} structuredAgent={record.provider} lazyStart={!live}
-        pendingModel={record.model} pendingEffort={record.effort}
-        onLazySend={(text, images) => sendStandaloneStructuredMessage(record.id, text, images)}
-        onEnsureStarted={() => ensureStandaloneRecordStarted(record.id)} />
-    </div> : !preview && chatId && !error && <p>This chat is no longer available.</p>}
+      title={revealed ? name + ' preview ' + (index + 1) : label + ' preview'} />}
+    {!revealed && record && boundPane !== null && busy && <AnonymousRequests record={record} pane={boundPane} />}
+    {!revealed && !preview && <pre className="arena-response">{error || record?.lifecycle === 'failed'
+      ? 'This competitor failed. Reveal for details.'
+      : latestAnswer(chatId) || (busy ? 'Working...' : 'No response saved. Check Preview for files.')}</pre>}
+    {revealed && <>
+      {!preview && error && <p role="alert">{error}</p>}
+      {!preview && !chatId && !error && <p>{competitor.worktreePath || 'No saved chat for this run.'}</p>}
+      {record && pane !== null ? <div hidden={preview} className="standalone-structured-panel">
+        <TerminalChatView sessionId={pane} agentPreset={command} cwd={record.cwd}
+          onOpenUrl={url => {
+            if (!/^https?:\/\//i.test(url)) return;
+            setHref(url);
+            if (!preview) toggle();
+          }}
+          onPreviewFile={path => { setHref(undefined); setLinked(path); if (!preview) toggle(); }}
+          isRunning={live} structuredAgent={record.provider} lazyStart={!live}
+          pendingModel={record.model} pendingEffort={record.effort}
+          onLazySend={(text, images) => sendStandaloneStructuredMessage(record.id, text, images)}
+          onEnsureStarted={() => ensureStandaloneRecordStarted(record.id)} />
+      </div> : !preview && chatId && !error && <p>This chat is no longer available.</p>}
+    </>}
   </section>;
 }
 
@@ -308,36 +331,6 @@ function AnonymousRequests({ record, pane }: { record: StructuredSessionRecord; 
 }
 
 export default function ArenaChats({ run, previewAll = false }: { run: ArenaRun; previewAll?: boolean }) {
-  const sessions = useStore(structuredSessions);
-  const sending = useStore(arenaSending);
-  const errors = useStore(arenaChatErrors);
-  const [reviewed, setReviewed] = useState<string | null>(null);
-  const pending = run.competitors.filter(({ chatId, error }) => {
-    if (!chatId || error || errors[chatId]) return false;
-    const status = sessions[chatId]?.lifecycle;
-    // A saved working status can outlive its process after a restart.
-    return sending.has(chatId) || ((status === 'starting' || status === 'working') && findPaneForRecord(chatId) !== null);
-  });
-  if (reviewed === run.id) return <ReviewedChats run={run} previewAll={previewAll} />;
-  const total = run.competitors.length;
-  const done = total - pending.length;
-  return <div className="arena-blind">
-    <div>
-      <h3>{pending.length ? 'Arena in progress' : 'Ready for review'}</h3>
-      <progress aria-label="Arena progress" value={done} max={total} />
-      <p role="status">{done} of {total} finished</p>
-      <p>Review reveals the agents, models, reasoning levels and costs.</p>
-      {pending.map(({ chatId }) => {
-        const record = sessions[chatId!];
-        const pane = record ? findPaneForRecord(record.id) : null;
-        return pane == null ? null : <AnonymousRequests key={chatId} record={record} pane={pane} />;
-      })}
-      <button className="bots-primary" disabled={pending.length > 0} onClick={() => setReviewed(run.id)}>Review</button>
-    </div>
-  </div>;
-}
-
-function ReviewedChats({ run, previewAll }: { run: ArenaRun; previewAll: boolean }) {
   const [previews, setPreviews] = useState(() => new Set(previewAll ? run.competitors : []));
   const [focused, setExpanded] = useState<ArenaCompetitor | null>(null);
   const expanded = focused && run.competitors.includes(focused) ? focused : null;

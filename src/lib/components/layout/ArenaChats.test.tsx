@@ -69,18 +69,22 @@ it('opens independent chats concurrently and restores both without resending', a
   const [saved] = parseArenaRuns(JSON.stringify({ runs: [run] }));
   const first = render(<ArenaChats run={saved} />);
   expect(screen.queryByText(/codex|claude/i)).toBeNull();
-  expect((screen.getByText('Review') as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByLabelText('Reveal competitor 1') as HTMLButtonElement).disabled).toBe(true);
   expect(saved.competitors[0].effort).toBe('high');
   expect(mocks.sessions.codex).toMatchObject({ effort: 'high' });
   const { arenaSending } = await import('$lib/stores/agentArena');
   mocks.sessions.codex = { ...mocks.sessions.codex as object, lifecycle: 'working' };
   arenaSending.set(new Set());
   first.rerender(<ArenaChats run={saved} />);
-  expect((screen.getByText('Review') as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByLabelText('Reveal competitor 1') as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getAllByText(/Time .*Used .*Expected/)).toHaveLength(2);
+  fireEvent.click(screen.getByLabelText('Reveal competitor 2'));
+  expect(screen.queryByText(/codex/i)).toBeNull();
+  expect(screen.getAllByText('Reasoning: high')).toHaveLength(1);
   mocks.sessions.codex = { ...mocks.sessions.codex as object, lifecycle: 'ready' };
   first.rerender(<ArenaChats run={saved} />);
-  expect(screen.queryByText(/codex|claude/i)).toBeNull();
-  fireEvent.click(screen.getByText('Review'));
+  expect(screen.queryByText(/codex/i)).toBeNull();
+  fireEvent.click(screen.getByLabelText('Reveal competitor 1'));
   expect(screen.getAllByText('Reasoning: high')).toHaveLength(2);
   expect(screen.getByText(/codex codex-model .*\/1$/)).toBeTruthy();
   expect(screen.getByText(/claude claude-model .*\/2$/)).toBeTruthy();
@@ -92,10 +96,13 @@ it('opens independent chats concurrently and restores both without resending', a
     elapsed: 10000, usage: { input: 10000, cached: 0, output: 1000 }, cost: { currency: 'USD', amount: 0.25 },
   } };
   const view = render(<ArenaChats run={saved} />);
-  fireEvent.click(screen.getByText('Review'));
+  expect(screen.queryByText('claude-resolved')).toBeNull();
   expect(await screen.findByText(/1:05.*~\$0.08/)).toBeTruthy();
-  expect(screen.getByText('claude-resolved')).toBeTruthy();
   expect(await screen.findByText(/0:10.*Used \$0.25.*Expected ~\$0.12/)).toBeTruthy();
+  fireEvent.click(screen.getByLabelText('Reveal competitor 2'));
+  expect(screen.getByText('claude-resolved')).toBeTruthy();
+  expect(screen.queryByText(/codex/)).toBeNull();
+  fireEvent.click(screen.getByLabelText('Reveal competitor 1'));
   fireEvent.click(screen.getByText('Preview all'));
   const frame = await screen.findByLabelText('codex preview 1');
   const other = await screen.findByLabelText('claude preview 2');
@@ -115,7 +122,8 @@ it('opens independent chats concurrently and restores both without resending', a
   expect(view.container.querySelectorAll('iframe')).toHaveLength(0);
   view.unmount();
   const active = render(<ArenaChats run={run!} />);
-  fireEvent.click(screen.getByText('Review'));
+  fireEvent.click(screen.getByLabelText('Reveal competitor 1'));
+  fireEvent.click(screen.getByLabelText('Reveal competitor 2'));
   fireEvent.click(screen.getAllByText('File')[0]);
   expect(await screen.findByText(/Viewing .*nested\/result.png/)).toBeTruthy();
   fireEvent.click(screen.getByText('Chat'));
@@ -150,11 +158,13 @@ it('compares four sites and restores the grid with Escape', async () => {
     name, command: name, worktreePath: '/arena/' + name, branch: null, sessionId: null,
   }));
   const view = render(<ArenaChats run={{ id: 'four', mode: 'arena', task: 'Site', createdAt: 0, competitors }} />);
-  fireEvent.click(screen.getByText('Review'));
+  expect(screen.getAllByText('Reveal')).toHaveLength(4);
+  fireEvent.click(screen.getByLabelText('Reveal competitor 3'));
+  expect(screen.getAllByText('Reveal')).toHaveLength(3);
   fireEvent.click(screen.getAllByText('Preview')[2]);
   const third = await screen.findByLabelText('c preview 3');
   fireEvent.click(screen.getByText('Preview all'));
-  await screen.findByLabelText('d preview 4');
+  await screen.findByLabelText('Competitor 4 preview');
   expect(view.container.querySelectorAll('iframe')).toHaveLength(4);
   fireEvent.click(screen.getAllByText('Expand')[2]);
   expect(view.container.querySelectorAll('section[hidden]')).toHaveLength(3);
