@@ -85,7 +85,8 @@
 }
 .arena-chat > header, .arena-controls, .arena-compare { position: relative; flex-shrink: 0; z-index: 2; }
 .arena-chat > header { flex-wrap: wrap; }
-.arena-chat > header span { min-width: 0; flex: 1; }
+.arena-chat > header > span:not(.agent-brand-mark) { min-width: 0; flex: 1; }
+.arena-chat > header > .agent-brand-mark { flex: 0 0 18px; width: 18px; height: 18px; }
 .arena-preview-toggle { flex: none; padding: 6px 12px; background: var(--text-primary); color: var(--app-surface); border-radius: 7px; border: none; cursor: pointer; font-weight: 600; }
 .arena-controls select { flex: 1; min-width: 0; padding: 6px; color: inherit; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 6px; }
 .arena-file { position: relative; flex: 1; min-height: 0; --chat-file-viewer-width: 100%; }
