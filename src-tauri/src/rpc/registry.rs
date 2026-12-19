@@ -150,6 +150,7 @@ pub fn build_registry() -> RpcRegistry {
         crate::commands::launch::app_launch_paths,
         crate::commands::workspace::workspace_open_project,
         crate::commands::workspace::workspace_create_project,
+        crate::commands::workspace::workspace_prepare_arena,
         crate::commands::chat_workspace::chat_workspace_open,
         crate::commands::local_bots::local_bots_sync,
         crate::commands::local_bots::local_bots_state,

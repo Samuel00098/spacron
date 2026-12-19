@@ -75,6 +75,34 @@ describe('agent arena', () => {
     expect(d.spawnAgent).not.toHaveBeenCalled();
   });
 
+  it.each(['empty', 'copy'] as const)('uses independent Arena folders for %s without Git', async placement => {
+    const d = deps();
+    const prepareArena = vi.fn(async (_id: string, _count: number, _source: string | null) =>
+      ({ id: 'dedicated', root_path: 'C:/Spacron Arena' }));
+    const agents = ['codex', 'claude'].map(command => ({ name: command, command }));
+    const { run } = await startArenaRun(placement === 'empty' ? '' : 'original', null,
+      { task: 'Build a website', placement, agents, confirmed: true }, { ...d, prepareArena });
+    expect(prepareArena).toHaveBeenCalledWith(run?.id, 2, placement === 'copy' ? 'original' : null);
+    expect(d.createWorktree).not.toHaveBeenCalled();
+    for (const [i, agent] of agents.entries()) {
+      expect(d.spawnAgent).toHaveBeenCalledWith(agent.command, expect.objectContaining({
+        projectId: 'dedicated', worktreePath: `C:/Spacron Arena/${run?.id}/${i + 1}`,
+      }));
+    }
+    expect(projectState.write).toHaveBeenCalledWith('dedicated', 'arena.json', expect.any(String));
+  });
+
+  it('does not launch in the original folder if workspace setup fails', async () => {
+    const d = deps();
+    const agents = ['codex', 'claude'].map(command => ({ name: command, command }));
+    const result = await startArenaRun('original', '/repo',
+      { task: 'Build', placement: 'empty', agents, confirmed: true },
+      { ...d, prepareArena: async () => { throw new Error('No space'); } });
+    expect(result.error).toContain('No space');
+    expect(d.spawnAgent).not.toHaveBeenCalled();
+    expect(d.createWorktree).not.toHaveBeenCalled();
+  });
+
   it('compares different models of one CLI and rejects repeated pairs', async () => {
     const d = deps();
     const agents = ['alpha', 'beta'].map(model => ({ command: 'codex', name: 'Codex', model }));

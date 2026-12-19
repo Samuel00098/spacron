@@ -5,7 +5,7 @@
  * two selected agents AND `confirmed: true`; an exploratory run starts only
  * with one explicitly chosen agent AND `confirmed: true`. Nothing here spawns
  * an agent from loading state, polling or idle rendering. Each competitor gets
- * its own isolated git worktree through the existing worktree manager.
+ * its own Arena folder or an isolated Git worktree.
  */
 import { get, writable } from '$lib/stores/storeCompat';
 import { readProjectState, writeProjectState } from '$lib/services/project-state';
@@ -133,6 +133,7 @@ export async function loadArena(
   arenaState.set({
     ...EMPTY,
     projectId,
+    launching: current.launching,
     loading: true,
     runs: current.projectId === projectId ? current.runs : [],
   });
@@ -163,6 +164,7 @@ async function persistRuns(projectId: string, runs: ArenaRun[]): Promise<void> {
 }
 
 export interface ArenaRunDeps {
+  prepareArena: (run: string, count: number, sourceId: string | null) => Promise<{ id: string; root_path: string }>;
   createWorktree: (args: {
     projectId: string;
     taskId: string;
@@ -175,6 +177,16 @@ export interface ArenaRunDeps {
 }
 
 const defaultDeps: ArenaRunDeps = {
+  prepareArena: async (run, count, sourceId) => {
+    const { invoke } = await import('@tauri-apps/api/core');
+    const workspace = await import('./workspace');
+    const project = await invoke<import('$lib/types/workspace').Project>('workspace_prepare_arena', {
+      run, count, sourceId,
+    });
+    if (get(workspace.openProjectIds).includes(project.id)) workspace.switchToProject(project.id);
+    else await workspace.attachProjectToActiveWorkspace(project, project.root_path);
+    return project;
+  },
   createWorktree: async (args) => {
     const { createTaskWorktree } = await import('$lib/services/orchestrator/worktree-manager');
     return createTaskWorktree({
@@ -189,12 +201,13 @@ const defaultDeps: ArenaRunDeps = {
   },
 };
 
-function arenaPrompt(mode: AgentRunMode, task: string): string {
+function arenaPrompt(mode: AgentRunMode, task: string, folder?: string): string {
   return [
     mode === 'arena'
       ? 'You are one competitor in a Spacron Agent Arena run.'
       : 'Run an exploratory verification pass on this project.',
     `Task: ${task.trim()}`,
+    folder ? `Work only in your assigned Arena folder: ${folder}. Do not access sibling folders. Git is not required.` :
     'Work only in this isolated worktree. Do not stage, merge or modify the main checkout.',
     'When finished, summarise what you changed and how you checked it.',
   ].join('\n');
@@ -209,6 +222,8 @@ function slugName(name: string): string {
   return slug || 'agent';
 }
 
+export type ArenaPlacement = 'empty' | 'copy' | 'git';
+
 async function launchRun(
   projectId: string,
   rootPath: string | null | undefined,
@@ -216,6 +231,7 @@ async function launchRun(
   task: string,
   agents: Array<ArenaAgentSelection | null | undefined>,
   deps?: Partial<ArenaRunDeps>,
+  placement: ArenaPlacement = 'git',
 ): Promise<{ run: ArenaRun | null; error?: string }> {
   const trimmedTask = task.trim().slice(0, 4000);
   if (!trimmedTask) return { run: null, error: 'Describe the task before starting.' };
@@ -252,12 +268,21 @@ async function launchRun(
     ...(state.projectId === projectId ? {} : { runs: [] }),
   }));
   try {
+    let runFolder: string | undefined;
+    if (placement !== 'git') {
+      const arena = await mergedDeps.prepareArena(id, selected.length, placement === 'copy' ? projectId : null);
+      projectId = arena.id;
+      const separator = arena.root_path.includes('\\') ? '\\' : '/';
+      runFolder = arena.root_path + separator + id + separator;
+      await loadArena(projectId, arena.root_path);
+      arenaState.update(state => ({ ...state, launching: true }));
+    }
     const competitors: ArenaCompetitor[] = [];
     for (let index = 0; index < selected.length; index += 1) {
       const agent = selected[index];
-      let worktree: WorktreeInfo | null = null;
+      let worktree: { path: string; branch: string | null } | null = null;
       try {
-        worktree = await mergedDeps.createWorktree({
+        worktree = runFolder ? { path: runFolder + (index + 1), branch: null } : await mergedDeps.createWorktree({
           projectId,
           taskId: `${id}-${index + 1}`,
           label: `${mode === 'arena' ? 'arena' : 'explore'}-${slugName(agent.name)}${agent.model ? '-' + (index + 1) : ''}`,
@@ -266,7 +291,7 @@ async function launchRun(
           projectId,
           worktreePath: worktree.path,
           ...(agent.model ? { model: agent.model } : {}),
-          prompt: arenaPrompt(mode, trimmedTask),
+          prompt: arenaPrompt(mode, trimmedTask, runFolder ? worktree.path : undefined),
           view: 'terminal',
         });
         competitors.push({
@@ -309,16 +334,17 @@ export async function startArenaRun(
   input: {
     task: string;
     agents: ArenaAgentSelection[];
+    placement?: ArenaPlacement;
     confirmed: boolean;
   },
   deps?: Partial<ArenaRunDeps>,
 ): Promise<{ run: ArenaRun | null; error?: string }> {
-  if (!projectId) return { run: null, error: 'Open a project first.' };
+  if (!projectId && input.placement !== 'empty') return { run: null, error: 'Open a project first.' };
   if (input.confirmed !== true) {
     return { run: null, error: 'Confirm that you want to start the selected agents.' };
   }
-  if (!loadedProjects.has(projectId)) await loadArena(projectId, rootPath);
-  return launchRun(projectId, rootPath, 'arena', input.task, input.agents, deps);
+  if (projectId && (!input.placement || input.placement === 'git')) await loadArena(projectId, rootPath);
+  return launchRun(projectId, rootPath, 'arena', input.task, input.agents, deps, input.placement);
 }
 
 /** Start one explicitly chosen paid exploratory run, only with confirmation. */

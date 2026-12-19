@@ -1,11 +1,39 @@
 use crate::state::AppState;
 use crate::workspace::project::Project;
+
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use crate::rpc::State;
+
+#[path = "arena_folders.rs"]
+mod arena_folders;
+
+#[spacron_rpc_macro::spacron_command(async)]
+pub fn workspace_prepare_arena(
+    run: String,
+    count: usize,
+    source_id: Option<String>,
+    state: State<AppState>,
+) -> Result<Project, String> {
+    let home = dirs::home_dir().ok_or("Home directory unavailable")?;
+    let home = std::fs::canonicalize(home)
+        .map(crate::commands::clean_path_buf)
+        .map_err(|e| e.to_string())?;
+    let source = match source_id {
+        Some(id) => Some(
+            state.workspace_manager.list_projects().into_iter()
+                .find(|p| p.id == id)
+                .ok_or("Source project is not open")?
+                .root_path,
+        ),
+        None => None,
+    };
+    let root = arena_folders::prepare(&home, source.as_deref(), &run, count)?;
+    state.workspace_manager.open_project(root).map_err(|e| e.to_string())
+}
 
 pub(crate) fn sanitize_git_error(stderr: &str) -> String {
     stderr

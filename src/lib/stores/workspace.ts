@@ -1744,7 +1744,7 @@ export async function openWorkspace(workspaceId: string) {
  *  `path` is the value recorded in the workspace's `project_paths` and reused to
  *  re-open the project later, so it must match what `workspace_open_project`
  *  accepts for that folder. */
-async function attachProjectToActiveWorkspace(project: Project, path: string) {
+export async function attachProjectToActiveWorkspace(project: Project, path: string) {
   let wsId = get(activeWorkspaceId);
   if (!wsId) {
     createNewWorkspace();

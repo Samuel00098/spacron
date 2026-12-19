@@ -4,7 +4,7 @@ import { arenaOpen } from '$lib/services/bots/bots';
 import { useStructuredAgentCatalog } from '$lib/services/structured-chat/agent-catalog';
 import { loadLiveAgentProviderModels } from '$lib/services/live-agent-models';
 import type { AgentProviderModel } from '$lib/services/chat-provider-adapters';
-import { arenaState, loadArena, startArenaRun, type ArenaAgentSelection } from '$lib/stores/agentArena';
+import { arenaState, loadArena, startArenaRun, type ArenaAgentSelection, type ArenaPlacement } from '$lib/stores/agentArena';
 import Dropdown from '../shared/Dropdown';
 import { AgentBrandMark } from '../shared/useAgentBrand';
 import '../bots/Bots.css';
@@ -64,6 +64,8 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
   const arena = useStore(arenaState);
   const [slots, setSlots] = useState(() => [emptySlot(1), emptySlot(2)]);
   const nextId = useRef(3);
+  const remote = projectId?.startsWith('remote:');
+  const [placement, setPlacement] = useState<ArenaPlacement>(remote ? 'git' : 'empty');
   const [task, setTask] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState('');
@@ -72,8 +74,8 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
   const runs = arena.projectId === projectId ? arena.runs : [];
 
   useEffect(() => {
-    if (projectId) void loadArena(projectId, rootPath);
-  }, [projectId, rootPath]);
+    if (projectId && !arena.launching) void loadArena(projectId, rootPath);
+  }, [projectId, rootPath, arena.launching]);
 
   function update(next: Slot[]) {
     setSlots(next);
@@ -82,10 +84,9 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
   }
 
   async function launch() {
-    if (!projectId) return;
     setError('');
     setConfirmed(false);
-    const result = await startArenaRun(projectId, rootPath ?? null, { agents, task, confirmed });
+    const result = await startArenaRun(projectId ?? '', rootPath ?? null, { agents, task, confirmed, placement });
     setError(result.error ?? '');
   }
 
@@ -103,14 +104,31 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
       <button className="bots-subtle" onClick={() => arenaOpen.set(false)}>← Back to workspace</button>
     </header>
     <div className="bots-body">
-      {!projectId ? <div className="bots-empty">Open a project to compare agents.</div> :
+
         <div className="bots-editor-content">
           <div className="bots-editor-grid">
             <div className="bots-editor-card">
               <fieldset disabled={arena.launching}>
+                <div className="bots-subsection">
+                  <div className="bots-label-row"><strong>Workspace</strong></div>
+                  <Dropdown ariaLabel="Workspace" value={placement} disabled={arena.launching}
+                    options={[
+                      ...(!remote ? [{ value: 'empty', label: 'Spacron Arena ? Empty folders' }] : []),
+                      ...(projectId && !remote && !rootPath?.match(/[\\/]Spacron Arena$/i)
+                        ? [{ value: 'copy', label: 'Spacron Arena ? Copy current project' }] : []),
+                      ...(projectId ? [{ value: 'git', label: 'Current project ? Git worktrees' }] : []),
+                    ]}
+                    onChange={value => { setPlacement(value as ArenaPlacement); setConfirmed(false); }} />
+                  <p className="bots-helper">{placement === 'empty'
+                    ? 'Start fresh in your home folder under Spacron Arena. No Git required.'
+                    : placement === 'copy' ? 'Copy project files without Git, Spacron state, .env files or common dependency folders.'
+                    : 'Start each competitor from the current Git commit.'}</p>
+                </div>
+                <div className="bots-subsection">
                 <label htmlFor="arena-task"><strong>Shared task</strong></label>
                 <textarea id="arena-task" rows={5} value={task} placeholder="What should every competitor do?"
                   onChange={e => { setTask(e.target.value); setConfirmed(false); }} />
+                </div>
                 <div className="arena-row">
                   <h3>Competitors</h3>
                   <button onClick={() => update([...slots, emptySlot(nextId.current++)])}>+ Add competitor</button>
@@ -125,7 +143,7 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
               </fieldset>
               <div className="arena-row arena-footer">
                 <label><input type="checkbox" checked={confirmed} disabled={arena.launching} onChange={e => setConfirmed(e.target.checked)} />
-                  <span>Run each competitor in a separate Git worktree.<br/>Model usage may incur charges.</span>
+                  <span>Run each competitor in a separate {placement === 'git' ? 'Git worktree' : 'Arena folder'}.<br/>Model usage may incur charges.</span>
                 </label>
                 <button className="bots-primary" disabled={!confirmed || duplicate || agents.length !== slots.length || !task.trim() || arena.launching} onClick={launch}>
                   {arena.launching ? 'Starting…' : 'Start arena'}
@@ -146,7 +164,7 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
               </article>)}
             </aside>
           </div>
-        </div>}
+        </div>
     </div>
   </section>;
 }
