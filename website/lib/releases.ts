@@ -5,9 +5,9 @@ type Release = {
   assets: { name?: string; browser_download_url?: string }[];
 };
 
-export type Platform = 'windows' | 'windows-arm64' | 'mac' | 'linux' | 'linux-arm64';
+export type Platform = 'windows' | 'windows-arm64' | 'mac' | 'linux' | 'linux-arm64' | 'android';
 
-export const PLATFORMS: readonly Platform[] = ['windows', 'windows-arm64', 'mac', 'linux', 'linux-arm64'];
+export const PLATFORMS: readonly Platform[] = ['windows', 'windows-arm64', 'mac', 'linux', 'linux-arm64', 'android'];
 
 /**
  * Candidate installer filenames for `platform` and `version`, ordered newest
@@ -15,6 +15,8 @@ export const PLATFORMS: readonly Platform[] = ['windows', 'windows-arm64', 'mac'
  */
 function candidateNamesFor(platform: Platform, version: string): string[] {
   switch (platform) {
+    case 'android':
+      return ['spacron-mobile.apk'];
     case 'windows':
       return [`Spacron-Setup-${version}-x64.exe`, `Spacron_${version}_x64-setup.exe`];
     case 'windows-arm64':
@@ -41,6 +43,7 @@ function candidateNamesFor(platform: Platform, version: string): string[] {
  * working download even from a release that predates the native ARM64 build.
  */
 const LOOKUP_ORDER: Record<Platform, readonly Platform[]> = {
+  android: ['android'],
   windows: ['windows'],
   'windows-arm64': ['windows-arm64', 'windows'],
   mac: ['mac'],

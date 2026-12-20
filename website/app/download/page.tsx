@@ -30,7 +30,7 @@ export default function DownloadPage() {
           </p>
           <a
             className="btn btn-primary"
-            href="https://github.com/Samuel00098/spacron-releases/releases/latest/download/spacron-mobile.apk"
+            href="/download/android"
           >
             Download for Android <span className="pill">.apk</span>
           </a>
