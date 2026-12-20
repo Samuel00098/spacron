@@ -63,6 +63,14 @@ fn status_of(active: bool) -> KeepAwakeStatus {
 #[spacron_rpc_macro::spacron_command(async)]
 pub fn keep_awake_set(active: bool) -> Result<KeepAwakeStatus, String> {
     let mut hold = HOLD.lock().map_err(|_| "keep-awake lock poisoned".to_string())?;
+    set_hold(&mut *hold, active, platform::acquire)
+}
+
+fn set_hold<T>(
+    hold: &mut Option<T>,
+    active: bool,
+    acquire: impl FnOnce() -> Result<T, String>,
+) -> Result<KeepAwakeStatus, String> {
     if active == hold.is_some() {
         return Ok(status_of(hold.is_some()));
     }
@@ -70,7 +78,7 @@ pub fn keep_awake_set(active: bool) -> Result<KeepAwakeStatus, String> {
         if !platform::SUPPORTED {
             return Err(format!("Keeping the system awake is not supported on this platform ({})", std::env::consts::OS));
         }
-        *hold = Some(platform::acquire()?);
+        *hold = Some(acquire()?);
     } else {
         // Drop releases; done explicitly so the guard is gone before the lock is.
         hold.take();
@@ -254,8 +262,38 @@ mod tests {
     }
 
     #[test]
+    fn failed_acquisition_can_be_retried_and_released_once() {
+        let mut hold = None;
+        assert!(set_hold(&mut hold, true, || Err("unavailable".into())).is_err());
+        assert!(hold.is_none());
+        assert!(set_hold(&mut hold, true, || Ok(())).unwrap().active);
+        assert!(set_hold(&mut hold, true, || panic!("duplicate acquire")).unwrap().active);
+        assert!(!set_hold(&mut hold, false, || panic!("acquire on release")).unwrap().active);
+        assert!(hold.is_none());
+    }
+
+    // Headless Linux runners can have systemd-inhibit installed without a
+    // usable logind session. Probe independently before testing the real API.
+    fn check_unavailable_inhibitor() -> bool {
+        #[cfg(target_os = "linux")]
+        if !std::process::Command::new("systemd-inhibit")
+            .args(["--what=idle:sleep", "--mode=block", "true"])
+            .status()
+            .is_ok_and(|status| status.success())
+        {
+            assert!(keep_awake_set(true).is_err());
+            assert!(!keep_awake_status().active);
+            return true;
+        }
+        false
+    }
+
+    #[test]
     fn acquire_and_release_round_trip() {
         let _serial = serial();
+        if check_unavailable_inhibitor() {
+            return;
+        }
         let taken = keep_awake_set(true).expect("acquire");
         assert!(taken.active);
         assert!(keep_awake_status().active);
@@ -271,6 +309,9 @@ mod tests {
         // Releasing when nothing is held must succeed rather than error — the
         // frontend reconciles a desired state and will ask for this on boot.
         assert!(!keep_awake_set(false).expect("idempotent release").active);
+        if check_unavailable_inhibitor() {
+            return;
+        }
 
         assert!(keep_awake_set(true).expect("acquire").active);
         assert!(keep_awake_set(true).expect("second acquire").active);
