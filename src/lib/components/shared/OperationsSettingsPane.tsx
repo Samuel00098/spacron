@@ -4,7 +4,7 @@ import Dropdown, { type DropdownOption } from '$lib/components/shared/Dropdown.t
 import { activeProject, activeProjectId, projects as projectsStore } from '$lib/stores/workspace';
 import { allProjectSettings, projectConfigFor } from '$lib/stores/projectSettings';
 import { normalizeProjectPath } from '$lib/utils/paths';
-import type { Project } from '$lib/types/project';
+import type { Project } from '$lib/types/workspace';
 import { workingRootFor } from '$lib/stores/projectWorktrees';
 import {
   timeMachineState,

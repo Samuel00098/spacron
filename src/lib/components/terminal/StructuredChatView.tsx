@@ -867,7 +867,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
         setDraft(item.skill.insert);
         setCaret(item.skill.insert.length);
       }
-    } else if (mention) {
+    } else if (mention && item.kind === 'file') {
       replaceToken(mention.start, `@${/\s/.test(item.path) ? `"${item.path}"` : item.path} `);
     }
     requestAnimationFrame(() => textareaRef.current?.focus());
