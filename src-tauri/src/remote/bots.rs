@@ -2754,12 +2754,12 @@ printf '%s\n' "$last" | tail -n 1"#);
         assert!(run_now(json!({ "id": "chat", "message": "x".repeat(MAX_MESSAGE + 1) }), dir.path()).is_err());
 
         // Deleting a message removes the record and its log, and the bot stops seeing it.
-        let log_rel = read_json::<Vec<BotRun>>(&dir(dir.path()).join("runs.json")).into_iter()
+        let log_rel = read_json::<Vec<BotRun>>(&super::dir(dir.path()).join("runs.json")).into_iter()
             .find(|r| r.id == first).and_then(|r| r.log).unwrap();
         assert!(dir.path().join(&log_rel).exists());
         delete_run(json!({ "runId": first }), dir.path()).unwrap();
         assert!(!dir.path().join(&log_rel).exists(), "the reply's log is gone");
-        assert!(read_json::<Vec<BotRun>>(&dir(dir.path()).join("runs.json")).iter().all(|r| r.id != first));
+        assert!(read_json::<Vec<BotRun>>(&super::dir(dir.path()).join("runs.json")).iter().all(|r| r.id != first));
         assert!(!conversation(dir.path(), "chat", "", 0).contains("hello"), "later runs no longer see it");
         assert!(delete_run(json!({ "runId": first }), dir.path()).is_err(), "a second delete says there is no such run");
     }

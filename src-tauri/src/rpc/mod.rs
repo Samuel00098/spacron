@@ -47,7 +47,7 @@ impl<'r, T: Send + Sync + 'static> Deref for State<'r, T> {
 
 impl<'r, T: Send + Sync + 'static> Clone for State<'r, T> {
     fn clone(&self) -> Self {
-        Self(self.0)
+        *self
     }
 }
 
