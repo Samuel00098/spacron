@@ -1,27 +1,97 @@
 .thread-links {
-  max-height: min(38vh, 360px);
-  overflow: auto;
-  padding: 8px;
-  font-size: 12px;
+  --line: color-mix(in srgb, currentColor 13%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  font-size: 13px;
+  font-weight: 400;
   overflow-wrap: anywhere;
+  container-type: inline-size;
+  max-height: 48vh;
+  overflow: auto;
 }
-.thread-links div { display: flex; gap: 4px; margin-block: 4px; flex-wrap: wrap; }
+.thread-toolbar, .thread-question, .thread-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
 .thread-links :is(button, select, input), .thread-toggle {
   color: inherit;
-  background: color-mix(in srgb, currentColor 6%, transparent);
-  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
-  border-radius: 6px;
-  padding: 5px 8px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 6px 9px;
   font: inherit;
+  font-size: 12px;
+  min-width: 0;
 }
+.thread-links :is(input, select), .thread-toggle {
+  background: var(--bg-primary);
+  border-color: color-mix(in srgb, currentColor 15%, transparent);
+}
+.thread-links input { flex: 1 1 150px; }
+.thread-links select { max-width: 150px; }
 .thread-links option { color: CanvasText; background: Canvas; }
-.thread-links input { flex: 1; min-width: 0; }
-.thread-links small { display: block; margin: 6px 0; opacity: .8; }
-.thread-links section { margin-top: 8px; }
-.thread-links section div button:first-child {
-  flex: 1; min-width: 80px; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+.thread-links small { font-size: 12px; opacity: .75; }
+.thread-results {
+  min-height: min(100px, 16vh);
+  max-height: min(30vh, 280px);
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
 }
+.thread-results strong {
+  display: block;
+  padding: 10px 8px 5px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  opacity: .75;
+}
+.thread-results strong span { margin-left: 4px; font-weight: 400; }
+.thread-row { border-radius: 8px; padding-right: 4px; }
+.thread-row + .thread-row { border-top: 1px solid var(--line); }
+.thread-links .thread-attach {
+  flex: 1 1 90px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 500;
+  padding-block: 9px;
+}
+.thread-attach span {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.thread-attach small { font-weight: 400; }
 .thread-links button, .thread-toggle { cursor: pointer; }
-.thread-links button:hover, .thread-toggle:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+.thread-row:hover, .thread-links button:enabled:hover, .thread-toggle:hover {
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+.thread-links :is(.thread-toolbar, .thread-question) button,
+.thread-toggle[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg-secondary));
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  font-weight: 500;
+}
 .thread-links button:disabled { opacity: .5; cursor: default; }
-.thread-toggle { font-size: 11px; align-self: flex-start; }
+.thread-toggle { align-self: flex-start; }
+.thread-toggle::after { content: ''; display: inline-block; margin: 0 2px 2px 10px; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1px 1px 0; transform: rotate(45deg); }
+.thread-toggle[aria-expanded="true"]::after { transform: rotate(225deg); margin-bottom: 0; }
+.thread-links section[aria-live] { max-height: 18vh; overflow: auto; }
+.thread-links [role="alert"] { color: var(--error); }
+@container (max-width: 520px) {
+  .thread-toolbar input { flex-basis: 100%; }
+  .thread-toolbar select { flex: 1; }
+  .thread-links .thread-attach { display: block; }
+  .thread-attach span { display: block; }
+}

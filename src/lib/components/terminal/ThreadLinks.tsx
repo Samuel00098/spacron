@@ -44,30 +44,36 @@ export default function ThreadLinks({ source, threads, attach, fork, busy }: {
   }
   const matches = threads.filter(row => (row.title + ' ' + row.provider).toLowerCase().includes(query.toLowerCase()));
   return <div className="thread-links">
-    <div>
+    <div className="thread-toolbar">
+      <input type="search" aria-label="Search threads" placeholder="Search threads" value={query} onChange={e => setQuery(e.target.value)} />
       <select aria-label="Continue with agent" value={provider} onChange={e => setProvider(e.target.value)}>
         <option value="">{source.provider}</option>
         {agents.filter(a => a.installed && a.agent !== source.provider).map(a => <option key={a.agent} value={a.agent}>{a.name}</option>)}
       </select>
       <button disabled={busy} onClick={() => fork(agents.find(a => a.agent === provider))}>Continue in new thread</button>
     </div>
-    <input placeholder="Search threads" value={query} onChange={e => setQuery(e.target.value)} />
-    <small>Attach shares recent messages when you send. Ask sends only your question to a running agent.</small>
-    {[true, false].map(group => {
-      const rows = matches.filter(row => Boolean(linked(source, row)) === group);
-      return <section key={String(group)}>
-        <strong>{group ? 'Linked threads' : 'Other threads'} ({rows.length})</strong>
-        {rows.map(row => <div key={row.id}>
-          <button draggable onDragStart={e => e.dataTransfer.setData('text/plain', 'spacron-thread://' + row.id)}
-            title={'Attach ' + row.title + ' / ' + new Date(row.updatedAt).toLocaleString()}
-            onClick={() => attach(row.id)}>@ {row.title || 'Untitled'} / {row.provider}</button>
-          <button onClick={() => void navigator.clipboard.writeText('spacron-thread://' + row.id).catch(() => setError('Could not copy link.'))}>Copy link</button>
-          {findPaneForRecord(row.id) != null && <button onClick={() => { setAskId(row.id); setError(''); }}>Ask</button>}
-        </div>)}
-      </section>;
-    })}
-    {target && <div>
-      <input aria-label="Question" placeholder={'Ask ' + target.title} value={question} onKeyDown={e => e.stopPropagation()} onChange={e => setQuestion(e.target.value)} />
+    <small>Choose a thread to attach recent messages when you send. Ask sends only your question.</small>
+    <div className="thread-results">
+      {!matches.length && <p>{query ? 'No matching threads' : 'No other threads yet'}</p>}
+      {[true, false].map(group => {
+        const rows = matches.filter(row => Boolean(linked(source, row)) === group);
+        if (!rows.length) return null;
+        return <section key={String(group)}>
+          <strong>{group ? 'Linked threads' : 'Other threads'} <span>{rows.length}</span></strong>
+          {rows.map(row => <div className="thread-row" key={row.id}>
+            <button className="thread-attach" draggable onDragStart={e => e.dataTransfer.setData('text/plain', 'spacron-thread://' + row.id)}
+              title={'Attach ' + row.title + ' / ' + new Date(row.updatedAt).toLocaleString()}
+              onClick={() => attach(row.id)}>
+              <span>@ {row.title || 'Untitled'}</span><small>{row.provider}</small>
+            </button>
+            <button onClick={() => void navigator.clipboard.writeText('spacron-thread://' + row.id).catch(() => setError('Could not copy link.'))}>Copy link</button>
+            {findPaneForRecord(row.id) != null && <button onClick={() => { setAskId(row.id); setError(''); }}>Ask</button>}
+          </div>)}
+        </section>;
+      })}
+    </div>
+    {target && <div className="thread-question">
+      <input key={target.id} autoFocus aria-label="Question" placeholder={'Ask ' + target.title} value={question} onKeyDown={e => e.stopPropagation()} onChange={e => setQuestion(e.target.value)} />
       <button disabled={!question.trim() || Boolean(sent && !reply)} onClick={() => void ask(target)}>Send question</button>
     </div>}
     {error && <p role="alert">{error}</p>}
