@@ -1,3 +1,8 @@
+import { stripSideChatContext } from '$lib/services/side-chat-context';
+import ThreadLinks from './ThreadLinks';
+import { addSideChat } from '$lib/services/structured-chat/side-chats';
+import { canReference, linked, threadIds, threadPrompt } from '$lib/services/structured-chat/thread-links';
+import { forkStructuredSession, structuredSessions, recordItemsSnapshot, linkThreads, openStructuredRecordBeside, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { visibleAgentPrompt } from '$lib/services/orchestrator/agent-charter';
 import LiveAgentVoice from './LiveAgentVoice';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -346,6 +351,7 @@ export default function TerminalChatView({
   cwd = null,
   standalone = false,
   agentPicker = false,
+  savedThreadId,
   lazyStart = false,
   pendingModel = null,
   pendingEffort = null,
@@ -388,6 +394,7 @@ export default function TerminalChatView({
    */
   agentPicker?: boolean;
   /** True when the chosen standalone agent hasn't been booted yet (starts on first send). */
+  savedThreadId?: string;
   lazyStart?: boolean;
   pendingModel?: string | null;
   pendingEffort?: string | null;
@@ -466,7 +473,7 @@ export default function TerminalChatView({
   const items = useMemo(() => stripFollowUpItems(rawItems)
     .filter((item) => !structuredMode || item.kind !== 'reasoning')
     .map((item) => item.kind === 'user'
-      ? { ...item, text: visibleAgentPrompt(item.text) } : item), [rawItems, structuredMode]);
+      ? { ...item, text: stripSideChatContext(visibleAgentPrompt(item.text)) } : item), [rawItems, structuredMode]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resumingTurn, setResumingTurn] = useState(false);
@@ -853,6 +860,12 @@ export default function TerminalChatView({
   // Answered cards sit where they were answered.
   const receipts = useApprovalReceipts(sessionId);
   const structuredRecord = useStructuredSessionRecord(sessionId);
+  const [threadsOpen, setThreadsOpen] = useState<boolean | null>(null);
+  const [forking, setForking] = useState(false);
+  const records = useStore(structuredSessions);
+  const source = structuredMode ? structuredRecord ?? (savedThreadId ? records[savedThreadId] : null) : null;
+  const threads = useMemo(() => source ? Object.values(records).filter(row => canReference(source, row))
+    .sort((a, b) => b.updatedAt - a.updatedAt) : [], [records, source]);
   const chatProject = useStore(projects).get(structuredRecord?.projectId ?? '');
   const chatRepoPath = worktree?.path
     ?? (structuredRecord?.listChat && !samePath(root, chatProject?.root_path) ? root : null);
@@ -1037,10 +1050,11 @@ export default function TerminalChatView({
     const images = files.filter((file) => !file.reference);
     const references = files.filter((file) => file.reference).map((file) => file.path);
     if (references.length) text = [text, quotedPaths(references)].filter(Boolean).join('\n\n');
-    const key = sendMatchKey(text);
+    const displayText = structuredMode ? stripSideChatContext(text) : text;
+    const key = sendMatchKey(displayText);
     const seenBefore = userKeys.filter((k) => k === key || k.startsWith(key.slice(0, 60))).length;
     const id = ++pendingIdRef.current;
-    setPending((list) => [...list, { id, text, key, seenBefore, usersBefore: userKeys.length, at: Date.now(), images: images.map((a) => a.preview).filter((u): u is string => Boolean(u)) }]);
+    setPending((list) => [...list, { id, text: displayText, key, seenBefore, usersBefore: userKeys.length, at: Date.now(), images: images.map((a) => a.preview).filter((u): u is string => Boolean(u)) }]);
     // Settings > Chat > "Scroll to latest when sending"; off keeps the reader's place.
     if (get(chatScrollToLatestOnSend)) stickToBottomRef.current = true;
     setNewMarker(null);
@@ -1197,7 +1211,7 @@ export default function TerminalChatView({
   dispatchRef.current = dispatchQueued;
 
   async function send(options: { now?: boolean } = {}) {
-    const text = draft.trim();
+    let text = draft.trim();
     const images = attachments;
     // A structured side chat opens its own pane, so it neither waits for this
     // turn nor joins its queue.
@@ -1206,6 +1220,17 @@ export default function TerminalChatView({
     // waits here. Ctrl+Enter ("send now") types it into the running turn.
     const willQueue = busy && !options.now && queueFollowUps && !isSide;
     if ((!text && !images.length) || (sending && !isSide && !willQueue) || !isRunning) return;
+    if (structuredMode && threadIds(text).length) {
+      try {
+        if (!source) throw new Error('No active thread.');
+        const ids = threadIds(text);
+        text = threadPrompt(text, threads, recordItemsSnapshot);
+        linkThreads(source.id, ids);
+      } catch (err) {
+        setError(String(err));
+        return;
+      }
+    }
     const isCommand = Boolean(agent) && text.startsWith('/') && !images.length;
     if (willQueue) {
       enqueue(sessionId, text, images.map(({ path, preview, reference }) => ({ path, preview, reference })));
@@ -1346,7 +1371,7 @@ export default function TerminalChatView({
   const slash = agent ? slashQuery(draft) : null;
   // Codex invokes a skill by mentioning it as `$name` anywhere in the prompt.
   const dollar = !slash && agent === 'codex' ? tokenAt(draft, caret, '$') : null;
-  const mention = !slash && !dollar && root ? mentionAt(draft, caret) : null;
+  const mention = !slash && !dollar && (root || source) ? mentionAt(draft, caret) : null;
   const menuKey = slash != null ? `/${slash}` : dollar ? `$${dollar.start}:${dollar.query}` : mention ? `@${mention.start}:${mention.query}` : null;
 
   // The CLI's skills and custom commands, re-read whenever the menu opens so a
@@ -1432,7 +1457,9 @@ export default function TerminalChatView({
   const suggestions: ComposerSuggestion[] = menuKey && menuKey !== menuDismissed
     ? slash != null || dollar
       ? commandMatches
-      : fileMatches.map((path) => ({ kind: 'file' as const, path }))
+      : [...threads.filter(row => (row.title || row.provider).toLowerCase().includes(mention?.query.toLowerCase() ?? ''))
+          .slice(0, 5).map(row => ({ kind: 'thread' as const, id: row.id, title: row.title || 'Untitled', agent: row.provider })),
+        ...fileMatches.map((path) => ({ kind: 'file' as const, path }))]
     : [];
   useEffect(() => setMenuIndex(0), [menuKey]);
   const selectedSuggestion = suggestions[Math.min(menuIndex, suggestions.length - 1)];
@@ -1465,7 +1492,9 @@ export default function TerminalChatView({
         setDraft(item.skill.insert);
         setCaret(item.skill.insert.length);
       }
-    } else if (mention) {
+    } else if (mention && item.kind === 'thread') {
+      replaceToken(mention.start, 'spacron-thread://' + item.id + ' ');
+    } else if (mention && item.kind === 'file') {
       replaceToken(mention.start, `@${/\s/.test(item.path) ? `"${item.path}"` : item.path} `);
     }
     textareaRef.current?.focus();
@@ -1573,6 +1602,26 @@ export default function TerminalChatView({
   }, []);
 
   // ── Message actions ──────────────────────────────────────────────────────
+  const forkHere = async (through?: string, target?: { agent: StructuredSessionRecord['provider']; command: string }) => {
+    setForking(true);
+    try {
+      const parent = lazyStart ? await onEnsureStarted?.() : sessionId;
+      if (parent == null || recordForPane(parent)?.id !== source?.id) throw new Error('Could not open the source thread.');
+      const forked = await forkStructuredSession(parent, { through, target });
+      if (!forked) throw new Error('Could not fork this conversation.');
+      const paneId = await openStructuredRecordBeside(parent, forked.id);
+      if (paneId == null) throw new Error('Could not open the fork. Resume with /resume ' + forked.id);
+      addSideChat({ paneId, parentPaneId: parent, projectId: forked.projectId });
+      const child = getStructuredChat(forked.provider, paneId);
+      if (!child || child.status === 'failed' || child.status === 'closed') throw new Error(child?.error || 'The new thread failed to start.');
+      showToast('Opened ' + forked.title + ' in the side panel.', 'info', 4000);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setForking(false);
+    }
+  };
+
   async function forkConversation() {
     if (!agent || !boundRef.current) return;
     const args = forkArgs(agent, boundRef.current);
@@ -1686,6 +1735,7 @@ export default function TerminalChatView({
     for (let i = blocks.length - 1; i >= 0; i -= 1) if (blocks[i].type === 'assistant') return i;
     return -1;
   }, [blocks]);
+  const threadFork = Boolean(source && !busy && !forking && !sending && isRunning);
   const canFork = Boolean(agent && boundSession && forkArgs(agent, boundSession));
 
   const renderNested = useCallback((nested: TerminalChatItem[]) => (
@@ -2085,7 +2135,8 @@ export default function TerminalChatView({
     event.stopPropagation();
     setDropOver(false);
     if (!files.length) {
-      await attachDroppedPaths(parseDroppedPaths(hint));
+      if (source && hint.startsWith('spacron-thread://')) replaceToken(caret, ' ' + hint + ' ');
+      else await attachDroppedPaths(parseDroppedPaths(hint));
       requestAnimationFrame(() => textareaRef.current?.focus());
       return;
     }
@@ -2386,6 +2437,7 @@ export default function TerminalChatView({
                       if (!isRunning || busy || sending) return false;
                       await deliver(text, []);
                     }}
+                    onFork={threadFork ? () => void forkHere(block.item.id) : undefined}
                     onRewind={canRewind ? () => void rewindHere() : undefined}
                   />
                 </div>
@@ -2406,7 +2458,7 @@ export default function TerminalChatView({
                     text={visualReplyText(segments)}
                     replyId={`terminal:${sessionId}:${block.item.id}`}
                     time={itemTime(block.item.time)}
-                    onFork={canFork && index === lastAssistantIndex && !busy ? () => void forkConversation() : undefined}
+                    onFork={threadFork ? () => void forkHere(index === blocks.length - 1 ? undefined : block.item.id) : canFork && index === lastAssistantIndex && !busy ? () => void forkConversation() : undefined}
                   />
                 </div>
               );
@@ -2588,6 +2640,17 @@ export default function TerminalChatView({
             onDictate={toggleTerminalTranscription}
           />
         )}
+        {source && <>
+          <button type="button" className="thread-toggle" aria-expanded={Boolean(threadsOpen)} onClick={() => setThreadsOpen(!threadsOpen)}>
+            Threads ({threads.filter(row => linked(source, row)).length} linked)
+          </button>
+          {threadsOpen !== null && <div hidden={!threadsOpen}>
+            <ThreadLinks key={source.id} source={source} threads={threads} busy={!threadFork}
+              fork={target => void forkHere(undefined, target)}
+              attach={id => { replaceToken(caret, ' spacron-thread://' + id + ' '); textareaRef.current?.focus(); }} />
+          </div>}
+          {threadIds(draft).map(id => <small key={id}>Sharing recent messages from {threads.find(row => row.id === id)?.title ?? id}</small>)}
+        </>}
         <div
           ref={composerRef}
           className={`terminal-chat-composer${isRunning ? '' : ' exited'}${dropOver ? ' drop-over' : ''}`}
@@ -2599,7 +2662,7 @@ export default function TerminalChatView({
             <ComposerMenu
               items={suggestions}
               active={Math.min(menuIndex, suggestions.length - 1)}
-              title={slash != null ? `${agentLabel} commands and skills` : dollar ? `${agentLabel} skills` : 'Files and folders'}
+              title={slash != null ? `${agentLabel} commands and skills` : dollar ? `${agentLabel} skills` : source ? 'Threads and files' : 'Files and folders'}
               onHover={setMenuIndex}
               onPick={pickSuggestion}
               onOpenFolder={openFolder}
@@ -2659,7 +2722,7 @@ export default function TerminalChatView({
             spellCheck={spellcheck}
             autoCorrect={spellcheck ? 'on' : 'off'}
             placeholder={followUp && !draft ? followUp : isRunning
-              ? busy && queueFollowUps ? `Queue a follow-up (Ctrl+Enter sends it now)` : `Message ${agentLabel}  ·  / for commands, @ for files`
+              ? busy && queueFollowUps ? `Queue a follow-up (Ctrl+Enter sends it now)` : `Message ${agentLabel}  ·  / for commands, @ for ${source ? 'threads and files' : 'files'}`
               : `${agentLabel} has exited`}
             disabled={!isRunning}
             onChange={(e) => {

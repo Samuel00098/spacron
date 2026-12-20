@@ -302,6 +302,8 @@ export default function StandaloneChatsSidebar() {
                 type="button"
                 className="standalone-chat-select"
                 aria-current={active ? 'true' : undefined}
+                draggable
+                onDragStart={event => event.dataTransfer.setData('text/plain', 'spacron-thread://' + record.id)}
                 onClick={() => showStandaloneStructuredChat(record.id)}
                 title={title}
               >

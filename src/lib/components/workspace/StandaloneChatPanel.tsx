@@ -140,6 +140,7 @@ export default function StandaloneChatPanel() {
           pendingAccess={record.access ?? 'ask'}
           onPickAccess={(access) => updateStandaloneStructuredRecord(record.id, { access })}
           onSwitchAgent={(agent, model, effort) => switchStandaloneStructuredAgent(record.id, agent, { model, effort })}
+          savedThreadId={record.id}
           onLazySend={(text, images) => sendStandaloneStructuredMessage(record.id, text, images)}
           onEnsureStarted={() => ensureStandaloneRecordStarted(record.id)}
           onCreateProjectFromChat={() => beginProjectFromStructuredChat(record.id)}

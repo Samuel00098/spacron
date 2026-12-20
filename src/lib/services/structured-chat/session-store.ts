@@ -19,7 +19,7 @@
 import type { AskAnswer } from './ask';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
 import { visibleAgentPrompt } from '$lib/services/orchestrator/agent-charter';
-import { buildSideChatContext, clearPaneContext, setPaneContext } from '$lib/services/side-chat-context';
+import { buildSideChatContext, clearPaneContext, setPaneContext, stripSideChatContext } from '$lib/services/side-chat-context';
 import { buildSwitchHandoffContext, type HandoverFrom } from './handoff-summary';
 import { get, writable } from '$lib/stores/storeCompat';
 import { useStore } from '$lib/react/useStore';
@@ -99,6 +99,7 @@ export interface StructuredSessionRecord {
   goal?: { text: string; state: 'active' | 'paused'; at: number } | null;
   handoffFrom: { recordId: string | null; paneLabel: string } | null;
   handoffTo: string[];
+  linkedThreads?: string[];
   forkedFrom?: string | null;
   forkMode?: 'native' | 'journal-branch' | null;
   /** Provider session to fork from on first start, until the fork has its own id. */
@@ -457,7 +458,7 @@ function recordState(paneId: number): void {
 }
 
 function firstPromptTitle(rawText: string): { named: string; prompt: string } | null {
-  const prompt = visibleAgentPrompt(rawText);
+  const prompt = stripSideChatContext(visibleAgentPrompt(rawText));
   const named = prompt.trim().split(/\r?\n/)[0].replace(/^[#>\s]+/, '').slice(0, 60).trim();
   return named ? { named, prompt } : null;
 }
@@ -1250,6 +1251,12 @@ export async function clearStructuredConversation(paneId: number): Promise<boole
 }
 
 /** Earlier conversations, newest first. */
+export function linkThreads(sourceId: string, targetIds: string[]): void {
+  const source = get(structuredSessions)[sourceId];
+  if (!source || !targetIds.length) return;
+  patchRecord(sourceId, { linkedThreads: [...new Set([...(source.linkedThreads ?? []), ...targetIds])] });
+}
+
 export function listStructuredSessions(filter: { projectId?: string | null; provider?: string; includeArchived?: boolean; standalone?: boolean } = {}): StructuredSessionRecord[] {
   return Object.values(get(structuredSessions))
     .filter((record) => (filter.includeArchived || !record.archived)
@@ -1440,7 +1447,7 @@ export async function openStructuredRecordBeside(sourcePaneId: number, recordId:
  */
 export async function forkStructuredSession(
   paneId: number,
-  options: { title?: string } = {},
+  options: { title?: string; through?: string; target?: { agent: StructuredChatAgent; command: string } } = {},
 ): Promise<StructuredSessionRecord | null> {
   const current = recordForPane(paneId);
   if (!current) return null;
@@ -1451,7 +1458,18 @@ export async function forkStructuredSession(
   let forkMode: 'native' | 'journal-branch' = 'journal-branch';
   let forkSourceId: string | null = null;
 
-  if (provider.capabilities?.fork && provider.fork) {
+  const target = options.target;
+  const agent = target?.agent ?? current.provider;
+  const switching = agent !== current.provider;
+  if (switching && !structuredChatProvider(agent)) return null;
+  const snap = journalFor(current).snapshot();
+  if (options.through != null) {
+    const end = snap.items.findIndex(item => item.id === options.through);
+    if (end < 0) return null;
+    snap.items = snap.items.slice(0, end + 1);
+  }
+  // A native fork always includes the latest turn, even for an earlier selection.
+  if (!switching && options.through == null && provider.capabilities?.fork && provider.fork) {
     try {
       const res = await provider.fork(paneId);
       if (typeof res === 'object' && res.nativeSessionId && res.nativeSessionId !== current.nativeSessionId) {
@@ -1466,10 +1484,8 @@ export async function forkStructuredSession(
     }
   }
 
-  const journal = journalFor(current);
-  const snap = journal.snapshot();
   // The fork starts from the parent's folded history, not an empty journal.
-  const forkedJournal = new StructuredEventJournal(newId, provider.agent, { v: 1, base: snap, events: [] });
+  const forkedJournal = new StructuredEventJournal(newId, agent, { v: 1, base: snap, events: [] });
   journals.set(newId, forkedJournal);
   dirtyJournals.add(newId);
 
@@ -1483,6 +1499,23 @@ export async function forkStructuredSession(
     side: false,
     handoverFrom: null,
     forkedFrom: current.id,
+    linkedThreads: [],
+    strictResumeId: undefined,
+    turnId: null,
+    goal: null,
+    subagents: [],
+    subagentSpawnReceipts: [],
+    sourcePaths: [],
+    handoffFrom: null,
+    handoffTo: [],
+    continuedLimitId: null,
+    arenaMetrics: undefined,
+    pinned: false,
+    hidden: false,
+    ...(switching ? {
+      provider: agent, preset: target!.command, accountId: null, accountLabel: null,
+      model: null, effort: null, access: null, fast: false, ultracode: false,
+    } : {}),
     forkMode,
     forkSourceId,
     // A source still waiting to be sent its history cannot pass it on natively.

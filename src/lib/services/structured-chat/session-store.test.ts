@@ -470,6 +470,27 @@ describe('structured session store', () => {
     expect((get(panes.structuredChatHistory)[8] as { id: string }[]).map((i) => i.id)).toEqual(['a']);
   });
 
+  it('forks through a selected reply without copying later turns or changing the source', async () => {
+    terminal.sessions = [{ id: 9, isRunning: true }];
+    fake.set(9, ready({ threadId: 'parent', items: [
+      { id: 'u', kind: 'user', text: 'hello' },
+      { id: 'a', kind: 'assistant', text: 'first reply' },
+      { id: 'later', kind: 'user', text: 'private later turn' },
+    ] }));
+    panes.markStructuredChatPane(9, 'codex');
+    await tick();
+    const parent = recordForPane(9)!;
+    const child = (await forkStructuredSession(9, { through: 'a' }))!;
+    expect(recordItemsSnapshot(child.id).map(item => item.id)).toEqual(['u', 'a']);
+    expect(recordItemsSnapshot(parent.id)).toHaveLength(3);
+    expect(child.nativeSessionId).toBeNull();
+    expect(child.seedContext).toBe(true);
+    expect(await forkStructuredSession(9, { through: 'missing' })).toBeNull();
+    const other = await forkStructuredSession(9, { target: { agent: 'claude', command: 'claude' } });
+    expect(other).toMatchObject({ provider: 'claude', nativeSessionId: null, seedContext: true, accountId: null, model: null });
+    expect(recordItemsSnapshot(other!.id)).toHaveLength(3);
+  });
+
   it('forks a session with journal history and links lineage', async () => {
     terminal.sessions = [{ id: 9, isRunning: true }];
     fake.set(9, ready({ threadId: 'thread-9', items: [{ id: 'u1', kind: 'user', text: 'base message' }] }));

@@ -678,17 +678,20 @@ export interface ChatSkillEntry {
 }
 
 export type ComposerSuggestion =
+  | { kind: 'thread'; id: string; title: string; agent: string }
   | { kind: 'command'; command: SlashCommand }
   | { kind: 'skill'; skill: ChatSkillEntry }
   | { kind: 'file'; path: string };
 
 function suggestionKey(item: ComposerSuggestion): string {
+  if (item.kind === 'thread') return 'thread:' + item.id;
   if (item.kind === 'command') return `c:${item.command.name}`;
   if (item.kind === 'skill') return `s:${item.skill.name}`;
   return `f:${item.path}`;
 }
 
 function suggestionSection(item: ComposerSuggestion): string {
+  if (item.kind === 'thread') return 'Threads';
   if (item.kind === 'command') return 'Commands';
   if (item.kind === 'skill') return item.skill.kind === 'skill' ? 'Skills' : 'Custom commands';
   return 'Files and folders';
@@ -754,6 +757,10 @@ export function ComposerMenu({
                 <span className="tcr-suggest-badge">{sourceLabel(item.skill.source)}</span>
               </>
             )}
+            {item.kind === 'thread' && <>
+              <span className="tcr-suggest-name">{item.title}</span>
+              <span className="tcr-suggest-desc">{item.agent}</span>
+            </>}
             {item.kind === 'file' && (item.path.endsWith('/') ? (
               <>
                 <svg className="tcr-suggest-folder" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
@@ -1029,7 +1036,7 @@ export function MessageActions({
           </button>
         )}
         {onFork && (
-          <button type="button" title="Fork this conversation into a new pane" aria-label="Fork conversation" onClick={onFork}>
+          <button type="button" title="Fork from here" aria-label="Fork conversation" onClick={onFork}>
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="6" cy="5" r="2" /><circle cx="18" cy="5" r="2" /><circle cx="12" cy="19" r="2" /><path d="M6 7v2a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V7M12 12v5" /></svg>
           </button>
         )}

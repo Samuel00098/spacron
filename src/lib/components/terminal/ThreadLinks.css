@@ -1,0 +1,27 @@
+.thread-links {
+  max-height: min(38vh, 360px);
+  overflow: auto;
+  padding: 8px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.thread-links div { display: flex; gap: 4px; margin-block: 4px; flex-wrap: wrap; }
+.thread-links :is(button, select, input), .thread-toggle {
+  color: inherit;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font: inherit;
+}
+.thread-links option { color: CanvasText; background: Canvas; }
+.thread-links input { flex: 1; min-width: 0; }
+.thread-links small { display: block; margin: 6px 0; opacity: .8; }
+.thread-links section { margin-top: 8px; }
+.thread-links section div button:first-child {
+  flex: 1; min-width: 80px; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.thread-links button, .thread-toggle { cursor: pointer; }
+.thread-links button:hover, .thread-toggle:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+.thread-links button:disabled { opacity: .5; cursor: default; }
+.thread-toggle { font-size: 11px; align-self: flex-start; }
