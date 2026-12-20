@@ -4,15 +4,15 @@
 
 Give Codex and Claude Code separate Git worktrees, compare their changes, and bring the edits you want into your project. Spacron combines a terminal, editor, Git tools and Chromium browser in one window.
 
-[Download Spacron](https://github.com/Samuel00098/spacron-releases/releases/latest) · [Website](https://spacron.vercel.app) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+[Download Spacron](https://github.com/Samuel00098/spacron-releases/releases/latest) · [Website](https://www.spacron.app) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 [![Latest desktop release](https://img.shields.io/github/v/release/Samuel00098/spacron-releases)](https://github.com/Samuel00098/spacron-releases/releases/latest)
 [![Build status](https://github.com/Samuel00098/spacron/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/Samuel00098/spacron/actions/workflows/build.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[![Agent Arena showing three working previews of the same car detailing website brief](docs/workspace-preview.jpg)](https://spacron.vercel.app)
+[![Agent Arena showing three working previews of the same car detailing website brief](docs/workspace-preview.jpg)](https://www.spacron.app)
 
-[Watch the desktop walkthrough on the Spacron website](https://spacron.vercel.app), or [open the walkthrough video in this repository](website/public/spacron-walkthrough.mp4).
+[Watch the desktop walkthrough on the Spacron website](https://www.spacron.app), or [open the walkthrough video in this repository](website/public/spacron-walkthrough.mp4).
 
 ## Try Agent Arena
 
