@@ -148,6 +148,8 @@ The frontend lives in [src/](src/), the desktop shell in [electron/](electron/),
 
 ## Contribute
 
+[Roadmap](ROADMAP.md) · [Discussions](https://github.com/Samuel00098/spacron/discussions) · [Code of Conduct](CODE_OF_CONDUCT.md)
+
 Spacron welcomes useful contributions from developers and testers at any experience level.
 
 **First contribution?** [Try a desktop smoke test](docs/desktop-smoke-test.md) with a released installer, or [run a focused test from source](CONTRIBUTING.md#your-first-test). Neither requires a paid agent account.
