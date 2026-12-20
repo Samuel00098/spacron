@@ -2,13 +2,22 @@
 
 Thanks for taking the time to contribute! Whether it's a bug report, a feature idea, or a pull request — all contributions are welcome.
 
+## Find a contribution
+
+- Browse [open issues](https://github.com/Samuel00098/spacron/issues?q=is%3Aissue+is%3Aopen) and the [good first issue list](https://github.com/Samuel00098/spacron/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
+- New contributors can start by testing installers on their operating system, improving documentation, reproducing an existing bug or adding a small regression test.
+- If no suitable issue is available, open a proposal or comment on the relevant issue before starting a large change. Check for existing work so contributors don't duplicate one another's efforts.
+
 ## Reporting bugs
 
 Open an issue and include:
 - What you were doing when the bug happened
 - What you expected vs what actually happened
-- Your OS and Spacron version
-- Any error messages or screenshots
+- Your OS, CPU architecture and Spacron version
+- Agent/provider and mode (terminal or structured chat), if relevant
+- Any relevant error messages or screenshots with tokens, keys, personal paths and private project content removed
+
+Do not post credentials or details of potential vulnerabilities in a public issue.
 
 ## Suggesting features
 
@@ -21,6 +30,9 @@ Open an issue with the `enhancement` label. Describe the problem you're trying t
 3. Make sure `npm run check` and `npm run check:electron` pass (TypeScript type-checks)
 4. Make sure `npm test` (Vitest) and `cargo test` (from `src-tauri/`) pass
 5. Open a pull request with a clear description of what you changed and why
+6. Link the relevant issue, describe how you verified the change, and include screenshots for visible UI changes when helpful. State any tests you could not run.
+
+For documentation-only changes, verify links, commands and factual claims; full application test runs may not be necessary. Keep changes scoped to the problem you are solving.
 
 ### Dev setup
 

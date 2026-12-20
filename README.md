@@ -1,22 +1,56 @@
 # Spacron
 
-Spacron is a desktop workspace for building software with AI coding agents. Open a project to get a terminal, code editor, Git tools, and a Chromium browser in one window. Run agents alongside your own work, review their changes, or start a chat without opening a project.
+**An open-source, local-first development workspace for AI coding agents.**
 
-The app uses Electron for the desktop shell and browser, React and TypeScript for the interface, and a local Rust daemon for backend services such as terminals and agent sessions.
+Run Codex, Claude Code, Cursor, OpenCode and other supported coding agents alongside a terminal, code editor, Git tools and an embedded Chromium browser — all in one desktop workspace.
+
+[Download Spacron](https://github.com/Samuel00098/spacron-releases/releases/latest) · [Website](https://spacron.app) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+
+## See Spacron in action
+
+[Watch the desktop walkthrough on the Spacron website](https://spacron.app), or [open the walkthrough video in this repository](website/public/spacron-walkthrough.mp4).
+
+Spacron brings the tools you already use together instead of requiring you to switch between separate editor, terminal, browser and agent windows. Start agents from a project, let them work in isolated Git worktrees, inspect what changed, preview the result and decide what to bring back into your main branch.
+
+## What you can do
+
+| Feature | What it enables |
+| --- | --- |
+| **Multi-agent workspace** | Launch supported coding CLIs in terminal or structured chat views, switch between providers and run agents alongside your own work. |
+| **Git worktrees and change review** | Give an agent a separate checkout and branch, inspect diffs in Sessions and selectively bring changes back into your main workspace. |
+| **Embedded Chromium browser** | Preview local web apps, test responsive layouts and capture element context in Design Mode. |
+| **Agent Arena** | Compare responses and generated outputs from supported agents or models side by side, with independent identity reveal. |
+| **Bots and automations** | Schedule recurring tasks, run agents outside projects and review results in the Inbox. |
+| **Android companion** | Pair with your desktop, follow agent conversations, receive alerts and view Arena runs and supported previews from your phone. |
+
+**Bring your own agent account.** Spacron does not require you to replace your existing coding agent. Install the CLI of your choice and sign in using your own provider account. Provider subscriptions, credentials and usage charges are managed separately. Local terminal, editor, browser and Git tools work without an AI connection.
 
 ## Download
 
-Get Spacron from the [official website](https://spacron.app) or the [latest GitHub release](https://github.com/Samuel00098/spacron-releases/releases/latest). The dedicated [spacron-releases repository](https://github.com/Samuel00098/spacron-releases/releases) hosts current installers. The source repository’s older Soryq releases are historical.
+The current installers are published in the dedicated [Spacron Releases repository](https://github.com/Samuel00098/spacron-releases/releases). Choose your platform from the [latest release](https://github.com/Samuel00098/spacron-releases/releases/latest).
 
-| Platform | Installer                                                                                                                            |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Windows  | Run the x64 or ARM64 Setup.exe for your machine. If you installed an earlier version via MSI, uninstall it before running Setup.exe. |
-| macOS    | Open the Apple Silicon (ARM64) DMG and drag Spacron into Applications. macOS may ask you to approve the app on first launch.         |
-| Linux    | Choose an x64 or ARM64 AppImage, DEB, or RPM. For AppImage, make the downloaded file executable before opening it.                   |
+| Platform | Installer |
+| --- | --- |
+| Windows | Run the x64 or ARM64 Setup.exe for your machine. If you installed an earlier version via MSI, uninstall it before running Setup.exe. |
+| macOS | Open the Apple Silicon (ARM64) DMG and drag Spacron into Applications. macOS may ask you to approve the app on first launch. |
+| Linux | Choose an x64 or ARM64 AppImage, DEB or RPM. For AppImage, make the downloaded file executable before opening it. |
+| Android | Install the companion APK from the release assets and pair it with Spacron desktop; it is not a replacement for the desktop workspace. |
 
-See the [changelog](CHANGELOG.md) for release notes and upgrade details.
+Read the [changelog](CHANGELOG.md) before upgrading. The older Soryq releases in the source repository are historical.
 
-## Start with a project
+<details>
+<summary>Android companion sample screens</summary>
+
+<p>
+  <img src="docs/mobile-sample-conversation.png" alt="Sample conversation in the Android companion" width="220" />
+  <img src="docs/mobile-usage-preview.png" alt="Simulated provider usage preview in the Android companion" width="220" />
+</p>
+
+These images show the sample conversation and simulated usage preview, not live user or usage statistics.
+
+</details>
+
+## Get started
 
 1. Choose **Open Project** to open an existing folder or **Create Project** to start a new one.
 2. Use the file explorer and editor to browse, search, and edit code. Open a terminal to run your usual shell commands, development server, or tests.
@@ -52,7 +86,8 @@ Each user signs in with their own provider account. Agent credentials are stored
 | Voice and Generations                      | Set up dictation voice in Settings. Generate images and video with a supported provider.                                       |
 | Usage                                      | Review supported agents’ token usage and costs, and use Token Doctor to investigate expensive sessions.                        |
 
-## Keyboard shortcuts
+<details>
+<summary>Keyboard shortcuts</summary>
 
 Customize these defaults in **Settings → Shortcuts**. On macOS, the app displays the platform equivalents.
 
@@ -67,6 +102,8 @@ Customize these defaults in **Settings → Shortcuts**. On macOS, the app displa
 | Open Sessions                 | Ctrl+Shift+G    |
 | Toggle Terminal / Chat View   | Ctrl+Shift+J    |
 | Dictate                       | Ctrl+Shift+M    |
+
+</details>
 
 ## Develop from source
 
@@ -89,6 +126,26 @@ npm test
 
 The frontend lives in [src/](src/), the desktop shell in [electron/](electron/), and the Rust workspace in [src-tauri/](src-tauri/). See [package.json](package.json) for available scripts, [electron-builder.yml](electron-builder.yml) for packaging, and the [release workflow](.github/workflows/release.yml) for platform dependencies and release targets.
 
+## Documentation
+
+- [Build and troubleshoot from source](docs/BUILDING.md)
+- [Architecture overview](ARCHITECTURE.md)
+- [Agent worktree workflow](docs/local-agent-worktrees.md)
+- [Agent browser guide](docs/agent-browser.md)
+- [Remote workspaces](docs/remote-workspace.md)
+- [Security model](docs/SECURITY.md)
+
+## Contribute
+
+Spacron welcomes useful contributions from developers and testers at any experience level.
+
+- Try a released build and [report an issue](https://github.com/Samuel00098/spacron/issues/new/choose) with your platform, version and reproduction steps.
+- Find a [good first issue](https://github.com/Samuel00098/spacron/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).
+- Improve documentation, add focused regression tests or propose a small fix.
+- For larger feature changes, start with an issue so we can agree on scope before implementation.
+
+Read the [contribution guide](CONTRIBUTING.md) before opening a pull request. If you encounter a potential vulnerability, avoid posting exploit details or secrets in a public issue.
+
 ## License
 
-Spacron is licensed under the [MIT License](LICENSE). Copyright © 2026 Samuel Solesi.
+Spacron's source is released under the [MIT License](LICENSE). Copyright © 2026 Samuel Solesi.

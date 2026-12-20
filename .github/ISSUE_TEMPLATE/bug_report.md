@@ -16,8 +16,12 @@ A clear description of what went wrong.
 What you expected to happen.
 
 **Actual behaviour**
-What actually happened. Include any error messages or screenshots.
+What actually happened. Include relevant error messages or screenshots. Remove API keys, access tokens, private project content, and personal paths before posting. For potential vulnerabilities, don't include exploit details in a public issue.
 
 **Environment**
-- OS: [e.g. Windows 11, macOS 14]
-- Spacron version: [e.g. 0.1.1]
+- OS and version:
+- CPU architecture (x64 / ARM64):
+- Spacron version:
+- Affected feature / mode (e.g. terminal, structured chat, browser, Android companion):
+- Coding agent or provider, if relevant:
+- Does this reproduce after restarting Spacron?
