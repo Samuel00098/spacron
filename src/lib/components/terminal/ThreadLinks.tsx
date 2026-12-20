@@ -61,7 +61,9 @@ export default function ThreadLinks({ source, threads, attach, fork, busy }: {
     </div>
     <small>Choose a thread to attach recent messages when you send. Ask sends only your question.</small>
     <div className="thread-results">
-      {!matches.length && <p>{query ? 'No matching threads' : 'No other threads yet'}</p>}
+      <div role="status" aria-live="polite">
+        {!matches.length && <p>{query ? 'No matching threads' : 'No other threads yet'}</p>}
+      </div>
       {[true, false].map(group => {
         const rows = matches.filter(row => Boolean(linked(source, row)) === group);
         if (!rows.length) return null;

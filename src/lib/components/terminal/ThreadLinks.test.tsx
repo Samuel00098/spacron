@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { expect, it, vi } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, fireEvent, act } from '@testing-library/react';
 import ThreadLinks from './ThreadLinks';
 import type { StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 
@@ -15,6 +15,35 @@ vi.mock('$lib/services/structured-chat/agent-catalog', () => ({ useStructuredAge
 vi.mock('$lib/services/structured-chat/registry', () => ({
   getStructuredChat: () => ({ status: 'ready' }), sendStructuredChat: mock.send,
 }));
+
+afterEach(cleanup);
+
+it('keeps a polite status mounted and focus in search as matches disappear and return', () => {
+  const source = { id: 'a', provider: 'codex' } as StructuredSessionRecord;
+  const target = { ...source, id: 'b', title: 'Backend' };
+  const props = { source, attach: vi.fn(), fork: vi.fn(), busy: false };
+  const view = render(<ThreadLinks {...props} threads={[target]} />);
+  const search = screen.getByRole('searchbox', { name: 'Search threads' });
+  const status = screen.getByRole('status');
+  expect(status.getAttribute('aria-live')).toBe('polite');
+  expect(status.textContent).toBe('');
+
+  search.focus();
+  fireEvent.change(search, { target: { value: 'missing' } });
+  expect(screen.getByRole('status')).toBe(status);
+  expect(status.textContent).toBe('No matching threads');
+  expect(document.activeElement).toBe(search);
+
+  fireEvent.change(search, { target: { value: 'back' } });
+  expect(screen.getByRole('status')).toBe(status);
+  expect(status.textContent).toBe('');
+  expect(screen.getByText(/@ Backend/)).toBeTruthy();
+  expect(document.activeElement).toBe(search);
+
+  fireEvent.change(search, { target: { value: '' } });
+  view.rerender(<ThreadLinks {...props} threads={[]} />);
+  expect(status.textContent).toBe('No other threads yet');
+});
 
 it('keeps attachment separate from sending and displays the answer in the source', async () => {
   const source = { id: 'a', provider: 'codex' } as StructuredSessionRecord;
