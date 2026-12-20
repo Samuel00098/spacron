@@ -4,11 +4,11 @@
 
 Run Codex, Claude Code, Cursor, OpenCode and other supported coding agents alongside a terminal, code editor, Git tools and an embedded Chromium browser — all in one desktop workspace.
 
-[Download Spacron](https://github.com/Samuel00098/spacron-releases/releases/latest) · [Website](https://spacron.app) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+[Download Spacron](https://github.com/Samuel00098/spacron-releases/releases/latest) · [Website](https://spacron.vercel.app) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 ## See Spacron in action
 
-[Watch the desktop walkthrough on the Spacron website](https://spacron.app), or [open the walkthrough video in this repository](website/public/spacron-walkthrough.mp4).
+[Watch the desktop walkthrough on the Spacron website](https://spacron.vercel.app), or [open the walkthrough video in this repository](website/public/spacron-walkthrough.mp4).
 
 Spacron brings the tools you already use together instead of requiring you to switch between separate editor, terminal, browser and agent windows. Start agents from a project, let them work in isolated Git worktrees, inspect what changed, preview the result and decide what to bring back into your main branch.
 
