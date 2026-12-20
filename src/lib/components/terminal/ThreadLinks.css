@@ -20,7 +20,7 @@
   gap: 6px;
   flex-wrap: wrap;
 }
-.thread-links :is(button, select, input), .thread-toggle {
+.thread-links :is(button, input), .thread-toggle {
   color: inherit;
   background: transparent;
   border: 1px solid transparent;
@@ -30,13 +30,12 @@
   font-size: 12px;
   min-width: 0;
 }
-.thread-links :is(input, select), .thread-toggle {
+.thread-links :is(input, .dd-trigger), .thread-toggle {
   background: var(--bg-primary);
   border-color: color-mix(in srgb, currentColor 15%, transparent);
 }
 .thread-links input { flex: 1 1 150px; }
-.thread-links select { max-width: 150px; }
-.thread-links option { color: CanvasText; background: Canvas; }
+.thread-toolbar .dropdown { width: 160px; }
 .thread-links small { font-size: 12px; opacity: .75; }
 .thread-results {
   min-height: min(100px, 16vh);
@@ -77,7 +76,7 @@
 .thread-row:hover, .thread-links button:enabled:hover, .thread-toggle:hover {
   background: color-mix(in srgb, currentColor 7%, transparent);
 }
-.thread-links :is(.thread-toolbar, .thread-question) button,
+.thread-links :is(.thread-toolbar, .thread-question) > button,
 .thread-toggle[aria-expanded="true"] {
   background: color-mix(in srgb, var(--accent) 16%, var(--bg-secondary));
   border-color: color-mix(in srgb, var(--accent) 35%, transparent);
@@ -91,7 +90,7 @@
 .thread-links [role="alert"] { color: var(--error); }
 @container (max-width: 520px) {
   .thread-toolbar input { flex-basis: 100%; }
-  .thread-toolbar select { flex: 1; }
+  .thread-toolbar .dropdown { flex: 1 1 115px; }
   .thread-links .thread-attach { display: block; }
   .thread-attach span { display: block; }
 }

@@ -1,3 +1,4 @@
+import Dropdown from '$lib/components/shared/Dropdown';
 import { useState } from 'react';
 import { useStructuredAgentCatalog } from '$lib/services/structured-chat/agent-catalog';
 import { getStructuredChat, sendStructuredChat } from '$lib/services/structured-chat/registry';
@@ -46,10 +47,16 @@ export default function ThreadLinks({ source, threads, attach, fork, busy }: {
   return <div className="thread-links">
     <div className="thread-toolbar">
       <input type="search" aria-label="Search threads" placeholder="Search threads" value={query} onChange={e => setQuery(e.target.value)} />
-      <select aria-label="Continue with agent" value={provider} onChange={e => setProvider(e.target.value)}>
-        <option value="">{source.provider}</option>
-        {agents.filter(a => a.installed && a.agent !== source.provider).map(a => <option key={a.agent} value={a.agent}>{a.name}</option>)}
-      </select>
+      <Dropdown
+        ariaLabel="Continue with agent"
+        value={provider}
+        onChange={setProvider}
+        options={[
+          { value: '', label: agents.find(a => a.agent === source.provider)?.name ?? source.provider },
+          ...agents.filter(a => a.installed && a.agent !== source.provider)
+            .map(a => ({ value: a.agent, label: a.name })),
+        ]}
+      />
       <button disabled={busy} onClick={() => fork(agents.find(a => a.agent === provider))}>Continue in new thread</button>
     </div>
     <small>Choose a thread to attach recent messages when you send. Ask sends only your question.</small>
