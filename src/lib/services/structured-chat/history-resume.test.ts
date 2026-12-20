@@ -46,6 +46,7 @@ function session() {
 describe('history resumes the native conversation under its owner', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    transport.create.mockResolvedValue({ sessionId: 'new-session' });
     transport.accountEnv.mockResolvedValue({ ACCOUNT_HOME: '/accounts/original' });
   });
 
@@ -474,6 +475,7 @@ describe('history resumes the native conversation under its owner', () => {
 
     // Must resolve before the ACP turn finishes so composer `sending` clears.
     await provider.send(15, 'First message');
+    expect(provider.get(15)?.error).toBeNull();
     expect(provider.get(15)?.status).toBe('working');
 
     resolveTurn({ stopReason: 'end_turn' });

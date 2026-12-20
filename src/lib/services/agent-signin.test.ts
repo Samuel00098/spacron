@@ -22,6 +22,7 @@ const terminalMocks = vi.hoisted(() => ({
 
 vi.mock('$lib/stores/terminal', () => terminalMocks);
 vi.mock('$lib/stores/usage', () => ({
+  usageState: { subscribe(fn: (value: { detected: DetectedAgent[] }) => void) { fn({ detected: [] }); return () => {}; } },
   refreshUsage: terminalMocks.refreshUsage,
 }));
 vi.mock('$lib/stores/layoutControl', () => ({
