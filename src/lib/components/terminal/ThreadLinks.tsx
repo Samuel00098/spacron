@@ -67,15 +67,18 @@ export default function ThreadLinks({ source, threads, attach, fork, busy }: {
         if (!rows.length) return null;
         return <section key={String(group)}>
           <strong>{group ? 'Linked threads' : 'Other threads'} <span>{rows.length}</span></strong>
-          {rows.map(row => <div className="thread-row" key={row.id}>
-            <button className="thread-attach" draggable onDragStart={e => e.dataTransfer.setData('text/plain', 'spacron-thread://' + row.id)}
-              title={'Attach ' + row.title + ' / ' + new Date(row.updatedAt).toLocaleString()}
-              onClick={() => attach(row.id)}>
-              <span>@ {row.title || 'Untitled'}</span><small>{row.provider}</small>
-            </button>
-            <button onClick={() => void navigator.clipboard.writeText('spacron-thread://' + row.id).catch(() => setError('Could not copy link.'))}>Copy link</button>
-            {findPaneForRecord(row.id) != null && <button onClick={() => { setAskId(row.id); setError(''); }}>Ask</button>}
-          </div>)}
+          {rows.map(row => {
+            const name = row.title || 'Untitled';
+            return <div className="thread-row" key={row.id}>
+              <button className="thread-attach" draggable onDragStart={e => e.dataTransfer.setData('text/plain', 'spacron-thread://' + row.id)}
+                title={'Attach ' + row.title + ' / ' + new Date(row.updatedAt).toLocaleString()}
+                onClick={() => attach(row.id)}>
+                <span>@ {name}</span><small>{row.provider}</small>
+              </button>
+              <button aria-label={'Copy link to ' + name} onClick={() => void navigator.clipboard.writeText('spacron-thread://' + row.id).catch(() => setError('Could not copy link.'))}>Copy link</button>
+              {findPaneForRecord(row.id) != null && <button aria-label={'Ask ' + name} onClick={() => { setAskId(row.id); setError(''); }}>Ask</button>}
+            </div>;
+          })}
         </section>;
       })}
     </div>
