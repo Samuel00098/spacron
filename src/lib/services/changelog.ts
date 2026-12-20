@@ -1,10 +1,7 @@
 import { isTauriRuntime } from '$lib/utils/tauri';
 
-// The marketing site. VITE_SITE_URL overrides at build time; the fallback is the
-// permanent *.vercel.app project URL, which keeps working even if a custom
-// domain is added or changed later — so links baked into shipped builds never
-// break when the domain moves.
-const FALLBACK_SITE_URL = (import.meta.env.VITE_SITE_URL ?? 'https://spacron.vercel.app').replace(/\/+$/, '');
+// VITE_SITE_URL can override the public site at build time.
+const FALLBACK_SITE_URL = (import.meta.env.VITE_SITE_URL ?? 'https://www.spacron.app').replace(/\/+$/, '');
 
 let resolvedSiteUrl: string | null = null;
 let detectionPromise: Promise<string> | null = null;
@@ -43,7 +40,7 @@ export async function getSiteUrl(): Promise<string> {
         return resolvedSiteUrl;
       }
     } catch (e) {
-      console.warn('Failed to detect custom domain from Vercel, using fallback:', e);
+      console.warn('Failed to resolve the Spacron website, using fallback:', e);
     }
     resolvedSiteUrl = FALLBACK_SITE_URL;
     return resolvedSiteUrl;

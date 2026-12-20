@@ -547,7 +547,7 @@ async fn send_turn(r: &AgentRequest, on_delta: OnDelta<'_>) -> Result<AgentRespo
             if r.provider == "google" { endpoint = endpoint.replace(":generateContent", ":streamGenerateContent?alt=sse"); } else { body["stream"] = json!(true); }
         }
         let mut request = apply_completion_auth(client.post(endpoint), &r.provider, &key);
-        if r.provider == "openrouter" { request = request.header("HTTP-Referer", "https://spacron.app").header("X-Title", APP_TITLE); }
+        if r.provider == "openrouter" { request = request.header("HTTP-Referer", "https://www.spacron.app").header("X-Title", APP_TITLE); }
         if r.provider.starts_with("opencode") { request = request.header(reqwest::header::USER_AGENT, "spacron/5.0.0"); }
         if r.provider == "opencode-go" { request = request.header("x-opencode-session", r.session_id.as_deref().unwrap_or("spacron-app")); }
         let response = request.json(&body).send().await.map_err(|e| safe_request_error(if e.is_timeout() { "timeout" } else { "network" }, e))?;

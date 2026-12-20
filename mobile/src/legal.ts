@@ -1,6 +1,6 @@
 import { Alert, Linking } from 'react-native';
 
-const SITE = 'https://spacron.vercel.app';
+const SITE = 'https://www.spacron.app';
 export const PRIVACY_URL = `${SITE}/privacy`;
 export const TERMS_URL = `${SITE}/terms`;
 const REPORT_URL = 'https://github.com/Samuel00098/spacron-releases/issues/new';

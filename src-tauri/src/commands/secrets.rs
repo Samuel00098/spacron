@@ -1581,7 +1581,7 @@ async fn run_completion(
                 // but we only send them where they belong.
                 if provider == "openrouter" {
                     request = request
-                        .header("HTTP-Referer", "https://spacron.app")
+                        .header("HTTP-Referer", "https://www.spacron.app")
                         .header("X-Title", APP_TITLE);
                 }
 
@@ -2001,7 +2001,7 @@ pub async fn ai_transcribe_audio(
             let response = client
                 .post(OPENROUTER_AUDIO_TRANSCRIPT_URL)
                 .header(reqwest::header::AUTHORIZATION, format!("Bearer {api_key}"))
-                .header("HTTP-Referer", "https://spacron.app")
+                .header("HTTP-Referer", "https://www.spacron.app")
                 .header("X-Title", APP_TITLE)
                 .json(&json!({
                     "model": model,
@@ -2433,7 +2433,7 @@ pub async fn list_provider_models(
             }
             if provider == "openrouter" {
                 request = request
-                    .header("HTTP-Referer", "https://spacron.app")
+                    .header("HTTP-Referer", "https://www.spacron.app")
                     .header("X-Title", APP_TITLE);
             }
             let response = request

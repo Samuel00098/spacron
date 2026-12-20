@@ -8,6 +8,7 @@ const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
 const atkinson = Atkinson_Hyperlegible({ subsets: ['latin'], weight: ['400', '700'], variable: '--font-atkinson' });
 
 export const metadata: Metadata = {
+  metadataBase: new URL('https://www.spacron.app'),
   title: 'Spacron · One desktop workspace for every coding agent.',
   description:
     'A fast, local-first desktop workspace for all your coding agents, terminals, Git worktrees, and browser previews.',
