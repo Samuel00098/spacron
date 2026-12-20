@@ -29,6 +29,7 @@ export default function WorkspaceShowcase() {
         aria-label="Spacron walkthrough"
         preload="metadata"
         muted
+        loop
         playsInline
         controls
       />
