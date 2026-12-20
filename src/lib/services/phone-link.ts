@@ -1661,6 +1661,13 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       const record = competitor?.chatId ? get(structuredSessions)[competitor.chatId] : undefined;
       const root = competitor?.worktreePath || record?.cwd || '';
       if (!root) throw new Error('This competitor has no output folder yet.');
+      if (p.preview === true && /\.html?$/i.test(relative)) {
+        const file = await invoke<{ kind: string; text?: string }>('phone_bot_file', { root, relative });
+        if (file.kind !== 'text' || !file.text) return file;
+        const { bundleArenaPage } = await import('./arena-phone-preview');
+        const previewHtml = await bundleArenaPage(relative, file.text, path => invoke('phone_bot_file', { root, relative: path }));
+        return { ...file, previewHtml };
+      }
       return invoke('phone_bot_file', { root, relative });
     }
     default: throw new Error(`Unsupported: ${method}`);

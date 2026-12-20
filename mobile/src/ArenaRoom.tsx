@@ -32,6 +32,7 @@ import { QuestionCard, type ChatAsk } from './QuestionCard';
 import ChatComposer, { type ChatModel, type ChatState, type QueuedItem } from './ChatComposer';
 import { ChangedFilesModal, TurnChangesStrip, type ChangedFileEntry, type ChangedFileSummary } from './ChangedFilesModal';
 import { ImageLightbox } from './ImageLightbox';
+import { initialOutput, type ArenaFileResult } from './arenaOutput';
 import { buildVisualDocument } from './VisualCard';
 import { newestFirst, reconcileRows, stableValue } from './threadRows';
 import { panelHistory } from './panelHistory';
@@ -64,11 +65,6 @@ type ChatMessage = {
   author?: string;
   status?: 'running' | 'done' | 'error';
 };
-
-type ArenaFileResult =
-  | { kind: 'folder'; entries: { name: string; folder: boolean }[] }
-  | { kind: 'text'; text: string }
-  | { kind: 'image'; uri: string };
 
 const MONO = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
 
@@ -834,7 +830,10 @@ function ArenaOutputPanel({
   onImagePress: (img: { uri: string; label?: string }) => void;
 }) {
   const s = useMemo(() => createStyles(t), [t]);
-  const [relPath, setRelPath] = useState('');
+  // null means auto-preview. An explicit empty path stays in the file browser.
+  const [selection, setRelPath] = useState<string | null>(null);
+  const [resolved, setResolved] = useState('');
+  const relPath = selection ?? resolved;
   const [result, setResult] = useState<ArenaFileResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -842,7 +841,8 @@ function ArenaOutputPanel({
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
-    setRelPath('');
+    setRelPath(null);
+    setResolved('');
     setResult(null);
     setError('');
     setShowSource(false);
@@ -857,22 +857,31 @@ function ArenaOutputPanel({
     let active = true;
     setLoading(true);
     setError('');
-    void client
-      .call<ArenaFileResult>('arena.files', {
-        runId,
-        chatId: competitor.chatId ?? '',
-        index: competitor.index - 1,
-        relative: relPath,
-      }, 65_000)
-      .then((res) => { if (active) setResult(res); })
+    const read = (relative: string) => client.call<ArenaFileResult>('arena.files', {
+      runId,
+      chatId: competitor.chatId ?? '',
+      index: competitor.index - 1,
+      relative,
+      preview: /\.html?$/i.test(relative),
+    }, 65_000);
+    void (async () => {
+      const root = await read(selection ?? '');
+      const path = selection ?? await initialOutput(root, read);
+      if (!active) return;
+      const file = selection === null && path ? await read(path) : root;
+      if (active) {
+        setResolved(path);
+        setResult(file);
+      }
+    })()
       .catch((e) => { if (active) setError(e instanceof Error ? e.message : 'Could not read outputs.'); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [runId, competitor.chatId, competitor.index, competitor.hasFiles, relPath, client, preview, revision]);
+  }, [runId, competitor.chatId, competitor.index, competitor.hasFiles, competitor.running, selection, client, preview, revision]);
 
   const isHtml = /\.html?$/i.test(relPath);
   const htmlDoc = useMemo(
-    () => (result?.kind === 'text' && isHtml ? buildVisualDocument(result.text, t, { interactive: true }) : ''),
+    () => (result?.kind === 'text' && isHtml ? buildVisualDocument(result.previewHtml ?? result.text, t, { interactive: true, page: true }) : ''),
     [result, isHtml, t],
   );
 
@@ -896,10 +905,16 @@ function ArenaOutputPanel({
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
       <View style={[s.outputBar, compact && { paddingHorizontal: 8, paddingTop: 6, paddingBottom: 4 }]}>
-        {relPath ? (
+        {selection !== null && (
+          <Pressable accessibilityRole="button" accessibilityLabel="Open main preview"
+            onPress={() => { setShowSource(false); setRelPath(null); }} style={s.smallPill}>
+            <Ionicons name="globe-outline" size={14} color={t.text} />
+          </Pressable>
+        )}
+        {relPath || error ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Up one folder"
+            accessibilityLabel="Browse output files"
             onPress={() => { setShowSource(false); setRelPath(relPath.split('/').slice(0, -1).join('/')); }}
             style={s.smallPill}
           >
@@ -944,7 +959,7 @@ function ArenaOutputPanel({
                 <Pressable
                   key={entry.name}
                   accessibilityRole="button"
-                  onPress={() => setRelPath(relPath ? `${relPath}/${entry.name}` : entry.name)}
+                  onPress={() => { setShowSource(false); setRelPath(relPath ? `${relPath}/${entry.name}` : entry.name); }}
                   style={({ pressed }) => [s.line, compact && { padding: 10 }, pressed && { backgroundColor: t.pressed }]}
                 >
                   {idx > 0 && <Sep theme={t} />}

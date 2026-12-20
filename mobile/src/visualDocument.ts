@@ -122,13 +122,13 @@ const HEIGHT_BRIDGE_SCRIPT = `<script>
 </script>`;
 
 /** Build a strictly sandboxed HTML wrapper with Spacron theme tokens and optional auto-height reporting. */
-export function buildVisualDocument(html: string, theme: Theme, options: { interactive: boolean; measureHeight?: boolean }): string {
+export function buildVisualDocument(html: string, theme: Theme, options: { interactive: boolean; measureHeight?: boolean; page?: boolean }): string {
   const csp = options.interactive
     ? "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'"
     : "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'";
-  const headInject = `<meta name="viewport" content="width=device-width, initial-scale=1">${themeCss(theme, !!options.measureHeight)}`;
+  const headInject = `<meta name="viewport" content="width=device-width, initial-scale=1">${options.page ? '' : themeCss(theme, !!options.measureHeight)}`;
   const tailInject = options.interactive && options.measureHeight ? HEIGHT_BRIDGE_SCRIPT : '';
-  const inner = `<meta http-equiv="Content-Security-Policy" content="${csp}">${headInject}${options.interactive ? bridge : ''}${html}${tailInject}`;
+  const inner = `<meta http-equiv="Content-Security-Policy" content="${csp}">${headInject}${options.interactive && !options.page ? bridge : ''}${html}${tailInject}`;
   const sandbox = options.interactive ? 'allow-scripts' : '';
   const parentBridge = options.interactive ? `<script>
     addEventListener('message',e=>{
