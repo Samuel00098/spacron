@@ -2,6 +2,20 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.3.19] - 2026-12-20
+
+Update both Spacron desktop and Android to preview Arena pages with their local scripts, styles and images.
+
+### Desktop
+
+- **Link conversations** ? Type `@`, paste a thread link or drag a chat from the sidebar to share recent messages. The Threads panel lists related chats and lets you ask a running agent a question.
+- **Continue or fork a chat** ? Open a separate conversation from a selected message or continue with another installed agent. The original chat stays intact.
+
+### Android 1.0.6
+
+- **Preview Arena outputs** ? Open Output to see the rendered page or image automatically. Spacron looks for an index page in the output folder and in `dist`, `build` and `out`.
+- **Compare interactive pages** ? Preview local scripts, styles and images in the mobile app, switch to source or browse the files. Pages that require a backend or external resources may still need desktop preview.
+
 ## [v5.3.18] - 2026-12-19
 
 This release pairs Spacron desktop with Android 1.0.5. It brings Agent Arena and closed-app background notifications to the phone, makes Arena comparisons blind until you reveal each competitor, and adds a side-by-side grid layout toggle on both desktop and mobile, so update both apps to get them.
