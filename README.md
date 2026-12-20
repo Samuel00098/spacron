@@ -1,16 +1,26 @@
 # Spacron
 
-**An open-source, local-first development workspace for AI coding agents.**
+**Run coding agents side by side in a local-first desktop workspace.**
 
-Run Codex, Claude Code, Cursor, OpenCode and other supported coding agents alongside a terminal, code editor, Git tools and an embedded Chromium browser — all in one desktop workspace.
+Give Codex and Claude Code separate Git worktrees, compare their changes, and bring the edits you want into your project. Spacron combines a terminal, editor, Git tools and Chromium browser in one window.
 
 [Download Spacron](https://github.com/Samuel00098/spacron-releases/releases/latest) · [Website](https://spacron.vercel.app) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
-## See Spacron in action
+[![Latest desktop release](https://img.shields.io/github/v/release/Samuel00098/spacron-releases)](https://github.com/Samuel00098/spacron-releases/releases/latest)
+[![Build status](https://github.com/Samuel00098/spacron/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/Samuel00098/spacron/actions/workflows/build.yml)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+[![Agent Arena showing three working previews of the same car detailing website brief](docs/workspace-preview.jpg)](https://spacron.vercel.app)
 
 [Watch the desktop walkthrough on the Spacron website](https://spacron.vercel.app), or [open the walkthrough video in this repository](website/public/spacron-walkthrough.mp4).
 
-Spacron brings the tools you already use together instead of requiring you to switch between separate editor, terminal, browser and agent windows. Start agents from a project, let them work in isolated Git worktrees, inspect what changed, preview the result and decide what to bring back into your main branch.
+## Try Agent Arena
+
+Open **Agent Arena**, choose two available agents and give them the same small task. Each agent may incur usage charges with its provider. Try this prompt in a fresh workspace.
+
+> Build a single index.html for a local bike repair shop. Include opening hours, three repair prices and a click-to-call link. Use inline CSS and no external assets.
+
+Compare the previews at phone width. Can you read all three prices and reach the call link without horizontal scrolling? Open each chat to see how the agent approached the task.
 
 ## What you can do
 
@@ -134,10 +144,13 @@ The frontend lives in [src/](src/), the desktop shell in [electron/](electron/),
 - [Agent browser guide](docs/agent-browser.md)
 - [Remote workspaces](docs/remote-workspace.md)
 - [Security model](docs/SECURITY.md)
+- [Report a security concern](SECURITY.md)
 
 ## Contribute
 
 Spacron welcomes useful contributions from developers and testers at any experience level.
+
+**First contribution?** [Try a desktop smoke test](docs/desktop-smoke-test.md) with a released installer, or [run a focused test from source](CONTRIBUTING.md#your-first-test). Neither requires a paid agent account.
 
 - Try a released build and [report an issue](https://github.com/Samuel00098/spacron/issues/new/choose) with your platform, version and reproduction steps.
 - Find a [good first issue](https://github.com/Samuel00098/spacron/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22).

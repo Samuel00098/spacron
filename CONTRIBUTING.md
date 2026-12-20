@@ -8,6 +8,20 @@ Thanks for taking the time to contribute! Whether it's a bug report, a feature i
 - New contributors can start by testing installers on their operating system, improving documentation, reproducing an existing bug or adding a small regression test.
 - If no suitable issue is available, open a proposal or comment on the relevant issue before starting a large change. Check for existing work so contributors don't duplicate one another's efforts.
 
+## Your first test
+
+After [setting up from source](#dev-setup), run one of these commands from the repository root. You can run these tests after `npm ci` without launching Electron or signing into an agent.
+
+| Area | Command | What to investigate |
+| --- | --- | --- |
+| Thread picker | `npx vitest run ThreadLinks.test.tsx` | Keyboard selection, attachment and sending a question |
+| Agent Arena | `npx vitest run src/lib/stores/agentArena.test.ts` | How a run starts and how setup failures are handled |
+| Chat links | `npx vitest run src/lib/services/structured-chat/thread-links.test.ts` | How links between conversations are represented |
+
+For a regression fix, add a test beside the existing tests, reproduce the failure, then rerun the same command after the fix. Include the command and outcome in your pull request.
+
+Prefer to test a release? Follow the [desktop smoke test](docs/desktop-smoke-test.md) and share your platform and results on [issue #13](https://github.com/Samuel00098/spacron/issues/13). For Android documentation, see [issue #12](https://github.com/Samuel00098/spacron/issues/12).
+
 ## Reporting bugs
 
 Open an issue and include:
@@ -17,7 +31,7 @@ Open an issue and include:
 - Agent/provider and mode (terminal or structured chat), if relevant
 - Any relevant error messages or screenshots with tokens, keys, personal paths and private project content removed
 
-Do not post credentials or details of potential vulnerabilities in a public issue.
+For potential vulnerabilities, follow the [security reporting instructions](SECURITY.md).
 
 ## Suggesting features
 
