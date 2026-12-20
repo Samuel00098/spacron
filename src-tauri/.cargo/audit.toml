@@ -18,6 +18,15 @@
 
 [advisories]
 ignore = [
+  # Maintenance notices only. portable-pty pulls nix 0.25, which needs
+  # pin-utils even at its final release. Recheck when portable-pty changes nix.
+  "RUSTSEC-2026-0441", # pin-utils
+  # Linux D-Bus dependencies via keyring -> secret-service -> zbus 4
+  # and xcap -> zbus 5. The standalone crates moved into zbus 6.
+  # Recheck when both parent chains can drop the older zbus versions.
+  "RUSTSEC-2026-0370", # zvariant
+  "RUSTSEC-2026-0371", # zbus_names
+  "RUSTSEC-2026-0372", # zvariant_derive
   # ── gtk-rs GTK3 bindings: "no longer maintained" ────────────────────────────
   # Linux-only, reached via tauri -> muda/tray-icon -> gtk 0.18, and via our own
   # `webkit2gtk`/`cairo-rs` deps which are themselves pinned to the GTK3
