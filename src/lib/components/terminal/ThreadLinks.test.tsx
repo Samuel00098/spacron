@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { expect, it, vi } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, fireEvent, act } from '@testing-library/react';
 import ThreadLinks from './ThreadLinks';
 import type { StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 
@@ -15,6 +15,37 @@ vi.mock('$lib/services/structured-chat/agent-catalog', () => ({ useStructuredAge
 vi.mock('$lib/services/structured-chat/registry', () => ({
   getStructuredChat: () => ({ status: 'ready' }), sendStructuredChat: mock.send,
 }));
+
+afterEach(cleanup);
+
+it('filters threads by title and provider and restores them when the search is cleared', () => {
+  const source = { id: 'a', provider: 'codex' } as StructuredSessionRecord;
+  const threads = [
+    { ...source, id: 'b', provider: 'claude', title: 'Alpha Notes' },
+    { ...source, id: 'c', provider: 'codex', title: 'Backend' },
+  ] as StructuredSessionRecord[];
+  render(<ThreadLinks source={source} threads={threads} attach={vi.fn()} fork={vi.fn()} busy={false} />);
+  const search = screen.getByLabelText('Search threads');
+
+  expect(screen.getByText('@ Alpha Notes')).toBeTruthy();
+  expect(screen.getByText('@ Backend')).toBeTruthy();
+
+  fireEvent.change(search, { target: { value: 'aLpHa' } });
+  expect(screen.getByText('@ Alpha Notes')).toBeTruthy();
+  expect(screen.queryByText('@ Backend')).toBeNull();
+
+  fireEvent.change(search, { target: { value: 'claude' } });
+  expect(screen.getByText('@ Alpha Notes')).toBeTruthy();
+  expect(screen.queryByText('@ Backend')).toBeNull();
+
+  fireEvent.change(search, { target: { value: 'missing' } });
+  expect(screen.getByText('No matching threads')).toBeTruthy();
+  expect(screen.queryByText('@ Alpha Notes')).toBeNull();
+
+  fireEvent.change(search, { target: { value: '' } });
+  expect(screen.getByText('@ Alpha Notes')).toBeTruthy();
+  expect(screen.getByText('@ Backend')).toBeTruthy();
+});
 
 it('keeps attachment separate from sending and displays the answer in the source', async () => {
   const source = { id: 'a', provider: 'codex' } as StructuredSessionRecord;
