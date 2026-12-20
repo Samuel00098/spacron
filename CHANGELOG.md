@@ -2,6 +2,20 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.3.20] - 2026-12-20
+
+The desktop Threads panel keeps search and agent selection in reach while you browse long lists of conversations.
+
+### Desktop
+
+- **Find a thread faster.** Titles and agent names are easier to scan, empty groups disappear, and a clear message tells you when a search has no matches.
+- **Choose an agent by keyboard.** The themed picker shows which agent will continue the conversation. Press Enter to open it, use the arrow keys to change agents, and press Escape to close it.
+- **Ask from the list.** Selecting Ask focuses the question field so you can start typing immediately.
+
+### Documentation
+
+- **Getting started.** Updated the website link, setup instructions, contribution guide and issue templates.
+
 ## [v5.3.19] - 2026-12-20
 
 Update both Spacron desktop and Android to preview Arena pages with their local scripts, styles and images.
