@@ -100,3 +100,21 @@ it('keeps attachment separate from sending and displays the answer in the source
   view.rerender(<ThreadLinks {...ui.props} />);
   expect(screen.getByText('/api/list')).toBeTruthy();
 });
+
+it('names each row action after its thread, and asks the row that was clicked', () => {
+  cleanup();
+  const source = { id: 'a', provider: 'codex' } as StructuredSessionRecord;
+  const threads = [
+    { ...source, id: 'b', title: 'Alpha Notes' },
+    { ...source, id: 'c', title: 'Backend' },
+    { ...source, id: 'd' },
+  ] as StructuredSessionRecord[];
+  render(<ThreadLinks source={source} threads={threads} attach={vi.fn()} fork={vi.fn()} busy={false} />);
+
+  expect(screen.getByRole('button', { name: 'Copy link to Alpha Notes' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Ask Alpha Notes' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Copy link to Untitled' })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Ask Backend' }));
+  expect(screen.getByLabelText('Question').getAttribute('placeholder')).toBe('Ask Backend');
+});
