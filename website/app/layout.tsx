@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import Link from 'next/link';
+import { latestVersion } from '@/lib/releases';
 import { Inter, Atkinson_Hyperlegible } from 'next/font/google';
 import ScrollFX from './ScrollFX';
 import './globals.css';
@@ -53,7 +54,8 @@ const faviconThemeHook = `(function(){
   window.addEventListener('DOMContentLoaded',function(){apply(document.documentElement.dataset.spacronPreviewTheme);});
 })();`;
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const version = await latestVersion();
   // The desktop preview bridge intentionally decorates these root nodes with
   // its selected theme before React hydrates the preview document.
   return (
@@ -63,7 +65,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: faviconThemeHook }} />
         <ScrollFX />
         <div className="banner">
-          Spacron 5.3.8 · Free and open source.{' '}
+          Spacron{version && ` ${version}`} · Free and open source.{' '}
           <a href="https://github.com/Samuel00098/spacron">View on GitHub &rarr;</a>
         </div>
         <div className="page-clip">

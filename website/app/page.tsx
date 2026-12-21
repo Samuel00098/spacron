@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { getChangelogContent, parseChangelog } from '@/lib/changelog';
+import { latestVersion } from '@/lib/releases';
 import { getAgentBrand } from '@/lib/agentBrands';
 import WorkspaceShowcase from './WorkspaceShowcase';
 
@@ -119,8 +119,7 @@ const features = [
 ];
 
 export default async function HomePage() {
-  const allEntries = parseChangelog(await getChangelogContent());
-  const latestVersion = allEntries[0]?.version ?? '5.3.8';
+  const version = await latestVersion();
 
   return (
     <>
@@ -146,7 +145,7 @@ export default async function HomePage() {
 
         <span className="hero-badge" data-reveal="scale">
           <span className="hero-badge-dot" aria-hidden="true" />
-          v{latestVersion} · Local-first desktop workspace
+          {version && `v${version} · `}Local-first desktop workspace
         </span>
 
         <h1 className="hero-title" aria-label="One workspace. Every coding agent. Built to ship locally.">
@@ -218,7 +217,7 @@ export default async function HomePage() {
         <p data-reveal>Download Spacron and connect the coding agents you already use.</p>
         <div className="hero-actions" data-reveal>
           <Link href="/download" className="btn btn-primary">Download Spacron</Link>
-          <Link href="/changelog" className="btn btn-ghost">What&apos;s new in v{latestVersion}</Link>
+          <Link href="/changelog" className="btn btn-ghost">What&apos;s new{version && ` in v${version}`}</Link>
         </div>
       </section>
     </>

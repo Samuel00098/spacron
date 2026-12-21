@@ -1,5 +1,20 @@
 const REPO = 'Samuel00098/spacron-releases';
 
+export async function latestVersion(): Promise<string | null> {
+  try {
+    const response = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
+      headers: { 'User-Agent': 'spacron-website' },
+      next: { revalidate: 300 },
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!response.ok) return null;
+    const { tag_name } = await response.json();
+    return typeof tag_name === 'string' ? tag_name.replace(/^v/, '') : null;
+  } catch {
+    return null;
+  }
+}
+
 type Release = {
   tag_name: string;
   assets: { name?: string; browser_download_url?: string }[];
