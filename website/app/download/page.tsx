@@ -24,6 +24,11 @@ export default function DownloadPage() {
           <strong>Windows users</strong> may see a Microsoft Defender SmartScreen warning
           because our Windows installers are not yet code-signed.
         </p>
+        <p className="download-lead">
+          <strong>Mac users</strong> may see a Gatekeeper warning when opening Spacron
+          for the first time. The app is not yet signed with an Apple Developer ID or
+          notarized by Apple.
+        </p>
         <div className="download-companion" data-reveal>
           <span className="download-companion-tag">Mobile Companion · iOS &amp; Android</span>
           <p>
