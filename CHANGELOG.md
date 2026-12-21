@@ -2,6 +2,21 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.3.21] - 2026-12-21
+
+Update desktop and Android together to rank Agent Arena submissions and choose an AI judge from your installed agents. Your own rankings stay in your hands.
+
+### Desktop
+
+- **Name and score matches.** Give a match a short name or let Spacron suggest one. Competitors start in shuffled seats. Tap a numbered place to assign it, tap again to clear it, or pick a taken place to swap rankings.
+- **Review the evidence.** Choose a supported agent and model, then inspect the task, replies and recorded code excerpts before sending. The judge suggests placements without running tests or viewing live previews. Its panel stays inside Arena and retains your review when you switch projects during the session.
+- **Keep competitors separate.** Previews stay in the competitor panes. Arena chats no longer offer thread linking or forking.
+
+### Android 1.0.7
+
+- **Rank and judge from your phone.** Name a match, assign places and request a verdict through your paired desktop. Separate Rankings and AI judge tabs show agent icons, model choices and expandable submissions.
+- **Load less when switching competitors.** Arena starts with the latest 40 history items, with older messages available on demand. Long replies are paged, finished matches refresh less often and Output views pause chat polling.
+
 ## [v5.3.20] - 2026-12-20
 
 The desktop Threads panel keeps search and agent selection in reach while you browse long lists of conversations.
