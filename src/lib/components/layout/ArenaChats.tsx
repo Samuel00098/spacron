@@ -271,8 +271,8 @@ function placeLabel(place: number) {
   return place + suffix + ' place';
 }
 
-function CompetitorChat({ run, ranking, competitor, preview, expanded, hidden, canExpand, toggle, expand, index }: {
-  run: ArenaRun; ranking: boolean; competitor: ArenaCompetitor; preview: boolean; expanded: boolean; hidden: boolean;
+function CompetitorChat({ run, competitor, preview, expanded, hidden, canExpand, toggle, expand, index }: {
+  run: ArenaRun; competitor: ArenaCompetitor; preview: boolean; expanded: boolean; hidden: boolean;
   canExpand: boolean; toggle: () => void; expand: () => void; index: number;
 }) {
   const [rankError, setRankError] = useState(false);
@@ -311,7 +311,6 @@ function CompetitorChat({ run, ranking, competitor, preview, expanded, hidden, c
         onClick={() => setRevealed(true)}>Reveal</button>}
       {revealed && <AgentBrandMark command={command} name={name} className="bots-agent-mark" />}
       <strong>{label}</strong>
-      {!!rank && <small className="arena-place">{placeLabel(rank)}</small>}
       {revealed && <>
         <span>{logged?.model || record?.arenaMetrics?.reportedModel || record?.model || model || 'Model unavailable'}</span>
         <small>Reasoning: {record?.effort || competitor.effort || 'Default'}</small>
@@ -321,21 +320,21 @@ function CompetitorChat({ run, ranking, competitor, preview, expanded, hidden, c
     </header>
     <div className="arena-controls">
       {chatId && <Metrics id={chatId} logged={logged} />}
+      <div className="arena-position" data-ranked={rank > 0}>
+        <Dropdown ariaLabel={'Position for competitor ' + (index + 1)} value={String(rank)}
+          boundarySelector=".arena-match"
+          options={[{ value: '0', label: 'Set position' }, ...run.competitors.map((_, i) =>
+            ({ value: String(i + 1), label: placeLabel(i + 1) }))]}
+          onChange={value => {
+            setRankError(false);
+            void rankCompetitor(run, index, Number(value)).catch(() => setRankError(true));
+          }} />
+      </div>
+      {rankError && <small role="alert">Could not save ranking. Try again.</small>}
       {revealed && <ArenaDelete run={run} competitor={competitor} />}
       {preview && <button onClick={() => refresh(n => n + 1)}>Refresh</button>}
       {canExpand && <button onClick={expand}>{expanded ? 'Restore' : 'Expand'}</button>}
     </div>
-    {ranking && <div className="arena-controls">
-      <Dropdown ariaLabel={'Finish for competitor ' + (index + 1)} value={String(rank)}
-        boundarySelector=".arena-match"
-        options={[{ value: '0', label: 'Unranked' }, ...run.competitors.map((_, i) =>
-          ({ value: String(i + 1), label: placeLabel(i + 1) }))]}
-        onChange={value => {
-          setRankError(false);
-          void rankCompetitor(run, index, Number(value)).catch(() => setRankError(true));
-        }} />
-      {rankError && <small role="alert">Could not save ranking. Try again.</small>}
-    </div>}
     {preview && href && <LinkPreview key={revision} href={href} title={label + ' link preview'} />}
     {preview && !href && <OutputPreview onOpenUrl={setHref} linked={linked} chatId={chatId} close={toggle} key={revision} folder={competitor.worktreePath || record?.cwd || ''}
       title={revealed ? name + ' preview ' + (index + 1) : label + ' preview'} />}
@@ -364,7 +363,6 @@ export function arenaGridColumns(count: number): number {
 }
 
 export default function ArenaChats({ run }: { run: ArenaRun }) {
-  const [ranking, setRanking] = useState(false);
   const [previews, setPreviews] = useState(() => new Set<ArenaCompetitor>());
   const [focused, setExpanded] = useState<ArenaCompetitor | null>(null);
   const [layout, setLayout] = useState<'grid' | 'row'>('grid');
@@ -383,7 +381,6 @@ export default function ArenaChats({ run }: { run: ArenaRun }) {
 
   return <>
     <div className="arena-compare">
-      <button aria-pressed={ranking} onClick={() => setRanking(value => !value)}>Rankings</button>
       {multi && expanded == null && (
         <div className="arena-layout-toggle" role="group" aria-label="Arena layout">
           <button
@@ -417,7 +414,7 @@ export default function ArenaChats({ run }: { run: ArenaRun }) {
       style={{ '--arena-cols': cols } as CSSProperties}
     >
       {run.competitors.map((competitor, i) =>
-        <CompetitorChat ranking={ranking} run={run} key={competitor.chatId ?? competitor.worktreePath ?? i} competitor={competitor} index={i}
+        <CompetitorChat run={run} key={competitor.chatId ?? competitor.worktreePath ?? i} competitor={competitor} index={i}
           preview={previews.has(competitor)} expanded={expanded === competitor} hidden={expanded != null && expanded !== competitor}
           canExpand={multi}
           expand={() => setExpanded(expanded === competitor ? null : competitor)}
