@@ -99,26 +99,51 @@
 .arena-compare { flex-wrap: wrap; }
 .arena-judge {
   margin: auto;
-  width: min(540px, 90vw);
-  max-height: 80vh;
-  overflow: auto;
+  width: min(610px, 94vw);
+  max-height: 90vh;
   box-sizing: border-box;
   color: var(--text-primary);
   background: var(--app-surface);
   border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 20px;
+  border-radius: 20px;
+  padding: 0;
   font-size: 14px;
   line-height: 1.5;
+  box-shadow: 0 22px 80px #0006;
 }
-.arena-judge::backdrop { background: rgb(0 0 0 / 55%); }
-.arena-judge p { margin: 12px 0; color: var(--text-muted); }
-.arena-judge summary { cursor: pointer; }
-.arena-judge details, .arena-judge pre { margin-bottom: 16px; }
-.arena-judge pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
-.arena-judge button { padding: 7px 12px; border: none; border-radius: 8px; background: var(--bg-secondary); color: inherit; cursor: pointer; }
-.arena-judge .arena-row:last-child button:last-child { background: var(--text-primary); color: var(--app-surface); }
+.arena-judge[open] { display: flex; flex-direction: column; }
+.arena-judge::backdrop { background: #0009; backdrop-filter: blur(4px); }
+.arena-judge header, .arena-judge footer, .arena-judge .judge-default {
+  display: flex; align-items: center; gap: 14px; padding: 16px 22px;
+}
+.arena-judge header { border-bottom: 1px solid var(--border); font-size: 17px; }
+.arena-judge header div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.arena-judge footer { border-top: 1px solid var(--border); justify-content: space-between; flex-wrap: wrap; }
+.arena-judge section { padding: 20px 22px; overflow: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.arena-judge small { display: block; color: var(--text-muted); font-size: 13px; font-weight: 400; }
+.arena-judge button, .arena-judge input, .arena-judge .judge-default {
+  padding: 10px 13px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--bg-secondary); color: inherit; cursor: pointer; font: inherit;
+}
+.arena-judge .judge-default { cursor: auto; justify-content: space-between; overflow-wrap: anywhere; }
+.arena-judge header button { padding: 0; width: 32px; height: 32px; font-size: 21px; }
+.arena-judge .judge-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(155px,100%), 1fr)); gap: 8px; margin-bottom: 4px; }
+.arena-judge .judge-options button { display: flex; align-items: center; gap: 9px; text-align: left; }
+.arena-judge .judge-options button:first-child { display: block; }
+.arena-judge .judge-options .bots-agent-mark { width: 20px; height: 20px; }
+.arena-judge .judge-models > div { display: flex; gap: 6px; flex-wrap: wrap; max-height: 144px; overflow: auto; }
+.arena-judge .judge-models button { font-size: 13px; padding: 7px 11px; overflow-wrap: anywhere; }
+.arena-judge input { width: 100%; box-sizing: border-box; cursor: text; margin-bottom: 8px; }
+.arena-judge button:hover:enabled { border-color: var(--text-muted); }
+.arena-judge button[aria-pressed=true] { border-color: var(--text-primary); background: color-mix(in srgb,var(--text-primary) 9%,var(--app-surface)); }
+.arena-judge button[aria-pressed=true]::after { content: '\2713'; margin-left: 6px; }
+.arena-judge button.judge-submit { background: var(--text-primary); color: var(--app-surface); font-weight: 600; }
 .arena-judge button:disabled { opacity: .5; cursor: default; }
+.arena-judge summary { cursor: pointer; padding: 10px 0; }
+.arena-judge details { border-top: 1px solid var(--border); }
+.arena-judge pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 14px; border-radius: 12px; background: var(--bg-secondary); }
+.arena-judge .judge-result { font: inherit; line-height: 1.7; margin: 0; }
+.arena-judge [role=alert] { color: var(--error, #f87171); margin: 0; }
 .arena-position { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .arena-controls .arena-position button[type="button"] {
   position: relative;

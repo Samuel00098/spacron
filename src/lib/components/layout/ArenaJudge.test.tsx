@@ -3,10 +3,20 @@ import { expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { invoke } from '@tauri-apps/api/core';
 import type { ArenaRun } from '$lib/stores/agentArena';
+import { requestAgentVerdict } from '$lib/services/arena-judge';
 import ArenaJudge, { judgeEvidence } from './ArenaJudge';
 
 const mock = vi.hoisted(() => ({ items: vi.fn(), sending: new Set<string>() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+vi.mock('../shared/useAgentBrand', () => ({ AgentBrandMark: () => null }));
+vi.mock('$lib/services/structured-chat/agent-catalog', () => ({
+  useStructuredAgentCatalog: () => [
+    { command: 'claude', agent: 'claude', name: 'Claude Code', installed: true },
+    { command: 'codex', agent: 'codex', name: 'Codex', installed: true },
+    { command: 'other', name: 'Unsupported', installed: true },
+  ],
+  loadStructuredAgentModels: async (agent: string) => [{ id: agent + '-1', label: agent + ' model' }],
+}));
 vi.mock('$lib/stores/agentArena', () => ({ arenaSending: mock.sending }));
 vi.mock('$lib/stores/settings', () => ({
   aiProvider: 'provider', currentAiModel: 'model', getProviderDef: () => ({ label: 'Test model' }),
@@ -59,4 +69,36 @@ it('only requests a verdict on explicit submission and keeps the manual result',
   }));
   expect(run.ranks).toEqual([2, 1]);
   view.unmount();
+});
+
+it('switches agents and submits only the chosen model in restricted mode', async () => {
+  mock.items.mockReturnValue([{ kind: 'assistant', text: 'result' }]);
+  vi.mocked(invoke).mockClear().mockResolvedValue('A verdict');
+  const view = render(<ArenaJudge run={run} />);
+  const dialog = view.container.querySelector('dialog')!;
+  dialog.showModal = () => dialog.setAttribute('open', '');
+  fireEvent.click(screen.getByRole('button', { name: 'AI judge' }));
+  expect(screen.queryByText('Unsupported')).toBeNull();
+  fireEvent.click(screen.getByText('Claude Code'));
+  fireEvent.click(await screen.findByText('claude model'));
+  fireEvent.click(screen.getByText('Codex'));
+  const model = await screen.findByText('codex model');
+  expect(screen.getByText('Agent default').getAttribute('aria-pressed')).toBe('true');
+  expect(invoke).not.toHaveBeenCalled();
+  fireEvent.click(model);
+  fireEvent.click(screen.getByText('Judge this match'));
+  expect(await screen.findByText('A verdict')).toBeTruthy();
+  expect(invoke).toHaveBeenCalledWith('agent_cli_generate_commit_message', {
+    agent: 'codex', model: 'codex-1', noTools: true, projectId: null, worktreePath: null,
+    prompt: expect.stringContaining(judgeEvidence(run)),
+  });
+  view.unmount();
+});
+
+it('rejects unsupported judges, invalid model flags and truncated reviews', () => {
+  vi.mocked(invoke).mockClear();
+  expect(() => requestAgentVerdict('other', '', 'task')).toThrow('restricted');
+  expect(() => requestAgentVerdict('codex', '--help', 'task')).toThrow('model ID');
+  expect(() => requestAgentVerdict('agy', '', 'a'.repeat(24000))).toThrow('limit');
+  expect(invoke).not.toHaveBeenCalled();
 });

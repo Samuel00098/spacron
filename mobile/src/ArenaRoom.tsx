@@ -1618,11 +1618,22 @@ function ArenaReply(props: React.ComponentProps<typeof Reply>) {
   return props.text.length > 6000 ? <PagedText text={props.text} t={props.theme} /> : <Reply {...props} />;
 }
 
-type JudgeReview = { provider: string; model: string; evidence: string };
+type JudgeReview = { agents?: { command: string; name: string }[]; provider: string; model: string; evidence: string };
 
 function MatchScoring({ run, client, t }: { run: ArenaRunView; client: GatewayClient; t: Theme }) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
+  const [judgeCommand, setJudgeCommand] = useState('');
+  const [judgeModel, setJudgeModel] = useState('');
+  const [judgeModels, setJudgeModels] = useState<ChatModel[] | null>(null);
+  useEffect(() => {
+    if (!judgeCommand) return;
+    let active = true;
+    client.call<{ models: ChatModel[] }>('arena.models', { command: judgeCommand }, 65000)
+      .then(res => { if (active) setJudgeModels(res.models); })
+      .catch(() => { if (active) setJudgeModels([]); });
+    return () => { active = false; };
+  }, [judgeCommand, client]);
   const [review, setReview] = useState<JudgeReview>();
   const [verdict, setVerdict] = useState('');
   const running = run.competitors.some(c => c.running);
@@ -1633,10 +1644,15 @@ function MatchScoring({ run, client, t }: { run: ArenaRunView; client: GatewayCl
       const args = { runId: run.id, ...params };
       if (method === 'arena.rank') await client.call(method, args);
       else if (method === 'arena.judge.preview') {
-        setReview(await client.call<JudgeReview>(method, args, 65000));
+        const next = await client.call<JudgeReview>(method, args, 65000);
+        if (!next.agents?.some(a => a.command === judgeCommand)) {
+          setJudgeCommand('');
+          setJudgeModel('');
+        }
+        setReview(next);
         setVerdict('');
       } else {
-        const result = await client.call<{ verdict: string }>(method, args, 65000);
+        const result = await client.call<{ verdict: string }>(method, args, 170000);
         setVerdict(result.verdict);
         setReview(undefined);
       }
@@ -1674,8 +1690,37 @@ function MatchScoring({ run, client, t }: { run: ArenaRunView; client: GatewayCl
           {pending ? <ActivityIndicator color={t.text} /> : !running &&
             <Text style={[button, { backgroundColor: t.card }]} onPress={() => void action('arena.judge.preview')}>Review judge input</Text>}
           {review && <>
-            <Text style={{ color: t.text }}>Sending to {review.provider} / {review.model} may incur charges. Check for private information.</Text>
-            {!pending && !running && <Text style={[button, { backgroundColor: t.card }]} onPress={() => void action('arena.judge', review)}>Send to AI judge</Text>}
+            <Text style={{ color: t.text, fontWeight: '600' }}>Choose a judge</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {[{ command: '', name: review.provider }, ...(review.agents ?? [])].map(a =>
+                <Pressable key={a.command} disabled={pending} accessibilityState={{ selected: judgeCommand === a.command }}
+                  onPress={() => {
+                    if (a.command === judgeCommand) return;
+                    setJudgeCommand(a.command);
+                    setJudgeModel('');
+                    setJudgeModels(null);
+                  }} style={{ borderRadius: 12, backgroundColor: judgeCommand === a.command ? t.accent : t.card }}>
+                  <Text style={[button, judgeCommand === a.command && { color: t.onAccent }]}>{a.name}</Text>
+                </Pressable>)}
+            </View>
+            {judgeCommand ? judgeModels ? <View style={{ gap: 8 }}>
+              <Text style={{ color: t.text }}>Model</Text>
+              <ScrollView horizontal>
+                {[{ id: '', label: 'Agent default' }, ...judgeModels].map(m =>
+                  <Pressable key={m.id} disabled={pending} accessibilityState={{ selected: judgeModel === m.id }}
+                    onPress={() => setJudgeModel(m.id)} style={{ marginRight: 6, borderRadius: 12, backgroundColor: judgeModel === m.id ? t.accent : t.card }}>
+                    <Text style={[button, judgeModel === m.id && { color: t.onAccent }]}>{m.label || m.id}</Text>
+                  </Pressable>)}
+              </ScrollView>
+              {!judgeModels.length && <TextInput accessibilityLabel="Judge model ID" autoCapitalize="none" autoCorrect={false}
+                value={judgeModel} onChangeText={value => setJudgeModel(value.trim())} maxLength={256} editable={!pending}
+                placeholder="Model ID (optional)" placeholderTextColor={t.textMuted}
+                style={{ backgroundColor: t.card, borderRadius: 12, padding: 12, color: t.text }} />}
+            </View> : <ActivityIndicator color={t.text} /> : <Text style={{ color: t.text }}>{review.model}</Text>}
+            <Text style={{ color: t.textMuted }}>Check the submissions below for private information. Usage may incur charges.</Text>
+            {!pending && !running && (!judgeCommand || judgeModels) &&
+              <Text style={[button, { backgroundColor: t.accent, color: t.onAccent, borderRadius: 12 }]}
+                onPress={() => void action('arena.judge', { provider: review.provider, model: review.model, evidence: review.evidence, judgeCommand, judgeModel })}>Send to AI judge</Text>}
             <PagedText text={review.evidence} t={t} />
           </>}
           {!!verdict && <PagedText text={verdict} t={t} />}

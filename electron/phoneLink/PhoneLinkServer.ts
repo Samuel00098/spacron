@@ -526,7 +526,7 @@ export class PhoneLinkServer {
       const timer = setTimeout(() => {
         this.pending.delete(reqId);
         reject(new PhoneLinkError('timeout', 'Spacron did not answer in time.'));
-      }, SLOW_METHODS.has(method) ? 60_000 : REQUEST_TIMEOUT_MS);
+      }, method === 'arena.judge' ? 165_000 : SLOW_METHODS.has(method) ? 60_000 : REQUEST_TIMEOUT_MS);
       this.pending.set(reqId, { resolve, reject, timer });
       this.opts.askRenderer(reqId, method, params ?? null);
     });

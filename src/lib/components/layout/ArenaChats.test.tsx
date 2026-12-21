@@ -55,6 +55,7 @@ vi.mock('$lib/services/structured-chat/standalone-structured', () => ({
   removeStandaloneStructuredChat: mocks.remove, sendStandaloneStructuredMessage: mocks.send, hydrateStandaloneVirtualPane: mocks.hydrate,
   virtualPaneForStandaloneRecord: (id: string) => id === 'codex' ? -1 : -2,
 }));
+vi.mock('$lib/services/structured-chat/agent-catalog', () => ({ useStructuredAgentCatalog: () => [] }));
 vi.mock('../shared/useAgentBrand', () => ({ AgentBrandMark: () => null }));
 vi.mock('../terminal/TerminalChatView', () => ({
   default: (props: { cwd: string; arenaLabel: string; onOpenUrl: (url: string) => void; onPreviewFile: (path: string) => void }) =>
