@@ -1,16 +1,53 @@
 version: 2
 updates:
   - package-ecosystem: npm
-    directories:
-      - "/"
-      - "/mobile"
-      - "/website"
+    directory: "/"
     schedule:
       interval: weekly
     open-pull-requests-limit: 3
+    ignore:
+      # Keep routine version PRs to safe patches; security updates still run regardless
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # @codemirror/legacy-modes 6.5.5 introduces a StreamParser/StringStream type mismatch with current @codemirror/language
+      - dependency-name: "@codemirror/legacy-modes"
+      # three is intentionally exact-pinned in package.json
+      - dependency-name: "three"
+      - dependency-name: "@types/three"
     groups:
-      compatible-npm:
-        update-types: ["minor", "patch"]
+      desktop-npm-patches:
+        update-types: ["patch"]
+  - package-ecosystem: npm
+    directory: "/mobile"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    ignore:
+      # Keep routine version PRs to safe patches; security updates still run regardless
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # Expo SDK 54 pins compatible Expo, React, and React Native versions
+      - dependency-name: "expo"
+      - dependency-name: "expo-*"
+      - dependency-name: "react"
+      - dependency-name: "react-native"
+      - dependency-name: "react-native-*"
+      - dependency-name: "@types/react"
+    groups:
+      mobile-npm-patches:
+        update-types: ["patch"]
+  - package-ecosystem: npm
+    directory: "/website"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    ignore:
+      # Keep routine version PRs to safe patches (stay on Next 15.x); security updates still run regardless
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+    groups:
+      website-npm-patches:
+        update-types: ["patch"]
   - package-ecosystem: cargo
     directory: "/src-tauri"
     schedule:
@@ -19,6 +56,8 @@ updates:
     ignore:
       # ort 2.0.0-rc.* changes Session::builder() signatures between release candidates
       - dependency-name: "ort"
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     groups:
       cargo-patches:
         update-types: ["patch"]
