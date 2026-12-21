@@ -2,6 +2,19 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.3.22] - 2026-12-21
+
+Maintenance release for Spacron desktop with Threads panel accessibility fixes, dependency security updates and updated contributor guides. Android stays on 1.0.7 with no app changes required.
+
+### Desktop
+
+- **Clearer screen-reader controls in Threads.** Each thread row action now carries the thread's title in its accessible name, and empty thread searches announce their result without pulling focus away from the search input.
+- **Dependency and security updates.** Resolved npm security advisories across desktop, mobile and website tooling, removed the unused `@anthropic-ai/claude-agent-sdk` dependency, and applied routine Rust and npm patch updates.
+
+### Documentation
+
+- **Guides and smoke tests.** Added a standalone Android companion quickstart, a verified file-only example to the local agent worktrees guide, and expanded the desktop installer smoke test checklist.
+
 ## [v5.3.21] - 2026-12-21
 
 Update desktop and Android together to rank Agent Arena submissions and choose an AI judge from your installed agents. Your own rankings stay in your hands.
