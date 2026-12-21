@@ -3643,21 +3643,43 @@ export function Markdown({ text, onOpenImage }: { text: string; onOpenImage: (im
     const root = ref.current;
     if (!root) return;
     root.querySelectorAll<HTMLElement>('pre > code').forEach((code) => {
-      const pre = code.parentElement!;
-      if (pre.dataset.enhanced) return;
+      const pre = code.parentElement;
+      if (!pre || pre.dataset.enhanced || pre.parentElement?.classList.contains('terminal-chat-code')) return;
       pre.dataset.enhanced = 'true';
       void highlightCodeElement(code);
+
+      const wrap = document.createElement('div');
+      wrap.className = 'terminal-chat-code';
+      const info = /language-([\w+#.-]+)/.exec(code.className)?.[1] ?? '';
+
+      const bar = document.createElement('div');
+      bar.className = 'terminal-chat-code-bar';
+      const lang = document.createElement('span');
+      lang.className = 'terminal-chat-code-lang';
+      lang.textContent = info || 'text';
+
       const copy = document.createElement('button');
       copy.type = 'button';
       copy.className = 'terminal-chat-code-copy';
+      copy.setAttribute('aria-label', 'Copy code');
+      copy.title = 'Copy code';
       copy.textContent = 'Copy';
+      let resetTimer: number | undefined;
       copy.addEventListener('click', () => {
         void copyTextToClipboard(code.textContent ?? '').then(() => {
           copy.textContent = 'Copied';
-          setTimeout(() => { copy.textContent = 'Copy'; }, 1400);
+          copy.classList.add('copied');
+          if (resetTimer !== undefined) window.clearTimeout(resetTimer);
+          resetTimer = window.setTimeout(() => {
+            copy.textContent = 'Copy';
+            copy.classList.remove('copied');
+          }, 1400);
         });
       });
-      pre.appendChild(copy);
+
+      bar.append(lang, copy);
+      pre.replaceWith(wrap);
+      wrap.append(bar, pre);
     });
     // Images in a reply: a local path can't load directly (the asset protocol
     // is scoped to wallpapers), so it is read through the preview command.
