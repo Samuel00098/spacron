@@ -1595,7 +1595,7 @@ function ArenaGridTile({
   );
 }
 
-function PagedText({ text, t }: { text: string; t: Theme }) {
+function PagedText({ text, t, verdict = false }: { text: string; t: Theme; verdict?: boolean }) {
   const [page, setPage] = useState(0);
   const pages = Math.max(1, Math.ceil(text.length / 3000));
   const current = Math.min(page, pages - 1);
@@ -1605,7 +1605,7 @@ function PagedText({ text, t }: { text: string; t: Theme }) {
       <Text style={{ color: t.textMuted }}>{current + 1} / {pages}</Text>
       <Text disabled={current + 1 >= pages} onPress={() => setPage(current + 1)} style={{ color: t.text, padding: 10 }}>Next</Text>
     </View>}
-    <Text selectable style={{ color: t.text, lineHeight: 21 }}>{text.slice(current * 3000, (current + 1) * 3000)}</Text>
+    <Text selectable style={[{ color: t.text, lineHeight: 21 }, verdict && { fontSize: 15.5, lineHeight: 23, fontWeight: '400' }]}>{text.slice(current * 3000, (current + 1) * 3000)}</Text>
   </View>;
 }
 
@@ -1723,7 +1723,7 @@ function MatchScoring({ run, client, t }: { run: ArenaRunView; client: GatewayCl
                 onPress={() => void action('arena.judge', { provider: review.provider, model: review.model, evidence: review.evidence, judgeCommand, judgeModel })}>Send to AI judge</Text>}
             <PagedText text={review.evidence} t={t} />
           </>}
-          {!!verdict && <PagedText text={verdict} t={t} />}
+          {!!verdict && <PagedText text={verdict} t={t} verdict />}
         </ScrollView>
       </View>
     </Modal>

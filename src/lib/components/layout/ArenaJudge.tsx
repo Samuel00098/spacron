@@ -98,7 +98,7 @@ export default function ArenaJudge({ run }: { run: ArenaRun }) {
         <button type="button" aria-label="Close" onClick={() => dialog.current?.close()}>&times;</button>
       </header>
       {verdict ? <>
-        <section><strong>{judgeName}</strong><pre className="judge-result">{verdict}</pre>
+        <section><strong>{judgeName}</strong><div className="judge-prose judge-result">{verdict}</div>
           <small>Suggested placements only. Your rankings are unchanged.</small></section>
         <footer><button onClick={() => { setVerdict(''); refresh(); }}>Prepare another review</button></footer>
       </> : <>
@@ -132,10 +132,10 @@ export default function ArenaJudge({ run }: { run: ArenaRun }) {
             </div>}
           {busy && <p role="status">Wait for all competitors to finish, then refresh submissions.</p>}
           {review && <details className="judge-review"><summary>Review submissions &middot; {review.submissions.length} entries</summary>
-            <b>Task</b><pre>{review.task}</pre>
+            <b>Task</b><div className="judge-prose">{review.task}</div>
             {review.submissions.map(item => <details key={item.competitor}>
               <summary>Competitor {item.competitor} &middot; {item.changes.length} code excerpts</summary>
-              <pre>{item.reply}</pre>{item.changes.map((change, i) => <pre key={i}>{change}</pre>)}
+              {item.reply && <div className="judge-prose">{item.reply}</div>}{item.changes.map((change, i) => <pre key={i}>{change}</pre>)}
             </details>)}
           </details>}
           <small>The judge compares replies and recorded code changes. Live previews and test runs are excluded. Usage may incur charges.</small>

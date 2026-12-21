@@ -63,7 +63,7 @@ it('only requests a verdict on explicit submission and keeps the manual result',
   fireEvent.click(screen.getByText('Refresh submissions'));
   expect(invoke).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('Judge this match'));
-  expect(await screen.findByText('Competitor 1 wins')).toBeTruthy();
+  expect((await screen.findByText('Competitor 1 wins')).closest('pre, code')).toBeNull();
   expect(invoke).toHaveBeenCalledWith('ai_complete', expect.objectContaining({
     userText: judgeEvidence(run), model: 'model', provider: 'provider',
   }));

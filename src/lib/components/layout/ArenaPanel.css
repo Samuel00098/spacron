@@ -141,8 +141,9 @@
 .arena-judge button:disabled { opacity: .5; cursor: default; }
 .arena-judge summary { cursor: pointer; padding: 10px 0; }
 .arena-judge details { border-top: 1px solid var(--border); }
-.arena-judge pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 14px; border-radius: 12px; background: var(--bg-secondary); }
-.arena-judge .judge-result { font: inherit; line-height: 1.7; margin: 0; }
+.arena-judge pre, .arena-judge .judge-prose { white-space: pre-wrap; overflow-wrap: anywhere; padding: 14px; border-radius: 12px; background: var(--bg-secondary); }
+.arena-judge .judge-prose { font-family: var(--font-sans); font-weight: 400; line-height: 1.6; user-select: text; }
+.arena-judge .judge-result { font-size: 15px; }
 .arena-judge [role=alert] { color: var(--error, #f87171); margin: 0; }
 .arena-position { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .arena-controls .arena-position button[type="button"] {
