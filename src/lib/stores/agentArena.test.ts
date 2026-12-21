@@ -12,6 +12,7 @@ vi.mock('$lib/services/project-state', () => ({
 
 import {
   __resetArenaStoreForTests,
+  rankCompetitor,
   arenaState,
   arenaHistory,
   selectedArenaRun,
@@ -46,16 +47,33 @@ beforeEach(() => {
 });
 
 describe('agent arena', () => {
-  it('breaks a repeated draw and respects manual positions across six competitors', async () => {
+  it('can draw all six three-agent orders, including a repeat', async () => {
+    const agents = ['a','b','c'].map(model => ({ command: 'agy', name: 'Antigravity', model }));
+    const orders = [];
+    for (const first of [0, 0.5, 0.99, 0.99]) {
+      for (const second of [0, 0.99]) {
+        const random = vi.fn().mockReturnValueOnce(first).mockReturnValueOnce(second);
+        const { run } = await startArenaRun('p1', '/repo', { agents, task: 'Compare', confirmed: true }, { ...deps(), random });
+        orders.push(run?.competitors.map(c => c.model).join(''));
+      }
+    }
+    expect(new Set(orders)).toEqual(new Set(['abc','acb','bac','bca','cab','cba']));
+    expect(orders.slice(-2)).toEqual(orders.slice(-4, -2));
+  });
+
+  it('saves places separately from shuffled seats and keeps the full task', async () => {
     const agents = ['a','b','c','d','e','f'].map(model => ({ command: 'agy', name: 'Antigravity', model }));
-    const input = { agents, task: 'Compare', confirmed: true };
-    const d = { ...deps(), random: vi.fn(() => 0.99) };
-    const first = await startArenaRun('p1', '/repo', { ...input, manualPositions: true }, d);
-    expect(d.random).not.toHaveBeenCalled();
-    expect(first.run?.competitors.map(c => c.model)).toEqual(agents.map(c => c.model));
-    projectState.read.mockResolvedValue(projectState.write.mock.calls[0][2]);
-    const second = await startArenaRun('p1', '/repo', input, d);
-    expect(second.run?.competitors.map(c => c.model)).toEqual(['f','b','c','d','e','a']);
+    const task = 'Build a dashboard for tracking sales by region';
+    const { run } = await startArenaRun('p1', '/repo', { agents, task, confirmed: true }, deps());
+    expect(run?.matchName).toBe('Dashboard Challenge');
+    await Promise.all([rankCompetitor(run!, 5, 1), rankCompetitor(run!, 0, 2)]);
+    await rankCompetitor(run!, 0, 1);
+    const [saved] = parseArenaRuns(projectState.write.mock.calls.at(-1)![2]);
+    expect(saved.ranks).toEqual([1,0,0,0,0,2]);
+    expect(saved.task).toBe(task);
+    expect(saved.competitors).toEqual(run?.competitors);
+    await rankCompetitor(run!, 0, 0);
+    expect(get(arenaHistory)[0].ranks).toEqual([0,0,0,0,0,2]);
   });
 
   it.each([2, 3, 4])('shuffles %i competitors before assigning and saving their numbers', async count => {

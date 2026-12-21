@@ -217,7 +217,7 @@ export function ArenaList({
                 <Ionicons name="trophy-outline" size={19} color={summary.runningCount > 0 ? t.success : t.textSecondary} />
               </View>
               <View style={s.itemCopy}>
-                <Text numberOfLines={2} style={s.itemTitle}>{item.task}</Text>
+                <Text numberOfLines={2} style={s.itemTitle}>{item.matchName ?? item.task}</Text>
                 <View style={s.metaLine}>
                   <Text numberOfLines={1} style={s.muted}>
                     {item.competitors.length} {item.competitors.length === 1 ? 'competitor' : 'competitors'}
@@ -1730,7 +1730,7 @@ export function ArenaMatchView({
             <Ionicons name={splitLayout && !isGrid ? 'close' : 'arrow-back'} size={isGrid ? 19 : 22} color={t.text} />
           </Pressable>
           <View style={s.rowCopy}>
-            <Text numberOfLines={(shortLandscape || isGrid) ? 1 : 2} style={[s.threadTitle, isGrid && { fontSize: 15.5 }]}>{run.task}</Text>
+            <Text numberOfLines={(shortLandscape || isGrid) ? 1 : 2} style={[s.threadTitle, isGrid && { fontSize: 15.5 }]}>{run.matchName ?? run.task}</Text>
             <Text numberOfLines={1} style={[s.muted, isGrid && { fontSize: 11.5, lineHeight: 15 }]}>
               Agent Arena · {summary.status} · {run.competitors.length} competitors
             </Text>

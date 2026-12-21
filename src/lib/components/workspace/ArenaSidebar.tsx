@@ -62,7 +62,7 @@ export default function ArenaSidebar({ projects, activeId }: {
           <path d="M7 3h10v6a5 5 0 0 1-10 0zM7 5H3q0 7 5 7m9-7h4q0 7-5 7m-4 2v6m-5 0h10"/>
         </svg>
         {busy && <span aria-label="Running" style={{ color: 'var(--accent)' }}>&#9679;</span>}
-        <span>{run.task}</span>
+        <span>{run.matchName ?? run.task}</span>
       </button>
       <ArenaDelete run={run} />
       </div>;

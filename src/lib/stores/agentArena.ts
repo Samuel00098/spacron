@@ -38,6 +38,8 @@ export interface ArenaRun {
   mode: AgentRunMode;
   task: string;
   createdAt: number;
+  matchName?: string;
+  ranks?: number[]; // Indexed by competitor, zero means unranked.
   competitors: ArenaCompetitor[];
 }
 
@@ -103,6 +105,25 @@ function normalizeSelection(raw: unknown): ArenaAgentSelection | null {
   return { ...(effort ? { effort } : {}), ...(model ? { model } : {}), command: value.command.trim(), name: value.name.trim() };
 }
 
+export function suggestMatchName(task: string): string {
+  const topics: [RegExp, string][] = [
+    [/\blanding page\b/i, 'Landing Page'],
+    [/\bdashboard\b/i, 'Dashboard'],
+    [/\bportfolio\b/i, 'Portfolio'],
+    [/\b(game|gaming)\b/i, 'Game'],
+    [/\b(website|web site|homepage)\b/i, 'Website'],
+    [/\bAPI\b/i, 'API'],
+    [/\b(mobile|android|ios)\b/i, 'Mobile App'],
+    [/\b(debug|bug|fix)\b/i, 'Debugging'],
+  ];
+  const topic = topics.find(([pattern]) => pattern.test(task))?.[1];
+  if (topic) return topic + ' Challenge';
+  const words = (task.match(/[\p{L}\p{N}]+/gu) ?? [])
+    .filter(word => !/^(i|a|the|an|to|of|please|for|me|build|create|design|make|can|you|want|with|and|help|need|my|this|is|using)$/i.test(word))
+    .slice(0, 3).map(word => word[0].toUpperCase() + word.slice(1));
+  return (words.join(' ').slice(0, 28).trim() || 'Coding') + ' Challenge';
+}
+
 function sanitizeRun(raw: unknown): ArenaRun | null {
   if (!raw || typeof raw !== 'object') return null;
   const value = raw as Record<string, unknown>;
@@ -128,6 +149,11 @@ function sanitizeRun(raw: unknown): ArenaRun | null {
     id: value.id,
     mode: value.mode,
     task: value.task,
+    ...(value.mode === 'arena' ? { matchName: typeof value.matchName === 'string' && value.matchName.trim()
+      ? value.matchName.trim().slice(0, 48) : suggestMatchName(value.task) } : {}),
+    ...(Array.isArray(value.ranks) && value.ranks.length === competitors.length &&
+      value.ranks.every((rank, i, list) => Number.isInteger(rank) && rank >= 0 && rank <= competitors.length &&
+        (!rank || list.indexOf(rank) === i)) ? { ranks: value.ranks } : {}),
     createdAt: typeof value.createdAt === 'number' ? value.createdAt : 0,
     competitors,
   };
@@ -277,7 +303,7 @@ async function launchRun(
   agents: Array<ArenaAgentSelection | null | undefined>,
   deps?: Partial<ArenaRunDeps>,
   placement: ArenaPlacement = 'git',
-  manualPositions = false,
+  matchName?: string,
 ): Promise<{ run: ArenaRun | null; error?: string }> {
   const trimmedTask = task.trim().slice(0, 4000);
   if (!trimmedTask) return { run: null, error: 'Describe the task before starting.' };
@@ -323,18 +349,12 @@ async function launchRun(
       await loadArena(projectId, arena.root_path);
       arenaState.update(state => ({ ...state, launching: true }));
     }
-    // Shuffle once before assigning folders, announcement numbers and saved slots.
-    if (mode === 'arena' && !manualPositions) {
-      const previous = get(arenaHistory)[0]?.competitors;
+    // Independent Fisher-Yates draws: forcing a different order would make
+    // two-agent rematches predictable. Never reshuffle a saved run.
+    if (mode === 'arena') {
       for (let i = selected.length - 1; i > 0; i--) {
         const j = Math.floor(mergedDeps.random() * (i + 1));
         [selected[i], selected[j]] = [selected[j], selected[i]];
-      }
-      // Keep the first draw blind. On a rematch, break an exact repeat.
-      if (previous?.length === selected.length && selected.every((a, i) =>
-        a.command === previous[i].command && a.model === previous[i].model && a.effort === previous[i].effort)) {
-        const i = 1 + Math.floor(mergedDeps.random() * (selected.length - 1));
-        [selected[0], selected[i]] = [selected[i], selected[0]];
       }
     }
     const competitors: ArenaCompetitor[] = [];
@@ -374,7 +394,10 @@ async function launchRun(
         });
       }
     }
-    const run: ArenaRun = { id, mode, task: trimmedTask, createdAt: now, competitors };
+    const run: ArenaRun = {
+      id, mode, task: trimmedTask, createdAt: now, competitors,
+      ...(mode === 'arena' ? { matchName: matchName?.trim().slice(0, 48) || suggestMatchName(trimmedTask) } : {}),
+    };
     const existing = get(arenaState).projectId === projectId ? get(arenaState).runs : [];
     await persistRuns(projectId, [run, ...existing.filter((item) => item.id !== id)]);
     arenaState.update((state) => ({ ...state, launching: false, error: null }));
@@ -399,7 +422,7 @@ export async function startArenaRun(
     task: string;
     agents: ArenaAgentSelection[];
     placement?: ArenaPlacement;
-    manualPositions?: boolean;
+    matchName?: string;
     confirmed: boolean;
   },
   deps?: Partial<ArenaRunDeps>,
@@ -409,7 +432,7 @@ export async function startArenaRun(
     return { run: null, error: 'Confirm that you want to start the selected agents.' };
   }
   if (projectId && (!input.placement || input.placement === 'git')) await loadArena(projectId, rootPath);
-  return launchRun(projectId, rootPath, 'arena', input.task, input.agents, deps, input.placement, input.manualPositions);
+  return launchRun(projectId, rootPath, 'arena', input.task, input.agents, deps, input.placement, input.matchName);
 }
 
 /** Start one explicitly chosen paid exploratory run, only with confirmation. */
@@ -445,10 +468,31 @@ export async function deleteArenaRun(
 
 // History combines several projects, so use the run's owner even when another
 // project is active. A stale confirmation must never delete a different chat.
-let deletion = Promise.resolve();
+let historyEdit = Promise.resolve();
+
+export function rankCompetitor(run: ArenaRun, index: number, place: number) {
+  const pending = historyEdit.then(async () => {
+    const owner = [...get(historyByProject)].find(([, runs]) => runs.some(r => r.competitors === run.competitors));
+    if (!owner || !run.competitors[index] || !Number.isInteger(place) || place < 0 || place > run.competitors.length)
+      throw new Error('Match changed. Reopen it to rank competitors.');
+    const [projectId, runs] = owner;
+    const next = runs.map(r => {
+      if (r.competitors !== run.competitors) return r;
+      const ranks = r.competitors.map((_, i) => r.ranks?.[i] ?? 0);
+      const previous = place ? ranks.indexOf(place) : -1;
+      if (previous >= 0) ranks[previous] = ranks[index];
+      ranks[index] = place;
+      return { ...r, ranks };
+    });
+    await persistRuns(projectId, next, true);
+  });
+  historyEdit = pending.catch(() => {});
+  return pending;
+}
+
 export function deleteArenaChats(run: ArenaRun, competitor?: ArenaCompetitor) {
-  const pending = deletion.then(() => removeArenaChats(run, competitor));
-  deletion = pending.catch(() => {});
+  const pending = historyEdit.then(() => removeArenaChats(run, competitor));
+  historyEdit = pending.catch(() => {});
   return pending;
 }
 
@@ -457,7 +501,10 @@ async function removeArenaChats(run: ArenaRun, competitor?: ArenaCompetitor) {
   if (!owner || (competitor && !run.competitors.includes(competitor))) throw new Error('Run changed');
   const [projectId, runs] = owner;
   const remaining = competitor ? run.competitors.filter(c => c !== competitor) : [];
-  const next = runs.flatMap(r => r !== run ? [r] : remaining.length ? [{ ...run, competitors: remaining }] : []);
+  const removedRank = competitor && run.ranks?.[run.competitors.indexOf(competitor)];
+  const ranks = run.ranks?.filter((_, i) => run.competitors[i] !== competitor)
+    .map(rank => removedRank && rank > removedRank ? rank - 1 : rank <= remaining.length ? rank : 0);
+  const next = runs.flatMap(r => r !== run ? [r] : remaining.length ? [{ ...run, competitors: remaining, ranks }] : []);
   const { removeStandaloneStructuredChat } = await import('$lib/services/structured-chat/standalone-structured');
   await persistRuns(projectId, next, true);
   if (!remaining.length && get(selectedArenaRun) === run.id) selectedArenaRun.set(null);

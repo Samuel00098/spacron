@@ -1768,6 +1768,7 @@ async function serializeArenaRuns(runs: readonly ArenaRun[]) {
     runs.slice(0, 30).map(async (run) => ({
       id: run.id,
       task: run.task,
+      matchName: run.matchName,
       createdAt: run.createdAt,
       competitors: await Promise.all(run.competitors.map((c, idx) => serializeArenaCompetitor(c, idx))),
     })),

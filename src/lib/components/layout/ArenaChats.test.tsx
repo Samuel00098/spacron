@@ -73,6 +73,12 @@ it('opens independent chats concurrently and restores both without resending', a
   for (const { command } of agents) expect(mocks.send).toHaveBeenCalledWith(command, expect.stringContaining('Build a site'));
   const [saved] = parseArenaRuns(JSON.stringify({ runs: [run] }));
   const first = render(<ArenaChats run={saved} />);
+  fireEvent.click(screen.getByText('Rankings'));
+  fireEvent.click(screen.getByLabelText('Finish for competitor 1'));
+  expect(await screen.findByText('1st place')).toBeTruthy();
+  expect(screen.getByText('2nd place')).toBeTruthy();
+  fireEvent.keyDown(document, { key: 'Escape' });
+  fireEvent.click(screen.getByText('Rankings'));
   expect(screen.queryByText(/codex|claude/i)).toBeNull();
   expect((screen.getByLabelText('Reveal competitor 1') as HTMLButtonElement).disabled).toBe(true);
   const composer = screen.getByLabelText('Competitor 1 composer');

@@ -5,7 +5,7 @@ import { deleteArenaChats, type ArenaRun, type ArenaCompetitor } from '$lib/stor
 export default function ArenaDelete({ run, competitor }: { run: ArenaRun; competitor?: ArenaCompetitor }) {
   const [state, setState] = useState<'idle' | 'confirm' | 'busy' | 'error'>('idle');
   const label = competitor ? 'Delete chat' : 'Delete run';
-  if (state === 'idle') return <button type="button" title={label} aria-label={label + ' ' + (competitor?.name ?? run.task)}
+  if (state === 'idle') return <button type="button" title={label} aria-label={label + ' ' + (competitor?.name ?? run.matchName ?? run.task)}
     onClick={() => setState('confirm')}>
     {competitor ? 'Delete chat' : (
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
