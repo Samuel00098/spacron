@@ -20,6 +20,10 @@ export default function DownloadPage() {
             </a>
           ))}
         </div>
+        <p className="download-lead">
+          <strong>Windows users</strong> may see a Microsoft Defender SmartScreen warning
+          because our Windows installers are not yet code-signed.
+        </p>
         <div className="download-companion" data-reveal>
           <span className="download-companion-tag">Mobile Companion · iOS &amp; Android</span>
           <p>
