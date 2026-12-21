@@ -8,6 +8,7 @@ Maintenance release for Spacron desktop with Threads panel accessibility fixes, 
 
 ### Desktop
 
+- **Responsive Actions cards.** Long workflow titles, workflow badges, branch names, and job/step rows in Tasks -> Actions now wrap and truncate cleanly inside the panel width without horizontal scrolling.
 - **Clearer screen-reader controls in Threads.** Each thread row action now carries the thread's title in its accessible name, and empty thread searches announce their result without pulling focus away from the search input.
 - **Dependency and security updates.** Resolved npm security advisories across desktop, mobile and website tooling, removed the unused `@anthropic-ai/claude-agent-sdk` dependency, and applied routine Rust and npm patch updates.
 

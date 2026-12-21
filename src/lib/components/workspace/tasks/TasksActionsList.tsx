@@ -291,7 +291,7 @@ export default function TasksActionsList({ projectId }: TasksActionsListProps) {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+    <div className="tasks-actions-root">
       {/* Search and Filters Bar */}
       <div className="tasks-filter-bar tasks-actions-filter-bar">
         <div className="tasks-search-input-wrap tasks-actions-search-wrap">
@@ -416,18 +416,22 @@ export default function TasksActionsList({ projectId }: TasksActionsListProps) {
             const isSuccess = run.conclusion === 'success';
             const isFailed = isFailure(run.conclusion);
 
+            const showWorkflowBadge = Boolean(
+              run.name && run.name.trim() !== run.displayTitle.trim(),
+            );
+
             return (
               <div
                 key={run.id}
-                className="work-item-card"
+                className={`work-item-card actions-run-card${isExpanded ? ' expanded' : ''}`}
                 style={{ cursor: 'default' }}
                 onClick={() => setExpandedRunId(isExpanded ? null : run.id)}
               >
                 {/* Top Row: Status, Name, Run #, Display Title */}
-                <div className="work-item-card-top" style={{ flexWrap: 'wrap', gap: 8 }}>
-                  <div className="work-item-title-group" style={{ flexWrap: 'wrap', flex: '1 1 200px', minWidth: 0 }}>
+                <div className="work-item-card-top actions-run-top">
+                  <div className="work-item-title-group actions-run-title-group">
                     {/* Status Glyph */}
-                    <span style={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>
+                    <span className="actions-status-glyph">
                       {isSuccess ? (
                         <CheckCircleIcon size={14} className="check-glyph-success" />
                       ) : isFailed ? (
@@ -439,27 +443,19 @@ export default function TasksActionsList({ projectId }: TasksActionsListProps) {
 
                     <span className="work-item-number">#{run.runNumber}</span>
 
-                    <span className="work-item-title" title={run.displayTitle}>
+                    <span className="work-item-title actions-run-title" title={run.displayTitle}>
                       {run.displayTitle}
                     </span>
 
-                    <span
-                      style={{
-                        fontSize: 10,
-                        fontWeight: 600,
-                        color: 'var(--text-muted)',
-                        padding: '1px 6px',
-                        background: 'var(--bg-tertiary, color-mix(in srgb, var(--text-primary) 6%, transparent))',
-                        borderRadius: 4,
-                        flexShrink: 0,
-                      }}
-                    >
-                      {run.name}
-                    </span>
+                    {showWorkflowBadge && (
+                      <span className="actions-workflow-badge" title={run.name}>
+                        {run.name}
+                      </span>
+                    )}
                   </div>
 
                   {/* Right Header: Status Badge & Quick Actions */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, flexWrap: 'wrap' }}>
+                  <div className="actions-run-actions">
                     <span
                       className={`work-item-badge ${
                         isSuccess ? 'open' : isFailed ? 'closed' : 'draft'
@@ -540,25 +536,16 @@ export default function TasksActionsList({ projectId }: TasksActionsListProps) {
                 </div>
 
                 {/* Bottom Meta Row */}
-                <div className="work-item-card-meta" style={{ flexWrap: 'wrap', gap: 6 }}>
-                  <div className="work-item-meta-left" style={{ flexWrap: 'wrap', gap: 6, minWidth: 0, flex: 1 }}>
+                <div className="work-item-card-meta actions-run-meta">
+                  <div className="work-item-meta-left actions-run-meta-left">
                     {/* Event Pill */}
-                    <span
-                      style={{
-                        fontSize: 9.5,
-                        fontWeight: 500,
-                        padding: '1px 6px',
-                        background: 'color-mix(in srgb, var(--accent) 12%, transparent)',
-                        color: 'var(--accent)',
-                        borderRadius: 4,
-                      }}
-                    >
+                    <span className="actions-event-pill">
                       {run.event}
                     </span>
 
                     {/* Branch Pill */}
                     {run.headBranch && (
-                      <span className="work-item-branch-pill">
+                      <span className="work-item-branch-pill" title={run.headBranch}>
                         <GitBranchIcon size={10} />
                         <span>{run.headBranch}</span>
                       </span>
@@ -566,13 +553,13 @@ export default function TasksActionsList({ projectId }: TasksActionsListProps) {
 
                     {/* Commit SHA */}
                     {run.headSha && (
-                      <code style={{ fontSize: 9.5, color: 'var(--text-muted)' }}>
+                      <code style={{ fontSize: 9.5, color: 'var(--text-muted)', flexShrink: 0 }}>
                         {run.headSha.slice(0, 7)}
                       </code>
                     )}
 
                     {/* Time, Start, End & Working State */}
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <div className="actions-run-time">
                       {run.status === 'in_progress' ? (
                         <span className="actions-live-indicator working">
                           Working (started {formatExactTime(run.runStartedAt || run.createdAt)})
@@ -582,7 +569,7 @@ export default function TasksActionsList({ projectId }: TasksActionsListProps) {
                           ⏳ Queued · Waiting to be picked up
                         </span>
                       ) : (
-                        <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                        <span className="actions-run-time-text">
                           Started {formatExactTime(run.runStartedAt || run.createdAt)}
                           {run.updatedAt && (
                             <span> → Ended {formatExactTime(run.updatedAt)} ({formatDuration(run.runStartedAt || run.createdAt, run.updatedAt)})</span>
@@ -594,7 +581,7 @@ export default function TasksActionsList({ projectId }: TasksActionsListProps) {
 
                   {/* Right: Author */}
                   <div className="work-item-meta-right">
-                    <span className="work-item-author-chip">
+                    <span className="work-item-author-chip" title={`@${run.actor.login}`}>
                       {run.actor.avatarUrl && (
                         <img src={run.actor.avatarUrl} alt="" className="work-item-avatar" />
                       )}
@@ -606,14 +593,7 @@ export default function TasksActionsList({ projectId }: TasksActionsListProps) {
                 {/* Expanded Jobs Breakdown */}
                 {isExpanded && (
                   <div
-                    style={{
-                      marginTop: 10,
-                      paddingTop: 10,
-                      borderTop: '1px solid var(--border, rgba(127, 127, 127, 0.15))',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 8,
-                    }}
+                    className="actions-jobs-panel"
                     onClick={(e) => e.stopPropagation()}
                   >
                     {loadingJobs === run.id && !jobsByRun[run.id] ? (
@@ -630,29 +610,20 @@ export default function TasksActionsList({ projectId }: TasksActionsListProps) {
                         const jobFailed = isFailure(job.conclusion);
                         const isWorkingNow = job.status === 'in_progress';
                         return (
-                          <div
-                            key={job.id}
-                            style={{
-                              background: 'var(--bg-tertiary, color-mix(in srgb, var(--text-primary) 3%, transparent))',
-                              border: '1px solid var(--border, rgba(127, 127, 127, 0.15))',
-                              borderRadius: 6,
-                              padding: '8px 10px',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: 6,
-                            }}
-                          >
+                          <div key={job.id} className="actions-job-card">
                             {/* Job Header */}
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                {jobSuccess ? (
-                                  <CheckCircleIcon size={12} className="check-glyph-success" />
-                                ) : jobFailed ? (
-                                  <XCircleIcon size={12} className="check-glyph-failed" />
-                                ) : (
-                                  <ClockIcon size={12} className="check-glyph-running" />
-                                )}
-                                <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+                            <div className="actions-job-header">
+                              <div className="actions-job-title-wrap">
+                                <span style={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>
+                                  {jobSuccess ? (
+                                    <CheckCircleIcon size={12} className="check-glyph-success" />
+                                  ) : jobFailed ? (
+                                    <XCircleIcon size={12} className="check-glyph-failed" />
+                                  ) : (
+                                    <ClockIcon size={12} className="check-glyph-running" />
+                                  )}
+                                </span>
+                                <span className="actions-job-name">
                                   {job.name}
                                 </span>
                                 {isWorkingNow ? (
@@ -668,7 +639,7 @@ export default function TasksActionsList({ projectId }: TasksActionsListProps) {
                                 ) : null}
                               </div>
 
-                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 10, color: 'var(--text-muted)' }}>
+                              <div className="actions-job-meta">
                                 {job.startedAt && (
                                   <span>Started: {formatExactTime(job.startedAt)}</span>
                                 )}
@@ -691,39 +662,30 @@ export default function TasksActionsList({ projectId }: TasksActionsListProps) {
                             </div>
 
                             {job.failureReason && (
-                              <span style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
+                              <span className="actions-job-failure-reason">
                                 {job.failureReason}
                               </span>
                             )}
 
                             {/* Job Steps Breakdown */}
                             {job.steps.length > 0 && (
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4, paddingLeft: 18 }}>
+                              <div className="actions-steps-list">
                                 {job.steps.map((step) => {
                                   const stepSuccess = step.conclusion === 'success';
                                   const stepFailed = isFailure(step.conclusion);
                                   const stepWorking = step.status === 'in_progress';
                                   return (
-                                    <div
-                                      key={step.number}
-                                      style={{
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'space-between',
-                                        fontSize: 10.5,
-                                        color: 'var(--text-secondary)',
-                                      }}
-                                    >
-                                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                        <span style={{ fontSize: 9 }}>
+                                    <div key={step.number} className="actions-step-row">
+                                      <div className="actions-step-name-wrap">
+                                        <span style={{ fontSize: 9, flexShrink: 0 }}>
                                           {stepSuccess ? '✓' : stepFailed ? '✗' : '•'}
                                         </span>
-                                        <span style={{ fontWeight: stepWorking ? 600 : 400 }}>{step.name}</span>
+                                        <span className="actions-step-name" style={{ fontWeight: stepWorking ? 600 : 400 }}>{step.name}</span>
                                         {stepWorking && (
                                           <span className="actions-step-tag working">active step</span>
                                         )}
                                       </div>
-                                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 9.5, color: 'var(--text-muted)' }}>
+                                      <div className="actions-step-time">
                                         {step.startedAt && (
                                           <span>{formatExactTime(step.startedAt)}</span>
                                         )}
