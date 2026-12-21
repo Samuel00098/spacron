@@ -139,6 +139,8 @@ The frontend lives in [src/](src/), the desktop shell in [electron/](electron/),
 ## Documentation
 
 - [Build and troubleshoot from source](docs/BUILDING.md)
+- [Desktop installer smoke test](docs/desktop-smoke-test.md)
+- [Android companion quickstart](docs/android-companion-quickstart.md)
 - [Architecture overview](ARCHITECTURE.md)
 - [Agent worktree workflow](docs/local-agent-worktrees.md)
 - [Agent browser guide](docs/agent-browser.md)

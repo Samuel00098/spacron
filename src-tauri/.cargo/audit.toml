@@ -21,9 +21,9 @@ ignore = [
   # Maintenance notices only. portable-pty pulls nix 0.25, which needs
   # pin-utils even at its final release. Recheck when portable-pty changes nix.
   "RUSTSEC-2026-0441", # pin-utils
-  # Linux D-Bus dependencies via keyring -> secret-service -> zbus 4
-  # and xcap -> zbus 5. The standalone crates moved into zbus 6.
-  # Recheck when both parent chains can drop the older zbus versions.
+  # Linux D-Bus dependencies via keyring -> secret-service -> zbus 4.
+  # The standalone crates moved into zbus 6 (xcap 0.9.11 now uses ashpd -> zbus 6).
+  # Recheck when keyring/secret-service drops zbus 4.
   "RUSTSEC-2026-0370", # zvariant
   "RUSTSEC-2026-0371", # zbus_names
   "RUSTSEC-2026-0372", # zvariant_derive

@@ -42,6 +42,9 @@
     "react-native-webview": "^13.15.0"
   },
   "overrides": {
-    "postcss": "^8.5.35"
+    "postcss": "^8.5.35",
+    "tar": "^8.1.12",
+    "glob@>=13 <14.0.6": "^15.0.9",
+    "minimatch@>=9 <11.0.8": "^11.0.20"
   }
 }
