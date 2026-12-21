@@ -79,6 +79,7 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
   const [task, setTask] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState('');
+  const [manualPositions, setManualPositions] = useState(false);
   const agents = slots.filter(a => a.command);
   const duplicate = new Set(agents.map(a => JSON.stringify([a.command, a.model || '', a.effort || '']))).size < agents.length;
   const selectedId = useStore(selectedArenaRun);
@@ -106,7 +107,7 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
   async function launch() {
     setError('');
     setConfirmed(false);
-    const result = await startArenaRun(projectId ?? '', rootPath ?? null, { agents, task, confirmed, placement });
+    const result = await startArenaRun(projectId ?? '', rootPath ?? null, { agents, task, confirmed, placement, manualPositions });
     if (result.run) setSlots([emptySlot(1), emptySlot(2)]);
     setError(result.error ?? '');
   }
@@ -167,7 +168,33 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
                   <h3>Competitors</h3>
                   <button onClick={() => update([...slots, emptySlot(nextId.current++)])}>+ Add competitor</button>
                 </div>
-                <p>Compare different agents or try two models from the same agent.</p>
+                <div className="arena-row">
+                  <strong>Positions</strong>
+                  <div className="arena-layout-toggle" role="group" aria-label="Competitor positions">
+                    {['Random', 'Manual'].map((title, index) => {
+                      const manual = index === 1;
+                      return <button type="button" key={title} aria-pressed={manualPositions === manual}
+                        className={manualPositions === manual ? 'is-active' : undefined}
+                        onClick={() => { setManualPositions(manual); setConfirmed(false); }}>{title}</button>;
+                    })}
+                  </div>
+                </div>
+                <p>{manualPositions ? 'Choose a position to swap two competitors. Positions run left to right, then down.'
+                  : 'Positions are shuffled at launch. You can compare different agents or models.'}</p>
+                {manualPositions && slots.map((slot, i) => (
+                  <div key={slot.id} className="arena-row">
+                    <span>{[slot.name || 'Competitor ' + (i + 1), slot.model, slot.effort].filter(Boolean).join(' / ')}</span>
+                    <Dropdown ariaLabel={'Position for competitor ' + (i + 1)} value={String(i)}
+                      options={slots.map((_, j) => ({ value: String(j), label: 'Position ' + (j + 1) }))}
+                      onChange={value => {
+                        const next = [...slots];
+                        const j = Number(value);
+                        [next[i], next[j]] = [next[j], next[i]];
+                        update(next);
+                      }} />
+                  </div>
+                ))}
+
                 <div className="arena-slots">
                   {slots.map((slot, i) => <Competitor key={slot.id} slot={slot} number={i + 1} catalog={catalog}
                     change={next => update(slots.map(s => s.id === next.id ? next : s))}

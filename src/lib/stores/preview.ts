@@ -1,4 +1,5 @@
 import { writable, get } from '$lib/stores/storeCompat';
+import { arenaOpen } from './arenaOpen';
 import { showToast } from './notification';
 import { browserDefaultPort, browserOpenLinksIn, browserOpenLinksInBackground, browserPreferredHost } from './settings';
 import { isElectronRuntime } from '$lib/platform/bridge';
@@ -556,6 +557,7 @@ export async function openUrlInPreviewPanel(
   url: string,
   options: { inApp?: boolean; newTab?: boolean; partition?: string; snapToSidebar?: boolean; background?: boolean } = {},
 ): Promise<void> {
+  if (get(arenaOpen) || options.partition?.startsWith('spacron-arena-')) return;
   url = url.trim();
   const isBlankAllowed = Boolean(options.inApp && url === BLANK_PREVIEW_URL);
   if (!isBlankAllowed && !/^https?:\/\//i.test(url)) return;
@@ -570,6 +572,7 @@ export async function openUrlInPreviewPanel(
   }
   // Electron's blank guest attaches directly, including while the local proxy is starting.
   if (!isBlankAllowed || !isElectronRuntime()) await ensureProxyRunning();
+  if (get(arenaOpen)) return;
   if (options.background || (!options.inApp && !fromSettings && get(browserOpenLinksInBackground))) {
     const tab = createPreviewTab(url, options.partition);
     previewTabs.update((tabs) => [...tabs, tab]);
@@ -599,6 +602,7 @@ export async function openUrlInPreviewPanel(
 
 export async function revealPreviewInSidebar(tabId?: string): Promise<void> {
   const { useLayoutStore } = await import('./zustand/layout');
+  if (get(arenaOpen)) return;
   if (tabId) selectPreviewBrowserTab(tabId);
   const layout = useLayoutStore.getState();
   if (layout.settingsOpen) layout.dismissSettingsForBrowser();
@@ -631,7 +635,9 @@ export async function setPreviewProjectRoot(rootPath: string | null) {
  */
 export async function previewLocalFile(filePath: string): Promise<string | null> {
   try {
+    if (get(arenaOpen)) return null;
     const port = await ensureProxyRunning();
+    if (get(arenaOpen)) return null;
     let url: string | null = null;
     if (port) {
       const encoded = encodeURIComponent(filePath);

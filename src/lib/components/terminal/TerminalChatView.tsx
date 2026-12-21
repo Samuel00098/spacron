@@ -2183,7 +2183,7 @@ export default function TerminalChatView({
   // Pages shown by `html_render`, keyed by the block that carries them.
   const rendered = renderedVisuals(blocks);
   const renderedFor = (key: string) => rendered.get(key)?.map((visual) => (
-    <ChatVisual key={visual.file} visual={visual} spot={visualsSpot} onCompose={composeFromVisual} onOpenFile={openPath} />
+    <ChatVisual key={visual.file} visual={visual} spot={visualsSpot} onPreview={arenaLabel ? onOpenUrl : undefined} onCompose={composeFromVisual} onOpenFile={openPath} />
   ));
 
   // A visual's "send to agent" button: the request lands in the composer for
@@ -2451,7 +2451,7 @@ export default function TerminalChatView({
                   <div className="terminal-chat-agent">
                     {renderedFor(key)}
                     {segments.map((segment, i) => (segment.type === 'visual'
-                      ? <ChatVisual key={`v-${i}`} visual={segment.visual} spot={visualsSpot} onCompose={composeFromVisual} onOpenFile={openPath} />
+                      ? <ChatVisual key={`v-${i}`} visual={segment.visual} spot={visualsSpot} onPreview={arenaLabel ? onOpenUrl : undefined} onCompose={composeFromVisual} onOpenFile={openPath} />
                       : <Markdown key={`t-${i}`} text={segment.text} onOpenImage={openViewer} />))}
                   </div>
                   <MessageActions

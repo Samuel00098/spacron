@@ -396,7 +396,8 @@ export function ChatVisualStatus({ title, text }: { title: string; text: string 
 }
 
 /** One visual in a reply: a card with the live page, sized to its content, with a full-size view. */
-export function ChatVisual({ visual, spot, onCompose, onOpenFile, botMode }: {
+export function ChatVisual({ visual, spot, onCompose, onOpenFile, botMode, onPreview }: {
+  onPreview?: (url: string) => void;
   visual: VisualDirective;
   spot: ChatVisualsSpot | null;
   onCompose?: (text: string) => void;
@@ -450,9 +451,12 @@ export function ChatVisual({ visual, spot, onCompose, onOpenFile, botMode }: {
               <button
                 type="button"
                 className="chat-visual-btn"
-                aria-label="Open in app browser"
-                onClick={() => void openUrlInPreviewPanel(`${src}#${encodeURIComponent(JSON.stringify(themeTokens()))}`, { inApp: true })
-                  .catch((error) => showToast(String(error), 'error'))}
+                aria-label={onPreview ? 'Open in Arena preview' : 'Open in app browser'}
+                onClick={() => {
+                  const url = `${src}#${encodeURIComponent(JSON.stringify(themeTokens()))}`;
+                  if (onPreview) return onPreview(url);
+                  void openUrlInPreviewPanel(url, { inApp: true }).catch((error) => showToast(String(error), 'error'));
+                }}
               >
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" /></svg>
               </button>

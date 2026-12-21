@@ -1,10 +1,28 @@
+// @vitest-environment jsdom
+import { createElement } from 'react';
+import { render, fireEvent } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 
-import { parseVisualDirective, splitReply, visualReplyText } from './ChatVisual';
+vi.mock('$lib/stores/preview', () => ({ openUrlInPreviewPanel: vi.fn() }));
+import { openUrlInPreviewPanel } from '$lib/stores/preview';
+import { ChatVisual, parseVisualDirective, splitReply, visualReplyText } from './ChatVisual';
 
 describe('inline chat visuals', () => {
+  it('routes an Arena visual to its competitor instead of opening a project tab', () => {
+    const onPreview = vi.fn();
+    const view = render(createElement(ChatVisual, {
+      visual: { file: 'demo.html', title: 'Demo' },
+      spot: { dir: '/arena', baseUrl: 'http://localhost:9000/' },
+      onPreview,
+    }));
+    fireEvent.click(view.getByLabelText('Open in Arena preview'));
+    expect(onPreview).toHaveBeenCalledWith(expect.stringContaining('http://localhost:9000/demo.html#'));
+    expect(openUrlInPreviewPanel).not.toHaveBeenCalled();
+    view.unmount();
+  });
+
   it('reads a whole-line directive with file and optional title', () => {
     expect(parseVisualDirective('::spacron-visual{file="sales-7c1e.html" title="Sales by month"}')).toEqual({
       file: 'sales-7c1e.html',

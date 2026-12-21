@@ -12,6 +12,7 @@ import {
   createBlankPreviewBrowserTab,
   createPreviewBrowserTab,
   previewAddressBarValue,
+  previewLocalFile,
   navigatePreviewTab,
   commitInternalNavigation,
   replaceCurrentNavigation,
@@ -35,7 +36,25 @@ import * as runtime from '$lib/platform/bridge';
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 
+import { arenaOpen } from './arenaOpen';
+
 describe('browser link preferences', () => {
+  it('keeps Arena out of project tabs and the sidebar, including background opens', async () => {
+    const tabs = get(previewTabs);
+    const visible = useLayoutStore.getState().previewVisible;
+    arenaOpen.set(true);
+    try {
+      await openUrlInPreviewPanel('https://example.com', { background: true });
+      await openUrlInPreviewPanel('https://example.com', { inApp: true });
+      expect(await previewLocalFile('/arena/index.html')).toBeNull();
+      await revealPreviewInSidebar();
+    } finally {
+      arenaOpen.set(false);
+    }
+    await openUrlInPreviewPanel('https://example.com', { partition: 'spacron-arena-ss_1' });
+    expect(get(previewTabs)).toBe(tabs);
+    expect(useLayoutStore.getState().previewVisible).toBe(visible);
+  });
   beforeEach(resetStores);
   afterEach(() => {
     browserOpenLinksIn.set('preview');

@@ -52,7 +52,8 @@ function latestAnswer(chatId?: string) {
   return chatId && [...recordItemsSnapshot(chatId)].reverse().find(item => item.kind === 'assistant' && item.text)?.text;
 }
 
-function OutputPreview({ folder, title, chatId, close, linked }: {
+function OutputPreview({ folder, title, chatId, close, linked, onOpenUrl }: {
+  onOpenUrl: (url: string) => void;
   folder: string; title: string; chatId?: string; linked?: string; close: () => void;
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -149,7 +150,8 @@ function OutputPreview({ folder, title, chatId, close, linked }: {
       : <div className="arena-file">
         {fallback && <small>Static preview. Restart Spacron for interactive HTML.</small>}
         <Suspense fallback={<p>Opening file...</p>}>
-          <FileViewer key={file.path} path={file.path} label={file.name} readOnly onClose={close} />
+          <FileViewer key={file.path} path={file.path} label={file.name} readOnly onClose={close} onOpenUrl={onOpenUrl}
+            onOpenFile={path => setFile({ path, name: path.split(/[\\/]/).pop() || path, is_dir: false })} />
         </Suspense>
       </div>}
   </>;
@@ -259,11 +261,6 @@ function LinkPreview({ href, title }: { href: string; title: string }) {
     postTheme();
   }, [postTheme]);
   return <>
-    <div className="arena-controls">
-      <button onClick={() => void invoke('preview_open_in_browser', { url: href }).catch(() => setFailed(true))}>
-        Open in browser
-      </button>
-    </div>
     {src ? <iframe ref={frameRef} aria-label={title} className="arena-site" sandbox="allow-scripts allow-forms" src={src} onLoad={postTheme} />
       : <p role="status">{failed ? 'Could not load link.' : 'Opening link...'}</p>}
   </>;
@@ -321,7 +318,7 @@ function CompetitorChat({ run, competitor, preview, expanded, hidden, canExpand,
       {canExpand && <button onClick={expand}>{expanded ? 'Restore' : 'Expand'}</button>}
     </div>
     {preview && href && <LinkPreview key={revision} href={href} title={label + ' link preview'} />}
-    {preview && !href && <OutputPreview linked={linked} chatId={chatId} close={toggle} key={revision} folder={competitor.worktreePath || record?.cwd || ''}
+    {preview && !href && <OutputPreview onOpenUrl={setHref} linked={linked} chatId={chatId} close={toggle} key={revision} folder={competitor.worktreePath || record?.cwd || ''}
       title={revealed ? name + ' preview ' + (index + 1) : label + ' preview'} />}
     {!preview && error && <p role="alert">{revealed ? error : 'This competitor failed. Reveal for details.'}</p>}
     {!preview && !chatId && !error && <p>{(revealed && competitor.worktreePath) || 'No saved chat for this run.'}</p>}

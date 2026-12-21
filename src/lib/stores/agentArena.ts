@@ -277,6 +277,7 @@ async function launchRun(
   agents: Array<ArenaAgentSelection | null | undefined>,
   deps?: Partial<ArenaRunDeps>,
   placement: ArenaPlacement = 'git',
+  manualPositions = false,
 ): Promise<{ run: ArenaRun | null; error?: string }> {
   const trimmedTask = task.trim().slice(0, 4000);
   if (!trimmedTask) return { run: null, error: 'Describe the task before starting.' };
@@ -323,11 +324,17 @@ async function launchRun(
       arenaState.update(state => ({ ...state, launching: true }));
     }
     // Shuffle once before assigning folders, announcement numbers and saved slots.
-    // A guaranteed swap would give away both identities in a two-agent match.
-    if (mode === 'arena') {
+    if (mode === 'arena' && !manualPositions) {
+      const previous = get(arenaHistory)[0]?.competitors;
       for (let i = selected.length - 1; i > 0; i--) {
         const j = Math.floor(mergedDeps.random() * (i + 1));
         [selected[i], selected[j]] = [selected[j], selected[i]];
+      }
+      // Keep the first draw blind. On a rematch, break an exact repeat.
+      if (previous?.length === selected.length && selected.every((a, i) =>
+        a.command === previous[i].command && a.model === previous[i].model && a.effort === previous[i].effort)) {
+        const i = 1 + Math.floor(mergedDeps.random() * (selected.length - 1));
+        [selected[0], selected[i]] = [selected[i], selected[0]];
       }
     }
     const competitors: ArenaCompetitor[] = [];
@@ -392,6 +399,7 @@ export async function startArenaRun(
     task: string;
     agents: ArenaAgentSelection[];
     placement?: ArenaPlacement;
+    manualPositions?: boolean;
     confirmed: boolean;
   },
   deps?: Partial<ArenaRunDeps>,
@@ -401,7 +409,7 @@ export async function startArenaRun(
     return { run: null, error: 'Confirm that you want to start the selected agents.' };
   }
   if (projectId && (!input.placement || input.placement === 'git')) await loadArena(projectId, rootPath);
-  return launchRun(projectId, rootPath, 'arena', input.task, input.agents, deps, input.placement);
+  return launchRun(projectId, rootPath, 'arena', input.task, input.agents, deps, input.placement, input.manualPositions);
 }
 
 /** Start one explicitly chosen paid exploratory run, only with confirmation. */

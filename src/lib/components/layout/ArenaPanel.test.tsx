@@ -48,9 +48,13 @@ it('compares two models from the same agent and prevents duplicate launches', as
   expect(screen.getByLabelText('Model 1').textContent).toContain('Alpha');
   expect(screen.getByLabelText('Model 2').textContent).toContain('Beta');
   expect(startArenaRun).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Manual'));
+  await choose('Position for competitor 1', 'Position 2');
+  expect(screen.getByLabelText('Model 1').textContent).toContain('Beta');
   fireEvent.click(screen.getByRole('checkbox'));
   fireEvent.click(screen.getByText('Start arena'));
   expect(startArenaRun).toHaveBeenCalledWith('test', '/repo', expect.objectContaining({
-    agents: [expect.objectContaining({ model: 'alpha', effort: 'high' }), expect.objectContaining({ model: 'beta' })],
+    manualPositions: true,
+    agents: [expect.objectContaining({ model: 'beta' }), expect.objectContaining({ model: 'alpha', effort: 'high' })],
   }));
 });

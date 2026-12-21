@@ -46,6 +46,18 @@ beforeEach(() => {
 });
 
 describe('agent arena', () => {
+  it('breaks a repeated draw and respects manual positions across six competitors', async () => {
+    const agents = ['a','b','c','d','e','f'].map(model => ({ command: 'agy', name: 'Antigravity', model }));
+    const input = { agents, task: 'Compare', confirmed: true };
+    const d = { ...deps(), random: vi.fn(() => 0.99) };
+    const first = await startArenaRun('p1', '/repo', { ...input, manualPositions: true }, d);
+    expect(d.random).not.toHaveBeenCalled();
+    expect(first.run?.competitors.map(c => c.model)).toEqual(agents.map(c => c.model));
+    projectState.read.mockResolvedValue(projectState.write.mock.calls[0][2]);
+    const second = await startArenaRun('p1', '/repo', input, d);
+    expect(second.run?.competitors.map(c => c.model)).toEqual(['f','b','c','d','e','a']);
+  });
+
   it.each([2, 3, 4])('shuffles %i competitors before assigning and saving their numbers', async count => {
     const agents = ['a', 'b', 'c', 'd'].slice(0, count).map(model => ({ command: 'agy', name: 'Antigravity', model }));
     const d = { ...deps(), random: () => 0 };
