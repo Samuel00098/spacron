@@ -1623,6 +1623,10 @@ type JudgeReview = { agents?: { command: string; name: string }[]; evidence: str
 function MatchScoring({ run, client, t }: { run: ArenaRunView; client: GatewayClient; t: Theme }) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
+  const s = useMemo(() => createStyles(t), [t]);
+  const [tab, setTab] = useState<'Rankings' | 'AI judge'>('Rankings');
+  const [showModels, setShowModels] = useState(false);
+  const [expanded, setExpanded] = useState<number | null>(null);
   const [judgeCommand, setJudgeCommand] = useState('');
   const [judgeModel, setJudgeModel] = useState('');
   const [judgeModels, setJudgeModels] = useState<ChatModel[] | null>(null);
@@ -1649,6 +1653,8 @@ function MatchScoring({ run, client, t }: { run: ArenaRunView; client: GatewayCl
           setJudgeCommand('');
           setJudgeModel('');
         }
+        setExpanded(null);
+        setShowModels(false);
         setReview(next);
         setVerdict('');
       } else {
@@ -1660,72 +1666,151 @@ function MatchScoring({ run, client, t }: { run: ArenaRunView; client: GatewayCl
       Alert.alert('Arena', error instanceof Error ? error.message : String(error));
     } finally { setPending(false); }
   };
-  const button = { color: t.text, padding: 12, fontWeight: '600' as const, textAlign: 'center' as const };
+  const submission = useMemo(() => {
+    if (!review) return null;
+    try {
+      const data = JSON.parse(review.evidence);
+      if (typeof data.task === 'string' && Array.isArray(data.submissions) &&
+        data.submissions.every((item: { reply: string; changes: string[] }) =>
+          typeof item?.reply === 'string' && Array.isArray(item.changes) && item.changes.every(c => typeof c === 'string'))) {
+        return data as { task: string; submissions: { reply: string; changes: string[] }[] };
+      }
+    } catch { /* Older desktops may send plain text. */ }
+    return null;
+  }, [review]);
+  const tabs = (inside: boolean) => <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: inside ? 16 : 8, paddingVertical: 8 }}>
+    {(['Rankings', 'AI judge'] as const).map(name => {
+      const selected = inside && tab === name;
+      return <Pressable key={name} accessibilityRole="button" accessibilityState={{ selected }}
+        onPress={() => { setTab(name); setOpen(true); }}
+        style={({ pressed }) => [s.compTab, { flex: 1, minHeight: 40, justifyContent: 'center' }, selected && s.compTabOn, pressed && { opacity: 0.75 }]}>
+        <Ionicons name={name === 'Rankings' ? 'trophy-outline' : 'scale-outline'} size={16} color={selected ? t.onAccent : t.text} />
+        <Text style={[s.compTabText, selected && s.compTabTextOn]}>{name}</Text>
+      </Pressable>;
+    })}
+  </View>;
+  const modelLabel = judgeModels?.find(m => m.id === judgeModel)?.label || judgeModel || 'Agent default';
   return <>
-    <Pressable onPress={() => setOpen(true)}><Text style={button}>Rankings &amp; AI judge</Text></Pressable>
-    <Modal visible={open} animationType="slide" onRequestClose={() => setOpen(false)}>
-      <View style={{ flex: 1, backgroundColor: t.bg, paddingTop: 44 }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-          <Text style={button}>Rankings &amp; AI judge</Text>
-          <Text onPress={() => setOpen(false)} style={button}>Done</Text>
-        </View>
-        <ScrollView contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 64 }}>
-          <Text style={{ color: t.textMuted }}>Tap a place to assign it. Tap again to clear it. Assigning a taken place swaps ranks.</Text>
-          {run.competitors.map((c, i) => <View key={c.chatId ?? i} style={{ gap: 8 }}>
-            <Text style={{ color: t.text }}>Competitor {i + 1}</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-              {run.competitors.map((_, j) => {
-                const checked = run.ranks?.[i] === j + 1;
-                return <Pressable key={j} disabled={pending || !c.chatId} accessibilityRole="checkbox"
-                  accessibilityState={{ checked }} accessibilityLabel={'Competitor ' + (i + 1) + ', place ' + (j + 1)}
-                  onPress={() => void action('arena.rank', { chatId: c.chatId, place: checked ? 0 : j + 1 })}
-                  style={{ borderRadius: 10, backgroundColor: checked ? t.accent : t.card, minWidth: 42 }}>
-                  <Text style={[button, { color: checked ? t.onAccent : t.text }]}>{checked ? '\u2713' : ''}{j + 1}</Text>
-                </Pressable>;
-              })}
+    {tabs(false)}
+    <Modal visible={open} animationType="slide" supportedOrientations={['portrait', 'landscape']} onRequestClose={() => setOpen(false)}>
+      <SafeAreaView style={s.root}>
+        <KeyboardAvoidingView style={s.body} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <View style={[s.header, { paddingHorizontal: 16 }]}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Back to match" onPress={() => setOpen(false)} style={s.tile} hitSlop={6}>
+              <Ionicons name="arrow-back" size={22} color={t.text} />
+            </Pressable>
+            <View style={s.rowCopy}>
+              <Text numberOfLines={1} style={s.threadTitle}>{run.matchName || 'Agent Arena'}</Text>
+              <Text style={s.muted}>{run.competitors.length} competitors</Text>
             </View>
-          </View>)}
-          <Text style={{ color: t.textMuted }}>{running ? 'Judging is available when all competitors finish.' :
-            'The judge reviews replies and code excerpts. Its advice leaves your rankings unchanged.'}</Text>
-          {pending ? <ActivityIndicator color={t.text} /> : !running &&
-            <Text style={[button, { backgroundColor: t.card }]} onPress={() => void action('arena.judge.preview')}>Review judge input</Text>}
-          {review && <>
-            <Text style={{ color: t.text, fontWeight: '600' }}>Choose a judge</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              {(review.agents ?? []).map(a =>
-                <Pressable key={a.command} disabled={pending} accessibilityState={{ selected: judgeCommand === a.command }}
-                  onPress={() => {
-                    if (a.command === judgeCommand) return;
-                    setJudgeCommand(a.command);
-                    setJudgeModel('');
-                    setJudgeModels(null);
-                  }} style={{ borderRadius: 12, backgroundColor: judgeCommand === a.command ? t.accent : t.card }}>
-                  <Text style={[button, judgeCommand === a.command && { color: t.onAccent }]}>{a.name}</Text>
-                </Pressable>)}
-            </View>
-            {judgeCommand ? judgeModels ? <View style={{ gap: 8 }}>
-              <Text style={{ color: t.text }}>Model</Text>
-              <ScrollView horizontal>
-                {[{ id: '', label: 'Agent default' }, ...judgeModels].map(m =>
-                  <Pressable key={m.id} disabled={pending} accessibilityState={{ selected: judgeModel === m.id }}
-                    onPress={() => setJudgeModel(m.id)} style={{ marginRight: 6, borderRadius: 12, backgroundColor: judgeModel === m.id ? t.accent : t.card }}>
-                    <Text style={[button, judgeModel === m.id && { color: t.onAccent }]}>{m.label || m.id}</Text>
-                  </Pressable>)}
-              </ScrollView>
-              {!judgeModels.length && <TextInput accessibilityLabel="Judge model ID" autoCapitalize="none" autoCorrect={false}
-                value={judgeModel} onChangeText={value => setJudgeModel(value.trim())} maxLength={256} editable={!pending}
-                placeholder="Model ID (optional)" placeholderTextColor={t.textMuted}
-                style={{ backgroundColor: t.card, borderRadius: 12, padding: 12, color: t.text }} />}
-            </View> : <ActivityIndicator color={t.text} /> : <Text style={{ color: t.textMuted }}>{review.agents?.length ? 'Select an agent to see its models.' : 'No judges available. Check installed agents and update the desktop app.'}</Text>}
-            <Text style={{ color: t.textMuted }}>Check the submissions below for private information. Usage may incur charges.</Text>
-            {!pending && !running && !!judgeCommand && judgeModels &&
-              <Text style={[button, { backgroundColor: t.accent, color: t.onAccent, borderRadius: 12 }]}
-                onPress={() => void action('arena.judge', { evidence: review.evidence, judgeCommand, judgeModel })}>Send to AI judge</Text>}
-            <PagedText text={review.evidence} t={t} />
-          </>}
-          {!!verdict && <PagedText text={verdict} t={t} verdict />}
-        </ScrollView>
-      </View>
+          </View>
+          {tabs(true)}
+          <ScrollView key={tab} style={s.body} keyboardShouldPersistTaps="handled"
+            contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 36, gap: 12 }}>
+            {tab === 'Rankings' ? <>
+              <Text style={s.muted}>Tap a place to assign it. Tap again to clear it. Choosing a taken place swaps ranks.</Text>
+              {run.competitors.map((c, i) => <View key={c.chatId ?? i} style={[s.card, { padding: 14, gap: 10 }]}>
+                <Text style={s.itemTitle}>Competitor {i + 1}</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                  {run.competitors.map((_, j) => {
+                    const checked = run.ranks?.[i] === j + 1;
+                    return <Pressable key={j} disabled={pending || !c.chatId} accessibilityRole="checkbox"
+                      accessibilityState={{ checked }} accessibilityLabel={'Competitor ' + (i + 1) + ', place ' + (j + 1)}
+                      onPress={() => void action('arena.rank', { chatId: c.chatId, place: checked ? 0 : j + 1 })}
+                      style={[s.tile, { flexDirection: 'row', height: 44, width: 44 }, checked && s.btnPrimary]}>
+                      {checked && <Ionicons name="checkmark" size={15} color={t.onAccent} />}
+                      <Text style={[s.itemTitle, checked && { color: t.onAccent }]}>{j + 1}</Text>
+                    </Pressable>;
+                  })}
+                </View>
+              </View>)}
+            </> : <>
+              {!!verdict && <View style={[s.card, { padding: 14, gap: 10 }]}>
+                <Text style={s.itemTitle}>Judge verdict</Text>
+                <Text style={s.muted}>{judgeCommand} / {modelLabel}</Text>
+                <PagedText text={verdict} t={t} verdict />
+              </View>}
+              <Text style={s.muted}>{running ? 'Judging is available when all competitors finish.' :
+                'The judge compares replies and code excerpts. Your rankings stay unchanged.'}</Text>
+              {!running && !review && !pending && <Pressable accessibilityRole="button" style={[s.btn, s.btnPrimary]}
+                onPress={() => void action('arena.judge.preview')}>
+                <Text style={[s.btnText, { color: t.onAccent }]}>{verdict ? 'Prepare another review' : 'Choose a judge'}</Text>
+              </Pressable>}
+              {review && <>
+                <View>
+                  <Text style={s.section}>JUDGE</Text>
+                  <View style={s.card}>
+                    {!review.agents?.length && <Text style={[s.muted, { padding: 14 }]}>No judges available. Check installed agents and update the desktop app.</Text>}
+                    {review.agents?.map((a, i) => <Pressable key={a.command} accessibilityRole="button" disabled={pending}
+                      accessibilityState={{ selected: judgeCommand === a.command }}
+                      onPress={() => {
+                        if (a.command === judgeCommand) return;
+                        setJudgeCommand(a.command);
+                        setJudgeModel('');
+                        setShowModels(false);
+                        setJudgeModels(null);
+                      }} style={({ pressed }) => [s.line, pressed && { backgroundColor: t.pressed }]}>
+                      {i > 0 && <Sep theme={t} />}
+                      <AgentMark brand={a.command} name={a.name} size={20} color={t.text} fallback />
+                      <Text style={[s.title, s.rowCopy]}>{a.name}</Text>
+                      {judgeCommand === a.command && <Ionicons name="checkmark" size={19} color={t.text} />}
+                    </Pressable>)}
+                  </View>
+                </View>
+                {!!judgeCommand && <View>
+                  <Text style={s.section}>MODEL</Text>
+                  <View style={s.card}>
+                    {!judgeModels ? <ActivityIndicator style={{ padding: 14 }} color={t.text} /> :
+                      !judgeModels.length ? <TextInput accessibilityLabel="Judge model ID" autoCapitalize="none" autoCorrect={false}
+                        value={judgeModel} onChangeText={value => setJudgeModel(value.trim())} maxLength={256} editable={!pending}
+                        placeholder="Agent default or enter model ID" placeholderTextColor={t.textMuted} style={[s.title, { padding: 14 }]} /> :
+                      <>
+                        <Pressable accessibilityRole="button" accessibilityState={{ expanded: showModels }} style={s.line}
+                          onPress={() => setShowModels(!showModels)}>
+                          <Text style={[s.title, s.rowCopy]}>{modelLabel}</Text>
+                          <Ionicons name={showModels ? 'chevron-up' : 'chevron-down'} size={18} color={t.textSecondary} />
+                        </Pressable>
+                        {showModels && [{ id: '', label: 'Agent default' }, ...judgeModels].map(m =>
+                          <Pressable key={m.id} disabled={pending} accessibilityRole="button" accessibilityState={{ selected: judgeModel === m.id }}
+                            style={s.line} onPress={() => { setJudgeModel(m.id); setShowModels(false); }}>
+                            <Sep theme={t} />
+                            <Text style={[s.title, s.rowCopy]}>{m.label || m.id}</Text>
+                            {judgeModel === m.id && <Ionicons name="checkmark" size={19} color={t.text} />}
+                          </Pressable>)}
+                      </>}
+                  </View>
+                </View>}
+                <View>
+                  <Text style={s.section}>SUBMISSIONS</Text>
+                  <View style={s.card}>
+                    {submission ? [submission.task, ...submission.submissions.map(item => [item.reply, ...item.changes].join('\n\n'))].map((text, i) =>
+                      <View key={i}>
+                        <Pressable style={s.line} accessibilityRole="button" accessibilityState={{ expanded: expanded === i }}
+                          onPress={() => setExpanded(expanded === i ? null : i)}>
+                          {i > 0 && <Sep theme={t} />}
+                          <Text style={[s.title, s.rowCopy]}>{i ? 'Competitor ' + i : 'Task'}</Text>
+                          <Ionicons name={expanded === i ? 'chevron-up' : 'chevron-down'} size={18} color={t.textSecondary} />
+                        </Pressable>
+                        {expanded === i && <View style={{ padding: 14, paddingTop: 0 }}><PagedText text={text} t={t} /></View>}
+                      </View>) : <PagedText text={review.evidence} t={t} />}
+                  </View>
+                </View>
+                <Text style={s.muted}>Check submissions for private information. Usage may incur charges.</Text>
+                {!pending && !running && <>
+                  {!!judgeCommand && judgeModels && <Pressable accessibilityRole="button" style={[s.btn, s.btnPrimary]}
+                    onPress={() => void action('arena.judge', { evidence: review.evidence, judgeCommand, judgeModel })}>
+                    <Text style={[s.btnText, { color: t.onAccent }]}>Send to AI judge</Text>
+                  </Pressable>}
+                  <Pressable accessibilityRole="button" style={s.btn} onPress={() => void action('arena.judge.preview')}>
+                    <Text style={s.itemTitle}>Refresh submissions</Text>
+                  </Pressable>
+                </>}
+              </>}
+            </>}
+            {pending && <ActivityIndicator color={t.text} />}
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
     </Modal>
   </>;
 }
