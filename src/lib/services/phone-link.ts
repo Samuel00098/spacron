@@ -62,8 +62,7 @@ import { findPaneForRecord, listStandaloneStructuredRecords, listStructuredSessi
 import { getStructuredAgentEntries, loadStructuredAgentModels, resolveStructuredAgentModels, STRUCTURED_AGENT_DEFS } from '$lib/services/structured-chat/agent-catalog';
 import { getStructuredSubagents, answerStructuredChatApproval, getStructuredChat, subscribeStructuredChat, interruptStructuredChat, sendStructuredChat } from '$lib/services/structured-chat/registry';
 import { createDraftStandaloneStructuredChat, createProjectListChat, removeStandaloneStructuredChat, sendStandaloneStructuredMessage } from '$lib/services/structured-chat/standalone-structured';
-import { judgeEvidence, requestVerdict, requestAgentVerdict, supportsJudge } from '$lib/services/arena-judge';
-import { aiProvider, currentAiModel } from '$lib/stores/settings';
+import { judgeEvidence, requestAgentVerdict, supportsJudge } from '$lib/services/arena-judge';
 import { rankCompetitor, arenaChatErrors, arenaHistory, arenaSending, arenaState, deleteArenaChats, preloadArenaHistory, startArenaRun, type ArenaAgentSelection, type ArenaCompetitor, type ArenaPlacement, type ArenaRun } from '$lib/stores/agentArena';
 import { arenaHistoryId } from '$lib/services/arena-project';
 import { getStructuredPaneAgentName } from '$lib/services/structured-chat/notifications';
@@ -1677,23 +1676,18 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       if (run.competitors.some(({chatId}) => chatId && (get(arenaSending).has(chatId) ||
         ['working', 'starting'].includes(sessions[chatId]?.lifecycle ?? ''))))
         throw new Error('Wait for all competitors to finish.');
-      const provider = get(aiProvider);
-      const model = get(currentAiModel);
       const evidence = judgeEvidence(run);
       if (evidence.length > 128000) throw new Error('This match exceeds the judge input limit.');
       const agents = getStructuredAgentEntries().filter(a => a.installed && supportsJudge(a.command))
         .map(({ command, name }) => ({ command, name }));
-      if (method === 'arena.judge.preview') return { provider, model, evidence, agents };
-      if (p.provider !== provider || p.model !== model || p.evidence !== evidence)
-        throw new Error('Match or model changed. Review again.');
+      if (method === 'arena.judge.preview') return { evidence, agents };
+      if (p.evidence !== evidence)
+        throw new Error('Match changed. Review again.');
       const command = p.judgeCommand;
       const selected = p.judgeModel;
-      if (command && (!agents.some(a => a.command === command) || typeof command !== 'string' ||
-          typeof selected !== 'string' || selected.length > 256 || /[\r\n\0]/.test(selected)))
-        throw new Error('Invalid judge selection. Review again.');
-      const verdict = typeof command === 'string' && command
-        ? await requestAgentVerdict(command, String(selected), evidence)
-        : await requestVerdict(provider, model, evidence);
+      if (typeof command !== 'string' || !agents.some(a => a.command === command) || typeof selected !== 'string')
+        throw new Error('Select an installed judge and review again.');
+      const verdict = await requestAgentVerdict(command, selected, evidence);
       if (!verdict.trim()) throw new Error('Empty verdict.');
       return { verdict };
     }

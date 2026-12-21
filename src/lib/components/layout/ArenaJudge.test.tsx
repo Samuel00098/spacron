@@ -54,18 +54,20 @@ it('only requests a verdict on explicit submission and keeps the manual result',
   vi.mocked(invoke).mockResolvedValue('Competitor 1 wins');
   mock.sending.add('agentA');
   const view = render(<ArenaJudge run={run} />);
-  const dialog = view.container.querySelector('dialog')!;
-  dialog.showModal = () => dialog.setAttribute('open', '');
   fireEvent.click(screen.getByRole('button', { name: 'AI judge' }));
   expect((screen.getByText('Judge this match') as HTMLButtonElement).disabled).toBe(true);
   mock.sending.clear();
   view.rerender(<ArenaJudge run={run} />);
   fireEvent.click(screen.getByText('Refresh submissions'));
+  expect(screen.queryByText('Default')).toBeNull();
+  expect((screen.getByText('Judge this match') as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByText('Claude Code'));
+  await screen.findByText('claude model');
   expect(invoke).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('Judge this match'));
   expect((await screen.findByText('Competitor 1 wins')).closest('pre, code')).toBeNull();
-  expect(invoke).toHaveBeenCalledWith('ai_complete', expect.objectContaining({
-    userText: judgeEvidence(run), model: 'model', provider: 'provider',
+  expect(invoke).toHaveBeenCalledWith('agent_cli_generate_commit_message', expect.objectContaining({
+    agent: 'claude', model: null, noTools: true,
   }));
   expect(run.ranks).toEqual([2, 1]);
   view.unmount();
@@ -74,9 +76,7 @@ it('only requests a verdict on explicit submission and keeps the manual result',
 it('switches agents and submits only the chosen model in restricted mode', async () => {
   mock.items.mockReturnValue([{ kind: 'assistant', text: 'result' }]);
   vi.mocked(invoke).mockClear().mockResolvedValue('A verdict');
-  const view = render(<ArenaJudge run={run} />);
-  const dialog = view.container.querySelector('dialog')!;
-  dialog.showModal = () => dialog.setAttribute('open', '');
+  const view = render(<ArenaJudge run={{ ...run, id: 'another' }} />);
   fireEvent.click(screen.getByRole('button', { name: 'AI judge' }));
   expect(screen.queryByText('Unsupported')).toBeNull();
   fireEvent.click(screen.getByText('Claude Code'));
@@ -101,4 +101,29 @@ it('rejects unsupported judges, invalid model flags and truncated reviews', () =
   expect(() => requestAgentVerdict('codex', '--help', 'task')).toThrow('model ID');
   expect(() => requestAgentVerdict('agy', '', 'a'.repeat(24000))).toThrow('limit');
   expect(invoke).not.toHaveBeenCalled();
+});
+
+it('keeps the judge inside its match and restores a pending verdict after navigation', async () => {
+  mock.items.mockReturnValue([{ kind: 'assistant', text: 'result' }]);
+  let finish!: (answer: string) => void;
+  vi.mocked(invoke).mockReturnValueOnce(new Promise<string>(resolve => { finish = resolve; }));
+  const match = <section className="arena-match"><div className="arena-compare">
+    <ArenaJudge run={{ ...run, id: 'navigation' }} />
+  </div></section>;
+  const view = render(match);
+  fireEvent.click(screen.getByText('AI judge'));
+  expect(screen.getByRole('dialog').parentElement?.parentElement?.className).toBe('arena-match');
+  fireEvent.click(screen.getByText('Codex'));
+  fireEvent.click(await screen.findByText('codex model'));
+  view.unmount();
+  const back = render(match);
+  expect((await screen.findByText('codex model')).getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(screen.getByText('Judge this match'));
+  back.unmount();
+  finish('Saved answer');
+  const again = render(match);
+  expect(await screen.findByText('Saved answer')).toBeTruthy();
+  fireEvent.click(screen.getByLabelText('Close'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  again.unmount();
 });

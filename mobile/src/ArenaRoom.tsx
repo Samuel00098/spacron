@@ -1618,7 +1618,7 @@ function ArenaReply(props: React.ComponentProps<typeof Reply>) {
   return props.text.length > 6000 ? <PagedText text={props.text} t={props.theme} /> : <Reply {...props} />;
 }
 
-type JudgeReview = { agents?: { command: string; name: string }[]; provider: string; model: string; evidence: string };
+type JudgeReview = { agents?: { command: string; name: string }[]; evidence: string };
 
 function MatchScoring({ run, client, t }: { run: ArenaRunView; client: GatewayClient; t: Theme }) {
   const [open, setOpen] = useState(false);
@@ -1692,7 +1692,7 @@ function MatchScoring({ run, client, t }: { run: ArenaRunView; client: GatewayCl
           {review && <>
             <Text style={{ color: t.text, fontWeight: '600' }}>Choose a judge</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              {[{ command: '', name: review.provider }, ...(review.agents ?? [])].map(a =>
+              {(review.agents ?? []).map(a =>
                 <Pressable key={a.command} disabled={pending} accessibilityState={{ selected: judgeCommand === a.command }}
                   onPress={() => {
                     if (a.command === judgeCommand) return;
@@ -1716,11 +1716,11 @@ function MatchScoring({ run, client, t }: { run: ArenaRunView; client: GatewayCl
                 value={judgeModel} onChangeText={value => setJudgeModel(value.trim())} maxLength={256} editable={!pending}
                 placeholder="Model ID (optional)" placeholderTextColor={t.textMuted}
                 style={{ backgroundColor: t.card, borderRadius: 12, padding: 12, color: t.text }} />}
-            </View> : <ActivityIndicator color={t.text} /> : <Text style={{ color: t.text }}>{review.model}</Text>}
+            </View> : <ActivityIndicator color={t.text} /> : <Text style={{ color: t.textMuted }}>{review.agents?.length ? 'Select an agent to see its models.' : 'No judges available. Check installed agents and update the desktop app.'}</Text>}
             <Text style={{ color: t.textMuted }}>Check the submissions below for private information. Usage may incur charges.</Text>
-            {!pending && !running && (!judgeCommand || judgeModels) &&
+            {!pending && !running && !!judgeCommand && judgeModels &&
               <Text style={[button, { backgroundColor: t.accent, color: t.onAccent, borderRadius: 12 }]}
-                onPress={() => void action('arena.judge', { provider: review.provider, model: review.model, evidence: review.evidence, judgeCommand, judgeModel })}>Send to AI judge</Text>}
+                onPress={() => void action('arena.judge', { evidence: review.evidence, judgeCommand, judgeModel })}>Send to AI judge</Text>}
             <PagedText text={review.evidence} t={t} />
           </>}
           {!!verdict && <PagedText text={verdict} t={t} verdict />}

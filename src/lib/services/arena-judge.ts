@@ -1,5 +1,4 @@
 import { invoke } from '@tauri-apps/api/core';
-import { type AiProviderId, getProviderBaseUrl, isLocalProvider } from '$lib/stores/settings';
 import { type ArenaRun } from '$lib/stores/agentArena';
 import { recordItemsSnapshot } from '$lib/services/structured-chat/session-store';
 import { fileChangesFor } from '$lib/services/terminal-chat-rich';
@@ -56,12 +55,5 @@ export function requestAgentVerdict(command: string, model: string, evidence: st
     throw new Error('This review exceeds the Antigravity 24,000 character limit. Choose another judge.');
   return invoke<string>('agent_cli_generate_commit_message', {
     projectId: null, worktreePath: null, agent: command, model: model || null, noTools: true, prompt,
-  });
-}
-
-export function requestVerdict(provider: AiProviderId, model: string, evidence: string) {
-  return invoke<string>('ai_complete', {
-    provider, model, apiKey: '', systemPrompt: instructions, userText: evidence,
-    baseUrl: isLocalProvider(provider) ? getProviderBaseUrl(provider) : undefined,
   });
 }

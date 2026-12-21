@@ -99,8 +99,8 @@
 .arena-compare { flex-wrap: wrap; }
 .arena-judge {
   margin: auto;
-  width: min(610px, 94vw);
-  max-height: 90vh;
+  width: min(610px, 100%);
+  max-height: 100%;
   box-sizing: border-box;
   color: var(--text-primary);
   background: var(--app-surface);
@@ -111,9 +111,12 @@
   line-height: 1.5;
   box-shadow: 0 22px 80px #0006;
 }
-.arena-judge[open] { display: flex; flex-direction: column; }
-.arena-judge::backdrop { background: #0009; backdrop-filter: blur(4px); }
-.arena-judge header, .arena-judge footer, .arena-judge .judge-default {
+.arena-judge { display: flex; flex-direction: column; }
+.arena-judge-layer {
+  position: absolute; inset: 0; z-index: 30; display: flex; padding: 12px;
+  border-radius: inherit; background: #0008; backdrop-filter: blur(4px);
+}
+.arena-judge header, .arena-judge footer {
   display: flex; align-items: center; gap: 14px; padding: 16px 22px;
 }
 .arena-judge header { border-bottom: 1px solid var(--border); font-size: 17px; }
@@ -121,15 +124,13 @@
 .arena-judge footer { border-top: 1px solid var(--border); justify-content: space-between; flex-wrap: wrap; }
 .arena-judge section { padding: 20px 22px; overflow: auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .arena-judge small { display: block; color: var(--text-muted); font-size: 13px; font-weight: 400; }
-.arena-judge button, .arena-judge input, .arena-judge .judge-default {
+.arena-judge button, .arena-judge input {
   padding: 10px 13px; border: 1px solid var(--border); border-radius: 10px;
   background: var(--bg-secondary); color: inherit; cursor: pointer; font: inherit;
 }
-.arena-judge .judge-default { cursor: auto; justify-content: space-between; overflow-wrap: anywhere; }
 .arena-judge header button { padding: 0; width: 32px; height: 32px; font-size: 21px; }
 .arena-judge .judge-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(155px,100%), 1fr)); gap: 8px; margin-bottom: 4px; }
 .arena-judge .judge-options button { display: flex; align-items: center; gap: 9px; text-align: left; }
-.arena-judge .judge-options button:first-child { display: block; }
 .arena-judge .judge-options .bots-agent-mark { width: 20px; height: 20px; }
 .arena-judge .judge-models > div { display: flex; gap: 6px; flex-wrap: wrap; max-height: 144px; overflow: auto; }
 .arena-judge .judge-models button { font-size: 13px; padding: 7px 11px; overflow-wrap: anywhere; }
@@ -180,7 +181,7 @@
 .arena-chats[data-layout="single"] > .arena-chat {
   flex: 1 1 100%;
 }
-.arena-match { container-type: inline-size; }
+.arena-match { position: relative; isolation: isolate; container-type: inline-size; }
 @container (max-width: 979px) {
   .arena-chats[data-layout="grid"][data-cols="3"] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
