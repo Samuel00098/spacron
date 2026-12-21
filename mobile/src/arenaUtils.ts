@@ -30,6 +30,7 @@ export type ArenaRunView = {
   id: string;
   task: string;
   matchName?: string;
+  ranks?: number[];
   createdAt: number;
   competitors: ArenaCompetitorView[];
 };

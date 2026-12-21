@@ -1,8 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
-import { approvalQuestionsFor, cleanUserText, extractChatChanges, mergeLiveItems } from './phone-link';
+import { approvalQuestionsFor, cleanUserText, extractChatChanges, arenaHistoryWindow, mergeLiveItems } from './phone-link';
 
 const msg = (id: string, kind: TerminalChatItem['kind'], text: string): TerminalChatItem => ({ id, kind, text });
+
+describe('arenaHistoryWindow', () => {
+  it('bounds a large live session even when the journal has compacted it', () => {
+    const live = Array.from({ length: 5000 }, (_, i) => msg(String(i), 'assistant', 'reply'));
+    const page = arenaHistoryWindow(live.slice(-20), live, 40);
+    expect(page.limited).toBe(true);
+    expect(page.items).toEqual(live.slice(-40));
+    expect(arenaHistoryWindow(live.slice(-20), live, 100).items).toEqual(live.slice(-100));
+  });
+
+  it('keeps the newest version across a journal overlap', () => {
+    const older = msg('1', 'user', 'question');
+    const latest = msg('2', 'assistant', 'complete');
+    expect(arenaHistoryWindow([older, msg('2', 'assistant', 'partial')], [latest], 40))
+      .toEqual({ limited: false, items: [older, latest] });
+  });
+});
 
 describe('mergeLiveItems', () => {
   it('keeps chronological order when journal history compacted older items still in liveState', () => {

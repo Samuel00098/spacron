@@ -62,7 +62,9 @@ import { findPaneForRecord, listStandaloneStructuredRecords, listStructuredSessi
 import { getStructuredAgentEntries, loadStructuredAgentModels, resolveStructuredAgentModels, STRUCTURED_AGENT_DEFS } from '$lib/services/structured-chat/agent-catalog';
 import { getStructuredSubagents, answerStructuredChatApproval, getStructuredChat, subscribeStructuredChat, interruptStructuredChat, sendStructuredChat } from '$lib/services/structured-chat/registry';
 import { createDraftStandaloneStructuredChat, createProjectListChat, removeStandaloneStructuredChat, sendStandaloneStructuredMessage } from '$lib/services/structured-chat/standalone-structured';
-import { arenaChatErrors, arenaHistory, arenaSending, arenaState, deleteArenaChats, preloadArenaHistory, startArenaRun, type ArenaAgentSelection, type ArenaCompetitor, type ArenaPlacement, type ArenaRun } from '$lib/stores/agentArena';
+import { judgeEvidence, requestVerdict } from '$lib/services/arena-judge';
+import { aiProvider, currentAiModel } from '$lib/stores/settings';
+import { rankCompetitor, arenaChatErrors, arenaHistory, arenaSending, arenaState, deleteArenaChats, preloadArenaHistory, startArenaRun, type ArenaAgentSelection, type ArenaCompetitor, type ArenaPlacement, type ArenaRun } from '$lib/stores/agentArena';
 import { arenaHistoryId } from '$lib/services/arena-project';
 import { getStructuredPaneAgentName } from '$lib/services/structured-chat/notifications';
 import { openProjectByPath, projects, reorderRecentWorkspaces, reorderWorkspaceProject } from '$lib/stores/workspace';
@@ -532,6 +534,13 @@ export function mergeLiveItems(historyItems: readonly TerminalChatItem[], liveIt
   return [...prefix, ...liveItems];
 }
 
+// The live tail can be much larger than the journal page. Window it before
+// extracting file changes or formatting messages for a phone.
+export function arenaHistoryWindow(history: readonly TerminalChatItem[], live: readonly TerminalChatItem[], limit: number) {
+  const merged = live.length > limit ? live : mergeLiveItems(history, live);
+  return { items: merged.slice(-limit), limited: merged.length > limit };
+}
+
 export function cleanUserText(raw: string): string {
   return stripSideChatContext(visibleAgentPrompt(stripSideChatContext(raw))).trim();
 }
@@ -630,12 +639,14 @@ export function extractChatChanges(items: readonly TerminalChatItem[], cwd?: str
   return [...byPath.values()];
 }
 
-function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, includeLiveActivity = true) {
+function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, includeLiveActivity = true, windowed = false) {
   const chat = phoneChatState(record);
   const history = structuredSessionHistory(record.id, limit);
   const pane = findPaneForRecord(record.id);
   const liveState = pane === null ? null : getStructuredChat(record.provider, pane);
-  const combined = mergeLiveItems(history.items, liveState?.items ?? []);
+  const live = liveState?.items ?? [];
+  const page = windowed ? arenaHistoryWindow(history.items, live, limit) : null;
+  const combined = page?.items ?? mergeLiveItems(history.items, live);
   const changedFiles = includeLiveActivity ? extractChatChanges(combined, record.cwd) : [];
   // Group changed files per user turn so each turn's reply can show what it touched.
   const turnChangesByAssistantId = new Map<string, Array<{ path: string; kind: 'edit' | 'write' | 'delete'; added: number; removed: number }>>();
@@ -729,7 +740,7 @@ function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, i
     requestId: asking.requestId, questions: askingQuestions } : detected ? {
       ...detected, intro: stripTextAskBlock(ordered.find(m => m.id === detected.id)?.text ?? ''),
     } : undefined;
-  return { messages: ordered, changedFiles, limited: history.hasMore, chat, ask };
+  return { messages: ordered, changedFiles, limited: history.hasMore || Boolean(page?.limited), chat, ask };
 }
 
 /** Snapshot the box serves to phones while this laptop is offline. */
@@ -1096,7 +1107,20 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
     }
     case 'chats.history': {
       const record = phoneChat(p.id);
-      const result = buildChatHistory(record, 5000);
+      const windowed = typeof p.arenaLimit === 'number' && Number.isInteger(p.arenaLimit);
+      const limit = windowed ? Math.max(1, Math.min(5000, Number(p.arenaLimit))) : 5000;
+      const result = buildChatHistory(record, limit, true, windowed);
+      if (windowed) {
+        // Bound the total inline diff across all files on mobile.
+        let budget = 32000;
+        for (const file of result.changedFiles) {
+          file.diff = file.diff?.map(line => {
+            const part = line.slice(0, Math.min(500, budget));
+            budget -= part.length;
+            return part;
+          }).filter(Boolean);
+        }
+      }
       const pane = findPaneForRecord(record.id);
       const key = pane === null ? undefined : structuredVisualsSpot(pane)?.baseUrl.split('/').at(-2);
       const cached = new Set(Array.isArray(p.cachedMedia) ? p.cachedMedia : []);
@@ -1632,10 +1656,37 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
         projectId = target.id;
         rootPath = target.root_path;
       }
-      const result = await startArenaRun(projectId, rootPath, { task, agents, placement, confirmed });
+      const result = await startArenaRun(projectId, rootPath, { task, agents, placement, confirmed, matchName: typeof p.matchName === 'string' ? p.matchName : undefined });
       if (!result.run) throw new Error(result.error || 'Could not start Arena run.');
       const [serialized] = await serializeArenaRuns([result.run]);
       return { run: serialized };
+    }
+    case 'arena.rank':
+    case 'arena.judge.preview':
+    case 'arena.judge': {
+      await ensureArenaPreloaded();
+      const run = get(arenaHistory).find(entry => entry.id === p.runId);
+      if (!run) throw new Error('Match unavailable.');
+      if (method === 'arena.rank') {
+        const index = run.competitors.findIndex(c => c.chatId && c.chatId === p.chatId);
+        if (index < 0 || typeof p.place !== 'number') throw new Error('Invalid ranking.');
+        await rankCompetitor(run, index, p.place);
+        return { ok: true };
+      }
+      const sessions = get(structuredSessions);
+      if (run.competitors.some(({chatId}) => chatId && (get(arenaSending).has(chatId) ||
+        ['working', 'starting'].includes(sessions[chatId]?.lifecycle ?? ''))))
+        throw new Error('Wait for all competitors to finish.');
+      const provider = get(aiProvider);
+      const model = get(currentAiModel);
+      const evidence = judgeEvidence(run);
+      if (evidence.length > 128000) throw new Error('This match exceeds the judge input limit.');
+      if (method === 'arena.judge.preview') return { provider, model, evidence };
+      if (p.provider !== provider || p.model !== model || p.evidence !== evidence)
+        throw new Error('Match or model changed. Review again.');
+      const verdict = await requestVerdict(provider, model, evidence);
+      if (!verdict.trim()) throw new Error('Empty verdict.');
+      return { verdict };
     }
     case 'arena.delete': {
       await ensureArenaPreloaded();
@@ -1769,6 +1820,7 @@ async function serializeArenaRuns(runs: readonly ArenaRun[]) {
       id: run.id,
       task: run.task,
       matchName: run.matchName,
+      ranks: run.ranks,
       createdAt: run.createdAt,
       competitors: await Promise.all(run.competitors.map((c, idx) => serializeArenaCompetitor(c, idx))),
     })),

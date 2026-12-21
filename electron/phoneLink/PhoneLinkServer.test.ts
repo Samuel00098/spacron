@@ -29,7 +29,7 @@ async function make(port: number, sendPush?: (t: string[], title: string, body: 
           || ['projects.file', 'tasks.github', 'tasks.github.detail', 'tasks.github.action', 'tasks.agents', 'tasks.sendToAgent', 'agents.icons', 'chats.create', 'chats.agents', 'chats.models', 'chats.configure', 'chats.answer', 'chats.send', 'chats.stop', 'chats.queue.remove', 'chats.delete',
             'bots.chat.delete', 'bots.chat.queue.remove', 'terminals.list', 'terminals.agents', 'terminals.launch', 'terminals.read', 'terminals.input',
             'bots.chat.history', 'bots.chat.new', 'bots.chat.send', 'bots.chat.stop', 'bots.edit.get', 'bots.edit.models', 'bots.edit.save',
-            'arena.list', 'arena.models', 'arena.start', 'arena.delete', 'arena.files'].includes(method)) {
+            'arena.list', 'arena.models', 'arena.start', 'arena.rank', 'arena.judge.preview', 'arena.judge', 'arena.delete', 'arena.files'].includes(method)) {
         setTimeout(() => ref.s!.reply(reqId, { method, params }), 5);
       }
     },
@@ -332,6 +332,9 @@ it('forwards arena methods, queues alerts while disconnected, and falls back whe
     ['arena.models', { command: 'codex' }],
     ['arena.start', { task: 'Build a page', placement: 'empty', confirmed: true, agents: [] }],
     ['arena.delete', { runId: 'r1' }],
+    ['arena.rank', { runId: 'r1', chatId: 'c1', place: 1 }],
+    ['arena.judge.preview', { runId: 'r1' }],
+    ['arena.judge', { runId: 'r1', evidence: 'reviewed' }],
     ['arena.files', { runId: 'r1', chatId: 'c1', relative: '' }],
   ] as const) {
     expect((await call(ws1, method, params)).result).toEqual({ method, params });

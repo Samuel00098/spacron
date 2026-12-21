@@ -139,7 +139,7 @@ export function ArenaList({
   const toneTint: Record<StatusTone, string> = { ok: t.successTint, warn: t.warningTint, bad: t.errorTint, idle: 'transparent' };
 
   return (
-    <FlatList
+    <FlatList initialNumToRender={4} maxToRenderPerBatch={3} windowSize={5}
       style={s.body}
       data={runs}
       keyExtractor={(run) => run.id}
@@ -303,6 +303,7 @@ export function ArenaSetupModal({
   onStarted: (run: ArenaRunView) => void;
 }) {
   const s = useMemo(() => createStyles(t), [t]);
+  const [matchName, setMatchName] = useState('');
   const [task, setTask] = useState('');
   const [placement, setPlacement] = useState<ArenaPlacement>('empty');
   const [projectId, setProjectId] = useState<string | null>(selectedProjectId);
@@ -379,7 +380,7 @@ export function ArenaSetupModal({
         const now = Date.now();
         const run: ArenaRunView = {
           id: `sample-arena-${now}`,
-          task: task.trim(),
+          matchName: matchName.trim() || undefined, task: task.trim(),
           createdAt: now,
           competitors: slots.map((slot, idx) => ({
             index: idx + 1,
@@ -403,7 +404,7 @@ export function ArenaSetupModal({
             latestReply: 'Sample Arena run reply. Pair with Spacron desktop to run real competing agents.',
           })),
         };
-        setTask('');
+        setMatchName(''); setTask('');
         setSlots([{ id: 1, command: '', name: '' }, { id: 2, command: '', name: '' }]);
         setConfirmed(false);
         onStarted(run);
@@ -411,7 +412,7 @@ export function ArenaSetupModal({
       }
       if (!client) throw new Error('Connect to Spacron desktop first.');
       const res = await client.call<{ run: ArenaRunView }>('arena.start', {
-        task: task.trim(),
+        matchName: matchName.trim() || undefined, task: task.trim(),
         placement,
         projectId: needsProject ? chosenProject?.id : undefined,
         confirmed: true,
@@ -422,7 +423,7 @@ export function ArenaSetupModal({
           ...(slot.effort ? { effort: slot.effort } : {}),
         })),
       }, 65_000);
-      setTask('');
+      setMatchName(''); setTask('');
       setSlots([{ id: 1, command: '', name: '' }, { id: 2, command: '', name: '' }]);
       setConfirmed(false);
       onStarted(res.run);
@@ -473,6 +474,9 @@ export function ArenaSetupModal({
           >
             <Text style={s.section}>SHARED TASK</Text>
             <View style={[s.card, { padding: 12 }]}>
+              <TextInput accessibilityLabel="Match name" value={matchName} onChangeText={setMatchName}
+                placeholder="Match name (optional)" placeholderTextColor={t.textMuted} maxLength={48}
+                editable={!launching} style={{ color: t.text, fontSize: 16, paddingVertical: 10 }} />
               <TextInput
                 accessibilityLabel="Shared task"
                 value={task}
@@ -893,7 +897,7 @@ function ArenaOutputPanel({
         <View style={[s.card, { padding: compact ? 10 : 16, gap: 6 }]}>
           <Text style={s.section}>LATEST RESPONSE</Text>
           {competitor.latestReply ? (
-            <Reply text={competitor.latestReply} theme={t} onImagePress={(uri, label) => onImagePress({ uri, label })} />
+            <ArenaReply text={competitor.latestReply} theme={t} onImagePress={(uri, label) => onImagePress({ uri, label })} />
           ) : (
             <Text style={s.muted}>No files or final response yet. Switch to Chat to follow live progress.</Text>
           )}
@@ -1034,6 +1038,9 @@ function useArenaCompetitorThread({
 }) {
   const activeChatId = competitor?.chatId ?? null;
   const compKey = competitor ? (competitor.chatId ?? `idx-${competitor.index}`) : '';
+  const [historyWindow, setHistoryWindow] = useState({ id: activeChatId, limit: 40 });
+  const limit = historyWindow.id === activeChatId ? historyWindow.limit : 40;
+  const [limited, setLimited] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [changedFiles, setChangedFiles] = useState<ChangedFileEntry[]>([]);
   const [chatQueue, setChatQueue] = useState<QueuedItem[]>([]);
@@ -1045,7 +1052,10 @@ function useArenaCompetitorThread({
   const [sampleExtra, setSampleExtra] = useState<Record<string, ChatMessage[]>>({});
   const pendingSendsRef = useRef<Map<string, ChatMessage[]>>(new Map());
 
-  useEffect(() => {
+  React.useLayoutEffect(() => {
+    setHistoryWindow({ id: activeChatId, limit: 40 });
+    setLimited(false);
+    setHistoryStatus('');
     setMessages([]);
     setChangedFiles([]);
     setChatQueue([]);
@@ -1074,7 +1084,7 @@ function useArenaCompetitorThread({
         scheduled = undefined;
         if (loading) dirty = true;
         else void refresh();
-      }, 150);
+      }, 800);
     };
 
     const refresh = async () => {
@@ -1084,16 +1094,18 @@ function useArenaCompetitorThread({
       loading = true;
       try {
         const result = await client.call<{
+          limited?: boolean;
           messages: ChatMessage[];
           changedFiles?: ChangedFileEntry[];
           queue?: QueuedItem[];
           ask?: ChatAsk;
           chat?: ChatState;
-        }>('chats.history', { id: activeChatId, cachedMedia: [...media.keys()] }, 65_000);
+        }>('chats.history', { id: activeChatId, arenaLimit: limit, cachedMedia: [...media.keys()] }, 65_000);
         if (!alive) return;
+        setLimited(Boolean(result.limited) && limit < 5000);
         setChangedFiles((old) => stableValue(old, Array.isArray(result.changedFiles) ? result.changedFiles : []));
         setChatQueue((old) => stableValue(old, Array.isArray(result.queue) ? result.queue : []));
-        const { rows, ask: incoming } = panelHistory(result.messages, result.ask, Boolean(result.chat?.busy));
+        const { rows, ask: incoming } = panelHistory(result.messages.slice(-limit), result.ask, Boolean(result.chat?.busy));
         setAsk((old) => stableValue(old, incoming));
         const merged = rows.map((msg) => {
           if (msg.images?.length || msg.visuals) {
@@ -1128,8 +1140,8 @@ function useArenaCompetitorThread({
     };
 
     const off = client.on((event, data) => {
-      if (event === 'desktop.changed' && Array.isArray(data?.scopes)
-        && data.scopes.some((sc: string) => sc === 'thread' || sc === 'chats' || sc === 'arena')) {
+      if (competitor?.running && event === 'desktop.changed' && Array.isArray(data?.scopes)
+        && data.scopes.some((sc: string) => sc === 'thread' || sc === 'chats')) {
         scheduleRefresh();
       }
     });
@@ -1146,7 +1158,7 @@ function useArenaCompetitorThread({
       clearTimeout(scheduled);
       clearInterval(timer);
     };
-  }, [enabled, activeChatId, client, online, preview, chatRefresh, pollMs]);
+  }, [enabled, activeChatId, client, online, preview, chatRefresh, pollMs, limit, competitor?.running]);
 
   const sampleMessages: ChatMessage[] = useMemo(() => {
     if (!preview || !competitor) return [];
@@ -1158,10 +1170,10 @@ function useArenaCompetitorThread({
   }, [preview, competitor, compKey, task, sampleExtra]);
 
   const activeBusy = Boolean(competitor?.running || chatState?.busy || sendingNow);
-  const rawThread = preview ? sampleMessages : messages;
+  const rawThread = preview ? sampleMessages : historyWindow.id === activeChatId ? messages : [];
   const threadData = useMemo(() => {
     const grouped = newestFirst(rawThread);
-    if (!preview && competitor && activeBusy) {
+    if (!preview && compKey && activeBusy) {
       const last = grouped[0];
       const hasRunning = last?.kind === 'activity' && (last.calls ?? [last]).some((c) => c.status === 'running');
       if (!hasRunning && !ask) {
@@ -1174,7 +1186,7 @@ function useArenaCompetitorThread({
       }
     }
     return grouped;
-  }, [rawThread, preview, competitor, activeBusy, chatState?.activity, ask]);
+  }, [rawThread, preview, compKey, activeBusy, chatState?.activity, ask]);
 
   const chatCall = useCallback(<T,>(method: string, params: object = {}) => {
     if (!activeChatId || !client) throw new Error('Connect to the desktop first.');
@@ -1277,6 +1289,7 @@ function useArenaCompetitorThread({
     activeChatId,
     compKey,
     threadData,
+    loadEarlier: limited && !preview ? () => setHistoryWindow({ id: activeChatId, limit: Math.min(5000, limit + 60) }) : null,
     changedFiles,
     chatQueue,
     chatState,
@@ -1337,8 +1350,8 @@ function ArenaGridTile({
     client,
     online,
     preview,
-    enabled: true,
-    pollMs: 2000,
+    enabled: mode === 'chat',
+    pollMs: competitor.running ? 3000 : 30000,
   });
 
   const cTone = competitor.error ? 'bad' : statusTone(competitor.phase);
@@ -1458,7 +1471,7 @@ function ArenaGridTile({
         />
       ) : (
         <View style={{ flex: 1, minHeight: 0 }}>
-          <FlatList
+          <FlatList initialNumToRender={4} maxToRenderPerBatch={3} windowSize={5}
             inverted
             nestedScrollEnabled
             data={thread.threadData}
@@ -1468,7 +1481,7 @@ function ArenaGridTile({
             bounces={false}
             overScrollMode="never"
             ListEmptyComponent={thread.historyStatus ? null : <Text style={[s.muted, { fontSize: 12 }]}>No messages yet.</Text>}
-            ListFooterComponent={!preview && thread.historyStatus ? <Text style={[s.muted, { fontSize: 12 }]}>{thread.historyStatus}</Text> : null}
+            ListFooterComponent={!preview && thread.historyStatus ? <Text style={[s.muted, { fontSize: 12 }]}>{thread.historyStatus}</Text> : thread.loadEarlier ? <Text onPress={thread.loadEarlier} style={[s.muted, { padding: 12 }]}>Load earlier messages</Text> : null}
             ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
             renderItem={({ item }) => item.kind === 'divider' ? (
               <View style={s.chatDivider}><Text style={[s.muted, { fontSize: 11 }]}>{item.text}</Text></View>
@@ -1477,13 +1490,13 @@ function ArenaGridTile({
             ) : item.kind === 'user' ? (
               <View style={s.gridUserMessage}>
                 {visibleUserMessage(item.text) ? (
-                  <Text selectable style={s.gridMessageText}>{visibleUserMessage(item.text)}</Text>
+                  <ArenaUserText text={item.text} t={t} style={s.gridMessageText} />
                 ) : null}
               </View>
             ) : (
               <View>
                 {!!item.text && (
-                  <Reply
+                  <ArenaReply
                     text={item.text}
                     visuals={item.visuals}
                     theme={t}
@@ -1582,6 +1595,96 @@ function ArenaGridTile({
   );
 }
 
+function PagedText({ text, t }: { text: string; t: Theme }) {
+  const [page, setPage] = useState(0);
+  const pages = Math.max(1, Math.ceil(text.length / 3000));
+  const current = Math.min(page, pages - 1);
+  return <View>
+    {pages > 1 && <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+      <Text disabled={!current} onPress={() => setPage(current - 1)} style={{ color: t.text, padding: 10 }}>Previous</Text>
+      <Text style={{ color: t.textMuted }}>{current + 1} / {pages}</Text>
+      <Text disabled={current + 1 >= pages} onPress={() => setPage(current + 1)} style={{ color: t.text, padding: 10 }}>Next</Text>
+    </View>}
+    <Text selectable style={{ color: t.text, lineHeight: 21 }}>{text.slice(current * 3000, (current + 1) * 3000)}</Text>
+  </View>;
+}
+
+function ArenaUserText({ text, t, style }: { text: string; t: Theme; style: React.ComponentProps<typeof Text>['style'] }) {
+  const visible = visibleUserMessage(text);
+  return visible.length > 6000 ? <PagedText text={visible} t={t} /> : <Text selectable style={style}>{visible}</Text>;
+}
+
+function ArenaReply(props: React.ComponentProps<typeof Reply>) {
+  return props.text.length > 6000 ? <PagedText text={props.text} t={props.theme} /> : <Reply {...props} />;
+}
+
+type JudgeReview = { provider: string; model: string; evidence: string };
+
+function MatchScoring({ run, client, t }: { run: ArenaRunView; client: GatewayClient; t: Theme }) {
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [review, setReview] = useState<JudgeReview>();
+  const [verdict, setVerdict] = useState('');
+  const running = run.competitors.some(c => c.running);
+  const action = async (method: 'arena.rank' | 'arena.judge.preview' | 'arena.judge', params: object = {}) => {
+    if (pending) return;
+    setPending(true);
+    try {
+      const args = { runId: run.id, ...params };
+      if (method === 'arena.rank') await client.call(method, args);
+      else if (method === 'arena.judge.preview') {
+        setReview(await client.call<JudgeReview>(method, args, 65000));
+        setVerdict('');
+      } else {
+        const result = await client.call<{ verdict: string }>(method, args, 65000);
+        setVerdict(result.verdict);
+        setReview(undefined);
+      }
+    } catch (error) {
+      Alert.alert('Arena', error instanceof Error ? error.message : String(error));
+    } finally { setPending(false); }
+  };
+  const button = { color: t.text, padding: 12, fontWeight: '600' as const, textAlign: 'center' as const };
+  return <>
+    <Pressable onPress={() => setOpen(true)}><Text style={button}>Rankings &amp; AI judge</Text></Pressable>
+    <Modal visible={open} animationType="slide" onRequestClose={() => setOpen(false)}>
+      <View style={{ flex: 1, backgroundColor: t.bg, paddingTop: 44 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+          <Text style={button}>Rankings &amp; AI judge</Text>
+          <Text onPress={() => setOpen(false)} style={button}>Done</Text>
+        </View>
+        <ScrollView contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 64 }}>
+          <Text style={{ color: t.textMuted }}>Tap a place to assign it. Tap again to clear it. Assigning a taken place swaps ranks.</Text>
+          {run.competitors.map((c, i) => <View key={c.chatId ?? i} style={{ gap: 8 }}>
+            <Text style={{ color: t.text }}>Competitor {i + 1}</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {run.competitors.map((_, j) => {
+                const checked = run.ranks?.[i] === j + 1;
+                return <Pressable key={j} disabled={pending || !c.chatId} accessibilityRole="checkbox"
+                  accessibilityState={{ checked }} accessibilityLabel={'Competitor ' + (i + 1) + ', place ' + (j + 1)}
+                  onPress={() => void action('arena.rank', { chatId: c.chatId, place: checked ? 0 : j + 1 })}
+                  style={{ borderRadius: 10, backgroundColor: checked ? t.accent : t.card, minWidth: 42 }}>
+                  <Text style={[button, { color: checked ? t.onAccent : t.text }]}>{checked ? '\u2713' : ''}{j + 1}</Text>
+                </Pressable>;
+              })}
+            </View>
+          </View>)}
+          <Text style={{ color: t.textMuted }}>{running ? 'Judging is available when all competitors finish.' :
+            'The judge reviews replies and code excerpts. Its advice leaves your rankings unchanged.'}</Text>
+          {pending ? <ActivityIndicator color={t.text} /> : !running &&
+            <Text style={[button, { backgroundColor: t.card }]} onPress={() => void action('arena.judge.preview')}>Review judge input</Text>}
+          {review && <>
+            <Text style={{ color: t.text }}>Sending to {review.provider} / {review.model} may incur charges. Check for private information.</Text>
+            {!pending && !running && <Text style={[button, { backgroundColor: t.card }]} onPress={() => void action('arena.judge', review)}>Send to AI judge</Text>}
+            <PagedText text={review.evidence} t={t} />
+          </>}
+          {!!verdict && <PagedText text={verdict} t={t} />}
+        </ScrollView>
+      </View>
+    </Modal>
+  </>;
+}
+
 /** Active Arena match viewer with Single focus mode and responsive Side-by-side Grid mode. */
 export function ArenaMatchView({
   run,
@@ -1674,8 +1777,8 @@ export function ArenaMatchView({
     client,
     online,
     preview,
-    enabled: activeLayout === 'single',
-    pollMs: 1200,
+    enabled: activeLayout === 'single' && mode === 'chat',
+    pollMs: active?.running ? 2000 : 30000,
   });
 
   const liveElapsedMs = active
@@ -1833,6 +1936,8 @@ export function ArenaMatchView({
         )}
       </View>
 
+      {!preview && online && client && !chatKeyboardOpen &&
+        <MatchScoring key={run.id} run={run} client={client} t={t} />}
       {isGrid ? (
         grid.scrollable ? (
           <ScrollView style={s.body} contentContainerStyle={s.gridContainerScroll}>
@@ -2018,7 +2123,7 @@ export function ArenaMatchView({
             />
           ) : active ? (
             <View style={{ flex: 1, minHeight: 0 }}>
-              <FlatList
+              <FlatList initialNumToRender={4} maxToRenderPerBatch={3} windowSize={5}
                 inverted
                 key={compKey}
                 ref={threadList}
@@ -2032,7 +2137,7 @@ export function ArenaMatchView({
                 scrollEventThrottle={16}
                 onScroll={({ nativeEvent }) => setReadingHistory(nativeEvent.contentOffset.y > 8)}
                 ListEmptyComponent={singleThread.historyStatus ? null : <Text style={s.muted}>No messages yet.</Text>}
-                ListFooterComponent={!preview && singleThread.historyStatus ? <Text style={s.muted}>{singleThread.historyStatus}</Text> : null}
+                ListFooterComponent={!preview && singleThread.historyStatus ? <Text style={s.muted}>{singleThread.historyStatus}</Text> : singleThread.loadEarlier ? <Text onPress={singleThread.loadEarlier} style={[s.muted, { padding: 12 }]}>Load earlier messages</Text> : null}
                 ItemSeparatorComponent={() => <View style={{ height: 14 }} />}
                 renderItem={({ item }) => item.kind === 'divider' ? (
                   <View style={s.chatDivider}><Text style={s.muted}>{item.text}</Text></View>
@@ -2052,13 +2157,13 @@ export function ArenaMatchView({
                       </Pressable>
                     ))}
                     {visibleUserMessage(item.text) ? (
-                      <Text selectable style={s.messageText}>{visibleUserMessage(item.text)}</Text>
+                      <ArenaUserText text={item.text} t={t} style={s.messageText} />
                     ) : null}
                   </View>
                 ) : (
                   <View>
                     {!!item.text && (
-                      <Reply
+                      <ArenaReply
                         text={item.text}
                         visuals={item.visuals}
                         theme={t}
