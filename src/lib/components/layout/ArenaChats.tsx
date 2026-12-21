@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { backendInvoke } from '$lib/services/backend';
+import ArenaJudge from './ArenaJudge';
 import ArenaDelete from '../workspace/ArenaDelete';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useStore } from '$lib/react/useStore';
@@ -389,6 +390,7 @@ export default function ArenaChats({ run }: { run: ArenaRun }) {
 
   return <>
     <div className="arena-compare">
+      {multi && <ArenaJudge key={run.id + run.competitors.length} run={run} />}
       {multi && expanded == null && (
         <div className="arena-layout-toggle" role="group" aria-label="Arena layout">
           <button

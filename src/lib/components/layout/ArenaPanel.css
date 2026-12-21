@@ -96,6 +96,29 @@
 .arena-controls button:not(.dd-trigger):not(.dd-item), .arena-compare > button { border: 0; padding: 6px 10px; border-radius: 7px; color: inherit; background: var(--bg-secondary); cursor: pointer; font-size: 12px; }
 .arena-layout-toggle button { border: 0; cursor: pointer; font-size: 12px; }
 .arena-controls button:not(.dd-trigger):not(.dd-item):hover, .arena-compare > button:hover, .arena-layout-toggle button:not(.is-active):hover { background: var(--bg-hover); }
+.arena-compare { flex-wrap: wrap; }
+.arena-judge {
+  margin: auto;
+  width: min(540px, 90vw);
+  max-height: 80vh;
+  overflow: auto;
+  box-sizing: border-box;
+  color: var(--text-primary);
+  background: var(--app-surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 20px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.arena-judge::backdrop { background: rgb(0 0 0 / 55%); }
+.arena-judge p { margin: 12px 0; color: var(--text-muted); }
+.arena-judge summary { cursor: pointer; }
+.arena-judge details, .arena-judge pre { margin-bottom: 16px; }
+.arena-judge pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.arena-judge button { padding: 7px 12px; border: none; border-radius: 8px; background: var(--bg-secondary); color: inherit; cursor: pointer; }
+.arena-judge .arena-row:last-child button:last-child { background: var(--text-primary); color: var(--app-surface); }
+.arena-judge button:disabled { opacity: .5; cursor: default; }
 .arena-position { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .arena-controls .arena-position button[type="button"] {
   position: relative;
