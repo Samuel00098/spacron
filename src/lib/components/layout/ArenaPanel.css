@@ -2,10 +2,6 @@
 .arena-panel .bots-header p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .arena-panel fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .arena-panel #arena-name { display: block; margin: 8px 0 14px; padding: 10px; width: 100%; box-sizing: border-box; border: 0; border-radius: 8px; box-shadow: var(--surface-outline); color: inherit; background: var(--bg-secondary); }
-.arena-position { flex: 0 0 auto; }
-.arena-position .dd-trigger { height: 32px; padding: 0 10px; font-size: 12px; }
-.arena-position[data-ranked="true"] .dd-trigger { color: var(--app-surface); background: var(--text-primary); font-weight: 600; }
-.arena-position[data-ranked="true"] .dd-value { color: inherit; }
 .arena-panel textarea {
   display: block;
   width: 100%;
@@ -100,6 +96,21 @@
 .arena-controls button:not(.dd-trigger):not(.dd-item), .arena-compare > button { border: 0; padding: 6px 10px; border-radius: 7px; color: inherit; background: var(--bg-secondary); cursor: pointer; font-size: 12px; }
 .arena-layout-toggle button { border: 0; cursor: pointer; font-size: 12px; }
 .arena-controls button:not(.dd-trigger):not(.dd-item):hover, .arena-compare > button:hover, .arena-layout-toggle button:not(.is-active):hover { background: var(--bg-hover); }
+.arena-position { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.arena-controls .arena-position button[type="button"] {
+  position: relative;
+  padding: 0;
+  width: 32px;
+  height: 32px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.arena-controls .arena-position button[type="button"][aria-pressed="true"] {
+  color: var(--app-surface);
+  background: var(--text-primary);
+}
+.arena-position svg { position: absolute; top: 1px; right: 1px; }
 .arena-chat[hidden], .arena-chat > .standalone-structured-panel[hidden] { display: none; }
 .arena-site { width: 100%; flex: 1; min-height: 0; border: 0; background: var(--app-surface); color-scheme: dark; }
 :root.light-theme .arena-site { color-scheme: light; }

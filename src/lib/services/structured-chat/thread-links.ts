@@ -4,6 +4,7 @@ import type { StructuredSessionRecord as Thread } from './session-store';
 import type { TerminalChatItem } from '../terminal-chat';
 
 export function canReference(source: Thread, target: Thread) {
+  if (source.arenaMetrics || target.arenaMetrics) return false;
   return source.id !== target.id && !target.hidden && !target.archived &&
     source.projectId === target.projectId && Boolean(source.standalone) === Boolean(target.standalone)
     && (source.projectId != null || source.standalone || source.cwd === target.cwd);

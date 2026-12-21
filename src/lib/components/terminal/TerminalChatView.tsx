@@ -863,7 +863,7 @@ export default function TerminalChatView({
   const [threadsOpen, setThreadsOpen] = useState<boolean | null>(null);
   const [forking, setForking] = useState(false);
   const records = useStore(structuredSessions);
-  const source = structuredMode ? structuredRecord ?? (savedThreadId ? records[savedThreadId] : null) : null;
+  const source = structuredMode && !arenaLabel ? structuredRecord ?? (savedThreadId ? records[savedThreadId] : null) : null;
   const threads = useMemo(() => source ? Object.values(records).filter(row => canReference(source, row))
     .sort((a, b) => b.updatedAt - a.updatedAt) : [], [records, source]);
   const chatProject = useStore(projects).get(structuredRecord?.projectId ?? '');
@@ -1222,6 +1222,7 @@ export default function TerminalChatView({
     if ((!text && !images.length) || (sending && !isSide && !willQueue) || !isRunning) return;
     if (structuredMode && threadIds(text).length) {
       try {
+        if (arenaLabel) throw new Error('Thread links are unavailable in Agent Arena.');
         if (!source) throw new Error('No active thread.');
         const ids = threadIds(text);
         text = threadPrompt(text, threads, recordItemsSnapshot);
@@ -1736,7 +1737,7 @@ export default function TerminalChatView({
     return -1;
   }, [blocks]);
   const threadFork = Boolean(source && !busy && !forking && !sending && isRunning);
-  const canFork = Boolean(agent && boundSession && forkArgs(agent, boundSession));
+  const canFork = Boolean(!arenaLabel && agent && boundSession && forkArgs(agent, boundSession));
 
   const renderNested = useCallback((nested: TerminalChatItem[]) => (
     toBlocks(structuredMode ? nested.filter((item) => item.kind !== 'reasoning') : nested).map((block) => {

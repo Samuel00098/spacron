@@ -320,15 +320,23 @@ function CompetitorChat({ run, competitor, preview, expanded, hidden, canExpand,
     </header>
     <div className="arena-controls">
       {chatId && <Metrics id={chatId} logged={logged} />}
-      <div className="arena-position" data-ranked={rank > 0}>
-        <Dropdown ariaLabel={'Position for competitor ' + (index + 1)} value={String(rank)}
-          boundarySelector=".arena-match"
-          options={[{ value: '0', label: 'Set position' }, ...run.competitors.map((_, i) =>
-            ({ value: String(i + 1), label: placeLabel(i + 1) }))]}
-          onChange={value => {
-            setRankError(false);
-            void rankCompetitor(run, index, Number(value)).catch(() => setRankError(true));
-          }} />
+      <div className="arena-position" role="group" aria-label={'Position for competitor ' + (index + 1)}>
+        {run.competitors.map((_, i) => {
+          const place = i + 1;
+          const selected = rank === place;
+          return <button type="button" key={place} aria-pressed={selected}
+            aria-label={'Competitor ' + (index + 1) + ', ' + placeLabel(place)}
+            title={selected ? 'Clear ' + placeLabel(place) : placeLabel(place)}
+            onClick={() => {
+              setRankError(false);
+              void rankCompetitor(run, index, selected ? 0 : place).catch(() => setRankError(true));
+            }}>
+            {place}
+            {selected && <svg aria-hidden="true" viewBox="0 0 12 12" width="10" height="10">
+              <path d="M2 6l3 3 5-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+            </svg>}
+          </button>;
+        })}
       </div>
       {rankError && <small role="alert">Could not save ranking. Try again.</small>}
       {revealed && <ArenaDelete run={run} competitor={competitor} />}

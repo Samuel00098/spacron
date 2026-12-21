@@ -9,6 +9,9 @@ describe('thread references', () => {
   it('scopes links to other visible conversations and shows both directions', () => {
     expect(canReference(a, a)).toBe(false);
     expect(canReference(a, b)).toBe(true);
+    const arena = { ...b, arenaMetrics: { elapsed: 0, competitorNumber: 1 } };
+    expect(canReference(a, arena)).toBe(false);
+    expect(canReference(arena, a)).toBe(false);
     expect(canReference(a, { ...b, projectId: 'other' })).toBe(false);
     expect(canReference(a, { ...b, archived: true })).toBe(false);
     expect(linked(a, b)).toBe(true);

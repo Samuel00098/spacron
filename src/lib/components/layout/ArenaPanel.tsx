@@ -174,7 +174,7 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
                   <h3>Competitors</h3>
                   <button onClick={() => update([...slots, emptySlot(nextId.current++)])}>+ Add competitor</button>
                 </div>
-                <p>Agents are shuffled at launch. Use Set position on each competitor to award places.</p>
+                <p>Agents are shuffled at launch. Tick a number to award a place. Tick it again to clear it.</p>
                 <div className="arena-slots">
                   {slots.map((slot, i) => <Competitor key={slot.id} slot={slot} number={i + 1} catalog={catalog}
                     change={next => update(slots.map(s => s.id === next.id ? next : s))}
