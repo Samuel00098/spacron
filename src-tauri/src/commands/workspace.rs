@@ -2073,7 +2073,10 @@ pub fn workspace_git_merge_worktree(
     let cleaned = crate::commands::clean_path_buf(PathBuf::from(&worktree_path));
     let in_managed_area = is_under(&cleaned, &worktree_area(root_path))
         || legacy_worktree_area(root_path).is_some_and(|area| is_under(&cleaned, &area));
-    if !in_managed_area {
+    // A chat can also work in one of the user's own project worktrees. Merging
+    // from it is fine; removing it never is.
+    let project_tree = is_under(&cleaned, &crate::commands::project_worktrees::trees_area(root_path));
+    if !in_managed_area && !project_tree {
         return Err("Refusing to merge a path outside the managed worktree area.".to_string());
     }
 
@@ -2142,7 +2145,8 @@ pub fn workspace_git_merge_worktree(
 
         // Optionally clean up the worktree.
         // When `no_commit` is true, only clean up if explicitly requested (default off).
-        let do_cleanup = if no_commit { delete_after.unwrap_or(false) } else { delete_after.unwrap_or(true) };
+        let do_cleanup = if no_commit { delete_after.unwrap_or(false) } else { delete_after.unwrap_or(true) }
+            && !project_tree;
         let cleanup = do_cleanup.then(|| {
             crate::worktree_snapshot::remove_merged(root_path, &cleaned, &branch, &merged_commit, git_base)
                 .map_err(|e| sanitize_git_error(&e))

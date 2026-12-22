@@ -20,6 +20,18 @@
   flex: none;
 }
 
+.project-list-chat-merge {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-list-chat-merge:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .project-list-chat-panel > .terminal-chat-view {
   position: relative;
   inset: auto;

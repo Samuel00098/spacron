@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import ChatMergeButton from '$lib/components/workspace/ChatMergeButton';
 import NewThreadWorkspaceBar from '$lib/components/workspace/NewThreadWorkspaceBar';
 import { createThreadWorktree } from '$lib/services/thread-worktree';
 import { showToast } from '$lib/stores/notification';
@@ -95,15 +96,26 @@ export default function ProjectListChatPanel() {
           <span className="project-list-chat-sep" aria-hidden="true">/</span>
           <span className="project-list-chat-folder">{projectName}</span>
         </div>
-        <button
-          type="button"
-          className="standalone-structured-close-btn"
-          aria-label="Close chat"
-          title="Close chat"
-          onClick={leaveChat}
-        >
-          ×
-        </button>
+        <div className="standalone-structured-header-actions">
+          {project && (
+            <ChatMergeButton
+              key={record.id}
+              projectId={project.id}
+              projectRoot={project.root_path}
+              cwd={record.cwd}
+              busy={liveRecord?.lifecycle === 'working' || sharing.length > 0}
+            />
+          )}
+          <button
+            type="button"
+            className="standalone-structured-close-btn"
+            aria-label="Close chat"
+            title="Close chat"
+            onClick={leaveChat}
+          >
+            ×
+          </button>
+        </div>
       </div>
       {sharing.length > 0 && (
         <div className="project-list-chat-warning" role="status">

@@ -261,6 +261,7 @@ vi.mock('$lib/stores/terminal', () => ({
   getActiveTerminalProjectId,
 }));
 
+import { structuredSessions } from '$lib/services/structured-chat/session-store';
 import { initAgentFailoverWatch, cleanupStaleWorktrees, sweepOrphanWorktrees, worktreeOnlyUsedByThread, mergeAndApproveMailboxCard, trackedWorktrees, reclaimProjectWorktrees, orchestratorTasks, chatMessages, createOrchestratorTask, deleteOrchestratorTask, loadProjectOrchestratorTasks, launchOrchestratorTask, unlinkOrchestratorTask, resendOrchestratorGoal, resumeBlockedOrchestratorTask, renameOrchestratorAgent, sendChatMessage, stopChatTurn, hasResumableTurn, resumeOrchestratorTurn, dismissResumableTurn, recordUnwatchedAgentReport, getAgentOutputRefs, runBrainCommand, formatBrainRunResult, resetOrchestratorCachesForTests, enqueueChatMessage, steerQueuedChatMessage, postEditCheckCommand, closeBrainShell, splitReplyForInput } from './orchestrator';
 // Static, so it is the same instance the statically imported orchestrator reads
 // (a dynamic import after vi.resetModules() would be a fresh copy).
@@ -3625,6 +3626,18 @@ describe('trackedWorktrees', () => {
         command === 'workspace_git_list_worktrees' ? ['c:/repo/.spacron/worktrees/thread-a', 'c:/repo/.spacron/worktrees/orphan'] : undefined);
       expect(await sweepOrphanWorktrees('project-1')).toBe(1);
       expect(removedPaths()).toEqual(['c:/repo/.spacron/worktrees/orphan']);
+    });
+
+    it('keeps the checkout a project list chat works in', async () => {
+      structuredSessions.set({ chat: { id: 'chat', listChat: true, cwd: 'C:\\repo\\.spacron\\worktrees\\thread-b' } } as never);
+      invoke.mockImplementation(async (command: string) =>
+        command === 'workspace_git_list_worktrees' ? ['c:/repo/.spacron/worktrees/thread-b'] : undefined);
+      try {
+        expect(await sweepOrphanWorktrees('project-1')).toBe(0);
+        expect(removedPaths()).toEqual([]);
+      } finally {
+        structuredSessions.set({});
+      }
     });
 
     it('leaves a stopped agent checkout alone while a thread uses it', async () => {

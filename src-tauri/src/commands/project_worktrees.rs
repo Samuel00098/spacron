@@ -42,7 +42,7 @@ const MAX_NAME_ATTEMPTS: u32 = 100;
 /// Longest folder / generated branch name we produce.
 const MAX_SLUG_LEN: usize = 60;
 
-fn trees_area(root: &Path) -> PathBuf {
+pub(crate) fn trees_area(root: &Path) -> PathBuf {
     root.join(".spacron").join(TREES_DIR)
 }
 

@@ -1328,7 +1328,9 @@ fn git_merge_worktree(args: Value, workspace: &Path) -> Result<Value, String> {
         .ok_or_else(|| "Missing 'worktreePath' argument".to_string())?;
 
     let cleaned = crate::commands::clean_path_buf(PathBuf::from(worktree_path));
-    if !in_managed_worktree_area(&cleaned, workspace) {
+    // The user's own project worktrees may be merged but never removed here.
+    let project_tree = cleaned.starts_with(crate::commands::project_worktrees::trees_area(workspace));
+    if !project_tree && !in_managed_worktree_area(&cleaned, workspace) {
         return Err("Refusing to merge a path outside the managed worktree area.".to_string());
     }
 
@@ -1339,7 +1341,8 @@ fn git_merge_worktree(args: Value, workspace: &Path) -> Result<Value, String> {
     let delete_after = args
         .get("deleteAfter")
         .and_then(|v| v.as_bool())
-        .unwrap_or(!no_commit);
+        .unwrap_or(!no_commit)
+        && !project_tree;
 
     // Snapshot before merging — `git merge` only sees commits, so an agent that
     // hasn't committed would otherwise be merged as nothing and then, on the

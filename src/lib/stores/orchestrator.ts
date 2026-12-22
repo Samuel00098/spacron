@@ -168,6 +168,7 @@ import {
   globalWorkspaceCleanupRule,
 } from '$lib/stores/settings';
 import { allProjectSettings, projectConfigFor } from '$lib/stores/projectSettings';
+import { structuredSessions } from '$lib/services/structured-chat/session-store';
 import {
   cancelMediaGeneration,
   failureNotice,
@@ -1472,6 +1473,10 @@ function chatThreadWorktreePaths(exceptThreadId?: string): Set<string> {
     for (const thread of threads) {
       if (thread.worktree && thread.id !== exceptThreadId) paths.add(normalizeProjectPath(thread.worktree.path));
     }
+  }
+  // Project list chats keep only the folder they work in.
+  for (const record of Object.values(get(structuredSessions))) {
+    if (record.listChat && record.cwd && record.id !== exceptThreadId) paths.add(normalizeProjectPath(record.cwd));
   }
   return paths;
 }
