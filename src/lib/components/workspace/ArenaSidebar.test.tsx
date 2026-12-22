@@ -29,6 +29,7 @@ vi.mock('$lib/services/project-state', () => ({
 it('resumes the selected run from the heading and only resets via New Arena run', async () => {
   render(<ArenaSidebar projects={new Map()} activeId={null} />);
   expect(await screen.findByLabelText('Running')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Agent Arena 1' })).toBeTruthy();
   fireEvent.click(screen.getByText('Dog Play Dates Challenge'));
   expect(get(arenaOpen)).toBe(true);
   expect(get(selectedArenaRun)).toBe('run');
@@ -47,4 +48,5 @@ it('resumes the selected run from the heading and only resets via New Arena run'
   fireEvent.click(screen.getByRole('button', { name: 'Delete run' }));
   await waitFor(() => expect(screen.queryByText('Dog Play Dates Challenge')).toBeNull());
   expect(actions.remove).toHaveBeenCalledWith('one');
+  expect(screen.getByRole('button', { name: 'Agent Arena' }).querySelector('.sidebar-fold-count')).toBeNull();
 });

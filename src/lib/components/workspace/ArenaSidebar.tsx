@@ -44,7 +44,7 @@ export default function ArenaSidebar({ projects, activeId }: {
         aria-pressed={open}
       >
         <span>Agent Arena</span>
-        <span className="sidebar-fold-count">{history.length}</span>
+        {history.length > 0 && <span className="sidebar-fold-count">{history.length}</span>}
       </button>
       <div className="bots-sidebar-heading-actions">
         <button
