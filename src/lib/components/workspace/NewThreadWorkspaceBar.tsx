@@ -66,6 +66,7 @@ export default function NewThreadWorkspaceBar({ selectedPath, onSelectPath, proj
         boundarySelector=".chat-mode-panel"
         disableTooltips
       />
+      <span className="new-thread-spacer" />
       {newWorktree ? (
         <span className="new-thread-branch-btn static" title="The new worktree is created from the checked-out branch when you send">
           <span aria-hidden="true">⑂</span> {preparing ? 'Creating worktree…' : `from ${main?.branch || main?.name || 'main'}`}
@@ -91,7 +92,6 @@ export default function NewThreadWorkspaceBar({ selectedPath, onSelectPath, proj
           )}
         </div>
       )}
-      <span className="new-thread-spacer" />
       {accessControl}
     </div>
   );
