@@ -84,6 +84,7 @@ import { showToast } from '$lib/stores/notification';
 import { listArchivedProjectListChatRecords, listProjectListChatRecords, listStandaloneStructuredRecords, structuredSessions } from '$lib/services/structured-chat/session-store';
 import { projectListChat, showProjectListChat, startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
 import ProjectsScopePopover, { NO_PROJECT_SCOPE, NoProjectGlyph, type ScopePopoverProject } from './ProjectsScopePopover';
+import NewChatTargetPopover from './NewChatTargetPopover';
 
 import ProjectArchivedChatsButton from './ProjectArchivedChatsButton';
 import { chatWorktreeName, createProjectListChat, searchListChats } from '$lib/services/structured-chat/standalone-structured';
@@ -323,6 +324,8 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
   const [sourceMenuPosition, setSourceMenuPosition] = useState<{ left: number; top: number } | null>(null);
   const sourceButtonRef = useRef<HTMLButtonElement | null>(null);
   const sourceMenuRef = useRef<HTMLDivElement | null>(null);
+  const [newChatMenuOpen, setNewChatMenuOpen] = useState(false);
+  const newChatButtonRef = useRef<HTMLButtonElement | null>(null);
   const [activeMenuKey, setActiveMenuKey] = useState<string | null>(null);
   const [threadMenuId, setThreadMenuId] = useState<string | null>(null);
   const [renamingProjectPath, setRenamingProjectPath] = useState<string | null>(null);
@@ -2165,7 +2168,10 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
           ref={sourceButtonRef}
           type="button"
           className={`projects-tool-btn projects-source-trigger${sourceMenuOpen || selectedScopes.length > 0 ? ' active' : ''}`}
-          onClick={toggleSourceMenu}
+          onClick={() => {
+            setNewChatMenuOpen(false);
+            toggleSourceMenu();
+          }}
           title={activeScopeSummary ? `Projects (${activeScopeSummary})` : 'Projects & filter'}
           aria-label={activeScopeSummary ? `Projects filter: ${activeScopeSummary}` : 'Projects and filter'}
           aria-haspopup="dialog"
@@ -2183,6 +2189,23 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
           {selectedScopes.length > 1 && (
             <span className="projects-scope-badge">{selectedScopes.length}</span>
           )}
+        </button>
+        <button
+          ref={newChatButtonRef}
+          type="button"
+          className={`projects-tool-btn${newChatMenuOpen ? ' active' : ''}`}
+          onClick={() => {
+            setSourceMenuOpen(false);
+            setNewChatMenuOpen((current) => !current);
+          }}
+          title="New chat (choose project or No Project)"
+          aria-label="New chat"
+          aria-haspopup="menu"
+          aria-expanded={newChatMenuOpen}
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
         </button>
         {tools.map((tool) => (
           <button
@@ -2228,14 +2251,6 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
             labels={chatLabels}
             projectIcons={projectIcons}
             groupByProject={groupByProject}
-            onToggleGroupByProject={toggleGroupByProject}
-            scopedProjectId={scopedProjectId}
-            scopedProjectName={singleScopedProject?.name ?? null}
-            availableProjects={scopePopoverProjects}
-            onCreateScopeProjectChat={(project) => {
-              void startNewChatInScopeProject(project);
-            }}
-            onOpenAddProject={() => chooseProjectSource('folder')}
             snippets={Object.fromEntries(snippets)}
             worktreeByRecordId={worktreeNames}
             onOpenProject={(id, recordId) => {
@@ -2333,6 +2348,20 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
           });
         }}
         onChooseSource={chooseProjectSource}
+      />
+      <NewChatTargetPopover
+        open={newChatMenuOpen}
+        anchorRef={newChatButtonRef}
+        projects={scopePopoverProjects}
+        scopedProjectId={scopedProjectId}
+        onClose={() => setNewChatMenuOpen(false)}
+        onSelectNoProject={() => {
+          startStandaloneStructuredChat();
+        }}
+        onSelectProject={(project) => {
+          void startNewChatInScopeProject(project);
+        }}
+        onOpenAddProject={() => chooseProjectSource('folder')}
       />
     </div>
   );

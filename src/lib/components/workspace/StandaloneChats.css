@@ -3,7 +3,7 @@
   flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
-  padding: 8px 4px 4px;
+  padding: 2px 4px 4px;
 }
 .standalone-chats-list {
   display: flex;
@@ -713,4 +713,36 @@
 .new-chat-target-add:hover {
   background: color-mix(in srgb, var(--text-primary) 8%, transparent) !important;
   color: var(--text-primary);
+}
+
+.standalone-chats-hidden-bar {
+  padding: 4px 4px 0;
+}
+
+.standalone-chats-hidden-row-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.standalone-chats-hidden-row-btn:hover,
+.standalone-chats-hidden-row-btn.open {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.standalone-chats-hidden-row-btn > span:first-child {
+  flex: 1 1 auto;
 }
