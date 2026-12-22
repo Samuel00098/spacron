@@ -419,6 +419,7 @@ const settingsSearchEntries: SettingsSearchEntry[] = [
   { id: 'chat-queue', tab: 'chat', section: 'Behavior', label: 'Queue follow-ups', keywords: 'chat queue busy steer send later' },
   { id: 'chat-mark-new', tab: 'chat', section: 'Behavior', label: 'Mark new messages when returning to a chat', keywords: 'chat unread new line' },
   { id: 'chat-timestamps', tab: 'chat', section: 'Behavior', label: 'Show timestamps', keywords: 'chat time clock message' },
+  { id: 'chat-workspace', tab: 'chat', section: 'Behavior', label: 'Show worktree and branch', keywords: 'chat worktree branch main master checkout composer' },
   { id: 'chat-suggested', tab: 'chat', section: 'Behavior', label: 'Suggested prompts', keywords: 'chat starters empty' },
   { id: 'chat-diffs', tab: 'chat', section: 'Turn activity', label: 'Turn diffs', keywords: 'chat diff changes files edited' },
   { id: 'chat-prs', tab: 'chat', section: 'Turn activity', label: 'Opened pull requests', keywords: 'chat pr github ci checks' },

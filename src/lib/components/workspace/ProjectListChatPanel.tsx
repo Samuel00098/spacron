@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import ChatMergeButton from '$lib/components/workspace/ChatMergeButton';
+import ChatWorkspaceRow from '$lib/components/workspace/ChatWorkspaceRow';
 import NewThreadWorkspaceBar from '$lib/components/workspace/NewThreadWorkspaceBar';
 import { createThreadWorktree } from '$lib/services/thread-worktree';
 import { showToast } from '$lib/stores/notification';
@@ -7,6 +8,7 @@ import LongChatWarning from '$lib/components/terminal/LongChatWarning';
 import TerminalChatView from '$lib/components/terminal/TerminalChatView';
 import { getAgentDisplayName } from '$lib/stores/terminal';
 import { useStore } from '$lib/react/useStore';
+import { chatShowWorkspace } from '$lib/stores/chatViewSettings';
 import { projects } from '$lib/stores/workspace';
 import { closeProjectListChat, projectListChat } from '$lib/stores/chatNavigation';
 import { clearStructuredChatUnread, commandForStructuredAgent, structuredChatUnread } from '$lib/services/structured-chat/panes';
@@ -38,6 +40,7 @@ export default function ProjectListChatPanel() {
   const open = useStore(projectListChat);
   const allSessions = useStore(structuredSessions);
   const allProjects = useStore(projects);
+  const showWorkspace = useStore(chatShowWorkspace);
   const record = open ? allSessions[open.recordId] ?? null : null;
   const activeId = record?.listChat ? record.id : null;
   const virtualPaneId = activeId ? virtualPaneForStandaloneRecord(activeId) : null;
@@ -161,6 +164,14 @@ export default function ProjectListChatPanel() {
                 .then((moved) => { if (moved) return ensureStandaloneRecordStarted(record.id); return undefined; })
                 .catch(() => {});
             }}
+          />
+        ) : undefined}
+        threadBar={showWorkspace && project ? (
+          <ChatWorkspaceRow
+            projectId={project.id}
+            projectRoot={project.root_path}
+            cwd={record.cwd}
+            busy={liveRecord?.lifecycle === 'working'}
           />
         ) : undefined}
         onLazySend={async (text, images) => {

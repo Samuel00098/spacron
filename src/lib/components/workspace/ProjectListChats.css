@@ -32,6 +32,30 @@
   cursor: default;
 }
 
+/* Where a started chat works, under its composer; lined up with .new-thread-bar. */
+.chat-workspace-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 24px;
+  padding: 8px 12px 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.chat-workspace-row > span {
+  flex: none;
+  white-space: nowrap;
+}
+
+.chat-workspace-row > .chat-workspace-row-branch {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .project-list-chat-panel > .terminal-chat-view {
   position: relative;
   inset: auto;

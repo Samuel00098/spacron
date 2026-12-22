@@ -126,6 +126,9 @@ export const chatAutoNames = persisted('spacron_chat_auto_names', true, bool(tru
 /** The time beside each message. */
 export const chatShowTimestamps = persisted('spacron_chat_timestamps', false, bool(false));
 
+/** Under a project chat's composer: worktree or main checkout, and its branch. */
+export const chatShowWorkspace = persisted('spacron_chat_show_workspace', false, bool(false));
+
 /** Hovering a web link in a reply shows a preview card (fetched from the linked site). */
 export const chatLinkPreviews = persisted('spacron_chat_link_previews', true, bool(true));
 

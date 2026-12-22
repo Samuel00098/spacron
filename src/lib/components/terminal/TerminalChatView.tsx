@@ -354,6 +354,7 @@ export default function TerminalChatView({
   useWorkspaceTools = false,
   hideContextLine = false,
   newThreadBar,
+  threadBar,
   agentPicker = false,
   savedThreadId,
   lazyStart = false,
@@ -398,6 +399,8 @@ export default function TerminalChatView({
   hideContextLine?: boolean;
   /** Drawn under the composer of a new thread (the workspace and worktree pickers). */
   newThreadBar?: React.ReactNode;
+  /** Drawn in the same place once the thread has started. */
+  threadBar?: React.ReactNode;
   /**
    * A project list chat: no terminal, and the Agent → Model → Reasoning picker
    * and `/agent` as in a standalone chat, without the standalone header.
@@ -3042,7 +3045,7 @@ export default function TerminalChatView({
             }
           />
         )}
-        {newThread && newThreadBar}
+        {newThread ? newThreadBar : threadBar}
         {!hideContextLine && (
         <div className="terminal-chat-context-line">
           {/* Outside a project there is no checkout: just the folder, to open.

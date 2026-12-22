@@ -32,6 +32,7 @@ import {
   chatRetentionDays,
   chatScrollToLatestOnSend,
   chatShowTimestamps,
+  chatShowWorkspace,
   chatSuggestedPrompts,
   chatTurnDiffs,
   chatUsageAutoContinue,
@@ -378,6 +379,7 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
   const autoNames = useStore(chatAutoNames);
   const modelNames = useStore(chatModelNames);
   const timestamps = useStore(chatShowTimestamps);
+  const showWorkspace = useStore(chatShowWorkspace);
   const suggested = useStore(chatSuggestedPrompts);
   const turnDiffs = useStore(chatTurnDiffs);
   const pullRequests = useStore(chatPullRequests);
@@ -572,6 +574,9 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
         </Row>
         <Row title="Show timestamps" detail="Keep dates and times visible instead of showing them on hover.">
           <Toggle label="Toggle timestamps" checked={timestamps} onChange={chatShowTimestamps.set} />
+        </Row>
+        <Row title="Show worktree and branch" detail="Under the message box of project chats, show whether the chat works in a worktree or the main checkout, and its branch.">
+          <Toggle label="Toggle worktree and branch" checked={showWorkspace} onChange={chatShowWorkspace.set} />
         </Row>
         <Row title="Suggested prompts" detail="Show starter suggestions in empty chats.">
           <Toggle label="Toggle suggested prompts" checked={suggested} onChange={chatSuggestedPrompts.set} />
