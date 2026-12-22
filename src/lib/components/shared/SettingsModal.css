@@ -40,8 +40,6 @@
   container: settings-modal / inline-size;
 }
 
-.settings-panel { --settings-topbar-height: 48px; }
-
 .settings-topbar {
   display: flex;
   align-items: center;
@@ -49,8 +47,8 @@
   position: sticky;
   top: 0;
   z-index: 3;
-  flex: 0 0 var(--settings-topbar-height);
-  min-height: var(--settings-topbar-height);
+  flex: 0 0 48px;
+  min-height: 48px;
   padding: 0 16px;
   border-bottom: 1px solid var(--settings-divider);
   background: var(--major-panel-surface);

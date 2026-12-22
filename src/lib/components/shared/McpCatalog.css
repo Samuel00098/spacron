@@ -49,34 +49,69 @@
   flex: 0 0 auto;
 }
 
-.mcp-catalog-group {
-  margin-top: 8px;
+.mcp-catalog-group + .mcp-catalog-group {
+  border-top: 1px solid var(--settings-divider, var(--border));
 }
 
-.mcp-catalog-group + .mcp-catalog-group {
-  border-top: 1px solid var(--settings-divider);
+.mcp-section-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mcp-catalog-group-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
 }
 
 .mcp-category-toggle {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   width: 100%;
-  padding: 10px 0 6px;
-  background: transparent;
+  min-height: 48px;
+  padding: 8px 6px;
   border: 0;
-  color: inherit;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
   font: inherit;
-  cursor: pointer;
+  text-align: left;
 }
 
-.mcp-category-toggle span,
-.mcp-category-toggle svg { color: var(--text-muted); }
-.mcp-category-toggle svg { margin-left: auto; }
-.mcp-category-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
-.mcp-category-toggle:hover { color: var(--accent); }
-.mcp-catalog-group:has(.mcp-category-toggle) { margin-top: 0; }
-.mcp-catalog-group .mcp-catalog-grid { padding-bottom: 10px; }
+.mcp-section-label {
+  flex: 1;
+  color: var(--text-primary);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+button.mcp-category-toggle { cursor: pointer; }
+button.mcp-category-toggle:hover { background: var(--bg-hover); }
+button.mcp-category-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mcp-category-toggle[aria-expanded="true"] .mcp-section-icon { color: var(--accent); }
+.mcp-category-toggle svg { flex: none; }
+
+.mcp-group-count {
+  min-width: 2em;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  color: var(--text-secondary);
+  text-align: center;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.mcp-catalog-group > :is(.mcp-catalog-grid, .mcp-plugin-list) {
+  margin: 0;
+  padding: 0 6px 14px;
+}
+
+.mcp-catalog-grid { padding-bottom: 10px; }
 
 .mcp-catalog-group-title {
   margin: 0 0 4px;
@@ -649,12 +684,6 @@
   text-overflow: ellipsis;
 }
 
-.mcp-group-count {
-  margin-left: 4px;
-  font-weight: 500;
-  color: var(--text-secondary);
-}
-
 .mcp-add-menu,
 .mcp-sheet,
 .mcp-notice {
@@ -684,18 +713,13 @@
 /* ── Toolbar: search, Add and tabs ────────────────────────────────────── */
 
 .mcp-toolbar {
-  position: sticky;
-  top: var(--settings-topbar-height, 0px);
-  z-index: 2;
-  margin-inline: -16px;
-  padding: 12px 16px;
-  border-radius: 15px 15px 0 0;
-  background: var(--bg-primary);
+  padding: 16px 0 12px;
   border-bottom: 1px solid var(--border);
 }
 
 .mcp-toolbar .mcp-catalog-head {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 74px;
   align-items: center;
   gap: 8px;
   padding: 0;
@@ -704,12 +728,12 @@
 
 /* Search takes the width; Add sits right beside it at a fixed size. */
 .mcp-toolbar .mcp-catalog-search {
-  flex: 1 1 auto;
   min-width: 0;
 }
 
-.mcp-toolbar .mcp-add {
-  flex: 0 0 auto;
+.mcp-toolbar .mcp-add-button {
+  width: 100%;
+  white-space: nowrap;
 }
 
 .mcp-toolbar .mcp-tabs {

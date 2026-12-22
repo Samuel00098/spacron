@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PluginSection, usePluginSections } from './PluginSection';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useStore } from '$lib/react/useStore';
 import { get } from '$lib/stores/storeCompat';
@@ -114,8 +115,6 @@ export function McpCatalog({
   onOpenUrl: (url: string) => void;
   onAddCustomServer: () => void;
 }) {
-  const toolbar = useRef<HTMLDivElement>(null);
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(['popular']));
   const [tab, setTab] = useState<Tab>('catalog');
   const [sheet, setSheet] = useState<Sheet>(null);
   const [notice, setNotice] = useState('');
@@ -159,15 +158,7 @@ export function McpCatalog({
   const servers = useStore(mcpServers);
   const oauthRev = useStore(mcpOAuthRevision);
   const [query, setQuery] = useState('');
-  // Changing results or opening a form while scrolled should reveal its first row.
-  useEffect(() => {
-    const bar = toolbar.current;
-    const panel = bar?.closest('.settings-panel');
-    if (!bar || !panel) return;
-    const offset = bar.parentElement!.getBoundingClientRect().top - panel.getBoundingClientRect().top
-      - (panel.querySelector('.settings-topbar')?.getBoundingClientRect().height ?? 0);
-    if (offset < 0) panel.scrollTop += offset;
-  }, [tab, query, sheet]);
+  const section = usePluginSections(query);
   const [pending, setPending] = useState<Pending | null>(null);
   const [token, setToken] = useState('');
   const [clientId, setClientId] = useState('');
@@ -374,7 +365,7 @@ export function McpCatalog({
 
   return (
     <div className="mcp-catalog">
-      <div className="mcp-toolbar" ref={toolbar}>
+      <div className="mcp-toolbar">
         <div className="mcp-catalog-head">
           <label className="mcp-catalog-search">
             <SearchIcon />
@@ -443,28 +434,10 @@ export function McpCatalog({
       {MCP_CATEGORIES.map((category) => {
         const entries = visible.filter((e) => e.category === category.id);
         if (!entries.length) return null;
-        const searching = Boolean(query.trim());
-        const open = searching || expanded.has(category.id);
         return (
-          <section className="mcp-catalog-group" key={category.id} aria-label={category.label}>
-            <h4 className="mcp-catalog-group-title">
-              {searching ? category.label : (
-                <button type="button" className="mcp-category-toggle" aria-expanded={open}
-                  onClick={() => setExpanded(current => {
-                    const next = new Set(current);
-                    if (next.has(category.id)) next.delete(category.id);
-                    else next.add(category.id);
-                    return next;
-                  })}>
-                  {category.label}
-                  <span>{entries.length}</span>
-                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-                    <path d="m6 3 5 5-5 5" />
-                  </svg>
-                </button>
-              )}
-            </h4>
-            {open && <div className="mcp-catalog-grid">
+          <PluginSection key={category.id} label={category.label} icon={category.id} count={entries.length}
+            {...section(category.id, category.id === 'popular')}>
+            <div className="mcp-catalog-grid">
               {entries.map((entry) => {
                 const installed = !!installedFrom(entry, servers);
                 const isSigningIn = pending?.id === entry.id && pending.kind === 'signing-in';
@@ -545,8 +518,8 @@ export function McpCatalog({
                   </div>
                 );
               })}
-            </div>}
-          </section>
+            </div>
+          </PluginSection>
         );
       })}
       {!visible.length && <p className="mcp-catalog-empty">No servers match “{query}”.</p>}

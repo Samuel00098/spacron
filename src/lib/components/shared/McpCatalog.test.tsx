@@ -56,10 +56,59 @@ describe('Plugins AddMenu', () => {
     expect(category().getAttribute('aria-expanded')).toBe('true');
   });
 
+  it('groups marketplace results, including uncategorized plugins', async () => {
+    const plugins = await import('$lib/services/plugins');
+    const { MarketplacesTab } = await import('./McpPlugins');
+    vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
+    const listing = vi.spyOn(plugins, 'fetchMarketplaceListing').mockResolvedValue({
+      name: 'Demo', owner: null,
+      plugins: ['developer', null].map((category, i) => ({
+        name: 'sample' + i, title: 'Sample ' + i, description: '', category,
+        homepage: null, author: null, installable: true,
+      })),
+    });
+    try {
+      const view = render(<MarketplacesTab query="" selected="claude-official" onSelect={vi.fn()} onReview={vi.fn()} />);
+      const other = await view.findByRole('button', { name: /Other/ });
+      expect(view.getByText('Sample 0')).toBeTruthy();
+      expect(view.queryByText('Sample 1')).toBeNull();
+      fireEvent.click(other);
+      expect(view.getByText('Sample 1')).toBeTruthy();
+    } finally {
+      listing.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('groups installed plugins by source and reveals matching rows during search', async () => {
+    const { installedPlugins } = await import('$lib/services/plugins');
+    const { YourPluginsTab } = await import('./McpPlugins');
+    const { get } = await import('$lib/stores/storeCompat');
+    const saved = get(installedPlugins);
+    const props = { onReview: vi.fn(), onNotice: vi.fn() };
+    try {
+      installedPlugins.set((['folder', 'archive'] as const).map(kind => ({
+        id: kind, name: kind, title: 'Demo ' + kind, description: '', path: kind, origin: { kind },
+        serverIds: [], skillFolders: [], claudeOnly: [], icon: null, homepage: null, installedAt: 1,
+      })));
+      const view = render(<YourPluginsTab query="" {...props} />);
+      fireEvent.click(view.getByRole('button', { name: /From folders/ }));
+      expect(view.queryByText('Demo folder')).toBeNull();
+      expect(view.getByText('Demo archive')).toBeTruthy();
+      view.rerender(<YourPluginsTab query="folder" {...props} />);
+      expect(view.getByText('Demo folder')).toBeTruthy();
+      expect(view.queryByText('Demo archive')).toBeNull();
+      view.unmount();
+    } finally {
+      installedPlugins.set(saved);
+    }
+  });
+
   it('keeps the Add button static at rest and clears global button transitions in McpCatalog.css', () => {
     const css = readFileSync(resolve(import.meta.dirname, 'McpCatalog.css'), 'utf8');
     expect(css).toMatch(/\.mcp-add\s*\{\s*flex:\s*0 0 auto;\s*\}/);
     expect(css).toMatch(/\.mcp-add\.is-open\s*\{\s*position:\s*relative;\s*\}/);
+    expect(css).not.toMatch(/\.mcp-toolbar\s*\{[^}]*position:\s*(sticky|fixed)/);
     expect(css).toContain('transition: none !important;');
     expect(css).toContain('box-shadow: none !important;');
   });

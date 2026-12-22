@@ -1,3 +1,4 @@
+import { PluginSection, usePluginSections } from './PluginSection';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
@@ -453,14 +454,13 @@ function InstalledAntigravityPlugins({ query, onReview }: {
       setReading(null);
     }
   };
+  const section = usePluginSections(query);
   const matching = plugins?.filter((plugin) => plugin.name.toLowerCase().includes(query.trim().toLowerCase()));
 
   return (
-    <section className="mcp-catalog-group" aria-label="Installed in Antigravity">
-      <div className="mcp-market-meta">
-        <h4 className="mcp-catalog-group-title">Installed in Antigravity</h4>
-        <button className="settings-secondary mcp-small-button" aria-label="Refresh installed Antigravity plugins" onClick={() => setRefresh((n) => n + 1)}>Refresh</button>
-      </div>
+    <PluginSection label="Installed in Antigravity" icon="other" count={matching?.length ?? 0}
+      {...section('antigravity', true)}
+      action={<button className="settings-secondary mcp-small-button" aria-label="Refresh installed Antigravity plugins" onClick={() => setRefresh((n) => n + 1)}>Refresh</button>}>
       {error && <p className="mcp-catalog-error" role="alert">{error}</p>}
       {!plugins && !error && <p className="mcp-catalog-empty" role="status">Checking installed plugins…</p>}
       {plugins && !matching?.length && (
@@ -486,7 +486,7 @@ function InstalledAntigravityPlugins({ query, onReview }: {
           </div>
         ))}
       </div>
-    </section>
+    </PluginSection>
   );
 }
 
@@ -524,6 +524,7 @@ export function MarketplacesTab({
     return data.plugins.filter((p) => !q || `${p.title} ${p.name} ${p.description} ${p.category ?? ''}`.toLowerCase().includes(q));
   }, [data, query]);
 
+  const section = usePluginSections(query);
   const groups = useMemo(
     () =>
       PLUGIN_GROUPS.map((g) => ({ ...g, plugins: plugins.filter((p) => pluginGroup(p.category) === g.id) })).filter(
@@ -612,11 +613,9 @@ export function MarketplacesTab({
       {data && 'error' in data && <p className="mcp-catalog-error">{data.error}</p>}
       {data && !('error' in data) && (
         <>
-          {groups.map((group) => (
-            <section className="mcp-catalog-group" key={group.id} aria-label={group.label}>
-              <h4 className="mcp-catalog-group-title">
-                {group.label} <span className="mcp-group-count">{group.plugins.length}</span>
-              </h4>
+          {groups.map((group, index) => (
+            <PluginSection key={group.id} label={group.label} icon={group.id} count={group.plugins.length}
+              {...section(`${current.id}:${group.id}`, index === 0)}>
               <div className="mcp-catalog-grid">
                   {group.plugins.map((plugin) => {
             const pluginName = plugin.nativeId ? plugin.name.split('@')[0] : plugin.name;
@@ -684,7 +683,7 @@ export function MarketplacesTab({
             );
           })}
               </div>
-            </section>
+            </PluginSection>
           ))}
           {!plugins.length && <p className="mcp-catalog-empty">No plugins match “{query}”.</p>}
         </>
@@ -701,13 +700,13 @@ export function MarketplacesTab({
 const listingOf = (p: InstalledPlugin) =>
   p.origin.kind === 'marketplace' ? { source: p.origin.source, plugin: p.name } : null;
 
-const originLabel = (p: InstalledPlugin) =>
-  p.origin.kind === 'marketplace' ? 'Marketplace'
-  : p.origin.kind === 'archive' ? 'Archive'
-  : p.origin.kind === 'folder' ? 'Folder'
-  : p.origin.kind === 'created' ? 'Created'
-  : p.origin.kind === 'skill' ? 'Shared skill'
-  : 'Built in';
+const pluginSources = [
+  ['marketplace', 'Marketplaces'],
+  ['folder', 'From folders'],
+  ['archive', 'From archives'],
+  ['created', 'Created here'],
+  ['builtin', 'Built in'],
+] as const;
 
 export function SharedSkills() {
   const skills = useStore(installedPlugins).filter((plugin) => plugin.origin.kind === 'skill');
@@ -834,6 +833,7 @@ export function YourPluginsTab({
   // them with every agent now.
   useEffect(() => { void upgradeLegacyPlugins(); }, []);
   const list = installed.filter((p) => p.origin.kind !== 'skill' && (!q || `${p.title} ${p.description}`.toLowerCase().includes(q)));
+  const section = usePluginSections(query);
   const hasCreator = installed.some((p) => p.id === PLUGIN_CREATOR_ID);
 
   const reinstall = async (p: InstalledPlugin) => {
@@ -862,13 +862,13 @@ export function YourPluginsTab({
 
   return (
     <div>
-      {!hasCreator && (
+      {!hasCreator && !q && (
         <div className="mcp-catalog-item mcp-creator-promo">
           <div className="mcp-catalog-row">
             <PluginIcon title="Plugin Creator" icon={`data:image/svg+xml,${encodeURIComponent(PLUGIN_CREATOR_ICON)}`} />
             <div className="mcp-catalog-text">
               <div className="mcp-catalog-name"><span className="mcp-catalog-title">Plugin Creator</span><span className="mcp-catalog-badge">Built in</span></div>
-              <div className="mcp-catalog-desc">Lets every agent build plugins when you ask: "create a plugin that…"</div>
+              <div className="mcp-catalog-desc">Build plugins with your agents.</div>
             </div>
             <button className="mcp-catalog-action" aria-label="Add Plugin Creator" disabled={!!busy} onClick={() => void addCreator()}>
               <PlusIcon />
@@ -878,36 +878,43 @@ export function YourPluginsTab({
       )}
       {list.length === 0 ? (
         <p className="mcp-catalog-empty">
-          {installed.length ? `No plugins match “${query}”.` : 'No plugins yet. Install one from a marketplace, upload one, or create your own from the Add menu.'}
+          {q ? 'No matching plugins.' : 'Use Add to install or create a plugin.'}
         </p>
       ) : (
-        <div className="mcp-plugin-list">
-          {list.map((p) => (
-            <div className="mcp-plugin-row" key={p.id}>
-              <PluginIcon title={p.title} icon={catalogIconFor(p.name) ?? p.icon} homepage={p.homepage} listing={listingOf(p)} />
-              <div className="mcp-catalog-text">
-                <div className="mcp-catalog-name">
-                  <span className="mcp-catalog-title">{p.title}</span>
-                  <span className="mcp-catalog-badge">{originLabel(p)}</span>
-                </div>
-                <div className="mcp-catalog-desc">
-                  {p.serverIds.length} server{p.serverIds.length === 1 ? '' : 's'} · {p.skillFolders.length} skill{p.skillFolders.length === 1 ? '' : 's'}
-                  {p.claudeOnly.length ? ` · Skipped: ${p.claudeOnly.join(', ')}` : ''}
-                  {p.claudeOnly.some((part) => /command|sub-agent/.test(part)) ? ' · Reinstall to share its commands with every agent' : ''}
-                </div>
+        pluginSources.map(([source, label]) => {
+          const entries = list.filter(plugin => plugin.origin.kind === source);
+          if (!entries.length) return null;
+          return (
+            <PluginSection key={source} label={label} icon={source} count={entries.length} {...section(source, true)}>
+              <div className="mcp-plugin-list">
+                {entries.map((p) => (
+                  <div className="mcp-plugin-row" key={p.id}>
+                    <PluginIcon title={p.title} icon={catalogIconFor(p.name) ?? p.icon} homepage={p.homepage} listing={listingOf(p)} />
+                    <div className="mcp-catalog-text">
+                      <div className="mcp-catalog-name">
+                        <span className="mcp-catalog-title">{p.title}</span>
+                      </div>
+                      <div className="mcp-catalog-desc">
+                        {p.serverIds.length} server{p.serverIds.length === 1 ? '' : 's'} · {p.skillFolders.length} skill{p.skillFolders.length === 1 ? '' : 's'}
+                        {p.claudeOnly.length ? ` · Skipped: ${p.claudeOnly.join(', ')}` : ''}
+                        {p.claudeOnly.some((part) => /command|sub-agent/.test(part)) ? ' · Reinstall to share its commands with every agent' : ''}
+                      </div>
+                    </div>
+                    <button className="settings-secondary mcp-catalog-text-button" disabled={busy === p.id} onClick={() => void reinstall(p)}>
+                      Reinstall
+                    </button>
+                    <button
+                      className="settings-secondary mcp-catalog-text-button"
+                      onClick={() => void uninstallPlugin(p).then(() => onNotice(`Removed ${p.title}.`))}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
               </div>
-              <button className="settings-secondary mcp-catalog-text-button" disabled={busy === p.id} onClick={() => void reinstall(p)}>
-                Reinstall
-              </button>
-              <button
-                className="settings-secondary mcp-catalog-text-button"
-                onClick={() => void uninstallPlugin(p).then(() => onNotice(`Removed ${p.title}.`))}
-              >
-                Remove
-              </button>
-            </div>
-          ))}
-        </div>
+            </PluginSection>
+          );
+        })
       )}
     </div>
   );
