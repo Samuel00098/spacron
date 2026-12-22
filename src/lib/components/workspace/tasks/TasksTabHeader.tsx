@@ -50,16 +50,8 @@ export default function TasksTabHeader({
   const repoLabel = repoInfo?.provider === 'github' ? 'GitHub' : 'Repository';
   return (
     <div className="tasks-tabs-header">
-      {/* Navigation Pills + Project Selector */}
+      {/* Navigation Pills */}
       <div className="tasks-nav-pills">
-        {projects.length > 0 && selectedProjectId && onProjectChange && (
-          <Dropdown
-            ariaLabel="Project for tasks"
-            value={selectedProjectId}
-            options={projects.map((project) => ({ value: project.id, label: project.name }))}
-            onChange={onProjectChange}
-          />
-        )}
         <button
           type="button"
           className={`tasks-nav-btn ${activeTab === 'board' ? 'active' : ''}`}
@@ -103,7 +95,7 @@ export default function TasksTabHeader({
         </button>
       </div>
 
-      {/* Right Controls: Repo details & Actions */}
+      {/* Right Controls: Project Selector, Repo details & Actions */}
       <div className="tasks-actions-bar">
         {activeTab === 'issues' && (
           <Dropdown
@@ -111,6 +103,14 @@ export default function TasksTabHeader({
             value={issueProvider}
             options={[{ value: 'repo', label: repoLabel }, { value: 'linear', label: 'Linear' }]}
             onChange={(provider) => onIssueProviderChange(provider === 'linear' ? 'linear' : 'repo')}
+          />
+        )}
+        {projects.length > 0 && selectedProjectId && onProjectChange && (
+          <Dropdown
+            ariaLabel="Project for tasks"
+            value={selectedProjectId}
+            options={projects.map((project) => ({ value: project.id, label: project.name }))}
+            onChange={onProjectChange}
           />
         )}
         {repoInfo && !showingLinear && (

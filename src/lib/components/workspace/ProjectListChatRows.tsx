@@ -8,6 +8,7 @@ import {
 import MoveChatPicker from './MoveChatPicker';
 import { NO_PROJECT_SCOPE, NoProjectGlyph } from './ProjectsScopePopover';
 import { ProjectIconBadge } from '$lib/components/shared/ProjectIcons';
+import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
 import {
   closeProjectListChat,
   projectListChat,
@@ -245,6 +246,7 @@ export default function ProjectListChatRows({
     const preset = record.preset ?? commandForStructuredAgent(record.provider);
     const agent = getAgentDisplayName(preset) ?? record.provider;
     const model = formatModelShort(record.model);
+    const agentTooltip = model ? `${agent} · ${model}` : agent;
     const wtName = worktreeByRecordId[record.id];
     const projectLabel = labels[record.id] || 'No Project';
     const showSnoozeMenu = snoozeMenuId === record.id;
@@ -258,16 +260,17 @@ export default function ProjectListChatRows({
           draggable
           onDragStart={(event) => event.dataTransfer.setData('text/plain', 'spacron-thread://' + record.id)}
           onClick={() => openRow(record)}
-          title={wtName ? `${title} · ${projectLabel} · ${agent} · Worktree: ${wtName}` : `${title} · ${projectLabel} · ${agent}`}
+          title={wtName ? `${title} · ${projectLabel} · ${agentTooltip} · Worktree: ${wtName}` : `${title} · ${projectLabel} · ${agentTooltip}`}
         >
           <div className="chat-card-meta-top">
             <span className="chat-card-project-wrap">
               {!hideProjectHeader && renderProjectGlyph(record, 12)}
               {record.pinned && <span className="standalone-chat-pin" aria-label="Pinned">⌖</span>}
-              {!hideProjectHeader && <span className="chat-card-project-name">{projectLabel}</span>}
-              {hideProjectHeader && (
-                <span className="chat-card-project-name is-agent-inline">
-                  {agent}{model ? ` · ${model}` : ''}
+              {!hideProjectHeader ? (
+                <span className="chat-card-project-name">{projectLabel}</span>
+              ) : (
+                <span className="chat-card-agent-badge" title={agentTooltip}>
+                  <AgentBrandMark command={preset} name={agent} className="chat-card-agent-icon" />
                 </span>
               )}
             </span>
@@ -284,26 +287,26 @@ export default function ProjectListChatRows({
             </span>
           </div>
 
-          <div className="chat-card-title">{title}</div>
+          <div className="chat-card-title-row">
+            {!hideProjectHeader && (
+              <span className="chat-card-agent-badge" title={agentTooltip}>
+                <AgentBrandMark command={preset} name={agent} className="chat-card-agent-icon" />
+              </span>
+            )}
+            <span className="chat-card-title">{title}</span>
+          </div>
 
-          {(!hideProjectHeader || wtName) && (
+          {wtName && (
             <div className="chat-card-meta-bottom">
-              {!hideProjectHeader && (
-                <span className="chat-card-agent-label">
-                  {agent}{model ? ` · ${model}` : ''}
-                </span>
-              )}
-              {wtName && (
-                <span className="project-list-chat-worktree-chip" title={`Worktree: ${wtName}`}>
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <circle cx="6" cy="6" r="2.5" />
-                    <circle cx="18" cy="18" r="2.5" />
-                    <path d="M6 8.5V19" />
-                    <path d="M6 12c0 3.5 3.5 6 9.5 6" />
-                  </svg>
-                  <span>{wtName}</span>
-                </span>
-              )}
+              <span className="project-list-chat-worktree-chip" title={`Worktree: ${wtName}`}>
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="6" cy="6" r="2.5" />
+                  <circle cx="18" cy="18" r="2.5" />
+                  <path d="M6 8.5V19" />
+                  <path d="M6 12c0 3.5 3.5 6 9.5 6" />
+                </svg>
+                <span>{wtName}</span>
+              </span>
             </div>
           )}
         </button>

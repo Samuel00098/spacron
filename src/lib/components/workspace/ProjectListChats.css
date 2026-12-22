@@ -442,7 +442,32 @@
   flex: none;
 }
 
+.chat-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.chat-card-agent-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 15px;
+  height: 15px;
+  opacity: 0.9;
+}
+
+.chat-card-agent-icon {
+  width: 14px;
+  height: 14px;
+  display: inline-flex;
+}
+
 .chat-card-title {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

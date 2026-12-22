@@ -945,7 +945,8 @@ export default function AppShell() {
         { id: 'editor' as const, visible: false },
         // A docked Preview lives in the right sidebar, not on the stage.
         { id: 'preview' as const, visible: layoutState.previewVisible && !layoutState.previewDocked },
-        { id: 'tasks' as const, visible: layoutState.tasksVisible },
+        // Tasks renders as a top-level overlay above all projects and chats.
+        { id: 'tasks' as const, visible: false },
         { id: 'sketch' as const, visible: layoutState.sketchVisible },
         { id: 'library' as const, visible: layoutState.libraryVisible },
         { id: 'deepseek' as const, visible: layoutState.deepseekVisible },
@@ -2848,6 +2849,10 @@ export default function AppShell() {
   }
 
   function setPanelRoomOpen(id: AuxPanelId, open: boolean, opts?: { preserveReturnTarget?: boolean }) {
+    if (id === 'tasks') {
+      persistLayoutPatch({ tasksVisible: open });
+      return;
+    }
     if (id === 'editor') {
       // The editor is a right-sidebar tab, not a stage room.
       if (open) {
@@ -2873,7 +2878,7 @@ export default function AppShell() {
     const run = open && (carryZoom || willRetileSplit(id)) ? withStageRetile : withRoomTransition;
     run(() => {
       if (open) hideStageTools(id);
-      if (id === 'tasks' || id === 'sketch' || id === 'library') {
+      if (id === 'sketch' || id === 'library') {
         setChatPanelRoom((current) => open ? id : current === id ? null : current);
       }
       const key = PANEL_VISIBILITY_KEYS[id];
@@ -2912,6 +2917,10 @@ export default function AppShell() {
   }
 
   function togglePanelRoom(id: AuxPanelId) {
+    if (id === 'tasks') {
+      persistLayoutPatch({ tasksVisible: !layoutState.tasksVisible });
+      return;
+    }
     if (id === 'editor') {
       setPanelRoomOpen('editor', !(showingEditorTab && rightSidebarOpen));
       return;
@@ -2932,7 +2941,7 @@ export default function AppShell() {
     if (openingStageTool) rememberStageToolReturnTarget();
     if (leavingBots) closeBots();
     if (id !== 'preview') closeStandaloneChat();
-    if (currentInteractionMode === 'chat' && (id === 'tasks' || id === 'sketch' || id === 'library')) {
+    if (currentInteractionMode === 'chat' && (id === 'sketch' || id === 'library')) {
       if (leavingOverlay && activeChatPanel === id) return;
       if (layoutState[PANEL_VISIBILITY_KEYS[id]] && activeChatPanel !== id) {
         setChatPanelRoom(id);
@@ -2962,7 +2971,7 @@ export default function AppShell() {
     if ((leavingBots || (isStageTool && leavingOverlay)) && isOpen && activeRoom === id) return;
     if (isOpen && activeRoom !== id) {
       hideStageTools(id);
-      if (id === 'tasks' || id === 'sketch' || id === 'library') setChatPanelRoom(id);
+      if (id === 'sketch' || id === 'library') setChatPanelRoom(id);
       focusRoom(id);
       return;
     }
@@ -3450,12 +3459,24 @@ export default function AppShell() {
     });
   }
 
+  useEffect(() => {
+    if (!layoutState.tasksVisible) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (document.querySelector('.tasks-modal-backdrop')) return;
+      event.preventDefault();
+      persistLayoutPatch({ tasksVisible: false });
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [layoutState.tasksVisible]);
+
   // The left-bar nav launchers now come from `leftNavDockItems` (built from
   // LEFT_DRAWER_TOOLS); the center-room launchers live in `panelItems` below.
   const tasksItem: ActivityItem = {
     id: 'tasks',
     title: 'Tasks',
-    active: currentInteractionMode === 'chat' ? activeChatPanel === 'tasks' : layoutState.tasksVisible && activeRoom === 'tasks',
+    active: layoutState.tasksVisible,
     onClick: () => togglePanelRoom('tasks'),
     icon: <Icon><rect x="3" y="3" width="5" height="18" rx="1" /><rect x="10" y="3" width="5" height="12" rx="1" /><rect x="17" y="3" width="5" height="8" rx="1" /></Icon>,
   };
@@ -4664,6 +4685,43 @@ export default function AppShell() {
 
                 {renderRightUtilityPanel()}
               </div>
+
+              {layoutState.tasksVisible && (
+                <div
+                  className="tasks-overlay-backdrop"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Tasks"
+                  onPointerDown={(event) => {
+                    if (event.target === event.currentTarget) {
+                      persistLayoutPatch({ tasksVisible: false });
+                    }
+                  }}
+                >
+                  <div className="tasks-overlay-panel bento-card">
+                    <header className="tasks-overlay-header">
+                      <div className="tasks-overlay-title">
+                        <span className="tasks-overlay-icon" aria-hidden="true">
+                          {tasksItem.icon}
+                        </span>
+                        <span>Tasks</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="tasks-overlay-close"
+                        onClick={() => persistLayoutPatch({ tasksVisible: false })}
+                        title="Close Tasks (Esc)"
+                        aria-label="Close Tasks"
+                      >
+                        <XIcon />
+                      </button>
+                    </header>
+                    <div className="tasks-overlay-body">
+                      <TasksPanel />
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {/* The title bar also restores minimized Developer Tools windows. */}
               {(showLayoutControls || Object.keys(minimizedDevTools).length > 0) && titleBarSlots.parked &&

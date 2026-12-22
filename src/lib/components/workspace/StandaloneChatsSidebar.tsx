@@ -260,9 +260,6 @@ export default function StandaloneChatsSidebar({
           <svg className={collapsed ? '' : 'expanded'} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
             <path d="m9 5 7 7-7 7" />
           </svg>
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
-            <path d="M3 4h18v12H9l-6 5zM7 9h10m-10 3h6" />
-          </svg>
           <span>Chats</span>
           {collapsed && rows.records.length > 0 && <span className="sidebar-fold-count">{rows.records.length}</span>}
         </button>

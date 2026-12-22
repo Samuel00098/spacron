@@ -2085,51 +2085,63 @@
   z-index: 10050;
   display: flex;
   flex-direction: column;
-  width: min(316px, calc(100vw - 16px));
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface-menu, var(--bg-secondary, #141418)) !important;
+  width: min(328px, calc(100vw - 16px));
+  border: 1px solid color-mix(in srgb, var(--text-primary) 13%, var(--border));
+  border-radius: 14px;
+  background: var(--surface-menu, var(--bg-secondary, #131317)) !important;
   color: var(--text-primary);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.48);
+  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.56), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;
   overflow: hidden;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
 
-.projects-scope-top {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+.projects-scope-popover button:hover svg {
+  transform: none;
 }
 
-.projects-scope-search {
+.projects-scope-popover .projects-scope-top {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  padding: 10px 10px 9px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+}
+
+.projects-scope-popover .projects-scope-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   flex: 1 1 auto;
   min-width: 0;
-  height: 30px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--bg-primary) 65%, transparent);
+  height: 32px;
+  padding: 0 9px;
+  border: 1px solid color-mix(in srgb, var(--text-primary) 10%, var(--border));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--bg-primary) 75%, transparent);
   color: var(--text-muted);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 
-.projects-scope-search input {
+.projects-scope-popover .projects-scope-search:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--text-primary);
+}
+
+.projects-scope-popover .projects-scope-search input {
   flex: 1 1 auto;
   min-width: 0;
   border: 0;
   outline: none;
   background: transparent;
+  box-shadow: none !important;
   color: var(--text-primary);
   font: inherit;
   font-size: 12px;
 }
 
-.projects-scope-search-clear {
+.projects-scope-popover .projects-scope-search-clear {
   border: 0;
   background: transparent;
   color: var(--text-muted);
@@ -2139,70 +2151,116 @@
   padding: 0 2px;
 }
 
-.projects-scope-group-toggle {
+.projects-scope-popover .projects-scope-group-toggle {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   flex: none;
-  height: 30px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: transparent;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--text-primary) 11%, var(--border)) !important;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent) !important;
   color: var(--text-secondary);
   font: inherit;
   font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
-.projects-scope-group-toggle:hover {
-  background: var(--bg-hover);
+.projects-scope-popover .projects-scope-group-toggle:hover {
+  background: color-mix(in srgb, var(--text-primary) 9%, transparent) !important;
   color: var(--text-primary);
 }
 
-.projects-scope-group-toggle.active {
-  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
+.projects-scope-popover .projects-scope-group-toggle.active {
+  border-color: color-mix(in srgb, var(--accent) 48%, transparent) !important;
+  background: color-mix(in srgb, var(--accent) 16%, transparent) !important;
   color: var(--accent);
 }
 
-.projects-scope-list {
+.projects-scope-popover .projects-scope-list {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 6px;
+  padding: 8px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   scrollbar-width: thin;
 }
 
-.projects-scope-item {
+.projects-scope-popover .projects-scope-section {
   display: flex;
   flex-direction: column;
-  border-radius: 8px;
-  position: relative;
+  gap: 2px;
 }
 
-.projects-scope-item-main {
+.projects-scope-popover .projects-scope-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 8px 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.projects-scope-popover .projects-scope-section-hint {
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  opacity: 0.7;
+}
+
+.projects-scope-popover .projects-scope-item {
+  display: flex;
+  flex-direction: column;
+  border-radius: 9px;
+  position: relative;
+  transition: background 120ms ease;
+}
+
+.projects-scope-popover .projects-scope-item.has-actions-open {
+  background: color-mix(in srgb, var(--text-primary) 3.5%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border) 75%, transparent);
+}
+
+.projects-scope-popover .projects-scope-item-main {
   display: flex;
   align-items: center;
   gap: 2px;
   min-width: 0;
+  border-radius: 9px;
+  padding-right: 4px;
+  transition: background 120ms ease;
 }
 
-.projects-scope-row {
+.projects-scope-popover .projects-scope-item-main:hover {
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+}
+
+.projects-scope-popover .projects-scope-item.selected > .projects-scope-item-main {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+.projects-scope-popover .projects-scope-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   flex: 1 1 auto;
   min-width: 0;
-  height: 34px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
+  height: 36px;
+  padding: 0 8px 0 10px;
+  border: 0 !important;
+  border-radius: 9px;
+  background: transparent !important;
   color: var(--text-primary);
   font: inherit;
   font-size: 12.5px;
@@ -2210,28 +2268,21 @@
   cursor: pointer;
 }
 
-.projects-scope-row:hover,
-.projects-scope-item:hover .projects-scope-row {
-  background: var(--bg-hover);
-}
-
-.projects-scope-row.selected,
-.projects-scope-item.selected > .projects-scope-row,
-.projects-scope-item.selected .projects-scope-item-main > .projects-scope-row {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-}
-
-.projects-scope-row-icon {
+.projects-scope-popover .projects-scope-row-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   color: var(--text-muted);
 }
 
-.projects-scope-row-label {
+.projects-scope-popover .projects-scope-item.selected .projects-scope-row-icon {
+  color: var(--text-primary);
+}
+
+.projects-scope-popover .projects-scope-row-label {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -2240,90 +2291,131 @@
   font-weight: 500;
 }
 
-.projects-scope-count {
+.projects-scope-popover .projects-scope-count {
   flex: none;
-  font-size: 11px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
-.projects-scope-check {
+.projects-scope-popover .projects-scope-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
-  font-size: 12px;
-  font-weight: 700;
   color: var(--accent);
 }
 
-.projects-scope-row-actions {
+.projects-scope-popover .projects-scope-row-actions {
   display: flex;
   align-items: center;
-  gap: 1px;
+  gap: 2px;
   flex: none;
-  padding-right: 4px;
 }
 
-.projects-scope-row-actions button {
+.projects-scope-popover .projects-scope-row-actions button {
   display: inline-grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
+  width: 26px;
+  height: 26px;
+  border: 0 !important;
+  border-radius: 7px;
+  background: transparent !important;
   color: var(--text-muted);
   cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
 }
 
-.projects-scope-row-actions button:hover,
-.projects-scope-row-actions button.active {
-  background: var(--bg-hover);
+.projects-scope-popover .projects-scope-row-actions button:hover,
+.projects-scope-popover .projects-scope-row-actions button.active {
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent) !important;
   color: var(--text-primary);
 }
 
-.projects-scope-subactions {
+/* Redesigned structured vertical project options menu */
+.projects-scope-popover .projects-scope-action-tray {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 5px 8px 7px 30px;
+  flex-direction: column;
+  gap: 1px;
+  margin: 2px 6px 6px 10px;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--text-primary) 10%, var(--border));
+  background: color-mix(in srgb, var(--bg-primary) 82%, transparent);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
 }
 
-.projects-scope-subactions button {
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 3px 7px;
-  background: transparent;
+.projects-scope-popover .projects-scope-action-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 30px;
+  padding: 0 9px;
+  border: 0 !important;
+  border-radius: 7px;
+  background: transparent !important;
   color: var(--text-secondary);
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
   cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
 }
 
-.projects-scope-subactions button:hover {
-  background: var(--bg-hover);
+.projects-scope-popover .projects-scope-action-item svg {
+  flex: none;
+  opacity: 0.78;
+}
+
+.projects-scope-popover .projects-scope-action-item:hover {
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent) !important;
   color: var(--text-primary);
 }
 
-.projects-scope-subactions button.danger:hover {
-  border-color: color-mix(in srgb, var(--error, #f85149) 45%, transparent);
-  background: color-mix(in srgb, var(--error, #f85149) 12%, transparent);
+.projects-scope-popover .projects-scope-action-item:hover svg {
+  opacity: 1;
+}
+
+.projects-scope-popover .projects-scope-action-item.danger {
+  color: color-mix(in srgb, var(--error, #f85149) 85%, var(--text-secondary));
+}
+
+.projects-scope-popover .projects-scope-action-item.danger:hover {
+  background: color-mix(in srgb, var(--error, #f85149) 14%, transparent) !important;
   color: var(--error, #f85149);
 }
 
-.projects-scope-rename-wrap {
+.projects-scope-popover .projects-scope-action-divider {
+  height: 1px;
+  margin: 3px 6px;
+  background: color-mix(in srgb, var(--border) 75%, transparent);
+}
+
+.projects-scope-popover .projects-scope-rename-wrap {
   display: flex;
   align-items: center;
   gap: 8px;
   flex: 1 1 auto;
-  padding: 4px 8px;
+  padding: 5px 8px;
 }
 
-.projects-scope-rename-input {
+.projects-scope-popover .projects-scope-rename-input {
   flex: 1 1 auto;
   min-width: 0;
-  height: 26px;
-  padding: 0 7px;
+  height: 28px;
+  padding: 0 8px;
   border: 1px solid var(--accent);
-  border-radius: 6px;
+  border-radius: 7px;
   background: var(--bg-primary);
   color: var(--text-primary);
   font: inherit;
@@ -2331,57 +2423,52 @@
   outline: none;
 }
 
-.projects-scope-divider {
-  height: 1px;
-  margin: 4px 6px;
-  background: color-mix(in srgb, var(--border) 70%, transparent);
-}
-
-.projects-scope-empty {
-  padding: 14px 10px;
+.projects-scope-popover .projects-scope-empty {
+  padding: 16px 10px;
   color: var(--text-muted);
   font-size: 12px;
   text-align: center;
 }
 
-.projects-scope-hidden-section {
-  margin-top: 4px;
-  padding-top: 4px;
-  border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+.projects-scope-popover .projects-scope-hidden-section {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
 }
 
-.projects-scope-hidden-toggle {
+.projects-scope-popover .projects-scope-hidden-toggle {
   display: flex;
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  padding: 5px 8px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
+  padding: 6px 8px;
+  border: 0 !important;
+  border-radius: 7px;
+  background: transparent !important;
   color: var(--text-muted);
   font: inherit;
   font-size: 11px;
+  font-weight: 500;
   cursor: pointer;
 }
 
-.projects-scope-hidden-toggle:hover {
-  background: var(--bg-hover);
+.projects-scope-popover .projects-scope-hidden-toggle:hover {
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent) !important;
   color: var(--text-primary);
 }
 
-.projects-scope-hidden-list {
+.projects-scope-popover .projects-scope-hidden-list {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 2px 4px;
+  padding: 3px 4px;
 }
 
-.projects-scope-hidden-item {
-  border: 0;
-  border-radius: 6px;
-  padding: 5px 8px;
-  background: transparent;
+.projects-scope-popover .projects-scope-hidden-item {
+  border: 0 !important;
+  border-radius: 7px;
+  padding: 6px 8px;
+  background: transparent !important;
   color: var(--text-secondary);
   font: inherit;
   font-size: 11.5px;
@@ -2389,50 +2476,55 @@
   cursor: pointer;
 }
 
-.projects-scope-hidden-item:hover {
-  background: var(--bg-hover);
+.projects-scope-popover .projects-scope-hidden-item:hover {
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent) !important;
   color: var(--text-primary);
 }
 
-.projects-scope-footer {
+.projects-scope-popover .projects-scope-footer {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
-  border-top: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
-  background: color-mix(in srgb, var(--bg-primary) 35%, transparent);
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px 10px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  background: color-mix(in srgb, var(--bg-primary) 42%, transparent);
 }
 
-.projects-scope-footer-label {
-  font-size: 11px;
+.projects-scope-popover .projects-scope-footer-label {
+  font-size: 10.5px;
   font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
   color: var(--text-muted);
+  padding-left: 2px;
 }
 
-.projects-scope-footer-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+.projects-scope-popover .projects-scope-footer-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
 }
 
-.projects-scope-footer-actions button {
+.projects-scope-popover .projects-scope-footer-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 26px;
+  justify-content: center;
+  gap: 6px;
+  height: 31px;
   padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: transparent;
+  border: 1px solid color-mix(in srgb, var(--text-primary) 11%, var(--border)) !important;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text-primary) 4.5%, transparent) !important;
   color: var(--text-secondary);
   font: inherit;
   font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
-.projects-scope-footer-actions button:hover {
-  background: var(--bg-hover);
+.projects-scope-popover .projects-scope-footer-btn:hover {
+  border-color: color-mix(in srgb, var(--text-primary) 20%, var(--border)) !important;
+  background: color-mix(in srgb, var(--text-primary) 9%, transparent) !important;
   color: var(--text-primary);
 }

@@ -16,7 +16,6 @@ import { isTauriRuntime, restoreWindowToRelativeSize } from '$lib/utils/tauri';
 import { useStore } from '$lib/react/useStore';
 import { arenaOpen, botsOpen } from '$lib/services/bots/bots';
 import { standaloneChatOpen } from '$lib/stores/chatNavigation';
-import { chatDiffReview } from '$lib/stores/chatDiffReview';
 import RemoteStatus from '$lib/components/layout/RemoteStatus';
 import InboxBell from '$lib/components/orchestrator/InboxBell';
 import UpdateCenter from '$lib/components/layout/UpdateCenter';
@@ -35,15 +34,13 @@ export default function TitleBar() {
   // Reactive store reads — the React equivalent of `$store`.
   const workspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
   const activeProjectId = useWorkspaceStore((s) => s.activeProjectId);
-  const showWorkspaceTools = Boolean(workspaceId);
+  const isStandaloneOpen = useStore(standaloneChatOpen);
+  const showWorkspaceTools = Boolean(workspaceId) || isStandaloneOpen;
   const sidebarVisible = useLayoutStore((s) => s.sidebarVisible);
   const rightSidebarOpen = useStore(rightSidebarVisible);
   const isBotsOpen = useStore(botsOpen);
   const isArenaOpen = useStore(arenaOpen);
-  const isStandaloneOpen = useStore(standaloneChatOpen);
-  const chatReview = useStore(chatDiffReview);
-  const standaloneTurnReview = chatReview?.kind === 'turn' && chatReview.standalone;
-  const rightSidebarDisabled = isBotsOpen || isArenaOpen || (isStandaloneOpen && !standaloneTurnReview);
+  const rightSidebarDisabled = isBotsOpen || isArenaOpen;
   const shortcuts = useSettingsStore((s) => s.userShortcuts);
   const leftSidebarKey = formatShortcutLabel(findShortcutKeys(shortcuts, 'toggleSidebar'));
   const rightSidebarKey = formatShortcutLabel(findShortcutKeys(shortcuts, 'toggleRightSidebar'));
@@ -193,7 +190,7 @@ export default function TitleBar() {
           aria-pressed={!rightSidebarDisabled && rightSidebarOpen}
           title={
             rightSidebarDisabled
-              ? 'Right sidebar is unavailable in Bots, Agent Arena, and Standalone Chat'
+              ? 'Right sidebar is unavailable in Bots and Agent Arena'
               : rightSidebarOpen
                 ? `Hide right sidebar (${rightSidebarKey})`
                 : `Show right sidebar (${rightSidebarKey})`
