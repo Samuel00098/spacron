@@ -131,11 +131,11 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 32px;
-  padding: 0 6px 0 9px;
+  height: 38px;
+  padding: 0 8px 0 11px;
   background: rgba(var(--bg-primary-rgb, 24, 24, 30), 0.45);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 10px;
   transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 

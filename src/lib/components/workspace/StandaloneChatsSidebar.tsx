@@ -28,7 +28,7 @@ const MENU_MIN_WIDTH = 216;
 const MENU_MAX_WIDTH = 276;
 const MENU_MAX_HEIGHT = 280;
 
-export default function StandaloneChatsSidebar({ searching, ...rows }: Omit<ChatRowsProps, 'hideChat'> & { searching: boolean }) {
+export default function StandaloneChatsSidebar({ searching, ...rows }: Omit<ChatRowsProps, 'hideChat'>) {
   const allSessions = useStore(structuredSessions);
   const open = useStore(standaloneChatOpen);
   const selectedId = useStore(selectedStandaloneChatId);
@@ -248,6 +248,9 @@ export default function StandaloneChatsSidebar({ searching, ...rows }: Omit<Chat
           <svg className={collapsed ? '' : 'expanded'} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
             <path d="m9 5 7 7-7 7" />
           </svg>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+            <path d="M3 4h18v12H9l-6 5zM7 9h10m-10 3h6" />
+          </svg>
           <span>Chats</span>
           {collapsed && rows.records.length > 0 && <span className="sidebar-fold-count">{rows.records.length}</span>}
         </button>
@@ -291,7 +294,7 @@ export default function StandaloneChatsSidebar({ searching, ...rows }: Omit<Chat
         {!rows.records.length && !hiddenThreads.length && (
           <p className="standalone-chats-empty">Start a new chat or create one from a project.</p>
         )}
-        <ProjectListChatRows {...rows} hideChat={hideChat} />
+        <ProjectListChatRows searching={searching} {...rows} hideChat={hideChat} />
       </div>
       {hiddenMenu}
     </section>

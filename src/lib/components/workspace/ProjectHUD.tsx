@@ -2019,7 +2019,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
           <input
             type="text"
             className="projects-search-input"
-            placeholder="Search"
+            placeholder="Search chats or projects"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             aria-label="Search projects and chats"
@@ -2064,6 +2064,20 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
       </div>
       {/* Main Scrollable Body */}
       <div className="projects-panel-body scrollable">
+        {(!query || visibleChats.length > 0) && (
+          <StandaloneChatsSidebar
+            records={visibleChats}
+            searching={Boolean(query)}
+            labels={chatLabels}
+            snippets={Object.fromEntries(snippets)}
+            worktreeByRecordId={worktreeNames}
+            onOpenProject={(id, recordId) => {
+              const owner = owners.get(id);
+              if (owner) void openListChat(owner, id, recordId);
+            }}
+          />
+        )}
+
         {/* PROJECTS SECTION */}
         {(() => {
           const isProjectsCollapsed = collapsedSections.has('projects');
@@ -2248,19 +2262,6 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
         })()}
 
         {!query && <BotsSidebar />}
-        {(!query || visibleChats.length > 0) && (
-          <StandaloneChatsSidebar
-            records={visibleChats}
-            searching={Boolean(query)}
-            labels={chatLabels}
-            snippets={Object.fromEntries(snippets)}
-            worktreeByRecordId={worktreeNames}
-            onOpenProject={(id, recordId) => {
-              const owner = owners.get(id);
-              if (owner) void openListChat(owner, id, recordId);
-            }}
-          />
-        )}
         {!query && <ArenaSidebar projects={knownProjects} activeId={activeProjId} />}
 
         {chatMatches.length > 0 && (
