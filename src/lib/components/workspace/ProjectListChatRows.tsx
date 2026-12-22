@@ -262,51 +262,76 @@ export default function ProjectListChatRows({
           onClick={() => openRow(record)}
           title={wtName ? `${title} · ${projectLabel} · ${agentTooltip} · Worktree: ${wtName}` : `${title} · ${projectLabel} · ${agentTooltip}`}
         >
-          <div className="chat-card-meta-top">
-            <span className="chat-card-project-wrap">
-              {!hideProjectHeader && renderProjectGlyph(record, 12)}
-              {record.pinned && <span className="standalone-chat-pin" aria-label="Pinned">⌖</span>}
-              {!hideProjectHeader ? (
+          {!hideProjectHeader && (
+            <div className="chat-card-meta-top">
+              <span className="chat-card-project-wrap">
+                {renderProjectGlyph(record, 14)}
+                {record.pinned && <span className="standalone-chat-pin" aria-label="Pinned">⌖</span>}
                 <span className="chat-card-project-name">{projectLabel}</span>
-              ) : (
-                <span className="chat-card-agent-badge" title={agentTooltip}>
-                  <AgentBrandMark command={preset} name={agent} className="chat-card-agent-icon" />
-                </span>
-              )}
-            </span>
-            <span className="chat-card-right-slot">
-              {status ? (
-                <span className={`project-list-chat-status ${status.kind}`}>
-                  {status.kind === 'working' && <span className="standalone-chat-working" aria-hidden="true" />}
-                  {status.kind === 'unread' && <span aria-hidden="true">&#10003;</span>}
-                  {statusLabel(status)}
-                </span>
-              ) : (
-                <time title={new Date(record.updatedAt).toLocaleString()}>{chatAge(record.updatedAt, now)}</time>
-              )}
-            </span>
-          </div>
+              </span>
+              <span className="chat-card-right-slot">
+                {status ? (
+                  <span className={`project-list-chat-status ${status.kind}`}>
+                    {status.kind === 'working' && <span className="standalone-chat-working" aria-hidden="true" />}
+                    {status.kind === 'unread' && (
+                      <svg className="chat-status-done-icon" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm4.3 7.7-4.8 5a1 1 0 0 1-1.44 0l-2.36-2.4a1 1 0 1 1 1.44-1.4l1.64 1.68 4.08-4.26a1 1 0 1 1 1.44 1.38Z" />
+                      </svg>
+                    )}
+                    {statusLabel(status)}
+                  </span>
+                ) : (
+                  <time title={new Date(record.updatedAt).toLocaleString()}>{chatAge(record.updatedAt, now)}</time>
+                )}
+              </span>
+            </div>
+          )}
 
           <div className="chat-card-title-row">
-            {!hideProjectHeader && (
+            <span className="chat-card-title">{title}</span>
+            {hideProjectHeader ? (
+              <span className="chat-card-right-slot">
+                {status ? (
+                  <span className={`project-list-chat-status ${status.kind}`}>
+                    {status.kind === 'working' && <span className="standalone-chat-working" aria-hidden="true" />}
+                    {status.kind === 'unread' && (
+                      <svg className="chat-status-done-icon" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm4.3 7.7-4.8 5a1 1 0 0 1-1.44 0l-2.36-2.4a1 1 0 1 1 1.44-1.4l1.64 1.68 4.08-4.26a1 1 0 1 1 1.44 1.38Z" />
+                      </svg>
+                    )}
+                    {statusLabel(status)}
+                  </span>
+                ) : (
+                  <time title={new Date(record.updatedAt).toLocaleString()}>{chatAge(record.updatedAt, now)}</time>
+                )}
+              </span>
+            ) : (
               <span className="chat-card-agent-badge" title={agentTooltip}>
                 <AgentBrandMark command={preset} name={agent} className="chat-card-agent-icon" />
               </span>
             )}
-            <span className="chat-card-title">{title}</span>
           </div>
 
-          {wtName && (
+          {(wtName || hideProjectHeader) && (
             <div className="chat-card-meta-bottom">
-              <span className="project-list-chat-worktree-chip" title={`Worktree: ${wtName}`}>
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <circle cx="6" cy="6" r="2.5" />
-                  <circle cx="18" cy="18" r="2.5" />
-                  <path d="M6 8.5V19" />
-                  <path d="M6 12c0 3.5 3.5 6 9.5 6" />
-                </svg>
-                <span>{wtName}</span>
-              </span>
+              {wtName ? (
+                <span className="project-list-chat-worktree-chip" title={`Worktree: ${wtName}`}>
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <circle cx="6" cy="6" r="2.5" />
+                    <circle cx="18" cy="18" r="2.5" />
+                    <path d="M6 8.5V19" />
+                    <path d="M6 12c0 3.5 3.5 6 9.5 6" />
+                  </svg>
+                  <span>{wtName}</span>
+                </span>
+              ) : (
+                <span />
+              )}
+              {hideProjectHeader && (
+                <span className="chat-card-agent-badge" title={agentTooltip}>
+                  <AgentBrandMark command={preset} name={agent} className="chat-card-agent-icon" />
+                </span>
+              )}
             </div>
           )}
         </button>
