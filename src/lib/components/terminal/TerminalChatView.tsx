@@ -352,6 +352,7 @@ export default function TerminalChatView({
   cwd = null,
   standalone = false,
   useWorkspaceTools = false,
+  hideContextLine = false,
   agentPicker = false,
   savedThreadId,
   lazyStart = false,
@@ -392,6 +393,8 @@ export default function TerminalChatView({
   standalone?: boolean;
   /** Route Files, Editor and Browser to the shared workspace sidebar instead of standalone-only panes. */
   useWorkspaceTools?: boolean;
+  /** Hide the folder/chat naming strip under the composer (when shown in the top header instead). */
+  hideContextLine?: boolean;
   /**
    * A project list chat: no terminal, and the Agent → Model → Reasoning picker
    * and `/agent` as in a standalone chat, without the standalone header.
@@ -2936,6 +2939,7 @@ export default function TerminalChatView({
             }
           />
         )}
+        {!hideContextLine && (
         <div className="terminal-chat-context-line">
           {/* Outside a project there is no checkout: just the folder, to open.
               An unstarted chat has none yet. */}
@@ -2960,6 +2964,7 @@ export default function TerminalChatView({
             </span>
           )}
         </div>
+        )}
       </div>
     </div>
     </RichContext.Provider>

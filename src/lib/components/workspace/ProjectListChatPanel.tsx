@@ -121,6 +121,7 @@ export default function ProjectListChatPanel() {
         isRunning={isLive}
         structuredAgent={record.provider}
         agentPicker
+        hideContextLine
         lazyStart={!isLive}
         pendingModel={record.model}
         pendingEffort={record.effort}

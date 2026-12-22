@@ -10,6 +10,7 @@ import { commandForStructuredAgent } from '$lib/services/structured-chat/panes';
 import { openStandaloneWorkspace } from '$lib/services/standalone-chat';
 import {
   findPaneForRecord,
+  hasStandaloneConversation,
   listStandaloneStructuredRecords,
   structuredSessions,
   updateStandaloneStructuredRecord,
@@ -27,6 +28,7 @@ import {
   virtualPaneForStandaloneRecord,
 } from '$lib/services/structured-chat/standalone-structured';
 import './StandaloneChats.css';
+import './ProjectListChats.css';
 
 /**
  * Outside-of-project ("No Project") multi-agent structured chat. Uses the
@@ -88,9 +90,40 @@ export default function StandaloneChatPanel() {
     && (liveRecord?.lifecycle === 'ready' || liveRecord?.lifecycle === 'working');
 
   const preset = record.preset ?? commandForStructuredAgent(record.provider);
+  const title = record.title?.trim() || 'New chat';
+  const hasConversation = hasStandaloneConversation(record);
+  const busy = liveRecord?.lifecycle === 'working';
 
   return (
-    <section className="chat-mode-panel standalone-structured-panel" aria-label="Chat">
+    <section className="chat-mode-panel standalone-structured-panel project-list-chat-panel" aria-label={`Chat: ${title}`}>
+      <div className="standalone-structured-header project-list-chat-header">
+        <div className="project-list-chat-heading" title={record.cwd !== '.' ? record.cwd : undefined}>
+          <span className="project-list-chat-title">{title}</span>
+          <span className="project-list-chat-sep" aria-hidden="true">/</span>
+          <span className="project-list-chat-folder">No Project</span>
+        </div>
+        <div className="standalone-structured-header-actions">
+          {hasConversation && (
+            <button
+              type="button"
+              className="standalone-structured-promote-btn"
+              disabled={busy}
+              onClick={() => void beginProjectFromStructuredChat(record.id)}
+            >
+              Create project from chat
+            </button>
+          )}
+          <button
+            type="button"
+            className="standalone-structured-close-btn"
+            aria-label="Close chat"
+            title="Back to workspace"
+            onClick={dismissStandaloneChat}
+          >
+            ×
+          </button>
+        </div>
+      </div>
       <LongChatWarning
         key={`warning:${record.id}`}
         sessionId={virtualPaneId}
@@ -116,6 +149,7 @@ export default function StandaloneChatPanel() {
         structuredAgent={record.provider}
         standalone
         useWorkspaceTools
+        hideContextLine
         lazyStart={!isLive}
         pendingModel={record.model}
         pendingEffort={record.effort}
@@ -125,8 +159,6 @@ export default function StandaloneChatPanel() {
         savedThreadId={record.id}
         onLazySend={(text, images) => sendStandaloneStructuredMessage(record.id, text, images)}
         onEnsureStarted={() => ensureStandaloneRecordStarted(record.id)}
-        onCreateProjectFromChat={() => beginProjectFromStructuredChat(record.id)}
-        onCloseStandalone={dismissStandaloneChat}
       />
     </section>
   );
