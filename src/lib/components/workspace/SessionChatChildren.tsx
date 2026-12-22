@@ -66,7 +66,8 @@ export function SessionChatChildren({ sessionId }: { sessionId: number }) {
             key={child.id}
             type="button"
             className={`project-process-child status-${child.status}`}
-            onClick={() => openStructuredSubagent(child.id)}
+            onClick={(event) => openStructuredSubagent(child.id, event)}
+            onAuxClick={(event) => { if (event.button === 1) openStructuredSubagent(child.id, event); }}
             title={`${label}: ${child.assignment} (${child.status})`}
           >
             <span className="project-process-child-dot" aria-hidden="true" />

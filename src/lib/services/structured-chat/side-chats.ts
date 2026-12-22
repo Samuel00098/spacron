@@ -7,6 +7,8 @@
 import { writable } from '$lib/stores/storeCompat';
 
 export interface SideChat {
+  /** A borrowed pane stays alive when its tab closes. */
+  subagent?: boolean;
   paneId: number;
   parentPaneId: number;
   projectId: string | null;

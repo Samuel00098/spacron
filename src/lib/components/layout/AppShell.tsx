@@ -1882,7 +1882,7 @@ export default function AppShell() {
   // Tabs are declared here (not with the rest of the tab code below) because
   // the sidebar's width depends on whether the Editor tab is showing.
   type RightSurfaceId = 'preview' | 'sidechat' | 'editor' | 'terminal' | RightNavigatorTool | RightTool;
-  type RightSidebarTabItem = { id: string; surface: RightSurfaceId; previewTabId?: string; sidePaneId?: number };
+  type RightSidebarTabItem = { id: string; surface: RightSurfaceId; previewTabId?: string; subagent?: boolean; sidePaneId?: number };
   // Kept per project: each one comes back with its own tabs, not the last one's.
   const [rightTabs, setRightTabs] = useProjectPanelState<RightSidebarTabItem[]>('rightSidebarTabs', []);
   const [activeRightTabId, setActiveRightTabId] = useProjectPanelState<string | null>('rightSidebarActiveTab', null);
@@ -2296,7 +2296,7 @@ export default function AppShell() {
     // Closing the tab ends the side chat; the conversation stays in /history.
     if (tab.sidePaneId != null) {
       removeSideChat(tab.sidePaneId);
-      void killSession(tab.sidePaneId);
+      if (!tab.subagent) void killSession(tab.sidePaneId);
     }
     if (tab.surface === 'preview' && tab.previewTabId && remaining.some((t) => t.surface === 'preview')) {
       closePreviewBrowserTab(tab.previewTabId);
@@ -2378,7 +2378,7 @@ export default function AppShell() {
     const kept = rightTabs.filter((tab) => tab.surface !== 'sidechat' || wanted.has(tab.id));
     const added = mine
       .filter((chat) => !kept.some((tab) => tab.id === sideTabId(chat.paneId)))
-      .map((chat): RightSidebarTabItem => ({ id: sideTabId(chat.paneId), surface: 'sidechat', sidePaneId: chat.paneId }));
+      .map((chat): RightSidebarTabItem => ({ id: sideTabId(chat.paneId), surface: 'sidechat', sidePaneId: chat.paneId, subagent: chat.subagent }));
     if (!added.length && kept.length === rightTabs.length) return;
     setRightTabs([...kept, ...added]);
     if (activeRightTabId && ![...kept, ...added].some((tab) => tab.id === activeRightTabId)) {
@@ -2729,7 +2729,7 @@ export default function AppShell() {
             {rightTabs.filter((tab) => tab.surface !== 'preview' || !layoutState.previewVisible || layoutState.previewDocked).map((tab) => {
               const sideNumber = tab.sidePaneId == null ? 0 : rightTabs.filter((t) => t.sidePaneId != null).indexOf(tab) + 1;
               const base = surfaceMeta(tab.surface);
-              const meta = sideNumber > 1 ? { ...base, title: `${base.title} ${sideNumber}` } : base;
+              const meta = tab.subagent ? { ...base, title: crossProjectSessions.find((s) => s.id === tab.sidePaneId)?.title || 'Subagent' } : sideNumber > 1 ? { ...base, title: `${base.title} ${sideNumber}` } : base;
               const active = tab.id === activeRightTabId;
               return (
                 <div

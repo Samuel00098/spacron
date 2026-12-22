@@ -41,7 +41,7 @@ function isActive(status: ChildStatus): boolean {
 }
 
 type ChildActions = {
-  onOpen: (id: string) => void;
+  onOpen: typeof openStructuredSubagent;
   onCancel: (id: string) => Promise<void>;
   onReply: (id: string, answer: string) => Promise<void>;
   onClose: (id: string) => Promise<void>;
@@ -187,7 +187,8 @@ function ChildCard({ child, onOpen, onCancel, onReply, onClose, onRemove }: Chil
               </Button>
           )}
           {canOpen && (
-              <Button type="button" size="sm" disabled={pending !== null} onClick={() => onOpen(child.id)}>
+              <Button type="button" size="sm" disabled={pending !== null} onClick={(event) => onOpen(child.id, event)}
+              onAuxClick={(event) => { if (event.button === 1) onOpen(child.id, event); }}>
               {openLabel}
               <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <path d="M4 12 12 4M5 4h7v7" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />

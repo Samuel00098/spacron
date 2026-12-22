@@ -306,6 +306,36 @@ describe('Spacron MCP subagents engine', () => {
     expect(listMcpSubagents(parentSessionId).find((s) => s.id === sub.id)?.status).toBe('cancelled');
   });
 
+  it('opens chat children in the preferred view and reverses it for modified clicks', async () => {
+    const { structuredChatPanes } = await import('./panes');
+    const { subagentOpenIn } = await import('./subagent-pane-policy');
+    const { sideChats, removeSideChat } = await import('./side-chats');
+    const { get } = await import('$lib/stores/storeCompat');
+    const { requestRoomControl } = await import('$lib/stores/layoutControl');
+    emitSessions([{ id: 99, isRunning: true }]);
+    restoreMcpSubagents(51, 'ss_parent', [{
+      id: 'child-view', parentSessionId: 51, childSessionId: 99, agent: 'codex',
+      view: 'chat', assignment: 'Review', status: 'running', startedAt: 123,
+    }]);
+    structuredChatPanes.set({ 99: 'codex' });
+    const previous = get(subagentOpenIn);
+    try {
+      subagentOpenIn.set('side');
+      openStructuredSubagent('child-view');
+      expect(get(sideChats).list).toMatchObject([{ paneId: 99, subagent: true }]);
+      openStructuredSubagent('child-view', { ctrlKey: true, metaKey: false, button: 0 });
+      expect(get(sideChats).list).toHaveLength(0);
+      expect(requestRoomControl).toHaveBeenCalledWith('focus', 'agent:99');
+      subagentOpenIn.set('main');
+      openStructuredSubagent('child-view', { ctrlKey: false, metaKey: false, button: 1 });
+      expect(get(sideChats).show?.paneId).toBe(99);
+    } finally {
+      removeSideChat(99);
+      subagentOpenIn.set(previous);
+      structuredChatPanes.set({});
+    }
+  });
+
   it('stops the structured provider as well as closing the child pane', async () => {
     const { structuredChatPanes } = await import('./panes');
     const { cancelStructuredSubagent, structuredChatProvider } = await import('./registry');

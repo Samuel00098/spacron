@@ -52,7 +52,8 @@ import {
 import { structuredAccessFor } from './defaults';
 import type { StructuredSubagentLogEntry, StructuredSubagentSession } from './provider';
 import { recordForPane, structuredSessions } from './session-store';
-import { autoCloseCompletedSubagents } from './subagent-pane-policy';
+import { addSideChat, removeSideChat } from './side-chats';
+import { autoCloseCompletedSubagents, subagentOpenIn } from './subagent-pane-policy';
 
 // Map: parentSessionId (pane id) -> StructuredSubagentSession[]
 const subagentStore = new Map<number, StructuredSubagentSession[]>();
@@ -718,10 +719,19 @@ export function getParentForChildSession(childSessionId: number): ParentSessionR
 /**
  * Open and focus the subagent's terminal pane in the Spacron workspace.
  */
-export function openMcpSubagentPane(subagentId: string): void {
+export function openMcpSubagentPane(subagentId: string, alternate = false): void {
   const found = findSubagentById(subagentId);
   if (!found || found.subagent.childSessionId == null) return;
-  requestRoomControl('focus', `agent:${found.subagent.childSessionId}`);
+  const paneId = found.subagent.childSessionId;
+  if (get(structuredChatPanes)[paneId] && (get(subagentOpenIn) === 'side') !== alternate) {
+    addSideChat({
+      paneId, parentPaneId: found.parentSessionId, subagent: true,
+      projectId: recordForPane(paneId)?.projectId ?? getActiveTerminalProjectId(),
+    });
+    return;
+  }
+  removeSideChat(paneId);
+  requestRoomControl('focus', `agent:${paneId}`);
 }
 
 /**

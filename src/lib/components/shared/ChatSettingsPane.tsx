@@ -11,6 +11,7 @@
 
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { subagentOpenIn } from '$lib/services/structured-chat/subagent-pane-policy';
 import { useStore } from '$lib/react/useStore';
 import Dropdown from '$lib/components/shared/Dropdown.tsx';
 import {
@@ -368,6 +369,7 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
   const scrollOnSend = useStore(chatScrollToLatestOnSend);
   const retentionDays = useStore(chatRetentionDays);
   const standaloneRetentionDays = useStore(standaloneChatRetentionDays);
+  const openIn = useStore(subagentOpenIn);
   const standaloneAccess = useStore(standaloneChatDefaultAccess);
   const spellcheck = useStore(chatComposerSpellcheck);
   const inlineVisuals = useStore(chatInlineVisuals);
@@ -440,6 +442,17 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
       <Card>
         <Row title="Inline visuals" detail="Allow agents to render inline charts and interactive mockups.">
           <Toggle label="Toggle inline visuals" checked={inlineVisuals} onChange={chatInlineVisuals.set} />
+        </Row>
+      </Card>
+
+      <Card title="Subagents">
+        <Row title="Open subagent chats in" detail="Ctrl-click or middle-click to open in the other view. Terminal agents always open in the main view.">
+          <Dropdown
+            options={[{ value: 'side', label: 'Side panel' }, { value: 'main', label: 'Main view' }]}
+            value={openIn}
+            onChange={(value) => subagentOpenIn.set(value === 'main' ? 'main' : 'side')}
+            ariaLabel="Open subagent chats in"
+          />
         </Row>
       </Card>
 

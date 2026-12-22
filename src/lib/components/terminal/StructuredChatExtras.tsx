@@ -281,8 +281,9 @@ export function SubagentsPanel({ sessionId, agent }: {
                   title={`${label} (${sub.status}) — ${sub.assignment}`}
                   aria-label={`${label} (${sub.status})`}
                   aria-pressed={multiple ? isSelected : undefined}
-                  onClick={() => {
-                    if (multiple) {
+                  onAuxClick={(event) => { if (event.button === 1) openStructuredSubagent(sub.id, event); }}
+                  onClick={(event) => {
+                    if (multiple && !event.ctrlKey && !event.metaKey) {
                       if (collapsed) {
                         setCollapsed(false);
                         setSelectedId(sub.id);
@@ -290,7 +291,7 @@ export function SubagentsPanel({ sessionId, agent }: {
                         setSelectedId((prev) => (prev === sub.id ? null : sub.id));
                       }
                     } else if (sub.childSessionId != null) {
-                      openStructuredSubagent(sub.id);
+                      openStructuredSubagent(sub.id, event);
                     }
                   }}
                 >
@@ -349,7 +350,8 @@ export function SubagentsPanel({ sessionId, agent }: {
                         type="button"
                         className="subagent-action-btn open-btn"
                         title={isChat ? 'Open child structured chat' : 'Open child terminal pane'}
-                        onClick={() => openStructuredSubagent(sub.id)}
+                        onClick={(event) => openStructuredSubagent(sub.id, event)}
+                        onAuxClick={(event) => { if (event.button === 1) openStructuredSubagent(sub.id, event); }}
                       >
                         {isChat ? 'Open chat' : 'Open pane'}
                       </button>

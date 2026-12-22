@@ -275,8 +275,8 @@ export async function cancelStructuredSubagent(agent: string, sessionId: number,
   await cancelMcpSubagent(subagentId);
 }
 
-export function openStructuredSubagent(subagentId: string): void {
-  openMcpSubagentPane(subagentId);
+export function openStructuredSubagent(subagentId: string, event?: { ctrlKey: boolean; metaKey: boolean; button: number }): void {
+  openMcpSubagentPane(subagentId, event && (event.ctrlKey || event.metaKey || event.button === 1));
 }
 
 export function getStructuredParent(childSessionId: number): ParentSessionRef | null {

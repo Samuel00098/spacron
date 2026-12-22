@@ -1356,7 +1356,8 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
                               type="button"
                               className="subagent-action-btn open-btn"
                               title="Open agent pane on stage"
-                              onClick={() => openStructuredSubagent(sub.id)}
+                              onClick={(event) => openStructuredSubagent(sub.id, event)}
+                              onAuxClick={(event) => { if (event.button === 1) openStructuredSubagent(sub.id, event); }}
                             >
                               Open pane
                             </button>
