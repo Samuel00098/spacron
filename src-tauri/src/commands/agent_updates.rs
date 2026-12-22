@@ -1,6 +1,7 @@
-//! Update checks and idle-time installs for npm agents and supported native CLIs.
+//! Update checks and manual installs for package-managed agents and supported native CLIs.
 //!
-//! A CLI counts as
+//! pnpm, Bun, Yarn, Volta and Homebrew installs are recognised in `managers`
+//! and updated through the same manager. Otherwise a CLI counts as
 //! npm-installed when the file on PATH is an npm bin shim whose package really
 //! lists that command in `bin`:
 //!
@@ -10,7 +11,7 @@
 //!   `<prefix>/lib/node_modules/<pkg>/…`, so the package is the nearest
 //!   `package.json` above the link's target.
 //!
-//! A CLI installed any other way (winget, a Volta shim) is skipped rather than
+//! A CLI installed any other way (e.g. winget) is skipped rather than
 //! "updated" through npm into a second copy. Native self-updaters use
 //! their own distribution channels. npm installs use the prefix where the
 //! shim was found in for the same reason: npm's configured prefix can differ
@@ -23,6 +24,8 @@
 //! running `node` holds dsh's native modules open on Windows and npm then fails
 //! half way with EBUSY.
 
+mod managers;
+use managers::Manager;
 use serde::Serialize;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -53,13 +56,19 @@ pub struct AgentUpdateInfo {
     pub check_on_idle: bool,
 }
 
-/// Where an npm-installed CLI lives.
+/// Where a package-managed CLI lives.
 #[derive(Debug, Clone)]
-struct NpmInstall {
+struct ManagedInstall {
+    manager: Manager,
     package: String,
     version: String,
     /// The global prefix the shim was found in, passed to `npm --prefix`.
     prefix: PathBuf,
+    /// The file on PATH that starts the CLI.
+    shim: PathBuf,
+    /// The manager's own home (`PNPM_HOME`, `BUN_INSTALL`, …). A desktop app
+    /// may not have inherited the variable, so the update passes it on.
+    home: Option<PathBuf>,
 }
 
 /// A native CLI that updates itself. `package` is the npm package that
@@ -103,21 +112,21 @@ struct NativeInstall {
 
 #[derive(Debug, Clone)]
 enum Install {
-    Npm(NpmInstall),
+    Managed(ManagedInstall),
     Native(NativeInstall),
 }
 
 impl Install {
     fn package(&self) -> &str {
         match self {
-            Install::Npm(i) => &i.package,
+            Install::Managed(i) => &i.package,
             Install::Native(i) => i.updater.package,
         }
     }
 
     fn version(&self) -> &str {
         match self {
-            Install::Npm(i) => &i.version,
+            Install::Managed(i) => &i.version,
             Install::Native(i) => &i.version,
         }
     }
@@ -301,19 +310,19 @@ async fn find_native_install(command: &str) -> Option<NativeInstall> {
     Some(NativeInstall { exe, version, updater })
 }
 
-/// npm first (it says exactly which package and prefix), then a native
-/// self-updater.
+/// A package manager first (it says exactly which package and where), then a
+/// native self-updater.
 async fn find_install(command: &str) -> Option<Install> {
     let lookup = command.to_string();
-    if let Some(npm) = tokio::task::spawn_blocking(move || find_npm_install(&lookup)).await.ok().flatten() {
-        return Some(Install::Npm(npm));
+    if let Some(managed) = tokio::task::spawn_blocking(move || managers::detect(&lookup)).await.ok()?? {
+        return Some(Install::Managed(managed));
     }
     find_native_install(command).await.map(Install::Native)
 }
 
 fn pick_for(install: &Install, tags: &serde_json::Map<String, serde_json::Value>) -> Option<String> {
     match install {
-        Install::Npm(i) => pick_update(&i.version, tags),
+        Install::Managed(i) => pick_update(&i.version, tags),
         Install::Native(i) => pick_native_update(&i.version, tags, &channel_for(i.updater)),
     }
 }
@@ -341,11 +350,14 @@ fn manifest_provides(manifest: &serde_json::Value, command: &str) -> bool {
     }
 }
 
-fn install_from_manifest(manifest: &serde_json::Value, prefix: PathBuf) -> Option<NpmInstall> {
-    Some(NpmInstall {
+fn install_from_manifest(manifest: &serde_json::Value, prefix: PathBuf, shim: &Path) -> Option<ManagedInstall> {
+    Some(ManagedInstall {
+        manager: Manager::Npm,
         package: manifest.get("name")?.as_str()?.to_string(),
         version: manifest.get("version")?.as_str()?.to_string(),
         prefix,
+        shim: shim.to_path_buf(),
+        home: None,
     })
 }
 
@@ -380,20 +392,19 @@ fn installed_command(command: &str) -> Option<(&str, PathBuf)> {
         .find_map(|name| super::agent_probe::which(name).map(|path| (name, path)))
 }
 
-fn find_npm_install(command: &str) -> Option<NpmInstall> {
-    let (command, shim) = installed_command(command)?;
+fn find_npm_install(command: &str, shim: &Path) -> Option<ManagedInstall> {
     let shim_dir = shim.parent()?.to_path_buf();
 
     // Windows layout: the prefix holds the shims and `node_modules` side by side.
     let beside = shim_dir.join("node_modules");
     if beside.is_dir() {
         if let Some(manifest) = scan_node_modules(&beside, command) {
-            return install_from_manifest(&manifest, shim_dir);
+            return install_from_manifest(&manifest, shim_dir, shim);
         }
     }
 
     // Unix layout: `<prefix>/bin/<cmd>` links into `<prefix>/lib/node_modules`.
-    let target = std::fs::canonicalize(&shim).ok()?;
+    let target = std::fs::canonicalize(shim).ok()?;
     let mut dir = target.parent();
     while let Some(current) = dir {
         if let Some(manifest) = read_manifest(current) {
@@ -408,7 +419,7 @@ fn find_npm_install(command: &str) -> Option<NpmInstall> {
             if lib.file_name().is_none_or(|n| n != "lib") {
                 return None;
             }
-            return install_from_manifest(&manifest, lib.parent()?.to_path_buf());
+            return install_from_manifest(&manifest, lib.parent()?.to_path_buf(), shim);
         }
         dir = current.parent();
     }
@@ -432,6 +443,11 @@ fn registry_base() -> String {
 async fn release_tags(client: &reqwest::Client, install: &Install)
     -> Result<serde_json::Map<String, serde_json::Value>, String>
 {
+    if let Install::Managed(i) = install {
+        if let Manager::Brew(kind) = i.manager {
+            return managers::brew_tags(client, kind, &i.package).await;
+        }
+    }
     let Install::Native(native) = install else {
         return fetch_dist_tags(client, install.package()).await;
     };
@@ -601,8 +617,8 @@ fn npm_invocation() -> Result<(PathBuf, Vec<PathBuf>), String> {
 }
 
 /// Install the newest version of the CLI behind `command`, in a process with no
-/// window: `npm install -g` for an npm install, the CLI's own update command
-/// for a native one. Everything is re-derived here from the command, so the
+/// window: the package manager that installed it, or the CLI's own update
+/// command for a native install. Everything is re-derived here from the command, so the
 /// frontend cannot steer which package or version gets installed.
 #[spacron_rpc_macro::spacron_command]
 pub async fn agent_update_install(command: String) -> Result<AgentUpdateResult, String> {
@@ -641,7 +657,7 @@ pub async fn agent_update_install(command: String) -> Result<AgentUpdateResult, 
         pick_for(&install, &tags).ok_or_else(|| format!("{package} {from} is already the newest version."))?;
 
     match install {
-        Install::Npm(npm) => install_npm(&command, npm, target).await,
+        Install::Managed(managed) => install_managed(&command, managed, target).await,
         Install::Native(native) => install_native(native, target).await,
     }
 }
@@ -719,50 +735,46 @@ const COMPANION_DAEMONS: &[CompanionDaemon] = &[CompanionDaemon {
 
 const DAEMON_CALL_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// The npm shim for `command` under `prefix`, as a runnable command: on
-/// Windows the `.cmd` must go through `cmd.exe` (see windows-pathext-shims).
-fn npm_shim_command(prefix: &Path, command: &str, args: &[&str]) -> tokio::process::Command {
+/// The CLI's `shim` as a runnable command: on Windows a `.cmd` must go through
+/// `cmd.exe` (see windows-pathext-shims), while Bun and Volta install an `.exe`.
+fn shim_command(shim: &Path, args: &[&str]) -> tokio::process::Command {
     #[cfg(windows)]
-    {
-        let shim = prefix.join(format!("{command}.cmd"));
+    if shim.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat")) {
         let mut cmd = hidden_command(Path::new("cmd.exe"));
         // Every argument is compile-time fixed; `/S` plus one outer pair of
-        // quotes keeps a prefix with spaces intact.
+        // quotes keeps a path with spaces intact.
         cmd.raw_arg(format!("/D /S /C \"\"{}\" {}\"", shim.display(), args.join(" ")));
-        cmd
+        return cmd;
     }
-    #[cfg(not(windows))]
-    {
-        let mut cmd = hidden_command(&prefix.join("bin").join(command));
-        cmd.args(args);
-        cmd
-    }
+    let mut cmd = hidden_command(shim);
+    cmd.args(args);
+    cmd
 }
 
-async fn run_daemon_call(prefix: &Path, command: &str, args: &[&str]) -> Option<String> {
-    let mut cmd = npm_shim_command(prefix, command, args);
+async fn run_daemon_call(shim: &Path, args: &[&str]) -> Option<String> {
+    let mut cmd = shim_command(shim, args);
     let out = tokio::time::timeout(DAEMON_CALL_TIMEOUT, cmd.output()).await.ok()?.ok()?;
     Some(format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
 }
 
 /// Stop the CLI's daemon if one is running. True when it was running, so the
 /// caller starts it again after the update.
-async fn stop_companion_daemon(prefix: &Path, command: &str) -> bool {
+async fn stop_companion_daemon(shim: &Path, command: &str) -> bool {
     let Some(daemon) = COMPANION_DAEMONS.iter().find(|d| d.command == command) else { return false };
-    let Some(status) = run_daemon_call(prefix, command, daemon.status).await else { return false };
+    let Some(status) = run_daemon_call(shim, daemon.status).await else { return false };
     if status.contains(daemon.not_running) {
         return false;
     }
-    run_daemon_call(prefix, command, daemon.stop).await;
+    run_daemon_call(shim, daemon.stop).await;
     true
 }
 
 /// Start the daemon again and confirm it came back on `target`. A warning for
 /// the user when it did not.
-async fn restart_companion_daemon(prefix: &Path, command: &str, target: &str) -> Option<String> {
+async fn restart_companion_daemon(shim: &Path, command: &str, target: &str) -> Option<String> {
     let daemon = COMPANION_DAEMONS.iter().find(|d| d.command == command)?;
-    run_daemon_call(prefix, command, daemon.start).await;
-    let status = run_daemon_call(prefix, command, daemon.status).await.unwrap_or_default();
+    run_daemon_call(shim, daemon.start).await;
+    let status = run_daemon_call(shim, daemon.status).await.unwrap_or_default();
     let fix = format!("Run `{command} {}` in a terminal.", daemon.start.join(" "));
     if status.contains(daemon.not_running) || status.trim().is_empty() {
         return Some(format!("{command} was updated to {target}, but its background daemon did not start again.\n{fix}"));
@@ -778,7 +790,8 @@ async fn restart_companion_daemon(prefix: &Path, command: &str, target: &str) ->
     }
 }
 
-async fn install_npm(command: &str, install: NpmInstall, target: String) -> Result<AgentUpdateResult, String> {
+async fn install_managed(command: &str, install: ManagedInstall, target: String) -> Result<AgentUpdateResult, String> {
+    let (tool, cmd) = managers::invocation(&install, &target)?;
     if command == "dsh" {
         crate::commands::deepseek_harness::shutdown_all();
     }
@@ -787,31 +800,36 @@ async fn install_npm(command: &str, install: NpmInstall, target: String) -> Resu
         crate::commands::chatgpt::release_for_update();
     }
 
-    let restart_daemon = stop_companion_daemon(&install.prefix, command).await;
+    let restart_daemon = stop_companion_daemon(&install.shim, command).await;
 
-    let (program, lead) = npm_invocation()?;
-    let mut cmd = hidden_command(&program);
-    cmd.args(&lead)
-        .args(["install", "--global", "--no-audit", "--no-fund", "--prefix"])
-        .arg(&install.prefix)
-        .arg(format!("{}@{}", install.package, target));
-    let output = run_hidden(cmd, "npm").await?;
+    let output = run_hidden(cmd, tool).await;
 
+    let output = match output {
+        Ok(output) => output,
+        Err(error) => {
+            if restart_daemon {
+                restart_companion_daemon(&install.shim, command, &install.version).await;
+            }
+            return Err(error);
+        }
+    };
     if !output.status.success() {
         // Put the daemon back as it was: a failed update must not leave it off.
         if restart_daemon {
-            restart_companion_daemon(&install.prefix, command, &install.version).await;
+            restart_companion_daemon(&install.shim, command, &install.version).await;
         }
-        return Err(npm_failure(&output.stderr, &output.stdout));
+        return Err(install_failure(&output.stderr, &output.stdout));
     }
 
-    // Trust the manifest on disk over npm's exit code: a zero exit that left
+    // Trust the installation on disk over the updater's exit code: a zero exit that left
     // the old version in place is still a failed update.
     let lookup = command.to_string();
-    let now = tokio::task::spawn_blocking(move || find_npm_install(&lookup))
+    let now = tokio::task::spawn_blocking(move || managers::detect(&lookup))
         .await
         .ok()
         .flatten()
+        .flatten()
+        .filter(|i| i.manager == install.manager && i.package == install.package && i.prefix == install.prefix)
         .map(|i| i.version);
     match now {
         Some(version) if version == target => {
@@ -820,7 +838,7 @@ async fn install_npm(command: &str, install: NpmInstall, target: String) -> Resu
             let warning = if command == "codex" {
                 crate::commands::chatgpt::sync_daemon(&target).await.err()
             } else if restart_daemon {
-                restart_companion_daemon(&install.prefix, command, &target).await
+                restart_companion_daemon(&install.shim, command, &target).await
             } else {
                 None
             };
@@ -828,28 +846,33 @@ async fn install_npm(command: &str, install: NpmInstall, target: String) -> Resu
         }
         Some(version) => {
             if restart_daemon {
-                restart_companion_daemon(&install.prefix, command, &version).await;
+                restart_companion_daemon(&install.shim, command, &version).await;
             }
-            Err(format!("npm finished, but {} is still at {version} instead of {target}.", install.package))
+            Err(format!("{tool} finished, but {} is still at {version} instead of {target}.", install.package))
         }
-        None => Err(format!("npm finished, but {} is no longer found on PATH.", install.package)),
+        None => Err(format!("{tool} finished, but {} is no longer found at the original installation.", install.package)),
     }
 }
 
-/// The part of npm's output worth showing: its `npm error` lines, with the log
+/// The part of an installer's output worth showing: its error lines, with the log
 /// path and blank lines dropped, capped so a card stays readable.
-fn npm_failure(stderr: &[u8], stdout: &[u8]) -> String {
+fn install_failure(stderr: &[u8], stdout: &[u8]) -> String {
     let text = String::from_utf8_lossy(stderr);
-    let text = if text.trim().is_empty() { String::from_utf8_lossy(stdout) } else { text };
+    let stdout = String::from_utf8_lossy(stdout);
+    // pnpm reports its errors on stdout.
+    let text = if text.trim().is_empty() || stdout.contains("ERR_PNPM") { stdout } else { text };
     let lines: Vec<&str> = text
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.contains("A complete log of this run"))
-        .filter(|l| l.starts_with("npm error") || l.starts_with("npm ERR!"))
+        .filter(|l| {
+            let lower = l.to_ascii_lowercase();
+            lower.starts_with("npm err") || lower.starts_with("error") || lower.contains("err_pnpm")
+        })
         .take(6)
         .collect();
     let detail = if lines.is_empty() {
-        text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("npm failed").trim().to_string()
+        text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("The installer failed").trim().to_string()
     } else {
         lines.join("\n")
     };
@@ -956,9 +979,9 @@ mod tests {
     }
 
     #[test]
-    fn npm_failure_keeps_error_lines_and_explains_locks() {
+    fn install_failure_keeps_error_lines_and_explains_locks() {
         let err = b"npm warn deprecated foo\nnpm error code EBUSY\nnpm error path C:\\x\nnpm error A complete log of this run can be found in: C:\\log\n";
-        let msg = npm_failure(err, b"");
+        let msg = install_failure(err, b"");
         assert!(msg.starts_with("npm error code EBUSY\nnpm error path"));
         assert!(!msg.contains("complete log"));
         assert!(msg.contains("Close its terminals"));
