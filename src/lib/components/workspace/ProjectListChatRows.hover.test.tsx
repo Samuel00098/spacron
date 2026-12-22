@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import ProjectListChatRows from './ProjectListChatRows';
-import { archiveStructuredRecord, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
+import { archiveStructuredRecord, recordItemsSnapshot, updateStandaloneStructuredRecord, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 
 vi.mock('$lib/stores/chatNavigation', async () => {
   const { writable } = await import('$lib/stores/storeCompat');
@@ -16,6 +16,16 @@ vi.mock('$lib/stores/chatNavigation', async () => {
   };
 });
 
+const workspace = vi.hoisted(() => ({ unmerged: vi.fn(), merge: vi.fn() }));
+vi.mock('./chatWorkspace', () => ({
+  unmergedChatWorktree: workspace.unmerged,
+  mergeChatWorktree: workspace.merge,
+  useChatWorkspace: () => ({ inWorktree: true, branch: 'spacron/fix-login' }),
+}));
+vi.mock('$lib/stores/workspace', async () => {
+  const { writable } = await import('$lib/stores/storeCompat');
+  return { projects: writable(new Map([['proj-freedom', { id: 'proj-freedom', root_path: '/work/freedom' }]])) };
+});
 vi.mock('./MoveChatPicker', () => ({ default: () => null }));
 vi.mock('$lib/stores/defaultChat', () => ({ openNextProjectChat: vi.fn(async () => {}) }));
 vi.mock('$lib/stores/terminal', () => ({ getAgentDisplayName: (preset: string | null) => (preset === 'codex' ? 'Codex' : preset) }));
@@ -31,9 +41,11 @@ vi.mock('$lib/services/structured-chat/session-store', () => ({
   archiveStructuredRecord: vi.fn(),
   findPaneForRecord: vi.fn(() => null),
   listStandaloneStructuredRecords: vi.fn(() => []),
+  recordItemsSnapshot: vi.fn(() => []),
   updateStandaloneStructuredRecord: vi.fn(),
 }));
 vi.mock('$lib/services/structured-chat/standalone-structured', () => ({
+  busyChatsInFolder: vi.fn(() => []),
   listChatRowStatus: vi.fn(() => null),
   removeStandaloneStructuredChat: vi.fn(),
 }));
@@ -49,6 +61,8 @@ vi.mock('$lib/services/bots/bots', async () => {
   const { writable } = await import('$lib/stores/storeCompat');
   return { arenaOpen: writable(false), botsOpen: writable(false) };
 });
+
+beforeEach(cleanup);
 
 function makeSettledRecord(): StructuredSessionRecord {
   const now = Date.now();
@@ -116,7 +130,7 @@ describe('ProjectListChatRows settled hover preview card', () => {
         projectIcons={{ 'proj-freedom': null }}
         onOpenProject={vi.fn()}
         hideChat={vi.fn()}
-        worktreeByRecordId={{ [record.id]: 'master' }}
+        worktreeByRecordId={{}}
       />,
     );
 
@@ -134,11 +148,80 @@ describe('ProjectListChatRows settled hover preview card', () => {
     expect(card?.textContent).toContain('Qwen 4 PC Compatibility');
     expect(card?.textContent).toContain('Freedom');
     expect(card?.textContent).toContain('Codex · gpt-5.4');
-    expect(card?.textContent).toContain('master');
+    expect(card?.textContent).toContain('Worktree');
+    expect(card?.textContent).toContain('spacron/fix-login');
     expect(card?.textContent).toContain('Auto');
     expect(card?.textContent).toContain('Updated');
 
     fireEvent.mouseLeave(slimRow!);
     expect(document.querySelector('.chat-slim-hover-card')).toBeNull();
+  });
+});
+
+it('lists the full model and every agent the chat was handed over from', () => {
+  const change = (command: string, name: string, fromModel: string) => ({
+    id: command, kind: 'notice', text: '', agentSwitch: { from: { command, name }, to: { command: 'x', name: 'x' }, fromModel, carriesContext: true },
+  });
+  vi.mocked(recordItemsSnapshot).mockReturnValueOnce([
+    change('opencode', 'OpenCode', 'qwen-4'), change('gemini', 'Gemini', 'gemini-3'),
+    change('codex', 'Codex', 'old'), change('claude', 'Claude Code', 'claude-opus-5-6'),
+  ] as never);
+  const model = 'a-very-long-model-name-that-used-to-be-cut-off';
+  const record = { ...makeSettledRecord(), model };
+  render(<ProjectListChatRows searching={false} records={[record]} labels={{}} projectIcons={{}}
+    onOpenProject={vi.fn()} hideChat={vi.fn()} worktreeByRecordId={{}} />);
+  fireEvent.click(document.querySelector('.earlier-chats-toggle')!);
+  fireEvent.mouseEnter(document.querySelector('.chat-slim-row')!);
+  const lines = Array.from(document.querySelectorAll('.chat-slim-hover-row'), (el) => el.textContent);
+  expect(lines).toContain(`Codex · ${model}`);
+  expect(lines.filter((line) => line?.startsWith('Handed over'))).toEqual([
+    'Handed over from Claude Code · claude-opus-5-6',
+    'Handed over from Gemini · gemini-3',
+    'Handed over from OpenCode · qwen-4',
+  ]);
+});
+
+describe('settling a chat', () => {
+  const tree = { projectId: 'proj-freedom', cwd: '/work/freedom/wt', branch: 'fix', target: 'main' };
+  const settled = () => vi.mocked(updateStandaloneStructuredRecord).mock.calls.filter(([, patch]) => patch.settledAt);
+  const clickSettle = () => {
+    const view = render(<ProjectListChatRows searching={false} records={[{ ...makeSettledRecord(), listChat: true, settledAt: undefined }]}
+      labels={{}} projectIcons={{}} onOpenProject={vi.fn()} hideChat={vi.fn()} worktreeByRecordId={{}} />);
+    fireEvent.click(view.getByTitle('Mark settled'));
+    return view;
+  };
+  beforeEach(() => { vi.mocked(updateStandaloneStructuredRecord).mockClear(); workspace.merge.mockReset(); });
+
+  it('settles at once when there is nothing to merge', async () => {
+    workspace.unmerged.mockResolvedValue(null);
+    clickSettle();
+    await waitFor(() => expect(settled()).toHaveLength(1));
+    expect(workspace.merge).not.toHaveBeenCalled();
+  });
+
+  it('asks first, then merges and settles', async () => {
+    workspace.unmerged.mockResolvedValue(tree);
+    workspace.merge.mockResolvedValue(true);
+    const button = await clickSettle().findByText('Merge and settle');
+    expect(settled()).toHaveLength(0);
+    fireEvent.click(button);
+    await waitFor(() => expect(settled()).toHaveLength(1));
+    expect(workspace.merge).toHaveBeenCalledWith(tree);
+  });
+
+  it('can settle without merging', async () => {
+    workspace.unmerged.mockResolvedValue(tree);
+    fireEvent.click(await clickSettle().findByText('Just settle'));
+    expect(settled()).toHaveLength(1);
+    expect(workspace.merge).not.toHaveBeenCalled();
+  });
+
+  it('keeps the chat active when the merge fails', async () => {
+    workspace.unmerged.mockResolvedValue(tree);
+    workspace.merge.mockResolvedValue(false);
+    const view = clickSettle();
+    fireEvent.click(await view.findByText('Merge and settle'));
+    await waitFor(() => expect(view.queryByText('Merge and settle')).toBeNull());
+    expect(settled()).toHaveLength(0);
   });
 });

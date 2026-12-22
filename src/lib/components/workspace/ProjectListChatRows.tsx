@@ -8,6 +8,7 @@ import {
 } from './chatRecency';
 import ChatSnoozeMenu from './ChatSnoozeMenu';
 import MoveChatPicker from './MoveChatPicker';
+import { mergeChatWorktree, unmergedChatWorktree, useChatWorkspace, type ChatWorktree } from './chatWorkspace';
 import { NO_PROJECT_SCOPE, NoProjectGlyph } from './ProjectsScopePopover';
 import { ProjectIconBadge } from '$lib/components/shared/ProjectIcons';
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
@@ -21,15 +22,18 @@ import {
 } from '$lib/stores/chatNavigation';
 import { openNextProjectChat } from '$lib/stores/defaultChat';
 import { getAgentDisplayName } from '$lib/stores/terminal';
+import { projects } from '$lib/stores/workspace';
 import { commandForStructuredAgent } from '$lib/services/structured-chat/panes';
 import {
   archiveStructuredRecord,
   findPaneForRecord,
   listStandaloneStructuredRecords,
+  recordItemsSnapshot,
   type StructuredSessionRecord,
   updateStandaloneStructuredRecord,
 } from '$lib/services/structured-chat/session-store';
 import {
+  busyChatsInFolder,
   listChatRowStatus,
   removeStandaloneStructuredChat,
   type ListChatRowStatus,
@@ -75,6 +79,55 @@ function formatModelShort(model: string | null | undefined): string | null {
   return base.length > 26 ? `${base.slice(0, 24)}…` : base;
 }
 
+/** Agents this chat was handed over from, newest first, each with the model it last used. */
+function previousChatAgents(record: StructuredSessionRecord, current: string) {
+  const agents = new Map<string, { command: string; name: string; model?: string }>();
+  for (const { agentSwitch } of [...recordItemsSnapshot(record.id)].reverse()) {
+    if (!agentSwitch || agentSwitch.from.command === current || agents.has(agentSwitch.from.command)) continue;
+    agents.set(agentSwitch.from.command, { ...agentSwitch.from, model: agentSwitch.fromModel });
+  }
+  for (const command of record.previousAgentCommands ?? []) {
+    if (command !== current && !agents.has(command)) agents.set(command, { command, name: getAgentDisplayName(command) ?? command });
+  }
+  return [...agents.values()];
+}
+
+function BranchGlyph() {
+  return (
+    <span className="chat-slim-hover-icon" aria-hidden="true">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="6" cy="6" r="2.5" />
+        <circle cx="18" cy="18" r="2.5" />
+        <path d="M6 8.5V19" />
+        <path d="M6 12c0 3.5 3.5 6 9.5 6" />
+      </svg>
+    </span>
+  );
+}
+
+function HoverWorkspace({ projectId, projectRoot, cwd }: { projectId: string; projectRoot: string; cwd: string }) {
+  const { inWorktree, branch } = useChatWorkspace(projectId, projectRoot, cwd);
+  const place = inWorktree ? `Worktree · ${cwd.split(/[\\/]/).filter(Boolean).pop()}` : 'Main checkout';
+  return (
+    <>
+      <div className="chat-slim-hover-row">
+        <span className="chat-slim-hover-icon" aria-hidden="true">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M3 6h6l2 2h10v11H3z" />
+          </svg>
+        </span>
+        <span>{place}</span>
+      </div>
+      {branch && (
+        <div className="chat-slim-hover-row">
+          <BranchGlyph />
+          <span>{branch}</span>
+        </div>
+      )}
+    </>
+  );
+}
+
 export default function ProjectListChatRows({
   searching,
   records,
@@ -95,11 +148,14 @@ export default function ProjectListChatRows({
   const [snoozeMenu, setSnoozeMenu] = useState<{ id: string; anchor: HTMLElement } | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [settling, setSettling] = useState<{ id: string; tree: ChatWorktree; merging: boolean } | null>(null);
+  const allProjects = useStore(projects);
   const [hoveredSlim, setHoveredSlim] = useState<{
     recordId: string;
     mode: 'snoozed' | 'settled';
     left: number;
-    top: number;
+    top?: number;
+    bottom?: number;
   } | null>(null);
 
   useEffect(() => {
@@ -231,6 +287,54 @@ export default function ProjectListChatRows({
       <span className="chat-card-project-glyph" aria-hidden="true">
         <ProjectIconBadge icon={projectIcons[record.projectId] ?? null} size={size} />
       </span>
+    );
+  }
+
+  function settle(recordId: string) {
+    setSettling(null);
+    updateStandaloneStructuredRecord(recordId, { settledAt: Date.now(), snoozedUntil: null, lastCompletedAt: null });
+  }
+
+  /** Settle, asking first when the chat's worktree holds work not merged yet. */
+  async function requestSettle(record: StructuredSessionRecord) {
+    const root = record.projectId && !record.standalone ? allProjects.get(record.projectId)?.root_path : null;
+    if (root && record.projectId && busyChatsInFolder(record.id).length === 0) {
+      // Settling never touches the worktree, so a failed check does not block it.
+      const tree = await unmergedChatWorktree(record.projectId, root, record.cwd).catch(() => null);
+      if (tree) {
+        setSettling({ id: record.id, tree, merging: false });
+        return;
+      }
+    }
+    settle(record.id);
+  }
+
+  function renderSettleConfirm(record: StructuredSessionRecord, working: boolean) {
+    if (settling?.id !== record.id) return null;
+    const { tree, merging } = settling;
+    return (
+      <div className="standalone-chat-delete-confirm chat-settle-confirm">
+        <span>
+          Merge {tree.branch} into {tree.target}? It has changes {tree.target} does not have yet. Uncommitted
+          changes are committed to its branch first.
+        </span>
+        <button type="button" disabled={merging} onClick={() => setSettling(null)}>Cancel</button>
+        <button type="button" disabled={merging} onClick={() => settle(record.id)}>Just settle</button>
+        <button
+          type="button"
+          disabled={merging || working || busyChatsInFolder(record.id).length > 0}
+          onClick={() => {
+            setSettling({ id: record.id, tree, merging: true });
+            // A merge that failed leaves the chat active, so it can be fixed there.
+            void mergeChatWorktree(tree).then((merged) => {
+              if (merged) settle(record.id);
+              else setSettling(null);
+            });
+          }}
+        >
+          {merging ? 'Merging…' : 'Merge and settle'}
+        </button>
+      </div>
     );
   }
 
@@ -398,7 +502,8 @@ export default function ProjectListChatRows({
                 title="Mark settled"
                 onClick={() => {
                   setSnoozeMenu(null);
-                  updateStandaloneStructuredRecord(record.id, { settledAt: Date.now(), snoozedUntil: null, lastCompletedAt: null });
+                  setDeleting(null);
+                  void requestSettle(record);
                 }}
               >
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -504,6 +609,7 @@ export default function ProjectListChatRows({
           />
         )}
 
+        {renderSettleConfirm(record, working)}
         {renderDeleteConfirm(record, active, working, wtName)}
       </div>
     );
@@ -513,14 +619,17 @@ export default function ProjectListChatRows({
     const rect = el.getBoundingClientRect();
     const sidebarEl = el.closest('.left-sidebar, .left-utility-panel');
     const anchorRight = sidebarEl ? sidebarEl.getBoundingClientRect().right : rect.right;
-    const cardWidth = 264;
+    const cardWidth = 320;
     const viewportW = window.innerWidth;
     const viewportH = window.innerHeight;
     const left = anchorRight + 10 + cardWidth <= viewportW - 12
       ? anchorRight + 10
       : Math.max(12, rect.left - cardWidth - 10);
-    const top = Math.max(12, Math.min(rect.top, viewportH - 176));
-    setHoveredSlim({ recordId, mode, left, top });
+    // Grows away from the nearer screen edge, however many lines it has.
+    const edge = rect.top > viewportH / 2
+      ? { bottom: Math.max(12, viewportH - rect.bottom) }
+      : { top: Math.max(12, rect.top) };
+    setHoveredSlim({ recordId, mode, left, ...edge });
   }
 
   function renderSlimRow({ record, title, active, status }: PreparedRow, mode: 'snoozed' | 'settled') {
@@ -599,7 +708,9 @@ export default function ProjectListChatRows({
         const projectLabel = labels[record.id] || 'No Project';
         const preset = record.preset ?? commandForStructuredAgent(record.provider);
         const agent = getAgentDisplayName(preset) ?? record.provider;
-        const model = formatModelShort(record.model);
+        const effort = record.effort && record.effort !== 'default' ? record.effort : null;
+        const previous = previousChatAgents(record, preset);
+        const projectRoot = record.projectId && !record.standalone ? allProjects.get(record.projectId)?.root_path : null;
         const wtName = worktreeByRecordId[record.id];
         const accessLabel = record.access === 'full-access'
           ? 'Full access'
@@ -615,7 +726,7 @@ export default function ProjectListChatRows({
           <div
             className="chat-slim-hover-card"
             role="tooltip"
-            style={{ left: hoveredSlim.left, top: hoveredSlim.top }}
+            style={{ left: hoveredSlim.left, top: hoveredSlim.top, bottom: hoveredSlim.bottom }}
           >
             <div className="chat-slim-hover-title">{title}</div>
             <div className="chat-slim-hover-meta">
@@ -627,18 +738,22 @@ export default function ProjectListChatRows({
                 <span className="chat-slim-hover-icon">
                   <AgentBrandMark command={preset} name={agent} className="chat-slim-hover-agent-icon" />
                 </span>
-                <span>{agent}{model ? ` · ${model}` : ''}</span>
+                <span>{[agent, record.model?.trim(), effort].filter(Boolean).join(' · ')}</span>
               </div>
-              {wtName && (
-                <div className="chat-slim-hover-row">
-                  <span className="chat-slim-hover-icon" aria-hidden="true">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                      <circle cx="6" cy="6" r="2.5" />
-                      <circle cx="18" cy="18" r="2.5" />
-                      <path d="M6 8.5V19" />
-                      <path d="M6 12c0 3.5 3.5 6 9.5 6" />
-                    </svg>
+              {previous.map((from) => (
+                <div key={from.command} className="chat-slim-hover-row">
+                  <span className="chat-slim-hover-icon">
+                    <AgentBrandMark command={from.command} name={from.name} className="chat-slim-hover-agent-icon" />
                   </span>
+                  <span>{['Handed over from ' + from.name, from.model].filter(Boolean).join(' · ')}</span>
+                </div>
+              ))}
+              {record.projectId && projectRoot && (
+                <HoverWorkspace key={record.id} projectId={record.projectId} projectRoot={projectRoot} cwd={record.cwd} />
+              )}
+              {!projectRoot && wtName && (
+                <div className="chat-slim-hover-row">
+                  <BranchGlyph />
                   <span>{wtName}</span>
                 </div>
               )}

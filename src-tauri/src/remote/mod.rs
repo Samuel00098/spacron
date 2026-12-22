@@ -1778,7 +1778,8 @@ fn git_worktree_has_changes(args: Value, workspace: &Path) -> Result<Value, Stri
 
     // Only inspect worktrees we manage, matching the guard on git_merge_worktree.
     let cleaned = crate::commands::clean_path_buf(PathBuf::from(worktree_path));
-    if !in_managed_worktree_area(&cleaned, workspace) {
+    let project_tree = cleaned.starts_with(crate::commands::project_worktrees::trees_area(workspace));
+    if !in_managed_worktree_area(&cleaned, workspace) && !project_tree {
         return Err("Refusing to inspect a path outside the managed worktree area.".to_string());
     }
 

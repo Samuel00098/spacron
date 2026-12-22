@@ -852,7 +852,7 @@
 .chat-slim-hover-card {
   position: fixed;
   z-index: 10040;
-  width: 264px;
+  width: 320px;
   padding: 12px 14px;
   border-radius: 12px;
   border: 1px solid color-mix(in srgb, var(--text-primary) 12%, var(--border));
@@ -897,7 +897,7 @@
 
 .chat-slim-hover-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   min-width: 0;
   font-size: 12px;
@@ -910,10 +910,13 @@
 }
 
 .chat-slim-hover-row > span:last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  line-height: 16px;
+  overflow-wrap: anywhere;
 }
+
+/* Merging is not destructive, unlike the last button of the delete question. */
+.standalone-chat-delete-confirm.chat-settle-confirm button:last-child { color: var(--text-primary); }
 
 .chat-slim-hover-icon {
   display: inline-flex;

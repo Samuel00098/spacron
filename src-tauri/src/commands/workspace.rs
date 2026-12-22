@@ -2238,7 +2238,8 @@ pub fn workspace_git_worktree_has_changes(
     // `workspace_git_merge_worktree` — this runs git in the given directory.
     let cleaned = crate::commands::clean_path_buf(PathBuf::from(&worktree_path));
     let in_managed_area = is_under(&cleaned, &worktree_area(root_path))
-        || legacy_worktree_area(root_path).is_some_and(|area| is_under(&cleaned, &area));
+        || legacy_worktree_area(root_path).is_some_and(|area| is_under(&cleaned, &area))
+        || is_under(&cleaned, &crate::commands::project_worktrees::trees_area(root_path));
     if !in_managed_area {
         return Err("Refusing to inspect a path outside the managed worktree area.".to_string());
     }
