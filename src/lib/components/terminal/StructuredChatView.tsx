@@ -1529,7 +1529,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
                     ? capabilities?.steering === 'inject'
                       ? `Steer ${label}'s active turn (Enter to inject guidance)`
                       : `Queue follow-up for ${label} (Enter to queue)`
-                    : `Message ${label}  ·  / for commands, @ for files, ↑ for earlier prompts`
+                    : 'Ask anything. @ files, $ skills, / commands'
               }
               disabled={!ready}
               spellCheck={spellcheck}

@@ -2721,7 +2721,7 @@ export default function TerminalChatView({
             spellCheck={spellcheck}
             autoCorrect={spellcheck ? 'on' : 'off'}
             placeholder={followUp && !draft ? followUp : isRunning
-              ? busy && queueFollowUps ? `Queue a follow-up (Ctrl+Enter sends it now)` : `Message ${agentLabel}  ·  / for commands, @ for ${source ? 'threads and files' : 'files'}`
+              ? busy && queueFollowUps ? `Queue a follow-up (Ctrl+Enter sends it now)` : 'Ask anything. @ files, $ skills, / commands'
               : `${agentLabel} has exited`}
             disabled={!isRunning}
             onChange={(e) => {

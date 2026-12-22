@@ -761,8 +761,8 @@ html:root .terminal-pane.chat-view.chat-view .xterm-container.xterm-container {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 12px 12px 10px 14px;
+  gap: 10px;
+  padding: 14px 14px 10px 16px;
   border: 1px solid var(--tc-line-strong);
   border-radius: 20px;
   background: color-mix(in srgb, var(--bg-secondary, #16161a) 82%, transparent);
@@ -780,7 +780,7 @@ html:root .terminal-pane.chat-view.chat-view .xterm-container.xterm-container {
 .terminal-chat-composer textarea {
   display: block;
   width: 100%;
-  min-height: 24px;
+  min-height: 54px;
   max-height: 200px;
   field-sizing: content;
   resize: none;
