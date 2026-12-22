@@ -1,5 +1,18 @@
 .standalone-chats-sidebar {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 8px 4px 4px;
+}
+.standalone-chats-list {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.standalone-chats-list[hidden] {
+  display: none;
 }
 .standalone-chats-heading {
   display: flex;

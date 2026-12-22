@@ -60,6 +60,7 @@
 .project-list-chats {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
   gap: 2px;
   padding: 4px 4px 6px;
   min-width: 0;
@@ -706,7 +707,15 @@
   padding-left: 8px;
 }
 
-/* Snoozed & Settled Collapsible Slim Buckets */
+/* Snoozed & Settled Collapsible Slim Buckets — pinned to the bottom of the Chats area */
+.chat-bottom-buckets {
+  margin-top: auto;
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 .chat-collapsible-bucket {
   display: flex;
   flex-direction: column;
@@ -714,20 +723,38 @@
 }
 
 .chat-collapsible-bucket .earlier-chats-toggle {
-  margin-top: 8px;
+  margin-top: 0;
   min-height: 34px;
-  padding: 0 6px;
+  padding: 0 8px;
   border: 0;
+  border-radius: 7px;
+  box-shadow: none;
   width: 100%;
   text-align: left;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.chat-collapsible-bucket .earlier-chats-toggle:hover {
+  background: var(--bg-hover);
+}
+
+.chat-bucket-label {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .chat-bucket-count {
-  margin-left: auto;
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 500;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+}
+
+.chat-bucket-chevron {
+  flex: none;
+  color: var(--text-muted);
+  transition: transform 0.14s ease;
 }
 
 .chat-slim-list {

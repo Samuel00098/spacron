@@ -624,53 +624,57 @@ export default function ProjectListChatRows({
         activeRows.map((row) => renderCardRow(row, false))
       )}
 
-      {snoozed.length > 0 && (
-        <div className="chat-collapsible-bucket">
-          <button
-            type="button"
-            className="earlier-chats-toggle"
-            aria-expanded={snoozedOpen}
-            onClick={() => setSnoozedOpen((value) => !value)}
-          >
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
-              <path d="m6 4 4 4-4 4" />
-            </svg>
-            <span>Snoozed</span>
-            <span className="chat-bucket-count">{snoozed.length}</span>
-          </button>
-          {snoozedOpen && (
-            <div className="chat-slim-list">
-              {snoozed.map((row) => renderSlimRow(row, 'snoozed'))}
+      {(snoozed.length > 0 || settled.length > 0) && (
+        <div className="chat-bottom-buckets">
+          {snoozed.length > 0 && (
+            <div className="chat-collapsible-bucket">
+              <button
+                type="button"
+                className="earlier-chats-toggle"
+                aria-expanded={snoozedOpen}
+                onClick={() => setSnoozedOpen((value) => !value)}
+              >
+                <span className="chat-bucket-label">Snoozed</span>
+                <span className="chat-bucket-count">{snoozed.length}</span>
+                <svg className="chat-bucket-chevron" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                  <path d="m6 4 4 4-4 4" />
+                </svg>
+              </button>
+              {snoozedOpen && (
+                <div className="chat-slim-list">
+                  {snoozed.map((row) => renderSlimRow(row, 'snoozed'))}
+                </div>
+              )}
             </div>
           )}
-        </div>
-      )}
 
-      {settled.length > 0 && (
-        <div className="chat-collapsible-bucket">
-          <button
-            type="button"
-            className="earlier-chats-toggle"
-            aria-expanded={settledOpen}
-            onClick={() => setSettledOpen((value) => !value)}
-          >
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
-              <path d="m6 4 4 4-4 4" />
-            </svg>
-            <span>Settled</span>
-            <span className="chat-bucket-count">{settled.length}</span>
-          </button>
-          {settledOpen && (
-            <div className="chat-slim-list">
-              {visibleSettled.map((row) => renderSlimRow(row, 'settled'))}
-              {remainingSettled > 0 && (
-                <button
-                  type="button"
-                  className="chat-settled-more-btn"
-                  onClick={() => setSettledLimit((limit) => limit + 25)}
-                >
-                  Show more ({remainingSettled})
-                </button>
+          {settled.length > 0 && (
+            <div className="chat-collapsible-bucket">
+              <button
+                type="button"
+                className="earlier-chats-toggle"
+                aria-expanded={settledOpen}
+                onClick={() => setSettledOpen((value) => !value)}
+              >
+                <span className="chat-bucket-label">Settled</span>
+                <span className="chat-bucket-count">{settled.length}</span>
+                <svg className="chat-bucket-chevron" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                  <path d="m6 4 4 4-4 4" />
+                </svg>
+              </button>
+              {settledOpen && (
+                <div className="chat-slim-list">
+                  {visibleSettled.map((row) => renderSlimRow(row, 'settled'))}
+                  {remainingSettled > 0 && (
+                    <button
+                      type="button"
+                      className="chat-settled-more-btn"
+                      onClick={() => setSettledLimit((limit) => limit + 25)}
+                    >
+                      Show more ({remainingSettled})
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           )}

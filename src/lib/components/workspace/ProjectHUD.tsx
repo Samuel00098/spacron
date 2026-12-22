@@ -2243,8 +2243,12 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
           />
         )}
 
-        {!query && <BotsSidebar />}
-        {!query && <ArenaSidebar projects={knownProjects} activeId={activeProjId} />}
+        {!query && (
+          <div className="sidebar-bottom-stack">
+            <BotsSidebar />
+            <ArenaSidebar projects={knownProjects} activeId={activeProjId} />
+          </div>
+        )}
 
         {chatMatches.length > 0 && (
           <div className="projects-section-group" aria-label="Matching chats">

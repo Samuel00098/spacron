@@ -1,7 +1,6 @@
 import { stripSideChatContext } from '$lib/services/side-chat-context';
-import ThreadLinks from './ThreadLinks';
 import { addSideChat } from '$lib/services/structured-chat/side-chats';
-import { canReference, linked, threadIds, threadPrompt } from '$lib/services/structured-chat/thread-links';
+import { canReference, threadIds, threadPrompt } from '$lib/services/structured-chat/thread-links';
 import { forkStructuredSession, structuredSessions, recordItemsSnapshot, linkThreads, openStructuredRecordBeside, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { visibleAgentPrompt } from '$lib/services/orchestrator/agent-charter';
 import LiveAgentVoice from './LiveAgentVoice';
@@ -867,7 +866,6 @@ export default function TerminalChatView({
   // Answered cards sit where they were answered.
   const receipts = useApprovalReceipts(sessionId);
   const structuredRecord = useStructuredSessionRecord(sessionId);
-  const [threadsOpen, setThreadsOpen] = useState<boolean | null>(null);
   const [forking, setForking] = useState(false);
   const records = useStore(structuredSessions);
   const source = structuredMode && !arenaLabel ? structuredRecord ?? (savedThreadId ? records[savedThreadId] : null) : null;
@@ -2649,17 +2647,9 @@ export default function TerminalChatView({
             onDictate={toggleTerminalTranscription}
           />
         )}
-        {source && <>
-          <button type="button" className="thread-toggle" aria-expanded={Boolean(threadsOpen)} onClick={() => setThreadsOpen(!threadsOpen)}>
-            Threads ({threads.filter(row => linked(source, row)).length} linked)
-          </button>
-          {threadsOpen !== null && <div hidden={!threadsOpen}>
-            <ThreadLinks key={source.id} source={source} threads={threads} busy={!threadFork}
-              fork={target => void forkHere(undefined, target)}
-              attach={id => { replaceToken(caret, ' spacron-thread://' + id + ' '); textareaRef.current?.focus(); }} />
-          </div>}
-          {threadIds(draft).map(id => <small key={id}>Sharing recent messages from {threads.find(row => row.id === id)?.title ?? id}</small>)}
-        </>}
+        {source && threadIds(draft).map(id => (
+          <small key={id}>Sharing recent messages from {threads.find(row => row.id === id)?.title ?? id}</small>
+        ))}
         <div
           ref={composerRef}
           className={`terminal-chat-composer${isRunning ? '' : ' exited'}${dropOver ? ' drop-over' : ''}`}

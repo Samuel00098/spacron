@@ -2528,3 +2528,16 @@
   background: color-mix(in srgb, var(--text-primary) 9%, transparent) !important;
   color: var(--text-primary);
 }
+
+
+/* Bottom-docked Bots & Agent Arena stack in the left sidebar */
+.sidebar-bottom-stack {
+  margin-top: auto;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.sidebar-bottom-stack .bots-sidebar {
+  margin-top: 0;
+}
