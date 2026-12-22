@@ -338,7 +338,7 @@
   margin: 0;
   color: var(--text-primary);
   font-family: 'Inter', var(--font-sans) !important;
-  font-size: clamp(26px, 3vw, 34px) !important;
+  font-size: clamp(30px, 3.6vw, 42px) !important;
   font-weight: 500 !important;
   letter-spacing: -0.035em;
   line-height: 1.15;
@@ -349,7 +349,7 @@
 }
 
 .app-shell .chat-mode-empty > .chat-mode-empty-heading {
-  font-size: clamp(20px, 2.2vw, 26px) !important;
+  font-size: clamp(30px, 3.6vw, 42px) !important;
 }
 
 .app-shell .chat-mode-message {

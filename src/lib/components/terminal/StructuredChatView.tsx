@@ -1158,7 +1158,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
     <RichContext.Provider value={richContext}>
       <div
         ref={viewRef}
-        className="terminal-chat-view structured-chat-view"
+        className={`terminal-chat-view structured-chat-view${state?.status !== 'starting' && !items.length ? ' is-new-thread' : ''}`}
         onMouseOver={(event) => {
           const target = event.target instanceof Element ? event.target.closest('[title]') as HTMLElement | null : null;
           if (!target || !event.currentTarget.contains(target)) return;

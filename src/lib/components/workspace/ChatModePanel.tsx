@@ -2177,7 +2177,6 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
             {messages.length === 0 ? (
               <div className="chat-mode-empty">
                 <h2 className="chat-mode-empty-heading">{standalone ? 'What should we work on?' : projectName ? `What should we build in ${projectName}?` : 'What should we work on?'}</h2>
-                {standalone && <p className="chat-mode-empty-subtitle">No project</p>}
               </div>
             ) : messages.map((message) => {
               // An agent's turn-end record stays in the thread (its card reads
