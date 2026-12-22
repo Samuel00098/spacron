@@ -6,7 +6,7 @@ import { writable, type Writable } from '$lib/stores/storeCompat';
  * only settings the view actually honours live here.
  */
 
-/** `app` is the chat's default (Inter, or the terminal font when the whole app uses it); `system` and `terminal` follow those fonts; anything else names an installed font family. */
+/** `app`, `system` and `terminal` follow those fonts; anything else names an installed font family. */
 export type ChatFontChoice = 'app' | 'system' | 'terminal' | (string & {});
 export type ChatWidthChoice = 'narrow' | 'wide' | 'full';
 
