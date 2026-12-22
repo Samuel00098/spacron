@@ -2081,6 +2081,7 @@
 }
 
 .projects-scope-popover {
+  box-sizing: border-box;
   position: fixed;
   z-index: 10050;
   display: flex;
@@ -2192,6 +2193,7 @@
 }
 
 .projects-scope-popover .projects-scope-section {
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -2503,6 +2505,17 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
+}
+
+@media (max-height: 260px) {
+  .projects-scope-popover { overflow-y: auto; }
+  .projects-scope-popover .projects-scope-list { flex: none; overflow: visible; }
+}
+
+@media (max-width: 320px) {
+  .projects-scope-popover .projects-scope-footer-actions {
+    grid-template-columns: repeat(auto-fit, minmax(min(84px, 100%), 1fr));
+  }
 }
 
 .projects-scope-popover .projects-scope-footer-btn {

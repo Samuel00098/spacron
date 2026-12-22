@@ -101,11 +101,16 @@ export default function StructuredAgentModelPicker({
     const fit = () => {
       const bounds = pane.getBoundingClientRect();
       const trigger = root.getBoundingClientRect();
-      const width = Math.min(674, Math.max(0, bounds.width - 16));
-      const right = Math.min(bounds.right - 8, Math.max(trigger.right, bounds.left + 8 + width));
+      const left = Math.max(0, bounds.left) + 8;
+      const edge = Math.min(window.innerWidth, bounds.right) - 8;
+      const width = Math.min(652, Math.max(0, edge - left));
+      const right = Math.min(edge, Math.max(trigger.right, left + width));
+      const top = Math.max(0, bounds.top) + 8;
+      const bottom = Math.min(bounds.bottom - 8, window.innerHeight - 8, Math.max(trigger.top - 8, top + 230));
+      menu.style.bottom = `${trigger.bottom - bottom}px`;
       menu.style.width = `${width}px`;
       menu.style.right = `${trigger.right - right}px`;
-      menu.style.maxHeight = `${Math.max(0, trigger.top - bounds.top - 16)}px`;
+      menu.style.maxHeight = `${Math.max(0, bottom - top)}px`;
     };
     fit();
     const observer = new ResizeObserver(fit);
@@ -113,7 +118,11 @@ export default function StructuredAgentModelPicker({
     observer.observe(root);
     const composer = root.closest('.terminal-chat-composer');
     if (composer) observer.observe(composer);
-    return () => observer.disconnect();
+    window.addEventListener('resize', fit);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', fit);
+    };
   }, [open]);
   const searchRef = useRef<HTMLInputElement | null>(null);
 

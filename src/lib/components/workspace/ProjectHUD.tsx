@@ -408,14 +408,24 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
       setSourceMenuOpen(false);
       return;
     }
+    updateSourceMenuPosition();
+    setSourceMenuOpen(true);
+  }
+
+  function updateSourceMenuPosition() {
     const rect = sourceButtonRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const width = Math.min(316, window.innerWidth - 16);
+    const width = Math.min(328, window.innerWidth - 16);
     const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
     const top = Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - 320));
     setSourceMenuPosition({ left, top });
-    setSourceMenuOpen(true);
   }
+
+  useEffect(() => {
+    if (!sourceMenuOpen) return;
+    window.addEventListener('resize', updateSourceMenuPosition);
+    return () => window.removeEventListener('resize', updateSourceMenuPosition);
+  }, [sourceMenuOpen]);
 
   function chooseProjectSource(source: 'new' | 'folder' | 'git' | 'clone' | 'url' | 'github') {
     setSourceMenuOpen(false);

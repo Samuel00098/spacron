@@ -464,8 +464,6 @@
 /* The menu colour is the panel's own colour, so over this plain page the list
    reads as see-through. Lift it a step, opaque, with a stronger edge. */
 .standalone-structured-panel .terminal-chat-menu.structured-agent-popover {
-  width: min(674px, calc(100vw - 36px));
-  height: clamp(180px, calc(100dvh - 180px), 392px);
   background: color-mix(in srgb, var(--text-primary) 5%, var(--app-surface));
   box-shadow: inset 0 0 0 1px var(--tc-line-strong), 0 18px 50px rgba(0, 0, 0, 0.45) !important;
 }
@@ -621,6 +619,7 @@
 }
 
 .new-chat-target-item {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 9px;

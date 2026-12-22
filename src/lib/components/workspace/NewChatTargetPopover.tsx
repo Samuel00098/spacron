@@ -48,9 +48,9 @@ export default function NewChatTargetPopover({
     const left = preferredLeft + width + MENU_EDGE_MARGIN <= viewportW
       ? preferredLeft
       : Math.max(MENU_EDGE_MARGIN, rect.left - width - 8);
-    const maxHeight = Math.max(140, Math.min(360, viewportH - MENU_EDGE_MARGIN * 2));
+    const maxHeight = Math.max(0, Math.min(360, viewportH - MENU_EDGE_MARGIN * 2));
     const top = Math.max(MENU_EDGE_MARGIN, Math.min(rect.top, viewportH - maxHeight - MENU_EDGE_MARGIN));
-    setStyle({ position: 'fixed', left, top, width, maxHeight });
+    setStyle({ position: 'fixed', boxSizing: 'border-box', left, top, width, maxHeight });
   }, [anchorRef, onClose]);
 
   useLayoutEffect(() => {

@@ -145,7 +145,7 @@ export default function ProjectsScopePopover({
 
   const isAllSelected = selectedScopes.length === 0;
   const isNoProjectSelected = selectedScopes.includes(NO_PROJECT_SCOPE);
-  const maxHeight = Math.max(280, Math.min(560, window.innerHeight - position.top - 16));
+  const maxHeight = Math.max(0, Math.min(560, window.innerHeight - position.top - 8));
 
   function scopeKeyOf(project: ScopePopoverProject): string {
     return project.projectId || `path:${normalizeProjectPath(project.path)}`;
