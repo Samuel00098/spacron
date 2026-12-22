@@ -1,7 +1,22 @@
 ﻿// @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
 import { fireEvent, render } from '@testing-library/react';
-import { MessageActions } from './TerminalChatRich';
+import { MessageActions, markPointerMessage, clearPointerMessage } from './TerminalChatRich';
+
+it.each(['Answer', ''])('keeps a timestamp in the hover row for %j', (text) => {
+  const view = render(
+    <div className="terminal-chat-view" onPointerMove={markPointerMessage} onPointerLeave={clearPointerMessage}>
+      <div className="tcr-msg"><MessageActions text={text} time={1700000000000} /></div>
+    </div>,
+  );
+  const message = view.container.querySelector('.tcr-msg')!;
+  expect(message.querySelector('.tcr-actions[data-show="hover"] .tcr-time')?.textContent).toBeTruthy();
+  fireEvent.pointerMove(message);
+  expect(message.hasAttribute('data-hot')).toBe(true);
+  fireEvent.pointerLeave(message);
+  expect(message.hasAttribute('data-hot')).toBe(false);
+  view.unmount();
+});
 
 it('offers Reply only for a response with text and passes the response to the composer', () => {
   const reply = vi.fn();

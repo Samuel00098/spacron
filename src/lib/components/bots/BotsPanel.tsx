@@ -1547,7 +1547,7 @@ function BotChat({
               const toolCount = response?.toolCount ?? 0;
               const segments = reply ? splitReply(reply) : [];
               const replyText = visualReplyText(segments);
-              const replyTime = showTimes ? run.finishedAt ?? run.startedAt : null;
+              const replyTime = run.finishedAt ?? run.startedAt;
               return <div key={run.id} className="bots-exchange">
                 {run.message
                   ? <div className="tcr-msg user">
@@ -1555,7 +1555,7 @@ function BotChat({
                     {run.message !== FILES_ONLY_MESSAGE && stripFollowUp(run.message) && <MessageActions
                       align="end"
                       text={stripFollowUp(run.message)}
-                      time={showTimes ? run.startedAt : null}
+                      time={run.startedAt}
                       canResend={chat.current && !active && busy === null}
                       onResend={(text) => send({ text, paths: run.attachments ?? [] })}
                     />}
@@ -1568,9 +1568,7 @@ function BotChat({
                       ? <Markdown key={`t${i}`} text={segment.text} onOpenImage={noImages} />
                       : visualsOn && <BotVisual key={`v${i}-${segment.visual.file}`} bot={bot} visual={segment.visual} status={run.status} onCompose={composeFromVisual} onOpenFile={(path, line) => void openBotFile(path, line)} />)}
                   </div>
-                  {replyText
-                    ? <MessageActions text={replyText} time={replyTime} replyId={`bot:${bot.id}:${run.id}`} />
-                    : replyTime !== null && <div className="bots-reply-time">{clock(replyTime)}</div>}
+                  <MessageActions text={replyText} time={replyTime} replyId={replyText ? `bot:${bot.id}:${run.id}` : undefined} />
                 </div>}
                 {run.status === 'running' && <div className="terminal-chat-working"><Dots /><span>{bot.name} is working · {Math.max(0, Math.round((now - run.startedAt) / 1000))}s</span></div>}
                 {run.status === 'missed' && <div className="terminal-chat-notice">Missed its scheduled time.</div>}

@@ -88,7 +88,7 @@ export default function BotSettingsSection({ onOpenBots }: { onOpenBots?: () => 
       <Row title="Interactive visuals" detail="Let bots answer with charts, tables and small tools shown inline, which you can use and send back to the bot. Only bots that can work in their folder (or have full access) can make them.">
         <Toggle label="Interactive visuals in bot chats" checked={visuals} onChange={(on) => { botChatVisuals.set(on); void syncBots().catch(() => {}); }} />
       </Row>
-      <Row title="Message times" detail="Show when each reply was sent.">
+      <Row title="Message times" detail="Keep message times visible. When off, hover over a message to see its time.">
         <Toggle label="Show times in bot chats" checked={timestamps} onChange={botChatTimestamps.set} />
       </Row>
       <Row title="Starter prompts" detail="Suggest things to ask in an empty bot chat.">
