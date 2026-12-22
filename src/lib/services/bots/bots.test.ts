@@ -46,6 +46,32 @@ beforeEach(() => {
 });
 
 type Settable<T> = { set: (v: T) => void };
+
+it('runs a standing job on an event and disconnects after the bot is edited', async () => {
+  const { api, get } = await setup();
+  const bot = api.saveBot(input);
+  const { startHook, stopHook, hooks } = await import('./hooks');
+  const previous = mock.local.getMockImplementation();
+  vi.useFakeTimers();
+  try {
+    mock.local.mockImplementation(async (cmd: string) => {
+      if (cmd === 'bot_hook_start') return { url: 'local', token: 'test' };
+      if (cmd === 'bot_hook_take') return true;
+      return { runId: 'local-run' };
+    });
+    await startHook(bot.id, 'issue.created');
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(mock.local).toHaveBeenCalledWith('local_bot_run_now', { args: { id: bot.id } });
+    api.saveBot({ ...bot, instructions: 'Changed' });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(mock.local).toHaveBeenCalledWith('bot_hook_stop', { id: bot.id });
+    expect(get(hooks)[bot.id]).toBeUndefined();
+  } finally {
+    await stopHook(bot.id);
+    if (previous) mock.local.mockImplementation(previous);
+    vi.useRealTimers();
+  }
+});
 async function setup(box: string | null = null) {
   const remote = await import('$lib/stores/remoteWorkspace');
   (remote.remoteTarget as unknown as Settable<object | null>).set(box ? { url: 'ws://box', token: 't' } : null);

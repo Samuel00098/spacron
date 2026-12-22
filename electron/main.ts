@@ -1,3 +1,4 @@
+import { botHookCommand, closeBotHooks } from './botHooks';
 import {
   app,
   BrowserWindow,
@@ -238,10 +239,32 @@ function serializeDisplay(d: Electron.Display) {
   };
 }
 
+const hookOwners = new WeakSet<Electron.WebContents>();
 function registerIpcHandlers(): void {
   // ── Core Rust daemon RPC bridge ──────────────────────────────────────────
   ipcMain.handle('spacron:rpc', async (_e, cmd: string, args: Record<string, unknown>) => {
     if (cmd === 'prepare_factory_reset' || cmd === 'factory_reset_credentials') throw new Error('Factory reset requires native confirmation.');
+    if (cmd.startsWith('bot_hook_')) {
+      const owner = _e.sender.id;
+      let selectedFile: string | undefined;
+      if (cmd === 'bot_hook_start' && args.watchFile === true) {
+        const result = await dialog.showOpenDialog({ title: 'Run bot when this file changes', properties: ['openFile'] });
+        if (result.canceled || !result.filePaths.length) return { kind: 'json', value: null };
+        selectedFile = result.filePaths[0];
+      }
+      const value = await botHookCommand(owner, cmd, { ...args, selectedFile });
+      if (cmd === 'bot_hook_start') {
+        if (_e.sender.isDestroyed()) closeBotHooks(owner);
+        else if (!hookOwners.has(_e.sender)) {
+          hookOwners.add(_e.sender);
+          _e.sender.once('destroyed', () => closeBotHooks(owner));
+          _e.sender.on('did-start-navigation', (_event, _url, inPlace, main) => {
+            if (main && !inPlace) closeBotHooks(owner);
+          });
+        }
+      }
+      return { kind: 'json', value };
+    }
     if (cmd.startsWith('phone_link_')) {
       // The preload bridge unwraps `{ kind: 'json', value }`, same as daemon replies.
       try {

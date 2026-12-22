@@ -750,7 +750,9 @@ async function sendHost(host: string): Promise<void> {
     projectDir: b.projectDir ?? null,
     chatVisuals: get(botChatVisuals),
     // What the user wrote about themselves (Settings > Bots), then the Bot Builder's lists.
-    extraContext: [aboutYouContext(get(aboutYou)), b.canCreateBots ? builderContext(host) : ''].filter(Boolean).join('\n\n') || null,
+    extraContext: [aboutYouContext(get(aboutYou)), b.canCreateBots ? builderContext(host) : '',
+      'Only in an interactive chat, when a decision is needed, finish your reply with a direct question followed by 2 to 6 short bullet choices. Wait for the next chat turn before proceeding. For missing accounts, point to Connect accounts in chat. Never request credentials in chat.',
+    ].filter(Boolean).join('\n\n'),
   }));
   const wantsMcp = payload.some((b) => b.connectors);
   const mcpConfig = wantsMcp ? await botMcpConfig(host, mine.some((b) => b.browser), payload.some((b) => b.computerUse || b.voiceOver || b.imageProvider || b.videoProvider), mine.some((b) => b.browser && b.browserVisible)) : null;

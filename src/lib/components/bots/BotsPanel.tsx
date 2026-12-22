@@ -1,3 +1,6 @@
+import { lazy, Suspense } from 'react';
+import { readBotProfile } from '$lib/services/bots/importBot';
+import { hooks, startHook, stopHook } from '$lib/services/bots/hooks';
 import { AskCard } from '$lib/components/terminal/AskCard';
 import { formatTextAskReply, replyPrompt } from '$lib/services/structured-chat/text-questions';
 import { botChatReply } from '$lib/services/bots/botVisuals';
@@ -647,6 +650,24 @@ function BotEditor({ bot, runs = [], focusSoul = false, onDone }: { bot?: Bot; r
               <span className="bots-summary-muted">{scheduleSummary}</span>
             </div>
           </div>
+          {!bot && <label className="bots-helper">Import bot instructions (JSON, Markdown or text)
+            <input type="file" accept=".json,.md,.txt" onChange={async e => {
+              const file = e.currentTarget.files?.[0];
+              e.currentTarget.value = '';
+              if (!file) return;
+              try {
+                if (file.size > 512 * 1024) throw Error('Choose a profile under 512 KB.');
+                const profile = readBotProfile(await file.text(), file.name);
+                setTemplate(null); setName(profile.name); setInstructions(profile.instructions);
+                setSoul(profile.soul); setSoulOpen(Boolean(profile.soul)); setStarterPrompts(profile.starters);
+                setAccess('research'); setKeys([]); setProjectDir(''); setSchedule('manual');
+                setBrowser(false); setBrowserVisible(false); setComputer(false); setBuilder(false);
+                setVoiceOver(false); setImageProvider(undefined); setVideoProvider(undefined);
+                setError('');
+                showToast('Review imported instructions before saving. Permissions and schedules were reset.', 'success');
+              } catch (err) { setError(String(err)); }
+            }} />
+          </label>}
           {!bot && <details className="bots-template-picker">
             <summary className="bots-template-summary">
               <span className="bots-template-summary-left">
@@ -775,7 +796,7 @@ function BotEditor({ bot, runs = [], focusSoul = false, onDone }: { bot?: Bot; r
                   <span className="bots-field-label">Connectors</span>
                   <ConnectorPicker host={host} value={keys} onChange={setKeys} />
                   {missing.length > 0 && <p className="bots-helper bots-warn">This template works best with {missing.join(', ')}. Add it in Settings &gt; MCP &amp; plugins{host === LOCAL_HOST ? '' : ', then share the sign-in with this box in Settings > Bots'}.</p>}
-                  {keys.length > 0 && GLOBAL_MCP_ONLY.has(program) && <p className="bots-helper">This agent only reads its own global MCP config, so it gets every connector from Settings &gt; MCP &amp; plugins, not just these.</p>}
+                  {GLOBAL_MCP_ONLY.has(program) && <p className="bots-helper bots-warn">This agent can use all globally configured connectors even when none are selected here.</p>}
                 </div>
                 <div className="bots-subsection">
                   <span className="bots-field-label">Abilities</span>
@@ -1132,6 +1153,62 @@ function BotView({ bot, runs, homeRoot, filesHost }: { bot: Bot; runs: BotRun[];
  * and reads exactly like a chat with an agent, and follows the same chat
  * appearance settings. No avatars beside the messages.
  */
+const Accounts = lazy(async () => ({ default: (await import('$lib/components/shared/SettingsModal')).McpSettingsPane }));
+
+function ChatAccounts({ bot }: { bot: Bot }) {
+  const [open, setOpen] = useState(false);
+  const [keys, setKeys] = useState(() => bot.mcpKeys ?? (bot.connectors ? connectorChoices(bot.boxId).filter(c => c.usable).map(c => c.key) : []));
+  return <details className="bots-tools" onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary>Connect accounts</summary>
+    {open && <div className="bots-tools-body">
+      <p>Account setup applies across Spacron. Choose connectors for this bot’s next run.</p>
+      {GLOBAL_MCP_ONLY.has(agentProgram(bot.agent))
+        ? <p>This agent can access all global connectors.</p>
+        : <>
+          <ConnectorPicker host={bot.boxId} value={keys} onChange={setKeys} />
+          <button type="button" className="bots-primary" onClick={() => {
+            try {
+              saveBot({ ...bot, connectors: keys.length > 0, mcpKeys: keys });
+              showToast('Bot connectors saved.', 'success');
+            } catch (err) { showToast(String(err), 'error'); }
+          }}>Save bot access</button>
+        </>}
+      <Suspense fallback="Loading accounts…"><Accounts accountsOnly /></Suspense>
+    </div>}
+  </details>;
+}
+
+function BotWebhook({ bot }: { bot: Bot }) {
+  const hook = useStore(hooks)[bot.id];
+  const [event, setEvent] = useState('issue.created');
+  const [file, setFile] = useState(false);
+  const [busy, setBusy] = useState(false);
+  return <details className="bots-tools">
+    <summary>Local event trigger{hook ? ' · On' : ''}</summary>
+    <div className="bots-tools-body">
+      <p>Run the saved job on this PC up to once a minute. Editing the bot or restarting Spacron disconnects the trigger.</p>
+      {!hook && <select aria-label="Trigger type" value={file ? 'file' : 'webhook'} onChange={e => setFile(e.target.value === 'file')}>
+        <option value="webhook">Local webhook</option><option value="file">File changed</option>
+      </select>}
+      {(hook ? !hook.token : file)
+        ? <p>Choose a file the bot does not write to. Watching it does not grant the bot file access.</p>
+        : <p>Send a POST request with the private header. Request bodies are ignored.</p>}
+      {hook ? <>
+        <code>{hook.url}</code>
+        {hook.token && <button type="button" className="bots-primary" onClick={() => void navigator.clipboard.writeText('Authorization: Bearer ' + hook.token)
+          .then(() => showToast('Private authorization header copied.', 'success'), () => showToast('Clipboard unavailable.', 'error'))}>Copy private header</button>}
+        <p role="status">{hook.status}</p>
+      </> : !file && <label>Event name <input value={event} maxLength={64} onChange={e => setEvent(e.target.value)} /></label>}
+      <button type="button" className="bots-primary" disabled={busy} onClick={async () => {
+        setBusy(true);
+        try { if (hook) await stopHook(bot.id); else if (file || event) await startHook(bot.id, file ? '' : event); }
+        catch (err) { showToast(String(err), 'error'); }
+        finally { setBusy(false); }
+      }}>{hook ? 'Disconnect' : file ? 'Choose file and start' : 'Start listening'}</button>
+    </div>
+  </details>;
+}
+
 function BotChat({
   bot,
   homeRoot,
@@ -1522,6 +1599,7 @@ function BotChat({
         </div>
       </div>
       <div className="terminal-chat-dock">
+        {!readOnly && <ChatAccounts key={bot.id} bot={bot} />}
         {error && <div className="terminal-chat-error" role="alert"><span>{error}</span></div>}
         {promptCard && <AskCard key={promptCard.key} questions={promptCard.questions}
           onSkip={() => setSkippedPrompt(promptCard.key)}
@@ -1921,9 +1999,12 @@ function BotAbout({ bot, runs, homeRoot, active, onEdit }: { bot: Bot; runs: Bot
                   <dd><span className="bots-cap-pill is-on">Enabled</span></dd>
                 </div>}
               </dl>
+              {isElectronRuntime() && bot.boxId === LOCAL_HOST && <BotWebhook key={bot.id} bot={bot} />}
               <div className="bots-connectors-about">
                 <span className="bots-path-label">Connectors</span>
-                {connectors.length > 0
+                {GLOBAL_MCP_ONLY.has(agentProgram(bot.agent))
+                  ? <p className="bots-helper bots-warn">All globally configured connectors</p>
+                  : connectors.length > 0
                   ? <div className="bots-connector-pills">{connectors.map((name) => <span key={name} className="bots-connector-pill">{name}</span>)}</div>
                   : <p className="bots-muted-empty">None enabled</p>}
               </div>
