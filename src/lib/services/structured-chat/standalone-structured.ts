@@ -366,8 +366,7 @@ export function listChatRowStatus(input: {
 }
 
 /**
- * Move a standalone chat into a project as one of its list chats. A project's
- * chats belong to that project and do not move. It works in the project's folder
+ * Move a standalone or project list chat. It works in the destination folder
  * from then on. The agent there starts fresh and gets the conversation so far
  * with the next message (the same handover as an agent switch).
  *
@@ -380,7 +379,10 @@ export async function moveChatToProject(
 ): Promise<string | null> {
   await recordStartups.get(recordId)?.catch(() => {});
   const record = get(structuredSessions)[recordId];
-  if (!record || record.side || !record.standalone) return 'Only a standalone chat can move into a project.';
+  if (!record || record.side || record.arenaMetrics || (!record.standalone && !record.listChat)) {
+    return 'Only standalone or project chats can move into a project.';
+  }
+  if (record.listChat && record.projectId === project.id) return 'This chat is already in that project.';
   const paneId = findPaneForRecord(recordId);
   const provider = structuredChatProvider(record.provider);
   const live = paneId !== null ? provider?.get(paneId) ?? null : null;

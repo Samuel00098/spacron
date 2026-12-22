@@ -270,6 +270,16 @@ export default function ProjectListChatRows({
     const agent = getAgentDisplayName(preset) ?? record.provider;
     const model = formatModelShort(record.model);
     const agentTooltip = model ? `${agent} · ${model}` : agent;
+    const previous = (record.previousAgentCommands ?? []).filter(command => command !== preset);
+    const badge = (
+      <span className="chat-card-agent-badge" title={[agentTooltip, ...previous.map(command => getAgentDisplayName(command) ?? command)].join(' \u00b7 ')}>
+        {[...previous].reverse().concat(preset).map(command => (
+          <span key={command} className="chat-card-agent-layer" data-agent={command}>
+            <AgentBrandMark command={command} name={command === preset ? agent : getAgentDisplayName(command) ?? command} className="chat-card-agent-icon" />
+          </span>
+        ))}
+      </span>
+    );
     const wtName = worktreeByRecordId[record.id];
     const projectLabel = labels[record.id] || 'No Project';
     const showSnoozeMenu = snoozeMenu?.id === record.id;
@@ -328,11 +338,7 @@ export default function ProjectListChatRows({
                   <time title={new Date(record.updatedAt).toLocaleString()}>{chatAge(record.updatedAt, now)}</time>
                 )}
               </span>
-            ) : (
-              <span className="chat-card-agent-badge" title={agentTooltip}>
-                <AgentBrandMark command={preset} name={agent} className="chat-card-agent-icon" />
-              </span>
-            )}
+            ) : badge}
           </div>
 
           {(wtName || hideProjectHeader) && (
@@ -350,11 +356,7 @@ export default function ProjectListChatRows({
               ) : (
                 <span />
               )}
-              {hideProjectHeader && (
-                <span className="chat-card-agent-badge" title={agentTooltip}>
-                  <AgentBrandMark command={preset} name={agent} className="chat-card-agent-icon" />
-                </span>
-              )}
+              {hideProjectHeader && badge}
             </div>
           )}
         </button>
@@ -405,38 +407,38 @@ export default function ProjectListChatRows({
               </button>
             </>
           )}
-          {record.standalone ? (
-            <>
-              <button
-                type="button"
-                disabled={working}
-                aria-label={`Move ${title} to a project`}
-                title={working ? 'Stop the response before moving' : 'Move to a project'}
-                onClick={() => {
-                  setDeleting(null);
-                  setSnoozeMenu(null);
-                  setMoving(moving === record.id ? null : record.id);
-                }}
-              >
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M3 7h6l2 2h10v10H3zM12 14h6M15 11l3 3-3 3" />
-                </svg>
-              </button>
-              <button
-                type="button"
-                aria-label={`Hide ${title}`}
-                title="Hide chat"
-                onClick={() => hideChat(record.id)}
-              >
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M9.9 4.24A9.1 9.1 0 0 1 12 4c7 0 10 8 10 8a13.2 13.2 0 0 1-1.67 2.68" />
-                  <path d="M6.61 6.61A13.5 13.5 0 0 0 2 12s3 8 10 8a9.7 9.7 0 0 0 5.39-1.61" />
-                  <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
-                  <line x1="2" y1="2" x2="22" y2="22" />
-                </svg>
-              </button>
-            </>
-          ) : (
+          <button
+            type="button"
+            disabled={working}
+            aria-label={`Move ${title} to a project`}
+            title={working ? 'Stop the response before moving' : 'Move to a project'}
+            onClick={() => {
+              setDeleting(null);
+              setSnoozeMenu(null);
+              setMoving(moving === record.id ? null : record.id);
+            }}
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 7h6l2 2h10v10H3zM12 14h6M15 11l3 3-3 3" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            aria-label={`Hide ${title}`}
+            title="Hide chat"
+            onClick={() => {
+              if (!record.standalone) leave(record.id);
+              hideChat(record.id);
+            }}
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M9.9 4.24A9.1 9.1 0 0 1 12 4c7 0 10 8 10 8a13.2 13.2 0 0 1-1.67 2.68" />
+              <path d="M6.61 6.61A13.5 13.5 0 0 0 2 12s3 8 10 8a9.7 9.7 0 0 0 5.39-1.61" />
+              <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+              <line x1="2" y1="2" x2="22" y2="22" />
+            </svg>
+          </button>
+          {!record.standalone && (
             <button
               type="button"
               disabled={working}
@@ -488,9 +490,10 @@ export default function ProjectListChatRows({
         {moving === record.id && (
           <MoveChatPicker
             recordId={record.id}
-            currentProjectId={null}
+            currentProjectId={record.standalone ? null : record.projectId}
             onClose={() => setMoving(null)}
             onMoved={() => {
+              if (!record.standalone) return;
               const next = listStandaloneStructuredRecords()[0];
               selectedStandaloneChatId.set(next?.id ?? null);
             }}

@@ -36,7 +36,8 @@ export default function StandaloneChatsSidebar({ searching, ...rows }: Standalon
 
   const allThreads = listStandaloneStructuredRecords(allSessions, { includeHidden: true });
   const visibleThreads = allThreads.filter((record) => !record.hidden);
-  const hiddenThreads = allThreads.filter((record) => record.hidden);
+  const hiddenThreads = Object.values(allSessions).filter((record) =>
+    record.hidden && (record.standalone || record.listChat) && !record.side && !record.archived && !record.arenaMetrics);
 
   const [hiddenMenuOpen, setHiddenMenuOpen] = useState(false);
   const [hiddenMenuDropUp, setHiddenMenuDropUp] = useState(false);

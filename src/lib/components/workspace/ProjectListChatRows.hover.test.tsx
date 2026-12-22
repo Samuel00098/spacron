@@ -55,6 +55,8 @@ function makeSettledRecord(): StructuredSessionRecord {
   return {
     id: 'rec-settled-1',
     provider: 'codex',
+    handoffFrom: null,
+    handoffTo: [],
     nativeSessionId: null,
     preset: 'codex',
     accountId: null,
@@ -79,6 +81,20 @@ function makeSettledRecord(): StructuredSessionRecord {
     pinned: false,
   } as StructuredSessionRecord;
 }
+
+it('offers project actions and paints the current agent last', () => {
+  const record = { ...makeSettledRecord(), listChat: true, settledAt: undefined, previousAgentCommands: ['claude', 'opencode'] };
+  const hideChat = vi.fn();
+  const view = render(<ProjectListChatRows searching={false} records={[record]} labels={{}} projectIcons={{}}
+    onOpenProject={vi.fn()} hideChat={hideChat} worktreeByRecordId={{}} />);
+  expect(view.getByTitle('Move to a project')).toBeTruthy();
+  expect(view.getByTitle('Archive chat')).toBeTruthy();
+  expect(Array.from(view.container.querySelectorAll('.chat-card-agent-layer'), el => el.getAttribute('data-agent')))
+    .toEqual(['opencode', 'claude', 'codex']);
+  fireEvent.click(view.getByTitle('Hide chat'));
+  expect(hideChat).toHaveBeenCalledWith(record.id);
+  view.unmount();
+});
 
 describe('ProjectListChatRows settled hover preview card', () => {
   it('shows a side preview card with chat metadata on hover and hides on mouse leave', () => {

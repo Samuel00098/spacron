@@ -263,6 +263,7 @@ describe('project list chats', () => {
     expect(get(structuredSessions)[rec.id]).toMatchObject({ provider: 'codex', listChat: true, seedContext: true });
 
     await switchStandaloneStructuredAgent(rec.id, 'opencode', { model: 'default' });
+    expect(get(structuredSessions)[rec.id].previousAgentCommands).toEqual(['codex', 'claude']);
     const switches = recordItemsSnapshot(rec.id).flatMap((item) => item.agentSwitch ? [item.agentSwitch] : []);
     expect(switches).toEqual([
       {
@@ -278,6 +279,8 @@ describe('project list chats', () => {
         carriesContext: true,
       },
     ]);
+    await switchStandaloneStructuredAgent(rec.id, 'claude');
+    expect(get(structuredSessions)[rec.id].previousAgentCommands).toEqual(['opencode', 'codex']);
   });
 
   it('names a chat worktree after the time it was made', () => {
@@ -357,13 +360,17 @@ describe('moving and searching project chats', () => {
     expect(get(structuredSessions)[rec.id]?.standaloneWorkspaceId).toBeFalsy();
   });
 
-  it('keeps project chats in their project, and refuses side chats', async () => {
+  it('moves project chats between projects, and refuses side chats', async () => {
     const rec = createProjectListChatRecord({ projectId: 'proj-1', cwd: 'C:/Projects/App', provider: 'claude' });
-    expect(await moveChatToProject(rec.id, other)).toMatch(/Only a standalone chat/);
-    expect(get(structuredSessions)[rec.id]?.projectId).toBe('proj-1');
+    expect(await moveChatToProject(rec.id, other)).toBeNull();
+    expect(listProjectListChatRecords('proj-1')).not.toContainEqual(expect.objectContaining({ id: rec.id }));
+    expect(get(structuredSessions)[rec.id]).toMatchObject({ projectId: 'proj-2', cwd: other.root_path });
+    expect(await moveChatToProject(rec.id, other)).toMatch(/already/);
+    structuredSessions.update(all => ({ ...all, [rec.id]: { ...all[rec.id], hidden: true } }));
+    expect(listProjectListChatRecords('proj-2').map(r => r.id)).not.toContain(rec.id);
     const side = createStandaloneStructuredRecord({ provider: 'claude' });
     structuredSessions.update((all) => ({ ...all, [side.id]: { ...all[side.id], side: true } }));
-    expect(await moveChatToProject(side.id, other)).toMatch(/Only a standalone chat/);
+    expect(await moveChatToProject(side.id, other)).toMatch(/Only standalone or project chats/);
   });
 
   it('finds chats by title or message text, with the text around the match', () => {

@@ -141,6 +141,8 @@ export interface StructuredSessionRecord {
   pinned?: boolean;
   /** Hidden from the Chats sidebar; can be unhidden from the Chats header menu. */
   hidden?: boolean;
+  /** Newest first, excluding the current agent. */
+  previousAgentCommands?: string[];
   /** Marked settled ("done for now") and tucked into the collapsible Settled section. */
   settledAt?: number | null;
   /** Temporarily tucked into the collapsible Snoozed section until this epoch ms. */
@@ -232,6 +234,14 @@ async function hydrateJournals(): Promise<void> {
         if (!idbJournals.has(id)) idbJournals.set(id, legacy);
       }
       if (legacy) { try { store?.removeItem(key); } catch { /* ignore */ } }
+      // Backfill older chats without opening every journal during sidebar rendering.
+      const record = get(structuredSessions)[id];
+      if (record && !record.previousAgentCommands && (saved ?? legacy)?.includes('"agentSwitch"')) {
+        const items = new StructuredEventJournal(id, record.provider, loadJournal(id)).snapshot().items;
+        const previousAgentCommands = previousAgents(items, record.preset ?? commandForAgent(record.provider));
+        structuredSessions.update(all => ({ ...all, [id]: { ...record, previousAgentCommands } }));
+        scheduleSave();
+      }
     }
   } catch {
     idbUsable = false;
@@ -1298,6 +1308,15 @@ export function recordChatNotice(recordId: string, text: string): void {
   scheduleSave();
 }
 
+function previousAgents(items: readonly TerminalChatItem[], current: string): string[] {
+  const commands = new Set<string>();
+  for (let i = items.length - 1; i >= 0 && commands.size < 2; i--) {
+    const command = items[i].agentSwitch?.from.command;
+    if (command && command !== current) commands.add(command);
+  }
+  return [...commands];
+}
+
 function recordSwitchNotice(
   record: StructuredSessionRecord,
   targetAgent: StructuredChatAgent,
@@ -1322,6 +1341,9 @@ function recordSwitchNotice(
     agentSwitch: { from, to, afterItemId, fromModel: record.model ?? undefined, model, effort, carriesContext: true, ...(interrupted ? { interrupted } : {}) },
   };
   journalFor(record).record([{ type: 'notice', payload: { item } }]);
+  if (from.command !== to.command) {
+    patchRecord(record.id, { previousAgentCommands: previousAgents([...items, item], to.command) });
+  }
   if (livePane !== undefined) {
     setStructuredChatHistory(livePane, [...(get(structuredChatHistory)[livePane] ?? []), item]);
   }
@@ -1879,7 +1901,7 @@ export function listProjectListChatRecords(
 ): StructuredSessionRecord[] {
   const all = state ?? get(structuredSessions);
   return Object.values(all)
-    .filter((record) => record.listChat === true && !record.arenaMetrics && record.projectId === projectId && !record.side && !record.archived)
+    .filter((record) => record.listChat === true && !record.arenaMetrics && record.projectId === projectId && !record.side && !record.archived && !record.hidden)
     .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt || b.createdAt - a.createdAt);
 }
 
