@@ -198,6 +198,7 @@ import { ToolRun } from './TerminalChatToolRun';
 import TerminalChatContextMenu, { type ChatMenuAgent, type ChatMenuPoint } from './TerminalChatContextMenu';
 import { estimateContext } from '$lib/services/long-chat';
 import { ContextRing } from './ContextBreakdownPopover';
+import { visibleSwitches } from '$lib/services/structured-chat/visible-switches';
 import ChatNotice from './ChatNotice';
 import './TerminalChatView.css';
 
@@ -470,7 +471,7 @@ export default function TerminalChatView({
   const [rawItems, setItems] = useState<TerminalChatItem[]>([]);
   // Keep reasoning in the underlying transcript and show tool summaries and
   // replies in structured Chat. The composer reads follow-ups from rawItems.
-  const items = useMemo(() => stripFollowUpItems(rawItems)
+  const items = useMemo(() => visibleSwitches(stripFollowUpItems(rawItems))
     .filter((item) => !structuredMode || item.kind !== 'reasoning')
     .map((item) => item.kind === 'user'
       ? { ...item, text: stripSideChatContext(visibleAgentPrompt(item.text)) } : item), [rawItems, structuredMode]);

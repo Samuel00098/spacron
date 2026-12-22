@@ -86,6 +86,7 @@ import {
   topProjectListChat,
   moveChatToProject,
   searchProjectListChats,
+  searchListChats,
   ensureStandaloneWorkspaceCwd,
   ensureStandaloneRecordStarted,
   promoteStandaloneStructuredChatToProject,
@@ -273,6 +274,7 @@ describe('project list chats', () => {
       {
         from: { command: 'codex', name: 'Codex' },
         to: { command: 'opencode', name: 'OpenCode' },
+        fromModel: 'gpt-5',
         carriesContext: true,
       },
     ]);
@@ -317,6 +319,7 @@ describe('project chat row status', () => {
 
   it('never calls a chat with no running agent working', () => {
     expect(listChatRowStatus({ lifecycle: 'working', bound: false })).toBeNull();
+    expect(listChatRowStatus({ lifecycle: 'failed', bound: false })).toEqual({ kind: 'failed' });
   });
 });
 
@@ -380,6 +383,9 @@ describe('moving and searching project chats', () => {
     expect(found.find((m) => m.record.id === a.id)?.snippet).toBeNull();
     expect(found.find((m) => m.record.id === b.id)?.snippet).toBe('The LOGIN form now checks the password length.');
     expect(searchProjectListChats('proj-1', '   ')).toEqual([]);
+    const solo = createStandaloneStructuredRecord({ provider: 'claude' });
+    items[solo.id] = [{ id: '3', kind: 'user', text: 'Login fails' }];
+    expect(searchListChats([solo, b], 'LOGIN', id => items[id]).map(m => m.record.id)).toEqual([solo.id, b.id]);
   });
 });
 

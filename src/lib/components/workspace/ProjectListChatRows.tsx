@@ -1,4 +1,7 @@
-import { useState } from 'react';
+import MoveChatPicker from './MoveChatPicker';
+import { selectedStandaloneChatId, showStandaloneStructuredChat, standaloneChatOpen, startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
+import { listStandaloneStructuredRecords } from '$lib/services/structured-chat/session-store';
+import { useEffect, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { closeProjectListChat, projectListChat } from '$lib/stores/chatNavigation';
 import { openNextProjectChat } from '$lib/stores/defaultChat';
@@ -12,45 +15,49 @@ import {
 } from '$lib/services/structured-chat/session-store';
 import { listChatRowStatus, removeStandaloneStructuredChat, type ListChatRowStatus } from '$lib/services/structured-chat/standalone-structured';
 import { usageContinueAt } from '$lib/services/structured-chat/usage-continue';
-import { structuredChatUnread } from '$lib/services/structured-chat/panes';
+import { clearStructuredChatUnread, structuredChatUnread } from '$lib/services/structured-chat/panes';
 import { agentTurnStates } from '$lib/stores/agentTurnState';
 import './StandaloneChats.css';
 import './ProjectListChats.css';
 
-/**
- * The chats in a project's chat list, drawn under the worktree they work in.
- * `onOpen` shows a chat (and makes its project the active one).
- */
-export default function ProjectListChatRows({ records, onOpen, worktreeName = null, worktreeByRecordId, snippets }: {
+export interface ChatRowsProps {
   records: StructuredSessionRecord[];
-  onOpen: (recordId: string) => void;
+  labels: Record<string, string>;
+  onOpenProject: (projectId: string, recordId: string) => void;
+  hideChat: (recordId: string) => void;
   /** Search results: the matching text to show under each chat. */
   snippets?: Record<string, string | null>;
-  /** The worktree these chats work in; null for the project folder. */
-  worktreeName?: string | null;
-  /** Per-chat worktree label when listing all of a project's chats flat. */
-  worktreeByRecordId?: Record<string, string>;
-}) {
+  worktreeByRecordId: Record<string, string>;
+}
+
+export default function ProjectListChatRows({ records, labels, onOpenProject, hideChat, worktreeByRecordId, snippets }: ChatRowsProps) {
+  const selectedId = useStore(selectedStandaloneChatId);
+  const standaloneOpen = useStore(standaloneChatOpen);
+  const [moving, setMoving] = useState<string | null>(null);
   const open = useStore(projectListChat);
   const turns = useStore(agentTurnStates);
   const unread = useStore(structuredChatUnread);
   const continueAt = useStore(usageContinueAt);
   const [deleting, setDeleting] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!standaloneOpen || !selectedId) return;
+    const pane = findPaneForRecord(selectedId);
+    if (pane !== null && unread[pane]) clearStructuredChatUnread(pane);
+  }, [standaloneOpen, selectedId, unread]);
+
   if (!records.length) return null;
 
   function leave(recordId: string) {
     if (open?.recordId !== recordId) return;
-    const next = records.find((other) => other.id !== recordId);
-    if (next) onOpen(next.id);
-    else if (open) void openNextProjectChat(open.projectId, recordId, records.find((r) => r.id === recordId)?.cwd ?? '').catch(() => closeProjectListChat());
+    void openNextProjectChat(open.projectId, recordId, records.find((r) => r.id === recordId)?.cwd ?? '').catch(() => closeProjectListChat());
   }
 
   return (
     <div className="project-list-chats" aria-label="Chats">
       {records.map((record) => {
         const title = record.title?.trim() || 'New chat';
-        const active = open?.recordId === record.id;
+        const active = record.standalone ? standaloneOpen && selectedId === record.id : open?.recordId === record.id;
         const paneId = findPaneForRecord(record.id);
         const status = listChatRowStatus({
           lifecycle: record.lifecycle,
@@ -62,7 +69,7 @@ export default function ProjectListChatRows({ records, onOpen, worktreeName = nu
         const working = status?.kind === 'working' || status?.kind === 'needs-input';
         const preset = record.preset ?? commandForStructuredAgent(record.provider);
         const agent = getAgentDisplayName(preset) ?? record.provider;
-        const wtName = worktreeByRecordId?.[record.id] ?? worktreeName;
+        const wtName = worktreeByRecordId[record.id];
         return (
           <div key={record.id} className={`standalone-chat-row${active ? ' active' : ''}`}>
             <button
@@ -71,17 +78,16 @@ export default function ProjectListChatRows({ records, onOpen, worktreeName = nu
               aria-current={active ? 'true' : undefined}
               draggable
               onDragStart={event => event.dataTransfer.setData('text/plain', 'spacron-thread://' + record.id)}
-              onClick={() => onOpen(record.id)}
+              onClick={() => record.standalone ? showStandaloneStructuredChat(record.id) : onOpenProject(record.projectId!, record.id)}
               title={wtName ? `${title} · ${agent} · Worktree: ${wtName}` : `${title} · ${agent}`}
             >
               {status?.kind === 'working' && <span className="standalone-chat-working" aria-label="Working" />}
               {record.pinned && <span className="standalone-chat-pin" aria-label="Pinned">⌖</span>}
-              <span className="project-list-chat-name">{title}</span>
-              {status?.kind === 'unread' ? (
-                <span className="project-list-chat-unread-dot" title="New reply" aria-label="New reply" />
-              ) : status && status.kind !== 'working' ? (
-                <span className={`project-list-chat-status ${status.kind}`}>{statusLabel(status)}</span>
-              ) : null}
+              <span className="project-list-chat-name">
+                {title}
+                <small>{labels[record.id]}</small>
+              </span>
+              {status && <span className={`project-list-chat-status ${status.kind}`}>{statusLabel(status)}</span>}
               {wtName && (
                 <span className="project-list-chat-worktree-icon" title={`Worktree: ${wtName}`} aria-label={`Worktree ${wtName}`}>
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -104,21 +110,48 @@ export default function ProjectListChatRows({ records, onOpen, worktreeName = nu
                   <path d="m9 3 6 0-1 6 4 4v2H6v-2l4-4zM12 15v7" />
                 </svg>
               </button>
-              <button
-                type="button"
-                disabled={working}
-                aria-label={`Archive ${title}`}
-                title={working ? 'Stop the response before archiving' : 'Archive chat'}
-                onClick={() => {
-                  leave(record.id);
-                  archiveStructuredRecord(record.id, true);
-                }}
-              >
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <rect x="3" y="4" width="18" height="4" rx="1" />
-                  <path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4" />
-                </svg>
-              </button>
+              {record.standalone ? <>
+                <button
+                  type="button"
+                  aria-label={`Hide ${title}`}
+                  title="Hide chat"
+                  onClick={() => hideChat(record.id)}
+                >
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M9.9 4.24A9.1 9.1 0 0 1 12 4c7 0 10 8 10 8a13.2 13.2 0 0 1-1.67 2.68" />
+                    <path d="M6.61 6.61A13.5 13.5 0 0 0 2 12s3 8 10 8a9.7 9.7 0 0 0 5.39-1.61" />
+                    <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                    <line x1="2" y1="2" x2="22" y2="22" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  disabled={working}
+                  aria-label={`Move ${title} to a project`}
+                  title={working ? 'Stop the response before moving' : 'Move to a project'}
+                  onClick={() => { setDeleting(null); setMoving(moving === record.id ? null : record.id); }}
+                >
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M3 7h6l2 2h10v10H3zM12 14h6M15 11l3 3-3 3" />
+                  </svg>
+                </button>
+              </> : (
+                <button
+                  type="button"
+                  disabled={working}
+                  aria-label={`Archive ${title}`}
+                  title={working ? 'Stop the response before archiving' : 'Archive chat'}
+                  onClick={() => {
+                    leave(record.id);
+                    archiveStructuredRecord(record.id, true);
+                  }}
+                >
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="4" rx="1" />
+                    <path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4" />
+                  </svg>
+                </button>
+              )}
               <button
                 type="button"
                 disabled={working}
@@ -132,6 +165,18 @@ export default function ProjectListChatRows({ records, onOpen, worktreeName = nu
               </button>
             </div>
             {snippets?.[record.id] && <div className="project-list-chat-snippet">{snippets[record.id]}</div>}
+            {moving === record.id && (
+              <MoveChatPicker
+                recordId={record.id}
+                currentProjectId={null}
+                onClose={() => setMoving(null)}
+                onMoved={() => {
+                  // The chat is a project chat now: the standalone list selects another.
+                  const next = listStandaloneStructuredRecords()[0];
+                  selectedStandaloneChatId.set(next?.id ?? null);
+                }}
+              />
+            )}
             {deleting === record.id && (
               <div className="standalone-chat-delete-confirm">
                 <span>
@@ -146,7 +191,12 @@ export default function ProjectListChatRows({ records, onOpen, worktreeName = nu
                   onClick={() => {
                     leave(record.id);
                     setDeleting(null);
-                    void removeStandaloneStructuredChat(record.id);
+                    void removeStandaloneStructuredChat(record.id).then(() => {
+                      if (!record.standalone || !active) return;
+                      const next = listStandaloneStructuredRecords()[0];
+                      if (next) showStandaloneStructuredChat(next.id);
+                      else startStandaloneStructuredChat();
+                    });
                   }}
                 >
                   Delete
@@ -162,9 +212,10 @@ export default function ProjectListChatRows({ records, onOpen, worktreeName = nu
 
 function statusLabel(status: ListChatRowStatus): string {
   switch (status.kind) {
-    case 'needs-input': return 'Needs you';
+    case 'needs-input': return 'Needs input';
     case 'failed': return 'Failed';
-    case 'unread': return 'New reply';
+    case 'unread': return 'Done';
+    case 'working': return 'Working';
     case 'waiting': return `Continues ${new Date(status.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
     default: return '';
   }

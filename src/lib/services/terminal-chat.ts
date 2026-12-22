@@ -61,6 +61,8 @@ export interface TerminalChatItem {
     to: { command: string; name: string };
     model?: string;
     effort?: string;
+    afterItemId?: string;
+    fromModel?: string;
     carriesContext: boolean;
   };
   toolName?: string | null;

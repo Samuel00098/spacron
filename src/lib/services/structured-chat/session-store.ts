@@ -1282,8 +1282,10 @@ function recordSwitchNotice(
   record: StructuredSessionRecord,
   targetAgent: StructuredChatAgent,
   options: { model?: string | null; effort?: string | null },
-  carriesContext: boolean,
+  livePane?: number,
 ): void {
+  const items = journalFor(record).snapshot().items;
+  if (!items.some(item => item.kind === 'user')) return;
   const from = {
     command: record.preset ?? commandForAgent(record.provider),
     name: agentLabel(record.provider, record.preset),
@@ -1291,17 +1293,17 @@ function recordSwitchNotice(
   const to = { command: commandForAgent(targetAgent), name: agentLabel(targetAgent) };
   const model = options.model && options.model !== 'default' ? options.model : undefined;
   const effort = options.effort && options.effort !== 'default' ? options.effort : undefined;
-  journalFor(record).record([{
-    type: 'notice',
-    payload: {
-      item: {
-        id: `switch-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        kind: 'notice',
-        text: `Switched from ${from.name} to ${to.name}`,
-        agentSwitch: { from, to, model, effort, carriesContext },
-      },
-    },
-  }]);
+  const afterItemId = livePane === undefined ? undefined : [...items].reverse().find(i => !i.agentSwitch)?.id;
+  const item: TerminalChatItem = {
+    id: `switch-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    kind: 'notice',
+    text: `Switched from ${from.name} to ${to.name}`,
+    agentSwitch: { from, to, afterItemId, fromModel: record.model ?? undefined, model, effort, carriesContext: true },
+  };
+  journalFor(record).record([{ type: 'notice', payload: { item } }]);
+  if (livePane !== undefined) {
+    setStructuredChatHistory(livePane, [...(get(structuredChatHistory)[livePane] ?? []), item]);
+  }
   dirtyJournals.add(record.id);
 }
 
@@ -1319,6 +1321,10 @@ export async function switchStructuredAgent(
   if (currentState?.status === 'working') return false;
 
   if (record.provider === targetAgent) {
+    if (options.model && options.model !== (currentState?.model ?? record.model) && !currentState?.stoppedTurn) {
+      recordState(paneId);
+      recordSwitchNotice(record, targetAgent, options, paneId);
+    }
     if (options.model && options.model !== currentState?.model) targetProvider.setModel(paneId, options.model);
     if (options.effort && options.effort !== currentState?.effort) targetProvider.setEffort(paneId, options.effort);
     patchRecord(record.id, {
@@ -1340,7 +1346,7 @@ export async function switchStructuredAgent(
   const journal = journalFor(record);
   const hasConversation = journal.snapshot().items.some((item) => item.kind === 'user');
   const nextPreset = commandForAgent(targetAgent);
-  recordSwitchNotice(record, targetAgent, options, hasConversation);
+  if (hasConversation && !currentState?.stoppedTurn && currentState?.status !== 'failed') recordSwitchNotice(record, targetAgent, options);
   const stopped = currentState?.stoppedTurn?.reason;
   const handoverFrom: HandoverFrom | null = hasConversation
     ? { agent: agentLabel(record.provider, record.preset), cwd: record.cwd, interrupted: stopped === 'interrupted' || stopped === 'error', at: Date.now() }
@@ -1890,8 +1896,8 @@ export function retargetStandaloneRecord(
   if (!record) return;
   const preset = commandForAgent(agent);
   // A chat that already has a conversation shows the switch, as a live one does.
-  if (agent !== record.provider && journalFor(record).snapshot().items.some((item) => item.kind === 'user')) {
-    recordSwitchNotice(record, agent, options, true);
+  if (agent !== record.provider || (options.model && options.model !== record.model)) {
+    recordSwitchNotice(record, agent, options);
   }
   patchRecord(recordId, {
     provider: agent,

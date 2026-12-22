@@ -13,12 +13,12 @@ import {
   structuredSessions,
   updateStandaloneStructuredRecord,
 } from '$lib/services/structured-chat/session-store';
-import { migrateLegacyStandaloneChats, removeStandaloneStructuredChat } from '$lib/services/structured-chat/standalone-structured';
+import { migrateLegacyStandaloneChats } from '$lib/services/structured-chat/standalone-structured';
 import { loadBoolean } from '$lib/utils/storage';
 import { useSettingsStore } from '$lib/stores/zustand/settings';
 import { findShortcutKeys } from '$lib/stores/settings';
 import { formatShortcutLabel } from '$lib/utils/shortcut-label';
-import MoveChatPicker from './MoveChatPicker';
+import ProjectListChatRows, { type ChatRowsProps } from './ProjectListChatRows';
 import './StandaloneChats.css';
 import './ProjectListChats.css';
 
@@ -28,7 +28,7 @@ const MENU_MIN_WIDTH = 216;
 const MENU_MAX_WIDTH = 276;
 const MENU_MAX_HEIGHT = 280;
 
-export default function StandaloneChatsSidebar() {
+export default function StandaloneChatsSidebar({ searching, ...rows }: Omit<ChatRowsProps, 'hideChat'> & { searching: boolean }) {
   const allSessions = useStore(structuredSessions);
   const open = useStore(standaloneChatOpen);
   const selectedId = useStore(selectedStandaloneChatId);
@@ -43,9 +43,8 @@ export default function StandaloneChatsSidebar() {
   const visibleThreads = allThreads.filter((record) => !record.hidden);
   const hiddenThreads = allThreads.filter((record) => record.hidden);
 
-  const [deleting, setDeleting] = useState<string | null>(null);
-  const [moving, setMoving] = useState<string | null>(null);
-  const [collapsed, setCollapsed] = useState(() => loadBoolean('spacron_chats_collapsed', true));
+  const [folded, setCollapsed] = useState(() => loadBoolean('spacron_chats_collapsed', false));
+  const collapsed = !searching && folded;
   const [hiddenMenuOpen, setHiddenMenuOpen] = useState(false);
   const [hiddenMenuDropUp, setHiddenMenuDropUp] = useState(false);
   const [hiddenMenuStyle, setHiddenMenuStyle] = useState<CSSProperties>({});
@@ -68,7 +67,6 @@ export default function StandaloneChatsSidebar() {
   function hideChat(recordId: string) {
     const nextVisible = visibleThreads.find((entry) => entry.id !== recordId) ?? null;
     updateStandaloneStructuredRecord(recordId, { hidden: true });
-    if (deleting === recordId) setDeleting(null);
     if (open && selectedId === recordId) {
       if (nextVisible) showStandaloneStructuredChat(nextVisible.id);
       else dismissStandaloneChat();
@@ -243,14 +241,15 @@ export default function StandaloneChatsSidebar() {
           className="standalone-chats-toggle"
           aria-expanded={!collapsed}
           aria-controls="standalone-chats-list"
+          disabled={searching}
           onClick={toggleCollapsed}
-          title={collapsed ? 'Expand Chats' : 'Collapse Chats'}
+          title={searching ? 'Matching chats' : collapsed ? 'Expand Chats' : 'Collapse Chats'}
         >
           <svg className={collapsed ? '' : 'expanded'} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
             <path d="m9 5 7 7-7 7" />
           </svg>
           <span>Chats</span>
-          {collapsed && visibleThreads.length > 0 && <span className="sidebar-fold-count">{visibleThreads.length}</span>}
+          {collapsed && rows.records.length > 0 && <span className="sidebar-fold-count">{rows.records.length}</span>}
         </button>
         <div className="standalone-chats-heading-actions">
           {hiddenThreads.length > 0 && (
@@ -289,113 +288,10 @@ export default function StandaloneChatsSidebar() {
         </div>
       </div>
       <div id="standalone-chats-list" className="standalone-chats-list" hidden={collapsed}>
-        {!visibleThreads.length && !hiddenThreads.length && (
-          <p className="standalone-chats-empty">Start a conversation before opening a project.</p>
+        {!rows.records.length && !hiddenThreads.length && (
+          <p className="standalone-chats-empty">Start a new chat or create one from a project.</p>
         )}
-        {visibleThreads.map((record) => {
-          const title = record.title?.trim() || 'New chat';
-          const active = open && selectedId === record.id;
-          const working = record.lifecycle === 'working';
-          return (
-            <div key={record.id} className={`standalone-chat-row${active ? ' active' : ''}`}>
-              <button
-                type="button"
-                className="standalone-chat-select"
-                aria-current={active ? 'true' : undefined}
-                draggable
-                onDragStart={event => event.dataTransfer.setData('text/plain', 'spacron-thread://' + record.id)}
-                onClick={() => showStandaloneStructuredChat(record.id)}
-                title={title}
-              >
-                {working && <span className="standalone-chat-working" aria-label="Thinking" />}
-                {record.pinned && <span className="standalone-chat-pin" aria-label="Pinned">⌖</span>}
-                <span>{title}</span>
-              </button>
-              <div className="standalone-chat-row-actions">
-                <button
-                  type="button"
-                  aria-label={`${record.pinned ? 'Unpin' : 'Pin'} ${title}`}
-                  title={record.pinned ? 'Unpin chat' : 'Pin chat'}
-                  onClick={() => updateStandaloneStructuredRecord(record.id, { pinned: !record.pinned })}
-                >
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                    <path d="m9 3 6 0-1 6 4 4v2H6v-2l4-4zM12 15v7" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Hide ${title}`}
-                  title="Hide chat"
-                  onClick={() => hideChat(record.id)}
-                >
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M9.9 4.24A9.1 9.1 0 0 1 12 4c7 0 10 8 10 8a13.2 13.2 0 0 1-1.67 2.68" />
-                    <path d="M6.61 6.61A13.5 13.5 0 0 0 2 12s3 8 10 8a9.7 9.7 0 0 0 5.39-1.61" />
-                    <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
-                    <line x1="2" y1="2" x2="22" y2="22" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  disabled={working}
-                  aria-label={`Move ${title} to a project`}
-                  title={working ? 'Stop the response before moving' : 'Move to a project'}
-                  onClick={() => { setDeleting(null); setMoving(moving === record.id ? null : record.id); }}
-                >
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M3 7h6l2 2h10v10H3zM12 14h6M15 11l3 3-3 3" />
-                  </svg>
-                </button>
-                <button
-                  type="button"
-                  disabled={working}
-                  aria-label={`Delete ${title}`}
-                  title={working ? 'Stop the response before deleting' : 'Delete chat'}
-                  onClick={() => { setMoving(null); setDeleting(record.id); }}
-                >
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                    <path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15" />
-                  </svg>
-                </button>
-              </div>
-              {moving === record.id && (
-                <MoveChatPicker
-                  recordId={record.id}
-                  currentProjectId={null}
-                  onClose={() => setMoving(null)}
-                  onMoved={() => {
-                    // The chat is a project chat now: the standalone list selects another.
-                    const next = listStandaloneStructuredRecords()[0];
-                    selectedStandaloneChatId.set(next?.id ?? null);
-                  }}
-                />
-              )}
-              {deleting === record.id && (
-                <div className="standalone-chat-delete-confirm">
-                  <span>Delete this chat?</span>
-                  <button type="button" onClick={() => setDeleting(null)}>Cancel</button>
-                  <button
-                    type="button"
-                    disabled={working}
-                    onClick={() => {
-                      void removeStandaloneStructuredChat(record.id).then(() => {
-                        const remaining = listStandaloneStructuredRecords();
-                        if (selectedId === record.id || !open || !remaining.length) {
-                          const next = remaining[0];
-                          if (next) showStandaloneStructuredChat(next.id);
-                          else startStandaloneStructuredChat();
-                        }
-                      });
-                      setDeleting(null);
-                    }}
-                  >
-                    Delete
-                  </button>
-                </div>
-              )}
-            </div>
-          );
-        })}
+        <ProjectListChatRows {...rows} hideChat={hideChat} />
       </div>
       {hiddenMenu}
     </section>

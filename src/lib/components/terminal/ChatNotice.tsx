@@ -12,25 +12,26 @@ export default function ChatNotice({ item }: { item: TerminalChatItem }) {
     );
   }
 
-  const { from, to, model, effort, carriesContext } = agentSwitch;
+  const { from, to, model, effort, fromModel } = agentSwitch;
+  const sameAgent = from.command === to.command;
   return (
     <div className="terminal-chat-switch-divider">
       <div className="terminal-chat-switch-card">
         <div className="terminal-chat-switch-agents" role="group" aria-label={item.text}>
           <span className="terminal-chat-switch-agent" aria-hidden="true">
-            <AgentBrandMark command={from.command} name={from.name} className="terminal-chat-switch-mark" />
-            {from.name}
+            <AgentBrandMark command={from.command} name={sameAgent ? fromModel || 'Default' : from.name} className="terminal-chat-switch-mark" />
+            {sameAgent ? fromModel || 'Default' : from.name}
           </span>
           <span className="terminal-chat-switch-arrow" aria-hidden="true">→</span>
           <span className="terminal-chat-switch-agent" aria-hidden="true">
-            <AgentBrandMark command={to.command} name={to.name} className="terminal-chat-switch-mark" />
-            {to.name}
+            <AgentBrandMark command={to.command} name={sameAgent ? model || 'Default' : to.name} className="terminal-chat-switch-mark" />
+            {sameAgent ? model || 'Default' : to.name}
           </span>
         </div>
         <div className="terminal-chat-switch-details">
-          {model && <span>{model}</span>}
+          {!sameAgent && model && <span>{model}</span>}
           {effort && <span>{effort} effort</span>}
-          <span>{carriesContext ? 'Context carries over on the next message' : 'No prior context'}</span>
+          <span>Context carried forward</span>
         </div>
       </div>
     </div>

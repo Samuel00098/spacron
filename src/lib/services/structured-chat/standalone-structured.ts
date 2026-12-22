@@ -356,7 +356,7 @@ export function listChatRowStatus(input: {
   if (input.bound && input.phase === 'blocked') return { kind: 'needs-input' };
   // A stored lifecycle can outlive the app; only a live agent is working.
   if (input.bound && (input.phase === 'working' || input.lifecycle === 'working')) return { kind: 'working' };
-  if (input.bound && input.phase === 'failed') return { kind: 'failed' };
+  if (input.lifecycle === 'failed' || (input.bound && input.phase === 'failed')) return { kind: 'failed' };
   if (input.continueAt) return { kind: 'waiting', at: input.continueAt };
   if (input.unread) return { kind: 'unread' };
   return null;
@@ -420,10 +420,18 @@ export function searchProjectListChats(
   state = get(structuredSessions),
   itemsFor: (recordId: string) => readonly TerminalChatItem[] = recordItemsSnapshot,
 ): ListChatMatch[] {
+  return searchListChats(listProjectListChatRecords(projectId, state), query, itemsFor);
+}
+
+export function searchListChats(
+  records: StructuredSessionRecord[],
+  query: string,
+  itemsFor: (recordId: string) => readonly TerminalChatItem[] = recordItemsSnapshot,
+): ListChatMatch[] {
   const needle = query.trim().toLowerCase();
   if (!needle) return [];
   const matches: ListChatMatch[] = [];
-  for (const record of listProjectListChatRecords(projectId, state)) {
+  for (const record of records) {
     const titleHit = (record.title ?? '').toLowerCase().includes(needle);
     let snippet: string | null = null;
     for (const item of itemsFor(record.id)) {
