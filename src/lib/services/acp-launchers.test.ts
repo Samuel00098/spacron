@@ -22,10 +22,9 @@ describe('ACP launch entry points', () => {
   });
 
   it('leaves commands it has no verified entry point for alone', () => {
-    // Google ships ACP as an extension server binary, not an `agy` subcommand.
-    expect(resolveAcpLaunchCommand('agy')).toBeNull();
+    expect(resolveAcpLaunchCommand('agy')).toBe('agy acp');
     expect(ANTIGRAVITY_ACP_SERVER).toBe('agy_acp_server');
-    expect(acpLauncherNote('agy')).toContain('agy_acp_server');
+    expect(acpLauncherNote('agy')).toContain('agy acp');
     expect(resolveAcpLaunchCommand('my-terminal-agent')).toBeNull();
     expect(resolveAcpLaunchCommand('')).toBeNull();
   });

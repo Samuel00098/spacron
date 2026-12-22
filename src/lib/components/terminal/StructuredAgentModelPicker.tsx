@@ -101,7 +101,7 @@ export default function StructuredAgentModelPicker({
     const fit = () => {
       const bounds = pane.getBoundingClientRect();
       const trigger = root.getBoundingClientRect();
-      const width = Math.min(554, Math.max(0, bounds.width - 16));
+      const width = Math.min(674, Math.max(0, bounds.width - 16));
       const right = Math.min(bounds.right - 8, Math.max(trigger.right, bounds.left + 8 + width));
       menu.style.width = `${width}px`;
       menu.style.right = `${trigger.right - right}px`;
@@ -359,7 +359,7 @@ export default function StructuredAgentModelPicker({
           <div className="structured-agent-columns">
             <div className="structured-agent-col structured-agent-list" role="listbox" aria-label="Agents">
               <button type="button" className="structured-pins" title="Favorites"
-                aria-pressed={pinnedOnly} onClick={() => { setQuery(''); setPinnedOnly(true); }}>&#9733;</button>
+                aria-pressed={pinnedOnly} onClick={() => { setQuery(''); setPinnedOnly(true); }}><span aria-hidden="true">&#9733;</span> Favorites</button>
               {installedAgents.map((entry) => {
                 const selected = entry.agent === activeAgent;
                 const previewing = !pinnedOnly && entry.agent === previewAgent;
@@ -408,6 +408,7 @@ export default function StructuredAgentModelPicker({
                   title={'Install ' + entry.name} aria-label={'Install ' + entry.name}
                   onClick={() => void openAgentInstallDocs(entry.command, entry.name)}>
                   <AgentBrandMark command={entry.command} name={entry.name} className="structured-agent-brand" />
+                  <span className="structured-agent-name">{entry.name}</span>
                 </button>
               ))}
             </div>

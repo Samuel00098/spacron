@@ -40,10 +40,13 @@ export default function UpdateCenter() {
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const outdated = Object.values(agents.byCommand).filter((a) => a.updateAvailable);
+  const unsupported = usage.detected.filter(d => d.installed && agents.lastCheckedAt && !agents.byCommand[d.command]);
+  const unverified = Object.values(agents.byCommand).filter(a => !a.latest && !a.checkOnIdle);
   const checking = appChecking || agents.checking;
   const available = Boolean(update) || outdated.length > 0;
   const ready = Boolean(update) && downloaded;
-  const nameOf = (command: string) => usage.detected.find((d) => d.command === command)?.name || command;
+  const nameOf = (command: string) => command === 'antigravity-runtime' ? 'Antigravity runtime'
+    : usage.detected.find((d) => d.command === command)?.name || command;
 
   function clearHoverTimer() {
     if (hoverTimer.current) clearTimeout(hoverTimer.current);
@@ -126,7 +129,9 @@ export default function UpdateCenter() {
           ? 'Update available'
           : outdated.length
             ? outdated.length === 1 ? '1 agent update' : `${outdated.length} agent updates`
-            : asked || checking ? 'Checking for updates…' : checkFailed ? "Couldn't check for updates" : "You're up to date";
+            : asked || checking ? 'Checking for updates…'
+              : checkFailed || agents.checkFailed ? "Couldn't check for updates"
+                : unsupported.length || unverified.length ? 'Some agents need a manual check' : "You're up to date";
   const subtitle = update
     ? `Spacron ${update.version}`
     : version ? `Spacron ${version}` : 'Spacron';
@@ -296,6 +301,12 @@ export default function UpdateCenter() {
             </div>
           )}
 
+          {unsupported.length > 0 && (
+            <div className="update-center-agents">No automatic updater for {unsupported.map(d => d.name).join(', ')}.</div>
+          )}
+          {unverified.length > 0 && (
+            <div className="update-center-agents">Could not verify {unverified.map(a => nameOf(a.command)).join(', ')}.</div>
+          )}
           <div className="update-center-foot">
             {update && (
               <button type="button" className="update-center-link" onClick={() => void viewChangelog()}>

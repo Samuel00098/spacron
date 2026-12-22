@@ -23,6 +23,7 @@ it('formats model names and selects the original provider ID with a shortcut', (
   const view = render(<StructuredAgentModelPicker activeAgent="claude" activeModel="opus"
     activeEffort="medium" liveState={null} onSelect={onSelect} />);
   fireEvent.click(screen.getByText('Opus 5.6'));
+  expect(screen.getByText('codex').className).toBe('structured-agent-name');
   expect(screen.getByText('Claude Opus 5.6')).toBeTruthy();
   expect(screen.getByText('Extra High')).toBeTruthy();
   expect(screen.queryByText(/default/i)).toBeNull();

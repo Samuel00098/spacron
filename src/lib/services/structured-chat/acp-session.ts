@@ -460,6 +460,16 @@ function capabilitiesForAgent(agent: string): import('./provider').StructuredPro
 }
 
 function resolveAcpLaunch(agent: string): (typeof ACP_LAUNCHES)[string] {
+  const override = agent === 'antigravity' ? getAcpCommandOverride('agy') : null;
+  if (override) {
+    // Older Settings saved a bare path, even under a Windows user name with spaces.
+    if (/agy_acp_server\.(exe|par)$/i.test(override)) {
+      return { ...ACP_LAUNCHES.antigravity, command: override, args: [] };
+    }
+    const [command, ...args] = Array.from(override.matchAll(/"([^"]*)"|'([^']*)'|([^\s"']+)/g),
+      match => match[1] ?? match[2] ?? match[3]);
+    if (command) return { ...ACP_LAUNCHES.antigravity, command, args };
+  }
   const customCommand = agent.startsWith('acp:') ? agent.slice(4) : null;
   return ACP_LAUNCHES[agent] ?? (() => {
     const configured = customCommand ? getAcpCommandOverride(customCommand) ?? builtinAcpLauncher(customCommand)?.command ?? getDiscoveredAcpCommand(customCommand) ?? customCommand : agent;

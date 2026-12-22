@@ -194,7 +194,8 @@ import { getAgentRoster } from '$lib/stores/runs';
 import { canDeclareTurnEnd } from '$lib/services/orchestrator/agent-failover';
 import { refreshUsage, usageState } from '$lib/stores/usage';
 import { favouriteAgentCommands, toggleFavouriteAgent } from '$lib/stores/agentFavourites';
-import { getAntigravityRuntimeStatus, installAntigravityRuntime, type AntigravityRuntimeStatus } from '$lib/services/antigravity-runtime';
+import { agentUpdates, checkAgentUpdates, installAgentUpdate } from '$lib/stores/agentUpdates';
+import { getAntigravityRuntimeStatus, installAntigravityRuntime, syncAntigravityLauncher, type AntigravityRuntimeStatus } from '$lib/services/antigravity-runtime';
 import { structuredChatAgentFor } from '$lib/services/structured-chat/panes';
 import { builtinAcpLauncher } from '$lib/services/acp-launchers';
 import { commandForAcpDistribution, fetchAcpRegistry, type AcpRegistryAgent } from '$lib/services/acp-registry';
@@ -2868,27 +2869,35 @@ function ManagedAgentInstalls() {
 }
 
 /**
- * Antigravity's ACP server is a separate runtime (Google's `agy_acp_server`
- * archive), not the `agy` CLI, so its install lives here: one click downloads
- * the registry archive, verifies it, and points Chat at the result. A manual
- * binary path still wins, because the field below is what Chat actually spawns.
+ * The CLI includes ACP. A managed installation also works without a CLI on PATH.
  */
 function AntigravityRuntimeRow() {
+  const updates = useStore(agentUpdates);
   const [status, setStatus] = useState<AntigravityRuntimeStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
 
   useEffect(() => {
-    void getAntigravityRuntimeStatus().then(setStatus);
-  }, []);
+    let current = true;
+    void getAntigravityRuntimeStatus().then(value => { if (current) setStatus(value); });
+    return () => { current = false; };
+  }, [updates.lastCheckedAt]);
 
   async function install() {
     setBusy(true);
     setNote('');
     try {
+      if (status?.installed) {
+        const command = status.managed ? 'antigravity-runtime' : 'agy';
+        await checkAgentUpdates(true);
+        const info = get(agentUpdates).byCommand[command];
+        if (info?.updateAvailable) await installAgentUpdate(command);
+        else setNote(info?.latest ? 'Up to date.' : 'Could not verify the latest version.');
+        return;
+      }
       const next = await installAntigravityRuntime();
       setStatus(next);
-      if (next.path) setAcpCommandOverride('agy', next.path);
+      syncAntigravityLauncher(next);
       setNote(`Installed ${next.version}.`);
     } catch (error) {
       setNote(error instanceof Error ? error.message : String(error));
@@ -2903,7 +2912,7 @@ function AntigravityRuntimeRow() {
     : installed
       ? `v${status.version} installed`
       : status.supported
-        ? `Not installed · v${status.version}`
+        ? 'Not installed'
         : 'Google publishes no runtime for this platform';
 
   return (
@@ -2914,9 +2923,9 @@ function AntigravityRuntimeRow() {
           className="agent-add-btn"
           type="button"
           onClick={() => void install()}
-          disabled={busy || status?.supported === false}
+          disabled={busy || !status?.supported}
         >
-          {busy ? 'Installing…' : installed ? 'Reinstall' : 'Install runtime'}
+          {busy ? 'Working…' : installed ? 'Check for updates' : 'Install runtime'}
         </button>
       </div>
     </SettingRow>

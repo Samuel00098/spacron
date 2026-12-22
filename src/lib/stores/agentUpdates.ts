@@ -8,12 +8,12 @@ import { agentExecutable } from '$lib/services/orchestrator/agent-rules-file';
 import type { InboxEntry } from '$lib/services/orchestrator/inbox';
 
 /**
- * Agent CLI updates: which installed agents have a newer npm release, the
- * one-click install behind the update button, and the inbox notices for both.
+ * Schedules desktop CLI and managed runtime updates, waits for idle sessions,
+ * and tracks manual installs and inbox notices.
  *
  * Rust (`commands/agent_updates.rs`) decides everything that touches the
  * machine — which install a command resolves to, which version is newer, and
- * the hidden `npm install -g`. This store only schedules checks, remembers what
+ * the vendor or npm installer. This store schedules checks, remembers what
  * is in flight so the UI can grey an agent out, and keeps the notices.
  *
  * The notices are app-wide, not per project: an agent CLI is installed once
@@ -28,6 +28,7 @@ export interface AgentUpdateInfo {
   installed: string;
   latest: string | null;
   updateAvailable: boolean;
+  checkOnIdle?: boolean;
 }
 
 interface Failure {
@@ -47,19 +48,19 @@ interface NoticeState {
 }
 
 export interface AgentUpdatesState {
-  /** Only npm installs Spacron can update; a missing command means "not ours to update". */
+  /** Installs with a supported updater; a missing command means "not ours to update". */
   byCommand: Record<string, AgentUpdateInfo>;
   /** Commands whose update is running right now. */
   updating: string[];
   waiting?: string[];
   checking: boolean;
   lastCheckedAt: number;
+  checkFailed?: boolean;
 }
 
 const NOTICE_KEY = 'spacron.agentUpdateNotices';
 const MAX_TRACKED = 200;
-/** A check is a registry round trip per npm agent; twice a day is plenty. */
-const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const CHECK_INTERVAL_MS = 60 * 60 * 1000;
 /** Opening the spawn picker or Settings → Agents re-checks when older than this. */
 const STALE_AFTER_MS = 30 * 60 * 1000;
 const FIRST_CHECK_DELAY_MS = 20_000;
@@ -115,10 +116,12 @@ export function updateFor(state: AgentUpdatesState, command: string): AgentUpdat
 
 export function isAgentUpdating(command: string | null | undefined): boolean {
   const exe = agentExecutable(command);
-  return !!exe && get(agentUpdates).updating.includes(exe);
+  const { updating } = get(agentUpdates);
+  return !!exe && (updating.includes(exe) || (exe === 'agy' && updating.includes('antigravity-runtime')));
 }
 
 function agentName(command: string): string {
+  if (command === 'antigravity-runtime') return 'Antigravity runtime';
   return get(usageState).detected.find((d) => d.command === command)?.name || command;
 }
 
@@ -138,14 +141,14 @@ export function checkAgentUpdates(force = false): Promise<void> {
   const commands = get(usageState)
     .detected.filter((d) => d.installed)
     .map((d) => d.command);
-  if (!commands.length) return Promise.resolve();
+  // A managed ACP runtime can exist without any CLI on PATH.
 
   agentUpdates.update((s) => ({ ...s, checking: true }));
   inFlight = invoke<AgentUpdateInfo[]>('agent_updates_check', { commands })
     .then((results) => {
       const byCommand: Record<string, AgentUpdateInfo> = {};
       for (const info of results) byCommand[info.command] = info;
-      agentUpdates.update((s) => ({ ...s, byCommand, checking: false, lastCheckedAt: Date.now() }));
+      agentUpdates.update((s) => ({ ...s, byCommand, checking: false, checkFailed: false, lastCheckedAt: Date.now() }));
 
       const now = Date.now();
       const fresh = results.filter((i) => i.updateAvailable && !get(agentUpdateNotices).firstSeen[availableId(i)]);
@@ -167,7 +170,7 @@ export function checkAgentUpdates(force = false): Promise<void> {
     })
     .catch((e) => {
       console.warn('[agent-updates] check failed', e);
-      agentUpdates.update((s) => ({ ...s, checking: false }));
+      agentUpdates.update((s) => ({ ...s, checking: false, checkFailed: true }));
     })
     .finally(() => {
       inFlight = null;
@@ -181,23 +184,85 @@ export function refreshAgentUpdatesIfStale(): void {
 }
 
 let timer: ReturnType<typeof setInterval> | null = null;
+const automaticRetries = new Map<string, ReturnType<typeof setTimeout>>();
+
+async function syncRuntime() {
+  try {
+    const runtime = await import('$lib/services/antigravity-runtime');
+    const status = await runtime.getAntigravityRuntimeStatus();
+    if (status) runtime.syncAntigravityLauncher(status);
+  } catch (error) {
+    console.warn('[agent-updates] could not refresh the Antigravity launcher', error);
+  }
+}
 
 /** Start the background schedule once per app run. Returns a stop function. */
 export function startAgentUpdateChecks(): () => void {
   if (timer || !isTauriRuntime()) return () => undefined;
-  // The first check needs the detection scan (which agents are installed), and
-  // that lands on its own schedule; wait for it, but not during startup work.
-  let unsubscribe: (() => void) | null = null;
+  let stopped = false;
+  let previous = '';
+  let unsubscribe: (() => void) | undefined;
+  let pending = false;
+  let checking = false;
+  async function maintain(force = false) {
+    if (stopped) return;
+    if (checking) {
+      pending ||= force;
+      return;
+    }
+    const state = get(agentUpdates);
+    if (!force && !state.checkFailed && state.lastCheckedAt && Date.now() - state.lastCheckedAt < STALE_AFTER_MS) return;
+    checking = true;
+    try {
+      // A scan in progress may have started before detection found a new agent.
+      if (inFlight) await inFlight;
+      if (stopped) return;
+      await checkAgentUpdates(true);
+      const checked = get(agentUpdates);
+      if (checked.checkFailed) return;
+      if (checked.byCommand['antigravity-runtime'] || checked.byCommand.agy) {
+        await syncRuntime();
+      }
+      const queue = Object.values(checked.byCommand).sort((a, b) => Number(!!a.checkOnIdle) - Number(!!b.checkOnIdle));
+      for (const agent of queue) {
+        if (stopped) break;
+        if (agent.updateAvailable || agent.checkOnIdle) {
+          await installAgentUpdate(agent.command, true);
+        }
+      }
+    } catch (error) {
+      console.warn('[agent-updates] maintenance failed', error);
+    } finally {
+      checking = false;
+      if (pending && !stopped) {
+        pending = false;
+        void maintain(true);
+      }
+    }
+  }
+  const resume = () => void maintain();
   const first = setTimeout(() => {
-    unsubscribe = usageState.subscribe((usage) => {
-      if (get(agentUpdates).lastCheckedAt || !usage.detected.some((d) => d.installed)) return;
-      void checkAgentUpdates(true);
+    unsubscribe = usageState.subscribe(({ detected }) => {
+      const key = JSON.stringify(detected.filter(d => d.installed).map(d => d.command).sort());
+      if (previous === key) return;
+      previous = key;
+      void maintain(true);
     });
+    window.addEventListener('focus', resume);
+    window.addEventListener('online', resume);
   }, FIRST_CHECK_DELAY_MS);
-  timer = setInterval(() => void checkAgentUpdates(true), CHECK_INTERVAL_MS);
+  timer = setInterval(() => void maintain(true), CHECK_INTERVAL_MS);
   return () => {
+    stopped = true;
+    if (automaticRetries.size) {
+      automaticRetries.forEach(handle => clearTimeout(handle));
+      agentUpdates.update(s => ({ ...s, waiting: s.waiting?.filter(c => !automaticRetries.has(c)) }));
+      automaticRetries.clear();
+    }
     clearTimeout(first);
     unsubscribe?.();
+    window.removeEventListener('focus', resume);
+    window.removeEventListener('online', resume);
     if (timer) clearInterval(timer);
     timer = null;
   };
@@ -210,6 +275,7 @@ export function startAgentUpdateChecks(): () => void {
  * would close a cycle.
  */
 async function runningSessionsOf(command: string): Promise<number> {
+  if (command === 'antigravity-runtime') command = 'agy';
   const [{ sessions }, { structuredChatPanes, structuredChatPreset, commandForStructuredAgent }, { getStructuredChat },
     { agentTurnStates }, { botHostState, bots, LOCAL_HOST, runsFor }, { structuredSessions, findPaneForRecord }] = await Promise.all([
     import('$lib/stores/terminal'), import('$lib/services/structured-chat/panes'),
@@ -245,25 +311,34 @@ async function runningSessionsOf(command: string): Promise<number> {
  * out everywhere while it runs; the result lands as a toast, and a failure
  * also as an inbox notice.
  */
-export async function installAgentUpdate(command: string): Promise<void> {
+export async function installAgentUpdate(command: string, automatic = false): Promise<void> {
+  const eligible = (state: AgentUpdatesState) => updateFor(state, command)
+    || (automatic && state.byCommand[command]?.checkOnIdle);
   const state = get(agentUpdates);
-  if (state.updating.includes(command) || state.waiting?.includes(command) || !updateFor(state, command)) return;
+  if (state.updating.includes(command) || state.waiting?.includes(command) || !eligible(state)) return;
   const name = agentName(command);
   const running = await runningSessionsOf(command);
+  if (automatic && !timer) return;
   const current = get(agentUpdates);
-  if (current.updating.includes(command) || current.waiting?.includes(command) || !updateFor(current, command)) return;
+  if (current.updating.includes(command) || current.waiting?.includes(command) || !eligible(current)) return;
   if (running || current.updating.length) {
     agentUpdates.update(s => ({ ...s, waiting: [...(s.waiting ?? []), command] }));
-    showToast(`${name} will update when the agent and installer are free.`, 'info', 5000);
+    if (!automatic) showToast(`${name} will update when the agent and installer are free.`, 'info', 5000);
+    const schedule = () => {
+      if (automatic && !timer) return;
+      const handle = setTimeout(retry, 2000);
+      if (automatic) automaticRetries.set(command, handle);
+    };
     const retry = async () => {
       if (get(agentUpdates).updating.length || await runningSessionsOf(command)) {
-        setTimeout(retry, 2000);
+        schedule();
         return;
       }
+      automaticRetries.delete(command);
       agentUpdates.update(s => ({ ...s, waiting: s.waiting?.filter(c => c !== command) }));
-      await installAgentUpdate(command);
+      await installAgentUpdate(command, automatic);
     };
-    setTimeout(retry, 2000);
+    schedule();
     return;
   }
 
@@ -273,12 +348,15 @@ export async function installAgentUpdate(command: string): Promise<void> {
       'agent_update_install',
       { command },
     );
+    if (command === 'antigravity-runtime' || command === 'agy') {
+      await syncRuntime();
+    }
     if (result.warning) {
       // The CLI moved but a companion (Codex's daemon) did not: say so, and
       // keep the toast up until it is read, since sessions still run the old one.
       const [summary, hint, ...raw] = result.warning.split('\n');
       showToast(summary, 'warning', 0, true, undefined, { hint, details: raw.join('\n') || undefined });
-    } else {
+    } else if (result.from !== result.to) {
       showToast(`${name} updated to ${result.to}.`, 'success', 5000, true);
     }
     agentUpdateNotices.update((n) => ({
@@ -297,7 +375,7 @@ export async function installAgentUpdate(command: string): Promise<void> {
     }));
   } finally {
     agentUpdates.update((s) => ({ ...s, updating: s.updating.filter((c) => c !== command) }));
-    await checkAgentUpdates(true);
+    if (!current.byCommand[command]?.checkOnIdle) await checkAgentUpdates(true);
   }
 }
 

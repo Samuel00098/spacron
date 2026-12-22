@@ -1,7 +1,6 @@
-//! Update checks and one-click updates for agent CLIs installed through npm.
+//! Update checks and idle-time installs for npm agents and supported native CLIs.
 //!
-//! Only npm installs are handled, because only there can Spacron say both what
-//! is installed and what a newer version is without guessing. A CLI counts as
+//! A CLI counts as
 //! npm-installed when the file on PATH is an npm bin shim whose package really
 //! lists that command in `bin`:
 //!
@@ -12,11 +11,8 @@
 //!   `package.json` above the link's target.
 //!
 //! A CLI installed any other way (winget, a Volta shim) is skipped rather than
-//! "updated" through npm into a second copy the PATH never reaches. The one
-//! exception is a CLI in [`SELF_UPDATERS`]: a native build that ships its own
-//! update command (Claude Code's `claude update`). Spacron reads its version
-//! from `--version`, compares it with the same release on npm, and runs that
-//! command instead of npm. The install runs with `--prefix` set to the prefix the
+//! "updated" through npm into a second copy. Native self-updaters use
+//! their own distribution channels. npm installs use the prefix where the
 //! shim was found in for the same reason: npm's configured prefix can differ
 //! from the one on PATH (nvm, a moved `prefix`), and updating the other one
 //! would report success while the agent kept its old version.
@@ -53,6 +49,8 @@ pub struct AgentUpdateInfo {
     /// The version an update would install; `None` when the check failed.
     pub latest: Option<String>,
     pub update_available: bool,
+    /// Cursor exposes only a combined check/install operation.
+    pub check_on_idle: bool,
 }
 
 /// Where an npm-installed CLI lives.
@@ -80,6 +78,18 @@ struct SelfUpdater {
 const SELF_UPDATERS: &[SelfUpdater] = &[SelfUpdater {
     command: "claude",
     package: "@anthropic-ai/claude-code",
+    update_args: &["update"],
+}, SelfUpdater {
+    command: "agy",
+    package: "Antigravity CLI + ACP",
+    update_args: &["update"],
+}, SelfUpdater {
+    command: "grok",
+    package: "Grok CLI",
+    update_args: &["update"],
+}, SelfUpdater {
+    command: "cursor-agent",
+    package: "Cursor Agent",
     update_args: &["update"],
 }];
 
@@ -273,7 +283,7 @@ fn hidden_command(program: &Path) -> tokio::process::Command {
 }
 
 /// The version a CLI prints for `--version`: its first token that parses.
-async fn cli_version(exe: &Path) -> Option<String> {
+pub(super) async fn cli_version(exe: &Path) -> Option<String> {
     let mut cmd = hidden_command(exe);
     cmd.arg("--version");
     let output = tokio::time::timeout(Duration::from_secs(15), cmd.output()).await.ok()?.ok()?;
@@ -409,6 +419,31 @@ fn registry_base() -> String {
         .to_string()
 }
 
+async fn release_tags(client: &reqwest::Client, install: &Install)
+    -> Result<serde_json::Map<String, serde_json::Value>, String>
+{
+    let Install::Native(native) = install else {
+        return fetch_dist_tags(client, install.package()).await;
+    };
+    let latest = match native.updater.command {
+        "agy" => super::antigravity::release(client).await?.version,
+        "grok" => {
+            let mut cmd = hidden_command(&native.exe);
+            cmd.args(["update", "--check", "--json"]);
+            let output = tokio::time::timeout(Duration::from_secs(30), cmd.output()).await
+                .map_err(|_| "Grok update check timed out")?.map_err(|e| e.to_string())?;
+            let report: serde_json::Value = serde_json::from_slice(&output.stdout).map_err(|e| e.to_string())?;
+            if !report["error"].is_null() || report["installer"] != "internal" {
+                return Err("Grok's internal updater is unavailable".to_string());
+            }
+            report["latestVersion"].as_str().ok_or("Grok did not report a version")?.to_string()
+        }
+        "cursor-agent" => return Ok(serde_json::Map::new()),
+        _ => return fetch_dist_tags(client, install.package()).await,
+    };
+    Ok(serde_json::Map::from_iter([("latest".to_string(), latest.into())]))
+}
+
 async fn fetch_dist_tags(
     client: &reqwest::Client,
     package: &str,
@@ -476,18 +511,32 @@ pub async fn agent_updates_check(commands: Vec<String>) -> Vec<AgentUpdateInfo> 
     let checks = installs.into_iter().map(|(command, install)| {
         let client = client.clone();
         async move {
-            let latest = fetch_dist_tags(&client, install.package()).await.ok();
+            let latest = release_tags(&client, &install).await.ok();
+            let check_on_idle = matches!(&install, Install::Native(i) if i.updater.command == "cursor-agent");
             let target = latest.as_ref().and_then(|tags| pick_for(&install, tags));
             AgentUpdateInfo {
                 command,
                 package: install.package().to_string(),
+                check_on_idle,
                 update_available: target.is_some(),
                 latest: target.or_else(|| latest.map(|_| install.version().to_string())),
                 installed: install.version().to_string(),
             }
         }
     });
-    futures_util::future::join_all(checks).await
+    let mut results = futures_util::future::join_all(checks).await;
+    let runtime = super::antigravity::managed_status();
+    if runtime.installed {
+        let release = super::antigravity::release(&client).await.ok();
+        let latest = release.map(|r| r.version);
+        let update_available = latest.as_deref().and_then(parse_version).zip(parse_version(&runtime.version))
+            .is_some_and(|(next, current)| compare_versions(&next, &current).is_gt());
+        results.push(AgentUpdateInfo {
+            command: "antigravity-runtime".into(), package: "Antigravity runtime".into(),
+            installed: runtime.version, latest, update_available, check_on_idle: false,
+        });
+    }
+    results
 }
 
 #[derive(Serialize)]
@@ -547,6 +596,12 @@ fn npm_invocation() -> Result<(PathBuf, Vec<PathBuf>), String> {
 /// frontend cannot steer which package or version gets installed.
 #[spacron_rpc_macro::spacron_command]
 pub async fn agent_update_install(command: String) -> Result<AgentUpdateResult, String> {
+    if command == "antigravity-runtime" {
+        let old = super::antigravity::managed_status();
+        if !old.installed { return Err("Antigravity runtime is not installed".into()); }
+        let new = super::antigravity::antigravity_runtime_install().await?;
+        return Ok(AgentUpdateResult { package: "Antigravity runtime".into(), from: old.version, to: new.version, warning: None });
+    }
     let install = find_install(&command)
         .await
         .ok_or_else(|| format!("`{command}` is not an install Spacron can update."))?;
@@ -566,7 +621,12 @@ pub async fn agent_update_install(command: String) -> Result<AgentUpdateResult, 
         .user_agent("spacron-agent-updates")
         .build()
         .map_err(|e| e.to_string())?;
-    let tags = fetch_dist_tags(&client, &package).await?;
+    if let Install::Native(native) = &install {
+        if native.updater.command == "cursor-agent" {
+            return install_native(native.clone(), from).await;
+        }
+    }
+    let tags = release_tags(&client, &install).await?;
     let target =
         pick_for(&install, &tags).ok_or_else(|| format!("{package} {from} is already the newest version."))?;
 
@@ -597,7 +657,8 @@ async fn install_native(native: NativeInstall, target: String) -> Result<AgentUp
         .and_then(parse_version)
         .zip(parse_version(&native.version))
         .is_some_and(|(now, before)| compare_versions(&now, &before) == std::cmp::Ordering::Greater);
-    if moved {
+    let cursor_checked = native.updater.command == "cursor-agent" && output.status.success() && now.is_some();
+    if moved || cursor_checked {
         return Ok(AgentUpdateResult {
             package: native.updater.package.to_string(),
             from: native.version,
@@ -792,6 +853,23 @@ fn npm_failure(stderr: &[u8], stdout: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Diagnostic for local installations. Reads versions without running any installer.
+    #[tokio::test]
+    #[ignore = "requires local CLIs and vendor network access"]
+    async fn installed_agent_coverage() {
+        let commands: Vec<_> = crate::commands::usage::PROVIDERS.iter()
+            .filter(|p| crate::commands::agent_probe::which(p.command).is_some())
+            .map(|p| p.command.to_owned()).collect();
+        let results = agent_updates_check(commands.clone()).await;
+        for info in &results {
+            println!("{} {} -> {}", info.command, info.installed,
+                if info.check_on_idle { "vendor check on idle" } else { info.latest.as_deref().unwrap_or("unknown") });
+        }
+        let missing: Vec<_> = commands.iter().filter(|c| !results.iter().any(|i| &i.command == *c)).collect();
+        println!("Without a supported updater: {missing:?}");
+        assert!(!results.is_empty());
+    }
 
     fn tags(pairs: &[(&str, &str)]) -> serde_json::Map<String, serde_json::Value> {
         pairs

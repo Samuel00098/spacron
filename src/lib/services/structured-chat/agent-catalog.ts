@@ -216,7 +216,8 @@ export function getStructuredAgentEntries(opts?: {
   });
   return [...STRUCTURED_AGENT_DEFS, ...custom]
     .map((def, index) => {
-      const installed = detected ? installedSet.has(def.command.toLowerCase()) : true;
+      const installed = !detected || installedSet.has(def.command.toLowerCase())
+        || (def.agent === 'antigravity' && Boolean(get(acpCommandOverrides).agy));
       return {
         entry: {
           ...def,

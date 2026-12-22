@@ -134,6 +134,7 @@ ort = { version = "2.0.0-rc.12", features = ["load-dynamic"] }
 whisper-rs = { version = "0.16", optional = true }
 # Unpacking the nuget.org package `commands/onnx_runtime.rs` downloads (a zip;
 # `deflate` is the only method it uses).
+tempfile = "3"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 
 
@@ -143,7 +144,6 @@ default = ["whisper-stt"]
 whisper-stt = ["dep:whisper-rs"]
 
 [dev-dependencies]
-tempfile = "3"
 # Generates throwaway CAs/leaf certs for the relay's TLS end-to-end test (the
 # production path verifies against the OS trust store; the test injects its own
 # root store instead, so it never touches the machine's real trust).

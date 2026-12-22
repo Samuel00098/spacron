@@ -1,10 +1,14 @@
 import { expect, it, vi } from 'vitest';
 import { get } from './storeCompat';
-import { agentUpdates, installAgentUpdate } from './agentUpdates';
+import { agentUpdates, installAgentUpdate, startAgentUpdateChecks } from './agentUpdates';
 
-const live = vi.hoisted(() => ({ status: 'working', install: vi.fn(async () => ({to:'2'})) }));
+const live = vi.hoisted(() => ({ desktop: false, status: 'working', install: vi.fn(async (_cmd: string): Promise<unknown> => ({to:'2'})) }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: live.install }));
-vi.mock('$lib/utils/tauri', () => ({ isTauriRuntime: () => false }));
+vi.mock('$lib/utils/tauri', () => ({ isTauriRuntime: () => live.desktop }));
+vi.mock('$lib/services/antigravity-runtime', () => ({
+  getAntigravityRuntimeStatus: async () => null,
+  syncAntigravityLauncher: vi.fn(),
+}));
 vi.mock('$lib/stores/notification', () => ({ showToast: vi.fn() }));
 vi.mock('$lib/stores/usage', () => ({ usageState: store({detected:[]}) }));
 vi.mock('$lib/stores/terminal', () => ({ sessions: store([]) }));
@@ -39,6 +43,37 @@ it('waits for a virtual chat with no running terminal and installs only once', a
     expect(live.install).toHaveBeenCalledExactlyOnceWith('agent_update_install',{command:'codex'});
     expect(get(agentUpdates).waiting).toEqual([]);
   } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('checks at startup and hourly, installing available updates even without a detected CLI', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('window', new EventTarget());
+  live.desktop = true;
+  live.status = 'ready';
+  let installed = false;
+  live.install.mockClear().mockImplementation(async cmd => {
+    if (cmd === 'agent_updates_check') {
+      return [{ command: 'antigravity-runtime', installed: installed ? '2' : '1', latest: '2', updateAvailable: !installed }];
+    }
+    installed = true;
+    return { from: '1', to: '2' };
+  });
+  const stop = startAgentUpdateChecks();
+  try {
+    await vi.advanceTimersByTimeAsync(21_000);
+    expect(live.install).toHaveBeenCalledWith('agent_updates_check', { commands: [] });
+    expect(live.install).toHaveBeenCalledWith('agent_update_install', { command: 'antigravity-runtime' });
+    expect(get(agentUpdates).byCommand['antigravity-runtime'].updateAvailable).toBe(false);
+    const calls = live.install.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(live.install.mock.calls.length).toBe(calls + 1);
+    expect(live.install.mock.calls.filter(([cmd]) => cmd === 'agent_update_install')).toHaveLength(1);
+  } finally {
+    stop();
+    live.desktop = false;
+    vi.unstubAllGlobals();
     vi.useRealTimers();
   }
 });

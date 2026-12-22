@@ -17,10 +17,6 @@
  * - OpenCode— `opencode acp` is OpenCode's documented native ACP entry point
  * - Grok    — Grok Build's ACP preset is `grok agent stdio` (xAI's CLI)
  *
- * Antigravity is deliberately absent: Google ships ACP as an IDE extension
- * server binary (`agy_acp_server`), not as a subcommand of the `agy` CLI, so
- * there is no launch form we can assume is on the user's PATH. Declaring the
- * installed server path in Settings is the only honest way to use it.
  */
 
 export interface AcpLauncher {
@@ -33,6 +29,7 @@ export interface AcpLauncher {
 }
 
 const ACP_LAUNCHERS: readonly AcpLauncher[] = [
+  { executables: ['agy'], command: 'agy acp', source: 'Antigravity CLI' },
   {
     executables: ['dsh'],
     command: 'dsh acp',
@@ -116,8 +113,5 @@ export function resolveAcpLaunchCommand(
 export function acpLauncherNote(command: string): string {
   const launcher = builtinAcpLauncher(command);
   if (launcher) return `ACP via \`${launcher.command}\` (${launcher.source}).`;
-  if (executableName(command) === 'agy' || executableName(command) === 'antigravity') {
-    return `Google ships ACP as the \`${ANTIGRAVITY_ACP_SERVER}\` extension server, not an \`agy\` subcommand — install it and declare its path here.`;
-  }
   return '';
 }

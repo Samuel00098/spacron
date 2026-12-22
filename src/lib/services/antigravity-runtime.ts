@@ -1,25 +1,26 @@
 import { invoke } from '@tauri-apps/api/core';
 import { isTauriRuntime } from '$lib/utils/tauri';
 
-/**
- * The managed Antigravity ACP runtime.
- *
- * Antigravity's ACP server is not the `agy` CLI — Google ships it as a separate
- * extension archive — so Chat needs a real path to launch. The backend
- * downloads the registry archive for this platform, checks its sha256 and
- * unpacks it; this module is the thin bridge plus the status the Settings row
- * shows.
- */
+import { getAcpCommandOverride, setAcpCommandOverride } from '$lib/stores/acpRegistry';
+
+/** Chat uses the CLI's bundled ACP runtime or a managed copy of the same release. */
 export interface AntigravityRuntimeStatus {
   installed: boolean;
   managed: boolean;
+  legacy?: boolean;
   version: string;
   path: string | null;
   supported: boolean;
 }
 
-/** Registry version the backend's archive table describes. */
-export const ANTIGRAVITY_RUNTIME_VERSION = '1.4.5';
+/** Point future sessions at the current runtime. Preserve custom launchers. */
+export function syncAntigravityLauncher(status: AntigravityRuntimeStatus): void {
+  if (!status.installed || !status.path) return;
+  const old = getAcpCommandOverride('agy');
+  if (old && !/[\\/]antigravity[\\/]\d+\.\d+\.\d+[\\/](?:agy_acp_server\.(?:par|exe)|agy\.exe|antigravity)"?(?: acp)?$/i.test(old)) return;
+  const next = status.managed ? '"' + status.path + '"' + (status.legacy ? '' : ' acp') : '';
+  if ((old ?? '') !== next) setAcpCommandOverride('agy', next);
+}
 
 /** Null when the desktop backend is unavailable (web preview, tests). */
 export async function getAntigravityRuntimeStatus(): Promise<AntigravityRuntimeStatus | null> {
