@@ -113,8 +113,13 @@ export function updateFor(state: AgentUpdatesState, command: string): AgentUpdat
   return info?.updateAvailable ? info : null;
 }
 
+function updateCommand(preset: string | null | undefined): string {
+  const exe = agentExecutable(preset);
+  return get(usageState).detected.find(d => d.installed && d.launchAlias === exe)?.command ?? exe;
+}
+
 export function isAgentUpdating(command: string | null | undefined): boolean {
-  const exe = agentExecutable(command);
+  const exe = updateCommand(command);
   const { updating } = get(agentUpdates);
   return !!exe && (updating.includes(exe) || (exe === 'agy' && updating.includes('antigravity-runtime')));
 }
@@ -276,18 +281,18 @@ async function runningSessionsOf(command: string): Promise<number> {
     if (id !== null) panes[id] ??= record.provider;
   }
   const turns = get(agentTurnStates);
-  let count = get(sessions).filter(s => s.isRunning && agentExecutable(s.agentPreset) === command).length;
+  let count = get(sessions).filter(s => s.isRunning && updateCommand(s.agentPreset) === command).length;
   for (const [key, agent] of Object.entries(panes)) {
     const id = Number(key);
-    const executable = agentExecutable(commandForStructuredAgent(agent));
-    if (executable !== command && agentExecutable(structuredChatPreset(id)) !== command) continue;
+    const executable = updateCommand(commandForStructuredAgent(agent));
+    if (executable !== command && updateCommand(structuredChatPreset(id)) !== command) continue;
     const state = getStructuredChat(agent, id);
     if (state?.status === 'working' || state?.status === 'starting' || state?.approvals.length ||
         turns[id]?.phase === 'working' || turns[id]?.phase === 'blocked') count++;
   }
   const hosts = get(botHostState);
   for (const bot of get(bots)) {
-    if (bot.boxId === LOCAL_HOST && agentExecutable(bot.agent) === command &&
+    if (bot.boxId === LOCAL_HOST && updateCommand(bot.agent) === command &&
         runsFor(hosts, bot).some(run => run.status === 'running')) count++;
   }
   return count;

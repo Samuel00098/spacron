@@ -1,8 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { get } from './storeCompat';
-import { agentUpdates, installAgentUpdate, startAgentUpdateChecks } from './agentUpdates';
+import { agentUpdates, installAgentUpdate, isAgentUpdating, startAgentUpdateChecks } from './agentUpdates';
 
-const live = vi.hoisted(() => ({ desktop: false, status: 'working', install: vi.fn(async (_cmd: string): Promise<unknown> => ({to:'2'})) }));
+const live = vi.hoisted(() => ({ desktop: false, detected: [] as { command: string; launchAlias: string; installed: boolean }[], status: 'working', install: vi.fn(async (_cmd: string): Promise<unknown> => ({to:'2'})) }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: live.install }));
 vi.mock('$lib/utils/tauri', () => ({ isTauriRuntime: () => live.desktop }));
 vi.mock('$lib/services/antigravity-runtime', () => ({
@@ -10,7 +10,7 @@ vi.mock('$lib/services/antigravity-runtime', () => ({
   syncAntigravityLauncher: vi.fn(),
 }));
 vi.mock('$lib/stores/notification', () => ({ showToast: vi.fn() }));
-vi.mock('$lib/stores/usage', () => ({ usageState: store({detected:[]}) }));
+vi.mock('$lib/stores/usage', () => ({ usageState: store({detected:live.detected}) }));
 vi.mock('$lib/stores/terminal', () => ({ sessions: store([]) }));
 vi.mock('$lib/stores/agentTurnState', () => ({ agentTurnStates: store({}) }));
 vi.mock('$lib/services/bots/bots', () => ({bots:store([]), botHostState:store({}), LOCAL_HOST:'local', runsFor:vi.fn()}));
@@ -80,5 +80,18 @@ it('checks at startup, on reconnect and every two minutes, without installing a 
     live.desktop = false;
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  }
+});
+
+it('recognises the MiniMax launch alias while the canonical entry updates', () => {
+  const before = get(agentUpdates);
+  live.detected.push({ command: 'minimax', launchAlias: 'mmx', installed: true });
+  try {
+    agentUpdates.set({ ...before, updating: ['minimax'] });
+    expect(isAgentUpdating('mmx')).toBe(true);
+    expect(isAgentUpdating('minimax')).toBe(true);
+  } finally {
+    live.detected.pop();
+    agentUpdates.set(before);
   }
 });

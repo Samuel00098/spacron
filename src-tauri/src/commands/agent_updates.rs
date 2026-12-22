@@ -370,8 +370,18 @@ fn scan_node_modules(node_modules: &Path, command: &str) -> Option<serde_json::V
         .find(|manifest| manifest_provides(manifest, command))
 }
 
+// Match usage detection, including MiniMax's mmx executable. Keep the
+// canonical command for the UI, but match npm's bin against the real shim.
+fn installed_command(command: &str) -> Option<(&str, PathBuf)> {
+    let aliases = super::usage::PROVIDERS.iter()
+        .find(|spec| spec.command == command)
+        .map_or(&[][..], |spec| spec.aliases);
+    std::iter::once(command).chain(aliases.iter().copied())
+        .find_map(|name| super::agent_probe::which(name).map(|path| (name, path)))
+}
+
 fn find_npm_install(command: &str) -> Option<NpmInstall> {
-    let shim = crate::commands::agent_probe::which(command)?;
+    let (command, shim) = installed_command(command)?;
     let shim_dir = shim.parent()?.to_path_buf();
 
     // Windows layout: the prefix holds the shims and `node_modules` side by side.
@@ -859,7 +869,7 @@ mod tests {
     #[ignore = "requires local CLIs and vendor network access"]
     async fn installed_agent_coverage() {
         let commands: Vec<_> = crate::commands::usage::PROVIDERS.iter()
-            .filter(|p| crate::commands::agent_probe::which(p.command).is_some())
+            .filter(|p| installed_command(p.command).is_some())
             .map(|p| p.command.to_owned()).collect();
         let results = agent_updates_check(commands.clone()).await;
         for info in &results {
