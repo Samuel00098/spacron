@@ -153,7 +153,7 @@ export default function ProjectListChatRows({
 
   const preparedRows = useMemo<PreparedRow[]>(() => {
     return records.map((record) => {
-      const title = record.title?.trim() || 'New chat';
+      const title = record.title?.trim() || 'New trade';
       const active = !coveredByBots && (
         record.standalone
           ? standaloneOpen && selectedId === record.id
@@ -723,8 +723,8 @@ export default function ProjectListChatRows({
                   <button
                     type="button"
                     className="chat-project-folder-new"
-                    title={`New chat in ${group.name}`}
-                    aria-label={`New chat in ${group.name}`}
+                    title={`New trade in ${group.name}`}
+                    aria-label={`New trade in ${group.name}`}
                     onClick={() => {
                       if (group.projectId && onCreateProjectChat) {
                         onCreateProjectChat(group.projectId);

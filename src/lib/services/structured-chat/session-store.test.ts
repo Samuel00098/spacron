@@ -165,6 +165,17 @@ describe('structured session store', () => {
     startSessionStore();
   });
 
+  it('keeps sidebar order when visiting a chat and clearing the previous completion badge', () => {
+    const older = createStandaloneStructuredRecord({ updatedAt: 10 });
+    const newer = createStandaloneStructuredRecord({ updatedAt: 20 });
+    updateStandaloneStructuredRecord(older.id, { lastVisitedAt: Date.now() });
+    expect(listStandaloneStructuredRecords().map(r => r.id)).toEqual([newer.id, older.id]);
+    updateStandaloneStructuredRecord(newer.id, { lastCompletedAt: null });
+    expect(get(structuredSessions)[newer.id].updatedAt).toBe(20);
+    updateStandaloneStructuredRecord(older.id, { lastCompletedAt: Date.now() });
+    expect(listStandaloneStructuredRecords()[0].id).toBe(older.id);
+  });
+
   it('applies the standalone access default only when creating a new chat', () => {
     const existing = createStandaloneStructuredRecord({ provider: 'codex' });
     standaloneChatDefaultAccess.set('full-access');

@@ -183,7 +183,7 @@ export default function StandaloneChatsSidebar({ searching, ...rows }: Standalon
         </div>
         <div className="standalone-chats-hidden-menu-list">
           {hiddenThreads.map((record) => {
-            const title = record.title?.trim() || 'New chat';
+            const title = record.title?.trim() || 'New trade';
             const working = record.lifecycle === 'working';
             return (
               <button

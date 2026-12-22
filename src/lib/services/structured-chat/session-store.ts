@@ -311,7 +311,11 @@ function patchRecord(id: string, patch: Partial<StructuredSessionRecord>): void 
     const prev = all[id];
     if (!prev) return all;
     const updatedAt = Date.now();
-    const next = { ...prev, ...patch, updatedAt };
+    // Reading a chat and dismissing its badge must not reorder the sidebar.
+    const keys = Object.keys(patch);
+    const readOnly = keys.length > 0 && keys.every(key =>
+      key === 'lastVisitedAt' || (key === 'lastCompletedAt' && patch.lastCompletedAt === null));
+    const next = { ...prev, ...patch, updatedAt: readOnly ? prev.updatedAt : updatedAt };
     const metrics = next.arenaMetrics;
     if (metrics && patch.lifecycle) {
       const running = patch.lifecycle === 'working' || patch.lifecycle === 'starting';

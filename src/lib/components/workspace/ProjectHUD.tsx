@@ -1875,15 +1875,15 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
                     openCreateWorktree(projectId, null, undefined, { id: projectId, name: p.name, root_path: p.path! });
                   }
                 }}
-                title={canStartThread ? 'New chat thread' : 'Create worktree'}
-                aria-label={`${canStartThread ? 'New chat thread' : 'Create worktree'} in ${p.name}`}
+                title={canStartThread ? 'New trade' : 'Create worktree'}
+                aria-label={`${canStartThread ? 'New trade' : 'Create worktree'} in ${p.name}`}
               >
                 {plusIcon}
               </button>
             )}
             {showChatMenu && (
               <div className="hud-options-menu" role="menu" aria-label={`Chat worktrees in ${p.name}`}>
-                <div className="hud-options-menu-label">New chat in a worktree</div>
+                <div className="hud-options-menu-label">New trade in a worktree</div>
                 {chatWorktrees.map((worktree) => (
                   <button
                     key={worktree.path}
@@ -1920,7 +1920,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
               <div className="hud-options-menu" role="menu">
                 {showChatActions && (
                   <button type="button" className="hud-options-menu-item" role="menuitem" onClick={() => setActiveMenuKey(chatMenuKey)}>
-                    <span>New chat in a worktree</span>
+                    <span>New trade in a worktree</span>
                   </button>
                 )}
                 <button
@@ -2067,8 +2067,8 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
                   type="button"
                   className="hud-card-action-btn"
                   onClick={() => void startListChat('main')}
-                  title={`New chat in ${p.name}`}
-                  aria-label={`New chat in ${p.name}`}
+                  title={`New trade in ${p.name}`}
+                  aria-label={`New trade in ${p.name}`}
                 >
                   {plusIcon}
                 </button>
@@ -2087,7 +2087,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
                 sessions={sidebarSessions}
                 threads={storedThreads}
                 emptyText={currentInteractionMode === 'chat' ? 'No threads yet' : 'Nothing open in this project'}
-                newItemLabel="New chat thread here"
+                newItemLabel="New trade here"
                 onNewItem={currentInteractionMode === 'chat' ? (worktree) => {
                   setActiveWorktree(projectId, worktree.is_main ? null : worktree.path);
                   void openChatThread(p.workspaceId, p.path, null);
@@ -2128,8 +2128,8 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
                   type="button"
                   className="project-new-thread-btn"
                   onClick={() => void openChatThread(p.workspaceId, p.path, null)}
-                  title="New chat thread"
-                  aria-label={`New chat thread in ${p.name}`}
+                  title="New trade"
+                  aria-label={`New trade in ${p.name}`}
                 >
                   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
                     <line x1="12" y1="5" x2="12" y2="19" />
@@ -2213,8 +2213,8 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
             setToolsMenuOpen(false);
             setNewChatMenuOpen((current) => !current);
           }}
-          title="New chat (choose project or No Project)"
-          aria-label="New chat"
+          title="New trade (choose project or No Project)"
+          aria-label="New trade"
           aria-haspopup="menu"
           aria-expanded={newChatMenuOpen}
         >

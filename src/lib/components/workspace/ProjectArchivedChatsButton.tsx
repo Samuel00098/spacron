@@ -157,7 +157,7 @@ export default function ProjectArchivedChatsButton({
         </div>
         <div className="standalone-chats-hidden-menu-list">
           {records.map((record) => {
-            const title = record.title?.trim() || 'New chat';
+            const title = record.title?.trim() || 'New trade';
             const preset = record.preset ?? commandForStructuredAgent(record.provider);
             const agent = getAgentDisplayName(preset) ?? record.provider;
             return (
