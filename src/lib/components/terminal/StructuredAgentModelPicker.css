@@ -218,26 +218,33 @@
 .structured-model-row-wrap:not(:has(kbd)) .structured-model-row { padding-right: 32px; }
 
 .structured-effort-strip {
-  width: 192px;
+  width: 174px;
+  font-size: 13px;
   box-sizing: border-box;
-  padding: 0 12px;
+  padding: 0 9px;
   border-left: 1px solid var(--tc-line);
 }
 .structured-effort-title { justify-content: space-between; }
 .structured-effort-title small { color: inherit; font-size: inherit; }
-.structured-effort-pills .structured-effort-btn { padding: 0 4px; }
+.structured-effort-pills .structured-effort-btn { height: 31px; padding: 0 4px; }
 .structured-effort-btn.selected::after { content: '\2713'; margin-left: auto; font-size: 12px; }
 .structured-agent-footer {
   box-sizing: border-box;
   flex: 0 0 50px;
   display: flex;
   align-items: center;
-  overflow-x: auto;
-  overflow-y: hidden;
+  overflow: clip;
   border-top: 1px solid var(--tc-line);
   padding: 0 12px;
 }
-.structured-toggle-strip { display: flex; gap: 5px; white-space: nowrap; }
+.structured-toggle-strip {
+  display: flex;
+  gap: 5px;
+  white-space: nowrap;
+  overflow: auto hidden;
+  scrollbar-gutter: auto;
+  scrollbar-width: none;
+}
 .structured-toggle-strip .structured-toggle-btn { font-size: 12px; padding: 6px 10px; }
 .structured-toggle-strip .structured-toggle-btn.selected { color: var(--text-primary); background: var(--picker-hover); }
 .structured-model-note, .structured-model-status {
