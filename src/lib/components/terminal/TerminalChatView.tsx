@@ -2380,8 +2380,8 @@ export default function TerminalChatView({
         }
         return filesNodes;
       })()}
-      {/* The agent's mark lives only here, large and faint behind a chat with nothing in it yet. */}
-      {!arenaLabel && empty && <div className="terminal-chat-watermark" aria-hidden="true">
+      {/* The agent's mark lives only here, large and faint behind the thread. */}
+      {!arenaLabel && <div className="terminal-chat-watermark" aria-hidden="true">
         <AgentBrandMark command={agentPreset} name={agentLabel} className="terminal-chat-watermark-mark" />
       </div>}
       {standalone && (chatFilesRoot || (userTurns.length > 0 && onCreateProjectFromChat) || onToggleStandaloneBrowser || onCloseStandalone) && (
