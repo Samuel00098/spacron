@@ -525,23 +525,21 @@ export default function StructuredAgentModelPicker({
 
           </div>
 
-          {toggles.length > 0 && onToggle && (
-            <div className="structured-agent-footer">
-                <div className="structured-toggle-strip">
-                  {toggles.map((toggle) => (
-                    <button
-                      key={toggle.id}
-                      type="button"
-                      aria-pressed={toggle.on}
-                      className={`structured-toggle-btn${toggle.on ? ' selected' : ''}`}
-                      onClick={() => onToggle(toggle.id, !toggle.on)}
-                    >
-                      {toggle.label}
-                    </button>
-                  ))}
-                </div>
+          <div className="structured-agent-footer">
+            <div className="structured-toggle-strip">
+              {onToggle && toggles.map((toggle) => (
+                <button
+                  key={toggle.id}
+                  type="button"
+                  aria-pressed={toggle.on}
+                  className={`structured-toggle-btn${toggle.on ? ' selected' : ''}`}
+                  onClick={() => onToggle(toggle.id, !toggle.on)}
+                >
+                  {toggle.label}
+                </button>
+              ))}
             </div>
-          )}
+          </div>
         </div>
       )}
     </div>

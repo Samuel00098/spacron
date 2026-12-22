@@ -217,10 +217,15 @@
 .structured-effort-pills .structured-effort-btn { padding: 0 4px; }
 .structured-effort-btn.selected::after { content: '\2713'; margin-left: auto; font-size: 12px; }
 .structured-agent-footer {
+  box-sizing: border-box;
+  flex: 0 0 50px;
+  display: flex;
+  align-items: center;
+  overflow-x: auto;
   border-top: 1px solid var(--tc-line);
   padding: 8px 12px;
 }
-.structured-toggle-strip { display: flex; gap: 5px; flex-wrap: wrap; }
+.structured-toggle-strip { display: flex; gap: 5px; white-space: nowrap; }
 .structured-toggle-strip .structured-toggle-btn { font-size: 12px; padding: 6px 10px; }
 .structured-toggle-strip .structured-toggle-btn.selected { color: var(--text-primary); background: var(--picker-hover); }
 .structured-model-note, .structured-model-status {

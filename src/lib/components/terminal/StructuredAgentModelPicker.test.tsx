@@ -67,3 +67,20 @@ it('stays open through a model and reasoning pick until the user clicks outside'
   expect(screen.queryByRole('searchbox')).toBeNull();
   view.unmount();
 });
+
+it('keeps the same footer when the newly selected model has no switches', () => {
+  const picker = (fast: boolean) => <StructuredAgentModelPicker activeAgent="claude"
+    activeModel={fast ? 'opus' : 'sonnet'} activeEffort="medium" liveState={null}
+    onSelect={vi.fn()} onToggle={vi.fn()}
+    toggles={fast ? [{ id: 'fast', label: 'Fast', hint: '', on: false }] : []} />;
+  const view = render(picker(true));
+  fireEvent.click(screen.getByText('Opus 5.6'));
+  const footer = screen.getByText('Fast').closest('.structured-agent-footer');
+  expect(footer).toBeTruthy();
+  view.rerender(picker(false));
+  expect(screen.queryByText('Fast')).toBeNull();
+  expect(view.container.querySelector('.structured-agent-footer')).toBe(footer);
+  view.rerender(picker(true));
+  expect(screen.getByText('Fast').closest('.structured-agent-footer')).toBe(footer);
+  view.unmount();
+});
