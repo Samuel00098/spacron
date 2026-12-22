@@ -4,6 +4,7 @@
 .terminal-chat-transcript > .terminal-chat-scroll:focus-visible { box-shadow: inset 0 0 0 1px var(--tc-line-strong); }
 
 .tcs-item {
+  --text-muted: color-mix(in srgb, var(--text-primary) 62%, transparent);
   display: flex;
   flex-direction: column;
   flex: none;
@@ -13,7 +14,32 @@
 }
 /* Room between turns, none above the first. */
 .tcs-item[data-from='user']:not(:first-child) { margin-top: 20px; }
-.tcs-item .terminal-chat-user-bubble { max-width: min(80%, 600px); border-radius: 14px; }
+.tcs-item .terminal-chat-user-bubble { max-width: min(80%, 600px); padding: 10px 14px; border-radius: 16px; }
+.terminal-chat-thread[data-structured] .tcs-item .tcr-msg.user { margin-block: 10px; }
+/* As tall as the sent row with its actions, so nothing moves when it lands. */
+.tcs-item > .terminal-chat-user.pending { margin-block: 10px 37px; }
+
+/* Regular text with semi-bold emphasis, as in T3 Code. global.css forces one
+   weight and size on every UI element with !important; the doubled #app wins. */
+#app#app .tcs-item :where(:not(pre, pre *, code, code *, kbd, samp)) { font-weight: 400 !important; }
+#app#app .terminal-chat-view:not(.bots-structured-chat) .terminal-chat-dock textarea { font-weight: 400 !important; }
+#app#app .tcs-item :where(strong, strong *, b, b *, th, h1, h2, h3, h4, h5, h6, :is(h1, h2, h3, h4, h5, h6) *):where(:not(code, code *)) { font-weight: 600 !important; }
+.tcs-item .terminal-chat-md { line-height: 1.625; color: color-mix(in srgb, var(--text-primary) 92%, transparent); }
+.tcs-item .terminal-chat-md :is(h1, h2, h3, h4, h5, h6) { margin: 1.4em 0 0.5em; padding-bottom: 0; border-bottom: 0; line-height: 1.3; }
+.tcs-item .terminal-chat-md > :first-child { margin-top: 0; }
+.tcs-item .terminal-chat-md > :last-child { margin-bottom: 0; }
+#app#app .tcs-item .terminal-chat-md h1 { font-size: 1.43em !important; }
+#app#app .tcs-item .terminal-chat-md h2 { font-size: 1.28em !important; }
+#app#app .tcs-item .terminal-chat-md h3 { font-size: 1.14em !important; }
+
+/* Message actions: quiet, and out of sight until the message is pointed at. */
+.tcs-item .tcr-actions { gap: 2px; min-height: 24px; color: var(--text-muted); transition: opacity 150ms ease; }
+.tcs-item .tcr-actions.start { margin-left: -6px; }
+.tcs-item .tcr-actions.end { margin-right: -2px; }
+.terminal-chat-view .tcs-item .tcr-actions button { width: 24px; height: 24px; color: var(--text-muted) !important; }
+.terminal-chat-view .tcs-item .tcr-actions button:hover { color: var(--text-primary) !important; }
+.tcs-item .tcr-actions[data-show='never'] { visibility: hidden; }
+.terminal-chat-view:not([data-timestamps]) .tcr-msg:not([data-hot]) > .tcr-actions[data-show='hover']:not(:has(:focus-visible, [aria-pressed='true'], [aria-expanded='true'])) { opacity: 0; }
 
 .tcs-marker {
   display: flex;
@@ -87,5 +113,5 @@
 .terminal-chat-view button.tcs-end:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .tcs-turn svg, .terminal-chat-view button.tcs-end { transition: none; }
+  .tcs-turn svg, .tcs-item .tcr-actions, .terminal-chat-view button.tcs-end { transition: none; }
 }

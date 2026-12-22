@@ -965,6 +965,7 @@ export function MessageActions({
   onFork,
   onRewind,
   align = 'start',
+  show = 'hover',
 }: {
   text: string;
   time?: number | null;
@@ -974,6 +975,8 @@ export function MessageActions({
   onFork?: () => void;
   onRewind?: () => void;
   align?: 'start' | 'end';
+  /** When the chat thread shows the row. It keeps its space either way, so rows do not jump. */
+  show?: 'always' | 'hover' | 'never';
 }) {
   const [copied, setCopied] = useState(false);
 
@@ -1006,8 +1009,7 @@ export function MessageActions({
 
   return (
     <>
-      <div className={`tcr-actions ${align} tcr-skip-find`}>
-        {time != null && <span className="tcr-time">{formatClock(time)}</span>}
+      <div className={`tcr-actions ${align} tcr-skip-find`} data-show={show}>
         {text.trim() && <button
           type="button"
           title={copied ? 'Copied' : copyError ? 'Copy failed. Try again' : 'Copy message'}
@@ -1041,6 +1043,7 @@ export function MessageActions({
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="6" cy="5" r="2" /><circle cx="18" cy="5" r="2" /><circle cx="12" cy="19" r="2" /><path d="M6 7v2a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V7M12 12v5" /></svg>
           </button>
         )}
+        {time != null && <span className="tcr-time">{formatClock(time)}</span>}
       </div>
       {edit !== null && <form className="tcr-request-editor tcr-skip-find" onSubmit={(event) => { event.preventDefault(); void resend(); }}>
         <textarea autoFocus aria-label="Edit request" rows={3} value={edit} disabled={sending}

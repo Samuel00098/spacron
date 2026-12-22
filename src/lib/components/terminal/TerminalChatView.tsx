@@ -2266,6 +2266,18 @@ export default function TerminalChatView({
   const lastStep = lastActivity?.items[lastActivity.items.length - 1];
   // The live tool line already says what is running.
   const stepRunning = Boolean(lastStep && !visiblePending.length && (lastStep.kind !== 'tool' || (lastStep.toolStatus ?? 'running') === 'running'));
+  // Under a reply that is being written, "Thinking" is noise.
+  const replying = useGrowing(busy && !visiblePending.length && lastBlock?.type === 'assistant' ? `${lastBlock.item.id}:${lastBlock.item.text.length}` : null);
+  // The answer that ends each finished turn keeps its actions in view.
+  const finalAnswers = new Set<number>();
+  let answerIndex = -1;
+  blocks.forEach((block, index) => {
+    if (block.type === 'assistant') answerIndex = index;
+    if (block.type !== 'user') return;
+    if (answerIndex >= 0) finalAnswers.add(answerIndex);
+    answerIndex = -1;
+  });
+  if (answerIndex >= 0 && (!busy || visiblePending.length)) finalAnswers.add(answerIndex);
   // The "New" line waits for the next row that is shown.
   let markerDue = false;
   const connecting = structuredMode && (structuredState?.status === 'starting' || (lazyStart && visiblePending.length > 0));
@@ -2375,8 +2387,8 @@ export default function TerminalChatView({
         }
         return filesNodes;
       })()}
-      {/* The agent's mark lives only here, large and faint behind the thread. */}
-      {!arenaLabel && <div className="terminal-chat-watermark" aria-hidden="true">
+      {/* The agent's mark lives only here, large and faint behind a chat with nothing in it yet. */}
+      {!arenaLabel && empty && <div className="terminal-chat-watermark" aria-hidden="true">
         <AgentBrandMark command={agentPreset} name={agentLabel} className="terminal-chat-watermark-mark" />
       </div>}
       {standalone && (chatFilesRoot || (userTurns.length > 0 && onCreateProjectFromChat) || onToggleStandaloneBrowser || onCloseStandalone) && (
@@ -2541,6 +2553,7 @@ export default function TerminalChatView({
                     text={visualReplyText(segments)}
                     replyId={`terminal:${sessionId}:${block.item.id}`}
                     time={itemTime(block.item.time)}
+                    show={finalAnswers.has(index) ? 'always' : busy && block === lastBlock ? 'never' : 'hover'}
                     onFork={threadFork ? () => void forkHere(index === blocks.length - 1 ? undefined : block.item.id) : canFork && index === lastAssistantIndex && !busy ? () => void forkConversation() : undefined}
                   />
                 </div>
@@ -2634,7 +2647,7 @@ export default function TerminalChatView({
                 agent={agentPreset}
                 agentLabel={agentLabel}
                 resuming={items.length > 0}
-                hidden={stepRunning}
+                hidden={stepRunning || replying}
               />
             </ChatItem>
           )}
@@ -3178,6 +3191,17 @@ function isLightColor(value: string): boolean {
     [r, g, b] = [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
   }
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 140;
+}
+
+/** True while `mark` keeps changing; false once it has stood still for a moment (or is null). */
+function useGrowing(mark: string | null): boolean {
+  const [settled, setSettled] = useState<string | null>(null);
+  useEffect(() => {
+    if (mark == null) return undefined;
+    const timer = setTimeout(() => setSettled(mark), 1500);
+    return () => clearTimeout(timer);
+  }, [mark]);
+  return mark != null && mark !== settled;
 }
 
 function blockKey(block: Block): string {
