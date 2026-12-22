@@ -153,7 +153,7 @@ import {
 } from '$lib/services/structured-chat/registry';
 import { stripFollowUpItems, turnFollowUp } from '$lib/services/follow-up-suggestions';
 import { modelTogglesFor, type ModelToggleId, type ModelToggleSpec } from '$lib/services/model-toggles';
-import { useStructuredChatHistory, type StructuredChatAgent } from '$lib/services/structured-chat/panes';
+import { commandForStructuredAgent, useStructuredChatHistory, type StructuredChatAgent } from '$lib/services/structured-chat/panes';
 import { AskCard } from './AskCard';
 import PermissionCard, { approvalChoices } from './PermissionCard';
 import { answerLabels, type AskAnswer } from '$lib/services/structured-chat/ask';
@@ -165,6 +165,7 @@ import { claudeCatalogId, modelCatalogNote, modelCatalogStatus, selectedModelIss
 import { requestHandoffPicker } from '$lib/services/structured-chat/handoff-coordinator';
 import { rememberStructuredSources } from '$lib/services/structured-chat/session-store';
 import type { StructuredAccess } from '$lib/services/structured-chat/provider';
+import { resolveStructuredAgentModels } from '$lib/services/structured-chat/agent-catalog';
 import StructuredAgentModelPicker from './StructuredAgentModelPicker';
 import RemoteControlBadge from './RemoteControlBadge';
 import { renderedVisuals } from '$lib/services/rendered-visuals';
@@ -657,8 +658,10 @@ export default function TerminalChatView({
   useEffect(() => {
     if (!structuredMode) return;
     const items = [...structuredHistory, ...(structuredState?.items ?? [])];
-    setItems(items);
-    setLoaded(lazyStart || structuredState?.status !== 'starting');
+    // Between the old agent closing and the new one opening the messages are
+    // briefly gone. Keep showing them, so the thread does not jump.
+    setItems((shown) => (relaunchingRef.current && items.length < shown.length ? shown : items));
+    setLoaded((was) => (was && relaunchingRef.current) || lazyStart || structuredState?.status !== 'starting');
     setTranscriptBusy(structuredState?.status === 'working');
     setError(structuredState?.error ?? null);
     if (structuredState?.threadId) {
@@ -679,7 +682,7 @@ export default function TerminalChatView({
       window: structuredState?.contextWindow ?? null,
       permission,
     });
-  }, [structuredMode, structuredHistory, structuredState]);
+  }, [structuredMode, structuredHistory, structuredState, relaunching]);
 
   // Poll the transcript. The backend answers "unchanged" cheaply from file size
   // and mtime, so a steady poll costs a stat, not a parse.
@@ -1980,6 +1983,15 @@ export default function TerminalChatView({
     }
     void runSetting(async () => {
       await onSwitchAgent?.(nextAgent, nextModel, nextEffort);
+      const changed = nextAgent !== structuredAgent || (nextModel ?? 'default') !== (currentModelId ?? 'default');
+      if (changed && itemsRef.current.some((item) => item.kind === 'user')) {
+        const command = commandForStructuredAgent(nextAgent);
+        const model = nextModel && nextModel !== 'default'
+          ? resolveStructuredAgentModels(nextAgent).find((entry) => entry.id === nextModel)?.label ?? nextModel
+          : null;
+        const target = [getAgentDisplayName(command) ?? command, model].filter(Boolean).join(' · ');
+        showToast(`${target} gets this chat's context with your next message.`, 'info', 4000);
+      }
       return null;
     }, () => {});
   }, [busy, isRunning, lazyStart, structuredAgent, onSwitchAgent, currentModelId, currentEffort, sessionId]);
@@ -2263,12 +2275,16 @@ export default function TerminalChatView({
   }
   const folderName = root ? root.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? null : null;
   const empty = loaded && items.length === 0 && pending.length === 0 && sentCommands.length === 0 && !spawnReceipts.length && !liveScreen;
-  // Nothing sent yet: the composer waits in the middle. A chat still starting
-  // counts too, unless it has a conversation that has yet to arrive.
-  const newThread = !arenaLabel && !busy && !forkedChatSessions.has(sessionId) && (loaded
-    ? empty
-    : Boolean(source && !source.nativeSessionId && !source.forkSourceId) && items.length === 0 && pending.length === 0
-      && !spawnReceipts.length && recordItemsSnapshot(source!.id).length === 0);
+  // Nothing sent yet: the composer waits in the middle. The saved conversation
+  // decides, so opening a chat or changing its agent never moves the composer
+  // while messages load. A chat still starting counts too, unless its agent has
+  // a conversation that has yet to arrive (an unused chat keeps its auto title).
+  const newThread = !arenaLabel && !busy && !forkedChatSessions.has(sessionId)
+    && (loaded
+      ? empty
+      : Boolean(source && !source.forkSourceId && (!source.nativeSessionId || source.titleAuto === true))
+        && items.length === 0 && pending.length === 0 && !spawnReceipts.length)
+    && (!source || recordItemsSnapshot(source.id).length === 0);
   const canQueueNow = busy && queueFollowUps;
   const canSend = (Boolean(draft.trim()) || attachments.length > 0) && (!sending || canQueueNow) && isRunning && !relaunching;
   // Only a run of tool calls still at the end of the conversation is live.
@@ -2491,8 +2507,8 @@ export default function TerminalChatView({
         before={<MessageRail scroller={scrollEl} turns={userTurns} revision={items} onJump={(id) => scrollerRef.current?.toRow(userRowId(id))} />}
       >
           {truncated && <ChatItem rowId="truncated"><div className="terminal-chat-notice">Earlier messages are in the terminal history</div></ChatItem>}
-          {!loaded && !connecting && <ChatItem rowId="loading"><div className="terminal-chat-loading"><Dots /></div></ChatItem>}
-          {empty && isRunning && !forkedChatSessions.has(sessionId) && (
+          {!loaded && !connecting && !newThread && <ChatItem rowId="loading"><div className="terminal-chat-loading"><Dots /></div></ChatItem>}
+          {(newThread ? isRunning || structuredMode : Boolean(arenaLabel) && empty && isRunning && !forkedChatSessions.has(sessionId)) && (
             <ChatItem rowId="empty">
               <div className="tcr-empty">
                 <h2 className="tcr-empty-heading">{standalone || !folderName ? 'What should we work on?' : `What should we build in ${folderName}?`}</h2>
@@ -2643,7 +2659,8 @@ export default function TerminalChatView({
               />
             </ChatItem>
           )}
-          {(active || (turnHeld && isRunning)) && !relaunching && !screenPrompt && (
+          {/* An agent starting in the background adds no row; one with a message waiting does. */}
+          {(busy || (connecting && visiblePending.length > 0) || (turnHeld && isRunning)) && !relaunching && !screenPrompt && (
             <ChatItem rowId="status">
               <ChatStatus
                 phase={structuredState?.approvals.length ? 'waiting' : connecting ? 'connecting' : 'thinking'}

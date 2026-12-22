@@ -31,7 +31,7 @@ export default function ChatNotice({ item }: { item: TerminalChatItem }) {
         <div className="terminal-chat-switch-details">
           {!sameAgent && model && <span>{model}</span>}
           {effort && <span>{effort} effort</span>}
-          <span>Context carried forward</span>
+          <span>Context handed over to {sameAgent ? model || 'the default model' : to.name}</span>
         </div>
       </div>
     </div>
