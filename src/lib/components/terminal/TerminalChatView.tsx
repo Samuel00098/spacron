@@ -2260,6 +2260,12 @@ export default function TerminalChatView({
   }
   const folderName = root ? root.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? null : null;
   const empty = loaded && items.length === 0 && pending.length === 0 && sentCommands.length === 0 && !spawnReceipts.length && !liveScreen;
+  // Nothing sent yet: the composer waits in the middle. A chat still starting
+  // counts too, unless it has a conversation that has yet to arrive.
+  const newThread = !arenaLabel && !busy && !forkedChatSessions.has(sessionId) && (loaded
+    ? empty
+    : Boolean(source && !source.nativeSessionId && !source.forkSourceId) && items.length === 0 && pending.length === 0
+      && !spawnReceipts.length && recordItemsSnapshot(source!.id).length === 0);
   const canQueueNow = busy && queueFollowUps;
   const canSend = (Boolean(draft.trim()) || attachments.length > 0) && (!sending || canQueueNow) && isRunning && !relaunching;
   // Only a run of tool calls still at the end of the conversation is live.
@@ -2289,7 +2295,7 @@ export default function TerminalChatView({
     <RichContext.Provider value={richContext}>
     <div
       ref={viewRef}
-      className={`terminal-chat-view${filesPaneVisible && !filePaneHost ? ' has-chat-file' : ''}${standalone && !filePaneHost && fileViewerResize.resizing ? ' is-resizing-chat-file' : ''}`}
+      className={`terminal-chat-view${newThread ? ' is-new-thread' : ''}${filesPaneVisible && !filePaneHost ? ' has-chat-file' : ''}${standalone && !filePaneHost && fileViewerResize.resizing ? ' is-resizing-chat-file' : ''}`}
       onMouseOver={(event) => {
         const target = event.target instanceof Element ? event.target.closest('[title]') as HTMLElement | null : null;
         if (!target || !event.currentTarget.contains(target)) return;
@@ -2380,8 +2386,8 @@ export default function TerminalChatView({
         }
         return filesNodes;
       })()}
-      {/* The agent's mark lives only here, large and faint behind the thread. */}
-      {!arenaLabel && <div className="terminal-chat-watermark" aria-hidden="true">
+      {/* The agent's mark lives only here, large and faint behind the thread, once a prompt is sent. */}
+      {!arenaLabel && !newThread && <div className="terminal-chat-watermark" aria-hidden="true">
         <AgentBrandMark command={agentPreset} name={agentLabel} className="terminal-chat-watermark-mark" />
       </div>}
       {standalone && (chatFilesRoot || (userTurns.length > 0 && onCreateProjectFromChat) || onToggleStandaloneBrowser || onCloseStandalone) && (

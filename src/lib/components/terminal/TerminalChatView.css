@@ -994,6 +994,26 @@ html:root .terminal-pane.chat-view.chat-view .xterm-container.xterm-container {
   height: min(260px, 46%);
   opacity: 0.035;
   filter: grayscale(0.2);
+  animation: terminal-chat-watermark-in 320ms ease-out;
+}
+
+@keyframes terminal-chat-watermark-in { from { opacity: 0; } }
+
+/* A new thread's composer sits in the middle, then drops to the bottom on the
+   first prompt. The space below gives way in short panes, because the
+   composer's menus open upwards and need the room above. */
+.terminal-chat-view::after {
+  content: '';
+  flex: 0 1 0px;
+  max-height: max(0px, calc(100% - 400px));
+  transition: flex-grow 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.terminal-chat-view.is-new-thread::after { flex-grow: 1; }
+.terminal-chat-view.is-new-thread .tcr-empty { padding-top: 24px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .terminal-chat-view::after { transition: none; }
+  .terminal-chat-view .agent-brand-mark.terminal-chat-watermark-mark { animation: none; }
 }
 
 .terminal-chat-scroll,

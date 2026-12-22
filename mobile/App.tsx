@@ -1227,11 +1227,14 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     + (openChat?.bot ? 46 : 0) + (activeChat?.activeSubagents ? 114 * fontScale : 0) + 115 * fontScale;
   const showQuestion = ask && !preview && (source === 'desktop' || (viaServerChat && ask.requestId === undefined));
   const answering = !!showQuestion && chatKeyboardOpen;
+  // Nothing sent yet: the composer waits in the middle, without the agent's mark.
+  const newThread = !!openChat && !openChat.bot && !threadData.length && !historyStatus && !showQuestion
+    && !activeChat?.busy && !chatQueue.length;
   const chatSurface = openChat ? (
     <KeyboardAvoidingView style={s.threadSurface} behavior="padding" enabled={Platform.OS === 'ios' || chatKeyboardOpen}>
       <View style={s.threadSurface} onLayout={event => setThreadHeight(event.nativeEvent.layout.height)}>
         <View style={[s.threadSurface, s.threadClip]}>
-          {!openChat.bot && <View pointerEvents="none" style={s.threadBrand}><AgentMark brand={activeChat?.brand ?? openChat.brand} size={184} color={t.text} /></View>}
+          {!openChat.bot && threadData.length > 0 && <View pointerEvents="none" style={s.threadBrand}><AgentMark brand={activeChat?.brand ?? openChat.brand} size={184} color={t.text} /></View>}
           {/* Offset zero is always the newest edge, independent of row measurements.
               Only preserve a particular visible row while reading older replies. */}
           <FlatList inverted key={openChat.id} ref={threadList} data={threadData} keyExtractor={message => message.id}
@@ -1248,7 +1251,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             }}
             ListHeaderComponent={!preview && activeChat?.backgroundTasks?.length
               ? <BackgroundTasks tasks={activeChat.backgroundTasks} t={t}/> : null}
-            ListEmptyComponent={historyStatus ? null : <Text style={s.muted}>No messages yet.</Text>}
+            ListEmptyComponent={historyStatus || newThread ? null : <Text style={s.muted}>No messages yet.</Text>}
             ListFooterComponent={!preview && historyStatus ? <Text style={s.muted}>{historyStatus}</Text> : null}
             ItemSeparatorComponent={() => <View style={s.threadGap} />}
             renderItem={({ item }) => item.kind === 'divider' ? (
@@ -1471,6 +1474,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             }} />
           </View>
         </View>
+        {newThread && !chatKeyboardOpen && !shortLandscape && <View style={s.threadSurface} />}
       </View>
       {viewer}
       {browserViewer}
