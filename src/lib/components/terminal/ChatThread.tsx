@@ -1,0 +1,162 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { MessageScroller, useMessageScroller, useMessageScrollerScrollable } from '@shadcn/react/message-scroller';
+import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
+import { formatDuration } from '$lib/services/orchestrator/turn-timing';
+import { turnElapsed } from '$lib/services/chat-turns';
+import { ToolGlyphIcon } from './TerminalChatToolRun';
+import './ChatThread.css';
+
+/*
+ * The chat window, laid out the way shadcn/ui builds its own:
+ * scroller > viewport > content > one item per row, with the "Scroll to end"
+ * button beside the viewport. shadcn's headless scroller owns all scrolling: a
+ * message you send moves to the top and its reply grows into the space below;
+ * once that is full the view follows the end until the reader scrolls away.
+ */
+
+export interface ChatScrollerHandle {
+  toEnd: () => void;
+  toRow: (rowId: string) => void;
+}
+
+function ScrollerBridge({ handle, viewport, onAway }: { handle: React.RefObject<ChatScrollerHandle | null>; viewport: HTMLDivElement | null; onAway: (away: boolean) => void }) {
+  const { scrollToEnd, scrollToMessage } = useMessageScroller();
+  const { end } = useMessageScrollerScrollable();
+  useLayoutEffect(() => {
+    handle.current = {
+      toEnd: () => { scrollToEnd(); },
+      toRow: (rowId) => { scrollToMessage(rowId, { behavior: 'smooth', scrollMargin: 16 }); },
+    };
+    return () => { handle.current = null; };
+  }, [handle, scrollToEnd, scrollToMessage]);
+  // Whether the reader was scrolled up when the chat was last on screen.
+  const shownAway = useRef(false);
+  useLayoutEffect(() => {
+    if (viewport?.clientHeight) shownAway.current = end;
+    onAway(end);
+  }, [end, onAway, viewport]);
+  // A hidden pane has no height, so the scroller cannot follow a reply in it.
+  // Shown again, it returns to the end if that is where the reader left it.
+  useEffect(() => {
+    if (!viewport) return undefined;
+    let returnToEnd = false;
+    const observer = new ResizeObserver(() => {
+      if (!viewport.clientHeight) { returnToEnd = !shownAway.current; return; }
+      if (!returnToEnd) return;
+      returnToEnd = false;
+      if (viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop > 1) scrollToEnd({ behavior: 'auto' });
+    });
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [viewport, scrollToEnd]);
+  return null;
+}
+
+export function ChatScroller({
+  handle, viewportRef, contentRef, onAway, structured, unread, before, children,
+}: {
+  handle: React.RefObject<ChatScrollerHandle | null>;
+  viewportRef: (el: HTMLDivElement | null) => void;
+  contentRef: (el: HTMLDivElement | null) => void;
+  /** True while there is more conversation below what is on screen. */
+  onAway: (away: boolean) => void;
+  structured: boolean;
+  unread: number;
+  /** Drawn beside the viewport (the message rail). */
+  before?: React.ReactNode;
+  /** `ChatItem`s only: the scroller treats every direct child as one row. */
+  children: React.ReactNode;
+}) {
+  const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
+  const attachViewport = useCallback((el: HTMLDivElement | null) => { setViewport(el); viewportRef(el); }, [viewportRef]);
+  return (
+    <MessageScroller.Provider autoScroll>
+      <ScrollerBridge handle={handle} viewport={viewport} onAway={onAway} />
+      <MessageScroller.Root className="terminal-chat-transcript">
+        {before}
+        <MessageScroller.Viewport
+          className="terminal-chat-scroll"
+          ref={attachViewport}
+          onPointerDown={(event) => {
+            // Dragging the scrollbar is the reader taking over, like the wheel;
+            // the scroller only listens for the wheel, touch and keys.
+            const el = event.currentTarget;
+            if (event.target === el) el.dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+          }}
+        >
+          <MessageScroller.Content className="terminal-chat-thread" data-structured={structured || undefined} ref={contentRef}>
+            {children}
+          </MessageScroller.Content>
+        </MessageScroller.Viewport>
+        <MessageScroller.Button className="tcs-end" behavior="auto" title="Scroll to end (Ctrl+End)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+          {unread > 0 ? (unread === 1 ? '1 new message' : `${unread} new messages`) : 'Scroll to end'}
+        </MessageScroller.Button>
+      </MessageScroller.Root>
+    </MessageScroller.Provider>
+  );
+}
+
+/** One row of the thread. `anchor`: a message just sent from here, which moves to the top. */
+export function ChatItem({ rowId, anchor = false, from, children }: { rowId: string; anchor?: boolean; from?: 'user'; children: React.ReactNode }) {
+  return <MessageScroller.Item className="tcs-item" messageId={rowId} scrollAnchor={anchor} data-from={from}>{children}</MessageScroller.Item>;
+}
+
+/** shadcn's Marker: a quiet line of status with an optional icon. */
+export function Marker({ icon, shimmer, hidden, children }: { icon?: React.ReactNode; shimmer?: boolean; hidden?: boolean; children: React.ReactNode }) {
+  return (
+    <div className="tcs-marker" role="status" data-hidden={hidden || undefined}>
+      {icon && <span className="tcs-marker-icon" aria-hidden="true">{icon}</span>}
+      <span className={shimmer ? 'shimmer' : undefined}>{children}</span>
+    </div>
+  );
+}
+
+export function ChatStatus({ phase, agent, agentLabel, resuming, hidden }: {
+  phase: 'connecting' | 'waiting' | 'thinking';
+  agent: string | null | undefined;
+  agentLabel: string;
+  resuming: boolean;
+  /** Keeps its space, so rows do not jump while a tool line says what is running. */
+  hidden: boolean;
+}) {
+  if (phase === 'connecting') {
+    return <Marker icon={<AgentBrandMark command={agent} name={agentLabel} />} shimmer>{resuming ? 'Resuming' : 'Starting'} {agentLabel} session</Marker>;
+  }
+  if (phase === 'waiting') return <Marker>Waiting for your answer</Marker>;
+  return <Marker icon={<ToolGlyphIcon glyph="brain" />} shimmer hidden={hidden}>Thinking</Marker>;
+}
+
+/** "Working for 6s" while a turn runs; then "Worked for 2m 27s", which opens its steps. */
+export function TurnHeader({ startedAt, endedAt, live, foldable, open, onToggle }: {
+  startedAt: number | null;
+  endedAt: number | null;
+  live: boolean;
+  foldable: boolean;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const mountedAt = useRef(Date.now());
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!live) return undefined;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [live]);
+  if (live) {
+    return <div className="tcs-turn">Working for {formatDuration(Math.max(0, now - (startedAt ?? mountedAt.current)))}</div>;
+  }
+  const elapsed = turnElapsed(startedAt, endedAt);
+  if (elapsed == null && !foldable) return null;
+  const label = elapsed == null ? 'Worked' : `Worked for ${formatDuration(elapsed)}`;
+  if (!foldable) return <div className="tcs-turn">{label}</div>;
+  return (
+    <div className="tcs-turn">
+      <button type="button" aria-expanded={open} title={open ? 'Hide the steps' : 'Show the steps'} onClick={onToggle}>
+        {label}
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+      </button>
+    </div>
+  );
+}

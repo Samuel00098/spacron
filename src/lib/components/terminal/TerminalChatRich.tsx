@@ -593,7 +593,7 @@ export function FindBar({ root, onClose, revision }: { root: HTMLElement | null;
  * A tick down the left edge for each of your messages; click one to jump
  * there. Hover shows its first words.
  */
-export function MessageRail({ scroller, turns, revision }: { scroller: HTMLElement | null; turns: { id: string; text: string }[]; revision: unknown }) {
+export function MessageRail({ scroller, turns, revision, onJump }: { scroller: HTMLElement | null; turns: { id: string; text: string }[]; revision: unknown; onJump?: (id: string) => void }) {
   const [marks, setMarks] = useState<{ id: string; top: number; text: string }[]>([]);
   const [viewport, setViewport] = useState({ top: 0, height: 1 });
   useEffect(() => {
@@ -645,6 +645,7 @@ export function MessageRail({ scroller, turns, revision }: { scroller: HTMLEleme
           title={mark.text.slice(0, 120)}
           aria-label={`Jump to: ${mark.text.slice(0, 60)}`}
           onClick={() => {
+            if (onJump) { onJump(mark.id); return; }
             const target = scroller?.querySelector(`[data-turn-id="${CSS.escape(mark.id)}"]`);
             if (scroller && target) scroller.scrollTo({ top: target.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 16, behavior: 'smooth' });
           }}

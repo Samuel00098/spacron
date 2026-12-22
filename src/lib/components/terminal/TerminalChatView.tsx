@@ -8,7 +8,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { isBridgeHandledDrop } from '$lib/platform/shims/window';
 import { dropPositionToCss, isTauriRuntime } from '$lib/utils/tauri';
 import { revealAgentChat } from '$lib/services/reveal-agent-chat';
-import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import ChatFileViewer from '$lib/components/workspace/ChatFileViewer';
 import StandaloneChatFiles from '$lib/components/workspace/StandaloneChatFiles';
@@ -173,7 +173,6 @@ import {
   CommandRow,
   ComposerMenu,
   FindBar,
-  JumpToLatest,
   ChatLinkOpenerContext,
   LinkHoverCard,
   MessageActions,
@@ -194,6 +193,8 @@ import {
 import { agentCommands, agentCommandsKey } from '$lib/services/agent-commands';
 import { canProbeCommands, probeAgentCommands } from '$lib/services/agent-command-probe';
 import { ToolRun } from './TerminalChatToolRun';
+import { ChatItem, ChatScroller, ChatStatus, TurnHeader, type ChatScrollerHandle } from './ChatThread';
+import { chatTurns, claimLandedSends, turnElapsed } from '$lib/services/chat-turns';
 import TerminalChatContextMenu, { type ChatMenuAgent, type ChatMenuPoint } from './TerminalChatContextMenu';
 import { estimateContext } from '$lib/services/long-chat';
 import { ContextRing } from './ContextBreakdownPopover';
@@ -231,7 +232,7 @@ const POLL_MS = 900;
 const POLL_HIDDEN_MS = 4000;
 const READ_TIMEOUT_MS = 8000;
 
-type PendingSend = { id: number; text: string; key: string; seenBefore: number; usersBefore: number; at: number; images: string[] };
+type PendingSend = { id: number; text: string; key: string; seenBefore: number; usersBefore: number; at: number; images: string[]; anchor: boolean };
 
 /** An image waiting in the composer: saved to disk (the CLI gets the path) with a preview to show. */
 type Attachment = QueuedMessage['images'][number] & { id: number; name: string; revoke?: string };
@@ -600,7 +601,6 @@ export default function TerminalChatView({
   const queue = useQueue(sessionId);
   const [findOpen, setFindOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<(ChatMenuPoint & { copyText: string; copyLabel: string }) | null>(null);
-  const [atBottom, setAtBottom] = useState(true);
   const [unread, setUnread] = useState(0);
   // The first block that arrived while the reader was away ("New" line).
   const [newMarker, setNewMarker] = useState<string | null>(null);
@@ -629,12 +629,19 @@ export default function TerminalChatView({
 
   const boundRef = useRef<string | null>(null);
   const revisionRef = useRef<string | null>(null);
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  const stickToBottomRef = useRef(true);
-  const attachScroller = useCallback((el: HTMLDivElement | null) => {
-    scrollRef.current = el;
-    setScrollEl(el);
+  const scrollerRef = useRef<ChatScrollerHandle | null>(null);
+  // The reader has scrolled up: there is conversation below what is on screen.
+  const awayRef = useRef(false);
+  const onAway = useCallback((away: boolean) => {
+    awayRef.current = away;
+    if (!away) setUnread(0);
   }, []);
+  // Turns the reader opened or closed by hand, and when each turn seen live ended.
+  const [turnOpen, setTurnOpen] = useState<Record<string, boolean>>({});
+  const [turnEnds, setTurnEnds] = useState<Record<string, number>>({});
+  // Landed message id -> the send it came from.
+  const landedSendsRef = useRef(new Map<string, number>());
+  const anchoredSendsRef = useRef(new Set<number>());
   const textareaRef = textareaRefEarly;
   const pendingIdRef = useRef(0);
   // The started-at time is fixed for this agent run; read it once per mount.
@@ -854,6 +861,8 @@ export default function TerminalChatView({
   // A pending send disappears once its own row lands in the transcript. What is
   // drawn is worked out during render, so the two are never on screen together.
   const visiblePending = unlandedSends(pending, userKeys, structuredMode);
+  claimLandedSends(landedSendsRef.current, pending, visiblePending,
+    items.filter((i) => i.kind === 'user').map((i, index) => ({ id: i.id, key: userKeys[index] })));
   useEffect(() => {
     if (pending.length && visiblePending.length !== pending.length) setPending(visiblePending);
   }, [userKeys, pending.length]);
@@ -957,38 +966,14 @@ export default function TerminalChatView({
     }
   }, [busy, structuredMode, sessionId]);
 
-  // Follow the conversation while the reader is at the bottom.
-  useLayoutEffect(() => {
-    const el = scrollRef.current;
-    if (el && stickToBottomRef.current) el.scrollTop = el.scrollHeight;
-  }, [items, pending, busy, queue.length]);
-
-  useLayoutEffect(() => {
-    if (!scrollEl || !threadEl) return;
-    const resize = new ResizeObserver(() => {
-      if (stickToBottomRef.current) scrollEl.scrollTop = scrollEl.scrollHeight;
-    });
-    resize.observe(scrollEl);
-    resize.observe(threadEl);
-    return () => resize.disconnect();
-  }, [scrollEl, threadEl]);
-
-  const onScroll = useCallback(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
-    stickToBottomRef.current = bottom;
-    setAtBottom(bottom);
-    if (bottom) setUnread(0);
-  }, []);
-
   function jumpToLatest() {
-    const el = scrollRef.current;
-    if (!el) return;
-    stickToBottomRef.current = true;
-    el.scrollTo({ top: el.scrollHeight, behavior: 'instant' });
-    setAtBottom(true);
+    scrollerRef.current?.toEnd();
     setUnread(0);
+  }
+
+  /** Bring the newest row back into view if the reader had scrolled away from it. */
+  function followLatest() {
+    if (awayRef.current) scrollerRef.current?.toEnd();
   }
 
   // Blocks that arrive while the reader is scrolled up or the window is hidden
@@ -998,7 +983,7 @@ export default function TerminalChatView({
     const seen = seenBlocksRef.current;
     seenBlocksRef.current = blocks.length;
     if (seen == null || blocks.length <= seen) return;
-    const away = !stickToBottomRef.current || document.hidden;
+    const away = awayRef.current || document.hidden;
     if (!away) return;
     const fresh = blocks.slice(seen).filter((b) => b.type !== 'user');
     if (!fresh.length) return;
@@ -1065,9 +1050,13 @@ export default function TerminalChatView({
     const key = sendMatchKey(displayText);
     const seenBefore = userKeys.filter((k) => k === key || k.startsWith(key.slice(0, 60))).length;
     const id = ++pendingIdRef.current;
-    setPending((list) => [...list, { id, text: displayText, key, seenBefore, usersBefore: userKeys.length, at: Date.now(), images: images.map((a) => a.preview).filter((u): u is string => Boolean(u)) }]);
     // Settings > Chat > "Scroll to latest when sending"; off keeps the reader's place.
-    if (get(chatScrollToLatestOnSend)) stickToBottomRef.current = true;
+    // On, the message moves to the top and its reply grows into the space below.
+    const toLatest = get(chatScrollToLatestOnSend);
+    const anchor = toLatest && itemsRef.current.length > 0;
+    if (anchor) anchoredSendsRef.current.add(id);
+    else if (toLatest) followLatest();
+    setPending((list) => [...list, { id, anchor, text: displayText, key, seenBefore, usersBefore: userKeys.length, at: Date.now(), images: images.map((a) => a.preview).filter((u): u is string => Boolean(u)) }]);
     setNewMarker(null);
     setSending(true);
     try {
@@ -1153,13 +1142,13 @@ export default function TerminalChatView({
         if (result.action === 'handoff') requestHandoffPicker(sessionId);
         const output = result.error ?? result.output;
         if (output && result.spawnedSubagent && sourceRecordId) {
-          stickToBottomRef.current = true;
+          followLatest();
           recordSubagentSpawnCommand(sourceRecordId, result.spawnedSubagent, sourceItemId, { text, output });
           return;
         }
         if (output) {
           const id = nextCommandId();
-          stickToBottomRef.current = true;
+          followLatest();
           setSentCommands((list) => [...list, { id, text, seen: Number.MAX_SAFE_INTEGER, at: itemsRef.current.length, sentAt: Date.now(), output }]);
         }
         return;
@@ -1169,7 +1158,7 @@ export default function TerminalChatView({
       const id = nextCommandId();
       const itemsAtSend = itemsRef.current.length;
       setSentCommands((list) => [...list, { id, text, seen, at: itemsAtSend, sentAt: Date.now() }]);
-      stickToBottomRef.current = true;
+      followLatest();
       setCommandWatch(null);
       setCommandInTerminal(null);
       // Most CLIs print a command's reply only on their screen; read it from
@@ -1192,7 +1181,7 @@ export default function TerminalChatView({
         // Claude Code writes some replies to its transcript; never show one twice.
         const fromTranscript = (screen === 'claude' || screen === 'openclaude') && itemsRef.current.length > itemsAtSend;
         if (output && !fromTranscript) {
-          stickToBottomRef.current = true;
+          followLatest();
           setSentCommands((list) => list.map((c) => (c.id === id ? { ...c, output } : c)));
         }
         // An information screen has been read into the chat: close it, so the
@@ -1248,7 +1237,7 @@ export default function TerminalChatView({
       enqueue(sessionId, text, images.map(({ path, preview, reference }) => ({ path, preview, reference })));
       setDraft('');
       setAttachments([]);
-      if (get(chatScrollToLatestOnSend)) stickToBottomRef.current = true;
+      if (get(chatScrollToLatestOnSend)) followLatest();
       return;
     }
     setDraft('');
@@ -1739,6 +1728,26 @@ export default function TerminalChatView({
     });
     return out;
   }, [blocks]);
+
+  // A turn's steps fold behind "Worked for …" once its answer is in.
+  const turns = useMemo(() => chatTurns(blocks.map((block) => {
+    if (block.type === 'activity') {
+      return { id: block.id, kind: 'activity', time: itemTime(block.items[0].time), lastTime: itemTime(block.items[block.items.length - 1].time) };
+    }
+    const row = { id: block.item.id, time: itemTime(block.item.time) };
+    if (block.type === 'assistant') return { ...row, kind: 'assistant', keep: splitReply(block.item.text).some((segment) => segment.type === 'visual') };
+    return { ...row, kind: block.type === 'user' ? 'user' : 'other' };
+  })), [blocks]);
+  const lastTurnId = turns[turns.length - 1]?.id ?? null;
+  const turnWasBusyRef = useRef(false);
+  useEffect(() => {
+    const ended = turnWasBusyRef.current && !busy;
+    turnWasBusyRef.current = busy;
+    if (!ended || !lastTurnId) return;
+    setTurnEnds((ends) => ({ ...ends, [lastTurnId]: Date.now() }));
+    // Never fold steps away from under someone who scrolled up to read them.
+    if (awayRef.current) setTurnOpen((open) => ({ [lastTurnId]: true, ...open }));
+  }, [busy, lastTurnId]);
 
   const todos = useMemo(() => latestTodos(items), [items]);
   const showTodos = Boolean(todos?.length) && (busy || todos!.some((t) => t.status !== 'completed'));
@@ -2254,6 +2263,21 @@ export default function TerminalChatView({
   // Only a run of tool calls still at the end of the conversation is live.
   const lastBlock = blocks[blocks.length - 1];
   const lastActivity = lastBlock?.type === 'activity' ? lastBlock : null;
+  const lastStep = lastActivity?.items[lastActivity.items.length - 1];
+  // The live tool line already says what is running.
+  const stepRunning = Boolean(lastStep && !visiblePending.length && (lastStep.kind !== 'tool' || (lastStep.toolStatus ?? 'running') === 'running'));
+  // The "New" line waits for the next row that is shown.
+  let markerDue = false;
+  const connecting = structuredMode && (structuredState?.status === 'starting' || (lazyStart && visiblePending.length > 0));
+  const active = busy || connecting;
+  const turnAt = new Map(turns.map((turn) => [turn.start, turn]));
+  const liveTurn = busy && !visiblePending.length ? turns[turns.length - 1] : undefined;
+  const foldedSteps = new Set(turns.flatMap((turn) => (turn === liveTurn || findOpen || turnOpen[turn.id] ? [] : turn.steps)));
+  // A sent message keeps its row when the real one replaces the pending one.
+  const userRowId = (id: string) => {
+    const send = landedSendsRef.current.get(id);
+    return send == null ? id : `send-${send}`;
+  };
 
   return (
     <ChatLinkOpenerContext.Provider value={onOpenUrl ?? null}>
@@ -2442,28 +2466,30 @@ export default function TerminalChatView({
         <LinkHoverCard url={hoverLink.url} rect={hoverLink.rect} onEnter={keepHoverCard} onLeave={() => onLinkHover(hoverLink.url, null)} />
       )}
       <SelectionQuote container={scrollEl} onQuote={quoteIntoComposer} />
-      <div className="terminal-chat-transcript">
-      <MessageRail scroller={scrollEl} turns={userTurns} revision={items} />
-      <div
-        className="terminal-chat-scroll"
-        ref={attachScroller}
-        onScroll={onScroll}
+      <ChatScroller
+        handle={scrollerRef}
+        viewportRef={setScrollEl}
+        contentRef={setThreadEl}
+        onAway={onAway}
+        structured={structuredMode}
+        unread={unread}
+        before={<MessageRail scroller={scrollEl} turns={userTurns} revision={items} onJump={(id) => scrollerRef.current?.toRow(userRowId(id))} />}
       >
-        <div className="terminal-chat-thread" data-structured={structuredMode || undefined} ref={setThreadEl}>
-          {truncated && <div className="terminal-chat-notice">Earlier messages are in the terminal history</div>}
-          {!loaded && <div className="terminal-chat-loading"><Dots /></div>}
+          {truncated && <ChatItem rowId="truncated"><div className="terminal-chat-notice">Earlier messages are in the terminal history</div></ChatItem>}
+          {!loaded && !connecting && <ChatItem rowId="loading"><div className="terminal-chat-loading"><Dots /></div></ChatItem>}
           {empty && isRunning && suggestedPrompts && !structuredMode && !forkedChatSessions.has(sessionId) && (
-            <div className="tcr-empty">
-              <span>Ask {agentLabel} anything about {folderName ?? 'this folder'}</span>
-              <SuggestedPrompts onPick={(text) => { setDraft(text); requestAnimationFrame(() => textareaRef.current?.focus()); }} />
-            </div>
+            <ChatItem rowId="empty">
+              <div className="tcr-empty">
+                <span>Ask {agentLabel} anything about {folderName ?? 'this folder'}</span>
+                <SuggestedPrompts onPick={(text) => { setDraft(text); requestAnimationFrame(() => textareaRef.current?.focus()); }} />
+              </div>
+            </ChatItem>
           )}
           {/* Answered before the first row shown here (or its row is gone). */}
-          {structuredMode && <AnswerReceipts receipts={receiptsByBlock.get(-1)} />}
-          {!spawnReceiptBlock && <SubagentSpawnReceipts receipts={spawnReceipts} />}
-          {blocks.map((block, index) => {
+          {receiptsByBlock.has(-1) && <ChatItem rowId="early-answers"><AnswerReceipts receipts={receiptsByBlock.get(-1)} /></ChatItem>}
+          {!spawnReceiptBlock && spawnReceipts.length > 0 && <ChatItem rowId="early-spawns"><SubagentSpawnReceipts receipts={spawnReceipts} /></ChatItem>}
+          {blocks.flatMap((block, index) => {
             const key = blockKey(block);
-            const marker = newMarker === key ? <NewMessagesLine key={`new-${key}`} /> : null;
             const rollup = turnDiffs ? turnRollups.get(index) : undefined;
             const files = rollup ? rollupChanges(rollup) : [];
             const changes = files.length ? (
@@ -2475,6 +2501,7 @@ export default function TerminalChatView({
                 onOpen={openPath}
               />
             ) : null;
+            const folded = foldedSteps.has(index);
             let body: React.ReactNode;
             if (block.type === 'user') {
               const canRewind = Boolean(agent && rewindCommand(agent)) && isRunning && !busy
@@ -2498,6 +2525,8 @@ export default function TerminalChatView({
               );
             } else if (block.type === 'notice') {
               body = <ChatNotice key={key} item={block.item} />;
+            } else if (block.type === 'assistant' && folded) {
+              body = null;
             } else if (block.type === 'assistant') {
               const segments = splitReply(block.item.text);
               body = (
@@ -2522,50 +2551,94 @@ export default function TerminalChatView({
               body = <CommandOutput key={key} text={block.item.text} />;
             } else {
               const prs = pullRequests ? [...new Set(block.items.flatMap(openedPullRequests))] : [];
-              body = (
+              body = folded && !prs.length ? null : (
                 <div key={key} className="terminal-chat-agent">
-                  <Activity items={block.items} live={busy && block === lastActivity} compact={structuredMode} />
+                  {!folded && <Activity items={block.items} live={busy && block === lastActivity} compact={structuredMode} />}
                   {prs.map((url) => <PullRequestCard key={url} url={url} ciLines={ciLines} />)}
                 </div>
               );
             }
-            // One keyed Fragment whether or not a marker or changes row is present. Switching
-            // between a bare element and a nested array made React remount the message each
-            // time a changes row appeared or went, which dropped the pointer's hover and
-            // made its timestamp blink off until the pointer moved again.
-            return (
-              <Fragment key={key}>
+            const receiptsHere = receiptsByBlock.get(index);
+            const spawnsHere = block === spawnReceiptBlock;
+            if (newMarker === key) markerDue = true;
+            // A folded step with nothing left to show takes no row.
+            if (!body && !changes && !receiptsHere && !spawnsHere) return [];
+            const marker = markerDue ? <NewMessagesLine key={`new-${key}`} /> : null;
+            markerDue = false;
+            const rowId = block.type === 'user' ? userRowId(block.item.id) : key;
+            const send = landedSendsRef.current.get(key);
+            // One keyed row whether or not a marker or changes row is present, so React
+            // never remounts the message under the pointer when one appears or goes.
+            const row = (
+              <ChatItem
+                key={rowId}
+                rowId={rowId}
+                from={block.type === 'user' ? 'user' : undefined}
+                anchor={send != null && anchoredSendsRef.current.has(send)}
+              >
                 {marker}{body}{changes}
-                <AnswerReceipts receipts={receiptsByBlock.get(index)} />
-                {block === spawnReceiptBlock && <SubagentSpawnReceipts receipts={spawnReceipts} />}
-              </Fragment>
+                {receiptsHere && <AnswerReceipts receipts={receiptsHere} />}
+                {spawnsHere && <SubagentSpawnReceipts receipts={spawnReceipts} />}
+              </ChatItem>
             );
-          })}
-          {visiblePending.map((p) => <UserTurn key={`pending-${p.id}`} text={p.text} images={p.images} onOpenImage={openViewer} pending />)}
+            const turn = turnAt.get(index);
+            if (!turn) return [row];
+            const live = turn === liveTurn;
+            const endedAt = turnEnds[turn.id] ?? turn.endedAt;
+            if (!live && !turn.steps.length && turnElapsed(turn.startedAt, endedAt) == null) return [row];
+            return [row, (
+              <ChatItem key={`turn-${rowId}`} rowId={`turn-${rowId}`}>
+                <TurnHeader
+                  startedAt={turn.startedAt}
+                  endedAt={endedAt}
+                  live={live}
+                  foldable={!live && turn.steps.length > 0}
+                  open={findOpen || Boolean(turnOpen[turn.id])}
+                  onToggle={() => setTurnOpen((open) => ({ ...open, [turn.id]: !open[turn.id] }))}
+                />
+              </ChatItem>
+            )];
+          }).concat(visiblePending.flatMap((p, index) => {
+            const rowId = `send-${p.id}`;
+            const row = (
+              <ChatItem key={rowId} rowId={rowId} from="user" anchor={p.anchor}>
+                <UserTurn text={p.text} images={p.images} onOpenImage={openViewer} pending />
+              </ChatItem>
+            );
+            if (!active || index < visiblePending.length - 1) return [row];
+            return [row, (
+              <ChatItem key={`turn-${rowId}`} rowId={`turn-${rowId}`}>
+                <TurnHeader startedAt={p.at} endedAt={null} live foldable={false} open={false} onToggle={() => {}} />
+              </ChatItem>
+            )];
+          }))}
           {liveScreen && (
-            <LiveScreenCard
-              key={liveScreen.sentId}
-              sessionId={sessionId}
-              live={liveScreen}
-              agentLabel={agentLabel}
-              onClose={(output) => {
-                if (output) setSentCommands((list) => list.map((c) => (c.id === liveScreen.sentId ? { ...c, output } : c)));
-                setLiveScreen(sessionId, null);
-                requestAnimationFrame(() => textareaRef.current?.focus());
-              }}
-            />
+            <ChatItem rowId="live-screen">
+              <LiveScreenCard
+                key={liveScreen.sentId}
+                sessionId={sessionId}
+                live={liveScreen}
+                agentLabel={agentLabel}
+                onClose={(output) => {
+                  if (output) setSentCommands((list) => list.map((c) => (c.id === liveScreen.sentId ? { ...c, output } : c)));
+                  setLiveScreen(sessionId, null);
+                  requestAnimationFrame(() => textareaRef.current?.focus());
+                }}
+              />
+            </ChatItem>
           )}
-          {busy && !relaunching && !screenPrompt && (
-            <div className="terminal-chat-working">
-              <Dots />
-              <span>{structuredState?.approvals.length ? 'Waiting for your answer' : 'Working'}</span>
-            </div>
+          {active && !relaunching && !screenPrompt && (
+            <ChatItem rowId="status">
+              <ChatStatus
+                phase={structuredState?.approvals.length ? 'waiting' : connecting ? 'connecting' : 'thinking'}
+                agent={agentPreset}
+                agentLabel={agentLabel}
+                resuming={items.length > 0}
+                hidden={stepRunning}
+              />
+            </ChatItem>
           )}
-        </div>
-      </div>
-
-        {!atBottom && blocks.length > 0 && <JumpToLatest unread={unread} onClick={jumpToLatest} />}
-      </div>
+      </ChatScroller>
       <div className="terminal-chat-dock">
         {showTodos && todos && <TodoDock todos={todos} />}
         {structuredMode && <BackgroundTasks tasks={structuredState?.backgroundTasks} />}

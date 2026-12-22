@@ -1,0 +1,91 @@
+/* The chat window's parts (ChatThread.tsx), after shadcn/ui's message scroller, message and marker. */
+
+.terminal-chat-transcript > .terminal-chat-scroll { overscroll-behavior: contain; outline: none; }
+.terminal-chat-transcript > .terminal-chat-scroll:focus-visible { box-shadow: inset 0 0 0 1px var(--tc-line-strong); }
+
+.tcs-item {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: inherit;
+  min-width: 0;
+  max-width: 100%;
+}
+/* Room between turns, none above the first. */
+.tcs-item[data-from='user']:not(:first-child) { margin-top: 20px; }
+.tcs-item .terminal-chat-user-bubble { max-width: min(80%, 600px); border-radius: 14px; }
+
+.tcs-marker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  color: var(--text-muted);
+}
+.tcs-marker[data-hidden] { visibility: hidden; }
+.tcs-marker-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+}
+.tcs-marker-icon .agent-brand-mark { width: 14px; height: 14px; display: inline-flex; }
+.tcs-marker-icon .agent-brand-mark > :is(svg, img) { width: 100%; height: 100%; object-fit: contain; }
+
+.tcs-turn {
+  padding-bottom: 8px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--tc-line);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.terminal-chat-view .tcs-turn button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none !important;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.terminal-chat-view .tcs-turn button:hover { color: var(--text-primary); }
+.terminal-chat-view .tcs-turn button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+.tcs-turn svg { transition: transform 150ms ease; }
+.tcs-turn button[aria-expanded='true'] svg { transform: rotate(90deg); }
+
+.terminal-chat-view button.tcs-end {
+  position: absolute;
+  z-index: 3;
+  bottom: 12px;
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px 5px 9px;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-primary);
+  background: var(--surface-menu, var(--bg-secondary, #1b1b20));
+  box-shadow: var(--surface-menu-shadow, inset 0 0 0 1px var(--tc-line-strong)), 0 8px 24px rgba(0, 0, 0, 0.3) !important;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  transform: translateX(-50%);
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+.terminal-chat-view button.tcs-end[data-active='false'] {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%) translateY(6px) scale(0.96);
+}
+.terminal-chat-view button.tcs-end:hover { color: var(--accent); }
+.terminal-chat-view button.tcs-end:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tcs-turn svg, .terminal-chat-view button.tcs-end { transition: none; }
+}
