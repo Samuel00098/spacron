@@ -1,4 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import NewThreadWorkspaceBar from '$lib/components/workspace/NewThreadWorkspaceBar';
+import { createThreadWorktree } from '$lib/services/thread-worktree';
+import { showToast } from '$lib/stores/notification';
 import LongChatWarning from '$lib/components/terminal/LongChatWarning';
 import TerminalChatView from '$lib/components/terminal/TerminalChatView';
 import { getAgentDisplayName } from '$lib/stores/terminal';
@@ -10,6 +13,7 @@ import { openNextProjectChat } from '$lib/stores/defaultChat';
 import { structuredAccessFor } from '$lib/services/structured-chat/defaults';
 import {
   findPaneForRecord,
+  moveEmptyStructuredRecord,
   structuredSessions,
   updateStandaloneStructuredRecord,
   useStructuredSessionRecord,
@@ -37,6 +41,10 @@ export default function ProjectListChatPanel() {
   const activeId = record?.listChat ? record.id : null;
   const virtualPaneId = activeId ? virtualPaneForStandaloneRecord(activeId) : null;
   const liveRecord = useStructuredSessionRecord(virtualPaneId ?? 0);
+  // New worktree mode (like T3 Code): the checkout is made on the first send.
+  const [newWorktree, setNewWorktree] = useState(false);
+  const [preparing, setPreparing] = useState(false);
+  useEffect(() => { setNewWorktree(false); }, [activeId]);
 
   // The chat was deleted or archived elsewhere: nothing left to show.
   // Another chat of the project opens in its place.
@@ -129,7 +137,36 @@ export default function ProjectListChatPanel() {
         onPickAccess={(access) => updateStandaloneStructuredRecord(record.id, { access })}
         onSwitchAgent={(agent, model, effort) => switchStandaloneStructuredAgent(record.id, agent, { model, effort })}
         savedThreadId={record.id}
-        onLazySend={(text, images) => sendStandaloneStructuredMessage(record.id, text, images)}
+        newThreadBar={project ? (
+          <NewThreadWorkspaceBar
+            selectedPath={record.cwd}
+            project={project}
+            newWorktree={newWorktree}
+            onNewWorktreeChange={setNewWorktree}
+            preparing={preparing}
+            onSelectPath={(path) => {
+              void moveEmptyStructuredRecord(record.id, path ?? project.root_path)
+                .then((moved) => { if (moved) return ensureStandaloneRecordStarted(record.id); return undefined; })
+                .catch(() => {});
+            }}
+          />
+        ) : undefined}
+        onLazySend={async (text, images) => {
+          if (newWorktree && project) {
+            setPreparing(true);
+            try {
+              const created = await createThreadWorktree({ projectId: project.id, threadId: record.id, title: record.title });
+              await moveEmptyStructuredRecord(record.id, created.path);
+              setNewWorktree(false);
+            } catch (error) {
+              showToast(error instanceof Error ? error.message : String(error), 'error');
+              throw error;
+            } finally {
+              setPreparing(false);
+            }
+          }
+          await sendStandaloneStructuredMessage(record.id, text, images);
+        }}
         onEnsureStarted={() => ensureStandaloneRecordStarted(record.id)}
       />
     </section>

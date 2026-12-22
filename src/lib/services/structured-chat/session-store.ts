@@ -2001,6 +2001,31 @@ export async function attachStandaloneRecordToPane(
   }
 }
 
+/**
+ * Point a chat that has no messages yet at another folder (a different
+ * worktree). The agent was pre-started in the old folder, so it is closed and
+ * the next start uses the new one. A chat with messages keeps its folder.
+ */
+export async function moveEmptyStructuredRecord(recordId: string, cwd: string): Promise<boolean> {
+  const record = get(structuredSessions)[recordId];
+  if (!record || !cwd) return false;
+  if (journalFor(record).snapshot().items.some((item) => item.kind === 'user')) return false;
+  const paneId = findPaneForRecord(recordId);
+  if (paneId !== null) {
+    const provider = structuredChatProvider(record.provider);
+    if (provider?.get(paneId)?.status === 'working') return false;
+    const attachment = attachments.get(paneId);
+    if (attachment) {
+      if (attachment.timer) clearTimeout(attachment.timer);
+      attachment.unsubscribe();
+      attachments.delete(paneId);
+    }
+    await provider?.close(paneId).catch(() => {});
+  }
+  patchRecord(recordId, { cwd, nativeSessionId: null });
+  return true;
+}
+
 export async function deleteStandaloneStructuredRecord(recordId: string): Promise<boolean> {
   const existing = get(structuredSessions)[recordId];
   if (!existing) return false;

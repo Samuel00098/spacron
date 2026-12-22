@@ -103,7 +103,7 @@ import ChatAgentRuns from './ChatAgentRuns';
 import StandaloneChatPanel from './StandaloneChatPanel';
 import { chatScope, showProjectChat, startStandaloneChat } from '$lib/stores/chatNavigation';
 import { createThreadWorktree } from '$lib/services/thread-worktree';
-import { setChatThreadWorktree } from '$lib/stores/chatThreads';
+import { setChatThreadWorktree, sharedWorktreeAt } from '$lib/stores/chatThreads';
 import { beginProjectFromChat, projectFromChat } from '$lib/services/standalone-chat';
 import type { OrchestratorTask } from '$lib/services/orchestrator/task-lifecycle';
 import ChatFileGlyph from './ChatFileGlyph';
@@ -2715,7 +2715,7 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
           </div>
           <input ref={fileInputRef} className="chat-mode-file-input" type="file" multiple onChange={(event) => void handleFiles(event.target.files)} />
           {emptyNewThread && !standalone && project
-            ? <NewThreadWorkspaceBar thread={thread} project={project} accessControl={accessControl} newWorktree={newWorktreeMode} onNewWorktreeChange={setNewWorktreeMode} preparing={preparingWorktree} />
+            ? <NewThreadWorkspaceBar selectedPath={thread?.worktree?.path ?? null} onSelectPath={(path) => { if (thread) setChatThreadWorktree(thread.id, sharedWorktreeAt(project.id, path)); }} project={project} accessControl={accessControl} newWorktree={newWorktreeMode} onNewWorktreeChange={setNewWorktreeMode} preparing={preparingWorktree} />
             : thread && <ThreadWorktreeBar thread={thread} projectId={project?.id ?? ''} />}
           <div className="chat-mode-composer-footer">
             <div className="chat-mode-composer-settings">

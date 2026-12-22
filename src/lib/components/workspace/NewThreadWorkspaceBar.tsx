@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Dropdown, { type DropdownOption } from '$lib/components/shared/Dropdown';
 import { useStore } from '$lib/react/useStore';
-import type { ChatThread } from '$lib/types/chat';
-import { setChatThreadWorktree, sharedWorktreeAt } from '$lib/stores/chatThreads';
 import { refreshProjectWorktrees, worktreesByProject } from '$lib/stores/projectWorktrees';
 
 /**
@@ -11,8 +9,11 @@ import { refreshProjectWorktrees, worktreesByProject } from '$lib/stores/project
  * and the branch picker lists the project's worktrees to start in. It is only
  * drawn before the first message; after that the thread is bound to its tree.
  */
-export default function NewThreadWorkspaceBar({ thread, project, accessControl, newWorktree, onNewWorktreeChange, preparing }: {
-  thread: ChatThread | null;
+export default function NewThreadWorkspaceBar({ selectedPath, onSelectPath, project, accessControl, newWorktree, onNewWorktreeChange, preparing }: {
+  /** Folder the thread will start in; null or the project root means the main checkout. */
+  selectedPath: string | null;
+  /** Pick an existing worktree (null = the main checkout). */
+  onSelectPath: (path: string | null) => void;
   project: { id: string; name: string; root_path: string };
   accessControl?: React.ReactNode;
   /** Draft mode: the worktree is made on the first send, not on click. */
@@ -38,13 +39,13 @@ export default function NewThreadWorkspaceBar({ thread, project, accessControl, 
 
   const worktrees = useMemo(() => (rows ?? []).filter((row) => !row.missing), [rows]);
   const main = worktrees.find((row) => row.is_main);
-  const selectedPath = thread?.worktree?.path ?? null;
-  const selected = selectedPath ? worktrees.find((row) => row.path === selectedPath) : main;
-  const label = selected?.branch || selected?.name || thread?.worktree?.branch || 'main';
+  const norm = (value: string | null | undefined) => (value ?? '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  const selected = (selectedPath ? worktrees.find((row) => norm(row.path) === norm(selectedPath)) : null) ?? main;
+  const label = selected?.branch || selected?.name || 'main';
   const shown = worktrees.filter((row) => `${row.branch ?? ''} ${row.name}`.toLowerCase().includes(query.trim().toLowerCase()));
 
   const choose = (path: string | null) => {
-    if (thread) setChatThreadWorktree(thread.id, sharedWorktreeAt(project.id, path));
+    onSelectPath(path);
     setOpen(false);
     setQuery('');
   };

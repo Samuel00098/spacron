@@ -353,6 +353,7 @@ export default function TerminalChatView({
   standalone = false,
   useWorkspaceTools = false,
   hideContextLine = false,
+  newThreadBar,
   agentPicker = false,
   savedThreadId,
   lazyStart = false,
@@ -395,6 +396,8 @@ export default function TerminalChatView({
   useWorkspaceTools?: boolean;
   /** Hide the folder/chat naming strip under the composer (when shown in the top header instead). */
   hideContextLine?: boolean;
+  /** Drawn under the composer of a new thread (the workspace and worktree pickers). */
+  newThreadBar?: React.ReactNode;
   /**
    * A project list chat: no terminal, and the Agent → Model → Reasoning picker
    * and `/agent` as in a standalone chat, without the standalone header.
@@ -2493,7 +2496,6 @@ export default function TerminalChatView({
             <ChatItem rowId="empty">
               <div className="tcr-empty">
                 <h2 className="tcr-empty-heading">{standalone || !folderName ? 'What should we work on?' : `What should we build in ${folderName}?`}</h2>
-                {standalone && <p className="tcr-empty-subtitle">No project</p>}
                 {suggestedPrompts && !structuredMode && <SuggestedPrompts onPick={(text) => { setDraft(text); requestAnimationFrame(() => textareaRef.current?.focus()); }} />}
               </div>
             </ChatItem>
@@ -3048,6 +3050,7 @@ export default function TerminalChatView({
             }
           />
         )}
+        {newThread && newThreadBar}
         {!hideContextLine && (
         <div className="terminal-chat-context-line">
           {/* Outside a project there is no checkout: just the folder, to open.
