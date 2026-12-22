@@ -1,0 +1,86 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import Dropdown, { type DropdownOption } from '$lib/components/shared/Dropdown';
+import { useStore } from '$lib/react/useStore';
+import type { ChatThread } from '$lib/types/chat';
+import { setChatThreadWorktree, sharedWorktreeAt } from '$lib/stores/chatThreads';
+import { openCreateWorktree, refreshProjectWorktrees, worktreesByProject } from '$lib/stores/projectWorktrees';
+
+/**
+ * The strip under the composer of an empty project thread: where the work will
+ * happen. "Current checkout" opens the workspace menu (create a new worktree),
+ * and the branch picker lists the project's worktrees to start in. It is only
+ * drawn before the first message; after that the thread is bound to its tree.
+ */
+export default function NewThreadWorkspaceBar({ thread, project, accessControl }: {
+  thread: ChatThread | null;
+  project: { id: string; name: string; root_path: string };
+  accessControl?: React.ReactNode;
+}) {
+  const lists = useStore(worktreesByProject);
+  const rows = lists[project.id];
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const branchRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => { void refreshProjectWorktrees(project.id, project.root_path); }, [project.id, project.root_path]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (event: MouseEvent) => {
+      if (!branchRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open]);
+
+  const worktrees = useMemo(() => (rows ?? []).filter((row) => !row.missing), [rows]);
+  const main = worktrees.find((row) => row.is_main);
+  const selectedPath = thread?.worktree?.path ?? null;
+  const selected = selectedPath ? worktrees.find((row) => row.path === selectedPath) : main;
+  const label = selected?.branch || selected?.name || thread?.worktree?.branch || 'main';
+  const shown = worktrees.filter((row) => `${row.branch ?? ''} ${row.name}`.toLowerCase().includes(query.trim().toLowerCase()));
+
+  const choose = (path: string | null) => {
+    if (thread) setChatThreadWorktree(thread.id, sharedWorktreeAt(project.id, path));
+    setOpen(false);
+    setQuery('');
+  };
+
+  const workspaceOptions: DropdownOption[] = [
+    { value: 'current', label: 'Current checkout' },
+    { value: 'new', label: 'New worktree' },
+  ];
+
+  return (
+    <div className="new-thread-bar">
+      <Dropdown
+        value="current"
+        options={workspaceOptions}
+        onChange={(value) => { if (value === 'new') openCreateWorktree(project.id, null, undefined, project); }}
+        ariaLabel="Workspace"
+        boundarySelector=".chat-mode-panel"
+        disableTooltips
+      />
+      <div className="new-thread-branch" ref={branchRef}>
+        <button type="button" className="new-thread-branch-btn" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((v) => !v)} title="Choose the worktree to work in">
+          <span aria-hidden="true">⑂</span> {label}
+        </button>
+        {open && (
+          <div className="new-thread-branch-menu" role="listbox">
+            <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search worktrees..." aria-label="Search worktrees" />
+            <div className="new-thread-branch-list">
+              {shown.map((row) => (
+                <button key={row.path} type="button" role="option" aria-selected={row === selected} className={row === selected ? 'active' : ''} onClick={() => choose(row.is_main ? null : row.path)}>
+                  <span>{row.branch || row.name}</span>
+                  <small>{row.is_main ? 'current' : 'worktree'}</small>
+                </button>
+              ))}
+              {shown.length === 0 && <div className="new-thread-branch-empty">No worktrees found</div>}
+            </div>
+          </div>
+        )}
+      </div>
+      <span className="new-thread-spacer" />
+      {accessControl}
+    </div>
+  );
+}

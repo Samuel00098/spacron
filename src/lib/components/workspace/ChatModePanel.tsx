@@ -41,6 +41,7 @@ import { describeReset, refreshUsage, severityOf, usageState } from '$lib/stores
 import Dropdown, { type DropdownOption } from '$lib/components/shared/Dropdown';
 import ReasoningSlider from '$lib/components/shared/ReasoningSlider';
 import ThreadWorktreeBar from '$lib/components/workspace/ThreadWorktreeBar';
+import NewThreadWorkspaceBar from '$lib/components/workspace/NewThreadWorkspaceBar';
 import ChatAgentModelPicker from './ChatAgentModelPicker';
 import { todoProgress } from '$lib/services/orchestrator/chat-turn';
 import { ProviderBrandMark } from '$lib/components/shared/providerBrands';
@@ -1971,6 +1972,25 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
 
   if (!project) return null;
 
+  const emptyNewThread = messages.length === 0;
+  const accessControl = (
+      <div className="chat-mode-access-dropdown">
+        <Dropdown
+          value={accessMode}
+          options={CHAT_ACCESS_TIERS.map((tier) => ({
+            value: tier,
+            label: CHAT_ACCESS_TIER_LABELS[tier],
+            tooltip: `${CHAT_ACCESS_TIER_LABELS[tier]}: ${CHAT_ACCESS_TIER_HINTS[tier]}`,
+          })) as DropdownOption[]}
+          onChange={selectAccess}
+          ariaLabel="Agent access"
+          disabled={!thread && !standalone}
+          boundarySelector=".chat-mode-panel"
+          disableTooltips
+        />
+      </div>
+  );
+
   return (
     <section
       ref={panelRef}
@@ -2136,7 +2156,8 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
             )}
             {messages.length === 0 ? (
               <div className="chat-mode-empty">
-                <h2 className="chat-mode-empty-heading">{standalone ? 'What are we working on?' : projectName ? `What should we work on in ${projectName}?` : 'What should we work on?'}</h2>
+                <h2 className="chat-mode-empty-heading">{standalone ? 'What should we work on?' : projectName ? `What should we build in ${projectName}?` : 'What should we work on?'}</h2>
+                {standalone && <p className="chat-mode-empty-subtitle">No project</p>}
               </div>
             ) : messages.map((message) => {
               // An agent's turn-end record stays in the thread (its card reads
@@ -2673,7 +2694,9 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
             )}
           </div>
           <input ref={fileInputRef} className="chat-mode-file-input" type="file" multiple onChange={(event) => void handleFiles(event.target.files)} />
-          {thread && <ThreadWorktreeBar thread={thread} projectId={project?.id ?? ''} />}
+          {emptyNewThread && !standalone && project
+            ? <NewThreadWorkspaceBar thread={thread} project={project} accessControl={accessControl} />
+            : thread && <ThreadWorktreeBar thread={thread} projectId={project?.id ?? ''} />}
           <div className="chat-mode-composer-footer">
             <div className="chat-mode-composer-settings">
               <ChatAgentModelPicker
@@ -2713,22 +2736,8 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
                 }}
                 disabled={!thread && !standalone}
               />
-              <div className="chat-mode-access-dropdown">
-                <Dropdown
-                  value={accessMode}
-                  options={CHAT_ACCESS_TIERS.map((tier) => ({
-                    value: tier,
-                    label: CHAT_ACCESS_TIER_LABELS[tier],
-                    tooltip: `${CHAT_ACCESS_TIER_LABELS[tier]}: ${CHAT_ACCESS_TIER_HINTS[tier]}`,
-                  })) as DropdownOption[]}
-                  onChange={selectAccess}
-                  ariaLabel="Agent access"
-                  disabled={!thread && !standalone}
-                  boundarySelector=".chat-mode-panel"
-                  disableTooltips
-                />
-              </div>
-              <div className="chat-mode-work-dropdown">
+              {!emptyNewThread && accessControl}
+              {!(emptyNewThread && standalone) && <div className="chat-mode-work-dropdown">
                 <Dropdown value={workMode} options={[
                   { value: 'build', label: 'Build', tooltip: 'Inspect and carry out the task using this thread’s access setting.' },
                   { value: 'plan', label: 'Plan', tooltip: 'Inspect the project and propose a plan without edits or agent dispatch.' },
@@ -2736,7 +2745,7 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
                   const target = ensureConversationThread();
                   if (target) updateChatThread(target.id, { workMode: value === 'plan' ? 'plan' : 'build', updatedAt: Date.now() });
                 }} ariaLabel="Chat work mode" disabled={!thread && !standalone} boundarySelector=".chat-mode-panel" disableTooltips />
-              </div>
+              </div>}
               {reasoningLevels.length > 0 && (
                 <div className="chat-mode-reasoning-dropdown">
                   <ReasoningSlider
