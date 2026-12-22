@@ -250,16 +250,13 @@ export default function StandaloneChatsSidebar({
       <div className="standalone-chats-heading">
         <button
           type="button"
-          className="standalone-chats-toggle"
+          className="standalone-chats-toggle standalone-chats-toggle-full"
           aria-expanded={!collapsed}
           aria-controls="standalone-chats-list"
           disabled={searching}
           onClick={toggleCollapsed}
           title={searching ? 'Matching chats' : collapsed ? 'Expand Chats' : 'Collapse Chats'}
         >
-          <svg className={collapsed ? '' : 'expanded'} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-            <path d="m9 5 7 7-7 7" />
-          </svg>
           <span>Chats</span>
           {collapsed && rows.records.length > 0 && <span className="sidebar-fold-count">{rows.records.length}</span>}
         </button>
@@ -321,6 +318,21 @@ export default function StandaloneChatsSidebar({
               <path d="M12 5v14M5 12h14" />
             </svg>
           </button>
+          {!searching && (
+            <button
+              type="button"
+              className="standalone-chats-chevron-btn"
+              aria-expanded={!collapsed}
+              aria-controls="standalone-chats-list"
+              aria-label={collapsed ? 'Expand Chats' : 'Collapse Chats'}
+              title={collapsed ? 'Expand Chats' : 'Collapse Chats'}
+              onClick={toggleCollapsed}
+            >
+              <svg className={collapsed ? '' : 'expanded'} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                <path d="m9 5 7 7-7 7" />
+              </svg>
+            </button>
+          )}
         </div>
       </div>
       <div id="standalone-chats-list" className="standalone-chats-list" hidden={collapsed}>

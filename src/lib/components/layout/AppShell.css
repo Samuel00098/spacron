@@ -3852,7 +3852,7 @@
   }
 }
 
-.app-shell .tasks-overlay-panel {
+:root .app-shell .tasks-overlay-panel {
   display: flex;
   flex-direction: column;
   width: min(1320px, 100%);
@@ -3861,8 +3861,8 @@
   min-height: 0;
   overflow: hidden;
   border-radius: var(--bento-radius, 16px);
-  background: var(--app-surface, var(--bg-primary));
-  border: 1px solid color-mix(in srgb, var(--text-primary) 12%, var(--border));
+  background: var(--major-panel-surface, var(--app-surface)) !important;
+  border: 1px solid color-mix(in srgb, var(--text-primary) 10%, var(--border));
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
 }
 
@@ -3875,7 +3875,7 @@
   padding: 0 14px 0 16px;
   flex: none;
   border-bottom: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
-  background: color-mix(in srgb, var(--bg-secondary, var(--app-surface)) 80%, transparent);
+  background: transparent;
 }
 
 .app-shell .tasks-overlay-title {

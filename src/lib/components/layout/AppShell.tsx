@@ -4703,7 +4703,7 @@ export default function AppShell() {
                       }
                     }}
                   >
-                    <div className="tasks-overlay-panel bento-card">
+                    <div className="tasks-overlay-panel">
                       <header className="tasks-overlay-header">
                         <div className="tasks-overlay-title">
                           <span className="tasks-overlay-icon" aria-hidden="true">
