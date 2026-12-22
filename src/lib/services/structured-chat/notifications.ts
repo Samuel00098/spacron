@@ -31,6 +31,18 @@ let unsubscribe: (() => void) | null = null;
 const knownApprovals = new Set<string>();
 // Track recent failures to avoid double-pinging when turn.interrupted + error fire together
 const recentFailures = new Map<number, number>();
+// What an agent said through `report_status` this turn, held until the turn ends
+const turnReports = new Map<number, { state: 'needs_input' | 'done' | 'failed'; detail: string }>();
+
+/** Keep a chat's own report so its end-of-turn notification can say it. */
+export function noteStructuredChatReport(
+  paneId: number,
+  state: 'working' | 'needs_input' | 'done' | 'failed',
+  detail: string,
+): void {
+  if (state === 'working') turnReports.delete(paneId);
+  else turnReports.set(paneId, { state, detail: detail.trim() });
+}
 
 export function getStructuredPaneAgentName(paneId: number): string {
   const record = recordForPane(paneId);
@@ -73,22 +85,36 @@ export function handleStructuredNotificationEvent(paneId: number, event: Structu
   const shouldAnnounce = announceAgentCompletions ? get(announceAgentCompletions) : false;
   const shouldSpeak = speakAgentCompletions ? get(speakAgentCompletions) : false;
 
+  const report = turnReports.get(paneId);
+  if (event.type === 'turn.started' || event.type === 'turn.completed' || event.type === 'turn.interrupted' || event.type === 'error') {
+    turnReports.delete(paneId);
+  }
+
   if (event.type === 'turn.completed') {
-    inbox('done', `Finished: ${chatTitle(record) ?? agentName}`);
+    const outcome = report?.state ?? 'done';
+    // Arena competitors stay anonymous, and their own words could name them.
+    const detail = record?.arenaMetrics ? '' : report?.detail ?? '';
+    const [inboxLabel, said, nudge, tone] = ({
+      done: ['Finished', 'finished its turn', 'done', 'success'],
+      needs_input: ['Needs input', 'needs your input', 'blocked', 'warning'],
+      failed: ['Failed', 'could not finish', 'failed', 'error'],
+    } as const)[outcome];
+    const notice = detail ? `${agentName} ${said}: ${detail}` : `${agentName} ${said}`;
+    inbox(outcome === 'done' ? 'done' : 'note', `${inboxLabel}: ${chatTitle(record) ?? agentName}${detail ? `. ${detail}` : ''}`);
     if (shouldAnnounce && typeof playNudge === 'function') {
-      playNudge('done');
+      playNudge(nudge);
     }
     if (shouldSpeak && typeof speakText === 'function') {
-      speakText(record?.arenaMetrics ? `${agentName} done.` : `${agentName} finished its turn.`);
+      speakText(record?.arenaMetrics ? `${agentName} ${outcome === 'done' ? 'done' : said}.` : `${agentName} ${said}.`);
     }
     if (isAway) {
       if (typeof markStructuredChatUnread === 'function') {
         markStructuredChatUnread(paneId);
       }
       if (isSystemAway && typeof showSystemNotification === 'function') {
-        showSystemNotification(`${agentName} finished its turn`, 'success');
+        showSystemNotification(notice, tone);
       } else if (typeof showToast === 'function') {
-        showToast(`${agentName} finished its turn.`, 'success', 5000, false, {
+        showToast(detail ? notice : `${notice}.`, tone, outcome === 'done' ? 5000 : 7000, false, {
           label: 'View chat',
           onClick: () => { void revealAgentChat(paneId); },
         });
@@ -202,4 +228,5 @@ export function resetStructuredChatNotificationsForTesting(): void {
   started = false;
   knownApprovals.clear();
   recentFailures.clear();
+  turnReports.clear();
 }

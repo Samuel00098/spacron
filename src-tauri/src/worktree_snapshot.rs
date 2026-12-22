@@ -122,6 +122,54 @@ pub(crate) fn wrong_base(expected: Option<&str>, current: &str) -> Option<String
     ))
 }
 
+/// Files left unmerged in the main checkout.
+fn unmerged_files(workspace: &Path, git: &impl Fn() -> Command) -> Vec<String> {
+    capture(workspace, git, &["-c", "core.quotepath=off", "diff", "--name-only", "--diff-filter=U"])
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+fn merging(workspace: &Path, git: &impl Fn() -> Command) -> bool {
+    capture(workspace, git, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]).is_some()
+}
+
+/// Why a merge must not start: one is already unfinished here. It is the user's,
+/// and `undo_failed_merge` must never be the thing that throws it away.
+pub(crate) fn unfinished_merge(workspace: &Path, git: impl Fn() -> Command) -> Option<String> {
+    (merging(workspace, &git) || !unmerged_files(workspace, &git).is_empty()).then(|| {
+        "Nothing was merged. The project already has an unfinished merge or unresolved conflicts. Finish or cancel that in Source Control, then merge again.".to_string()
+    })
+}
+
+/// Put the main checkout back after `git merge` failed part-way. Only call this
+/// when `unfinished_merge` was clear beforehand. Returns the message for a
+/// conflict, or `None` when the merge failed for another reason.
+pub(crate) fn undo_failed_merge(
+    workspace: &Path,
+    branch: &str,
+    base: &str,
+    git: impl Fn() -> Command,
+) -> Option<String> {
+    let files = unmerged_files(workspace, &git);
+    if merging(workspace, &git) {
+        let _ = capture(workspace, &git, &["merge", "--abort"]);
+    }
+    if files.is_empty() {
+        return None;
+    }
+    let mut listed = files.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
+    if files.len() > 5 {
+        listed.push_str(&format!(" and {} more", files.len() - 5));
+    }
+    Some(if unfinished_merge(workspace, &git).is_some() {
+        format!("'{branch}' conflicts with '{base}' in {listed}, and the merge could not be undone. Resolve it in Source Control, then commit.")
+    } else {
+        format!("'{branch}' conflicts with '{base}' in {listed}. The merge was undone, so your project is unchanged. Ask the agent to merge '{base}' into its branch and fix the conflicts, then merge again.")
+    })
+}
+
 /// Clean up after a merge. Anything the agent did after `merged_commit` keeps the
 /// checkout: a new commit by the tip check, an unsaved edit by Git itself. The
 /// branch goes only after the checkout, through `-d`, so Git keeps it unless its
@@ -372,6 +420,42 @@ mod tests {
         // Older callers and detached starts name no branch to insist on.
         assert_eq!(wrong_base(None, "feature"), None);
         assert_eq!(wrong_base(Some("HEAD"), "feature"), None);
+    }
+    #[test]
+    fn a_conflicting_merge_is_undone_and_keeps_local_edits() {
+        let repo = Repo::new();
+        fs::write(repo.0.join("notes.txt"), "notes\n").unwrap();
+        snapshot(&repo.0, git).unwrap();
+        let worker = repo.worker("agent");
+        fs::write(worker.join("app.txt"), "agent\n").unwrap();
+        snapshot(&worker, git).unwrap();
+        fs::write(repo.0.join("app.txt"), "mine\n").unwrap();
+        snapshot(&repo.0, git).unwrap();
+        fs::write(repo.0.join("notes.txt"), "unsaved\n").unwrap();
+        let head = run(&repo.0, &["rev-parse", "HEAD"]);
+        let merge = || {
+            let o = git().args(["merge", "--no-ff", "agent", "-m", "x"]).current_dir(&repo.0).output().unwrap();
+            assert!(!o.status.success());
+        };
+
+        assert_eq!(unfinished_merge(&repo.0, git), None);
+        merge();
+        // While it is unfinished, a second merge must not start and undo it.
+        assert!(unfinished_merge(&repo.0, git).is_some());
+        let message = undo_failed_merge(&repo.0, "agent", "main", git).unwrap();
+        assert!(message.contains("app.txt") && message.contains("unchanged"), "{message}");
+
+        assert_eq!(unfinished_merge(&repo.0, git), None);
+        assert_eq!(run(&repo.0, &["rev-parse", "HEAD"]), head);
+        assert_eq!(fs::read_to_string(repo.0.join("app.txt")).unwrap(), "mine\n");
+        assert_eq!(fs::read_to_string(repo.0.join("notes.txt")).unwrap(), "unsaved\n");
+        assert!(worker.exists());
+
+        // A merge Git refused to start is not a conflict, and nothing is undone.
+        fs::write(repo.0.join("app.txt"), "unsaved too\n").unwrap();
+        merge();
+        assert_eq!(undo_failed_merge(&repo.0, "agent", "main", git), None);
+        assert_eq!(fs::read_to_string(repo.0.join("app.txt")).unwrap(), "unsaved too\n");
     }
     #[test]
     fn merged_cleanup_removes_checkout_and_branch() {

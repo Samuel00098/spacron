@@ -66,6 +66,9 @@ pub struct AgentReport {
     /// The session whose per-launch token was presented, or `None` when the
     /// caller authenticated with the app-wide token and could be any agent.
     pub session_id: Option<u32>,
+    /// The chat that sent it, when it is one with no terminal. Kept apart from
+    /// `session_id`: it has no agent status or watched turn, only its own chat.
+    pub chat_id: Option<u32>,
     /// "working" | "needs_input" | "done" | "failed" — validated before this
     /// struct is built, so the frontend can match exhaustively.
     pub state: String,
@@ -2943,7 +2946,7 @@ async fn handle_tool_call(
             //
             // An unrecognised argument token resolves to None rather than
             // erroring: it means the report is unattributed, not invalid.
-            let session_id = caller.session_id.or_else(|| {
+            let reporter = caller.session_id.or(caller.chat_id).or_else(|| {
                 let claimed = args
                     .and_then(|a| a.get("agent_token"))
                     .and_then(|v| v.as_str())?
@@ -2952,9 +2955,10 @@ async fn handle_tool_call(
                     return None;
                 }
                 state.agent_tokens.lock().ok()?.get(claimed).copied().flatten()
-                    // A chat with no terminal has no agent status to update.
-                    .filter(|id| *id < CHAT_IDENTITY_BASE)
             });
+            // A chat with no terminal has no agent status to update.
+            let session_id = reporter.filter(|id| *id < CHAT_IDENTITY_BASE);
+            let chat_id = reporter.filter(|id| *id >= CHAT_IDENTITY_BASE);
 
             if let Some(sid) = session_id {
                 let phase = match state_arg.as_str() {
@@ -2967,6 +2971,7 @@ async fn handle_tool_call(
             }
             (state.report_fn)(AgentReport {
                 session_id,
+                chat_id,
                 state: state_arg.clone(),
                 detail: detail.clone(),
             });
@@ -2977,6 +2982,8 @@ async fn handle_tool_call(
             // and this is the only place it would ever be visible.
             let text = if session_id.is_some() {
                 format!("Reported '{state_arg}' to Spacron; the user has been notified.")
+            } else if chat_id.is_some() {
+                format!("Reported '{state_arg}' to Spacron; the user is notified when this turn ends.")
             } else {
                 format!(
                     "Reported '{state_arg}', but Spacron could not tell which agent sent it, \
@@ -5171,6 +5178,31 @@ mod tests {
         .await;
 
         assert_eq!(seen.lock().unwrap()[0].session_id, Some(1));
+    }
+
+    #[tokio::test]
+    async fn a_chat_without_a_terminal_can_report_by_either_token() {
+        let (state, seen) = state_with_reports("shared");
+        let chat = CHAT_IDENTITY_BASE + 1001;
+        mint_into(&state, "chat", Some(chat));
+
+        let connected = Caller { chat_id: Some(chat), ..Default::default() };
+        for caller in [Caller::default(), connected] {
+            let Json(resp) = handle_tool_call(
+                Some(serde_json::json!(1)),
+                report_call_with_token("done", "chat"),
+                &state,
+                caller,
+            )
+            .await;
+            let text = resp.result.unwrap()["content"][0]["text"].as_str().unwrap().to_string();
+            assert!(!text.contains("could not tell"), "{text}");
+        }
+
+        for report in seen.lock().unwrap().iter() {
+            assert_eq!((report.session_id, report.chat_id), (None, Some(chat)));
+        }
+        assert_eq!(seen.lock().unwrap().len(), 2);
     }
 
     #[tokio::test]

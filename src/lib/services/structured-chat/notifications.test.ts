@@ -103,6 +103,7 @@ vi.mock('./session-store', () => ({
 import { projectListChat, selectedStandaloneChatId, standaloneChatOpen } from '$lib/stores/projectListChatOpen';
 import {
   handleStructuredNotificationEvent,
+  noteStructuredChatReport,
   resetStructuredChatNotificationsForTesting,
 } from './notifications';
 
@@ -161,6 +162,18 @@ describe('structured chat notifications', () => {
       expect(mockMarkStructuredChatUnread).not.toHaveBeenCalled();
       expect(mockShowToast).not.toHaveBeenCalled();
       expect(mockShowSystemNotification).not.toHaveBeenCalled();
+    });
+
+    it('says what the agent reported, once, for the turn it reported on', () => {
+      systemAwayState.value = true;
+      noteStructuredChatReport(1, 'needs_input', 'Which database?');
+      handleStructuredNotificationEvent(1, makeEvent('turn.completed', {}));
+      expect(mockPlayNudge).toHaveBeenLastCalledWith('blocked');
+      expect(mockShowSystemNotification).toHaveBeenLastCalledWith('Codex needs your input: Which database?', 'warning');
+
+      handleStructuredNotificationEvent(1, makeEvent('turn.completed', {}));
+      expect(mockShowSystemNotification).toHaveBeenLastCalledWith('Codex finished its turn', 'success');
+      expect(mockShowSystemNotification).toHaveBeenCalledTimes(2);
     });
 
     it('marks a project list chat unread when a No Project chat is covering it', () => {

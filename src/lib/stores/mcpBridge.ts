@@ -113,6 +113,8 @@ export interface AgentChannel {
  */
 export interface AgentReportEvent {
   sessionId: number | null;
+  /** Set instead of `sessionId` when the sender is a chat with no terminal. */
+  chatId?: number | null;
   state: 'working' | 'needs_input' | 'done' | 'failed';
   detail: string;
 }
@@ -129,6 +131,14 @@ export interface AgentReportEvent {
  * Exported for tests; `initMcpBridge` is the only caller in the app.
  */
 export async function handleAgentReport(report: AgentReportEvent): Promise<void> {
+  // A chat already notifies when its turn ends. Its report only supplies the
+  // words, so filing a card here as well would tell the user twice.
+  if (report.sessionId === null && report.chatId != null) {
+    const { noteStructuredChatReport } = await import('$lib/services/structured-chat/notifications');
+    noteStructuredChatReport(CHAT_IDENTITY_BASE - report.chatId, report.state, report.detail);
+    return;
+  }
+
   if (report.sessionId !== null) {
     try {
       const { handleSubagentReport } = await import('$lib/services/structured-chat/mcp-subagents');

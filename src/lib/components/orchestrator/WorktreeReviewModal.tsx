@@ -283,7 +283,7 @@ export default function WorktreeReviewModal({
       const result = await mergeTaskWorktree(projectId, worktree, false);
       if (result.conflicted) {
         showToast(
-          `${agentName}: merge hit conflicts. Resolve them in Source Control.`,
+          `${agentName}: ${result.message}`,
           'warning',
           14000,
           true,

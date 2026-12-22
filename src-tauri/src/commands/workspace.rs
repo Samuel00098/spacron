@@ -2106,6 +2106,9 @@ pub fn workspace_git_merge_worktree(
     if let Some(message) = crate::worktree_snapshot::wrong_base(base_branch.as_deref(), &merged_into) {
         return Ok(refused(message, merged_into));
     }
+    if let Some(message) = crate::worktree_snapshot::unfinished_merge(root_path, git_base) {
+        return Ok(refused(message, merged_into));
+    }
 
     // Read the tip after the snapshot — that is what the merge will actually take.
     let merged_commit = git_capture(root_path, &["rev-parse", &branch]).unwrap_or_default();
@@ -2169,16 +2172,11 @@ pub fn workspace_git_merge_worktree(
             cleaned_up,
         })
     } else {
-        // Merge failed — check for conflicts
-        let has_conflicts = stderr.contains("conflict") || stdout.contains("CONFLICT");
-        if has_conflicts {
+        // Never leave the main checkout mid-merge.
+        if let Some(message) = crate::worktree_snapshot::undo_failed_merge(root_path, &branch, &merged_into, git_base) {
             Ok(MergeWorktreeResult {
                 success: false,
-                message: format!(
-                    "Merge conflict. Resolve the conflicts in the main checkout, then commit.\n{} {}.",
-                    sanitize_git_error(&stderr),
-                    sanitize_git_error(&stdout)
-                ),
+                message,
                 conflicted: true,
                 already_up_to_date: false,
                 merged_commit,

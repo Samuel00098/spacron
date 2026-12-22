@@ -1351,11 +1351,14 @@ fn git_merge_worktree(args: Value, workspace: &Path) -> Result<Value, String> {
 
     // Same guard as the desktop command: never merge into a branch other than the
     // one this work was started from.
+    // Nor on top of a merge that is still unfinished.
     let merged_into = crate::worktree_snapshot::current_branch(workspace, git_cmd);
     if let Some(message) = crate::worktree_snapshot::wrong_base(
         args.get("baseBranch").and_then(Value::as_str),
         &merged_into,
-    ) {
+    )
+    .or_else(|| crate::worktree_snapshot::unfinished_merge(workspace, git_cmd))
+    {
         return Ok(json!({
             "success": false,
             "message": message,
@@ -1429,18 +1432,16 @@ fn git_merge_worktree(args: Value, workspace: &Path) -> Result<Value, String> {
             "cleaned_up": cleaned_up,
         }))
     } else {
-        let has_conflicts = stderr.contains("conflict") || stdout.contains("CONFLICT");
+        // Never leave the main checkout mid-merge.
+        let conflict = crate::worktree_snapshot::undo_failed_merge(workspace, branch, &merged_into, git_cmd);
+        let has_conflicts = conflict.is_some();
         // Route git output through the same redactor the local path uses so
         // absolute paths don't leak back to the client.
         let err_out = crate::commands::workspace::sanitize_git_error(&stderr);
         let std_out = crate::commands::workspace::sanitize_git_error(&stdout);
         Ok(json!({
             "success": false,
-            "message": if has_conflicts {
-                format!("Merge conflict. Resolve the conflicts in the main checkout, then commit.\n{}{}", err_out, std_out)
-            } else {
-                format!("Merge failed:\n{}{}", err_out, std_out)
-            },
+            "message": conflict.unwrap_or_else(|| format!("Merge failed:\n{}{}", err_out, std_out)),
             "conflicted": has_conflicts,
             "already_up_to_date": false,
             "merged_commit": merged_commit,

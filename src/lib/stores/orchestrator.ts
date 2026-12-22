@@ -1187,7 +1187,7 @@ async function handleApproved(task: OrchestratorTask): Promise<void> {
         !result.alreadyUpToDate,
       );
     } else if (result.conflicted) {
-      showToast(`Merge conflict on approval: ${result.message}`, 'warning', 10000, true);
+      showToast(`Approved, but not merged. ${result.message}`, 'warning', 10000, true);
     } else {
       showToast(`Merge failed on approval: ${result.message}`, 'error', 8000, true);
     }
@@ -1421,7 +1421,7 @@ export async function mergeAndApproveMailboxCard(
             4000,
           );
         } else if (result.conflicted) {
-          showToast(`Merge conflict. Resolve it, then approve: ${result.message}`, 'warning', 10000);
+          showToast(`Not approved yet. ${result.message}`, 'warning', 10000);
           return; // Don't approve if there's a conflict
         } else {
           showToast(`Merge failed: ${result.message}`, 'error', 8000);

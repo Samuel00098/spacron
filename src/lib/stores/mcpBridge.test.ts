@@ -1049,6 +1049,19 @@ describe('handleAgentReport', () => {
     expect(showToastMock.mock.calls[0][1]).toBe('error');
   });
 
+  it('hands a chat report to the chat instead of filing an anonymous card', async () => {
+    const { handleAgentReport } = await mockModule();
+    const note = vi.fn();
+    vi.doMock('$lib/services/structured-chat/notifications', () => ({ noteStructuredChatReport: note }));
+
+    await handleAgentReport({ sessionId: null, chatId: 0x8000_0000 + 1001, state: 'done', detail: 'Shipped.' });
+
+    vi.doUnmock('$lib/services/structured-chat/notifications');
+    expect(note).toHaveBeenCalledWith(-1001, 'done', 'Shipped.');
+    expect(recordReportMock).not.toHaveBeenCalled();
+    expect(showToastMock).not.toHaveBeenCalled();
+  });
+
   it('ignores progress pings', async () => {
     const { handleAgentReport } = await mockModule();
 

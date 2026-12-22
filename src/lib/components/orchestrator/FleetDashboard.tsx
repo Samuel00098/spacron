@@ -612,7 +612,7 @@ export default function FleetDashboard() {
         const result = await mergeTaskWorktree(row.projectId, worktree, false);
         if (result.conflicted) {
           showToast(
-            `${row.agentName}: merge hit conflicts. Resolve them in Source Control.`,
+            `${row.agentName}: ${result.message}`,
             'warning',
             14000,
             true,
