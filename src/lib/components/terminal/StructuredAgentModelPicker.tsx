@@ -103,7 +103,7 @@ export default function StructuredAgentModelPicker({
       const trigger = root.getBoundingClientRect();
       const left = Math.max(0, bounds.left) + 8;
       const edge = Math.min(window.innerWidth, bounds.right) - 8;
-      const width = Math.min(628, Math.max(0, edge - left));
+      const width = Math.min(584, Math.max(0, edge - left));
       const right = Math.min(edge, Math.max(trigger.right, left + width));
       const top = Math.max(0, bounds.top) + 8;
       const bottom = Math.min(bounds.bottom - 8, window.innerHeight - 8, Math.max(trigger.top - 8, top + 230));

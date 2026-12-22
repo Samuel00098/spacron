@@ -766,13 +766,8 @@ html:root .terminal-pane.chat-view.chat-view .xterm-container.xterm-container {
   border: 1px solid var(--tc-line-strong);
   border-radius: 20px;
   background: color-mix(in srgb, var(--bg-secondary, #16161a) 82%, transparent);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
-  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
-}
-
-.terminal-chat-composer:focus-within {
-  border-color: var(--tc-line-strong);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+  box-shadow: none;
+  transition: border-color var(--dur-fast) var(--ease-out);
 }
 
 .terminal-chat-composer.exited { opacity: 0.7; }
@@ -1484,11 +1479,6 @@ html:root .terminal-pane.chat-view.chat-view .xterm-container.xterm-container {
 /* Light mode: the dark-theme lift reads as a smudge on a pale panel. */
 :root.light-theme .terminal-chat-composer {
   background: color-mix(in srgb, var(--bg-primary, #fff) 92%, transparent);
-  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
-}
-
-:root.light-theme .terminal-chat-composer:focus-within {
-  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.07);
 }
 
 :root.light-theme .terminal-chat-md .terminal-chat-code,
