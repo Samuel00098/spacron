@@ -2,6 +2,20 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v5.3.23] - 2026-12-22
+
+Desktop update with opt-in local bot triggers, a dedicated Claude Code Auto-compact size and a fix for agent typing in the in-app browser. Android stays on 1.0.7 with no app changes required.
+
+### Desktop
+
+- **Local bot triggers and imports.** Bots can opt in to local triggers, import profiles, and set up connectors from inside the chat.
+- **Claude Code Auto-compact size.** Claude Code now has its own Auto-compact size setting in Settings, and the long-chat warning follows it.
+- **Agent typing stays in the in-app browser.** Text an agent types into the in-app browser no longer lands in the Composer.
+
+### Website
+
+- **Download page notices.** Explained SmartScreen and macOS Gatekeeper warnings for unsigned installers, and the banner and homepage now show the latest published GitHub release.
+
 ## [v5.3.22] - 2026-12-21
 
 Maintenance release for Spacron desktop with Threads panel accessibility fixes, dependency security updates and updated contributor guides. Android stays on 1.0.7 with no app changes required.
