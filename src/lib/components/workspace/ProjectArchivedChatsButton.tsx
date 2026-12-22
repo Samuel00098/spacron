@@ -19,10 +19,12 @@ const MENU_MAX_HEIGHT = 280;
  */
 export default function ProjectArchivedChatsButton({
   projectName,
+  label,
   records,
   onRestored,
 }: {
   projectName: string;
+  label?: string;
   records: StructuredSessionRecord[];
   onRestored?: () => void;
 }) {
@@ -187,7 +189,7 @@ export default function ProjectArchivedChatsButton({
       <button
         ref={triggerRef}
         type="button"
-        className={`project-archived-chats-btn${open ? ' open' : ''}`}
+        className={`${label ? 'standalone-chats-hidden-row-btn' : 'project-archived-chats-btn'}${open ? ' open' : ''}`}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`Archived chats in ${projectName} (${records.length})`}
@@ -201,6 +203,7 @@ export default function ProjectArchivedChatsButton({
           <rect x="3" y="4" width="18" height="4" rx="1" />
           <path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4" />
         </svg>
+        {label && <span>{label}</span>}
         <span className="standalone-chats-hidden-count">{records.length}</span>
       </button>
       {menu}

@@ -13,6 +13,7 @@ import {
   updateStandaloneStructuredRecord,
 } from '$lib/services/structured-chat/session-store';
 import { migrateLegacyStandaloneChats } from '$lib/services/structured-chat/standalone-structured';
+import ProjectArchivedChatsButton from './ProjectArchivedChatsButton';
 import ProjectListChatRows, { type ChatRowsProps } from './ProjectListChatRows';
 import './StandaloneChats.css';
 import './ProjectListChats.css';
@@ -35,6 +36,9 @@ export default function StandaloneChatsSidebar({ searching, ...rows }: Standalon
   }, []);
 
   const allThreads = listStandaloneStructuredRecords(allSessions, { includeHidden: true });
+  const archivedThreads = Object.values(allSessions)
+    .filter(record => record.standalone && record.archived && !record.side && !record.arenaMetrics)
+    .sort((a, b) => (b.archivedAt ?? b.updatedAt) - (a.archivedAt ?? a.updatedAt));
   const visibleThreads = allThreads.filter((record) => !record.hidden);
   const hiddenThreads = Object.values(allSessions).filter((record) =>
     record.hidden && (record.standalone || record.listChat) && !record.side && !record.archived && !record.arenaMetrics);
@@ -220,6 +224,11 @@ export default function StandaloneChatsSidebar({ searching, ...rows }: Standalon
           <p className="standalone-chats-empty">Click + above to start a new chat.</p>
         )}
         <ProjectListChatRows searching={searching} {...rows} hideChat={hideChat} />
+        {archivedThreads.length > 0 && !searching && (
+          <div className="standalone-chats-hidden-bar">
+            <ProjectArchivedChatsButton projectName="No Project" records={archivedThreads} label="Archived chats" />
+          </div>
+        )}
         {hiddenThreads.length > 0 && !searching && (
           <div className="standalone-chats-hidden-bar">
             <button

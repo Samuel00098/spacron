@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render } from '@testing-library/react';
 import ProjectListChatRows from './ProjectListChatRows';
-import type { StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
+import { archiveStructuredRecord, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 
 vi.mock('$lib/stores/chatNavigation', async () => {
   const { writable } = await import('$lib/stores/storeCompat');
@@ -81,6 +81,15 @@ function makeSettledRecord(): StructuredSessionRecord {
     pinned: false,
   } as StructuredSessionRecord;
 }
+
+it('archives a No Project thread from its row', () => {
+  const record = { ...makeSettledRecord(), standalone: true, projectId: null, settledAt: undefined };
+  const view = render(<ProjectListChatRows searching={false} records={[record]} labels={{}} projectIcons={{}}
+    onOpenProject={vi.fn()} hideChat={vi.fn()} worktreeByRecordId={{}} />);
+  fireEvent.click(view.getByTitle('Archive chat'));
+  expect(archiveStructuredRecord).toHaveBeenCalledWith(record.id, true);
+  view.unmount();
+});
 
 it('offers project actions and paints the current agent last', () => {
   const record = { ...makeSettledRecord(), listChat: true, settledAt: undefined, previousAgentCommands: ['claude', 'opencode'] };

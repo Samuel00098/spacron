@@ -438,23 +438,27 @@ export default function ProjectListChatRows({
               <line x1="2" y1="2" x2="22" y2="22" />
             </svg>
           </button>
-          {!record.standalone && (
-            <button
-              type="button"
-              disabled={working}
-              aria-label={`Archive ${title}`}
-              title={working ? 'Stop the response before archiving' : 'Archive chat'}
-              onClick={() => {
+          <button
+            type="button"
+            disabled={working}
+            aria-label={`Archive ${title}`}
+            title={working ? 'Stop the response before archiving' : 'Archive chat'}
+            onClick={() => {
+              if (!archiveStructuredRecord(record.id, true)) return;
+              if (!record.standalone) {
                 leave(record.id);
-                archiveStructuredRecord(record.id, true);
-              }}
-            >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <rect x="3" y="4" width="18" height="4" rx="1" />
-                <path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4" />
-              </svg>
-            </button>
-          )}
+              } else if (active) {
+                const next = listStandaloneStructuredRecords()[0];
+                if (next) showStandaloneStructuredChat(next.id);
+                else startStandaloneStructuredChat();
+              }
+            }}
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="4" rx="1" />
+              <path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4" />
+            </svg>
+          </button>
           <button
             type="button"
             disabled={working}

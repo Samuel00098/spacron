@@ -846,6 +846,11 @@ describe('structured session store', () => {
     expect(updateStandaloneStructuredRecord(created.id, { pinned: true, model: 'gpt-5' })).toBe(true);
     expect(listStandaloneStructuredRecords()[0]).toMatchObject({ id: created.id, pinned: true, model: 'gpt-5' });
 
+    expect(archiveStructuredRecord(created.id, true)).toBe(true);
+    expect(listStandaloneStructuredRecords().map(r => r.id)).not.toContain(created.id);
+    expect(archiveStructuredRecord(created.id, false)).toBe(true);
+    expect(listStandaloneStructuredRecords().map(r => r.id)).toContain(created.id);
+
     expect(updateStandaloneStructuredRecord(created.id, { hidden: true })).toBe(true);
     expect(listStandaloneStructuredRecords().map((r) => r.id)).not.toContain(created.id);
     expect(listStandaloneStructuredRecords(undefined, { includeHidden: true })).toContainEqual(
