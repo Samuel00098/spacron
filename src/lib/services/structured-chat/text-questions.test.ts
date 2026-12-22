@@ -88,8 +88,9 @@ Existing worktree (existing) — specify the worktree name, branch, or path`;
     expect(questions![0].options.map((o) => o.id)).toEqual(['new_worktree', 'main', 'existing']);
   });
 
-  it('ignores ordinary prose and fenced code blocks so normal replies never open a card', () => {
-    expect(extractTextQuestions('Here are three ideas:\n- Option A\n- Option B\nWhich one do you like?')?.[0].text).toBe('Which one do you like?');
+  it('ignores ordinary prose, casual questions and fenced code blocks so normal replies never open a card', () => {
+    expect(extractTextQuestions('Hey! How can I help you today?')).toBeNull();
+    expect(extractTextQuestions('Here are three ideas:\n- Option A\n- Option B\nWhich one do you like?')).toBeNull();
     expect(extractTextQuestions('```ts\nconst modes = ["new_worktree", "main", "existing"];\n```\nDone!')).toBeNull();
   });
 });
@@ -199,22 +200,22 @@ New isolated worktree (new_worktree) — fresh git worktree`)).toBe('Sure — I 
 });
 
 describe('desktop question panels', () => {
-  it('keeps context in bot and Chat Mode replies and offers a free text answer', () => {
-    const card = replyPrompt('run', 'Ready. What name should I use?');
-    expect(card?.intro).toBe('Ready.');
-    expect(card?.questions[0]).toMatchObject({ text: 'What name should I use?', allowOther: true });
+  it('does not open a question card for ordinary conversational questions', () => {
+    expect(replyPrompt('run', 'Ready. What name should I use?')).toBeNull();
     expect(replyPrompt('run', 'Ready.')).toBeNull();
+    const explicitChoice = replyPrompt('run', 'Ready.\nWhich branch should I use?\n- main\n- dev');
+    expect(explicitChoice?.intro).toBe('Ready.');
+    expect(explicitChoice?.questions[0]).toMatchObject({ text: 'Which branch should I use?', allowOther: true });
   });
 
-  it('removes echoed native questions and split text prompts without changing history', () => {
+  it('removes echoed native questions without changing history', () => {
     const rows: TerminalChatItem[] = [
-      { id: 'one', kind: 'assistant', text: 'Ready. Which branch?' },
-      { id: 'two', kind: 'assistant', text: 'Which folder?' },
+      { id: 'one', kind: 'assistant', text: 'Ready.\nWhich branch should I use?\n- main\n- dev' },
     ];
     const prompt = trailingAssistantTextAsk(rows);
-    expect(prompt?.questions).toHaveLength(2);
+    expect(prompt?.questions).toHaveLength(1);
     expect(withoutPanelPrompt(rows, prompt).map(item => item.text)).toEqual(['Ready.']);
     expect(withoutPanelPrompt(rows, null, prompt!.questions).map(item => item.text)).toEqual(['Ready.']);
-    expect(rows[1].text).toBe('Which folder?');
+    expect(rows[0].text).toContain('Which branch should I use?');
   });
 });

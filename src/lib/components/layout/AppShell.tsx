@@ -945,10 +945,10 @@ export default function AppShell() {
         { id: 'editor' as const, visible: false },
         // A docked Preview lives in the right sidebar, not on the stage.
         { id: 'preview' as const, visible: layoutState.previewVisible && !layoutState.previewDocked },
-        // Tasks renders as a top-level overlay above all projects and chats.
+        // Tasks, Sketch, and Library render as top-level overlays above all projects and chats.
         { id: 'tasks' as const, visible: false },
-        { id: 'sketch' as const, visible: layoutState.sketchVisible },
-        { id: 'library' as const, visible: layoutState.libraryVisible },
+        { id: 'sketch' as const, visible: false },
+        { id: 'library' as const, visible: false },
         { id: 'deepseek' as const, visible: layoutState.deepseekVisible },
         // Right utility drawer: review/fleet/toolbox/http/db/containers/env/mobile +
         // orchestrator. Left drawer: the nav tabs. None of those are rooms in
@@ -2848,9 +2848,23 @@ export default function AppShell() {
     if (chat) showProjectListChat(project.id, chat.id);
   }
 
+  const activeOverlayTool: 'tasks' | 'sketch' | 'library' | null =
+    layoutState.tasksVisible ? 'tasks'
+      : layoutState.sketchVisible ? 'sketch'
+        : layoutState.libraryVisible ? 'library'
+          : null;
+
+  function setToolOverlay(tool: 'tasks' | 'sketch' | 'library' | null) {
+    persistLayoutPatch({
+      tasksVisible: tool === 'tasks',
+      sketchVisible: tool === 'sketch',
+      libraryVisible: tool === 'library',
+    });
+  }
+
   function setPanelRoomOpen(id: AuxPanelId, open: boolean, opts?: { preserveReturnTarget?: boolean }) {
-    if (id === 'tasks') {
-      persistLayoutPatch({ tasksVisible: open });
+    if (id === 'tasks' || id === 'sketch' || id === 'library') {
+      setToolOverlay(open ? id : activeOverlayTool === id ? null : activeOverlayTool);
       return;
     }
     if (id === 'editor') {
@@ -2878,9 +2892,6 @@ export default function AppShell() {
     const run = open && (carryZoom || willRetileSplit(id)) ? withStageRetile : withRoomTransition;
     run(() => {
       if (open) hideStageTools(id);
-      if (id === 'sketch' || id === 'library') {
-        setChatPanelRoom((current) => open ? id : current === id ? null : current);
-      }
       const key = PANEL_VISIBILITY_KEYS[id];
       persistLayoutPatch({
         [key]: open,
@@ -2917,8 +2928,8 @@ export default function AppShell() {
   }
 
   function togglePanelRoom(id: AuxPanelId) {
-    if (id === 'tasks') {
-      persistLayoutPatch({ tasksVisible: !layoutState.tasksVisible });
+    if (id === 'tasks' || id === 'sketch' || id === 'library') {
+      setToolOverlay(activeOverlayTool === id ? null : id);
       return;
     }
     if (id === 'editor') {
@@ -2935,22 +2946,11 @@ export default function AppShell() {
     const isStageTool = isFullscreenRoom(id);
     const isOpen = Boolean(layoutState[PANEL_VISIBILITY_KEYS[id]]);
     const openingStageTool = isStageTool && (
-      leavingOverlay
-      || (currentInteractionMode === 'chat' ? activeChatPanel !== id : (!isOpen || activeRoom !== id))
+      leavingOverlay || !isOpen || activeRoom !== id
     );
     if (openingStageTool) rememberStageToolReturnTarget();
     if (leavingBots) closeBots();
     if (id !== 'preview') closeStandaloneChat();
-    if (currentInteractionMode === 'chat' && (id === 'sketch' || id === 'library')) {
-      if (leavingOverlay && activeChatPanel === id) return;
-      if (layoutState[PANEL_VISIBILITY_KEYS[id]] && activeChatPanel !== id) {
-        setChatPanelRoom(id);
-        focusRoom(id);
-      } else {
-        setPanelRoomOpen(id, activeChatPanel !== id, { preserveReturnTarget: openingStageTool });
-      }
-      return;
-    }
     if (id === 'preview') {
       if (previewDockedOpen) {
         // Showing → close it; open but hidden behind another tab → show it.
@@ -2971,7 +2971,6 @@ export default function AppShell() {
     if ((leavingBots || (isStageTool && leavingOverlay)) && isOpen && activeRoom === id) return;
     if (isOpen && activeRoom !== id) {
       hideStageTools(id);
-      if (id === 'sketch' || id === 'library') setChatPanelRoom(id);
       focusRoom(id);
       return;
     }
@@ -3460,23 +3459,23 @@ export default function AppShell() {
   }
 
   useEffect(() => {
-    if (!layoutState.tasksVisible) return;
+    if (!activeOverlayTool) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
-      if (document.querySelector('.tasks-modal-backdrop')) return;
+      if (document.querySelector('.tasks-modal-backdrop, .image-viewer-backdrop, .image-viewer')) return;
       event.preventDefault();
-      persistLayoutPatch({ tasksVisible: false });
+      setToolOverlay(null);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [layoutState.tasksVisible]);
+  }, [activeOverlayTool]);
 
   // The left-bar nav launchers now come from `leftNavDockItems` (built from
   // LEFT_DRAWER_TOOLS); the center-room launchers live in `panelItems` below.
   const tasksItem: ActivityItem = {
     id: 'tasks',
     title: 'Tasks',
-    active: layoutState.tasksVisible,
+    active: activeOverlayTool === 'tasks',
     onClick: () => togglePanelRoom('tasks'),
     icon: <Icon><rect x="3" y="3" width="5" height="18" rx="1" /><rect x="10" y="3" width="5" height="12" rx="1" /><rect x="17" y="3" width="5" height="8" rx="1" /></Icon>,
   };
@@ -3565,17 +3564,16 @@ export default function AppShell() {
   const sketchItem: ActivityItem = {
     id: 'sketch',
     title: 'Sketch',
-    active: currentInteractionMode === 'chat' ? activeChatPanel === 'sketch' : layoutState.sketchVisible && activeRoom === 'sketch',
+    active: activeOverlayTool === 'sketch',
     onClick: () => togglePanelRoom('sketch'),
     icon: <Icon><path d="M12 20h9" /><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 9.5-9.5z" /></Icon>,
   };
 
-  // The project's generated images (`<project>/generations`), each one
-  // editable through an image provider, the chat, or a running agent.
+  // All images across listed projects, editable through an image provider, chat, or agent.
   const libraryItem: ActivityItem = {
     id: 'library',
     title: 'Library',
-    active: currentInteractionMode === 'chat' ? activeChatPanel === 'library' : layoutState.libraryVisible && activeRoom === 'library',
+    active: activeOverlayTool === 'library',
     onClick: () => togglePanelRoom('library'),
     icon: <Icon><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="m21 15-5-5L5 21" /></Icon>,
   };
@@ -4686,42 +4684,60 @@ export default function AppShell() {
                 {renderRightUtilityPanel()}
               </div>
 
-              {layoutState.tasksVisible && (
-                <div
-                  className="tasks-overlay-backdrop"
-                  role="dialog"
-                  aria-modal="true"
-                  aria-label="Tasks"
-                  onPointerDown={(event) => {
-                    if (event.target === event.currentTarget) {
-                      persistLayoutPatch({ tasksVisible: false });
-                    }
-                  }}
-                >
-                  <div className="tasks-overlay-panel bento-card">
-                    <header className="tasks-overlay-header">
-                      <div className="tasks-overlay-title">
-                        <span className="tasks-overlay-icon" aria-hidden="true">
-                          {tasksItem.icon}
-                        </span>
-                        <span>Tasks</span>
+              {activeOverlayTool && (() => {
+                const overlayMeta =
+                  activeOverlayTool === 'tasks'
+                    ? { title: 'Tasks', icon: tasksItem.icon }
+                    : activeOverlayTool === 'sketch'
+                      ? { title: 'Sketch', icon: sketchItem.icon }
+                      : { title: 'Library', icon: libraryItem.icon };
+                return (
+                  <div
+                    className="tasks-overlay-backdrop"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label={overlayMeta.title}
+                    onPointerDown={(event) => {
+                      if (event.target === event.currentTarget) {
+                        setToolOverlay(null);
+                      }
+                    }}
+                  >
+                    <div className="tasks-overlay-panel bento-card">
+                      <header className="tasks-overlay-header">
+                        <div className="tasks-overlay-title">
+                          <span className="tasks-overlay-icon" aria-hidden="true">
+                            {overlayMeta.icon}
+                          </span>
+                          <span>{overlayMeta.title}</span>
+                        </div>
+                        <button
+                          type="button"
+                          className="tasks-overlay-close"
+                          onClick={() => setToolOverlay(null)}
+                          title={`Close ${overlayMeta.title} (Esc)`}
+                          aria-label={`Close ${overlayMeta.title}`}
+                        >
+                          <XIcon />
+                        </button>
+                      </header>
+                      <div className="tasks-overlay-body">
+                        {activeOverlayTool === 'tasks' ? (
+                          <TasksPanel />
+                        ) : activeOverlayTool === 'sketch' ? (
+                          <Suspense fallback={null}>
+                            <SketchPanel onClose={() => setToolOverlay(null)} />
+                          </Suspense>
+                        ) : (
+                          <Suspense fallback={null}>
+                            <LibraryPanel />
+                          </Suspense>
+                        )}
                       </div>
-                      <button
-                        type="button"
-                        className="tasks-overlay-close"
-                        onClick={() => persistLayoutPatch({ tasksVisible: false })}
-                        title="Close Tasks (Esc)"
-                        aria-label="Close Tasks"
-                      >
-                        <XIcon />
-                      </button>
-                    </header>
-                    <div className="tasks-overlay-body">
-                      <TasksPanel />
                     </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               {/* The title bar also restores minimized Developer Tools windows. */}
               {(showLayoutControls || Object.keys(minimizedDevTools).length > 0) && titleBarSlots.parked &&

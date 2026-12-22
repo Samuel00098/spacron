@@ -151,3 +151,51 @@
 @media (prefers-reduced-motion: reduce) {
   .library-pending-label { animation: none; }
 }
+
+
+/* Hover file-path overlay and project tag for multi-project Library */
+.library-thumb {
+  position: relative;
+}
+
+.library-path-overlay {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 20px 8px 7px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.86) 0%, rgba(0, 0, 0, 0.55) 60%, transparent 100%);
+  color: rgba(255, 255, 255, 0.94);
+  font-size: 10.5px;
+  font-family: var(--font-mono, monospace);
+  line-height: 1.3;
+  text-align: left;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+}
+
+.library-thumb:hover .library-path-overlay,
+.library-thumb:focus-visible .library-path-overlay {
+  opacity: 1;
+}
+
+.library-path-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-all;
+}
+
+.library-project-tag {
+  flex: none;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 500;
+}

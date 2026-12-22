@@ -15,8 +15,8 @@ import {
 } from '$lib/stores/tasks';
 import { activeProject } from '$lib/stores/workspace';
 import { useWorkspaceStore } from '$lib/stores/zustand/workspace';
-import { allProjectSettings, projectConfigFor } from '$lib/stores/projectSettings';
-import { normalizeProjectPath } from './projectListPrefs';
+import { allProjectSettings, isProjectHidden, projectConfigFor } from '$lib/stores/projectSettings';
+import { HIDDEN_PROJECTS_KEY, loadPathSet, normalizeProjectPath } from './projectListPrefs';
 import { showToast } from '$lib/stores/notification';
 import { getDispatchableAgents } from '$lib/stores/orchestrator';
 import { getAgentDisplayName } from '$lib/stores/terminal';
@@ -166,23 +166,32 @@ export default function TasksPanel() {
   }, [recentWorkspacesList]);
 
   const availableProjects = useMemo(() => {
+    const legacyHidden = loadPathSet(HIDDEN_PROJECTS_KEY);
+    const recentIdByPath = new Map<string, string>();
+    for (const rec of knownRecentProjects) {
+      if (rec.id && rec.root_path) {
+        recentIdByPath.set(normalizeProjectPath(rec.root_path), rec.id);
+      }
+    }
     const byId = new Map<string, { id: string; name: string; root_path: string }>();
     const addProject = (id: string, rootPath: string, fallbackName?: string) => {
       if (!id || !rootPath) return;
+      const norm = normalizeProjectPath(rootPath);
+      if (isProjectHidden(allProjectConfigs, rootPath, id, legacyHidden.has(norm))) return;
       const baseName = fallbackName?.trim() || rootPath.replace(/\\/g, '/').split('/').filter(Boolean).pop() || rootPath;
       const displayName = projectConfigFor(allProjectConfigs, rootPath, id).displayName || baseName;
       byId.set(id, { id, name: displayName, root_path: rootPath });
     };
-    const pathNames = new Map<string, string>();
+    // Only include projects currently in the app's Projects list or active workspace
+    // (never historical removed projects or standalone scratch workspace UUIDs).
     for (const ws of recentWorkspacesList) {
       const paths = ws.project_paths ?? [];
       for (const p of paths) {
+        const id = recentIdByPath.get(normalizeProjectPath(p));
+        if (!id) continue;
         const name = paths.length > 1 ? p.replace(/\\/g, '/').split('/').filter(Boolean).pop() || p : ws.name;
-        pathNames.set(normalizeProjectPath(p), name);
+        addProject(id, p, name);
       }
-    }
-    for (const rec of knownRecentProjects) {
-      addProject(rec.id, rec.root_path, rec.name || pathNames.get(normalizeProjectPath(rec.root_path)));
     }
     for (const live of workspaceProjects.values()) {
       addProject(live.id, live.root_path, live.name);

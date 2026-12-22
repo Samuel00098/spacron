@@ -20,7 +20,7 @@ import { tokenSaver } from '$lib/stores/tokenSaver';
  * bot's upcoming run times as epoch ms, exactly like box automations.
  */
 import { invoke } from '@tauri-apps/api/core';
-import { arenaOpen } from '$lib/stores/arenaOpen';
+import { arenaOpen, botsOpen } from '$lib/stores/arenaOpen';
 import { get, writable } from '$lib/stores/storeCompat';
 import { activeRemoteId, remoteTarget } from '$lib/stores/remoteWorkspace';
 import { getAgentRoster } from '$lib/stores/runs';
@@ -306,8 +306,7 @@ export const selectedBotId = writable<string | null>(null);
 /** The group chat open in the Bots panel, if any. */
 export const selectedGroupId = writable<string | null>(null);
 /** Whether the Bots home covers the workspace. Projects stay mounted underneath. */
-export { arenaOpen };
-export const botsOpen = writable(false);
+export { arenaOpen, botsOpen };
 /** Latest run records per host, refreshed by the panel and the watcher. */
 export const botHostState = writable<Record<string, BotHostState>>({});
 

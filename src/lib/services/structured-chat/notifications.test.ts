@@ -91,6 +91,8 @@ vi.mock('$lib/stores/agentArena', () => ({
 vi.mock('./session-store', () => ({
   recordForPane: (paneId: number) => ({
     id: `rec-${paneId}`,
+    ...(paneId === 10 ? { listChat: true, projectId: 'proj-1' } : {}),
+    ...(paneId === 11 ? { standalone: true } : {}),
     ...(paneId < 0 ? { arenaMetrics: { competitorNumber: -paneId } } : {}),
     preset: paneId === 1 ? 'codex' : 'claude',
     provider: paneId === 1 ? 'codex' : 'claude',
@@ -98,6 +100,7 @@ vi.mock('./session-store', () => ({
   subscribeStructuredEvents: vi.fn(),
 }));
 
+import { projectListChat, selectedStandaloneChatId, standaloneChatOpen } from '$lib/stores/projectListChatOpen';
 import {
   handleStructuredNotificationEvent,
   resetStructuredChatNotificationsForTesting,
@@ -124,6 +127,9 @@ describe('structured chat notifications', () => {
     speakVal.current = true;
     activeSessionVal.current = 1;
     systemAwayState.value = false;
+    projectListChat.set(null);
+    standaloneChatOpen.set(false);
+    selectedStandaloneChatId.set(null);
   });
 
   it('uses the current Arena position when an earlier competitor was removed', () => {
@@ -155,6 +161,26 @@ describe('structured chat notifications', () => {
       expect(mockMarkStructuredChatUnread).not.toHaveBeenCalled();
       expect(mockShowToast).not.toHaveBeenCalled();
       expect(mockShowSystemNotification).not.toHaveBeenCalled();
+    });
+
+    it('marks a project list chat unread when a No Project chat is covering it', () => {
+      projectListChat.set({ projectId: 'proj-1', recordId: 'rec-10' });
+      standaloneChatOpen.set(true);
+      selectedStandaloneChatId.set('rec-11');
+
+      handleStructuredNotificationEvent(10, makeEvent('turn.completed', { turnId: 'turn-1' }));
+
+      expect(mockMarkStructuredChatUnread).toHaveBeenCalledWith(10);
+    });
+
+    it('marks a No Project chat unread when viewing a project chat instead', () => {
+      projectListChat.set({ projectId: 'proj-1', recordId: 'rec-10' });
+      standaloneChatOpen.set(false);
+      selectedStandaloneChatId.set('rec-11');
+
+      handleStructuredNotificationEvent(11, makeEvent('turn.completed', { turnId: 'turn-1' }));
+
+      expect(mockMarkStructuredChatUnread).toHaveBeenCalledWith(11);
     });
 
     it('marks unread and shows in-app toast when another pane is active', () => {

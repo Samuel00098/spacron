@@ -21,7 +21,8 @@ import { showSystemNotification, shouldUseSystemNotification } from '$lib/stores
 import { markStructuredChatUnread, structuredChatPreset } from './panes';
 import { recordForPane, subscribeStructuredEvents } from './session-store';
 import type { StructuredEvent } from './event-journal';
-import { projectListChat } from '$lib/stores/projectListChatOpen';
+import { projectListChat, selectedStandaloneChatId, standaloneChatOpen } from '$lib/stores/projectListChatOpen';
+import { arenaOpen, botsOpen } from '$lib/stores/arenaOpen';
 
 let started = false;
 let unsubscribe: (() => void) | null = null;
@@ -51,12 +52,19 @@ export function handleStructuredNotificationEvent(paneId: number, event: Structu
   const agentName = getStructuredPaneAgentName(paneId);
   const isSystemAway = typeof shouldUseSystemNotification === 'function' ? shouldUseSystemNotification() : false;
   const record = recordForPane(paneId);
-  // A project list chat has no grid pane: it is in view while its chat layer shows it.
-  // Its side chats sit in the right sidebar like any other side chat.
+  // A project list chat or No Project chat has no grid pane: it is in view
+  // only while its own layer is on top and uncovered by Bots / Agent Arena.
   const listChat = Boolean(record?.listChat && !record.side);
-  const isActivePane = listChat
-    ? get(projectListChat)?.recordId === record!.id
-    : activeSessionId ? get(activeSessionId) === paneId : false;
+  const isStandalone = Boolean(record?.standalone && !record.side);
+  const standaloneOpen = standaloneChatOpen ? Boolean(get(standaloneChatOpen)) : false;
+  const botsCovering = (botsOpen ? Boolean(get(botsOpen)) : false) || (arenaOpen ? Boolean(get(arenaOpen)) : false);
+  const isActivePane = !botsCovering && (
+    isStandalone
+      ? standaloneOpen && (selectedStandaloneChatId ? get(selectedStandaloneChatId) === record!.id : false)
+      : listChat
+        ? !standaloneOpen && get(projectListChat)?.recordId === record!.id
+        : !standaloneOpen && get(projectListChat) === null && (activeSessionId ? get(activeSessionId) === paneId : false)
+  );
   const inbox = (kind: 'done' | 'note', text: string) => {
     if (listChat && record?.projectId) void postListChatInbox(record.projectId, agentName, kind, text);
   };

@@ -6,10 +6,14 @@ import type { StructuredChatAgent } from '$lib/services/structured-chat/panes';
 import { chatThreadState, createChatThread, getChatThread, isStandaloneChat, selectChatThread, STANDALONE_CHAT_SCOPE } from './chatThreads';
 import { setInteractionMode } from './interactionMode';
 
+import { projectListChat, selectedStandaloneChatId, standaloneChatOpen } from './projectListChatOpen';
+export { projectListChat, selectedStandaloneChatId, standaloneChatOpen };
+
 const KEY = 'spacron_chat_scope';
 const SELECTED_KEY = 'spacron_selected_standalone_chat';
-export const selectedStandaloneChatId = writable<string | null>(loadJson<string | null>(SELECTED_KEY, null)
-  ?? get(chatThreadState).activeThreadByProject[STANDALONE_CHAT_SCOPE] ?? null);
+const initialSelectedStandalone = loadJson<string | null>(SELECTED_KEY, null)
+  ?? get(chatThreadState).activeThreadByProject[STANDALONE_CHAT_SCOPE] ?? null;
+if (initialSelectedStandalone !== null) selectedStandaloneChatId.set(initialSelectedStandalone);
 selectedStandaloneChatId.subscribe((id) => {
   try { window.localStorage.setItem(SELECTED_KEY, JSON.stringify(id)); } catch { /* Live navigation still works. */ }
 });
@@ -17,11 +21,6 @@ export const chatScope = writable<'standalone' | 'project'>(loadJson<string>(KEY
 chatScope.subscribe((scope) => {
   try { window.localStorage.setItem(KEY, JSON.stringify(scope)); } catch { /* Live navigation still works. */ }
 });
-export const standaloneChatOpen = writable<boolean>(false);
-
-/** The project list chat shown over the workspace, if any. */
-import { projectListChat } from './projectListChatOpen';
-export { projectListChat };
 
 export function showProjectListChat(projectId: string, recordId: string): void {
   standaloneChatOpen.set(false);

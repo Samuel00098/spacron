@@ -174,7 +174,7 @@ export function extractTextQuestions(text: string): AskQuestion[] | null {
   const hasExisting = /\bexisting\s+worktrees?\b|\(\s*existing\s*\)/.test(lowerAll);
   const workspaceHits = Number(hasNew) + Number(hasMain) + Number(hasExisting);
   if (workspaceHits < 2) {
-    return extractFollowUpChoiceQuestion(prose) ?? questionBlock(text)?.questions ?? null;
+    return extractFollowUpChoiceQuestion(prose);
   }
 
   // Must actually be asking the user something (a question mark or prompt lead-in).
@@ -218,7 +218,7 @@ export function extractTextQuestions(text: string): AskQuestion[] | null {
     .filter((key) => parsedOptions.has(key) || (key === 'new_worktree' && hasNew) || (key === 'main' && hasMain) || (key === 'existing' && hasExisting))
     .map((key) => parsedOptions.get(key) ?? DEFAULT_WORKSPACE_OPTIONS[key]);
 
-  if (workspaceOptions.length < 2) return questionBlock(text)?.questions ?? null;
+  if (workspaceOptions.length < 2) return null;
 
   // Ensure there is a workspace question even if the agent wrote "Choose a workspace:" without `?`.
   if (!questionEntries.some((q) => q.isWorkspace)) {
