@@ -1435,10 +1435,15 @@ html.has-bg-media .bots-panel .bots-chat-suggestions button:hover:not(:disabled)
 .bots-group-pick:hover { background: var(--bg-hover); }
 .bots-group-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .bots-sidebar-group-new { margin-left: auto; }
-.bots-accounts { margin-top: 12px; }
-.bots-accounts-body { max-height: 50vh; overflow: hidden auto; overflow-wrap: anywhere; padding: 6px 14px 14px; border-top: 1px solid var(--border); }
 .bots-tools { font-size: 12px; margin: 6px 0; }
 .bots-tools summary { cursor: pointer; padding: 5px 0; }
 .bots-tools-body { max-height: 42vh; overflow: auto; overflow-wrap: anywhere; padding: 10px; border: 1px solid currentColor; border-radius: 10px; }
 .bots-tools-body > * { display: block; margin: 8px 0; }
 .bots-tools-body input { max-width: 100%; }
+
+/* The import row matches the template row under it; the whole row opens the file picker. */
+#app#app .bots-panel label.bots-import.bots-template-summary { position: relative; display: flex; margin: 0 0 10px; font-size: inherit !important; }
+.bots-panel .bots-import:focus-within:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bots-panel .bots-import input[type="file"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.bots-connectors-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 7px; }
+.bots-connectors-head > .bots-field-label { margin: 0; }

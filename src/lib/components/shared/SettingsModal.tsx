@@ -1911,7 +1911,7 @@ function MediaGenerationSection() {
  * catalog), written into each CLI's own config file as soon as it changes. See `services/mcp-servers.ts`
  * for the dialects and the namespace rule that makes removal safe.
  */
-export function McpSettingsPane({ accountsOnly = false }: { accountsOnly?: boolean }) {
+export function McpSettingsPane() {
   const servers = useStore(mcpServers);
   const browserOn = useStore(agentPreviewBrowser);
   const oauthRev = useStore(mcpOAuthRevision);
@@ -2086,13 +2086,13 @@ export function McpSettingsPane({ accountsOnly = false }: { accountsOnly?: boole
 
   return (
     <>
-      {!accountsOnly && <><Section title="Skills">
+      <Section title="Skills">
         <SharedSkills />
       </Section>
 
       <Section title="On and off">
         <McpControls />
-      </Section></>}
+      </Section>
 
       <Section title="Built in">
         <p className="shell-hint" style={{ marginTop: 0, marginBottom: '14px' }}>

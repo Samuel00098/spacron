@@ -1,5 +1,5 @@
-import { lazy, Suspense } from 'react';
 import { readBotProfile } from '$lib/services/bots/importBot';
+import { openSettings } from '$lib/stores/layout';
 import { hooks, startHook, stopHook } from '$lib/services/bots/hooks';
 import { AskCard } from '$lib/components/terminal/AskCard';
 import { formatTextAskReply, replyPrompt } from '$lib/services/structured-chat/text-questions';
@@ -650,8 +650,18 @@ function BotEditor({ bot, runs = [], focusSoul = false, onDone }: { bot?: Bot; r
               <span className="bots-summary-muted">{scheduleSummary}</span>
             </div>
           </div>
-          {!bot && <label className="bots-helper">Import bot instructions (JSON, Markdown or text)
-            <input type="file" accept=".json,.md,.txt" onChange={async e => {
+          {!bot && <label className="bots-template-picker bots-template-summary bots-import">
+            <span className="bots-template-summary-left">
+              <span className="bots-option-icon" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M12 15V4" /><path d="m7.5 8.5 4.5-4.5 4.5 4.5" /><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" /></svg>
+              </span>
+              <span className="bots-template-summary-copy">
+                <span className="bots-template-summary-title">Import bot instructions</span>
+                <span className="bots-template-summary-sub">Use a JSON, Markdown or text file</span>
+              </span>
+            </span>
+            <span className="bots-disclosure-pill">Choose file</span>
+            <input type="file" aria-label="Import bot instructions" accept=".json,.md,.txt" onChange={async e => {
               const file = e.currentTarget.files?.[0];
               e.currentTarget.value = '';
               if (!file) return;
@@ -793,11 +803,13 @@ function BotEditor({ bot, runs = [], focusSoul = false, onDone }: { bot?: Bot; r
                   {activeToolCount > 0 && <span className="bots-count-pill is-accent">{activeToolCount} active</span>}
                 </div>
                 <div className="bots-subsection">
-                  <span className="bots-field-label">Connectors</span>
+                  <div className="bots-connectors-head">
+                    <span className="bots-field-label">Connectors</span>
+                    <button type="button" className="bots-section-action" onClick={() => openSettings('mcp')}>Manage in Settings</button>
+                  </div>
                   <ConnectorPicker host={host} value={keys} onChange={setKeys} />
                   {missing.length > 0 && <p className="bots-helper bots-warn">This template works best with {missing.join(', ')}. Add it in Settings &gt; MCP &amp; plugins{host === LOCAL_HOST ? '' : ', then share the sign-in with this box in Settings > Bots'}.</p>}
                   {GLOBAL_MCP_ONLY.has(program) && <p className="bots-helper bots-warn">This agent can use all globally configured connectors even when none are selected here.</p>}
-                  <BotAccounts />
                 </div>
                 <div className="bots-subsection">
                   <span className="bots-field-label">Abilities</span>
@@ -1154,32 +1166,6 @@ function BotView({ bot, runs, homeRoot, filesHost }: { bot: Bot; runs: BotRun[];
  * and reads exactly like a chat with an agent, and follows the same chat
  * appearance settings. No avatars beside the messages.
  */
-const Accounts = lazy(async () => ({ default: (await import('$lib/components/shared/SettingsModal')).McpSettingsPane }));
-
-/** Sign in to connectors from the bot editor. The accounts are shared across Spacron. */
-function BotAccounts() {
-  const [open, setOpen] = useState(false);
-  return <details className="bots-disclosure bots-accounts" onToggle={(e) => { if (e.target === e.currentTarget) setOpen(e.currentTarget.open); }}>
-    <summary>
-      <span className="bots-disclosure-left">
-        <span className="bots-disclosure-copy">
-          <span className="bots-disclosure-title">Connect accounts</span>
-          <span className="bots-disclosure-sub">Add or sign in to connectors. Accounts are shared across Spacron.</span>
-        </span>
-      </span>
-      <span className="bots-disclosure-right">
-        <svg className="bots-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9" /></svg>
-      </span>
-    </summary>
-    {/* Inside the editor's form: nothing in here may save the bot. */}
-    {open && <div className="bots-accounts-body"
-      onClick={(e) => { if ((e.target as Element).closest('button')?.type === 'submit') e.preventDefault(); }}
-      onKeyDown={(e) => { if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault(); }}>
-      <Suspense fallback="Loading accounts…"><Accounts accountsOnly /></Suspense>
-    </div>}
-  </details>;
-}
-
 function BotWebhook({ bot }: { bot: Bot }) {
   const hook = useStore(hooks)[bot.id];
   const [event, setEvent] = useState('issue.created');
