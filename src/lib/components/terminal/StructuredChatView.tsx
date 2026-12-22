@@ -1204,9 +1204,9 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
             {state?.status === 'starting' && !items.length && (
               <div className="terminal-chat-working"><Dots /><span>Starting {label}</span></div>
             )}
-            {state?.status === 'ready' && !items.length && (
+            {state?.status !== 'starting' && !items.length && (
               <div className="tcr-empty">
-                <span>Start a chat with {label}. Pick any model and reasoning level below.</span>
+                <h2 className="tcr-empty-heading">What should we work on?</h2>
                 {suggestedPrompts && (
                   <SuggestedPrompts onPick={(text) => {
                     setDraft(text);
@@ -1552,7 +1552,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
                 disabled={!ready}
                 onClick={() => void attachFiles()}
               >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m20.5 11.5-8.75 8.75a5.3 5.3 0 0 1-7.5-7.5l9.25-9.25a3.75 3.75 0 0 1 5.3 5.3l-9.25 9.25a2.15 2.15 0 0 1-3.05-3.05l8.55-8.55" /></svg>
               </button>
               <div className="terminal-chat-option">
                 <button
