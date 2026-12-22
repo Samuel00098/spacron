@@ -10,7 +10,7 @@ import { explainError, type ExplainedError } from '$lib/utils/explainError';
 import { jevAgentUsage, type JevAgentUsage } from '$lib/stores/jevAgentTool';
 import { tokenSaver } from '$lib/stores/tokenSaver';
 import LongChatLimitControl from './LongChatLimitControl';
-import { AUTO_COMPACT_LIMITS, AUTO_COMPACT_MAX_K, AUTO_COMPACT_MIN_K, autoCompactLimit } from '$lib/services/token-limits';
+import { AUTO_COMPACT_LIMITS, AUTO_COMPACT_MAX_K, AUTO_COMPACT_MIN_K, autoCompactLimit, claudeAutoCompactLimit } from '$lib/services/token-limits';
 import {
   READ_ALOUD_ENGINES, READ_ALOUD_MODELS, OPENAI_READ_ALOUD_VOICES, XAI_READ_ALOUD_VOICES,
   EDGE_READ_ALOUD_VOICES, KOKORO_READ_ALOUD_VOICES,
@@ -5357,6 +5357,20 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                       offLabel="Agent default"
                       startAt={150_000}
                       name="Auto-compact size"
+                    />
+                  </SettingRow>
+                  <SettingRow
+                    title="Auto-compact for Claude Code"
+                    detail="Give Claude Code its own size. It uses it from its next start; other agents keep the size above."
+                  >
+                    <LongChatLimitControl
+                      store={claudeAutoCompactLimit}
+                      presets={AUTO_COMPACT_LIMITS}
+                      minK={AUTO_COMPACT_MIN_K}
+                      maxK={AUTO_COMPACT_MAX_K}
+                      offLabel="Same as Auto-compact"
+                      startAt={200_000}
+                      name="Claude Code auto-compact size"
                     />
                   </SettingRow>
                   <SettingRow

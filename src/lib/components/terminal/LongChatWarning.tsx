@@ -1,7 +1,8 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { estimateContext, longChatLimit, shouldWarn } from '$lib/services/long-chat';
-import { autoCompactLimit, canAutoCompact } from '$lib/services/token-limits';
+import { agentExecutable } from '$lib/services/orchestrator/agent-rules-file';
+import { autoCompactLimit, canAutoCompact, claudeAutoCompactLimit } from '$lib/services/token-limits';
 import { offersCompact } from '$lib/services/structured-chat/auto-compact';
 import {
   formatTokens,
@@ -82,7 +83,10 @@ interface Props {
 /** A strip over an agent chat once its conversation is expensive to carry on. */
 export default function LongChatWarning({ sessionId, agentName, preset, structuredAgent, chatActive, placement, recordId }: Props) {
   const warnAt = useStore(longChatLimit);
-  const compactAt = useStore(autoCompactLimit);
+  const sharedCompactAt = useStore(autoCompactLimit);
+  const claudeCompactAt = useStore(claudeAutoCompactLimit);
+  const isClaude = agentExecutable(structuredAgent ?? preset) === 'claude';
+  const compactAt = (isClaude && claudeCompactAt) || sharedCompactAt;
   const [, bump] = useReducer((n: number) => n + 1, 0);
   useEffect(() => (structuredAgent ? subscribeStructuredChat(structuredAgent, bump) : undefined), [structuredAgent]);
   const chat = structuredAgent ? getStructuredChat(structuredAgent, sessionId) : null;

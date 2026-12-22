@@ -28,9 +28,14 @@ export const AUTO_COMPACT_LIMITS = [0, 100_000, 150_000, 200_000, 300_000] as co
 export const AUTO_COMPACT_MIN_K = 100;
 export const AUTO_COMPACT_MAX_K = 1000;
 
+const savedSize = (raw: unknown) =>
+  typeof raw === 'number' && raw >= AUTO_COMPACT_MIN_K * 1000 && raw <= AUTO_COMPACT_MAX_K * 1000 ? raw : 0;
+
 /** Settings > Agents > Auto-compact: the size the user chose, or 0. */
-export const autoCompactLimit = persisted<number>('spacron_auto_compact_limit_v1', 0, (raw) =>
-  typeof raw === 'number' && raw >= AUTO_COMPACT_MIN_K * 1000 && raw <= AUTO_COMPACT_MAX_K * 1000 ? raw : 0);
+export const autoCompactLimit = persisted<number>('spacron_auto_compact_limit_v1', 0, savedSize);
+
+/** Claude Code's own size; 0 follows autoCompactLimit. */
+export const claudeAutoCompactLimit = persisted<number>('spacron_claude_auto_compact_limit_v1', 0, savedSize);
 
 /** Only these CLIs have a documented setting for it. */
 export function canAutoCompact(command: string | null | undefined): boolean {
@@ -41,7 +46,7 @@ export function canAutoCompact(command: string | null | undefined): boolean {
 /** Environment for a Claude launch: Token saver's limits, then the user's own size. */
 export function tokenSaverEnv(command: string | null | undefined): Record<string, string> {
   if (!command || agentExecutable(command) !== 'claude') return {};
-  const limit = get(autoCompactLimit);
+  const limit = get(claudeAutoCompactLimit) || get(autoCompactLimit);
   return {
     ...(get(tokenSaver) ? CLAUDE_ENV : {}),
     ...(limit ? { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(limit) } : {}),
