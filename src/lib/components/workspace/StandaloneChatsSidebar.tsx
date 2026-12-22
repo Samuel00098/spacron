@@ -215,16 +215,15 @@ export default function StandaloneChatsSidebar({
     const viewportW = window.innerWidth;
     const viewportH = window.innerHeight;
     const width = Math.min(268, viewportW - MENU_EDGE_MARGIN * 2);
-    const left = Math.max(MENU_EDGE_MARGIN, Math.min(rect.right - width, viewportW - width - MENU_EDGE_MARGIN));
-    const spaceBelow = viewportH - rect.bottom - MENU_EDGE_MARGIN - MENU_GAP;
-    const spaceAbove = rect.top - MENU_EDGE_MARGIN - MENU_GAP;
-    const openUp = spaceBelow < 220 && spaceAbove > spaceBelow;
-    const maxHeight = Math.max(140, Math.min(360, Math.floor(openUp ? spaceAbove : spaceBelow)));
-    setNewChatMenuStyle(
-      openUp
-        ? { position: 'fixed', left, bottom: viewportH - rect.top + MENU_GAP, width, maxHeight }
-        : { position: 'fixed', left, top: rect.bottom + MENU_GAP, width, maxHeight },
-    );
+    const sidebarEl = trigger.closest('.left-sidebar, .left-utility-panel');
+    const anchorRight = sidebarEl ? sidebarEl.getBoundingClientRect().right : rect.right;
+    const preferredLeft = anchorRight + 8;
+    const left = preferredLeft + width + MENU_EDGE_MARGIN <= viewportW
+      ? preferredLeft
+      : Math.max(MENU_EDGE_MARGIN, rect.left - width - 8);
+    const maxHeight = Math.max(140, Math.min(360, viewportH - MENU_EDGE_MARGIN * 2));
+    const top = Math.max(MENU_EDGE_MARGIN, Math.min(rect.top, viewportH - maxHeight - MENU_EDGE_MARGIN));
+    setNewChatMenuStyle({ position: 'fixed', left, top, width, maxHeight });
   }, []);
 
   useLayoutEffect(() => {
