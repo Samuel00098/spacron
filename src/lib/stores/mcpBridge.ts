@@ -664,7 +664,8 @@ export function initMcpBridge(): void {
   // Browser panel has mounted a `<webview>` tab, open the in-app Browser panel
   // automatically so the user can watch the agent browse live.
   // Visible bots (`spacron-bot-*` partitions) open in their own global Bot Browser
-  // side pane so they never disturb any project's Browser room or tabs.
+  // side pane so they never disturb any project's Browser room or tabs. No Project
+  // chats (`spacron-chat-*`) use the right sidebar Browser like project agents.
   const electronBridge = getElectronBridge();
   if (electronBridge) {
     agentBrowserAutoShow.subscribe((on) => {
@@ -698,14 +699,6 @@ export function initMcpBridge(): void {
           .catch(() => {});
         return;
       }
-      if (partition && partition.startsWith('spacron-chat-')) {
-        void import('./standaloneBrowser')
-          .then(({ openStandaloneBrowserTab }) =>
-            openStandaloneBrowserTab(targetUrl, { partition, chatName: agentName }),
-          )
-          .catch(() => {});
-        return;
-      }
       void import('./preview')
         .then(({ openUrlInPreviewPanel }) => {
           if (!get(agentBrowserAutoShow)) return;
@@ -733,12 +726,6 @@ export function initMcpBridge(): void {
       if (tabId.startsWith('bot-tab-')) {
         void import('./botBrowser')
           .then(({ closeBotBrowserTab }) => closeBotBrowserTab(tabId))
-          .catch(() => {});
-        return;
-      }
-      if (tabId.startsWith('chat-tab-')) {
-        void import('./standaloneBrowser')
-          .then(({ closeStandaloneBrowserTab }) => closeStandaloneBrowserTab(tabId))
           .catch(() => {});
       }
     });

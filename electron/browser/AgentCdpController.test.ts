@@ -82,4 +82,45 @@ describe('agent browser screenshots', () => {
     expect(browser.createHiddenTab).toHaveBeenCalledOnce();
     expect(browser.requestOpenPreview).not.toHaveBeenCalled();
   });
+
+  describe('No Project chat', () => {
+    const chat = { agentId: 'chat-1', agentName: 'Chat', partition: 'spacron-chat-1', forceNewTab: true, hidden: false };
+    const fakeBrowser = () => ({
+      listTabs: vi.fn().mockReturnValue([]),
+      createHiddenTab: vi.fn().mockReturnValue({ id: 'hidden-tab', url: 'about:blank' }),
+      requestOpenPreview: vi.fn(),
+      waitForGuestTab: vi.fn().mockResolvedValue('chat-tab'),
+      getTabWebContents: vi.fn().mockReturnValue({ getURL: () => 'about:blank' }),
+      setTabAgentControl: vi.fn(),
+    });
+
+    it('opens its tab in the right sidebar', async () => {
+      const browser = fakeBrowser();
+      const controller = new AgentCdpController(browser as unknown as BrowserManager);
+      controller.setDefaultAgentBrowserAutoShow(true);
+      const result = await controller.callTool('browser_tabs', { action: 'new' }, chat);
+      expect(result.isError).toBeUndefined();
+      expect(browser.requestOpenPreview).toHaveBeenCalledWith('about:blank',
+        expect.objectContaining({ partition: 'spacron-chat-1', newTab: true, snapToSidebar: true }));
+      expect(browser.createHiddenTab).not.toHaveBeenCalled();
+    });
+
+    it('works in the background with auto-show off', async () => {
+      const browser = fakeBrowser();
+      const controller = new AgentCdpController(browser as unknown as BrowserManager);
+      controller.setDefaultAgentBrowserAutoShow(false);
+      await controller.callTool('browser_tabs', { action: 'new' }, chat);
+      expect(browser.createHiddenTab).toHaveBeenCalledOnce();
+      expect(browser.requestOpenPreview).not.toHaveBeenCalled();
+    });
+
+    it('leaves a bot in its own pane', async () => {
+      const browser = fakeBrowser();
+      const controller = new AgentCdpController(browser as unknown as BrowserManager);
+      controller.setDefaultAgentBrowserAutoShow(true);
+      await controller.callTool('browser_tabs', { action: 'new' }, { ...chat, partition: 'spacron-bot-1' });
+      expect(browser.requestOpenPreview).toHaveBeenCalledWith('about:blank',
+        expect.objectContaining({ partition: 'spacron-bot-1', snapToSidebar: false }));
+    });
+  });
 });

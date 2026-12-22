@@ -75,12 +75,14 @@ const DEFAULT_PARTITION = 'persist:spacron-browser';
 const BOT_PARTITION_PREFIX = 'spacron-bot-';
 const STANDALONE_CHAT_PARTITION_PREFIX = 'spacron-chat-';
 
+/** Bot tabs live in their own pane; a No Project chat's tabs are ordinary Browser tabs. */
 function isDedicatedPartition(partition?: string | null): boolean {
-  return Boolean(
-    partition &&
-      (partition.startsWith(BOT_PARTITION_PREFIX) ||
-        partition.startsWith(STANDALONE_CHAT_PARTITION_PREFIX)),
-  );
+  return Boolean(partition?.startsWith(BOT_PARTITION_PREFIX));
+}
+
+/** Names whose browser a tab belongs to; its pages still use the saved browser profile. */
+function isRoutingPartition(partition?: string | null): boolean {
+  return isDedicatedPartition(partition) || Boolean(partition?.startsWith(STANDALONE_CHAT_PARTITION_PREFIX));
 }
 
 const OAUTH_HOST_RE =
@@ -779,7 +781,7 @@ export class BrowserManager {
     for (const waiter of this.guestAttachWaiters) {
       const excluded = waiter.excludeIds?.has(tabId);
       const partitionMismatch = waiter.partition && attached?.partition !== waiter.partition;
-      if (excluded || partitionMismatch || (waiter.projectOnly && isDedicatedPartition(attached?.partition))) {
+      if (excluded || partitionMismatch || (waiter.projectOnly && isRoutingPartition(attached?.partition))) {
         remaining.push(waiter);
       } else {
         clearTimeout(waiter.timer);
@@ -829,7 +831,7 @@ export class BrowserManager {
         tab.view === null &&
         !tab.wc.isDestroyed() &&
         !opts?.excludeIds?.has(id) &&
-        (!opts?.projectOnly || !isDedicatedPartition(tab.partition)) &&
+        (!opts?.projectOnly || !isRoutingPartition(tab.partition)) &&
         (!opts?.partition || tab.partition === opts.partition)
       ) {
         return Promise.resolve(id);
@@ -957,7 +959,7 @@ export class BrowserManager {
     }
 
     const partition = opts?.partition || DEFAULT_PARTITION;
-    const storagePartition = isDedicatedPartition(partition) ? DEFAULT_PARTITION : partition;
+    const storagePartition = isRoutingPartition(partition) ? DEFAULT_PARTITION : partition;
     this.ensurePartitionConfigured(storagePartition);
     const view = new WebContentsView({
       webPreferences: {

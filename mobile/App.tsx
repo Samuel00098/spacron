@@ -46,7 +46,9 @@ import { ArenaList, ArenaMatchView, ArenaSetupModal } from './src/ArenaRoom';
 import { sampleArenaRuns, type ArenaAgentOption, type ArenaCompetitorView, type ArenaRunView } from './src/arenaUtils';
 
 type ChatMessage = { pastQuestions?: string[]; images?: string[]; visuals?: Record<string,string>; changes?: ChangedFileSummary[]; calls?: ChatMessage[]; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity'; text: string; at?: number; handover?: Handover; author?: string; status?: 'running' | 'done' | 'error' };
-type Tab = 'chats' | 'bots' | 'tasks' | 'automations' | 'usage' | 'settings';
+type Tab = 'chats' | 'bots' | 'tasks' | 'usage' | 'settings';
+// Automations share the Tasks tab; its switcher picks between them.
+type Page = Tab | 'automations';
 type Row = { id: string; title: string; sub?: string; status?: string; tone?: 'ok' | 'warn' | 'bad' | 'idle'; brand?: string; avatar?: string; projectId?: string | null; author?: string; bot?: boolean; browserId?: string; updatedAt?: number; pinned?: boolean; unread?: boolean; continueAt?: number | null; snoozedUntil?: number | null; settledAt?: number | null; model?: string | null; effort?: string; access?: string; worktree?: string | null; previousAgents?: { name: string; brand?: string; model?: string }[]; canDelete?: boolean };
 const SAMPLE_BOT: BotEdit = {
   values: {
@@ -72,7 +74,6 @@ const TABS: TabDef[] = [
   { key: 'chats', label: 'Chats', icon: 'chatbubble-ellipses-outline', activeIcon: 'chatbubble-ellipses' },
   { key: 'bots', label: 'Bots', family: 'mci', icon: 'robot-outline', activeIcon: 'robot' },
   { key: 'tasks', label: 'Tasks', icon: 'checkmark-circle-outline', activeIcon: 'checkmark-circle' },
-  { key: 'automations', label: 'Auto', title: 'Automations', icon: 'flash-outline', activeIcon: 'flash' },
   { key: 'usage', label: 'Usage', icon: 'bar-chart-outline', activeIcon: 'bar-chart' },
   { key: 'settings', label: 'Settings', icon: 'settings-outline', activeIcon: 'settings' },
 ];
@@ -412,7 +413,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     return () => clearTimeout(timer);
   }, [previewStep]);
 
-  const load = useCallback(async (which: Tab, project: string | null) => {
+  const load = useCallback(async (which: Page, project: string | null) => {
     const c = client.current;
     if (!c) return;
     const request = ++latestLoad.current;
@@ -959,7 +960,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     finally { setStartingBotChat(false); }
   };
 
-  const view = tab;
+  const view: Page = tab === 'tasks' && section === 'automations' ? 'automations' : tab;
   useEffect(() => setDeleteError(''), [openChat]);
 
   const canDeleteChat = openChat?.bot ? botConversation?.botId === openChat.id : Boolean(activeChat?.canDelete);
@@ -1220,7 +1221,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const displayedHiddenBots = preview ? (sampleBotHidden ? [sampleBotRow] : []) : hiddenBots;
   const exampleStatus = previewStep === 'finished' ? 'Finished' : previewStep === 'running' ? 'Running' : 'Idle';
   const exampleTone = tone(exampleStatus);
-  const exampleRows: Record<Tab, Row[]> = {
+  const exampleRows: Record<Page, Row[]> = {
     chats: [
       { id: 'onboarding', title: EXAMPLE_TITLE, sub: 'Example project · Codex', status: exampleStatus, tone: exampleTone, brand: 'codex', projectId: SAMPLE_PROJECT_ID, author: 'Codex', access: 'auto', worktree: 'onboarding-review', updatedAt: SAMPLE_START - 600_000 },
       { id: 'planning', title: 'Plan a product demo', sub: 'Codex', status: 'Idle', brand: 'codex', author: 'Codex', effort: 'high', access: 'full-access', updatedAt: SAMPLE_START - 3_560_000, previousAgents: [{ name: 'Claude Code', brand: 'claude', model: 'Sonnet' }] },
@@ -1665,7 +1666,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       ]}>
       <View style={[s.header, shortLandscape && s.headerCompact, { paddingHorizontal: hPad }]}>
         <View style={s.rowCopy}>
-          <Text numberOfLines={1} style={[s.h1, compact && { fontSize: 25 }]}>{activeTab.title ?? activeTab.label}</Text>
+          <Text numberOfLines={1} style={[s.h1, compact && { fontSize: 25 }]}>{view === 'automations' ? 'Automations' : activeTab.title ?? activeTab.label}</Text>
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel={`Theme: ${themePreference}. Tap to change`}
           style={({ pressed }) => [s.headerIconBtn, compact && s.iconActionCompact, pressed && { opacity: 0.7 }]}
@@ -1863,7 +1864,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         <FlatList key={`cols-${botCols}`} style={s.body} data={preview ? exampleRows[view] : pairing ? rows : []} keyboardShouldPersistTaps="handled" numColumns={botCols}
           columnWrapperStyle={grid ? s.gridRow : undefined} keyExtractor={(r) => r.id} refreshing={view === 'usage' && usageLoading}
           onRefresh={pairing ? () => load(view, projectId) : undefined}
-          contentContainerStyle={[s.pad, { paddingHorizontal: hPad, paddingTop: view === 'tasks' && !preview ? tasksTopPad : 16, paddingBottom: contentBottomPad }]}
+          contentContainerStyle={[s.pad, { paddingHorizontal: hPad, paddingTop: tab === 'tasks' ? tasksTopPad : 16, paddingBottom: contentBottomPad }]}
           ListHeaderComponent={view === 'bots' && !preview && pairing ? (
             <View>
               <Pressable accessibilityRole="button" accessibilityLabel="Group chats" onPress={() => setGroupsOpen(true)} style={[s.card, s.hiddenBanner]}>
@@ -2061,15 +2062,16 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         </>
       )}
 
-      {view === 'tasks' && !preview && (
+      {tab === 'tasks' && (
         <TaskTopOverlay
           theme={t}
           projects={displayedProjects}
           project={selectedProject}
           choose={chooseFilter}
           files={setFiles}
-          section={section}
+          section={preview && section !== 'automations' ? 'tasks' : section}
           change={setSection}
+          sample={preview}
           canOpenFiles={Boolean(desktop)}
           hPad={hPad}
           compact={compact}

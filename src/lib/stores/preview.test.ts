@@ -155,6 +155,17 @@ describe('browser link preferences', () => {
     expect(get(activePreviewTabId)).toBe(tabs[1].id);
   });
 
+  it('shows a No Project chat tab in the sidebar without a spare empty tab', async () => {
+    proxyPort.set(7234);
+    useLayoutStore.getState().applyLayoutState({ previewVisible: false });
+    await openUrlInPreviewPanel(BLANK_PREVIEW_URL, {
+      inApp: true, newTab: true, partition: 'spacron-chat-1', snapToSidebar: true,
+    });
+    expect(get(previewTabs).map((tab) => tab.partition)).toEqual(['spacron-chat-1']);
+    expect(get(activePreviewTabId)).toBe(get(previewTabs)[0].id);
+    expect(useLayoutStore.getState().previewVisible).toBe(true);
+  });
+
   it('allows cold-start about:blank with snapToSidebar without duplicating the initial tab', async () => {
     proxyPort.set(7234);
     useLayoutStore.getState().applyLayoutState({ previewVisible: true, previewDocked: false });

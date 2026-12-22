@@ -25,7 +25,7 @@ import { AgentMark } from './BrandIcons';
 import { Reply } from './Reply';
 import { ImageLightbox } from './ImageLightbox';
 
-export type Section = 'tasks' | 'issues' | 'prs' | 'actions';
+export type Section = 'tasks' | 'automations' | 'issues' | 'prs' | 'actions';
 
 export type SendAgentDraft = {
   projectId: string;
@@ -135,8 +135,9 @@ type AgentOption = { id: string; name: string; brand?: string };
 
 const MONO = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
 
-const SECTIONS: { key: Section; label: string }[] = [
+const SECTIONS: { key: Section; label: string; title?: string }[] = [
   { key: 'tasks', label: 'Tasks' },
+  { key: 'automations', label: 'Auto', title: 'Automations' },
   { key: 'issues', label: 'Issues' },
   { key: 'prs', label: 'PRs' },
   { key: 'actions', label: 'Actions' },
@@ -273,6 +274,7 @@ export function TaskTopOverlay({
   section,
   change,
   canOpenFiles,
+  sample = false,
   hPad,
   compact = false,
   onHeightChange,
@@ -285,16 +287,20 @@ export function TaskTopOverlay({
   section: Section;
   change: (s: Section) => void;
   canOpenFiles: boolean;
+  /** Sample workspace: only the pages that have sample content. */
+  sample?: boolean;
   hPad: number;
   compact?: boolean;
   onHeightChange?: (height: number) => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const s = useMemo(() => createStyles(t), [t]);
+  // Automations belong to no project, so there is nothing to pick on that page.
+  const everyProject = section === 'automations';
 
   return (
     <>
-      <EdgeScrim edge="top" height={126} dark={t.isDark} />
+      <EdgeScrim edge="top" height={sample ? 70 : 126} dark={t.isDark} />
       <View
         pointerEvents="box-none"
         style={[s.topOverlay, { paddingHorizontal: hPad }]}
@@ -302,21 +308,22 @@ export function TaskTopOverlay({
           if (!menuOpen) onHeightChange?.(Math.ceil(e.nativeEvent.layout.height) + 12);
         }}
       >
-        <View style={s.glassBar}>
+        {!sample && <View style={s.glassBar}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Choose project"
-            accessibilityState={{ expanded: menuOpen }}
+            accessibilityLabel={everyProject ? 'Automations cover all projects' : 'Choose project'}
+            accessibilityState={{ expanded: menuOpen, disabled: everyProject }}
+            disabled={everyProject}
             onPress={() => setMenuOpen((v) => !v)}
             style={({ pressed }) => [s.glassPicker, pressed && { opacity: 0.78 }]}
           >
             <Ionicons name="folder-open-outline" size={16} color={t.textSecondary} />
             <Text numberOfLines={1} style={[s.pickerTitle, s.flex1]}>
-              {project?.name || 'All projects'}
+              {(!everyProject && project?.name) || 'All projects'}
             </Text>
-            <Ionicons name={menuOpen ? 'chevron-up' : 'chevron-down'} size={16} color={t.textSecondary} />
+            {!everyProject && <Ionicons name={menuOpen ? 'chevron-up' : 'chevron-down'} size={16} color={t.textSecondary} />}
           </Pressable>
-          {project && canOpenFiles ? (
+          {project && canOpenFiles && !everyProject ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Browse files in ${project.name}`}
@@ -330,7 +337,7 @@ export function TaskTopOverlay({
               <Text style={s.filesPillText}>Files</Text>
             </Pressable>
           ) : null}
-        </View>
+        </View>}
 
         {menuOpen ? (
           <View style={s.dropdownMenu}>
@@ -372,12 +379,13 @@ export function TaskTopOverlay({
         ) : null}
 
         <View style={s.sectionGlassBar} accessibilityRole="tablist">
-          {SECTIONS.map((tab) => {
+          {SECTIONS.filter((tab) => !sample || tab.key === 'tasks' || tab.key === 'automations').map((tab) => {
             const active = tab.key === section;
             return (
               <Pressable
                 key={tab.key}
                 accessibilityRole="tab"
+                accessibilityLabel={tab.title ?? tab.label}
                 accessibilityState={{ selected: active }}
                 onPress={() => {
                   setMenuOpen(false);

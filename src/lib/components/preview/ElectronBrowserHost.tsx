@@ -45,7 +45,7 @@ export interface ElectronBrowserHostProps {
   /** Project whose tabs these are, so a paired phone can show only that project's browser. */
   projectId?: string;
   /** Isolates project Browser tabs from global Bot Browser tabs when both hosts are mounted. */
-  scope?: 'project' | 'bot' | 'standalone';
+  scope?: 'project' | 'bot';
   onTabNavigated?: (tabId: string, url: string, title?: string) => void;
   onTabLoadingChange?: (
     tabId: string,
@@ -342,7 +342,7 @@ export default function ElectronBrowserHost({
   };
 
   // Notify BrowserManager when active project tab changes (for DevTools & Agent CDP).
-  // Dedicated (bot/standalone) hosts never touch BrowserManager's project `activeTabId`.
+  // Dedicated (bot) hosts never touch BrowserManager's project `activeTabId`.
   useEffect(() => {
     if (scope !== 'project') return;
     const bridge = getElectronBridge();
@@ -409,8 +409,7 @@ export default function ElectronBrowserHost({
         const payload = raw as { url?: string; partition?: string; agentName?: string };
         if (!payload?.url) return;
         const botScoped = isBotPartition(payload.partition);
-        const standaloneScoped = Boolean(payload.partition?.startsWith('spacron-chat-'));
-        const targetScope = botScoped ? 'bot' : standaloneScoped ? 'standalone' : 'project';
+        const targetScope = botScoped ? 'bot' : 'project';
         if (scopeRef.current !== targetScope) return;
         callbacksRef.current.onNewTabRequested?.(payload.url, payload.partition, payload.agentName);
       }),

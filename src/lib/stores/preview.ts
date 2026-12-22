@@ -579,7 +579,13 @@ export async function openUrlInPreviewPanel(
     return;
   }
   if (options.newTab || options.partition) {
+    const [start, ...others] = get(previewTabs);
     createPreviewBrowserTab(url, options.partition);
+    // The Browser opened just for this tab: drop the empty tab it starts with.
+    if (options.snapToSidebar && options.partition && !others.length && !start.partition
+      && start.history.length === 1 && start.url === '/' && !useLayoutStore.getState().previewVisible) {
+      closePreviewBrowserTab(start.id);
+    }
   } else {
     openInPreviewTab(url);
   }
