@@ -2492,7 +2492,8 @@ export default function TerminalChatView({
           {empty && isRunning && !forkedChatSessions.has(sessionId) && (
             <ChatItem rowId="empty">
               <div className="tcr-empty">
-                <h2 className="tcr-empty-heading">What should we work on?</h2>
+                <h2 className="tcr-empty-heading">{standalone || !folderName ? 'What should we work on?' : `What should we build in ${folderName}?`}</h2>
+                {standalone && <p className="tcr-empty-subtitle">No project</p>}
                 {suggestedPrompts && !structuredMode && <SuggestedPrompts onPick={(text) => { setDraft(text); requestAnimationFrame(() => textareaRef.current?.focus()); }} />}
               </div>
             </ChatItem>
