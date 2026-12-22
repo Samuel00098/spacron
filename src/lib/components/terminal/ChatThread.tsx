@@ -19,7 +19,7 @@ export interface ChatScrollerHandle {
   toRow: (rowId: string) => void;
 }
 
-function ScrollerBridge({ handle, viewport, onAway }: { handle: React.RefObject<ChatScrollerHandle | null>; viewport: HTMLDivElement | null; onAway: (away: boolean) => void }) {
+function ScrollerBridge({ handle, viewport, hold, onAway }: { handle: React.RefObject<ChatScrollerHandle | null>; viewport: HTMLDivElement | null; hold: boolean; onAway: (away: boolean) => void }) {
   const { scrollToEnd, scrollToMessage } = useMessageScroller();
   const { end } = useMessageScrollerScrollable();
   useLayoutEffect(() => {
@@ -49,17 +49,63 @@ function ScrollerBridge({ handle, viewport, onAway }: { handle: React.RefObject<
     observer.observe(viewport);
     return () => observer.disconnect();
   }, [viewport, scrollToEnd]);
+  // Following the end pulls the conversation back down whenever a row or the
+  // dock below gets shorter. While an agent works, stay put instead: leave the
+  // difference empty under the last row until the next one fills it.
+  const awayNow = useRef(end);
+  awayNow.current = end;
+  useEffect(() => {
+    const thread = viewport?.querySelector<HTMLElement>('.terminal-chat-thread');
+    if (!hold || !viewport || !thread) return undefined;
+    let top: number | null = null;
+    const release = () => { top = null; thread.style.minHeight = ''; };
+    const observer = new ResizeObserver(() => {
+      const height = viewport.clientHeight;
+      if (!height) return;
+      if (awayNow.current) { release(); return; }
+      const held = top;
+      thread.style.minHeight = '';
+      const natural = viewport.scrollHeight;
+      const gap = held == null ? 0 : held + height - natural;
+      // More than a third of the view is a real collapse, not a flicker.
+      if (held != null && gap > 0 && gap <= height / 3) {
+        thread.style.minHeight = `${thread.offsetHeight + gap}px`;
+        viewport.scrollTop = held;
+      }
+      top = viewport.scrollTop;
+    });
+    // The scroller follows a frame after the size change. Only a move forward is
+    // the new place to keep: going back is the slide this undoes.
+    const onScroll = () => { if (top != null) top = Math.max(top, viewport.scrollTop); };
+    const onWheel = (event: WheelEvent) => { if (event.deltaY <= 0) release(); };
+    observer.observe(viewport);
+    observer.observe(thread);
+    viewport.addEventListener('scroll', onScroll, { passive: true });
+    viewport.addEventListener('wheel', onWheel, { passive: true });
+    viewport.addEventListener('touchmove', release, { passive: true });
+    viewport.addEventListener('keydown', release);
+    return () => {
+      observer.disconnect();
+      viewport.removeEventListener('scroll', onScroll);
+      viewport.removeEventListener('wheel', onWheel);
+      viewport.removeEventListener('touchmove', release);
+      viewport.removeEventListener('keydown', release);
+      release();
+    };
+  }, [viewport, hold]);
   return null;
 }
 
 export function ChatScroller({
-  handle, viewportRef, contentRef, onAway, structured, unread, before, children,
+  handle, viewportRef, contentRef, onAway, hold, structured, unread, before, children,
 }: {
   handle: React.RefObject<ChatScrollerHandle | null>;
   viewportRef: (el: HTMLDivElement | null) => void;
   contentRef: (el: HTMLDivElement | null) => void;
   /** True while there is more conversation below what is on screen. */
   onAway: (away: boolean) => void;
+  /** An agent is working: the view must not slide back when something shrinks. */
+  hold: boolean;
   structured: boolean;
   unread: number;
   /** Drawn beside the viewport (the message rail). */
@@ -71,7 +117,7 @@ export function ChatScroller({
   const attachViewport = useCallback((el: HTMLDivElement | null) => { setViewport(el); viewportRef(el); }, [viewportRef]);
   return (
     <MessageScroller.Provider autoScroll>
-      <ScrollerBridge handle={handle} viewport={viewport} onAway={onAway} />
+      <ScrollerBridge handle={handle} viewport={viewport} hold={hold} onAway={onAway} />
       <MessageScroller.Root className="terminal-chat-transcript">
         {before}
         <MessageScroller.Viewport

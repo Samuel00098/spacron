@@ -79,8 +79,9 @@ export function ToolRun({ items, live, context, compact }: { items: TerminalChat
     ? 'Progress updates' : running ? 'Thinking' : 'Thought');
   const glyph: ToolGlyph = subagents.length ? 'bot' : tools.length ? runGlyph(tools) : 'brain';
   // While the run is live, its newest line shows under the header so you can
-  // follow along without opening it.
-  const current = running && !open && !compact ? last : null;
+  // follow along without opening it. It stays between tools, so the rows below
+  // do not move up and down with every call.
+  const current = live && !open && !compact ? last : null;
 
   return (
     <div className={`tcr-run${open ? ' open' : ''}${running ? ' live' : ''}`}>
@@ -94,8 +95,8 @@ export function ToolRun({ items, live, context, compact }: { items: TerminalChat
       {current && (
         <div className="tcr-run-current">
           {current.kind === 'reasoning' || current.kind === 'progress'
-            ? <ReasoningLine item={current} live />
-            : <ToolLineRow item={current} live context={context} />}
+            ? <ReasoningLine key={current.id} item={current} live={running} />
+            : <ToolLineRow key={current.id} item={current} live context={context} closed />}
         </div>
       )}
       {open && (
@@ -125,13 +126,14 @@ function ReasoningLine({ item, live }: { item: TerminalChatItem; live: boolean }
 }
 
 /** One tool call: glyph, verb, target, context; opens to its detail. */
-export function ToolLineRow({ item, live, context }: { item: TerminalChatItem; live: boolean; context: ToolRunContext | null }) {
+export function ToolLineRow({ item, live, context, closed }: { item: TerminalChatItem; live: boolean; context: ToolRunContext | null; closed?: boolean }) {
   const line = toolLine(item, live);
   const changes = line.category === 'fileChange' && context?.diffs !== false ? fileChangesFor(item) : [];
   const subagent = line.category === 'subagent' ? subagentFor(item) : null;
   const todos = line.category === 'todoList' ? todosFor(item) : null;
-  // Small edits show their diff without a click, the way Orca opens them.
-  const [open, setOpen] = useState(() => changes.length > 0 && changes.reduce((n, c) => n + c.lines.length, 0) <= 24);
+  // Small edits show their diff without a click, the way Orca opens them; not
+  // on the passing line of a live run (`closed`), which must keep its height.
+  const [open, setOpen] = useState(() => !closed && changes.length > 0 && changes.reduce((n, c) => n + c.lines.length, 0) <= 24);
   useEffect(() => { if (line.failed) setOpen(false); }, [line.failed]);
 
   if (subagent && context) {

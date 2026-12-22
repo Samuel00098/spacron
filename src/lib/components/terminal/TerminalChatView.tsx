@@ -1739,6 +1739,8 @@ export default function TerminalChatView({
     return { ...row, kind: block.type === 'user' ? 'user' : 'other' };
   })), [blocks]);
   const lastTurnId = turns[turns.length - 1]?.id ?? null;
+  // An agent can read as idle for a moment mid-turn; the turn keeps its layout until that lasts.
+  const turnHeld = useLinger(busy, 1500);
   const turnWasBusyRef = useRef(false);
   useEffect(() => {
     const ended = turnWasBusyRef.current && !busy;
@@ -2274,7 +2276,8 @@ export default function TerminalChatView({
   const active = busy || connecting;
   const turnAt = new Map(turns.map((turn) => [turn.start, turn]));
   const liveTurn = busy && !visiblePending.length ? turns[turns.length - 1] : undefined;
-  const foldedSteps = new Set(turns.flatMap((turn) => (turn === liveTurn || findOpen || turnOpen[turn.id] ? [] : turn.steps)));
+  const unfoldedTurn = turnHeld && !visiblePending.length ? turns[turns.length - 1] : undefined;
+  const foldedSteps = new Set(turns.flatMap((turn) => (turn === unfoldedTurn || findOpen || turnOpen[turn.id] ? [] : turn.steps)));
   // A sent message keeps its row when the real one replaces the pending one.
   const userRowId = (id: string) => {
     const send = landedSendsRef.current.get(id);
@@ -2473,6 +2476,7 @@ export default function TerminalChatView({
         viewportRef={setScrollEl}
         contentRef={setThreadEl}
         onAway={onAway}
+        hold={turnHeld}
         structured={structuredMode}
         unread={unread}
         before={<MessageRail scroller={scrollEl} turns={userTurns} revision={items} onJump={(id) => scrollerRef.current?.toRow(userRowId(id))} />}
@@ -2630,14 +2634,14 @@ export default function TerminalChatView({
               />
             </ChatItem>
           )}
-          {active && !relaunching && !screenPrompt && (
+          {(active || (turnHeld && isRunning)) && !relaunching && !screenPrompt && (
             <ChatItem rowId="status">
               <ChatStatus
                 phase={structuredState?.approvals.length ? 'waiting' : connecting ? 'connecting' : 'thinking'}
                 agent={agentPreset}
                 agentLabel={agentLabel}
                 resuming={items.length > 0}
-                hidden={stepRunning || replying}
+                hidden={!active || stepRunning || replying}
               />
             </ChatItem>
           )}
@@ -3181,6 +3185,17 @@ function isLightColor(value: string): boolean {
     [r, g, b] = [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])];
   }
   return 0.2126 * r + 0.7152 * g + 0.0722 * b > 140;
+}
+
+/** `on`, staying true until it has been off for `ms`. */
+function useLinger(on: boolean, ms: number): boolean {
+  const [lingering, setLingering] = useState(on);
+  useEffect(() => {
+    if (on) { setLingering(true); return undefined; }
+    const timer = setTimeout(() => setLingering(false), ms);
+    return () => clearTimeout(timer);
+  }, [on, ms]);
+  return on || lingering;
 }
 
 /** True while `mark` keeps changing; false once it has stood still for a moment (or is null). */

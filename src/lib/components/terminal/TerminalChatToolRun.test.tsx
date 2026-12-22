@@ -25,3 +25,24 @@ it('shows only the activity summary until a compact tool run is opened', () => {
   fireEvent.click(tool);
   expect(screen.getByText('Long tool output')).toBeTruthy();
 });
+
+it('keeps the newest line of a live run at one height between tools', () => {
+  const edit = (toolStatus: 'running' | 'done') => ({
+    id: 'edit',
+    kind: 'tool' as const,
+    text: '',
+    toolName: 'Edit',
+    toolStatus,
+    toolInput: 'a.ts',
+    toolData: { file_path: 'C:/x/a.ts', old_string: 'before', new_string: 'after' },
+  });
+  const { container, rerender } = render(<ToolRun live context={null} items={[edit('running')]} />);
+  const lines = () => container.querySelectorAll('.tcr-run-current .tcr-line:not(.open)').length;
+  expect(lines()).toBe(1);
+
+  rerender(<ToolRun live context={null} items={[edit('done')]} />);
+  expect(lines()).toBe(1);
+
+  rerender(<ToolRun live={false} context={null} items={[edit('done')]} />);
+  expect(lines()).toBe(0);
+});
