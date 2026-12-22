@@ -1128,5 +1128,9 @@
 .tcr-suggest-folder { flex: none; align-self: center; color: var(--text-muted); }
 .tcr-suggest-open { flex: none; margin-left: auto; padding: 0 8px; border-radius: 6px; color: var(--text-muted); }
 .tcr-suggest-open:hover { background: var(--bg-hover); color: var(--text-primary); }
-.tcr-empty-heading { margin: 0; color: var(--text-primary); font-family: 'Inter', var(--font-sans); font-size: clamp(30px, 3.6vw, 42px); font-weight: 500; letter-spacing: -0.04em; line-height: 1.12; text-align: center; }
+/* global.css and ChatThread.css force one size and weight with !important; the doubled #app wins. */
+#app#app .tcr-empty .tcr-empty-heading { margin: 0; color: var(--text-primary); font-size: clamp(28px, 3.2vw, 38px) !important; font-weight: 500 !important; letter-spacing: -0.035em; line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
+/* The heading rests on the centred composer, not at the top of the thread. */
+.terminal-chat-view.is-new-thread .terminal-chat-thread { min-height: 100%; }
+.terminal-chat-view.is-new-thread .terminal-chat-thread > :is(.tcr-empty, :has(> .tcr-empty)) { margin-top: auto; padding-bottom: 14px; }
 .tcr-empty-subtitle { margin: -6px 0 0; color: var(--text-primary); font-size: 13px; font-weight: 600; }
