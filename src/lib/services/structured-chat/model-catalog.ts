@@ -73,6 +73,19 @@ export function modelCatalogStatus(agent: string, state: StructuredChatState | n
 
 export type ModelIssue = 'unavailable' | 'effort-unsupported' | null;
 
+/** Claude can report a concrete runtime id while listing only a family alias. */
+export function claudeCatalogId(models: readonly { id: string }[], id: string | null): string | null {
+  if (!id || models.some((m) => m.id === id)) return id;
+  if (id === 'default') return null;
+  const family = (value: string) => /^(?:claude-)?(opus|sonnet|haiku)(?:-\d+(?:[-.]\d+)*)?(\[1m\])?$/i
+    .exec(value)?.slice(1).join('').toLowerCase();
+  const key = family(id);
+  if (!key) return id;
+  const matches = models.filter((m) => family(m.id) === key &&
+    (id.toLowerCase() === key || m.id.toLowerCase() === key));
+  return matches.length === 1 ? matches[0].id : id;
+}
+
 /** Whether the selected model and effort are valid against a loaded catalog. */
 export function selectedModelIssue(status: ModelCatalogStatus, model: string | null, effort: string | null): ModelIssue {
   if (status.kind !== 'loaded' || !model) return null;
@@ -90,7 +103,7 @@ export function modelCatalogNote(agentLabel: string, status: ModelCatalogStatus,
     case 'failed': return `Couldn't load ${agentLabel}'s models: ${status.error}`;
     case 'cached': return `Couldn't load ${agentLabel}'s models (${status.error}). Showing the last list it reported.`;
     case 'loaded':
-      if (issue === 'unavailable') return `The selected model isn't offered by ${agentLabel} for this account`;
+      if (issue === 'unavailable') return `The selected model is missing from the list reported by ${agentLabel}. Refresh the list or choose another model.`;
       if (issue === 'effort-unsupported') return 'The selected reasoning level is not supported by this model';
       return null;
   }

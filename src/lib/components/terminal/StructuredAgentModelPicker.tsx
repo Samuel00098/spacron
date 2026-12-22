@@ -12,7 +12,7 @@ import {
   resolveStructuredAgentModels,
   useStructuredAgentCatalog,
 } from '$lib/services/structured-chat/agent-catalog';
-import { modelCatalogNote, modelCatalogStatus, selectedModelIssue } from '$lib/services/structured-chat/model-catalog';
+import { claudeCatalogId, modelCatalogNote, modelCatalogStatus, selectedModelIssue } from '$lib/services/structured-chat/model-catalog';
 import { commandForStructuredAgent, type StructuredChatAgent } from '$lib/services/structured-chat/panes';
 import type { StructuredChatState } from '$lib/services/structured-chat/provider';
 import './StructuredAgentModelPicker.css';
@@ -156,7 +156,8 @@ export default function StructuredAgentModelPicker({
   const previewModels = useMemo(() => {
     const resolved = resolveStructuredAgentModels(previewAgent, previewAgent === activeAgent ? liveState : null);
     const list = probedModels[previewAgent] ?? resolved;
-    return sortModelsByFavourite(list, commandForStructuredAgent(previewAgent));
+    const choices = previewAgent === 'claude' ? list.filter((m) => m.id !== 'default') : list;
+    return sortModelsByFavourite(choices, commandForStructuredAgent(previewAgent));
   }, [previewAgent, activeAgent, liveState, probedModels]);
 
   const filteredModels = useMemo(() => {
@@ -170,7 +171,8 @@ export default function StructuredAgentModelPicker({
 
   // Only an unpicked model reads as the default: a listed default must not
   // stand in for a chosen model the list doesn't contain.
-  const activeModelObj = activeModels.find((m) => m.id === activeModel)
+  const selectedId = activeAgent === 'claude' ? claudeCatalogId(activeModels, activeModel) : activeModel;
+  const activeModelObj = activeModels.find((m) => m.id === selectedId)
     ?? (activeModel ? null : activeModels.find((m) => m.isDefault) ?? null);
   const triggerModelLabel = activeModelObj?.label ?? activeLabel ?? activeModel ?? activeEntry?.name ?? 'Choose agent';
 
@@ -186,7 +188,7 @@ export default function StructuredAgentModelPicker({
     ? modelCatalogStatus(activeAgent, liveState)
     : null;
   const catalogNote = catalogStatus
-    ? modelCatalogNote(activeEntry?.name ?? activeAgent, catalogStatus, selectedModelIssue(catalogStatus, activeModel, activeEffort))
+    ? modelCatalogNote(activeEntry?.name ?? activeAgent, catalogStatus, selectedModelIssue(catalogStatus, selectedId, activeEffort === 'default' ? null : activeEffort))
     : null;
 
   function pickAgentModel(targetAgent: StructuredChatAgent, model: AgentProviderModel | null) {
@@ -200,7 +202,7 @@ export default function StructuredAgentModelPicker({
 
   function pickEffort(effort: string) {
     if (previewAgent === activeAgent) {
-      onSelect(activeAgent, activeModelObj?.id ?? activeModel, effort);
+      onSelect(activeAgent, activeModel ?? activeModelObj?.id ?? null, effort);
       return;
     }
     const targetModel = previewModels.find((m) => m.isDefault) ?? previewModels[0] ?? null;
@@ -355,7 +357,7 @@ export default function StructuredAgentModelPicker({
               {catalogNote && <div className="structured-model-note">{catalogNote}</div>}
 
               <div className="structured-model-list" role="listbox" aria-label="Models">
-                {!query.trim() && (
+                {previewAgent !== 'claude' && !query.trim() && (
                   <button
                     type="button"
                     className={`structured-model-row${previewAgent === activeAgent && !activeModel ? ' selected' : ''}`}
@@ -371,7 +373,7 @@ export default function StructuredAgentModelPicker({
                 )}
 
                 {filteredModels.map((model) => {
-                  const selected = previewAgent === activeAgent && model.id === activeModel;
+                  const selected = previewAgent === activeAgent && model.id === selectedId;
                   const fav = isFavouriteModel(previewCommand, model.id);
                   return (
                     <div key={model.id} className={`structured-model-row-wrap${selected ? ' selected' : ''}`}>
@@ -412,7 +414,9 @@ export default function StructuredAgentModelPicker({
                       ? `${previewEntry.name} is not installed.`
                       : loadingAgent === previewAgent
                         ? `Loading ${previewEntry?.name ?? previewAgent}'s models…`
-                        : `${previewEntry?.name ?? previewAgent} hasn't reported any models yet. Use refresh, or pick its default.`}
+                        : previewAgent === 'claude'
+                          ? 'Claude Code has no named models to show. Try refreshing.'
+                          : `${previewEntry?.name ?? previewAgent} hasn't reported any models yet. Use refresh, or pick its default.`}
                   </div>
                 )}
               </div>

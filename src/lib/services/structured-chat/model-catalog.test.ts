@@ -3,6 +3,7 @@ import type { StructuredChatState, StructuredModel } from './provider';
 import {
   __resetModelCatalogForTests,
   cachedModelCatalog,
+  claudeCatalogId,
   modelCatalogNote,
   modelCatalogStatus,
   rememberModelCatalog,
@@ -16,6 +17,14 @@ function state(patch: Partial<StructuredChatState>): StructuredChatState {
 }
 
 describe('model catalog status', () => {
+  it('matches Claude aliases without confusing versions or context windows', () => {
+    expect(claudeCatalogId([model('opus')], 'claude-opus-4-6')).toBe('opus');
+    expect(claudeCatalogId([model('claude-sonnet-4-6')], 'sonnet')).toBe('claude-sonnet-4-6');
+    expect(claudeCatalogId([model('opus')], 'default')).toBeNull();
+    expect(claudeCatalogId([model('opus')], 'claude-opus-4-6[1m]')).toBe('claude-opus-4-6[1m]');
+    expect(claudeCatalogId([model('claude-opus-4-5')], 'claude-opus-4-6')).toBe('claude-opus-4-6');
+  });
+
   beforeEach(() => __resetModelCatalogForTests());
 
   it('tells loading, loaded, empty and failed apart', () => {

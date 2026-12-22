@@ -161,7 +161,7 @@ import { formatTextAskReply, withoutPanelPrompt, trailingAssistantTextAsk } from
 import { ownsUsageContinue } from '$lib/services/structured-chat/usage-continue';
 import { answerStructuredApproval, autoNameStructuredPane, hydrateStructuredHistory, reconnectStructuredSession, recordForPane, recordSubagentSpawnCommand, resumeStoppedTurn, subagentSpawnReceipts, useStructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { runStructuredCommand, STRUCTURED_COMMANDS } from '$lib/services/structured-chat/commands';
-import { modelCatalogNote, modelCatalogStatus, selectedModelIssue } from '$lib/services/structured-chat/model-catalog';
+import { claudeCatalogId, modelCatalogNote, modelCatalogStatus, selectedModelIssue } from '$lib/services/structured-chat/model-catalog';
 import { requestHandoffPicker } from '$lib/services/structured-chat/handoff-coordinator';
 import { rememberStructuredSources } from '$lib/services/structured-chat/session-store';
 import type { StructuredAccess } from '$lib/services/structured-chat/provider';
@@ -1799,7 +1799,13 @@ export default function TerminalChatView({
   const currentEffort = structuredMode ? (lazyStart ? pendingEffort : liveEffort ?? pendingEffort) : picks.effort ?? liveEffort;
   const catalogStatus = structuredMode && structuredAgent ? modelCatalogStatus(structuredAgent, structuredState) : null;
   const catalogNote = catalogStatus
-    ? modelCatalogNote(agentLabel, catalogStatus, selectedModelIssue(catalogStatus, currentModelId ?? null, currentEffort ?? null))
+    ? modelCatalogNote(agentLabel, catalogStatus, selectedModelIssue(
+        catalogStatus,
+        structuredAgent === 'claude' && catalogStatus.kind === 'loaded'
+          ? claudeCatalogId(catalogStatus.models, currentModelId ?? null)
+          : currentModelId ?? null,
+        currentEffort === 'default' ? null : currentEffort ?? null,
+      ))
     : null;
   // Fast mode and Ultracode / Ultra, under the model list. A structured chat
   // knows what is on; a terminal one shows what was set from here.
