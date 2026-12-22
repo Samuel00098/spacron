@@ -103,7 +103,7 @@ export default function StructuredAgentModelPicker({
       const trigger = root.getBoundingClientRect();
       const left = Math.max(0, bounds.left) + 8;
       const edge = Math.min(window.innerWidth, bounds.right) - 8;
-      const width = Math.min(652, Math.max(0, edge - left));
+      const width = Math.min(628, Math.max(0, edge - left));
       const right = Math.min(edge, Math.max(trigger.right, left + width));
       const top = Math.max(0, bounds.top) + 8;
       const bottom = Math.min(bounds.bottom - 8, window.innerHeight - 8, Math.max(trigger.top - 8, top + 230));
@@ -201,10 +201,11 @@ export default function StructuredAgentModelPicker({
 
   const previewEntry = catalog.find((item) => item.agent === previewAgent) ?? activeEntry;
   const previewModels = useMemo(() => {
-    const resolved = resolveStructuredAgentModels(previewAgent, previewAgent === activeAgent ? liveState : null);
-    const list = probedModels[previewAgent] ?? resolved;
+    const list = previewAgent === activeAgent && liveState?.models.length && liveState.status !== 'starting'
+      ? activeModels
+      : probedModels[previewAgent] ?? (previewAgent === activeAgent ? activeModels : resolveStructuredAgentModels(previewAgent, null));
     return sortModelsByFavourite(list, commandForStructuredAgent(previewAgent));
-  }, [previewAgent, activeAgent, liveState, probedModels, pins]);
+  }, [previewAgent, activeAgent, activeModels, liveState, probedModels, pins]);
 
   // Search and favorites span known catalogs without starting other CLI sessions.
   const filteredModels = useMemo(() => {
@@ -215,15 +216,26 @@ export default function StructuredAgentModelPicker({
       const models = agent === previewAgent ? previewModels
         : agent === activeAgent ? activeModels
         : probedModels[agent] ?? resolveStructuredAgentModels(agent, null);
+      // Keep the persisted key for unpinning when Claude switches between a
+      // family alias and a versioned runtime ID. Never merge distinct versions.
+      const aliases = new Map<string, string>();
+      if (agent === 'claude') {
+        for (const pin of pins) {
+          if (pin.provider !== command) continue;
+          const id = claudeCatalogId(models, pin.modelId);
+          if (id && id !== pin.modelId) aliases.set(id, pin.modelId);
+        }
+      }
       return models.flatMap(model => {
         if (model.id === 'default') return [];
-        const fav = isFavouriteModel(command, model.id);
+        const pinId = aliases.get(model.id) ?? model.id;
+        const fav = isFavouriteModel(command, pinId);
         if (!terms.length && pinnedOnly && !fav) return [];
         const title = modelName(model).toLowerCase();
         const fields = [title, model.label, model.id, providerName(model.id), name].join(' ').toLowerCase();
         if (!terms.every(term => fields.includes(term))) return [];
         const rank = terms.length ? (title.startsWith(terms.join(' ')) ? 2 : 0) + Number(fav) : 0;
-        return [{ model, agent, command, name, fav, rank }];
+        return [{ model, agent, command, name, fav, pinId, rank }];
       });
     }).sort((a, b) => b.rank - a.rank);
   }, [query, pinnedOnly, installedAgents, previewEntry, previewAgent, previewModels, activeAgent, activeModels, probedModels, pins]);
@@ -260,7 +272,7 @@ export default function StructuredAgentModelPicker({
   const catalogStatus = previewAgent === activeAgent && liveState
     ? modelCatalogStatus(activeAgent, liveState)
     : null;
-  const catalogNote = catalogStatus
+  const catalogNote = catalogStatus && !(catalogStatus.kind === 'loading' && visibleModels.length)
     ? modelCatalogNote(activeEntry?.name ?? activeAgent, catalogStatus, selectedModelIssue(catalogStatus, selectedId, activeEffort === 'default' ? null : activeEffort))
     : null;
 
@@ -451,7 +463,7 @@ export default function StructuredAgentModelPicker({
               {catalogNote && <div className="structured-model-note">{catalogNote}</div>}
 
               <div className="structured-model-list" role="listbox" aria-label="Models">
-                {visibleModels.map(({ model, agent, command, name, fav }, index) => {
+                {visibleModels.map(({ model, agent, command, name, fav, pinId }, index) => {
                   const selected = agent === effectiveAgent && model.id === effectiveSelectedId;
                   return (
                     <div key={agent + ':' + model.id} className={`structured-model-row-wrap${selected ? ' selected' : ''}`}>
@@ -475,7 +487,7 @@ export default function StructuredAgentModelPicker({
                         title={fav ? 'Unpin model' : 'Pin model'}
                         onClick={(event) => {
                           event.stopPropagation();
-                          toggleFavouriteModel(command, model.id);
+                          toggleFavouriteModel(command, pinId);
                         }}
                       >
                         ★

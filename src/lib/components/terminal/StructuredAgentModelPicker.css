@@ -34,9 +34,9 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  width: min(652px, 95vw);
+  width: min(628px, 95vw);
   min-width: 0;
-  max-width: 652px;
+  max-width: 628px;
   height: min(392px, 80vh);
   max-height: none;
   padding: 0;
@@ -61,7 +61,7 @@
 
 .structured-agent-columns {
   display: grid;
-  grid-template-columns: clamp(120px, 22cqi, 144px) minmax(0, 1fr) auto;
+  grid-template-columns: clamp(120px, 23cqi, 144px) minmax(0, 1fr) auto;
   grid-template-rows: minmax(0, 1fr);
   flex: 1;
   min-height: 0;
@@ -254,7 +254,7 @@
   overflow-wrap: anywhere;
 }
 
-@container (max-width: 640px) {
+@container (max-width: 610px) {
   .structured-effort-strip { width: 130px; padding: 0 8px; }
   .structured-effort-title small { display: none; }
   .structured-model-pane { padding: 0 6px; }

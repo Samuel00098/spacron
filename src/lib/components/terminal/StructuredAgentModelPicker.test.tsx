@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+import { favouriteModels } from '$lib/stores/modelFavourites';
+import type { StructuredChatState } from '$lib/services/structured-chat/provider';
 import StructuredAgentModelPicker from './StructuredAgentModelPicker';
 
 vi.mock('$lib/services/structured-chat/panes', () => ({ commandForStructuredAgent: (id: string) => id }));
@@ -11,7 +13,8 @@ vi.mock('$lib/services/structured-chat/agent-catalog', () => ({
     agent, command: agent, name: agent, installed: true,
   })),
   loadStructuredAgentModels: async () => [],
-  resolveStructuredAgentModels: (agent: string) => {
+  resolveStructuredAgentModels: (agent: string, state?: StructuredChatState) => {
+    if (state?.models.length) return state.models;
     const ids = agent === 'claude' ? ['default', 'claude-opus-5-6', 'sonnet']
       : agent === 'codex' ? ['default', 'gpt-6.3-astra', 'legacy-model'] : ['github-copilot/claude-haiku-5-5'];
     return ids.map(id => ({ id, label: id, reasoningEfforts: ['medium', 'xhigh'] }));
@@ -83,4 +86,35 @@ it('keeps the same footer when the newly selected model has no switches', () => 
   view.rerender(picker(true));
   expect(screen.getByText('Fast').closest('.structured-agent-footer')).toBe(footer);
   view.unmount();
+});
+
+it('keeps favourites through Claude alias changes and Codex startup', () => {
+  favouriteModels.set([{ provider: 'codex', modelId: 'gpt-6.3-astra' }]);
+  const picker = (agent: 'claude' | 'codex', state: Partial<StructuredChatState>) => (
+    <StructuredAgentModelPicker activeAgent={agent} activeModel={agent === 'claude' ? 'opus' : 'gpt-6.3-astra'}
+      activeEffort={null} liveState={state as StructuredChatState} onSelect={vi.fn()} />
+  );
+  const claude: Partial<StructuredChatState> = { status: 'ready', models: [
+    { id: 'opus', label: 'Opus 5.6', efforts: [], description: null, defaultEffort: null, isDefault: false },
+  ] };
+  const view = render(picker('codex', { status: 'starting', models: [] }));
+  try {
+    fireEvent.click(screen.getByText('GPT-6.3-Astra'));
+    fireEvent.click(screen.getByRole('option', { name: 'claude' }));
+    fireEvent.click(screen.getByLabelText('Pin claude-opus-5-6'));
+    fireEvent.click(screen.getByTitle('Favorites'));
+    fireEvent.click(screen.getByText('Claude Opus 5.6'));
+    view.rerender(picker('claude', claude));
+    expect(screen.getByLabelText('Unpin Opus 5.6')).toBeTruthy();
+    fireEvent.click(screen.getByRole('option', { name: /GPT-6.3-Astra/ }));
+    view.rerender(picker('codex', { status: 'starting', models: [] }));
+    expect(screen.queryByText(/Loading/)).toBeNull();
+    expect(screen.getByText('Claude Opus 5.6')).toBeTruthy();
+    view.rerender(picker('claude', claude));
+    fireEvent.click(screen.getByLabelText('Unpin Opus 5.6'));
+    expect(screen.queryByText('Claude Opus 5.6')).toBeNull();
+  } finally {
+    view.unmount();
+    favouriteModels.set([]);
+  }
 });
