@@ -13,7 +13,7 @@ vi.mock('$lib/services/structured-chat/agent-catalog', () => ({
   loadStructuredAgentModels: async () => [],
   resolveStructuredAgentModels: (agent: string) => {
     const ids = agent === 'claude' ? ['default', 'claude-opus-5-6', 'sonnet']
-      : agent === 'codex' ? ['gpt-6.3-astra'] : ['github-copilot/claude-haiku-5-5'];
+      : agent === 'codex' ? ['gpt-6.3-astra', 'legacy-model'] : ['github-copilot/claude-haiku-5-5'];
     return ids.map(id => ({ id, label: id, reasoningEfforts: ['medium', 'xhigh'] }));
   },
 }));
@@ -30,8 +30,16 @@ it('formats model names and selects the original provider ID with a shortcut', (
   expect(screen.getByText('GitHub Copilot')).toBeTruthy();
   fireEvent.click(screen.getByRole('option', { name: 'codex' }));
   expect(screen.getByRole('option', { name: /GPT-6.3-Astra/ })).toBeTruthy();
+  expect(screen.getAllByText('Opus 5.6')).toHaveLength(2);
+  expect(screen.queryByText('legacy-model')).toBeNull();
+  fireEvent.click(screen.getByText('Show more'));
+  expect(screen.getByText('legacy-model')).toBeTruthy();
   const search = screen.getByRole('searchbox');
+  fireEvent.change(search, { target: { value: 'Claude Opus' } });
+  expect(screen.getByText('Claude Opus 5.6')).toBeTruthy();
   fireEvent.change(search, { target: { value: 'GPT-6.3-Astra' } });
+  fireEvent.keyDown(search, { key: 'ArrowDown' });
+  expect(document.activeElement).toBe(screen.getByRole('option', { name: /GPT-6.3-Astra/ }));
   fireEvent.keyDown(search, { ctrlKey: true, key: '1' });
   expect(onSelect).toHaveBeenCalledWith('codex', 'gpt-6.3-astra', 'medium');
   view.unmount();

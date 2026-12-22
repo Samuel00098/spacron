@@ -24,7 +24,11 @@ function effortLabel(value: string): string {
 
 function modelName({ label, id }: AgentProviderModel): string {
   const raw = id.split('/').pop() ?? id;
-  const name = (label === id ? raw : label).trim() || raw;
+  let name = (label === id ? raw : label).trim() || raw;
+  const provider = providerName(id);
+  if (provider && name.toLowerCase().startsWith(provider.toLowerCase())) {
+    name = name.slice(provider.length).replace(/^[\s.:/-]+/, '') || name;
+  }
   const claude = /^(?:claude[- ]+)?(opus|sonnet|haiku|fable)\b(?:[- ]+(\d+)(?:[.-](\d{1,2}))?)?/i;
   const match = [name, raw].map(value => value.match(claude)).find(m => m?.[2]) ?? name.match(claude);
   if (match) {
@@ -114,7 +118,7 @@ export default function StructuredAgentModelPicker({
 
   useEffect(() => {
     if (!open) return;
-    setPinnedOnly(false);
+    setPinnedOnly(pins.some(pin => catalog.some(entry => entry.installed && entry.command === pin.provider)));
     setExpanded(false);
     setPreviewAgent(activeAgent);
     setQuery('');
@@ -178,17 +182,29 @@ export default function StructuredAgentModelPicker({
     return sortModelsByFavourite(choices, commandForStructuredAgent(previewAgent));
   }, [previewAgent, activeAgent, liveState, probedModels, pins]);
 
-  const previewCommand = previewEntry?.command ?? commandForStructuredAgent(previewAgent);
+  // Search and favorites span known catalogs without starting other CLI sessions.
   const filteredModels = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return previewModels.filter((model) =>
-      (!pinnedOnly || isFavouriteModel(previewCommand, model.id)) &&
-      [modelName(model), model.label, model.id, model.description, providerName(model.id)]
-        .some(value => value?.toLowerCase().includes(q)));
-  }, [query, previewModels, pinnedOnly, previewCommand, pins]);
-  const visibleModels = !expanded && !query && ['claude', 'codex'].includes(previewAgent)
-    ? filteredModels.slice(0, previewAgent === 'claude' ? 6 : 4)
-    : filteredModels;
+    const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    const all = terms.length > 0 || pinnedOnly;
+    const sources = all ? installedAgents : previewEntry ? [previewEntry] : [];
+    return sources.flatMap(({ agent, command, name }) => {
+      const models = agent === previewAgent ? previewModels
+        : agent === activeAgent ? activeModels
+        : probedModels[agent] ?? resolveStructuredAgentModels(agent, null);
+      return models.flatMap(model => {
+        if (model.id === 'default' && (agent === 'claude' || all)) return [];
+        const fav = isFavouriteModel(command, model.id);
+        if (!terms.length && pinnedOnly && !fav) return [];
+        const title = modelName(model).toLowerCase();
+        const fields = [title, model.label, model.id, providerName(model.id), name].join(' ').toLowerCase();
+        if (!terms.every(term => fields.includes(term))) return [];
+        const rank = terms.length ? (title.startsWith(terms.join(' ')) ? 2 : 0) + Number(fav) : 0;
+        return [{ model, agent, command, name, fav, rank }];
+      });
+    }).sort((a, b) => b.rank - a.rank);
+  }, [query, pinnedOnly, installedAgents, previewEntry, previewAgent, previewModels, activeAgent, activeModels, probedModels, pins]);
+  const visibleModels = expanded || query.trim() ? filteredModels : filteredModels.filter(({ model, fav }) =>
+    fav || model.id === activeModel || !/\b(?:legacy|deprecated)\b/i.test(model.label + ' ' + (model.description ?? '')));
 
   // Only an unpicked model reads as the default: a listed default must not
   // stand in for a chosen model the list doesn't contain.
@@ -201,13 +217,10 @@ export default function StructuredAgentModelPicker({
       ? modelName({ id: activeModel, label: activeLabel || activeModel }).replace(/^Claude /, '')
       : activeEntry?.name ?? 'Choose agent';
 
-  const footerModel = previewAgent === activeAgent
-    ? (activeModelObj ?? previewModels.find((m) => m.isDefault) ?? previewModels[0] ?? null)
-    : (previewModels.find((m) => m.isDefault) ?? previewModels[0] ?? null);
+  const footerModel = activeModelObj;
   const footerEfforts = (footerModel?.reasoningEfforts ?? []).filter((e) => e !== 'default');
-  const currentFooterEffort = previewAgent === activeAgent
-    ? (activeEffort && activeEffort !== 'default' ? activeEffort : footerModel?.defaultReasoningEffort ?? null)
-    : (footerModel?.defaultReasoningEffort ?? footerEfforts[0] ?? null);
+  const currentFooterEffort = activeEffort && activeEffort !== 'default'
+    ? activeEffort : footerModel?.defaultReasoningEffort ?? null;
 
   const catalogStatus = previewAgent === activeAgent && liveState
     ? modelCatalogStatus(activeAgent, liveState)
@@ -221,18 +234,17 @@ export default function StructuredAgentModelPicker({
     const nextEffort = targetAgent === activeAgent && activeEffort && efforts.includes(activeEffort as any)
       ? activeEffort
       : (model?.defaultReasoningEffort ?? efforts[0] ?? null);
-    setOpen(false);
     onSelect(targetAgent, model?.id ?? null, nextEffort ?? null);
+    requestAnimationFrame(() => {
+      const menu = menuRef.current;
+      const level = menu?.querySelector<HTMLElement>('.structured-effort-btn.selected')
+        ?? menu?.querySelector<HTMLElement>('.structured-effort-btn');
+      level?.focus();
+    });
   }
 
   function pickEffort(effort: string) {
-    if (previewAgent === activeAgent) {
-      onSelect(activeAgent, activeModel ?? activeModelObj?.id ?? null, effort);
-      return;
-    }
-    const targetModel = previewModels.find((m) => m.isDefault) ?? previewModels[0] ?? null;
-    setOpen(false);
-    onSelect(previewAgent, targetModel?.id ?? null, effort);
+    onSelect(activeAgent, activeModel ?? activeModelObj?.id ?? null, effort);
   }
 
   async function refreshModels() {
@@ -283,22 +295,45 @@ export default function StructuredAgentModelPicker({
           role="dialog"
           aria-label="Choose agent, model, and reasoning level"
           onKeyDownCapture={(event) => {
+            const target = event.target as HTMLElement;
+            const input = target instanceof HTMLInputElement;
+            const moveRight = event.key === 'ArrowRight' && (!input || !target.value);
+            const moveLeft = event.key === 'ArrowLeft' && (!input || !target.value);
+            const region = target.closest('.structured-agent-list, .structured-model-pane, .structured-effort-strip');
+            const rail = region?.classList.contains('structured-agent-list');
+            const levels = region?.classList.contains('structured-effort-strip');
+            const root = event.currentTarget;
+            let next: HTMLElement | null = null;
+            if (moveRight && !levels) next = rail ? searchRef.current : root.querySelector<HTMLElement>('.structured-effort-btn.selected') ?? root.querySelector<HTMLElement>('.structured-effort-btn');
+            if (moveLeft && !rail) next = levels ? searchRef.current : root.querySelector<HTMLElement>('.previewing button, .structured-pins[aria-pressed=true]');
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              const items = Array.from(region?.querySelectorAll<HTMLElement>('[role=option], [role=radio], .structured-pins, .structured-show-more') ?? []);
+              const index = items.indexOf(target);
+              const delta = event.key === 'ArrowDown' ? 1 : -1;
+              next = items[index < 0 ? (delta > 0 ? 0 : items.length - 1) : (index + delta + items.length) % items.length] ?? null;
+            }
+            if (next) {
+              event.preventDefault();
+              event.stopPropagation();
+              next.focus();
+              return;
+            }
             if (!event.ctrlKey || event.altKey || event.shiftKey || !/^[1-9]$/.test(event.key)) return;
-            const model = visibleModels[Number(event.key) - 1];
-            if (!model) return;
+            const row = visibleModels[Number(event.key) - 1];
+            if (!row) return;
             event.preventDefault();
             event.stopPropagation();
-            pickAgentModel(previewAgent, model);
+            pickAgentModel(row.agent, row.model);
           }}
           onWheel={(event) => event.stopPropagation()}
         >
           <div className="structured-agent-columns">
             <div className="structured-agent-col structured-agent-list" role="listbox" aria-label="Agents">
-              <button type="button" className="structured-pins" title="Show pinned models for this agent"
-                aria-pressed={pinnedOnly} onClick={() => setPinnedOnly(!pinnedOnly)}>&#9733;</button>
+              <button type="button" className="structured-pins" title="Favorites"
+                aria-pressed={pinnedOnly} onClick={() => { setQuery(''); setPinnedOnly(true); }}>&#9733;</button>
               {installedAgents.map((entry) => {
                 const selected = entry.agent === activeAgent;
-                const previewing = entry.agent === previewAgent;
+                const previewing = !pinnedOnly && entry.agent === previewAgent;
                 const fav = isFavouriteAgent(entry.command);
                 return (
                   <div
@@ -313,6 +348,7 @@ export default function StructuredAgentModelPicker({
                       aria-label={entry.name}
                       className="structured-agent-item-btn"
                       onClick={() => {
+                        setPinnedOnly(false);
                         setExpanded(false);
                         setPreviewAgent(entry.agent);
                         setQuery('');
@@ -375,22 +411,21 @@ export default function StructuredAgentModelPicker({
               {catalogNote && <div className="structured-model-note">{catalogNote}</div>}
 
               <div className="structured-model-list" role="listbox" aria-label="Models">
-                {visibleModels.map((model, index) => {
-                  const selected = previewAgent === activeAgent && model.id === selectedId;
-                  const fav = isFavouriteModel(previewCommand, model.id);
+                {visibleModels.map(({ model, agent, command, name, fav }, index) => {
+                  const selected = agent === activeAgent && model.id === selectedId;
                   return (
-                    <div key={model.id} className={`structured-model-row-wrap${selected ? ' selected' : ''}`}>
+                    <div key={agent + ':' + model.id} className={`structured-model-row-wrap${selected ? ' selected' : ''}`}>
                       <button
                         type="button"
                         role="option"
                         aria-selected={selected}
                         className="structured-model-row"
-                        onClick={() => pickAgentModel(previewAgent, model)}
+                        onClick={() => pickAgentModel(agent, model)}
                       >
-                        <AgentBrandMark command={previewCommand} name={previewEntry?.name ?? previewAgent} className="structured-model-icon" />
+                        <AgentBrandMark command={command} name={name} className="structured-model-icon" />
                         <span className="structured-model-label" title={[model.label, model.id, model.description].filter(Boolean).join('\n')}>{modelName(model)}</span>
                         {selected && <span aria-hidden="true">&#10003;</span>}
-                        {previewAgent === 'opencode' && <small>{providerName(model.id)}</small>}
+                        {agent === 'opencode' && <small>{providerName(model.id)}</small>}
                         {index < 9 && <kbd>Ctrl+{index + 1}</kbd>}
                       </button>
                       <button
@@ -400,7 +435,7 @@ export default function StructuredAgentModelPicker({
                         title={fav ? 'Unpin model' : 'Pin model'}
                         onClick={(event) => {
                           event.stopPropagation();
-                          toggleFavouriteModel(previewCommand, model.id);
+                          toggleFavouriteModel(command, model.id);
                         }}
                       >
                         ★
@@ -427,13 +462,13 @@ export default function StructuredAgentModelPicker({
                   </button>
                 )}
 
-                {pinnedOnly && !query.trim() && !filteredModels.length && !!previewModels.length && (
-                  <div className="structured-model-status">No pinned models for this agent.</div>
+                {pinnedOnly && !query.trim() && !filteredModels.length && (
+                  <div className="structured-model-status">No pinned models.</div>
                 )}
                 {filteredModels.length === 0 && query.trim() && (
                   <div className="terminal-chat-menu-empty">No models match “{query.trim()}”</div>
                 )}
-                {previewModels.length === 0 && !query.trim() && (
+                {!pinnedOnly && previewModels.length === 0 && !query.trim() && (
                   <div className="structured-model-status">
                     {previewEntry?.installed === false
                       ? `${previewEntry.name} is not installed.`
@@ -471,7 +506,7 @@ export default function StructuredAgentModelPicker({
 
           </div>
 
-          {previewAgent === activeAgent && toggles.length > 0 && onToggle && (
+          {toggles.length > 0 && onToggle && (
             <div className="structured-agent-footer">
                 <div className="structured-toggle-strip">
                   {toggles.map((toggle) => (
