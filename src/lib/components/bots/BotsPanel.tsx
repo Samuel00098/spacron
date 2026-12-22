@@ -797,6 +797,7 @@ function BotEditor({ bot, runs = [], focusSoul = false, onDone }: { bot?: Bot; r
                   <ConnectorPicker host={host} value={keys} onChange={setKeys} />
                   {missing.length > 0 && <p className="bots-helper bots-warn">This template works best with {missing.join(', ')}. Add it in Settings &gt; MCP &amp; plugins{host === LOCAL_HOST ? '' : ', then share the sign-in with this box in Settings > Bots'}.</p>}
                   {GLOBAL_MCP_ONLY.has(program) && <p className="bots-helper bots-warn">This agent can use all globally configured connectors even when none are selected here.</p>}
+                  <BotAccounts />
                 </div>
                 <div className="bots-subsection">
                   <span className="bots-field-label">Abilities</span>
@@ -1155,24 +1156,25 @@ function BotView({ bot, runs, homeRoot, filesHost }: { bot: Bot; runs: BotRun[];
  */
 const Accounts = lazy(async () => ({ default: (await import('$lib/components/shared/SettingsModal')).McpSettingsPane }));
 
-function ChatAccounts({ bot }: { bot: Bot }) {
+/** Sign in to connectors from the bot editor. The accounts are shared across Spacron. */
+function BotAccounts() {
   const [open, setOpen] = useState(false);
-  const [keys, setKeys] = useState(() => bot.mcpKeys ?? (bot.connectors ? connectorChoices(bot.boxId).filter(c => c.usable).map(c => c.key) : []));
-  return <details className="bots-tools" onToggle={e => setOpen(e.currentTarget.open)}>
-    <summary>Connect accounts</summary>
-    {open && <div className="bots-tools-body">
-      <p>Account setup applies across Spacron. Choose connectors for this bot’s next run.</p>
-      {GLOBAL_MCP_ONLY.has(agentProgram(bot.agent))
-        ? <p>This agent can access all global connectors.</p>
-        : <>
-          <ConnectorPicker host={bot.boxId} value={keys} onChange={setKeys} />
-          <button type="button" className="bots-primary" onClick={() => {
-            try {
-              saveBot({ ...bot, connectors: keys.length > 0, mcpKeys: keys });
-              showToast('Bot connectors saved.', 'success');
-            } catch (err) { showToast(String(err), 'error'); }
-          }}>Save bot access</button>
-        </>}
+  return <details className="bots-disclosure bots-accounts" onToggle={(e) => { if (e.target === e.currentTarget) setOpen(e.currentTarget.open); }}>
+    <summary>
+      <span className="bots-disclosure-left">
+        <span className="bots-disclosure-copy">
+          <span className="bots-disclosure-title">Connect accounts</span>
+          <span className="bots-disclosure-sub">Add or sign in to connectors. Accounts are shared across Spacron.</span>
+        </span>
+      </span>
+      <span className="bots-disclosure-right">
+        <svg className="bots-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9" /></svg>
+      </span>
+    </summary>
+    {/* Inside the editor's form: nothing in here may save the bot. */}
+    {open && <div className="bots-accounts-body"
+      onClick={(e) => { if ((e.target as Element).closest('button')?.type === 'submit') e.preventDefault(); }}
+      onKeyDown={(e) => { if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault(); }}>
       <Suspense fallback="Loading accounts…"><Accounts accountsOnly /></Suspense>
     </div>}
   </details>;
@@ -1599,7 +1601,6 @@ function BotChat({
         </div>
       </div>
       <div className="terminal-chat-dock">
-        {!readOnly && <ChatAccounts key={bot.id} bot={bot} />}
         {error && <div className="terminal-chat-error" role="alert"><span>{error}</span></div>}
         {promptCard && <AskCard key={promptCard.key} questions={promptCard.questions}
           onSkip={() => setSkippedPrompt(promptCard.key)}

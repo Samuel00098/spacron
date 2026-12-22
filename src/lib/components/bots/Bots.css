@@ -1435,6 +1435,8 @@ html.has-bg-media .bots-panel .bots-chat-suggestions button:hover:not(:disabled)
 .bots-group-pick:hover { background: var(--bg-hover); }
 .bots-group-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .bots-sidebar-group-new { margin-left: auto; }
+.bots-accounts { margin-top: 12px; }
+.bots-accounts-body { max-height: 50vh; overflow: hidden auto; overflow-wrap: anywhere; padding: 6px 14px 14px; border-top: 1px solid var(--border); }
 .bots-tools { font-size: 12px; margin: 6px 0; }
 .bots-tools summary { cursor: pointer; padding: 5px 0; }
 .bots-tools-body { max-height: 42vh; overflow: auto; overflow-wrap: anywhere; padding: 10px; border: 1px solid currentColor; border-radius: 10px; }
