@@ -964,7 +964,7 @@ export function MessageActions({
   onResend,
   canResend = true,
   onFork,
-  onRewind,
+  onReply,
   align = 'start',
   show = 'hover',
 }: {
@@ -974,7 +974,7 @@ export function MessageActions({
   onResend?: (text: string) => Promise<boolean | void>;
   canResend?: boolean;
   onFork?: () => void;
-  onRewind?: () => void;
+  onReply?: (text: string) => void;
   align?: 'start' | 'end';
   /** When the chat thread shows the row. It keeps its space either way, so rows do not jump. */
   show?: 'hover' | 'never';
@@ -1034,9 +1034,9 @@ export function MessageActions({
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m14 6 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z" /></svg>
           </button>
         )}
-        {onRewind && (
-          <button type="button" title="Go back to here (opens the agent's rewind in the terminal)" aria-label="Rewind to here" onClick={onRewind}>
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg>
+        {onReply && text.trim() && (
+          <button type="button" title="Reply" aria-label="Reply" onClick={() => onReply(text)}>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 17-6-6 6-6M3 11h11a7 7 0 0 1 7 7v1" /></svg>
           </button>
         )}
         {onFork && (

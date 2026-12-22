@@ -39,7 +39,7 @@ import {
 import { structuredChatProvider } from '$lib/services/structured-chat/registry';
 import { useStructuredChatHistory, useStructuredChatPane } from '$lib/services/structured-chat/panes';
 import { runStructuredCommand, STRUCTURED_COMMANDS, STRUCTURED_PASSTHROUGH } from '$lib/services/structured-chat/commands';
-import { forkStructuredSession, rewindStructuredSession } from '$lib/services/structured-chat/session-store';
+import { forkStructuredSession } from '$lib/services/structured-chat/session-store';
 import {
   draftToPersist,
   filterModels,
@@ -733,7 +733,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
     setRows((list) => [...list, { id: `${kind}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, kind, text }]);
   }, []);
 
-  function quoteIntoComposer(text: string) {
+  const quoteIntoComposer = useCallback((text: string) => {
     setDraft((current) => `${current.trim() ? `${current.replace(/\s+$/, '')}\n\n` : ''}${quoteAsBlockquote(text)}\n\n`);
     requestAnimationFrame(() => {
       const el = textareaRef.current;
@@ -742,7 +742,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
       el.setSelectionRange(el.value.length, el.value.length);
       setCaret(el.value.length);
     });
-  }
+  }, []);
 
   function jumpToLatest() {
     const el = scrollRef.current;
@@ -1012,41 +1012,16 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
     answerApproval(approval.requestId, approval.title, decision, option);
   }
 
-  const rewriteDraft = useCallback((text: string) => {
-    setDraft(text);
-    requestAnimationFrame(() => {
-      const el = textareaRef.current;
-      if (!el) return;
-      el.focus();
-      el.setSelectionRange(text.length, text.length);
-      setCaret(text.length);
-    });
-  }, []);
-
   const forkHere = useCallback(async () => {
     const forked = await forkStructuredSession(sessionId);
     if (forked) addRow('receipt', `Forked into “${forked.title}”. Resume it with /resume ${forked.id}.`);
     else addRow('error', 'Could not fork this conversation.');
   }, [addRow, sessionId]);
 
-  const rewindTo = useCallback(async (item: TerminalChatItem) => {
-    const ok = await rewindStructuredSession(sessionId, { turnId: item.id });
-    if (!ok) {
-      addRow('error', 'Could not rewind this conversation.');
-      return;
-    }
-    rewriteDraft(item.text);
-    addRow('receipt', 'Rewound to before this message; it is back in the composer. Files on disk are unchanged.');
-  }, [addRow, rewriteDraft, sessionId]);
-
   const lastBlock = diffBlocks[diffBlocks.length - 1];
   const access = state?.access ?? 'ask';
   const lastAssistantIndex = useMemo(() => {
     for (let index = diffBlocks.length - 1; index >= 0; index -= 1) if (diffBlocks[index].type === 'assistant') return index;
-    return -1;
-  }, [diffBlocks]);
-  const lastUserIndex = useMemo(() => {
-    for (let index = diffBlocks.length - 1; index >= 0; index -= 1) if (diffBlocks[index].type === 'user') return index;
     return -1;
   }, [diffBlocks]);
   const userTurns = useMemo(
@@ -1055,7 +1030,6 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
   );
   const todos = useMemo(() => latestTodos(items), [items]);
   const showTodos = Boolean(todos?.length) && (working || todos!.some((todo) => todo.status !== 'completed'));
-  const canRewind = Boolean(capabilities && capabilities.rewindMode !== 'none') && !working && ready;
   const canFork = Boolean(capabilities?.fork) && !working && ready;
   const unread = atBottom ? 0 : Math.max(0, items.length - bottomCountRef.current);
 
@@ -1097,7 +1071,6 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
               if (scrollOnSend) stickRef.current = true;
               await deliver(text);
             }}
-            onRewind={canRewind && index === lastUserIndex ? () => void rewindTo(block.item) : undefined}
           />
         </div>
       );
@@ -1122,6 +1095,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
           </div>
           <MessageActions
             text={visualReplyText(segments)}
+            onReply={quoteIntoComposer}
             replyId={`structured:${sessionId}:${block.item.id}`}
             time={itemTime(block.item.time)}
             onFork={canFork && index === lastAssistantIndex ? () => void forkHere() : undefined}
@@ -1149,8 +1123,8 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
     return <Fragment key={key}>{marker}{body}{changes}</Fragment>;
   }), [
     diffBlocks, newMarker, turnDiffs, turnRollups, openPath, openViewer,
-    ready, working, pendingSend, scrollOnSend, deliver, canRewind, lastUserIndex,
-    rewindTo, visualsSpot, rendered, composeFromVisual, sessionId, canFork,
+    ready, working, pendingSend, scrollOnSend, deliver, quoteIntoComposer,
+    visualsSpot, rendered, composeFromVisual, sessionId, canFork,
     lastAssistantIndex, forkHere, pullRequests, lastBlock, ciLines,
   ]);
 

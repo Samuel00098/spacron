@@ -128,7 +128,6 @@ import {
   openedPullRequests,
   opensInTerminal,
   closesAfterReading,
-  rewindCommand,
   rollupChanges,
   slashCommandsFor,
   slashQuery,
@@ -1644,19 +1643,6 @@ export default function TerminalChatView({
     }
   }
 
-  async function rewindHere() {
-    const command = agent ? rewindCommand(agent) : null;
-    if (!command || busy || !isRunning) return;
-    if (structuredMode) {
-      await runSlashCommand(command);
-      return;
-    }
-    await serialPaneWrite(sessionId, () => typeSlashCommand(sessionId, command, { clearInput: clearsInputWithCtrlU(agent) }));
-    revisionRef.current = null;
-    // Claude's rewind is a picker of earlier points; it is chosen in the terminal.
-    if (agent === 'claude') setTerminalChatView(sessionId, false);
-  }
-
   function quoteIntoComposer(text: string) {
     const quoted = text.split('\n').map((line) => `> ${line}`).join('\n');
     setDraft((current) => `${current.trim() ? `${current.replace(/\s+$/, '')}\n\n` : ''}${quoted}\n\n`);
@@ -1759,7 +1745,6 @@ export default function TerminalChatView({
   const todos = useMemo(() => latestTodos(items), [items]);
   const showTodos = Boolean(todos?.length) && (busy || todos!.some((t) => t.status !== 'completed'));
   const userTurns = useMemo(() => items.filter((i) => i.kind === 'user').map((i) => ({ id: i.id, text: i.text })), [items]);
-  const lastUserId = userTurns[userTurns.length - 1]?.id ?? null;
   const lastAssistantIndex = useMemo(() => {
     for (let i = blocks.length - 1; i >= 0; i -= 1) if (blocks[i].type === 'assistant') return i;
     return -1;
@@ -2525,8 +2510,6 @@ export default function TerminalChatView({
             const folded = foldedSteps.has(index);
             let body: React.ReactNode;
             if (block.type === 'user') {
-              const canRewind = Boolean(agent && rewindCommand(agent)) && isRunning && !busy
-                && (agent === 'claude' || block.item.id === lastUserId);
               body = (
                 <div key={key} className="tcr-msg user" data-turn-id={block.item.id}>
                   <UserTurn text={block.item.text} images={block.item.images ?? []} onOpenImage={openViewer} />
@@ -2540,7 +2523,6 @@ export default function TerminalChatView({
                       await deliver(text, []);
                     }}
                     onFork={threadFork ? () => void forkHere(block.item.id) : undefined}
-                    onRewind={canRewind ? () => void rewindHere() : undefined}
                   />
                 </div>
               );
@@ -2560,6 +2542,7 @@ export default function TerminalChatView({
                   </div>
                   <MessageActions
                     text={visualReplyText(segments)}
+                    onReply={quoteIntoComposer}
                     replyId={`terminal:${sessionId}:${block.item.id}`}
                     time={itemTime(block.item.time)}
                     show={busy && !visiblePending.length && block === lastBlock ? 'never' : 'hover'}
