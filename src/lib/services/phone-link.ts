@@ -1,4 +1,7 @@
 import { phoneAttachments } from './phone-attachments';
+import { mergePhoneChat, phoneChatDetails, phoneChatWorktree, setPhoneChatWorkspace, updatePhoneChat } from './phone-chat-actions';
+import { previousChatAgents } from './structured-chat/previous-chat-agents';
+import { visibleSwitches } from './structured-chat/visible-switches';
 import {
   cancelWorkflowRun,
   getIssueDetails,
@@ -315,9 +318,14 @@ async function serializePhoneProjects() {
       id: item.id, name: item.name, path: item.path, lastOpened: item.lastOpened, pinned: item.pinned,
       icon: iconReference(projectIconFor(settings, project?.root_path ?? item.path, item.id)),
       chatCount: chats.length,
-      chatTitles: chats.slice(0, 50).map((record) => record.title || 'Untitled chat'),
+      chatTitles: chats.slice(0, 50).map((record) => record.title || 'New thread'),
     };
   });
+}
+
+/** An agent as the phone draws it: a name and the logo to use. */
+function phoneAgent(command: string, name: string, model?: string) {
+  return { name, brand: agentBrandKey(command, name) ?? command, ...(model ? { model } : {}) };
 }
 
 async function resolvePhoneProject(id: unknown): Promise<KnownPhoneProject | undefined> {
@@ -375,6 +383,7 @@ function phoneChatState(record: StructuredSessionRecord) {
     brand: agentBrandKey(command, author) ?? command,
     model: state?.model ?? record.model,
     effort: state?.effort ?? record.effort ?? 'default',
+    access: record.access ?? undefined,
     busy: phoneChatWrites.has(record.id) || state?.status === 'working' || state?.status === 'starting' || turn?.phase === 'working',
     activity,
     activeSubagents: pane === null ? 0 : getStructuredSubagents(record.provider, pane)
@@ -487,10 +496,16 @@ function buildChatList(scope?: 'standalone' | string) {
     const chat = phoneChatState(record);
     const pane = findPaneForRecord(record.id);
     return {
-      id: record.id, title: record.title || 'Untitled chat', ...chat,
+      id: record.id, title: record.title || 'New thread', ...chat,
       projectId: record.projectId,
       project: record.projectId ? names.get(record.projectId)?.name : undefined,
       phase: phoneChatPhase(record, chat),
+      worktree: record.projectId ? phoneChatWorktree(record, names.get(record.projectId)?.root_path) : null,
+      // Only chats that changed agents need their journal read.
+      previousAgents: record.previousAgentCommands?.length
+        ? previousChatAgents(record, record.preset || commandForStructuredAgent(record.provider))
+          .map(({ command, name, model }) => phoneAgent(command, name, model))
+        : [],
       updatedAt: record.updatedAt, pinned: record.pinned === true,
       // What the desktop's sidebar uses to mark a chat Done and to file it under Snoozed or Settled.
       unread: Boolean(record.lastCompletedAt) || (pane !== null && Boolean(get(structuredChatUnread)[pane])),
@@ -645,6 +660,14 @@ export function extractChatChanges(items: readonly TerminalChatItem[], cwd?: str
   return [...byPath.values()];
 }
 
+interface PhoneHandover {
+  from: { name: string; brand: string; model?: string };
+  to: { name: string; brand: string; model?: string };
+  sameAgent: boolean;
+  effort?: string;
+  carriesContext: boolean;
+}
+
 function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, includeLiveActivity = true, windowed = false) {
   const chat = phoneChatState(record);
   const history = structuredSessionHistory(record.id, limit);
@@ -652,7 +675,8 @@ function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, i
   const liveState = pane === null ? null : getStructuredChat(record.provider, pane);
   const live = liveState?.items ?? [];
   const page = windowed ? arenaHistoryWindow(history.items, live, limit) : null;
-  const combined = page?.items ?? mergeLiveItems(history.items, live);
+  // Placed and merged like the desktop, so a handover sits before the message it applies to.
+  const combined = visibleSwitches(page?.items ?? mergeLiveItems(history.items, live));
   const changedFiles = includeLiveActivity ? extractChatChanges(combined, record.cwd) : [];
   // Group changed files per user turn so each turn's reply can show what it touched.
   const turnChangesByAssistantId = new Map<string, Array<{ path: string; kind: 'edit' | 'write' | 'delete'; added: number; removed: number }>>();
@@ -688,25 +712,33 @@ function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, i
     if (combined[i].kind === 'user' || combined[i].kind === 'command') { lastUserIndex = i; break; }
   }
   let author = chat.author;
-  const messages: Array<{ images?: string[]; visuals?: Record<string,string>; changes?: Array<{ path: string; kind: 'edit' | 'write' | 'delete'; added: number; removed: number }>; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity'; text: string; author?: string; status?: 'running' | 'done' | 'error' }> = [];
+  const messages: Array<{ images?: string[]; visuals?: Record<string,string>; changes?: Array<{ path: string; kind: 'edit' | 'write' | 'delete'; added: number; removed: number }>; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity'; text: string; author?: string; status?: 'running' | 'done' | 'error'; at?: number; handover?: PhoneHandover }> = [];
+  const sentAt = (item: TerminalChatItem) => {
+    const at = item.time ? Date.parse(item.time) : NaN;
+    return Number.isFinite(at) ? { at } : {};
+  };
   let hasRunningActivity = false;
   for (let idx = combined.length - 1; idx >= 0; idx -= 1) {
     const item = combined[idx];
     if (item.agentSwitch) {
-      const { from, to, carriesContext } = item.agentSwitch;
-      messages.push({ id: item.id, kind: 'divider', text: `Switched from ${from.name} to ${to.name}${carriesContext ? ' · Context carried forward' : ''}` });
+      const { from, to, carriesContext, model, effort, fromModel } = item.agentSwitch;
+      messages.push({ id: item.id, kind: 'divider', text: `Switched from ${from.name} to ${to.name}${carriesContext ? ' · Context carried forward' : ''}`,
+        handover: {
+          from: phoneAgent(from.command, from.name, fromModel), to: phoneAgent(to.command, to.name, model),
+          sameAgent: from.command === to.command, effort, carriesContext,
+        } });
       author = from.name;
     }
     if (item.kind === 'user' || item.kind === 'command') {
       const text = cleanUserText(item.text);
-      if (text || item.images?.length) messages.push({ id: item.id, kind: 'user', author,
+      if (text || item.images?.length) messages.push({ id: item.id, kind: 'user', author, ...sentAt(item),
         images: includeLiveActivity ? item.images : undefined, text: text.length > 60000 ? text.slice(0, 60000) + '…' : text });
     } else if (item.kind === 'assistant' || item.kind === 'progress' || item.kind === 'command-output') {
       const text = stripFollowUp(item.text).trim();
       if (text) {
         const changes = turnChangesByAssistantId.get(item.id);
         messages.push({
-          id: item.id, kind: 'assistant', author,
+          id: item.id, kind: 'assistant', author, ...sentAt(item),
           text: text.length > 60000 ? text.slice(0, 60000) + '…' : text,
           ...(changes?.length ? { changes } : {}),
         });
@@ -943,7 +975,7 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
         chat: {
           ...state,
           id: updated.id,
-          title: updated.title || (typeof p.title === 'string' && p.title.trim()) || 'Untitled chat',
+          title: updated.title || (typeof p.title === 'string' && p.title.trim()) || 'New thread',
           sub: `${target.name} · ${chosen.name}`,
           projectId: target.id,
           brand: state.brand || agentBrandKey(chosen.command, chosen.name) || chosen.command,
@@ -1156,17 +1188,17 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
           }
         }
       }
-      return {...result, title:record.title || 'Untitled chat', queue: listPhoneChatQueue(record.id)};
+      return {...result, title:record.title || 'New thread', queue: listPhoneChatQueue(record.id)};
     }
     case 'chats.create': {
       if (p.projectId === undefined) {
         const record = createDraftStandaloneStructuredChat();
-        return { id: record.id, title: 'Untitled chat', ...phoneChatState(record) };
+        return { id: record.id, title: 'New thread', ...phoneChatState(record) };
       }
       const project = await resolvePhoneProject(p.projectId);
       if (!project) throw new Error('Select a project first.');
       const record = createProjectListChat(project.id, project.root_path);
-      return { id: record.id, title: 'Untitled chat', projectId: project.id, ...phoneChatState(record) };
+      return { id: record.id, title: 'New thread', projectId: project.id, ...phoneChatState(record) };
     }
     case 'chats.delete': {
       const record = phoneChat(p.id);
@@ -1189,6 +1221,26 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       } finally {
         phoneChatWrites.delete(record.id);
       }
+    }
+    case 'chats.update': {
+      const record = phoneChat(p.id);
+      await updatePhoneChat(record, phoneChatState(record).busy, p.action, p.preset);
+      return { updated: true };
+    }
+    case 'chats.details': {
+      const record = phoneChat(p.id);
+      return phoneChatDetails(record, await resolvePhoneProject(record.projectId), phoneChatState(record).busy);
+    }
+    case 'chats.workspace': {
+      const project = await resolvePhoneProject(phoneChat(p.id).projectId);
+      await writePhoneChat(p.id, (record) => setPhoneChatWorkspace(record, project, p));
+      return phoneChatDetails(phoneChat(p.id), project, false);
+    }
+    case 'chats.merge': {
+      const project = await resolvePhoneProject(phoneChat(p.id).projectId);
+      let result = { merged: false, message: '' };
+      await writePhoneChat(p.id, async (record) => { result = await mergePhoneChat(record, project); });
+      return result;
     }
     case 'chats.agents': {
       const record = phoneChat(p.id);

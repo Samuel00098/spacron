@@ -9,6 +9,8 @@ export type ChatListRow = {
   id: string; title: string; status?: string; brand?: string; author?: string; projectId?: string | null;
   updatedAt?: number; pinned?: boolean; unread?: boolean; continueAt?: number | null;
   snoozedUntil?: number | null; settledAt?: number | null;
+  model?: string | null; effort?: string; access?: string; worktree?: string | null;
+  previousAgents?: { name: string; brand?: string; model?: string }[];
 };
 type Project = { id: string; name: string; icon?: string };
 type Section = 'snoozed' | 'settled';
@@ -34,10 +36,10 @@ export function PulsingDot({ color, size = 6, delay = 0 }: { color: string; size
 
 /** The phone's copy of the desktop sidebar: flat two-line rows, with Snoozed and Settled folded away below. */
 export default function ChatList<T extends ChatListRow>({
-  theme: t, chats, projects, searching, openId, loadIcon, onOpen, onRefresh, header, empty, padding,
+  theme: t, chats, projects, searching, openId, loadIcon, onOpen, onDetails, onRefresh, header, empty, padding,
 }: {
   theme: Theme; chats: T[]; projects: Project[]; searching: boolean; openId?: string; loadIcon: LoadIcon;
-  onOpen: (chat: T) => void; onRefresh?: () => void; header: React.ReactElement | null; empty: React.ReactElement;
+  onOpen: (chat: T) => void; onDetails: (chat: T) => void; onRefresh?: () => void; header: React.ReactElement | null; empty: React.ReactElement;
   padding: { paddingHorizontal: number; paddingTop: number; paddingBottom: number };
 }) {
   const [shown, setShown] = useState<Record<Section, boolean>>({ snoozed: false, settled: false });
@@ -115,14 +117,14 @@ export default function ChatList<T extends ChatListRow>({
         const { chat } = item;
         const project = projectOf(chat);
         if (item.type === 'slim') return (
-          <Pressable accessibilityRole="button" onPress={() => onOpen(chat)} style={({ pressed }) => [s.slim, background(chat, pressed)]}>
+          <Pressable accessibilityRole="button" accessibilityHint="Hold for details" onPress={() => onOpen(chat)} onLongPress={() => onDetails(chat)} style={({ pressed }) => [s.slim, background(chat, pressed)]}>
             {glyph(project)}
             <Text numberOfLines={1} style={[s.slimTitle, { color: t.textSecondary }]}>{chat.title}</Text>
             <Text style={[s.age, { color: t.textMuted }]}>{item.time}</Text>
           </Pressable>
         );
         return (
-          <Pressable accessibilityRole="button" accessibilityState={{ selected: openId === chat.id }} onPress={() => onOpen(chat)}
+          <Pressable accessibilityRole="button" accessibilityHint="Hold for details" accessibilityState={{ selected: openId === chat.id }} onPress={() => onOpen(chat)} onLongPress={() => onDetails(chat)}
             style={({ pressed }) => [s.row, background(chat, pressed)]}>
             <View style={s.line}>
               {glyph(project)}
@@ -132,10 +134,19 @@ export default function ChatList<T extends ChatListRow>({
             </View>
             <View style={s.line}>
               <Text numberOfLines={1} style={[s.title, { color: t.text }]}>{chat.title}</Text>
-              <View style={s.mark} accessible accessibilityLabel={chat.author}>
-                <AgentMark brand={chat.brand} name={chat.author} size={17} color={t.text} fallback />
+              {/* Agents the chat was handed over from sit behind the one it has now. */}
+              <View style={s.marks} accessible accessibilityLabel={[chat.author, ...(chat.previousAgents ?? []).map((agent) => `handed over from ${agent.name}`)].filter(Boolean).join(', ')}>
+                {[...(chat.previousAgents ?? []).slice(0, 2).reverse(), { name: chat.author, brand: chat.brand }].map((agent, index, all) => (
+                  <View key={index} style={index < all.length - 1 && s.markBehind}>
+                    <AgentMark brand={agent.brand} name={agent.name} size={index < all.length - 1 ? 15 : 17} color={t.text} fallback />
+                  </View>
+                ))}
               </View>
             </View>
+            {!!chat.worktree && <View style={s.worktree} accessible accessibilityLabel={`Worktree ${chat.worktree}`}>
+              <Ionicons name="git-branch-outline" size={12} color={t.isDark ? '#A78BFA' : '#6D45D9'} />
+              <Text numberOfLines={1} style={[s.worktreeText, { color: t.isDark ? '#A78BFA' : '#6D45D9' }]}>{chat.worktree}</Text>
+            </View>}
           </Pressable>
         );
       }} />
@@ -149,7 +160,10 @@ const s = StyleSheet.create({
   noProject: { width: 13, height: 13, borderRadius: 7, borderWidth: 1.2, borderStyle: 'dashed', opacity: 0.78 },
   project: { flex: 1, minWidth: 0, fontSize: 13 },
   title: { flex: 1, minWidth: 0, fontSize: 15.5, lineHeight: 20, fontWeight: '600', letterSpacing: -0.15 },
-  mark: { opacity: 0.86 },
+  marks: { flexDirection: 'row', alignItems: 'center', gap: 3, opacity: 0.86 },
+  markBehind: { opacity: 0.5 },
+  worktree: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '75%', marginTop: -2 },
+  worktreeText: { flexShrink: 1, fontSize: 12, fontWeight: '500' },
   age: { fontSize: 12, fontVariant: ['tabular-nums'] },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 6, paddingHorizontal: 7, paddingVertical: 3 },
   chipText: { fontSize: 12, fontWeight: '500' },

@@ -1,4 +1,4 @@
-import { useImperativeHandle, useEffect, useRef, useState } from 'react';
+import { useImperativeHandle, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { requireOptionalNativeModule } from 'expo';
 import { launchImageLibraryAsync } from 'expo-image-picker';
@@ -10,7 +10,7 @@ import { useVoiceDictation } from './voiceInput';
 import type { Theme } from './theme';
 
 export type ChatState = {
-  provider: string; author: string; brand?: string | null; model: string | null; effort?: string; busy: boolean; activity?: string; writable: boolean; botAttachments?: boolean; canDelete?: boolean;
+  provider: string; author: string; brand?: string | null; model: string | null; effort?: string; access?: string; busy: boolean; activity?: string; writable: boolean; botAttachments?: boolean; canDelete?: boolean;
   activeSubagents?: number;
   backgroundTasks?: string[];
 };
@@ -19,13 +19,15 @@ export type ChatEffort = { id: string; label: string };
 export type ChatModel = { id: string; label: string; efforts?: ChatEffort[] };
 export type QueuedItem = { id: string; text: string };
 
-export default function ChatComposer({ visualDraft, catalogVersion, chat, connected, theme, fixedProvider, anonymousLabel, keyboardOpen, short = false, paneWidth, queue, removeQueued, agents, models, configure, send, stop }: {
+export default function ChatComposer({ visualDraft, catalogVersion, chat, connected, theme, fixedProvider, anonymousLabel, keyboardOpen, short = false, paneWidth, queue, removeQueued, footer, agents, models, configure, send, stop }: {
   visualDraft?: React.Ref<(text: string) => void>;
   chat?: ChatState; connected: boolean; theme: Theme;
   stop?: () => Promise<void>;
   catalogVersion: number; fixedProvider?: boolean; anonymousLabel?: string; keyboardOpen?: boolean; short?: boolean; paneWidth?: number;
   queue?: QueuedItem[];
   removeQueued?: (queueId: string) => Promise<void>;
+  /** Drawn under the card, inside the composer's safe area. */
+  footer?: ReactNode;
   agents: () => Promise<ChatAgent[]>; models: (agent: string) => Promise<ChatModel[]>;
   configure: (agent: string, model: string | null | undefined, effort?: string) => Promise<void>;
   send: (text: string, photo?: string, file?: {name:string; data:string}, queue?: boolean) => Promise<void>;
@@ -312,7 +314,7 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
               { text: 'Cancel', style: 'cancel' },
             ]); }}
             style={({ pressed }) => [s.round, { backgroundColor: pressed ? theme.pressed : 'transparent', opacity: composeDisabled ? 0.4 : 1 }]}>
-            <Ionicons name="add" color={theme.textSecondary} size={23} />
+            <Ionicons name="attach" color={theme.textSecondary} size={22} />
           </Pressable>}
           <View style={s.spacer} />
           <View style={[s.pills, { backgroundColor: theme.pressed }]}>
@@ -364,6 +366,7 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
           )}
         </View>
       </View>
+      {footer}
     </View>
   );
 }
@@ -374,11 +377,11 @@ const STOP_RED = '#D52D49';
 const s = StyleSheet.create({
   dock: { gap: 8, width: '100%', maxWidth: 780, alignSelf: 'center' },
   dockShort: { gap: 5 },
-  card: { borderRadius: 20, borderWidth: 1, padding: 8, gap: 6, shadowColor: '#000000', shadowOpacity: 0.12, shadowRadius: 14, shadowOffset: { width: 0, height: 4 }, elevation: 3 },
-  cardShort: { borderRadius: 18, padding: 5, gap: 0 },
+  card: { borderRadius: 16, borderWidth: 1, padding: 8, gap: 6 },
+  cardShort: { borderRadius: 14, padding: 5, gap: 0 },
   grow: { flex: 1, minWidth: 0 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  picker: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 20, borderWidth: 1 },
+  picker: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 14, borderWidth: 1 },
   option: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 },
   action: { minHeight: 40, paddingHorizontal: 6, justifyContent: 'center' },
   label: { fontWeight: '600' },
@@ -399,7 +402,7 @@ const s = StyleSheet.create({
   effortPill: { flexShrink: 0, maxWidth: '50%', gap: 4, paddingLeft: 0 },
   pillText: { fontSize: 13.5, fontWeight: '500', flexShrink: 1 },
   round: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
-  queueBox: { borderRadius: 20, borderWidth: 1, overflow: 'hidden' },
+  queueBox: { borderRadius: 14, borderWidth: 1, overflow: 'hidden' },
   queueHead: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 8 },
   queueLabel: { fontSize: 11.5, fontWeight: '600' },
   queueRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 7, borderTopWidth: StyleSheet.hairlineWidth },

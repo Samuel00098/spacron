@@ -91,3 +91,22 @@ export function snoozeLabel(until: number, now: number): string {
   if (days === 1) return 'Tomorrow';
   return target.toLocaleDateString(undefined, days <= 7 ? { weekday: 'short' } : { month: 'short', day: 'numeric' });
 }
+
+/** When a snoozed chat comes back, spelled out. */
+export function wakeLabel(until: number, now: number): string {
+  if (until >= SNOOZE_INDEFINITELY) return 'Snoozed until you wake it';
+  const time = new Date(until).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const day = snoozeLabel(until, now);
+  return `Wakes ${new Date(until).toDateString() === new Date(now).toDateString() ? 'today' : day === 'Tomorrow' ? 'tomorrow'
+    : new Date(until).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} at ${time}`;
+}
+
+/** Agent, model and reasoning level on one line; defaults are left out. */
+export function agentLine(chat: { author?: string; model?: string | null; effort?: string }): string {
+  return [chat.author, chat.model, chat.effort && chat.effort !== 'default' ? chat.effort : undefined].filter(Boolean).join(' · ');
+}
+
+/** The message as a quote to answer, ready for the composer. */
+export function quoteReply(text: string): string {
+  return `${text.trim().split('\n').map((line) => `> ${line}`).join('\n')}\n\n`;
+}

@@ -26,7 +26,7 @@ async function make(port: number, sendPush?: (t: string[], title: string, body: 
       if (method === 'bots.list') setTimeout(() => ref.s!.reply(reqId, { bots: [{ id: 'b1', name: 'Bot' }] }), 5);
       if (method === 'projects.icon.get' || method === 'projects.icon.set'
           || method === 'bots.avatar.get' || method === 'bots.avatar.set'
-          || ['projects.file', 'tasks.github', 'tasks.github.detail', 'tasks.github.action', 'tasks.agents', 'tasks.sendToAgent', 'agents.icons', 'chats.create', 'chats.agents', 'chats.models', 'chats.configure', 'chats.answer', 'chats.send', 'chats.stop', 'chats.queue.remove', 'chats.delete',
+          || ['projects.file', 'tasks.github', 'tasks.github.detail', 'tasks.github.action', 'tasks.agents', 'tasks.sendToAgent', 'agents.icons', 'chats.create', 'chats.agents', 'chats.models', 'chats.configure', 'chats.answer', 'chats.send', 'chats.stop', 'chats.queue.remove', 'chats.update', 'chats.details', 'chats.workspace', 'chats.merge', 'chats.delete',
             'bots.chat.delete', 'bots.chat.queue.remove', 'terminals.list', 'terminals.agents', 'terminals.launch', 'terminals.read', 'terminals.input',
             'bots.chat.history', 'bots.chat.new', 'bots.chat.send', 'bots.chat.stop', 'bots.edit.get', 'bots.edit.models', 'bots.edit.save',
             'arena.list', 'arena.models', 'arena.start', 'arena.rank', 'arena.judge.preview', 'arena.judge', 'arena.delete', 'arena.files'].includes(method)) {
@@ -130,6 +130,10 @@ describe('PhoneLinkServer', () => {
       ['chats.answer', { id: 'c1', requestId: 7, answers: [{optionIds:['a'], other:''}] }],
       ['chats.send', { id: 'c1', text: 'Hello' }],
       ['chats.queue.remove', { id: 'c1', queueId: 'q1' }],
+      ['chats.update', { id: 'c1', action: 'settle' }],
+      ['chats.details', { id: 'c1' }],
+      ['chats.workspace', { id: 'c1', create: true }],
+      ['chats.merge', { id: 'c1' }],
       ['chats.delete', { id: 'c1' }],
       ['bots.chat.history', { id: 'bot1' }],
       ['bots.chat.queue.remove', { id: 'bot1', queueId: 'q2' }],

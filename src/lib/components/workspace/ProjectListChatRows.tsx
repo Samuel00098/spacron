@@ -1,3 +1,4 @@
+import { previousChatAgents } from '$lib/services/structured-chat/previous-chat-agents';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -28,7 +29,6 @@ import {
   archiveStructuredRecord,
   findPaneForRecord,
   listStandaloneStructuredRecords,
-  recordItemsSnapshot,
   type StructuredSessionRecord,
   updateStandaloneStructuredRecord,
 } from '$lib/services/structured-chat/session-store';
@@ -68,19 +68,6 @@ interface PreparedRow {
   active: boolean;
   status: ListChatRowStatus | null;
   statusKind: ListChatRowStatus['kind'] | null;
-}
-
-/** Agents this chat was handed over from, newest first, each with the model it last used. */
-function previousChatAgents(record: StructuredSessionRecord, current: string) {
-  const agents = new Map<string, { command: string; name: string; model?: string }>();
-  for (const { agentSwitch } of [...recordItemsSnapshot(record.id)].reverse()) {
-    if (!agentSwitch || agentSwitch.from.command === current || agents.has(agentSwitch.from.command)) continue;
-    agents.set(agentSwitch.from.command, { ...agentSwitch.from, model: agentSwitch.fromModel });
-  }
-  for (const command of record.previousAgentCommands ?? []) {
-    if (command !== current && !agents.has(command)) agents.set(command, { command, name: getAgentDisplayName(command) ?? command });
-  }
-  return [...agents.values()];
 }
 
 function BranchGlyph() {

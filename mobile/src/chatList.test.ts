@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chatAge, chatRowStatus, mergeChats, NO_PROJECT, partitionChats, searchChats, snoozeLabel } from './chatList';
+import { agentLine, quoteReply, wakeLabel, chatAge, chatRowStatus, mergeChats, NO_PROJECT, partitionChats, searchChats, snoozeLabel } from './chatList';
 
 const loose = [{ id: 'a', updatedAt: 30 }, { id: 'b', updatedAt: 10 }];
 const inProjects = [{ id: 'c', projectId: 'p1', updatedAt: 20 }, { id: 'd', projectId: 'p2', updatedAt: 5, pinned: true }];
@@ -76,4 +76,22 @@ it('says when a snoozed chat comes back', () => {
   const now = new Date(2026, 0, 5, 12).getTime();
   expect([now - 1, now + 60_000, now + 3 * 3_600_000, new Date(2026, 0, 6, 18).getTime(), 8_640_000_000_000_000].map((at) => snoozeLabel(at, now)))
     .toEqual(['Waking', '1m', '3h', 'Tomorrow', 'No date']);
+});
+
+describe('chat details', () => {
+  it('names the agent, model and effort without defaults', () => {
+    expect(agentLine({ author: 'Codex', model: 'GPT', effort: 'high' })).toBe('Codex · GPT · high');
+    expect(agentLine({ author: 'Codex', model: null, effort: 'default' })).toBe('Codex');
+  });
+
+  it('says when a snoozed chat wakes', () => {
+    const now = new Date(2026, 0, 5, 9).getTime();
+    expect(wakeLabel(new Date(2026, 0, 5, 12).getTime(), now)).toMatch(/^Wakes today at /);
+    expect(wakeLabel(new Date(2026, 0, 6, 9).getTime(), now)).toMatch(/^Wakes tomorrow at /);
+    expect(wakeLabel(8_640_000_000_000_000, now)).toBe('Snoozed until you wake it');
+  });
+
+  it('quotes every line of a reply', () => {
+    expect(quoteReply('one\ntwo\n')).toBe('> one\n> two\n\n');
+  });
 });
