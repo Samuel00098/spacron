@@ -115,6 +115,11 @@ html:root .terminal-pane.chat-view.chat-view .xterm-container.xterm-container {
   font-size: var(--tc-font-size) !important;
 }
 
+#app#app .terminal-chat-view:not([data-chat-font], [data-match-terminal]),
+#app#app .terminal-chat-view:not([data-chat-font], [data-match-terminal]) :where(*):not(pre, pre *, code, code *, kbd, samp) {
+  font-family: var(--chat-font-default) !important;
+}
+
 #app#app .terminal-chat-view[data-chat-font='system'],
 #app#app .terminal-chat-view[data-chat-font='system'] :where(*):not(pre, pre *, code, code *, kbd, samp) {
   font-family: system-ui, -apple-system, 'Segoe UI', sans-serif !important;

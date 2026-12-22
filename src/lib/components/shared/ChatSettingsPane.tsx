@@ -162,7 +162,7 @@ function PxInput({ value, min, max, onChange, label }: { value: number; min: num
 }
 
 const FONT_STACKS: Record<'app' | 'system' | 'terminal', string> = {
-  app: 'var(--font-sans)',
+  app: 'var(--chat-font-default)',
   system: "system-ui, -apple-system, 'Segoe UI', sans-serif",
   terminal: 'var(--terminal-font-family, ui-monospace, monospace)',
 };
@@ -252,7 +252,7 @@ export function ChatAppearanceRows({ appearance, onChange, showMatchTerminal = t
             <Dropdown
               options={[
                 { value: 'system', label: 'System font' },
-                { value: 'app', label: 'Same as app' },
+                { value: 'app', label: 'Default (Inter)' },
                 { value: 'terminal', label: 'Same as terminal' },
                 // The font picked earlier stays listed even if it was uninstalled since.
                 ...(['app', 'system', 'terminal'].includes(appearance.font) || fonts?.includes(appearance.font)

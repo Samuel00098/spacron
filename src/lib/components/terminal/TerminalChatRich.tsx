@@ -976,7 +976,7 @@ export function MessageActions({
   onRewind?: () => void;
   align?: 'start' | 'end';
   /** When the chat thread shows the row. It keeps its space either way, so rows do not jump. */
-  show?: 'always' | 'hover' | 'never';
+  show?: 'hover' | 'never';
 }) {
   const [copied, setCopied] = useState(false);
 
