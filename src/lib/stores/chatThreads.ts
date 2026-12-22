@@ -1993,6 +1993,7 @@ export function pruneChatThreads(cutoff: number, standalone: boolean): number {
   const doomed = Object.values(state.threadsByProject).flat().filter((thread) =>
     isStandaloneChat(thread) === standalone && (!standalone || !thread.pinned)
     && thread.updatedAt > 0 && thread.updatedAt < cutoff && !open.has(thread.id)
+    && (thread.snoozedUntil ?? 0) < cutoff
     && thread.status !== 'working' && thread.status !== 'needs-input');
   let removed = 0;
   for (const thread of doomed) if (deleteChatThread(thread.id)) removed += 1;

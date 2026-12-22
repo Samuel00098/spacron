@@ -4,8 +4,9 @@ import {
   chatAge,
   formatSnoozeUntil,
   partitionSidebarChats,
-  snoozePresets,
+  snoozeWakeLabel,
 } from './chatRecency';
+import ChatSnoozeMenu from './ChatSnoozeMenu';
 import MoveChatPicker from './MoveChatPicker';
 import { NO_PROJECT_SCOPE, NoProjectGlyph } from './ProjectsScopePopover';
 import { ProjectIconBadge } from '$lib/components/shared/ProjectIcons';
@@ -91,7 +92,7 @@ export default function ProjectListChatRows({
   const [settledOpen, setSettledOpen] = useState(false);
   const [settledLimit, setSettledLimit] = useState(SETTLED_PAGE_SIZE);
   const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
-  const [snoozeMenuId, setSnoozeMenuId] = useState<string | null>(null);
+  const [snoozeMenu, setSnoozeMenu] = useState<{ id: string; anchor: HTMLElement } | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [hoveredSlim, setHoveredSlim] = useState<{
@@ -139,17 +140,6 @@ export default function ProjectListChatRows({
       if (prevPane !== null && unread[prevPane]) clearStructuredChatUnread(prevPane);
     }
   }, [activeRecordId, records, unread]);
-
-  useEffect(() => {
-    if (!snoozeMenuId) return;
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target as Element | null;
-      if (target?.closest('.chat-snooze-menu') || target?.closest('.chat-snooze-trigger')) return;
-      setSnoozeMenuId(null);
-    };
-    document.addEventListener('pointerdown', onPointerDown, true);
-    return () => document.removeEventListener('pointerdown', onPointerDown, true);
-  }, [snoozeMenuId]);
 
   const preparedRows = useMemo<PreparedRow[]>(() => {
     return records.map((record) => {
@@ -282,7 +272,7 @@ export default function ProjectListChatRows({
     const agentTooltip = model ? `${agent} · ${model}` : agent;
     const wtName = worktreeByRecordId[record.id];
     const projectLabel = labels[record.id] || 'No Project';
-    const showSnoozeMenu = snoozeMenuId === record.id;
+    const showSnoozeMenu = snoozeMenu?.id === record.id;
 
     return (
       <div key={record.id} className={`standalone-chat-row chat-card-row${active ? ' active' : ''}${showSnoozeMenu ? ' menu-open' : ''}`}>
@@ -388,10 +378,11 @@ export default function ProjectListChatRows({
                 aria-label={`Snooze ${title}`}
                 aria-expanded={showSnoozeMenu}
                 title="Snooze chat"
-                onClick={() => {
+                aria-haspopup="menu"
+                onClick={(event) => {
                   setDeleting(null);
                   setMoving(null);
-                  setSnoozeMenuId(showSnoozeMenu ? null : record.id);
+                  setSnoozeMenu(showSnoozeMenu ? null : { id: record.id, anchor: event.currentTarget });
                 }}
               >
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -404,7 +395,7 @@ export default function ProjectListChatRows({
                 aria-label={`Mark ${title} settled`}
                 title="Mark settled"
                 onClick={() => {
-                  setSnoozeMenuId(null);
+                  setSnoozeMenu(null);
                   updateStandaloneStructuredRecord(record.id, { settledAt: Date.now(), snoozedUntil: null, lastCompletedAt: null });
                 }}
               >
@@ -423,7 +414,7 @@ export default function ProjectListChatRows({
                 title={working ? 'Stop the response before moving' : 'Move to a project'}
                 onClick={() => {
                   setDeleting(null);
-                  setSnoozeMenuId(null);
+                  setSnoozeMenu(null);
                   setMoving(moving === record.id ? null : record.id);
                 }}
               >
@@ -468,7 +459,7 @@ export default function ProjectListChatRows({
             aria-label={`Delete ${title}`}
             title={working ? 'Stop the response before deleting' : 'Delete chat'}
             onClick={() => {
-              setSnoozeMenuId(null);
+              setSnoozeMenu(null);
               setMoving(null);
               setDeleting(record.id);
             }}
@@ -479,22 +470,17 @@ export default function ProjectListChatRows({
           </button>
         </div>
 
-        {showSnoozeMenu && (
-          <div className="chat-snooze-menu" role="menu" aria-label={`Snooze ${title}`}>
-            {snoozePresets(now).map((presetItem) => (
-              <button
-                key={presetItem.id}
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  updateStandaloneStructuredRecord(record.id, { snoozedUntil: presetItem.until, settledAt: null });
-                  setSnoozeMenuId(null);
-                }}
-              >
-                {presetItem.label}
-              </button>
-            ))}
-          </div>
+        {showSnoozeMenu && snoozeMenu && (
+          <ChatSnoozeMenu
+            anchor={snoozeMenu.anchor}
+            title={title}
+            onPick={(until) => {
+              updateStandaloneStructuredRecord(record.id, { snoozedUntil: until, settledAt: null });
+              setNow(Date.now());
+              setSnoozeMenu(null);
+            }}
+            onClose={() => setSnoozeMenu(null)}
+          />
         )}
 
         {snippets?.[record.id] && <div className="project-list-chat-snippet">{snippets[record.id]}</div>}
@@ -616,7 +602,7 @@ export default function ProjectListChatRows({
               ? 'Ask'
               : null;
         const timeLabel = hoveredSlim.mode === 'snoozed' && record.snoozedUntil
-          ? `Wakes in ${formatSnoozeUntil(record.snoozedUntil, now)}`
+          ? snoozeWakeLabel(record.snoozedUntil, now)
           : `Updated ${chatAge(record.updatedAt, now)}`;
         return createPortal(
           <div

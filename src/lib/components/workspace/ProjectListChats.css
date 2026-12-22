@@ -560,30 +560,6 @@
   pointer-events: auto;
 }
 
-.chat-snooze-menu {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 5px 8px 7px;
-  border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
-}
-
-.chat-snooze-menu button {
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 3px 7px;
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.chat-snooze-menu button:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
 .chat-bucket-group {
   display: flex;
   flex-direction: column;

@@ -18,7 +18,7 @@ export function visibleSwitches(items: TerminalChatItem[]): TerminalChatItem[] {
   let pending: TerminalChatItem | undefined;
   for (const item of ordered) {
     if (item.agentSwitch) {
-      if (answered && item.agentSwitch.carriesContext) {
+      if ((answered || pending || (prompted && item.agentSwitch.interrupted)) && item.agentSwitch.carriesContext) {
         const first = pending?.agentSwitch ?? item.agentSwitch;
         const { from, fromModel } = first;
         const { to } = item.agentSwitch;

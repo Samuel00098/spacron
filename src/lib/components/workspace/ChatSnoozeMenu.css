@@ -1,0 +1,100 @@
+/* The clock menu on a chat row (portaled to <body>). */
+.chat-snooze-menu {
+  position: fixed;
+  z-index: 10040;
+  min-width: 208px;
+  padding: 5px;
+  border-radius: 10px;
+  background: var(--surface-menu, var(--bg-secondary, #131317));
+  color: var(--text-primary);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.42), inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 12%, transparent);
+  color-scheme: dark;
+}
+
+:root.light-theme .chat-snooze-menu { color-scheme: light; }
+
+.chat-snooze-menu > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-snooze-menu > button:is(:hover, :focus-visible) {
+  outline: none;
+  background: var(--bg-hover, color-mix(in srgb, var(--text-primary) 8%, transparent));
+}
+
+.chat-snooze-menu time {
+  color: var(--text-muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.chat-snooze-separator {
+  height: 1px;
+  margin: 5px 8px;
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+}
+
+.chat-snooze-custom {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 7px;
+  font-size: 13px;
+}
+
+.chat-snooze-custom label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text-muted);
+}
+
+.chat-snooze-custom input {
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.chat-snooze-custom-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.chat-snooze-custom-actions button {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.chat-snooze-custom-actions button:hover { color: var(--text-primary); }
+
+.chat-snooze-custom-actions .is-primary {
+  background: var(--text-primary);
+  color: var(--bg-primary, #0b0b0d);
+}
+
+.chat-snooze-custom-actions .is-primary:hover { color: var(--bg-primary, #0b0b0d); }
+.chat-snooze-custom-actions .is-primary:disabled { opacity: 0.45; cursor: default; }

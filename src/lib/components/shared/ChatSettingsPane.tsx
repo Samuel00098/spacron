@@ -35,6 +35,7 @@ import {
   chatTurnDiffs,
   chatUsageAutoContinue,
   CHAT_RETENTION_CHOICES,
+  chatSnoozeTimes,
   standaloneChatDefaultAccess,
   standaloneChatRetentionDays,
   type ChatAppearance,
@@ -58,6 +59,8 @@ import { acpCommandOverrides, acpDisabledCommands, acpExplicitCommands, acpRegis
 import { PANEL_POLL_INTERVAL_MS, refreshUsage, usageState } from '$lib/stores/usage';
 import { structuredChatAgentFor } from '$lib/services/structured-chat/panes';
 import { structuredAccessFor } from '$lib/services/structured-chat/defaults';
+import { structuredSessions, updateStandaloneStructuredRecord } from '$lib/services/structured-chat/session-store';
+import { snoozeWakeLabel } from '$lib/components/workspace/chatRecency';
 import { tokenSaver } from '$lib/stores/tokenSaver';
 import './ChatSettingsPane.css';
 
@@ -124,6 +127,51 @@ function Segmented<T extends string>({ value, options, onChange, label, size = '
         </button>
       ))}
     </div>
+  );
+}
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/** Times for the clock menu on a chat row, and the chats waiting to come back. */
+function SchedulingCard() {
+  const times = useStore(chatSnoozeTimes);
+  const sessions = useStore(structuredSessions);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const waiting = Object.values(sessions)
+    .filter((record) => (record.snoozedUntil ?? 0) > now && !record.archived && !record.hidden)
+    .sort((a, b) => (a.snoozedUntil ?? 0) - (b.snoozedUntil ?? 0));
+  const setTime = (key: 'morning' | 'evening', value: string) => {
+    if (value) chatSnoozeTimes.set({ ...times, [key]: value });
+  };
+  return (
+    <Card title="Scheduling" subtitle="The clock on a chat puts it away and brings it back to your list at the time you pick.">
+      <Row title="Morning time" detail="Used by Tomorrow and Next week.">
+        <input type="time" className="settings-input" value={times.morning} aria-label="Morning time" onChange={(e) => setTime('morning', e.target.value)} />
+      </Row>
+      <Row title="Evening time" detail="Used by This evening.">
+        <input type="time" className="settings-input" value={times.evening} aria-label="Evening time" onChange={(e) => setTime('evening', e.target.value)} />
+      </Row>
+      <Row title="Next week starts on" detail="The day Next week brings a chat back.">
+        <Dropdown
+          options={WEEKDAYS.map((label, index) => ({ value: String(index), label }))}
+          value={String(times.weekday)}
+          onChange={(value) => chatSnoozeTimes.set({ ...times, weekday: Number(value) })}
+          ariaLabel="Next week starts on"
+        />
+      </Row>
+      <Row title="Scheduled chats" detail={waiting.length ? `${waiting.length} waiting to come back.` : 'None right now.'} />
+      {waiting.map((record) => (
+        <Row key={record.id} title={record.title?.trim() || 'New chat'} detail={snoozeWakeLabel(record.snoozedUntil!, now)}>
+          <button type="button" className="settings-secondary" onClick={() => updateStandaloneStructuredRecord(record.id, { snoozedUntil: null })}>
+            Bring back now
+          </button>
+        </Row>
+      ))}
+    </Card>
   );
 }
 
@@ -417,6 +465,8 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
           />
         </Row>
       </Card>
+
+      <SchedulingCard />
 
       <Card title="Behavior">
         <Row

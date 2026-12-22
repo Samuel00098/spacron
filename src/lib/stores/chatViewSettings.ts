@@ -152,6 +152,30 @@ export const chatCiLines = persisted('spacron_chat_ci_lines', true, bool(true));
  */
 export const chatModelNames = persisted('spacron_chat_model_names', false, bool(false));
 
+export interface ChatSnoozeTimes {
+  /** `HH:MM`, for Tomorrow and Next week. */
+  morning: string;
+  /** `HH:MM`, for This evening. */
+  evening: string;
+  /** Day Next week lands on, 0 = Sunday. */
+  weekday: number;
+}
+
+export const DEFAULT_CHAT_SNOOZE_TIMES: ChatSnoozeTimes = { morning: '09:00', evening: '18:00', weekday: 1 };
+
+const clockTime = (value: unknown, fallback: string) =>
+  typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value) ? value : fallback;
+
+/** The times offered by the clock menu on a chat row. */
+export const chatSnoozeTimes = persisted<ChatSnoozeTimes>('spacron_chat_snooze_times', DEFAULT_CHAT_SNOOZE_TIMES, (raw) => {
+  const v = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  return {
+    morning: clockTime(v.morning, DEFAULT_CHAT_SNOOZE_TIMES.morning),
+    evening: clockTime(v.evening, DEFAULT_CHAT_SNOOZE_TIMES.evening),
+    weekday: clampInt(v.weekday, 0, 6) ?? DEFAULT_CHAT_SNOOZE_TIMES.weekday,
+  };
+});
+
 /** Days of no activity before a chat is deleted for good; 0 keeps chats forever. */
 export const CHAT_RETENTION_CHOICES = [10, 30, 60, 90, 0] as const;
 export const chatRetentionDays = persisted('spacron_chat_retention_days', 30, (raw) =>

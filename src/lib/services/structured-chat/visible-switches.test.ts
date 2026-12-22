@@ -19,6 +19,13 @@ it('hides initial, unanswered and provisional switches', () => {
   expect(visibleSwitches([swap, user, swap, user, reply, swap])).toEqual([user, user, reply]);
 });
 
+it('shows a switch away from an agent that was cut off before replying', () => {
+  const swap = change('a', 'b');
+  swap.agentSwitch!.interrupted = true;
+  expect(visibleSwitches([user, swap])).toEqual([user]);
+  expect(visibleSwitches([user, swap, user])[1].agentSwitch).toMatchObject({ to: { command: 'b' }, carriesContext: true });
+});
+
 it('shows only the final choice and suppresses round trips', () => {
   const items = [user, reply, change('a', 'b')];
   expect(visibleSwitches([...items, change('b', 'a'), user])).toEqual([user, reply, user]);

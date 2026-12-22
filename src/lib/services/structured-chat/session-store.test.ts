@@ -192,11 +192,14 @@ describe('structured session store', () => {
     const expired = createStandaloneStructuredRecord({ updatedAt: 1 });
     const pinned = createStandaloneStructuredRecord({ updatedAt: 1, pinned: true });
     const recent = createStandaloneStructuredRecord({ updatedAt: 20 });
+    const snoozed = createStandaloneStructuredRecord({ updatedAt: 1 });
+    structuredSessions.update((all) => ({ ...all, [snoozed.id]: { ...all[snoozed.id], snoozedUntil: 50 } }));
     expect(pruneStructuredSessions(10, false)).toBe(0);
     expect(pruneStructuredSessions(10, true)).toBe(1);
     expect(get(structuredSessions)[expired.id]).toBeUndefined();
     expect(get(structuredSessions)[pinned.id]).toBeDefined();
     expect(get(structuredSessions)[recent.id]).toBeDefined();
+    expect(get(structuredSessions)[snoozed.id]).toBeDefined();
   });
 
   it('creates a record for a new structured pane and journals its conversation', async () => {
@@ -789,6 +792,18 @@ describe('structured session store', () => {
       },
     }));
     expect(paneWireText(15, 'Continue from step 2').text).toContain('Plan the feature');
+  });
+
+  it('records the handoff when the previous agent was stopped before replying', async () => {
+    terminal.sessions = [{ id: 17, isRunning: true }];
+    fake.set(17, ready({ items: [{ id: 'u1', kind: 'user', text: 'Plan it' }], stoppedTurn: { reason: 'error' } }));
+    panes.markStructuredChatPane(17, 'codex', 'codex', 'chat');
+    await tick();
+    const record = recordForPane(17)!;
+    expect(await switchStructuredAgent(17, 'claude')).toBe(true);
+    expect(recordItemsSnapshot(record.id).find((item) => item.agentSwitch)?.agentSwitch)
+      .toMatchObject({ interrupted: true, carriesContext: true });
+    expect(paneWireText(17, 'Go on').text).toContain('Plan it');
   });
 
   it.each([

@@ -1,3 +1,5 @@
+import { DEFAULT_CHAT_SNOOZE_TIMES, type ChatSnoozeTimes } from '$lib/stores/chatViewSettings';
+
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
 const AUTO_SETTLE_IDLE_MS = 7 * DAY;
@@ -20,38 +22,81 @@ export function isEarlierChat(
   return !searching && !active && !hasStatus && !record.pinned && now - record.updatedAt >= DAY;
 }
 
+/** Far enough ahead that the chat stays snoozed until someone wakes it. */
+export const SNOOZE_INDEFINITELY = 8_640_000_000_000_000;
+
 export interface SnoozePreset {
   id: string;
   label: string;
   until: number;
 }
 
-export function snoozePresets(now = Date.now()): SnoozePreset[] {
-  const tomorrow = new Date(now + DAY);
-  tomorrow.setHours(9, 0, 0, 0);
-  const nextWeek = new Date(now + 7 * DAY);
-  nextWeek.setHours(9, 0, 0, 0);
-  return [
+/** That day's `HH:MM`, `days` from now (calendar days, so clock changes keep the hour). */
+function clockOn(now: number, days: number, time: string): number {
+  const [hours, minutes] = time.split(':').map(Number);
+  const date = new Date(now);
+  date.setDate(date.getDate() + days);
+  date.setHours(hours, minutes, 0, 0);
+  return date.getTime();
+}
+
+export function snoozePresets(now = Date.now(), times: ChatSnoozeTimes = DEFAULT_CHAT_SNOOZE_TIMES): SnoozePreset[] {
+  const evening = clockOn(now, 0, times.evening);
+  const daysToWeek = (times.weekday - new Date(now).getDay() + 7) % 7 || 7;
+  const today = [
     { id: '1h', label: 'In 1 hour', until: now + HOUR },
-    { id: '4h', label: 'In 4 hours', until: now + 4 * HOUR },
-    { id: 'tomorrow', label: 'Tomorrow 9:00 AM', until: tomorrow.getTime() },
-    { id: 'week', label: 'Next week', until: nextWeek.getTime() },
+    { id: '3h', label: 'In 3 hours', until: now + 3 * HOUR },
+    ...(evening > now ? [{ id: 'evening', label: 'This evening', until: evening }] : []),
+  ].sort((a, b) => a.until - b.until);
+  return [
+    ...today,
+    { id: 'tomorrow', label: 'Tomorrow', until: clockOn(now, 1, times.morning) },
+    { id: 'week', label: 'Next week', until: clockOn(now, daysToWeek, times.morning) },
+    { id: 'indefinitely', label: 'Indefinitely', until: SNOOZE_INDEFINITELY },
   ];
 }
 
+function calendarDays(from: number, to: number): number {
+  return Math.round((new Date(to).setHours(0, 0, 0, 0) - new Date(from).setHours(0, 0, 0, 0)) / DAY);
+}
+
+/** When a chat comes back: "4:57 PM", "Mon 9:00 AM" or "Jan 12, 9:00 AM". */
+export function snoozeClock(until: number, now: number): string {
+  const date = new Date(until);
+  const time = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const days = calendarDays(now, until);
+  if (days <= 1) return time;
+  if (days <= 7) return `${date.toLocaleDateString(undefined, { weekday: 'short' })} ${time}`;
+  return `${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${time}`;
+}
+
+/** The same, as a sentence for the hover card and Settings. */
+export function snoozeWakeLabel(until: number, now: number): string {
+  if (until >= SNOOZE_INDEFINITELY) return 'Snoozed until you wake it';
+  return `Back ${calendarDays(now, until) === 1 ? 'tomorrow ' : ''}${snoozeClock(until, now)}`;
+}
+
+/** Epoch ms as a `datetime-local` value, in local time. */
+export function toLocalInput(at: number): string {
+  const date = new Date(at);
+  const two = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}T${two(date.getHours())}:${two(date.getMinutes())}`;
+}
+
 export function formatSnoozeUntil(snoozedUntil: number, now: number): string {
+  if (snoozedUntil >= SNOOZE_INDEFINITELY) return 'No date';
   const remaining = snoozedUntil - now;
   if (remaining <= 0) return 'Waking';
   const minutes = Math.ceil(remaining / 60_000);
   if (minutes < 60) return `${minutes}m`;
   const hours = Math.ceil(remaining / HOUR);
   if (hours < 24) return `${hours}h`;
+  const days = calendarDays(now, snoozedUntil);
+  if (days === 1) return 'Tomorrow';
   const target = new Date(snoozedUntil);
-  const current = new Date(now);
-  const diffDays = Math.round((new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime()
-    - new Date(current.getFullYear(), current.getMonth(), current.getDate()).getTime()) / DAY);
-  if (diffDays === 1) return 'Tomorrow';
-  return target.toLocaleDateString(undefined, { weekday: 'short' });
+  return days <= 7
+    ? target.toLocaleDateString(undefined, { weekday: 'short' })
+    : target.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
 export type ChatAttentionBucket = 'pinned' | 'active' | 'snoozed' | 'settled';

@@ -64,6 +64,8 @@ export interface TerminalChatItem {
     afterItemId?: string;
     fromModel?: string;
     carriesContext: boolean;
+    /** The previous agent was stopped or failed mid-turn, so it may have no reply. */
+    interrupted?: boolean;
   };
   toolName?: string | null;
   toolInput?: string | null;

@@ -1303,6 +1303,7 @@ function recordSwitchNotice(
   targetAgent: StructuredChatAgent,
   options: { model?: string | null; effort?: string | null },
   livePane?: number,
+  interrupted = false,
 ): void {
   const items = journalFor(record).snapshot().items;
   if (!items.some(item => item.kind === 'user')) return;
@@ -1318,7 +1319,7 @@ function recordSwitchNotice(
     id: `switch-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     kind: 'notice',
     text: `Switched from ${from.name} to ${to.name}`,
-    agentSwitch: { from, to, afterItemId, fromModel: record.model ?? undefined, model, effort, carriesContext: true },
+    agentSwitch: { from, to, afterItemId, fromModel: record.model ?? undefined, model, effort, carriesContext: true, ...(interrupted ? { interrupted } : {}) },
   };
   journalFor(record).record([{ type: 'notice', payload: { item } }]);
   if (livePane !== undefined) {
@@ -1366,7 +1367,8 @@ export async function switchStructuredAgent(
   const journal = journalFor(record);
   const hasConversation = journal.snapshot().items.some((item) => item.kind === 'user');
   const nextPreset = commandForAgent(targetAgent);
-  if (hasConversation && !currentState?.stoppedTurn && currentState?.status !== 'failed') recordSwitchNotice(record, targetAgent, options);
+  // The context carries over after a stopped or failed turn too, so say so.
+  recordSwitchNotice(record, targetAgent, options, undefined, Boolean(currentState?.stoppedTurn) || currentState?.status === 'failed');
   const stopped = currentState?.stoppedTurn?.reason;
   const handoverFrom: HandoverFrom | null = hasConversation
     ? { agent: agentLabel(record.provider, record.preset), cwd: record.cwd, interrupted: stopped === 'interrupted' || stopped === 'error', at: Date.now() }
@@ -1917,7 +1919,7 @@ export function retargetStandaloneRecord(
   const preset = commandForAgent(agent);
   // A chat that already has a conversation shows the switch, as a live one does.
   if (agent !== record.provider || (options.model && options.model !== record.model)) {
-    recordSwitchNotice(record, agent, options);
+    recordSwitchNotice(record, agent, options, undefined, record.lifecycle === 'failed');
   }
   patchRecord(recordId, {
     provider: agent,
@@ -2138,6 +2140,8 @@ export function pruneStructuredSessions(cutoff: number, standalone: boolean): nu
   const doomed = Object.values(get(structuredSessions)).filter((record) =>
     Boolean(record.standalone) === standalone
     && record.updatedAt > 0 && record.updatedAt < cutoff && !live.has(record.id) && !record.pinned
+    // Being put away counts as in use until it comes back, then for a full period after.
+    && (record.snoozedUntil ?? 0) < cutoff
     && record.lifecycle !== 'working' && record.lifecycle !== 'starting');
   if (!doomed.length) return 0;
   const store = storage();

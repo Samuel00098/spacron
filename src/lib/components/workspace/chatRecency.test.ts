@@ -6,6 +6,8 @@ import {
   isEarlierChat,
   partitionSidebarChats,
   snoozePresets,
+  snoozeWakeLabel,
+  SNOOZE_INDEFINITELY,
   type PartitionableChatRow,
 } from './chatRecency';
 
@@ -90,9 +92,30 @@ describe('attention buckets (pinned, active, snoozed, settled)', () => {
     expect(formatSnoozeUntil(now + 30 * 60_000, now)).toBe('30m');
     expect(formatSnoozeUntil(now + 3 * HOUR, now)).toBe('3h');
     const presets = snoozePresets(now);
-    expect(presets.length).toBe(4);
     for (const preset of presets) {
       expect(preset.until).toBeGreaterThan(now);
     }
+  });
+
+  it('orders the menu by time and drops This evening once it has passed', () => {
+    const ids = (at: Date) => snoozePresets(at.getTime()).map((preset) => preset.id);
+    // Local times, like the menu itself. 22 December 2026 is a Tuesday.
+    expect(ids(new Date(2026, 11, 22, 15, 57))).toEqual(['1h', 'evening', '3h', 'tomorrow', 'week', 'indefinitely']);
+    expect(ids(new Date(2026, 11, 22, 18, 0))).toEqual(['1h', '3h', 'tomorrow', 'week', 'indefinitely']);
+  });
+
+  it('uses the times and weekday from Settings', () => {
+    const at = new Date(2026, 11, 22, 12, 0).getTime();
+    const until = Object.fromEntries(
+      snoozePresets(at, { morning: '07:30', evening: '20:15', weekday: 2 }).map((preset) => [preset.id, preset.until]));
+    expect(until.evening).toBe(new Date(2026, 11, 22, 20, 15).getTime());
+    expect(until.tomorrow).toBe(new Date(2026, 11, 23, 7, 30).getTime());
+    // Today is that weekday, so next week is seven days off.
+    expect(until.week).toBe(new Date(2026, 11, 29, 7, 30).getTime());
+  });
+
+  it('labels an indefinite snooze without a date', () => {
+    expect(formatSnoozeUntil(SNOOZE_INDEFINITELY, now)).toBe('No date');
+    expect(snoozeWakeLabel(SNOOZE_INDEFINITELY, now)).toBe('Snoozed until you wake it');
   });
 });
