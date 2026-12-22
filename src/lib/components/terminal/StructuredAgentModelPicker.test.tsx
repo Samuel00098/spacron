@@ -13,7 +13,7 @@ vi.mock('$lib/services/structured-chat/agent-catalog', () => ({
   loadStructuredAgentModels: async () => [],
   resolveStructuredAgentModels: (agent: string) => {
     const ids = agent === 'claude' ? ['default', 'claude-opus-5-6', 'sonnet']
-      : agent === 'codex' ? ['gpt-6.3-astra', 'legacy-model'] : ['github-copilot/claude-haiku-5-5'];
+      : agent === 'codex' ? ['default', 'gpt-6.3-astra', 'legacy-model'] : ['github-copilot/claude-haiku-5-5'];
     return ids.map(id => ({ id, label: id, reasoningEfforts: ['medium', 'xhigh'] }));
   },
 }));
@@ -28,6 +28,7 @@ it('formats model names and selects the original provider ID with a shortcut', (
   expect(screen.getByText('Extra High')).toBeTruthy();
   expect(screen.queryByText(/default/i)).toBeNull();
   fireEvent.click(screen.getByRole('option', { name: 'opencode' }));
+  expect(screen.queryByText(/default/i)).toBeNull();
   expect(screen.getByText('GitHub Copilot')).toBeTruthy();
   fireEvent.click(screen.getByRole('option', { name: 'codex' }));
   expect(screen.getByRole('option', { name: /GPT-6.3-Astra/ })).toBeTruthy();
@@ -35,6 +36,10 @@ it('formats model names and selects the original provider ID with a shortcut', (
   expect(screen.queryByText('legacy-model')).toBeNull();
   fireEvent.click(screen.getByText('Show more'));
   expect(screen.getByText('legacy-model')).toBeTruthy();
+  expect(screen.queryByText(/default/i)).toBeNull();
+  fireEvent.click(screen.getByText('Show less'));
+  expect(screen.queryByText('legacy-model')).toBeNull();
+  expect(screen.getByText('Show more')).toBeTruthy();
   const search = screen.getByRole('searchbox');
   fireEvent.change(search, { target: { value: 'Claude Opus' } });
   expect(screen.getByText('Claude Opus 5.6')).toBeTruthy();

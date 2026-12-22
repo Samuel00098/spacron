@@ -194,8 +194,7 @@ export default function StructuredAgentModelPicker({
   const previewModels = useMemo(() => {
     const resolved = resolveStructuredAgentModels(previewAgent, previewAgent === activeAgent ? liveState : null);
     const list = probedModels[previewAgent] ?? resolved;
-    const choices = previewAgent === 'claude' ? list.filter((m) => m.id !== 'default') : list;
-    return sortModelsByFavourite(choices, commandForStructuredAgent(previewAgent));
+    return sortModelsByFavourite(list, commandForStructuredAgent(previewAgent));
   }, [previewAgent, activeAgent, liveState, probedModels, pins]);
 
   // Search and favorites span known catalogs without starting other CLI sessions.
@@ -208,7 +207,7 @@ export default function StructuredAgentModelPicker({
         : agent === activeAgent ? activeModels
         : probedModels[agent] ?? resolveStructuredAgentModels(agent, null);
       return models.flatMap(model => {
-        if (model.id === 'default' && (agent === 'claude' || all)) return [];
+        if (model.id === 'default') return [];
         const fav = isFavouriteModel(command, model.id);
         if (!terms.length && pinnedOnly && !fav) return [];
         const title = modelName(model).toLowerCase();
@@ -219,8 +218,10 @@ export default function StructuredAgentModelPicker({
       });
     }).sort((a, b) => b.rank - a.rank);
   }, [query, pinnedOnly, installedAgents, previewEntry, previewAgent, previewModels, activeAgent, activeModels, probedModels, pins]);
-  const visibleModels = expanded || query.trim() ? filteredModels : filteredModels.filter(({ model, fav }) =>
+  const collapsedModels = query.trim() ? filteredModels : filteredModels.filter(({ model, fav }) =>
     fav || model.id === activeModel || !/\b(?:legacy|deprecated)\b/i.test(model.label + ' ' + (model.description ?? '')));
+
+  const visibleModels = expanded ? filteredModels : collapsedModels;
 
   const effectiveAgent = pendingSelection?.agent ?? activeAgent;
   const effectiveModel = pendingSelection ? pendingSelection.model : activeModel;
@@ -474,31 +475,19 @@ export default function StructuredAgentModelPicker({
                   );
                 })}
 
-                {visibleModels.length < filteredModels.length && (
-                  <button type="button" className="structured-show-more" onClick={() => setExpanded(true)}>Show more</button>
-                )}
-                {previewAgent !== 'claude' && !pinnedOnly && !query.trim() && !previewModels.some(m => m.id === 'default') && (
-                  <button
-                    type="button"
-                    className={`structured-model-row${previewAgent === effectiveAgent && !effectiveModel ? ' selected' : ''}`}
-                    onClick={() => pickAgentModel(previewAgent, null)}
-                  >
-                    <span className="structured-model-copy">
-                      <span className="structured-model-label">
-                        {previewAgent === effectiveAgent ? 'Agent default' : `Use ${previewEntry?.name ?? previewAgent} default`}
-                      </span>
-                      <span className="structured-model-hint">Let {previewEntry?.name ?? previewAgent} choose its default model</span>
-                    </span>
+                {collapsedModels.length < filteredModels.length && (
+                  <button type="button" className="structured-show-more" aria-expanded={expanded}
+                    onClick={() => setExpanded(value => !value)}>
+                    {expanded ? 'Show less' : 'Show more'}
                   </button>
                 )}
-
                 {pinnedOnly && !query.trim() && !filteredModels.length && (
                   <div className="structured-model-status">No pinned models.</div>
                 )}
                 {filteredModels.length === 0 && query.trim() && (
                   <div className="terminal-chat-menu-empty">No models match “{query.trim()}”</div>
                 )}
-                {!pinnedOnly && previewModels.length === 0 && !query.trim() && (
+                {!pinnedOnly && filteredModels.length === 0 && !query.trim() && (
                   <div className="structured-model-status">
                     {previewEntry?.installed === false
                       ? `${previewEntry.name} is not installed.`
@@ -506,7 +495,7 @@ export default function StructuredAgentModelPicker({
                         ? `Loading ${previewEntry?.name ?? previewAgent}'s models…`
                         : previewAgent === 'claude'
                           ? 'Claude Code has no named models to show. Try refreshing.'
-                          : `${previewEntry?.name ?? previewAgent} hasn't reported any models yet. Use refresh, or pick its default.`}
+                          : `${previewEntry?.name ?? previewAgent} hasn't reported any models yet. Try refreshing.`}
                   </div>
                 )}
               </div>
