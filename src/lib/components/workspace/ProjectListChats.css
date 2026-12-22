@@ -821,3 +821,87 @@
   background: var(--bg-hover);
   color: var(--text-primary);
 }
+
+
+/* ── Settled / Snoozed side hover preview card (portaled to <body>) ── */
+.chat-slim-hover-card {
+  position: fixed;
+  z-index: 10040;
+  width: 264px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--text-primary) 12%, var(--border));
+  background: var(--surface-menu, var(--bg-secondary, #131317)) !important;
+  color: var(--text-primary);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  animation: chat-slim-hover-in 110ms ease-out;
+}
+
+@keyframes chat-slim-hover-in {
+  from {
+    opacity: 0;
+    transform: translateX(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.chat-slim-hover-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.chat-slim-hover-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chat-slim-hover-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.chat-slim-hover-row.is-primary {
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.chat-slim-hover-row > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-slim-hover-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--text-muted);
+}
+
+.chat-slim-hover-agent-icon {
+  width: 14px;
+  height: 14px;
+  display: inline-flex;
+}

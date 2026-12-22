@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   chatAge,
   formatSnoozeUntil,
@@ -93,6 +94,19 @@ export default function ProjectListChatRows({
   const [snoozeMenuId, setSnoozeMenuId] = useState<string | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [hoveredSlim, setHoveredSlim] = useState<{
+    recordId: string;
+    mode: 'snoozed' | 'settled';
+    left: number;
+    top: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!hoveredSlim) return;
+    const clear = () => setHoveredSlim(null);
+    window.addEventListener('scroll', clear, true);
+    return () => window.removeEventListener('scroll', clear, true);
+  }, [hoveredSlim]);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
@@ -502,22 +516,42 @@ export default function ProjectListChatRows({
     );
   }
 
+  function showSlimHover(el: HTMLElement, recordId: string, mode: 'snoozed' | 'settled') {
+    const rect = el.getBoundingClientRect();
+    const sidebarEl = el.closest('.left-sidebar, .left-utility-panel');
+    const anchorRight = sidebarEl ? sidebarEl.getBoundingClientRect().right : rect.right;
+    const cardWidth = 264;
+    const viewportW = window.innerWidth;
+    const viewportH = window.innerHeight;
+    const left = anchorRight + 10 + cardWidth <= viewportW - 12
+      ? anchorRight + 10
+      : Math.max(12, rect.left - cardWidth - 10);
+    const top = Math.max(12, Math.min(rect.top, viewportH - 176));
+    setHoveredSlim({ recordId, mode, left, top });
+  }
+
   function renderSlimRow({ record, title, active, status }: PreparedRow, mode: 'snoozed' | 'settled') {
     const working = status?.kind === 'working' || status?.kind === 'needs-input';
     const wtName = worktreeByRecordId[record.id];
-    const projectLabel = labels[record.id] || 'No Project';
     const rightText = mode === 'snoozed' && record.snoozedUntil
       ? formatSnoozeUntil(record.snoozedUntil, now)
       : chatAge(record.updatedAt, now);
 
     return (
-      <div key={record.id} className={`standalone-chat-row chat-slim-row${active ? ' active' : ''}`}>
+      <div
+        key={record.id}
+        className={`standalone-chat-row chat-slim-row${active ? ' active' : ''}`}
+        onMouseEnter={(event) => showSlimHover(event.currentTarget, record.id, mode)}
+        onMouseLeave={() => setHoveredSlim((cur) => (cur?.recordId === record.id ? null : cur))}
+      >
         <button
           type="button"
           className="standalone-chat-select chat-slim-select"
           aria-current={active ? 'true' : undefined}
-          onClick={() => openRow(record)}
-          title={`${title} · ${projectLabel}`}
+          onClick={() => {
+            setHoveredSlim(null);
+            openRow(record);
+          }}
         >
           {renderProjectGlyph(record, 13)}
           <span className="chat-slim-title">{title}</span>
@@ -530,6 +564,7 @@ export default function ProjectListChatRows({
             aria-label={mode === 'snoozed' ? `Wake ${title}` : `Move ${title} back to active`}
             title={mode === 'snoozed' ? 'Wake now' : 'Return to active'}
             onClick={() => {
+              setHoveredSlim(null);
               updateStandaloneStructuredRecord(record.id, {
                 settledAt: null,
                 snoozedUntil: null,
@@ -546,7 +581,10 @@ export default function ProjectListChatRows({
             disabled={working}
             aria-label={`Delete ${title}`}
             title="Delete chat"
-            onClick={() => setDeleting(record.id)}
+            onClick={() => {
+              setHoveredSlim(null);
+              setDeleting(record.id);
+            }}
           >
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
               <path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15" />
@@ -558,6 +596,84 @@ export default function ProjectListChatRows({
       </div>
     );
   }
+
+  const hoveredSlimEntry = hoveredSlim
+    ? preparedRows.find((entry) => entry.record.id === hoveredSlim.recordId) ?? null
+    : null;
+  const slimHoverCard = hoveredSlim && hoveredSlimEntry && typeof document !== 'undefined'
+    ? (() => {
+        const { record, title } = hoveredSlimEntry;
+        const projectLabel = labels[record.id] || 'No Project';
+        const preset = record.preset ?? commandForStructuredAgent(record.provider);
+        const agent = getAgentDisplayName(preset) ?? record.provider;
+        const model = formatModelShort(record.model);
+        const wtName = worktreeByRecordId[record.id];
+        const accessLabel = record.access === 'full-access'
+          ? 'Full access'
+          : record.access === 'auto'
+            ? 'Auto'
+            : record.access === 'ask'
+              ? 'Ask'
+              : null;
+        const timeLabel = hoveredSlim.mode === 'snoozed' && record.snoozedUntil
+          ? `Wakes in ${formatSnoozeUntil(record.snoozedUntil, now)}`
+          : `Updated ${chatAge(record.updatedAt, now)}`;
+        return createPortal(
+          <div
+            className="chat-slim-hover-card"
+            role="tooltip"
+            style={{ left: hoveredSlim.left, top: hoveredSlim.top }}
+          >
+            <div className="chat-slim-hover-title">{title}</div>
+            <div className="chat-slim-hover-meta">
+              <div className="chat-slim-hover-row is-primary">
+                <span className="chat-slim-hover-icon">{renderProjectGlyph(record, 14)}</span>
+                <span>{projectLabel}</span>
+              </div>
+              <div className="chat-slim-hover-row">
+                <span className="chat-slim-hover-icon">
+                  <AgentBrandMark command={preset} name={agent} className="chat-slim-hover-agent-icon" />
+                </span>
+                <span>{agent}{model ? ` · ${model}` : ''}</span>
+              </div>
+              {wtName && (
+                <div className="chat-slim-hover-row">
+                  <span className="chat-slim-hover-icon" aria-hidden="true">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                      <circle cx="6" cy="6" r="2.5" />
+                      <circle cx="18" cy="18" r="2.5" />
+                      <path d="M6 8.5V19" />
+                      <path d="M6 12c0 3.5 3.5 6 9.5 6" />
+                    </svg>
+                  </span>
+                  <span>{wtName}</span>
+                </div>
+              )}
+              {accessLabel && (
+                <div className="chat-slim-hover-row">
+                  <span className="chat-slim-hover-icon" aria-hidden="true">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M12 3 5 6v6c0 5 3.4 8.2 7 9 3.6-.8 7-4 7-9V6l-7-3Z" />
+                    </svg>
+                  </span>
+                  <span>{accessLabel}</span>
+                </div>
+              )}
+              <div className="chat-slim-hover-row">
+                <span className="chat-slim-hover-icon" aria-hidden="true">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M12 7v5l3 2" />
+                  </svg>
+                </span>
+                <span>{timeLabel}</span>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        );
+      })()
+    : null;
 
   const visibleSettled = settled.slice(0, settledLimit);
   const remainingSettled = settled.length - visibleSettled.length;
@@ -643,7 +759,10 @@ export default function ProjectListChatRows({
                 type="button"
                 className="earlier-chats-toggle"
                 aria-expanded={snoozedOpen}
-                onClick={() => setSnoozedOpen((value) => !value)}
+                onClick={() => {
+                  setHoveredSlim(null);
+                  setSnoozedOpen((value) => !value);
+                }}
               >
                 <span className="chat-bucket-label">Snoozed</span>
                 <span className="chat-bucket-count">{snoozed.length}</span>
@@ -665,7 +784,10 @@ export default function ProjectListChatRows({
                 type="button"
                 className="earlier-chats-toggle"
                 aria-expanded={settledOpen}
-                onClick={() => setSettledOpen((value) => !value)}
+                onClick={() => {
+                  setHoveredSlim(null);
+                  setSettledOpen((value) => !value);
+                }}
               >
                 <span className="chat-bucket-label">Settled</span>
                 <span className="chat-bucket-count">{settled.length}</span>
@@ -691,6 +813,7 @@ export default function ProjectListChatRows({
           )}
         </div>
       )}
+      {slimHoverCard}
     </div>
   );
 }
