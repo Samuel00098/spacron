@@ -35,6 +35,7 @@ import {
 import { usageContinueAt } from '$lib/services/structured-chat/usage-continue';
 import { clearStructuredChatUnread, structuredChatUnread } from '$lib/services/structured-chat/panes';
 import { agentTurnStates } from '$lib/stores/agentTurnState';
+import { arenaOpen, botsOpen } from '$lib/services/bots/bots';
 import { useStore } from '$lib/react/useStore';
 import './StandaloneChats.css';
 import './ProjectListChats.css';
@@ -101,6 +102,9 @@ export default function ProjectListChatRows({
   const selectedId = useStore(selectedStandaloneChatId);
   const standaloneOpen = useStore(standaloneChatOpen);
   const open = useStore(projectListChat);
+  const isBotsOpen = useStore(botsOpen);
+  const isArenaOpen = useStore(arenaOpen);
+  const coveredByBots = isBotsOpen || isArenaOpen;
   const turns = useStore(agentTurnStates);
   const unread = useStore(structuredChatUnread);
   const continueAt = useStore(usageContinueAt);
@@ -125,7 +129,11 @@ export default function ProjectListChatRows({
   const preparedRows = useMemo<PreparedRow[]>(() => {
     return records.map((record) => {
       const title = record.title?.trim() || 'New chat';
-      const active = record.standalone ? standaloneOpen && selectedId === record.id : open?.recordId === record.id;
+      const active = !coveredByBots && (
+        record.standalone
+          ? standaloneOpen && selectedId === record.id
+          : !standaloneOpen && open?.recordId === record.id
+      );
       const paneId = findPaneForRecord(record.id);
       const status = listChatRowStatus({
         lifecycle: record.lifecycle,
@@ -142,7 +150,7 @@ export default function ProjectListChatRows({
         statusKind: status?.kind ?? null,
       };
     });
-  }, [records, standaloneOpen, selectedId, open?.recordId, turns, unread, continueAt]);
+  }, [records, coveredByBots, standaloneOpen, selectedId, open?.recordId, turns, unread, continueAt]);
 
   const { pinned, active: activeRows, snoozed, settled } = useMemo(
     () => partitionSidebarChats(preparedRows, now, searching),

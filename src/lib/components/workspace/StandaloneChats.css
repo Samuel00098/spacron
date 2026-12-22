@@ -1,6 +1,5 @@
 .standalone-chats-sidebar {
-  padding: 8px 4px 12px;
-  border-bottom: 1px solid var(--border);
+  padding: 8px 4px 4px;
 }
 .standalone-chats-heading {
   display: flex;
