@@ -85,6 +85,7 @@ import { listArchivedProjectListChatRecords, listProjectListChatRecords, listSta
 import { projectListChat, showProjectListChat, startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
 import ProjectsScopePopover, { NO_PROJECT_SCOPE, NoProjectGlyph, type ScopePopoverProject } from './ProjectsScopePopover';
 import NewChatTargetPopover from './NewChatTargetPopover';
+import WorkspaceToolsPopover from './WorkspaceToolsPopover';
 
 import ProjectArchivedChatsButton from './ProjectArchivedChatsButton';
 import { chatWorktreeName, createProjectListChat, searchListChats } from '$lib/services/structured-chat/standalone-structured';
@@ -326,6 +327,8 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
   const sourceMenuRef = useRef<HTMLDivElement | null>(null);
   const [newChatMenuOpen, setNewChatMenuOpen] = useState(false);
   const newChatButtonRef = useRef<HTMLButtonElement | null>(null);
+  const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
+  const toolsButtonRef = useRef<HTMLButtonElement | null>(null);
   const [activeMenuKey, setActiveMenuKey] = useState<string | null>(null);
   const [threadMenuId, setThreadMenuId] = useState<string | null>(null);
   const [renamingProjectPath, setRenamingProjectPath] = useState<string | null>(null);
@@ -2170,6 +2173,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
           className={`projects-tool-btn projects-source-trigger${sourceMenuOpen || selectedScopes.length > 0 ? ' active' : ''}`}
           onClick={() => {
             setNewChatMenuOpen(false);
+            setToolsMenuOpen(false);
             toggleSourceMenu();
           }}
           title={activeScopeSummary ? `Projects (${activeScopeSummary})` : 'Projects & filter'}
@@ -2196,6 +2200,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
           className={`projects-tool-btn${newChatMenuOpen ? ' active' : ''}`}
           onClick={() => {
             setSourceMenuOpen(false);
+            setToolsMenuOpen(false);
             setNewChatMenuOpen((current) => !current);
           }}
           title="New chat (choose project or No Project)"
@@ -2207,19 +2212,32 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
             <path d="M12 5v14M5 12h14" />
           </svg>
         </button>
-        {tools.map((tool) => (
-          <button
-            key={tool.id}
-            type="button"
-            className={`projects-tool-btn${tool.active ? ' active' : ''}`}
-            onClick={tool.onClick}
-            title={tool.title}
-            aria-label={tool.title}
-            aria-pressed={tool.active}
-          >
-            {tool.icon}
-          </button>
-        ))}
+        {tools.length > 0 && (() => {
+          const activeTool = tools.find((tool) => tool.active);
+          return (
+            <button
+              ref={toolsButtonRef}
+              type="button"
+              className={`projects-tool-btn${toolsMenuOpen || activeTool ? ' active' : ''}`}
+              onClick={() => {
+                setSourceMenuOpen(false);
+                setNewChatMenuOpen(false);
+                setToolsMenuOpen((current) => !current);
+              }}
+              title={activeTool ? `Tools (${activeTool.title} open)` : 'Tools (Tasks, Sketch, Library)'}
+              aria-label="Tools"
+              aria-haspopup="menu"
+              aria-expanded={toolsMenuOpen}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                <rect x="14" y="14" width="7" height="7" rx="1.5" />
+              </svg>
+            </button>
+          );
+        })()}
       </div>
       {activeScopeSummary && (
         <div className="projects-scope-active-bar" role="status">
@@ -2362,6 +2380,12 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
           void startNewChatInScopeProject(project);
         }}
         onOpenAddProject={() => chooseProjectSource('folder')}
+      />
+      <WorkspaceToolsPopover
+        open={toolsMenuOpen}
+        anchorRef={toolsButtonRef}
+        tools={tools}
+        onClose={() => setToolsMenuOpen(false)}
       />
     </div>
   );

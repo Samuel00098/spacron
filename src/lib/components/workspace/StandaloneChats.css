@@ -679,6 +679,33 @@
   background: color-mix(in srgb, var(--border) 75%, transparent);
 }
 
+.workspace-tools-item {
+  height: auto !important;
+  min-height: 40px;
+  padding: 6px 9px !important;
+}
+
+.workspace-tools-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.workspace-tools-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-tools-check {
+  flex: none;
+  color: var(--accent, var(--text-primary));
+}
+
 .new-chat-target-empty {
   padding: 12px 8px;
   font-size: 12px;
