@@ -18,6 +18,7 @@ vi.hoisted(() => {
 });
 
 import TerminalChatView from './TerminalChatView';
+import { setStructuredChatHistory } from '$lib/services/structured-chat/panes';
 import { recordChatNotice, structuredSessions, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 
 beforeAll(() => {
@@ -25,6 +26,7 @@ beforeAll(() => {
   globalThis.IntersectionObserver ??= class { observe() {} unobserve() {} disconnect() {} takeRecords() { return []; } } as unknown as typeof IntersectionObserver;
   window.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
   Element.prototype.scrollTo ??= () => {};
+  globalThis.CSS ??= { escape: (value: string) => value } as unknown as typeof CSS;
 });
 afterEach(cleanup);
 
@@ -71,4 +73,25 @@ it('keeps the composer in the middle of an unused chat its agent already opened'
     expect(new Set(await positions('fresh', lazy))).toEqual(new Set([true]));
     cleanup();
   }
+});
+
+it('shows the handover card on the pick itself, without moving the composer', async () => {
+  record('switch', { nativeSessionId: 'native', titleAuto: false, model: 'one' });
+  const item = (kind: 'user' | 'assistant', text: string) => ({ id: text, kind, text });
+  setStructuredChatHistory(-78, [item('user', 'Question'), item('assistant', 'Answer')]);
+  recordChatNotice('switch', 'Saved message');
+  const { container } = render(
+    <TerminalChatView sessionId={-78} agentPreset="codex" structuredAgent="codex" isRunning standalone lazyStart savedThreadId="switch" />,
+  );
+  await act(async () => { await new Promise((done) => setTimeout(done, 50)); });
+  expect(container.querySelector('.terminal-chat-switch-card')).toBeNull();
+  await act(async () => {
+    setStructuredChatHistory(-78, [item('user', 'Question'), item('assistant', 'Answer'), {
+      id: 'swap', kind: 'notice', text: 'Switched',
+      agentSwitch: { from: { command: 'claude', name: 'Claude Code' }, to: { command: 'codex', name: 'Codex' }, carriesContext: true },
+    }]);
+    await new Promise((done) => setTimeout(done, 50));
+  });
+  expect(container.querySelector('.terminal-chat-switch-card')?.textContent).toContain('Context handed over to Codex');
+  expect(container.querySelector('.terminal-chat-view')!.classList.contains('is-new-thread')).toBe(false);
 });

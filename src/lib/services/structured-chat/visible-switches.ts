@@ -1,6 +1,7 @@
 import type { TerminalChatItem } from '../terminal-chat';
 
-// Picker changes are provisional until the next prompt commits the selection.
+// A picker change shows at the end of the chat as soon as it is made. Further picks
+// before the next prompt update that one row, and picking the original again removes it.
 export function visibleSwitches(items: TerminalChatItem[]): TerminalChatItem[] {
   if (!items.some(item => item.agentSwitch)) return items;
   // Same-provider changes live in preloaded history while the preceding
@@ -16,6 +17,14 @@ export function visibleSwitches(items: TerminalChatItem[]): TerminalChatItem[] {
   let prompted = false;
   let answered = false;
   let pending: TerminalChatItem | undefined;
+  const showPending = () => {
+    const change = pending?.agentSwitch;
+    if (pending && change && (change.from.command !== change.to.command ||
+        (change.fromModel || 'default') !== (change.model || 'default'))) {
+      result.push(pending);
+    }
+    pending = undefined;
+  };
   for (const item of ordered) {
     if (item.agentSwitch) {
       if ((answered || pending || (prompted && item.agentSwitch.interrupted)) && item.agentSwitch.carriesContext) {
@@ -31,18 +40,14 @@ export function visibleSwitches(items: TerminalChatItem[]): TerminalChatItem[] {
       continue;
     }
     if (item.kind === 'user') {
-      const change = pending?.agentSwitch;
-      if (pending && change && (change.from.command !== change.to.command ||
-          (change.fromModel || 'default') !== (change.model || 'default'))) {
-        result.push(pending);
-      }
+      showPending();
       prompted = true;
       answered = false;
-      pending = undefined;
     } else if (prompted && item.kind === 'assistant' && item.text.trim()) {
       answered = true;
     }
     result.push(item);
   }
+  showPending();
   return result;
 }

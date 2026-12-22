@@ -153,7 +153,7 @@ import {
 } from '$lib/services/structured-chat/registry';
 import { stripFollowUpItems, turnFollowUp } from '$lib/services/follow-up-suggestions';
 import { modelTogglesFor, type ModelToggleId, type ModelToggleSpec } from '$lib/services/model-toggles';
-import { commandForStructuredAgent, useStructuredChatHistory, type StructuredChatAgent } from '$lib/services/structured-chat/panes';
+import { useStructuredChatHistory, type StructuredChatAgent } from '$lib/services/structured-chat/panes';
 import { AskCard } from './AskCard';
 import PermissionCard, { approvalChoices } from './PermissionCard';
 import { answerLabels, type AskAnswer } from '$lib/services/structured-chat/ask';
@@ -165,7 +165,6 @@ import { claudeCatalogId, modelCatalogNote, modelCatalogStatus, selectedModelIss
 import { requestHandoffPicker } from '$lib/services/structured-chat/handoff-coordinator';
 import { rememberStructuredSources } from '$lib/services/structured-chat/session-store';
 import type { StructuredAccess } from '$lib/services/structured-chat/provider';
-import { resolveStructuredAgentModels } from '$lib/services/structured-chat/agent-catalog';
 import StructuredAgentModelPicker from './StructuredAgentModelPicker';
 import RemoteControlBadge from './RemoteControlBadge';
 import { renderedVisuals } from '$lib/services/rendered-visuals';
@@ -1983,15 +1982,6 @@ export default function TerminalChatView({
     }
     void runSetting(async () => {
       await onSwitchAgent?.(nextAgent, nextModel, nextEffort);
-      const changed = nextAgent !== structuredAgent || (nextModel ?? 'default') !== (currentModelId ?? 'default');
-      if (changed && itemsRef.current.some((item) => item.kind === 'user')) {
-        const command = commandForStructuredAgent(nextAgent);
-        const model = nextModel && nextModel !== 'default'
-          ? resolveStructuredAgentModels(nextAgent).find((entry) => entry.id === nextModel)?.label ?? nextModel
-          : null;
-        const target = [getAgentDisplayName(command) ?? command, model].filter(Boolean).join(' · ');
-        showToast(`${target} gets this chat's context with your next message.`, 'info', 4000);
-      }
       return null;
     }, () => {});
   }, [busy, isRunning, lazyStart, structuredAgent, onSwitchAgent, currentModelId, currentEffort, sessionId]);
