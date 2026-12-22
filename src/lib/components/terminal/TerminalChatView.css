@@ -147,6 +147,16 @@ html:root .terminal-pane.chat-view.chat-view .xterm-container.xterm-container {
   scroll-padding-block: 16px;
 }
 
+/* Equal overlap and end padding preserve the last row's resting position. */
+.terminal-chat-view:not(.is-new-thread) .terminal-chat-transcript > .terminal-chat-scroll {
+  margin-bottom: calc(-1 * var(--tc-overlap, 0px));
+  scroll-padding-bottom: calc(16px + var(--tc-overlap, 0px));
+}
+
+.terminal-chat-view:not(.is-new-thread) .terminal-chat-scroll > .terminal-chat-thread {
+  padding-bottom: calc(12px + var(--tc-overlap, 0px));
+}
+
 .terminal-chat-scroll {
   flex: 1;
   min-height: 0;
@@ -765,12 +775,13 @@ html:root .terminal-pane.chat-view.chat-view .xterm-container.xterm-container {
   padding: 14px 14px 10px 16px;
   border: 1px solid var(--tc-line-strong);
   border-radius: 20px;
-  background: color-mix(in srgb, var(--bg-secondary, #16161a) 82%, transparent);
+  background: color-mix(in srgb, var(--bg-secondary, #16161a) 90%, transparent);
+  backdrop-filter: blur(18px);
   box-shadow: none;
   transition: border-color var(--dur-fast) var(--ease-out);
 }
 
-.terminal-chat-composer.exited { opacity: 0.7; }
+.terminal-chat-composer.exited { background: var(--bg-secondary, #16161a); }
 
 .terminal-chat-composer textarea {
   display: block;

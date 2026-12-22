@@ -49,6 +49,7 @@ async function positions(id: string, lazyStart: boolean): Promise<boolean[]> {
   const observer = new MutationObserver(() => read(document));
   observer.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
   const { container, rerender } = render(<TerminalChatView {...props} lazyStart={lazyStart} />);
+  expect(container.querySelector<HTMLElement>('.terminal-chat-scroll')?.style.getPropertyValue('--tc-overlap')).toBe('0px');
   read(container);
   await act(async () => { await new Promise((done) => setTimeout(done, 50)); });
   rerender(<TerminalChatView {...props} lazyStart={!lazyStart} />);

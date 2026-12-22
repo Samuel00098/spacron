@@ -1,3 +1,4 @@
+import { useFloatingComposer } from './useFloatingComposer';
 import { visibleAgentPrompt } from '$lib/services/orchestrator/agent-charter';
 import { chatFollowUpSuggestions } from '$lib/stores/settings';
 import { turnFollowUp, stripFollowUp } from '$lib/services/follow-up-suggestions';
@@ -426,6 +427,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const stickRef = useRef(true);
   // The transcript's scroll and thread elements, for find, the rail and quoting.
+  const dockRef = useFloatingComposer();
   const [scrollEl, setScrollEl] = useState<HTMLElement | null>(null);
   const [threadEl, setThreadEl] = useState<HTMLElement | null>(null);
   const [findOpen, setFindOpen] = useState(false);
@@ -1401,7 +1403,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
         </div>
           {!atBottom && items.length > 0 && <JumpToLatest unread={unread} onClick={jumpToLatest} />}
         </div>
-        <div className="terminal-chat-dock">
+        <div ref={dockRef} className="terminal-chat-dock">
           {showTodos && todos && <TodoDock todos={todos} />}
           {state?.error && state.status !== 'failed' && (
             <div className="terminal-chat-error" role="alert"><span>{state.error}</span></div>

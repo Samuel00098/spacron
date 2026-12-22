@@ -1,3 +1,4 @@
+import { useFloatingComposer } from './useFloatingComposer';
 import { stripSideChatContext } from '$lib/services/side-chat-context';
 import { addSideChat } from '$lib/services/structured-chat/side-chats';
 import { canReference, threadIds, threadPrompt } from '$lib/services/structured-chat/thread-links';
@@ -607,6 +608,7 @@ export default function TerminalChatView({
   // The first block that arrived while the reader was away ("New" line).
   const [newMarker, setNewMarker] = useState<string | null>(null);
   const [boundSession, setBoundSession] = useState<string | null>(null);
+  const dockRef = useFloatingComposer();
   const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
   const [threadEl, setThreadEl] = useState<HTMLDivElement | null>(null);
   // Composer `/` and `@` menus.
@@ -2645,7 +2647,7 @@ export default function TerminalChatView({
             </ChatItem>
           )}
       </ChatScroller>
-      <div className="terminal-chat-dock">
+      <div ref={dockRef} className="terminal-chat-dock">
         {showTodos && todos && <TodoDock todos={todos} />}
         {structuredMode && <BackgroundTasks tasks={structuredState?.backgroundTasks} />}
         {usageLimit && (
