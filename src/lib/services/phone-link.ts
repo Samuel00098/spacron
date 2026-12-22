@@ -489,6 +489,7 @@ function buildChatList(scope?: 'standalone' | string) {
       projectId: record.projectId,
       project: record.projectId ? names.get(record.projectId)?.name : undefined,
       phase: phoneChatPhase(record, chat),
+      updatedAt: record.updatedAt, pinned: record.pinned === true,
     };
   });
 }

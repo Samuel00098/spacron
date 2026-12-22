@@ -4,7 +4,7 @@ import { QuestionCard, type ChatAsk } from './src/QuestionCard';
 import { Image } from 'react-native';
 import { Reply } from './src/Reply';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, FlatList, Keyboard, KeyboardAvoidingView, Linking, Platform, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, useColorScheme, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, FlatList, Keyboard, KeyboardAvoidingView, Linking, Platform, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, Text, TextInput, useColorScheme, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -30,6 +30,7 @@ import { ImageLightbox } from './src/ImageLightbox';
 import TaskTools, { SendToAgentModal, TaskTopOverlay, type Section, type SendAgentDraft } from './src/TaskTools';
 import ProjectsPage from './src/ProjectsPage';
 import type { ProjectEntry } from './src/projectFilter';
+import { chatAge, matchesChatFilter, mergeChats, NO_PROJECT, searchChats, type ChatFilter } from './src/chatList';
 import BotGroups from './src/BotGroups';
 import BotEditor, { type BotEdit, type BotValues } from './src/BotEditor';
 import ChatComposer, { type ChatAgent, type ChatModel, type ChatState, type QueuedItem } from './src/ChatComposer';
@@ -42,7 +43,7 @@ import { sampleArenaRuns, type ArenaAgentOption, type ArenaCompetitorView, type 
 
 type ChatMessage = { pastQuestions?: string[]; images?: string[]; visuals?: Record<string,string>; changes?: ChangedFileSummary[]; calls?: ChatMessage[]; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity'; text: string; author?: string; status?: 'running' | 'done' | 'error' };
 type Tab = 'chats' | 'bots' | 'tasks' | 'automations' | 'usage' | 'settings';
-type Row = { id: string; title: string; sub?: string; status?: string; tone?: 'ok' | 'warn' | 'bad' | 'idle'; brand?: string; avatar?: string; projectId?: string | null; author?: string; bot?: boolean; browserId?: string };
+type Row = { id: string; title: string; sub?: string; status?: string; tone?: 'ok' | 'warn' | 'bad' | 'idle'; brand?: string; avatar?: string; projectId?: string | null; author?: string; bot?: boolean; browserId?: string; updatedAt?: number; pinned?: boolean };
 const SAMPLE_BOT: BotEdit = {
   values: {
     name: 'Weekly digest', instructions: 'Summarize the work completed this week.', soul: '', starterPrompts: [],
@@ -236,7 +237,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [sampleBotHidden, setSampleBotHidden] = useState(false);
   const [usageProviders, setUsageProviders] = useState<UsageProvider[]>([]);
   const [usageLoading, setUsageLoading] = useState(false);
-  const [chatScope, setChatScope] = useState<'standalone' | 'project' | 'arena'>('standalone');
+  const [chatScope, setChatScope] = useState<'chats' | 'projects' | 'arena'>('chats');
   const [openChat, setOpenChat] = useState<Row | null>(null);
   const [arenaRuns, setArenaRuns] = useState<ArenaRunView[]>([]);
   const [sampleArena, setSampleArena] = useState<ArenaRunView[]>(() => sampleArenaRuns());
@@ -322,6 +323,13 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [tasksTopPad, setTasksTopPad] = useState(112);
   const [agentDraft, setAgentDraft] = useState<SendAgentDraft | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
+  const [noProject, setNoProject] = useState(false);
+  const [chatQuery, setChatQuery] = useState('');
+  const chatFilter: ChatFilter = projectId ?? (noProject ? NO_PROJECT : null);
+  const chooseFilter = (filter: ChatFilter) => {
+    setProjectId(filter || null);
+    setNoProject(filter === NO_PROJECT);
+  };
   const [projectMenu, setProjectMenu] = useState(false);
   const [projectsUnavailable, setProjectsUnavailable] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -356,12 +364,19 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     };
     try {
       if (which === 'chats') {
-        const { chats } = await c.call<{ chats: { id: string; title: string; provider: string; author?: string; project?: string; projectId?: string; brand?: string; phase?: string; busy?: boolean; browserId?: string }[] }>('chats.list', { scope: chatScope, projectId: project });
+        type ListedChat = { id: string; title: string; provider: string; author?: string; project?: string; projectId?: string; brand?: string; phase?: string; busy?: boolean; browserId?: string; updatedAt?: number; pinned?: boolean };
+        const filter: ChatFilter = project ?? (noProject ? NO_PROJECT : null);
+        const lists = await Promise.all([
+          ...(filter ? [] : [{ scope: 'standalone' }]),
+          ...(filter === NO_PROJECT ? [] : [{ scope: 'project', projectId: filter }]),
+        ].map((params) => c.call<{ chats: ListedChat[] }>('chats.list', params)));
+        const chats = mergeChats(lists.map((list) => list.chats), filter);
         updateRows(chats.map((chat) => {
           const status = chatPhase(chat);
           return {
             id: chat.id, title: chat.title, sub: [chat.project, chat.author ?? chat.provider].filter(Boolean).join(' · '), status,
             tone: tone(status), brand: chat.brand, projectId: chat.projectId, author: chat.author ?? chat.provider, browserId: chat.browserId,
+            updatedAt: chat.updatedAt, pinned: chat.pinned,
           };
         }));
       } else if (which === 'tasks') {
@@ -410,7 +425,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     } finally {
       if (which === 'usage' && request === latestLoad.current && client.current === c) setUsageLoading(false);
     }
-  }, [chatScope]);
+  }, [noProject]);
 
   useEffect(() => {
     setState('connecting');
@@ -418,6 +433,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     setIcons({});
     setProjects([]);
     setProjectId(null);
+    setNoProject(false);
     setProjectsUnavailable(false);
     if (!pairing) return;
     const c = new GatewayClient(pairing, socketFactoryFor(pairing));
@@ -677,18 +693,26 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     return client.current.call<T>(method, { ...params, id: openChat.id }, 65_000);
   }
 
-  const createChat = async (targetProjectId?: string) => {
+  /** `null` starts a chat outside any project; leave it out to use the current filter, or ask. */
+  const createChat = async (target?: string | null) => {
     if (creatingChat.current) return;
     setCreateError('');
-    if (chatScope === 'project' && !targetProjectId && projectId) targetProjectId = projectId;
-    if (chatScope === 'project' && !targetProjectId) {
+    if (target === undefined && chatFilter === null && displayedProjects.length > 0) {
       setChoosingChatProject(true);
       return;
     }
+    const targetProjectId = (target === undefined ? chatFilter : target) || undefined;
+    // A filter that would hide the new chat goes back to showing every chat.
+    const showCreated = () => {
+      setChatQuery('');
+      if (!matchesChatFilter({ projectId: targetProjectId }, chatFilter)) chooseFilter(null);
+      else if (!preview) void load('chats', projectId);
+    };
     setChoosingChatProject(false);
     if (preview) {
       const row: Row = { id: `sample-${Date.now()}`, title: 'New sample chat', brand: 'codex', projectId: targetProjectId };
       setSampleChats((current) => [row, ...current]);
+      showCreated();
       setOpenChat(row);
       return;
     }
@@ -697,9 +721,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       const c = client.current;
       if (!c) throw new Error('Connect to the desktop first.');
       const row = await c.call<Row>('chats.create', targetProjectId ? { projectId: targetProjectId } : {});
-      if (targetProjectId) setProjectId(targetProjectId);
       setOpenChat(row);
-      void load('chats', targetProjectId ?? null);
+      showCreated();
     } catch (e) { setCreateError(e instanceof Error ? e.message : 'Could not create a chat.'); }
     finally { creatingChat.current = false; }
   };
@@ -1056,7 +1079,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const viewer = files && desktop && <ProjectFiles theme={t} {...files} client={desktop} close={()=>openFiles(undefined)}/>;
   useEffect(() => { if (!desktop) setBrowserOpen(false); }, [desktop]);
   // Each Project, Bot and Standard chat has its own browser; with none picked, show them all.
-  const browserProject = openChat ? openChat.projectId : chatScope === 'project' ? projectId : undefined;
+  const browserProject = openChat ? openChat.projectId : chatScope === 'chats' ? projectId : undefined;
   const browserScope: BrowserScope | undefined = openChat?.bot ? { kind: 'bot', id: openChat.id }
     : openChat?.browserId ? { kind: 'chat', id: openChat.browserId }
     : browserProject ? { kind: 'project', id: browserProject }
@@ -1067,7 +1090,6 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     accessibilityLabel="View desktop browser" onPress={() => setBrowserOpen(true)}>
     <Ionicons name="globe-outline" size={21} color={t.text} />
   </Pressable>;
-  const projectView = (view === 'chats' && chatScope === 'project');
   const botCols = view !== 'bots' ? 1 : layoutBotCols;
   const grid = botCols > 1;
   const displayedUsage = preview ? sampleUsage : usageProviders;
@@ -1081,15 +1103,19 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const exampleStatus = previewStep === 'finished' ? 'Finished' : previewStep === 'running' ? 'Running' : 'Idle';
   const exampleTone = tone(exampleStatus);
   const exampleRows: Record<Tab, Row[]> = {
-    chats: chatScope === 'standalone'
-      ? [{ id: 'planning', title: 'Plan a product demo', sub: 'Codex', status: 'Idle', brand: 'codex' }]
-      : [{ id: 'onboarding', title: EXAMPLE_TITLE, sub: 'Example project · Codex', status: exampleStatus, tone: exampleTone, brand: 'codex', projectId: SAMPLE_PROJECT_ID }],
+    chats: [
+      { id: 'onboarding', title: EXAMPLE_TITLE, sub: 'Example project · Codex', status: exampleStatus, tone: exampleTone, brand: 'codex', projectId: SAMPLE_PROJECT_ID },
+      { id: 'planning', title: 'Plan a product demo', sub: 'Codex', status: 'Idle', brand: 'codex' },
+    ],
     bots: sampleBotHidden ? [] : [sampleBotRow],
     tasks: [{ id: 'review', title: EXAMPLE_TASK, status: exampleStatus, tone: exampleTone }],
     automations: [{ id: 'automation', title: 'Weekly digest', sub: 'Mondays at 9:00 AM', status: 'Enabled' }],
     usage: [],
     settings: [],
   };
+  const chatRows = preview ? [...sampleChats, ...exampleRows.chats].filter((chat) => matchesChatFilter(chat, chatFilter)) : pairing ? rows : [];
+  const shownChats = searchChats(chatRows, chatQuery);
+  const chatFilterLabel = chatFilter === null ? 'All chats' : chatFilter === NO_PROJECT ? 'No project' : selectedProject?.name ?? 'Project';
   const previewMessages = openChat ? [...(EXAMPLE_CHATS[openChat.id] ?? [])] : [];
   if (openChat?.id === 'onboarding' && previewStep === 'finished') {
     previewMessages.push({ id: 'result', kind: 'assistant', text: 'Move the setup check to the top so people can confirm they’re ready before following the rest of the checklist.' });
@@ -1402,10 +1428,6 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       <View style={[s.header, shortLandscape && s.headerCompact, { paddingHorizontal: hPad }]}>
         <View style={s.rowCopy}>
           <Text numberOfLines={1} style={[s.h1, compact && { fontSize: 25 }]}>{activeTab.title ?? activeTab.label}</Text>
-          {projectView && pairing && <View style={s.projectChoice}>
-            {selectedProject && <IconMark kind="project" id={selectedProject.id} icon={selectedProject.icon} load={loadIcon} size={15} color={t.textSecondary} />}
-            <Text numberOfLines={1} style={s.muted}>{selectedProject?.name ?? 'All projects'}</Text>
-          </View>}
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel={`Theme: ${themePreference}. Tap to change`}
           style={({ pressed }) => [s.headerIconBtn, compact && s.iconActionCompact, pressed && { opacity: 0.7 }]}
@@ -1523,7 +1545,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               {(preview ? displayedProjects : [{ id: null, name: 'All projects', icon: undefined }, ...displayedProjects]).map((project, index) => (
                 <View key={project.id ?? ''} style={s.line}>{index > 0 && <Sep s={s} />}
                   <Pressable style={({ pressed }) => [s.rowCopy, s.projectChoice, pressed && { opacity: 0.7 }]} disabled={preview}
-                    onPress={() => setProjectId(project.id)} accessibilityRole={preview ? undefined : 'radio'}
+                    onPress={() => chooseFilter(project.id)} accessibilityRole={preview ? undefined : 'radio'}
                     accessibilityState={preview ? undefined : { checked: project.id === projectId }}>
                     <IconMark kind="project" id={project.id ?? undefined} icon={project.icon} load={loadIcon} color={t.textSecondary} />
                     <Text numberOfLines={1} style={[s.title, s.rowCopy]}>{project.name}</Text>
@@ -1566,7 +1588,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           {loadError && <Text style={[s.muted, s.previewTask]} accessibilityRole="alert">{loadError}</Text>}
           <UsageCards providers={displayedUsage} t={t} containerWidth={sidebarWidth} />
         </ScrollView>
-      ) : view === 'chats' && chatScope === 'project' ? (
+      ) : view === 'chats' && chatScope === 'projects' ? (
         <ProjectsPage onFiles={desktop ? setFiles : undefined} theme={t} projects={displayedProjects} unavailable={projectsUnavailable && !preview}
           canAct={Boolean(preview || (pairing && state === 'online'))} canTerminal={!preview && Boolean(pairing)}
           removed={removed} revision={projectVersion} loadIcon={loadIcon} fetchChats={fetchProjectChats} onRefresh={preview ? undefined : refreshProjects}
@@ -1595,7 +1617,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           onDeleteRun={(run) => void deleteArena(run)}
         />
       ) : (
-        <FlatList key={`cols-${botCols}`} style={s.body} data={preview ? (view === 'chats' ? [...sampleChats.filter((chat) => Boolean(chat.projectId) === (chatScope === 'project')), ...exampleRows.chats] : exampleRows[view]) : pairing ? rows : []} numColumns={botCols}
+        <FlatList key={`cols-${botCols}`} style={s.body} data={view === 'chats' ? shownChats : preview ? exampleRows[view] : pairing ? rows : []} keyboardShouldPersistTaps="handled" numColumns={botCols}
           columnWrapperStyle={grid ? s.gridRow : undefined} keyExtractor={(r) => r.id} refreshing={view === 'usage' && usageLoading}
           onRefresh={pairing ? () => load(view, projectId) : undefined}
           contentContainerStyle={[s.pad, { paddingHorizontal: hPad, paddingTop: tab === 'chats' ? chatTopPad : view === 'tasks' && !preview ? tasksTopPad : 16, paddingBottom: contentBottomPad }]}
@@ -1628,8 +1650,34 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               <Text style={s.muted}>Show</Text>
               <Ionicons name="chevron-forward" size={15} color={t.textSecondary} />
             </Pressable>
-          ) : preview && (view === 'tasks' || view === 'chats') ? (
-            <View style={[s.card, s.emptyCard, s.previewTask]}>
+          ) : view === 'chats' || (preview && view === 'tasks') ? (
+            <View>
+            {view === 'chats' && (chatRows.length > 5 || Boolean(chatQuery)) && (
+              <View style={[s.card, s.chatSearch]}>
+                <Ionicons name="search-outline" size={17} color={t.textSecondary} />
+                <TextInput value={chatQuery} onChangeText={setChatQuery} placeholder="Search chats" placeholderTextColor={t.textMuted}
+                  autoCapitalize="none" autoCorrect={false} accessibilityLabel="Search chats" style={s.chatSearchInput} />
+                {Boolean(chatQuery) && <Pressable accessibilityRole="button" accessibilityLabel="Clear search" hitSlop={8} onPress={() => setChatQuery('')}>
+                  <Ionicons name="close-circle" size={18} color={t.textSecondary} />
+                </Pressable>}
+              </View>
+            )}
+            {view === 'chats' && selectedProject && !preview && pairing && (
+              <View style={s.projectTools}>
+                {desktop && <Pressable accessibilityRole="button" accessibilityLabel={`Files in ${selectedProject.name}`} onPress={() => setFiles(selectedProject)}
+                  style={({ pressed }) => [s.botToolbarBtn, pressed && { backgroundColor: t.raised }]}>
+                  <Ionicons name="folder-open-outline" size={15} color={t.textSecondary} />
+                  <Text style={s.botToolbarText}>Files</Text>
+                </Pressable>}
+                <Pressable accessibilityRole="button" accessibilityLabel={`Terminals in ${selectedProject.name}`}
+                  onPress={() => { setTerminalProject(selectedProject.id); setTerminalsOpen(true); }}
+                  style={({ pressed }) => [s.botToolbarBtn, pressed && { backgroundColor: t.raised }]}>
+                  <Ionicons name="terminal-outline" size={15} color={t.textSecondary} />
+                  <Text style={s.botToolbarText}>Terminals</Text>
+                </Pressable>
+              </View>
+            )}
+            {preview && <View style={[s.card, s.emptyCard, s.previewTask]}>
               <Text style={s.title}>{EXAMPLE_TASK}</Text>
               <Text style={s.muted}>{previewStep === 'running' ? 'Codex is reviewing the checklist…' : previewStep === 'finished' ? 'Finished. Open the project chat to read the result.' : 'Run a sample task to watch its status change.'}</Text>
               {previewStep !== 'running' && <Button title={previewStep === 'finished' ? 'Run again' : 'Run sample task'} onPress={() => {
@@ -1638,16 +1686,17 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               }} />}
               {previewStep === 'finished' && <Button kind="secondary" title="Open project chat" onPress={() => {
                 setTab('chats');
-                setChatScope('project');
+                setChatScope('chats');
                 setOpenChat({ id: 'onboarding', title: EXAMPLE_TITLE, brand: 'codex', projectId: SAMPLE_PROJECT_ID });
               }} />}
+            </View>}
             </View>
           ) : null}
           ListEmptyComponent={<View style={[s.card, s.emptyCard]}>
             <View style={s.tile}><TabIcon item={activeTab} active={false} size={22} color={t.text} /></View>
             <Text style={s.title}>{pairing === null ? 'Connect your computer' : activeTab.title ?? activeTab.label}</Text>
             <Text style={s.muted}>
-              {pairing ? empty : pairing === undefined ? 'Loading connection…' : 'Pair with Spacron desktop to see your work here.'}
+              {view === 'chats' && chatQuery ? 'No chats match your search.' : pairing ? empty : pairing === undefined ? 'Loading connection…' : 'Pair with Spacron desktop to see your work here.'}
             </Text>
             {pairing === null && <Button title="Set up connection" onPress={() => setTab('settings')} />}
             {pairing === null && <Button kind="secondary" title="Try without a computer" onPress={() => setPreviewStep('ready')} />}
@@ -1656,7 +1705,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           renderItem={({ item }) => {
             const itemTone = item.tone ?? 'idle';
             const quietStatus = itemTone === 'idle';
-            const badge = item.status ? (
+            const age = view === 'chats' && item.updatedAt ? chatAge(item.updatedAt, Date.now()) : '';
+            const badge = item.status && !(quietStatus && age) ? (
               quietStatus ? (
                 <View style={s.quietStatus}>
                   <View style={[s.dot, { backgroundColor: t.textMuted }]} />
@@ -1669,10 +1719,12 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                 </View>
               )
             ) : null;
+            const project = tab === 'chats' && view !== 'bots' ? displayedProjects.find((entry) => entry.id === item.projectId) : undefined;
             const copy = (
               <View style={s.itemCopy}>
                 <Text numberOfLines={2} style={s.itemTitle}>{item.title}</Text>
                 <View style={s.metaLine}>
+                  {project && <IconMark kind="project" id={project.id} icon={project.icon} load={loadIcon} size={13} color={t.textMuted} />}
                   {item.sub ? <Text numberOfLines={1} style={[s.muted, { flexShrink: 1 }]}>{item.sub}</Text> : null}
                   {quietStatus && item.sub && badge ? <Text style={s.metaDot}>·</Text> : null}
                   {quietStatus ? badge : null}
@@ -1680,19 +1732,18 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                 {!quietStatus ? badge : null}
               </View>
             );
-            const project = displayedProjects.find((entry) => entry.id === item.projectId);
             const icon = <View style={s.tile}>{view === 'bots'
               ? <IconMark kind="bot" id={item.id} icon={item.avatar} load={loadIcon} size={30} color={t.text} />
-              : tab === 'chats' && project
-                ? <IconMark kind="project" id={project.id} icon={project.icon} load={loadIcon} color={t.text} />
-                : item.brand ? <AgentMark brand={item.brand} name={item.author} size={20} color={t.text} fallback />
-                  : <TabIcon item={activeTab} active={false} size={19} color={t.textSecondary} />}</View>;
+              : item.brand ? <AgentMark brand={item.brand} name={item.author} size={20} color={t.text} fallback />
+                : <TabIcon item={activeTab} active={false} size={19} color={t.textSecondary} />}</View>;
             const botCardWidth = `${100 / botCols}%` as const;
             const isSelectedRow = splitLayout && openChat?.id === item.id;
             return tab === 'chats' ? (
               <Pressable style={({ pressed }) => [s.card, s.itemRow, isSelectedRow && { backgroundColor: t.active, borderColor: t.borderStrong }, pressed && { backgroundColor: t.raised }]}
                 accessibilityRole="button" onPress={() => setOpenChat(item)}>
-                {icon}{copy}<Ionicons name="chevron-forward" size={15} color={t.textMuted} />
+                {icon}{copy}
+                {item.pinned && <Ionicons name="pin" size={13} color={t.textMuted} accessibilityLabel="Pinned" />}
+                {age ? <Text style={s.chatAge}>{age}</Text> : <Ionicons name="chevron-forward" size={15} color={t.textMuted} />}
               </Pressable>
             ) : (
               <View style={[s.card, s.brandedCard, grid ? [s.gridCard, { maxWidth: botCardWidth }] : s.itemRow, isSelectedRow && { backgroundColor: t.active, borderColor: t.borderStrong }]}>
@@ -1753,13 +1804,13 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             accessibilityState={{ selected: chatScope === 'arena' }}
             onPress={() => {
               setProjectMenu(false);
-              setChatScope((cur) => (cur === 'arena' ? 'standalone' : 'arena'));
+              setChatScope((cur) => (cur === 'arena' ? 'chats' : 'arena'));
             }}
             style={[s.segmentAdd, chatScope === 'arena' && { backgroundColor: t.active }]}
           >
             <Ionicons name={chatScope === 'arena' ? 'trophy' : 'trophy-outline'} size={19} color={t.text} />
           </Pressable>
-          {(chatScope === 'standalone' || chatScope === 'arena') && (preview || (pairing && state === 'online' && (chatScope !== 'arena' || source === 'desktop'))) && <Pressable accessibilityRole="button" accessibilityLabel={chatScope === 'arena' ? 'New Arena run' : 'New chat'}
+          {(preview || (pairing && state === 'online' && (chatScope !== 'arena' || source === 'desktop'))) && <Pressable accessibilityRole="button" accessibilityLabel={chatScope === 'arena' ? 'New Arena run' : 'New chat'}
             onPress={() => {
               if (chatScope === 'arena') {
                 if (!preview && arenaAgents.length === 0) void refreshArena(false);
@@ -1770,37 +1821,55 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             }} style={s.segmentAdd}>
             <Ionicons name="add" size={21} color={t.text} />
           </Pressable>}
-          <Pressable accessibilityRole="button" accessibilityLabel="Choose chat section" accessibilityState={{ expanded: projectMenu }}
+          <Pressable accessibilityRole="button" accessibilityLabel="Filter chats" accessibilityState={{ expanded: projectMenu }}
             onPress={() => setProjectMenu((open) => !open)} style={[s.segmentItem, s.projectPicker, compact && { paddingHorizontal: 4, gap: 4 }]}>
-            {!compact && <Ionicons name={chatScope === 'standalone' ? 'chatbubble-ellipses-outline' : chatScope === 'arena' ? 'trophy-outline' : 'folder-open-outline'} size={16} color={t.textSecondary} />}
-            <Text numberOfLines={1} style={[s.title, s.rowCopy]}>{chatScope === 'standalone' ? 'Standalone chats' : chatScope === 'arena' ? 'Agent Arena' : 'All projects'}</Text>
+            {!compact && (chatScope === 'chats' && selectedProject
+              ? <IconMark kind="project" id={selectedProject.id} icon={selectedProject.icon} load={loadIcon} size={16} color={t.textSecondary} />
+              : <Ionicons name={chatScope === 'arena' ? 'trophy-outline' : chatScope === 'projects' ? 'folder-open-outline' : 'chatbubble-ellipses-outline'} size={16} color={t.textSecondary} />)}
+            <Text numberOfLines={1} style={[s.title, s.rowCopy]}>{chatScope === 'arena' ? 'Agent Arena' : chatScope === 'projects' ? 'Manage projects' : chatFilterLabel}</Text>
             <Ionicons name={projectMenu ? 'chevron-up' : 'chevron-down'} size={16} color={t.textSecondary} />
           </Pressable>
         </View>
         {projectMenu && (
           <View style={[s.card, s.projectMenu]}>
             <ScrollView style={{ maxHeight: 320 }} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
-              <Pressable accessibilityRole="button" accessibilityState={{ selected: chatScope === 'standalone' }} style={s.line}
-                onPress={() => { setChatScope('standalone'); setProjectMenu(false); }}>
-                <Ionicons name="chatbubble-ellipses-outline" size={19} color={t.textSecondary} />
-                <Text style={[s.title, s.rowCopy]}>Standalone chats</Text>
-                {chatScope === 'standalone' && <Ionicons name="checkmark" size={20} color={t.text} />}
-              </Pressable>
-              <Sep s={s} />
-              <Pressable accessibilityRole="button" accessibilityState={{ selected: chatScope === 'project' }} style={s.line}
-                onPress={() => { setChatScope('project'); setProjectId(null); setProjectMenu(false); }}>
-                <Ionicons name="folder-open-outline" size={19} color={t.textSecondary} />
-                <Text style={[s.title, s.rowCopy]}>All projects</Text>
-                {chatScope === 'project' && <Ionicons name="checkmark" size={20} color={t.text} />}
-              </Pressable>
-              <Sep s={s} />
-              <Pressable accessibilityRole="button" accessibilityState={{ selected: chatScope === 'arena' }} style={s.line}
-                onPress={() => { setChatScope('arena'); setProjectMenu(false); }}>
-                <Ionicons name="trophy-outline" size={19} color={t.textSecondary} />
-                <Text style={[s.title, s.rowCopy]}>Agent Arena</Text>
-                {chatScope === 'arena' && <Ionicons name="checkmark" size={20} color={t.text} />}
-              </Pressable>
+              {([
+                { filter: null, name: 'All chats', icon: 'chatbubble-ellipses-outline' },
+                { filter: NO_PROJECT, name: 'No project', icon: 'remove-circle-outline' },
+              ] as const).map((entry) => {
+                const selected = chatScope === 'chats' && chatFilter === entry.filter;
+                return <Pressable key={entry.name} accessibilityRole="button" accessibilityState={{ selected }} style={s.menuRow}
+                  onPress={() => { setChatScope('chats'); chooseFilter(entry.filter); setProjectMenu(false); }}>
+                  <Ionicons name={entry.icon} size={19} color={t.textSecondary} />
+                  <Text style={[s.title, s.rowCopy]}>{entry.name}</Text>
+                  {selected && <Ionicons name="checkmark" size={20} color={t.text} />}
+                </Pressable>;
+              })}
+              {displayedProjects.length > 0 && <Text style={[s.section, s.menuSection]}>PROJECTS</Text>}
+              {displayedProjects.map((project) => {
+                const selected = chatScope === 'chats' && chatFilter === project.id;
+                return <Pressable key={project.id} accessibilityRole="button" accessibilityState={{ selected }} style={s.menuRow}
+                  onPress={() => { setChatScope('chats'); chooseFilter(project.id); setProjectMenu(false); }}>
+                  <IconMark kind="project" id={project.id} icon={project.icon} load={loadIcon} size={19} color={t.textSecondary} />
+                  <Text numberOfLines={1} style={[s.title, s.rowCopy]}>{project.name}</Text>
+                  {selected && <Ionicons name="checkmark" size={20} color={t.text} />}
+                </Pressable>;
+              })}
             </ScrollView>
+            <View style={s.menuFooter}>
+              <Sep s={s} />
+              {([
+                { scope: 'projects', name: 'Manage projects', icon: 'folder-open-outline' },
+                { scope: 'arena', name: 'Agent Arena', icon: 'trophy-outline' },
+              ] as const).map((entry) => (
+                <Pressable key={entry.scope} accessibilityRole="button" accessibilityState={{ selected: chatScope === entry.scope }} style={s.menuRow}
+                  onPress={() => { setChatScope(entry.scope); setProjectMenu(false); }}>
+                  <Ionicons name={entry.icon} size={19} color={t.textSecondary} />
+                  <Text style={[s.title, s.rowCopy]}>{entry.name}</Text>
+                  {chatScope === entry.scope && <Ionicons name="checkmark" size={20} color={t.text} />}
+                </Pressable>
+              ))}
+            </View>
           </View>
         )}
         {Boolean(createError) && <Text accessibilityRole="alert" style={[s.muted, s.createError]}>{createError}</Text>}
@@ -1813,7 +1882,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           theme={t}
           projects={displayedProjects}
           project={selectedProject}
-          choose={setProjectId}
+          choose={chooseFilter}
           files={setFiles}
           section={section}
           change={setSection}
@@ -1876,12 +1945,19 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
 
       <Modal visible={choosingChatProject} animationType="slide" onRequestClose={() => setChoosingChatProject(false)} supportedOrientations={['portrait', 'landscape']}>
         <SafeAreaView style={s.root}>
-          <View style={[s.header, { paddingHorizontal: hPad }]}><Text style={[s.h1, s.rowCopy, compact && { fontSize: 24 }]}>New project chat</Text>
+          <View style={[s.header, { paddingHorizontal: hPad }]}><Text style={[s.h1, s.rowCopy, compact && { fontSize: 24 }]}>New chat</Text>
             <Button kind="secondary" title="Cancel" onPress={() => setChoosingChatProject(false)} />
           </View>
           <FlatList data={displayedProjects} keyExtractor={(project) => project.id} contentContainerStyle={[s.pad, { paddingHorizontal: hPad }]}
             ItemSeparatorComponent={() => <View style={s.cardGap} />}
-            ListEmptyComponent={<Text style={s.muted}>Open or add a project on the desktop to start a chat here.</Text>}
+            ListHeaderComponent={<View style={{ gap: 8 }}>
+              <Pressable accessibilityRole="button" style={({ pressed }) => [s.card, s.itemRow, pressed && { backgroundColor: t.raised }]} onPress={() => void createChat(null)}>
+                <Ionicons name="chatbubble-ellipses-outline" size={20} color={t.text} />
+                <Text style={[s.title, s.rowCopy]}>No project</Text>
+                <Ionicons name="chevron-forward" size={16} color={t.textSecondary} />
+              </Pressable>
+              <Text style={[s.section, { marginTop: 14 }]}>PROJECTS</Text>
+            </View>}
             renderItem={({ item }) => (
               <Pressable accessibilityRole="button" style={[s.card, s.itemRow]} onPress={() => void createChat(item.id)}>
                 <IconMark kind="project" id={item.id} icon={item.icon} load={loadIcon} color={t.text} />
@@ -2012,7 +2088,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                       setArenaSetupOpen(true);
                     } else {
                       setTab('chats');
-                      setChatScope('standalone');
+                      setChatScope('chats');
                       void createChat();
                     }
                   }}
@@ -2144,10 +2220,17 @@ function createStyles(t: Theme) {
     },
     segmentAdd: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
     projectPicker: { flexDirection: 'row', gap: 8, paddingHorizontal: 12 },
+    menuRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 46, paddingHorizontal: 14 },
+    menuSection: { marginTop: 10, marginBottom: 2, marginStart: 14 },
+    menuFooter: { paddingVertical: 2 },
+    chatSearch: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, minHeight: 44, marginBottom: 10 },
+    chatSearchInput: { flex: 1, minWidth: 0, color: t.text, fontSize: 15, paddingVertical: 9 },
+    chatAge: { color: t.textMuted, fontSize: 12, fontVariant: ['tabular-nums'] },
+    projectTools: { flexDirection: 'row', gap: 8, marginBottom: 10 },
     projectMenu: {
       marginTop: 8,
       overflow: 'hidden',
-      backgroundColor: glassBg,
+      backgroundColor: t.card,
       borderColor: glassBorder,
       shadowColor: '#000000',
       shadowOpacity: isDark ? 0.5 : 0.14,
