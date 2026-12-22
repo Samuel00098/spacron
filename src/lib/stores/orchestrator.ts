@@ -111,7 +111,7 @@ import { turnEndIsSilent } from '$lib/services/orchestrator/agent-capabilities';
 import type { HookSignal } from '$lib/services/orchestrator/agent-hook-signals';
 import { effectiveReasoningEffort } from '$lib/services/orchestrator/reasoning-levels';
 import { estimateFileOverlap } from '$lib/services/jev';
-import type { ChatAccessMode, ChatAttachment, ChatFileRef, ChatInlineRequest, ChatMessageType, ChatReasoningEffort } from '$lib/types/chat';
+import type { ChatAccessMode, ChatAttachment, ChatFileRef, ChatInlineRequest, ChatMessageType, ChatReasoningEffort, ChatThreadWorktree } from '$lib/types/chat';
 import { buildChatContextHandoff, lastDispatchedChatAgent } from '$lib/services/chat-context-handoff';
 import { sideChatContextFor, withContext } from '$lib/services/side-chat-context';
 import { decideChatProviderTransition } from '$lib/services/chat-provider-transition';
@@ -128,7 +128,7 @@ import {
   applyOrchestratorAgentName,
 } from '$lib/services/orchestrator/terminal-lease';
 import { pickAssistantName, isGenericAgentName } from '$lib/services/orchestrator/agent-names';
-import { createTaskWorktree, removeTaskWorktree, mergeTaskWorktree, reclaimWorktree, listWorktreesOnDisk, pruneWorktrees, sweepAgentBranches, renameTaskWorktree, deriveFirstWorkBranch, getWorktreeDelta, snapshotWorktree, type WorktreeInfo } from '$lib/services/orchestrator/worktree-manager';
+import { createTaskWorktree, removeTaskWorktree, mergeTaskWorktree, type MergeWorktreeResult, reclaimWorktree, wasJustCreated, listWorktreesOnDisk, pruneWorktrees, sweepAgentBranches, renameTaskWorktree, deriveFirstWorkBranch, getWorktreeDelta, snapshotWorktree, type WorktreeInfo } from '$lib/services/orchestrator/worktree-manager';
 import {
   buildAccountRoster,
   chooseSuccessor,
@@ -186,6 +186,8 @@ import {
 } from '$lib/services/embeddedCommand';
 import {
   appendLegacyChatMessage,
+  chatThreadState,
+  chatThreadsLoaded,
   clearProjectThreadMessages,
   findThreadIdForTask,
   findThreadIdForMessage,
@@ -1169,18 +1171,17 @@ async function handleApproved(task: OrchestratorTask): Promise<void> {
   try {
     const result = await mergeTaskWorktree(task.projectId, worktree, true);
     if (result.success) {
-      // The merge removed the worktree and branch; drop the now-dangling ref.
-      forgetWorktree(worktree.path);
-      patchTask(handoff.taskId, (t) => ({ ...t, worktree: null }));
+      settleMergedWorktree(task.projectId, handoff.taskId, worktree, result);
+      const kept = result.cleanedUp ? '' : '. Its worktree was kept';
       const what = result.alreadyUpToDate
-        ? `Branch ${worktree.branch} held nothing new, so it was approved and the worktree cleaned up`
-        : `Auto-merged branch ${worktree.branch} after approval`;
+        ? `Branch ${worktree.branch} held nothing new, so it was approved${kept}`
+        : `Auto-merged branch ${worktree.branch} into ${result.mergedInto} after approval${kept}`;
       logTaskActivity(task.id, 'info', what);
       logTaskActivity(handoff.taskId, 'info', what);
       showToast(
         result.alreadyUpToDate
-          ? `Approved. ${handoff.from}'s branch held nothing to merge.`
-          : `Approved and merged ${handoff.from}'s branch into main`,
+          ? `Approved. ${handoff.from}'s branch held nothing to merge${kept}`
+          : `Approved and merged ${handoff.from}'s branch into ${result.mergedInto}${kept}`,
         result.alreadyUpToDate ? 'info' : 'success',
         8000,
         !result.alreadyUpToDate,
@@ -1410,13 +1411,12 @@ export async function mergeAndApproveMailboxCard(
         const result = await mergeTaskWorktree(projectId, worktree, true);
         if (result.success) {
           merged = !result.alreadyUpToDate;
-          // The merge removed the worktree and branch; drop the dangling ref.
-          forgetWorktree(worktree.path);
-          patchTask(card.taskId, (t) => ({ ...t, worktree: null }));
+          settleMergedWorktree(projectId, card.taskId, worktree, result);
+          const kept = result.cleanedUp ? '' : '. Its worktree was kept';
           showToast(
             result.alreadyUpToDate
-              ? `Branch '${worktree.branch}' held nothing to merge`
-              : `Merged branch '${worktree.branch}' into main`,
+              ? `Branch '${worktree.branch}' held nothing to merge${kept}`
+              : `Merged branch '${worktree.branch}' into ${result.mergedInto}${kept}`,
             result.alreadyUpToDate ? 'info' : 'success',
             4000,
           );
@@ -1447,6 +1447,63 @@ export async function mergeAndApproveMailboxCard(
   );
 }
 
+/**
+ * After a merge that asked for cleanup: drop the worktree if it is gone, or keep
+ * tracking it (with the merged tip as its baseline) if git left it in place.
+ */
+function settleMergedWorktree(
+  projectId: string,
+  taskId: string,
+  worktree: WorktreeInfo,
+  result: MergeWorktreeResult,
+): void {
+  if (result.cleanedUp) {
+    forgetWorktree(worktree.path);
+    patchTask(taskId, (t) => ({ ...t, worktree: null }));
+  } else {
+    markWorktreeMerged(projectId, worktree, result.mergedCommit);
+  }
+}
+
+/** Checkouts chat threads work in, archived ones included, as comparable paths. */
+function chatThreadWorktreePaths(exceptThreadId?: string): Set<string> {
+  const paths = new Set<string>();
+  for (const threads of Object.values(get(chatThreadState).threadsByProject)) {
+    for (const thread of threads) {
+      if (thread.worktree && thread.id !== exceptThreadId) paths.add(normalizeProjectPath(thread.worktree.path));
+    }
+  }
+  return paths;
+}
+
+/** Checkouts a task or terminal session of this project works in. */
+function agentWorktreePaths(projectId: string): Set<string> {
+  const paths = new Set<string>();
+  for (const task of get(orchestratorTasks)) {
+    if (task.worktree && task.projectId === projectId) paths.add(normalizeProjectPath(task.worktree.path));
+  }
+  for (const isDev of [false, true]) {
+    for (const session of getTerminalProjectState(projectId, isDev).sessions) {
+      if (session.worktree) paths.add(normalizeProjectPath(session.worktree.path));
+    }
+  }
+  return paths;
+}
+
+/**
+ * The checkout that would be left without an owner if this thread were deleted,
+ * or null: none, a joined project worktree, one something else also uses, or one
+ * the agent is working in right now.
+ */
+export function worktreeOnlyUsedByThread(threadId: string): ChatThreadWorktree | null {
+  const thread = getChatThread(threadId);
+  const worktree = thread?.worktree;
+  if (!thread || !worktree || worktree.shared || thread.status === 'working') return null;
+  const path = normalizeProjectPath(worktree.path);
+  if (chatThreadWorktreePaths(threadId).has(path) || agentWorktreePaths(thread.projectId).has(path)) return null;
+  return worktree;
+}
+
 /** Reclaim closed agents after bring-in/merge/commit, without importing new work.
  * Branch refs are retained until Git's branch sweep proves them merged. They are
  * cheap; the checkout and its dependencies are what take disk space.
@@ -1458,21 +1515,25 @@ function cleanupRuleForProject(projectId: string) {
   return rule === 'global' ? get(globalWorkspaceCleanupRule) : rule;
 }
 
+/** Returns how many checkouts were actually removed. */
 export async function cleanupStaleWorktrees(projectId: string): Promise<number> {
   if (cleanupInFlight.has(projectId) || cleanupRuleForProject(projectId) === 'never') return 0;
+  // A chat thread can own a tracked checkout; until threads load we can't tell.
+  if (!chatThreadsLoaded()) return 0;
   cleanupInFlight.add(projectId);
-  let attempted = 0;
+  let removed = 0;
   try {
     for (const entry of trackedWorktrees().filter((w) => w.projectId === projectId && !w.live)) {
       const rule = cleanupRuleForProject(projectId);
       if (rule === 'never') break;
-      attempted++;
+      if (chatThreadWorktreePaths().has(normalizeProjectPath(entry.worktree.path))) continue;
       const outcome = await reclaimWorktree(projectId, entry.worktree, {
         deleteBranch: false,
         stagePending: false,
         requireMerged: rule === 'merged_only',
       });
       if (!outcome.removed) continue;
+      removed++;
       forgetWorktree(entry.worktree.path);
       for (const task of get(orchestratorTasks)) {
         if (task.projectId === projectId && task.worktree?.path === entry.worktree.path) {
@@ -1485,7 +1546,7 @@ export async function cleanupStaleWorktrees(projectId: string): Promise<number> 
         }
       }
     }
-    return attempted;
+    return removed;
   } finally {
     cleanupInFlight.delete(projectId);
   }
@@ -1525,6 +1586,10 @@ export async function reclaimProjectWorktrees(projectId: string): Promise<Reclai
   for (const entry of tracked) {
     const rule = cleanupRuleForProject(projectId);
     if (rule === 'never') return outcome;
+    // The thread reopens with the project and expects its checkout to be there.
+    if (!chatThreadsLoaded() || chatThreadWorktreePaths().has(normalizeProjectPath(entry.worktree.path))) {
+      continue;
+    }
     const result = await reclaimWorktree(projectId, entry.worktree, {
       deleteBranch: false,
       requireMerged: rule === 'merged_only',
@@ -1548,28 +1613,24 @@ export async function reclaimProjectWorktrees(projectId: string): Promise<Reclai
 }
 
 /**
- * Remove worktrees that exist on disk but are no longer tracked by any task or
- * session. Catches orphans left behind by app crashes, force-kills, or failed
+ * Remove worktrees that exist on disk but are no longer used by any task,
+ * session or chat thread. Catches orphans left behind by app crashes, force-kills, or failed
  * cleanup. Runs on project load and periodically via the prune timer.
  */
 export async function sweepOrphanWorktrees(projectId: string): Promise<number> {
   // An orphan has no saved original head to distinguish merged from unchanged.
   if (cleanupRuleForProject(projectId) !== 'merged_unchanged') return 0;
+  // Before saved threads load, their checkouts all look orphaned. The periodic
+  // sweep comes back.
+  if (!chatThreadsLoaded()) return 0;
   const onDisk = await listWorktreesOnDisk(projectId);
   if (onDisk.length === 0) return 0;
 
-  const known = new Set<string>();
-  for (const task of get(orchestratorTasks)) {
-    if (task.worktree && task.projectId === projectId) known.add(task.worktree.path);
-  }
-  for (const isDev of [false, true]) {
-    for (const session of getTerminalProjectState(projectId, isDev).sessions) {
-      if (session.worktree) known.add(session.worktree.path);
-    }
-  }
   let removed = 0;
   for (const dir of onDisk) {
-    if (known.has(dir)) continue;
+    // Read owners again for each one: removals take time, and one can appear.
+    const path = normalizeProjectPath(dir);
+    if (wasJustCreated(dir) || agentWorktreePaths(projectId).has(path) || chatThreadWorktreePaths().has(path)) continue;
     const rule = cleanupRuleForProject(projectId);
     if (rule !== 'merged_unchanged') break;
     try {

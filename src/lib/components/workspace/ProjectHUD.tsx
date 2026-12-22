@@ -35,8 +35,10 @@ import {
 import {
   orchestratorTasks,
   readProjectOrchestratorTaskSummaries,
+  worktreeOnlyUsedByThread,
   type OrchestratorTask,
 } from '$lib/stores/orchestrator';
+import { removeThreadWorktree } from '$lib/services/thread-worktree';
 import { interactionMode, setInteractionMode } from '$lib/stores/interactionMode';
 import {
   chatThreadState,
@@ -1663,7 +1665,17 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
                           onClick={(event) => {
                             event.stopPropagation();
                             if (window.confirm(`Delete â€œ${row.thread?.title ?? 'this thread'}â€?`)) {
-                              closeChatThread(row.thread!.id);
+                              const { id: threadId, projectId: threadProjectId } = row.thread!;
+                              const worktree = worktreeOnlyUsedByThread(threadId);
+                              const removeWorktree = worktree !== null && window.confirm(
+                                `Delete the thread's worktree too?\n\n${worktree.branch}\n\nThe branch and its commits are kept, and Git won't delete unsaved changes. Cancel leaves the worktree to your cleanup rules.`,
+                              );
+                              if (closeChatThread(threadId) && worktree && removeWorktree) {
+                                void removeThreadWorktree(threadProjectId, worktree).then((removed) => {
+                                  if (removed) showToast(`Deleted the worktree. Branch ${worktree.branch} was kept.`, 'success', 4000);
+                                  else showToast(`Kept the worktree at ${worktree.path}. It has unsaved changes or is still in use.`, 'warning', 10000);
+                                });
+                              }
                             }
                             setThreadMenuId(null);
                           }}

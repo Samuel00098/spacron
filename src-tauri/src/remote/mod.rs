@@ -1349,6 +1349,24 @@ fn git_merge_worktree(args: Value, workspace: &Path) -> Result<Value, String> {
         snapshot_worktree_remote(&cleaned)?;
     }
 
+    // Same guard as the desktop command: never merge into a branch other than the
+    // one this work was started from.
+    let merged_into = crate::worktree_snapshot::current_branch(workspace, git_cmd);
+    if let Some(message) = crate::worktree_snapshot::wrong_base(
+        args.get("baseBranch").and_then(Value::as_str),
+        &merged_into,
+    ) {
+        return Ok(json!({
+            "success": false,
+            "message": message,
+            "conflicted": false,
+            "already_up_to_date": false,
+            "merged_commit": "",
+            "merged_into": merged_into,
+            "cleaned_up": false,
+        }));
+    }
+
     // Tip after the snapshot: what the merge actually takes.
     let merged_commit = git_capture(workspace, &["rev-parse", branch]).unwrap_or_default();
 
@@ -1374,23 +1392,11 @@ fn git_merge_worktree(args: Value, workspace: &Path) -> Result<Value, String> {
     let stderr = String::from_utf8_lossy(&output.stderr).to_string();
 
     if output.status.success() {
-        if delete_after {
-            let _ = git_cmd()
-                .args(["worktree", "remove", "--force", worktree_path])
-                .current_dir(workspace)
-                .env("GIT_TERMINAL_PROMPT", "0")
-                .output();
-            let _ = git_cmd()
-                .args(["worktree", "prune"])
-                .current_dir(workspace)
-                .env("GIT_TERMINAL_PROMPT", "0")
-                .output();
-            let _ = git_cmd()
-                .args(["branch", "-D", branch])
-                .current_dir(workspace)
-                .env("GIT_TERMINAL_PROMPT", "0")
-                .output();
-        }
+        let cleanup = delete_after.then(|| {
+            crate::worktree_snapshot::remove_merged(workspace, &cleaned, branch, &merged_commit, git_cmd)
+                .map_err(|e| crate::commands::workspace::sanitize_git_error(&e))
+        });
+        let cleaned_up = matches!(cleanup, Some(Ok(())));
 
         // Both streams: git prints "Already up to date." to stdout, so the old
         // stderr-only check never matched and a no-op merge was announced as one
@@ -1400,17 +1406,18 @@ fn git_merge_worktree(args: Value, workspace: &Path) -> Result<Value, String> {
             || stderr.contains("Already up to date")
             || stderr.contains("Already up-to-date");
 
-        let msg = if already_up_to_date {
+        let mut msg = if already_up_to_date {
             format!("Nothing to merge. '{branch}' holds nothing your checkout doesn't already have.")
-        } else if no_commit && delete_after {
-            format!("Changes from '{branch}' staged for review in Source Control, and the worktree and branch were removed.")
         } else if no_commit {
-            format!("Changes from '{branch}' staged for review in Source Control, and the worktree was kept for reference.")
-        } else if delete_after {
-            format!("Branch '{branch}' merged and cleaned up successfully.")
+            format!("Changes from '{branch}' staged for review in Source Control.")
         } else {
-            format!("Branch '{branch}' merged successfully.")
+            format!("Branch '{branch}' merged into '{merged_into}'.")
         };
+        match &cleanup {
+            Some(Ok(())) => msg.push_str(" Its worktree was removed."),
+            Some(Err(reason)) => msg.push_str(&format!(" Its worktree was kept: {reason}")),
+            None => {}
+        }
 
         Ok(json!({
             "success": true,
@@ -1418,6 +1425,8 @@ fn git_merge_worktree(args: Value, workspace: &Path) -> Result<Value, String> {
             "conflicted": false,
             "already_up_to_date": already_up_to_date,
             "merged_commit": merged_commit,
+            "merged_into": merged_into,
+            "cleaned_up": cleaned_up,
         }))
     } else {
         let has_conflicts = stderr.contains("conflict") || stdout.contains("CONFLICT");
@@ -1435,6 +1444,8 @@ fn git_merge_worktree(args: Value, workspace: &Path) -> Result<Value, String> {
             "conflicted": has_conflicts,
             "already_up_to_date": false,
             "merged_commit": merged_commit,
+            "merged_into": merged_into,
+            "cleaned_up": false,
         }))
     }
 }

@@ -163,6 +163,16 @@ describe('reclaimWorktree', () => {
     expect(backendInvoke).not.toHaveBeenCalledWith('workspace_git_remove_worktree', expect.anything());
   });
 
+  it('removes committed work that landed through a pull request, but only once the backend proves it', async () => {
+    const committed = { ...DIRTY, dirty_files: 0, committed_files: 2 };
+    backend({ workspace_git_worktree_delta: committed, workspace_git_remove_worktree: undefined });
+    await expect(reclaimWorktree('p1', worktree(), { stagePending: false })).resolves.toEqual({ removed: true, staged: 0 });
+    expect(backendInvoke).toHaveBeenCalledWith('workspace_git_remove_worktree', expect.objectContaining({ requireMerged: true, originalHead: BASE }));
+
+    backend({ workspace_git_worktree_delta: committed, workspace_git_remove_worktree: () => { throw new Error('not merged'); } });
+    await expect(reclaimWorktree('p1', worktree(), { stagePending: false })).resolves.toMatchObject({ removed: false, reason: 'pending' });
+  });
+
   it('reports failed disk removal instead of forgetting the checkout', async () => {
     backend({ workspace_git_worktree_delta: CLEAN, workspace_git_remove_worktree: () => { throw new Error('locked'); } });
     await expect(reclaimWorktree('p1', worktree())).resolves.toMatchObject({ removed: false, reason: 'error' });
@@ -229,6 +239,18 @@ describe('mergeTaskWorktree', () => {
 
     expect(result.alreadyUpToDate).toBe(false);
     expect(result.mergedCommit).toBe(TIP);
+  });
+
+  it('names the base branch and reports a worktree git kept', async () => {
+    backend({
+      workspace_git_merge_worktree: {
+        success: true, message: 'kept', conflicted: false, already_up_to_date: false,
+        merged_commit: TIP, merged_into: 'release', cleaned_up: false,
+      },
+    });
+    const result = await mergeTaskWorktree('p1', worktree({ baseBranch: 'release' }), true);
+    expect(backendInvoke).toHaveBeenCalledWith('workspace_git_merge_worktree', expect.objectContaining({ baseBranch: 'release' }));
+    expect(result).toMatchObject({ mergedInto: 'release', cleanedUp: false });
   });
 
   it('treats an older backend that omits the new fields as a real merge', async () => {

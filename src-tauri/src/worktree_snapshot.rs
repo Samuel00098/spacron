@@ -85,6 +85,66 @@ pub(crate) fn remove_clean(
     Ok(())
 }
 
+fn capture(dir: &Path, git: &impl Fn() -> Command, args: &[&str]) -> Option<String> {
+    let output = git()
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .output()
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+/// The branch the main checkout is on, or `HEAD` when detached.
+pub(crate) fn current_branch(workspace: &Path, git: impl Fn() -> Command) -> String {
+    capture(workspace, &git, &["rev-parse", "--abbrev-ref", "HEAD"]).unwrap_or_default()
+}
+
+/// Why a merge must not run: the project is on a different branch than the one
+/// this work was started from. A merge goes into whatever is checked out, so
+/// without this a branch switch silently redirects it. Work started from a
+/// detached HEAD has no branch to insist on.
+pub(crate) fn wrong_base(expected: Option<&str>, current: &str) -> Option<String> {
+    let expected = expected.map(str::trim).filter(|b| !b.is_empty() && *b != "HEAD")?;
+    if expected == current {
+        return None;
+    }
+    let now = if current.is_empty() || current == "HEAD" {
+        "not on a branch".to_string()
+    } else {
+        format!("on '{current}'")
+    };
+    Some(format!(
+        "Nothing was merged. This work was started from '{expected}', but the project is {now}. Switch the project to '{expected}' and merge again."
+    ))
+}
+
+/// Clean up after a merge. Anything the agent did after `merged_commit` keeps the
+/// checkout: a new commit by the tip check, an unsaved edit by Git itself. The
+/// branch goes only after the checkout, through `-d`, so Git keeps it unless its
+/// current tip really is merged.
+pub(crate) fn remove_merged(
+    workspace: &Path,
+    worktree: &Path,
+    branch: &str,
+    merged_commit: &str,
+    git: impl Fn() -> Command,
+) -> Result<(), String> {
+    if worktree.join(".git").exists() {
+        let head = capture(worktree, &git, &["rev-parse", "HEAD"]).unwrap_or_default();
+        if head.is_empty() || head != merged_commit {
+            return Err("The agent committed more work after the merge.".into());
+        }
+        remove_clean(workspace, worktree, &git)?;
+    }
+    let _ = capture(workspace, &git, &["worktree", "prune"]);
+    let _ = capture(workspace, &git, &["branch", "-d", "--", branch]);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -300,6 +360,46 @@ mod tests {
         assert!(!worker.exists());
         assert!(!run(&repo.0, &["rev-parse", "agent"]).is_empty());
         assert!(!run(&repo.0, &["worktree", "list", "--porcelain"]).contains("refs/heads/agent"));
+    }
+    #[test]
+    fn merge_is_refused_when_the_project_is_on_another_branch() {
+        let repo = Repo::new();
+        let base = current_branch(&repo.0, git);
+        assert_eq!(wrong_base(Some(&base), &base), None);
+        run(&repo.0, &["checkout", "-qb", "feature"]);
+        let message = wrong_base(Some(&base), &current_branch(&repo.0, git)).unwrap();
+        assert!(message.contains(&base) && message.contains("feature"));
+        // Older callers and detached starts name no branch to insist on.
+        assert_eq!(wrong_base(None, "feature"), None);
+        assert_eq!(wrong_base(Some("HEAD"), "feature"), None);
+    }
+    #[test]
+    fn merged_cleanup_removes_checkout_and_branch() {
+        let repo = Repo::new();
+        let worker = repo.worker("agent");
+        fs::write(worker.join("app.txt"), "agent\n").unwrap();
+        snapshot(&worker, git).unwrap();
+        let tip = run(&worker, &["rev-parse", "HEAD"]);
+        run(&repo.0, &["merge", "-q", "--ff-only", "agent"]);
+        remove_merged(&repo.0, &worker, "agent", &tip, git).unwrap();
+        assert!(!worker.exists());
+        assert!(run(&repo.0, &["branch", "--list", "agent"]).is_empty());
+    }
+    #[test]
+    fn merged_cleanup_keeps_work_written_after_the_merge() {
+        let repo = Repo::new();
+        let worker = repo.worker("agent");
+        fs::write(worker.join("app.txt"), "agent\n").unwrap();
+        snapshot(&worker, git).unwrap();
+        let tip = run(&worker, &["rev-parse", "HEAD"]);
+        run(&repo.0, &["merge", "-q", "--ff-only", "agent"]);
+        fs::write(worker.join("later.txt"), "unsaved\n").unwrap();
+        assert!(remove_merged(&repo.0, &worker, "agent", &tip, git).is_err());
+        assert!(worker.join("later.txt").exists());
+        snapshot(&worker, git).unwrap();
+        assert!(remove_merged(&repo.0, &worker, "agent", &tip, git).is_err());
+        assert!(worker.join("later.txt").exists());
+        assert!(!run(&repo.0, &["branch", "--list", "agent"]).is_empty());
     }
     #[test]
     fn cleanup_refuses_dirty_and_locked_checkouts() {

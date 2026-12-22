@@ -354,7 +354,30 @@ pub(crate) fn worktree_merged_into_default(root: &Path, worktree: &Path, origina
         return false;
     };
     original_head.is_some_and(|original| !original.is_empty() && original != head)
-        && git_ok(root, &["merge-base", "--is-ancestor", &head, &default_base(root)])
+        && integrated(root, &head, &default_base(root))
+}
+
+/// Whether `base` already holds the work at `head`, by a normal merge or by a
+/// rebase or squash merge that rewrote the commits. Every doubt answers no.
+fn integrated(root: &Path, head: &str, base: &str) -> bool {
+    if git_ok(root, &["merge-base", "--is-ancestor", head, base]) {
+        return true;
+    }
+    // Rebased or cherry-picked: every commit has an equivalent patch in the base.
+    // Merge commits never drop out of this list, so they fall through to "no".
+    let range = format!("{base}...{head}");
+    if git_out(root, &["rev-list", "--cherry-pick", "--right-only", &range]).is_some_and(|left| left.is_empty()) {
+        return true;
+    }
+    // Squashed: put the branch's whole change into one throwaway commit (no ref
+    // points at it) and ask whether the base has a commit with the same patch.
+    let Some(fork) = git_out(root, &["merge-base", base, head]) else { return false };
+    let tree = format!("{head}^{{tree}}");
+    let Some(squashed) = git_out(root, &[
+        "-c", "user.name=Spacron", "-c", "user.email=agent@spacron.local", "-c", "commit.gpgsign=false",
+        "commit-tree", &tree, "-p", &fork, "-m", "squash check",
+    ]) else { return false };
+    git_out(root, &["cherry", base, &squashed]).is_some_and(|line| line.starts_with('-'))
 }
 
 /// When `base` names a remote-tracking branch (`origin/x`), its remote and branch.
@@ -974,6 +997,40 @@ mod tests {
         assert!(!worktree_merged_into_default(root, path, Some(&original)));
         run(root, &["merge", "--ff-only", "agent-work"]);
         assert!(worktree_merged_into_default(root, path, Some(&original)));
+    }
+
+    #[test]
+    fn squash_and_rebase_merges_count_as_merged_but_newer_work_does_not() {
+        for squash in [true, false] {
+            let dir = repo();
+            let root = dir.path();
+            let created = create(root, "agent-work");
+            let path = Path::new(&created.worktree.path);
+            let original = run(path, &["rev-parse", "HEAD"]);
+            let merged = || worktree_merged_into_default(root, path, Some(&original));
+            for name in ["one", "two"] {
+                std::fs::write(path.join(name), name).unwrap();
+                run(path, &["add", "."]);
+                run(path, &["commit", "-qm", name]);
+            }
+            // The base moves on first, so the merged commits get new hashes.
+            std::fs::write(root.join("other"), "x").unwrap();
+            run(root, &["add", "other"]);
+            run(root, &["commit", "-qm", "other"]);
+            assert!(!merged());
+            if squash {
+                run(root, &["merge", "--squash", "agent-work"]);
+                run(root, &["commit", "-qm", "squashed"]);
+            } else {
+                run(root, &["cherry-pick", "agent-work~1", "agent-work"]);
+            }
+            assert!(merged(), "squash={squash}");
+
+            std::fs::write(path.join("three"), "three").unwrap();
+            run(path, &["add", "."]);
+            run(path, &["commit", "-qm", "three"]);
+            assert!(!merged(), "squash={squash}");
+        }
     }
 
     #[test]

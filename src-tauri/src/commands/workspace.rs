@@ -2035,6 +2035,11 @@ pub struct MergeWorktreeResult {
     /// `lastStagedCommit` so the reconciler doesn't treat just-merged work as
     /// still outstanding and stage it all over again.
     pub merged_commit: String,
+    /// Branch of the main checkout the merge went into.
+    pub merged_into: String,
+    /// True only when the worktree is really gone. The caller must keep tracking
+    /// it otherwise.
+    pub cleaned_up: bool,
 }
 
 #[spacron_rpc_macro::spacron_command(async)]
@@ -2044,6 +2049,7 @@ pub fn workspace_git_merge_worktree(
     branch: String,
     delete_after: Option<bool>,
     no_commit: Option<bool>,
+    base_branch: Option<String>,
     state: State<AppState>,
 ) -> Result<MergeWorktreeResult, String> {
     check_git_available().map_err(|e| format!("Git not available: {e}"))?;
@@ -2073,6 +2079,16 @@ pub fn workspace_git_merge_worktree(
 
     let no_commit = no_commit.unwrap_or(false);
 
+    let refused = |message: String, merged_into: String| MergeWorktreeResult {
+        success: false,
+        message,
+        conflicted: false,
+        already_up_to_date: false,
+        merged_commit: String::new(),
+        merged_into,
+        cleaned_up: false,
+    };
+
     // Snapshot before merging. `git merge` only ever sees commits, so without this
     // an agent that hasn't committed has its work merged silently as nothing —
     // and the `delete_after` callers then remove the checkout still holding it.
@@ -2084,10 +2100,16 @@ pub fn workspace_git_merge_worktree(
 
     let _repo = lock_repo_write(root_path);
 
+    // The merge goes into whatever the main checkout is on, so make sure that is
+    // the branch this work was started from. Checked under the lock.
+    let merged_into = crate::worktree_snapshot::current_branch(root_path, git_base);
+    if let Some(message) = crate::worktree_snapshot::wrong_base(base_branch.as_deref(), &merged_into) {
+        return Ok(refused(message, merged_into));
+    }
+
     // Read the tip after the snapshot — that is what the merge will actually take.
     let merged_commit = git_capture(root_path, &["rev-parse", &branch]).unwrap_or_default();
 
-    // Ensure we're on the base branch (the main checkout, not the worktree).
     // The merge happens from the main project root against the worktree branch.
     // With --no-commit the changes are staged without creating a merge commit,
     // letting the user review them in Source Control and commit manually.
@@ -2118,34 +2140,24 @@ pub fn workspace_git_merge_worktree(
         // Optionally clean up the worktree.
         // When `no_commit` is true, only clean up if explicitly requested (default off).
         let do_cleanup = if no_commit { delete_after.unwrap_or(false) } else { delete_after.unwrap_or(true) };
-        if do_cleanup {
-            let _ = git_base()
-                .args(["worktree", "remove", "--force", &worktree_path])
-                .current_dir(root_path)
-                .env("GIT_TERMINAL_PROMPT", "0")
-                .output();
-            let _ = git_base()
-                .args(["worktree", "prune"])
-                .current_dir(root_path)
-                .env("GIT_TERMINAL_PROMPT", "0")
-                .output();
-            // Also delete the branch since the worktree is gone.
-            let _ = git_base()
-                .args(["branch", "-D", &branch])
-                .current_dir(root_path)
-                .env("GIT_TERMINAL_PROMPT", "0")
-                .output();
-        }
+        let cleanup = do_cleanup.then(|| {
+            crate::worktree_snapshot::remove_merged(root_path, &cleaned, &branch, &merged_commit, git_base)
+                .map_err(|e| sanitize_git_error(&e))
+        });
+        let cleaned_up = matches!(cleanup, Some(Ok(())));
 
-        let msg = if already_up_to_date {
+        let mut msg = if already_up_to_date {
             format!("Nothing to merge. '{}' holds nothing your checkout doesn't already have.", branch)
         } else if no_commit {
-            format!("Changes from '{}' staged for review in Source Control, and the worktree was kept for reference.", branch)
-        } else if delete_after.unwrap_or(true) {
-            format!("Branch '{}' merged and cleaned up successfully.", branch)
+            format!("Changes from '{}' staged for review in Source Control.", branch)
         } else {
-            format!("Branch '{}' merged successfully.", branch)
+            format!("Branch '{}' merged into '{}'.", branch, merged_into)
         };
+        match &cleanup {
+            Some(Ok(())) => msg.push_str(" Its worktree was removed."),
+            Some(Err(reason)) => msg.push_str(&format!(" Its worktree was kept: {reason}")),
+            None => {}
+        }
 
         Ok(MergeWorktreeResult {
             success: true,
@@ -2153,6 +2165,8 @@ pub fn workspace_git_merge_worktree(
             conflicted: false,
             already_up_to_date,
             merged_commit,
+            merged_into,
+            cleaned_up,
         })
     } else {
         // Merge failed — check for conflicts
@@ -2168,6 +2182,8 @@ pub fn workspace_git_merge_worktree(
                 conflicted: true,
                 already_up_to_date: false,
                 merged_commit,
+                merged_into,
+                cleaned_up: false,
             })
         } else {
             Ok(MergeWorktreeResult {
@@ -2180,6 +2196,8 @@ pub fn workspace_git_merge_worktree(
                 conflicted: false,
                 already_up_to_date: false,
                 merged_commit,
+                merged_into,
+                cleaned_up: false,
             })
         }
     }

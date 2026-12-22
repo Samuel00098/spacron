@@ -173,6 +173,26 @@ export async function worktreeUnavailableReason(projectId: string): Promise<stri
   }
 }
 
+/**
+ * Checkout folders created in this run, by folder name. A checkout is on disk
+ * before the thread, task or session that asked for it has stored its path, and
+ * for that moment it looks exactly like an orphan.
+ */
+const recentlyCreated = new Map<string, number>();
+const CREATION_GRACE_MS = 10 * 60 * 1000;
+
+/** Call before asking the backend to create a checkout for `branch`. */
+export function noteWorktreeCreation(branch: string): void {
+  // The backend names the folder after the branch, with `/` as `-`.
+  recentlyCreated.set(branch.replace(/\//g, '-').toLowerCase(), Date.now());
+}
+
+export function wasJustCreated(worktreePath: string, now = Date.now()): boolean {
+  const folder = worktreePath.replace(/[\\/]+$/, '').split(/[\\/]/).pop()?.toLowerCase() ?? '';
+  const at = recentlyCreated.get(folder);
+  return at !== undefined && now - at < CREATION_GRACE_MS;
+}
+
 /** Create the requested isolated checkout; failure must never change placement. */
 export async function createTaskWorktree(args: {
   projectId: string;
@@ -182,6 +202,7 @@ export async function createTaskWorktree(args: {
   requireCleanSource?: boolean;
 }): Promise<WorktreeInfo> {
   const branch = deriveThreadBranch(args.threadId ?? args.taskId ?? '', args.label);
+  noteWorktreeCreation(branch);
   try {
     const raw = await backendInvoke<{
       path: string;
@@ -263,7 +284,14 @@ export async function reclaimWorktree(
     const delta = await getWorktreeDelta(projectId, worktree);
     if (!delta) throw new Error('Could not verify the agent worktree; it was kept.');
     if (!delta.upToDate) {
-      if (opts?.stagePending === false) return { removed: false, reason: 'pending', pendingFiles: delta.pendingFiles };
+      if (opts?.stagePending === false) {
+        // Committed work that was never brought in here may still have landed
+        // through a pull request. The backend proves that before removing.
+        if (delta.dirtyFiles === 0 && await removeTaskWorktree(projectId, worktree, opts.deleteBranch ?? false, true)) {
+          return { removed: true, staged: 0 };
+        }
+        return { removed: false, reason: 'pending', pendingFiles: delta.pendingFiles };
+      }
       const result = await stageWorktreeChanges(projectId, worktree);
       if (!result.success) {
         return {
@@ -316,6 +344,10 @@ export interface MergeWorktreeResult {
    * stops counting just-merged work as outstanding and re-staging it.
    */
   mergedCommit: string;
+  /** Branch the merge went into. */
+  mergedInto: string;
+  /** The worktree is really gone. When false, keep tracking it. */
+  cleanedUp: boolean;
 }
 
 /**
@@ -323,7 +355,8 @@ export interface MergeWorktreeResult {
  * and optionally clean up. Returns the merge result with success/conflict info.
  *
  * The backend snapshots the worktree's uncommitted edits onto its branch first,
- * for the same reason staging does: `git merge` sees only commits.
+ * for the same reason staging does: `git merge` sees only commits. It refuses
+ * when the project is no longer on the branch this worktree was started from.
  */
 export async function mergeTaskWorktree(
   projectId: string,
@@ -336,12 +369,15 @@ export async function mergeTaskWorktree(
     conflicted: boolean;
     already_up_to_date?: boolean;
     merged_commit?: string;
+    merged_into?: string;
+    cleaned_up?: boolean;
   }>('workspace_git_merge_worktree', {
     projectId,
     worktreePath: worktree.path,
     branch: worktree.branch,
     deleteAfter,
     noCommit: false,
+    baseBranch: worktree.baseBranch,
   });
   return {
     success: raw.success,
@@ -349,6 +385,9 @@ export async function mergeTaskWorktree(
     conflicted: raw.conflicted,
     alreadyUpToDate: raw.already_up_to_date === true,
     mergedCommit: raw.merged_commit ?? '',
+    mergedInto: raw.merged_into || worktree.baseBranch,
+    // An older remote backend omits the field and always removed on success.
+    cleanedUp: raw.cleaned_up ?? (raw.success && deleteAfter),
   };
 }
 

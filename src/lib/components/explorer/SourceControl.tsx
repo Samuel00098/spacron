@@ -623,8 +623,8 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
       // information can finish loading after the commit button is ready.
       await refreshAll(false, false);
       // Cleanup can change the index, so refresh again if it acted.
-      void cleanupStaleWorktrees(id).then((attempted) => {
-        if (attempted > 0) void refreshAll();
+      void cleanupStaleWorktrees(id).then((removed) => {
+        if (removed > 0) void refreshAll();
       });
     } catch (err) {
       console.error(err);

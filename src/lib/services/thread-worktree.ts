@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { backendInvoke } from '$lib/services/backend';
-import { deriveThreadBranch as deriveWorktreeBranch, renameTaskWorktree } from '$lib/services/orchestrator/worktree-manager';
+import { deriveThreadBranch as deriveWorktreeBranch, noteWorktreeCreation, renameTaskWorktree } from '$lib/services/orchestrator/worktree-manager';
 import type { ChatThreadPullRequest, ChatThreadWorktree } from '$lib/types/chat';
 
 /**
@@ -108,6 +108,7 @@ export async function createThreadWorktree(args: {
   title?: string | null;
 }): Promise<ChatThreadWorktree> {
   const branch = deriveThreadBranch(args.threadId, args.title);
+  noteWorktreeCreation(branch);
   try {
     const raw = await backendInvoke<{
       path: string;

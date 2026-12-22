@@ -261,7 +261,7 @@ vi.mock('$lib/stores/terminal', () => ({
   getActiveTerminalProjectId,
 }));
 
-import { initAgentFailoverWatch, cleanupStaleWorktrees, trackedWorktrees, reclaimProjectWorktrees, orchestratorTasks, chatMessages, createOrchestratorTask, deleteOrchestratorTask, loadProjectOrchestratorTasks, launchOrchestratorTask, unlinkOrchestratorTask, resendOrchestratorGoal, resumeBlockedOrchestratorTask, renameOrchestratorAgent, sendChatMessage, stopChatTurn, hasResumableTurn, resumeOrchestratorTurn, dismissResumableTurn, recordUnwatchedAgentReport, getAgentOutputRefs, runBrainCommand, formatBrainRunResult, resetOrchestratorCachesForTests, enqueueChatMessage, steerQueuedChatMessage, postEditCheckCommand, closeBrainShell, splitReplyForInput } from './orchestrator';
+import { initAgentFailoverWatch, cleanupStaleWorktrees, sweepOrphanWorktrees, worktreeOnlyUsedByThread, mergeAndApproveMailboxCard, trackedWorktrees, reclaimProjectWorktrees, orchestratorTasks, chatMessages, createOrchestratorTask, deleteOrchestratorTask, loadProjectOrchestratorTasks, launchOrchestratorTask, unlinkOrchestratorTask, resendOrchestratorGoal, resumeBlockedOrchestratorTask, renameOrchestratorAgent, sendChatMessage, stopChatTurn, hasResumableTurn, resumeOrchestratorTurn, dismissResumableTurn, recordUnwatchedAgentReport, getAgentOutputRefs, runBrainCommand, formatBrainRunResult, resetOrchestratorCachesForTests, enqueueChatMessage, steerQueuedChatMessage, postEditCheckCommand, closeBrainShell, splitReplyForInput } from './orchestrator';
 // Static, so it is the same instance the statically imported orchestrator reads
 // (a dynamic import after vi.resetModules() would be a fresh copy).
 import * as agentTurns from './agentTurnState';
@@ -3605,6 +3605,78 @@ describe('trackedWorktrees', () => {
     expect(setSessionWorktree).not.toHaveBeenCalledWith(8, null);
     expect(invoke).toHaveBeenCalledWith('workspace_git_remove_worktree', expect.objectContaining({ worktreePath: closed.path, deleteBranch: false }));
     expect(invoke).not.toHaveBeenCalledWith('workspace_git_remove_worktree', expect.objectContaining({ worktreePath: live.path }));
+  });
+
+  describe('worktrees chat threads use', () => {
+    const removedPaths = () => invoke.mock.calls
+      .filter(([command]) => command === 'workspace_git_remove_worktree')
+      .map(([, args]) => (args as { worktreePath: string }).worktreePath);
+
+    beforeEach(() => {
+      resetChatThreadsForTests();
+      invoke.mockClear();
+      getTerminalProjectState.mockImplementation(() => ({ sessions: [] }));
+    });
+
+    it('sweeps true orphans but never a thread checkout, however its path is written', async () => {
+      const thread = createChatThread('project-1');
+      updateChatThread(thread.id, { worktree: wt('C:\\repo\\.spacron\\worktrees\\thread-a', 'thread/a'), archived: true } as never);
+      invoke.mockImplementation(async (command: string) =>
+        command === 'workspace_git_list_worktrees' ? ['c:/repo/.spacron/worktrees/thread-a', 'c:/repo/.spacron/worktrees/orphan'] : undefined);
+      expect(await sweepOrphanWorktrees('project-1')).toBe(1);
+      expect(removedPaths()).toEqual(['c:/repo/.spacron/worktrees/orphan']);
+    });
+
+    it('leaves a stopped agent checkout alone while a thread uses it', async () => {
+      const shared = wt('/repo/.spacron/worktrees/thread-a', 'thread/a');
+      const thread = createChatThread('project-1');
+      updateChatThread(thread.id, { worktree: shared });
+      getTerminalProjectState.mockImplementation((_p?: string, isDev = false) => ({ sessions: isDev ? [] : [{ id: 7, isRunning: false, ownerTaskId: null, worktree: shared }] }));
+      expect(await cleanupStaleWorktrees('project-1')).toBe(0);
+      expect(removedPaths()).toEqual([]);
+    });
+
+    it('offers a worktree for deletion only when nothing else uses it', () => {
+      const own = wt('/repo/.spacron/worktrees/thread-a', 'thread/a');
+      const first = createChatThread('project-1');
+      const second = createChatThread('project-1');
+      expect(worktreeOnlyUsedByThread(first.id)).toBeNull();
+      updateChatThread(first.id, { worktree: own });
+      expect(worktreeOnlyUsedByThread(first.id)).toMatchObject({ path: own.path });
+      updateChatThread(second.id, { worktree: own });
+      expect(worktreeOnlyUsedByThread(first.id)).toBeNull();
+      updateChatThread(second.id, { worktree: null });
+      updateChatThread(first.id, { worktree: { ...own, shared: true } });
+      expect(worktreeOnlyUsedByThread(first.id)).toBeNull();
+      updateChatThread(first.id, { worktree: own, status: 'working' });
+      expect(worktreeOnlyUsedByThread(first.id)).toBeNull();
+    });
+  });
+
+  it.each([true, false])('after a merge, forgets the worktree only if it is gone (%s)', async (cleanedUp) => {
+    const seed = createOrchestratorTask('project-1', 'Build', 'claude');
+    const worktree = wt('/repo/.spacron/worktrees/builder', 'thread/builder');
+    orchestratorTasks.update((all) => all.map((t) => (t.id === seed.id ? { ...t, worktree } : t)));
+    invoke.mockImplementation(async (command: string) => {
+      if (command === 'workspace_git_merge_worktree') {
+        return { success: true, message: 'ok', conflicted: false, already_up_to_date: false, merged_commit: 'tip', merged_into: 'release', cleaned_up: cleanedUp };
+      }
+      if (command === 'workspace_git_worktree_delta') return { head: 'new', dirty_files: 1, committed_files: 0, up_to_date: false };
+    });
+    await mergeAndApproveMailboxCard('project-1', { taskId: seed.id, from: 'Builder' } as never, '/repo');
+    const after = get(orchestratorTasks).find((t) => t.id === seed.id)?.worktree;
+    if (cleanedUp) expect(after).toBeNull();
+    else expect(after).toMatchObject({ path: worktree.path, lastStagedCommit: 'tip' });
+    expect(showToast.mock.calls.some(([text]) => String(text).includes('into release'))).toBe(true);
+  });
+
+  it('counts only checkouts that were really removed', async () => {
+    const worktree = wt('/repo/.spacron/worktrees/closed', 'spacron/closed');
+    getTerminalProjectState.mockImplementation((_p?: string, isDev = false) => ({ sessions: isDev ? [] : [{ id: 7, isRunning: false, ownerTaskId: null, worktree }] }));
+    invoke.mockImplementation(async (command: string) => {
+      if (command === 'workspace_git_worktree_delta') return { head: 'tip', dirty_files: 2, committed_files: 0, up_to_date: false };
+    });
+    expect(await cleanupStaleWorktrees('project-1')).toBe(0);
   });
 
   it('keeps failed removals tracked for a later cleanup retry', async () => {

@@ -660,6 +660,15 @@ let latestState: ChatThreadState | null = null;
 // webviews) it stays in localStorage as before.
 let idbUsable = idbAvailable();
 let idbHydrated = !idbUsable;
+let idbReadFailed = false;
+
+/**
+ * Whether the saved threads are all in memory. Until then (or if reading them
+ * failed) a worktree no thread mentions may still belong to one.
+ */
+export function chatThreadsLoaded(): boolean {
+  return idbHydrated && !idbReadFailed;
+}
 
 function persistState(state: ChatThreadState): void {
   if (typeof window === 'undefined') return;
@@ -758,6 +767,7 @@ async function hydrateFromIdb(): Promise<void> {
     // IndexedDB unreadable: keep working from localStorage.
     idbUsable = false;
     idbHydrated = true;
+    idbReadFailed = true;
     try { window.localStorage.setItem(CHAT_THREADS_STORAGE_KEY, JSON.stringify(get(chatThreadState))); } catch { /* quota */ }
   }
 }
