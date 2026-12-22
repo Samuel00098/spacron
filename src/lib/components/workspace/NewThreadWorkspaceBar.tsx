@@ -3,7 +3,7 @@ import Dropdown, { type DropdownOption } from '$lib/components/shared/Dropdown';
 import { useStore } from '$lib/react/useStore';
 import type { ChatThread } from '$lib/types/chat';
 import { setChatThreadWorktree, sharedWorktreeAt } from '$lib/stores/chatThreads';
-import { openCreateWorktree, refreshProjectWorktrees, worktreesByProject } from '$lib/stores/projectWorktrees';
+import { refreshProjectWorktrees, worktreesByProject } from '$lib/stores/projectWorktrees';
 
 /**
  * The strip under the composer of an empty project thread: where the work will
@@ -11,10 +11,14 @@ import { openCreateWorktree, refreshProjectWorktrees, worktreesByProject } from 
  * and the branch picker lists the project's worktrees to start in. It is only
  * drawn before the first message; after that the thread is bound to its tree.
  */
-export default function NewThreadWorkspaceBar({ thread, project, accessControl }: {
+export default function NewThreadWorkspaceBar({ thread, project, accessControl, newWorktree, onNewWorktreeChange, preparing }: {
   thread: ChatThread | null;
   project: { id: string; name: string; root_path: string };
   accessControl?: React.ReactNode;
+  /** Draft mode: the worktree is made on the first send, not on click. */
+  newWorktree: boolean;
+  onNewWorktreeChange: (value: boolean) => void;
+  preparing: boolean;
 }) {
   const lists = useStore(worktreesByProject);
   const rows = lists[project.id];
@@ -53,32 +57,39 @@ export default function NewThreadWorkspaceBar({ thread, project, accessControl }
   return (
     <div className="new-thread-bar">
       <Dropdown
-        value="current"
+        value={newWorktree ? 'new' : 'current'}
         options={workspaceOptions}
-        onChange={(value) => { if (value === 'new') openCreateWorktree(project.id, null, undefined, project); }}
+        disabled={preparing}
+        onChange={(value) => onNewWorktreeChange(value === 'new')}
         ariaLabel="Workspace"
         boundarySelector=".chat-mode-panel"
         disableTooltips
       />
+      {newWorktree ? (
+        <span className="new-thread-branch-btn static" title="The new worktree is created from the checked-out branch when you send">
+          <span aria-hidden="true">⑂</span> {preparing ? 'Creating worktree…' : `from ${main?.branch || main?.name || 'main'}`}
+        </span>
+      ) : (
       <div className="new-thread-branch" ref={branchRef}>
-        <button type="button" className="new-thread-branch-btn" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((v) => !v)} title="Choose the worktree to work in">
-          <span aria-hidden="true">⑂</span> {label}
-        </button>
-        {open && (
-          <div className="new-thread-branch-menu" role="listbox">
-            <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search worktrees..." aria-label="Search worktrees" />
-            <div className="new-thread-branch-list">
-              {shown.map((row) => (
-                <button key={row.path} type="button" role="option" aria-selected={row === selected} className={row === selected ? 'active' : ''} onClick={() => choose(row.is_main ? null : row.path)}>
-                  <span>{row.branch || row.name}</span>
-                  <small>{row.is_main ? 'current' : 'worktree'}</small>
-                </button>
-              ))}
-              {shown.length === 0 && <div className="new-thread-branch-empty">No worktrees found</div>}
+          <button type="button" className="new-thread-branch-btn" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((v) => !v)} title="Choose the worktree to work in">
+            <span aria-hidden="true">⑂</span> {label}
+          </button>
+          {open && (
+            <div className="new-thread-branch-menu" role="listbox">
+              <input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search worktrees..." aria-label="Search worktrees" />
+              <div className="new-thread-branch-list">
+                {shown.map((row) => (
+                  <button key={row.path} type="button" role="option" aria-selected={row === selected} className={row === selected ? 'active' : ''} onClick={() => choose(row.is_main ? null : row.path)}>
+                    <span>{row.branch || row.name}</span>
+                    <small>{row.is_main ? 'current' : 'worktree'}</small>
+                  </button>
+                ))}
+                {shown.length === 0 && <div className="new-thread-branch-empty">No worktrees found</div>}
+              </div>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
       <span className="new-thread-spacer" />
       {accessControl}
     </div>

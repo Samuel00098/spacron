@@ -102,6 +102,8 @@ import { convertFileSrc } from '@tauri-apps/api/core';
 import ChatAgentRuns from './ChatAgentRuns';
 import StandaloneChatPanel from './StandaloneChatPanel';
 import { chatScope, showProjectChat, startStandaloneChat } from '$lib/stores/chatNavigation';
+import { createThreadWorktree } from '$lib/services/thread-worktree';
+import { setChatThreadWorktree } from '$lib/stores/chatThreads';
 import { beginProjectFromChat, projectFromChat } from '$lib/services/standalone-chat';
 import type { OrchestratorTask } from '$lib/services/orchestrator/task-lifecycle';
 import ChatFileGlyph from './ChatFileGlyph';
@@ -699,6 +701,8 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
   const [fileMatchIndex, setFileMatchIndex] = useState(0);
   const [isComposerDragOver, setIsComposerDragOver] = useState(false);
   const [viewer, setViewer] = useState<{ images: ViewerImage[]; index: number } | null>(null);
+  const [newWorktreeMode, setNewWorktreeMode] = useState(false);
+  const [preparingWorktree, setPreparingWorktree] = useState(false);
   const [pendingSendCount, setPendingSendCount] = useState(0);
   const [answeringRequest, setAnsweringRequest] = useState(false);
   const answeringRequestRef = useRef(false);
@@ -725,6 +729,7 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
   const projectThreads = project ? threadState.threadsByProject[project.id] ?? [] : [];
   const activeThreadId = project ? threadState.activeThreadByProject[project.id] ?? null : null;
   const thread = projectThreads.find((entry) => entry.id === activeThreadId) ?? projectThreads[0] ?? null;
+  useEffect(() => { setNewWorktreeMode(false); }, [thread?.id]);
   const threadGroupParentId = thread?.parentThreadId ?? thread?.id;
   const subagentThreads = useMemo(
     () => project && threadGroupParentId
@@ -1939,6 +1944,21 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
     const threadContext = mentionedThreadsContext();
     const text = threadContext ? `${threadContext}\n\n${baseText}` : baseText;
     if (!project || !target || !text || pendingSendCount > 0) return;
+    // New worktree mode (like T3 Code): the checkout is made on the first send,
+    // so abandoning the draft leaves no stray worktree or branch behind.
+    if (newWorktreeMode && !standalone && !target.worktree) {
+      setPreparingWorktree(true);
+      try {
+        const created = await createThreadWorktree({ projectId: project.id, threadId: target.id, title: target.title });
+        setChatThreadWorktree(target.id, created);
+        setNewWorktreeMode(false);
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : String(error), 'error');
+        return;
+      } finally {
+        setPreparingWorktree(false);
+      }
+    }
     // previewUrl is a live blob: URL for thumbnails only — strip it before the
     // attachments are recorded, then revoke so the blobs don't leak.
     const messageAttachments = attachments.map(({ previewUrl: _preview, ...rest }) => rest);
@@ -2695,7 +2715,7 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
           </div>
           <input ref={fileInputRef} className="chat-mode-file-input" type="file" multiple onChange={(event) => void handleFiles(event.target.files)} />
           {emptyNewThread && !standalone && project
-            ? <NewThreadWorkspaceBar thread={thread} project={project} accessControl={accessControl} />
+            ? <NewThreadWorkspaceBar thread={thread} project={project} accessControl={accessControl} newWorktree={newWorktreeMode} onNewWorktreeChange={setNewWorktreeMode} preparing={preparingWorktree} />
             : thread && <ThreadWorktreeBar thread={thread} projectId={project?.id ?? ''} />}
           <div className="chat-mode-composer-footer">
             <div className="chat-mode-composer-settings">
