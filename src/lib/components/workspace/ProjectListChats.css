@@ -848,7 +848,7 @@
 }
 
 
-/* ── Settled / Snoozed side hover preview card (portaled to <body>) ── */
+/* ── Chat row side hover card (portaled to <body>) ── */
 .chat-slim-hover-card {
   position: fixed;
   z-index: 10040;

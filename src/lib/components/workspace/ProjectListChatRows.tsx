@@ -70,15 +70,6 @@ interface PreparedRow {
   statusKind: ListChatRowStatus['kind'] | null;
 }
 
-function formatModelShort(model: string | null | undefined): string | null {
-  if (!model) return null;
-  const trimmed = model.trim();
-  if (!trimmed) return null;
-  const slash = trimmed.lastIndexOf('/');
-  const base = slash >= 0 ? trimmed.slice(slash + 1) : trimmed;
-  return base.length > 26 ? `${base.slice(0, 24)}…` : base;
-}
-
 /** Agents this chat was handed over from, newest first, each with the model it last used. */
 function previousChatAgents(record: StructuredSessionRecord, current: string) {
   const agents = new Map<string, { command: string; name: string; model?: string }>();
@@ -152,7 +143,7 @@ export default function ProjectListChatRows({
   const allProjects = useStore(projects);
   const [hoveredSlim, setHoveredSlim] = useState<{
     recordId: string;
-    mode: 'snoozed' | 'settled';
+    mode: 'active' | 'snoozed' | 'settled';
     left: number;
     top?: number;
     bottom?: number;
@@ -292,6 +283,8 @@ export default function ProjectListChatRows({
 
   function settle(recordId: string) {
     setSettling(null);
+    // The row moves to Settled without the mouse ever leaving it.
+    setHoveredSlim((cur) => (cur?.recordId === recordId ? null : cur));
     updateStandaloneStructuredRecord(recordId, { settledAt: Date.now(), snoozedUntil: null, lastCompletedAt: null });
   }
 
@@ -372,11 +365,9 @@ export default function ProjectListChatRows({
     const working = status?.kind === 'working' || status?.kind === 'needs-input';
     const preset = record.preset ?? commandForStructuredAgent(record.provider);
     const agent = getAgentDisplayName(preset) ?? record.provider;
-    const model = formatModelShort(record.model);
-    const agentTooltip = model ? `${agent} · ${model}` : agent;
     const previous = (record.previousAgentCommands ?? []).filter(command => command !== preset);
     const badge = (
-      <span className="chat-card-agent-badge" title={[agentTooltip, ...previous.map(command => getAgentDisplayName(command) ?? command)].join(' \u00b7 ')}>
+      <span className="chat-card-agent-badge">
         {[...previous].reverse().concat(preset).map(command => (
           <span key={command} className="chat-card-agent-layer" data-agent={command}>
             <AgentBrandMark command={command} name={command === preset ? agent : getAgentDisplayName(command) ?? command} className="chat-card-agent-icon" />
@@ -389,7 +380,14 @@ export default function ProjectListChatRows({
     const showSnoozeMenu = snoozeMenu?.id === record.id;
 
     return (
-      <div key={record.id} className={`standalone-chat-row chat-card-row${active ? ' active' : ''}${showSnoozeMenu ? ' menu-open' : ''}`}>
+      <div
+        key={record.id}
+        className={`standalone-chat-row chat-card-row${active ? ' active' : ''}${showSnoozeMenu ? ' menu-open' : ''}`}
+        onMouseEnter={(event) => showSlimHover(event.currentTarget, record.id, 'active')}
+        onMouseLeave={() => setHoveredSlim((cur) => (cur?.recordId === record.id ? null : cur))}
+        onClickCapture={() => setHoveredSlim(null)}
+        onDragStart={() => setHoveredSlim(null)}
+      >
         <button
           type="button"
           className="standalone-chat-select chat-card-select"
@@ -397,7 +395,6 @@ export default function ProjectListChatRows({
           draggable
           onDragStart={(event) => event.dataTransfer.setData('text/plain', 'spacron-thread://' + record.id)}
           onClick={() => openRow(record)}
-          title={wtName ? `${title} · ${projectLabel} · ${agentTooltip} · Worktree: ${wtName}` : `${title} · ${projectLabel} · ${agentTooltip}`}
         >
           {!hideProjectHeader && (
             <div className="chat-card-meta-top">
@@ -448,7 +445,7 @@ export default function ProjectListChatRows({
           {(wtName || hideProjectHeader) && (
             <div className="chat-card-meta-bottom">
               {wtName ? (
-                <span className="project-list-chat-worktree-chip" title={`Worktree: ${wtName}`}>
+                <span className="project-list-chat-worktree-chip">
                   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <circle cx="6" cy="6" r="2.5" />
                     <circle cx="18" cy="18" r="2.5" />
@@ -615,7 +612,7 @@ export default function ProjectListChatRows({
     );
   }
 
-  function showSlimHover(el: HTMLElement, recordId: string, mode: 'snoozed' | 'settled') {
+  function showSlimHover(el: HTMLElement, recordId: string, mode: 'active' | 'snoozed' | 'settled') {
     const rect = el.getBoundingClientRect();
     const sidebarEl = el.closest('.left-sidebar, .left-utility-panel');
     const anchorRight = sidebarEl ? sidebarEl.getBoundingClientRect().right : rect.right;
@@ -702,7 +699,10 @@ export default function ProjectListChatRows({
   const hoveredSlimEntry = hoveredSlim
     ? preparedRows.find((entry) => entry.record.id === hoveredSlim.recordId) ?? null
     : null;
-  const slimHoverCard = hoveredSlim && hoveredSlimEntry && typeof document !== 'undefined'
+  // A row with its own menu or question open does not need the card over it.
+  const hoverBlocked = hoveredSlim !== null
+    && [snoozeMenu?.id, settling?.id, moving, deleting].includes(hoveredSlim.recordId);
+  const slimHoverCard = hoveredSlim && hoveredSlimEntry && !hoverBlocked && typeof document !== 'undefined'
     ? (() => {
         const { record, title } = hoveredSlimEntry;
         const projectLabel = labels[record.id] || 'No Project';

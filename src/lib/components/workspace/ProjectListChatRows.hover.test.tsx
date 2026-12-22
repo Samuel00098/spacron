@@ -225,3 +225,39 @@ describe('settling a chat', () => {
     expect(settled()).toHaveLength(0);
   });
 });
+
+describe('hovering an active chat', () => {
+  const card = () => document.querySelector('.chat-slim-hover-card');
+  const show = () => {
+    const view = render(<ProjectListChatRows searching={false} records={[{ ...makeSettledRecord(), listChat: true, settledAt: undefined }]}
+      labels={{}} projectIcons={{}} onOpenProject={vi.fn()} hideChat={vi.fn()} worktreeByRecordId={{}} />);
+    const row = document.querySelector('.chat-card-row')!;
+    fireEvent.mouseEnter(row);
+    return { view, row };
+  };
+
+  it('shows the same details card and hides it on leave', () => {
+    const { row } = show();
+    expect(card()?.textContent).toContain('Codex · gpt-5.4');
+    expect(card()?.textContent).toContain('spacron/fix-login');
+    fireEvent.mouseLeave(row);
+    expect(card()).toBeNull();
+  });
+
+  it('gets out of the way of the snooze menu', () => {
+    const { view, row } = show();
+    fireEvent.click(view.getByTitle('Snooze chat'));
+    fireEvent.mouseEnter(row);
+    expect(card()).toBeNull();
+  });
+
+  it('does not stay behind after settling', async () => {
+    workspace.unmerged.mockResolvedValue(null);
+    vi.mocked(updateStandaloneStructuredRecord).mockClear();
+    const { view, row } = show();
+    fireEvent.click(view.getByTitle('Mark settled'));
+    fireEvent.mouseEnter(row);
+    await waitFor(() => expect(updateStandaloneStructuredRecord).toHaveBeenCalled());
+    await waitFor(() => expect(card()).toBeNull());
+  });
+});
