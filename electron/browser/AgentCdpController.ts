@@ -1,4 +1,5 @@
 import { WebContents } from 'electron';
+import { insertHostedText, pressHostedKey, pressKeepingAppFocus, type FrameSessions } from './hostedTabInput';
 import { BrowserManager } from './BrowserManager';
 
 interface ConsoleEntry {
@@ -30,6 +31,7 @@ interface TabCdpState {
   networkLog: NetworkEntry[];
   networkByReqId: Map<string, NetworkEntry>;
   pendingDialog: { message: string; type: string } | null;
+  frameSessions: FrameSessions;
 }
 
 const MAX_CONSOLE_ENTRIES = 500;
@@ -168,6 +170,7 @@ export class AgentCdpController {
         networkLog: [],
         networkByReqId: new Map(),
         pendingDialog: null,
+        frameSessions: new Map(),
       };
       this.tabStates.set(tabId, state);
     }
@@ -405,6 +408,7 @@ export class AgentCdpController {
 
     if (!state.attached) {
       state.attached = true;
+      state.frameSessions.clear();
       wc.debugger.removeAllListeners('message');
       wc.debugger.removeAllListeners('detach');
 
@@ -412,7 +416,27 @@ export class AgentCdpController {
         state.attached = false;
       });
 
-      wc.debugger.on('message', (_event, method, params) => {
+      const autoAttachFrames = (sessionId?: string) => wc.debugger.sendCommand('Target.setAutoAttach', {
+        autoAttach: true,
+        waitForDebuggerOnStart: false,
+        flatten: true,
+        filter: [{ type: 'iframe' }],
+      }, sessionId);
+
+      wc.debugger.on('message', (_event, method, params, sessionId) => {
+        if (method === 'Target.attachedToTarget') {
+          state.frameSessions.set(params.targetInfo.targetId, params.sessionId);
+          // Embedded frames can embed further ones.
+          void autoAttachFrames(params.sessionId).catch(() => {});
+          return;
+        }
+        if (method === 'Target.detachedFromTarget') {
+          for (const [frameId, session] of state.frameSessions) {
+            if (session === params.sessionId) state.frameSessions.delete(frameId);
+          }
+          return;
+        }
+        if (sessionId) return;
         this.onCdpEvent(state, method, params as Record<string, unknown>);
       });
 
@@ -423,9 +447,10 @@ export class AgentCdpController {
         wc.debugger.sendCommand('Network.enable'),
         wc.debugger.sendCommand('Accessibility.enable'),
         wc.debugger.sendCommand('Log.enable'),
-        // Keep the page believing it is focused so injected input stays inside
-        // this tab and never depends on (or leaks to) the app's own focus.
+        // Keep the page believing it is focused. This does not decide where key
+        // and text input lands; see hostedTabInput.ts for that.
         wc.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }),
+        autoAttachFrames(),
       ]);
     }
 
@@ -1082,7 +1107,9 @@ export class AgentCdpController {
     },
   ) {
     if (event.type !== 'mouseReleased') this.ensureAgentControl(tabId);
-    await wc.debugger.sendCommand('Input.dispatchMouseEvent', event);
+    const dispatch = () => wc.debugger.sendCommand('Input.dispatchMouseEvent', event);
+    if (event.type === 'mousePressed' && this.browser.isHostedTab(tabId, wc)) await pressKeepingAppFocus(wc, dispatch);
+    else await dispatch();
     if (event.type !== 'mouseReleased') {
       if (event.type === 'mousePressed') this.browser.reportAgentActivity(tabId, 'clicking');
       this.browser.reportAgentPointer(tabId, wc, event.x, event.y, event.type === 'mousePressed' ? 'click' : 'move');
@@ -1227,25 +1254,12 @@ export class AgentCdpController {
       throw new Error(`Nothing editable is focused in this tab${target ? ` after clicking '${target}'` : ''}; click a text field first. Nothing was typed.`);
     }
     if (args.clear) {
-      const modifiers = process.platform === 'darwin' ? 4 : 2; // Meta on macOS, Ctrl on Windows/Linux
-      await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
-        type: 'rawKeyDown',
-        key: 'a',
-        code: 'KeyA',
-        windowsVirtualKeyCode: 65,
-        modifiers,
-      });
-      await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
-        type: 'keyUp',
-        key: 'a',
-        code: 'KeyA',
-        windowsVirtualKeyCode: 65,
-        modifiers,
-      });
-      await this.dispatchKey(wc, 'Backspace');
+      await this.dispatchSelectAll(tabId, wc, state);
+      await this.dispatchKey(tabId, wc, state, 'Backspace');
     }
 
-    if (this.browser.isHostedTab(tabId, wc) && text && text.length <= 400 && !args.slowly) {
+    const hosted = this.browser.isHostedTab(tabId, wc);
+    if (hosted && text && text.length <= 400 && !args.slowly) {
       // Type like a person: a few characters at a time with uneven timing and
       // a slightly longer beat after spaces and punctuation. Capped at ~6s.
       const segments = Array.from(new Intl.Segmenter().segment(text), ({ segment }) => segment);
@@ -1253,21 +1267,24 @@ export class AgentCdpController {
       for (let index = 0; index < segments.length; index++) {
         const segment = segments[index];
         await this.pauseForVisibleAction(tabId, perChar * (0.5 + Math.random()) * (/[\s.,;:!?]/.test(segment) ? 1.8 : 1));
-        await wc.debugger.sendCommand('Input.insertText', { text: segment });
+        await insertHostedText(wc, state.frameSessions, segment);
       }
     } else if (args.slowly) {
       for (const ch of text) {
         this.ensureAgentControl(tabId);
-        await wc.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', text: ch, key: ch });
-        await wc.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', key: ch });
+        // Only plain ASCII characters have a key of their own to press.
+        if (hosted && !/^[ -~]$/.test(ch)) await insertHostedText(wc, state.frameSessions, ch);
+        else await this.dispatchKey(tabId, wc, state, ch);
       }
+    } else if (hosted) {
+      await insertHostedText(wc, state.frameSessions, text);
     } else {
       await wc.debugger.sendCommand('Input.insertText', { text });
     }
 
     if (args.submit) {
       this.ensureAgentControl(tabId);
-      await this.dispatchKey(wc, 'Enter');
+      await this.dispatchKey(tabId, wc, state, 'Enter');
     }
     return { content: [{ type: 'text', text: `Typed ${text.length} characters into ${target || 'focused element'}` }] };
   }
@@ -1310,7 +1327,29 @@ export class AgentCdpController {
     return { content: [{ type: 'text', text: `Selected option(s) ${values.join(', ')} on ${target}` }] };
   }
 
-  private async dispatchKey(wc: WebContents, keyName: string) {
+  private async dispatchKey(tabId: string, wc: WebContents, state: TabCdpState, keyName: string) {
+    if (this.browser.isHostedTab(tabId, wc)) {
+      await pressHostedKey(wc, state.frameSessions, keyName, (sessionId) => this.sendCdpKey(wc, keyName, sessionId));
+    } else {
+      await this.sendCdpKey(wc, keyName);
+    }
+  }
+
+  private async dispatchSelectAll(tabId: string, wc: WebContents, state: TabCdpState) {
+    const mac = process.platform === 'darwin'; // Meta on macOS, Ctrl on Windows/Linux
+    const key = { key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: mac ? 4 : 2 };
+    const overCdp = async (sessionId?: string) => {
+      await wc.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...key }, sessionId);
+      await wc.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', ...key }, sessionId);
+    };
+    if (this.browser.isHostedTab(tabId, wc)) {
+      await pressHostedKey(wc, state.frameSessions, 'a', overCdp, [mac ? 'meta' : 'control']);
+    } else {
+      await overCdp();
+    }
+  }
+
+  private async sendCdpKey(wc: WebContents, keyName: string, sessionId?: string) {
     const special = SPECIAL_KEYS[keyName];
     if (special) {
       await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
@@ -1319,39 +1358,39 @@ export class AgentCdpController {
         code: special.code,
         windowsVirtualKeyCode: special.windowsVirtualKeyCode,
         text: special.text,
-      });
+      }, sessionId);
       if (special.text) {
         await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
           type: 'char',
           text: special.text,
           key: special.key,
-        });
+        }, sessionId);
       }
       await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
         type: 'keyUp',
         key: special.key,
         code: special.code,
         windowsVirtualKeyCode: special.windowsVirtualKeyCode,
-      });
+      }, sessionId);
       return;
     }
     await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
       type: 'keyDown',
       key: keyName,
       text: keyName.length === 1 ? keyName : undefined,
-    });
-    await wc.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', key: keyName });
+    }, sessionId);
+    await wc.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', key: keyName }, sessionId);
   }
 
   private async toolPressKey(tabId: string, args: Record<string, unknown>) {
-    const { wc } = await this.ensureDebugger(tabId);
+    const { wc, state } = await this.ensureDebugger(tabId);
     const key = String(args.key || '');
     if (!key) throw new Error('key is required');
     if (this.browser.isHostedTab(tabId, wc)) {
       this.browser.reportAgentActivity(tabId, 'typing');
       await this.pauseForVisibleAction(tabId, 120 + Math.random() * 100);
     }
-    await this.dispatchKey(wc, key);
+    await this.dispatchKey(tabId, wc, state, key);
     return { content: [{ type: 'text', text: `Pressed key ${key}` }] };
   }
 
