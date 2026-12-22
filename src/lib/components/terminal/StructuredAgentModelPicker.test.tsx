@@ -44,3 +44,20 @@ it('formats model names and selects the original provider ID with a shortcut', (
   expect(onSelect).toHaveBeenCalledWith('codex', 'gpt-6.3-astra', 'medium');
   view.unmount();
 });
+
+it('stays open through a model and reasoning pick until the user clicks outside', () => {
+  const onSelect = vi.fn();
+  const picker = (applying: boolean) => <StructuredAgentModelPicker activeAgent="claude" activeModel="opus"
+    activeEffort="medium" liveState={null} disabled={applying} applying={applying} onSelect={onSelect} />;
+  const view = render(picker(false));
+  fireEvent.click(screen.getByText('Opus 5.6'));
+  fireEvent.click(screen.getByRole('option', { name: 'codex' }));
+  fireEvent.click(screen.getByRole('option', { name: /GPT-6.3-Astra/ }));
+  view.rerender(picker(true));
+  fireEvent.click(screen.getByRole('radio', { name: 'Extra High' }));
+  expect(onSelect).toHaveBeenLastCalledWith('codex', 'gpt-6.3-astra', 'xhigh');
+  expect(screen.getByRole('searchbox')).toBeTruthy();
+  fireEvent.mouseDown(document.body);
+  expect(screen.queryByRole('searchbox')).toBeNull();
+  view.unmount();
+});

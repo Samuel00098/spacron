@@ -559,6 +559,12 @@ export default function TerminalChatView({
   }, [draft, attachments, sessionId]);
   const picks = useSessionPicks(sessionId);
   const [relaunching, setRelaunching] = useState(false);
+  const relaunchingRef = useRef(false);
+  const pendingAgentPickRef = useRef<{
+    agent: StructuredChatAgent;
+    model: string | null;
+    effort: string | null;
+  } | null>(null);
   // Why a model/effort/permission change didn't apply, shown at the pill (Orca's
   // apply-error text) rather than as the conversation's error banner.
   const [settingError, setSettingError] = useState<string | null>(null);
@@ -1224,7 +1230,7 @@ export default function TerminalChatView({
     // Settings > Chat > "Queue follow-ups": while a turn runs, the message
     // waits here. Ctrl+Enter ("send now") types it into the running turn.
     const willQueue = busy && !options.now && queueFollowUps && !isSide;
-    if ((!text && !images.length) || (sending && !isSide && !willQueue) || !isRunning) return;
+    if ((!text && !images.length) || (sending && !isSide && !willQueue) || !isRunning || relaunching) return;
     if (structuredMode && threadIds(text).length) {
       try {
         if (arenaLabel) throw new Error('Thread links are unavailable in Agent Arena.');
@@ -1936,9 +1942,38 @@ export default function TerminalChatView({
     revisionRef.current = null;
   }
 
+  const applyStructuredSelection = useCallback((
+    nextAgent: StructuredChatAgent,
+    nextModel: string | null,
+    nextEffort: string | null,
+  ) => {
+    if (busy || !isRunning) return;
+    if (relaunchingRef.current) {
+      pendingAgentPickRef.current = { agent: nextAgent, model: nextModel, effort: nextEffort };
+      return;
+    }
+    if (!lazyStart && nextAgent === structuredAgent && !onSwitchAgent) {
+      void runSetting(async () => {
+        if (nextModel && nextModel !== currentModelId && structuredAgent) {
+          setStructuredChatModel(structuredAgent, sessionId, nextModel);
+        }
+        if (nextEffort && nextEffort !== currentEffort && structuredAgent) {
+          setStructuredChatEffort(structuredAgent, sessionId, nextEffort);
+        }
+        return null;
+      }, () => {});
+      return;
+    }
+    void runSetting(async () => {
+      await onSwitchAgent?.(nextAgent, nextModel, nextEffort);
+      return null;
+    }, () => {});
+  }, [busy, isRunning, lazyStart, structuredAgent, onSwitchAgent, currentModelId, currentEffort, sessionId]);
+
   /** Run a settings change inside the CLI; on failure, show why and undo the pick. */
   async function runSetting(apply: () => Promise<string | null>, undo: () => void) {
-    if (relaunching) return;
+    if (relaunchingRef.current) return;
+    relaunchingRef.current = true;
     setRelaunching(true);
     setSettingError(null);
     try {
@@ -1948,7 +1983,13 @@ export default function TerminalChatView({
         undo();
       }
     } finally {
+      relaunchingRef.current = false;
       setRelaunching(false);
+      const queued = pendingAgentPickRef.current;
+      if (queued) {
+        pendingAgentPickRef.current = null;
+        applyStructuredSelection(queued.agent, queued.model, queued.effort);
+      }
     }
   }
 
@@ -2209,7 +2250,7 @@ export default function TerminalChatView({
   const folderName = root ? root.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? null : null;
   const empty = loaded && items.length === 0 && pending.length === 0 && sentCommands.length === 0 && !spawnReceipts.length && !liveScreen;
   const canQueueNow = busy && queueFollowUps;
-  const canSend = (Boolean(draft.trim()) || attachments.length > 0) && (!sending || canQueueNow) && isRunning;
+  const canSend = (Boolean(draft.trim()) || attachments.length > 0) && (!sending || canQueueNow) && isRunning && !relaunching;
   // Only a run of tool calls still at the end of the conversation is live.
   const lastBlock = blocks[blocks.length - 1];
   const lastActivity = lastBlock?.type === 'activity' ? lastBlock : null;
@@ -2514,12 +2555,6 @@ export default function TerminalChatView({
               }}
             />
           )}
-          {relaunching && (
-            <div className="terminal-chat-working">
-              <Dots />
-              <span>Applying the new settings in {agentLabel}</span>
-            </div>
-          )}
           {busy && !relaunching && !screenPrompt && (
             <div className="terminal-chat-working">
               <Dots />
@@ -2802,16 +2837,7 @@ export default function TerminalChatView({
                 applying={relaunching}
                 error={settingError}
                 onSelect={(nextAgent, nextModel, nextEffort) => {
-                  if (optionsLocked) return;
-                  if (!lazyStart && nextAgent === structuredAgent && !onSwitchAgent) {
-                    if (nextModel && nextModel !== currentModelId) void applyOption(modelApply, nextModel, 'model');
-                    if (nextEffort && nextEffort !== currentEffort) void applyOption(effortApply, nextEffort, 'effort');
-                    return;
-                  }
-                  void runSetting(async () => {
-                    await onSwitchAgent?.(nextAgent, nextModel, nextEffort);
-                    return null;
-                  }, () => {});
+                  applyStructuredSelection(nextAgent, nextModel, nextEffort);
                 }}
                 onToggle={(id, on) => void applyToggle(id, on)}
               />
@@ -3319,22 +3345,9 @@ export function ModelMenu({
   const menuRef = useRef<HTMLDivElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
-  const autoCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const clearAutoClose = useCallback(() => {
-    if (autoCloseTimerRef.current) {
-      clearTimeout(autoCloseTimerRef.current);
-      autoCloseTimerRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!open) clearAutoClose();
-    return clearAutoClose;
-  }, [open, clearAutoClose]);
 
   useDismiss(open, setOpen, rootRef);
-  useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
+  useEffect(() => { if (disabled && !applying) setOpen(false); }, [disabled, applying]);
   useEffect(() => {
     if (!open) return;
     setQuery('');
@@ -3393,23 +3406,15 @@ export function ModelMenu({
     };
   }, [open]);
 
+  // Picking never closes the menu, so a model and its reasoning level can be
+  // set in one visit; clicking the chat closes it.
   const handlePickModel = useCallback((value: string) => {
     if (value !== model) onModel(value);
-    if (efforts.length > 0) {
-      clearAutoClose();
-      autoCloseTimerRef.current = setTimeout(() => {
-        setOpen(false);
-      }, 20_000);
-    } else {
-      setOpen(false);
-    }
-  }, [model, onModel, efforts.length, clearAutoClose]);
+  }, [model, onModel]);
 
   const handlePickEffort = useCallback((value: string) => {
-    clearAutoClose();
-    setOpen(false);
     if (value !== effort) onEffort(value);
-  }, [effort, onEffort, clearAutoClose]);
+  }, [effort, onEffort]);
 
   const needle = query.trim().toLowerCase();
   const matches = needle

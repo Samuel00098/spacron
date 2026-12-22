@@ -71,6 +71,7 @@ import {
   startStandaloneStructuredChat,
 } from '$lib/stores/chatNavigation';
 import { chatDiffReview } from '$lib/stores/chatDiffReview';
+import { loadChatLayout, loadChatReview, resolveChatLayout, saveChatLayout } from '$lib/stores/chatLayoutMemory';
 import ChatDiffReview from '$lib/components/terminal/ChatDiffReview';
 import { speakText } from '$lib/services/read-aloud';
 import PreviewPanel from '$lib/components/preview/PreviewPanelLazy.tsx';
@@ -713,7 +714,8 @@ export default function AppShell() {
   const standaloneRootPath = activeStandaloneRecord?.cwd && activeStandaloneRecord.cwd !== '.'
     ? activeStandaloneRecord.cwd
     : null;
-  const projectListChatOpen = useStore(projectListChat) !== null;
+  const openProjectListChat = useStore(projectListChat);
+  const projectListChatOpen = openProjectListChat !== null;
   useEffect(() => {
     if (botsLayerOpen && get(standaloneChatOpen)) dismissStandaloneChat();
   }, [botsLayerOpen]);
@@ -842,6 +844,7 @@ export default function AppShell() {
 
   const activeFile = useEditorStore((s) => s.activeFile);
   const editorOpenFileCount = useEditorStore((s) => s.openFiles.length);
+  const editorActiveFile = useEditorStore((s) => s.activeFile);
   const auxTabsRef = useAction<HTMLDivElement>(clampHorizontalScroll);
   const layoutCommand = useStore(layoutControlCommand);
 
@@ -2442,6 +2445,82 @@ export default function AppShell() {
     }
     if (opened || prev.surface !== storeRightSurface) followStoreSurface(storeRightSurface);
   }, [rightSidebarOpen, storeRightSurface, projectSwitching]);
+
+  // --- Each chat keeps its own sidebar ---------------------------------------
+  // Saved while a chat is on screen, put back when it returns. A chat seen for
+  // the first time starts from what is already open. Must stay after the sync
+  // effect above, so its refs are settled last.
+  const layoutChatId = botsLayerOpen
+    ? null
+    : standaloneLayerOpen
+      ? activeStandaloneRecord?.id ?? null
+      : openProjectListChat && openProjectListChat.projectId === activeProjectIdValue
+        ? openProjectListChat.recordId
+        : null;
+  const layoutChatRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (projectSwitching) return;
+    // Tabs live per project, so the same chat over another project is a new view.
+    const view = layoutChatId ? `${activeProjectIdValue ?? ''}:${layoutChatId}` : null;
+    const arrived = layoutChatRef.current !== view;
+    layoutChatRef.current = view;
+    if (!layoutChatId || rightDrawerResizing) return;
+    const saved = arrived ? loadChatLayout(layoutChatId) : null;
+    if (!saved) {
+      saveChatLayout(layoutChatId, {
+        open: rightSidebarOpen,
+        tab: rightSidebarTab,
+        tool: rightActiveTool,
+        tabs: rightTabs,
+        activeTabId: activeRightTabId,
+        drawerWidth: layoutState.rightDrawerWidth,
+        wideDrawerWidth: layoutState.previewDrawerWidth,
+        activeFile: editorActiveFile,
+      }, chatReview);
+      return;
+    }
+
+    const next = resolveChatLayout(saved, rightTabs, get(previewTabs).map((tab) => tab.id));
+    const active = next.tabs.find((tab) => tab.id === next.activeTabId) ?? null;
+    // Saved ids can come from an earlier run, so new tabs must count past them.
+    for (const tab of next.tabs) {
+      rightTabSeqRef.current = Math.max(rightTabSeqRef.current, Number(/^rtab-(\d+)$/.exec(tab.id)?.[1] ?? 0));
+    }
+    // Tell the effects above this is already handled, so none of them adds a
+    // tab or reopens the sidebar in answer to it.
+    const showPreview = next.tab === 'preview' && next.tool === null;
+    rightSyncRef.current = {
+      open: next.open,
+      surface: showPreview
+        ? 'preview'
+        : next.tool ?? ((RIGHT_NAVIGATOR_TOOLS as readonly string[]).includes(next.tab) ? next.tab as RightNavigatorTool : 'files'),
+    };
+    rightSurfaceChosenRef.current = false;
+    if (showPreview) prevPreviewDockedOpenRef.current.open = true;
+
+    setRightTabs(next.tabs as RightSidebarTabItem[]);
+    setActiveRightTabId(next.activeTabId);
+    // Preview is only ever switched on here: hiding it would unload its page.
+    useLayoutStore.setState({
+      rightDrawerWidth: clampRightDrawerWidth(next.drawerWidth),
+      previewDrawerWidth: clampPreviewDrawerWidth(next.wideDrawerWidth),
+      ...(showPreview ? { previewVisible: true, previewDocked: true } : {}),
+    });
+    useLayoutStore.getState().applyRightDrawerTool(next.tool);
+    rightSidebarTabStore.set(next.tab);
+    rightSidebarVisible.set(next.open);
+    if (active?.previewTabId) selectPreviewBrowserTab(active.previewTabId);
+    if (next.tabs.some((tab) => tab.surface === 'terminal')) setTerminalRoomOpen(true);
+    if (next.activeFile && useEditorStore.getState().openFiles.includes(next.activeFile)) {
+      useEditorStore.setState({ activeFile: next.activeFile });
+    }
+    chatDiffReview.set(next.open && active?.surface === 'review' ? loadChatReview(layoutChatId) : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    layoutChatId, activeProjectIdValue, projectSwitching, rightDrawerResizing, rightSidebarOpen, rightSidebarTab,
+    rightActiveTool, rightTabs, activeRightTabId, layoutState.rightDrawerWidth, layoutState.previewDrawerWidth,
+    editorActiveFile, chatReview,
+  ]);
 
   type RightSurface = {
     id: RightSurfaceId;

@@ -193,7 +193,7 @@ function ModelMenu(props: {
                     role="menuitemradio"
                     aria-checked={model.value === props.model}
                     className={`terminal-chat-menu-item${model.value === props.model ? ' selected' : ''}`}
-                    onClick={() => { props.onModel(model.value); setOpen(null); }}
+                    onClick={() => { props.onModel(model.value); }}
                   >
                     <span className="terminal-chat-menu-label">{model.label}</span>
                     {model.hint && <span className="terminal-chat-menu-hint">{model.hint}</span>}

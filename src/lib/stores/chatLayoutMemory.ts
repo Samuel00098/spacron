@@ -1,0 +1,118 @@
+import type { ChatDiffRequest } from './chatDiffReview';
+import {
+  RIGHT_DRAWER_TOOLS,
+  RIGHT_SIDEBAR_NAVIGATOR_TABS,
+  sanitiseRightDrawerTool,
+  sanitiseRightSidebarTab,
+  type RightDrawerTool,
+  type RightSidebarTab,
+} from './layout';
+
+const STORAGE_KEY = 'spacron.chatLayouts.v1';
+const MAX_SAVED_CHATS = 200;
+
+export interface ChatLayoutTab {
+  id: string;
+  surface: string;
+  previewTabId?: string;
+  sidePaneId?: number;
+}
+
+/** What the right sidebar looked like the last time a chat was on screen. */
+export interface ChatLayout {
+  open: boolean;
+  tab: RightSidebarTab;
+  tool: RightDrawerTool | null;
+  tabs: ChatLayoutTab[];
+  activeTabId: string | null;
+  drawerWidth: number;
+  wideDrawerWidth: number;
+  activeFile: string | null;
+}
+
+type Stored = Record<string, ChatLayout & { updatedAt: number }>;
+
+let cache: Stored | null = null;
+// A diff request carries a callback, so it lasts for this session only.
+const reviews = new Map<string, ChatDiffRequest>();
+
+function readAll(): Stored {
+  if (cache) return cache;
+  cache = {};
+  try {
+    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}');
+    for (const [id, entry] of Object.entries((parsed ?? {}) as Stored)) {
+      if (Array.isArray(entry?.tabs)) cache[id] = entry;
+    }
+  } catch {
+    // Unreadable storage only means no remembered layouts.
+  }
+  return cache;
+}
+
+export function loadChatLayout(chatId: string): ChatLayout | null {
+  return readAll()[chatId] ?? null;
+}
+
+export function loadChatReview(chatId: string): ChatDiffRequest | null {
+  return reviews.get(chatId) ?? null;
+}
+
+export function saveChatLayout(chatId: string, layout: ChatLayout, review: ChatDiffRequest | null = null): void {
+  if (review) reviews.set(chatId, review);
+  else reviews.delete(chatId);
+  const entries = Object.entries({ ...readAll(), [chatId]: { ...layout, updatedAt: Date.now() } })
+    .sort((a, b) => b[1].updatedAt - a[1].updatedAt)
+    .slice(0, MAX_SAVED_CHATS);
+  cache = Object.fromEntries(entries);
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(cache));
+  } catch {
+    // The in-memory copy still works for this session.
+  }
+}
+
+/**
+ * Fit a saved layout to what still exists: closed browser pages are dropped,
+ * and side chats follow the ones running now rather than the ones saved.
+ */
+export function resolveChatLayout(
+  saved: ChatLayout,
+  currentTabs: readonly ChatLayoutTab[],
+  previewTabIds: readonly string[],
+): ChatLayout {
+  const side = currentTabs.filter((tab) => tab.surface === 'sidechat');
+  const kept = saved.tabs.flatMap((tab) => {
+    if (tab.surface === 'sidechat') return side.filter((live) => live.id === tab.id);
+    if (tab.previewTabId && !previewTabIds.includes(tab.previewTabId)) return [];
+    return [tab];
+  });
+  const tabs = [...kept, ...side.filter((live) => !kept.some((tab) => tab.id === live.id))];
+  const active = tabs.find((tab) => tab.id === saved.activeTabId)
+    ?? (saved.activeTabId ? kept.at(-1) : undefined);
+  const surface = active?.surface;
+
+  // The layout stores must name the same surface as the active tab, or the
+  // sidebar would follow them to another one.
+  let tab = sanitiseRightSidebarTab(saved.tab);
+  let tool = sanitiseRightDrawerTool(saved.tool);
+  if (surface && (RIGHT_DRAWER_TOOLS as readonly string[]).includes(surface)) {
+    tab = surface as RightSidebarTab;
+    tool = surface as RightDrawerTool;
+  } else if (surface === 'preview' || (RIGHT_SIDEBAR_NAVIGATOR_TABS as readonly string[]).includes(surface ?? '')) {
+    tab = surface as RightSidebarTab;
+    tool = null;
+  } else if (tab === 'preview' && !tabs.some((entry) => entry.surface === 'preview')) {
+    tab = 'files';
+  }
+
+  return {
+    ...saved,
+    // Everything it was showing is gone: stay closed instead of opening empty.
+    open: saved.open && (Boolean(active) || !saved.activeTabId),
+    tab,
+    tool,
+    tabs,
+    activeTabId: active?.id ?? null,
+  };
+}

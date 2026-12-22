@@ -2053,7 +2053,7 @@ dialog.chat-visual {
 }
 
 /* Model pill: a change on its way to the CLI, and why one didn't apply (Orca's apply-error text). */
-.terminal-chat-pill.model.applying { opacity: 0.6; cursor: progress; }
+.terminal-chat-pill.model.applying { opacity: 0.45; cursor: progress; }
 .terminal-chat-pill.model.applying .terminal-chat-pill-caret { animation: terminal-chat-pill-pulse 1s ease-in-out infinite; }
 @keyframes terminal-chat-pill-pulse { 50% { opacity: 0.2; } }
 .terminal-chat-pill-error {

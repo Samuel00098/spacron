@@ -84,6 +84,11 @@ export default function StructuredAgentModelPicker({
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [query, setQuery] = useState('');
+  const [pendingSelection, setPendingSelection] = useState<{
+    agent: StructuredChatAgent;
+    model: string | null;
+    effort: string | null;
+  } | null>(null);
   const [refreshingAgent, setRefreshingAgent] = useState<StructuredChatAgent | null>(null);
   const [probedModels, setProbedModels] = useState<Partial<Record<StructuredChatAgent, AgentProviderModel[]>>>({});
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -116,12 +121,17 @@ export default function StructuredAgentModelPicker({
   useStore(favouriteAgentCommands);
   const pins = useStore(favouriteModels);
 
+  const wasOpenRef = useRef(false);
   useEffect(() => {
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (justOpened) {
+      setPinnedOnly(pins.some(pin => catalog.some(entry => entry.installed && entry.command === pin.provider)));
+      setExpanded(false);
+      setPreviewAgent(activeAgent);
+      setQuery('');
+    }
     if (!open) return;
-    setPinnedOnly(pins.some(pin => catalog.some(entry => entry.installed && entry.command === pin.provider)));
-    setExpanded(false);
-    setPreviewAgent(activeAgent);
-    setQuery('');
     const onDown = (event: MouseEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
     };
@@ -133,17 +143,23 @@ export default function StructuredAgentModelPicker({
     };
     document.addEventListener('mousedown', onDown, true);
     document.addEventListener('keydown', onKey, true);
-    const raf = requestAnimationFrame(() => searchRef.current?.focus({ preventScroll: true }));
+    const raf = justOpened
+      ? requestAnimationFrame(() => searchRef.current?.focus({ preventScroll: true }))
+      : null;
     return () => {
-      cancelAnimationFrame(raf);
+      if (raf !== null) cancelAnimationFrame(raf);
       document.removeEventListener('mousedown', onDown, true);
       document.removeEventListener('keydown', onKey, true);
     };
   }, [open, activeAgent]);
 
   useEffect(() => {
-    if (disabled) setOpen(false);
-  }, [disabled]);
+    if (!applying) setPendingSelection(null);
+  }, [applying, activeAgent, activeModel, activeEffort]);
+
+  useEffect(() => {
+    if (disabled && !applying) setOpen(false);
+  }, [disabled, applying]);
 
   const previewInstalled = catalog.some((entry) => entry.agent === previewAgent && entry.installed);
 
@@ -206,21 +222,30 @@ export default function StructuredAgentModelPicker({
   const visibleModels = expanded || query.trim() ? filteredModels : filteredModels.filter(({ model, fav }) =>
     fav || model.id === activeModel || !/\b(?:legacy|deprecated)\b/i.test(model.label + ' ' + (model.description ?? '')));
 
+  const effectiveAgent = pendingSelection?.agent ?? activeAgent;
+  const effectiveModel = pendingSelection ? pendingSelection.model : activeModel;
+  const effectiveEffort = pendingSelection ? pendingSelection.effort : activeEffort;
+
   // Only an unpicked model reads as the default: a listed default must not
   // stand in for a chosen model the list doesn't contain.
   const selectedId = activeAgent === 'claude' ? claudeCatalogId(activeModels, activeModel) : activeModel;
+  const selectedModels = effectiveAgent === activeAgent ? activeModels
+    : probedModels[effectiveAgent] ?? resolveStructuredAgentModels(effectiveAgent, null);
+  const effectiveSelectedId = effectiveAgent === 'claude' ? claudeCatalogId(selectedModels, effectiveModel) : effectiveModel;
   const activeModelObj = activeModels.find((m) => m.id === selectedId)
     ?? (activeModel ? null : activeModels.find((m) => m.isDefault) ?? null);
+  const effectiveModelObj = selectedModels.find((m) => m.id === effectiveSelectedId)
+    ?? (effectiveModel ? null : selectedModels.find((m) => m.isDefault) ?? null);
   const triggerModelLabel = activeModelObj && activeModelObj.id !== 'default'
     ? modelName(activeModelObj).replace(/^Claude /, '')
     : activeModel && activeModel !== 'default'
       ? modelName({ id: activeModel, label: activeLabel || activeModel }).replace(/^Claude /, '')
       : activeEntry?.name ?? 'Choose agent';
 
-  const footerModel = activeModelObj;
+  const footerModel = effectiveModelObj;
   const footerEfforts = (footerModel?.reasoningEfforts ?? []).filter((e) => e !== 'default');
-  const currentFooterEffort = activeEffort && activeEffort !== 'default'
-    ? activeEffort : footerModel?.defaultReasoningEffort ?? null;
+  const currentFooterEffort = effectiveEffort && effectiveEffort !== 'default'
+    ? effectiveEffort : footerModel?.defaultReasoningEffort ?? null;
 
   const catalogStatus = previewAgent === activeAgent && liveState
     ? modelCatalogStatus(activeAgent, liveState)
@@ -231,9 +256,10 @@ export default function StructuredAgentModelPicker({
 
   function pickAgentModel(targetAgent: StructuredChatAgent, model: AgentProviderModel | null) {
     const efforts = (model?.reasoningEfforts ?? []).filter((e) => e !== 'default');
-    const nextEffort = targetAgent === activeAgent && activeEffort && efforts.includes(activeEffort as any)
-      ? activeEffort
+    const nextEffort = targetAgent === effectiveAgent && effectiveEffort && efforts.includes(effectiveEffort as any)
+      ? effectiveEffort
       : (model?.defaultReasoningEffort ?? efforts[0] ?? null);
+    setPendingSelection({ agent: targetAgent, model: model?.id ?? null, effort: nextEffort ?? null });
     onSelect(targetAgent, model?.id ?? null, nextEffort ?? null);
     requestAnimationFrame(() => {
       const menu = menuRef.current;
@@ -244,7 +270,9 @@ export default function StructuredAgentModelPicker({
   }
 
   function pickEffort(effort: string) {
-    onSelect(activeAgent, activeModel ?? activeModelObj?.id ?? null, effort);
+    const targetModelId = effectiveModel ?? effectiveModelObj?.id ?? null;
+    setPendingSelection({ agent: effectiveAgent, model: targetModelId, effort });
+    onSelect(effectiveAgent, targetModelId, effort);
   }
 
   async function refreshModels() {
@@ -268,7 +296,8 @@ export default function StructuredAgentModelPicker({
         type="button"
         className={`terminal-chat-pill model structured-agent-trigger${open ? ' open' : ''}${applying ? ' applying' : ''}`}
         title={catalogNote ?? `${activeEntry?.name ?? activeAgent} · Model & reasoning`}
-        disabled={disabled}
+        disabled={disabled || applying}
+        aria-busy={applying}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
@@ -412,7 +441,7 @@ export default function StructuredAgentModelPicker({
 
               <div className="structured-model-list" role="listbox" aria-label="Models">
                 {visibleModels.map(({ model, agent, command, name, fav }, index) => {
-                  const selected = agent === activeAgent && model.id === selectedId;
+                  const selected = agent === effectiveAgent && model.id === effectiveSelectedId;
                   return (
                     <div key={agent + ':' + model.id} className={`structured-model-row-wrap${selected ? ' selected' : ''}`}>
                       <button
@@ -450,12 +479,12 @@ export default function StructuredAgentModelPicker({
                 {previewAgent !== 'claude' && !pinnedOnly && !query.trim() && !previewModels.some(m => m.id === 'default') && (
                   <button
                     type="button"
-                    className={`structured-model-row${previewAgent === activeAgent && !activeModel ? ' selected' : ''}`}
+                    className={`structured-model-row${previewAgent === effectiveAgent && !effectiveModel ? ' selected' : ''}`}
                     onClick={() => pickAgentModel(previewAgent, null)}
                   >
                     <span className="structured-model-copy">
                       <span className="structured-model-label">
-                        {previewAgent === activeAgent ? 'Agent default' : `Use ${previewEntry?.name ?? previewAgent} default`}
+                        {previewAgent === effectiveAgent ? 'Agent default' : `Use ${previewEntry?.name ?? previewAgent} default`}
                       </span>
                       <span className="structured-model-hint">Let {previewEntry?.name ?? previewAgent} choose its default model</span>
                     </span>
