@@ -585,10 +585,10 @@
 .tcr-actions.end { justify-content: flex-end; }
 /* `[data-hot]` is set from pointer movement (markPointerMessage), not `:hover`: see there. */
 .terminal-chat-view:not([data-timestamps]) .tcr-msg:not([data-hot]):not(:focus-within) .tcr-time,
-.terminal-chat-view:not([data-timestamps]) .tcs-turn:not(:hover):not(:focus-within) .tcr-time {
+/* "Worked for" shows its time only when pointed at, even with timestamps on. */
+.terminal-chat-view .tcs-turn:not(:hover):not(:has(:focus-visible)) .tcr-time {
   visibility: hidden;
 }
-.tcr-actions.start .tcr-time { margin-left: auto; }
 #app#app .tcs-item .tcr-time { font-size: 12px !important; }
 .tcr-time {
   padding: 0 6px;
