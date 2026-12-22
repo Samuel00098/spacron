@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   chatAge,
   formatSnoozeUntil,
@@ -109,11 +109,22 @@ export default function ProjectListChatRows({
   const unread = useStore(structuredChatUnread);
   const continueAt = useStore(usageContinueAt);
 
+  const activeRecordId = !coveredByBots
+    ? (standaloneOpen ? selectedId : open?.recordId ?? null)
+    : null;
+  const prevActiveRecordRef = useRef<string | null>(activeRecordId);
   useEffect(() => {
-    if (!standaloneOpen || !selectedId) return;
-    const pane = findPaneForRecord(selectedId);
-    if (pane !== null && unread[pane]) clearStructuredChatUnread(pane);
-  }, [standaloneOpen, selectedId, unread]);
+    const prevId = prevActiveRecordRef.current;
+    prevActiveRecordRef.current = activeRecordId;
+    if (prevId && prevId !== activeRecordId) {
+      const prevRecord = records.find((entry) => entry.id === prevId);
+      if (prevRecord?.lastCompletedAt) {
+        updateStandaloneStructuredRecord(prevId, { lastCompletedAt: null });
+      }
+      const prevPane = findPaneForRecord(prevId);
+      if (prevPane !== null && unread[prevPane]) clearStructuredChatUnread(prevPane);
+    }
+  }, [activeRecordId, records, unread]);
 
   useEffect(() => {
     if (!snoozeMenuId) return;
@@ -139,7 +150,7 @@ export default function ProjectListChatRows({
         lifecycle: record.lifecycle,
         bound: paneId !== null,
         phase: paneId !== null ? turns[paneId]?.phase : null,
-        unread: paneId !== null && !active && Boolean(unread[paneId]),
+        unread: Boolean(record.lastCompletedAt) || (paneId !== null && !active && Boolean(unread[paneId])),
         continueAt: continueAt[record.id] ?? null,
       });
       return {
@@ -380,7 +391,7 @@ export default function ProjectListChatRows({
                 title="Mark settled"
                 onClick={() => {
                   setSnoozeMenuId(null);
-                  updateStandaloneStructuredRecord(record.id, { settledAt: Date.now(), snoozedUntil: null });
+                  updateStandaloneStructuredRecord(record.id, { settledAt: Date.now(), snoozedUntil: null, lastCompletedAt: null });
                 }}
               >
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

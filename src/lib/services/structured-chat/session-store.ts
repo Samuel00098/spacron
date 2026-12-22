@@ -147,6 +147,8 @@ export interface StructuredSessionRecord {
   snoozedUntil?: number | null;
   /** Last time the user opened/focused this chat. */
   lastVisitedAt?: number | null;
+  /** Last time an agent turn completed and has not yet been acknowledged/moved on from. */
+  lastCompletedAt?: number | null;
   restoredMode?: 'native' | 'journal-only' | 'fresh' | null;
   /**
    * Child agents this chat spawned, with their status, reports and timeline.
@@ -429,6 +431,14 @@ function recordState(paneId: number): void {
     turnId: journal.currentTurnId,
     lastSeq: journal.lastSeq,
   };
+  if (added.some((event) => event.type === 'turn.completed')) {
+    patch.lastCompletedAt = Date.now();
+  } else if (
+    state.status === 'working'
+    || added.some((event) => event.type === 'turn.started' || event.type === 'user.message')
+  ) {
+    if (record.lastCompletedAt != null) patch.lastCompletedAt = null;
+  }
   const metrics = record.arenaMetrics;
   if (metrics) {
     const stats = state.contextStats;
@@ -1880,7 +1890,7 @@ export function listArchivedProjectListChatRecords(
 
 export function updateStandaloneStructuredRecord(
   recordId: string,
-  patch: Partial<Pick<StructuredSessionRecord, 'title' | 'titleAuto' | 'pinned' | 'hidden' | 'settledAt' | 'snoozedUntil' | 'lastVisitedAt' | 'continuedLimitId' | 'listChat' | 'handoverFrom' | 'provider' | 'preset' | 'model' | 'effort' | 'access' | 'cwd' | 'standaloneWorkspaceId' | 'standalone' | 'projectId' | 'nativeSessionId' | 'forkSourceId' | 'seedContext' | 'lifecycle' | 'side'>>,
+  patch: Partial<Pick<StructuredSessionRecord, 'title' | 'titleAuto' | 'pinned' | 'hidden' | 'settledAt' | 'snoozedUntil' | 'lastVisitedAt' | 'lastCompletedAt' | 'continuedLimitId' | 'listChat' | 'handoverFrom' | 'provider' | 'preset' | 'model' | 'effort' | 'access' | 'cwd' | 'standaloneWorkspaceId' | 'standalone' | 'projectId' | 'nativeSessionId' | 'forkSourceId' | 'seedContext' | 'lifecycle' | 'side'>>,
 ): boolean {
   const existing = get(structuredSessions)[recordId];
   if (!existing) return false;

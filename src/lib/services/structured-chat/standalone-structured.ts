@@ -147,8 +147,8 @@ export async function sendStandaloneStructuredMessage(
 ): Promise<void> {
   const record = get(structuredSessions)[recordId];
   if (!record) throw new Error('This standalone chat is no longer available.');
-  if (record.settledAt || record.snoozedUntil) {
-    updateStandaloneStructuredRecord(recordId, { settledAt: null, snoozedUntil: null });
+  if (record.settledAt || record.snoozedUntil || record.lastCompletedAt) {
+    updateStandaloneStructuredRecord(recordId, { settledAt: null, snoozedUntil: null, lastCompletedAt: null });
   }
   autoNameStructuredRecord(recordId, text);
   const paneId = await ensureStandaloneRecordStarted(recordId, text);
