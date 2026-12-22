@@ -2231,6 +2231,11 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
             onToggleGroupByProject={toggleGroupByProject}
             scopedProjectId={scopedProjectId}
             scopedProjectName={singleScopedProject?.name ?? null}
+            availableProjects={scopePopoverProjects}
+            onCreateScopeProjectChat={(project) => {
+              void startNewChatInScopeProject(project);
+            }}
+            onOpenAddProject={() => chooseProjectSource('folder')}
             snippets={Object.fromEntries(snippets)}
             worktreeByRecordId={worktreeNames}
             onOpenProject={(id, recordId) => {

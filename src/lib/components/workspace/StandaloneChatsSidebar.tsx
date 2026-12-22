@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
+import { ProjectIconBadge } from '$lib/components/shared/ProjectIcons';
+import { NoProjectGlyph, type ScopePopoverProject } from './ProjectsScopePopover';
 import { useStore } from '$lib/react/useStore';
 import {
   dismissStandaloneChat,
@@ -32,6 +34,9 @@ export interface StandaloneChatsSidebarProps extends Omit<ChatRowsProps, 'hideCh
   onToggleGroupByProject?: () => void;
   scopedProjectId?: string | null;
   scopedProjectName?: string | null;
+  availableProjects?: ScopePopoverProject[];
+  onCreateScopeProjectChat?: (project: ScopePopoverProject) => void;
+  onOpenAddProject?: () => void;
 }
 
 export default function StandaloneChatsSidebar({
@@ -39,6 +44,9 @@ export default function StandaloneChatsSidebar({
   onToggleGroupByProject,
   scopedProjectId,
   scopedProjectName,
+  availableProjects = [],
+  onCreateScopeProjectChat,
+  onOpenAddProject,
   ...rows
 }: StandaloneChatsSidebarProps) {
   const allSessions = useStore(structuredSessions);
@@ -61,8 +69,15 @@ export default function StandaloneChatsSidebar({
   const [hiddenMenuDropUp, setHiddenMenuDropUp] = useState(false);
   const [hiddenMenuStyle, setHiddenMenuStyle] = useState<CSSProperties>({});
 
+  const [newChatMenuOpen, setNewChatMenuOpen] = useState(false);
+  const [newChatMenuStyle, setNewChatMenuStyle] = useState<CSSProperties>({});
+  const [newChatFilter, setNewChatFilter] = useState('');
+
   const hiddenTriggerRef = useRef<HTMLButtonElement | null>(null);
   const hiddenMenuRef = useRef<HTMLDivElement | null>(null);
+  const newChatTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const newChatMenuRef = useRef<HTMLDivElement | null>(null);
+  const newChatFilterRef = useRef<HTMLInputElement | null>(null);
 
   function expandSection() {
     setCollapsed(false);
@@ -189,6 +204,174 @@ export default function StandaloneChatsSidebar({
     };
   }, [hiddenMenuOpen, updateHiddenMenuPlacement]);
 
+  const updateNewChatMenuPlacement = useCallback(() => {
+    const trigger = newChatTriggerRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    if (rect.bottom < 0 || rect.top > window.innerHeight || rect.width === 0) {
+      setNewChatMenuOpen(false);
+      return;
+    }
+    const viewportW = window.innerWidth;
+    const viewportH = window.innerHeight;
+    const width = Math.min(268, viewportW - MENU_EDGE_MARGIN * 2);
+    const left = Math.max(MENU_EDGE_MARGIN, Math.min(rect.right - width, viewportW - width - MENU_EDGE_MARGIN));
+    const spaceBelow = viewportH - rect.bottom - MENU_EDGE_MARGIN - MENU_GAP;
+    const spaceAbove = rect.top - MENU_EDGE_MARGIN - MENU_GAP;
+    const openUp = spaceBelow < 220 && spaceAbove > spaceBelow;
+    const maxHeight = Math.max(140, Math.min(360, Math.floor(openUp ? spaceAbove : spaceBelow)));
+    setNewChatMenuStyle(
+      openUp
+        ? { position: 'fixed', left, bottom: viewportH - rect.top + MENU_GAP, width, maxHeight }
+        : { position: 'fixed', left, top: rect.bottom + MENU_GAP, width, maxHeight },
+    );
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!newChatMenuOpen) {
+      setNewChatFilter('');
+      return;
+    }
+    updateNewChatMenuPlacement();
+    const raf = window.requestAnimationFrame(() => newChatFilterRef.current?.focus());
+    return () => window.cancelAnimationFrame(raf);
+  }, [newChatMenuOpen, updateNewChatMenuPlacement]);
+
+  useEffect(() => {
+    if (!newChatMenuOpen) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (newChatTriggerRef.current?.contains(target) || newChatMenuRef.current?.contains(target)) return;
+      setNewChatMenuOpen(false);
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      setNewChatMenuOpen(false);
+      newChatTriggerRef.current?.focus();
+    };
+    const handleViewport = (event: Event) => {
+      if (event.type === 'scroll' && event.target instanceof Node && newChatMenuRef.current?.contains(event.target)) {
+        return;
+      }
+      updateNewChatMenuPlacement();
+    };
+    document.addEventListener('pointerdown', handlePointerDown, true);
+    document.addEventListener('keydown', handleKeyDown, true);
+    window.addEventListener('resize', handleViewport);
+    window.addEventListener('scroll', handleViewport, true);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown, true);
+      document.removeEventListener('keydown', handleKeyDown, true);
+      window.removeEventListener('resize', handleViewport);
+      window.removeEventListener('scroll', handleViewport, true);
+    };
+  }, [newChatMenuOpen, updateNewChatMenuPlacement]);
+
+  const filteredNewChatProjects = useMemo(() => {
+    const q = newChatFilter.trim().toLowerCase();
+    if (!q) return availableProjects;
+    return availableProjects.filter((p) => p.name.toLowerCase().includes(q) || p.path.toLowerCase().includes(q));
+  }, [availableProjects, newChatFilter]);
+
+  const newChatMenu = newChatMenuOpen && typeof document !== 'undefined'
+    ? createPortal(
+      <div
+        ref={newChatMenuRef}
+        className="new-chat-target-popover"
+        role="menu"
+        aria-label="New chat location"
+        style={newChatMenuStyle}
+      >
+        <div className="new-chat-target-header">New chat in…</div>
+        {availableProjects.length > 5 && (
+          <div className="new-chat-target-search">
+            <input
+              ref={newChatFilterRef}
+              type="text"
+              value={newChatFilter}
+              onChange={(event) => setNewChatFilter(event.target.value)}
+              placeholder="Filter projects…"
+              aria-label="Filter projects"
+            />
+          </div>
+        )}
+        <div className="new-chat-target-list">
+          {!newChatFilter.trim() && (
+            <button
+              type="button"
+              role="menuitem"
+              className="new-chat-target-item"
+              onClick={() => {
+                setNewChatMenuOpen(false);
+                expandSection();
+                startStandaloneStructuredChat();
+              }}
+            >
+              <span className="new-chat-target-icon">
+                <NoProjectGlyph size={14} />
+              </span>
+              <span className="new-chat-target-name">No Project</span>
+              <span className="new-chat-target-hint">Scratch</span>
+            </button>
+          )}
+          {!newChatFilter.trim() && filteredNewChatProjects.length > 0 && (
+            <div className="new-chat-target-divider" />
+          )}
+          {filteredNewChatProjects.map((project) => (
+            <button
+              key={`${project.workspaceId}:${project.path}`}
+              type="button"
+              role="menuitem"
+              className={`new-chat-target-item${scopedProjectId && project.projectId === scopedProjectId ? ' is-scoped' : ''}`}
+              title={project.path || project.name}
+              onClick={() => {
+                setNewChatMenuOpen(false);
+                expandSection();
+                if (onCreateScopeProjectChat) {
+                  onCreateScopeProjectChat(project);
+                } else if (project.projectId && rows.onCreateProjectChat) {
+                  rows.onCreateProjectChat(project.projectId);
+                }
+              }}
+            >
+              <span className="new-chat-target-icon">
+                <ProjectIconBadge icon={project.icon} size={15} />
+              </span>
+              <span className="new-chat-target-name">{project.name}</span>
+              {scopedProjectId && project.projectId === scopedProjectId && (
+                <span className="new-chat-target-hint">Filtered</span>
+              )}
+            </button>
+          ))}
+          {newChatFilter.trim() && filteredNewChatProjects.length === 0 && (
+            <div className="new-chat-target-empty">No projects match "{newChatFilter}"</div>
+          )}
+        </div>
+        {onOpenAddProject && (
+          <div className="new-chat-target-footer">
+            <button
+              type="button"
+              role="menuitem"
+              className="new-chat-target-add"
+              onClick={() => {
+                setNewChatMenuOpen(false);
+                onOpenAddProject();
+              }}
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+              <span>Open project folder…</span>
+            </button>
+          </div>
+        )}
+      </div>,
+      document.body,
+    )
+    : null;
+
   const hiddenMenu = hiddenMenuOpen && hiddenThreads.length > 0 && typeof document !== 'undefined'
     ? createPortal(
       <div
@@ -296,22 +479,22 @@ export default function StandaloneChatsSidebar({
             </button>
           )}
           <button
+            ref={newChatTriggerRef}
             type="button"
+            className={newChatMenuOpen ? 'active' : undefined}
+            aria-haspopup="menu"
+            aria-expanded={newChatMenuOpen}
             onClick={() => {
-              expandSection();
-              if (scopedProjectId && rows.onCreateProjectChat) {
-                rows.onCreateProjectChat(scopedProjectId);
-              } else {
-                startStandaloneStructuredChat();
-              }
+              setHiddenMenuOpen(false);
+              setNewChatMenuOpen((current) => !current);
             }}
-            aria-label={scopedProjectName ? `New chat in ${scopedProjectName}` : 'New chat'}
+            aria-label="New chat"
             title={
               scopedProjectName
-                ? `New chat in ${scopedProjectName}`
+                ? `New chat (choose project or No Project)`
                 : newStandaloneKey
-                  ? `New No Project chat (${newStandaloneKey})`
-                  : 'New No Project chat'
+                  ? `New chat (choose project or No Project · ${newStandaloneKey} for quick No Project)`
+                  : 'New chat (choose project or No Project)'
             }
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -342,6 +525,7 @@ export default function StandaloneChatsSidebar({
         <ProjectListChatRows searching={searching} {...rows} hideChat={hideChat} />
       </div>
       {hiddenMenu}
+      {newChatMenu}
     </section>
   );
 }
