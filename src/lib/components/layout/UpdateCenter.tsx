@@ -12,13 +12,6 @@ const HOVER_OPEN_MS = 150;
 /** Long enough to cross the gap between the icon and the card. */
 const HOVER_CLOSE_MS = 250;
 
-/**
- * The title bar's update icon. With nothing newer it is a wheel that checks
- * again on click; the timed checks run without touching it. For Spacron itself
- * an update goes: download arrow, a ring that fills while
- * downloading, then an install icon whose click offers "now" or "when Spacron
- * reopens". With only agent updates, a click installs those.
- */
 export default function UpdateCenter() {
   const update = useUpdaterStore((s) => s.pendingUpdate);
   const appChecking = useUpdaterStore((s) => s.updateChecking);
@@ -40,6 +33,7 @@ export default function UpdateCenter() {
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const outdated = Object.values(agents.byCommand).filter((a) => a.updateAvailable);
+  const vendorChecks = Object.values(agents.byCommand).filter(a => a.checkOnIdle && !a.updateAvailable);
   const unsupported = usage.detected.filter(d => d.installed && agents.lastCheckedAt && !agents.byCommand[d.command]);
   const unverified = Object.values(agents.byCommand).filter(a => !a.latest && !a.checkOnIdle);
   const checking = appChecking || agents.checking;
@@ -128,25 +122,15 @@ export default function UpdateCenter() {
         : update
           ? 'Update available'
           : outdated.length
-            ? outdated.length === 1 ? '1 agent update' : `${outdated.length} agent updates`
+            ? outdated.length === 1 ? '1 available update' : `${outdated.length} available updates`
             : asked || checking ? 'Checking for updates…'
               : checkFailed || agents.checkFailed ? "Couldn't check for updates"
-                : unsupported.length || unverified.length ? 'Some agents need a manual check' : "You're up to date";
+                : unsupported.length || unverified.length || vendorChecks.length ? 'Some agents need a manual check' : "You're up to date";
   const subtitle = update
     ? `Spacron ${update.version}`
     : version ? `Spacron ${version}` : 'Spacron';
-  const label = downloading
-    ? progress > 0 ? `Downloading update, ${progress}%` : title
-    : updatingAgents
-      ? title
-      : ready
-        ? 'Install Spacron update'
-        : update ? 'Download Spacron update' : outdated.length ? 'Update agents' : 'Check for updates';
-  const hint = downloading
-    ? ''
-    : ready
-      ? installOnLaunch ? 'Set to install the next time Spacron opens' : ''
-      : update ? 'Click the icon to download' : outdated.length ? 'Click the icon to update agents' : 'Click the icon to check again';
+  const label = available ? 'Review updates' : 'Check for updates';
+  const hint = ready && installOnLaunch ? 'Set to install the next time Spacron opens' : '';
 
   return (
     <div
@@ -168,10 +152,7 @@ export default function UpdateCenter() {
           clearHoverTimer();
           setOpen(true);
           setPinned(true);
-          if (downloading || updatingAgents || ready) return;
-          if (update) void useUpdaterStore.getState().downloadUpdate();
-          else if (outdated.length) void updateAll();
-          else if (!asked) void checkNow();
+          if (!available && !asked && !checking && !updatingAgents) void checkNow();
         }}
         aria-label={label}
         aria-haspopup="dialog"
@@ -272,7 +253,7 @@ export default function UpdateCenter() {
           {outdated.length > 0 && (
             <div className="update-center-agents">
               <div className="update-center-agents-head">
-                <span className="update-center-section">Agents</span>
+                <span className="update-center-section">Agents and runtimes</span>
                 {outdated.length > 1 && (
                   <button type="button" className="update-center-action" disabled={agents.updating.length > 0} onClick={() => void updateAll()}>
                     Update all
@@ -301,8 +282,21 @@ export default function UpdateCenter() {
             </div>
           )}
 
+          {vendorChecks.map(agent => (
+            <div className="update-center-agents" key={agent.command}>
+              <div className="update-center-agents-head">
+                <span>{nameOf(agent.command)} {agent.installed}</span>
+                <button type="button" className="update-center-action"
+                  disabled={agents.updating.includes(agent.command) || agents.waiting?.includes(agent.command)}
+                  onClick={() => void installAgentUpdate(agent.command)}>
+                  {agents.waiting?.includes(agent.command) ? 'Waiting...' : agents.updating.includes(agent.command) ? 'Updating...' : 'Check and update'}
+                </button>
+              </div>
+              <div className="update-center-more">The vendor checks and installs in one step.</div>
+            </div>
+          ))}
           {unsupported.length > 0 && (
-            <div className="update-center-agents">No automatic updater for {unsupported.map(d => d.name).join(', ')}.</div>
+            <div className="update-center-agents">Update outside Spacron for {unsupported.map(d => d.name).join(', ')}.</div>
           )}
           {unverified.length > 0 && (
             <div className="update-center-agents">Could not verify {unverified.map(a => nameOf(a.command)).join(', ')}.</div>
@@ -313,7 +307,9 @@ export default function UpdateCenter() {
                 Full changelog
               </button>
             )}
-            <span>{hint}</span>
+            {hint && <span>{hint}</span>}
+            <button type="button" className="update-center-link" disabled={checking || asked || updatingAgents}
+              onClick={() => void checkNow()}>Check again</button>
           </div>
         </div>
       )}

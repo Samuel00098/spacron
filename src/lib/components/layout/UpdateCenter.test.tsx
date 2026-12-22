@@ -1,0 +1,41 @@
+// @vitest-environment jsdom
+import { expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import UpdateCenter from './UpdateCenter';
+
+const actions = vi.hoisted(() => ({
+  downloadUpdate: vi.fn(), installAgentUpdate: vi.fn(), pendingUpdate: null as null | { version: string },
+}));
+vi.mock('@tauri-apps/api/app', () => ({ getVersion: async () => '1' }));
+vi.mock('$lib/stores/zustand/updater', () => ({
+  useUpdaterStore: Object.assign((select: (state: typeof actions) => unknown) => select(actions), { getState: () => actions }),
+}));
+vi.mock('$lib/react/useStore', () => ({ useStore: (state: unknown) => state }));
+vi.mock('$lib/stores/usage', () => ({ usageState: { detected: [] } }));
+vi.mock('$lib/services/changelog', () => ({ openChangelogPage: vi.fn() }));
+vi.mock('$lib/stores/notification', () => ({ showToast: vi.fn() }));
+vi.mock('$lib/stores/agentUpdates', () => ({
+  installAgentUpdate: actions.installAgentUpdate,
+  checkAgentUpdates: vi.fn(),
+  agentUpdates: { updating: [], byCommand: {
+    codex: { command: 'codex', installed: '1', latest: '2', updateAvailable: true },
+    runtime: { command: 'antigravity-runtime', installed: '1', latest: '2', updateAvailable: true },
+    cursor: { command: 'cursor-agent', installed: '1', checkOnIdle: true },
+  } },
+}));
+
+it('opens the update list without downloading the app or installing agents', () => {
+  const view = render(<UpdateCenter />);
+  fireEvent.click(screen.getByLabelText('Review updates'));
+  expect(screen.getByText('Update all')).toBeTruthy();
+  expect(actions.installAgentUpdate).not.toHaveBeenCalled();
+  actions.pendingUpdate = { version: '2' };
+  view.rerender(<UpdateCenter />);
+  fireEvent.click(screen.getByLabelText('Review updates'));
+  expect(actions.downloadUpdate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByLabelText('Update Antigravity runtime'));
+  expect(actions.installAgentUpdate).toHaveBeenCalledExactlyOnceWith('antigravity-runtime');
+  fireEvent.click(screen.getByText('Check and update'));
+  expect(actions.installAgentUpdate).toHaveBeenLastCalledWith('cursor-agent');
+  view.unmount();
+});

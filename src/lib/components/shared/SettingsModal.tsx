@@ -3870,7 +3870,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
       const status = get(agentUpdates);
       const entries = Object.values(status.byCommand);
       const available = entries.filter(item => item.updateAvailable).length;
-      const incomplete = entries.some(item => !item.latest && !item.checkOnIdle)
+      const incomplete = entries.some(item => !item.latest || item.checkOnIdle)
         || get(usageState).detected.some(item => item.installed && !status.byCommand[item.command]);
       const messages = [app.status === 'rejected' ? 'Could not check Spacron.'
         : latest ? `Spacron v${latest.version} is available.` : 'Spacron is up to date.'];

@@ -9,7 +9,7 @@ import { agentExecutable } from '$lib/services/orchestrator/agent-rules-file';
 import type { InboxEntry } from '$lib/services/orchestrator/inbox';
 
 /**
- * Schedules desktop CLI and managed runtime updates, waits for idle sessions,
+ * Schedules desktop CLI and managed runtime checks, waits for idle sessions,
  * and tracks manual installs and inbox notices.
  *
  * Rust (`commands/agent_updates.rs`) decides everything that touches the
@@ -183,7 +183,6 @@ export function refreshAgentUpdatesIfStale(): void {
 }
 
 let timer: ReturnType<typeof setInterval> | null = null;
-const automaticRetries = new Map<string, ReturnType<typeof setTimeout>>();
 
 async function syncRuntime() {
   try {
@@ -222,13 +221,6 @@ export function startAgentUpdateChecks(): () => void {
       if (checked.byCommand['antigravity-runtime'] || checked.byCommand.agy) {
         await syncRuntime();
       }
-      const queue = Object.values(checked.byCommand).sort((a, b) => Number(!!a.checkOnIdle) - Number(!!b.checkOnIdle));
-      for (const agent of queue) {
-        if (stopped) break;
-        if (agent.updateAvailable || agent.checkOnIdle) {
-          await installAgentUpdate(agent.command, true);
-        }
-      }
     } catch (error) {
       console.warn('[agent-updates] maintenance failed', error);
     } finally {
@@ -254,11 +246,6 @@ export function startAgentUpdateChecks(): () => void {
   timer = setInterval(() => void maintain(true), CHECK_INTERVAL_MS);
   return () => {
     stopped = true;
-    if (automaticRetries.size) {
-      automaticRetries.forEach(handle => clearTimeout(handle));
-      agentUpdates.update(s => ({ ...s, waiting: s.waiting?.filter(c => !automaticRetries.has(c)) }));
-      automaticRetries.clear();
-    }
     clearTimeout(first);
     unsubscribe?.();
     window.removeEventListener('focus', resume);
@@ -311,34 +298,27 @@ async function runningSessionsOf(command: string): Promise<number> {
  * out everywhere while it runs; the result lands as a toast, and a failure
  * also as an inbox notice.
  */
-export async function installAgentUpdate(command: string, automatic = false): Promise<void> {
+export async function installAgentUpdate(command: string): Promise<void> {
   const eligible = (state: AgentUpdatesState) => updateFor(state, command)
-    || (automatic && state.byCommand[command]?.checkOnIdle);
+    || state.byCommand[command]?.checkOnIdle;
   const state = get(agentUpdates);
   if (state.updating.includes(command) || state.waiting?.includes(command) || !eligible(state)) return;
   const name = agentName(command);
   const running = await runningSessionsOf(command);
-  if (automatic && !timer) return;
   const current = get(agentUpdates);
   if (current.updating.includes(command) || current.waiting?.includes(command) || !eligible(current)) return;
   if (running || current.updating.length) {
     agentUpdates.update(s => ({ ...s, waiting: [...(s.waiting ?? []), command] }));
-    if (!automatic) showToast(`${name} will update when the agent and installer are free.`, 'info', 5000);
-    const schedule = () => {
-      if (automatic && !timer) return;
-      const handle = setTimeout(retry, 2000);
-      if (automatic) automaticRetries.set(command, handle);
-    };
+    showToast(`${name} will update when the agent and installer are free.`, 'info', 5000);
     const retry = async () => {
       if (get(agentUpdates).updating.length || await runningSessionsOf(command)) {
-        schedule();
+        setTimeout(retry, 2000);
         return;
       }
-      automaticRetries.delete(command);
       agentUpdates.update(s => ({ ...s, waiting: s.waiting?.filter(c => c !== command) }));
-      await installAgentUpdate(command, automatic);
+      await installAgentUpdate(command);
     };
-    schedule();
+    setTimeout(retry, 2000);
     return;
   }
 
@@ -375,7 +355,7 @@ export async function installAgentUpdate(command: string, automatic = false): Pr
     }));
   } finally {
     agentUpdates.update((s) => ({ ...s, updating: s.updating.filter((c) => c !== command) }));
-    if (!current.byCommand[command]?.checkOnIdle) await checkAgentUpdates(true);
+    await checkAgentUpdates(true);
   }
 }
 

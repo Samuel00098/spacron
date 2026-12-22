@@ -47,7 +47,7 @@ it('waits for a virtual chat with no running terminal and installs only once', a
   }
 });
 
-it('checks at startup, on reconnect and every two minutes, installing available updates even without a detected CLI', async () => {
+it('checks at startup, on reconnect and every two minutes, without installing a runtime until requested', async () => {
   vi.useFakeTimers();
   vi.stubGlobal('window', new EventTarget());
   live.desktop = true;
@@ -64,15 +64,17 @@ it('checks at startup, on reconnect and every two minutes, installing available 
   try {
     await vi.advanceTimersByTimeAsync(21_000);
     expect(live.install).toHaveBeenCalledWith('agent_updates_check', { commands: [] });
-    expect(live.install).toHaveBeenCalledWith('agent_update_install', { command: 'antigravity-runtime' });
-    expect(get(agentUpdates).byCommand['antigravity-runtime'].updateAvailable).toBe(false);
+    expect(get(agentUpdates).byCommand['antigravity-runtime'].updateAvailable).toBe(true);
     const calls = live.install.mock.calls.length;
     window.dispatchEvent(new Event('online'));
     await vi.advanceTimersByTimeAsync(0);
     expect(live.install.mock.calls.length).toBe(calls + 1);
     await vi.advanceTimersByTimeAsync(120_000);
     expect(live.install.mock.calls.length).toBe(calls + 2);
-    expect(live.install.mock.calls.filter(([cmd]) => cmd === 'agent_update_install')).toHaveLength(1);
+    expect(live.install.mock.calls.every(([cmd]) => cmd === 'agent_updates_check')).toBe(true);
+    await installAgentUpdate('antigravity-runtime');
+    expect(live.install).toHaveBeenCalledWith('agent_update_install', { command: 'antigravity-runtime' });
+    expect(get(agentUpdates).byCommand['antigravity-runtime'].updateAvailable).toBe(false);
   } finally {
     stop();
     live.desktop = false;
