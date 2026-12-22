@@ -8,7 +8,7 @@ import type { Theme } from './theme';
 
 export type IconKind = 'project' | 'bot';
 export type IconTarget = { kind: IconKind; id: string; name: string; icon?: string };
-type LoadIcon = (kind: IconKind, id: string) => Promise<string | null>;
+export type LoadIcon = (kind: IconKind, id: string) => Promise<string | null>;
 const projects = new Map(assets.projects.map((icon) => [icon.id, icon]));
 const bots = new Map(assets.bots.map((icon) => [icon.id, icon]));
 

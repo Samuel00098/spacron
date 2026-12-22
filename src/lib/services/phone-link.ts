@@ -35,7 +35,8 @@ import { customAgents } from '$lib/stores/customAgents';
 import { quickSpawnAgent } from '$lib/services/quick-spawn';
 import { isDeepSeekHarness } from '$lib/services/deepseek-harness';
 import { REASONING_LABELS } from '$lib/services/orchestrator/reasoning-levels';
-import { commandForStructuredAgent, structuredChatPanes } from '$lib/services/structured-chat/panes';
+import { commandForStructuredAgent, structuredChatPanes, structuredChatUnread } from '$lib/services/structured-chat/panes';
+import { usageContinueAt } from '$lib/services/structured-chat/usage-continue';
 import { tasks, type Task } from '$lib/stores/tasks';
 import { readProjectState } from '$lib/services/project-state';
 import { haveAgentDetection, installedAgentCommands, usageState } from '$lib/stores/usage';
@@ -484,12 +485,17 @@ function buildChatList(scope?: 'standalone' | string) {
       .filter((record) => record.listChat === true && !record.arenaMetrics && !record.side && !record.hidden && record.projectId);
   return records.slice(0, MAX_ITEMS).map((record) => {
     const chat = phoneChatState(record);
+    const pane = findPaneForRecord(record.id);
     return {
       id: record.id, title: record.title || 'Untitled chat', ...chat,
       projectId: record.projectId,
       project: record.projectId ? names.get(record.projectId)?.name : undefined,
       phase: phoneChatPhase(record, chat),
       updatedAt: record.updatedAt, pinned: record.pinned === true,
+      // What the desktop's sidebar uses to mark a chat Done and to file it under Snoozed or Settled.
+      unread: Boolean(record.lastCompletedAt) || (pane !== null && Boolean(get(structuredChatUnread)[pane])),
+      snoozedUntil: record.snoozedUntil ?? null, settledAt: record.settledAt ?? null,
+      continueAt: get(usageContinueAt)[record.id] ?? null,
     };
   });
 }

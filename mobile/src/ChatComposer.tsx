@@ -167,6 +167,7 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
     });
   };
 
+  const hasEffort = !fixedProvider && !chat?.busy && Boolean(efforts?.length);
   const recording = voice.listening || voice.starting;
   const canAttach = (!fixedProvider || chat?.botAttachments || Boolean(anonymousLabel)) && chat?.provider !== 'server';
   const showQueue = canQueue && hasPayload;
@@ -276,7 +277,7 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
           <View style={s.attachments}>
             {photo && <Pressable disabled={working} accessibilityRole="button" accessibilityLabel="Remove image" onPress={() => setPhoto(undefined)}>
               <Image source={{ uri: 'data:image/jpeg;base64,' + photo }} style={short ? s.photoShort : s.photo} />
-              <View style={[s.photoRemove, { backgroundColor: theme.accent, borderColor: theme.card }]}>
+              <View style={[s.photoRemove, { backgroundColor: theme.accent }]}>
                 <Ionicons name="close" color={theme.onAccent} size={12} />
               </View>
             </Pressable>}
@@ -288,7 +289,7 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
             </Pressable>}
           </View>
         )}
-        <TextInput accessibilityLabel="Message" placeholder={canQueue ? 'Queue a follow-up…' : 'Message…'} placeholderTextColor={theme.textMuted}
+        <TextInput accessibilityLabel="Message" placeholder={canQueue ? `Queue follow-up for ${anonymousLabel || chat?.author || 'agent'}…` : 'Ask anything…'} placeholderTextColor={theme.textMuted}
           multiline maxLength={16000} editable={connected && Boolean(chat?.writable) && !working} value={draft} onChangeText={setDraft}
           onFocus={() => { setFocused(true); close(); }} onBlur={() => setFocused(false)}
           style={[s.input, short && s.inputShort, { color: theme.text }]} />
@@ -310,10 +311,11 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
               { text: file ? 'Replace file' : 'Choose file', onPress: pickFile },
               { text: 'Cancel', style: 'cancel' },
             ]); }}
-            style={({ pressed }) => [s.round, { backgroundColor: theme.raised, opacity: composeDisabled ? 0.4 : pressed ? 0.7 : 1 }]}>
-            <Ionicons name="add" color={theme.text} size={21} />
+            style={({ pressed }) => [s.round, { backgroundColor: pressed ? theme.pressed : 'transparent', opacity: composeDisabled ? 0.4 : 1 }]}>
+            <Ionicons name="add" color={theme.textSecondary} size={23} />
           </Pressable>}
-          <View style={s.pills}>
+          <View style={s.spacer} />
+          <View style={[s.pills, { backgroundColor: theme.pressed }]}>
             <Pressable style={({ pressed }) => [s.pill, { backgroundColor: choices ? theme.active : pressed ? theme.pressed : 'transparent', opacity: configLocked && !fixedProvider ? 0.55 : 1 }]}
               disabled={configDisabled || fixedProvider} hitSlop={4}
               accessibilityRole={fixedProvider ? undefined : 'button'} accessibilityLabel={fixedProvider ? undefined : 'Choose agent and model'}
@@ -326,9 +328,9 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
               <Text numberOfLines={1} style={[s.pillText, { color: fixedProvider ? theme.textSecondary : theme.text }]}>
                 {fixedProvider || !chat ? fullLabel : modelName || chat.author}
               </Text>
-              {!fixedProvider && <Ionicons name="chevron-down" size={12} color={theme.textMuted} />}
+              {!fixedProvider && !hasEffort && <Ionicons name="chevron-down" size={12} color={theme.textMuted} />}
             </Pressable>
-            {!fixedProvider && !chat?.busy && Boolean(efforts?.length) && <Pressable disabled={configDisabled} accessibilityRole="button" hitSlop={4}
+            {hasEffort && <Pressable disabled={configDisabled} accessibilityRole="button" hitSlop={4}
               accessibilityLabel="Choose reasoning level" accessibilityValue={{ text: effortLabel(chat?.effort) }}
               style={({ pressed }) => [s.pill, s.effortPill, { backgroundColor: effortOpen ? theme.active : pressed ? theme.pressed : 'transparent', opacity: configLocked ? 0.55 : 1 }]}
               onPress={() => { Keyboard.dismiss(); setChoices(null); setAgent(null); setEffortOpen((open) => !open); }}>
@@ -344,12 +346,12 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
           </Pressable>
           {canStop && (
             <Pressable disabled={stopping} accessibilityRole="button" accessibilityLabel="Stop" hitSlop={4}
-              style={({ pressed }) => [s.round, { backgroundColor: showQueue ? theme.raised : theme.accent, opacity: stopping ? 0.45 : pressed ? 0.8 : 1 }]}
+              style={({ pressed }) => [s.round, { backgroundColor: STOP_RED, opacity: stopping ? 0.45 : pressed ? 0.8 : 1 }]}
               onPress={() => {
                 setStopping(true); setError('');
                 stop!().catch((e) => setError(e instanceof Error ? e.message : 'Could not stop the turn.')).finally(() => setStopping(false));
               }}>
-              <Ionicons name="stop" color={showQueue ? theme.error : theme.onAccent} size={15} />
+              <Ionicons name="stop" color="#FFFFFF" size={14} />
             </Pressable>
           )}
           {(!canStop || showQueue) && (
@@ -366,11 +368,14 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
   );
 }
 
+/** The desktop's stop button. */
+const STOP_RED = '#D52D49';
+
 const s = StyleSheet.create({
   dock: { gap: 8, width: '100%', maxWidth: 780, alignSelf: 'center' },
   dockShort: { gap: 5 },
-  card: { borderRadius: 26, borderWidth: 1, padding: 8 },
-  cardShort: { borderRadius: 20, padding: 5 },
+  card: { borderRadius: 20, borderWidth: 1, padding: 8, gap: 6, shadowColor: '#000000', shadowOpacity: 0.12, shadowRadius: 14, shadowOffset: { width: 0, height: 4 }, elevation: 3 },
+  cardShort: { borderRadius: 18, padding: 5, gap: 0 },
   grow: { flex: 1, minWidth: 0 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   picker: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 20, borderWidth: 1 },
@@ -378,19 +383,20 @@ const s = StyleSheet.create({
   action: { minHeight: 40, paddingHorizontal: 6, justifyContent: 'center' },
   label: { fontWeight: '600' },
   note: { paddingVertical: 8 },
-  input: { minHeight: 44, maxHeight: 140, paddingHorizontal: 8, paddingTop: 8, paddingBottom: 8, fontSize: 16, lineHeight: 22, textAlignVertical: 'top' },
+  input: { minHeight: 50, maxHeight: 160, paddingHorizontal: 8, paddingTop: 6, paddingBottom: 6, fontSize: 16, lineHeight: 22, textAlignVertical: 'top' },
   inputShort: { minHeight: 34, maxHeight: 72, paddingTop: 5, paddingBottom: 5, fontSize: 15, lineHeight: 20 },
   status: { fontSize: 13, paddingHorizontal: 12 },
   attachments: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10, paddingHorizontal: 4, paddingTop: 4, paddingBottom: 4 },
-  photo: { width: 64, height: 64, borderRadius: 14 },
+  photo: { width: 56, height: 56, borderRadius: 10 },
   photoShort: { width: 40, height: 40, borderRadius: 10 },
-  photoRemove: { position: 'absolute', top: -6, right: -6, width: 22, height: 22, borderRadius: 11, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  photoRemove: { position: 'absolute', top: -5, right: -5, width: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
   fileChip: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 36, maxWidth: 220, paddingHorizontal: 11, borderRadius: 12 },
   fileName: { flexShrink: 1, fontSize: 13.5, fontWeight: '500' },
+  spacer: { flex: 1 },
   toolbar: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  pills: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 2 },
-  pill: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingHorizontal: 9, borderRadius: 18, minWidth: 0, flexShrink: 1 },
-  effortPill: { flexShrink: 0, maxWidth: '45%', gap: 4 },
+  pills: { flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', borderRadius: 17, overflow: 'hidden' },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, paddingHorizontal: 11, minWidth: 0, flexShrink: 1 },
+  effortPill: { flexShrink: 0, maxWidth: '50%', gap: 4, paddingLeft: 0 },
   pillText: { fontSize: 13.5, fontWeight: '500', flexShrink: 1 },
   round: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   queueBox: { borderRadius: 20, borderWidth: 1, overflow: 'hidden' },
