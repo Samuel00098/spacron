@@ -55,7 +55,7 @@
   border-radius: 5px;
 }
 
-.structured-agent-popover button:hover,
+.structured-agent-popover button:enabled:hover,
 .structured-agent-popover button:focus-visible,
 .structured-toggle-btn.selected { background: var(--picker-hover); }
 
@@ -245,8 +245,28 @@
   scrollbar-gutter: auto;
   scrollbar-width: none;
 }
-.structured-toggle-strip .structured-toggle-btn { font-size: 12px; padding: 6px 10px; }
-.structured-toggle-strip .structured-toggle-btn.selected { color: var(--text-primary); background: var(--picker-hover); }
+.structured-speed, .structured-toggle-strip > .structured-toggle-btn {
+  display: flex;
+  padding: 2px;
+  border-radius: 7px;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+}
+.structured-toggle-strip .structured-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 clamp(5px, 2cqi, 9px);
+  font-size: 12px;
+  color: var(--picker-muted);
+}
+.structured-speed .structured-toggle-btn { height: 24px; }
+.structured-toggle-strip .structured-toggle-btn:disabled { cursor: default; }
+.structured-toggle-strip .structured-toggle-btn:disabled:not([aria-pressed=true]) { opacity: .65; }
+.structured-toggle-strip .structured-toggle-btn[aria-pressed=true] {
+  color: var(--text-primary);
+  background: color-mix(in srgb, currentColor 11%, transparent);
+}
 .structured-model-note, .structured-model-status {
   color: var(--picker-muted);
   font-size: 12px;

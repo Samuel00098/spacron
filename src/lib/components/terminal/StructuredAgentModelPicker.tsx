@@ -264,6 +264,10 @@ export default function StructuredAgentModelPicker({
       ? modelName({ id: activeModel, label: activeLabel || activeModel }).replace(/^Claude /, '')
       : activeEntry?.name ?? 'Choose agent';
 
+  const fast = toggles.find(toggle => toggle.id === 'fast');
+  // Codex Ultra is a reasoning level, not Claude's Ultracode workflow.
+  const ultracode = activeAgent === 'claude' ? toggles.find(toggle => toggle.id === 'ultra') : undefined;
+  const locked = disabled || applying || !onToggle || effectiveAgent !== activeAgent || effectiveModel !== activeModel;
   const footerModel = effectiveModelObj;
   const footerEfforts = (footerModel?.reasoningEfforts ?? []).filter((e) => e !== 'default');
   const currentFooterEffort = effectiveEffort && effectiveEffort !== 'default'
@@ -548,17 +552,30 @@ export default function StructuredAgentModelPicker({
 
           <div className="structured-agent-footer">
             <div className="structured-toggle-strip">
-              {onToggle && toggles.map((toggle) => (
-                <button
-                  key={toggle.id}
-                  type="button"
-                  aria-pressed={toggle.on}
-                  className={`structured-toggle-btn${toggle.on ? ' selected' : ''}`}
-                  onClick={() => onToggle(toggle.id, !toggle.on)}
-                >
-                  {toggle.label}
+              <div className="structured-speed" role="group" aria-label="Response speed">
+                <button type="button" className="structured-toggle-btn" aria-pressed={!fast?.on}
+                  disabled={locked || !fast} onClick={() => fast?.on && onToggle?.('fast', false)}>
+                  Standard
                 </button>
-              ))}
+                <button type="button" className="structured-toggle-btn" aria-pressed={!!fast?.on}
+                  title={fast?.hint ?? 'Fast is unavailable for this model'}
+                  disabled={locked || !fast} onClick={() => !fast?.on && onToggle?.('fast', true)}>
+                  <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="currentColor">
+                    <path d="M9 1 2 9h5l-1 6 8-9H9z" />
+                  </svg>
+                  Fast
+                </button>
+              </div>
+              <button type="button" className="structured-toggle-btn" aria-pressed={!!ultracode?.on}
+                title={ultracode?.hint ?? 'Ultracode is unavailable for this model'}
+                disabled={locked || !ultracode} onClick={() => onToggle?.('ultra', !ultracode?.on)}>
+                <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor">
+                  <rect x="1" y="1" width="5" height="5" rx="1" />
+                  <path d="M3.5 6v4a2 2 0 0 0 2 2H10" />
+                  <rect x="10" y="9" width="5" height="5" rx="1" />
+                </svg>
+                Ultracode
+              </button>
             </div>
           </div>
         </div>

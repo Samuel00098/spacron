@@ -81,7 +81,9 @@ it('keeps the same footer when the newly selected model has no switches', () => 
   const footer = screen.getByText('Fast').closest('.structured-agent-footer');
   expect(footer).toBeTruthy();
   view.rerender(picker(false));
-  expect(screen.queryByText('Fast')).toBeNull();
+  expect(screen.getByText('Fast').hasAttribute('disabled')).toBe(true);
+  expect(screen.getByText('Standard').getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByText('Ultracode').hasAttribute('disabled')).toBe(true);
   expect(view.container.querySelector('.structured-agent-footer')).toBe(footer);
   view.rerender(picker(true));
   expect(screen.getByText('Fast').closest('.structured-agent-footer')).toBe(footer);
@@ -117,4 +119,24 @@ it('keeps favourites through Claude alias changes and Codex startup', () => {
     view.unmount();
     favouriteModels.set([]);
   }
+});
+
+it('switches speed independently and leaves Codex Ultra in reasoning', () => {
+  const onToggle = vi.fn();
+  const picker = (agent: 'claude' | 'codex', fast: boolean) => (
+    <StructuredAgentModelPicker activeAgent={agent} activeModel={agent === 'claude' ? 'opus' : 'gpt-6.3-astra'}
+      activeEffort="medium" liveState={null} onSelect={vi.fn()} onToggle={onToggle}
+      toggles={[{ id: 'fast', label: 'Fast', hint: '', on: fast },
+        { id: 'ultra', label: agent === 'claude' ? 'Ultracode' : 'Ultra', hint: '', on: false }]} />
+  );
+  const view = render(picker('claude', false));
+  fireEvent.click(screen.getByText('Opus 5.6'));
+  fireEvent.click(screen.getByText('Fast'));
+  view.rerender(picker('claude', true));
+  fireEvent.click(screen.getByText('Standard'));
+  fireEvent.click(screen.getByText('Ultracode'));
+  view.rerender(picker('codex', false));
+  fireEvent.click(screen.getByText('Ultracode'));
+  expect(onToggle.mock.calls).toEqual([['fast', true], ['fast', false], ['ultra', true]]);
+  view.unmount();
 });
