@@ -1,3 +1,4 @@
+import { CHECK_INTERVAL_MS, FIRST_CHECK_DELAY_MS, FOCUS_CHECK_GAP_MS } from './updateSchedule';
 import { writable, get } from '$lib/stores/storeCompat';
 import { invoke } from '@tauri-apps/api/core';
 import { isTauriRuntime } from '$lib/utils/tauri';
@@ -60,10 +61,8 @@ export interface AgentUpdatesState {
 
 const NOTICE_KEY = 'spacron.agentUpdateNotices';
 const MAX_TRACKED = 200;
-const CHECK_INTERVAL_MS = 60 * 60 * 1000;
 /** Opening the spawn picker or Settings → Agents re-checks when older than this. */
-const STALE_AFTER_MS = 30 * 60 * 1000;
-const FIRST_CHECK_DELAY_MS = 20_000;
+const STALE_AFTER_MS = FOCUS_CHECK_GAP_MS;
 
 export const UPDATE_ID_PREFIX = 'agent-update:';
 
@@ -241,6 +240,7 @@ export function startAgentUpdateChecks(): () => void {
     }
   }
   const resume = () => void maintain();
+  const reconnect = () => void maintain(true);
   const first = setTimeout(() => {
     unsubscribe = usageState.subscribe(({ detected }) => {
       const key = JSON.stringify(detected.filter(d => d.installed).map(d => d.command).sort());
@@ -249,7 +249,7 @@ export function startAgentUpdateChecks(): () => void {
       void maintain(true);
     });
     window.addEventListener('focus', resume);
-    window.addEventListener('online', resume);
+    window.addEventListener('online', reconnect);
   }, FIRST_CHECK_DELAY_MS);
   timer = setInterval(() => void maintain(true), CHECK_INTERVAL_MS);
   return () => {
@@ -262,7 +262,7 @@ export function startAgentUpdateChecks(): () => void {
     clearTimeout(first);
     unsubscribe?.();
     window.removeEventListener('focus', resume);
-    window.removeEventListener('online', resume);
+    window.removeEventListener('online', reconnect);
     if (timer) clearInterval(timer);
     timer = null;
   };

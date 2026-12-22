@@ -3504,6 +3504,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
   const renderer = useStore(terminalRenderer);
   const update = useStore(pendingUpdate);
   const checking = useStore(updateChecking);
+  const checkingAgents = useStore(agentUpdates).checking;
   const downloading = useStore(updateDownloading);
   const progress = useStore(updateProgress);
   const completionEnabled = useStore(aiGhostTextEnabled);
@@ -3864,9 +3865,22 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
       return;
     }
     try {
-      await checkForUpdate();
+      const [app] = await Promise.allSettled([checkForUpdate(), checkAgentUpdates(true)]);
       const latest = get(pendingUpdate);
-      setUpdateMessage(latest ? `Update available: v${latest.version}` : 'Spacron is up to date.');
+      const status = get(agentUpdates);
+      const entries = Object.values(status.byCommand);
+      const available = entries.filter(item => item.updateAvailable).length;
+      const incomplete = entries.some(item => !item.latest && !item.checkOnIdle)
+        || get(usageState).detected.some(item => item.installed && !status.byCommand[item.command]);
+      const messages = [app.status === 'rejected' ? 'Could not check Spacron.'
+        : latest ? `Spacron v${latest.version} is available.` : 'Spacron is up to date.'];
+      if (status.checkFailed) messages.push('Could not check agents and runtimes.');
+      else {
+        if (available) messages.push(`${available} agent or runtime update${available === 1 ? '' : 's'} available.`);
+        if (incomplete) messages.push('Some agents or runtimes need a manual check.');
+        else if (!available && entries.length) messages.push('No pending agent or runtime updates.');
+      }
+      setUpdateMessage(messages.join(' '));
     } catch {
       setUpdateMessage('Could not check for updates.');
     }
@@ -5813,8 +5827,8 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                     <strong>Vite + Tauri</strong>
                   </div>
                   <div className="settings-action-row">
-                    <button className="settings-primary" onClick={() => void checkUpdates()} disabled={checking}>
-                      {checking ? 'Checking...' : 'Check for updates'}
+                    <button className="settings-primary" onClick={() => void checkUpdates()} disabled={checking || checkingAgents}>
+                      {checking || checkingAgents ? 'Checking...' : 'Check for updates'}
                     </button>
                     {update && (
                       <button className="settings-secondary" onClick={() => void installUpdate()} disabled={downloading}>

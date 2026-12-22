@@ -12,7 +12,7 @@ vi.mock('@tauri-apps/plugin-process', () => ({
   relaunch: mockRelaunch,
 }));
 
-import { useUpdaterStore } from './zustand/updater';
+import { startAppUpdateChecks, useUpdaterStore } from './zustand/updater';
 import { checkForUpdate, installUpdate, pendingUpdate, updateChecking, updateDownloading, updateProgress } from './updater';
 
 describe('Updater Store & Sync', () => {
@@ -26,6 +26,28 @@ describe('Updater Store & Sync', () => {
       updateDownloaded: false,
       installOnLaunch: null,
     });
+  });
+
+  it('checks on reconnect and removes the listener on shutdown', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('window', new EventTarget());
+    mockCheck.mockResolvedValue(null);
+    const stop = startAppUpdateChecks();
+    try {
+      await vi.advanceTimersByTimeAsync(2100);
+      expect(mockCheck).toHaveBeenCalledTimes(1);
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mockCheck).toHaveBeenCalledTimes(2);
+      stop();
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(120000);
+      expect(mockCheck).toHaveBeenCalledTimes(2);
+    } finally {
+      stop();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 
   it('initially has null pendingUpdate and false states', () => {

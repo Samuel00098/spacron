@@ -1,3 +1,4 @@
+import { CHECK_INTERVAL_MS, FIRST_CHECK_DELAY_MS, FOCUS_CHECK_GAP_MS } from '../updateSchedule';
 import { create } from 'zustand';
 import type { Update } from '@tauri-apps/plugin-updater';
 import { showToast } from '$lib/stores/notification';
@@ -127,14 +128,6 @@ export const useUpdaterStore = create<UpdaterState>((set, get) => ({
   },
 }));
 
-/**
- * Releases are looked for quietly this often, and again when the window gets
- * focus. Each look is one small file from GitHub: seconds apart would be
- * thousands of requests a day for something that changes a few times a week.
- */
-const CHECK_INTERVAL_MS = 2 * 60 * 1000;
-const FOCUS_CHECK_GAP_MS = 30 * 1000;
-const FIRST_CHECK_DELAY_MS = 2000;
 
 /**
  * "Install when Spacron reopens", carried out. The downloaded bytes do not
@@ -167,10 +160,16 @@ export function startAppUpdateChecks(): () => void {
   const first = setTimeout(() => void check().then(installDeferredUpdate).catch(() => {}), FIRST_CHECK_DELAY_MS);
   const timer = setInterval(quietly, CHECK_INTERVAL_MS);
   const onFocus = () => { if (Date.now() - last >= FOCUS_CHECK_GAP_MS) quietly(); };
-  if (typeof window !== 'undefined') window.addEventListener('focus', onFocus);
+  if (typeof window !== 'undefined') {
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('online', quietly);
+  }
   return () => {
     clearTimeout(first);
     clearInterval(timer);
-    if (typeof window !== 'undefined') window.removeEventListener('focus', onFocus);
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('online', quietly);
+    }
   };
 }
