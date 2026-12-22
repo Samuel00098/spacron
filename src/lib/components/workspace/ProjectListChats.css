@@ -372,3 +372,376 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+
+/* ── Adaptive 3-line Chat Cards, Slim Snoozed/Settled Rows & Project Folders ── */
+.standalone-chats-group-btn.active {
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  color: var(--accent);
+}
+
+.project-list-chats .chat-card-row {
+  border-radius: 10px;
+  position: relative;
+}
+
+.project-list-chats .chat-card-select {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  min-height: 0;
+  padding: 8px 10px;
+  text-align: left;
+}
+
+.chat-card-meta-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 18px;
+}
+
+.chat-card-project-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.chat-card-project-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--text-muted);
+}
+
+.chat-card-project-glyph.is-no-project {
+  opacity: 0.75;
+}
+
+.chat-card-project-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.chat-card-project-name.is-agent-inline {
+  font-weight: 400;
+}
+
+.chat-card-right-slot {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.chat-card-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+
+.chat-card-meta-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.chat-card-agent-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.project-list-chat-worktree-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 110px;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: #a78bfa;
+}
+
+.project-list-chat-worktree-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Hover swaps ONLY the top-right slot — title and bottom row never shift or clip */
+.project-list-chats .chat-card-row .chat-card-actions {
+  top: 5px;
+  right: 6px;
+  background: color-mix(in srgb, var(--bg-secondary, #16161b) 88%, transparent);
+  border-radius: 6px;
+  padding: 1px 2px;
+}
+
+.project-list-chats .chat-card-row:is(:hover, :has(.standalone-chat-row-actions:focus-within), .menu-open) .chat-card-select {
+  padding-right: 10px;
+}
+
+.project-list-chats .chat-card-row:is(:hover, :has(.standalone-chat-row-actions:focus-within), .menu-open) .chat-card-right-slot {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.project-list-chats .chat-card-row.menu-open .chat-card-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.chat-snooze-menu {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 5px 8px 7px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+}
+
+.chat-snooze-menu button {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 3px 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.chat-snooze-menu button:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.chat-bucket-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chat-bucket-divider {
+  height: 1px;
+  margin: 4px 8px;
+  background: color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+/* Collapsible Project Folders (Group by project mode) */
+.chat-grouped-folders {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chat-project-folder {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chat-project-folder-header {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 2px;
+}
+
+.chat-project-folder-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-project-folder-toggle:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.chat-project-folder-toggle > svg {
+  flex: none;
+  transition: transform 0.14s ease;
+}
+
+.chat-project-folder-toggle > svg.expanded {
+  transform: rotate(90deg);
+}
+
+.chat-project-folder-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-project-folder-count {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-folder-attention-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--accent);
+}
+.chat-folder-attention-dot.unread { background: var(--success, #3fb950); }
+.chat-folder-attention-dot.needs-input { background: var(--warning, #d29922); }
+.chat-folder-attention-dot.failed { background: var(--error, #f85149); }
+
+.chat-project-folder-new {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.chat-project-folder-header:hover .chat-project-folder-new,
+.chat-project-folder-new:focus-visible {
+  opacity: 1;
+}
+
+.chat-project-folder-new:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.chat-project-folder-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: 8px;
+}
+
+/* Snoozed & Settled Collapsible Slim Buckets */
+.chat-collapsible-bucket {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chat-collapsible-bucket .earlier-chats-toggle {
+  margin-top: 8px;
+  min-height: 34px;
+  padding: 0 6px;
+  border: 0;
+  width: 100%;
+  text-align: left;
+}
+
+.chat-bucket-count {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-slim-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.project-list-chats .chat-slim-select {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 5px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.project-list-chats .chat-slim-row.active .chat-slim-select {
+  color: var(--text-primary);
+}
+
+.chat-slim-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-slim-time {
+  flex: none;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.project-list-chats .chat-slim-row .chat-slim-actions {
+  top: 4px;
+  right: 4px;
+}
+
+.project-list-chats .chat-slim-row:is(:hover, :has(.standalone-chat-row-actions:focus-within)) .chat-slim-select {
+  padding-right: 54px;
+}
+
+.project-list-chats .chat-slim-row:is(:hover, :has(.standalone-chat-row-actions:focus-within)) .chat-slim-time {
+  display: none;
+}
+
+.chat-settled-more-btn {
+  margin: 4px 6px 2px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.chat-settled-more-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}

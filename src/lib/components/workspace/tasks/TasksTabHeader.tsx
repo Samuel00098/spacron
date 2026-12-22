@@ -12,9 +12,17 @@ import {
 
 export type TaskPanelTab = 'board' | 'issues' | 'prs' | 'actions';
 
+export interface TasksProjectOption {
+  id: string;
+  name: string;
+}
+
 export default function TasksTabHeader({
   activeTab,
   onTabChange,
+  projects = [],
+  selectedProjectId,
+  onProjectChange,
   issuesCount,
   issueProvider,
   onIssueProviderChange,
@@ -26,6 +34,9 @@ export default function TasksTabHeader({
 }: {
   activeTab: TaskPanelTab;
   onTabChange: (tab: TaskPanelTab) => void;
+  projects?: TasksProjectOption[];
+  selectedProjectId?: string;
+  onProjectChange?: (projectId: string) => void;
   issuesCount: number;
   issueProvider: 'repo' | 'linear';
   onIssueProviderChange: (provider: 'repo' | 'linear') => void;
@@ -39,8 +50,16 @@ export default function TasksTabHeader({
   const repoLabel = repoInfo?.provider === 'github' ? 'GitHub' : 'Repository';
   return (
     <div className="tasks-tabs-header">
-      {/* Navigation Pills */}
+      {/* Navigation Pills + Project Selector */}
       <div className="tasks-nav-pills">
+        {projects.length > 0 && selectedProjectId && onProjectChange && (
+          <Dropdown
+            ariaLabel="Project for tasks"
+            value={selectedProjectId}
+            options={projects.map((project) => ({ value: project.id, label: project.name }))}
+            onChange={onProjectChange}
+          />
+        )}
         <button
           type="button"
           className={`tasks-nav-btn ${activeTab === 'board' ? 'active' : ''}`}

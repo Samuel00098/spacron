@@ -14,6 +14,9 @@ import {
   type TaskStatus,
 } from '$lib/stores/tasks';
 import { activeProject } from '$lib/stores/workspace';
+import { useWorkspaceStore } from '$lib/stores/zustand/workspace';
+import { allProjectSettings, projectConfigFor } from '$lib/stores/projectSettings';
+import { normalizeProjectPath } from './projectListPrefs';
 import { showToast } from '$lib/stores/notification';
 import { getDispatchableAgents } from '$lib/stores/orchestrator';
 import { getAgentDisplayName } from '$lib/stores/terminal';
@@ -141,8 +144,68 @@ export default function TasksPanel() {
   } | null>(null);
 
   const allTasks = useStore(tasks);
-  const project = useStore(activeProject);
+  const currentActiveProject = useStore(activeProject);
+  const workspaceProjects = useWorkspaceStore((s) => s.projects);
+  const recentWorkspacesList = useWorkspaceStore((s) => s.recentWorkspaces) || [];
+  const allProjectConfigs = useStore(allProjectSettings);
+  const [knownRecentProjects, setKnownRecentProjects] = useState<{ id: string; name?: string; root_path: string }[]>([]);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { invoke } = await import('@tauri-apps/api/core');
+        const recents = await invoke<{ id: string; name?: string; root_path: string }[]>('workspace_get_recent');
+        if (!cancelled && Array.isArray(recents)) setKnownRecentProjects(recents);
+      } catch {
+        // Active workspace projects still populate the selector.
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [recentWorkspacesList]);
+
+  const availableProjects = useMemo(() => {
+    const byId = new Map<string, { id: string; name: string; root_path: string }>();
+    const addProject = (id: string, rootPath: string, fallbackName?: string) => {
+      if (!id || !rootPath) return;
+      const baseName = fallbackName?.trim() || rootPath.replace(/\\/g, '/').split('/').filter(Boolean).pop() || rootPath;
+      const displayName = projectConfigFor(allProjectConfigs, rootPath, id).displayName || baseName;
+      byId.set(id, { id, name: displayName, root_path: rootPath });
+    };
+    const pathNames = new Map<string, string>();
+    for (const ws of recentWorkspacesList) {
+      const paths = ws.project_paths ?? [];
+      for (const p of paths) {
+        const name = paths.length > 1 ? p.replace(/\\/g, '/').split('/').filter(Boolean).pop() || p : ws.name;
+        pathNames.set(normalizeProjectPath(p), name);
+      }
+    }
+    for (const rec of knownRecentProjects) {
+      addProject(rec.id, rec.root_path, rec.name || pathNames.get(normalizeProjectPath(rec.root_path)));
+    }
+    for (const live of workspaceProjects.values()) {
+      addProject(live.id, live.root_path, live.name);
+    }
+    if (currentActiveProject) {
+      addProject(currentActiveProject.id, currentActiveProject.root_path, currentActiveProject.name);
+    }
+    return Array.from(byId.values()).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+  }, [knownRecentProjects, workspaceProjects, currentActiveProject, recentWorkspacesList, allProjectConfigs]);
+
+  const project = useMemo(() => {
+    if (selectedProjectId) {
+      const picked = availableProjects.find((item) => item.id === selectedProjectId);
+      if (picked) return picked;
+    }
+    if (currentActiveProject) {
+      return availableProjects.find((item) => item.id === currentActiveProject.id) ?? currentActiveProject;
+    }
+    return availableProjects[0] ?? null;
+  }, [selectedProjectId, availableProjects, currentActiveProject]);
+
   const projectId = project?.id ?? '';
+  const projectRootPath = project?.root_path;
 
   const projectTasks = useMemo(
     () => allTasks.filter((t) => t.projectId === projectId),
@@ -195,13 +258,13 @@ export default function TasksPanel() {
     setLoadingItems(true);
     setIssuesError(null);
     setPrsError(null);
-    void getRepoInfo(projectId).then(
+    void getRepoInfo(projectId, projectRootPath).then(
       (info) => { if (current) setRepoInfo(info); },
       () => { /* Each tab reports the result of its own request. */ },
     );
     void Promise.allSettled([
-      listIssues(projectId, 'all'),
-      listPullRequests(projectId, 'all'),
+      listIssues(projectId, 'all', 1, projectRootPath),
+      listPullRequests(projectId, 'all', 1, projectRootPath),
     ]).then(([issuesResult, prsResult]) => {
       if (!current) return;
       if (issuesResult.status === 'fulfilled') setIssues(issuesResult.value);
@@ -211,7 +274,7 @@ export default function TasksPanel() {
       setLoadingItems(false);
     });
     return () => { current = false; };
-  }, [projectId, remoteItemsRefresh]);
+  }, [projectId, projectRootPath, remoteItemsRefresh]);
 
   const [reviewModalState, setReviewModalState] = useState<{
     isOpen: boolean;
@@ -779,6 +842,12 @@ export default function TasksPanel() {
               setActiveTab(tab);
               setSelectedItem(null);
             }}
+            projects={availableProjects.map((item) => ({ id: item.id, name: item.name }))}
+            selectedProjectId={projectId}
+            onProjectChange={(nextProjectId) => {
+              setSelectedProjectId(nextProjectId);
+              setSelectedItem(null);
+            }}
             issuesCount={issueProvider === 'repo' ? issues.filter((i) => i.state === 'open').length : 0}
             issueProvider={issueProvider}
             onIssueProviderChange={(provider) => {
@@ -797,6 +866,7 @@ export default function TasksPanel() {
           ) : selectedItem?.type === 'issue' ? (
             <TasksIssueDetail
               projectId={projectId}
+              repoPath={projectRootPath}
               issueNumber={selectedItem.number}
               onBack={() => setSelectedItem(null)}
               onAssignToAgent={(t, b, n) => openAgentReviewModal('issue', t, b, n)}
@@ -804,6 +874,7 @@ export default function TasksPanel() {
           ) : selectedItem?.type === 'pr' ? (
             <TasksPullRequestDetail
               projectId={projectId}
+              repoPath={projectRootPath}
               prNumber={selectedItem.number}
               onBack={() => setSelectedItem(null)}
               onAssignToAgent={(t, b, n, hb, bb, prompt) => openAgentReviewModal('pr', t, b, n, hb, bb, prompt)}
@@ -825,7 +896,7 @@ export default function TasksPanel() {
               onAssignToAgent={(t, b, n, hb, bb) => openAgentReviewModal('pr', t, b, n, hb, bb)}
             />
           ) : activeTab === 'actions' ? (
-            <TasksActionsList key={projectId} projectId={projectId} />
+            <TasksActionsList key={projectId} projectId={projectId} repoPath={projectRootPath} />
           ) : (
             <>
               <div className="panel-meta">
@@ -1009,6 +1080,7 @@ export default function TasksPanel() {
       {isNewIssueModalOpen && (
         <TasksNewIssueModal
           projectId={projectId}
+          repoPath={projectRootPath}
           onClose={() => setIsNewIssueModalOpen(false)}
           onCreated={(newIssue) => {
             setIssues((prev) => [newIssue, ...prev]);
@@ -1020,6 +1092,7 @@ export default function TasksPanel() {
       {isNewPRModalOpen && (
         <TasksNewPRModal
           projectId={projectId}
+          repoPath={projectRootPath}
           defaultBranch={repoInfo?.defaultBranch || 'main'}
           currentBranch={repoInfo?.currentBranch || ''}
           onClose={() => setIsNewPRModalOpen(false)}

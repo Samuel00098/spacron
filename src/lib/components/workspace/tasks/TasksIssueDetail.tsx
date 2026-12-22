@@ -17,11 +17,13 @@ import {
 
 export default function TasksIssueDetail({
   projectId,
+  repoPath,
   issueNumber,
   onBack,
   onAssignToAgent,
 }: {
   projectId: string;
+  repoPath?: string;
   issueNumber: number;
   onBack: () => void;
   onAssignToAgent: (title: string, body: string, number: number) => void;
@@ -39,7 +41,7 @@ export default function TasksIssueDetail({
     setLoading(true);
     setError(null);
 
-    getIssueDetails(projectId, issueNumber)
+    getIssueDetails(projectId, issueNumber, repoPath)
       .then((data) => {
         if (active) {
           setIssue(data.issue);
@@ -57,14 +59,14 @@ export default function TasksIssueDetail({
     return () => {
       active = false;
     };
-  }, [projectId, issueNumber]);
+  }, [projectId, repoPath, issueNumber]);
 
   const handleToggleState = async () => {
     if (!issue || updatingState) return;
     const targetState = issue.state === 'open' ? 'closed' : 'open';
     setUpdatingState(true);
     try {
-      await updateIssueState(projectId, issue.number, targetState);
+      await updateIssueState(projectId, issue.number, targetState, repoPath);
       setIssue({ ...issue, state: targetState });
       showToast(targetState === 'closed' ? 'Issue closed' : 'Issue reopened', 'success');
     } catch {
@@ -78,7 +80,7 @@ export default function TasksIssueDetail({
     if (!replyText.trim() || submittingReply || !issue) return;
     setSubmittingReply(true);
     try {
-      const newComment = await addIssueComment(projectId, issue.number, replyText);
+      const newComment = await addIssueComment(projectId, issue.number, replyText, repoPath);
       setComments((prev) => [...prev, newComment]);
       setReplyText('');
       showToast('Comment posted', 'success');

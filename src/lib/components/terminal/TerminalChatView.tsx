@@ -351,6 +351,7 @@ export default function TerminalChatView({
   onOpenTerminal,
   cwd = null,
   standalone = false,
+  useWorkspaceTools = false,
   agentPicker = false,
   savedThreadId,
   lazyStart = false,
@@ -389,6 +390,8 @@ export default function TerminalChatView({
   cwd?: string | null;
   /** True when rendering an outside-of-project standalone structured chat. */
   standalone?: boolean;
+  /** Route Files, Editor and Browser to the shared workspace sidebar instead of standalone-only panes. */
+  useWorkspaceTools?: boolean;
   /**
    * A project list chat: no terminal, and the Agent → Model → Reasoning picker
    * and `/agent` as in a standalone chat, without the standalone header.
@@ -1667,9 +1670,10 @@ export default function TerminalChatView({
   const [chatFile, setChatFile] = useState<{ path: string; label: string; line?: number; resolving?: boolean } | null>(null);
   const [browsingChatFiles, setBrowsingChatFiles] = useState(false);
   const fileViewerResize = useChatFileViewerResize(STANDALONE_CHAT_FILE_VIEWER_WIDTH_KEY);
-  const chatFilesRoot = standalone && root !== '.' ? root : null;
+  const useEmbeddedStandaloneFiles = standalone && !useWorkspaceTools;
+  const chatFilesRoot = useEmbeddedStandaloneFiles && root !== '.' ? root : null;
   const chatFileRequest = useRef(0);
-  const filesPaneVisible = Boolean(standalone && (chatFile || (chatFilesRoot && browsingChatFiles)));
+  const filesPaneVisible = Boolean(useEmbeddedStandaloneFiles && (chatFile || (chatFilesRoot && browsingChatFiles)));
   useEffect(() => {
     if (filesPaneVisible) onFilesPaneOpen?.();
   }, [filesPaneVisible, onFilesPaneOpen]);
@@ -1681,8 +1685,8 @@ export default function TerminalChatView({
   }, [closeFilesNonce]);
   const openPath = useCallback((path: string, line?: number) => {
     const resolved = resolvePath(root, path);
-    const request = standalone ? ++chatFileRequest.current : 0;
-    if (standalone) setChatFile({ path: resolved, label: path, line, resolving: Boolean(root) });
+    const request = useEmbeddedStandaloneFiles ? ++chatFileRequest.current : 0;
+    if (useEmbeddedStandaloneFiles) setChatFile({ path: resolved, label: path, line, resolving: Boolean(root) });
     void (async () => {
       if (standalone) await onEnsureFileWorkspace?.().catch(() => {});
       // A reply often names a file without its folder: find it in the project.
@@ -1690,14 +1694,14 @@ export default function TerminalChatView({
         ? await invoke<string | null>('chat_find_file', { root, path: resolved }).catch(() => null)
         : null;
       const target = found || resolved;
-      if (standalone) {
+      if (useEmbeddedStandaloneFiles) {
         if (request === chatFileRequest.current) setChatFile({ path: target, label: path, line });
         return;
       }
       if (onPreviewFile) return onPreviewFile(target);
       if (await openFile(target) && line && line > 0) jumpToLine.set({ path: target, line });
     })();
-  }, [root, standalone, onEnsureFileWorkspace, onPreviewFile]);
+  }, [root, standalone, useEmbeddedStandaloneFiles, onEnsureFileWorkspace, onPreviewFile]);
 
   // Each agent turn's file changes, shown under the turn's last block.
   // Receipts by the block they follow; -1 for none of them.
@@ -2860,7 +2864,7 @@ export default function TerminalChatView({
               disabled={!isRunning}
               historyContext={{
                 projectName: standalone
-                  ? (standaloneFolderLabel || 'Standalone Chat')
+                  ? (standaloneFolderLabel || 'No Project')
                   : (root?.replace(/\\/g, '/').split('/').filter(Boolean).pop() || agentLabel),
               }}
               agentState={{

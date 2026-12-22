@@ -29,6 +29,7 @@ import {
 
 interface TasksActionsListProps {
   projectId: string;
+  repoPath?: string;
 }
 
 const ACTIVE_REFRESH_MS = 5_000;
@@ -47,7 +48,7 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export default function TasksActionsList({ projectId }: TasksActionsListProps) {
+export default function TasksActionsList({ projectId, repoPath }: TasksActionsListProps) {
   const [runs, setRuns] = useState<WorkflowRun[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -79,10 +80,10 @@ export default function TasksActionsList({ projectId }: TasksActionsListProps) {
       run.htmlUrl,
     ].filter(Boolean);
     try {
-      const jobs = await getWorkflowRunJobs(projectId, run.id);
+      const jobs = await getWorkflowRunJobs(projectId, run.id, repoPath);
       const failedJobs = jobs.filter((job) => isFailure(job.conclusion));
       const logs = await Promise.allSettled(
-        failedJobs.slice(0, 6).map((job) => getWorkflowJobLog(projectId, job.id)),
+        failedJobs.slice(0, 6).map((job) => getWorkflowJobLog(projectId, job.id, repoPath)),
       );
       for (const [index, job] of failedJobs.entries()) {
         report.push('', `Job: ${job.name} (${job.conclusion})`);
@@ -121,6 +122,7 @@ export default function TasksActionsList({ projectId }: TasksActionsListProps) {
       const data = await listWorkflowRuns(projectId, {
         statusFilter: statusFilter !== 'all' ? statusFilter : undefined,
         branch: branchFilter !== 'all' ? branchFilter : undefined,
+        repoPath,
       });
       if (request === runRequest.current) setRuns(data);
     } catch (err) {
@@ -131,7 +133,7 @@ export default function TasksActionsList({ projectId }: TasksActionsListProps) {
         setRefreshing(false);
       }
     }
-  }, [projectId, statusFilter, branchFilter]);
+  }, [projectId, repoPath, statusFilter, branchFilter]);
 
   useEffect(() => {
     if (projectId) void loadRuns();
@@ -208,7 +210,7 @@ export default function TasksActionsList({ projectId }: TasksActionsListProps) {
     async function refreshJobs() {
       setLoadingJobs(runId);
       try {
-        const jobs = await getWorkflowRunJobs(projectId, runId);
+        const jobs = await getWorkflowRunJobs(projectId, runId, repoPath);
         if (!stopped) setJobsByRun((prev) => ({ ...prev, [runId]: jobs }));
       } catch (err) {
         if (!stopped) console.warn('Failed to load jobs for run:', err);
@@ -225,13 +227,13 @@ export default function TasksActionsList({ projectId }: TasksActionsListProps) {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [expandedIsActive, expandedRunId, expandedStatus, loading, projectId]);
+  }, [expandedIsActive, expandedRunId, expandedStatus, loading, projectId, repoPath]);
 
   const handleRerun = async (e: React.MouseEvent, runId: number) => {
     e.stopPropagation();
     setActionBusyId(runId);
     try {
-      await rerunWorkflow(projectId, runId);
+      await rerunWorkflow(projectId, runId, repoPath);
       showToast('Workflow re-run requested', 'success');
       await loadRuns('manual');
     } catch (err: any) {
@@ -245,7 +247,7 @@ export default function TasksActionsList({ projectId }: TasksActionsListProps) {
     e.stopPropagation();
     setActionBusyId(runId);
     try {
-      await cancelWorkflowRun(projectId, runId);
+      await cancelWorkflowRun(projectId, runId, repoPath);
       showToast('Workflow run cancelled', 'info');
       await loadRuns('manual');
     } catch (err: any) {

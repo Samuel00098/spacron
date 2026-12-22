@@ -1,58 +1,174 @@
-import { chatAge, isEarlierChat } from './chatRecency';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  chatAge,
+  formatSnoozeUntil,
+  partitionSidebarChats,
+  snoozePresets,
+} from './chatRecency';
 import MoveChatPicker from './MoveChatPicker';
-import { selectedStandaloneChatId, showStandaloneStructuredChat, standaloneChatOpen, startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
-import { listStandaloneStructuredRecords } from '$lib/services/structured-chat/session-store';
-import { useEffect, useState } from 'react';
-import { useStore } from '$lib/react/useStore';
-import { closeProjectListChat, projectListChat } from '$lib/stores/chatNavigation';
+import { NO_PROJECT_SCOPE, NoProjectGlyph } from './ProjectsScopePopover';
+import { ProjectIconBadge } from '$lib/components/shared/ProjectIcons';
+import {
+  closeProjectListChat,
+  projectListChat,
+  selectedStandaloneChatId,
+  showStandaloneStructuredChat,
+  standaloneChatOpen,
+  startStandaloneStructuredChat,
+} from '$lib/stores/chatNavigation';
 import { openNextProjectChat } from '$lib/stores/defaultChat';
 import { getAgentDisplayName } from '$lib/stores/terminal';
 import { commandForStructuredAgent } from '$lib/services/structured-chat/panes';
 import {
   archiveStructuredRecord,
   findPaneForRecord,
+  listStandaloneStructuredRecords,
   type StructuredSessionRecord,
   updateStandaloneStructuredRecord,
 } from '$lib/services/structured-chat/session-store';
-import { listChatRowStatus, removeStandaloneStructuredChat, type ListChatRowStatus } from '$lib/services/structured-chat/standalone-structured';
+import {
+  listChatRowStatus,
+  removeStandaloneStructuredChat,
+  type ListChatRowStatus,
+} from '$lib/services/structured-chat/standalone-structured';
 import { usageContinueAt } from '$lib/services/structured-chat/usage-continue';
 import { clearStructuredChatUnread, structuredChatUnread } from '$lib/services/structured-chat/panes';
 import { agentTurnStates } from '$lib/stores/agentTurnState';
+import { useStore } from '$lib/react/useStore';
 import './StandaloneChats.css';
 import './ProjectListChats.css';
+
+const SETTLED_PAGE_SIZE = 10;
 
 export interface ChatRowsProps {
   searching: boolean;
   records: StructuredSessionRecord[];
   labels: Record<string, string>;
+  projectIcons?: Record<string, string | null>;
+  groupByProject?: boolean;
   onOpenProject: (projectId: string, recordId: string) => void;
+  onCreateProjectChat?: (projectId: string) => void;
   hideChat: (recordId: string) => void;
   /** Search results: the matching text to show under each chat. */
   snippets?: Record<string, string | null>;
   worktreeByRecordId: Record<string, string>;
 }
 
-export default function ProjectListChatRows({ searching, records, labels, onOpenProject, hideChat, worktreeByRecordId, snippets }: ChatRowsProps) {
+interface PreparedRow {
+  record: StructuredSessionRecord;
+  title: string;
+  active: boolean;
+  status: ListChatRowStatus | null;
+  statusKind: ListChatRowStatus['kind'] | null;
+}
+
+function formatModelShort(model: string | null | undefined): string | null {
+  if (!model) return null;
+  const trimmed = model.trim();
+  if (!trimmed) return null;
+  const slash = trimmed.lastIndexOf('/');
+  const base = slash >= 0 ? trimmed.slice(slash + 1) : trimmed;
+  return base.length > 26 ? `${base.slice(0, 24)}…` : base;
+}
+
+export default function ProjectListChatRows({
+  searching,
+  records,
+  labels,
+  projectIcons = {},
+  groupByProject = false,
+  onOpenProject,
+  onCreateProjectChat,
+  hideChat,
+  worktreeByRecordId,
+  snippets,
+}: ChatRowsProps) {
   const [now, setNow] = useState(Date.now);
-  const [expanded, setExpanded] = useState(false);
+  const [snoozedOpen, setSnoozedOpen] = useState(false);
+  const [settledOpen, setSettledOpen] = useState(false);
+  const [settledLimit, setSettledLimit] = useState(SETTLED_PAGE_SIZE);
+  const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
+  const [snoozeMenuId, setSnoozeMenuId] = useState<string | null>(null);
+  const [moving, setMoving] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
+
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
     return () => window.clearInterval(timer);
   }, []);
+
   const selectedId = useStore(selectedStandaloneChatId);
   const standaloneOpen = useStore(standaloneChatOpen);
-  const [moving, setMoving] = useState<string | null>(null);
   const open = useStore(projectListChat);
   const turns = useStore(agentTurnStates);
   const unread = useStore(structuredChatUnread);
   const continueAt = useStore(usageContinueAt);
-  const [deleting, setDeleting] = useState<string | null>(null);
 
   useEffect(() => {
     if (!standaloneOpen || !selectedId) return;
     const pane = findPaneForRecord(selectedId);
     if (pane !== null && unread[pane]) clearStructuredChatUnread(pane);
   }, [standaloneOpen, selectedId, unread]);
+
+  useEffect(() => {
+    if (!snoozeMenuId) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      if (target?.closest('.chat-snooze-menu') || target?.closest('.chat-snooze-trigger')) return;
+      setSnoozeMenuId(null);
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => document.removeEventListener('pointerdown', onPointerDown, true);
+  }, [snoozeMenuId]);
+
+  const preparedRows = useMemo<PreparedRow[]>(() => {
+    return records.map((record) => {
+      const title = record.title?.trim() || 'New chat';
+      const active = record.standalone ? standaloneOpen && selectedId === record.id : open?.recordId === record.id;
+      const paneId = findPaneForRecord(record.id);
+      const status = listChatRowStatus({
+        lifecycle: record.lifecycle,
+        bound: paneId !== null,
+        phase: paneId !== null ? turns[paneId]?.phase : null,
+        unread: paneId !== null && !active && Boolean(unread[paneId]),
+        continueAt: continueAt[record.id] ?? null,
+      });
+      return {
+        record,
+        title,
+        active,
+        status,
+        statusKind: status?.kind ?? null,
+      };
+    });
+  }, [records, standaloneOpen, selectedId, open?.recordId, turns, unread, continueAt]);
+
+  const { pinned, active: activeRows, snoozed, settled } = useMemo(
+    () => partitionSidebarChats(preparedRows, now, searching),
+    [preparedRows, now, searching],
+  );
+
+  const groupedActive = useMemo(() => {
+    if (!groupByProject || searching) return null;
+    const groups = new Map<string, { key: string; projectId: string | null; name: string; icon: string | null; rows: PreparedRow[] }>();
+    for (const row of activeRows) {
+      const key = row.record.standalone || !row.record.projectId ? NO_PROJECT_SCOPE : row.record.projectId;
+      let group = groups.get(key);
+      if (!group) {
+        const pid = key === NO_PROJECT_SCOPE ? null : key;
+        group = {
+          key,
+          projectId: pid,
+          name: labels[row.record.id] || 'No Project',
+          icon: pid ? projectIcons[pid] ?? null : null,
+          rows: [],
+        };
+        groups.set(key, group);
+      }
+      group.rows.push(row);
+    }
+    return Array.from(groups.values());
+  }, [groupByProject, searching, activeRows, labels, projectIcons]);
 
   if (!records.length) return null;
 
@@ -61,62 +177,138 @@ export default function ProjectListChatRows({ searching, records, labels, onOpen
     void openNextProjectChat(open.projectId, recordId, records.find((r) => r.id === recordId)?.cwd ?? '').catch(() => closeProjectListChat());
   }
 
-  const rows = records.map(record => {
-    const title = record.title?.trim() || 'New chat';
-    const active = record.standalone ? standaloneOpen && selectedId === record.id : open?.recordId === record.id;
-    const paneId = findPaneForRecord(record.id);
-    const status = listChatRowStatus({
-      lifecycle: record.lifecycle,
-      bound: paneId !== null,
-      phase: paneId !== null ? turns[paneId]?.phase : null,
-      unread: paneId !== null && !active && Boolean(unread[paneId]),
-      continueAt: continueAt[record.id] ?? null,
+  function openRow(record: StructuredSessionRecord) {
+    updateStandaloneStructuredRecord(record.id, { lastVisitedAt: Date.now() });
+    if (record.standalone) {
+      showStandaloneStructuredChat(record.id);
+    } else if (record.projectId) {
+      onOpenProject(record.projectId, record.id);
+    }
+  }
+
+  function toggleFolder(key: string) {
+    setCollapsedFolders((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
     });
-    return { record, title, active, status, earlier: isEarlierChat(record, now, active, !!status, searching) };
-  });
-  const earlier = rows.filter(row => row.earlier);
-  function renderRow({ record, title, active, status, earlier }: typeof rows[number]) {
+  }
+
+  function renderProjectGlyph(record: StructuredSessionRecord, size = 13) {
+    if (record.standalone || !record.projectId) {
+      return (
+        <span className="chat-card-project-glyph is-no-project" aria-hidden="true">
+          <NoProjectGlyph size={size} />
+        </span>
+      );
+    }
+    return (
+      <span className="chat-card-project-glyph" aria-hidden="true">
+        <ProjectIconBadge icon={projectIcons[record.projectId] ?? null} size={size} />
+      </span>
+    );
+  }
+
+  function renderDeleteConfirm(record: StructuredSessionRecord, active: boolean, working: boolean, wtName?: string) {
+    if (deleting !== record.id) return null;
+    return (
+      <div className="standalone-chat-delete-confirm">
+        <span>
+          Delete this chat?
+          {/* A chat never takes its worktree with it: its changes may not be brought in yet. */}
+          {wtName && ` Worktree ${wtName} is kept.`}
+        </span>
+        <button type="button" onClick={() => setDeleting(null)}>Cancel</button>
+        <button
+          type="button"
+          disabled={working}
+          onClick={() => {
+            leave(record.id);
+            setDeleting(null);
+            void removeStandaloneStructuredChat(record.id).then(() => {
+              if (!record.standalone || !active) return;
+              const next = listStandaloneStructuredRecords()[0];
+              if (next) showStandaloneStructuredChat(next.id);
+              else startStandaloneStructuredChat();
+            });
+          }}
+        >
+          Delete
+        </button>
+      </div>
+    );
+  }
+
+  function renderCardRow({ record, title, active, status }: PreparedRow, hideProjectHeader = false) {
     const working = status?.kind === 'working' || status?.kind === 'needs-input';
     const preset = record.preset ?? commandForStructuredAgent(record.provider);
     const agent = getAgentDisplayName(preset) ?? record.provider;
+    const model = formatModelShort(record.model);
     const wtName = worktreeByRecordId[record.id];
+    const projectLabel = labels[record.id] || 'No Project';
+    const showSnoozeMenu = snoozeMenuId === record.id;
+
     return (
-      <div key={record.id} className={`standalone-chat-row${earlier ? ' earlier' : ''}${active ? ' active' : ''}`}>
+      <div key={record.id} className={`standalone-chat-row chat-card-row${active ? ' active' : ''}${showSnoozeMenu ? ' menu-open' : ''}`}>
         <button
           type="button"
-          className="standalone-chat-select"
+          className="standalone-chat-select chat-card-select"
           aria-current={active ? 'true' : undefined}
           draggable
-          onDragStart={event => event.dataTransfer.setData('text/plain', 'spacron-thread://' + record.id)}
-          onClick={() => record.standalone ? showStandaloneStructuredChat(record.id) : onOpenProject(record.projectId!, record.id)}
-          title={wtName ? `${title} · ${agent} · Worktree: ${wtName}` : `${title} · ${agent}`}
+          onDragStart={(event) => event.dataTransfer.setData('text/plain', 'spacron-thread://' + record.id)}
+          onClick={() => openRow(record)}
+          title={wtName ? `${title} · ${projectLabel} · ${agent} · Worktree: ${wtName}` : `${title} · ${projectLabel} · ${agent}`}
         >
-          {record.pinned && <span className="standalone-chat-pin" aria-label="Pinned">⌖</span>}
-          <span className="project-list-chat-name">
-            {title}
-            <small>{labels[record.id]} &middot; {agent}</small>
-          </span>
-          {status ? (
-            <span className={`project-list-chat-status ${status.kind}`}>
-              {status.kind === 'working' && <span className="standalone-chat-working" aria-hidden="true" />}
-              {status.kind === 'unread' && <span aria-hidden="true">&#10003;</span>}
-              {statusLabel(status)}
+          <div className="chat-card-meta-top">
+            <span className="chat-card-project-wrap">
+              {!hideProjectHeader && renderProjectGlyph(record, 12)}
+              {record.pinned && <span className="standalone-chat-pin" aria-label="Pinned">⌖</span>}
+              {!hideProjectHeader && <span className="chat-card-project-name">{projectLabel}</span>}
+              {hideProjectHeader && (
+                <span className="chat-card-project-name is-agent-inline">
+                  {agent}{model ? ` · ${model}` : ''}
+                </span>
+              )}
             </span>
-          ) : (
-            <time title={new Date(record.updatedAt).toLocaleString()}>{chatAge(record.updatedAt, now)}</time>
-          )}
-          {wtName && (
-            <span className="project-list-chat-worktree-icon" title={`Worktree: ${wtName}`} aria-label={`Worktree ${wtName}`}>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <circle cx="6" cy="6" r="2.5" />
-                <circle cx="18" cy="18" r="2.5" />
-                <path d="M6 8.5V19" />
-                <path d="M6 12c0 3.5 3.5 6 9.5 6" />
-              </svg>
+            <span className="chat-card-right-slot">
+              {status ? (
+                <span className={`project-list-chat-status ${status.kind}`}>
+                  {status.kind === 'working' && <span className="standalone-chat-working" aria-hidden="true" />}
+                  {status.kind === 'unread' && <span aria-hidden="true">&#10003;</span>}
+                  {statusLabel(status)}
+                </span>
+              ) : (
+                <time title={new Date(record.updatedAt).toLocaleString()}>{chatAge(record.updatedAt, now)}</time>
+              )}
             </span>
+          </div>
+
+          <div className="chat-card-title">{title}</div>
+
+          {(!hideProjectHeader || wtName) && (
+            <div className="chat-card-meta-bottom">
+              {!hideProjectHeader && (
+                <span className="chat-card-agent-label">
+                  {agent}{model ? ` · ${model}` : ''}
+                </span>
+              )}
+              {wtName && (
+                <span className="project-list-chat-worktree-chip" title={`Worktree: ${wtName}`}>
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <circle cx="6" cy="6" r="2.5" />
+                    <circle cx="18" cy="18" r="2.5" />
+                    <path d="M6 8.5V19" />
+                    <path d="M6 12c0 3.5 3.5 6 9.5 6" />
+                  </svg>
+                  <span>{wtName}</span>
+                </span>
+              )}
+            </div>
           )}
         </button>
-        <div className="standalone-chat-row-actions">
+
+        <div className="standalone-chat-row-actions chat-card-actions">
           <button
             type="button"
             aria-label={`${record.pinned ? 'Unpin' : 'Pin'} ${title}`}
@@ -127,32 +319,72 @@ export default function ProjectListChatRows({ searching, records, labels, onOpen
               <path d="m9 3 6 0-1 6 4 4v2H6v-2l4-4zM12 15v7" />
             </svg>
           </button>
-          {record.standalone ? <>
-            <button
-              type="button"
-              aria-label={`Hide ${title}`}
-              title="Hide chat"
-              onClick={() => hideChat(record.id)}
-            >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M9.9 4.24A9.1 9.1 0 0 1 12 4c7 0 10 8 10 8a13.2 13.2 0 0 1-1.67 2.68" />
-                <path d="M6.61 6.61A13.5 13.5 0 0 0 2 12s3 8 10 8a9.7 9.7 0 0 0 5.39-1.61" />
-                <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
-                <line x1="2" y1="2" x2="22" y2="22" />
-              </svg>
-            </button>
-            <button
-              type="button"
-              disabled={working}
-              aria-label={`Move ${title} to a project`}
-              title={working ? 'Stop the response before moving' : 'Move to a project'}
-              onClick={() => { setDeleting(null); setMoving(moving === record.id ? null : record.id); }}
-            >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M3 7h6l2 2h10v10H3zM12 14h6M15 11l3 3-3 3" />
-              </svg>
-            </button>
-          </> : (
+          {!record.pinned && !working && (
+            <>
+              <button
+                type="button"
+                className="chat-snooze-trigger"
+                aria-label={`Snooze ${title}`}
+                aria-expanded={showSnoozeMenu}
+                title="Snooze chat"
+                onClick={() => {
+                  setDeleting(null);
+                  setMoving(null);
+                  setSnoozeMenuId(showSnoozeMenu ? null : record.id);
+                }}
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 7v5l3 2" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                aria-label={`Mark ${title} settled`}
+                title="Mark settled"
+                onClick={() => {
+                  setSnoozeMenuId(null);
+                  updateStandaloneStructuredRecord(record.id, { settledAt: Date.now(), snoozedUntil: null });
+                }}
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <polyline points="20 6 9 17 4 12" />
+                </svg>
+              </button>
+            </>
+          )}
+          {record.standalone ? (
+            <>
+              <button
+                type="button"
+                disabled={working}
+                aria-label={`Move ${title} to a project`}
+                title={working ? 'Stop the response before moving' : 'Move to a project'}
+                onClick={() => {
+                  setDeleting(null);
+                  setSnoozeMenuId(null);
+                  setMoving(moving === record.id ? null : record.id);
+                }}
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M3 7h6l2 2h10v10H3zM12 14h6M15 11l3 3-3 3" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                aria-label={`Hide ${title}`}
+                title="Hide chat"
+                onClick={() => hideChat(record.id)}
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M9.9 4.24A9.1 9.1 0 0 1 12 4c7 0 10 8 10 8a13.2 13.2 0 0 1-1.67 2.68" />
+                  <path d="M6.61 6.61A13.5 13.5 0 0 0 2 12s3 8 10 8a9.7 9.7 0 0 0 5.39-1.61" />
+                  <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                  <line x1="2" y1="2" x2="22" y2="22" />
+                </svg>
+              </button>
+            </>
+          ) : (
             <button
               type="button"
               disabled={working}
@@ -174,6 +406,99 @@ export default function ProjectListChatRows({ searching, records, labels, onOpen
             disabled={working}
             aria-label={`Delete ${title}`}
             title={working ? 'Stop the response before deleting' : 'Delete chat'}
+            onClick={() => {
+              setSnoozeMenuId(null);
+              setMoving(null);
+              setDeleting(record.id);
+            }}
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+              <path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15" />
+            </svg>
+          </button>
+        </div>
+
+        {showSnoozeMenu && (
+          <div className="chat-snooze-menu" role="menu" aria-label={`Snooze ${title}`}>
+            {snoozePresets(now).map((presetItem) => (
+              <button
+                key={presetItem.id}
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  updateStandaloneStructuredRecord(record.id, { snoozedUntil: presetItem.until, settledAt: null });
+                  setSnoozeMenuId(null);
+                }}
+              >
+                {presetItem.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {snippets?.[record.id] && <div className="project-list-chat-snippet">{snippets[record.id]}</div>}
+
+        {moving === record.id && (
+          <MoveChatPicker
+            recordId={record.id}
+            currentProjectId={null}
+            onClose={() => setMoving(null)}
+            onMoved={() => {
+              const next = listStandaloneStructuredRecords()[0];
+              selectedStandaloneChatId.set(next?.id ?? null);
+            }}
+          />
+        )}
+
+        {renderDeleteConfirm(record, active, working, wtName)}
+      </div>
+    );
+  }
+
+  function renderSlimRow({ record, title, active, status }: PreparedRow, mode: 'snoozed' | 'settled') {
+    const working = status?.kind === 'working' || status?.kind === 'needs-input';
+    const wtName = worktreeByRecordId[record.id];
+    const projectLabel = labels[record.id] || 'No Project';
+    const rightText = mode === 'snoozed' && record.snoozedUntil
+      ? formatSnoozeUntil(record.snoozedUntil, now)
+      : chatAge(record.updatedAt, now);
+
+    return (
+      <div key={record.id} className={`standalone-chat-row chat-slim-row${active ? ' active' : ''}`}>
+        <button
+          type="button"
+          className="standalone-chat-select chat-slim-select"
+          aria-current={active ? 'true' : undefined}
+          onClick={() => openRow(record)}
+          title={`${title} · ${projectLabel}`}
+        >
+          {renderProjectGlyph(record, 13)}
+          <span className="chat-slim-title">{title}</span>
+          <time className="chat-slim-time">{rightText}</time>
+        </button>
+
+        <div className="standalone-chat-row-actions chat-slim-actions">
+          <button
+            type="button"
+            aria-label={mode === 'snoozed' ? `Wake ${title}` : `Move ${title} back to active`}
+            title={mode === 'snoozed' ? 'Wake now' : 'Return to active'}
+            onClick={() => {
+              updateStandaloneStructuredRecord(record.id, {
+                settledAt: null,
+                snoozedUntil: null,
+              });
+            }}
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <polyline points="1 4 1 10 7 10" />
+              <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            disabled={working}
+            aria-label={`Delete ${title}`}
+            title="Delete chat"
             onClick={() => setDeleting(record.id)}
           >
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
@@ -181,61 +506,140 @@ export default function ProjectListChatRows({ searching, records, labels, onOpen
             </svg>
           </button>
         </div>
-        {snippets?.[record.id] && <div className="project-list-chat-snippet">{snippets[record.id]}</div>}
-        {moving === record.id && (
-          <MoveChatPicker
-            recordId={record.id}
-            currentProjectId={null}
-            onClose={() => setMoving(null)}
-            onMoved={() => {
-              // The chat is a project chat now: the standalone list selects another.
-              const next = listStandaloneStructuredRecords()[0];
-              selectedStandaloneChatId.set(next?.id ?? null);
-            }}
-          />
-        )}
-        {deleting === record.id && (
-          <div className="standalone-chat-delete-confirm">
-            <span>
-              Delete this chat?
-              {/* A chat never takes its worktree with it: its changes may not be brought in yet. */}
-              {wtName && ` Worktree ${wtName} is kept.`}
-            </span>
-            <button type="button" onClick={() => setDeleting(null)}>Cancel</button>
-            <button
-              type="button"
-              disabled={working}
-              onClick={() => {
-                leave(record.id);
-                setDeleting(null);
-                void removeStandaloneStructuredChat(record.id).then(() => {
-                  if (!record.standalone || !active) return;
-                  const next = listStandaloneStructuredRecords()[0];
-                  if (next) showStandaloneStructuredChat(next.id);
-                  else startStandaloneStructuredChat();
-                });
-              }}
-            >
-              Delete
-            </button>
-          </div>
-        )}
+
+        {renderDeleteConfirm(record, active, working, wtName)}
       </div>
     );
   }
 
+  const visibleSettled = settled.slice(0, settledLimit);
+  const remainingSettled = settled.length - visibleSettled.length;
+
   return (
     <div className="project-list-chats" aria-label="Chats">
-      {rows.filter(row => !row.earlier).map(renderRow)}
-      {earlier.length > 0 && (
-        <button type="button" className="earlier-chats-toggle" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-            <path d="m6 4 4 4-4 4" />
-          </svg>
-          Earlier chats &middot; {earlier.length}
-        </button>
+      {pinned.length > 0 && (
+        <div className="chat-bucket-group chat-bucket-pinned">
+          {pinned.map((row) => renderCardRow(row, false))}
+        </div>
       )}
-      {expanded && earlier.map(renderRow)}
+
+      {pinned.length > 0 && activeRows.length > 0 && <div className="chat-bucket-divider" aria-hidden="true" />}
+
+      {groupedActive ? (
+        <div className="chat-grouped-folders">
+          {groupedActive.map((group) => {
+            const isCollapsed = collapsedFolders.has(group.key);
+            const attentionStatus = group.rows.find((row) =>
+              row.statusKind === 'needs-input' || row.statusKind === 'failed' || row.statusKind === 'working' || row.statusKind === 'unread',
+            )?.statusKind ?? null;
+            return (
+              <div key={group.key} className="chat-project-folder">
+                <div className="chat-project-folder-header">
+                  <button
+                    type="button"
+                    className="chat-project-folder-toggle"
+                    aria-expanded={!isCollapsed}
+                    onClick={() => toggleFolder(group.key)}
+                  >
+                    <svg className={isCollapsed ? '' : 'expanded'} width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
+                      <polyline points="9 6 15 12 9 18" />
+                    </svg>
+                    <span className="chat-card-project-glyph" aria-hidden="true">
+                      {group.projectId ? (
+                        <ProjectIconBadge icon={group.icon} size={13} />
+                      ) : (
+                        <NoProjectGlyph size={13} />
+                      )}
+                    </span>
+                    <span className="chat-project-folder-name">{group.name}</span>
+                    {isCollapsed && attentionStatus && (
+                      <span className={`chat-folder-attention-dot ${attentionStatus}`} aria-label={attentionStatus} />
+                    )}
+                    <span className="chat-project-folder-count">{group.rows.length}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="chat-project-folder-new"
+                    title={`New chat in ${group.name}`}
+                    aria-label={`New chat in ${group.name}`}
+                    onClick={() => {
+                      if (group.projectId && onCreateProjectChat) {
+                        onCreateProjectChat(group.projectId);
+                      } else {
+                        startStandaloneStructuredChat();
+                      }
+                    }}
+                  >
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+                      <path d="M12 5v14M5 12h14" />
+                    </svg>
+                  </button>
+                </div>
+                {!isCollapsed && (
+                  <div className="chat-project-folder-rows">
+                    {group.rows.map((row) => renderCardRow(row, true))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        activeRows.map((row) => renderCardRow(row, false))
+      )}
+
+      {snoozed.length > 0 && (
+        <div className="chat-collapsible-bucket">
+          <button
+            type="button"
+            className="earlier-chats-toggle"
+            aria-expanded={snoozedOpen}
+            onClick={() => setSnoozedOpen((value) => !value)}
+          >
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+              <path d="m6 4 4 4-4 4" />
+            </svg>
+            <span>Snoozed</span>
+            <span className="chat-bucket-count">{snoozed.length}</span>
+          </button>
+          {snoozedOpen && (
+            <div className="chat-slim-list">
+              {snoozed.map((row) => renderSlimRow(row, 'snoozed'))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {settled.length > 0 && (
+        <div className="chat-collapsible-bucket">
+          <button
+            type="button"
+            className="earlier-chats-toggle"
+            aria-expanded={settledOpen}
+            onClick={() => setSettledOpen((value) => !value)}
+          >
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+              <path d="m6 4 4 4-4 4" />
+            </svg>
+            <span>Settled</span>
+            <span className="chat-bucket-count">{settled.length}</span>
+          </button>
+          {settledOpen && (
+            <div className="chat-slim-list">
+              {visibleSettled.map((row) => renderSlimRow(row, 'settled'))}
+              {remainingSettled > 0 && (
+                <button
+                  type="button"
+                  className="chat-settled-more-btn"
+                  onClick={() => setSettledLimit((limit) => limit + 25)}
+                >
+                  Show more ({remainingSettled})
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

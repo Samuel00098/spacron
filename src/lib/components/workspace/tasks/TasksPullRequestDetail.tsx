@@ -37,11 +37,13 @@ const MERGE_METHOD_OPTIONS: DropdownOption[] = [
 
 export default function TasksPullRequestDetail({
   projectId,
+  repoPath,
   prNumber,
   onBack,
   onAssignToAgent,
 }: {
   projectId: string;
+  repoPath?: string;
   prNumber: number;
   onBack: () => void;
   onAssignToAgent: (title: string, body: string, number: number, headBranch?: string, baseBranch?: string, promptOverride?: string) => void;
@@ -83,7 +85,7 @@ export default function TasksPullRequestDetail({
     setLoading(true);
     setError(null);
 
-    getPullRequestDetails(projectId, prNumber)
+    getPullRequestDetails(projectId, prNumber, repoPath)
       .then((data) => {
         if (!active) return;
         setPr(data.pr);
@@ -92,12 +94,12 @@ export default function TasksPullRequestDetail({
         setLoading(false);
 
         // Fetch files & checks in parallel
-        getPullRequestFiles(projectId, prNumber)
+        getPullRequestFiles(projectId, prNumber, repoPath)
           .then((f) => active && setFiles(f))
           .catch(() => {});
 
         if (data.pr.headSha) {
-          getPullRequestChecks(projectId, data.pr.headSha)
+          getPullRequestChecks(projectId, data.pr.headSha, repoPath)
             .then((c) => active && setChecks(c))
             .catch(() => {});
         }
@@ -112,7 +114,7 @@ export default function TasksPullRequestDetail({
     return () => {
       active = false;
     };
-  }, [projectId, prNumber]);
+  }, [projectId, repoPath, prNumber]);
 
   const handleMerge = async () => {
     if (!pr || merging) return;
@@ -125,6 +127,7 @@ export default function TasksPullRequestDetail({
         commitTitle: commitTitle || undefined,
         commitMessage: commitMessage || undefined,
         expectedHeadSha: pr.headSha || undefined,
+        repoPath,
       });
 
       if (res.success) {
@@ -144,7 +147,7 @@ export default function TasksPullRequestDetail({
     if (!replyText.trim() || submittingReply || !pr) return;
     setSubmittingReply(true);
     try {
-      const newComment = await addPullRequestComment(projectId, pr.number, replyText);
+      const newComment = await addPullRequestComment(projectId, pr.number, replyText, repoPath);
       setComments((prev) => [...prev, newComment]);
       setReplyText('');
       showToast('Comment posted', 'success');

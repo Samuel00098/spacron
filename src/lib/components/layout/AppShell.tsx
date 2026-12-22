@@ -54,18 +54,12 @@ import {
 } from '$lib/services/structured-chat/standalone-structured';
 import StandaloneChatPanel from '$lib/components/workspace/StandaloneChatPanel.tsx';
 import ProjectListChatPanel from '$lib/components/workspace/ProjectListChatPanel.tsx';
-import StandaloneBrowserPane from '$lib/components/workspace/StandaloneBrowserPane';
 import BotsPanel from '$lib/components/bots/BotsPanel';
 import BotBrowserPane from '$lib/components/bots/BotBrowserPane';
 import ArenaPanel from './ArenaPanel';
 import { arenaDraftId } from '$lib/stores/agentArena';
 import { arenaOpen, botsOpen, closeBots, openBots, selectedBotId, startBotWatcher } from '$lib/services/bots/bots';
 import { botBrowserOpen, botBrowserTabs, botBrowserWidth } from '$lib/stores/botBrowser';
-import {
-  standaloneBrowserOpen,
-  standaloneBrowserTabs,
-  standaloneBrowserWidth,
-} from '$lib/stores/standaloneBrowser';
 import {
   closeStandaloneChat,
   dismissStandaloneChat,
@@ -162,7 +156,7 @@ import { toggleActiveTerminalChatView } from '$lib/services/terminal-chat';
 import type { RightDrawerTool } from '$lib/stores/layout';
 import SideChatPane from '$lib/components/terminal/SideChatPane';
 import { useProjectPanelState } from '$lib/react/useProjectPanelState';
-import { isVirtualStructuredPane, structuredSessions } from '$lib/services/structured-chat/session-store';
+import { isVirtualStructuredPane, listStandaloneStructuredRecords, structuredSessions } from '$lib/services/structured-chat/session-store';
 import { removeSideChat, sideChats } from '$lib/services/structured-chat/side-chats';
 import { structuredChatPanes } from '$lib/services/structured-chat/panes';
 import { hoveredStageRoom, layoutControlCommand, publishLayoutSnapshot } from '$lib/stores/layoutControl';
@@ -520,7 +514,15 @@ function PanelHost({ id, onClose }: { id: AuxPanelId; onClose?: () => void }) {
   return null;
 }
 
-function SidebarContent({ tab, onOpenIssues }: { tab: SidebarTab; onOpenIssues: () => void }) {
+function SidebarContent({
+  tab,
+  onOpenIssues,
+  filesRootOverride = null,
+}: {
+  tab: SidebarTab;
+  onOpenIssues: () => void;
+  filesRootOverride?: string | null;
+}) {
   if (tab === 'projects') return <ProjectHUD />;
   if (tab === 'search') return <SearchPanel />;
   if (tab === 'git') return <SourceControl onOpenIssues={onOpenIssues} />;
@@ -529,7 +531,7 @@ function SidebarContent({ tab, onOpenIssues }: { tab: SidebarTab; onOpenIssues: 
 
   if (tab === 'problems') return <ProblemsPanel />;
   // Files and Search are one surface: a search box over the file tree.
-  return <SearchPanel idle={<FileExplorer />} autoFocus={false} />;
+  return <SearchPanel idle={<FileExplorer rootOverride={filesRootOverride} />} autoFocus={false} />;
 }
 
 import { useGlobalTooltips } from '$lib/react/useGlobalTooltips.ts';
@@ -701,12 +703,16 @@ export default function AppShell() {
   const botBrowserMounted = $botBrowserTabs.length > 0;
   const botBrowserVisible = showingBots && $botBrowserOpen && botBrowserMounted;
   const standaloneLayerOpen = useStore(standaloneChatOpen);
-  const $standaloneBrowserTabs = useStore(standaloneBrowserTabs);
-  const $standaloneBrowserOpen = useStore(standaloneBrowserOpen);
-  const $standaloneBrowserWidth = useStore(standaloneBrowserWidth);
-  const standaloneBrowserMounted = $standaloneBrowserTabs.length > 0;
-  const standaloneBrowserVisible =
-    standaloneLayerOpen && $standaloneBrowserOpen && standaloneBrowserMounted;
+  const allStructuredSessions = useStore(structuredSessions);
+  const selectedStandaloneId = useStore(selectedStandaloneChatId);
+  const activeStandaloneRecord = useMemo(() => {
+    if (!standaloneLayerOpen) return null;
+    const records = listStandaloneStructuredRecords(allStructuredSessions);
+    return (selectedStandaloneId ? records.find((entry) => entry.id === selectedStandaloneId) : null) ?? records[0] ?? null;
+  }, [standaloneLayerOpen, allStructuredSessions, selectedStandaloneId]);
+  const standaloneRootPath = activeStandaloneRecord?.cwd && activeStandaloneRecord.cwd !== '.'
+    ? activeStandaloneRecord.cwd
+    : null;
   const projectListChatOpen = useStore(projectListChat) !== null;
   useEffect(() => {
     if (botsLayerOpen && get(standaloneChatOpen)) dismissStandaloneChat();
@@ -1533,7 +1539,7 @@ export default function AppShell() {
         toggleSidebar();
         return true;
       case 'toggleRightSidebar':
-        if (botsLayerOpen || (standaloneLayerOpen && !standaloneTurnReview)) return true;
+        if (botsLayerOpen) return true;
         if (rightSidebarOpen) closeRightSidebar();
         else if (!activeProjectIdValue) {
           rightSidebarVisible.set(true);
@@ -1551,7 +1557,6 @@ export default function AppShell() {
       }
       case 'goToEditor':
         closeBots();
-        closeStandaloneChat();
         // setActiveView already asks the room system to focus the editor —
         // a bare setFocusedRoom on top of it would skip claimSplitSlot.
         setActiveView('editor');
@@ -1640,7 +1645,6 @@ export default function AppShell() {
       }
       case 'goToFiles': {
         closeBots();
-        dismissStandaloneChat();
         if (rightSidebarOpen && activeRightTab?.surface === 'files') {
           closeRightTab(activeRightTab);
         } else {
@@ -1669,9 +1673,9 @@ export default function AppShell() {
         return true;
       case 'newTerminal': {
         closeBots();
-        closeStandaloneChat();
         const isDev = ambientLayout === 'development';
         if (isDev) {
+          closeStandaloneChat();
           setDevTerminalRoomOpen(true);
           focusRoom('dev-terminal');
           void createTerminalSession(undefined, undefined, undefined, { isDev: true });
@@ -2090,7 +2094,6 @@ export default function AppShell() {
   function toggleRightTool(tool: RightTool) {
     const leavingBots = get(botsOpen) || get(arenaOpen);
     if (leavingBots) closeBots();
-    if (standaloneLayerOpen) dismissStandaloneChat();
     if (!leavingBots && rightSidebarOpen && rightActiveTool === tool) {
       if (activeRightTab && activeRightTab.surface === tool) {
         closeRightTab(activeRightTab);
@@ -2138,6 +2141,18 @@ export default function AppShell() {
     'db',
     'mobile',
   ]);
+  const STANDALONE_FOLDER_SURFACES: ReadonlySet<RightSurfaceId> = new Set<RightSurfaceId>([
+    'files',
+    'editor',
+    'terminal',
+    'review',
+  ]);
+  const isSurfaceBlockedWithoutProject = (surface: RightSurfaceId): boolean => {
+    if (activeProjectIdValue != null) return false;
+    if (PROJECT_FREE_RIGHT_SURFACES.has(surface)) return false;
+    if (standaloneRootPath != null && STANDALONE_FOLDER_SURFACES.has(surface)) return false;
+    return true;
+  };
   const isProjectOnlySurface = (surface: RightSurfaceId): boolean =>
     !PROJECT_FREE_RIGHT_SURFACES.has(surface);
 
@@ -2145,7 +2160,7 @@ export default function AppShell() {
   function applyRightTab(tab: RightSidebarTabItem) {
     // Side chat, editor, and normal terminal tabs have no right-drawer tool store behind them.
     if (tab.surface === 'sidechat' || tab.surface === 'editor' || tab.surface === 'terminal') return;
-    if (activeProjectIdValue == null && isProjectOnlySurface(tab.surface)) return;
+    if (isSurfaceBlockedWithoutProject(tab.surface)) return;
     if (tab.surface === 'preview' && layoutState.previewVisible && !layoutState.previewDocked) return;
     if (tab.surface === 'preview') {
       if (tab.previewTabId && get(previewTabs).some((p) => p.id === tab.previewTabId)) {
@@ -2163,7 +2178,6 @@ export default function AppShell() {
   function activateRightTab(tab: RightSidebarTabItem) {
     if (isProjectOnlySurface(tab.surface)) {
       closeBots();
-      if (standaloneLayerOpen && tab.surface !== 'sidechat') dismissStandaloneChat();
     }
     setActiveRightTabId(tab.id);
     applyRightTab(tab);
@@ -2173,7 +2187,7 @@ export default function AppShell() {
   function openRightSurfaceTab(surface: RightSurfaceId) {
     // Side chats open only from /side in an agent chat, which adds the tab.
     if (surface === 'sidechat') return;
-    if (activeProjectIdValue == null && isProjectOnlySurface(surface)) return;
+    if (isSurfaceBlockedWithoutProject(surface)) return;
     if (surface === 'preview' && layoutState.previewVisible && !layoutState.previewDocked) return;
     setSurfaceMenuAnchor(null);
     if (surface === 'terminal') {
@@ -2194,9 +2208,8 @@ export default function AppShell() {
 
   /** Show normal shell terminals as a tab in this sidebar (one tab, reused). */
   function openTerminalTab(createNewShell = false) {
-    if (activeProjectIdValue == null) return;
+    if (activeProjectIdValue == null && standaloneRootPath == null) return;
     closeBots();
-    if (standaloneLayerOpen) dismissStandaloneChat();
     hideStageToolsForRightSidebar();
     const existing = rightTabs.find((t) => t.surface === 'terminal');
     if (existing) setActiveRightTabId(existing.id);
@@ -2208,18 +2221,18 @@ export default function AppShell() {
     rightSidebarVisible.set(true);
     setTerminalRoomOpen(true);
     const pa = get(paneAssignments);
+    const preferredCwd = standaloneLayerOpen && standaloneRootPath ? standaloneRootPath : undefined;
     if (createNewShell && pa.some((id) => id !== null)) {
-      void createTerminalSession();
-    } else if (pa.every((id) => id === null) && claimStartupShell(activeProjectIdValue)) {
-      void createTerminalSession();
+      void createTerminalSession(preferredCwd);
+    } else if (pa.every((id) => id === null) && (preferredCwd || (activeProjectIdValue && claimStartupShell(activeProjectIdValue)))) {
+      void createTerminalSession(preferredCwd);
     }
   }
 
   /** Show the editor as a tab in this sidebar (one tab, reused for every file). */
   function openEditorTab() {
-    if (activeProjectIdValue == null) return;
+    if (activeProjectIdValue == null && standaloneRootPath == null) return;
     closeBots();
-    if (standaloneLayerOpen) dismissStandaloneChat();
     const existing = rightTabs.find((t) => t.surface === 'editor');
     if (existing) setActiveRightTabId(existing.id);
     else {
@@ -2311,7 +2324,7 @@ export default function AppShell() {
 
   /** The stores moved to `surface` on their own: select or add its tab. */
   function followStoreSurface(surface: RightSurfaceId) {
-    if (activeProjectIdValue == null && isProjectOnlySurface(surface)) return;
+    if (isSurfaceBlockedWithoutProject(surface)) return;
     if (activeRightTab?.surface === surface) return;
     const previewId = surface === 'preview' ? get(activePreviewTabId) : undefined;
     const existing =
@@ -2479,7 +2492,7 @@ export default function AppShell() {
       ? LEFT_TOOL_META[id as RightNavigatorTool]
       : RIGHT_TOOL_META[id as RightTool];
   const surfaceAvailable = (surface: RightSurface) =>
-    surface.id !== 'sidechat' && (!surface.needsProject || activeProjectIdValue != null);
+    surface.id !== 'sidechat' && !isSurfaceBlockedWithoutProject(surface.id);
 
   function handleSurfaceKey(event: React.KeyboardEvent) {
     if (event.key === 'Escape' && surfaceMenuAnchor) {
@@ -2593,7 +2606,7 @@ export default function AppShell() {
         </div>
       )
       : (RIGHT_NAVIGATOR_TOOLS as readonly string[]).includes(tab.surface)
-      ? <SidebarContent key={activeProjectIdValue ?? 'no-project'} tab={tab.surface as RightNavigatorTool} onOpenIssues={openIssues} />
+      ? <SidebarContent key={standaloneLayerOpen && standaloneRootPath ? `standalone:${standaloneRootPath}` : activeProjectIdValue ?? 'no-project'} tab={tab.surface as RightNavigatorTool} onOpenIssues={openIssues} filesRootOverride={standaloneLayerOpen ? standaloneRootPath : null} />
       : tab.surface === 'review' && standaloneTurnReview && chatReview
       ? <ChatDiffReview review={chatReview} />
       : <PanelHost id={tab.surface as RightTool | 'editor'} onClose={() => closeRightTab(tab)} />;
@@ -2611,7 +2624,7 @@ export default function AppShell() {
   function renderRightUtilityPanel() {
     if (!rightSidebarOpen) return null;
     const showingBrowserTab = activeRightTab?.surface === 'preview';
-    const hiddenByOverlay = botsLayerOpen || (standaloneLayerOpen && !standaloneTurnReview);
+    const hiddenByOverlay = botsLayerOpen;
     return (
       <aside
         className={`right-utility-panel right-sidebar bento-card${rightDrawerResizing ? ' resizing' : ''}`}
@@ -2918,8 +2931,7 @@ export default function AppShell() {
     );
     if (openingStageTool) rememberStageToolReturnTarget();
     if (leavingBots) closeBots();
-    if (id === 'preview') dismissStandaloneChat();
-    else closeStandaloneChat();
+    if (id !== 'preview') closeStandaloneChat();
     if (currentInteractionMode === 'chat' && (id === 'tasks' || id === 'sketch' || id === 'library')) {
       if (leavingOverlay && activeChatPanel === id) return;
       if (layoutState[PANEL_VISIBILITY_KEYS[id]] && activeChatPanel !== id) {
@@ -3561,7 +3573,6 @@ export default function AppShell() {
     active: !rightDrawerOpen && rightNavigatorTool === tool,
     onClick: () => {
       closeBots();
-      dismissStandaloneChat();
       hideStageToolsForRightSidebar();
       selectRightNavigatorTool(tool);
     },
@@ -4592,7 +4603,7 @@ export default function AppShell() {
               style={{
                 '--left-nav-space': `${leftDrawerOpen ? leftPanelWidthFit + 20 : 0}px`,
                 '--right-drawer-space': `${
-                  rightSidebarOpen && !botsLayerOpen && (!standaloneLayerOpen || standaloneTurnReview) ? rightDrawerWidthFit + 20 : 0
+                  rightSidebarOpen && !botsLayerOpen ? rightDrawerWidthFit + 20 : 0
                 }px`,
               } as React.CSSProperties}
             >
@@ -4639,14 +4650,7 @@ export default function AppShell() {
                       disturbs any project's own Browser room or tabs. */}
                   {botBrowserMounted && <BotBrowserPane visible={botBrowserVisible} />}
                   {standaloneLayerOpen && (
-                    <div
-                      className={`standalone-chat-layer${standaloneBrowserVisible ? ' with-standalone-browser' : ''}`}
-                      style={
-                        standaloneBrowserVisible
-                          ? ({ '--standalone-browser-width': `${$standaloneBrowserWidth}px` } as React.CSSProperties)
-                          : undefined
-                      }
-                    >
+                    <div className="standalone-chat-layer">
                       <StandaloneChatPanel />
                     </div>
                   )}
@@ -4655,12 +4659,6 @@ export default function AppShell() {
                     <div className="standalone-chat-layer project-list-chat-layer">
                       <ProjectListChatPanel />
                     </div>
-                  )}
-                  {/* Dedicated Standalone Chat Browser side pane: stays mounted while
-                      tabs exist so switching projects or Bots never unmounts it or
-                      disturbs any project's own Browser room or tabs. */}
-                  {standaloneBrowserMounted && (
-                    <StandaloneBrowserPane visible={standaloneBrowserVisible} />
                   )}
                 </main>
 

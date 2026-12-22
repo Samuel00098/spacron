@@ -98,9 +98,10 @@ function PreviewIcon() {
   );
 }
 
-export default function FileExplorer() {
+export default function FileExplorer({ rootOverride = null }: { rootOverride?: string | null } = {}) {
   const menu = useStore(contextMenu);
   const project = useStore(activeProject);
+  const effectiveRoot = rootOverride || project?.root_path || null;
   const rootNodesByPath = useStore(projectRootNodes);
   const loadingRoots = useStore(loadingProjectRoots);
   const createPath = useStore(creatingPath);
@@ -149,32 +150,32 @@ export default function FileExplorer() {
   }
 
   function startNewFile() {
-    const target = getCreateTarget();
+    const target = getCreateTarget(effectiveRoot);
     if (target) startCreate(target, 'file');
   }
 
   function startNewDir() {
-    const target = getCreateTarget();
+    const target = getCreateTarget(effectiveRoot);
     if (target) startCreate(target, 'dir');
   }
 
   function refreshExplorer() {
-    if (project) void loadRootDirectory(project.root_path);
+    if (effectiveRoot) void loadRootDirectory(effectiveRoot);
   }
 
   useEffect(() => {
-    if (project && !rootNodesByPath.has(project.root_path)) {
-      void loadRootDirectory(project.root_path);
+    if (effectiveRoot && !rootNodesByPath.has(effectiveRoot)) {
+      void loadRootDirectory(effectiveRoot);
     }
-  }, [project, rootNodesByPath]);
+  }, [effectiveRoot, rootNodesByPath]);
 
-  // Instant updates: watch the active project root and refresh the moment
+  // Instant updates: watch the active root and refresh the moment
   // anything changes on disk (an agent editing a file, a new file, a rename…).
   // The refresh is silent (skipLoading) so it never flashes; unchanged rows keep
   // their identity via FileNode's memo, so only what actually changed re-renders.
   useEffect(() => {
-    if (!project) return;
-    const root = project.root_path;
+    if (!effectiveRoot) return;
+    const root = effectiveRoot;
     let debounceTimer: number | null = null;
     let dirtyWhileHidden = false;
     const runSilent = () => {
@@ -222,7 +223,7 @@ export default function FileExplorer() {
       void invoke('stop_fs_watch', { path: root }).catch(() => {});
       void unlisten.then((fn) => fn());
     };
-  }, [project]);
+  }, [effectiveRoot]);
 
   useEffect(() => {
     function handleKeydown(event: KeyboardEvent) {
@@ -273,13 +274,13 @@ export default function FileExplorer() {
     };
   }, []);
 
-  const rootChildren = project ? rootNodesByPath.get(project.root_path) ?? [] : [];
-  const rootLoading = project ? loadingRoots.has(project.root_path) : false;
+  const rootChildren = effectiveRoot ? rootNodesByPath.get(effectiveRoot) ?? [] : [];
+  const rootLoading = effectiveRoot ? loadingRoots.has(effectiveRoot) : false;
 
   return (
     <div className="file-explorer">
       <div className="explorer-header">
-        {project && (
+        {effectiveRoot && (
           <>
             <button className="header-btn" onClick={startNewFile} title="New File">
               <FilePlusIcon />
@@ -295,10 +296,10 @@ export default function FileExplorer() {
       </div>
 
       <div className="explorer-content">
-        {project ? (
+        {effectiveRoot ? (
           <div className="root-list" role="tree">
             <section className="root-section">
-              {createPath === project.root_path && (
+              {createPath === effectiveRoot && (
                 <div className="create-input" style={{ paddingLeft: 24 }}>
                   <FileIcon name={createValue} isDir={createType === 'dir'} />
                   <input

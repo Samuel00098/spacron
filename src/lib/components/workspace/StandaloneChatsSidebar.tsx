@@ -28,7 +28,19 @@ const MENU_MIN_WIDTH = 216;
 const MENU_MAX_WIDTH = 276;
 const MENU_MAX_HEIGHT = 280;
 
-export default function StandaloneChatsSidebar({ searching, ...rows }: Omit<ChatRowsProps, 'hideChat'>) {
+export interface StandaloneChatsSidebarProps extends Omit<ChatRowsProps, 'hideChat'> {
+  onToggleGroupByProject?: () => void;
+  scopedProjectId?: string | null;
+  scopedProjectName?: string | null;
+}
+
+export default function StandaloneChatsSidebar({
+  searching,
+  onToggleGroupByProject,
+  scopedProjectId,
+  scopedProjectName,
+  ...rows
+}: StandaloneChatsSidebarProps) {
   const allSessions = useStore(structuredSessions);
   const open = useStore(standaloneChatOpen);
   const selectedId = useStore(selectedStandaloneChatId);
@@ -275,14 +287,38 @@ export default function StandaloneChatsSidebar({ searching, ...rows }: Omit<Chat
               <span className="standalone-chats-hidden-count">{hiddenThreads.length}</span>
             </button>
           )}
+          {onToggleGroupByProject && (
+            <button
+              type="button"
+              className={`standalone-chats-group-btn${rows.groupByProject ? ' active' : ''}`}
+              aria-pressed={Boolean(rows.groupByProject)}
+              aria-label={rows.groupByProject ? 'Ungroup chats by project' : 'Group chats by project'}
+              title={rows.groupByProject ? 'Flat inbox view' : 'Group by project'}
+              onClick={onToggleGroupByProject}
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
+              </svg>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
               expandSection();
-              startStandaloneStructuredChat();
+              if (scopedProjectId && rows.onCreateProjectChat) {
+                rows.onCreateProjectChat(scopedProjectId);
+              } else {
+                startStandaloneStructuredChat();
+              }
             }}
-            aria-label="New chat"
-            title={newStandaloneKey ? `New standalone chat (${newStandaloneKey})` : 'New chat'}
+            aria-label={scopedProjectName ? `New chat in ${scopedProjectName}` : 'New chat'}
+            title={
+              scopedProjectName
+                ? `New chat in ${scopedProjectName}`
+                : newStandaloneKey
+                  ? `New No Project chat (${newStandaloneKey})`
+                  : 'New No Project chat'
+            }
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
               <path d="M12 5v14M5 12h14" />
@@ -292,7 +328,7 @@ export default function StandaloneChatsSidebar({ searching, ...rows }: Omit<Chat
       </div>
       <div id="standalone-chats-list" className="standalone-chats-list" hidden={collapsed}>
         {!rows.records.length && !hiddenThreads.length && (
-          <p className="standalone-chats-empty">Start a new chat or create one from a project.</p>
+          <p className="standalone-chats-empty">Start a new chat or pick a project from the filter above.</p>
         )}
         <ProjectListChatRows searching={searching} {...rows} hideChat={hideChat} />
       </div>

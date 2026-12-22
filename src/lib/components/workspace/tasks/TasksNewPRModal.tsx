@@ -5,12 +5,14 @@ import { CloseIcon, PlusIcon } from './TasksIcons';
 
 export default function TasksNewPRModal({
   projectId,
+  repoPath,
   currentBranch,
   defaultBranch,
   onClose,
   onCreated,
 }: {
   projectId: string;
+  repoPath?: string;
   currentBranch: string;
   defaultBranch: string;
   onClose: () => void;
@@ -44,6 +46,7 @@ export default function TasksNewPRModal({
         body,
         base: base.trim(),
         draft,
+        repoPath,
       });
 
       showToast('Pull Request created!', 'success');

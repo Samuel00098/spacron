@@ -68,15 +68,14 @@ export const creatingValue = syncWritable<string>('creatingValue', '');
  * input (which only renders when `creatingPath` equals a node's `entry.path`)
  * lines up on Windows too.
  */
-export function getCreateTarget(): string {
-  const project = get(activeProject);
-  if (!project) return '';
-  const root = project.root_path;
+export function getCreateTarget(rootPathOverride?: string | null): string {
+  const root = rootPathOverride || get(activeProject)?.root_path || '';
+  if (!root) return '';
   const selected = get(selectedPath);
   const all = get(selectedPaths);
   if (selected !== null && all.size === 1 && all.has(selected)) {
-    const projectRoot = findProjectRootForPath(selected);
-    const nodes = get(projectRootNodes).get(projectRoot ?? '') ?? [];
+    const projectRoot = findProjectRootForPath(selected) ?? root;
+    const nodes = get(projectRootNodes).get(projectRoot) ?? [];
     const node = findNodeByPath(nodes, selected);
     if (node) {
       if (node.entry.is_dir) return node.entry.path;

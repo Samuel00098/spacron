@@ -82,7 +82,8 @@ import { createProjectWorktree, worktreeForPath } from '$lib/services/project-wo
 import AgentQuickAdd from '$lib/components/shared/AgentQuickAdd';
 import { showToast } from '$lib/stores/notification';
 import { listArchivedProjectListChatRecords, listProjectListChatRecords, listStandaloneStructuredRecords, structuredSessions } from '$lib/services/structured-chat/session-store';
-import { projectListChat, showProjectListChat } from '$lib/stores/chatNavigation';
+import { projectListChat, showProjectListChat, startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
+import ProjectsScopePopover, { NO_PROJECT_SCOPE, NoProjectGlyph, type ScopePopoverProject } from './ProjectsScopePopover';
 
 import ProjectArchivedChatsButton from './ProjectArchivedChatsButton';
 import { chatWorktreeName, createProjectListChat, searchListChats } from '$lib/services/structured-chat/standalone-structured';
@@ -123,6 +124,8 @@ function mergeKnownProjects(prev: Map<string, KnownProject>, incoming: Iterable<
 }
 const COLLAPSED_SECTIONS_KEY = 'spacron.hud.collapsedSections';
 const PROJECT_SORT_KEY = 'spacron.hud.projectSort';
+const CHAT_SCOPES_KEY = 'spacron.hud.chatScopes';
+const GROUP_CHATS_BY_PROJECT_KEY = 'spacron.hud.groupChatsByProject';
 const DOUBLE_TAP_MS = 400;
 
 export type SortMode = 'custom' | 'az' | 'za' | 'recent' | 'time';
@@ -342,23 +345,57 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
     return 'custom';
   });
 
-  useEffect(() => {
-    if (!sourceMenuOpen) return;
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (sourceMenuRef.current?.contains(target) || sourceButtonRef.current?.contains(target)) return;
-      setSourceMenuOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setSourceMenuOpen(false);
-    };
-    window.addEventListener('pointerdown', onPointerDown);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [sourceMenuOpen]);
+  const [selectedScopes, setSelectedScopes] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(CHAT_SCOPES_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [groupByProject, setGroupByProject] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(GROUP_CHATS_BY_PROJECT_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  function updateSelectedScopes(next: string[]) {
+    setSelectedScopes(next);
+    try {
+      localStorage.setItem(CHAT_SCOPES_KEY, JSON.stringify(next));
+    } catch {}
+  }
+
+  function handleSelectScope(scopeId: string | null, multi: boolean) {
+    if (!scopeId) {
+      updateSelectedScopes([]);
+      return;
+    }
+    if (multi) {
+      const exists = selectedScopes.includes(scopeId);
+      updateSelectedScopes(exists ? selectedScopes.filter((id) => id !== scopeId) : [...selectedScopes, scopeId]);
+      return;
+    }
+    if (selectedScopes.length === 1 && selectedScopes[0] === scopeId) {
+      updateSelectedScopes([]);
+    } else {
+      updateSelectedScopes([scopeId]);
+    }
+  }
+
+  function toggleGroupByProject() {
+    setGroupByProject((current) => {
+      const next = !current;
+      try {
+        localStorage.setItem(GROUP_CHATS_BY_PROJECT_KEY, String(next));
+      } catch {}
+      return next;
+    });
+  }
 
   function toggleSourceMenu() {
     if (sourceMenuOpen) {
@@ -367,9 +404,9 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
     }
     const rect = sourceButtonRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const width = Math.min(300, window.innerWidth - 16);
+    const width = Math.min(316, window.innerWidth - 16);
     const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
-    const top = Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - 290));
+    const top = Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - 320));
     setSourceMenuPosition({ left, top });
     setSourceMenuOpen(true);
   }
@@ -1051,16 +1088,22 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
     }
   }
 
-  const { owners, worktreeNames, chatLabels, snippets, visibleChats } = useMemo(() => {
-    const chatRecords = listStandaloneStructuredRecords(standaloneRecords);
+  const { owners, worktreeNames, chatLabels, projectIcons, snippets, visibleChats, chatCountByProject, noProjectChatCount } = useMemo(() => {
+    const standaloneList = listStandaloneStructuredRecords(standaloneRecords);
+    const chatRecords = [...standaloneList];
     const owners = new Map<string, ProjectItem>();
     const worktreeNames: Record<string, string> = {};
+    const projectIcons: Record<string, string | null> = {};
+    const chatCountByProject: Record<string, number> = {};
     for (const item of projectItems) {
       const id = projectIdByPath.get(item.path);
       if (!id || owners.has(id) || hiddenProjectsWithConfig.has(normalizeProjectPath(item.path))) continue;
       const name = projectConfigFor(allProjectConfigs, item.path, id).displayName || item.name;
       owners.set(id, { ...item, name });
-      for (const record of listProjectListChatRecords(id, standaloneRecords)) {
+      projectIcons[id] = projectIconFor(allProjectConfigs, item.path, id);
+      const list = listProjectListChatRecords(id, standaloneRecords);
+      chatCountByProject[id] = list.length;
+      for (const record of list) {
         chatRecords.push(record);
         const owner = worktreeForPath(allWorktreeLists[id] ?? [], record.cwd);
         if (owner && !owner.is_main) {
@@ -1068,12 +1111,97 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
         }
       }
     }
-    const chatLabels = Object.fromEntries(chatRecords.map(r => [r.id, owners.get(r.projectId ?? '')?.name ?? 'Standalone']));
+    const chatLabels = Object.fromEntries(chatRecords.map(r => [r.id, owners.get(r.projectId ?? '')?.name ?? 'No Project']));
     const snippets = new Map(searchListChats(chatRecords, query).map(m => [m.record.id, m.snippet]));
-    const visibleChats = chatRecords.filter(r => !query || snippets.has(r.id) || chatLabels[r.id].toLowerCase().includes(query))
+    const scopeSet = selectedScopes.length > 0 ? new Set(selectedScopes) : null;
+    const visibleChats = chatRecords
+      .filter((r) => {
+        if (scopeSet) {
+          const matchesScope = r.standalone
+            ? scopeSet.has(NO_PROJECT_SCOPE)
+            : Boolean(r.projectId && scopeSet.has(r.projectId));
+          if (!matchesScope) return false;
+        }
+        return !query || snippets.has(r.id) || chatLabels[r.id].toLowerCase().includes(query);
+      })
       .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt || b.createdAt - a.createdAt);
-    return { owners, worktreeNames, chatLabels, snippets, visibleChats };
-  }, [standaloneRecords, projectItems, projectIdByPath, hiddenProjectsWithConfig, allProjectConfigs, allWorktreeLists, query]);
+    return {
+      owners,
+      worktreeNames,
+      chatLabels,
+      projectIcons,
+      snippets,
+      visibleChats,
+      chatCountByProject,
+      noProjectChatCount: standaloneList.length,
+    };
+  }, [standaloneRecords, projectItems, projectIdByPath, hiddenProjectsWithConfig, allProjectConfigs, allWorktreeLists, query, selectedScopes]);
+
+  const scopePopoverProjects = useMemo<ScopePopoverProject[]>(() => {
+    const named = projectItems.map((item) => ({
+      ...item,
+      name: projectConfigFor(allProjectConfigs, item.path, projectIdByPath.get(item.path)).displayName || item.name,
+    }));
+    const ordered = applyProjectPrefs(sortItems(named, projectSort), hiddenProjectsWithConfig, pinnedProjects);
+    return ordered.map((item) => {
+      const pid = item.path ? projectIdByPath.get(item.path) ?? null : null;
+      return {
+        workspaceId: item.workspaceId,
+        projectId: pid,
+        name: item.name,
+        path: item.path,
+        icon: projectIconFor(allProjectConfigs, item.path, pid),
+        isActive: item.isActive,
+        isPinned: Boolean(item.path) && pinnedProjects.has(normalizeProjectPath(item.path)),
+        chatCount: pid ? chatCountByProject[pid] ?? 0 : 0,
+      };
+    });
+  }, [projectItems, allProjectConfigs, projectIdByPath, projectSort, hiddenProjectsWithConfig, pinnedProjects, chatCountByProject]);
+
+  async function startNewChatInProject(projectId: string) {
+    const owner = owners.get(projectId);
+    if (!owner || !owner.path) return;
+    const worktrees = allWorktreeLists[projectId] ?? [];
+    const cwd = worktrees.find((row) => row.is_main)?.path ?? owner.path;
+    const record = createProjectListChat(projectId, cwd);
+    await openListChat(owner, projectId, record.id);
+  }
+
+  async function startNewChatInScopeProject(project: ScopePopoverProject) {
+    if (project.projectId && owners.has(project.projectId)) {
+      await startNewChatInProject(project.projectId);
+      return;
+    }
+    if (!project.path) return;
+    try {
+      if (!(await activateProject(project.workspaceId, project.path))) return;
+      const state = useWorkspaceStore.getState();
+      const target = Array.from(state.projects.values()).find(
+        (entry) => normalizeProjectPath(entry.root_path) === normalizeProjectPath(project.path),
+      );
+      if (!target) return;
+      const record = createProjectListChat(target.id, target.root_path);
+      noteProjectChatShown(target.id);
+      showProjectListChat(target.id, record.id);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : String(error), 'error');
+    }
+  }
+
+  const singleScopedProject = selectedScopes.length === 1 && selectedScopes[0] !== NO_PROJECT_SCOPE
+    ? scopePopoverProjects.find((p) => (p.projectId || `path:${normalizeProjectPath(p.path)}`) === selectedScopes[0]) ?? null
+    : null;
+  const scopedProjectId = selectedScopes.length === 1 && selectedScopes[0] !== NO_PROJECT_SCOPE && owners.has(selectedScopes[0])
+    ? selectedScopes[0]
+    : null;
+  const activeScopeSummary = useMemo(() => {
+    if (selectedScopes.length === 0) return null;
+    if (selectedScopes.length === 1) {
+      if (selectedScopes[0] === NO_PROJECT_SCOPE) return 'No Project';
+      return singleScopedProject?.name ?? owners.get(selectedScopes[0])?.name ?? 'Filtered project';
+    }
+    return `${selectedScopes.length} projects`;
+  }, [selectedScopes, singleScopedProject, owners]);
 
   // Render a project card
   function renderProjectCard(p: ProjectItem) {
@@ -2036,17 +2164,25 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
         <button
           ref={sourceButtonRef}
           type="button"
-          className={`projects-tool-btn projects-source-trigger${sourceMenuOpen ? ' active' : ''}`}
+          className={`projects-tool-btn projects-source-trigger${sourceMenuOpen || selectedScopes.length > 0 ? ' active' : ''}`}
           onClick={toggleSourceMenu}
-          title="Create or open a project"
-          aria-label="Create or open a project"
-          aria-haspopup="menu"
+          title={activeScopeSummary ? `Projects (${activeScopeSummary})` : 'Projects & filter'}
+          aria-label={activeScopeSummary ? `Projects filter: ${activeScopeSummary}` : 'Projects and filter'}
+          aria-haspopup="dialog"
           aria-expanded={sourceMenuOpen}
         >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
-            <path d="M12 10v6M9 13h6" />
-          </svg>
+          {singleScopedProject ? (
+            <ProjectIconBadge icon={singleScopedProject.icon} size={15} />
+          ) : selectedScopes.length === 1 && selectedScopes[0] === NO_PROJECT_SCOPE ? (
+            <NoProjectGlyph size={15} />
+          ) : (
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" />
+            </svg>
+          )}
+          {selectedScopes.length > 1 && (
+            <span className="projects-scope-badge">{selectedScopes.length}</span>
+          )}
         </button>
         {tools.map((tool) => (
           <button
@@ -2062,6 +2198,27 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
           </button>
         ))}
       </div>
+      {activeScopeSummary && (
+        <div className="projects-scope-active-bar" role="status">
+          <span className="projects-scope-active-chip">
+            {singleScopedProject ? (
+              <ProjectIconBadge icon={singleScopedProject.icon} size={13} />
+            ) : selectedScopes.length === 1 && selectedScopes[0] === NO_PROJECT_SCOPE ? (
+              <NoProjectGlyph size={12} />
+            ) : null}
+            <span className="projects-scope-active-name">{activeScopeSummary}</span>
+          </span>
+          <button
+            type="button"
+            className="projects-scope-active-clear"
+            onClick={() => updateSelectedScopes([])}
+            title="Show all projects"
+            aria-label="Clear project filter"
+          >
+            Clear
+          </button>
+        </div>
+      )}
       {/* Main Scrollable Body */}
       <div className="projects-panel-body scrollable">
         {(!query || visibleChats.length > 0) && (
@@ -2069,197 +2226,22 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
             records={visibleChats}
             searching={Boolean(query)}
             labels={chatLabels}
+            projectIcons={projectIcons}
+            groupByProject={groupByProject}
+            onToggleGroupByProject={toggleGroupByProject}
+            scopedProjectId={scopedProjectId}
+            scopedProjectName={singleScopedProject?.name ?? null}
             snippets={Object.fromEntries(snippets)}
             worktreeByRecordId={worktreeNames}
             onOpenProject={(id, recordId) => {
               const owner = owners.get(id);
               if (owner) void openListChat(owner, id, recordId);
             }}
+            onCreateProjectChat={(id) => {
+              void startNewChatInProject(id);
+            }}
           />
         )}
-
-        {/* PROJECTS SECTION */}
-        {(() => {
-          const isProjectsCollapsed = collapsedSections.has('projects');
-          const projSortMenuKey = 'section-sort:projects';
-          const isProjSortMenuOpen = activeMenuKey === projSortMenuKey;
-
-          return (
-            <div key="projects" className="projects-section-group">
-              <div
-                className="projects-section-header"
-                onClick={() => toggleSectionCollapse('projects')}
-                title={isProjectsCollapsed ? 'Expand Projects section' : 'Collapse Projects section'}
-              >
-                <div className="projects-section-header-left">
-                  <button
-                    type="button"
-                    className={`projects-section-chevron${isProjectsCollapsed ? ' collapsed' : ''}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleSectionCollapse('projects');
-                    }}
-                    aria-label={isProjectsCollapsed ? 'Expand Projects' : 'Collapse Projects'}
-                  >
-                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                      <polyline points="6 9 12 15 18 9" />
-                    </svg>
-                  </button>
-                  <span className="projects-section-title">Projects</span>
-                  {isProjectsCollapsed && filteredProjects.length > 0 && <span className="sidebar-fold-count">{filteredProjects.length}</span>}
-                </div>
-
-                <div className="projects-section-header-right" onClick={(e) => e.stopPropagation()}>
-                  {/* Sort button & popover */}
-                  <div className={`hud-menu-container${isProjSortMenuOpen ? ' has-active-menu' : ''}`} style={{ position: 'relative' }}>
-                    <button
-                      type="button"
-                      className={`projects-header-btn mini hud-options-trigger${projectSort !== 'custom' ? ' active' : ''}`}
-                      onClick={() => setActiveMenuKey(isProjSortMenuOpen ? null : projSortMenuKey)}
-                      title={`Sort Projects (${projectSort === 'az' ? 'A to Z' : projectSort === 'za' ? 'Z to A' : projectSort === 'recent' ? 'Recent works' : projectSort === 'time' ? 'By timing' : 'Custom'})`}
-                      aria-label="Sort Projects"
-                      aria-expanded={isProjSortMenuOpen}
-                    >
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                        <line x1="4" y1="6" x2="20" y2="6" />
-                        <line x1="4" y1="12" x2="14" y2="12" />
-                        <line x1="4" y1="18" x2="8" y2="18" />
-                      </svg>
-                    </button>
-
-                    {isProjSortMenuOpen && (
-                      <div className="hud-options-menu" role="menu">
-                        <div className="hud-options-menu-header">Sort Projects</div>
-                        <button
-                          type="button"
-                          className={`hud-options-menu-item${projectSort === 'az' ? ' active' : ''}`}
-                          role="menuitem"
-                          onClick={() => {
-                            changeProjectSort('az');
-                            setActiveMenuKey(null);
-                          }}
-                        >
-                          <span>A to Z</span>
-                          {projectSort === 'az' && (
-                            <span className="hud-sort-check">
-                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                                <polyline points="20 6 9 17 4 12" />
-                              </svg>
-                            </span>
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          className={`hud-options-menu-item${projectSort === 'za' ? ' active' : ''}`}
-                          role="menuitem"
-                          onClick={() => {
-                            changeProjectSort('za');
-                            setActiveMenuKey(null);
-                          }}
-                        >
-                          <span>Z to A</span>
-                          {projectSort === 'za' && (
-                            <span className="hud-sort-check">
-                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                                <polyline points="20 6 9 17 4 12" />
-                              </svg>
-                            </span>
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          className={`hud-options-menu-item${projectSort === 'recent' ? ' active' : ''}`}
-                          role="menuitem"
-                          onClick={() => {
-                            changeProjectSort('recent');
-                            setActiveMenuKey(null);
-                          }}
-                        >
-                          <span>Recent works</span>
-                          {projectSort === 'recent' && (
-                            <span className="hud-sort-check">
-                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                                <polyline points="20 6 9 17 4 12" />
-                              </svg>
-                            </span>
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          className={`hud-options-menu-item${projectSort === 'time' ? ' active' : ''}`}
-                          role="menuitem"
-                          onClick={() => {
-                            changeProjectSort('time');
-                            setActiveMenuKey(null);
-                          }}
-                        >
-                          <span>By timing</span>
-                          {projectSort === 'time' && (
-                            <span className="hud-sort-check">
-                              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-                                <polyline points="20 6 9 17 4 12" />
-                              </svg>
-                            </span>
-                          )}
-                        </button>
-                        {hiddenProjectItems.length > 0 && (
-                          <>
-                            <div className="hud-options-menu-divider" />
-                            <div className="hud-options-menu-header">Hidden Projects</div>
-                            {hiddenProjectItems.map((hiddenProject) => (
-                              <button
-                                key={`${hiddenProject.workspaceId}-${hiddenProject.path}`}
-                                type="button"
-                                className="hud-options-menu-item"
-                                role="menuitem"
-                                title={`Unhide ${hiddenProject.path}`}
-                                onClick={() => setProjectHidden(hiddenProject.path, false)}
-                              >
-                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                  <path d="M2 12s3-8 10-8 10 8 10 8-3 8-10 8-10-8-10-8Z" />
-                                  <circle cx="12" cy="12" r="3" />
-                                </svg>
-                                <span>Unhide {hiddenProject.name}</span>
-                              </button>
-                            ))}
-                            {hiddenProjectItems.length > 1 && (
-                              <button
-                                type="button"
-                                className="hud-options-menu-item"
-                                role="menuitem"
-                                onClick={() => {
-                                  unhideAllProjects();
-                                  setActiveMenuKey(null);
-                                }}
-                              >
-                                <span>Unhide All</span>
-                              </button>
-                            )}
-                          </>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {!isProjectsCollapsed && (
-                <>
-                  <div className="projects-section-list">
-                    {filteredProjects.map((p) => renderProjectCard(p))}
-                    {filteredProjects.length === 0 && !search && (
-                      <div className="projects-section-empty-hint">
-                        {hiddenProjectItems.length > 0
-                          ? 'Every project is hidden. Unhide them from the Projects menu.'
-                          : 'No projects yet. Open a folder to begin.'}
-                      </div>
-                    )}
-                  </div>
-                </>
-              )}
-            </div>
-          );
-        })()}
 
         {!query && <BotsSidebar />}
         {!query && <ArenaSidebar projects={knownProjects} activeId={activeProjId} />}
@@ -2281,39 +2263,68 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
         )}
 
         {/* Global Empty Search State */}
-        {query && filteredProjects.length === 0 && !visibleChats.length && chatMatches.length === 0 && (
+        {query && !visibleChats.length && chatMatches.length === 0 && (
           <div className="projects-empty-state">
-            <p className="projects-empty-title">No projects or chats match "{search}"</p>
+            <p className="projects-empty-title">No chats match "{search}"</p>
             <button type="button" className="projects-empty-action-btn" onClick={() => setSearch('')}>
               Clear Search
             </button>
           </div>
         )}
       </div>
-      {sourceMenuOpen && sourceMenuPosition && createPortal(
-        <div
-          ref={sourceMenuRef}
-          className="projects-source-menu"
-          role="menu"
-          aria-label="Project sources"
-          style={{ left: sourceMenuPosition.left, top: sourceMenuPosition.top }}
-        >
-          <div className="projects-source-menu-title">Sources</div>
-          <button type="button" role="menuitem" onClick={() => chooseProjectSource('new')}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" /><path d="M12 10v6M9 13h6" /></svg>
-            <span><strong>New project</strong><small>Start a new Git repository from a name</small></span>
-          </button>
-          <button type="button" role="menuitem" onClick={() => chooseProjectSource('folder')}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" /><path d="M12 10v6M9 13h6" /></svg>
-            <span><strong>Local folder</strong><small>Browse a folder on disk</small></span>
-          </button>
-          <button type="button" role="menuitem" onClick={() => chooseProjectSource('git')}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5a9.5 9.5 0 0 0-3 18.5v-2.2c-2.4.5-2.9-1-2.9-1-.4-.9-.9-1.2-.9-1.2-.7-.5.1-.5.1-.5.8.1 1.2.8 1.2.8.7 1.2 1.8.9 2.3.7.1-.5.3-.9.5-1.1-1.9-.2-3.9-.9-3.9-4.2 0-.9.3-1.6.8-2.2-.1-.2-.3-1.1.1-2.2 0 0 .7-.2 2.3.8a8 8 0 0 1 4.2 0c1.6-1 2.3-.8 2.3-.8.4 1.1.2 2 .1 2.2.5.6.8 1.3.8 2.2 0 3.3-2 4-3.9 4.2.3.3.5.7.5 1.4V21A9.5 9.5 0 0 0 12 2.5Z" /></svg>
-            <span><strong>Git repository</strong><small>Clone from GitHub or a remote URL</small></span>
-          </button>
-        </div>,
-        document.body,
-      )}
+      <ProjectsScopePopover
+        open={sourceMenuOpen}
+        position={sourceMenuPosition}
+        anchorRef={sourceButtonRef}
+        projects={scopePopoverProjects}
+        hiddenProjects={hiddenProjectItems.map((hp) => ({ workspaceId: hp.workspaceId, name: hp.name, path: hp.path }))}
+        noProjectChatCount={noProjectChatCount}
+        selectedScopes={selectedScopes}
+        groupByProject={groupByProject}
+        onClose={() => setSourceMenuOpen(false)}
+        onSelectScope={handleSelectScope}
+        onToggleGroupByProject={toggleGroupByProject}
+        onNewProjectChat={(project) => {
+          void startNewChatInScopeProject(project);
+        }}
+        onNewNoProjectChat={() => {
+          startStandaloneStructuredChat();
+        }}
+        onOpenProjectWorkspace={(project) => {
+          void handleOpen(project.workspaceId, project.path).catch((error) => {
+            showToast(error instanceof Error ? error.message : String(error), 'error');
+          });
+        }}
+        onTogglePinProject={(path, pinned) => setProjectPinned(path, pinned)}
+        onRenameProject={(project, nextName) => {
+          void saveProjectRename(project.path, nextName);
+        }}
+        onCreateWorktree={(project) => {
+          if (!project.projectId || !project.path) return;
+          openCreateWorktree(project.projectId, null, undefined, {
+            id: project.projectId,
+            name: project.name,
+            root_path: project.path,
+          });
+        }}
+        onCopyPath={(path) => {
+          navigator.clipboard.writeText(path)
+            .then(() => showToast('Path copied', 'success', 1500))
+            .catch(() => showToast('Could not copy the path', 'error'));
+        }}
+        onHideProject={(path) => setProjectHidden(path, true)}
+        onUnhideProject={(path) => setProjectHidden(path, false)}
+        onUnhideAllProjects={unhideAllProjects}
+        onRemoveProject={(project) => {
+          void handleRemoveProject({
+            workspaceId: project.workspaceId,
+            name: project.name,
+            path: project.path,
+            isActive: project.isActive,
+          });
+        }}
+        onChooseSource={chooseProjectSource}
+      />
     </div>
   );
 }

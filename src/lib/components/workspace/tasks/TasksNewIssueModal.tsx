@@ -5,10 +5,12 @@ import { CloseIcon, PlusIcon } from './TasksIcons';
 
 export default function TasksNewIssueModal({
   projectId,
+  repoPath,
   onClose,
   onCreated,
 }: {
   projectId: string;
+  repoPath?: string;
   onClose: () => void;
   onCreated: (issue: WorkItemIssue) => void;
 }) {
@@ -43,7 +45,9 @@ export default function TasksNewIssueModal({
         projectId,
         title.trim(),
         body,
-        labelList.length > 0 ? labelList : undefined
+        labelList.length > 0 ? labelList : undefined,
+        undefined,
+        repoPath,
       );
 
       showToast(`Created issue #${issue.number}`, 'success');
