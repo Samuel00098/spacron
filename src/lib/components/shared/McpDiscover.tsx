@@ -69,8 +69,7 @@ export function McpDiscover({ onAdd, onOpenUrl }: { onAdd: (draft: McpServer) =>
   return (
     <>
       <p className="shell-hint" style={{ marginTop: 0 }}>
-        From the official MCP Registry. Anyone can publish there and Spacron has not checked these,
-        so look at the website before adding one. Nothing is added until you save it.
+        Anyone can publish to the MCP Registry. Spacron has not verified these servers. Check the source before saving.
       </p>
       <div className="agent-row">
         <div className="agent-meta">

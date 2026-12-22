@@ -2086,43 +2086,6 @@ export function McpSettingsPane() {
 
   return (
     <>
-      <Section title="Skills">
-        <SharedSkills />
-      </Section>
-
-      <Section title="On and off">
-        <McpControls />
-      </Section>
-
-      <Section title="Built in">
-        <p className="shell-hint" style={{ marginTop: 0, marginBottom: '14px' }}>
-          Core tool servers provided automatically by Spacron.
-        </p>
-        <div className="agent-list">
-          <div className="agent-row">
-            <div className="agent-meta">
-              <div className="agent-name-row"><span className="agent-name">Spacron</span></div>
-              <small className="shell-hint">
-                Inter-agent communication and emulator controls.
-              </small>
-            </div>
-          </div>
-          <div className="agent-row">
-            <div className="agent-meta">
-              <div className="agent-name-row"><span className="agent-name">In-app browser</span></div>
-              <small className="shell-hint">
-                Lets structured chat, terminal agents, and built-in chat inspect and control Spacron's Chromium browser.
-              </small>
-            </div>
-            <Toggle
-              label="Toggle in-app browser control"
-              checked={browserOn}
-              onChange={(on) => agentPreviewBrowser.set(on)}
-            />
-          </div>
-        </div>
-      </Section>
-
       <Section title="Plugins">
         <McpCatalog
           onOpenUrl={openExternalUrl}
@@ -2135,23 +2098,7 @@ export function McpSettingsPane() {
         />
       </Section>
 
-      <Section title="New servers">
-        <McpDiscover
-          onOpenUrl={openExternalUrl}
-          onAdd={(found) => {
-            startEdit(found);
-            setEditingId('new');
-            requestAnimationFrame(() =>
-              document.querySelector('[data-settings-section="your-servers"]')?.scrollIntoView({ block: 'start', behavior: 'smooth' }),
-            );
-          }}
-        />
-      </Section>
-
       <Section title="Your servers">
-        <p className="shell-hint" style={{ marginTop: 0, marginBottom: '14px' }}>
-          Connect local or hosted MCP servers to add tools across all agent CLIs.
-        </p>
         {servers.length > 0 && (
           <div className="agent-list">
             {servers.map((server) => {
@@ -2370,6 +2317,53 @@ export function McpSettingsPane() {
             <button type="button" className="settings-primary" onClick={startAdd}>Add a server</button>
           </div>
         )}
+      </Section>
+
+      <Section title="New servers">
+        <McpDiscover
+          onOpenUrl={openExternalUrl}
+          onAdd={(found) => {
+            startEdit(found);
+            setEditingId('new');
+            requestAnimationFrame(() =>
+              document.querySelector('[data-settings-section="your-servers"]')?.scrollIntoView({ block: 'start', behavior: 'smooth' }),
+            );
+          }}
+        />
+      </Section>
+
+      <Section title="Skills">
+        <SharedSkills />
+      </Section>
+
+      <Section title="On and off">
+        <McpControls />
+      </Section>
+
+      <Section title="Built in">
+        <div className="agent-list">
+          <div className="agent-row">
+            <div className="agent-meta">
+              <div className="agent-name-row"><span className="agent-name">Spacron</span></div>
+              <small className="shell-hint">
+                Inter-agent communication and emulator controls.
+              </small>
+            </div>
+          </div>
+          <div className="agent-row">
+            <div className="agent-meta">
+              <div className="agent-name-row"><span className="agent-name">In-app browser</span></div>
+              <small className="shell-hint">
+                Let agents inspect and control Spacron's browser.
+              </small>
+            </div>
+            <Toggle
+              label="Toggle in-app browser control"
+              checked={browserOn}
+              onChange={(on) => agentPreviewBrowser.set(on)}
+            />
+          </div>
+        </div>
       </Section>
     </>
   );

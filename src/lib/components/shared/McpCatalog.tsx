@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useStore } from '$lib/react/useStore';
 import { get } from '$lib/stores/storeCompat';
@@ -114,6 +114,8 @@ export function McpCatalog({
   onOpenUrl: (url: string) => void;
   onAddCustomServer: () => void;
 }) {
+  const toolbar = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(['popular']));
   const [tab, setTab] = useState<Tab>('catalog');
   const [sheet, setSheet] = useState<Sheet>(null);
   const [notice, setNotice] = useState('');
@@ -157,6 +159,15 @@ export function McpCatalog({
   const servers = useStore(mcpServers);
   const oauthRev = useStore(mcpOAuthRevision);
   const [query, setQuery] = useState('');
+  // Changing results or opening a form while scrolled should reveal its first row.
+  useEffect(() => {
+    const bar = toolbar.current;
+    const panel = bar?.closest('.settings-panel');
+    if (!bar || !panel) return;
+    const offset = bar.parentElement!.getBoundingClientRect().top - panel.getBoundingClientRect().top
+      - (panel.querySelector('.settings-topbar')?.getBoundingClientRect().height ?? 0);
+    if (offset < 0) panel.scrollTop += offset;
+  }, [tab, query, sheet]);
   const [pending, setPending] = useState<Pending | null>(null);
   const [token, setToken] = useState('');
   const [clientId, setClientId] = useState('');
@@ -363,40 +374,34 @@ export function McpCatalog({
 
   return (
     <div className="mcp-catalog">
-      <p className="mcp-catalog-intro">
-        Give every agent and the chat new tools in one click. Servers marked{' '}
-        <strong>Sign-in</strong> open your browser so you can sign in first; plugins bundle
-        servers with skills.
-      </p>
+      <div className="mcp-toolbar" ref={toolbar}>
+        <div className="mcp-catalog-head">
+          <label className="mcp-catalog-search">
+            <SearchIcon />
+            <input
+              type="search"
+              value={query}
+              placeholder={tab === 'catalog' ? 'Search servers' : 'Search plugins'}
+              aria-label="Search"
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </label>
+          <AddMenu onPick={(action) => void onAddAction(action)} />
+        </div>
 
-      <div className="mcp-toolbar">
-      <div className="mcp-catalog-head">
-        <label className="mcp-catalog-search">
-          <SearchIcon />
-          <input
-            type="search"
-            value={query}
-            placeholder={tab === 'catalog' ? 'Search servers' : 'Search plugins'}
-            aria-label="Search"
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
-        <AddMenu onPick={(action) => void onAddAction(action)} />
-      </div>
-
-      <div className="mcp-tabs" role="tablist" aria-label="Catalog sections">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            role="tab"
-            aria-selected={tab === t.id}
-            className={`mcp-pill${tab === t.id ? ' is-active' : ''}`}
-            onClick={() => { setTab(t.id); setNotice(''); }}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+        <div className="mcp-tabs" role="tablist" aria-label="Catalog sections">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              role="tab"
+              aria-selected={tab === t.id}
+              className={`mcp-pill${tab === t.id ? ' is-active' : ''}`}
+              onClick={() => { setTab(t.id); setNotice(''); }}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {notice && <p className="mcp-notice">{notice}</p>}
@@ -438,10 +443,28 @@ export function McpCatalog({
       {MCP_CATEGORIES.map((category) => {
         const entries = visible.filter((e) => e.category === category.id);
         if (!entries.length) return null;
+        const searching = Boolean(query.trim());
+        const open = searching || expanded.has(category.id);
         return (
           <section className="mcp-catalog-group" key={category.id} aria-label={category.label}>
-            <h4 className="mcp-catalog-group-title">{category.label}</h4>
-            <div className="mcp-catalog-grid">
+            <h4 className="mcp-catalog-group-title">
+              {searching ? category.label : (
+                <button type="button" className="mcp-category-toggle" aria-expanded={open}
+                  onClick={() => setExpanded(current => {
+                    const next = new Set(current);
+                    if (next.has(category.id)) next.delete(category.id);
+                    else next.add(category.id);
+                    return next;
+                  })}>
+                  {category.label}
+                  <span>{entries.length}</span>
+                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                    <path d="m6 3 5 5-5 5" />
+                  </svg>
+                </button>
+              )}
+            </h4>
+            {open && <div className="mcp-catalog-grid">
               {entries.map((entry) => {
                 const installed = !!installedFrom(entry, servers);
                 const isSigningIn = pending?.id === entry.id && pending.kind === 'signing-in';
@@ -522,7 +545,7 @@ export function McpCatalog({
                   </div>
                 );
               })}
-            </div>
+            </div>}
           </section>
         );
       })}

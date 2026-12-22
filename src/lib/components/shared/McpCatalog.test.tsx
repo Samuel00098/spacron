@@ -41,6 +41,21 @@ describe('Plugins AddMenu', () => {
     expect(container.querySelector('.mcp-add-menu')).toBeNull();
   });
 
+  it('opens Popular first and searches collapsed categories without changing their state', async () => {
+    const { McpCatalog } = await import('./McpCatalog');
+    const view = render(<McpCatalog onOpenUrl={vi.fn()} onAddCustomServer={vi.fn()} />);
+    const category = () => view.getByRole('button', { name: /Developer tools/ });
+    expect(view.getByRole('button', { name: /Popular/ }).getAttribute('aria-expanded')).toBe('true');
+    expect(category().getAttribute('aria-expanded')).toBe('false');
+    const search = view.getByRole('searchbox');
+    fireEvent.change(search, { target: { value: 'Developer tools' } });
+    expect(view.getByRole('region', { name: 'Developer tools' }).querySelector('.mcp-catalog-row')).toBeTruthy();
+    fireEvent.change(search, { target: { value: '' } });
+    expect(category().getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(category());
+    expect(category().getAttribute('aria-expanded')).toBe('true');
+  });
+
   it('keeps the Add button static at rest and clears global button transitions in McpCatalog.css', () => {
     const css = readFileSync(resolve(import.meta.dirname, 'McpCatalog.css'), 'utf8');
     expect(css).toMatch(/\.mcp-add\s*\{\s*flex:\s*0 0 auto;\s*\}/);
