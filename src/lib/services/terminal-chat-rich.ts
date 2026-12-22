@@ -665,6 +665,15 @@ export function itemTime(time: string | null | undefined): number | null {
   return Number.isNaN(ms) ? null : ms;
 }
 
+const messageClock = new Intl.DateTimeFormat('en-US', {
+  hour: 'numeric', minute: '2-digit', hour12: true,
+});
+
+export function formatMessageTimestamp(ms: number): string {
+  const date = new Date(ms);
+  return `${date.getMonth() + 1}/${date.getDate()} ${messageClock.format(date)}`;
+}
+
 export function formatClock(ms: number, now = Date.now()): string {
   const date = new Date(ms);
   const today = new Date(now);

@@ -61,6 +61,10 @@
 .tcs-marker-icon .agent-brand-mark > :is(svg, img) { width: 100%; height: 100%; object-fit: contain; }
 
 .tcs-turn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   margin-bottom: 6px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;

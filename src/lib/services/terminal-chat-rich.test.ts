@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TerminalChatItem } from './terminal-chat';
 import {
   fileChangesFor,
+  formatMessageTimestamp,
   forkArgs,
   latestTodos,
   lineDiff,
@@ -183,4 +184,11 @@ describe('terminal chat rich helpers', () => {
     expect(slashCommandsFor('grok')).toEqual([]);
     expect(slashCommandsFor('pi').map((c) => c.name)).toContain('/compact');
   });
+});
+
+it('shows the local date and 12-hour time on messages, including today', () => {
+  const today = new Date();
+  today.setHours(22, 4, 0, 0);
+  expect(formatMessageTimestamp(today.getTime())).toBe(`${today.getMonth() + 1}/${today.getDate()} 10:04 PM`);
+  expect(formatMessageTimestamp(new Date(2026, 10, 18, 0, 5).getTime())).toBe('11/18 12:05 AM');
 });

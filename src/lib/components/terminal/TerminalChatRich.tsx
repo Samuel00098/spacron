@@ -16,6 +16,7 @@ import { readAloudSettings } from '$lib/stores/readAloud';
 import { highlightLines, languageForPath } from '$lib/services/chat-highlight';
 import {
   formatClock,
+  formatMessageTimestamp,
   parsePullRequestUrl,
   withContext,
   type DiffLine,
@@ -1043,7 +1044,7 @@ export function MessageActions({
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="6" cy="5" r="2" /><circle cx="18" cy="5" r="2" /><circle cx="12" cy="19" r="2" /><path d="M6 7v2a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V7M12 12v5" /></svg>
           </button>
         )}
-        {time != null && <span className="tcr-time">{formatClock(time)}</span>}
+        {time != null && <span className="tcr-time">{formatMessageTimestamp(time)}</span>}
       </div>
       {edit !== null && <form className="tcr-request-editor tcr-skip-find" onSubmit={(event) => { event.preventDefault(); void resend(); }}>
         <textarea autoFocus aria-label="Edit request" rows={3} value={edit} disabled={sending}

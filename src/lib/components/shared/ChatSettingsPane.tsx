@@ -557,7 +557,7 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
         <Row title="Spellcheck and autocorrect" detail="Check spelling in the chat input.">
           <Toggle label="Toggle spellcheck and autocorrect" checked={spellcheck} onChange={chatComposerSpellcheck.set} />
         </Row>
-        <Row title="Show timestamps" detail="Show timestamps next to messages.">
+        <Row title="Show timestamps" detail="Keep dates and times visible instead of showing them on hover.">
           <Toggle label="Toggle timestamps" checked={timestamps} onChange={chatShowTimestamps.set} />
         </Row>
         <Row title="Suggested prompts" detail="Show starter suggestions in empty chats.">

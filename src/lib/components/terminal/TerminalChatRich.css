@@ -584,8 +584,20 @@
 }
 .tcr-actions.end { justify-content: flex-end; }
 /* `[data-hot]` is set from pointer movement (markPointerMessage), not `:hover`: see there. */
-.terminal-chat-view:not([data-timestamps]) .tcr-time { display: none; }
-.tcr-time { padding: 0 6px; font-variant-numeric: tabular-nums; }
+.terminal-chat-view:not([data-timestamps]) .tcr-msg:not([data-hot]):not(:focus-within) .tcr-time,
+.terminal-chat-view:not([data-timestamps]) .tcs-turn:not(:hover):not(:focus-within) .tcr-time {
+  visibility: hidden;
+}
+.tcr-actions.start .tcr-time { margin-left: auto; }
+#app#app .tcs-item .tcr-time { font-size: 12px !important; }
+.tcr-time {
+  padding: 0 6px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .terminal-chat-view .tcr-actions button {
   width: 28px;
   height: 28px;

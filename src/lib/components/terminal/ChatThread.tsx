@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { MessageScroller, useMessageScroller, useMessageScrollerScrollable } from '@shadcn/react/message-scroller';
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
 import { formatDuration } from '$lib/services/orchestrator/turn-timing';
+import { formatMessageTimestamp } from '$lib/services/terminal-chat-rich';
 import { turnElapsed } from '$lib/services/chat-turns';
 import { ToolGlyphIcon } from './TerminalChatToolRun';
 import './ChatThread.css';
@@ -196,13 +197,15 @@ export function TurnHeader({ startedAt, endedAt, live, foldable, open, onToggle 
   const elapsed = turnElapsed(startedAt, endedAt);
   if (elapsed == null && !foldable) return null;
   const label = elapsed == null ? 'Worked' : `Worked for ${formatDuration(elapsed)}`;
-  if (!foldable) return <div className="tcs-turn">{label}</div>;
+  const timestamp = endedAt != null && <span className="tcr-time tcr-skip-find">{formatMessageTimestamp(endedAt)}</span>;
+  if (!foldable) return <div className="tcs-turn">{label}{timestamp}</div>;
   return (
     <div className="tcs-turn">
       <button type="button" aria-expanded={open} title={open ? 'Hide the steps' : 'Show the steps'} onClick={onToggle}>
         {label}
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
       </button>
+      {timestamp}
     </div>
   );
 }
