@@ -108,10 +108,10 @@ export default function NewChatTargetPopover({
       ref={menuRef}
       className="new-chat-target-popover"
       role="menu"
-      aria-label="New trade location"
+      aria-label="New thread location"
       style={style}
     >
-      <div className="new-chat-target-header">New trade in…</div>
+      <div className="new-chat-target-header">New thread in…</div>
       {projects.length > 5 && (
         <div className="new-chat-target-search">
           <input

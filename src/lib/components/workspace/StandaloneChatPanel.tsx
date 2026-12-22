@@ -90,7 +90,7 @@ export default function StandaloneChatPanel() {
     && (liveRecord?.lifecycle === 'ready' || liveRecord?.lifecycle === 'working');
 
   const preset = record.preset ?? commandForStructuredAgent(record.provider);
-  const title = record.title?.trim() || 'New trade';
+  const title = record.title?.trim() || 'New thread';
   const hasConversation = hasStandaloneConversation(record);
   const busy = liveRecord?.lifecycle === 'working';
 

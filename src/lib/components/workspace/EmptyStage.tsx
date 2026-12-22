@@ -44,7 +44,7 @@ export default function EmptyStage({ project }: { project: { id: string; name: s
   return (
     <div className="empty-stage-actions">
       <button type="button" className="empty-stage-primary" onClick={newChat}>
-        {project ? `New trade in ${project.name}` : 'New trade'}
+        {project ? `New thread in ${project.name}` : 'New thread'}
       </button>
       {!project && (
         <button type="button" onClick={() => void openFolder()} disabled={opening}>

@@ -71,13 +71,13 @@ export default function ProjectListChatPanel() {
   const isLive = boundPane !== null
     && (liveRecord?.lifecycle === 'ready' || liveRecord?.lifecycle === 'working');
   const preset = record.preset ?? commandForStructuredAgent(record.provider);
-  const title = record.title?.trim() || 'New trade';
+  const title = record.title?.trim() || 'New thread';
   const project = record.projectId ? allProjects.get(record.projectId) ?? null : null;
   const projectName = project?.name?.trim()
     || record.cwd.replace(/\\/g, '/').split('/').filter(Boolean).pop()
     || record.cwd;
   const sharing = busyChatsInFolder(record.id, allSessions);
-  const sharingNames = sharing.map((other) => `“${other.title?.trim() || 'New trade'}”`).join(', ');
+  const sharingNames = sharing.map((other) => `“${other.title?.trim() || 'New thread'}”`).join(', ');
 
   return (
     <section className="chat-mode-panel standalone-structured-panel project-list-chat-panel" aria-label={`Chat: ${title}`}>

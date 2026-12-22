@@ -354,8 +354,8 @@ export default function ProjectsScopePopover({
                       <div className="projects-scope-row-actions">
                         <button
                           type="button"
-                          title={`New trade in ${project.name}`}
-                          aria-label={`New trade in ${project.name}`}
+                          title={`New thread in ${project.name}`}
+                          aria-label={`New thread in ${project.name}`}
                           onClick={() => {
                             onNewProjectChat(project);
                             onClose();
