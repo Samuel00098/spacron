@@ -36,20 +36,40 @@ export default function ArenaSidebar({ projects, activeId }: {
 
   return <section className="bots-sidebar" aria-label="Agent Arena" style={{ flex: '0 0 auto' }}>
     <div className="bots-sidebar-heading">
-      <button type="button" className="bots-sidebar-toggle" aria-expanded={!collapsed}
-        aria-label={collapsed ? 'Expand Arena history' : 'Collapse Arena history'}
-        onClick={() => setCollapsed(!collapsed)}>
-        <svg className={collapsed ? '' : 'expanded'} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+      <button
+        type="button"
+        className="bots-sidebar-toggle bots-sidebar-toggle-full"
+        style={{ color: open ? 'var(--text-primary)' : undefined }}
+        onClick={show}
+        aria-pressed={open}
+      >
+        <span>Agent Arena</span>
+        <span className="sidebar-fold-count">{history.length}</span>
       </button>
-      <button type="button" className="bots-sidebar-toggle" style={{ flex: 1, color: open ? 'var(--text-primary)' : undefined }}
-        onClick={show} aria-pressed={open}>
-        Agent Arena <span className="sidebar-fold-count">{history.length}</span>
-      </button>
-      <button type="button" aria-label="New Arena run" title="New Arena run" onClick={() => {
-        selectedArenaRun.set(null);
-        arenaDraftId.update(id => id + 1);
-        show();
-      }}>+</button>
+      <div className="bots-sidebar-heading-actions">
+        <button
+          type="button"
+          aria-label="New Arena run"
+          title="New Arena run"
+          onClick={() => {
+            selectedArenaRun.set(null);
+            arenaDraftId.update(id => id + 1);
+            show();
+          }}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        </button>
+        <button
+          type="button"
+          className="bots-sidebar-chevron-btn"
+          aria-expanded={!collapsed}
+          aria-label={collapsed ? 'Expand Arena history' : 'Collapse Arena history'}
+          title={collapsed ? 'Expand Arena history' : 'Collapse Arena history'}
+          onClick={() => setCollapsed(!collapsed)}
+        >
+          <svg className={collapsed ? '' : 'expanded'} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+        </button>
+      </div>
     </div>
     {!collapsed && history.map(run => {
       const active = open && selected === run.id;

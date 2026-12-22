@@ -1,13 +1,18 @@
 /* Bots: sidebar section (next to Chats) and the Bots home panel. */
 
-.bots-sidebar { margin: 12px 0 0; padding: 8px 8px 4px; border-top: 1px solid var(--border); }
-.bots-sidebar-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 6px 6px; color: var(--text-muted); font-size: 12px; font-weight: 600; }
-.bots-sidebar-heading-actions { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; }
+.bots-sidebar { margin: 12px 0 0; padding: 6px 4px 4px; border-top: 1px solid var(--border); }
+.bots-sidebar-heading { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 0 2px; border-radius: 7px; color: var(--text-muted); font-size: 12px; font-weight: 600; transition: background var(--dur-fast) var(--ease-out); }
+.bots-sidebar-heading:hover { background: var(--bg-hover); }
+.bots-sidebar-heading-actions { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; }
 .bots-sidebar-heading button,
 .bots-sidebar-row-actions button { display: inline-grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 5px; background: transparent; color: var(--text-muted); cursor: pointer; transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 .bots-sidebar-row-actions button { width: 22px; height: 22px; box-shadow: none !important; }
 .bots-sidebar-heading button:hover,
-.bots-sidebar-row-actions button:hover { background: var(--bg-hover); color: var(--text-primary); }
+.bots-sidebar-row-actions button:hover { background: color-mix(in srgb, var(--text-primary) 9%, transparent); color: var(--text-primary); }
+.bots-sidebar-heading .bots-sidebar-toggle-full { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; width: auto; min-width: 0; height: 32px; padding: 0 8px; justify-content: flex-start; font: inherit; text-align: left; }
+.bots-sidebar-heading .bots-sidebar-toggle-full:hover { background: transparent; color: var(--text-primary); }
+.bots-sidebar-chevron-btn svg { transition: transform var(--dur-fast); }
+.bots-sidebar-chevron-btn svg.expanded { transform: rotate(90deg); }
 .bots-sidebar-heading .bots-sidebar-hidden-btn {
   display: inline-flex;
   align-items: center;

@@ -214,8 +214,16 @@ export default function BotsSidebar() {
   return (
     <section className="bots-sidebar" aria-label="Bots">
       <div className="bots-sidebar-heading">
-        <button type="button" className="bots-sidebar-toggle" aria-expanded={!collapsed} aria-controls="bots-sidebar-list" onClick={toggle} title={collapsed ? 'Expand Bots' : 'Collapse Bots'}>
-          <svg className={collapsed ? '' : 'expanded'} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg><span>Bots</span>{collapsed && visibleMine.length > 0 && <span className="sidebar-fold-count">{visibleMine.length}</span>}
+        <button
+          type="button"
+          className="bots-sidebar-toggle bots-sidebar-toggle-full"
+          aria-expanded={!collapsed}
+          aria-controls="bots-sidebar-list"
+          onClick={toggle}
+          title={collapsed ? 'Expand Bots' : 'Collapse Bots'}
+        >
+          <span>Bots</span>
+          {collapsed && visibleMine.length > 0 && <span className="sidebar-fold-count">{visibleMine.length}</span>}
         </button>
         <div className="bots-sidebar-heading-actions">
           {hiddenMine.length > 0 && (
@@ -240,6 +248,17 @@ export default function BotsSidebar() {
           )}
           <button type="button" aria-label="New bot" title="New bot" onClick={() => openBots(NEW_BOT)}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          </button>
+          <button
+            type="button"
+            className="bots-sidebar-chevron-btn"
+            aria-expanded={!collapsed}
+            aria-controls="bots-sidebar-list"
+            aria-label={collapsed ? 'Expand Bots' : 'Collapse Bots'}
+            title={collapsed ? 'Expand Bots' : 'Collapse Bots'}
+            onClick={toggle}
+          >
+            <svg className={collapsed ? '' : 'expanded'} width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
           </button>
         </div>
       </div>
