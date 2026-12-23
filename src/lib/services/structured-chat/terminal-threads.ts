@@ -139,7 +139,14 @@ export async function launchTerminalThread(
   const existingLaunch = pendingLaunches.get(recordId);
   if (existingLaunch) return existingLaunch;
 
-  const task = launchTerminalThreadInternal(recordId, opts).finally(() => {
+  const task = launchTerminalThreadInternal(recordId, opts).catch((error: unknown) => {
+    // A throw here used to vanish (the Relaunch button ignores the result), so
+    // the button looked dead. Say what went wrong and leave the thread failed.
+    console.error('Terminal thread launch failed:', error);
+    updateStandaloneStructuredRecord(recordId, { lifecycle: 'failed' });
+    showToast(`Couldn't relaunch the terminal: ${error instanceof Error ? error.message : String(error)}`, 'error', 10000);
+    return null;
+  }).finally(() => {
     pendingLaunches.delete(recordId);
     setStarting(recordId, false);
   });
