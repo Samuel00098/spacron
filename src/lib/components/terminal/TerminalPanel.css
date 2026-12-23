@@ -645,3 +645,106 @@ body.dragging-row { cursor: row-resize !important; }
   background: color-mix(in srgb, var(--text-primary) 10%, transparent);
   color: var(--text-primary);
 }
+
+.terminal-fullscreen .terminal-grid-flex.with-split-rail {
+  width: calc(100% - 118px);
+}
+
+.terminal-fullscreen .terminal-split-rail {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 118px;
+  z-index: 55;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  overflow-y: auto;
+}
+
+.terminal-fullscreen .terminal-split-rail-item {
+  display: flex;
+  align-items: center;
+  border-radius: 6px;
+  color: var(--text-secondary);
+}
+
+.terminal-fullscreen .terminal-split-rail-item.active {
+  background: color-mix(in srgb, var(--text-primary) 9%, transparent);
+  color: var(--text-primary);
+}
+
+.terminal-fullscreen .terminal-split-rail-main {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 6px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.terminal-fullscreen .terminal-split-rail-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.6;
+  cursor: pointer;
+}
+
+.terminal-fullscreen .terminal-split-rail-close:hover {
+  opacity: 1;
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent);
+}
+
+.terminal-fullscreen .terminal-split-rail-head {
+  display: flex;
+  justify-content: flex-end;
+  gap: 2px;
+  padding: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.terminal-fullscreen .terminal-split-rail-head button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.terminal-fullscreen .terminal-split-rail-head button:hover {
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  color: var(--text-primary);
+}
+
+.terminal-fullscreen .terminal-split-rail-list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  overflow-y: auto;
+}
+
+.terminal-fullscreen .terminal-split-rail-tag {
+  margin-left: 6px;
+  font-size: 10px;
+  opacity: 0.6;
+}
