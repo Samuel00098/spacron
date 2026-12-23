@@ -34,8 +34,6 @@ describe('ProjectsScopePopover', () => {
         onClose={onClose}
         onSelectScope={onSelectScope}
         onToggleGroupByProject={vi.fn()}
-        onNewProjectChat={vi.fn()}
-        onNewNoProjectChat={vi.fn()}
         onOpenProjectWorkspace={onOpenProjectWorkspace}
         onTogglePinProject={vi.fn()}
         onRenameProject={vi.fn()}
@@ -49,9 +47,8 @@ describe('ProjectsScopePopover', () => {
       />,
     );
 
-    // No Project row and its '+' button share the same horizontal `.projects-scope-item-main` container.
-    const noProjectBtn = document.querySelector<HTMLButtonElement>('button[aria-label="New No Project chat"]');
-    expect(noProjectBtn?.closest('.projects-scope-item-main')?.textContent).toContain('No Project');
+    // The menu only picks what the list shows: new threads start from the New thread button and the chat header.
+    expect(document.querySelector('button[aria-label^="New thread in"], button[aria-label="New No Project chat"]')).toBeNull();
 
     // Opening the options menu renders the structured vertical action tray.
     const optionsBtn = document.querySelector<HTMLButtonElement>('button[aria-label="Options for gridfall"]');

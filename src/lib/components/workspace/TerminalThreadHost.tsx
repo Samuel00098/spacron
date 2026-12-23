@@ -104,7 +104,7 @@ export default function TerminalThreadHost({ activeRecordId }: { activeRecordId:
             <div className="standalone-structured-header project-list-chat-header">
               <div className="project-list-chat-heading terminal-thread-heading" title={record.cwd}>
                 <ThreadPlace name={folderLabel} projectId={project?.id ?? null} />
-                <ThreadTitle recordId={record.id} title={title} />
+                <ThreadTitle title={title} />
                 <span className="terminal-thread-pill" title={`Running ${preset} in terminal`}>
                   <TerminalGlyph />
                   <span>Terminal</span>
@@ -225,7 +225,7 @@ export function TerminalThreadRelaunch({
       <div className="standalone-structured-header project-list-chat-header">
         <div className="project-list-chat-heading terminal-thread-heading" title={record.cwd}>
           <ThreadPlace name={projectName} projectId={project?.id ?? null} />
-          <ThreadTitle recordId={record.id} title={title} />
+          <ThreadTitle title={title} />
           <span className="terminal-thread-pill">
             <TerminalGlyph />
             <span>Terminal</span>

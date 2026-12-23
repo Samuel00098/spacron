@@ -113,7 +113,7 @@ export default function StandaloneChatPanel() {
       <div className="standalone-structured-header project-list-chat-header">
         <div className="project-list-chat-heading" title={record.cwd !== '.' ? record.cwd : undefined}>
           <ThreadPlace name="No Project" projectId={null} />
-          <ThreadTitle recordId={record.id} title={title} />
+          <ThreadTitle title={title} />
         </div>
         <div className="standalone-structured-header-actions">
           {hasConversation && (

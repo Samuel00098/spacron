@@ -2353,12 +2353,6 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
         onClose={() => setSourceMenuOpen(false)}
         onSelectScope={handleSelectScope}
         onToggleGroupByProject={toggleGroupByProject}
-        onNewProjectChat={(project) => {
-          void startNewChatInScopeProject(project);
-        }}
-        onNewNoProjectChat={() => {
-          startStandaloneStructuredChat();
-        }}
         onOpenProjectWorkspace={(project) => {
           void handleOpen(project.workspaceId, project.path).catch((error) => {
             showToast(error instanceof Error ? error.message : String(error), 'error');

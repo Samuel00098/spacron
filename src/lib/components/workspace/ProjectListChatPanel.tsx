@@ -130,7 +130,7 @@ export default function ProjectListChatPanel() {
       <div className="standalone-structured-header project-list-chat-header">
         <div className="project-list-chat-heading" title={record.cwd}>
           <ThreadPlace name={projectName} projectId={project?.id ?? null} />
-          <ThreadTitle recordId={record.id} title={title} />
+          <ThreadTitle title={title} />
         </div>
         <div className="standalone-structured-header-actions">
           {project && (

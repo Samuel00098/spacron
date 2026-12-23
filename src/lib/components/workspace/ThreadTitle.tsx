@@ -48,27 +48,7 @@ export function ThreadTitleInput({ recordId, title, onDone }: { recordId: string
   );
 }
 
-/** A thread's title in its header. Click it to rename the thread. */
-export default function ThreadTitle({ recordId, title }: { recordId: string; title: string }) {
-  const [editing, setEditing] = useState<string | null>(null);
-  if (editing === recordId) {
-    return <ThreadTitleInput key={recordId} recordId={recordId} title={title} onDone={() => setEditing(null)} />;
-  }
-  return (
-    <span
-      className="project-list-chat-title thread-title"
-      role="button"
-      tabIndex={0}
-      aria-label={`Rename thread: ${title}`}
-      title={`${title}\nClick to rename`}
-      onClick={() => setEditing(recordId)}
-      onKeyDown={(event) => {
-        if (event.key !== 'Enter' && event.key !== 'F2' && event.key !== ' ') return;
-        event.preventDefault();
-        setEditing(recordId);
-      }}
-    >
-      {title}
-    </span>
-  );
+/** A thread's title in its header. It is renamed from the thread list, not here. */
+export default function ThreadTitle({ title }: { title: string }) {
+  return <span className="project-list-chat-title" title={title}>{title}</span>;
 }

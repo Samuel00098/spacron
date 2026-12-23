@@ -29,8 +29,6 @@ export interface ProjectsScopePopoverProps {
   onClose: () => void;
   onSelectScope: (scopeId: string | null, multi: boolean) => void;
   onToggleGroupByProject: () => void;
-  onNewProjectChat: (project: ScopePopoverProject) => void;
-  onNewNoProjectChat: () => void;
   onOpenProjectWorkspace: (project: ScopePopoverProject) => void;
   onTogglePinProject: (path: string, pinned: boolean) => void;
   onRenameProject: (project: ScopePopoverProject, nextName: string) => void;
@@ -73,8 +71,6 @@ export default function ProjectsScopePopover({
   onClose,
   onSelectScope,
   onToggleGroupByProject,
-  onNewProjectChat,
-  onNewNoProjectChat,
   onOpenProjectWorkspace,
   onTogglePinProject,
   onRenameProject,
@@ -257,21 +253,6 @@ export default function ProjectsScopePopover({
                     </span>
                   )}
                 </button>
-                <div className="projects-scope-row-actions">
-                  <button
-                    type="button"
-                    title="New No Project chat"
-                    aria-label="New No Project chat"
-                    onClick={() => {
-                      onNewNoProjectChat();
-                      onClose();
-                    }}
-                  >
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
-                      <path d="M12 5v14M5 12h14" />
-                    </svg>
-                  </button>
-                </div>
               </div>
             </div>
           </div>
@@ -352,19 +333,6 @@ export default function ProjectsScopePopover({
 
                     {!isRenaming && (
                       <div className="projects-scope-row-actions">
-                        <button
-                          type="button"
-                          title={`New thread in ${project.name}`}
-                          aria-label={`New thread in ${project.name}`}
-                          onClick={() => {
-                            onNewProjectChat(project);
-                            onClose();
-                          }}
-                        >
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
-                            <path d="M12 5v14M5 12h14" />
-                          </svg>
-                        </button>
                         {project.path && (
                           <button
                             type="button"
