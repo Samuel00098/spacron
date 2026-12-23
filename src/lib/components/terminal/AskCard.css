@@ -111,3 +111,46 @@
 }
 .ask-card .ask-card-flip { transform: rotate(180deg); }
 .ask-card:focus { outline: none; }
+
+/* Inline question card embedded directly inside an assistant response bubble. */
+.ask-card.ask-card-inline {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--text-primary) 4%, var(--app-surface, var(--bg-secondary)));
+  box-shadow: inset 0 0 0 1px var(--tc-line-strong, color-mix(in srgb, var(--text-primary) 12%, transparent));
+}
+
+.ask-inline-answered {
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.ask-inline-answered-icon {
+  flex: none;
+  color: var(--accent);
+}
+
+.ask-inline-answered-label {
+  flex: none;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.ask-inline-answered-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}

@@ -248,24 +248,35 @@ export interface TodoItem { text: string; status: TodoStatus }
 
 function todoStatus(value: unknown): TodoStatus {
   const s = String(value ?? '').toLowerCase().replace(/[\s-]/g, '_');
-  if (s === 'completed' || s === 'done' || s === 'complete') return 'completed';
-  if (s === 'in_progress' || s === 'active' || s === 'running') return 'in_progress';
+  if (s === 'completed' || s === 'done' || s === 'complete' || s === 'finished' || s === 'skipped' || s === 'cancelled' || s === 'canceled') return 'completed';
+  if (s === 'in_progress' || s === 'active' || s === 'running' || s === 'working' || s === 'doing') return 'in_progress';
   return 'pending';
 }
 
-/** The to-do list a tool call set (Claude's TodoWrite, Codex's update_plan, OpenCode's todowrite). */
-export function todosFor(item: TerminalChatItem): TodoItem[] | null {
-  if (item.kind !== 'tool') return null;
-  const data = record(item.toolData);
-  if (!data) return null;
-  const list = Array.isArray(data.todos) ? data.todos : Array.isArray(data.plan) ? data.plan : null;
-  if (!list) return null;
+function toolPayloadRecord(item: TerminalChatItem): Record<string, unknown> | null {
+  const direct = record(item.toolData);
+  if (direct) return direct;
+  if (typeof item.toolInput === 'string' && item.toolInput.trim().startsWith('{')) {
+    try {
+      return record(JSON.parse(item.toolInput));
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function parseTodoArray(list: unknown[]): TodoItem[] {
   return list
     .map((entry) => {
+      if (typeof entry === 'string') {
+        const trimmed = entry.trim();
+        return trimmed ? { text: trimmed, status: 'pending' as TodoStatus } : null;
+      }
       const e = record(entry);
       if (!e) return null;
-      const text = str(e.content) ?? str(e.step) ?? str(e.text) ?? str(e.title) ?? '';
-      const status = todoStatus(e.status);
+      const text = str(e.content) ?? str(e.step) ?? str(e.title) ?? str(e.subject) ?? str(e.text) ?? str(e.label) ?? str(e.name) ?? str(e.description) ?? '';
+      const status = todoStatus(e.status ?? (e.done === true || e.completed === true ? 'completed' : undefined));
       // Claude shows the present-tense form while a step runs.
       const shown = status === 'in_progress' ? str(e.activeForm) ?? text : text;
       return shown.trim() ? { text: shown.trim(), status } : null;
@@ -273,13 +284,133 @@ export function todosFor(item: TerminalChatItem): TodoItem[] | null {
     .filter((t): t is TodoItem => t != null);
 }
 
-/** The latest to-do list in the conversation, or null when none was ever set. */
-export function latestTodos(items: TerminalChatItem[]): TodoItem[] | null {
-  for (let i = items.length - 1; i >= 0; i -= 1) {
-    const todos = todosFor(items[i]);
-    if (todos) return todos;
+const TODO_LIKE_TOOL_NAME = /todo|task|plan|step|checklist/i;
+
+/** The to-do list a tool call set (Claude's TodoWrite, Codex's update_plan, Antigravity's update_steps, ACP plan, OpenCode's todowrite, etc.). */
+export function todosFor(item: TerminalChatItem): TodoItem[] | null {
+  if (item.kind !== 'tool') return null;
+  const data = toolPayloadRecord(item);
+  if (!data) return null;
+  const toolName = (item.toolName ?? '').trim();
+  const list = Array.isArray(data.todos) ? data.todos
+    : Array.isArray(data.plan) ? data.plan
+      : Array.isArray(data.steps) ? data.steps
+        : Array.isArray(data.entries) ? data.entries
+          : (TODO_LIKE_TOOL_NAME.test(toolName) && Array.isArray(data.tasks)) ? data.tasks
+            : (TODO_LIKE_TOOL_NAME.test(toolName) && Array.isArray(data.items)) ? data.items
+              : null;
+  if (!list) return null;
+  const parsed = parseTodoArray(list);
+  return parsed.length > 0 ? parsed : null;
+}
+
+/**
+ * Extract a GitHub-flavored markdown task checklist (`- [x] ...`, `- [ ] ...`,
+ * `- [/] ...`) from an agent's assistant/progress text when it has at least 2
+ * items (ignoring fenced code blocks). Lets agents without a native todo tool
+ * still surface a live checklist inside the chat UI.
+ */
+export function markdownTodosFor(text: string): TodoItem[] | null {
+  if (!text || !text.includes('[')) return null;
+  const withoutCode = text.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, '');
+  const items: TodoItem[] = [];
+  for (const rawLine of withoutCode.split(/\r?\n/)) {
+    const match = rawLine.match(/^\s*(?:[-*+]|\d+[.)])\s+\[([ xX/\-~])\]\s+(.+)$/);
+    if (!match) continue;
+    const mark = match[1].toLowerCase();
+    const label = match[2].replace(/\*\*/g, '').replace(/__/g, '').trim();
+    if (!label) continue;
+    const status: TodoStatus = mark === 'x' ? 'completed' : (mark === '/' || mark === '-' || mark === '~') ? 'in_progress' : 'pending';
+    items.push({ text: label, status });
   }
-  return null;
+  return items.length >= 2 ? items : null;
+}
+
+function extractTaskIdFromOutput(output: string | null | undefined): string | null {
+  if (!output) return null;
+  const trimmed = output.trim();
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = record(JSON.parse(trimmed));
+      const id = str(parsed?.taskId) ?? str(parsed?.id) ?? (typeof parsed?.id === 'number' ? String(parsed.id) : null);
+      if (id) return id;
+    } catch { /* ignore */ }
+  }
+  const match = trimmed.match(/\btask\s*#?\s*(\d+|[a-z0-9_-]{1,32})\b/i);
+  return match?.[1] ?? null;
+}
+
+/** The latest to-do list in the conversation (from any agent's native todo/plan tool, stateful TaskCreate/TaskUpdate, or markdown checklist), or null when none was set. */
+export function latestTodos(items: TerminalChatItem[]): TodoItem[] | null {
+  let latest: TodoItem[] | null = null;
+  const tasks = new Map<string, { text: string; activeForm?: string; status: TodoStatus }>();
+  let nextTaskSeq = 1;
+
+  for (const item of items) {
+    if (item.kind === 'tool') {
+      const direct = todosFor(item);
+      if (direct) {
+        latest = direct;
+        tasks.clear();
+        continue;
+      }
+      const name = (item.toolName ?? '').trim().toLowerCase();
+      const data = toolPayloadRecord(item);
+      if (!data) continue;
+      if (name === 'taskcreate' || name === 'task_create') {
+        const subject = str(data.subject) ?? str(data.title) ?? str(data.content) ?? str(data.description);
+        if (!subject?.trim()) continue;
+        const id = str(data.taskId) ?? str(data.id) ?? extractTaskIdFromOutput(item.toolOutput) ?? String(nextTaskSeq);
+        nextTaskSeq += 1;
+        const status = todoStatus(data.status);
+        const activeForm = str(data.activeForm) ?? undefined;
+        tasks.set(id, { text: subject.trim(), activeForm, status });
+        latest = [...tasks.values()].map((task) => ({
+          text: task.status === 'in_progress' && task.activeForm ? task.activeForm : task.text,
+          status: task.status,
+        }));
+      } else if (name === 'taskupdate' || name === 'task_update') {
+        const id = str(data.taskId) ?? str(data.id) ?? (typeof data.taskId === 'number' ? String(data.taskId) : null);
+        if (!id) continue;
+        const rawStatus = String(data.status ?? '').toLowerCase();
+        if (rawStatus === 'deleted') {
+          tasks.delete(id);
+        } else {
+          const existing = tasks.get(id);
+          const nextText = (str(data.subject) ?? str(data.title) ?? str(data.content) ?? existing?.text ?? '').trim();
+          if (nextText) {
+            const nextStatus = data.status !== undefined ? todoStatus(data.status) : (existing?.status ?? 'pending');
+            const nextActive = str(data.activeForm) ?? existing?.activeForm;
+            tasks.set(id, { text: nextText, activeForm: nextActive, status: nextStatus });
+          }
+        }
+        latest = tasks.size > 0
+          ? [...tasks.values()].map((task) => ({
+              text: task.status === 'in_progress' && task.activeForm ? task.activeForm : task.text,
+              status: task.status,
+            }))
+          : null;
+      }
+    } else if (item.kind === 'assistant' || item.kind === 'progress') {
+      const md = markdownTodosFor(item.text);
+      if (md) {
+        latest = md;
+      }
+    }
+  }
+  return latest;
+}
+
+/** True when the latest user turn (or whole conversation before the first user turn) produced a todo list. */
+export function hasTodosInCurrentTurn(items: TerminalChatItem[]): boolean {
+  let start = 0;
+  for (let i = items.length - 1; i >= 0; i -= 1) {
+    if (items[i].kind === 'user') {
+      start = i + 1;
+      break;
+    }
+  }
+  return Boolean(latestTodos(items.slice(start))?.length);
 }
 
 // ---------------------------------------------------------------------------
@@ -705,7 +836,11 @@ const SEARCH_TOOLS = new Set(['grep', 'glob', 'search', 'find', 'codebase_search
 const LIST_TOOLS = new Set(['ls', 'list', 'list_dir', 'list_directory', 'list_files', 'tree']);
 const WEB_TOOLS = new Set(['webfetch', 'web_fetch', 'websearch', 'web_search', 'fetch', 'web search', 'google_web_search', 'browse']);
 const SUBAGENT_TOOLS = new Set(['task', 'agent', 'subagent', 'spawn_agent', 'dispatch_agent']);
-const PLAN_TOOLS = new Set(['todowrite', 'todoread', 'update_plan', 'todo_write', 'write_todos']);
+const PLAN_TOOLS = new Set([
+  'todowrite', 'todoread', 'update_plan', 'todo_write', 'write_todos',
+  'update_steps', 'updatesteps', 'taskcreate', 'task_create',
+  'taskupdate', 'task_update', 'tasklist', 'task_list', 'set_plan', 'plan',
+]);
 const COMMAND_TOOLS = new Set(['bash', 'shell', 'exec_command', 'local_shell', 'local_shell_call', 'exec', 'run_terminal_cmd', 'powershell', 'terminal', 'execute_command', 'run_shell_command', 'run_command', 'command', 'bashoutput', 'shell_command']);
 
 /** What a command line does, the way Codex classifies its own shell calls. */

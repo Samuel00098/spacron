@@ -287,6 +287,70 @@ export function trailingAssistantTextAsk(
   return { id, key, questions };
 }
 
+const GENERIC_GREETING_QUESTION = /^(?:how\s+can\s+i\s+help|what\s+can\s+i\s+help|what\s+would\s+you\s+like\s+(?:to\s+work\s+on|me\s+to\s+help\s+with)|anything\s+else\b|is\s+there\s+anything\s+else\b)/i;
+const YES_NO_LEAD = /^(?:would\s+you\s+like|do\s+you\s+want|should\s+(?:i|we)|can\s+i|may\s+i|want\s+me\s+to|shall\s+(?:i|we)|ready\s+(?:for\s+me\s+)?to|proceed\s+with|sound\s+good|does\s+that\s+(?:work|look|sound)|is\s+that\s+(?:ok|okay|good))\b/i;
+
+/**
+ * Broad detector for questions asked at the end of an assistant response so
+ * users can answer directly inline inside the response bubble and keep the
+ * conversation flowing (covers delegation/choice cards, numbered questions,
+ * Yes/No confirmations, and direct open questions, while ignoring code blocks
+ * and empty greetings).
+ */
+export function extractResponseQuestions(text: string): AskQuestion[] | null {
+  const structured = extractTextQuestions(text);
+  if (structured) return structured;
+  const block = questionBlock(text);
+  if (!block || !block.questions.length) return null;
+  if (block.questions.length === 1 && GENERIC_GREETING_QUESTION.test(block.questions[0].text.trim())) {
+    return null;
+  }
+  return block.questions.slice(0, 6).map((q) => {
+    const header = q.header ?? headerForQuestion(q.text);
+    if (q.options.length > 0) return { ...q, header };
+    const trimmed = q.text.trim();
+    const isYesNo = YES_NO_LEAD.test(trimmed) && !/\bor\b/i.test(trimmed);
+    if (isYesNo) {
+      return {
+        ...q,
+        header,
+        options: [
+          { id: 'yes', label: 'Yes', description: null },
+          { id: 'no', label: 'No', description: null },
+        ],
+        allowOther: true,
+        otherPlaceholder: 'Or write a custom answer…',
+      };
+    }
+    return { ...q, header, allowOther: true, otherPlaceholder: 'Write your answer…' };
+  });
+}
+
+/**
+ * Detect a trailing assistant response question so the chat can render an
+ * inline answer box directly inside that response bubble.
+ */
+export function trailingResponseQuestion(
+  items: readonly TerminalChatItem[],
+): { id: string; key: string; questions: AskQuestion[]; structured: boolean } | null {
+  const strict = trailingAssistantTextAsk(items);
+  if (strict) return { ...strict, structured: true };
+  let lastAssistant: TerminalChatItem | null = null;
+  for (let i = items.length - 1; i >= 0; i -= 1) {
+    const item = items[i];
+    if (item.kind === 'user' || item.kind === 'command') break;
+    if (item.kind === 'assistant' && item.text.trim()) {
+      lastAssistant = item;
+      break;
+    }
+  }
+  if (!lastAssistant) return null;
+  const questions = extractResponseQuestions(lastAssistant.text);
+  if (!questions) return null;
+  const key = `${lastAssistant.id}::${questions.map((q) => q.text).join('|')}`;
+  return { id: lastAssistant.id, key, questions, structured: false };
+}
+
 /** Format submitted card answers as a clear reply message to the agent. */
 export function formatTextAskReply(questions: AskQuestion[], answers: AskAnswer[]): string {
   const lines = questions

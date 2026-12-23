@@ -220,15 +220,24 @@ export function TurnChanges({ files, changesFor, onOpen, standalone = false }: {
 // To-do list
 // ---------------------------------------------------------------------------
 
-export function TodoDock({ todos }: { todos: TodoItem[] }) {
-  const [open, setOpen] = useState(true);
+export function TodoDock({ todos, busy = false }: { todos: TodoItem[]; busy?: boolean }) {
   const done = todos.filter((t) => t.status === 'completed').length;
+  const allDone = done === todos.length;
+  const [open, setOpen] = useState(() => busy || !allDone);
+  const prevAllDoneRef = useRef(allDone);
+  useEffect(() => {
+    const justFinished = !prevAllDoneRef.current && allDone && !busy;
+    const becameActive = prevAllDoneRef.current && !allDone;
+    prevAllDoneRef.current = allDone;
+    if (justFinished) setOpen(false);
+    else if (becameActive) setOpen(true);
+  }, [allDone, busy]);
   const current = todos.find((t) => t.status === 'in_progress');
   return (
-    <div className={`tcr-todos${open ? ' open' : ''}`}>
+    <div className={`tcr-todos${open ? ' open' : ''}${allDone ? ' all-done' : ''}`}>
       <button type="button" className="tcr-todos-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2" /></svg>
-        <span className="tcr-todos-title">{done === todos.length ? 'All tasks done' : `${done} of ${todos.length} done`}</span>
+        <span className="tcr-todos-title">{allDone ? `All ${todos.length} tasks done` : `${done} of ${todos.length} done`}</span>
         {!open && current && <span className="tcr-todos-current">{current.text}</span>}
         <svg className="tcr-chevron" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2 6.5 5l-3 3" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
       </button>
@@ -238,6 +247,7 @@ export function TodoDock({ todos }: { todos: TodoItem[] }) {
             <li key={index} className={todo.status}>
               <span className="tcr-todo-box" aria-hidden="true">
                 {todo.status === 'completed' && <svg width="9" height="9" viewBox="0 0 12 12"><path d="m2.5 6.2 2.3 2.3 4.7-5" stroke="currentColor" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>}
+                {todo.status === 'in_progress' && <span className="tcr-todo-dot" />}
               </span>
               <span>{todo.text}</span>
             </li>

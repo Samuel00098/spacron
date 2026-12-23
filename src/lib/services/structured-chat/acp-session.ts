@@ -308,7 +308,28 @@ export function chatItemForAcpUpdate(agent: string, notification: Json, fallback
       ...(isUpdate ? { toolOutput: text } : {}),
     };
   }
-  if (kind === 'plan' || kind.includes('plan_update')) return { id, kind: 'reasoning', text: text || JSON.stringify(update.entries ?? []) };
+  if (kind === 'plan' || kind.includes('plan_update')) {
+    const entries = Array.isArray(update.entries)
+      ? update.entries
+      : Array.isArray(update.plan)
+        ? update.plan
+        : Array.isArray(update.steps)
+          ? update.steps
+          : Array.isArray(update.todos)
+            ? update.todos
+            : null;
+    if (entries && entries.length > 0) {
+      return {
+        id: str(update.planId) ?? str(update.id) ?? 'plan-current',
+        kind: 'tool',
+        text,
+        toolName: 'update_plan',
+        toolStatus: 'done',
+        toolData: { plan: entries },
+      };
+    }
+    return { id, kind: 'reasoning', text: text || JSON.stringify(update.entries ?? []) };
+  }
   if (kind.includes('error')) return { id, kind: 'notice', text: text || 'The agent reported an error.' };
   return null;
 }

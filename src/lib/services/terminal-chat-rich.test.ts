@@ -4,7 +4,9 @@ import {
   fileChangesFor,
   formatMessageTimestamp,
   forkArgs,
+  hasTodosInCurrentTurn,
   latestTodos,
+  markdownTodosFor,
   lineDiff,
   mentionAt,
   opensInTerminal,
@@ -101,6 +103,63 @@ describe('terminal chat rich helpers', () => {
       { text: 'Write', status: 'in_progress' },
     ]);
     expect(latestTodos([tool('Bash', null)])).toBeNull();
+  });
+
+  it('parses Antigravity update_steps, ACP plan entries, JSON toolInput, Claude TaskCreate/TaskUpdate, and markdown checklists', () => {
+    // Antigravity update_steps (`steps` array with `title` + `status`)
+    expect(latestTodos([
+      tool('update_steps', {
+        steps: [
+          { title: 'Inspect codebase', status: 'done' },
+          { title: 'Edit files', status: 'in_progress' },
+          { title: 'Run tests', status: 'pending' },
+        ],
+      }),
+    ])).toEqual([
+      { text: 'Inspect codebase', status: 'completed' },
+      { text: 'Edit files', status: 'in_progress' },
+      { text: 'Run tests', status: 'pending' },
+    ]);
+
+    // JSON-only toolInput (no toolData)
+    expect(latestTodos([
+      tool('update_plan', null, { toolInput: JSON.stringify({ entries: [{ content: 'Step 1', status: 'completed' }, { content: 'Step 2', status: 'pending' }] }) }),
+    ])).toEqual([
+      { text: 'Step 1', status: 'completed' },
+      { text: 'Step 2', status: 'pending' },
+    ]);
+
+    // Claude Code stateful TaskCreate / TaskUpdate
+    const taskFlow: TerminalChatItem[] = [
+      tool('TaskCreate', { subject: 'Audit routes', activeForm: 'Auditing routes' }, { toolOutput: 'Created task #1' }),
+      tool('TaskCreate', { subject: 'Add tests' }, { toolOutput: 'Created task #2' }),
+      tool('TaskUpdate', { taskId: '1', status: 'in_progress' }),
+      tool('TaskUpdate', { taskId: '2', status: 'completed' }),
+    ];
+    expect(latestTodos(taskFlow)).toEqual([
+      { text: 'Auditing routes', status: 'in_progress' },
+      { text: 'Add tests', status: 'completed' },
+    ]);
+
+    // Universal markdown checklist fallback for agents without a native todo tool
+    expect(markdownTodosFor('Plan:\n- [x] Read code\n- [/] Implement fix\n- [ ] Verify')).toEqual([
+      { text: 'Read code', status: 'completed' },
+      { text: 'Implement fix', status: 'in_progress' },
+      { text: 'Verify', status: 'pending' },
+    ]);
+    // Ignores fenced code blocks and single-item lists
+    expect(markdownTodosFor('```md\n- [x] One\n- [ ] Two\n```')).toBeNull();
+    expect(markdownTodosFor('- [ ] Only one item')).toBeNull();
+
+    expect(hasTodosInCurrentTurn([
+      { id: 'u1', kind: 'user', text: 'Do it' },
+      { id: 'a1', kind: 'assistant', text: '- [x] Done\n- [ ] Next' },
+    ])).toBe(true);
+    expect(hasTodosInCurrentTurn([
+      { id: 'a1', kind: 'assistant', text: '- [x] Done\n- [ ] Next' },
+      { id: 'u2', kind: 'user', text: 'Thanks' },
+      { id: 'a2', kind: 'assistant', text: 'You are welcome!' },
+    ])).toBe(false);
   });
 
   it('recognises subagents and opened pull requests', () => {

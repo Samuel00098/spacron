@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
 import {
+  extractResponseQuestions,
   extractTextQuestions,
   replyPrompt,
   withoutPanelPrompt,
   formatTextAskReply,
   stripTextAskBlock,
   trailingAssistantTextAsk,
+  trailingResponseQuestion,
 } from './text-questions';
 
 describe('extractTextQuestions (delegation / workspace question cards)', () => {
@@ -217,5 +219,45 @@ describe('desktop question panels', () => {
     expect(withoutPanelPrompt(rows, prompt).map(item => item.text)).toEqual(['Ready.']);
     expect(withoutPanelPrompt(rows, null, prompt!.questions).map(item => item.text)).toEqual(['Ready.']);
     expect(rows[0].text).toContain('Which branch should I use?');
+  });
+});
+
+describe('inline response questions (extractResponseQuestions & trailingResponseQuestion)', () => {
+  it('detects Yes/No confirmations with quick Yes/No options plus free-text input', () => {
+    const questions = extractResponseQuestions('I enabled the ruleset.\n\nWould you like me to remove the admin bypass?');
+    expect(questions).toHaveLength(1);
+    expect(questions![0]).toMatchObject({
+      text: 'Would you like me to remove the admin bypass?',
+      allowOther: true,
+      options: [
+        { id: 'yes', label: 'Yes', description: null },
+        { id: 'no', label: 'No', description: null },
+      ],
+    });
+  });
+
+  it('detects open-ended and choice questions without triggering on empty greetings or code blocks', () => {
+    const open = extractResponseQuestions('Ready to migrate.\n\nWhat database name should I use?');
+    expect(open).toHaveLength(1);
+    expect(open![0]).toMatchObject({
+      text: 'What database name should I use?',
+      options: [],
+      allowOther: true,
+    });
+
+    expect(extractResponseQuestions('Hey! How can I help you today?')).toBeNull();
+    expect(extractResponseQuestions('```ts\n// Should we do this?\n```')).toBeNull();
+  });
+
+  it('returns trailingResponseQuestion only when the assistant response is still unanswered', () => {
+    const waiting: TerminalChatItem[] = [
+      { id: 'u1', kind: 'user', text: 'Check branch protection' },
+      { id: 'a1', kind: 'assistant', text: 'No rule exists yet.\n\nShould I enable branch protection on main?' },
+    ];
+    const detected = trailingResponseQuestion(waiting);
+    expect(detected?.id).toBe('a1');
+    expect(detected?.questions[0].options.map((o) => o.id)).toEqual(['yes', 'no']);
+
+    expect(trailingResponseQuestion([...waiting, { id: 'u2', kind: 'user', text: 'Yes' }])).toBeNull();
   });
 });

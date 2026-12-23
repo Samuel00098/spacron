@@ -849,6 +849,22 @@ function onNotification(sessionId: number, n: AcpNotification) {
     case 'remoteControl/status/changed':
       update(sessionId, { remoteControl: str(p.status) === 'connected' });
       break;
+    case 'turn/plan/updated': {
+      const plan = Array.isArray(p.plan) ? p.plan : Array.isArray(p.entries) ? p.entries : null;
+      if (plan && plan.length > 0) {
+        const turnId = str(p.turnId) ?? runtimes.get(sessionId)?.turnId ?? 'current';
+        const explanation = str(p.explanation);
+        upsertItem(sessionId, {
+          id: `plan-${turnId}`,
+          kind: 'tool',
+          text: explanation ?? '',
+          toolName: 'update_plan',
+          toolStatus: 'done',
+          toolData: { plan, ...(explanation ? { explanation } : {}) },
+        });
+      }
+      break;
+    }
     case 'turn/started':
       runtimes.get(sessionId)!.turnId = str(rec(p.turn)?.id);
       update(sessionId, { status: 'working' });

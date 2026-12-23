@@ -22,8 +22,8 @@ function Icon({ name, size = 14, className }: { name: keyof typeof ICONS; size?:
   );
 }
 
-/** An agent's questions, docked above the composer until answered or skipped. */
-export function AskCard({ questions, keysRef, onSubmit, onSkip, onDictate }: {
+/** An agent's questions, docked above the composer or embedded inline inside a response. */
+export function AskCard({ questions, keysRef, onSubmit, onSkip, onDictate, variant = 'dock' }: {
   questions: AskQuestion[];
   /** Where number keys and Enter are listened for (the whole chat view). */
   keysRef?: RefObject<HTMLElement | null>;
@@ -31,6 +31,8 @@ export function AskCard({ questions, keysRef, onSubmit, onSkip, onDictate }: {
   onSkip: () => void;
   /** Dictate into whatever field has focus. Omitted hides the mic. */
   onDictate?: () => void;
+  /** `inline` renders inside the assistant response bubble so answers flow in place. */
+  variant?: 'dock' | 'inline';
 }) {
   const [answers, setAnswers] = useState<AskAnswer[]>(() => questions.map(() => ({ optionIds: [], other: '' })));
   const [index, setIndex] = useState(0);
@@ -96,8 +98,12 @@ export function AskCard({ questions, keysRef, onSubmit, onSkip, onDictate }: {
     return () => el.removeEventListener('keydown', onKey, true);
   });
 
+  const submitText = variant === 'inline'
+    ? (index < total - 1 ? 'Next' : 'Send')
+    : 'Continue';
+
   return (
-    <div ref={cardRef} tabIndex={-1} className="ask-card" role="group" aria-label={question.text}>
+    <div ref={cardRef} tabIndex={-1} className={`ask-card${variant === 'inline' ? ' ask-card-inline' : ''}`} role="group" aria-label={question.text}>
       <div className="ask-card-head">
         <Icon name="question" className="ask-card-mark" />
         <div className="ask-card-title">
@@ -177,11 +183,22 @@ export function AskCard({ questions, keysRef, onSubmit, onSkip, onDictate }: {
             )}
             <button type="button" className="ask-card-skip" onClick={onSkip}>Skip</button>
             <button type="button" className="ask-card-continue" disabled={!answered} onClick={advance}>
-              Continue <Icon name="enter" size={12} />
+              {submitText} <Icon name="enter" size={12} />
             </button>
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+/** Compact receipt shown inline inside a response after its question was answered. */
+export function InlineAnswerReceipt({ answer }: { answer: string }) {
+  return (
+    <div className="ask-inline-answered" role="status">
+      <Icon name="check" size={12} className="ask-inline-answered-icon" />
+      <span className="ask-inline-answered-label">Answered</span>
+      <span className="ask-inline-answered-text">{answer}</span>
     </div>
   );
 }

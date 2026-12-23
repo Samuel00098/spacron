@@ -124,6 +124,7 @@ import {
   fileChangesFor,
   forkArgs,
   itemTime,
+  hasTodosInCurrentTurn,
   latestTodos,
   mentionAt,
   openedPullRequests,
@@ -154,10 +155,10 @@ import {
 import { stripFollowUpItems, turnFollowUp } from '$lib/services/follow-up-suggestions';
 import { modelTogglesFor, type ModelToggleId, type ModelToggleSpec } from '$lib/services/model-toggles';
 import { useStructuredChatHistory, type StructuredChatAgent } from '$lib/services/structured-chat/panes';
-import { AskCard } from './AskCard';
+import { AskCard, InlineAnswerReceipt } from './AskCard';
 import PermissionCard, { approvalChoices } from './PermissionCard';
 import { answerLabels, type AskAnswer } from '$lib/services/structured-chat/ask';
-import { formatTextAskReply, withoutPanelPrompt, trailingAssistantTextAsk } from '$lib/services/structured-chat/text-questions';
+import { formatTextAskReply, withoutPanelPrompt, trailingResponseQuestion } from '$lib/services/structured-chat/text-questions';
 import { ownsUsageContinue } from '$lib/services/structured-chat/usage-continue';
 import { answerStructuredApproval, autoNameStructuredPane, hydrateStructuredHistory, reconnectStructuredSession, recordForPane, recordSubagentSpawnCommand, resumeStoppedTurn, subagentSpawnReceipts, useStructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { runStructuredCommand, STRUCTURED_COMMANDS } from '$lib/services/structured-chat/commands';
@@ -891,11 +892,12 @@ export default function TerminalChatView({
 
   const asking = structuredMode ? structuredState?.approvals.find((approval) => approval.questions?.length) : undefined;
   const [dismissedTextAskKeys, setDismissedTextAskKeys] = useState<string[]>([]);
+  const [inlineAnswers, setInlineAnswers] = useState<Record<string, string>>({});
   const textAsk = useMemo(() => {
     if (!isRunning || sending || pending.length > 0) return null;
     if (structuredMode ? structuredState?.status !== 'ready' : transcriptBusy === true) return null;
     if (asking || (structuredState?.approvals.length ?? 0) > 0) return null;
-    const detected = trailingAssistantTextAsk(items);
+    const detected = trailingResponseQuestion(items);
     if (!detected || dismissedTextAskKeys.includes(detected.key)) return null;
     return detected;
   }, [isRunning, transcriptBusy, structuredMode, structuredState?.status, structuredState?.approvals.length, sending, pending.length, asking, items, dismissedTextAskKeys]);
@@ -916,8 +918,9 @@ export default function TerminalChatView({
     ? [...receipts.map((r) => r.afterItemId ?? ''), spawnReceipts[0]?.messageId ?? ''].join('\n')
     : '';
 
-  const displayItems = useMemo(() => withoutPanelPrompt(items, textAsk, asking?.questions),
-    [items, textAsk, asking?.questions]);
+  // Keep response text intact for inline response questions; only strip echoed native tool questions.
+  const displayItems = useMemo(() => withoutPanelPrompt(items, null, asking?.questions),
+    [items, asking?.questions]);
 
   // Sent commands sit where they were sent, between the transcript's rows.
   const blocks = useMemo(() => {
@@ -1037,6 +1040,8 @@ export default function TerminalChatView({
   function submitTextAskAnswers(detected: NonNullable<typeof textAsk>, answers: AskAnswer[]) {
     dismissTextAsk(detected.key);
     const reply = formatTextAskReply(detected.questions, answers);
+    const summary = detected.questions.map((q, i) => answerLabels(q, answers[i]).join(', ')).filter(Boolean).join(' · ');
+    if (summary) setInlineAnswers((prev) => ({ ...prev, [detected.id]: summary }));
     if (reply) void deliver(reply, []);
     requestAnimationFrame(() => textareaRef.current?.focus());
   }
@@ -1762,7 +1767,10 @@ export default function TerminalChatView({
   }, [busy, lastTurnId]);
 
   const todos = useMemo(() => latestTodos(items), [items]);
-  const showTodos = Boolean(todos?.length) && (busy || todos!.some((t) => t.status !== 'completed'));
+  const showTodos = Boolean(todos?.length) && (busy || todos!.some((t) => t.status !== 'completed') || hasTodosInCurrentTurn(items));
+  const textAskInlineTargetId = !asking?.questions && textAsk && blocks.some((b) => b.type === 'assistant' && b.item.id === textAsk.id)
+    ? textAsk.id
+    : null;
   const userTurns = useMemo(() => items.filter((i) => i.kind === 'user').map((i) => ({ id: i.id, text: i.text })), [items]);
   const lastAssistantIndex = useMemo(() => {
     for (let i = blocks.length - 1; i >= 0; i -= 1) if (blocks[i].type === 'assistant') return i;
@@ -2557,6 +2565,8 @@ export default function TerminalChatView({
               body = null;
             } else if (block.type === 'assistant') {
               const segments = splitReply(block.item.text);
+              const showInlineAsk = Boolean(textAsk && textAskInlineTargetId === block.item.id);
+              const inlineAnswer = inlineAnswers[block.item.id];
               body = (
                 <div key={key} className="tcr-msg">
                   <div className="terminal-chat-agent">
@@ -2565,6 +2575,21 @@ export default function TerminalChatView({
                     {segments.map((segment, i) => (segment.type === 'visual'
                       ? <ChatVisual key={`v-${i}`} visual={segment.visual} spot={visualsSpot} onPreview={arenaLabel ? onOpenUrl : undefined} onCompose={composeFromVisual} onOpenFile={openPath} />
                       : <Markdown key={`t-${i}`} text={segment.text} onOpenImage={openViewer} />))}
+                    {showInlineAsk && textAsk && (
+                      <AskCard
+                        key={`inline-ask-${textAsk.key}`}
+                        variant="inline"
+                        questions={textAsk.questions}
+                        keysRef={viewRef}
+                        onSubmit={(answers) => submitTextAskAnswers(textAsk, answers)}
+                        onSkip={() => {
+                          dismissTextAsk(textAsk.key);
+                          requestAnimationFrame(() => textareaRef.current?.focus());
+                        }}
+                        onDictate={toggleTerminalTranscription}
+                      />
+                    )}
+                    {!showInlineAsk && inlineAnswer && <InlineAnswerReceipt answer={inlineAnswer} />}
                   </div>
                   <MessageActions
                     text={visualReplyText(segments)}
@@ -2676,7 +2701,7 @@ export default function TerminalChatView({
           )}
       </ChatScroller>
       <div ref={dockRef} className="terminal-chat-dock">
-        {showTodos && todos && <TodoDock todos={todos} />}
+        {showTodos && todos && <TodoDock todos={todos} busy={busy} />}
         {structuredMode && <BackgroundTasks tasks={structuredState?.backgroundTasks} />}
         {usageLimit && (
           <UsageLimitRow
@@ -2784,7 +2809,7 @@ export default function TerminalChatView({
             onDictate={toggleTerminalTranscription}
           />
         )}
-        {!asking?.questions && textAsk && (
+        {!asking?.questions && textAsk && !textAskInlineTargetId && (
           <AskCard
             key={`text-ask-${textAsk.key}`}
             questions={textAsk.questions}
