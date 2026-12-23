@@ -78,3 +78,23 @@ it('plus shows one new shell on its own and leaves the old one mounted', async (
   expect(mounts.unmounts).toBe(0);
   expect(new Set(mounts.ids).size).toBe(mounts.ids.length);
 });
+
+it('asks before closing any running terminal, and closes only that one', async () => {
+  await open();
+  fireEvent.click(screen.getAllByLabelText('Split right')[0]);
+  await waitFor(() => expect(shown()).toBe(2));
+  const before = screen.getAllByTestId('pane').length;
+  const closeFirst = () => fireEvent.click(document.querySelector('.terminal-split-rail-close')!);
+
+  closeFirst();
+  fireEvent.click(screen.getByText('Keep open'));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(screen.getAllByTestId('pane')).toHaveLength(before);
+
+  closeFirst();
+  expect(screen.getByRole('alertdialog')).toBeTruthy();
+  expect(screen.getAllByTestId('pane')).toHaveLength(before);
+  fireEvent.click(screen.getByText('Close and end'));
+  await waitFor(() => expect(screen.getAllByTestId('pane')).toHaveLength(before - 1));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+});

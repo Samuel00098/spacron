@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import ConfirmDialog from '$lib/components/shared/ConfirmDialog.tsx';
 import TerminalPane from './TerminalPane.tsx';
 import {
   activePaneIndex,
@@ -199,6 +201,8 @@ export default function TerminalPanel({
   const [columns, setColumns] = useState<ColumnInfo[]>(initialGrid.columns);
   const [colWidths, setColWidths] = useState<number[]>(initialGrid.colWidths);
   const [cellHeights, setCellHeights] = useState<number[][]>(initialGrid.cellHeights);
+  /** Shell whose close is waiting on the user's yes. */
+  const [pendingCloseId, setPendingCloseId] = useState<number | null>(null);
   const [maximizedPaneIndex, setMaximizedPaneIndex] = useState<number | null>(null);
   // Sidebar only: which shells share a tab, and which way they are split.
   const splits = useStore(terminalSplits);
@@ -989,12 +993,38 @@ export default function TerminalPanel({
     }
   }
 
+  /** Every close button comes through here: a running shell asks first. */
+  function requestClose(sessionId: number | null | undefined, close: () => void) {
+    const session = allSessions.find((entry) => entry.id === sessionId);
+    if (session?.isRunning && !isAgentSession(session)) setPendingCloseId(session.id);
+    else close();
+  }
+
+  const pendingClose = pendingCloseId == null ? undefined : allSessions.find((entry) => entry.id === pendingCloseId);
+  // Portalled: the sidebar layers this panel sits in would clip a fixed overlay.
+  const closeDialog = pendingClose && createPortal(
+    <ConfirmDialog
+      title="A shell is still running"
+      body={`Closing ${tabbed ? `Terminal ${shellIds.indexOf(pendingClose.id) + 1}` : pendingClose.title} ends it and anything it is running. Your other terminals are not affected.`}
+      confirmLabel="Close and end"
+      cancelLabel="Keep open"
+      danger
+      onConfirm={() => {
+        setPendingCloseId(null);
+        if (tabbed) closeShell(pendingClose.id);
+        else closeSession(pendingClose.id);
+      }}
+      onCancel={() => setPendingCloseId(null)}
+    />,
+    document.body,
+  );
+
   // The sidebar's tab strip drives this panel through these handles.
   useEffect(() => {
     if (!isActiveProject || devMode || !tabbed) return;
     terminalTabActions.current = {
       select: selectTab,
-      close: closeShell,
+      close: (id) => requestClose(id, () => closeShell(id)),
       create: () => { void createTerminalSession(getStartingCwd()); },
     };
     return () => { terminalTabActions.current = null; };
@@ -1044,7 +1074,7 @@ export default function TerminalPanel({
                 return (
                   <div key={id} role="listitem" className={`terminal-split-rail-item${currentShellId === id ? ' active' : ''}`}>
                     <button type="button" className="terminal-split-rail-main" onClick={() => showShell(id)} title={label}>{label}</button>
-                    <button type="button" className="terminal-split-rail-close" onClick={() => closeShell(id)} title={`Close ${label}`} aria-label={`Close ${label}`}>
+                    <button type="button" className="terminal-split-rail-close" onClick={() => requestClose(id, () => closeShell(id))} title={`Close ${label}`} aria-label={`Close ${label}`}>
                       <svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><line x1="2" y1="2" x2="8" y2="8" /><line x1="8" y1="2" x2="2" y2="8" /></svg>
                     </button>
                   </div>
@@ -1075,7 +1105,7 @@ export default function TerminalPanel({
                   paneIndex={assignments.indexOf(session.id)}
                   isActive={session.id === currentShellId}
                   onActivate={() => showShell(session.id)}
-                  onClose={() => closeShell(session.id)}
+                  onClose={() => requestClose(session.id, () => closeShell(session.id))}
                   onMaximize={() => {}}
                   devMode={devMode}
                 />
@@ -1083,12 +1113,14 @@ export default function TerminalPanel({
             );
           })}
         </div>
+        {closeDialog}
       </div>
     );
   }
 
   return (
     <div className="terminal-fullscreen">
+      {closeDialog}
       <div className="terminal-toolbar">
         <div className="session-tabs" ref={tabsRef}>
           {shellSessions.map((session) => (
@@ -1097,7 +1129,7 @@ export default function TerminalPanel({
                 <span className={`tab-dot${session.isRunning ? ' running' : ''}${isAgentSession(session) ? ' agent' : ''}`} />
                 <span className="tab-label">{session.agentName || session.title}</span>
               </button>
-              <button className="tab-close" onClick={(event) => { event.stopPropagation(); closeSession(session.id); }} title="Close terminal" aria-label="Close terminal">
+              <button className="tab-close" onClick={(event) => { event.stopPropagation(); requestClose(session.id, () => closeSession(session.id)); }} title="Close terminal" aria-label="Close terminal">
                 <svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
                   <line x1="2" y1="2" x2="8" y2="8" /><line x1="8" y1="2" x2="2" y2="8" />
                 </svg>
@@ -1141,7 +1173,7 @@ export default function TerminalPanel({
                 isActive
                 isMaximized
                 onActivate={() => focusPane(maximizedCell.index)}
-                onClose={() => closePane(maximizedCell.index)}
+                onClose={() => requestClose(assignments[maximizedCell.index], () => closePane(maximizedCell.index))}
                 onMaximize={() => setMaximizedPaneIndex(null)}
                 devMode={devMode}
               />
@@ -1198,7 +1230,7 @@ export default function TerminalPanel({
                             paneIndex={cell.index}
                             isActive={activePane === cell.index}
                             onActivate={() => focusPane(cell.index)}
-                            onClose={() => closePane(cell.index)}
+                            onClose={() => requestClose(sessionId, () => closePane(cell.index))}
                             onMaximize={() => setMaximizedPaneIndex((current) => current === cell.index ? null : cell.index)}
                             onPaneDragStart={startPaneDrag}
                             onResizeLeft={colIdx > 0 ? (e) => startColResize(e, colIdx - 1) : undefined}

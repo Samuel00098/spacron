@@ -872,7 +872,7 @@ export default function AppShell() {
   const [rightDrawerResizing, setRightDrawerResizing] = useState(false);
   /** Terminal-room close awaiting confirmation, because it will kill live shells. */
   const [pendingTerminalClose, setPendingTerminalClose] = useState<
-    { room: 'terminal' | 'dev-terminal'; count: number } | null
+    { room: 'terminal' | 'dev-terminal'; count: number; only?: { id: number; title: string } } | null
   >(null);
   const [auxResizing, setAuxResizing] = useState(false);
   const [auxRowResizing, setAuxRowResizing] = useState(false);
@@ -2821,6 +2821,12 @@ export default function AppShell() {
                   // A split's extra terminals live in the panel's right-edge list, not here.
                   const shellIds = shells.map((session) => session.id);
                   const tabIds = (id: number) => splitOf(terminalSplits, id, shellIds)?.ids ?? [id];
+                  const closeTab = (session: (typeof shells)[number], title: string) => {
+                    if (terminalTabActions.current) terminalTabActions.current.close(session.id);
+                    else if (shells.length === 1) closeRightTab(tab);
+                    else if (session.isRunning) setPendingTerminalClose({ room: 'terminal', count: 1, only: { id: session.id, title } });
+                    else void killSession(session.id);
+                  };
                   return shells.map((session, i) => ({ session, i })).filter(({ session }) => tabIds(session.id)[0] === session.id).map(({ session, i }) => {
                     const title = `Terminal ${i + 1}`;
                     const active = tab.id === activeRightTabId && currentActiveSessionId != null
@@ -2838,7 +2844,7 @@ export default function AppShell() {
                             if (terminalTabActions.current) terminalTabActions.current.select(session.id);
                             else setActiveSession(session.id);
                           }}
-                          onAuxClick={(event) => { if (event.button === 1) terminalTabActions.current?.close(session.id); }}
+                          onAuxClick={(event) => { if (event.button === 1) closeTab(session, title); }}
                           title={title}
                         >
                           <span className="right-sidebar-tab-icon" aria-hidden="true">{surfaceMeta('terminal').icon}</span>
@@ -2847,11 +2853,7 @@ export default function AppShell() {
                         <button
                           type="button"
                           className="right-sidebar-tab-close"
-                          onClick={() => {
-                            if (terminalTabActions.current) terminalTabActions.current.close(session.id);
-                            else if (shells.length > 1) void killSession(session.id);
-                            else closeRightTab(tab);
-                          }}
+                          onClick={() => closeTab(session, title)}
                           title={`Close ${title}`}
                           aria-label={`Close ${title}`}
                         >
@@ -4981,8 +4983,9 @@ export default function AppShell() {
                 ? 'A shell is still running'
                 : `${pendingTerminalClose.count} shells are still running`
             }
-            body={
-              <>
+            body={pendingTerminalClose.only
+              ? `Closing ${pendingTerminalClose.only.title} ends it and anything it is running. Your other terminals are not affected.`
+              : <>
                 Closing the {pendingTerminalClose.room === 'dev-terminal' ? 'Dev Terminal' : 'Terminal'}{' '}
                 ends {pendingTerminalClose.count === 1 ? 'it' : 'them'} and anything{' '}
                 {pendingTerminalClose.count === 1 ? 'it is' : 'they are'} running. Agent panes are not
@@ -4993,9 +4996,10 @@ export default function AppShell() {
             cancelLabel="Keep open"
             danger
             onConfirm={() => {
-              const target = pendingTerminalClose.room;
+              const { room: target, only } = pendingTerminalClose;
               setPendingTerminalClose(null);
-              closeTerminalRoomForReal(target);
+              if (only) void killSession(only.id);
+              else closeTerminalRoomForReal(target);
             }}
             onCancel={() => setPendingTerminalClose(null)}
           />
