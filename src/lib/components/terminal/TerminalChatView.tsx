@@ -232,7 +232,7 @@ const POLL_MS = 900;
 const POLL_HIDDEN_MS = 4000;
 const READ_TIMEOUT_MS = 8000;
 
-type PendingSend = { id: number; text: string; key: string; seenBefore: number; usersBefore: number; at: number; images: string[]; anchor: boolean };
+type PendingSend = { id: number; text: string; key: string; seenBefore: number; usersBefore: number; at: number; images: string[] };
 
 /** An image waiting in the composer: saved to disk (the CLI gets the path) with a preview to show. */
 type Attachment = QueuedMessage['images'][number] & { id: number; name: string; revoke?: string };
@@ -651,7 +651,11 @@ export default function TerminalChatView({
   const [turnEnds, setTurnEnds] = useState<Record<string, number>>({});
   // Landed message id -> the send it came from.
   const landedSendsRef = useRef(new Map<string, number>());
+  // Sends that move to the top of the view. Emptied before steps open: the rows
+  // they add push an old send down, which the scroller takes for a new one.
   const anchoredSendsRef = useRef(new Set<number>());
+  // Find opens every turn's steps.
+  const openFind = useCallback(() => { anchoredSendsRef.current.clear(); setFindOpen(true); }, []);
   const textareaRef = textareaRefEarly;
   const pendingIdRef = useRef(0);
   // The started-at time is fixed for this agent run; read it once per mount.
@@ -1068,7 +1072,7 @@ export default function TerminalChatView({
     const anchor = toLatest && itemsRef.current.length > 0;
     if (anchor) anchoredSendsRef.current.add(id);
     else if (toLatest) followLatest();
-    setPending((list) => [...list, { id, anchor, text: displayText, key, seenBefore, usersBefore: userKeys.length, at: Date.now(), images: images.map((a) => a.preview).filter((u): u is string => Boolean(u)) }]);
+    setPending((list) => [...list, { id, text: displayText, key, seenBefore, usersBefore: userKeys.length, at: Date.now(), images: images.map((a) => a.preview).filter((u): u is string => Boolean(u)) }]);
     setNewMarker(null);
     setSending(true);
     try {
@@ -1594,7 +1598,7 @@ export default function TerminalChatView({
       if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'f') {
         event.preventDefault();
         event.stopPropagation();
-        setFindOpen(true);
+        openFind();
       } else if (event.key === 'End' && event.ctrlKey) {
         event.preventDefault();
         jumpToLatest();
@@ -2453,7 +2457,7 @@ export default function TerminalChatView({
         onFind={() => {
           setContextMenu(null);
           void revealAgentChat(sessionId).then(() => {
-            setFindOpen(true);
+            openFind();
             requestAnimationFrame(() => document.querySelector<HTMLInputElement>('input[aria-label="Find in chat"]')?.focus());
           });
         }}
@@ -2607,14 +2611,17 @@ export default function TerminalChatView({
                   live={live}
                   foldable={!live && turn.steps.length > 0}
                   open={findOpen || Boolean(turnOpen[turn.id])}
-                  onToggle={() => setTurnOpen((open) => ({ ...open, [turn.id]: !open[turn.id] }))}
+                  onToggle={() => {
+                    anchoredSendsRef.current.clear();
+                    setTurnOpen((open) => ({ ...open, [turn.id]: !open[turn.id] }));
+                  }}
                 />
               </ChatItem>
             )];
           }).concat(visiblePending.flatMap((p, index) => {
             const rowId = `send-${p.id}`;
             const row = (
-              <ChatItem key={rowId} rowId={rowId} from="user" anchor={p.anchor}>
+              <ChatItem key={rowId} rowId={rowId} from="user" anchor={anchoredSendsRef.current.has(p.id)}>
                 <UserTurn text={p.text} images={p.images} onOpenImage={openViewer} pending />
               </ChatItem>
             );

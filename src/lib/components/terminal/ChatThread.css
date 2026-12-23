@@ -103,13 +103,14 @@
   font: inherit;
   white-space: nowrap;
   cursor: pointer;
-  transform: translateX(-50%);
+  /* Not `transform`: global.css replaces that on every pressed button. */
+  translate: -50% 0;
   transition: opacity 150ms ease, transform 150ms ease;
 }
 .terminal-chat-view button.tcs-end[data-active='false'] {
   opacity: 0;
   pointer-events: none;
-  transform: translateX(-50%) translateY(6px) scale(0.96);
+  transform: translateY(6px) scale(0.96);
 }
 .terminal-chat-view button.tcs-end:hover { color: var(--accent); }
 .terminal-chat-view button.tcs-end:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

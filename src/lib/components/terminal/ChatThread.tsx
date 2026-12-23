@@ -130,6 +130,12 @@ export function ChatScroller({
             const el = event.currentTarget;
             if (event.target === el) el.dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
           }}
+          onClickCapture={(event) => {
+            // Opening or closing steps is reading too: what was clicked stays
+            // where it is instead of the view following the end.
+            const toggle = (event.target as Element).closest('[aria-expanded]:not([aria-haspopup]), summary');
+            if (toggle) event.currentTarget.dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+          }}
         >
           <MessageScroller.Content className="terminal-chat-thread" data-structured={structured || undefined} ref={contentRef}>
             {children}
