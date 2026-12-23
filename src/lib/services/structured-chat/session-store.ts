@@ -1466,6 +1466,31 @@ export async function switchStructuredAgent(
     return true;
   }
 
+  await retargetStructuredPane(paneId, record, targetAgent, options);
+  try {
+    await openRecordInPane(paneId, get(structuredSessions)[record.id] ?? record);
+    return targetProvider.get(paneId)?.status !== 'failed';
+  } catch {
+    patchRecord(record.id, { lifecycle: 'failed' });
+    return false;
+  }
+}
+
+/**
+ * Point a pane's chat at another agent without starting it. Everything the user
+ * sees changes before this returns; the promise is only the old agent closing.
+ * With `deferClose` the caller closes the old agent itself, because one that is
+ * still starting cannot be closed yet.
+ */
+export function retargetStructuredPane(
+  paneId: number,
+  record: StructuredSessionRecord,
+  targetAgent: StructuredChatAgent,
+  options: { model?: string | null; effort?: string | null } = {},
+  deferClose = false,
+): Promise<void> {
+  const prevProvider = structuredChatProvider(record.provider);
+  const currentState = prevProvider?.get(paneId);
   recordState(paneId);
   const attachment = attachments.get(paneId);
   if (attachment) {
@@ -1473,7 +1498,7 @@ export async function switchStructuredAgent(
     attachment.unsubscribe();
     attachments.delete(paneId);
   }
-  await prevProvider?.close(paneId).catch(() => {});
+  const closing = deferClose ? undefined : prevProvider?.close(paneId).catch(() => {});
 
   const journal = journalFor(record);
   const hasConversation = journal.snapshot().items.some((item) => item.kind === 'user');
@@ -1481,8 +1506,10 @@ export async function switchStructuredAgent(
   // The context carries over after a stopped or failed turn too, so say so.
   recordSwitchNotice(record, targetAgent, options, undefined, Boolean(currentState?.stoppedTurn) || currentState?.status === 'failed');
   const stopped = currentState?.stoppedTurn?.reason;
+  // A handover nobody has sent yet keeps its origin: the agent in between never spoke.
+  const unsent = get(structuredSessions)[record.id]?.handoverFrom;
   const handoverFrom: HandoverFrom | null = hasConversation
-    ? { agent: agentLabel(record.provider, record.preset), cwd: record.cwd, interrupted: stopped === 'interrupted' || stopped === 'error', at: Date.now() }
+    ? unsent ?? { agent: agentLabel(record.provider, record.preset), cwd: record.cwd, interrupted: stopped === 'interrupted' || stopped === 'error', at: Date.now() }
     : null;
 
   patchRecord(record.id, {
@@ -1506,14 +1533,9 @@ export async function switchStructuredAgent(
   } finally {
     switchingPanes.delete(paneId);
   }
-
-  try {
-    await openRecordInPane(paneId, get(structuredSessions)[record.id] ?? record);
-    return targetProvider.get(paneId)?.status !== 'failed';
-  } catch {
-    patchRecord(record.id, { lifecycle: 'failed' });
-    return false;
-  }
+  // The old agent's messages left with it; show the saved ones straight away.
+  setStructuredChatHistory(paneId, journal.snapshot().items);
+  return closing ?? Promise.resolve();
 }
 
 /**

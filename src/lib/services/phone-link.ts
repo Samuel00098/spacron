@@ -66,7 +66,7 @@ import { findPaneForRecord, listStandaloneStructuredRecords, listStructuredSessi
 import { getStructuredAgentEntries, getTerminalAgentEntries, loadStructuredAgentModels, resolveStructuredAgentModels, STRUCTURED_AGENT_DEFS } from '$lib/services/structured-chat/agent-catalog';
 import { canSwitchTerminalThreadToChat, getTerminalThreadSessionId, launchTerminalThread, switchTerminalThreadToChat, switchThreadToTerminal, terminalThreadSessions } from '$lib/services/structured-chat/terminal-threads';
 import { getStructuredSubagents, answerStructuredChatApproval, getStructuredChat, subscribeStructuredChat, interruptStructuredChat, sendStructuredChat } from '$lib/services/structured-chat/registry';
-import { createDraftStandaloneStructuredChat, createProjectListChat, removeStandaloneStructuredChat, sendStandaloneStructuredMessage } from '$lib/services/structured-chat/standalone-structured';
+import { createDraftStandaloneStructuredChat, createProjectListChat, removeStandaloneStructuredChat, sendStandaloneStructuredMessage, switchStandaloneStructuredAgent } from '$lib/services/structured-chat/standalone-structured';
 import { judgeEvidence, requestAgentVerdict, supportsJudge } from '$lib/services/arena-judge';
 import { rankCompetitor, arenaChatErrors, arenaHistory, arenaSending, arenaState, deleteArenaChats, preloadArenaHistory, startArenaRun, type ArenaAgentSelection, type ArenaCompetitor, type ArenaPlacement, type ArenaRun } from '$lib/stores/agentArena';
 import { arenaHistoryId } from '$lib/services/arena-project';
@@ -1421,6 +1421,9 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
         if (model === null && effort === undefined && sameAgent) return;
         if (currentPane === null) {
           retargetStandaloneRecord(current.id, agent.agent, { model: targetModel, effort: nextEffort });
+        } else if (current.standalone || current.listChat) {
+          // Answers at once; the agent changes over in the background.
+          await switchStandaloneStructuredAgent(current.id, agent.agent, { model: targetModel, effort: nextEffort });
         } else if (!await switchStructuredAgent(currentPane, agent.agent, { model: targetModel, ...(effort !== undefined || !sameAgent ? { effort: nextEffort } : {}) })) {
           throw new Error('The desktop could not switch this chat.');
         }

@@ -77,7 +77,7 @@ import {
   structuredSessions,
 } from './session-store';
 import { writeChatDraft } from './drafts';
-import { structuredChatPanes } from '$lib/services/structured-chat/panes';
+import { structuredChatHistory, structuredChatPanes } from '$lib/services/structured-chat/panes';
 import { newStandaloneStructuredChat, projectListChat, startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
 import {
   __resetStandaloneStructuredForTests,
@@ -146,7 +146,91 @@ describe('standalone-structured', () => {
 
     await switchStandaloneStructuredAgent(rec.id, 'claude', { model: 'sonnet', effort: 'medium' });
     expect(h.codex.close).toHaveBeenCalledWith(paneId);
+    await ensureStandaloneRecordStarted(rec.id);
     expect(h.claude.start).toHaveBeenCalledWith(paneId, expect.any(String), expect.objectContaining({ model: 'sonnet', effort: 'medium' }));
+  });
+
+  describe('switching without waiting', () => {
+    /** Make the next start of an agent hang until the returned function is called. */
+    function holdStart(provider: typeof h.codex) {
+      const start = provider.start.getMockImplementation()!;
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      provider.start.mockImplementationOnce(async (id: number) => { await gate; await start(id); });
+      return release;
+    }
+    async function liveClaudeChat() {
+      const rec = createStandaloneStructuredRecord({ provider: 'claude' });
+      await sendStandaloneStructuredMessage(rec.id, 'First');
+      return rec;
+    }
+
+    it('shows the new agent at once and holds a message until it is ready', async () => {
+      const rec = await liveClaudeChat();
+      const release = holdStart(h.codex);
+      await switchStandaloneStructuredAgent(rec.id, 'codex', { model: 'gpt-5' });
+      expect(get(structuredSessions)[rec.id]).toMatchObject({ provider: 'codex', model: 'gpt-5', lifecycle: 'starting' });
+      const paneId = findPaneForRecord(rec.id)!;
+      expect(get(structuredChatHistory)[paneId].map((item) => item.text)).toContain('First');
+
+      const send = sendStandaloneStructuredMessage(rec.id, 'Second');
+      await vi.waitFor(() => expect(h.codex.start).toHaveBeenCalledOnce());
+      expect(h.codex.send).not.toHaveBeenCalled();
+      release();
+      await send;
+      expect(h.codex.send).toHaveBeenCalledOnce();
+      expect(h.claude.send).toHaveBeenCalledOnce();
+    });
+
+    it('starts only the last of several quick picks, from the agent that did the work', async () => {
+      const rec = await liveClaudeChat();
+      await switchStandaloneStructuredAgent(rec.id, 'codex');
+      await switchStandaloneStructuredAgent(rec.id, 'opencode');
+      await ensureStandaloneRecordStarted(rec.id);
+      expect(h.codex.start).not.toHaveBeenCalled();
+      expect(h.opencode.start).toHaveBeenCalledOnce();
+      expect(get(structuredSessions)[rec.id]).toMatchObject({ provider: 'opencode', handoverFrom: { agent: 'Claude Code' } });
+    });
+
+    it('moves a waiting message to the agent picked while another was starting', async () => {
+      const rec = createStandaloneStructuredRecord({ provider: 'claude' });
+      const release = holdStart(h.claude);
+      const send = sendStandaloneStructuredMessage(rec.id, 'Hello');
+      await vi.waitFor(() => expect(h.claude.start).toHaveBeenCalledOnce());
+      await switchStandaloneStructuredAgent(rec.id, 'codex');
+      expect(get(structuredSessions)[rec.id]?.provider).toBe('codex');
+      // An agent that is still starting cannot be closed yet.
+      expect(h.claude.close).not.toHaveBeenCalled();
+      release();
+      await send;
+      expect(h.claude.close).toHaveBeenCalledOnce();
+      expect(h.claude.send).not.toHaveBeenCalled();
+      expect(h.codex.send).toHaveBeenCalledWith(findPaneForRecord(rec.id), 'Hello');
+    });
+
+    it('applies a model picked while the same agent is starting', async () => {
+      const rec = createStandaloneStructuredRecord({ provider: 'claude' });
+      const release = holdStart(h.claude);
+      void ensureStandaloneRecordStarted(rec.id);
+      await vi.waitFor(() => expect(h.claude.start).toHaveBeenCalledOnce());
+      await switchStandaloneStructuredAgent(rec.id, 'claude', { model: 'opus', effort: 'high' });
+      expect(get(structuredSessions)[rec.id]).toMatchObject({ model: 'opus', effort: 'high' });
+      release();
+      const paneId = await ensureStandaloneRecordStarted(rec.id);
+      expect(h.claude.start).toHaveBeenCalledOnce();
+      expect(h.claude.setModel).toHaveBeenLastCalledWith(paneId, 'opus');
+      expect(h.claude.setEffort).toHaveBeenLastCalledWith(paneId, 'high');
+    });
+
+    it('recovers when the picked agent fails to start', async () => {
+      const rec = await liveClaudeChat();
+      h.codex.start.mockRejectedValueOnce(new Error('no codex'));
+      await switchStandaloneStructuredAgent(rec.id, 'codex');
+      await vi.waitFor(() => expect(get(structuredSessions)[rec.id]?.lifecycle).toBe('failed'));
+      await switchStandaloneStructuredAgent(rec.id, 'claude');
+      await sendStandaloneStructuredMessage(rec.id, 'Again');
+      expect(h.claude.send).toHaveBeenLastCalledWith(findPaneForRecord(rec.id), expect.stringContaining('Again'));
+    });
   });
 
   it('starts a different agent fresh when no pane is running', async () => {
@@ -188,10 +272,11 @@ describe('standalone-structured', () => {
   it('starts on open and shares that startup with a first prompt sent while loading', async () => {
     const rec = createStandaloneStructuredRecord({ provider: 'claude' });
     const startup = ensureStandaloneRecordStarted(rec.id);
-    expect(ensureStandaloneRecordStarted(rec.id)).toBe(startup);
+    const joined = ensureStandaloneRecordStarted(rec.id);
 
     const send = sendStandaloneStructuredMessage(rec.id, 'Hello');
     const paneId = await startup;
+    expect(await joined).toBe(paneId);
     await send;
     expect(h.claude.start).toHaveBeenCalledTimes(1);
     expect(h.claude.send).toHaveBeenCalledWith(paneId, 'Hello');
@@ -282,6 +367,7 @@ describe('project list chats', () => {
     const paneId = findPaneForRecord(rec.id)!;
 
     await switchStandaloneStructuredAgent(rec.id, 'codex', { model: 'gpt-5' });
+    await ensureStandaloneRecordStarted(rec.id);
     expect(h.claude.close).toHaveBeenCalledWith(paneId);
     expect(h.codex.start).toHaveBeenCalledWith(paneId, 'C:/Projects/App', expect.objectContaining({ model: 'gpt-5' }));
     expect(get(structuredSessions)[rec.id]).toMatchObject({ provider: 'codex', listChat: true, seedContext: true });
@@ -330,6 +416,7 @@ describe('project list chats', () => {
     const rec = createProjectListChatRecord({ projectId: 'proj-1', cwd: tree, provider: 'claude' });
     await sendStandaloneStructuredMessage(rec.id, 'Start');
     await switchStandaloneStructuredAgent(rec.id, 'codex');
+    await ensureStandaloneRecordStarted(rec.id);
     expect(h.codex.start).toHaveBeenCalledWith(findPaneForRecord(rec.id), tree, expect.anything());
     expect(get(structuredSessions)[rec.id]?.cwd).toBe(tree);
   });

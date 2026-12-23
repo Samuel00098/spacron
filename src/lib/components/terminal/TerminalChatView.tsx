@@ -2011,22 +2011,16 @@ export default function TerminalChatView({
       pendingAgentPickRef.current = { agent: nextAgent, model: nextModel, effort: nextEffort };
       return;
     }
+    // Nothing here waits for an agent: the pick shows at once, the change happens
+    // in the background, and a message sent meanwhile waits for it.
+    setSettingError(null);
     if (!lazyStart && nextAgent === structuredAgent && !onSwitchAgent) {
-      void runSetting(async () => {
-        if (nextModel && nextModel !== currentModelId && structuredAgent) {
-          setStructuredChatModel(structuredAgent, sessionId, nextModel);
-        }
-        if (nextEffort && nextEffort !== currentEffort && structuredAgent) {
-          setStructuredChatEffort(structuredAgent, sessionId, nextEffort);
-        }
-        return null;
-      }, () => {});
+      if (nextModel && nextModel !== currentModelId) setStructuredChatModel(structuredAgent, sessionId, nextModel);
+      if (nextEffort && nextEffort !== currentEffort) setStructuredChatEffort(structuredAgent, sessionId, nextEffort);
       return;
     }
-    void runSetting(async () => {
-      await onSwitchAgent?.(nextAgent, nextModel, nextEffort);
-      return null;
-    }, () => {});
+    void Promise.resolve(onSwitchAgent?.(nextAgent, nextModel, nextEffort))
+      .catch((error) => setSettingError(String(error)));
   }, [busy, isRunning, lazyStart, structuredAgent, onSwitchAgent, currentModelId, currentEffort, sessionId]);
 
   /** Run a settings change inside the CLI; on failure, show why and undo the pick. */

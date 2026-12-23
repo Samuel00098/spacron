@@ -39,6 +39,7 @@ import {
   migrateLegacyStandaloneRecords,
   recordItemsSnapshot,
   retargetStandaloneRecord,
+  retargetStructuredPane,
   structuredSessions,
   switchStructuredAgent,
   updateStandaloneStructuredRecord,
@@ -125,14 +126,45 @@ export async function hydrateStandaloneVirtualPane(recordId: string): Promise<nu
 }
 
 /** Ensure the scratch workspace + structured provider process are running for a standalone chat. */
-export function ensureStandaloneRecordStarted(recordId: string, firstMessage?: string): Promise<number> {
+export async function ensureStandaloneRecordStarted(recordId: string, firstMessage?: string): Promise<number> {
   const record = get(structuredSessions)[recordId];
-  if (record?.view === 'terminal') return Promise.resolve(virtualPaneForStandaloneRecord(recordId));
-  const existing = recordStartups.get(recordId);
-  if (existing) return existing;
-  const startup = startStandaloneRecord(recordId, firstMessage).finally(() => recordStartups.delete(recordId));
+  if (record?.view === 'terminal') return virtualPaneForStandaloneRecord(recordId);
+  for (;;) {
+    const startup: Promise<number> = recordStartups.get(recordId)
+      ?? trackStartup(recordId, startStandaloneRecord(recordId, firstMessage));
+    // Another agent picked while this one was starting: wait for that one instead.
+    const replaced = () => (recordStartups.get(recordId) ?? startup) !== startup;
+    try {
+      const paneId = await startup;
+      if (!replaced()) return paneId;
+    } catch (error) {
+      if (!replaced()) throw error;
+    }
+  }
+}
+
+function trackStartup(recordId: string, work: Promise<number>): Promise<number> {
+  const startup: Promise<number> = work.finally(() => {
+    if (recordStartups.get(recordId) === startup) recordStartups.delete(recordId);
+  });
   recordStartups.set(recordId, startup);
   return startup;
+}
+
+/**
+ * Finish a pick in the background, after whatever is still starting. Only the
+ * latest pick starts an agent, so clicking through several launches one.
+ */
+function startAfterCurrent(recordId: string, before: () => Promise<void> | void, start: () => Promise<number>): void {
+  const previous = recordStartups.get(recordId);
+  const isLatest = () => recordStartups.get(recordId) === startup;
+  const startup: Promise<number> = trackStartup(recordId, (async () => {
+    await previous?.catch(() => {});
+    await before();
+    return isLatest() ? start() : virtualPaneForStandaloneRecord(recordId);
+  })());
+  // A failed start is shown on the chat itself.
+  startup.catch(() => {});
 }
 
 async function startStandaloneRecord(recordId: string, firstMessage?: string): Promise<number> {
@@ -165,26 +197,54 @@ export async function sendStandaloneStructuredMessage(
   await sendStructuredChat(updated.provider, paneId, text, images);
 }
 
-/** Switch agent/model/reasoning on a standalone chat (updates draft if lazy, swaps provider if live). */
+/**
+ * Switch agent/model/reasoning on a standalone chat. The pick shows at once and
+ * the agent changes over in the background; a message sent meanwhile waits for it.
+ */
 export async function switchStandaloneStructuredAgent(
   recordId: string,
   targetAgent: StructuredChatAgent,
   options: { model?: string | null; effort?: string | null } = {},
 ): Promise<void> {
-  await recordStartups.get(recordId)?.catch(() => {});
   const record = get(structuredSessions)[recordId];
   if (!record) return;
+  const starting = recordStartups.has(recordId);
   const paneId = findPaneForRecord(recordId);
   const currentProvider = structuredChatProvider(record.provider);
   const live = paneId !== null ? currentProvider?.get(paneId) : null;
   const running = live?.status === 'ready' || live?.status === 'working';
   // A bound pane changing agent goes through the full switch even when its agent
   // failed, or the store would keep listening to the old one.
-  if (paneId !== null && (running || targetAgent !== record.provider)) {
+  if (paneId !== null && targetAgent !== record.provider) {
+    if (live?.status === 'working' || !structuredChatProvider(targetAgent)) return;
+    const closing = retargetStructuredPane(paneId, record, targetAgent, options, starting);
+    startAfterCurrent(
+      recordId,
+      () => (starting ? currentProvider?.close(paneId).catch(() => {}) : closing),
+      () => startStandaloneRecord(recordId),
+    );
+    return;
+  }
+  if (paneId !== null && running && !starting) {
     await switchStructuredAgent(paneId, targetAgent, options);
     return;
   }
   retargetStandaloneRecord(recordId, targetAgent, options);
+  if (paneId !== null && starting) {
+    // The agent coming up was started on the previous pick: move it over once it is ready.
+    startAfterCurrent(recordId, () => {}, async () => {
+      const pane = await startStandaloneRecord(recordId);
+      const state = currentProvider?.get(pane);
+      if (options.model && options.model !== state?.model) currentProvider?.setModel(pane, options.model);
+      if (options.effort && options.effort !== state?.effort) currentProvider?.setEffort(pane, options.effort);
+      updateStandaloneStructuredRecord(recordId, {
+        ...(options.model ? { model: options.model } : {}),
+        ...(options.effort ? { effort: options.effort } : {}),
+      });
+      return pane;
+    });
+    return;
+  }
   void ensureStandaloneRecordStarted(recordId).catch(() => {});
 }
 
