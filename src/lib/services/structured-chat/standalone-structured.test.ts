@@ -76,6 +76,7 @@ import {
   recordItemsSnapshot,
   structuredSessions,
 } from './session-store';
+import { writeChatDraft } from './drafts';
 import { structuredChatPanes } from '$lib/services/structured-chat/panes';
 import { projectListChat, startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
 import {
@@ -85,6 +86,7 @@ import {
   listChatRowStatus,
   emptyOrNewProjectListChat,
   topProjectListChat,
+  createProjectListChat,
   restUntouchedProjectChats,
   moveChatToProject,
   searchProjectListChats,
@@ -457,6 +459,23 @@ describe('the chat a project opens on', () => {
     // An old pinned chat is not settled.
     set({ pinned: true, updatedAt: Date.now() - month });
     expect(topProjectListChat('proj-1', 'C:/Projects/App')?.id).toBe(chat.id);
+  });
+
+  it('makes another blank thread when the one there holds an unsent message', () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal('window', { localStorage: { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => stored.set(k, v), removeItem: (k: string) => stored.delete(k) } });
+    try {
+      const first = emptyOrNewProjectListChat('proj-1', 'C:/Projects/App');
+      const paneId = virtualPaneForStandaloneRecord(first.id);
+      writeChatDraft(paneId, { text: 'half a thought', attachments: [] });
+      const second = emptyOrNewProjectListChat('proj-1', 'C:/Projects/App');
+      expect(second.id).not.toBe(first.id);
+      expect(emptyOrNewProjectListChat('proj-1', 'C:/Projects/App').id).toBe(second.id);
+      // "New chat" adds one even beside a blank thread.
+      expect(createProjectListChat('proj-1', 'C:/Projects/App').id).not.toBe(second.id);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('stops the agent of an unused thread, but not of the one showing or a used one', async () => {

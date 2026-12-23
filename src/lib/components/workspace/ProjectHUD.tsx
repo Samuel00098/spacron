@@ -72,7 +72,7 @@ import {
   savePathSet,
   togglePath,
 } from './projectListPrefs';
-import { noteProjectChatShown, noteProjectOpened, openProjectInNewThread } from '$lib/stores/defaultChat';
+import { noteProjectChatShown, noteProjectOpened, openProjectOnBlankThread } from '$lib/stores/defaultChat';
 import './ProjectHUD.css';
 import './ProjectListChats.css';
 import PinIcon from '$lib/components/shared/PinIcon';
@@ -433,7 +433,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
     setSourceMenuOpen(false);
     if (source === 'new') newFolderPromptOpen.set(true);
     else if (source === 'folder') {
-      void openProjectInNewThread(openProject).then((opened) => {
+      void openProjectOnBlankThread(openProject).then((opened) => {
         if (opened) closeBots();
       });
     }
@@ -910,10 +910,10 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
     });
   }
 
-  /** The user opened a project: it starts on a new thread. */
+  /** The user opened a project: it lands on a blank thread. */
   async function handleOpen(wsId: string, path: string) {
     closeBots();
-    await openProjectInNewThread(() => activateProject(wsId, path));
+    await openProjectOnBlankThread(() => activateProject(wsId, path));
   }
 
   /** Go to a project for something already in it (an agent, a saved thread). */

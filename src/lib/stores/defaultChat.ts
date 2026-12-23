@@ -1,7 +1,7 @@
 /**
  * Where the app lands. Opening a project (sidebar, folder picker, recents)
- * always starts a new thread in it, however many it already has. With nothing
- * opened by the user (startup, or the app switching project itself), an empty
+ * lands on a blank thread in it: the one it already has, else a new one ("New
+ * chat" always makes another). With nothing opened by the user (startup, or the app switching project itself), an empty
  * stage gets the project's top chat instead, or the standalone chat when no
  * project is open.
  *
@@ -33,14 +33,14 @@ export function noteProjectOpened(): void {
   projectOpenRequests.update((n) => n + 1);
 }
 
-/** Projects being opened by the user, each about to get its own new thread. */
+/** Projects being opened by the user, each about to show its blank thread. */
 let opening = 0;
 
 /**
- * Start a new thread in the active project and show it. `reuseBlank` takes the
- * blank thread a just-created project may already have opened with.
+ * Show a blank thread in the active project. Its unused one is taken again, so
+ * going back and forth between projects does not pile them up.
  */
-export async function openNewProjectThread(reuseBlank = false): Promise<void> {
+export async function openBlankProjectThread(): Promise<void> {
   const [chats, { showProjectListChat }] = await Promise.all([
     import('$lib/services/structured-chat/standalone-structured'),
     import('$lib/stores/chatNavigation'),
@@ -48,8 +48,7 @@ export async function openNewProjectThread(reuseBlank = false): Promise<void> {
   const { activeProjectId, projects } = useWorkspaceStore.getState();
   const project = activeProjectId ? projects.get(activeProjectId) : null;
   if (!project) return;
-  const start = reuseBlank ? chats.emptyOrNewProjectListChat : chats.createProjectListChat;
-  const record = start(project.id, project.root_path);
+  const record = chats.emptyOrNewProjectListChat(project.id, project.root_path);
   noteProjectChatShown(project.id);
   showProjectListChat(project.id, record.id);
   void chats.restUntouchedProjectChats().catch((error) => {
@@ -58,15 +57,15 @@ export async function openNewProjectThread(reuseBlank = false): Promise<void> {
 }
 
 /**
- * Run `open`, which opens a project the user picked, then start a new thread in
- * it. `open` resolves to false when nothing was opened (picker cancelled).
+ * Run `open`, which opens a project the user picked, then show a blank thread
+ * in it. `open` resolves to false when nothing was opened (picker cancelled).
  */
-export async function openProjectInNewThread(open: () => Promise<boolean | void>): Promise<boolean> {
+export async function openProjectOnBlankThread(open: () => Promise<boolean | void>): Promise<boolean> {
   opening += 1;
   let opened = false;
   try {
     opened = (await open()) !== false;
-    if (opened) await openNewProjectThread();
+    if (opened) await openBlankProjectThread();
   } finally {
     opening -= 1;
     // An empty stage was held back meanwhile: let it fill itself now.

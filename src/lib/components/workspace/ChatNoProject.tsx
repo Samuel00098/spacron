@@ -1,4 +1,4 @@
-import { openProjectInNewThread } from '$lib/stores/defaultChat';
+import { openProjectOnBlankThread } from '$lib/stores/defaultChat';
 import { openProject, openWorkspace, switchToProject } from '$lib/stores/workspace';
 import { useWorkspaceStore } from '$lib/stores/zustand/workspace';
 import { useSettingsStore } from '$lib/stores/zustand/settings';
@@ -53,7 +53,7 @@ export default function ChatNoProject() {
                 type="button"
                 role="listitem"
                 className="chat-no-project-item"
-                onClick={() => void openProjectInNewThread(async () => switchToProject(project.id))}
+                onClick={() => void openProjectOnBlankThread(async () => switchToProject(project.id))}
               >
                 <FolderIcon />
                 <span className="chat-no-project-name">{project.name}</span>
@@ -72,7 +72,7 @@ export default function ChatNoProject() {
                 type="button"
                 role="listitem"
                 className="chat-no-project-item"
-                onClick={() => void openProjectInNewThread(() => openWorkspace(ws.id))}
+                onClick={() => void openProjectOnBlankThread(() => openWorkspace(ws.id))}
               >
                 <FolderIcon />
                 <span className="chat-no-project-name">{ws.name}</span>
@@ -84,7 +84,7 @@ export default function ChatNoProject() {
           </div>
         )}
 
-        <button type="button" className="chat-no-project-open" onClick={() => void openProjectInNewThread(openProject)}>
+        <button type="button" className="chat-no-project-open" onClick={() => void openProjectOnBlankThread(openProject)}>
           <FolderIcon />
           <span>Open Project</span>
           <kbd>{formatShortcutLabel(findShortcutKeys(shortcuts, 'openFolder'))}</kbd>

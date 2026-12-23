@@ -2,7 +2,7 @@ import { Button } from '$lib/components/ui/button';
 import { useModalFocus } from '$lib/react/useModalFocus';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cloneRepoPromptOpen, cloneRepository } from '$lib/stores/workspace';
-import { openNewProjectThread } from '$lib/stores/defaultChat';
+import { openBlankProjectThread } from '$lib/stores/defaultChat';
 import { parseGitHubRepo } from '$lib/services/github-repo-url';
 import { startCloneJob } from '$lib/stores/cloneJobs';
 import {
@@ -26,10 +26,10 @@ function GithubMark({ size = 15 }: { size?: number }) {
   );
 }
 
-/** The clone runs in the background; its project opens on a new thread once it lands. */
-async function cloneIntoNewThread(...args: Parameters<typeof cloneRepository>) {
+/** The clone runs in the background; its project opens on a blank thread once it lands. */
+async function cloneOntoBlankThread(...args: Parameters<typeof cloneRepository>) {
   const project = await cloneRepository(...args);
-  await openNewProjectThread(true);
+  await openBlankProjectThread();
   return project;
 }
 
@@ -152,7 +152,7 @@ export default function CloneRepoModal() {
       // already exists, bad URL) stays here to be fixed, while the clone itself
       // moves to a progress card in the corner and opens the project when done.
       const label = repo ? `${repo.owner}/${repo.name}` : url.trim();
-      await startCloneJob(url.trim(), parentDir!, label, cloneIntoNewThread).started;
+      await startCloneJob(url.trim(), parentDir!, label, cloneOntoBlankThread).started;
       close();
     } catch (e) {
       setError(errorText(e));

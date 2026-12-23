@@ -12,6 +12,7 @@ import { get } from '$lib/stores/storeCompat';
 import { chatThreadState, getStandaloneChats } from '$lib/stores/chatThreads';
 import { createProjectFolder, newFolderPromptOpen } from '$lib/stores/workspace';
 import { chatAutoSettleEnabled, chatAutoSettleMs } from '$lib/stores/chatViewSettings';
+import { readChatDraft } from './drafts';
 import { classifyChatBucket } from '$lib/components/workspace/chatRecency';
 import { projectListChat } from '$lib/stores/projectListChatOpen';
 import { selectedStandaloneChatId, showProjectChat, showProjectListChat } from '$lib/stores/chatNavigation';
@@ -478,6 +479,12 @@ function isUntouchedChat(record: StructuredSessionRecord): boolean {
     && !recordItemsSnapshot(record.id).some((item) => item.kind === 'user');
 }
 
+/** Text or files are waiting in this chat's message box. */
+function hasUnsentDraft(recordId: string): boolean {
+  const paneId = findPaneForRecord(recordId) ?? recordVirtualPanes.get(recordId);
+  return paneId !== undefined && readChatDraft(paneId) !== null;
+}
+
 /**
  * Put away: settled or snoozed by the user, or settled on its own after sitting
  * idle, as the sidebar shows it. The app never opens one of these by itself.
@@ -514,13 +521,14 @@ export async function restUntouchedProjectChats(): Promise<void> {
 }
 
 /**
- * The chat a project falls back to: an untouched chat already in the project
- * folder, else a new one there.
+ * A blank chat for a project: an untouched one already in the project folder,
+ * else a new one there. One with an unsent message in it is not blank.
  */
 export function emptyOrNewProjectListChat(projectId: string, cwd: string, state = get(structuredSessions)): StructuredSessionRecord {
   const folder = normalizeFolder(cwd);
   const untouched = listProjectListChatRecords(projectId, state).find((record) =>
-    normalizeFolder(record.cwd) === folder && !isPutAway(record) && isUntouchedChat(record));
+    normalizeFolder(record.cwd) === folder && !isPutAway(record) && isUntouchedChat(record)
+    && !hasUnsentDraft(record.id));
   return untouched ?? createProjectListChat(projectId, cwd);
 }
 
