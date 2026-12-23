@@ -73,7 +73,7 @@ import {
   startStandaloneStructuredChat,
 } from '$lib/stores/chatNavigation';
 import { chatDiffReview } from '$lib/stores/chatDiffReview';
-import { loadChatLayout, loadChatReview, resolveChatLayout, saveChatLayout } from '$lib/stores/chatLayoutMemory';
+import { loadChatLayout, loadChatReview, newChatLayout, resolveChatLayout, saveChatLayout } from '$lib/stores/chatLayoutMemory';
 import ChatDiffReview from '$lib/components/terminal/ChatDiffReview';
 import { speakText } from '$lib/services/read-aloud';
 import PreviewPanel from '$lib/components/preview/PreviewPanelLazy.tsx';
@@ -159,8 +159,8 @@ import { toggleActiveTerminalChatView } from '$lib/services/terminal-chat';
 import type { RightDrawerTool } from '$lib/stores/layout';
 import SideChatPane from '$lib/components/terminal/SideChatPane';
 import { useProjectPanelState } from '$lib/react/useProjectPanelState';
-import { isVirtualStructuredPane, listStandaloneStructuredRecords, structuredSessions } from '$lib/services/structured-chat/session-store';
-import { removeSideChat, sideChats } from '$lib/services/structured-chat/side-chats';
+import { isVirtualStructuredPane, listStandaloneStructuredRecords, recordForPane, structuredSessions } from '$lib/services/structured-chat/session-store';
+import { removeSideChat, sideChatOwner, sideChats } from '$lib/services/structured-chat/side-chats';
 import { structuredChatPanes } from '$lib/services/structured-chat/panes';
 import { hoveredStageRoom, layoutControlCommand, publishLayoutSnapshot } from '$lib/stores/layoutControl';
 import {
@@ -2372,7 +2372,16 @@ export default function AppShell() {
     rightSidebarVisible.set(true);
   }, [chatReview, projectSwitching, standaloneLayerOpen, botsLayerOpen]);
 
-  // --- Side chats: one tab each, for the project on screen -------------------
+  /** The chat on screen, which the right sidebar belongs to. */
+  const layoutChatId = botsLayerOpen
+    ? null
+    : standaloneLayerOpen
+      ? activeStandaloneRecord?.id ?? null
+      : openProjectListChat && openProjectListChat.projectId === activeProjectIdValue
+        ? openProjectListChat.recordId
+        : null;
+
+  // --- Side chats: one tab each, in the chat they were opened from -----------
   const sideChatState = useStore(sideChats);
   const openingSideChatRef = useRef(false);
   const sideTabId = (paneId: number) => `rtab-side-${paneId}`;
@@ -2385,23 +2394,46 @@ export default function AppShell() {
     }
   }, [crossProjectSessions, sideChatState.list]);
 
+  const sideTabsOnScreen = (): RightSidebarTabItem[] => sideChatState.list
+    .filter((chat) => {
+      if (chat.projectId != null && chat.projectId !== activeProjectIdValue) return false;
+      const owner = layoutChatId ? sideChatOwner(chat, sideChatState.list, recordForPane) : null;
+      return !owner || owner.id === layoutChatId;
+    })
+    .map((chat) => ({ id: sideTabId(chat.paneId), surface: 'sidechat', sidePaneId: chat.paneId, subagent: chat.subagent }));
+
   useEffect(() => {
-    const mine = sideChatState.list.filter((chat) => chat.projectId == null || chat.projectId === activeProjectIdValue);
-    const wanted = new Set(mine.map((chat) => sideTabId(chat.paneId)));
+    const mine = sideTabsOnScreen();
+    const wanted = new Set(mine.map((tab) => tab.id));
     const kept = rightTabs.filter((tab) => tab.surface !== 'sidechat' || wanted.has(tab.id));
-    const added = mine
-      .filter((chat) => !kept.some((tab) => tab.id === sideTabId(chat.paneId)))
-      .map((chat): RightSidebarTabItem => ({ id: sideTabId(chat.paneId), surface: 'sidechat', sidePaneId: chat.paneId, subagent: chat.subagent }));
+    const added = mine.filter((side) => !kept.some((tab) => tab.id === side.id));
     if (!added.length && kept.length === rightTabs.length) return;
     setRightTabs([...kept, ...added]);
     if (activeRightTabId && ![...kept, ...added].some((tab) => tab.id === activeRightTabId)) {
       setActiveRightTabId(kept.at(-1)?.id ?? null);
     }
-  }, [sideChatState.list, activeProjectIdValue]);
+  }, [sideChatState.list, activeProjectIdValue, layoutChatId]);
 
   useEffect(() => {
     const show = sideChatState.show;
     if (!show) return;
+    const chat = sideChatState.list.find((entry) => entry.paneId === show.paneId);
+    const owner = chat ? sideChatOwner(chat, sideChatState.list, recordForPane) : null;
+    if (owner && owner.id !== layoutChatId) {
+      // It belongs to another chat: leave it showing there, not over this one.
+      const id = sideTabId(show.paneId);
+      const theirs = loadChatLayout(owner.id) ?? newChatLayout(layoutState.rightDrawerWidth, layoutState.previewDrawerWidth);
+      saveChatLayout(owner.id, {
+        ...theirs,
+        open: true,
+        tabs: [...theirs.tabs.filter((tab) => tab.id !== id), { id, surface: 'sidechat', sidePaneId: show.paneId }],
+        activeTabId: id,
+      }, loadChatReview(owner.id));
+      if (show.added) return;
+      if (owner.standalone) showStandaloneStructuredChat(owner.id);
+      else if (owner.projectId) showProjectListChat(owner.projectId, owner.id);
+      return;
+    }
     setActiveRightTabId(sideTabId(show.paneId));
     if (!rightSidebarOpen) {
       // Opening must not pull the sidebar back to its last tool.
@@ -2461,24 +2493,22 @@ export default function AppShell() {
 
   // --- Each chat keeps its own sidebar ---------------------------------------
   // Saved while a chat is on screen, put back when it returns. A chat seen for
-  // the first time starts from what is already open. Must stay after the sync
-  // effect above, so its refs are settled last.
-  const layoutChatId = botsLayerOpen
-    ? null
-    : standaloneLayerOpen
-      ? activeStandaloneRecord?.id ?? null
-      : openProjectListChat && openProjectListChat.projectId === activeProjectIdValue
-        ? openProjectListChat.recordId
-        : null;
-  const layoutChatRef = useRef<string | null>(null);
+  // the first time starts with it closed; only at launch does it keep what the
+  // project restored. Must stay after the sync effect above, so its refs are
+  // settled last.
+  const layoutChatRef = useRef<string | null | undefined>(undefined);
   useEffect(() => {
     if (projectSwitching) return;
     // Tabs live per project, so the same chat over another project is a new view.
     const view = layoutChatId ? `${activeProjectIdValue ?? ''}:${layoutChatId}` : null;
+    const launched = layoutChatRef.current === undefined;
     const arrived = layoutChatRef.current !== view;
     layoutChatRef.current = view;
     if (!layoutChatId || rightDrawerResizing) return;
-    const saved = arrived ? loadChatLayout(layoutChatId) : null;
+    const saved = arrived
+      ? loadChatLayout(layoutChatId)
+        ?? (launched ? null : newChatLayout(layoutState.rightDrawerWidth, layoutState.previewDrawerWidth))
+      : null;
     if (!saved) {
       saveChatLayout(layoutChatId, {
         open: rightSidebarOpen,
@@ -2493,7 +2523,7 @@ export default function AppShell() {
       return;
     }
 
-    const next = resolveChatLayout(saved, rightTabs, get(previewTabs).map((tab) => tab.id));
+    const next = resolveChatLayout(saved, sideTabsOnScreen(), get(previewTabs).map((tab) => tab.id));
     const active = next.tabs.find((tab) => tab.id === next.activeTabId) ?? null;
     // Saved ids can come from an earlier run, so new tabs must count past them.
     for (const tab of next.tabs) {

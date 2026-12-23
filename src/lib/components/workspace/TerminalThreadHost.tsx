@@ -79,7 +79,6 @@ export default function TerminalThreadHost({ activeRecordId }: { activeRecordId:
             || record.cwd;
         const sessionInfo = everySession.find((s) => s.id === ptySessionId) ?? null;
         const sharing = record.listChat ? busyChatsInFolder(record.id, allRecords) : [];
-        const sharingNames = sharing.map((other) => `“${other.title?.trim() || 'New thread'}”`).join(', ');
         const canChat = canSwitchTerminalThreadToChat(record);
 
         function closeThread() {
@@ -163,13 +162,6 @@ export default function TerminalThreadHost({ activeRecordId }: { activeRecordId:
                 </button>
               </div>
             </div>
-
-            {sharing.length > 0 && (
-              <div className="project-list-chat-warning" role="status">
-                {sharingNames} {sharing.length === 1 ? 'is' : 'are'} also working in this folder. Changes from
-                both threads can overwrite each other; start a thread in its own worktree to keep them apart.
-              </div>
-            )}
 
             <div className="terminal-thread-body">
               <TerminalPane

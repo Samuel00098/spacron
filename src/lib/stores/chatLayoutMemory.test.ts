@@ -54,3 +54,9 @@ it('keeps running side chats and drops ended ones', async () => {
   const live = { id: 'rtab-side-2', surface: 'sidechat', sidePaneId: 2 };
   expect(resolveChatLayout(saved, [live], ['p1']).tabs).toEqual([...layout().tabs, live]);
 });
+
+it('starts a new chat closed and empty, whatever the last chat had open', async () => {
+  const { newChatLayout, resolveChatLayout } = await import('./chatLayoutMemory');
+  expect(resolveChatLayout(newChatLayout(400, 700), [], ['p1']))
+    .toMatchObject({ open: false, tabs: [], activeTabId: null, tool: null, tab: 'files', drawerWidth: 400 });
+});

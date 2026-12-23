@@ -52,7 +52,7 @@ import {
 import { structuredAccessFor } from './defaults';
 import type { StructuredSubagentLogEntry, StructuredSubagentSession } from './provider';
 import { recordForPane, structuredSessions } from './session-store';
-import { addSideChat, removeSideChat } from './side-chats';
+import { addSideChat, removeSideChat, showSideChat } from './side-chats';
 import { autoCloseCompletedSubagents, subagentOpenIn } from './subagent-pane-policy';
 
 // Map: parentSessionId (pane id) -> StructuredSubagentSession[]
@@ -728,6 +728,8 @@ export function openMcpSubagentPane(subagentId: string, alternate = false): void
       paneId, parentPaneId: found.parentSessionId, subagent: true,
       projectId: recordForPane(paneId)?.projectId ?? getActiveTerminalProjectId(),
     });
+    // Asked for by name, so go to its chat when another one is on screen.
+    showSideChat(paneId);
     return;
   }
   removeSideChat(paneId);
@@ -749,7 +751,6 @@ export function openMcpParentSession(childSessionId: number): boolean {
           : recordForPane(ref.parentSessionId);
         if (!record) return;
         if (record.side) {
-          const { showSideChat } = await import('./side-chats');
           if (showSideChat(ref.parentSessionId)) return;
         }
         const { showProjectListChat, showStandaloneStructuredChat } = await import('$lib/stores/chatNavigation');

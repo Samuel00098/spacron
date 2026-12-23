@@ -54,6 +54,13 @@ export function loadChatLayout(chatId: string): ChatLayout | null {
   return readAll()[chatId] ?? null;
 }
 
+/** A chat opened for the first time starts with its sidebar closed, not with the last chat's. */
+export function newChatLayout(drawerWidth: number, wideDrawerWidth: number): ChatLayout {
+  return {
+    open: false, tab: 'files', tool: null, tabs: [], activeTabId: null, drawerWidth, wideDrawerWidth, activeFile: null,
+  };
+}
+
 export function loadChatReview(chatId: string): ChatDiffRequest | null {
   return reviews.get(chatId) ?? null;
 }
@@ -74,14 +81,14 @@ export function saveChatLayout(chatId: string, layout: ChatLayout, review: ChatD
 
 /**
  * Fit a saved layout to what still exists: closed browser pages are dropped,
- * and side chats follow the ones running now rather than the ones saved.
+ * and side chats follow this chat's running ones rather than the ones saved.
  */
 export function resolveChatLayout(
   saved: ChatLayout,
-  currentTabs: readonly ChatLayoutTab[],
+  sideTabs: readonly ChatLayoutTab[],
   previewTabIds: readonly string[],
 ): ChatLayout {
-  const side = currentTabs.filter((tab) => tab.surface === 'sidechat');
+  const side = sideTabs.filter((tab) => tab.surface === 'sidechat');
   const kept = saved.tabs.flatMap((tab) => {
     if (tab.surface === 'sidechat') return side.filter((live) => live.id === tab.id);
     if (tab.previewTabId && !previewTabIds.includes(tab.previewTabId)) return [];

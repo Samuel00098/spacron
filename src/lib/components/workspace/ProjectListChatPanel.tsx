@@ -104,7 +104,6 @@ export default function ProjectListChatPanel() {
   const preset = record.preset ?? commandForStructuredAgent(record.provider);
   const title = record.title?.trim() || 'New thread';
   const sharing = busyChatsInFolder(record.id, allSessions);
-  const sharingNames = sharing.map((other) => `“${other.title?.trim() || 'New thread'}”`).join(', ');
 
   async function openInTerminal(command?: string, model?: string | null, effort?: string | null) {
     let cwd = record!.cwd;
@@ -167,12 +166,6 @@ export default function ProjectListChatPanel() {
           </button>
         </div>
       </div>
-      {sharing.length > 0 && (
-        <div className="project-list-chat-warning" role="status">
-          {sharingNames} {sharing.length === 1 ? 'is' : 'are'} also working in this folder. Changes from
-          both chats can overwrite each other; start a chat in its own worktree to keep them apart.
-        </div>
-      )}
       <LongChatWarning
         key={`warning:${record.id}`}
         sessionId={virtualPaneId}
