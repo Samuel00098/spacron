@@ -1,7 +1,10 @@
 import { createElement, type FunctionComponent } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ProjectChatModePanel } from './ChatModePanel';
+
+// xterm needs a browser; this test renders in Node.
+vi.mock('$lib/components/terminal/TerminalPane', () => ({ default: () => null }));
 
 describe('ProjectChatModePanel', () => {
   // A new chat has no thread until the first message, and a project's first

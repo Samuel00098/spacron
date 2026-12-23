@@ -2,6 +2,34 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v6.0.0] - 2026-12-23
+
+Spacron 6 puts your chats at the centre. Project chats and No Project chats now share one searchable sidebar, the chat window has been rebuilt, worktrees can be created and merged from the chat itself, and agents that only run in a terminal get threads of their own. Android moves to 1.0.8 with the same chat list, chat screen and terminal threads, so update desktop and Android together.
+
+### Desktop
+
+- **One sidebar for every chat.** Project and No Project chats live in a single searchable list that you can filter by project. Pin, snooze, settle or archive a chat, see a Done badge when an agent finishes, and hover a chat for its full details.
+- **Terminal Threads.** Agents without a chat mode, and chat agents you would rather use in their own terminal interface, now run as threads beside your other chats, with the same sidebar and worktree tools.
+- **A calmer chat window.** Messages, tool activity and the composer have been redesigned. New replies grow below your message, finished turns fold their steps away, and the composer stays still when you switch threads or models.
+- **Quote a reply.** Quote any assistant response in your next message. This replaces the old rewind controls.
+- **A new start screen for threads.** Choose the project, the workspace and the branch before you type. If you pick a new worktree, Spacron creates it when you send the first message.
+- **Merge a worktree from its chat.** Use the button in the chat header, or accept the offer when you settle the chat. A merge that conflicts is undone and the conflicting files are named, so your project folder stays as it was. Cleanup no longer removes a worktree that a chat still uses.
+- **See where a chat is working.** A row under the composer shows the worktree and branch. You can turn it off in Settings.
+- **Faster model picking.** The picker is more compact, with provider icons, favourites, search across installed agents and older models tucked away. When you change agents, a card confirms that the context will be handed over.
+- **Bring a chat back later.** The clock on a chat puts it away and returns it to your list when you choose, such as this evening, tomorrow or next week. Set those times in Settings.
+- **Subagents in view.** Open a subagent's chat in the side panel or the main view.
+- **The agent's browser in the sidebar.** No Project chats now show the browser their agent is using in the right sidebar.
+- **Agent updates you control.** Spacron lists available agent updates, waits for you to start them, and uses the package manager that installed each agent.
+- **Tidier tools and plugins.** Tasks, Sketch and Library share one Tools menu, plugin and MCP settings are grouped into searchable categories, and a bot's connected accounts are now on its edit page.
+
+### Android 1.0.8
+
+- **Chats that match the desktop.** Project and No Project chats share one list with pinned, snoozed and settled sections. The chat screen, composer, chat details, worktrees and handovers follow the desktop too.
+- **Terminal threads on your phone.** Open and follow the terminal threads running on your computer.
+- **Five icons in the bottom bar.** The bar is shorter and easier to reach.
+- **Tasks and Automations.** A switch at the top separates issues, pull requests and actions from your automations.
+- **Better in landscape.** The Tasks list has more room when the phone is on its side.
+
 ## [v5.3.23] - 2026-12-22
 
 Desktop update with opt-in local bot triggers, a dedicated Claude Code Auto-compact size and a fix for agent typing in the in-app browser. Android stays on 1.0.7 with no app changes required.
