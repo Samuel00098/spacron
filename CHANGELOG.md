@@ -2,6 +2,25 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v6.0.3] - 2026-12-23
+
+Spacron 6.0.3 keeps interactive chat visuals across restarts, adds global desktop SnapShots, lets you attach files and screenshots right inside agent question cards, and cleans up chat activity and keyboard shortcuts across the app. Android stays on 1.0.10 with no app changes required.
+
+### Desktop
+
+- **SnapShots from any window.** Enable SnapShots in Settings -> Chat to press a global shortcut (default `Alt+Shift+P`, customizable with presets or a key recorder) from any desktop window. Spacron captures a screenshot and optional visible UI text, saves the image permanently, attaches both into your active chat composer, and brings the window to front.
+- **Attachments in agent question cards.** When an agent asks a question that accepts a custom reply, you can now attach files via the paperclip picker, paste images from the clipboard, or drag and drop files directly onto the card. Attachments stay scoped per question and show thumbnail previews before sending.
+- **Hide successful tool calls.** A new **Tool calls in chat** setting in Settings -> Chat lets you switch between showing every call and hiding successful ones once they finish, while keeping running calls, failed calls, and generated media visible.
+- **Completed to-do lists tuck away.** Once every item in an agent's to-do list is marked done, the to-do dock leaves the chat automatically instead of staying pinned above the composer.
+- **Interactive visuals survive restarts.** Chat visuals are now stored in Spacron's permanent local data folder instead of the OS temp folder, each chat saves its visuals key across restarts, forks and phone sync, and visual files are cleaned up automatically when a chat or bot is deleted.
+
+### Fixed
+
+- **Electron menu no longer steals Spacron shortcuts.** Removed the hidden default Electron menu accelerators on Windows and Linux and trimmed the macOS menu to App and Edit roles only, so `Ctrl+Shift+R` (Code Review), `Ctrl+Shift+V` (Toggle Browser), `Ctrl+=`/`-`/`0` (Zoom), and `Ctrl+W` are no longer hijacked or double-triggered.
+- **Terminals stop leaking shifted and Alt shortcuts.** Fixed an early return in `TerminalPane` that let `Ctrl+Shift+*` and `Alt+Shift+*` bindings leak control bytes (such as `^C` or `^D`) into the running shell while focused.
+- **Sketch, Preview, Command Palette, and Dictation shortcuts.** Wired up `Ctrl+Z` (Undo) and `Ctrl+Y` / `Ctrl+Shift+Z` (Redo) in Sketch, stopped Sketch from swallowing `Ctrl+Shift+*` or switching tools on modifier chords, scoped Preview's `Alt+D` Design Mode shortcut to when Preview is visible, refreshed Command Palette shortcut badges live when bindings change, and fixed custom dictation shortcuts.
+- **Accurate cross-platform shortcut labels and conflict checks.** Removed the SnapShots/Sketch default shortcut clash (`Alt+Shift+S`), added canonical conflict detection across Settings -> Shortcuts and SnapShots, supported `Cmd+1..9` and `Cmd+End` on macOS, and replaced hardcoded `Ctrl+` badges and broken characters with platform-formatted labels.
+
 ## [v6.0.2] - 2026-12-23
 
 Spacron 6.0.2 makes the built-in browser lighter, repairs the Sessions panel, and lets a chat from one project be used in another. Android moves to 1.0.10 and shows the pictures and videos made in a chat, which it fetches from the desktop, so update desktop and Android together.
