@@ -67,10 +67,11 @@ export function partitionChats<T extends FiledChat>(chats: T[], now: number, sea
   for (const chat of chats) {
     const kind = chatRowStatus(chat)?.kind;
     const urgent = kind === 'working' || kind === 'needs-input' || kind === 'failed';
-    if (chat.pinned) groups.pinned.push(chat);
-    else if (searching || urgent) groups.active.push(chat);
+    const shown = chat.pinned ? groups.pinned : groups.active;
+    if (searching || urgent) shown.push(chat);
     else if (chat.snoozedUntil && chat.snoozedUntil > now) groups.snoozed.push(chat);
     else if (chat.settledAt) groups.settled.push(chat);
+    else if (chat.pinned) groups.pinned.push(chat);
     else if (!kind && chat.id !== openId && chat.updatedAt && now - chat.updatedAt >= AUTO_SETTLE_IDLE_MS) groups.settled.push(chat);
     else groups.active.push(chat);
   }

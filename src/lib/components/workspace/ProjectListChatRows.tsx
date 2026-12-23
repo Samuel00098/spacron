@@ -518,6 +518,11 @@ export default function ProjectListChatRows({
     setRowMenu({ id: recordId, at, row });
   }
 
+  /** Pinning also brings back a chat that was put away, as a search can show one. */
+  function togglePin(record: StructuredSessionRecord) {
+    updateStandaloneStructuredRecord(record.id, record.pinned ? { pinned: false } : { pinned: true, settledAt: null, snoozedUntil: null });
+  }
+
   function restore(recordId: string) {
     setHoveredSlim(null);
     updateStandaloneStructuredRecord(recordId, { settledAt: null, snoozedUntil: null });
@@ -543,7 +548,7 @@ export default function ProjectListChatRows({
     if (rowMenu?.id !== record.id) return null;
     const { row, at } = rowMenu;
     const working = status?.kind === 'working' || status?.kind === 'needs-input';
-    const canPutAway = mode !== 'active' || (!record.pinned && !working);
+    const canPutAway = mode !== 'active' || !working;
     const items: ChatRowMenuItem[] = [
       { label: 'Rename', icon: ICONS.rename, onSelect: () => startRename(record.id) },
     ];
@@ -551,7 +556,7 @@ export default function ProjectListChatRows({
       items.push({
         label: record.pinned ? 'Unpin' : 'Pin',
         icon: ICONS.pin,
-        onSelect: () => updateStandaloneStructuredRecord(record.id, { pinned: !record.pinned }),
+        onSelect: () => togglePin(record),
       });
     } else {
       items.push({ label: mode === 'snoozed' ? 'Wake now' : 'Return to active', icon: ICONS.restore, onSelect: () => restore(record.id) });
@@ -767,11 +772,11 @@ export default function ProjectListChatRows({
               type="button"
               aria-label={`${record.pinned ? 'Unpin' : 'Pin'} ${title}`}
               title={record.pinned ? 'Unpin chat' : 'Pin chat'}
-              onClick={() => updateStandaloneStructuredRecord(record.id, { pinned: !record.pinned })}
+              onClick={() => togglePin(record)}
             >
               <ActionIcon name="pin" />
             </button>
-            {!record.pinned && !working && (
+            {!working && (
               <>
                 <button
                   type="button"

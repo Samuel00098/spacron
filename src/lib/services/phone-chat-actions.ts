@@ -114,7 +114,7 @@ export async function updatePhoneChat(record: StructuredSessionRecord, busy: boo
   switch (action) {
     case 'pin':
     case 'unpin':
-      updateStandaloneStructuredRecord(record.id, { pinned: action === 'pin' });
+      updateStandaloneStructuredRecord(record.id, action === 'pin' ? { pinned: true, settledAt: null, snoozedUntil: null } : { pinned: false });
       return;
     case 'snooze': {
       const choice = snoozePresets(Date.now(), get(chatSnoozeTimes)).find((entry) => entry.id === preset);

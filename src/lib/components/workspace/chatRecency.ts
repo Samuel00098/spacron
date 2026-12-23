@@ -137,14 +137,16 @@ export function classifyChatBucket(
 ): ChatAttentionBucket {
   if (searching) return row.record.pinned ? 'pinned' : 'active';
   const urgent = row.statusKind === 'working' || row.statusKind === 'needs-input' || row.statusKind === 'failed';
-  if (row.record.pinned) return 'pinned';
-  if (urgent) return 'active';
+  const shown = row.record.pinned ? 'pinned' : 'active';
+  if (urgent) return shown;
   if (typeof row.record.snoozedUntil === 'number' && row.record.snoozedUntil > now) {
     return 'snoozed';
   }
   if (row.record.settledAt) {
     return 'settled';
   }
+  // Put away by the user, a pinned chat keeps its pin for when it is back. It never settles on its own.
+  if (row.record.pinned) return 'pinned';
   const hasAnyStatus = row.statusKind !== null;
   if (
     autoSettleIdleMs != null

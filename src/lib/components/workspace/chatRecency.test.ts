@@ -68,7 +68,7 @@ describe('attention buckets (pinned, active, snoozed, settled)', () => {
 
   it('partitions pinned, active, snoozed (soonest first) and settled chats', () => {
     const rows = [
-      row({ id: 'pinned-1', pinned: true, settledAt: now - 500 }),
+      row({ id: 'pinned-1', pinned: true, updatedAt: now - 7 * DAY - 1 }),
       row({ id: 'working-1', statusKind: 'working' }),
       row({ id: 'done-1', statusKind: 'unread' }),
       row({ id: 'snooze-late', snoozedUntil: now + 4 * HOUR }),
@@ -84,6 +84,14 @@ describe('attention buckets (pinned, active, snoozed, settled)', () => {
     expect(result.running.map((r) => r.id)).toEqual(['working-1']);
     expect(result.snoozed.map((r) => r.id)).toEqual(['snooze-soon', 'snooze-late']);
     expect(result.settled.map((r) => r.id)).toEqual(['settled-manual', 'settled-7d']);
+  });
+
+  it('puts a pinned chat away when asked, and back among the pinned ones after', () => {
+    const bucket = (patch: Parameters<typeof row>[0]) => classifyChatBucket(row({ pinned: true, ...patch }), now, false);
+    expect(bucket({ snoozedUntil: now + HOUR })).toBe('snoozed');
+    expect(bucket({ snoozedUntil: now - 1 })).toBe('pinned');
+    expect(bucket({ settledAt: now - 1 })).toBe('settled');
+    expect(bucket({ settledAt: now - 1, statusKind: 'working' })).toBe('pinned');
   });
 
   it('puts running chats first, pinned or not, by when their turn started', () => {

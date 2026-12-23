@@ -793,7 +793,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const loadPlace = async (item: Row) => preview ? samplePlace({ ...item, ...sampleEdits[item.id] }) : callFor<ChatPlace>(item.id, 'chats.details');
   const updateChat = async (item: Row, action: ChatAction, preset?: string) => {
     if (preview) {
-      const edit: Partial<Row> = action === 'pin' || action === 'unpin' ? { pinned: action === 'pin' }
+      const edit: Partial<Row> = action === 'pin' ? { pinned: true, settledAt: null, snoozedUntil: null } : action === 'unpin' ? { pinned: false }
         : action === 'snooze' ? { snoozedUntil: preset === 'indefinitely' ? 8_640_000_000_000_000 : Date.now() + (preset === '1h' ? 1 : 24) * 3_600_000, settledAt: null }
           : { settledAt: action === 'activate' ? null : Date.now(), snoozedUntil: null };
       setSampleEdits((current) => ({ ...current, [item.id]: { ...current[item.id], ...edit } }));

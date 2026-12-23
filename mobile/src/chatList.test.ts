@@ -45,7 +45,8 @@ describe('partitionChats', () => {
   const now = 100 * 86_400_000;
   const old = now - 8 * 86_400_000;
   const chats = [
-    { id: 'pin', pinned: true, settledAt: 1, updatedAt: old },
+    { id: 'pin', pinned: true, updatedAt: old },
+    { id: 'pin-settled', pinned: true, settledAt: 1, updatedAt: old },
     { id: 'new', updatedAt: now },
     { id: 'later', updatedAt: now, snoozedUntil: now + 9_000 },
     { id: 'sooner', updatedAt: now, snoozedUntil: now + 5_000 },
@@ -62,7 +63,7 @@ describe('partitionChats', () => {
   it('files chats as the desktop does', () => {
     expect(named(false)).toEqual({
       pinned: ['pin'], active: ['new', 'woken', 'idle-unread', 'settled-running', 'undated'],
-      snoozed: ['sooner', 'later'], settled: ['settled', 'idle'],
+      snoozed: ['sooner', 'later'], settled: ['pin-settled', 'settled', 'idle'],
     });
   });
   it('keeps the open chat in view and puts nothing away while searching', () => {

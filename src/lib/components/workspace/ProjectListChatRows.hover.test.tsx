@@ -353,6 +353,12 @@ describe('what the right-click menu opens', () => {
     expect(show().queryByRole('img', { name: 'Pinned' })).toBeNull();
   });
 
+  it('offers a pinned thread the same menu and buttons', () => {
+    const view = show({ pinned: true });
+    for (const title of ['Unpin chat', 'Snooze chat', 'Mark settled']) expect(view.getByTitle(title)).toBeTruthy();
+    expect(openMenu().labels).toEqual(['Rename', 'Unpin', 'Snooze…', 'Mark settled', 'Move to a project', 'Hide', 'Archive', 'Delete…']);
+  });
+
   it('lists the projects beside the menu, which stays open', () => {
     const view = show();
     openMenu().pick('Move to a project');

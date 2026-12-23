@@ -114,8 +114,8 @@ export default function ChatDetailsSheet({ theme: t, chat, project, loadIcon, lo
             {update && supported && <>
               {put && button(snoozed ? 'Wake now' : 'Return to active', 'arrow-undo-outline', () => act('Moving…', 'activate'))}
               {!put && button(chat.pinned ? 'Unpin' : 'Pin', 'pin-outline', () => act('Saving…', chat.pinned ? 'unpin' : 'pin'))}
-              {!put && !chat.pinned && !running && !!place?.snooze?.length && button('Snooze', 'time-outline', () => setSnoozing(true))}
-              {!put && !chat.pinned && !running && button('Settle', 'checkmark-circle-outline', settle)}
+              {!put && !running && !!place?.snooze?.length && button('Snooze', 'time-outline', () => setSnoozing(true))}
+              {!put && !running && button('Settle', 'checkmark-circle-outline', settle)}
               {!running && button('Archive', 'archive-outline', () => act('Archiving…', 'archive'))}
             </>}
             {remove && (!running || chat.view === 'terminal') && button('Delete', 'trash-outline', remove, true)}
