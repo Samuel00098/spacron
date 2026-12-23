@@ -791,6 +791,7 @@ export default function ProjectListChatRows({
 
   return (
     <div className="project-list-chats" aria-label="Chats">
+      <div className="chat-active-list">
       {pinned.length > 0 && (
         <div className="chat-bucket-group chat-bucket-pinned">
           {pinned.map((row) => renderCardRow(row, false))}
@@ -861,6 +862,7 @@ export default function ProjectListChatRows({
       ) : (
         activeRows.map((row) => renderCardRow(row, false))
       )}
+      </div>
 
       {(snoozed.length > 0 || settled.length > 0) && (
         <div className="chat-bottom-buckets">

@@ -2283,7 +2283,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
         </div>
       )}
       {/* Main Scrollable Body */}
-      <div className="projects-panel-body scrollable">
+      <div className={`projects-panel-body scrollable${query ? '' : ' is-docked'}`}>
         {(!query || visibleChats.length > 0) && (
           <StandaloneChatsSidebar
             records={visibleChats}

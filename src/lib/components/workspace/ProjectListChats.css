@@ -102,6 +102,13 @@
   min-width: 0;
 }
 
+.chat-active-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
 .project-list-chats .standalone-chat-row {
   border-radius: 10px;
   position: relative;

@@ -2554,3 +2554,56 @@
 .sidebar-bottom-stack .bots-sidebar {
   margin-top: 0;
 }
+
+/* Outside a search the panel itself stays put: only the active chats scroll,
+   so Snoozed, Settled, Bots and Agent Arena keep their place at the bottom. */
+.projects-panel-body.is-docked {
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+
+.is-docked > .standalone-chats-sidebar {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.is-docked .project-list-chats {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.is-docked .chat-active-list {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+.is-docked .chat-active-list > * {
+  flex-shrink: 0;
+}
+
+/* Opened sections scroll inside their own share instead of squeezing out the chats. */
+.is-docked .chat-bottom-buckets {
+  flex: 0 0 auto;
+  max-height: 50%;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+.is-docked .chat-collapsible-bucket {
+  flex-shrink: 0;
+}
+
+.is-docked > .sidebar-bottom-stack {
+  max-height: 50%;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+.is-docked > .sidebar-bottom-stack > * {
+  flex-shrink: 0;
+}
