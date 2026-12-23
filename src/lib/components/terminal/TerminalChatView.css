@@ -2923,3 +2923,14 @@ dialog.chat-visual {
   .chat-visual-bar .chat-visual-btn { min-width: 44px; min-height: 44px; }
 }
 .chat-visual:not(.missing) > .chat-visual-bar > .chat-visual-title { display: none; }
+
+/* Live Voice for agents with no chat view: sits in the pane's top-right corner. */
+.terminal-pane .pane-screen-voice {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

@@ -63,6 +63,7 @@ import { activeProject, projects } from '$lib/stores/workspace';
 import { currentUrl, openUrlInPreviewPanel } from '$lib/stores/preview';
 import { showToast } from '$lib/stores/notification';
 import TerminalChatView from './TerminalChatView';
+import TerminalScreenVoice from './TerminalScreenVoice';
 import { TerminalSelectionMenu, type ChatMenuPoint, type TerminalSelectionTarget } from './TerminalChatContextMenu';
 import {
   formatSelectionForComposer,
@@ -2020,6 +2021,17 @@ function TerminalPane({
             sourcePreset={sessionInfo?.agentPreset ?? structuredChatPreset(sessionId)}
             chatActive={chatActive}
           />
+        )}
+
+        {!chatCapable && effectiveAgentPreset && sessionInfo?.isRunning && (
+          <div className="pane-screen-voice" onMouseDown={(e) => e.stopPropagation()}>
+            <TerminalScreenVoice
+              sessionId={sessionId}
+              isRunning={Boolean(sessionInfo?.isRunning)}
+              executing={Boolean(sessionInfo?.isExecuting)}
+              projectName={agentName ?? effectiveAgentPreset}
+            />
+          </div>
         )}
 
         {chatCapable && (
