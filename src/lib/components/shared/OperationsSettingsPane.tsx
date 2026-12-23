@@ -1128,7 +1128,8 @@ export default function OperationsSettingsPane({
         return {
           value: item.id,
           label,
-          sublabel: isWorkspaceActive && availableProjects.length > 1 ? `Active · ${item.root_path}` : item.root_path,
+          // The path stays in the tooltip: in the row it squeezed the name out.
+          sublabel: isWorkspaceActive && availableProjects.length > 1 ? 'Active' : undefined,
           tooltip: item.root_path,
         };
       }),
