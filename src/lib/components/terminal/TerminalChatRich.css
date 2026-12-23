@@ -760,8 +760,16 @@
   cursor: pointer;
 }
 
+.tcr-run-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+
 .terminal-chat-view .tcr-run-head {
-  align-self: flex-start;
+  min-width: 0;
   box-sizing: border-box;
   max-width: 100%;
   overflow: hidden;

@@ -37,6 +37,8 @@ import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
 import { ProviderBrandMark } from '$lib/components/shared/providerBrands';
 import Dropdown from '$lib/components/shared/Dropdown';
 import ImageViewer, { type ViewerImage } from '$lib/components/shared/ImageViewer';
+import ChatMedia from '$lib/components/terminal/ChatMedia';
+import { replyMedia } from '$lib/services/chat-media';
 import { ACCESS_OPTIONS } from '$lib/components/shared/BotSettingsSection';
 import { boxMcpInfo, sharedSignIns } from '$lib/services/box-signins';
 import {
@@ -190,7 +192,7 @@ export default function BotsPanel() {
   const bot = mine.find((b) => b.id === selected) ?? null;
   if (groupId) return (
     <section className="bots-panel" aria-label="Group chat">
-      <GroupView id={groupId} />
+      <GroupView id={groupId} homeRoot={state[LOCAL_HOST]?.homeRoot ?? ''} />
     </section>
   );
   if (bot) return (
@@ -1279,7 +1281,9 @@ function BotChat({
   const followUp = suggestionsEnabled && !active && !pending.length && latestRun?.status === 'completed' && dismissedSuggestion !== latestRun.id
     ? followUpSuggestion(replies[latestRun.id]?.text ?? '') : '';
   const finishedKey = shown.map((r) => `${r.id}:${r.status}`).join('|');
-  const noImages = () => {};
+  const openImages = useCallback((images: string[], index: number) => {
+    setImageViewer({ images: images.map((src, i) => ({ src, name: `Image ${i + 1}` })), index });
+  }, []);
 
   // Fetch each run's reply, and again whenever its status changes: a reply
   // read while the run was still going may be empty or partial.
@@ -1409,8 +1413,10 @@ function BotChat({
     diffs: false,
     onOpenFile: (path, line) => { void openBotFile(path, line); },
     onOpenUrl: openBotUrl,
+    onOpenImage: openImages,
+    alsoIn: botHomeDir || null,
     renderNested: () => null,
-  }), [bot.projectDir, botHomeDir, openBotFile, openBotUrl]);
+  }), [bot.projectDir, botHomeDir, openBotFile, openBotUrl, openImages]);
   async function stop() {
     if (!active) return;
     setBusy('stop'); setError('');
@@ -1548,6 +1554,8 @@ function BotChat({
               const segments = reply ? splitReply(reply) : [];
               const replyText = visualReplyText(segments);
               const replyTime = run.finishedAt ?? run.startedAt;
+              // A bot on a server keeps its files there; only links can be shown from it.
+              const media = replyMedia(replyText).filter((ref) => bot.boxId === LOCAL_HOST || /^https:/i.test(ref.path));
               return <div key={run.id} className="bots-exchange">
                 {run.message
                   ? <div className="tcr-msg user">
@@ -1564,8 +1572,9 @@ function BotChat({
                 {toolCount > 0 && <div className="terminal-chat-notice">Used {toolCount} {toolCount === 1 ? 'tool' : 'tools'}</div>}
                 {reply && <div className="tcr-msg">
                   <div className="terminal-chat-agent">
+                    {media.length > 0 && <ChatMedia media={media} root={bot.projectDir || botHomeDir || null} alsoIn={botHomeDir || null} onOpenImage={openImages} />}
                     {segments.map((segment, i) => segment.type === 'text'
-                      ? <Markdown key={`t${i}`} text={segment.text} onOpenImage={noImages} />
+                      ? <Markdown key={`t${i}`} text={segment.text} onOpenImage={openImages} />
                       : visualsOn && <BotVisual key={`v${i}-${segment.visual.file}`} bot={bot} visual={segment.visual} status={run.status} onCompose={composeFromVisual} onOpenFile={(path, line) => void openBotFile(path, line)} />)}
                   </div>
                   <MessageActions text={replyText} time={replyTime} replyId={replyText ? `bot:${bot.id}:${run.id}` : undefined} />

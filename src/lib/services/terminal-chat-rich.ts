@@ -7,6 +7,7 @@
  * in `toolData`.
  */
 
+import { mediaInCommand, mediaKind, type ChatMediaRef } from './chat-media';
 import type { TerminalChatItem, TranscriptAgent } from './terminal-chat';
 
 // ---------------------------------------------------------------------------
@@ -735,6 +736,60 @@ export function toolCategory(item: TerminalChatItem): ToolCategory {
   return 'other';
 }
 
+// Where a tool names the file it writes rather than one it works from.
+const RESULT_KEY = /out|dest|save/i;
+const FILE_KEY = /path|file|image|video|media|input|ref|source|src|target/i;
+
+function mediaValues(value: unknown, named: boolean, depth = 0): ChatMediaRef[] {
+  if (typeof value === 'string') {
+    const path = value.trim();
+    const kind = named && path.length < 500 && !/[\n*]/.test(path) ? mediaKind(path) : null;
+    return kind ? [{ path, kind }] : [];
+  }
+  if (!value || typeof value !== 'object' || depth > 3) return [];
+  if (Array.isArray(value)) return value.flatMap((entry) => mediaValues(entry, named, depth + 1));
+  return Object.entries(value).flatMap(([key, entry]) => mediaValues(entry, FILE_KEY.test(key) && !RESULT_KEY.test(key), depth + 1));
+}
+
+/** The pictures and videos a finished call looked at or worked from. */
+export function mediaUsed(item: TerminalChatItem): ChatMediaRef[] {
+  if (item.kind !== 'tool' || item.toolStatus === 'error' || item.toolStatus === 'running') return [];
+  const category = toolCategory(item);
+  if (category === 'search' || category === 'listFiles' || category === 'subagent' || category === 'todoList') return [];
+  const input = (item.toolInput ?? '').trim();
+  const found = COMMAND_TOOLS.has((item.toolName ?? '').trim().toLowerCase()) ? mediaInCommand(input) : [];
+  if (!found.length) {
+    found.push(...mediaValues(item.toolData, false));
+    if (input.startsWith('{')) {
+      try { found.push(...mediaValues(JSON.parse(input), false)); } catch { /* Clipped by an older transcript. */ }
+    } else if (category === 'read' || category === 'fileChange') {
+      found.push(...mediaValues(input.split('\n')[0], true));
+    }
+  }
+  return distinctMedia(found);
+}
+
+/** Every picture and video a run of calls used, each once. */
+export function runMedia(items: TerminalChatItem[]): ChatMediaRef[] {
+  return distinctMedia(items.flatMap(mediaUsed));
+}
+
+function distinctMedia(media: ChatMediaRef[]): ChatMediaRef[] {
+  const seen = new Map<string, ChatMediaRef>();
+  for (const ref of media) {
+    const key = ref.path.replace(/\\/g, '/').toLowerCase();
+    if (!seen.has(key)) seen.set(key, ref);
+  }
+  return [...seen.values()];
+}
+
+/** What a read looked at when that was a picture or a video, not text. */
+function viewedKind(item: TerminalChatItem, category: ToolCategory): ChatMediaRef['kind'] | null {
+  if (category !== 'read') return null;
+  // A call still running, or one that failed, names its file all the same.
+  return mediaUsed({ ...item, toolStatus: 'done' })[0]?.kind ?? null;
+}
+
 export type ToolGlyph = 'eye' | 'search' | 'folder' | 'terminal' | 'pencil' | 'globe' | 'plug' | 'bot' | 'list-checks' | 'wrench' | 'brain';
 
 export const TOOL_GLYPHS: Record<ToolCategory, ToolGlyph> = {
@@ -764,6 +819,8 @@ const VERBS: Record<ToolCategory, Verbs> = {
   other: { live: 'Using', done: 'Used', failed: 'Tried' },
 };
 
+const VIEW_VERBS: Verbs = { live: 'Viewing', done: 'Viewed', failed: 'Tried to view' };
+
 export interface ToolLine {
   category: ToolCategory;
   verb: string;
@@ -790,7 +847,7 @@ export function toolLine(item: TerminalChatItem, live: boolean): ToolLine {
   const category = toolCategory(item);
   const running = live && (item.toolStatus ?? 'running') === 'running';
   const failed = item.toolStatus === 'error';
-  const verbs = VERBS[category];
+  const verbs = viewedKind(item, category) ? VIEW_VERBS : VERBS[category];
   const input = (item.toolInput ?? '').split('\n').find((l) => l.trim())?.trim() ?? '';
   const base = { category, failed, running, added: 0, removed: 0, context: null as string | null, code: false };
   let verb = running ? verbs.live : failed ? verbs.failed : verbs.done;
@@ -855,8 +912,13 @@ export function toolLine(item: TerminalChatItem, live: boolean): ToolLine {
   }
 }
 
-const RUN_COPY: Record<ToolCategory, { one: string; many: string; liveOne: string; liveMany: string }> = {
+/** Looking at pictures reads as its own step: "Viewed 3 images". */
+type RunCategory = ToolCategory | 'image' | 'video';
+
+const RUN_COPY: Record<RunCategory, { one: string; many: string; liveOne: string; liveMany: string }> = {
   read: { one: 'Read 1 file', many: 'Read {n} files', liveOne: 'Reading 1 file', liveMany: 'Reading {n} files' },
+  image: { one: 'Viewed 1 image', many: 'Viewed {n} images', liveOne: 'Viewing 1 image', liveMany: 'Viewing {n} images' },
+  video: { one: 'Viewed 1 video', many: 'Viewed {n} videos', liveOne: 'Viewing 1 video', liveMany: 'Viewing {n} videos' },
   search: { one: 'Searched 1 time', many: 'Searched {n} times', liveOne: 'Searching 1 time', liveMany: 'Searching {n} times' },
   listFiles: { one: 'Listed 1 directory', many: 'Listed {n} directories', liveOne: 'Listing 1 directory', liveMany: 'Listing {n} directories' },
   command: { one: 'Ran 1 command', many: 'Ran {n} commands', liveOne: 'Running 1 command', liveMany: 'Running {n} commands' },
@@ -869,8 +931,8 @@ const RUN_COPY: Record<ToolCategory, { one: string; many: string; liveOne: strin
 };
 
 /** The categories a run used, in first-use order (edits count files, not calls). */
-export function runClauses(tools: TerminalChatItem[]): { category: ToolCategory; count: number }[] {
-  const counts = new Map<ToolCategory, number>();
+export function runClauses(tools: TerminalChatItem[]): { category: RunCategory; count: number }[] {
+  const counts = new Map<RunCategory, number>();
   const editedFiles = new Set<string>();
   for (const item of tools) {
     const category = toolCategory(item);
@@ -880,7 +942,8 @@ export function runClauses(tools: TerminalChatItem[]): { category: ToolCategory;
       for (const p of paths) editedFiles.add(p);
       counts.set(category, editedFiles.size);
     } else {
-      counts.set(category, (counts.get(category) ?? 0) + 1);
+      const kind = viewedKind(item, category) ?? category;
+      counts.set(kind, (counts.get(kind) ?? 0) + 1);
     }
   }
   return [...counts].map(([category, count]) => ({ category, count }));

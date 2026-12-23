@@ -38,11 +38,125 @@
   background: #000;
 }
 
-.chat-media[data-many] .chat-media-item,
-.chat-media[data-many] img {
-  max-height: 240px;
+.chat-media .chat-media-thumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 96px;
+  height: 96px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--tc-surface);
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
 }
 
-.chat-media[data-many] .chat-media-item {
-  max-width: min(100%, 340px);
+.chat-media button.chat-media-thumb:not(.more) {
+  cursor: zoom-in;
+}
+
+.chat-media .chat-media-thumb:hover {
+  filter: brightness(1.08);
+}
+
+.chat-media .chat-media-thumb:focus-visible,
+.chat-media-stack > button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.chat-media .chat-media-thumb > :is(img, video) {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  border-radius: inherit;
+  object-fit: cover;
+}
+
+/* The player opens under the row of small ones. */
+.chat-media[data-many] > video.chat-media-item {
+  flex-basis: 100%;
+  width: fit-content;
+}
+
+.chat-media-play {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.chat-media-play > svg {
+  width: 28px;
+  height: 28px;
+  padding: 6px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.6);
+  color: #fff;
+}
+
+/* Beside an activity line. */
+.chat-media-stack {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+}
+
+.terminal-chat-view .chat-media-stack > button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--tc-surface-strong);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  cursor: zoom-in;
+}
+
+.terminal-chat-view .chat-media-stack > button:hover {
+  filter: brightness(1.12);
+  color: var(--text-primary);
+}
+
+.chat-media-stack :is(img, video) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.chat-media-stack .chat-media-play > svg {
+  width: 14px;
+  height: 14px;
+  padding: 3px;
+}
+
+/* Pictures a reply embeds next to each other. */
+.terminal-chat-md p.terminal-chat-md-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.terminal-chat-md p.terminal-chat-md-images > br {
+  display: none;
+}
+
+.terminal-chat-md p.terminal-chat-md-images > img.terminal-chat-md-image {
+  width: 96px;
+  height: 96px;
+  margin: 0;
+  object-fit: cover;
 }

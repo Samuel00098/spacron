@@ -169,7 +169,7 @@ import StructuredAgentModelPicker from './StructuredAgentModelPicker';
 import RemoteControlBadge from './RemoteControlBadge';
 import { renderedVisuals } from '$lib/services/rendered-visuals';
 import { mediaKind, turnMedia } from '$lib/services/chat-media';
-import ChatMedia from './ChatMedia';
+import ChatMedia, { mediaCandidates } from './ChatMedia';
 import {
   CommandOutput,
   CommandRow,
@@ -218,6 +218,10 @@ export type RichContextValue = {
   onOpenFile: (path: string, line?: number) => void;
   /** Optional override for external web links (e.g. Standalone Chat / Bot browser). */
   onOpenUrl?: (url: string) => void;
+  /** Opens pictures full size. */
+  onOpenImage?: (images: string[], index: number) => void;
+  /** A second folder the agent's own paths may start from (a bot's home). */
+  alsoIn?: string | null;
   renderNested: (items: TerminalChatItem[]) => React.ReactNode;
 };
 export const RichContext = createContext<RichContextValue | null>(null);
@@ -1787,6 +1791,10 @@ export default function TerminalChatView({
     if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
   }, []);
 
+  const openViewer = useCallback((images: string[], index: number) => {
+    setViewer({ images: images.map((src, i) => ({ src, name: `Image ${i + 1}` })), index });
+  }, []);
+
   const richContext = useMemo<RichContextValue>(() => ({
     onLinkHover,
     cwd: root,
@@ -1794,8 +1802,9 @@ export default function TerminalChatView({
     diffs: turnDiffs,
     onOpenFile: openPath,
     onOpenUrl,
+    onOpenImage: openViewer,
     renderNested,
-  }), [onLinkHover, root, boundSession, turnDiffs, openPath, onOpenUrl, renderNested]);
+  }), [onLinkHover, root, boundSession, turnDiffs, openPath, onOpenUrl, openViewer, renderNested]);
 
   const modelApply: SessionOptionApply = structuredMode
     ? { kind: 'command', build: (value) => value }
@@ -2232,10 +2241,6 @@ export default function TerminalChatView({
   useEffect(() => () => {
     for (const a of attachmentsRef.current) if (a.revoke) URL.revokeObjectURL(a.revoke);
   }, []);
-
-  function openViewer(images: string[], index: number) {
-    setViewer({ images: images.map((src, i) => ({ src, name: `Image ${i + 1}` })), index });
-  }
 
   async function openChatSource(path: string) {
     if (!IMAGE_EXTENSIONS.test(path)) {
@@ -3795,6 +3800,25 @@ export function Activity({ items, live, compact }: { items: TerminalChatItem[]; 
   return <ToolRun items={items} live={live} context={rich} compact={compact} />;
 }
 
+/** Several pictures in a row share one line of small ones instead of filling the screen. */
+function gatherImages(root: HTMLElement) {
+  const onlyImages = (el: Element | null): el is HTMLParagraphElement => el instanceof HTMLParagraphElement
+    && el.querySelector('img') !== null
+    && [...el.childNodes].every((node) => node instanceof HTMLImageElement || node instanceof HTMLBRElement || !node.textContent?.trim() && node.nodeType === Node.TEXT_NODE);
+  root.querySelectorAll('p').forEach((p) => {
+    if (!onlyImages(p)) return;
+    const before = p.previousElementSibling;
+    if (onlyImages(before)) {
+      before.append(...p.childNodes);
+      p.remove();
+    }
+  });
+  root.querySelectorAll('p').forEach((p) => {
+    const shown = [...p.querySelectorAll('img')].filter((img) => mediaKind(img.getAttribute('src') ?? '') !== 'video');
+    p.classList.toggle('terminal-chat-md-images', onlyImages(p) && shown.length > 1);
+  });
+}
+
 /** An agent reply as Markdown. Links never navigate the app window. */
 export function Markdown({ text, onOpenImage }: { text: string; onOpenImage: (images: string[], index: number) => void }) {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -3870,6 +3894,7 @@ export function Markdown({ text, onOpenImage }: { text: string; onOpenImage: (im
         if (rich?.cwd && !/^(?:[a-zA-Z]:[\\/]|[\\/])/.test(path) && !path.startsWith('generations/')) {
           candidates.push(resolvePath(rich.cwd, `generations/${path}`));
         }
+        if (rich?.alsoIn) candidates.push(...mediaCandidates(rich.alsoIn, path));
         void (async () => {
           for (const candidate of candidates) {
             try {
@@ -3882,6 +3907,7 @@ export function Markdown({ text, onOpenImage }: { text: string; onOpenImage: (im
         })();
       }
     });
+    gatherImages(root);
     root.querySelectorAll('table').forEach((table) => {
       if (table.parentElement?.classList.contains('terminal-chat-table')) return;
       const wrap = document.createElement('div');

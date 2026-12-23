@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
+import ChatMedia from '$lib/components/terminal/ChatMedia';
+import ImageViewer from '$lib/components/shared/ImageViewer';
+import { replyMedia } from '$lib/services/chat-media';
 import { bots, selectedGroupId, visibleBots, reachableHosts, LOCAL_HOST, type Bot } from '$lib/services/bots/bots';
 import { botGroups, clearGroup, deleteGroup, refreshGroups, saveGroup, sendGroupMessage, type BotGroup } from '$lib/services/bots/groups';
 import { BotAvatar } from './BotsPanel';
@@ -66,13 +69,14 @@ export function GroupEditor({ group, onDone, onCancel }: { group?: BotGroup; onD
 }
 
 /** One group chat: a shared transcript and a message box. */
-export function GroupView({ id }: { id: string }) {
+export function GroupView({ id, homeRoot }: { id: string; homeRoot: string }) {
   const groups = useStore(botGroups);
   const list = useStore(bots);
   const group = groups.find((g) => g.id === id);
   const [text, setText] = useState('');
   const [error, setError] = useState('');
   const [editing, setEditing] = useState(false);
+  const [viewer, setViewer] = useState<{ images: string[]; index: number } | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const count = group?.messages.length ?? 0;
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [count, group?.working]);
@@ -105,12 +109,16 @@ export function GroupView({ id }: { id: string }) {
         {group.messages.map((m, i) => {
           const bot = byId.get(m.from);
           const kind = m.from === 'user' ? 'user' : m.from === 'system' ? 'system' : 'bot';
+          // A bot on a server keeps its files there; only links can be shown from it.
+          const media = kind === 'bot' ? replyMedia(m.text, true).filter((ref) => group.host === LOCAL_HOST || /^https:/i.test(ref.path)) : [];
+          const home = bot && homeRoot ? `${homeRoot.replace(/[\\/]+$/, '')}/${bot.id}` : null;
           return (
             <div key={`${m.ts}-${i}`} className={`bots-group-msg ${kind}`}>
               {kind === 'bot' && <BotAvatar avatar={bot?.avatar} size={28} />}
               <div className="bots-group-bubble">
                 {kind !== 'user' && <small>{m.name}</small>}
                 <p>{m.text}</p>
+                {media.length > 0 && <ChatMedia media={media} root={bot?.projectDir || home} alsoIn={home} onOpenImage={(images, index) => setViewer({ images, index })} />}
               </div>
             </div>
           );
@@ -118,6 +126,7 @@ export function GroupView({ id }: { id: string }) {
         {working && <p className="bots-group-typing">{working} is typing…</p>}
         <div ref={endRef} />
       </div>
+      {viewer && <ImageViewer images={viewer.images.map((src, i) => ({ src, name: `Image ${i + 1}` }))} startIndex={viewer.index} onClose={() => setViewer(null)} />}
       {error && <p role="alert" className="bots-error">{error}</p>}
       <form className="bots-group-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
         <textarea

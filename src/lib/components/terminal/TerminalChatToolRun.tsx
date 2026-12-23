@@ -6,10 +6,11 @@
  * an edit, the subagent's own work, the plan, or the command and its output.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   fileChangesFor,
   runGlyph,
+  runMedia,
   runSentence,
   subagentFor,
   todosFor,
@@ -19,6 +20,7 @@ import {
   type ToolGlyph,
 } from '$lib/services/terminal-chat-rich';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
+import { MediaStack } from './ChatMedia';
 import { DiffCard, SubagentRow } from './TerminalChatRich';
 
 const GLYPH_PATHS: Record<ToolGlyph, React.ReactNode> = {
@@ -63,6 +65,10 @@ export interface ToolRunContext {
   parentSessionId: string | null;
   diffs: boolean;
   onOpenFile: (path: string) => void;
+  /** Opens pictures full size. */
+  onOpenImage?: (images: string[], index: number) => void;
+  /** A second folder the agent's own paths may start from (a bot's home). */
+  alsoIn?: string | null;
   renderNested: (items: TerminalChatItem[]) => React.ReactNode;
 }
 
@@ -82,9 +88,11 @@ export function ToolRun({ items, live, context, compact }: { items: TerminalChat
   // follow along without opening it. It stays between tools, so the rows below
   // do not move up and down with every call.
   const current = live && !open && !compact ? last : null;
+  const media = useMemo(() => runMedia(items), [items]);
 
   return (
     <div className={`tcr-run${open ? ' open' : ''}${running ? ' live' : ''}`}>
+      <div className="tcr-run-top">
       <button type="button" className="tcr-run-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <ToolGlyphIcon glyph={glyph} className={running ? 'live' : ''} />
         <span className={`tcr-run-sentence${running ? ' shimmer' : ''}`}>{sentence}</span>
@@ -92,6 +100,10 @@ export function ToolRun({ items, live, context, compact }: { items: TerminalChat
         {failed > 0 && <span className="tcr-run-failed">{failed} failed</span>}
         <Chevron />
       </button>
+      {media.length > 0 && context?.onOpenImage && (
+        <MediaStack media={media} root={context.cwd} alsoIn={context.alsoIn} onOpenImage={context.onOpenImage} onOpenFile={context.onOpenFile} />
+      )}
+      </div>
       {current && (
         <div className="tcr-run-current">
           {current.kind === 'reasoning' || current.kind === 'progress'

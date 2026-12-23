@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import ProjectListChatRows from './ProjectListChatRows';
-import { archiveStructuredRecord, recordItemsSnapshot, renameStructuredRecord, updateStandaloneStructuredRecord, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
+import { archiveStructuredRecord, renameStructuredRecord, updateStandaloneStructuredRecord, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 
 vi.mock('$lib/stores/chatNavigation', async () => {
   const { writable } = await import('$lib/stores/storeCompat');
@@ -71,6 +71,14 @@ vi.mock('$lib/services/bots/bots', async () => {
 
 beforeEach(cleanup);
 
+/** Right-clicks a row and gives back its full list of options. */
+function openMenu(row = '.chat-card-row') {
+  fireEvent.contextMenu(document.querySelector(row)!);
+  const menu = document.querySelector<HTMLElement>('.chat-row-menu')!;
+  const items = within(menu).getAllByRole('menuitem');
+  return { labels: items.map((item) => item.textContent), pick: (name: string) => fireEvent.click(within(menu).getByRole('menuitem', { name })) };
+}
+
 function makeSettledRecord(): StructuredSessionRecord {
   const now = Date.now();
   return {
@@ -107,7 +115,7 @@ it('archives a No Project thread from its row', () => {
   const record = { ...makeSettledRecord(), standalone: true, projectId: null, settledAt: undefined };
   const view = render(<ProjectListChatRows searching={false} records={[record]} labels={{}} projectIcons={{}}
     onOpenProject={vi.fn()} hideChat={vi.fn()} worktreeByRecordId={{}} />);
-  fireEvent.click(view.getByTitle('Archive chat'));
+  openMenu().pick('Archive');
   expect(archiveStructuredRecord).toHaveBeenCalledWith(record.id, true);
   view.unmount();
 });
@@ -117,11 +125,15 @@ it('offers project actions and paints the current agent last', () => {
   const hideChat = vi.fn();
   const view = render(<ProjectListChatRows searching={false} records={[record]} labels={{}} projectIcons={{}}
     onOpenProject={vi.fn()} hideChat={hideChat} worktreeByRecordId={{}} />);
-  expect(view.getByTitle('Move to a project')).toBeTruthy();
-  expect(view.getByTitle('Archive chat')).toBeTruthy();
+  // Only the everyday ones sit on the row; the rest wait behind a right-click.
+  expect(Array.from(view.container.querySelectorAll('.chat-card-row button[title]'), (el) => el.getAttribute('title')))
+    .toEqual(expect.arrayContaining(['Pin chat', 'Snooze chat', 'Mark settled']));
+  for (const title of ['Rename chat', 'Archive chat', 'Hide chat', 'Move to a project']) expect(view.queryByTitle(title)).toBeNull();
   expect(Array.from(view.container.querySelectorAll('.chat-card-agent-layer'), el => el.getAttribute('data-agent')))
     .toEqual(['opencode', 'claude', 'codex']);
-  fireEvent.click(view.getByTitle('Hide chat'));
+  const menu = openMenu();
+  expect(menu.labels).toEqual(['Rename', 'Pin', 'Snooze…', 'Mark settled', 'Move to a project…', 'Hide', 'Archive', 'Delete…']);
+  menu.pick('Hide');
   expect(hideChat).toHaveBeenCalledWith(record.id);
   view.unmount();
 });
@@ -154,7 +166,8 @@ describe('ProjectListChatRows settled hover preview card', () => {
     expect(card).not.toBeNull();
     expect(card?.textContent).toContain('Qwen 4 PC Compatibility');
     expect(card?.textContent).toContain('Freedom');
-    expect(card?.textContent).toMatch(/Codex\s*gpt-5\.4/);
+    expect(card?.textContent).toContain('gpt-5.4');
+    expect(card?.textContent).not.toContain('Codex');
     expect(card?.textContent).toContain('Worktree');
     expect(card?.textContent).toContain('spacron/fix-login');
     expect(card?.textContent).toContain('Auto');
@@ -165,28 +178,16 @@ describe('ProjectListChatRows settled hover preview card', () => {
   });
 });
 
-it('lists the full model and every agent the chat was handed over from', () => {
-  const change = (command: string, name: string, fromModel: string) => ({
-    id: command, kind: 'notice', text: '', agentSwitch: { from: { command, name }, to: { command: 'x', name: 'x' }, fromModel, carriesContext: true },
-  });
-  vi.mocked(recordItemsSnapshot).mockReturnValueOnce([
-    change('opencode', 'OpenCode', 'qwen-4'), change('gemini', 'Gemini', 'gemini-3'),
-    change('codex', 'Codex', 'old'), change('claude', 'Claude Code', 'claude-opus-5-6'),
-  ] as never);
-  const model = 'a-very-long-model-name-that-used-to-be-cut-off';
-  const record = { ...makeSettledRecord(), model };
+it('gives a settled chat the same full list on right-click', () => {
+  const record = { ...makeSettledRecord(), model: 'a-very-long-model-name-that-used-to-be-cut-off' };
   render(<ProjectListChatRows searching={false} records={[record]} labels={{}} projectIcons={{}}
     onOpenProject={vi.fn()} hideChat={vi.fn()} worktreeByRecordId={{}} />);
   fireEvent.click(document.querySelector('.earlier-chats-toggle')!);
   fireEvent.mouseEnter(document.querySelector('.chat-slim-row')!);
-  const lines = Array.from(document.querySelectorAll('.chat-slim-hover-row'), (el) => el.textContent);
-  expect(lines).toContain('Codex');
-  expect(lines).toContain(model);
-  expect(lines.filter((line) => line?.startsWith('Handed over'))).toEqual([
-    'Handed over from Claude Code · claude-opus-5-6',
-    'Handed over from Gemini · gemini-3',
-    'Handed over from OpenCode · qwen-4',
-  ]);
+  expect(Array.from(document.querySelectorAll('.chat-slim-hover-row'), (el) => el.textContent)).toContain(record.model);
+  const { labels } = openMenu('.chat-slim-row');
+  expect(document.querySelector('.chat-slim-hover-card')).toBeNull();
+  expect(labels).toEqual(expect.arrayContaining(['Rename', 'Return to active', 'Archive', 'Delete…']));
 });
 
 describe('renaming a chat', () => {
@@ -200,7 +201,10 @@ describe('renaming a chat', () => {
   };
 
   it('saves the new title once on Enter', () => {
-    fireEvent.click(open().getByTitle('Rename chat'));
+    open();
+    openMenu().pick('Rename');
+    // The card stays as it was; only its title turns into a box.
+    expect(field()!.closest('.chat-card-row')?.querySelector('.chat-card-machine')).not.toBeNull();
     fireEvent.change(field()!, { target: { value: ' Sidebar ' } });
     fireEvent.keyDown(field()!, { key: 'Enter' });
     expect(vi.mocked(renameStructuredRecord).mock.calls).toEqual([['rec-settled-1', 'Sidebar']]);
@@ -277,7 +281,8 @@ describe('hovering an active chat', () => {
 
   it('shows the same details card and hides it on leave', () => {
     const { row } = show();
-    expect(card()?.textContent).toMatch(/Codex\s*gpt-5\.4/);
+    expect(card()?.textContent).toContain('gpt-5.4');
+    expect(card()?.textContent).not.toContain('Codex');
     expect(card()?.textContent).toContain('spacron/fix-login');
     fireEvent.mouseLeave(row);
     expect(card()).toBeNull();
@@ -326,9 +331,7 @@ describe('terminal threads in sidebar', () => {
         worktreeByRecordId={{}}
       />,
     );
-    const deleteBtn = view.getByLabelText('Delete Freebuff') as HTMLButtonElement;
-    expect(deleteBtn.disabled).toBe(false);
-    fireEvent.click(deleteBtn);
+    openMenu().pick('Delete…');
     const confirmDelete = view.getByText('Delete') as HTMLButtonElement;
     expect(confirmDelete.disabled).toBe(false);
     view.unmount();
@@ -377,11 +380,13 @@ describe('terminal threads in sidebar', () => {
 });
 
 it('shows the computer a chat runs on under its title', () => {
+  window.__spacronBridge = { computerName: 'STUDIO-PC' } as never;
   const record = { ...makeSettledRecord(), settledAt: undefined, updatedAt: Date.now(), listChat: true, machine: { id: 'vps', name: 'My VPS' } };
   const view = render(<ProjectListChatRows searching={false} records={[record]} labels={{}} projectIcons={{}}
     onOpenProject={vi.fn()} hideChat={vi.fn()} worktreeByRecordId={{}} />);
   expect(view.container.querySelector('.chat-card-machine')?.textContent).toBe('My VPS');
   view.rerender(<ProjectListChatRows searching={false} records={[{ ...record, machine: null }]} labels={{}} projectIcons={{}}
     onOpenProject={vi.fn()} hideChat={vi.fn()} worktreeByRecordId={{}} />);
-  expect(view.container.querySelector('.chat-card-machine')?.textContent).toBe('This computer');
+  expect(view.container.querySelector('.chat-card-machine')?.textContent).toBe('STUDIO-PC');
+  delete window.__spacronBridge;
 });

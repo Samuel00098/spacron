@@ -17,3 +17,11 @@ it('works out older chats from their folder, and says nothing when it cannot', (
   expect(machineLabel({ cwd: '/srv/app' }, [vps, { id: 'b', name: 'B' }], true)).toEqual({ name: 'Server', remote: true });
   expect(machineLabel({ cwd: '/home/me' }, [vps], false)).toBeNull();
 });
+
+it('uses the real name of this computer when the app knows it', () => {
+  const page = globalThis as { window?: unknown };
+  page.window = { __spacronBridge: { computerName: 'Studio-Mac.local' } };
+  try {
+    expect(machineLabel({ machine: null, cwd: '/srv' }, [vps], false)).toEqual({ name: 'Studio-Mac', remote: false });
+  } finally { delete page.window; }
+});

@@ -98,3 +98,11 @@
 
 .chat-snooze-custom-actions .is-primary:hover { color: var(--bg-primary, #0b0b0d); }
 .chat-snooze-custom-actions .is-primary:disabled { opacity: 0.45; cursor: default; }
+
+/* The right-click menu of a chat row. */
+.chat-row-menu { min-width: 190px; outline: none; }
+.chat-row-menu > button { justify-content: flex-start; gap: 10px; }
+.chat-row-menu > button > svg { flex: none; color: var(--text-muted); }
+.chat-row-menu > button.is-danger,
+.chat-row-menu > button.is-danger > svg { color: var(--danger, #f85149); }
+.chat-row-menu > button:disabled { opacity: 0.45; background: transparent; cursor: default; }

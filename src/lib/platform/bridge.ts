@@ -32,6 +32,8 @@ import type {
 export interface SpacronBridge {
   runtime: 'electron';
   platform: string;
+  /** The computer's own name, as its system knows it. */
+  computerName?: string;
   invoke<T = unknown>(cmd: string, args?: Record<string, unknown>): Promise<T>;
   listen(eventName: string, cb: (payload: unknown) => void): () => void;
   emitLocal(eventName: string, payload?: unknown): void;

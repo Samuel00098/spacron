@@ -58,6 +58,11 @@ export function mediaFromTool(item: ToolItem): ChatMediaRef[] {
   return refs(saved.length ? saved : output.match(LINK_URL) ?? []);
 }
 
+/** Files named by full path inside a command. */
+export function mediaInCommand(command: string): ChatMediaRef[] {
+  return refs(command.match(ABSOLUTE) ?? []);
+}
+
 /** Media a reply points to by link, inline code or full path. Embedded pictures already show themselves. */
 export function mediaFromReply(text: string): ChatMediaRef[] {
   const prose = text.replace(/^ {0,3}(```|~~~)[\s\S]*?(?:^ {0,3}\1|$(?![\s\S]))/gm, '');
@@ -85,6 +90,18 @@ function decoded(target: string): string {
 /** The pictures and videos a reply embeds itself. */
 function embedsIn(text: string): ChatMediaRef[] {
   return refs([...text.matchAll(/!\[[^\]]*\]\(\s*(?:<([^>]+)>|([^)\s]+))/g)].map((match) => decoded(match[1] ?? match[2])));
+}
+
+/** What one reply points to and does not already show itself. Plain text (`plain`) shows no pictures of its own. */
+export function replyMedia(text: string, plain = false): ChatMediaRef[] {
+  const embeds = embedsIn(text);
+  const seen = new Set(plain ? [] : embeds.filter((ref) => ref.kind === 'image').map((ref) => nameOf(ref.path)));
+  return [...(plain ? embeds : []), ...mediaFromReply(text)].filter((ref) => {
+    const name = nameOf(ref.path);
+    if (seen.has(name)) return false;
+    seen.add(name);
+    return true;
+  }).slice(0, MAX_PER_TURN);
 }
 
 /** Which block shows which media: the turn's last reply, or its last activity while there is none. */

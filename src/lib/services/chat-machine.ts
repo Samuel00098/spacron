@@ -16,6 +16,13 @@ export function currentMachine(): ChatMachine {
   return active ? { id: active.id, name: active.name } : null;
 }
 
+/** This computer's own name, the way a server is shown by its name. */
+function localMachineName(): string {
+  const name = typeof window === 'undefined' ? '' : window.__spacronBridge?.computerName?.trim();
+  // Macs add ".local" to the name their owner gave them.
+  return name?.replace(/\.local$/i, '') || 'This computer';
+}
+
 const onWindows = () => typeof navigator !== 'undefined' && /win/i.test(navigator.userAgent);
 
 /** The label for a chat, or null when an older chat gives no sign of where it ran. */
@@ -28,7 +35,7 @@ export function machineLabel(
     const { id, name } = record.machine;
     return { name: connections.find((c) => c.id === id)?.name ?? name, remote: true };
   }
-  const local = { name: 'This computer', remote: false };
+  const local = { name: localMachineName(), remote: false };
   // Chats from before this was recorded: with no server ever saved there is one answer,
   // and on Windows the shape of the folder path tells the two apart.
   if (record.machine === null || !connections.length || /^[a-z]:[\\/]/i.test(record.cwd)) return local;

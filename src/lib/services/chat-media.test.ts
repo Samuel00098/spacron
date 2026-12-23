@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mediaFromReply, mediaFromTool, turnMedia } from './chat-media';
+import { mediaFromReply, mediaFromTool, replyMedia, turnMedia } from './chat-media';
 
 const tool = (toolOutput: string, extra = {}) => ({ id: 't', kind: 'tool', text: '', toolName: 'mcp__spacron-mcp__generate_image', toolOutput, toolStatus: 'done', ...extra });
 const say = (id: string, text: string) => ({ type: 'assistant', item: { id, kind: 'assistant', text } });
@@ -40,4 +40,10 @@ describe('turnMedia', () => {
     expect(turnMedia([user, act, say('a', '![cat](generations/cat.png)')]).size).toBe(0);
     expect([...turnMedia([user, act]).keys()]).toEqual(['act']);
   });
+});
+
+it('gives one reply its files once, and embeds only where the text cannot show them', () => {
+  const text = 'Made ![one](one.png), [two](out/two.png) and `out/two.png`.';
+  expect(replyMedia(text)).toEqual([{ path: 'out/two.png', kind: 'image' }]);
+  expect(replyMedia(text, true).map((ref) => ref.path)).toEqual(['one.png', 'out/two.png']);
 });

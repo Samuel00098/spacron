@@ -21,6 +21,8 @@ import {
   trailingUsageLimit,
   usageLimitIn,
   withContext,
+  runMedia,
+  toolLine as lineFor,
 } from './terminal-chat-rich';
 
 const tool = (name: string, toolData: unknown, extra: Partial<TerminalChatItem> = {}): TerminalChatItem => ({
@@ -191,4 +193,24 @@ it('shows the local date and 12-hour time on messages, including today', () => {
   today.setHours(22, 4, 0, 0);
   expect(formatMessageTimestamp(today.getTime())).toBe(`${today.getMonth() + 1}/${today.getDate()} 10:04 PM`);
   expect(formatMessageTimestamp(new Date(2026, 10, 18, 0, 5).getTime())).toBe('11/18 12:05 AM');
+});
+
+describe('pictures in the activity line', () => {
+  const call = (toolName: string, toolInput: string, more: Partial<TerminalChatItem> = {}): TerminalChatItem =>
+    ({ id: toolInput, kind: 'tool', text: '', toolName, toolInput, toolStatus: 'done', ...more });
+
+  it('says viewed for pictures, apart from the files that were read', () => {
+    const items = [call('Read', 'C:/a/one.png'), call('view_image', JSON.stringify({ path: 'two.jpg' })), call('Read', 'a.ts')];
+    expect(runSentence(items, false)).toBe('Viewed 2 images and read 1 file');
+    expect(runMedia(items).map((ref) => ref.path)).toEqual(['C:/a/one.png', 'two.jpg']);
+    expect(lineFor(items[0], false)).toMatchObject({ verb: 'Viewed', target: 'one.png' });
+  });
+
+  it('takes what a tool worked from, not what it writes, searches or failed on', () => {
+    const paths = (item: TerminalChatItem) => runMedia([item]).map((ref) => ref.path);
+    expect(paths(call('mcp__x__generate_image', JSON.stringify({ prompt: 'like a.png', input_paths: ['ref.png'], output_path: 'new.png' })))).toEqual(['ref.png']);
+    expect(paths(call('Bash', 'ffmpeg -i "C:/v/in.mp4" -vf scale=2 small.mp4'))).toEqual(['C:/v/in.mp4']);
+    expect(paths(call('Glob', 'C:/a/one.png'))).toEqual([]);
+    expect(paths(call('Read', 'gone.png', { toolStatus: 'error' }))).toEqual([]);
+  });
 });

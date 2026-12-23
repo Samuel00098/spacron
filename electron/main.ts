@@ -757,6 +757,8 @@ async function createMainWindow(): Promise<void> {
       nodeIntegration: false,
       sandbox: true,
       webviewTag: true,
+      // The sandboxed preload cannot ask for this itself.
+      additionalArguments: [`--spacron-computer-name=${encodeURIComponent(os.hostname())}`],
     },
   });
 

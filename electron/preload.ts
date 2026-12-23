@@ -47,9 +47,17 @@ ipcRenderer.on('spacron:channel-binary', (_e, channelId: string, bytes: Uint8Arr
 
 let nextChannelSeq = 1;
 
+/** This computer's own name, handed over by the main process. */
+function computerName(): string {
+  const flag = '--spacron-computer-name=';
+  const value = process.argv.find((arg) => arg.startsWith(flag))?.slice(flag.length) ?? '';
+  try { return decodeURIComponent(value); } catch { return ''; }
+}
+
 const bridge = {
   runtime: 'electron' as const,
   platform: process.platform,
+  computerName: computerName(),
 
   async invoke<T = unknown>(cmd: string, args?: Record<string, unknown>): Promise<T> {
     const res = (await ipcRenderer.invoke('spacron:rpc', cmd, args ?? {})) as

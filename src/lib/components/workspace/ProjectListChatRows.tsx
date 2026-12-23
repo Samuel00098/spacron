@@ -1,4 +1,3 @@
-import { previousChatAgents } from '$lib/services/structured-chat/previous-chat-agents';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -7,6 +6,7 @@ import {
   partitionSidebarChats,
   snoozeWakeLabel,
 } from './chatRecency';
+import ChatRowMenu, { type ChatRowMenuItem } from './ChatRowMenu';
 import ChatSnoozeMenu from './ChatSnoozeMenu';
 import MoveChatPicker from './MoveChatPicker';
 import { ThreadTitleInput } from './ThreadTitle';
@@ -73,6 +73,34 @@ interface PreparedRow {
   active: boolean;
   status: ListChatRowStatus | null;
   statusKind: ListChatRowStatus['kind'] | null;
+}
+
+/** Drawn in the hover buttons and in the right-click menu alike. */
+const ICONS = {
+  rename: <path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4" />,
+  pin: <path d="m9 3 6 0-1 6 4 4v2H6v-2l4-4zM12 15v7" />,
+  snooze: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+  settle: <polyline points="20 6 9 17 4 12" />,
+  restore: <><polyline points="1 4 1 10 7 10" /><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" /></>,
+  move: <path d="M3 7h6l2 2h10v10H3zM12 14h6M15 11l3 3-3 3" />,
+  hide: (
+    <>
+      <path d="M9.9 4.24A9.1 9.1 0 0 1 12 4c7 0 10 8 10 8a13.2 13.2 0 0 1-1.67 2.68" />
+      <path d="M6.61 6.61A13.5 13.5 0 0 0 2 12s3 8 10 8a9.7 9.7 0 0 0 5.39-1.61" />
+      <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+      <line x1="2" y1="2" x2="22" y2="22" />
+    </>
+  ),
+  archive: <><rect x="3" y="4" width="18" height="4" rx="1" /><path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4" /></>,
+  delete: <path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15" />,
+};
+
+function ActionIcon({ name }: { name: keyof typeof ICONS }) {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {ICONS[name]}
+    </svg>
+  );
 }
 
 /** Which computer a chat runs on. */
@@ -149,6 +177,7 @@ export default function ProjectListChatRows({
   const [settledLimit, setSettledLimit] = useState(SETTLED_PAGE_SIZE);
   const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
   const [snoozeMenu, setSnoozeMenu] = useState<{ id: string; anchor: HTMLElement } | null>(null);
+  const [rowMenu, setRowMenu] = useState<{ id: string; at: { x: number; y: number }; row: HTMLElement } | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -387,36 +416,158 @@ export default function ProjectListChatRows({
     );
   }
 
-  function startRename(recordId: string) {
+  /** Closes whatever a row has open, before something else opens on it. */
+  function closeRowPanels() {
     setHoveredSlim(null);
+    setRowMenu(null);
     setSnoozeMenu(null);
     setMoving(null);
     setDeleting(null);
+  }
+
+  function startRename(recordId: string) {
+    closeRowPanels();
     setRenaming(recordId);
   }
 
-  function renderRename({ record, title }: PreparedRow) {
+  /** The title, or the field it turns into while it is renamed. The rest of the row stays put. */
+  function renderTitle({ record, title }: PreparedRow, className: string) {
+    return renaming === record.id
+      ? <ThreadTitleInput recordId={record.id} title={title} onDone={() => setRenaming(null)} />
+      : <span className={className}>{title}</span>;
+  }
+
+  function openRowMenu(event: React.MouseEvent<HTMLElement>, recordId: string) {
+    const row = event.currentTarget;
+    // The row's own popups sit in it as well, and a field keeps its own menu.
+    if (!row.contains(event.target as Node) || event.target instanceof HTMLInputElement) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeRowPanels();
+    const rect = row.getBoundingClientRect();
+    // The menu key gives no useful point, so the menu opens on the row.
+    const at = event.clientX || event.clientY
+      ? { x: event.clientX, y: event.clientY }
+      : { x: rect.left + 16, y: rect.top + 16 };
+    setRowMenu({ id: recordId, at, row });
+  }
+
+  function restore(recordId: string) {
+    setHoveredSlim(null);
+    updateStandaloneStructuredRecord(recordId, { settledAt: null, snoozedUntil: null });
+  }
+
+  function hide(record: StructuredSessionRecord) {
+    if (!record.standalone) leave(record.id);
+    hideChat(record.id);
+  }
+
+  function archive(record: StructuredSessionRecord, active: boolean) {
+    if (!archiveStructuredRecord(record.id, true)) return;
+    if (!record.standalone) {
+      leave(record.id);
+    } else if (active) {
+      const next = listStandaloneStructuredRecords()[0];
+      if (next) showStandaloneStructuredChat(next.id);
+      else startStandaloneStructuredChat();
+    }
+  }
+
+  function renderRowMenu({ record, title, active, status }: PreparedRow, mode: 'active' | 'snoozed' | 'settled') {
+    if (rowMenu?.id !== record.id) return null;
+    const { row, at } = rowMenu;
+    const working = status?.kind === 'working' || status?.kind === 'needs-input';
+    const canPutAway = mode !== 'active' || (!record.pinned && !working);
+    const items: ChatRowMenuItem[] = [
+      { label: 'Rename', icon: ICONS.rename, onSelect: () => startRename(record.id) },
+    ];
+    if (mode === 'active') {
+      items.push({
+        label: record.pinned ? 'Unpin' : 'Pin',
+        icon: ICONS.pin,
+        onSelect: () => updateStandaloneStructuredRecord(record.id, { pinned: !record.pinned }),
+      });
+    } else {
+      items.push({ label: mode === 'snoozed' ? 'Wake now' : 'Return to active', icon: ICONS.restore, onSelect: () => restore(record.id) });
+    }
+    if (canPutAway) {
+      items.push({
+        label: 'Snooze…',
+        icon: ICONS.snooze,
+        onSelect: () => setSnoozeMenu({
+          id: record.id,
+          anchor: row.querySelector<HTMLElement>('.chat-snooze-trigger') ?? row.querySelector<HTMLElement>('.standalone-chat-select') ?? row,
+        }),
+      });
+      if (mode !== 'settled') {
+        items.push({ label: 'Mark settled', icon: ICONS.settle, onSelect: () => void requestSettle(record) });
+      }
+    }
+    items.push(
+      { label: 'Move to a project…', icon: ICONS.move, disabled: working, separated: true, onSelect: () => setMoving(record.id) },
+      { label: 'Hide', icon: ICONS.hide, onSelect: () => hide(record) },
+      { label: 'Archive', icon: ICONS.archive, disabled: working, onSelect: () => archive(record, active) },
+      {
+        label: 'Delete…',
+        icon: ICONS.delete,
+        danger: true,
+        separated: true,
+        disabled: working && record.view !== 'terminal',
+        onSelect: () => setDeleting(record.id),
+      },
+    );
     return (
-      <div key={record.id} className="standalone-chat-row chat-rename-row">
-        {renderProjectGlyph(record, 14)}
-        <ThreadTitleInput recordId={record.id} title={title} onDone={() => setRenaming(null)} />
-      </div>
+      <ChatRowMenu
+        key={`${at.x}:${at.y}`}
+        title={title}
+        at={at}
+        returnFocus={row.querySelector<HTMLElement>('.standalone-chat-select')}
+        items={items}
+        onClose={() => setRowMenu(null)}
+      />
     );
   }
 
-  function renderRenameButton(recordId: string, title: string) {
+  /** What a row's buttons and menu open: the snooze times, the project list and the questions. */
+  function renderRowPanels(row: PreparedRow, mode: 'active' | 'snoozed' | 'settled') {
+    const { record, title, active, status } = row;
+    const working = status?.kind === 'working' || status?.kind === 'needs-input';
     return (
-      <button type="button" aria-label={`Rename ${title}`} title="Rename chat" onClick={() => startRename(recordId)}>
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4" />
-        </svg>
-      </button>
+      <>
+        {renderRowMenu(row, mode)}
+        {snoozeMenu?.id === record.id && (
+          <ChatSnoozeMenu
+            anchor={snoozeMenu.anchor}
+            title={title}
+            onPick={(until) => {
+              updateStandaloneStructuredRecord(record.id, { snoozedUntil: until, settledAt: null });
+              setNow(Date.now());
+              setSnoozeMenu(null);
+            }}
+            onClose={() => setSnoozeMenu(null)}
+          />
+        )}
+        {moving === record.id && (
+          <MoveChatPicker
+            recordId={record.id}
+            currentProjectId={record.standalone ? null : record.projectId}
+            onClose={() => setMoving(null)}
+            onMoved={() => {
+              if (!record.standalone) return;
+              const next = listStandaloneStructuredRecords()[0];
+              selectedStandaloneChatId.set(next?.id ?? null);
+            }}
+          />
+        )}
+        {renderSettleConfirm(record, working)}
+        {renderDeleteConfirm(record, active, working, worktreeByRecordId[record.id])}
+      </>
     );
   }
 
   function renderCardRow(row: PreparedRow, hideProjectHeader = false) {
     const { record, title, active, status } = row;
-    if (renaming === record.id) return renderRename(row);
+    const editing = renaming === record.id;
     const working = status?.kind === 'working' || status?.kind === 'needs-input';
     const preset = record.preset ?? commandForStructuredAgent(record.provider);
     const agent = getAgentDisplayName(preset) ?? record.provider;
@@ -437,243 +588,154 @@ export default function ProjectListChatRows({
     const machine = machineLabel(record, servers);
     const projectLabel = labels[record.id] || 'No Project';
     const showSnoozeMenu = snoozeMenu?.id === record.id;
+    const menuOpen = showSnoozeMenu || rowMenu?.id === record.id;
+    const body = (
+      <>
+        {!hideProjectHeader && (
+          <div className="chat-card-meta-top">
+            <span className="chat-card-project-wrap">
+              {renderProjectGlyph(record, 14)}
+              {record.pinned && <span className="standalone-chat-pin" aria-label="Pinned">⌖</span>}
+              <span className="chat-card-project-name">{projectLabel}</span>
+            </span>
+            <span className="chat-card-right-slot">
+              {status ? (
+                <span className={`project-list-chat-status ${status.kind}`}>
+                  {status.kind === 'working' && <span className="standalone-chat-working" aria-hidden="true" />}
+                  {status.kind === 'unread' && (
+                    <svg className="chat-status-done-icon" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm4.3 7.7-4.8 5a1 1 0 0 1-1.44 0l-2.36-2.4a1 1 0 1 1 1.44-1.4l1.64 1.68 4.08-4.26a1 1 0 1 1 1.44 1.38Z" />
+                    </svg>
+                  )}
+                  {statusLabel(status)}
+                </span>
+              ) : (
+                <time title={new Date(record.updatedAt).toLocaleString()}>{chatAge(record.updatedAt, now)}</time>
+              )}
+            </span>
+          </div>
+        )}
+
+        <div className="chat-card-title-row">
+          {renderTitle(row, 'chat-card-title')}
+          {hideProjectHeader ? (
+            <span className="chat-card-right-slot">
+              {status ? (
+                <span className={`project-list-chat-status ${status.kind}`}>
+                  {status.kind === 'working' && <span className="standalone-chat-working" aria-hidden="true" />}
+                  {status.kind === 'unread' && (
+                    <svg className="chat-status-done-icon" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm4.3 7.7-4.8 5a1 1 0 0 1-1.44 0l-2.36-2.4a1 1 0 1 1 1.44-1.4l1.64 1.68 4.08-4.26a1 1 0 1 1 1.44 1.38Z" />
+                    </svg>
+                  )}
+                  {statusLabel(status)}
+                </span>
+              ) : (
+                <time title={new Date(record.updatedAt).toLocaleString()}>{chatAge(record.updatedAt, now)}</time>
+              )}
+            </span>
+          ) : badge}
+        </div>
+
+        {(machine || wtName || hideProjectHeader) && (
+          <div className="chat-card-meta-bottom">
+            {machine && (
+              <span className="chat-card-machine" title={`Runs on ${machine.name}`}>
+                <MachineGlyph remote={machine.remote} size={11} />
+                <span>{machine.name}</span>
+              </span>
+            )}
+            {wtName && (
+              <span className="project-list-chat-worktree-chip">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="6" cy="6" r="2.5" />
+                  <circle cx="18" cy="18" r="2.5" />
+                  <path d="M6 8.5V19" />
+                  <path d="M6 12c0 3.5 3.5 6 9.5 6" />
+                </svg>
+                <span>{wtName}</span>
+              </span>
+            )}
+            {hideProjectHeader && <span className="chat-card-meta-badge">{badge}</span>}
+          </div>
+        )}
+      </>
+    );
 
     return (
       <div
         key={record.id}
-        className={`standalone-chat-row chat-card-row${active ? ' active' : ''}${showSnoozeMenu ? ' menu-open' : ''}`}
+        className={`standalone-chat-row chat-card-row${active ? ' active' : ''}${menuOpen ? ' menu-open' : ''}${editing ? ' is-renaming' : ''}`}
         onMouseEnter={(event) => showSlimHover(event.currentTarget, record.id, 'active')}
         onMouseLeave={() => setHoveredSlim((cur) => (cur?.recordId === record.id ? null : cur))}
         onClickCapture={() => setHoveredSlim(null)}
         onDragStart={() => setHoveredSlim(null)}
+        onContextMenu={(event) => openRowMenu(event, record.id)}
       >
-        <button
-          type="button"
-          className="standalone-chat-select chat-card-select"
-          aria-current={active ? 'true' : undefined}
-          draggable
-          onDragStart={(event) => event.dataTransfer.setData('text/plain', 'spacron-thread://' + record.id)}
-          onClick={() => openRow(record)}
-          onDoubleClick={() => startRename(record.id)}
-          onKeyDown={(event) => { if (event.key === 'F2') startRename(record.id); }}
-        >
-          {!hideProjectHeader && (
-            <div className="chat-card-meta-top">
-              <span className="chat-card-project-wrap">
-                {renderProjectGlyph(record, 14)}
-                {record.pinned && <span className="standalone-chat-pin" aria-label="Pinned">⌖</span>}
-                <span className="chat-card-project-name">{projectLabel}</span>
-              </span>
-              <span className="chat-card-right-slot">
-                {status ? (
-                  <span className={`project-list-chat-status ${status.kind}`}>
-                    {status.kind === 'working' && <span className="standalone-chat-working" aria-hidden="true" />}
-                    {status.kind === 'unread' && (
-                      <svg className="chat-status-done-icon" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                        <path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm4.3 7.7-4.8 5a1 1 0 0 1-1.44 0l-2.36-2.4a1 1 0 1 1 1.44-1.4l1.64 1.68 4.08-4.26a1 1 0 1 1 1.44 1.38Z" />
-                      </svg>
-                    )}
-                    {statusLabel(status)}
-                  </span>
-                ) : (
-                  <time title={new Date(record.updatedAt).toLocaleString()}>{chatAge(record.updatedAt, now)}</time>
-                )}
-              </span>
-            </div>
-          )}
+        {editing ? (
+          // A field cannot sit in a button, so the card is a plain box until the title is saved.
+          <div className="standalone-chat-select chat-card-select">{body}</div>
+        ) : (
+          <button
+            type="button"
+            className="standalone-chat-select chat-card-select"
+            aria-current={active ? 'true' : undefined}
+            draggable
+            onDragStart={(event) => event.dataTransfer.setData('text/plain', 'spacron-thread://' + record.id)}
+            onClick={() => openRow(record)}
+            onDoubleClick={() => startRename(record.id)}
+            onKeyDown={(event) => { if (event.key === 'F2') startRename(record.id); }}
+          >
+            {body}
+          </button>
+        )}
 
-          <div className="chat-card-title-row">
-            <span className="chat-card-title">{title}</span>
-            {hideProjectHeader ? (
-              <span className="chat-card-right-slot">
-                {status ? (
-                  <span className={`project-list-chat-status ${status.kind}`}>
-                    {status.kind === 'working' && <span className="standalone-chat-working" aria-hidden="true" />}
-                    {status.kind === 'unread' && (
-                      <svg className="chat-status-done-icon" width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                        <path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm4.3 7.7-4.8 5a1 1 0 0 1-1.44 0l-2.36-2.4a1 1 0 1 1 1.44-1.4l1.64 1.68 4.08-4.26a1 1 0 1 1 1.44 1.38Z" />
-                      </svg>
-                    )}
-                    {statusLabel(status)}
-                  </span>
-                ) : (
-                  <time title={new Date(record.updatedAt).toLocaleString()}>{chatAge(record.updatedAt, now)}</time>
-                )}
-              </span>
-            ) : badge}
+        {!editing && (
+          <div className="standalone-chat-row-actions chat-card-actions">
+            <button
+              type="button"
+              aria-label={`${record.pinned ? 'Unpin' : 'Pin'} ${title}`}
+              title={record.pinned ? 'Unpin chat' : 'Pin chat'}
+              onClick={() => updateStandaloneStructuredRecord(record.id, { pinned: !record.pinned })}
+            >
+              <ActionIcon name="pin" />
+            </button>
+            {!record.pinned && !working && (
+              <>
+                <button
+                  type="button"
+                  className="chat-snooze-trigger"
+                  aria-label={`Snooze ${title}`}
+                  aria-expanded={showSnoozeMenu}
+                  title="Snooze chat"
+                  aria-haspopup="menu"
+                  onClick={(event) => {
+                    const anchor = event.currentTarget;
+                    closeRowPanels();
+                    if (!showSnoozeMenu) setSnoozeMenu({ id: record.id, anchor });
+                  }}
+                >
+                  <ActionIcon name="snooze" />
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Mark ${title} settled`}
+                  title="Mark settled"
+                  onClick={() => {
+                    closeRowPanels();
+                    void requestSettle(record);
+                  }}
+                >
+                  <ActionIcon name="settle" />
+                </button>
+              </>
+            )}
           </div>
-
-          {(machine || wtName || hideProjectHeader) && (
-            <div className="chat-card-meta-bottom">
-              {machine && (
-                <span className="chat-card-machine" title={`Runs on ${machine.remote ? machine.name : 'this computer'}`}>
-                  <MachineGlyph remote={machine.remote} size={11} />
-                  <span>{machine.name}</span>
-                </span>
-              )}
-              {wtName && (
-                <span className="project-list-chat-worktree-chip">
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <circle cx="6" cy="6" r="2.5" />
-                    <circle cx="18" cy="18" r="2.5" />
-                    <path d="M6 8.5V19" />
-                    <path d="M6 12c0 3.5 3.5 6 9.5 6" />
-                  </svg>
-                  <span>{wtName}</span>
-                </span>
-              )}
-              {hideProjectHeader && <span className="chat-card-meta-badge">{badge}</span>}
-            </div>
-          )}
-        </button>
-
-        <div className="standalone-chat-row-actions chat-card-actions">
-          {renderRenameButton(record.id, title)}
-          <button
-            type="button"
-            aria-label={`${record.pinned ? 'Unpin' : 'Pin'} ${title}`}
-            title={record.pinned ? 'Unpin chat' : 'Pin chat'}
-            onClick={() => updateStandaloneStructuredRecord(record.id, { pinned: !record.pinned })}
-          >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-              <path d="m9 3 6 0-1 6 4 4v2H6v-2l4-4zM12 15v7" />
-            </svg>
-          </button>
-          {!record.pinned && !working && (
-            <>
-              <button
-                type="button"
-                className="chat-snooze-trigger"
-                aria-label={`Snooze ${title}`}
-                aria-expanded={showSnoozeMenu}
-                title="Snooze chat"
-                aria-haspopup="menu"
-                onClick={(event) => {
-                  setDeleting(null);
-                  setMoving(null);
-                  setSnoozeMenu(showSnoozeMenu ? null : { id: record.id, anchor: event.currentTarget });
-                }}
-              >
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <circle cx="12" cy="12" r="9" />
-                  <path d="M12 7v5l3 2" />
-                </svg>
-              </button>
-              <button
-                type="button"
-                aria-label={`Mark ${title} settled`}
-                title="Mark settled"
-                onClick={() => {
-                  setSnoozeMenu(null);
-                  setDeleting(null);
-                  void requestSettle(record);
-                }}
-              >
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <polyline points="20 6 9 17 4 12" />
-                </svg>
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            disabled={working}
-            aria-label={`Move ${title} to a project`}
-            title={working ? 'Stop the response before moving' : 'Move to a project'}
-            onClick={() => {
-              setDeleting(null);
-              setSnoozeMenu(null);
-              setMoving(moving === record.id ? null : record.id);
-            }}
-          >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M3 7h6l2 2h10v10H3zM12 14h6M15 11l3 3-3 3" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            aria-label={`Hide ${title}`}
-            title="Hide chat"
-            onClick={() => {
-              if (!record.standalone) leave(record.id);
-              hideChat(record.id);
-            }}
-          >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M9.9 4.24A9.1 9.1 0 0 1 12 4c7 0 10 8 10 8a13.2 13.2 0 0 1-1.67 2.68" />
-              <path d="M6.61 6.61A13.5 13.5 0 0 0 2 12s3 8 10 8a9.7 9.7 0 0 0 5.39-1.61" />
-              <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
-              <line x1="2" y1="2" x2="22" y2="22" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            disabled={working}
-            aria-label={`Archive ${title}`}
-            title={working ? 'Stop the response before archiving' : 'Archive chat'}
-            onClick={() => {
-              if (!archiveStructuredRecord(record.id, true)) return;
-              if (!record.standalone) {
-                leave(record.id);
-              } else if (active) {
-                const next = listStandaloneStructuredRecords()[0];
-                if (next) showStandaloneStructuredChat(next.id);
-                else startStandaloneStructuredChat();
-              }
-            }}
-          >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <rect x="3" y="4" width="18" height="4" rx="1" />
-              <path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            disabled={working && record.view !== 'terminal'}
-            aria-label={`Delete ${title}`}
-            title={working && record.view !== 'terminal' ? 'Stop the response before deleting' : 'Delete chat'}
-            onClick={() => {
-              setSnoozeMenu(null);
-              setMoving(null);
-              setDeleting(record.id);
-            }}
-          >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-              <path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15" />
-            </svg>
-          </button>
-        </div>
-
-        {showSnoozeMenu && snoozeMenu && (
-          <ChatSnoozeMenu
-            anchor={snoozeMenu.anchor}
-            title={title}
-            onPick={(until) => {
-              updateStandaloneStructuredRecord(record.id, { snoozedUntil: until, settledAt: null });
-              setNow(Date.now());
-              setSnoozeMenu(null);
-            }}
-            onClose={() => setSnoozeMenu(null)}
-          />
         )}
 
         {snippets?.[record.id] && <div className="project-list-chat-snippet">{snippets[record.id]}</div>}
 
-        {moving === record.id && (
-          <MoveChatPicker
-            recordId={record.id}
-            currentProjectId={record.standalone ? null : record.projectId}
-            onClose={() => setMoving(null)}
-            onMoved={() => {
-              if (!record.standalone) return;
-              const next = listStandaloneStructuredRecords()[0];
-              selectedStandaloneChatId.set(next?.id ?? null);
-            }}
-          />
-        )}
-
-        {renderSettleConfirm(record, working)}
-        {renderDeleteConfirm(record, active, working, wtName)}
+        {renderRowPanels(row, 'active')}
       </div>
     );
   }
@@ -696,73 +758,60 @@ export default function ProjectListChatRows({
   }
 
   function renderSlimRow(row: PreparedRow, mode: 'snoozed' | 'settled') {
-    const { record, title, active, status } = row;
-    if (renaming === record.id) return renderRename(row);
-    const working = status?.kind === 'working' || status?.kind === 'needs-input';
-    const wtName = worktreeByRecordId[record.id];
+    const { record, title, active } = row;
+    const editing = renaming === record.id;
+    const menuOpen = snoozeMenu?.id === record.id || rowMenu?.id === record.id;
     const rightText = mode === 'snoozed' && record.snoozedUntil
       ? formatSnoozeUntil(record.snoozedUntil, now)
       : chatAge(record.updatedAt, now);
+    const body = (
+      <>
+        {renderProjectGlyph(record, 13)}
+        {renderTitle(row, 'chat-slim-title')}
+        <time className="chat-slim-time">{rightText}</time>
+      </>
+    );
 
     return (
       <div
         key={record.id}
-        className={`standalone-chat-row chat-slim-row${active ? ' active' : ''}`}
+        className={`standalone-chat-row chat-slim-row${active ? ' active' : ''}${menuOpen ? ' menu-open' : ''}${editing ? ' is-renaming' : ''}`}
         onMouseEnter={(event) => showSlimHover(event.currentTarget, record.id, mode)}
         onMouseLeave={() => setHoveredSlim((cur) => (cur?.recordId === record.id ? null : cur))}
+        onContextMenu={(event) => openRowMenu(event, record.id)}
       >
-        <button
-          type="button"
-          className="standalone-chat-select chat-slim-select"
-          aria-current={active ? 'true' : undefined}
-          onClick={() => {
-            setHoveredSlim(null);
-            openRow(record);
-          }}
-          onDoubleClick={() => startRename(record.id)}
-          onKeyDown={(event) => { if (event.key === 'F2') startRename(record.id); }}
-        >
-          {renderProjectGlyph(record, 13)}
-          <span className="chat-slim-title">{title}</span>
-          <time className="chat-slim-time">{rightText}</time>
-        </button>
-
-        <div className="standalone-chat-row-actions chat-slim-actions">
-          {renderRenameButton(record.id, title)}
+        {editing ? (
+          <div className="standalone-chat-select chat-slim-select">{body}</div>
+        ) : (
           <button
             type="button"
-            aria-label={mode === 'snoozed' ? `Wake ${title}` : `Move ${title} back to active`}
-            title={mode === 'snoozed' ? 'Wake now' : 'Return to active'}
+            className="standalone-chat-select chat-slim-select"
+            aria-current={active ? 'true' : undefined}
             onClick={() => {
               setHoveredSlim(null);
-              updateStandaloneStructuredRecord(record.id, {
-                settledAt: null,
-                snoozedUntil: null,
-              });
+              openRow(record);
             }}
+            onDoubleClick={() => startRename(record.id)}
+            onKeyDown={(event) => { if (event.key === 'F2') startRename(record.id); }}
           >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <polyline points="1 4 1 10 7 10" />
-              <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
-            </svg>
+            {body}
           </button>
-          <button
-            type="button"
-            disabled={working && record.view !== 'terminal'}
-            aria-label={`Delete ${title}`}
-            title="Delete chat"
-            onClick={() => {
-              setHoveredSlim(null);
-              setDeleting(record.id);
-            }}
-          >
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-              <path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15" />
-            </svg>
-          </button>
-        </div>
+        )}
 
-        {renderDeleteConfirm(record, active, working, wtName)}
+        {!editing && (
+          <div className="standalone-chat-row-actions chat-slim-actions">
+            <button
+              type="button"
+              aria-label={mode === 'snoozed' ? `Wake ${title}` : `Move ${title} back to active`}
+              title={mode === 'snoozed' ? 'Wake now' : 'Return to active'}
+              onClick={() => restore(record.id)}
+            >
+              <ActionIcon name="restore" />
+            </button>
+          </div>
+        )}
+
+        {renderRowPanels(row, mode)}
       </div>
     );
   }
@@ -772,7 +821,7 @@ export default function ProjectListChatRows({
     : null;
   // A row with its own menu or question open does not need the card over it.
   const hoverBlocked = hoveredSlim !== null
-    && [snoozeMenu?.id, settling?.id, moving, deleting].includes(hoveredSlim.recordId);
+    && [rowMenu?.id, snoozeMenu?.id, settling?.id, moving, deleting, renaming].includes(hoveredSlim.recordId);
   const slimHoverCard = hoveredSlim && hoveredSlimEntry && !hoverBlocked && typeof document !== 'undefined'
     ? (() => {
         const { record, title } = hoveredSlimEntry;
@@ -781,7 +830,6 @@ export default function ProjectListChatRows({
         const agent = getAgentDisplayName(preset) ?? record.provider;
         const effort = record.effort && record.effort !== 'default' ? record.effort : null;
         const model = record.model?.trim();
-        const previous = previousChatAgents(record, preset);
         const projectRoot = record.projectId && !record.standalone ? allProjects.get(record.projectId)?.root_path : null;
         const wtName = worktreeByRecordId[record.id];
         const machine = machineLabel(record, servers);
@@ -807,26 +855,18 @@ export default function ProjectListChatRows({
                 <span className="chat-slim-hover-icon">{renderProjectGlyph(record, 14)}</span>
                 <span>{projectLabel}</span>
               </div>
-              <div className="chat-slim-hover-row">
-                <span className="chat-slim-hover-icon">
-                  <AgentBrandMark command={preset} name={agent} />
-                </span>
-                <span>{[agent, record.view === 'terminal' ? (liveTerminalThreads[record.id] != null ? 'Terminal · Live' : 'Terminal') : null].filter(Boolean).join(' · ')}</span>
-              </div>
-              {(model || effort) && (
+              {model || effort ? (
                 <div className="chat-slim-hover-row">
                   <span className="chat-slim-hover-icon"><ModelBrandMark model={model} /></span>
                   <span>{[model, effort].filter(Boolean).join(' · ')}</span>
                 </div>
-              )}
-              {previous.map((from) => (
-                <div key={from.command} className="chat-slim-hover-row">
-                  <span className="chat-slim-hover-icon">
-                    <AgentBrandMark command={from.command} name={from.name} />
-                  </span>
-                  <span>{['Handed over from ' + from.name, from.model].filter(Boolean).join(' · ')}</span>
+              ) : (
+                // Terminal threads do not tell us their model.
+                <div className="chat-slim-hover-row">
+                  <span className="chat-slim-hover-icon"><AgentBrandMark command={preset} name={agent} /></span>
+                  <span>{agent}</span>
                 </div>
-              ))}
+              )}
               <div className="chat-slim-hover-divider" />
               {machine && (
                 <div className="chat-slim-hover-row">
