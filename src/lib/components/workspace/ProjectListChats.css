@@ -147,6 +147,13 @@
   pointer-events: none;
 }
 
+/* The browser scrolls ahead of its own painting, so a fast scroll showed blank gaps. A fixed
+   background makes it paint first. That holds for every scroller in the window, so it is only
+   on while this list moves. */
+.project-list-chats [data-scrolling] {
+  background: linear-gradient(transparent, transparent) fixed;
+}
+
 .project-list-chats .standalone-chat-row:is(:hover, :has(.standalone-chat-row-actions:focus-within)) .standalone-chat-row-actions {
   opacity: 1;
   pointer-events: auto;

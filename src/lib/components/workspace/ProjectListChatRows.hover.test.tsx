@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import ProjectListChatRows from './ProjectListChatRows';
 import { archiveStructuredRecord, renameStructuredRecord, updateStandaloneStructuredRecord, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { chatAutoSettleEnabled, chatAutoSettleMs, DEFAULT_CHAT_AUTO_SETTLE_MS } from '$lib/stores/chatViewSettings';
@@ -298,6 +298,30 @@ describe('hovering an active chat', () => {
     expect(card()?.textContent).toContain('spacron/fix-login');
     fireEvent.mouseLeave(row);
     expect(card()).toBeNull();
+  });
+
+  it('stays closed while the list scrolls, then opens for the row the mouse is on', () => {
+    vi.useFakeTimers();
+    try {
+      const { row } = show();
+      const list = document.querySelector('.chat-active-list')!;
+      fireEvent.scroll(list);
+      expect(list.hasAttribute('data-scrolling')).toBe(true);
+      expect(card()).toBeNull();
+      fireEvent.mouseLeave(row);
+      fireEvent.mouseEnter(row);
+      expect(card()).toBeNull();
+      act(() => { vi.advanceTimersByTime(200); });
+      expect(list.hasAttribute('data-scrolling')).toBe(false);
+      expect(card()).not.toBeNull();
+
+      fireEvent.scroll(list);
+      fireEvent.mouseLeave(row);
+      act(() => { vi.advanceTimersByTime(200); });
+      expect(card()).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('gets out of the way of the snooze menu', () => {

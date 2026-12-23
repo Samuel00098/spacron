@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type UIEvent as ReactUIEvent } from 'react';
 import { createPortal } from 'react-dom';
 import {
   chatAge,
@@ -172,6 +172,34 @@ function HoverWorkspace({ projectId, projectRoot, cwd }: { projectId: string; pr
   );
 }
 
+type HoveredRow = {
+  recordId: string;
+  mode: 'active' | 'snoozed' | 'settled';
+  left: number;
+  top?: number;
+  bottom?: number;
+};
+type SetHoveredRow = React.Dispatch<React.SetStateAction<HoveredRow | null>>;
+
+/** Holds which row's details card is open, so opening one redraws the card and not every row. */
+function HoverCardSlot({ setterRef, render }: {
+  setterRef: React.RefObject<SetHoveredRow>;
+  render: (hovered: HoveredRow) => React.ReactNode;
+}) {
+  const [hovered, setHovered] = useState<HoveredRow | null>(null);
+  useLayoutEffect(() => { setterRef.current = setHovered; }, [setterRef]);
+  useEffect(() => {
+    if (!hovered) return;
+    const clear = () => setHovered(null);
+    window.addEventListener('scroll', clear, true);
+    return () => window.removeEventListener('scroll', clear, true);
+  }, [hovered]);
+  return hovered ? render(hovered) : null;
+}
+
+/** How long the list must be still before a row's details card may open. */
+const SCROLL_IDLE_MS = 140;
+
 export default function ProjectListChatRows({
   searching,
   records,
@@ -196,20 +224,20 @@ export default function ProjectListChatRows({
   const [settling, setSettling] = useState<{ id: string; tree: ChatWorktree; merging: boolean } | null>(null);
   const allProjects = useStore(projects);
   const servers = useStore(remoteConnections);
-  const [hoveredSlim, setHoveredSlim] = useState<{
-    recordId: string;
-    mode: 'active' | 'snoozed' | 'settled';
-    left: number;
-    top?: number;
-    bottom?: number;
-  } | null>(null);
+  const setHoverRef = useRef<SetHoveredRow>(() => {});
+  const setHoveredSlim: SetHoveredRow = (next) => setHoverRef.current(next);
 
-  useEffect(() => {
-    if (!hoveredSlim) return;
-    const clear = () => setHoveredSlim(null);
-    window.addEventListener('scroll', clear, true);
-    return () => window.removeEventListener('scroll', clear, true);
-  }, [hoveredSlim]);
+  // Rows sliding under a still mouse must not open their cards: each one looks up
+  // git, which leaves blank gaps in a fast scroll. The row the mouse ends up on opens its
+  // card once the list stops.
+  const pointerRow = useRef<{ el: HTMLElement; recordId: string; mode: 'active' | 'snoozed' | 'settled' } | null>(null);
+  const scrollIdle = useRef<number | null>(null);
+  const scrollingList = useRef<HTMLElement | null>(null);
+  useEffect(() => () => {
+    if (scrollIdle.current !== null) window.clearTimeout(scrollIdle.current);
+    scrollIdle.current = null;
+    pointerRow.current = null;
+  }, []);
 
   const autoSettleOn = useStore(chatAutoSettleEnabled);
   const autoSettleIdleMs = useStore(chatAutoSettleMs);
@@ -708,10 +736,10 @@ export default function ProjectListChatRows({
       <div
         key={record.id}
         className={`standalone-chat-row chat-card-row${active ? ' active' : ''}${menuOpen ? ' menu-open' : ''}${editing ? ' is-renaming' : ''}`}
-        onMouseEnter={(event) => showSlimHover(event.currentTarget, record.id, 'active')}
-        onMouseLeave={() => setHoveredSlim((cur) => (cur?.recordId === record.id ? null : cur))}
-        onClickCapture={() => setHoveredSlim(null)}
-        onDragStart={() => setHoveredSlim(null)}
+        onMouseEnter={(event) => enterRow(event.currentTarget, record.id, 'active')}
+        onMouseLeave={() => leaveRow(record.id)}
+        onClickCapture={dismissHover}
+        onDragStart={dismissHover}
         onContextMenu={(event) => openRowMenu(event, record.id)}
       >
         {editing ? (
@@ -782,6 +810,46 @@ export default function ProjectListChatRows({
     );
   }
 
+  function enterRow(el: HTMLElement, recordId: string, mode: 'active' | 'snoozed' | 'settled') {
+    pointerRow.current = { el, recordId, mode };
+    if (scrollIdle.current === null) showSlimHover(el, recordId, mode);
+  }
+
+  function leaveRow(recordId: string) {
+    if (pointerRow.current?.recordId === recordId) pointerRow.current = null;
+    setHoveredSlim((cur) => (cur?.recordId === recordId ? null : cur));
+  }
+
+  /** A row that was clicked or dragged keeps its card away until the mouse comes back. */
+  function dismissHover() {
+    pointerRow.current = null;
+    setHoveredSlim(null);
+  }
+
+  function handleListScroll(event: ReactUIEvent<HTMLElement>) {
+    const list = event.target as HTMLElement;
+    // Menus render outside the list but their events still arrive here.
+    if (!event.currentTarget.contains(list)) return;
+    if (scrollIdle.current !== null) window.clearTimeout(scrollIdle.current);
+    if (scrollingList.current !== list) {
+      if (scrollingList.current) delete scrollingList.current.dataset.scrolling;
+      scrollingList.current = list;
+      list.dataset.scrolling = ''; // see ProjectListChats.css
+    }
+    const timer = window.setTimeout(() => {
+      // On a busy machine the next scroll event can be late. A frame delivers it first.
+      requestAnimationFrame(() => {
+        if (scrollIdle.current !== timer) return;
+        scrollIdle.current = null;
+        delete list.dataset.scrolling;
+        scrollingList.current = null;
+        const row = pointerRow.current;
+        if (row?.el.isConnected) showSlimHover(row.el, row.recordId, row.mode);
+      });
+    }, SCROLL_IDLE_MS);
+    scrollIdle.current = timer;
+  }
+
   function showSlimHover(el: HTMLElement, recordId: string, mode: 'active' | 'snoozed' | 'settled') {
     const rect = el.getBoundingClientRect();
     const sidebarEl = el.closest('.left-sidebar, .left-utility-panel');
@@ -818,8 +886,8 @@ export default function ProjectListChatRows({
       <div
         key={record.id}
         className={`standalone-chat-row chat-slim-row${active ? ' active' : ''}${menuOpen ? ' menu-open' : ''}${editing ? ' is-renaming' : ''}`}
-        onMouseEnter={(event) => showSlimHover(event.currentTarget, record.id, mode)}
-        onMouseLeave={() => setHoveredSlim((cur) => (cur?.recordId === record.id ? null : cur))}
+        onMouseEnter={(event) => enterRow(event.currentTarget, record.id, mode)}
+        onMouseLeave={() => leaveRow(record.id)}
         onContextMenu={(event) => openRowMenu(event, record.id)}
       >
         {editing ? (
@@ -830,7 +898,7 @@ export default function ProjectListChatRows({
             className="standalone-chat-select chat-slim-select"
             aria-current={active ? 'true' : undefined}
             onClick={() => {
-              setHoveredSlim(null);
+              dismissHover();
               openRow(record);
             }}
             onDoubleClick={() => startRename(record.id)}
@@ -858,114 +926,109 @@ export default function ProjectListChatRows({
     );
   }
 
-  const hoveredSlimEntry = hoveredSlim
-    ? preparedRows.find((entry) => entry.record.id === hoveredSlim.recordId) ?? null
-    : null;
-  // A row with its own menu or question open does not need the card over it.
-  const hoverBlocked = hoveredSlim !== null
-    && [rowMenu?.id, snoozeMenu?.id, settling?.id, deleting, renaming].includes(hoveredSlim.recordId);
-  const slimHoverCard = hoveredSlim && hoveredSlimEntry && !hoverBlocked && typeof document !== 'undefined'
-    ? (() => {
-        const { record, title } = hoveredSlimEntry;
-        const projectLabel = labels[record.id] || 'No Project';
-        const preset = record.preset ?? commandForStructuredAgent(record.provider);
-        const agent = getAgentDisplayName(preset) ?? record.provider;
-        const previousCommands = (record.previousAgentCommands ?? []).filter((command) => command !== preset);
-        const handedOffFrom = previousCommands.length > 0
-          ? (getAgentDisplayName(previousCommands[0]) ?? previousCommands[0])
-          : (record.handoffFrom?.paneLabel?.trim() || null);
-        const effort = record.effort && record.effort !== 'default' ? record.effort : null;
-        const model = record.model?.trim();
-        const projectRoot = record.projectId && !record.standalone ? allProjects.get(record.projectId)?.root_path : null;
-        const wtName = worktreeByRecordId[record.id];
-        const machine = machineLabel(record, servers);
-        const accessLabel = record.access === 'full-access'
-          ? 'Full access'
-          : record.access === 'auto'
-            ? 'Auto'
-            : record.access === 'ask'
-              ? 'Ask'
-              : null;
-        const timeLabel = hoveredSlim.mode === 'snoozed' && record.snoozedUntil
-          ? snoozeWakeLabel(record.snoozedUntil, now)
-          : `Updated ${chatAge(record.updatedAt, now)}`;
-        return createPortal(
-          <div
-            className="chat-slim-hover-card"
-            role="tooltip"
-            style={{ left: hoveredSlim.left, top: hoveredSlim.top, bottom: hoveredSlim.bottom }}
-          >
-            <div className="chat-slim-hover-title">{title}</div>
-            <div className="chat-slim-hover-meta">
-              <div className="chat-slim-hover-row">
-                <span className="chat-slim-hover-icon">{renderProjectGlyph(record, 14)}</span>
-                <span>{projectLabel}</span>
-              </div>
-              {model || effort ? (
-                <div className="chat-slim-hover-row">
-                  <span className="chat-slim-hover-icon"><AgentBrandMark command={preset} name={agent} /></span>
-                  <span>{[model, effort].filter(Boolean).join(' · ')}</span>
-                </div>
-              ) : (
-                // Terminal threads do not tell us their model.
-                <div className="chat-slim-hover-row">
-                  <span className="chat-slim-hover-icon"><AgentBrandMark command={preset} name={agent} /></span>
-                  <span>{agent}</span>
-                </div>
-              )}
-              {handedOffFrom && (
-                <div className="chat-slim-hover-row">
-                  <span className="chat-slim-hover-icon"><HandoffGlyph /></span>
-                  <span>Handed off from {handedOffFrom}</span>
-                </div>
-              )}
-              <div className="chat-slim-hover-divider" />
-              {machine && (
-                <div className="chat-slim-hover-row">
-                  <span className="chat-slim-hover-icon"><MachineGlyph remote={machine.remote} size={13} /></span>
-                  <span>{machine.name}</span>
-                </div>
-              )}
-              {record.projectId && projectRoot && (
-                <HoverWorkspace key={record.id} projectId={record.projectId} projectRoot={projectRoot} cwd={record.cwd} />
-              )}
-              {!projectRoot && wtName && (
-                <div className="chat-slim-hover-row">
-                  <BranchGlyph />
-                  <span>{wtName}</span>
-                </div>
-              )}
-              {accessLabel && (
-                <div className="chat-slim-hover-row">
-                  <span className="chat-slim-hover-icon" aria-hidden="true">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M12 3 5 6v6c0 5 3.4 8.2 7 9 3.6-.8 7-4 7-9V6l-7-3Z" />
-                    </svg>
-                  </span>
-                  <span>{accessLabel}</span>
-                </div>
-              )}
-              <div className="chat-slim-hover-row">
-                <span className="chat-slim-hover-icon" aria-hidden="true">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                    <circle cx="12" cy="12" r="9" />
-                    <path d="M12 7v5l3 2" />
-                  </svg>
-                </span>
-                <span>{timeLabel}</span>
-              </div>
+  function renderHoverCard(hoveredSlim: HoveredRow) {
+    const entry = preparedRows.find((row) => row.record.id === hoveredSlim.recordId);
+    // A row with its own menu or question open does not need the card over it.
+    if (!entry || [rowMenu?.id, snoozeMenu?.id, settling?.id, deleting, renaming].includes(hoveredSlim.recordId)) return null;
+    const { record, title } = entry;
+    const projectLabel = labels[record.id] || 'No Project';
+    const preset = record.preset ?? commandForStructuredAgent(record.provider);
+    const agent = getAgentDisplayName(preset) ?? record.provider;
+    const previousCommands = (record.previousAgentCommands ?? []).filter((command) => command !== preset);
+    const handedOffFrom = previousCommands.length > 0
+      ? (getAgentDisplayName(previousCommands[0]) ?? previousCommands[0])
+      : (record.handoffFrom?.paneLabel?.trim() || null);
+    const effort = record.effort && record.effort !== 'default' ? record.effort : null;
+    const model = record.model?.trim();
+    const projectRoot = record.projectId && !record.standalone ? allProjects.get(record.projectId)?.root_path : null;
+    const wtName = worktreeByRecordId[record.id];
+    const machine = machineLabel(record, servers);
+    const accessLabel = record.access === 'full-access'
+      ? 'Full access'
+      : record.access === 'auto'
+        ? 'Auto'
+        : record.access === 'ask'
+          ? 'Ask'
+          : null;
+    const timeLabel = hoveredSlim.mode === 'snoozed' && record.snoozedUntil
+      ? snoozeWakeLabel(record.snoozedUntil, now)
+      : `Updated ${chatAge(record.updatedAt, now)}`;
+    return createPortal(
+      <div
+        className="chat-slim-hover-card"
+        role="tooltip"
+        style={{ left: hoveredSlim.left, top: hoveredSlim.top, bottom: hoveredSlim.bottom }}
+      >
+        <div className="chat-slim-hover-title">{title}</div>
+        <div className="chat-slim-hover-meta">
+          <div className="chat-slim-hover-row">
+            <span className="chat-slim-hover-icon">{renderProjectGlyph(record, 14)}</span>
+            <span>{projectLabel}</span>
+          </div>
+          {model || effort ? (
+            <div className="chat-slim-hover-row">
+              <span className="chat-slim-hover-icon"><AgentBrandMark command={preset} name={agent} /></span>
+              <span>{[model, effort].filter(Boolean).join(' · ')}</span>
             </div>
-          </div>,
-          document.body,
-        );
-      })()
-    : null;
+          ) : (
+            // Terminal threads do not tell us their model.
+            <div className="chat-slim-hover-row">
+              <span className="chat-slim-hover-icon"><AgentBrandMark command={preset} name={agent} /></span>
+              <span>{agent}</span>
+            </div>
+          )}
+          {handedOffFrom && (
+            <div className="chat-slim-hover-row">
+              <span className="chat-slim-hover-icon"><HandoffGlyph /></span>
+              <span>Handed off from {handedOffFrom}</span>
+            </div>
+          )}
+          <div className="chat-slim-hover-divider" />
+          {machine && (
+            <div className="chat-slim-hover-row">
+              <span className="chat-slim-hover-icon"><MachineGlyph remote={machine.remote} size={13} /></span>
+              <span>{machine.name}</span>
+            </div>
+          )}
+          {record.projectId && projectRoot && (
+            <HoverWorkspace key={record.id} projectId={record.projectId} projectRoot={projectRoot} cwd={record.cwd} />
+          )}
+          {!projectRoot && wtName && (
+            <div className="chat-slim-hover-row">
+              <BranchGlyph />
+              <span>{wtName}</span>
+            </div>
+          )}
+          {accessLabel && (
+            <div className="chat-slim-hover-row">
+              <span className="chat-slim-hover-icon" aria-hidden="true">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 3 5 6v6c0 5 3.4 8.2 7 9 3.6-.8 7-4 7-9V6l-7-3Z" />
+                </svg>
+              </span>
+              <span>{accessLabel}</span>
+            </div>
+          )}
+          <div className="chat-slim-hover-row">
+            <span className="chat-slim-hover-icon" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 7v5l3 2" />
+              </svg>
+            </span>
+            <span>{timeLabel}</span>
+          </div>
+        </div>
+      </div>,
+      document.body,
+    );
+  }
 
   const visibleSettled = settled.slice(0, settledLimit);
   const remainingSettled = settled.length - visibleSettled.length;
 
   return (
-    <div className="project-list-chats" aria-label="Chats">
+    <div className="project-list-chats" aria-label="Chats" onScrollCapture={handleListScroll}>
       <div className="chat-active-list">
       {/* One keyed list, so a chat keeps its row (and a half-typed title) as it moves up and down. */}
       {[
@@ -1099,7 +1162,7 @@ export default function ProjectListChatRows({
           )}
         </div>
       )}
-      {slimHoverCard}
+      <HoverCardSlot setterRef={setHoverRef} render={renderHoverCard} />
     </div>
   );
 }
