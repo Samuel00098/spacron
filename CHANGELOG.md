@@ -20,10 +20,15 @@ A polish release for Spacron 6 that tidies the chat list and chat window, adds c
 - **A better Live Voice.** Live Voice now captures audio with an AudioWorklet, with microphone processing and a microphone picker, streaming captions, an audio level meter and push-to-talk. The voice agent can stop the agent it is talking to, and it works without any setup.
 - **Live to-do lists for every agent.** The to-do list an agent keeps now shows live in the chat for all agents, and answers to an agent's questions are sent from the question card itself.
 - **Questions stay in reach.** The question card stays docked above the composer and only appears when an agent asks an explicit structured choice, so ordinary replies no longer pop one up.
-- **Holiday snow.** A light fall of snow drifts across the chat and over terminals during the holiday season. Turn it off with the snowflake in the title bar or in Settings.
+- **Holiday snow.** A light fall of snow drifts across the chat, terminals, sidebars, tool rooms and pop-up panels during the holiday season. Turn it off with the snowflake in the title bar or in Settings.
 - **Live Voice for terminal agents.** Agents that open in a terminal, such as Freebuff, now have Live Voice in a compact card in the pane's corner, with a dictation mic beside it that types into that terminal and a note under it while it listens. Voice can read what the terminal shows and tell when the agent has gone quiet, and answers approvals and long replies for chat agents. If a message is left unsent in the terminal box, Live Voice presses Enter again, and it reports the real reason when a send fails. The title-bar mic is hidden.
 - **Cleaner first messages.** Agents that read `AGENTS.md` or `CLAUDE.md` themselves now get just your task, with no pasted "read the brief" preamble.
 - **HTML opens as a page.** Every HTML file opens as the rendered Artifact (inline scripts run in an isolated frame), with Source one click away.
+- **Terminals as sidebar tabs.** Terminals in the right sidebar open as Terminal 1, Terminal 2 and so on, with a plus for another. Split one to the right or below, and a list at the edge shows the terminals in that split.
+- **The right sidebar works without a project.** Terminals and every other sidebar panel now open in No Project chats too, and a terminal there starts in the chat's own folder.
+- **Asks before closing a terminal.** Closing any running terminal in the sidebar asks first, and closes only that one.
+- **Attached chats show their title.** Dragging a chat into another chat's message box, or picking it with @, shows its title instead of a long ID.
+- **A tidier home for No Project files.** New No Project chats keep their files in `.spacron/scratch` in your user folder, one dated folder per chat. Existing chats keep the folder they have.
 
 ### Android 1.0.9
 
@@ -34,6 +39,8 @@ A polish release for Spacron 6 that tidies the chat list and chat window, adds c
 - **Open pull requests and issues are no longer buried.** GitHub issues are fetched with an issue-only search and open and closed pull requests are fetched separately, so a long list of closed items can no longer push open ones out of the results.
 - **A mobile dependency alert.** The mobile app now pins the transitive `plist` package to 5.2.2 or later to resolve a Dependabot security alert. The Android app itself is unchanged.
 - **Relaunch errors are shown.** When relaunching a terminal agent fails, a message now says why instead of nothing happening.
+- **Terminals come back as you left them.** Switching away from a terminal and back no longer adds blank space or repeats the prompt.
+- **Live Voice says when it ends.** Leaving a chat during a Live Voice call now shows a notice that the call ended.
 - **A slow-CI test.** The quiet-turn test now polls once a second so it fits slow CI runners.
 
 ## [v6.0.0] - 2026-12-23
