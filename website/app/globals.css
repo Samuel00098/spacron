@@ -961,6 +961,9 @@ img { display: block; }
   font-size: 1rem;
 }
 
+/* Long paths and commands wrap instead of running off a phone screen. */
+.changelog-content { overflow-wrap: anywhere; }
+
 .changelog-content h2 {
   font-family: var(--font-heading);
   font-size: 1.3rem;
@@ -2272,15 +2275,51 @@ html.js [data-reveal].is-in {
   .hero-lead { font-size: 1.05rem; }
   .features, .deck-grid, .pillars-grid { grid-template-columns: 1fr; }
   .section { padding: 3rem 0; }
-  .footer-inner { flex-direction: column; align-items: flex-start; }
+  .final-cta { padding: 3.5rem 0 4rem; }
+  .changelog-page { padding: 2.5rem 0 3.5rem; }
+  .changelog-page .subtitle { margin-bottom: 2rem; }
+  .footer-inner { flex-direction: column; align-items: flex-start; gap: 0.75rem; }
+  .footer-links { gap: 0 1.5rem; }
+
+  /* Room for a fingertip. */
+  .btn { min-height: 2.75rem; }
+  .nav { padding: 0.6rem 0; }
+  .nav-brand,
+  .nav-links a,
+  .footer-links a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+}
+
+/* Phones: one-row menu (the footer keeps the section links), a headline that
+   fits one phrase per line, and no logos behind the paragraph. */
+@media (max-width: 600px) {
+  .banner { font-size: 0.78rem; }
+  .banner a { white-space: nowrap; }
+  .nav { gap: 1rem; }
+  .nav-links { gap: 1.1rem; }
+  .nav-links .nav-section-link { display: none; }
+  .hero { padding-top: 2.25rem; }
+  .hero h1 { font-size: clamp(1.6rem, 8.8vw, 2.6rem); line-height: 1.12; }
+  .hero-badge { font-size: 0.66rem; letter-spacing: 0.06em; padding: 0.4rem 0.85rem; margin-bottom: 1.5rem; }
+  .hero-badge-dot { flex-shrink: 0; }
+  .hero-floater { display: none; }
+  .hero-os .sep { margin: 0 0.25rem; }
+  .download-gate { padding-top: 1.5rem; }
+  .download-card { padding: 1.75rem 1.25rem; }
+  .download-platforms { margin-bottom: 1.5rem; }
+  .download-card .btn { max-width: none; padding: 0.8rem 1.2rem; justify-content: space-between; white-space: nowrap; }
 }
 
 @media (max-width: 480px) {
-  .nav { gap: 1rem; flex-wrap: wrap; }
-  .nav-links { gap: 0.9rem; flex-wrap: wrap; }
   .hero-actions { flex-direction: column; align-items: center; }
   .btn { width: 100%; max-width: 300px; }
   .showcase-tab-kbd { display: none; }
+}
+
+@media (max-width: 360px) {
+  .nav { gap: 0.5rem; }
+  .nav-links { gap: 0.6rem; }
+  .nav-links .nav-cta { padding-inline: 0.8rem; }
+  .download-card .btn { flex-direction: column; justify-content: center; gap: 0.3rem; }
 }
 
 /* ── Premium depth layer (3D tilt, lighting, perspective) ────────────────

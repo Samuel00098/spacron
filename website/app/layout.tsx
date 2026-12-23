@@ -31,6 +31,9 @@ export const metadata: Metadata = {
   },
 };
 
+// Re-read the changelog for the version shown on every page.
+export const revalidate = 300;
+
 export const viewport: Viewport = {
   colorScheme: 'dark',
   themeColor: '#0a0a0a',
@@ -76,8 +79,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 Spacron
               </Link>
               <div className="nav-links">
-                <a href="/#agents">Agents</a>
-                <a href="/#features">Features</a>
+                <a href="/#agents" className="nav-section-link">Agents</a>
+                <a href="/#features" className="nav-section-link">Features</a>
                 <Link href="/changelog">Changelog</Link>
                 <Link href="/download" className="nav-cta">Download</Link>
               </div>

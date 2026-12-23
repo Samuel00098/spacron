@@ -1,6 +1,15 @@
+import { getChangelogContent, parseChangelog } from './changelog';
+
 const REPO = 'Samuel00098/spacron-releases';
 
+/**
+ * The version the site shows: the top entry of CHANGELOG.md, so it always
+ * matches the changelog page. The latest published release is only a fallback;
+ * it lags behind while a new release is still building.
+ */
 export async function latestVersion(): Promise<string | null> {
+  const [newest] = parseChangelog(await getChangelogContent());
+  if (newest) return newest.version;
   try {
     const response = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
       headers: { 'User-Agent': 'spacron-website' },
