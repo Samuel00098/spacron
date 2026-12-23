@@ -297,6 +297,224 @@ pub async fn source_control_repo_info(
     })
 }
 
+fn parse_issue_json(item: &serde_json::Value) -> WorkItemIssue {
+    let id = item.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
+    let number = item.get("number").and_then(|v| v.as_u64()).unwrap_or(0);
+    let title = item.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let body = item.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let state_str = item.get("state").and_then(|v| v.as_str()).unwrap_or("open").to_string();
+    let comments_count = item.get("comments").and_then(|v| v.as_u64()).unwrap_or(0);
+    let created_at = item.get("created_at").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let updated_at = item.get("updated_at").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let closed_at = item.get("closed_at").and_then(|v| v.as_str()).map(ToString::to_string);
+    let html_url = item.get("html_url").and_then(|v| v.as_str()).unwrap_or("").to_string();
+
+    let user = item.get("user");
+    let author = IssueAuthor {
+        login: user.and_then(|u| u.get("login")).and_then(|v| v.as_str()).unwrap_or("unknown").to_string(),
+        avatar_url: user.and_then(|u| u.get("avatar_url")).and_then(|v| v.as_str()).unwrap_or("").to_string(),
+    };
+
+    let mut labels = Vec::new();
+    if let Some(lbl_arr) = item.get("labels").and_then(|v| v.as_array()) {
+        for lbl in lbl_arr {
+            labels.push(IssueLabel {
+                name: lbl.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                color: lbl.get("color").and_then(|v| v.as_str()).unwrap_or("888888").to_string(),
+                description: lbl.get("description").and_then(|v| v.as_str()).map(ToString::to_string),
+            });
+        }
+    }
+
+    let mut assignees = Vec::new();
+    if let Some(asg_arr) = item.get("assignees").and_then(|v| v.as_array()) {
+        for asg in asg_arr {
+            assignees.push(IssueAuthor {
+                login: asg.get("login").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                avatar_url: asg.get("avatar_url").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+            });
+        }
+    }
+
+    WorkItemIssue {
+        id,
+        number,
+        title,
+        body,
+        state: state_str,
+        author,
+        labels,
+        assignees,
+        comments_count,
+        created_at,
+        updated_at,
+        closed_at,
+        html_url,
+    }
+}
+
+fn build_issues_search_query(owner: &str, repo_name: &str, state_filter: &str) -> String {
+    match state_filter {
+        "open" => format!("repo:{owner}/{repo_name} is:issue is:open"),
+        "closed" => format!("repo:{owner}/{repo_name} is:issue is:closed"),
+        _ => format!("repo:{owner}/{repo_name} is:issue"),
+    }
+}
+
+fn merge_unique_by_number<T>(
+    primary: Vec<T>,
+    secondary: Vec<T>,
+    number_of: impl Fn(&T) -> u64,
+    created_at_of: impl Fn(&T) -> &str,
+) -> Vec<T> {
+    let mut seen = std::collections::HashSet::new();
+    let mut combined = Vec::with_capacity(primary.len() + secondary.len());
+    for item in primary.into_iter().chain(secondary.into_iter()) {
+        if seen.insert(number_of(&item)) {
+            combined.push(item);
+        }
+    }
+    combined.sort_by(|a, b| {
+        created_at_of(b)
+            .cmp(created_at_of(a))
+            .then_with(|| number_of(b).cmp(&number_of(a)))
+    });
+    combined
+}
+
+/// Fetch issues via GitHub Search API (`is:issue`), which excludes PRs on the
+/// server so high PR volume never crowds real issues off page 1.
+async fn fetch_github_issues_via_search(
+    client: &reqwest::Client,
+    owner: &str,
+    repo_name: &str,
+    token: &str,
+    state_filter: &str,
+    page: u32,
+    per_page: u32,
+) -> Result<Vec<WorkItemIssue>, String> {
+    let url = format!("{GITHUB_API}/search/issues");
+    let query = build_issues_search_query(owner, repo_name, state_filter);
+    let page_str = page.to_string();
+    let per_page_str = per_page.to_string();
+
+    let response = client
+        .get(&url)
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28")
+        .bearer_auth(token)
+        .query(&[
+            ("q", query.as_str()),
+            ("sort", "created"),
+            ("order", "desc"),
+            ("page", page_str.as_str()),
+            ("per_page", per_page_str.as_str()),
+        ])
+        .send()
+        .await
+        .map_err(|e| format!("Failed to fetch issues: {}", e.without_url()))?;
+
+    if !response.status().is_success() {
+        let err_body: serde_json::Value = response.json().await.unwrap_or(serde_json::Value::Null);
+        let msg = err_body.get("message").and_then(|v| v.as_str()).unwrap_or("Failed to fetch issues");
+        return Err(format!("GitHub API error: {msg}"));
+    }
+
+    let body: serde_json::Value = response
+        .json()
+        .await
+        .map_err(|e| format!("Failed to parse issues JSON: {e}"))?;
+    let items = body
+        .get("items")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| "Unexpected GitHub search response: missing items array".to_string())?;
+
+    Ok(items
+        .iter()
+        .filter(|item| item.get("pull_request").is_none())
+        .map(parse_issue_json)
+        .collect())
+}
+
+/// Fallback when GitHub Search API is unavailable or rate-limited: paginates
+/// through `/repos/{owner}/{repo}/issues` skipping PRs until `per_page` real
+/// issues are collected (up to 5 pages of 100).
+async fn fetch_github_issues_paginated(
+    client: &reqwest::Client,
+    owner: &str,
+    repo_name: &str,
+    token: &str,
+    state_filter: &str,
+    page: u32,
+    per_page: u32,
+) -> Result<Vec<WorkItemIssue>, String> {
+    const MAX_SCAN_PAGES: u32 = 5;
+    const API_PAGE_SIZE: u32 = 100;
+
+    let url = format!("{GITHUB_API}/repos/{owner}/{repo_name}/issues");
+    let skip = (page.saturating_sub(1) as usize) * (per_page as usize);
+    let target = skip + (per_page as usize);
+    let mut collected = Vec::new();
+    let per_page_str = API_PAGE_SIZE.to_string();
+
+    for api_page in 1..=MAX_SCAN_PAGES {
+        let api_page_str = api_page.to_string();
+        let response = client
+            .get(&url)
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .bearer_auth(token)
+            .query(&[
+                ("state", state_filter),
+                ("page", api_page_str.as_str()),
+                ("per_page", per_page_str.as_str()),
+            ])
+            .send()
+            .await
+            .map_err(|e| format!("Failed to fetch issues: {}", e.without_url()))?;
+
+        if !response.status().is_success() {
+            let err_body: serde_json::Value = response.json().await.unwrap_or(serde_json::Value::Null);
+            let msg = err_body.get("message").and_then(|v| v.as_str()).unwrap_or("Failed to fetch issues");
+            return Err(format!("GitHub API error: {msg}"));
+        }
+
+        let items: Vec<serde_json::Value> = response
+            .json()
+            .await
+            .map_err(|e| format!("Failed to parse issues JSON: {e}"))?;
+        let batch_len = items.len();
+
+        for item in items {
+            if item.get("pull_request").is_some() {
+                continue;
+            }
+            collected.push(parse_issue_json(&item));
+        }
+
+        if collected.len() >= target || batch_len < API_PAGE_SIZE as usize {
+            break;
+        }
+    }
+
+    Ok(collected.into_iter().skip(skip).take(per_page as usize).collect())
+}
+
+async fn fetch_github_issues_for_state(
+    client: &reqwest::Client,
+    owner: &str,
+    repo_name: &str,
+    token: &str,
+    state_filter: &str,
+    page: u32,
+    per_page: u32,
+) -> Result<Vec<WorkItemIssue>, String> {
+    match fetch_github_issues_via_search(client, owner, repo_name, token, state_filter, page, per_page).await {
+        Ok(issues) => Ok(issues),
+        Err(_) => fetch_github_issues_paginated(client, owner, repo_name, token, state_filter, page, per_page).await,
+    }
+}
+
 /// List issues for the repository.
 #[spacron_rpc_macro::spacron_command]
 pub async fn source_control_list_issues(
@@ -323,98 +541,29 @@ pub async fn source_control_list_issues(
     let state_val = state_filter.unwrap_or_else(|| "open".to_string());
     let page_val = page.unwrap_or(1);
     let per_page_val = per_page.unwrap_or(30);
-
     let client = http_client();
-    let url = format!("{GITHUB_API}/repos/{owner}/{repo_name}/issues");
 
-    let response = client
-        .get(&url)
-        .header("Accept", "application/vnd.github+json")
-        .header("X-GitHub-Api-Version", "2022-11-28")
-        .bearer_auth(&token)
-        .query(&[
-            ("state", state_val.as_str()),
-            ("page", &page_val.to_string()),
-            ("per_page", &per_page_val.to_string()),
-        ])
-        .send()
-        .await
-        .map_err(|e| format!("Failed to fetch issues: {}", e.without_url()))?;
-
-    if !response.status().is_success() {
-        let err_body: serde_json::Value = response.json().await.unwrap_or(serde_json::Value::Null);
-        let msg = err_body.get("message").and_then(|v| v.as_str()).unwrap_or("Failed to fetch issues");
-        return Err(format!("GitHub API error: {msg}"));
-    }
-
-    let items: Vec<serde_json::Value> = response
-        .json()
-        .await
-        .map_err(|e| format!("Failed to parse issues JSON: {e}"))?;
-
-    let mut result = Vec::new();
-    for item in items {
-        // GitHub's issues endpoint returns both issues and PRs (PRs contain pull_request key)
-        if item.get("pull_request").is_some() {
-            continue;
-        }
-
-        let id = item.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
-        let number = item.get("number").and_then(|v| v.as_u64()).unwrap_or(0);
-        let title = item.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
-        let body = item.get("body").and_then(|v| v.as_str()).unwrap_or("").to_string();
-        let state_str = item.get("state").and_then(|v| v.as_str()).unwrap_or("open").to_string();
-        let comments_count = item.get("comments").and_then(|v| v.as_u64()).unwrap_or(0);
-        let created_at = item.get("created_at").and_then(|v| v.as_str()).unwrap_or("").to_string();
-        let updated_at = item.get("updated_at").and_then(|v| v.as_str()).unwrap_or("").to_string();
-        let closed_at = item.get("closed_at").and_then(|v| v.as_str()).map(ToString::to_string);
-        let html_url = item.get("html_url").and_then(|v| v.as_str()).unwrap_or("").to_string();
-
-        let user = item.get("user");
-        let author = IssueAuthor {
-            login: user.and_then(|u| u.get("login")).and_then(|v| v.as_str()).unwrap_or("unknown").to_string(),
-            avatar_url: user.and_then(|u| u.get("avatar_url")).and_then(|v| v.as_str()).unwrap_or("").to_string(),
+    // When listing `all` on page 1, fetch open and closed issues separately so
+    // older open issues are never buried beneath newer closed issues or PRs.
+    if state_val == "all" && page_val == 1 {
+        let (open_res, closed_res) = tokio::join!(
+            fetch_github_issues_for_state(&client, &owner, &repo_name, &token, "open", 1, per_page_val),
+            fetch_github_issues_for_state(&client, &owner, &repo_name, &token, "closed", 1, per_page_val),
+        );
+        return match (open_res, closed_res) {
+            (Ok(open), Ok(closed)) => Ok(merge_unique_by_number(
+                open,
+                closed,
+                |issue| issue.number,
+                |issue| issue.created_at.as_str(),
+            )),
+            (Ok(open), Err(_)) => Ok(open),
+            (Err(_), Ok(closed)) => Ok(closed),
+            (Err(err), Err(_)) => Err(err),
         };
-
-        let mut labels = Vec::new();
-        if let Some(lbl_arr) = item.get("labels").and_then(|v| v.as_array()) {
-            for lbl in lbl_arr {
-                labels.push(IssueLabel {
-                    name: lbl.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                    color: lbl.get("color").and_then(|v| v.as_str()).unwrap_or("888888").to_string(),
-                    description: lbl.get("description").and_then(|v| v.as_str()).map(ToString::to_string),
-                });
-            }
-        }
-
-        let mut assignees = Vec::new();
-        if let Some(asg_arr) = item.get("assignees").and_then(|v| v.as_array()) {
-            for asg in asg_arr {
-                assignees.push(IssueAuthor {
-                    login: asg.get("login").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                    avatar_url: asg.get("avatar_url").and_then(|v| v.as_str()).unwrap_or("").to_string(),
-                });
-            }
-        }
-
-        result.push(WorkItemIssue {
-            id,
-            number,
-            title,
-            body,
-            state: state_str,
-            author,
-            labels,
-            assignees,
-            comments_count,
-            created_at,
-            updated_at,
-            closed_at,
-            html_url,
-        });
     }
 
-    Ok(result)
+    fetch_github_issues_for_state(&client, &owner, &repo_name, &token, &state_val, page_val, per_page_val).await
 }
 
 /// Get detailed issue data including comments timeline.
@@ -954,6 +1103,47 @@ pub async fn source_control_create_pull_request(
     }
 }
 
+async fn fetch_github_pulls_page(
+    client: &reqwest::Client,
+    owner: &str,
+    repo_name: &str,
+    token: &str,
+    state_filter: &str,
+    page: u32,
+    per_page: u32,
+) -> Result<Vec<WorkItemPR>, String> {
+    let url = format!("{GITHUB_API}/repos/{owner}/{repo_name}/pulls");
+    let page_str = page.to_string();
+    let per_page_str = per_page.to_string();
+
+    let response = client
+        .get(&url)
+        .header("Accept", "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28")
+        .bearer_auth(token)
+        .query(&[
+            ("state", state_filter),
+            ("page", page_str.as_str()),
+            ("per_page", per_page_str.as_str()),
+        ])
+        .send()
+        .await
+        .map_err(|e| format!("Failed to fetch pull requests: {}", e.without_url()))?;
+
+    if !response.status().is_success() {
+        let err_body: serde_json::Value = response.json().await.unwrap_or(serde_json::Value::Null);
+        let msg = err_body.get("message").and_then(|v| v.as_str()).unwrap_or("Failed to fetch pull requests");
+        return Err(format!("GitHub API error: {msg}"));
+    }
+
+    let items: Vec<serde_json::Value> = response
+        .json()
+        .await
+        .map_err(|e| format!("Failed to parse pull requests JSON: {e}"))?;
+
+    Ok(items.iter().map(parse_pr_json).collect())
+}
+
 /// List Pull Requests for the repository.
 #[spacron_rpc_macro::spacron_command]
 pub async fn source_control_list_pull_requests(
@@ -980,37 +1170,29 @@ pub async fn source_control_list_pull_requests(
     let state_val = state_filter.unwrap_or_else(|| "open".to_string());
     let page_val = page.unwrap_or(1);
     let per_page_val = per_page.unwrap_or(30);
-
     let client = http_client();
-    let url = format!("{GITHUB_API}/repos/{owner}/{repo_name}/pulls");
 
-    let response = client
-        .get(&url)
-        .header("Accept", "application/vnd.github+json")
-        .header("X-GitHub-Api-Version", "2022-11-28")
-        .bearer_auth(&token)
-        .query(&[
-            ("state", state_val.as_str()),
-            ("page", &page_val.to_string()),
-            ("per_page", &per_page_val.to_string()),
-        ])
-        .send()
-        .await
-        .map_err(|e| format!("Failed to fetch pull requests: {}", e.without_url()))?;
-
-    if !response.status().is_success() {
-        let err_body: serde_json::Value = response.json().await.unwrap_or(serde_json::Value::Null);
-        let msg = err_body.get("message").and_then(|v| v.as_str()).unwrap_or("Failed to fetch pull requests");
-        return Err(format!("GitHub API error: {msg}"));
+    // When listing `all` on page 1, fetch open and closed/merged PRs separately
+    // so long-lived open PRs are never pushed off page 1 by newer closed PRs.
+    if state_val == "all" && page_val == 1 {
+        let (open_res, closed_res) = tokio::join!(
+            fetch_github_pulls_page(&client, &owner, &repo_name, &token, "open", 1, per_page_val),
+            fetch_github_pulls_page(&client, &owner, &repo_name, &token, "closed", 1, per_page_val),
+        );
+        return match (open_res, closed_res) {
+            (Ok(open), Ok(closed)) => Ok(merge_unique_by_number(
+                open,
+                closed,
+                |pr| pr.number,
+                |pr| pr.created_at.as_str(),
+            )),
+            (Ok(open), Err(_)) => Ok(open),
+            (Err(_), Ok(closed)) => Ok(closed),
+            (Err(err), Err(_)) => Err(err),
+        };
     }
 
-    let items: Vec<serde_json::Value> = response
-        .json()
-        .await
-        .map_err(|e| format!("Failed to parse pull requests JSON: {e}"))?;
-
-    let result = items.iter().map(parse_pr_json).collect();
-    Ok(result)
+    fetch_github_pulls_page(&client, &owner, &repo_name, &token, &state_val, page_val, per_page_val).await
 }
 
 /// Get detailed Pull Request data including conversation comments.
@@ -1958,5 +2140,83 @@ pub async fn source_control_cancel_workflow_run(
     } else {
         let msg = response.text().await.unwrap_or_default();
         Err(format!("Could not cancel workflow: {msg}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builds_issue_only_search_queries() {
+        assert_eq!(
+            build_issues_search_query("Samuel00098", "spacron", "open"),
+            "repo:Samuel00098/spacron is:issue is:open"
+        );
+        assert_eq!(
+            build_issues_search_query("Samuel00098", "spacron", "closed"),
+            "repo:Samuel00098/spacron is:issue is:closed"
+        );
+        assert_eq!(
+            build_issues_search_query("Samuel00098", "spacron", "all"),
+            "repo:Samuel00098/spacron is:issue"
+        );
+    }
+
+    #[test]
+    fn merges_open_and_closed_items_without_duplicates_newest_first() {
+        let open = vec![
+            parse_issue_json(&serde_json::json!({
+                "id": 12,
+                "number": 12,
+                "title": "Open older issue",
+                "state": "open",
+                "created_at": "2026-12-20T10:00:00Z",
+                "updated_at": "2026-12-20T10:00:00Z",
+                "html_url": "https://github.com/Samuel00098/spacron/issues/12",
+                "user": { "login": "Samuel00098", "avatar_url": "" }
+            })),
+            parse_issue_json(&serde_json::json!({
+                "id": 13,
+                "number": 13,
+                "title": "Open newer issue",
+                "state": "open",
+                "created_at": "2026-12-20T12:00:00Z",
+                "updated_at": "2026-12-20T12:00:00Z",
+                "html_url": "https://github.com/Samuel00098/spacron/issues/13",
+                "user": { "login": "Samuel00098", "avatar_url": "" }
+            })),
+        ];
+        let closed = vec![
+            parse_issue_json(&serde_json::json!({
+                "id": 17,
+                "number": 17,
+                "title": "Closed newest issue",
+                "state": "closed",
+                "created_at": "2026-12-21T14:00:00Z",
+                "updated_at": "2026-12-21T14:00:00Z",
+                "html_url": "https://github.com/Samuel00098/spacron/issues/17",
+                "user": { "login": "Samuel00098", "avatar_url": "" }
+            })),
+            parse_issue_json(&serde_json::json!({
+                "id": 13,
+                "number": 13,
+                "title": "Duplicate",
+                "state": "closed",
+                "created_at": "2026-12-20T12:00:00Z",
+                "updated_at": "2026-12-20T12:00:00Z",
+                "html_url": "https://github.com/Samuel00098/spacron/issues/13",
+                "user": { "login": "Samuel00098", "avatar_url": "" }
+            })),
+        ];
+
+        let merged = merge_unique_by_number(
+            open,
+            closed,
+            |issue| issue.number,
+            |issue| issue.created_at.as_str(),
+        );
+        let summary: Vec<(u64, &str)> = merged.iter().map(|i| (i.number, i.state.as_str())).collect();
+        assert_eq!(summary, vec![(17, "closed"), (13, "open"), (12, "open")]);
     }
 }
