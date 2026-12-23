@@ -839,7 +839,10 @@ async function openRecordInPane(paneId: number, record: StructuredSessionRecord)
   const options = {
     access,
     accountId: record.accountId ?? 'default',
-    ...(record.standalone || record.listChat ? { model: record.model, effort: record.effort } : {}),
+    // Always the chat's own: without one, the provider starts on the model last
+    // picked in any other chat.
+    model: record.model,
+    effort: record.effort,
     ...(standaloneBrowser ? { standaloneBrowser } : {}),
   };
   clearPaneContext(paneId);
@@ -1343,7 +1346,8 @@ export async function clearStructuredConversation(paneId: number): Promise<boole
   const { clearQueue } = await import('$lib/services/terminal-chat-queue');
   forgetChatCommands(paneId);
   clearQueue(paneId);
-  await provider.start(paneId, record.cwd, { access: accessFor(record) });
+  const latest = get(structuredSessions)[record.id] ?? record;
+  await provider.start(paneId, record.cwd, { access: accessFor(latest), model: latest.model, effort: latest.effort });
   return provider.get(paneId)?.status !== 'failed';
 }
 
@@ -1707,6 +1711,8 @@ export async function rewindStructuredSession(
         patchRecord(current.id, { nativeSessionId: null, lifecycle: 'starting', turnId: null });
         await provider.start(paneId, current.cwd, {
           access: accessFor(current),
+          model: current.model,
+          effort: current.effort,
         }).catch(() => {});
       }
     }

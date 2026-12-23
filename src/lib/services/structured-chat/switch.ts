@@ -104,6 +104,7 @@ async function switchToChat(
 
   // The conversation so far, and its native id, from the CLI's transcript.
   let resumeId: string | null = getBoundTranscript(sessionId);
+  let model: string | null = null;
   const transcriptAgent = transcriptAgentFor(preset);
   const ready = await waitToSwitch(sessionId, 'Chat', async () => {
     let transcriptBusy: boolean | null = null;
@@ -122,6 +123,7 @@ async function switchToChat(
       });
       if (transcript) {
         resumeId = transcript.sessionId ?? resumeId;
+        model = transcript.model ?? model;
         transcriptBusy = transcript.busy;
         setStructuredChatHistory(sessionId, transcript.messages);
       }
@@ -138,7 +140,7 @@ async function switchToChat(
   setTerminalChatView(sessionId, false);
   markStructuredChatPane(sessionId, agent, preset);
   try {
-    await provider.start(sessionId, cwd, { resumeId, access: structuredAccessFor(preset) });
+    await provider.start(sessionId, cwd, { resumeId, access: structuredAccessFor(preset), ...(model ? { model } : {}) });
     const state = provider.get(sessionId);
     if (!state || state.status === 'failed') {
       throw new Error(state?.error ?? `${provider.label} chat could not start.`);
@@ -227,6 +229,7 @@ export async function continueInTerminal(sessionId: number): Promise<void> {
     const live = provider.get(sessionId);
     const conversation = savedConversation(sessionId, provider.conversationId?.(sessionId) ?? null, live?.items);
     const access = live?.access ?? structuredAccessFor(preset);
+    const own = { ...(live?.model ? { model: live.model } : {}), ...(live?.effort ? { effort: live.effort } : {}) };
     const history = get(structuredChatHistory)[sessionId];
     await provider.close(sessionId);
     forgetStructuredChatPane(sessionId);
@@ -235,7 +238,7 @@ export async function continueInTerminal(sessionId: number): Promise<void> {
       // Keep the conversation usable: reopen the chat rather than leave a shell.
       if (history) setStructuredChatHistory(sessionId, history);
       markStructuredChatPane(sessionId, agent, preset);
-      await provider.start(sessionId, cwd, { resumeId: conversation, access });
+      await provider.start(sessionId, cwd, { resumeId: conversation, access, ...own });
       const restored = provider.get(sessionId);
       if (!restored || restored.status === 'failed') {
         throw new Error(restored?.error ?? `${provider.label} chat could not reopen.`);

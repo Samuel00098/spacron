@@ -66,10 +66,13 @@ function configureProvider(provider: StructuredChatProvider): void {
     const pending = { cwd };
     if (options?.standaloneBrowser) pendingBriefs.delete(sessionId);
     else pendingBriefs.set(sessionId, pending);
+    // The last picked model is only for new conversations: a chat that already
+    // has a model, or resumes a conversation, must not take another chat's pick.
+    const model = options?.model
+      ?? provider.get(sessionId)?.model
+      ?? (options?.resumeId ? null : preferredStructuredModel(provider.agent));
     try {
-      await start(sessionId, cwd, {
-        ...options, model: options?.model ?? preferredStructuredModel(provider.agent),
-      });
+      await start(sessionId, cwd, { ...options, model });
     } catch (error) {
       if (pendingBriefs.get(sessionId) === pending) pendingBriefs.delete(sessionId);
       throw error;

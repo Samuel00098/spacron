@@ -321,11 +321,22 @@ describe('structured session store', () => {
     expect(await restoreStructuredSessions('proj')).toBe(1);
     const pane = Number(Object.keys(get(panes.structuredChatPanes))[0]);
     expect(recordForPane(pane)?.id).toBe(id);
-    expect(fake.provider.start).toHaveBeenLastCalledWith(pane, '/repo', { resumeId: 'thread-3', access: 'ask', accountId: 'work' });
+    expect(fake.provider.start).toHaveBeenLastCalledWith(pane, '/repo', { resumeId: 'thread-3', access: 'ask', accountId: 'work', model: 'gpt', effort: 'high' });
     expect((get(panes.structuredChatHistory)[pane] as { text: string }[]).map((i) => i.text)).toEqual(['remember me']);
     expect(get(fresh)[olderId].lifecycle).toBe('closed');
     // Not restored twice.
     expect(await restoreStructuredSessions('proj')).toBe(0);
+  });
+
+  it.each(['reconnect', 'clear', 'rewind'] as const)('keeps the chat on its own model through %s', async (action) => {
+    fake.set(6, { status: 'ready', error: null, items: [{ id: 'u', kind: 'user', text: 'hello' }], models: [], model: 'own-model', effort: 'high', access: 'ask', threadId: 'thread-6', approvals: [], contextUsed: null, contextWindow: null });
+    panes.markStructuredChatPane(6, 'codex');
+    await tick();
+    fake.provider.start.mockClear();
+    const run = { reconnect: reconnectStructuredSession, clear: clearStructuredConversation, rewind: rewindStructuredSession }[action];
+    expect(await run(6)).toBe(true);
+    expect(fake.provider.start).toHaveBeenCalledOnce();
+    expect(fake.provider.start).toHaveBeenCalledWith(6, '/repo', expect.objectContaining({ model: 'own-model', effort: 'high' }));
   });
 
   it('makes every chat pane before any agent finishes, and starts the agents together', async () => {
@@ -369,7 +380,7 @@ describe('structured session store', () => {
     });
 
     expect(await reconnectStructuredSession(pane)).toBe(true);
-    expect(fake.provider.start).toHaveBeenLastCalledWith(pane, '/repo', { access: 'ask', accountId: 'work', resumeId: null });
+    expect(fake.provider.start).toHaveBeenLastCalledWith(pane, '/repo', { access: 'ask', accountId: 'work', resumeId: null, model: null, effort: null });
     if (hasMessage) {
       expect(recordForPane(pane)?.restoredMode).toBe('journal-only');
       expect(recordForPane(pane)?.seedContext).toBe(true);
@@ -438,7 +449,7 @@ describe('structured session store', () => {
 
     expect(await resumeStructuredSessionInPane(5, second)).toBe(true);
     expect(recordForPane(5)?.id).toBe(second);
-    expect(fake.provider.start).toHaveBeenLastCalledWith(5, '/repo', { resumeId: 'thread-6', access: 'ask', accountId: 'work' });
+    expect(fake.provider.start).toHaveBeenLastCalledWith(5, '/repo', { resumeId: 'thread-6', access: 'ask', accountId: 'work', model: null, effort: null });
     expect((get(panes.structuredChatHistory)[5] as { text: string }[]).map((i) => i.text)).toEqual(['second chat']);
     expect(get(structuredSessions)[first].lifecycle).toBe('detached');
   });

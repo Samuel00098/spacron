@@ -120,6 +120,7 @@ it('briefs a structured provider on its first task and sends subsequent tasks as
   const agent = 'test-shared-brief-provider';
   registerStructuredChatProvider({
     agent,
+    get: () => null,
     start: vi.fn(async () => {}),
     send,
     close: vi.fn(async () => {}),
