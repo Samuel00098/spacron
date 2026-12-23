@@ -182,6 +182,11 @@ const bridge = {
       ipcRenderer.invoke('spacron:notification:show', title, body),
   },
 
+  shortcuts: {
+    setSnapshot: (accelerator: string | null) =>
+      ipcRenderer.invoke('spacron:shortcuts:setSnapshot', accelerator) as Promise<{ ok: boolean; error?: string }>,
+  },
+
   updater: {
     check: () => ipcRenderer.invoke('spacron:updater:check'),
     downloadAndInstall: () => ipcRenderer.invoke('spacron:updater:downloadAndInstall'),

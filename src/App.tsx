@@ -68,6 +68,7 @@ import { initNavigationHistory } from '$lib/stores/navigation';
 import { initApiKeyCache } from '$lib/services/ai-keychain';
 import { initMcpBridge } from '$lib/stores/mcpBridge';
 import { initPhoneLink } from '$lib/services/phone-link';
+import { initSnapshots } from '$lib/services/snapshots';
 import { initComputerUse } from '$lib/stores/computerUse';
 import { initModelCapabilities } from '$lib/services/model-capabilities';
 import DesktopGrantHost from '$lib/components/shared/DesktopGrantHost';
@@ -209,6 +210,7 @@ export default function App() {
       // After the bridge: pushes the computer-use switch to the MCP server and
       // listens for the permission requests `DesktopGrantHost` answers.
       initComputerUse();
+      initSnapshots();
       initJevAgentTool();
       // Redraw model capability icons when Rust's background refresh (startup,
       // or a newly saved API key) learns new model lists.

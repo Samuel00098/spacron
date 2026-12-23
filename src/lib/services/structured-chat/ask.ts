@@ -15,17 +15,45 @@ export interface AskQuestion {
   otherPlaceholder?: string;
 }
 
+export interface AskAttachment {
+  path: string;
+  name: string;
+  preview?: string | null;
+  isImage?: boolean;
+}
+
 export interface AskAnswer {
   optionIds: string[];
   other: string;
+  attachments?: AskAttachment[];
 }
 
-/** The chosen labels, then the typed answer. */
+function formatAttachedPath(path: string): string {
+  const trimmed = path.trim();
+  if (!trimmed) return '';
+  return /\s/.test(trimmed) ? `Attached file: "${trimmed}"` : `Attached file: ${trimmed}`;
+}
+
+/** The chosen labels, typed answer, and any attached file paths (for the agent). */
 export function answerLabels(question: AskQuestion, answer: AskAnswer | undefined): string[] {
   if (!answer) return [];
   const labels = question.options.filter((o) => answer.optionIds.includes(o.id)).map((o) => o.label);
   const other = question.allowOther ? answer.other.trim() : '';
-  return other ? [...labels, other] : labels;
+  const files = question.allowOther
+    ? (answer.attachments ?? []).map((file) => formatAttachedPath(file.path)).filter(Boolean)
+    : [];
+  return [...labels, ...(other ? [other] : []), ...files];
+}
+
+/** Friendly labels for UI receipts (file basenames instead of full filesystem paths). */
+export function answerDisplayLabels(question: AskQuestion, answer: AskAnswer | undefined): string[] {
+  if (!answer) return [];
+  const labels = question.options.filter((o) => answer.optionIds.includes(o.id)).map((o) => o.label);
+  const other = question.allowOther ? answer.other.trim() : '';
+  const files = question.allowOther
+    ? (answer.attachments ?? []).map((file) => file.name.trim()).filter(Boolean)
+    : [];
+  return [...labels, ...(other ? [other] : []), ...files];
 }
 
 export function allAnswered(questions: AskQuestion[], answers: AskAnswer[] | undefined): answers is AskAnswer[] {

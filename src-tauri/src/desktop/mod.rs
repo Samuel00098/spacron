@@ -1557,6 +1557,196 @@ fn format_find(info: &WindowInfo, nodes: &[Node], truncated: bool, query: Option
     out
 }
 
+/// User-triggered desktop window snapshot (screenshot + optional UI Automation text).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopSnapshot {
+    pub path: String,
+    pub name: String,
+    pub data_url: String,
+    pub title: String,
+    pub app_name: String,
+    pub width: u32,
+    pub height: u32,
+    pub ui_text: Option<String>,
+    pub ui_text_truncated: bool,
+}
+
+const SNAPSHOT_TREE_LIMITS: TreeLimits = TreeLimits {
+    max_depth: 10,
+    max_nodes: 250,
+    time_budget_ms: 1_000,
+};
+const SNAPSHOT_UI_TIMEOUT_MS: u64 = 1_200;
+const SNAPSHOT_UI_MAX_CHARS: usize = 6_000;
+
+/// Permanent folder where user-triggered SnapShot captures are saved so they
+/// remain readable across app restarts.
+pub fn snapshots_dir() -> std::path::PathBuf {
+    dirs::data_local_dir()
+        .or_else(dirs::config_dir)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("spacron")
+        .join("snapshots")
+}
+
+fn snapshot_slug(input: &str) -> String {
+    let mut out = String::with_capacity(32);
+    let mut prev_dash = true;
+    for ch in input.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+            prev_dash = false;
+        } else if !prev_dash {
+            out.push('-');
+            prev_dash = true;
+        }
+        if out.len() >= 32 {
+            break;
+        }
+    }
+    let trimmed = out.trim_matches('-').to_string();
+    if trimmed.is_empty() {
+        "window".to_string()
+    } else {
+        trimmed
+    }
+}
+
+fn format_snapshot_text(nodes: &[Node], truncated: bool) -> (Option<String>, bool) {
+    let mut lines: Vec<String> = Vec::new();
+    let mut chars = 0usize;
+    let mut cut = truncated;
+    for n in nodes {
+        if n.offscreen {
+            continue;
+        }
+        let name = n.name.trim();
+        let val = n.value.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        if name.is_empty() && val.is_none() {
+            continue;
+        }
+        let indent = "  ".repeat(n.depth.min(6));
+        let mut line = format!("{indent}{}", n.role);
+        if !name.is_empty() {
+            line.push_str(&format!(" \"{}\"", name.replace('\n', " ")));
+        }
+        if let Some(v) = val {
+            if v != name {
+                line.push_str(&format!(" = \"{}\"", v.replace('\n', " ")));
+            }
+        }
+        if n.focused {
+            line.push_str(" [focused]");
+        }
+        if chars + line.len() + 1 > SNAPSHOT_UI_MAX_CHARS {
+            cut = true;
+            break;
+        }
+        chars += line.len() + 1;
+        lines.push(line);
+    }
+    if lines.is_empty() {
+        (None, cut)
+    } else {
+        (Some(lines.join("\n")), cut)
+    }
+}
+
+fn pick_snapshot_target(windows: &[WindowInfo]) -> Option<&WindowInfo> {
+    windows
+        .iter()
+        .find(|w| w.focused && !w.minimized)
+        .or_else(|| windows.iter().find(|w| !w.minimized))
+        .or_else(|| windows.first())
+}
+
+#[cfg(windows)]
+async fn capture_window_image(id: String) -> Result<(WindowInfo, image::RgbaImage), String> {
+    blocking(move || win::capture(&id)).await
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+async fn capture_window_image(id: String) -> Result<(WindowInfo, image::RgbaImage), String> {
+    blocking(move || unix::capture(&id)).await
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+async fn capture_window_image(_id: String) -> Result<(WindowInfo, image::RgbaImage), String> {
+    Err(unsupported())
+}
+
+/// Capture the active external desktop window (or top visible external window
+/// behind Spacron) directly for the user's SnapShots shortcut. Does not prompt
+/// for agent computer-use grants because the user explicitly invoked it.
+pub async fn snapshot_foreground(include_app_text: bool) -> Result<DesktopSnapshot, String> {
+    use base64::Engine as _;
+    let windows = list_windows().await?;
+    let target = pick_snapshot_target(&windows)
+        .ok_or_else(|| "No other desktop window is open to capture.".to_string())?
+        .clone();
+
+    let (info, raw_img) = capture_window_image(target.id.clone()).await?;
+    let img = downscale(raw_img);
+    let width = img.width();
+    let height = img.height();
+    let png = png_bytes(&img)?;
+
+    let dir = snapshots_dir();
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("Could not create snapshots folder {}: {e}", dir.display()))?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let app_stem = info
+        .process
+        .strip_suffix(".exe")
+        .or_else(|| info.process.strip_suffix(".EXE"))
+        .unwrap_or(&info.process);
+    let slug = snapshot_slug(if !app_stem.is_empty() { app_stem } else { &info.title });
+    let name = format!("snapshot-{slug}-{stamp}.png");
+    let path = dir.join(&name);
+    std::fs::write(&path, &png)
+        .map_err(|e| format!("Could not save snapshot to {}: {e}", path.display()))?;
+
+    let data_url = format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(&png)
+    );
+
+    let (ui_text, ui_text_truncated) = if include_app_text {
+        match tokio::time::timeout(
+            std::time::Duration::from_millis(SNAPSHOT_UI_TIMEOUT_MS),
+            walk(
+                "__snapshot__".to_string(),
+                info.id.clone(),
+                false,
+                SNAPSHOT_TREE_LIMITS,
+            ),
+        )
+        .await
+        {
+            Ok(Ok((_w, nodes, truncated))) => format_snapshot_text(&nodes, truncated),
+            _ => (None, false),
+        }
+    } else {
+        (None, false)
+    };
+
+    Ok(DesktopSnapshot {
+        path: path.display().to_string(),
+        name,
+        data_url,
+        title: info.title,
+        app_name: app_stem.to_string(),
+        width,
+        height,
+        ui_text,
+        ui_text_truncated,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1586,6 +1776,83 @@ mod tests {
         // global shortcut) inside a unit test.
         state.enabled.store(true, Ordering::SeqCst);
         state
+    }
+
+    #[test]
+    fn snapshot_helpers_slugify_and_format_ui_text() {
+        assert_eq!(snapshot_slug("Google Chrome"), "google-chrome");
+        assert_eq!(snapshot_slug("   ---   "), "window");
+        let dir = snapshots_dir();
+        assert!(dir.ends_with(std::path::Path::new("spacron").join("snapshots")));
+
+        let nodes = vec![
+            Node {
+                depth: 0,
+                reference: "e0".into(),
+                role: "Window",
+                name: "Docs".into(),
+                value: None,
+                automation_id: String::new(),
+                enabled: true,
+                focused: false,
+                offscreen: false,
+                at: None,
+            },
+            Node {
+                depth: 1,
+                reference: "e1".into(),
+                role: "Edit",
+                name: "Search".into(),
+                value: Some("SnapShots".into()),
+                automation_id: String::new(),
+                enabled: true,
+                focused: true,
+                offscreen: false,
+                at: None,
+            },
+            Node {
+                depth: 1,
+                reference: "e2".into(),
+                role: "Text",
+                name: "Hidden".into(),
+                value: None,
+                automation_id: String::new(),
+                enabled: true,
+                focused: false,
+                offscreen: true,
+                at: None,
+            },
+        ];
+        let (text, cut) = format_snapshot_text(&nodes, false);
+        let text = text.expect("formatted text");
+        assert!(text.contains("Window \"Docs\""));
+        assert!(text.contains("Edit \"Search\" = \"SnapShots\" [focused]"));
+        assert!(!text.contains("Hidden"));
+        assert!(!cut);
+
+        let wins = vec![
+            WindowInfo {
+                id: "1".into(),
+                title: "Bg".into(),
+                process: "bg.exe".into(),
+                process_path: String::new(),
+                pid: 1,
+                bounds: Bounds { x: 0, y: 0, width: 100, height: 100 },
+                focused: false,
+                minimized: false,
+            },
+            WindowInfo {
+                id: "2".into(),
+                title: "Active".into(),
+                process: "app.exe".into(),
+                process_path: String::new(),
+                pid: 2,
+                bounds: Bounds { x: 0, y: 0, width: 100, height: 100 },
+                focused: true,
+                minimized: false,
+            },
+        ];
+        assert_eq!(pick_snapshot_target(&wins).map(|w| w.id.as_str()), Some("2"));
     }
 
     #[tokio::test]

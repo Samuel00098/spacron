@@ -25,7 +25,7 @@ import { BinaryChannelBatcher } from './daemon/channelBatcher';
 import { configureWindowsNotificationIdentity, configureWindowsTaskbarIdentity } from './native/windowsNotificationIdentity';
 import { applyPendingFactoryReset, factoryResetMarker, hasPendingFactoryReset } from './native/factoryReset';
 import { DesktopIndicator, DesktopIndicatorState } from './native/desktopIndicator';
-import { setComputerUseStopShortcut, unregisterAllShortcuts } from './native/shortcuts';
+import { setComputerUseStopShortcut, setSnapshotShortcut, unregisterAllShortcuts } from './native/shortcuts';
 import { connectWebSession, WebSessionConnectParams } from './native/webSession';
 import {
   checkForAppUpdate,
@@ -490,7 +490,14 @@ function registerIpcHandlers(): void {
 
   // ── Notifications ────────────────────────────────────────────────────────
   ipcMain.handle('spacron:notification:show', (_e, title: string, body: string) => {
-    showNativeNotification(title, body);
+    showNativeNotification(String(title), String(body));
+  });
+
+  // ── Global Shortcuts (SnapShots) ─────────────────────────────────────────
+  ipcMain.handle('spacron:shortcuts:setSnapshot', (_e, accelerator: string | null) => {
+    return setSnapshotShortcut(typeof accelerator === 'string' ? accelerator : null, () => {
+      emitToRenderer('snapshot:triggered', { timestamp: Date.now() });
+    });
   });
 
   // ── Updater ──────────────────────────────────────────────────────────────

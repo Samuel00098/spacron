@@ -154,6 +154,9 @@ export interface SpacronBridge {
       }): Promise<BugReplayResult>;
     };
   };
+  shortcuts?: {
+    setSnapshot(accelerator: string | null): Promise<{ ok: boolean; error?: string }>;
+  };
 }
 
 declare global {

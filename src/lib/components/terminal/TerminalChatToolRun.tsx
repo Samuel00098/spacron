@@ -20,6 +20,7 @@ import {
   type ToolGlyph,
 } from '$lib/services/terminal-chat-rich';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
+import type { ChatToolCallsVisibility } from '$lib/stores/chatViewSettings';
 import { MediaStack } from './ChatMedia';
 import { DiffCard, SubagentRow } from './TerminalChatRich';
 
@@ -72,23 +73,64 @@ export interface ToolRunContext {
   renderNested: (items: TerminalChatItem[]) => React.ReactNode;
 }
 
+/** Filter an activity run according to the user's tool-call visibility mode. */
+export function visibleToolRunItems(
+  items: TerminalChatItem[],
+  live: boolean,
+  visibility: ChatToolCallsVisibility = 'all',
+): TerminalChatItem[] {
+  if (visibility !== 'hide-successful') return items;
+  return items.filter((item) => {
+    if (item.kind === 'tool') {
+      if (item.toolStatus === 'error') return true;
+      return live && (item.toolStatus ?? 'running') === 'running';
+    }
+    return live;
+  });
+}
+
 /** One run of tool calls and thinking between two replies. */
-export function ToolRun({ items, live, context, compact }: { items: TerminalChatItem[]; live: boolean; context: ToolRunContext | null; compact?: boolean }) {
+export function ToolRun({
+  items,
+  live,
+  context,
+  compact,
+  visibility = 'all',
+}: {
+  items: TerminalChatItem[];
+  live: boolean;
+  context: ToolRunContext | null;
+  compact?: boolean;
+  visibility?: ChatToolCallsVisibility;
+}) {
   const [open, setOpen] = useState(false);
-  const tools = items.filter((i) => i.kind === 'tool');
+  const shownItems = useMemo(() => visibleToolRunItems(items, live, visibility), [items, live, visibility]);
+  const media = useMemo(() => runMedia(items), [items]);
+  if (shownItems.length === 0) {
+    if (media.length > 0 && context?.onOpenImage) {
+      return (
+        <div className="tcr-run tcr-run-media-only">
+          <div className="tcr-run-top">
+            <MediaStack media={media} root={context.cwd} alsoIn={context.alsoIn} onOpenImage={context.onOpenImage} onOpenFile={context.onOpenFile} />
+          </div>
+        </div>
+      );
+    }
+    return null;
+  }
+  const tools = shownItems.filter((i) => i.kind === 'tool');
   const subagents = tools.filter((item) => toolCategory(item) === 'subagent');
   const activeSubagents = subagents.filter((item) => item.toolStatus === 'running').length;
   const failed = tools.filter((i) => i.toolStatus === 'error').length;
-  const last = items[items.length - 1];
+  const last = shownItems[shownItems.length - 1];
   const running = live && (last.kind !== 'tool' || (last.toolStatus ?? 'running') === 'running');
-  const sentence = runSentence(tools, running) ?? (items.some((item) => item.kind === 'progress')
+  const sentence = runSentence(tools, running) ?? (shownItems.some((item) => item.kind === 'progress')
     ? 'Progress updates' : running ? 'Thinking' : 'Thought');
   const glyph: ToolGlyph = subagents.length ? 'bot' : tools.length ? runGlyph(tools) : 'brain';
   // While the run is live, its newest line shows under the header so you can
   // follow along without opening it. It stays between tools, so the rows below
   // do not move up and down with every call.
   const current = live && !open && !compact ? last : null;
-  const media = useMemo(() => runMedia(items), [items]);
 
   return (
     <div className={`tcr-run${open ? ' open' : ''}${running ? ' live' : ''}`}>
@@ -113,7 +155,7 @@ export function ToolRun({ items, live, context, compact }: { items: TerminalChat
       )}
       {open && (
         <div className="tcr-run-lines">
-          {items.map((item) => (item.kind === 'reasoning' || item.kind === 'progress'
+          {shownItems.map((item) => (item.kind === 'reasoning' || item.kind === 'progress'
             ? <ReasoningLine key={item.id} item={item} live={live && item === last} />
             : <ToolLineRow key={item.id} item={item} live={live} context={context} />))}
         </div>

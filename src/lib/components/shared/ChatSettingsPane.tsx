@@ -20,6 +20,7 @@ import {
   CHAT_CODE_FONT_SIZE_RANGE,
   CHAT_CONTRAST_RANGE,
   CHAT_FONT_SIZE_RANGE,
+  CHAT_SNAPSHOT_SHORTCUT_PRESETS,
   CHAT_SNOOZE_QUICK_MAX_ITEMS,
   CHAT_SNOOZE_QUICK_MAX_MINUTES,
   DEFAULT_CHAT_APPEARANCE,
@@ -40,7 +41,9 @@ import {
   chatScrollToLatestOnSend,
   chatShowTimestamps,
   chatShowWorkspace,
+  chatSnapshotSettings,
   chatSuggestedPrompts,
+  chatToolCallsVisibility,
   chatTurnDiffs,
   chatUsageAutoContinue,
   CHAT_RETENTION_CHOICES,
@@ -55,6 +58,7 @@ import {
   type AutoSettleUnit,
   type ChatAppearance,
   type ChatFontChoice,
+  type ChatToolCallsVisibility,
   type ChatWidthChoice,
 } from '$lib/stores/chatViewSettings';
 import {
@@ -76,6 +80,12 @@ import { structuredChatAgentFor } from '$lib/services/structured-chat/panes';
 import { structuredAccessFor } from '$lib/services/structured-chat/defaults';
 import { structuredSessions, updateStandaloneStructuredRecord } from '$lib/services/structured-chat/session-store';
 import { snoozeWakeLabel } from '$lib/components/workspace/chatRecency';
+import {
+  captureDesktopSnapshot,
+  formatAcceleratorFromKeyboardEvent,
+  snapshotCapturing,
+  snapshotRegistrationError,
+} from '$lib/services/snapshots';
 import { tokenSaver } from '$lib/stores/tokenSaver';
 import './ChatSettingsPane.css';
 
@@ -609,6 +619,106 @@ export function ChatAppearanceRows({ appearance, onChange, showMatchTerminal = t
   );
 }
 
+function SnapShotsCard() {
+  const settings = useStore(chatSnapshotSettings);
+  const regError = useStore(snapshotRegistrationError);
+  const capturing = useStore(snapshotCapturing);
+  const [recording, setRecording] = useState(false);
+
+  const patch = (next: Partial<typeof settings>) => chatSnapshotSettings.set({ ...settings, ...next });
+
+  useEffect(() => {
+    if (!recording) return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === 'Escape') {
+        setRecording(false);
+        return;
+      }
+      const accel = formatAcceleratorFromKeyboardEvent(event);
+      if (!accel) return;
+      patch({ shortcut: accel });
+      setRecording(false);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [recording, settings]);
+
+  const shortcutOptions = (CHAT_SNAPSHOT_SHORTCUT_PRESETS as readonly string[]).includes(settings.shortcut)
+    ? CHAT_SNAPSHOT_SHORTCUT_PRESETS.map((value) => ({ value, label: value.replace('CommandOrControl', 'Ctrl/Cmd') }))
+    : [
+        { value: settings.shortcut, label: `${settings.shortcut.replace('CommandOrControl', 'Ctrl/Cmd')} (custom)` },
+        ...CHAT_SNAPSHOT_SHORTCUT_PRESETS.map((value) => ({ value, label: value.replace('CommandOrControl', 'Ctrl/Cmd') })),
+      ];
+
+  return (
+    <Card
+      title="SnapShots"
+      subtitle="Press a global shortcut from any desktop window to capture its screenshot and visible UI text straight into your active chat."
+    >
+      <Row
+        title="Enable SnapShots"
+        detail={regError ? <span className="chat-settings-error">{regError}</span> : 'Listen globally for the SnapShot shortcut while Spacron is running.'}
+      >
+        <Toggle
+          label="Toggle SnapShots"
+          checked={settings.enabled}
+          onChange={(enabled) => patch({ enabled })}
+        />
+      </Row>
+      <Row title="Shortcut" detail="Pick a preset or click Record and press a key combination (Esc to cancel).">
+        <div className="chat-settings-snapshot-shortcut">
+          <Dropdown
+            options={shortcutOptions}
+            value={settings.shortcut}
+            ariaLabel="SnapShot shortcut"
+            onChange={(value) => patch({ shortcut: value })}
+          />
+          <button
+            type="button"
+            className={`settings-secondary${recording ? ' active' : ''}`}
+            onClick={() => setRecording((v) => !v)}
+          >
+            {recording ? 'Press keys…' : 'Record'}
+          </button>
+        </div>
+      </Row>
+      <Row title="Include app text" detail="Also read the captured window's accessibility controls and text (falls back to screenshot-only on slow apps).">
+        <Toggle
+          label="Toggle include app text"
+          checked={settings.includeAppText}
+          onChange={(includeAppText) => patch({ includeAppText })}
+        />
+      </Row>
+      <Row title="Shutter sound" detail="Play a subtle click when a SnapShot is taken.">
+        <Toggle
+          label="Toggle SnapShot sound"
+          checked={settings.sound}
+          onChange={(sound) => patch({ sound })}
+        />
+      </Row>
+      <Row title="Capture flash" detail="Briefly highlight the window border when a SnapShot attaches.">
+        <Toggle
+          label="Toggle SnapShot flash"
+          checked={settings.flash}
+          onChange={(flash) => patch({ flash })}
+        />
+      </Row>
+      <Row title="Test SnapShot" detail="Captures the top external window behind Spacron and attaches it to your active chat.">
+        <button
+          type="button"
+          className="settings-secondary"
+          disabled={capturing}
+          onClick={() => void captureDesktopSnapshot({ focusWindow: false })}
+        >
+          {capturing ? 'Capturing…' : 'Take SnapShot now'}
+        </button>
+      </Row>
+    </Card>
+  );
+}
+
 export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () => void }) {
   const appearance = useStore(chatAppearance);
   const scrollOnSend = useStore(chatScrollToLatestOnSend);
@@ -625,6 +735,7 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
   const timestamps = useStore(chatShowTimestamps);
   const showWorkspace = useStore(chatShowWorkspace);
   const suggested = useStore(chatSuggestedPrompts);
+  const toolCallsVisibility = useStore(chatToolCallsVisibility);
   const turnDiffs = useStore(chatTurnDiffs);
   const pullRequests = useStore(chatPullRequests);
   const ciLines = useStore(chatCiLines);
@@ -674,6 +785,17 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
       </Card>
 
       <Card title="Turn activity">
+        <Row title="Tool calls in chat" detail="Show all tool calls, or hide completed ones once they succeed and keep only running or failed calls.">
+          <Segmented<ChatToolCallsVisibility>
+            label="Tool calls in chat"
+            value={toolCallsVisibility}
+            options={[
+              { value: 'all', label: 'Show all' },
+              { value: 'hide-successful', label: 'Hide successful' },
+            ]}
+            onChange={chatToolCallsVisibility.set}
+          />
+        </Row>
         <Row title="Turn diffs" detail="Show file edits and line counts after each turn.">
           <Toggle label="Toggle turn diffs" checked={turnDiffs} onChange={chatTurnDiffs.set} />
         </Row>
@@ -690,6 +812,8 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
           <Toggle label="Toggle inline visuals" checked={inlineVisuals} onChange={chatInlineVisuals.set} />
         </Row>
       </Card>
+
+      <SnapShotsCard />
 
       <Card title="Subagents">
         <Row title="Open subagent chats in" detail="Ctrl-click or middle-click to open in the other view. Terminal agents always open in the main view.">

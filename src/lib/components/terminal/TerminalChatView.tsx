@@ -119,20 +119,23 @@ import {
   chatScrollToLatestOnSend,
   chatShowTimestamps,
   chatSuggestedPrompts,
+  chatToolCallsVisibility,
   chatTurnDiffs,
+  type ChatToolCallsVisibility,
   chatUsageAutoContinue,
 } from '$lib/stores/chatViewSettings';
 import {
   fileChangesFor,
   forkArgs,
   itemTime,
-  hasTodosInCurrentTurn,
   latestTodos,
+  shouldShowTodoDock,
   mentionAt,
   openedPullRequests,
   opensInTerminal,
   closesAfterReading,
   rollupChanges,
+  runMedia,
   slashCommandsFor,
   slashQuery,
   terminalChatContextText,
@@ -159,7 +162,7 @@ import { modelTogglesFor, type ModelToggleId, type ModelToggleSpec } from '$lib/
 import { useStructuredChatHistory, type StructuredChatAgent } from '$lib/services/structured-chat/panes';
 import { AskCard, InlineAnswerReceipt } from './AskCard';
 import PermissionCard, { approvalChoices } from './PermissionCard';
-import { answerLabels, type AskAnswer } from '$lib/services/structured-chat/ask';
+import { answerDisplayLabels, type AskAnswer } from '$lib/services/structured-chat/ask';
 import { formatTextAskReply, withoutPanelPrompt, trailingAssistantTextAsk } from '$lib/services/structured-chat/text-questions';
 import { ownsUsageContinue } from '$lib/services/structured-chat/usage-continue';
 import { answerStructuredApproval, autoNameStructuredPane, hydrateStructuredHistory, reconnectStructuredSession, recordForPane, recordSubagentSpawnCommand, resumeStoppedTurn, subagentSpawnReceipts, useStructuredSessionRecord } from '$lib/services/structured-chat/session-store';
@@ -197,7 +200,7 @@ import {
 } from './TerminalChatRich';
 import { agentCommands, agentCommandsKey } from '$lib/services/agent-commands';
 import { canProbeCommands, probeAgentCommands } from '$lib/services/agent-command-probe';
-import { ToolRun } from './TerminalChatToolRun';
+import { ToolRun, visibleToolRunItems } from './TerminalChatToolRun';
 import { ChatItem, ChatScroller, ChatStatus, TurnHeader, type ChatScrollerHandle } from './ChatThread';
 import { chatTurns, claimLandedSends, turnElapsed } from '$lib/services/chat-turns';
 import TerminalChatContextMenu, { type ChatMenuAgent, type ChatMenuPoint } from './TerminalChatContextMenu';
@@ -612,6 +615,7 @@ export default function TerminalChatView({
   const showTimestamps = useStore(chatShowTimestamps);
   const linkPreviews = useStore(chatLinkPreviews);
   const turnDiffs = useStore(chatTurnDiffs);
+  const toolCallsVisibility = useStore(chatToolCallsVisibility);
   const pullRequests = useStore(chatPullRequests);
   const ciLines = useStore(chatCiLines);
   const autoContinue = useStore(chatUsageAutoContinue);
@@ -1036,7 +1040,7 @@ export default function TerminalChatView({
   }
 
   function submitAnswers(approval: NonNullable<typeof asking>, answers: AskAnswer[]) {
-    const summary = (approval.questions ?? []).map((q, i) => answerLabels(q, answers[i]).join(', ')).join(' · ');
+    const summary = (approval.questions ?? []).map((q, i) => answerDisplayLabels(q, answers[i]).join(', ')).join(' · ');
     void answerStructuredApproval(sessionId, approval.requestId, 'accept', undefined, summary, answers);
     requestAnimationFrame(() => textareaRef.current?.focus());
   }
@@ -1044,9 +1048,12 @@ export default function TerminalChatView({
   function submitTextAskAnswers(detected: NonNullable<typeof textAsk>, answers: AskAnswer[]) {
     dismissTextAsk(detected.key);
     const reply = formatTextAskReply(detected.questions, answers);
-    const summary = detected.questions.map((q, i) => answerLabels(q, answers[i]).join(', ')).filter(Boolean).join(' · ');
+    const summary = detected.questions.map((q, i) => answerDisplayLabels(q, answers[i]).join(', ')).filter(Boolean).join(' · ');
     if (summary) setInlineAnswers((prev) => ({ ...prev, [detected.id]: summary }));
-    if (reply) void deliver(reply, []);
+    const attachedImages = answers.flatMap((answer) => (answer.attachments ?? [])
+      .filter((file) => file.isImage)
+      .map((file) => ({ path: file.path, name: file.name, preview: file.preview ?? null })));
+    if (reply || attachedImages.length) void deliver(reply, attachedImages);
     requestAnimationFrame(() => textareaRef.current?.focus());
   }
 
@@ -1772,7 +1779,7 @@ export default function TerminalChatView({
   }, [busy, lastTurnId]);
 
   const todos = useMemo(() => latestTodos(items), [items]);
-  const showTodos = Boolean(todos?.length) && (busy || todos!.some((t) => t.status !== 'completed') || hasTodosInCurrentTurn(items));
+  const showTodos = shouldShowTodoDock(todos);
   const userTurns = useMemo(() => items.filter((i) => i.kind === 'user').map((i) => ({ id: i.id, text: i.text })), [items]);
   const lastAssistantIndex = useMemo(() => {
     for (let i = blocks.length - 1; i >= 0; i -= 1) if (blocks[i].type === 'assistant') return i;
@@ -1788,9 +1795,9 @@ export default function TerminalChatView({
       if (block.type === 'assistant') return <Markdown key={block.item.id} text={block.item.text} onOpenImage={() => {}} />;
       if (block.type === 'command') return <CommandRow key={block.item.id} text={block.item.text} />;
       if (block.type === 'output') return <CommandOutput key={block.item.id} text={block.item.text} />;
-      return <Activity key={block.id} items={block.items} live={false} compact={structuredMode} />;
+      return <Activity key={block.id} items={block.items} live={false} compact={structuredMode} visibility={toolCallsVisibility} />;
     })
-  ), [structuredMode]);
+  ), [structuredMode, toolCallsVisibility]);
 
   const onLinkHover = useCallback((url: string, rect: DOMRect | null) => {
     if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
@@ -2601,10 +2608,16 @@ export default function TerminalChatView({
               body = <CommandOutput key={key} text={block.item.text} />;
             } else {
               const prs = pullRequests ? [...new Set(block.items.flatMap(openedPullRequests))] : [];
-              body = folded && !prs.length ? null : (
+              const liveActivity = busy && block === lastActivity;
+              const blockMedia = mediaFor(key);
+              const showActivity = !folded && (
+                visibleToolRunItems(block.items, liveActivity, toolCallsVisibility).length > 0
+                || runMedia(block.items).length > 0
+              );
+              body = !showActivity && !blockMedia && !prs.length ? null : (
                 <div key={key} className="terminal-chat-agent">
-                  {!folded && <Activity items={block.items} live={busy && block === lastActivity} compact={structuredMode} />}
-                  {mediaFor(key)}
+                  {showActivity && <Activity items={block.items} live={liveActivity} compact={structuredMode} visibility={toolCallsVisibility} />}
+                  {blockMedia}
                   {prs.map((url) => <PullRequestCard key={url} url={url} ciLines={ciLines} />)}
                 </div>
               );
@@ -3846,9 +3859,9 @@ function firstLine(text: string): string {
 }
 
 /** A run of tool calls and thinking, drawn as Orca's tool run (TerminalChatToolRun). */
-export function Activity({ items, live, compact }: { items: TerminalChatItem[]; live: boolean; compact?: boolean }) {
+export function Activity({ items, live, compact, visibility = 'all' }: { items: TerminalChatItem[]; live: boolean; compact?: boolean; visibility?: ChatToolCallsVisibility }) {
   const rich = useContext(RichContext);
-  return <ToolRun items={items} live={live} context={rich} compact={compact} />;
+  return <ToolRun items={items} live={live} context={rich} compact={compact} visibility={visibility} />;
 }
 
 /** Several pictures in a row share one line of small ones instead of filling the screen. */

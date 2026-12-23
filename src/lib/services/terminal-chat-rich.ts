@@ -413,6 +413,11 @@ export function hasTodosInCurrentTurn(items: TerminalChatItem[]): boolean {
   return Boolean(latestTodos(items.slice(start))?.length);
 }
 
+/** Show the Todo dock only while at least one task is still pending or in progress; once every task is completed, it leaves the chat. */
+export function shouldShowTodoDock(todos: TodoItem[] | null): boolean {
+  return Boolean(todos?.length) && todos!.some((todo) => todo.status !== 'completed');
+}
+
 // ---------------------------------------------------------------------------
 // Subagents
 // ---------------------------------------------------------------------------

@@ -6,6 +6,7 @@ import {
   forkArgs,
   hasTodosInCurrentTurn,
   latestTodos,
+  shouldShowTodoDock,
   markdownTodosFor,
   lineDiff,
   mentionAt,
@@ -159,6 +160,18 @@ describe('terminal chat rich helpers', () => {
       { id: 'a1', kind: 'assistant', text: '- [x] Done\n- [ ] Next' },
       { id: 'u2', kind: 'user', text: 'Thanks' },
       { id: 'a2', kind: 'assistant', text: 'You are welcome!' },
+    ])).toBe(false);
+
+    // Todo dock leaves the chat once every task is completed
+    expect(shouldShowTodoDock(null)).toBe(false);
+    expect(shouldShowTodoDock([])).toBe(false);
+    expect(shouldShowTodoDock([
+      { text: 'Step 1', status: 'completed' },
+      { text: 'Step 2', status: 'in_progress' },
+    ])).toBe(true);
+    expect(shouldShowTodoDock([
+      { text: 'Step 1', status: 'completed' },
+      { text: 'Step 2', status: 'completed' },
     ])).toBe(false);
   });
 

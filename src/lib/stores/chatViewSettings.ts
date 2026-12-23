@@ -107,6 +107,54 @@ export const chatComposerSpellcheck = persisted('spacron_chat_spellcheck', true,
  */
 export const chatInlineVisuals = persisted('spacron_chat_inline_visuals', true, bool(true));
 
+export interface ChatSnapshotSettings {
+  /** Global shortcut enabled to capture any desktop window straight into the active chat. */
+  enabled: boolean;
+  /** Electron accelerator string (e.g. "Alt+Shift+S", "CommandOrControl+Alt+S", "F8"). */
+  shortcut: string;
+  /** Also read the target window's accessibility tree / visible UI text when supported. */
+  includeAppText: boolean;
+  /** Play a subtle shutter sound when a SnapShot is captured. */
+  sound: boolean;
+  /** Briefly flash the window edge when a SnapShot lands. */
+  flash: boolean;
+}
+
+export const CHAT_SNAPSHOT_SHORTCUT_PRESETS = [
+  'Alt+Shift+S',
+  'CommandOrControl+Alt+S',
+  'CommandOrControl+Shift+9',
+  'F8',
+] as const;
+
+export const DEFAULT_CHAT_SNAPSHOT_SETTINGS: ChatSnapshotSettings = {
+  enabled: false,
+  shortcut: 'Alt+Shift+S',
+  includeAppText: true,
+  sound: true,
+  flash: true,
+};
+
+export function normalizeChatSnapshotSettings(raw: unknown): ChatSnapshotSettings {
+  const v = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const shortcut = typeof v.shortcut === 'string' && v.shortcut.trim().length > 0 && v.shortcut.trim().length <= 64
+    ? v.shortcut.trim()
+    : DEFAULT_CHAT_SNAPSHOT_SETTINGS.shortcut;
+  return {
+    enabled: v.enabled === true,
+    shortcut,
+    includeAppText: typeof v.includeAppText === 'boolean' ? v.includeAppText : DEFAULT_CHAT_SNAPSHOT_SETTINGS.includeAppText,
+    sound: typeof v.sound === 'boolean' ? v.sound : DEFAULT_CHAT_SNAPSHOT_SETTINGS.sound,
+    flash: typeof v.flash === 'boolean' ? v.flash : DEFAULT_CHAT_SNAPSHOT_SETTINGS.flash,
+  };
+}
+
+export const chatSnapshotSettings = persisted<ChatSnapshotSettings>(
+  'spacron_chat_snapshots',
+  DEFAULT_CHAT_SNAPSHOT_SETTINGS,
+  normalizeChatSnapshotSettings,
+);
+
 /**
  * Messages sent while the agent is working wait in the chat as cards you can
  * edit, reorder or delete, and go in one at a time as each turn ends. Off
@@ -134,6 +182,18 @@ export const chatLinkPreviews = persisted('spacron_chat_link_previews', true, bo
 
 /** Diff cards on edits, and the list of files each turn changed. */
 export const chatTurnDiffs = persisted('spacron_chat_turn_diffs', true, bool(true));
+
+export type ChatToolCallsVisibility = 'all' | 'hide-successful';
+
+/**
+ * Whether completed tool calls stay in the conversation or collapse away once
+ * they succeed (keeping running and failed calls visible).
+ */
+export const chatToolCallsVisibility = persisted<ChatToolCallsVisibility>(
+  'spacron_chat_tool_calls_visibility',
+  'all',
+  (raw) => (raw === 'hide-successful' ? 'hide-successful' : 'all'),
+);
 
 /** Cards for pull requests a turn opened, with their CI checks (through `gh`). */
 export const chatPullRequests = persisted('spacron_chat_pull_requests', true, bool(true));

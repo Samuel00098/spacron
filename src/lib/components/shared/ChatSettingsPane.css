@@ -132,6 +132,16 @@
 
 .chat-settings-link:hover { background: color-mix(in srgb, var(--text-primary) 8%, transparent); }
 
+.chat-settings-snapshot-shortcut {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chat-settings-error {
+  color: var(--error, #ef4444);
+}
+
 /* Auto-settle & custom snooze duration input + unit + quick presets */
 .settings-control-row.chat-settings-autosettle,
 .settings-control-row.chat-settings-snooze-presets { row-gap: 12px; }

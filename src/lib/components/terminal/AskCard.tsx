@@ -1,6 +1,10 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
-import { answerLabels, type AskAnswer, type AskQuestion } from '$lib/services/structured-chat/ask';
+import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type RefObject } from 'react';
+import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { answerLabels, type AskAnswer, type AskAttachment, type AskQuestion } from '$lib/services/structured-chat/ask';
 import './AskCard.css';
+
+const IMAGE_EXTENSIONS = /\.(png|jpe?g|gif|webp|bmp|svg|ico|avif)$/i;
+const MAX_ASK_ATTACHMENTS = 20;
 
 /** Stroke icons on a 24px grid. */
 const ICONS = {
@@ -12,6 +16,8 @@ const ICONS = {
   check: 'M20 6 9 17l-5-5',
   enter: 'M9 10l-5 5 5 5M20 4v7a4 4 0 0 1-4 4H4',
   mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3M19 11a7 7 0 0 1-14 0M12 18v3',
+  paperclip: 'm21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48',
+  file: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6',
 };
 
 function Icon({ name, size = 14, className }: { name: keyof typeof ICONS; size?: number; className?: string }) {
@@ -22,8 +28,37 @@ function Icon({ name, size = 14, className }: { name: keyof typeof ICONS; size?:
   );
 }
 
+function fileNameFromPath(filePath: string): string {
+  return filePath.split(/[\\/]/).pop() || filePath;
+}
+
+function pathForDroppedFile(file: File): string {
+  try {
+    const bridge = (window as unknown as { spacronBridge?: { getPathForFile?: (f: File) => string } }).spacronBridge;
+    const resolved = bridge?.getPathForFile?.(file);
+    if (resolved) return resolved;
+  } catch {
+    // Browser / test environment without Electron bridge.
+  }
+  return (file as File & { path?: string }).path ?? '';
+}
+
+function attachmentFromPath(filePath: string): AskAttachment {
+  const name = fileNameFromPath(filePath);
+  const isImage = IMAGE_EXTENSIONS.test(name);
+  let preview: string | null = null;
+  if (isImage) {
+    try {
+      preview = convertFileSrc(filePath);
+    } catch {
+      preview = null;
+    }
+  }
+  return { path: filePath, name, preview, isImage };
+}
+
 /** An agent's questions, docked above the composer or embedded inline inside a response. */
-export function AskCard({ questions, keysRef, onSubmit, onSkip, onDictate, variant = 'dock' }: {
+export function AskCard({ questions, keysRef, onSubmit, onSkip, onDictate, onPickFiles, variant = 'dock' }: {
   questions: AskQuestion[];
   /** Where number keys and Enter are listened for (the whole chat view). */
   keysRef?: RefObject<HTMLElement | null>;
@@ -31,27 +66,170 @@ export function AskCard({ questions, keysRef, onSubmit, onSkip, onDictate, varia
   onSkip: () => void;
   /** Dictate into whatever field has focus. Omitted hides the mic. */
   onDictate?: () => void;
+  /** Optional custom file picker override (defaults to native dialog). */
+  onPickFiles?: () => Promise<AskAttachment[]>;
   /** `inline` renders inside the assistant response bubble so answers flow in place. */
   variant?: 'dock' | 'inline';
 }) {
-  const [answers, setAnswers] = useState<AskAnswer[]>(() => questions.map(() => ({ optionIds: [], other: '' })));
+  const [answers, setAnswers] = useState<AskAnswer[]>(() => questions.map(() => ({ optionIds: [], other: '', attachments: [] })));
   const [index, setIndex] = useState(0);
   const [collapsed, setCollapsed] = useState(false);
+  const [dropOver, setDropOver] = useState(false);
+  const [attachError, setAttachError] = useState<string | null>(null);
   const otherRef = useRef<HTMLInputElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  const objectUrlsRef = useRef<Set<string>>(new Set());
   const question = questions[index];
   const answer = answers[index];
   const total = questions.length;
   const answered = answerLabels(question, answer).length > 0;
+  const attachments = answer.attachments ?? [];
+
+  useEffect(() => () => {
+    for (const url of objectUrlsRef.current) URL.revokeObjectURL(url);
+    objectUrlsRef.current.clear();
+  }, []);
 
   const patch = (next: Partial<AskAnswer>) => setAnswers((list) => list.map((a, i) => (i === index ? { ...a, ...next } : a)));
+
+  function addAttachmentsForIndex(targetIndex: number, incoming: AskAttachment[]) {
+    if (!incoming.length) return;
+    setAttachError(null);
+    setAnswers((list) => list.map((entry, i) => {
+      if (i !== targetIndex) return entry;
+      const existing = entry.attachments ?? [];
+      const seen = new Set(existing.map((file) => file.path));
+      const merged = [...existing];
+      for (const file of incoming) {
+        if (!file.path || seen.has(file.path)) continue;
+        if (merged.length >= MAX_ASK_ATTACHMENTS) break;
+        seen.add(file.path);
+        merged.push(file);
+      }
+      const q = questions[targetIndex];
+      return {
+        ...entry,
+        attachments: merged,
+        ...(q && !q.multiple ? { optionIds: [] } : {}),
+      };
+    }));
+  }
+
+  function removeAttachment(path: string) {
+    const gone = attachments.find((file) => file.path === path);
+    if (gone?.preview && objectUrlsRef.current.has(gone.preview)) {
+      URL.revokeObjectURL(gone.preview);
+      objectUrlsRef.current.delete(gone.preview);
+    }
+    patch({ attachments: attachments.filter((file) => file.path !== path) });
+  }
+
+  async function saveImageFiles(files: File[], targetIndex: number) {
+    const added: AskAttachment[] = [];
+    for (const file of files) {
+      try {
+        const ext = (file.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+        const name = file.name && IMAGE_EXTENSIONS.test(file.name) ? file.name : `answer-image-${Date.now()}.${ext}`;
+        const bytes = Array.from(new Uint8Array(await file.arrayBuffer()));
+        const path = await invoke<string>('save_pasted_image', { name, data: bytes });
+        const preview = typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : null;
+        if (preview) objectUrlsRef.current.add(preview);
+        added.push({ path, name, preview, isImage: true });
+      } catch (err) {
+        setAttachError(err instanceof Error ? err.message : 'Could not attach image.');
+      }
+    }
+    addAttachmentsForIndex(targetIndex, added);
+  }
+
+  async function handlePickFiles() {
+    if (!question.allowOther) return;
+    const targetIndex = index;
+    setAttachError(null);
+    try {
+      if (onPickFiles) {
+        const picked = await onPickFiles();
+        addAttachmentsForIndex(targetIndex, picked);
+      } else {
+        const { open } = await import('@tauri-apps/plugin-dialog');
+        const picked = await open({ multiple: true, directory: false });
+        const paths = (Array.isArray(picked) ? picked : picked ? [picked] : []).map(String).filter(Boolean);
+        addAttachmentsForIndex(targetIndex, paths.map(attachmentFromPath));
+      }
+    } catch (err) {
+      setAttachError(err instanceof Error ? err.message : 'Could not attach files.');
+    } finally {
+      otherRef.current?.focus();
+    }
+  }
+
+  async function handlePaste(event: ClipboardEvent<HTMLElement>) {
+    if (!question.allowOther) return;
+    const direct = Array.from(event.clipboardData?.files ?? []).filter((f) => f.type.startsWith('image/'));
+    const fromItems = direct.length
+      ? []
+      : Array.from(event.clipboardData?.items ?? [])
+        .filter((item) => item.type.startsWith('image/'))
+        .map((item) => item.getAsFile())
+        .filter((f): f is File => Boolean(f));
+    const images = direct.length ? direct : fromItems;
+    if (!images.length) return;
+    event.preventDefault();
+    event.stopPropagation();
+    await saveImageFiles(images, index);
+  }
+
+  function handleDragOver(event: DragEvent<HTMLDivElement>) {
+    if (!question.allowOther) return;
+    const types = Array.from(event.dataTransfer?.types ?? []);
+    if (!types.includes('Files') && !types.includes('application/x-spacron-path')) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    setDropOver(true);
+  }
+
+  function handleDragLeave(event: DragEvent<HTMLDivElement>) {
+    if (event.currentTarget === event.target) setDropOver(false);
+  }
+
+  async function handleDrop(event: DragEvent<HTMLDivElement>) {
+    if (!question.allowOther) return;
+    setDropOver(false);
+    const targetIndex = index;
+    const spacronPath = event.dataTransfer?.getData('application/x-spacron-path');
+    if (spacronPath) {
+      event.preventDefault();
+      event.stopPropagation();
+      addAttachmentsForIndex(targetIndex, [attachmentFromPath(spacronPath)]);
+      return;
+    }
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    if (!files.length) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const withPaths: AskAttachment[] = [];
+    const blobImages: File[] = [];
+    for (const file of files) {
+      const resolved = pathForDroppedFile(file);
+      if (resolved) withPaths.push(attachmentFromPath(resolved));
+      else if (file.type.startsWith('image/')) blobImages.push(file);
+    }
+    if (withPaths.length) addAttachmentsForIndex(targetIndex, withPaths);
+    if (blobImages.length) await saveImageFiles(blobImages, targetIndex);
+  }
 
   function choose(id: string) {
     if (question.multiple) {
       patch({ optionIds: answer.optionIds.includes(id) ? answer.optionIds.filter((x) => x !== id) : [...answer.optionIds, id] });
     } else {
-      // One answer only: an option replaces whatever was typed.
-      patch({ optionIds: [id], other: '' });
+      // One answer only: an option replaces whatever was typed or attached.
+      for (const file of attachments) {
+        if (file.preview && objectUrlsRef.current.has(file.preview)) {
+          URL.revokeObjectURL(file.preview);
+          objectUrlsRef.current.delete(file.preview);
+        }
+      }
+      patch({ optionIds: [id], other: '', attachments: [] });
     }
   }
 
@@ -72,6 +250,7 @@ export function AskCard({ questions, keysRef, onSubmit, onSkip, onDictate, varia
   useEffect(() => {
     if (shownRef.current === index) return;
     shownRef.current = index;
+    setAttachError(null);
     cardRef.current?.focus({ preventScroll: true });
   }, [index]);
 
@@ -103,7 +282,17 @@ export function AskCard({ questions, keysRef, onSubmit, onSkip, onDictate, varia
     : 'Continue';
 
   return (
-    <div ref={cardRef} tabIndex={-1} className={`ask-card${variant === 'inline' ? ' ask-card-inline' : ''}`} role="group" aria-label={question.text}>
+    <div
+      ref={cardRef}
+      tabIndex={-1}
+      className={`ask-card${variant === 'inline' ? ' ask-card-inline' : ''}${dropOver ? ' drop-over' : ''}`}
+      role="group"
+      aria-label={question.text}
+      onPaste={(event) => void handlePaste(event)}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={(event) => void handleDrop(event)}
+    >
       <div className="ask-card-head">
         <Icon name="question" className="ask-card-mark" />
         <div className="ask-card-title">
@@ -148,14 +337,37 @@ export function AskCard({ questions, keysRef, onSubmit, onSkip, onDictate, varia
               })}
             </div>
           )}
+          {question.allowOther && attachments.length > 0 && (
+            <div className="ask-card-attachments" role="list" aria-label="Attached files">
+              {attachments.map((file) => (
+                <div key={file.path} className="ask-card-attachment" role="listitem" title={file.path}>
+                  {file.preview ? (
+                    <img src={file.preview} alt={file.name} className="ask-card-attachment-thumb" />
+                  ) : (
+                    <Icon name="file" size={12} className="ask-card-attachment-icon" />
+                  )}
+                  <span className="ask-card-attachment-name">{file.name}</span>
+                  <button
+                    type="button"
+                    className="ask-card-attachment-remove"
+                    aria-label={`Remove ${file.name}`}
+                    onClick={() => removeAttachment(file.path)}
+                  >
+                    <Icon name="close" size={11} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          {attachError && <div className="ask-card-error" role="alert">{attachError}</div>}
           <div className="ask-card-foot">
             {question.allowOther ? (
-              <label className={`ask-card-other${answer.other.trim() ? ' selected' : ''}`}>
+              <label className={`ask-card-other${answer.other.trim() || attachments.length > 0 ? ' selected' : ''}`}>
                 {question.options.length > 0 && <kbd>{question.options.length + 1}</kbd>}
                 <input
                   ref={otherRef}
                   value={answer.other}
-                  placeholder={question.otherPlaceholder ?? (question.options.length > 0 ? 'Other (write your answer)' : 'Write your answer')}
+                  placeholder={question.otherPlaceholder ?? (question.options.length > 0 ? 'Other (write or paste image)' : 'Write your answer or paste image')}
                   aria-label={question.options.length > 0 ? 'Other answer' : question.text}
                   onChange={(e) => patch({ other: e.target.value, ...(question.multiple || !e.target.value ? {} : { optionIds: [] }) })}
                   onKeyDown={(e) => {
@@ -167,6 +379,18 @@ export function AskCard({ questions, keysRef, onSubmit, onSkip, onDictate, varia
               </label>
             ) : (
               <span className="ask-card-hint">{question.multiple ? 'Choose one or more' : ''}</span>
+            )}
+            {question.allowOther && (
+              <button
+                type="button"
+                className="ask-card-icon"
+                aria-label="Attach files"
+                title="Attach files (or paste an image)"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => void handlePickFiles()}
+              >
+                <Icon name="paperclip" />
+              </button>
             )}
             {question.allowOther && onDictate && (
               <button

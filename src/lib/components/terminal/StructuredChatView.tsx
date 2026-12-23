@@ -61,13 +61,15 @@ import {
   chatScrollToLatestOnSend,
   chatShowTimestamps,
   chatSuggestedPrompts,
+  chatToolCallsVisibility,
   chatTurnDiffs,
+  type ChatToolCallsVisibility,
   chatUsageAutoContinue,
 } from '$lib/stores/chatViewSettings';
 import {
   fileChangesFor,
-  hasTodosInCurrentTurn,
   latestTodos,
+  shouldShowTodoDock,
   mentionAt,
   openedPullRequests,
   rollupChanges,
@@ -85,7 +87,7 @@ import ImageViewer, { persistAnnotatedPng, type ViewerImage } from '$lib/compone
 import { ChatVisual, splitReply, visualReplyText } from './ChatVisual';
 import { AskCard, InlineAnswerReceipt } from './AskCard';
 import { HolidaySnow } from '$lib/components/shared/HolidaySnow';
-import { answerLabels, type AskAnswer } from '$lib/services/structured-chat/ask';
+import { answerDisplayLabels, type AskAnswer } from '$lib/services/structured-chat/ask';
 import { formatTextAskReply, withoutPanelPrompt, trailingAssistantTextAsk } from '$lib/services/structured-chat/text-questions';
 import { useSessionVisuals } from '$lib/services/structured-chat/visuals';
 import { renderedVisuals } from '$lib/services/rendered-visuals';
@@ -126,13 +128,18 @@ import { DictationPreview } from '$lib/components/shared/DictationControls';
 import { ContextRing } from './ContextBreakdownPopover';
 import './TerminalChatRich.css';
 import ChatNotice from './ChatNotice';
+import { visibleToolRunItems } from './TerminalChatToolRun';
 import './TerminalChatView.css';
 
 export const shortEffort = (value: string): string => value.replace(/^x/, 'X').replace(/^./, (letter) => letter.toUpperCase());
 const Dots = () => <span aria-hidden="true">…</span>;
 const EMPTY_ITEMS: TerminalChatItem[] = [];
 
-const Activity = ({ items }: { items: TerminalChatItem[]; live?: boolean }) => <div className="terminal-chat-activity">{items.map((item) => <div key={item.id}>{item.toolName ? `${item.toolName}: ${item.toolOutput ?? item.toolInput ?? ''}` : item.text}</div>)}</div>;
+const Activity = ({ items, live, visibility = 'all' }: { items: TerminalChatItem[]; live?: boolean; visibility?: ChatToolCallsVisibility }) => {
+  const shown = visibleToolRunItems(items, Boolean(live), visibility);
+  if (!shown.length) return null;
+  return <div className="terminal-chat-activity">{shown.map((item) => <div key={item.id}>{item.toolName ? `${item.toolName}: ${item.toolOutput ?? item.toolInput ?? ''}` : item.text}</div>)}</div>;
+};
 
 type ModelChoice = { value: string; label: string; hint?: string };
 type EffortChoice = { value: string; label: string };
@@ -343,6 +350,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
   const linkPreviews = useStore(chatLinkPreviews);
   const markNew = useStore(chatMarkNewMessages);
   const turnDiffs = useStore(chatTurnDiffs);
+  const toolCallsVisibility = useStore(chatToolCallsVisibility);
   const pullRequests = useStore(chatPullRequests);
   const ciLines = useStore(chatCiLines);
   const suggestedPrompts = useStore(chatSuggestedPrompts);
@@ -985,7 +993,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
 
   function submitAsking(approval: NonNullable<typeof asking>, answers: AskAnswer[]) {
     if (!agent) return;
-    const summary = (approval.questions ?? []).map((q, i) => answerLabels(q, answers[i]).join(', ')).join(' · ');
+    const summary = (approval.questions ?? []).map((q, i) => answerDisplayLabels(q, answers[i]).join(', ')).join(' · ');
     addRow('receipt', `Answered: ${summary}`);
     void answerStructuredChatApproval(agent, sessionId, approval.requestId, 'accept', undefined, answers);
     requestAnimationFrame(() => textareaRef.current?.focus());
@@ -994,7 +1002,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
   function submitTextAsk(detected: NonNullable<typeof textAsk>, answers: AskAnswer[]) {
     dismissTextAsk(detected.key);
     const reply = formatTextAskReply(detected.questions, answers);
-    const summary = detected.questions.map((q, i) => answerLabels(q, answers[i]).join(', ')).filter(Boolean).join(' · ');
+    const summary = detected.questions.map((q, i) => answerDisplayLabels(q, answers[i]).join(', ')).filter(Boolean).join(' · ');
     if (summary) setInlineAnswers((prev) => ({ ...prev, [detected.id]: summary }));
     if (reply) void deliver(reply);
     requestAnimationFrame(() => textareaRef.current?.focus());
@@ -1037,7 +1045,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
     [blocks],
   );
   const todos = useMemo(() => latestTodos(items), [items]);
-  const showTodos = Boolean(todos?.length) && (working || todos!.some((todo) => todo.status !== 'completed') || hasTodosInCurrentTurn(items));
+  const showTodos = shouldShowTodoDock(todos);
   const canFork = Boolean(capabilities?.fork) && !working && ready;
   const unread = atBottom ? 0 : Math.max(0, items.length - bottomCountRef.current);
 
@@ -1118,7 +1126,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
       const prs = pullRequests ? [...new Set(block.items.flatMap(openedPullRequests))] : [];
       body = (
         <div key={key} className="terminal-chat-agent">
-          <Activity items={block.items} live={working && block === lastBlock} />
+          <Activity items={block.items} live={working && block === lastBlock} visibility={toolCallsVisibility} />
           {rendered.get(block.id)?.map((visual) => (
             <ChatVisual key={`rendered-${visual.file}`} visual={visual} spot={visualsSpot} onCompose={composeFromVisual} />
           ))}
@@ -1136,7 +1144,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
     ready, working, pendingSend, scrollOnSend, deliver, quoteIntoComposer,
     visualsSpot, rendered, composeFromVisual, sessionId, canFork,
     lastAssistantIndex, forkHere, pullRequests, lastBlock, ciLines,
-    inlineAnswers,
+    inlineAnswers, toolCallsVisibility,
   ]);
 
   return (

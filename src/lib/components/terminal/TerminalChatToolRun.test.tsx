@@ -87,3 +87,36 @@ it('looks in the second folder when the first does not have the picture', async 
   render(<ChatMedia root="C:/missing" alsoIn="C:/home" onOpenImage={vi.fn()} media={[{ path: 'a.png', kind: 'image' }]} />);
   expect((await screen.findByAltText('a.png')).getAttribute('src')).toContain('home');
 });
+
+it('hides completed successful tool calls in hide-successful mode while keeping running and failed calls', () => {
+  const runningTool = { id: 't1', kind: 'tool' as const, text: '', toolName: 'Bash', toolStatus: 'running' as const, toolInput: 'npm test' };
+  const okTool = { id: 't2', kind: 'tool' as const, text: '', toolName: 'Read', toolStatus: 'done' as const, toolInput: 'a.ts' };
+  const failedTool = { id: 't3', kind: 'tool' as const, text: '', toolName: 'Bash', toolStatus: 'error' as const, toolInput: 'npm build', toolOutput: 'Exit 1' };
+
+  // Running call shows while live
+  const { container, rerender } = render(<ToolRun live visibility="hide-successful" context={null} items={[okTool, runningTool]} />);
+  expect(screen.getByRole('button', { name: 'Running 1 command' })).toBeTruthy();
+
+  // Once all calls succeed, the run disappears completely
+  rerender(<ToolRun live={false} visibility="hide-successful" context={null} items={[okTool, { ...runningTool, toolStatus: 'done' }]} />);
+  expect(container.firstChild).toBeNull();
+
+  // Failed calls stay visible while successful siblings stay hidden
+  rerender(<ToolRun live={false} visibility="hide-successful" context={null} items={[okTool, failedTool]} />);
+  expect(screen.getByRole('button', { name: /Ran 1 command/ })).toBeTruthy();
+  expect(screen.getByText('1 failed')).toBeTruthy();
+});
+
+it('still shows viewed media in hide-successful mode even after tool calls succeed', async () => {
+  const onOpenImage = vi.fn();
+  render(
+    <ToolRun
+      live={false}
+      visibility="hide-successful"
+      context={{ cwd: 'C:/x', parentSessionId: null, diffs: true, onOpenFile: vi.fn(), onOpenImage, renderNested: () => null }}
+      items={[view(1)]}
+    />,
+  );
+  expect(await screen.findByRole('button', { name: 'Open 1.png' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Viewed 1 image' })).toBeNull();
+});

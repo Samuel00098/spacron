@@ -111,6 +111,70 @@
 }
 .ask-card .ask-card-flip { transform: rotate(180deg); }
 .ask-card:focus { outline: none; }
+.ask-card.drop-over {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-primary, transparent));
+}
+
+.ask-card .ask-card-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 2px 4px 4px 8px;
+}
+
+.ask-card .ask-card-attachment {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  padding: 3px 6px 3px 4px;
+  border-radius: 8px;
+  background: var(--tc-surface-strong, color-mix(in srgb, var(--text-primary) 9%, transparent));
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.ask-card .ask-card-attachment-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  object-fit: cover;
+  flex: none;
+}
+
+.ask-card .ask-card-attachment-icon {
+  flex: none;
+  margin-left: 2px;
+  color: var(--text-muted);
+}
+
+.ask-card .ask-card-attachment-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ask-card button.ask-card-attachment-remove {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 4px;
+  color: var(--text-muted);
+}
+
+.ask-card button.ask-card-attachment-remove:hover {
+  background: color-mix(in srgb, var(--text-primary) 14%, transparent);
+  color: var(--text-primary);
+}
+
+.ask-card .ask-card-error {
+  padding: 0 8px 2px;
+  color: var(--error, #ef4444);
+  font-size: 12px;
+}
 
 /* Inline question card embedded directly inside an assistant response bubble. */
 .ask-card.ask-card-inline {
