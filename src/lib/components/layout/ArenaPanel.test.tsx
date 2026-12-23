@@ -19,7 +19,8 @@ vi.mock('$lib/react/useStore', () => ({ useStore: (store: unknown) => store }));
 it('compares two models from the same agent and prevents duplicate launches', async () => {
   const panel = (mode: 'visible' | 'hidden') =>
     <Activity mode={mode}><ArenaPanel projectId="test" rootPath="/repo" /></Activity>;
-  const { rerender } = render(panel('visible'));
+  const { container, rerender } = render(panel('visible'));
+  expect(container.querySelector('.arena-panel > .panel-snow')).not.toBeNull();
   expect(screen.queryByText('Run history')).toBeNull();
   expect(screen.queryByText('repo')).toBeNull();
   expect(screen.getByText('Compare agents and models')).toBeTruthy();

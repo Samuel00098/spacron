@@ -77,6 +77,7 @@ import '$lib/components/terminal/TerminalChatRich.css';
 import '$lib/components/terminal/TerminalChatView.css';
 import { toggleTerminalTranscription } from '$lib/services/transcription-hotkey';
 import { DictationIcon, DictationNote, useComposerDictation } from '$lib/components/shared/DictationControls';
+import { HolidaySnow, PanelSnow } from '$lib/components/shared/HolidaySnow';
 import './Bots.css';
 
 /** `selectedBotId` value that opens the editor for a new bot. */
@@ -222,6 +223,7 @@ export default function BotsPanel() {
         : selected === NEW_BOT
         ? <BotEditor onDone={(id) => selectedBotId.set(id)} />
         : <div className="bots-body"><BotList bots={mine} /></div>}
+      <PanelSnow />
     </section>
   );
 }
@@ -277,6 +279,7 @@ function NoHost() {
           </button>)}
         </div>}
       </div>
+      <PanelSnow />
     </section>
   );
 }
@@ -1095,7 +1098,7 @@ function BotView({ bot, runs, homeRoot, filesHost }: { bot: Bot; runs: BotRun[];
   async function removeChat(target: ChatThread) {
     await deleteBotChat(bot, target);
   }
-  if (editing) return <BotEditor bot={bot} runs={runs} focusSoul={editing === 'soul'} onDone={() => setEditing(false)} />;
+  if (editing) return <><BotEditor bot={bot} runs={runs} focusSoul={editing === 'soul'} onDone={() => setEditing(false)} /><PanelSnow /></>;
   return (
     <div className="bots-view">
       <header className="bots-view-header">
@@ -1157,7 +1160,7 @@ function BotView({ bot, runs, homeRoot, filesHost }: { bot: Bot; runs: BotRun[];
             onDelete={removeChat}
           />
         )
-        : <BotAbout bot={bot} runs={runs} homeRoot={homeRoot} active={active} onEdit={(section) => setEditing(section === 'soul' ? 'soul' : 'details')} />}
+        : <><BotAbout bot={bot} runs={runs} homeRoot={homeRoot} active={active} onEdit={(section) => setEditing(section === 'soul' ? 'soul' : 'details')} /><PanelSnow /></>}
     </div>
   );
 }
@@ -1512,6 +1515,7 @@ function BotChat({
           filesHost,
         )
         : filesNodes)}
+      <HolidaySnow />
       <div className="bots-chat-bar">
         {archivedCount > 0 && <button type="button" className="bots-chat-bar-btn" aria-pressed={showArchived} onClick={() => setShowArchived((v) => !v)}>
           {showArchived ? 'Hide archived' : `Archived (${archivedCount})`}

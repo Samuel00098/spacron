@@ -5,6 +5,7 @@ import { useStructuredAgentCatalog, loadStructuredAgentModels } from '$lib/servi
 import type { AgentProviderModel } from '$lib/services/chat-provider-adapters';
 import { arenaHistory, selectedArenaRun, arenaState, loadArena, startArenaRun, type ArenaAgentSelection, type ArenaPlacement } from '$lib/stores/agentArena';
 import Dropdown from '../shared/Dropdown';
+import { PanelSnow } from '../shared/HolidaySnow';
 import { AgentBrandMark } from '../shared/useAgentBrand';
 import '../bots/Bots.css';
 import './ArenaPanel.css';
@@ -115,7 +116,7 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
     setError(result.error ?? '');
   }
 
-  if (arena.launching) return <section className="arena-match"><p role="status">Starting competitors...</p></section>;
+  if (arena.launching) return <section className="arena-match"><p role="status">Starting competitors...</p><PanelSnow /></section>;
   if (current) return <section className="arena-match" aria-label="Agent Arena">
     <div className="arena-match-heading">
       <button onClick={() => selectedArenaRun.set(null)}>← Arena setup</button>
@@ -194,5 +195,6 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
             </div>
         </div>
     </div>
+    <PanelSnow />
   </section>;
 }

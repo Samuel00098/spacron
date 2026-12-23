@@ -13,6 +13,7 @@ import {
 } from '$lib/services/structured-chat/standalone-structured';
 import TerminalChatView from '../terminal/TerminalChatView';
 import Dropdown from '../shared/Dropdown';
+import { PanelSnow } from '../shared/HolidaySnow';
 import { AgentBrandMark } from '../shared/useAgentBrand';
 import '../workspace/StandaloneChats.css';
 
@@ -362,6 +363,7 @@ function CompetitorChat({ run, competitor, preview, expanded, hidden, canExpand,
         onLazySend={(text, images) => sendStandaloneStructuredMessage(record.id, text, images)}
         onEnsureStarted={() => ensureStandaloneRecordStarted(record.id)} />
     </div> : !preview && chatId && !error && <p>This chat is no longer available.</p>}
+    {(preview || !record || pane === null) && <PanelSnow />}
   </section>;
 }
 

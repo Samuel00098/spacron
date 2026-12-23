@@ -184,7 +184,7 @@
 @keyframes bots-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .bots-dot.running { animation: none; } }
 
-.bots-panel { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; color: var(--text-primary); font-size: 13px; }
+.bots-panel { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; color: var(--text-primary); font-size: 13px; }
 .bots-panel h2, .bots-panel h3, .bots-panel h4, .bots-panel p { margin: 0; }
 :where(.bots-panel) button { cursor: pointer; border: 0; border-radius: 8px; padding: 8px 12px; background: color-mix(in srgb, var(--text-primary) 6%, transparent); color: var(--text-primary); font: inherit; transition: background var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out); }
 :where(.bots-panel) button:hover { background: var(--bg-hover); }
@@ -1404,7 +1404,7 @@ html.has-bg-media .bots-panel .bots-chat-suggestions button:hover:not(:disabled)
 }
 
 /* ── Group chats ─────────────────────────────────────────────────────────── */
-.bots-group-view { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
+.bots-group-view { position: relative; isolation: isolate; display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
 .bots-group-head { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
 .bots-group-head button { padding: 5px 10px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--text-primary); font: inherit; font-size: 12px; cursor: pointer; }
 .bots-group-head button:disabled { opacity: .5; cursor: default; }

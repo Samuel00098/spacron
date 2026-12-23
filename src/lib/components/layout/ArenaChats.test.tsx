@@ -74,6 +74,8 @@ it('opens independent chats concurrently and restores both without resending', a
   for (const { command } of agents) expect(mocks.send).toHaveBeenCalledWith(command, expect.stringContaining('Build a site'));
   const [saved] = parseArenaRuns(JSON.stringify({ runs: [run] }));
   const first = render(<ArenaChats run={run!} />);
+  // Active competitor chats get snow from TerminalChatView directly; no duplicate PanelSnow overlay.
+  expect(first.container.querySelectorAll('.arena-chat > .panel-snow')).toHaveLength(0);
   const place = () => screen.getByRole('button', { name: 'Competitor 1, 1st place' });
   expect(screen.getByLabelText('Position for competitor 1').querySelectorAll('button')).toHaveLength(2);
   expect(place().getAttribute('aria-pressed')).toBe('false');
@@ -129,6 +131,7 @@ it('opens independent chats concurrently and restores both without resending', a
   fireEvent.click(screen.getByText('Preview all'));
   const frame = await screen.findByLabelText('codex preview 1');
   const other = await screen.findByLabelText('claude preview 2');
+  expect(view.container.querySelectorAll('.arena-chat > .panel-snow')).toHaveLength(2);
   expect(frame.getAttribute('title')).toBeNull();
   expect(other.getAttribute('title')).toBeNull();
   expect(frame.getAttribute('src')).not.toBe(other.getAttribute('src'));

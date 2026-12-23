@@ -50,6 +50,7 @@
 .arena-match-heading strong, .arena-chat > header span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .arena-chats { display: flex; flex: 1; min-height: 0; overflow-x: auto; gap: 12px; padding: 0 12px 12px; }
 .arena-chat {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 1 0 min(380px, 100%);
@@ -181,7 +182,7 @@
 .arena-chats[data-layout="single"] > .arena-chat {
   flex: 1 1 100%;
 }
-.arena-match { position: relative; isolation: isolate; container-type: inline-size; }
+.arena-match { position: relative; isolation: isolate; overflow: hidden; container-type: inline-size; }
 @container (max-width: 979px) {
   .arena-chats[data-layout="grid"][data-cols="3"] {
     grid-template-columns: repeat(2, minmax(0, 1fr));

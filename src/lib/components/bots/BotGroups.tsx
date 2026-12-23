@@ -6,6 +6,7 @@ import { replyMedia } from '$lib/services/chat-media';
 import { bots, selectedGroupId, visibleBots, reachableHosts, LOCAL_HOST, type Bot } from '$lib/services/bots/bots';
 import { botGroups, clearGroup, deleteGroup, refreshGroups, saveGroup, sendGroupMessage, type BotGroup } from '$lib/services/bots/groups';
 import { BotAvatar } from './BotsPanel';
+import { HolidaySnow, PanelSnow } from '$lib/components/shared/HolidaySnow';
 
 /** Bots on one host that a group there can include. */
 function hostBots(list: Bot[], host: string): Bot[] {
@@ -80,8 +81,8 @@ export function GroupView({ id, homeRoot }: { id: string; homeRoot: string }) {
   const endRef = useRef<HTMLDivElement | null>(null);
   const count = group?.messages.length ?? 0;
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [count, group?.working]);
-  if (!group) return <div className="bots-body"><p className="bots-helper">This group is gone.</p></div>;
-  if (editing) return <div className="bots-body"><GroupEditor group={group} onDone={() => setEditing(false)} onCancel={() => setEditing(false)} /></div>;
+  if (!group) return <><div className="bots-body"><p className="bots-helper">This group is gone.</p></div><PanelSnow /></>;
+  if (editing) return <><div className="bots-body"><GroupEditor group={group} onDone={() => setEditing(false)} onCancel={() => setEditing(false)} /></div><PanelSnow /></>;
   const byId = new Map(list.filter((b) => b.boxId === group.host).map((b) => [b.id, b]));
   const members = group.botIds.map((b) => byId.get(b)).filter((b): b is Bot => Boolean(b));
   const working = group.working ? byId.get(group.working)?.name ?? 'A bot' : '';
@@ -94,6 +95,7 @@ export function GroupView({ id, homeRoot }: { id: string; homeRoot: string }) {
   async function act(fn: () => Promise<void>) { setError(''); try { await fn(); } catch (e) { setError(String(e)); } }
   return (
     <div className="bots-group-view">
+      <HolidaySnow />
       <header className="bots-group-head">
         <button type="button" className="bots-group-back" aria-label="Back to bots" onClick={() => selectedGroupId.set(null)}>‹</button>
         <div className="bots-group-title">
