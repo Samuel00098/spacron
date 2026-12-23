@@ -781,7 +781,17 @@ export default function TerminalPanel({
       if (hasUnassignedShell) return; // the attach effect will fill pane 0
       // Synchronous claim — the workspace restore opens a startup shell too and
       // the store-based checks above cannot see an in-flight async creation.
-      if (!claimStartupShell(project?.id ?? projectId)) return;
+      if (!claimStartupShell(project?.id ?? projectId)) {
+        // Another opener holds the claim; if it made no shell, make one here
+        // rather than leave an empty pane.
+        window.setTimeout(() => {
+          if (shellSessionsRef.current.length === 0 && project?.root_path) {
+            autoOpenedShellRef.current = true;
+            void createTerminalSession(project.root_path, 0, projectId ?? undefined);
+          }
+        }, 700);
+        return;
+      }
       // The PROJECT ROOT, deliberately — not `getStartingCwd()`. That follows the
       // active file's directory, which is right for a shell you open while
       // working on a file but wrong for the one opened automatically at startup:
@@ -1058,12 +1068,7 @@ export default function TerminalPanel({
                         ) : (
                           <div className={`empty-pane-container${activePane === cell.index ? ' active' : ''}`}>
                             <div className="empty-pane-actions">
-                              <button className="empty-action-btn primary" onClick={() => { focusPane(cell.index); void createTerminalSession(getStartingCwd(), cell.index); }}>
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                  <rect x="2" y="3" width="20" height="18" rx="3" /><polyline points="8,9 4,12 8,15" /><line x1="12" y1="15" x2="20" y2="15" />
-                                </svg>
-                                <span>Open Shell</span>
-                              </button>
+                              {/* No "Open Shell" button: an empty pane fills itself with a shell. */}
                               
                               {(() => {
                                 // Shells only. Attaching an agent here pulled an
