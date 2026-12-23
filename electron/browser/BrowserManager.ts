@@ -4,6 +4,7 @@ import {
   applyColorSchemeHeader,
   responseUsesServerColorSchemeHint,
 } from './pageTheme';
+import { chromeUserAgent, googleSignInHeaders } from './googleSignIn';
 import {
   BUG_RECORDER_STEP_PREFIX,
   BUG_RECORDER_STOP_PREFIX,
@@ -414,11 +415,10 @@ export class BrowserManager {
     if (this.configuredSessions.has(sess)) return;
     this.configuredSessions.add(sess);
 
+    let nativeUserAgent = '';
     try {
-      const chromeUa = sess
-        .getUserAgent()
-        .replace(/\s+(?:Electron|Spacron)\/\S+/gi, '')
-        .trim();
+      nativeUserAgent = sess.getUserAgent();
+      const chromeUa = chromeUserAgent(nativeUserAgent);
       if (chromeUa) {
         sess.setUserAgent(chromeUa);
       }
@@ -470,7 +470,7 @@ export class BrowserManager {
             });
           }
         }
-        callback({ requestHeaders: headers });
+        callback({ requestHeaders: googleSignInHeaders(headers, details.url, nativeUserAgent) });
       } catch {
         callback({ requestHeaders: details.requestHeaders });
       }
@@ -563,7 +563,8 @@ export class BrowserManager {
             icon: this.getWindowIcon?.(),
             autoHideMenuBar: true,
             webPreferences: {
-              partition,
+              // The session the tab itself signs in with, or the login would not carry over.
+              partition: isRoutingPartition(partition) ? DEFAULT_PARTITION : partition,
               contextIsolation: true,
               nodeIntegration: false,
               sandbox: true,
