@@ -6,6 +6,7 @@ import {
   activePaneIndex,
   activeSessionId,
   activateSessionInPane,
+  setActiveSession,
   assignToPane as assignToPaneOrig,
   claimStartupShell,
   releaseStartupShellClaim,
@@ -114,6 +115,8 @@ export default function TerminalPanel({
   isActiveProject = true,
   onLastClosed,
   tabbed = false,
+  detached = false,
+  startingCwd,
 }: {
   /** Hosted in the right sidebar: the sidebar's own tab strip lists the shells
    *  (Terminal 1, Terminal 2…), so this panel hides its toolbar and shows only
@@ -125,6 +128,12 @@ export default function TerminalPanel({
   /** Called when the user closes the last shell, so the host can close itself
    *  instead of leaving the empty "Open Shell" placeholder. */
   onLastClosed?: () => void;
+  /** Sidebar only: a live panel for `projectId`'s own shells while another
+   *  project may be active underneath (a no-project chat covers the project it
+   *  was opened from). Never reads or writes the active project's stores. */
+  detached?: boolean;
+  /** Folder a detached panel's new shells start in; home when unset. */
+  startingCwd?: string;
 } = {}) {
   const visibleSessions = useStore(devMode ? devSessions : sessions);
   const visibleActiveId = useStore(devMode ? devActiveSessionId : activeSessionId);
@@ -145,7 +154,7 @@ export default function TerminalPanel({
   // display-only: every effect below that writes state, spawns a shell or binds
   // a window listener is gated on `isActiveProject`, so a parked panel can
   // neither steal input nor mutate the project you are actually working in.
-  const isParked = !isActiveProject && Boolean(projectId);
+  const isParked = (!isActiveProject || detached) && Boolean(projectId);
   // A parked panel NEVER falls back to the visible stores. Its project may have
   // no terminal state yet (it is added to the open list before its state is
   // restored), and borrowing the active project's state there would mount a
@@ -160,7 +169,7 @@ export default function TerminalPanel({
   const activePane = parked ? parked.activePaneIndex : visibleActivePane;
   const currentLayout = parked ? parked.gridLayout : visibleLayout;
   const storeMosaic = parked ? parked.mosaic : visibleMosaic;
-  const project = parked && projectId
+  const project = detached ? null : parked && projectId
     ? openProjects.get(projectId) ?? activeProjectValue
     : activeProjectValue;
   const file = useStore(activeFile);
@@ -169,9 +178,12 @@ export default function TerminalPanel({
   const paneAssignments = devMode ? devPaneAssignments : paneAssignmentsOrig;
 
   // Shadow imported functions to automatically append devMode parameter
-  const createTerminalSession = useCallback((cwd?: string, targetPaneIndex?: number, projectId?: string, opts?: { assignPane?: boolean; agentPreset?: string | null; initialCols?: number; initialRows?: number }) => {
-    return createTerminalSessionOrig(cwd, targetPaneIndex, projectId, { ...opts, isDev: devMode });
-  }, [devMode]);
+  const createTerminalSession = useCallback(async (cwd?: string, targetPaneIndex?: number, ownerId?: string, opts?: { assignPane?: boolean; agentPreset?: string | null; initialCols?: number; initialRows?: number }) => {
+    const owner = ownerId ?? (detached ? projectId ?? undefined : undefined);
+    // A missing folder would fall back to the active project's root.
+    const folder = cwd ?? (detached ? (await homeDir()) || undefined : undefined);
+    return createTerminalSessionOrig(folder, targetPaneIndex, owner, { ...opts, isDev: devMode });
+  }, [devMode, detached, projectId]);
 
   const focusPane = useCallback((paneIdx: number) => {
     return focusPaneOrig(paneIdx, devMode);
@@ -275,6 +287,7 @@ export default function TerminalPanel({
   const splitFull = shownShellIds.length >= MAX_TERMINALS_PER_SPLIT;
 
   function getStartingCwd(): string | undefined {
+    if (detached && startingCwd) return startingCwd;
     // Inside the active worktree when one is selected for this project.
     const project = projectRef.current;
     if (!project?.root_path) {
@@ -770,7 +783,7 @@ export default function TerminalPanel({
     // Parked panels are display-only — `paneAssignments` is the ACTIVE project's
     // store, so writing it from a background panel would reshuffle the panes of
     // the project the user is actually in.
-    if (!isActiveProject) return;
+    if (!isActiveProject || detached) return;
     paneAssignments.update((current) => {
       let changed = false;
       const next = [...current];
@@ -787,7 +800,7 @@ export default function TerminalPanel({
 
       return changed ? next : current;
     });
-  }, [allSessions, shellSessions, isActiveProject]);
+  }, [allSessions, shellSessions, isActiveProject, detached]);
 
   // Auto-open a shell so the terminal room lands on a live terminal instead of the
   // empty "Open Shell" placeholder. Only fires when pane 0 has nothing to show and
@@ -812,7 +825,7 @@ export default function TerminalPanel({
     // behind it. That is the blank first-launch terminal showing no path at all.
     // Re-runs when `project` arrives, so the shell opens as soon as we can give
     // it a correct cwd.
-    if (!project?.root_path) return;
+    if (!detached && !project?.root_path) return;
     const id = window.setTimeout(() => {
       if (autoOpenedShellRef.current) return;
       const pane0 = assignmentsRef.current[0];
@@ -830,9 +843,10 @@ export default function TerminalPanel({
         // Another opener holds the claim; if it made no shell, make one here
         // rather than leave an empty pane.
         window.setTimeout(() => {
-          if (shellSessionsRef.current.length === 0 && project?.root_path) {
+          const root = detached ? getStartingCwd() : project?.root_path;
+          if (shellSessionsRef.current.length === 0 && root) {
             autoOpenedShellRef.current = true;
-            void createTerminalSession(project.root_path, 0, projectId ?? undefined);
+            void createTerminalSession(root, 0, projectId ?? undefined);
           }
         }, 700);
         return;
@@ -844,19 +858,19 @@ export default function TerminalPanel({
       // terminal of the session came up in whatever subdirectory you happened to
       // have a file open in last time (e.g. `<project>/src-tauri`) instead of the
       // project you just opened. A shell you ask for still follows the file.
-      const startingCwd = project?.root_path;
-      if (!startingCwd) return; // still not resolvable — try again on the next change
+      const root = detached ? getStartingCwd() : project?.root_path;
+      if (!root && !detached) return; // still not resolvable — try again on the next change
       autoOpenedShellRef.current = true;
-      void createTerminalSession(startingCwd, 0, projectId ?? undefined);
+      void createTerminalSession(root, 0, projectId ?? undefined);
     }, 80);
     return () => window.clearTimeout(id);
-  }, [shellSessions, isActiveProject, project?.root_path]);
+  }, [shellSessions, isActiveProject, project?.root_path, detached]);
 
   // These are single global slots, so only the panel for the active project may
   // claim them — otherwise a parked panel would grow/close cells in the mosaic
   // the user is looking at.
   useEffect(() => {
-    if (!isActiveProject) return;
+    if (!isActiveProject || detached) return;
     registerMosaicGrow(addTiledPane);
     registerMosaicClose((paneIndex) => {
       if (columnsRef.current.reduce((sum, column) => sum + column.cells.length, 0) > 1) {
@@ -867,7 +881,7 @@ export default function TerminalPanel({
       registerMosaicGrow(null);
       registerMosaicClose(null);
     };
-  }, [isActiveProject]);
+  }, [isActiveProject, detached]);
 
   // Keep the visible grid in sync with the canonical layout. A persisted custom
   // mosaic wins; otherwise fall back to the named preset. This reacts to the
@@ -944,14 +958,16 @@ export default function TerminalPanel({
 
     // One keydown handler, not one per mounted project — Alt+Arrow must move a
     // pane in the project you're in, not in every parked one too.
-    if (!isActiveProject) return;
+    if (!isActiveProject || detached) return;
     window.addEventListener('keydown', handleWindowKeyDown);
     return () => window.removeEventListener('keydown', handleWindowKeyDown);
-  }, [activePane, isActiveProject]);
+  }, [activePane, isActiveProject, detached]);
 
   const effectiveMaximizedIndex = maximizedPaneIndex;
 
   function showShell(sessionId: number) {
+    // Writes to the shell's own project; the pane helpers below write to the active one.
+    if (detached) { setActiveSession(sessionId); return; }
     const panes = assignmentsRef.current;
     let paneIndex = panes.indexOf(sessionId);
     if (paneIndex === -1) {

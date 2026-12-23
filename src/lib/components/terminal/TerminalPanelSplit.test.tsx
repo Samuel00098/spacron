@@ -34,7 +34,8 @@ vi.mock('$lib/services/pty-bridge', () => {
 });
 
 import '$lib/stores/workspace';
-import { createTerminalSession, sessions, setActiveTerminalProject } from '$lib/stores/terminal';
+import { get } from '$lib/stores/storeCompat';
+import { activeSessionId, createTerminalSession, projectTerminalStates, sessions, setActiveTerminalProject } from '$lib/stores/terminal';
 import TerminalPanel from './TerminalPanel.tsx';
 import { terminalSplits } from './terminalSplits';
 
@@ -97,4 +98,28 @@ it('asks before closing any running terminal, and closes only that one', async (
   fireEvent.click(screen.getByText('Close and end'));
   await waitFor(() => expect(screen.getAllByTestId('pane')).toHaveLength(before - 1));
   expect(screen.queryByRole('alertdialog')).toBeNull();
+});
+
+it('keeps no-project shells apart from the project active underneath', async () => {
+  const none = '__detached__';
+  const shellsOf = (id: string) => get(projectTerminalStates).get(id)?.sessions ?? [];
+  setActiveTerminalProject('project-a');
+  const own = await createTerminalSession('C:/a', undefined, 'project-a');
+  render(<TerminalPanel tabbed detached projectId={none} startingCwd="C:/chat" />);
+
+  // Opens its own shell in the chat's folder instead of borrowing project A's.
+  await waitFor(() => expect(shellsOf(none).map((s) => s.cwd)).toEqual(['C:/chat']));
+  await waitFor(() => expect(shown()).toBe(1));
+  expect(mounts.ids).not.toContain(own);
+
+  // Plus, split and picking a shell never touch project A.
+  fireEvent.click(screen.getAllByLabelText('New terminal')[0]);
+  await waitFor(() => expect(shellsOf(none)).toHaveLength(2));
+  fireEvent.click(screen.getAllByLabelText('Split right')[0]);
+  await waitFor(() => expect(shown()).toBe(2));
+  fireEvent.click(document.querySelector('.terminal-split-rail-main')!);
+  expect(shellsOf(none).every((s) => s.cwd === 'C:/chat')).toBe(true);
+  expect(shellsOf('project-a').map((s) => s.id)).toEqual([own]);
+  expect(get(sessions).map((s) => s.id)).toEqual([own]);
+  expect(get(activeSessionId)).toBe(own);
 });

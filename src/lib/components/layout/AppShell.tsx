@@ -18,6 +18,7 @@ import { CreateWorktreeDialog } from '$lib/components/workspace/CreateWorktreeMo
 import { openIssuesRequest } from '$lib/stores/tasks';
 
 import { homeDir } from '$lib/platform/shims/path';
+import { workingRootFor } from '$lib/stores/projectWorktrees';
 import TerminalPanel, { terminalTabActions } from '$lib/components/terminal/TerminalPanel.tsx';
 import { splitOf, terminalSplits as terminalSplitsStore } from '$lib/components/terminal/terminalSplits';
 import TerminalPane from '$lib/components/terminal/TerminalPane.tsx';
@@ -946,6 +947,13 @@ export default function AppShell() {
   // The voice and layout controls render from here but live in the title bar.
   const titleBarSlots = useTitleBarSlots();
   const allTerminalSessions = useStore(terminalSessions);
+  // A no-project chat covers the project it was opened from, which stays active
+  // underneath. The sidebar terminal then belongs to the placeholder project, so
+  // neither side ever shows or creates the other's shells.
+  const noProjectTerminals = activeProjectIdValue == null || standaloneLayerOpen;
+  const noProjectTerminalState = shellProjectStates.get(NO_PROJECT_TERMINAL_ID);
+  const sidebarTerminalSessions = noProjectTerminals ? noProjectTerminalState?.sessions ?? [] : allTerminalSessions;
+  const sidebarActiveSessionId = noProjectTerminals ? noProjectTerminalState?.activeSessionId ?? null : currentActiveSessionId;
   const terminalSplits = useStore(terminalSplitsStore);
   const deepSeekPlacementState = useStore(deepSeekPlacements);
   const allDevTerminalSessions = useStore(devTerminalSessions);
@@ -2252,28 +2260,29 @@ export default function AppShell() {
     }
     rightSidebarVisible.set(true);
     setTerminalRoomOpen(true);
-    const noProject = activeProjectIdValue == null;
-    if (noProject) {
-      // No project open: terminals belong to a placeholder project so they can
-      // be created and listed like any other, starting in the home folder.
-      setActiveTerminalProject(NO_PROJECT_TERMINAL_ID);
-    }
-    const preferredCwd = standaloneLayerOpen && standaloneRootPath ? standaloneRootPath : undefined;
+    // No project: terminals belong to a placeholder project so they can be
+    // created and listed like any other, starting in the chat's or home folder.
+    const ownerId = noProjectTerminals ? NO_PROJECT_TERMINAL_ID : activeProjectIdValue!;
+    // Only when nothing is active: behind a no-project chat the real project
+    // stays active, and agents and MCP must keep pointing at it.
+    if (activeProjectIdValue == null) setActiveTerminalProject(NO_PROJECT_TERMINAL_ID);
     const createShell = async () => {
-      let cwd = preferredCwd;
-      if (!cwd && noProject) cwd = (await homeDir()) || undefined;
-      await createTerminalSession(cwd, undefined, noProject ? NO_PROJECT_TERMINAL_ID : undefined);
+      // Always name the folder: mid-switch the backend's fallback is still the
+      // previous project's root.
+      const cwd = noProjectTerminals
+        ? standaloneRootPath ?? ((await homeDir()) || undefined)
+        : workingRootFor(ownerId, project?.root_path);
+      await createTerminalSession(cwd, undefined, ownerId);
     };
     // Judge by real shells, not pane slots: an agent session can occupy a pane
     // (or the startup claim can already be spent) and the tab must still open
     // a terminal of its own.
-    const shellCount = () => get(terminalSessions).filter((s) => !isAgentSession(s) && !s.hidden && s.isRunning).length;
+    const shellCount = () => (get(projectTerminalStates).get(ownerId)?.sessions ?? []).filter((s) => !isAgentSession(s) && !s.hidden && s.isRunning).length;
     if (shellCount() > 0) {
       if (createNewShell) void createShell();
       return;
     }
-    const claimed = noProject || preferredCwd || (activeProjectIdValue && claimStartupShell(activeProjectIdValue));
-    if (claimed) {
+    if (claimStartupShell(ownerId)) {
       void createShell();
     } else {
       // Another opener holds the claim; if it produced no shell, make one.
@@ -2747,31 +2756,36 @@ export default function AppShell() {
       : isTerminal
       ? (
         <div className="terminal-room-body">
-          {terminalHostProjectIds.length > 0 ? (
-            // The live no-project panel below already draws the placeholder's
-            // shells; a parked copy would put a second xterm on each of them.
-            terminalHostProjectIds.filter((pid) => activeProjectIdValue != null || pid !== NO_PROJECT_TERMINAL_ID).map((pid) => (
+          {/* The no-project panel below draws the placeholder's shells; a second
+              copy here would put two xterms on each of them. */}
+          {terminalHostProjectIds.filter((pid) => pid !== NO_PROJECT_TERMINAL_ID).map((pid) => {
+            const live = pid === activeProjectIdValue && !noProjectTerminals;
+            return (
               <div
                 key={pid}
-                className={`terminal-project-layer${pid === activeProjectIdValue ? '' : ' parked'}`}
-                inert={pid !== activeProjectIdValue}
+                className={`terminal-project-layer${live ? '' : ' parked'}`}
+                inert={!live}
               >
                 <TerminalPanel
                   projectId={pid}
-                  isActiveProject={pid === activeProjectIdValue && showingTerminalTab}
+                  isActiveProject={live && showingTerminalTab}
                   tabbed
-                  onLastClosed={pid === activeProjectIdValue ? () => removeRightTab(tab) : undefined}
+                  onLastClosed={live ? () => removeRightTab(tab) : undefined}
                 />
               </div>
-            ))
-          ) : null}
-          {(terminalHostProjectIds.length === 0 || activeProjectIdValue == null) && (
-            /* No project open: the placeholder-project shells need a live panel
-               of their own — every per-project layer above is parked. */
-            <div className="terminal-project-layer">
-              <TerminalPanel tabbed isActiveProject={showingTerminalTab} onLastClosed={() => removeRightTab(tab)} />
-            </div>
-          )}
+            );
+          })}
+          {/* Always mounted, so its shells survive moving to a project and back. */}
+          <div className={`terminal-project-layer${noProjectTerminals ? '' : ' parked'}`} inert={!noProjectTerminals}>
+            <TerminalPanel
+              projectId={NO_PROJECT_TERMINAL_ID}
+              detached
+              startingCwd={standaloneRootPath ?? undefined}
+              isActiveProject={noProjectTerminals && showingTerminalTab}
+              tabbed
+              onLastClosed={() => removeRightTab(tab)}
+            />
+          </div>
         </div>
       )
       : (RIGHT_NAVIGATOR_TOOLS as readonly string[]).includes(tab.surface)
@@ -2823,7 +2837,7 @@ export default function AppShell() {
               if (tab.surface === 'terminal') {
                 // One tab per shell — Terminal 1, Terminal 2 — instead of a
                 // second tab strip inside the panel.
-                const shells = allTerminalSessions.filter((session) => !isAgentSession(session) && !session.hidden);
+                const shells = sidebarTerminalSessions.filter((session) => !isAgentSession(session) && !session.hidden);
                 if (shells.length > 0) {
                   // A split's extra terminals live in the panel's right-edge list, not here.
                   const shellIds = shells.map((session) => session.id);
@@ -2836,8 +2850,8 @@ export default function AppShell() {
                   };
                   return shells.map((session, i) => ({ session, i })).filter(({ session }) => tabIds(session.id)[0] === session.id).map(({ session, i }) => {
                     const title = `Terminal ${i + 1}`;
-                    const active = tab.id === activeRightTabId && currentActiveSessionId != null
-                      && tabIds(session.id).includes(currentActiveSessionId);
+                    const active = tab.id === activeRightTabId && sidebarActiveSessionId != null
+                      && tabIds(session.id).includes(sidebarActiveSessionId);
                     return (
                       <div key={`${tab.id}-${session.id}`} className={`right-sidebar-tab${active ? ' active' : ''}`}>
                         <button
@@ -3612,7 +3626,7 @@ export default function AppShell() {
    * Terminal must never touch them.
    */
   function liveShellsOf(id: 'terminal' | 'dev-terminal') {
-    const list = id === 'dev-terminal' ? allDevTerminalSessions : allTerminalSessions;
+    const list = id === 'dev-terminal' ? allDevTerminalSessions : sidebarTerminalSessions;
     return list.filter((session) => session.isRunning && !isAgentSession(session));
   }
 
@@ -3631,7 +3645,7 @@ export default function AppShell() {
     // must be allowed to make one. Without this, closing and reopening inside
     // the 5s claim window would leave both auto-openers declining and the room
     // would come up empty.
-    releaseStartupShellClaim(activeProjectIdValue);
+    releaseStartupShellClaim(id === 'terminal' && noProjectTerminals ? NO_PROJECT_TERMINAL_ID : activeProjectIdValue);
     if (id === 'terminal') {
       setTerminalRoomOpen(false);
       const tab = rightTabs.find((t) => t.surface === 'terminal');
