@@ -222,6 +222,7 @@ const bridge = {
     setAgentBrowserAutoShow: (enabled: boolean) =>
       ipcRenderer.invoke('spacron:browser:setAgentBrowserAutoShow', Boolean(enabled)),
     setSleepingTabs: (tabs: unknown) => ipcRenderer.invoke('spacron:browser:setSleepingTabs', tabs),
+    prepareSleep: (tabId: string) => ipcRenderer.invoke('spacron:browser:prepareSleep', tabId),
     setAgentChatPlaces: (places: Record<string, 'behind' | 'elsewhere'>) =>
       ipcRenderer.invoke('spacron:browser:setAgentChatPlaces', places),
     setDeviceEmulation: (tabId: string, params: Record<string, unknown>) =>

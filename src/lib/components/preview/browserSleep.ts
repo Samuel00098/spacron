@@ -25,3 +25,8 @@ export function pagesToLoad(pages: readonly PageUse[], now: number, limit = LOAD
     .slice(0, limit);
   return new Set([...pages.filter(wanted), ...recent].map((page) => page.id));
 }
+
+/** The address that makes the main process put a page back as it was, history and all. */
+export function wakeAddress(tabId: string, url: string): string {
+  return `about:blank#spacron-wake=${encodeURIComponent(JSON.stringify([tabId, url]))}`;
+}

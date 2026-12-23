@@ -556,6 +556,9 @@ function registerIpcHandlers(): void {
   ipcMain.handle('spacron:browser:setSleepingTabs', (_e, tabs: unknown) => {
     browserManager?.setSleepingTabs(tabs);
   });
+  ipcMain.handle('spacron:browser:prepareSleep', (_e, tabId: string) =>
+    browserManager?.prepareSleep(tabId) ?? true,
+  );
   ipcMain.handle('spacron:browser:setAgentChatPlaces', (_e, places: unknown) => {
     agentCdp?.setAgentChatPlaces(places);
   });
@@ -794,10 +797,15 @@ async function createMainWindow(): Promise<void> {
     webPreferences.contextIsolation = true;
     webPreferences.sandbox = true;
     webPreferences.webSecurity = true;
+    params.src = browserManager?.sleepingPages.resolveSource((params.src || '').trim()) ?? params.src;
     const src = (params.src || '').trim();
     if (src && src !== 'about:blank' && !/^https?:\/\//i.test(src)) {
       event.preventDefault();
     }
+  });
+
+  win.webContents.on('did-attach-webview', (_event, guest) => {
+    void browserManager?.sleepingPages.restore(guest);
   });
 
   // Links that bypass the renderer's click handler still belong in Preview.

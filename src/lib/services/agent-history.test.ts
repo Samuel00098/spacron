@@ -126,6 +126,7 @@ describe('agent history', () => {
       row({ id: 'd', agent: 'opencode', firstPrompt: 'Add a retry', branch: 'dev' }),
     ];
     expect(filterHistory(rows, { ...base, scope: 'project', roots: ['C:/Users/me/proj'] }).map((r) => r.id)).toEqual(['a', 'c', 'd']);
+    expect(filterHistory(rows, { ...base, scope: 'projects', roots: ['C:/Users/me/proj', 'D:/other'] }).map((r) => r.id)).toEqual(['a', 'b', 'c', 'd']);
     expect(filterHistory(rows, { ...base, agents: ['codex'] }).map((r) => r.id)).toEqual(['b']);
     expect(filterHistory(rows, { ...base, hideEmpty: true }).map((r) => r.id)).toEqual(['a', 'b', 'd']);
     expect(filterHistory(rows, { ...base, query: 'RETRY' }).map((r) => r.id)).toEqual(['d']);

@@ -6,7 +6,7 @@ import { pushConsoleLog } from '$lib/stores/previewConsole';
 import { useStore } from '$lib/react/useStore';
 import { showAgentBrowserCursor } from '$lib/stores/settings';
 import { AgentBrowserCursor } from './AgentBrowserCursor';
-import { pagesToLoad } from './browserSleep';
+import { pagesToLoad, wakeAddress } from './browserSleep';
 
 const agentActivityLabels = {
   thinking: 'Thinking…',
@@ -119,9 +119,11 @@ function ElectronWebviewTab({
   const [firstCommand] = useState(() => ({ url: tab.url?.trim() || 'about:blank', navNonce: tab.navNonce ?? 0 }));
   const lastCommandRef = useRef<{ url: string; navNonce: number }>(firstCommand);
   // A page waking up goes back to where it was, unless it was sent somewhere else meanwhile.
-  const [initialUrl] = useState(() => {
+  const [{ initialUrl, src }] = useState(() => {
     const slept = sleptPagesRef.current.get(tab.id);
-    return slept && slept.command === firstCommand.url && slept.navNonce === firstCommand.navNonce ? slept.at : firstCommand.url;
+    return slept && slept.command === firstCommand.url && slept.navNonce === firstCommand.navNonce
+      ? { initialUrl: slept.at, src: getElectronBridge()?.browser.prepareSleep ? wakeAddress(tab.id, slept.at) : slept.at }
+      : { initialUrl: firstCommand.url, src: firstCommand.url };
   });
   const attachedWcIdRef = useRef<number | null>(null);
   const [registeredWcId, setRegisteredWcId] = useState<number | null>(null);
@@ -287,7 +289,7 @@ function ElectronWebviewTab({
     // Keep the routing partition in tab metadata while using the saved browser profile.
     partition: DEFAULT_PARTITION,
     allowpopups: '',
-    src: initialUrl,
+    src,
     'data-tab-id': tab.id,
     'data-blank-page': !tab.url?.trim() || tab.url.trim() === 'about:blank' ? '' : undefined,
     className: `electron-browser-webview${isActive ? ' is-active' : ''}`,
@@ -348,6 +350,8 @@ export default function ElectronBrowserHost({
   const sleptPagesRef = useRef<Map<string, SleptPage>>(new Map());
   const usedAtRef = useRef<Map<string, number>>(new Map());
   const [loadedIds, setLoadedIds] = useState<ReadonlySet<string>>(new Set());
+  const loadedIdsRef = useRef(loadedIds);
+  loadedIdsRef.current = loadedIds;
   const [wakeCount, setWakeCount] = useState(0);
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
@@ -389,7 +393,24 @@ export default function ElectronBrowserHost({
       usedAt: Math.max(askedAt, usedAt.get(id) ?? 0),
       busy: id === activeTabId || agentKey.split('|').includes(id) || audible(id),
     })), now);
-    setLoadedIds((previous) => (previous.size === next.size && [...next].every((id) => previous.has(id)) ? previous : next));
+    const show = (ids: ReadonlySet<string>) => {
+      setLoadedIds((previous) => (previous.size === ids.size && [...ids].every((id) => previous.has(id)) ? previous : ids));
+    };
+    // A page is saved before it is unloaded, and stays when it has unsaved typing.
+    const leaving = [...loadedIdsRef.current].filter((id) => !next.has(id) && tabIdsRef.current.has(id));
+    const prepareSleep = getElectronBridge()?.browser.prepareSleep;
+    if (!leaving.length || !prepareSleep) {
+      show(next);
+      return;
+    }
+    show(new Set([...next, ...leaving]));
+    let stale = false;
+    void Promise.all(leaving.map((id) => prepareSleep(id).catch(() => false))).then((ready) => {
+      if (!stale) show(new Set([...next, ...leaving.filter((_, i) => !ready[i])]));
+    });
+    return () => {
+      stale = true;
+    };
   }, [scope, pageKey, agentKey, activeTabId, wakeCount]);
 
   const isLoaded = (id: string) => scope !== 'project' || id === activeTabId || loadedIds.has(id);

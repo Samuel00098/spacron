@@ -5,7 +5,11 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
-import { activeProject, projects as projectsStore } from '$lib/stores/workspace';
+import { activeProject, projects as projectsStore, recentWorkspaces } from '$lib/stores/workspace';
+import { allProjectSettings, isProjectHidden, projectConfigFor } from '$lib/stores/projectSettings';
+import { activateOpenProject, listOpenProjects } from '$lib/services/open-projects';
+import { normalizeProjectPath } from '$lib/utils/paths';
+import { HIDDEN_PROJECTS_KEY, loadPathSet } from '$lib/components/workspace/projectListPrefs';
 import { worktreesByProject } from '$lib/stores/projectWorktrees';
 import { accountsState, refreshAccounts } from '$lib/stores/agentAccounts';
 import { usageState } from '$lib/stores/usage';
@@ -66,7 +70,7 @@ interface Prefs {
 }
 
 // Kept across tab switches within a run; the panel remounts when Fleet's tab changes.
-let lastPrefs: Prefs = { scope: 'project', group: 'project', sort: 'updated', excludedAgents: [], hideEmpty: true };
+let lastPrefs: Prefs = { scope: 'projects', group: 'project', sort: 'updated', excludedAgents: [], hideEmpty: true };
 
 const rowKey = (row: HistoryRow) => `${row.agent}:${row.account ?? "default"}:${row.id}:${row.logPath ?? ""}`;
 
@@ -99,6 +103,14 @@ const Check = () => (
   </svg>
 );
 
+/** A sidebar project. Its id is unknown until the project has been opened once. */
+interface PanelProject extends HistoryProject {
+  id: string | null;
+  workspaceId: string | null;
+  root_path: string;
+  hidden: boolean;
+}
+
 export default function AgentHistoryTab() {
   const project = useStore(activeProject);
   const allProjects = useStore(projectsStore);
@@ -108,14 +120,53 @@ export default function AgentHistoryTab() {
   const custom = useStore(customAgents);
   const nativeRows = useStore(historyRows);
   const ownership = useStore(structuredSessions);
+  const workspaces = useStore(recentWorkspaces);
+  const configs = useStore(allProjectSettings);
+  // Each sidebar project is usually its own workspace and only one is loaded, so
+  // the ids of the others come from the backend's record of opened projects.
+  const [knownIds, setKnownIds] = useState<Map<string, string>>(new Map());
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { invoke } = await import('@tauri-apps/api/core');
+        const known = await invoke<{ id: string; root_path: string }[]>('workspace_get_recent');
+        if (!cancelled) setKnownIds(new Map(known.map((p) => [normalizeProjectPath(p.root_path), p.id])));
+      } catch {
+        // The loaded projects still have their ids.
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [workspaces]);
+  const projectList = useMemo<PanelProject[]>(() => {
+    const loaded = new Map([...allProjects.values()].filter((p) => p.root_path).map((p) => [normalizeProjectPath(p.root_path), p]));
+    const sidebar = listOpenProjects(workspaces ?? []);
+    const listed = new Set(sidebar.map((p) => normalizeProjectPath(p.root_path)));
+    const hiddenPaths = loadPathSet(HIDDEN_PROJECTS_KEY);
+    return [
+      ...sidebar,
+      ...[...loaded].filter(([key]) => !listed.has(key)).map(([, p]) => ({ workspaceId: null, name: p.name, root_path: p.root_path })),
+    ].map((p) => {
+      const key = normalizeProjectPath(p.root_path);
+      const id = loaded.get(key)?.id ?? knownIds.get(key) ?? null;
+      return {
+        ...p,
+        id,
+        name: projectConfigFor(configs, p.root_path, id).displayName || p.name,
+        roots: [p.root_path, ...((id && worktrees[id]) || []).map((w) => w.path)].filter(Boolean),
+        hidden: isProjectHidden(configs, p.root_path, id, hiddenPaths.has(key)),
+      };
+    }).sort((a, b) => b.root_path.length - a.root_path.length); // A project inside another one claims its own sessions.
+  }, [workspaces, allProjects, worktrees, configs, knownIds]);
   const rows = useMemo(() => {
-    const indexed = withHistoryOwners(resolveHistoryFolders(nativeRows ?? [],
-      [...allProjects.values()].flatMap((p) => [p.root_path, ...(worktrees[p.id] ?? []).map((w) => w.path)]).filter(Boolean),
-    ), Object.values(ownership));
+    const indexed = withHistoryOwners(
+      resolveHistoryFolders(nativeRows ?? [], projectList.flatMap((p) => p.roots)),
+      Object.values(ownership),
+    );
     // Spacron's own chats fill in what no CLI transcript covers (Kimi, Hermes, ACP) or has not written yet.
     const saved = chatRecordRows(Object.values(ownership), indexed, recordMessageStats);
     return nativeRows || saved.length ? [...indexed, ...saved] : null;
-  }, [nativeRows, ownership, allProjects, worktrees]);
+  }, [nativeRows, ownership, projectList]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [prefs, setPrefsState] = useState<Prefs>(lastPrefs);
@@ -196,24 +247,16 @@ export default function AgentHistoryTab() {
     };
   }, [menuOpen]);
 
-  const roots = useMemo(() => {
-    if (!project) return [];
-    return [project.root_path, ...(worktrees[project.id] ?? []).map((w) => w.path)].filter(Boolean);
-  }, [project, worktrees]);
-
-  const projectList = useMemo<(HistoryProject & { id: string })[]>(
-    () => [...allProjects.values()]
-      .filter((p) => p.root_path)
-      .map((p) => ({ id: p.id, name: p.name, roots: [p.root_path, ...(worktrees[p.id] ?? []).map((w) => w.path)] })),
-    [allProjects, worktrees],
-  );
-
-  const resumable = (row: HistoryRow) => isInside(row.cwd, roots);
   const owningProject = (row: HistoryRow) => projectList
     .flatMap((candidate) => candidate.roots.filter((root) => isInside(row.cwd, [root])).map((root) => ({ candidate, root })))
     .sort((a, b) => b.root.length - a.root.length)[0]?.candidate ?? null;
 
-  const scope = project ? prefs.scope : 'all';
+  const sidebarProjects = useMemo(() => projectList.filter((p) => !p.hidden || p.id === project?.id), [projectList, project]);
+  const scope: HistoryScope = !sidebarProjects.length ? 'all' : prefs.scope === 'project' && !project ? 'projects' : prefs.scope;
+  const roots = useMemo(() => {
+    if (scope === 'project' && project) return [project.root_path, ...(worktrees[project.id] ?? []).map((w) => w.path)].filter(Boolean);
+    return sidebarProjects.flatMap((p) => p.roots);
+  }, [scope, project, worktrees, sidebarProjects]);
   const shown = useMemo(
     () => filterHistory(rows ?? [], { scope, roots, agents: selectedAgents, query, hideEmpty: prefs.hideEmpty, sort: prefs.sort }),
     [rows, prefs, scope, roots, query, selectedAgents],
@@ -253,21 +296,21 @@ export default function AgentHistoryTab() {
     const transcriptAgent = agent ? transcriptAgentFor(agent.command) : null;
     const provider = agent ? structuredChatAgentFor(agent.command) : null;
     const record = savedChat(row);
-    const projectId = record?.projectId ?? owningProject(row)?.id;
+    const owner = (record?.projectId && projectList.find((p) => p.id === record.projectId)) || owningProject(row);
     let issue = historyAccountIssue(row, accounts.accounts);
     if (!issue && record) {
-      if (!record.standalone && !projectId) issue = 'Open this session’s project before resuming it.';
+      if (!record.standalone && !owner) issue = 'Open this session’s project before resuming it.';
       else if (!record.standalone && !record.listChat && findPaneForRecord(record.id) !== null) {
         issue = 'Close the original session before continuing it from History.';
       }
     } else if (!issue) {
       if (row.id.startsWith(CHAT_ROW_PREFIX)) issue = 'This saved chat is no longer available.';
-      else if (!row.cwd || !projectId) issue = 'Open this session’s project folder before resuming it.';
+      else if (!row.cwd || !owner) issue = 'Open this session’s project folder before resuming it.';
       else if (!agent?.installed || !provider || !transcriptAgent || !resumeArgs(transcriptAgent, row.id)) {
         issue = 'This agent cannot resume this session in chat.';
       }
     }
-    return { record, projectId, provider, transcriptAgent, issue };
+    return { record, owner, provider, transcriptAgent, issue };
   }
 
   async function resume(row: HistoryRow, account?: { id: string; label: string }) {
@@ -275,12 +318,12 @@ export default function AgentHistoryTab() {
     const targetRow = account
       ? { ...row, account: account.id, accountLabel: account.label, accountLabelRecorded: true }
       : row;
-    const { record, projectId, provider, transcriptAgent, issue } = resumeTarget(targetRow);
+    const { record, owner, provider, transcriptAgent, issue } = resumeTarget(targetRow);
     if (issue) return;
     setBusy(rowKey(row));
     try {
       let chat = record;
-      if (!chat && row.cwd && projectId && provider && transcriptAgent) {
+      if (!chat && row.cwd && owner && provider && transcriptAgent) {
         if (account) await copySessionToAccount(row, account.id);
         const transcript = await readTerminalTranscript({
           sessionId: allocateVirtualStructuredPaneId(),
@@ -295,7 +338,8 @@ export default function AgentHistoryTab() {
           showToast('The earlier messages could not be shown, but the agent still remembers this session.', 'warning');
         }
         chat = savedChat(targetRow) ?? createProjectListChatRecord({
-          projectId,
+          // A chat is only on screen in its own project.
+          projectId: await activateOpenProject(owner),
           cwd: row.cwd,
           provider,
           model: row.model,
@@ -316,7 +360,8 @@ export default function AgentHistoryTab() {
       closeBots();
       if (chat.standalone) {
         showStandaloneStructuredChat(chat.id);
-      } else if (projectId) {
+      } else if (owner) {
+        const projectId = await activateOpenProject(owner);
         if (!chat.listChat) adoptHistoryChat(chat.id, projectId);
         showProjectListChat(projectId, chat.id);
       }
@@ -404,7 +449,7 @@ export default function AgentHistoryTab() {
                 Resume in chat
               </button>
             </div>
-            {others.length > 0 && target.projectId && target.provider && target.transcriptAgent && agent?.installed && (
+            {others.length > 0 && target.owner && target.provider && target.transcriptAgent && agent?.installed && (
               <div className="ah-detail-actions">
                 {others.map((account) => (
                   <button
@@ -509,8 +554,9 @@ export default function AgentHistoryTab() {
       </div>
       <div className="ah-filters">
         <div className="ah-seg" role="group" aria-label="Scope">
-          <button type="button" className={scope === 'project' ? 'on' : ''} onClick={() => setPrefs({ scope: 'project' })} disabled={!project}>Project</button>
-          <button type="button" className={scope === 'all' ? 'on' : ''} onClick={() => setPrefs({ scope: 'all', group: 'project' })}>All</button>
+          <button type="button" className={scope === 'project' ? 'on' : ''} onClick={() => setPrefs({ scope: 'project' })} disabled={!project} title="Only the project on screen">Current</button>
+          <button type="button" className={scope === 'projects' ? 'on' : ''} onClick={() => setPrefs({ scope: 'projects', group: 'project' })} disabled={!sidebarProjects.length} title="Every project in the sidebar">Projects</button>
+          <button type="button" className={scope === 'all' ? 'on' : ''} onClick={() => setPrefs({ scope: 'all', group: 'project' })} title="Every folder on this computer">All</button>
         </div>
         <span className="ah-count" title="Filtered sessions out of all loaded sessions. Scope, agents, search, and Hide empty sessions affect this count.">{rows ? `${shown.length} of ${total} sessions` : ''}</span>
       </div>

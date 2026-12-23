@@ -120,6 +120,8 @@ export interface SpacronBridge {
     setAgentBrowserAutoShow?(enabled: boolean): Promise<void>;
     /** Pages that are listed but not loaded, so an agent or phone can ask for one. */
     setSleepingTabs?(tabs: Array<{ id: string; url: string; title: string; partition: string; projectId?: string }>): Promise<void>;
+    /** Save a page before it is unloaded. False: it has unsaved typing, so leave it loaded. */
+    prepareSleep?(tabId: string): Promise<boolean>;
     setAgentChatPlaces?(places: Record<string, 'behind' | 'elsewhere'>): Promise<void>;
     setDeviceEmulation(tabId: string, params: Record<string, unknown>): Promise<void>;
     toggleDevTools(tabId: string, mode?: 'bottom' | 'right' | 'detach'): Promise<boolean>;

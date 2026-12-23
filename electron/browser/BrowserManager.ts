@@ -5,6 +5,7 @@ import {
   responseUsesServerColorSchemeHint,
 } from './pageTheme';
 import { chromeUserAgent, googleSignInHeaders } from './googleSignIn';
+import { SleepingPages } from './sleepingPages';
 import {
   BUG_RECORDER_STEP_PREFIX,
   BUG_RECORDER_STOP_PREFIX,
@@ -257,6 +258,8 @@ export class BrowserManager {
   private defaultPageTheme: PageTheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
   /** Pages the shell lists but has not loaded. */
   private sleepingTabs: BrowserTabInfo[] = [];
+  /** What unloaded pages had, for when they load again. */
+  readonly sleepingPages = new SleepingPages();
   private guestAttachWaiters: Array<{
     excludeIds?: Set<string>;
     partition?: string;
@@ -273,6 +276,7 @@ export class BrowserManager {
 
   private onWebContentsCreated = (_event: Electron.Event, wc: WebContents): void => {
     if (wc.getType() !== 'webview') return;
+    this.sleepingPages.created(wc);
     this.ensureSessionConfigured(wc.session);
     void this.applyEmulatedColorScheme(wc, this.defaultPageTheme);
     const wcId = wc.id;
@@ -351,6 +355,12 @@ export class BrowserManager {
         canGoBack: false,
         canGoForward: false,
       }));
+  }
+
+  /** Save a page that is about to be unloaded. False: it has unsaved typing, so it must stay. */
+  async prepareSleep(tabId: string): Promise<boolean> {
+    const wc = this.getTabWebContents(tabId);
+    return wc ? this.sleepingPages.prepare(tabId, wc) : true;
   }
 
   listSleepingTabs(): BrowserTabInfo[] {
@@ -583,6 +593,7 @@ export class BrowserManager {
 
     const id = tab.id;
     const partition = tab.partition;
+    this.sleepingPages.watch(wc);
 
     // Handle OAuth popups as real shared-session BrowserWindows; regular target=_blank opens a tab in Spacron.
     // Hidden background bot tabs never open visible popups or touch the shell UI.
@@ -1120,6 +1131,7 @@ export class BrowserManager {
   }
 
   closeTab(tabId: string, byAgent = false): boolean {
+    this.sleepingPages.forget(tabId);
     const tab = this.tabs.get(tabId);
     if (!tab) {
       if (!byAgent || !this.sleepingTabs.some((sleeping) => sleeping.id === tabId)) return false;

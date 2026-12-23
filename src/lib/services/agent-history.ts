@@ -185,13 +185,14 @@ export function resolveHistoryFolders(rows: readonly HistoryRow[], roots: readon
   });
 }
 
-export type HistoryScope = 'project' | 'all';
+/** The project on screen, every project in the sidebar, or every folder. */
+export type HistoryScope = 'project' | 'projects' | 'all';
 export type HistoryGroup = 'project' | 'folder' | 'agent' | 'account';
 export type HistorySort = 'updated' | 'created';
 
 export interface HistoryFilter {
   scope: HistoryScope;
-  /** The project's checkout plus its worktrees; only used for the project scope. */
+  /** The checkouts plus their worktrees of the projects in scope; unused for `all`. */
   roots: string[];
   agents: readonly HistoryAgent[];
   query: string;
@@ -296,7 +297,7 @@ export function filterHistory(rows: readonly HistoryRow[], filter: HistoryFilter
   const out = rows.filter((row) => {
     if (!filter.agents.includes(row.agent)) return false;
     if (filter.hideEmpty && row.messageCount === 0) return false;
-    if (filter.scope === 'project' && !isInside(row.cwd, filter.roots)) return false;
+    if (filter.scope !== 'all' && !isInside(row.cwd, filter.roots)) return false;
     if (!q) return true;
     return [
       row.title,
