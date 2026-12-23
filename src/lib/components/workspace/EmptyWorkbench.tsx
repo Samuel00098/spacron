@@ -7,6 +7,7 @@ import {
   cloneRepoPromptOpen,
   newFolderPromptOpen,
 } from '$lib/stores/workspace';
+import { openProjectInNewThread } from '$lib/stores/defaultChat';
 import { useWorkspaceStore } from '$lib/stores/zustand/workspace';
 import { useSettingsStore } from '$lib/stores/zustand/settings';
 import { findShortcutKeys } from '$lib/stores/settings';
@@ -95,7 +96,7 @@ export default function EmptyWorkbench() {
           <Button
             type="button"
             className="empty-wb-btn"
-            onClick={() => void openProject()}
+            onClick={() => void openProjectInNewThread(openProject)}
           >
             <div className="empty-wb-btn-left">
               <span className="empty-wb-btn-icon"><FolderIcon /></span>
@@ -147,7 +148,7 @@ export default function EmptyWorkbench() {
                     key={ws.id}
                     type="button"
                     className="empty-wb-recent-item"
-                    onClick={() => void openWorkspace(ws.id)}
+                    onClick={() => void openProjectInNewThread(() => openWorkspace(ws.id))}
                   >
                     <div className="empty-wb-recent-left">
                       <span className="empty-wb-recent-icon"><FolderIcon size={14} /></span>

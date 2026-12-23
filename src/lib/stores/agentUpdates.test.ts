@@ -3,6 +3,7 @@ import {
   agentUpdateInboxEntries,
   commandOfUpdateEntry,
   isAgentUpdateEntry,
+  keepKnownReleases,
   type AgentUpdatesState,
 } from './agentUpdates';
 
@@ -17,6 +18,14 @@ const codex = {
 function state(overrides: Partial<AgentUpdatesState> = {}): AgentUpdatesState {
   return { byCommand: { codex }, updating: [], checking: false, lastCheckedAt: 1000, ...overrides };
 }
+
+it('keeps the last known release when a lookup fails, until the installed version changes', () => {
+  const failed = { ...codex, latest: null, updateAvailable: false };
+  expect(keepKnownReleases([failed], { codex })).toEqual([codex]);
+  expect(keepKnownReleases([failed], {})).toEqual([failed]);
+  const newer = { ...failed, installed: '0.156.1' };
+  expect(keepKnownReleases([newer], { codex })).toEqual([newer]);
+});
 
 const noNotices = { read: [], cleared: [], firstSeen: {}, failures: [] };
 

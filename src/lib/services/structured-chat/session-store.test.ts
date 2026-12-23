@@ -973,3 +973,19 @@ describe('missing native session errors', () => {
     ]) expect(isMissingNativeSession(error), error).toBe(false);
   });
 });
+
+describe('keeping chats when many threads are opened', () => {
+  beforeEach(() => { __resetSessionStoreForTests(); });
+
+  it('drops old unused threads and never a real chat to make room for them', () => {
+    const make = () => createProjectListChatRecord({ projectId: 'p', cwd: 'C:/p', provider: 'claude' });
+    const real = Array.from({ length: 50 }, make);
+    structuredSessions.update((all) => Object.fromEntries(Object.entries(all).map(([id, record]) =>
+      [id, { ...record, title: 'Real', titleAuto: false, updatedAt: 1 }])));
+    const blank = Array.from({ length: 30 }, make);
+    flushSessionStore();
+    const kept = get(structuredSessions);
+    expect(real.every((record) => kept[record.id])).toBe(true);
+    expect(blank.filter((record) => kept[record.id])).toHaveLength(20);
+  });
+});

@@ -67,6 +67,7 @@ export function toggleCommandPalette() {
 }
 
 import { newFolderPromptOpen, openProject, openProjectByPath, activeProject } from './workspace';
+import { openProjectInNewThread } from './defaultChat';
 import { saveActiveFile, formatActiveFile } from './editor';
 import { setActiveView, toggleSidebar, toggleEditorSplitPreview, toggleSidebarTab, openEnvManager, openSettings } from './layout';
 import { createTerminalSession } from './terminal';
@@ -94,7 +95,7 @@ export function initDefaultCommands() {
       name: 'Open Project...',
       category: 'Project',
       shortcut: shortcutFor('openFolder'),
-      action: () => openProject(),
+      action: () => void openProjectInNewThread(openProject),
     },
     {
       id: 'project.new_folder',

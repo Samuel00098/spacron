@@ -1,15 +1,16 @@
 /**
- * Where the app lands: the standalone chat when no project is open, and the
- * project's top chat when a project opens with nothing on its stage (the empty
- * stage shows only for a project with no chats). These replace the old
- * first-run guide and the empty-stage agent picker.
+ * Where the app lands. Opening a project (sidebar, folder picker, recents)
+ * always starts a new thread in it, however many it already has. With nothing
+ * opened by the user (startup, or the app switching project itself), an empty
+ * stage gets the project's top chat instead, or the standalone chat when no
+ * project is open.
  *
- * A project opens its chat each time it is opened (clicked in the sidebar, or
- * switched to), but not again when the user closes that chat: the empty stage
- * with its "New chat" button stays.
+ * Settled and snoozed chats are never brought back from here: only the user
+ * picking one opens it.
  */
 import { get, writable } from '$lib/stores/storeCompat';
 import { projectListChat } from '$lib/stores/projectListChatOpen';
+import { useWorkspaceStore } from '$lib/stores/zustand/workspace';
 
 /** Set once startup has reopened the last workspace (or found none). */
 export const workspaceSettled = writable(false);
@@ -26,10 +27,52 @@ export function noteProjectChatShown(projectId: string): void {
   handledProject = projectId;
 }
 
-/** The user opened a project: it opens its top chat again if its stage is empty. */
+/** The project's stage changed hands: it gets its top chat again if it is empty. */
 export function noteProjectOpened(): void {
   handledProject = null;
   projectOpenRequests.update((n) => n + 1);
+}
+
+/** Projects being opened by the user, each about to get its own new thread. */
+let opening = 0;
+
+/**
+ * Start a new thread in the active project and show it. `reuseBlank` takes the
+ * blank thread a just-created project may already have opened with.
+ */
+export async function openNewProjectThread(reuseBlank = false): Promise<void> {
+  const [chats, { showProjectListChat }] = await Promise.all([
+    import('$lib/services/structured-chat/standalone-structured'),
+    import('$lib/stores/chatNavigation'),
+  ]);
+  const { activeProjectId, projects } = useWorkspaceStore.getState();
+  const project = activeProjectId ? projects.get(activeProjectId) : null;
+  if (!project) return;
+  const start = reuseBlank ? chats.emptyOrNewProjectListChat : chats.createProjectListChat;
+  const record = start(project.id, project.root_path);
+  noteProjectChatShown(project.id);
+  showProjectListChat(project.id, record.id);
+  void chats.restUntouchedProjectChats().catch((error) => {
+    console.warn('[chats] could not stop an unused chat agent', error);
+  });
+}
+
+/**
+ * Run `open`, which opens a project the user picked, then start a new thread in
+ * it. `open` resolves to false when nothing was opened (picker cancelled).
+ */
+export async function openProjectInNewThread(open: () => Promise<boolean | void>): Promise<boolean> {
+  opening += 1;
+  let opened = false;
+  try {
+    opened = (await open()) !== false;
+    if (opened) await openNewProjectThread();
+  } finally {
+    opening -= 1;
+    // An empty stage was held back meanwhile: let it fill itself now.
+    if (!opened) projectOpenRequests.update((n) => n + 1);
+  }
+  return opened;
 }
 
 /** Show the standalone chat once, when the app starts with no project. */
@@ -40,9 +83,9 @@ export async function openStartupStandaloneChat(): Promise<void> {
   startStandaloneStructuredChat();
 }
 
-/** Show the project's top chat (or create a new one) when the project opens on an empty stage. */
+/** Fill a project's empty stage with its top chat (or a new one) when the user did not open it themselves. */
 export async function openProjectStartChat(projectId: string, rootPath: string): Promise<void> {
-  if (handledProject === projectId) return;
+  if (opening > 0 || handledProject === projectId) return;
   handledProject = projectId;
   // A chat opened from the sidebar can belong to a different project.
   if (get(projectListChat)) return;
@@ -50,7 +93,7 @@ export async function openProjectStartChat(projectId: string, rootPath: string):
     import('$lib/services/structured-chat/standalone-structured'),
     import('$lib/stores/chatNavigation'),
   ]);
-  if (handledProject !== projectId || get(projectListChat)) return;
+  if (opening > 0 || handledProject !== projectId || get(projectListChat)) return;
   const target = topProjectListChat(projectId, rootPath) ?? emptyOrNewProjectListChat(projectId, rootPath);
   showProjectListChat(projectId, target.id);
 }
@@ -79,6 +122,7 @@ export async function openNextProjectChat(projectId: string, closedId: string, r
 export function __resetDefaultChatForTests(): void {
   standaloneShown = false;
   handledProject = null;
+  opening = 0;
   workspaceSettled.set(false);
   projectOpenRequests.set(0);
 }

@@ -34,7 +34,11 @@ export default function UpdateCenter() {
 
   const outdated = Object.values(agents.byCommand).filter((a) => a.updateAvailable);
   const unsupported = usage.detected.filter(d => d.installed && agents.lastCheckedAt && !agents.byCommand[d.command]);
-  const unverified = Object.values(agents.byCommand).filter(a => !a.latest);
+  // Agents whose newest version could not be read (usually no connection). They
+  // are not listed, but the title must not claim they are up to date.
+  const agentRows = Object.values(agents.byCommand);
+  const unverified = agentRows.filter(a => !a.latest);
+  const noneVerified = agentRows.length > 0 && unverified.length === agentRows.length;
   const checking = appChecking || agents.checking;
   const available = Boolean(update) || outdated.length > 0;
   const ready = Boolean(update) && downloaded;
@@ -123,8 +127,9 @@ export default function UpdateCenter() {
           : outdated.length
             ? outdated.length === 1 ? '1 available update' : `${outdated.length} available updates`
             : asked || checking ? 'Checking for updates…'
-              : checkFailed || agents.checkFailed ? "Couldn't check for updates"
-                : unsupported.length || unverified.length ? 'Some agents need a manual check' : "You're up to date";
+              : checkFailed || agents.checkFailed || noneVerified ? "Couldn't check for updates"
+                : unsupported.length ? 'Some agents need a manual check'
+                  : unverified.length ? 'No updates found' : "You're up to date";
   const subtitle = update
     ? `Spacron ${update.version}`
     : version ? `Spacron ${version}` : 'Spacron';
@@ -283,9 +288,6 @@ export default function UpdateCenter() {
 
           {unsupported.length > 0 && (
             <div className="update-center-agents">Update outside Spacron for {unsupported.map(d => d.name).join(', ')}.</div>
-          )}
-          {unverified.length > 0 && (
-            <div className="update-center-agents">Could not verify {unverified.map(a => nameOf(a.command)).join(', ')}.</div>
           )}
           <div className="update-center-foot">
             {update && (

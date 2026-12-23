@@ -128,6 +128,20 @@ function agentName(command: string): string {
   return get(usageState).detected.find((d) => d.command === command)?.name || command;
 }
 
+/**
+ * A lookup that failed (offline, registry hiccup) comes back with no `latest`.
+ * Keep the last answer for that agent while its installed version is the same.
+ */
+export function keepKnownReleases(
+  results: AgentUpdateInfo[],
+  previous: Record<string, AgentUpdateInfo>,
+): AgentUpdateInfo[] {
+  return results.map((info) => {
+    const known = previous[info.command];
+    return !info.latest && known?.latest && known.installed === info.installed ? known : info;
+  });
+}
+
 let inFlight: Promise<void> | null = null;
 
 /**
@@ -148,7 +162,8 @@ export function checkAgentUpdates(force = false): Promise<void> {
 
   agentUpdates.update((s) => ({ ...s, checking: true }));
   inFlight = invoke<AgentUpdateInfo[]>('agent_updates_check', { commands })
-    .then((results) => {
+    .then((checked) => {
+      const results = keepKnownReleases(checked, get(agentUpdates).byCommand);
       const byCommand: Record<string, AgentUpdateInfo> = {};
       for (const info of results) byCommand[info.command] = info;
       agentUpdates.update((s) => ({ ...s, byCommand, checking: false, checkFailed: false, lastCheckedAt: Date.now() }));

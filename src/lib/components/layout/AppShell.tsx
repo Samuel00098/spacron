@@ -27,6 +27,7 @@ import { type ToolMenuGroup } from '$lib/components/layout/ToolsMenu.tsx';
 import { PanelSnow } from '$lib/components/shared/HolidaySnow';
 import AgentQuickAdd, { type LauncherItem } from '$lib/components/shared/AgentQuickAdd';
 import EmptyStage from '$lib/components/workspace/EmptyStage';
+import { openProjectInNewThread } from '$lib/stores/defaultChat';
 import {
   getSplitPaneStyle,
   getSplitStageStyle,
@@ -1702,7 +1703,7 @@ export default function AppShell() {
         saveActiveFile();
         return true;
       case 'openFolder':
-        void openProject();
+        void openProjectInNewThread(openProject).then((opened) => { if (opened) closeBots(); });
         return true;
       case 'newTerminal': {
         closeBots();

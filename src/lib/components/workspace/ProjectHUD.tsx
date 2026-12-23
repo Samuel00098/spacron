@@ -72,7 +72,7 @@ import {
   savePathSet,
   togglePath,
 } from './projectListPrefs';
-import { noteProjectChatShown, noteProjectOpened } from '$lib/stores/defaultChat';
+import { noteProjectChatShown, noteProjectOpened, openProjectInNewThread } from '$lib/stores/defaultChat';
 import './ProjectHUD.css';
 import './ProjectListChats.css';
 import PinIcon from '$lib/components/shared/PinIcon';
@@ -433,12 +433,8 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
     setSourceMenuOpen(false);
     if (source === 'new') newFolderPromptOpen.set(true);
     else if (source === 'folder') {
-      void openProject().then((opened) => {
-        if (!opened) return;
-        closeBots();
-        closeStandaloneChat();
-        showProjectChat();
-        noteProjectOpened();
+      void openProjectInNewThread(openProject).then((opened) => {
+        if (opened) closeBots();
       });
     }
     else cloneRepoPromptOpen.set(true);
@@ -914,29 +910,19 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
     });
   }
 
-  // Handle open project
+  /** The user opened a project: it starts on a new thread. */
   async function handleOpen(wsId: string, path: string) {
+    closeBots();
+    await openProjectInNewThread(() => activateProject(wsId, path));
+  }
+
+  /** Go to a project for something already in it (an agent, a saved thread). */
+  async function goToProject(wsId: string, path: string) {
     closeBots();
     closeStandaloneChat();
     showProjectChat();
-    // Opening a project lands on its first chat.
     noteProjectOpened();
-    if (!(await activateProject(wsId, path))) return;
-    if (currentInteractionMode === 'cli') {
-      const state = useWorkspaceStore.getState();
-      const targetProjId = (path
-        ? Array.from(state.projects.values()).find(
-            (proj) => normalizeProjectPath(proj.root_path) === normalizeProjectPath(path),
-          )?.id
-        : null) ?? state.activeProjectId;
-      if (targetProjId) {
-        const firstChat = listProjectListChatRecords(targetProjId)[0];
-        if (firstChat) {
-          noteProjectChatShown(targetProjId);
-          showProjectListChat(targetProjId, firstChat.id);
-        }
-      }
-    }
+    await activateProject(wsId, path);
   }
 
   /** Activate the sidebar target before showing its chat or tool. */
@@ -1041,7 +1027,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
     }
     controlRoomAfterSwitch(room, op, projectId);
     try {
-      await handleOpen(wsId, path);
+      await goToProject(wsId, path);
     } catch (error) {
       pendingFocusRef.current?.();
       throw error;
@@ -1068,7 +1054,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
       threadId = thread.id;
     }
     selectChatThread(projectId, threadId);
-    await handleOpen(wsId, path);
+    await goToProject(wsId, path);
     setInteractionMode('chat');
   }
 
@@ -1099,7 +1085,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
           where: item.name,
           open: () => {
             selectChatThread(projectId, thread.id);
-            void handleOpen(item.workspaceId, item.path).then(() => setInteractionMode('chat'));
+            void goToProject(item.workspaceId, item.path).then(() => setInteractionMode('chat'));
           },
         });
       }

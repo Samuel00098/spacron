@@ -3,8 +3,8 @@ import { useStore } from '$lib/react/useStore';
 import { showToast } from '$lib/stores/notification';
 import { openProject } from '$lib/stores/workspace';
 import { showProjectListChat, startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
-import { openProjectStartChat, openStartupStandaloneChat, projectOpenRequests, workspaceSettled } from '$lib/stores/defaultChat';
-import { emptyOrNewProjectListChat } from '$lib/services/structured-chat/standalone-structured';
+import { openProjectInNewThread, openProjectStartChat, openStartupStandaloneChat, projectOpenRequests, workspaceSettled } from '$lib/stores/defaultChat';
+import { createProjectListChat } from '$lib/services/structured-chat/standalone-structured';
 import './EmptyStage.css';
 
 /**
@@ -26,14 +26,14 @@ export default function EmptyStage({ project }: { project: { id: string; name: s
   }, [settled, project?.id, openRequests]);
 
   function newChat() {
-    if (project) showProjectListChat(project.id, emptyOrNewProjectListChat(project.id, project.root_path).id);
+    if (project) showProjectListChat(project.id, createProjectListChat(project.id, project.root_path).id);
     else startStandaloneStructuredChat();
   }
 
   async function openFolder() {
     setOpening(true);
     try {
-      await openProject();
+      await openProjectInNewThread(openProject);
     } catch (error) {
       showToast(`Could not open the project. ${String(error)}`, 'error');
     } finally {

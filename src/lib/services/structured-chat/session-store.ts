@@ -188,6 +188,8 @@ const JOURNAL_PREFIX = 'spacron_structured_journal:';
 const idbJournals = new Map<string, string>();
 let idbUsable = idbAvailable();
 const MAX_RECORDS = 50;
+/** Unused project threads are kept apart, so opening many never pushes out a real chat. */
+const MAX_BLANK_RECORDS = 20;
 const SAVE_DELAY_MS = 600;
 const DIFF_DELAY_MS = 50;
 
@@ -273,6 +275,14 @@ function scheduleSave(): void {
   saveTimer = setTimeout(flushSessionStore, SAVE_DELAY_MS);
 }
 
+/** A project thread nothing was sent in. When its journal cannot be read yet, it counts as used. */
+function isBlankListChat(record: StructuredSessionRecord): boolean {
+  if (!record.listChat || record.titleAuto !== true || record.title || record.pinned
+    || record.view === 'terminal' || record.lifecycle === 'working' || record.arenaMetrics) return false;
+  if (record.lastSeq > 0 && !journals.has(record.id) && !loadJournal(record.id)) return false;
+  return !recordHasConversation(record);
+}
+
 /** Write pending records and journals now. Also runs on page unload. */
 export function flushSessionStore(): void {
   if (saveTimer) clearTimeout(saveTimer);
@@ -281,9 +291,14 @@ export function flushSessionStore(): void {
   if (!store) return;
   const all = get(structuredSessions);
   // Pinned chats first: pinning is a request to keep one, however old it gets.
-  const kept = Object.values(all)
-    .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt)
-    .slice(0, MAX_RECORDS);
+  let kept = Object.values(all)
+    .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt);
+  if (kept.length > MAX_RECORDS) {
+    let used = 0;
+    let blank = 0;
+    kept = kept.filter((record) =>
+      isBlankListChat(record) ? blank++ < MAX_BLANK_RECORDS : used++ < MAX_RECORDS);
+  }
   const keptIds = new Set(kept.map((record) => record.id));
   try {
     store.setItem(RECORDS_KEY, JSON.stringify(Object.fromEntries(kept.map((record) => [record.id, record]))));

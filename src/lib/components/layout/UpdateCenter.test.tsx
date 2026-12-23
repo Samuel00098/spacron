@@ -40,3 +40,15 @@ it('opens the update list without downloading the app or installing agents', () 
   expect(screen.queryByText(/cursor/i)).toBeNull();
   view.unmount();
 });
+
+it('never lists agents whose version lookup failed, nor calls them up to date', async () => {
+  actions.pendingUpdate = null;
+  const { agentUpdates } = await import('$lib/stores/agentUpdates');
+  const state = agentUpdates as unknown as { byCommand: Record<string, unknown> };
+  state.byCommand = { codex: { command: 'codex', installed: '1', latest: null, updateAvailable: false } };
+  const view = render(<UpdateCenter />);
+  fireEvent.pointerEnter(view.container.querySelector('.update-center')!);
+  expect(await screen.findByText("Couldn't check for updates")).toBeTruthy();
+  expect(screen.queryByText(/could not verify|codex|up to date/i)).toBeNull();
+  view.unmount();
+});

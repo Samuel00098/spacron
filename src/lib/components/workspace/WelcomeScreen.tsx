@@ -10,6 +10,7 @@ import {
   recentWorkspaces,
   renameWorkspace,
 } from '$lib/stores/workspace';
+import { openProjectInNewThread } from '$lib/stores/defaultChat';
 import { search as paletteSearch } from '$lib/stores/commandpalette';
 import { useWorkspaceStore } from '$lib/stores/zustand/workspace';
 import { useThemeStore } from '$lib/stores/zustand/theme';
@@ -184,7 +185,7 @@ export default function WelcomeScreen() {
 
         {/* Centralized Launchpad Row */}
         <div className="launchpad-row">
-          <button className="action-btn primary" onClick={() => void openProject()}>
+          <button className="action-btn primary" onClick={() => void openProjectInNewThread(openProject)}>
             <span className="action-icon"><FolderIcon size={15} /></span>
             <span className="action-label">Open Project</span>
             <kbd>{keyFor('openFolder')}</kbd>
@@ -224,7 +225,7 @@ export default function WelcomeScreen() {
                   isLight={isLight}
                   renaming={renamingId === workspace.id}
                   renamingName={renamingName}
-                  onOpen={() => void openWorkspace(workspace.id)}
+                  onOpen={() => void openProjectInNewThread(() => openWorkspace(workspace.id))}
                   onRenameChange={setRenamingName}
                   onRenameKey={(event) => handleRenameKey(event, workspace.id)}
                   onRenameBlur={() => saveRename(workspace.id)}

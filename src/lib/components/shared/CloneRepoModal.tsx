@@ -2,6 +2,7 @@ import { Button } from '$lib/components/ui/button';
 import { useModalFocus } from '$lib/react/useModalFocus';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cloneRepoPromptOpen, cloneRepository } from '$lib/stores/workspace';
+import { openNewProjectThread } from '$lib/stores/defaultChat';
 import { parseGitHubRepo } from '$lib/services/github-repo-url';
 import { startCloneJob } from '$lib/stores/cloneJobs';
 import {
@@ -23,6 +24,13 @@ function GithubMark({ size = 15 }: { size?: number }) {
       <path d="M12 2C6.48 2 2 6.48 2 12c0 4.42 2.87 8.17 6.84 9.5.5.09.68-.22.68-.48l-.01-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.56 9.56 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.69-4.57 4.94.36.31.68.92.68 1.85l-.01 2.75c0 .27.18.58.69.48A10 10 0 0 0 22 12c0-5.52-4.48-10-10-10z" />
     </svg>
   );
+}
+
+/** The clone runs in the background; its project opens on a new thread once it lands. */
+async function cloneIntoNewThread(...args: Parameters<typeof cloneRepository>) {
+  const project = await cloneRepository(...args);
+  await openNewProjectThread(true);
+  return project;
 }
 
 export default function CloneRepoModal() {
@@ -144,7 +152,7 @@ export default function CloneRepoModal() {
       // already exists, bad URL) stays here to be fixed, while the clone itself
       // moves to a progress card in the corner and opens the project when done.
       const label = repo ? `${repo.owner}/${repo.name}` : url.trim();
-      await startCloneJob(url.trim(), parentDir!, label, cloneRepository).started;
+      await startCloneJob(url.trim(), parentDir!, label, cloneIntoNewThread).started;
       close();
     } catch (e) {
       setError(errorText(e));

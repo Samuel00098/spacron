@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({
   showProjectListChat: vi.fn(),
   startStandaloneStructuredChat: vi.fn(),
+  createProjectListChat: vi.fn(),
+  restUntouchedProjectChats: vi.fn(async () => {}),
   topProjectListChat: vi.fn((projectId: string): { id: string } | null => ({ id: `chat-${projectId}` })),
   emptyOrNewProjectListChat: vi.fn((projectId: string): { id: string } => ({ id: `new-${projectId}` })),
 }));
@@ -13,11 +15,15 @@ vi.mock('$lib/stores/chatNavigation', () => ({
 }));
 vi.mock('$lib/services/structured-chat/standalone-structured', () => ({
   topProjectListChat: h.topProjectListChat,
+  createProjectListChat: h.createProjectListChat,
+  restUntouchedProjectChats: h.restUntouchedProjectChats,
   emptyOrNewProjectListChat: h.emptyOrNewProjectListChat,
 }));
 
+import { get } from './storeCompat';
 import { projectListChat } from './projectListChatOpen';
-import { __resetDefaultChatForTests, noteProjectChatShown, noteProjectOpened, openProjectStartChat, openStartupStandaloneChat } from './defaultChat';
+import { useWorkspaceStore } from './zustand/workspace';
+import { __resetDefaultChatForTests, noteProjectChatShown, noteProjectOpened, openNewProjectThread, openProjectInNewThread, openProjectStartChat, openStartupStandaloneChat, projectOpenRequests } from './defaultChat';
 
 describe('default chats', () => {
   beforeEach(() => {
@@ -77,5 +83,57 @@ describe('default chats', () => {
     await openingDefault;
     await openProjectStartChat('p2', 'C:/Other');
     expect(h.showProjectListChat).not.toHaveBeenCalled();
+  });
+});
+
+describe('opening a project', () => {
+  const activate = (id: string | null) => useWorkspaceStore.setState({
+    activeProjectId: id,
+    projects: new Map(id ? [[id, { id, name: id, root_path: `C:/${id}` } as never]] : []),
+  });
+
+  beforeEach(() => {
+    __resetDefaultChatForTests();
+    projectListChat.set(null);
+    vi.clearAllMocks();
+    let n = 0;
+    h.createProjectListChat.mockImplementation(() => ({ id: `fresh-${++n}` }));
+    activate(null);
+  });
+
+  it('starts another new thread every time, even with one already showing', async () => {
+    projectListChat.set({ projectId: 'p1', recordId: 'showing' });
+    await openProjectInNewThread(async () => activate('p1'));
+    await openProjectInNewThread(async () => activate('p1'));
+    expect(h.createProjectListChat).toHaveBeenCalledWith('p1', 'C:/p1');
+    expect(h.showProjectListChat.mock.calls).toEqual([['p1', 'fresh-1'], ['p1', 'fresh-2']]);
+    expect(h.topProjectListChat).not.toHaveBeenCalled();
+  });
+
+  it('does not let the empty stage bring back an old chat while the project opens', async () => {
+    await openProjectInNewThread(async () => {
+      activate('p1');
+      await openProjectStartChat('p1', 'C:/p1');
+    });
+    await openProjectStartChat('p1', 'C:/p1');
+    expect(h.showProjectListChat.mock.calls).toEqual([['p1', 'fresh-1']]);
+  });
+
+  it('starts nothing when the picker is cancelled or the project fails to open', async () => {
+    activate('p1');
+    expect(await openProjectInNewThread(async () => false)).toBe(false);
+    await expect(openProjectInNewThread(async () => { throw new Error('gone'); })).rejects.toThrow('gone');
+    expect(h.createProjectListChat).not.toHaveBeenCalled();
+    // The empty stage is asked to fill itself again.
+    expect(get(projectOpenRequests)).toBe(2);
+    await openProjectStartChat('p1', 'C:/p1');
+    expect(h.showProjectListChat).toHaveBeenCalledWith('p1', 'chat-p1');
+  });
+
+  it('takes the blank thread a cloned project already opened with', async () => {
+    activate('p1');
+    await openNewProjectThread(true);
+    expect(h.createProjectListChat).not.toHaveBeenCalled();
+    expect(h.showProjectListChat).toHaveBeenCalledWith('p1', 'new-p1');
   });
 });

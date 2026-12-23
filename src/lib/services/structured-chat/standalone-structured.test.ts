@@ -76,7 +76,8 @@ import {
   recordItemsSnapshot,
   structuredSessions,
 } from './session-store';
-import { startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
+import { structuredChatPanes } from '$lib/services/structured-chat/panes';
+import { projectListChat, startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
 import {
   __resetStandaloneStructuredForTests,
   busyChatsInFolder,
@@ -84,6 +85,7 @@ import {
   listChatRowStatus,
   emptyOrNewProjectListChat,
   topProjectListChat,
+  restUntouchedProjectChats,
   moveChatToProject,
   searchProjectListChats,
   searchListChats,
@@ -398,6 +400,7 @@ describe('moving and searching project chats', () => {
 
 describe('the chat a project opens on', () => {
   beforeEach(() => {
+    h.states.clear();
     __resetSessionStoreForTests();
     __resetStandaloneStructuredForTests();
     vi.clearAllMocks();
@@ -421,6 +424,7 @@ describe('the chat a project opens on', () => {
 
 describe('the chat a project opens on', () => {
   beforeEach(() => {
+    h.states.clear();
     __resetSessionStoreForTests();
     __resetStandaloneStructuredForTests();
   });
@@ -431,5 +435,47 @@ describe('the chat a project opens on', () => {
     expect(topProjectListChat('proj-1', 'C:/Projects/App')?.id).toBe(tree.id);
     const main = createProjectListChatRecord({ projectId: 'proj-1', cwd: 'C:/Projects/App', provider: 'claude' });
     expect(topProjectListChat('proj-1', 'c:\\Projects\\App')?.id).toBe(main.id);
+  });
+
+  it('never brings back a settled, snoozed or idle-settled chat', () => {
+    const chat = createProjectListChatRecord({ projectId: 'proj-1', cwd: 'C:/Projects/App', provider: 'claude' });
+    const set = (patch: object) => structuredSessions.update((all) => ({ ...all, [chat.id]: { ...chat, ...patch } }));
+    const month = 30 * 86_400_000;
+    for (const patch of [
+      { settledAt: Date.now() },
+      { settledAt: Date.now(), pinned: true },
+      { snoozedUntil: Date.now() + month },
+      { updatedAt: Date.now() - month },
+    ]) {
+      set(patch);
+      expect(topProjectListChat('proj-1', 'C:/Projects/App')).toBeNull();
+      expect(emptyOrNewProjectListChat('proj-1', 'C:/Projects/App').id).not.toBe(chat.id);
+      // It is still settled, untouched.
+      expect(get(structuredSessions)[chat.id]).toMatchObject(patch);
+      structuredSessions.set({});
+    }
+    // An old pinned chat is not settled.
+    set({ pinned: true, updatedAt: Date.now() - month });
+    expect(topProjectListChat('proj-1', 'C:/Projects/App')?.id).toBe(chat.id);
+  });
+
+  it('stops the agent of an unused thread, but not of the one showing or a used one', async () => {
+    // Pane numbers start over in each test, so forget the panes of earlier ones.
+    structuredChatPanes.set({});
+    const [unused, showing, used] = [1, 2, 3].map(() =>
+      createProjectListChatRecord({ projectId: 'proj-1', cwd: 'C:/Projects/App', provider: 'claude' }));
+    for (const chat of [unused, showing]) await ensureStandaloneRecordStarted(chat.id);
+    await sendStandaloneStructuredMessage(used.id, 'Hello');
+    projectListChat.set({ projectId: 'proj-1', recordId: showing.id });
+    for (const chat of [unused, showing, used]) expect(findPaneForRecord(chat.id)).not.toBeNull();
+    await restUntouchedProjectChats();
+    expect(findPaneForRecord(unused.id)).toBeNull();
+    expect(findPaneForRecord(showing.id)).not.toBeNull();
+    expect(findPaneForRecord(used.id)).not.toBeNull();
+    // The thread stays, and its agent starts again when it is opened.
+    expect(get(structuredSessions)[unused.id]).toBeDefined();
+    await ensureStandaloneRecordStarted(unused.id);
+    expect(findPaneForRecord(unused.id)).not.toBeNull();
+    projectListChat.set(null);
   });
 });

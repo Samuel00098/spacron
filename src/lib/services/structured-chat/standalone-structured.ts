@@ -11,6 +11,9 @@ import { invoke } from '@tauri-apps/api/core';
 import { get } from '$lib/stores/storeCompat';
 import { chatThreadState, getStandaloneChats } from '$lib/stores/chatThreads';
 import { createProjectFolder, newFolderPromptOpen } from '$lib/stores/workspace';
+import { chatAutoSettleEnabled, chatAutoSettleMs } from '$lib/stores/chatViewSettings';
+import { classifyChatBucket } from '$lib/components/workspace/chatRecency';
+import { projectListChat } from '$lib/stores/projectListChatOpen';
 import { selectedStandaloneChatId, showProjectChat, showProjectListChat } from '$lib/stores/chatNavigation';
 import { openStandaloneWorkspace, projectFromChat } from '$lib/services/standalone-chat';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
@@ -26,6 +29,7 @@ import {
   createProjectListChatRecord,
   createStandaloneStructuredRecord,
   deleteStandaloneStructuredRecord,
+  detachStructuredPaneForRecord,
   findPaneForRecord,
   flushSessionStore,
   recordChatNotice,
@@ -467,26 +471,66 @@ function agentName(record: StructuredSessionRecord): string {
     ?? record.provider;
 }
 
+/** Nothing was ever sent, named or pinned in this chat. */
+function isUntouchedChat(record: StructuredSessionRecord): boolean {
+  return record.view !== 'terminal'
+    && record.titleAuto === true && !record.title && !record.pinned && record.lifecycle !== 'working'
+    && !recordItemsSnapshot(record.id).some((item) => item.kind === 'user');
+}
+
 /**
- * The chat a project opens on: an untouched chat already in the project folder,
- * else a new one there. Like the standalone "New chat", so empty rows never pile up.
+ * Put away: settled or snoozed by the user, or settled on its own after sitting
+ * idle, as the sidebar shows it. The app never opens one of these by itself.
+ */
+function isPutAway(record: StructuredSessionRecord): boolean {
+  if (record.settledAt) return true;
+  const statusKind = record.lifecycle === 'working' ? 'working' : record.lastCompletedAt ? 'unread' : null;
+  const bucket = classifyChatBucket(
+    { record, active: false, statusKind }, Date.now(), false,
+    get(chatAutoSettleEnabled) ? get(chatAutoSettleMs) : null,
+  );
+  return bucket === 'settled' || bucket === 'snoozed';
+}
+
+/**
+ * Stop the agents of project chats that were opened but never used, so opening
+ * projects does not leave one running per blank chat. The chats stay in the
+ * list, and an agent starts again when its chat is shown.
+ */
+export async function restUntouchedProjectChats(): Promise<void> {
+  const resting = (id: string) => {
+    const record = get(structuredSessions)[id];
+    const paneId = findPaneForRecord(id);
+    if (!record?.listChat || record.arenaMetrics || paneId === null || get(projectListChat)?.recordId === id) return false;
+    // The record trails its agent by a moment, so a prompt sent just now shows here first.
+    const live = structuredChatProvider(record.provider)?.get(paneId);
+    return live?.status !== 'working' && !live?.items.some((item) => item.kind === 'user') && isUntouchedChat(record);
+  };
+  for (const id of Object.keys(get(structuredSessions)).filter(resting)) {
+    await recordStartups.get(id)?.catch(() => {});
+    // It may have been shown or used while its agent was starting.
+    if (resting(id)) await detachStructuredPaneForRecord(id);
+  }
+}
+
+/**
+ * The chat a project falls back to: an untouched chat already in the project
+ * folder, else a new one there.
  */
 export function emptyOrNewProjectListChat(projectId: string, cwd: string, state = get(structuredSessions)): StructuredSessionRecord {
   const folder = normalizeFolder(cwd);
   const untouched = listProjectListChatRecords(projectId, state).find((record) =>
-    record.view !== 'terminal'
-    && normalizeFolder(record.cwd) === folder
-    && record.titleAuto && !record.title && !record.pinned && record.lifecycle !== 'working'
-    && !recordItemsSnapshot(record.id).some((item) => item.kind === 'user'));
+    normalizeFolder(record.cwd) === folder && !isPutAway(record) && isUntouchedChat(record));
   return untouched ?? createProjectListChat(projectId, cwd);
 }
 
 /**
- * The chat a project opens on: the top one as the sidebar lists them (chats in
- * the project folder come before worktree chats), or null when it has none.
+ * The chat a project comes back to: the top one as the sidebar lists them (chats
+ * in the project folder come before worktree chats), or null when every chat is
+ * settled or snoozed, or it has none.
  */
 export function topProjectListChat(projectId: string, rootPath: string, state = get(structuredSessions)): StructuredSessionRecord | null {
   const folder = normalizeFolder(rootPath);
-  const chats = listProjectListChatRecords(projectId, state);
+  const chats = listProjectListChatRecords(projectId, state).filter((record) => !isPutAway(record));
   return chats.find((record) => normalizeFolder(record.cwd) === folder) ?? chats[0] ?? null;
 }

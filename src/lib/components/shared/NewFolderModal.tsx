@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '$lib/components/ui/button';
 import { Input } from '$lib/components/ui/input';
 import { newFolderPromptOpen, createProjectFolder } from '$lib/stores/workspace';
+import { openProjectInNewThread } from '$lib/stores/defaultChat';
 import { useStore } from '$lib/react/useStore';
 import { get } from '$lib/stores/storeCompat';
 import { createProjectFromChat, projectFromChat } from '$lib/services/standalone-chat';
@@ -89,7 +90,7 @@ export default function NewFolderModal() {
           await createProjectFromChat(sourceChatId, parentDir!, name.trim());
         }
       } else {
-        await createProjectFolder(parentDir!, name.trim());
+        await openProjectInNewThread(async () => { await createProjectFolder(parentDir!, name.trim()); });
       }
       close();
     } catch (e) {
