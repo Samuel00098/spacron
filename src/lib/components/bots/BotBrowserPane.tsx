@@ -19,6 +19,7 @@ import {
   updateBotBrowserTabNav,
 } from '$lib/stores/botBrowser';
 import ElectronBrowserHost from '$lib/components/preview/ElectronBrowserHost';
+import { PanelSnow } from '$lib/components/shared/HolidaySnow';
 import './BotBrowserPane.css';
 
 interface BotBrowserPaneProps {
@@ -255,6 +256,7 @@ export default function BotBrowserPane({ visible }: BotBrowserPaneProps) {
             }}
           />
         </div>
+        {visible && <PanelSnow />}
       </div>
     </aside>
   );

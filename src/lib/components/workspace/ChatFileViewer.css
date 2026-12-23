@@ -94,11 +94,16 @@
 }
 .side-files-dock {
   position: relative;
+  isolation: isolate;
   display: flex;
   width: var(--chat-file-viewer-px, min(500px, 46vw));
   min-width: 280px;
   max-width: 100%;
   height: 100%;
+}
+.side-files-dock > .panel-snow {
+  z-index: 6;
+  border-radius: var(--bento-radius, 16px);
 }
 .side-files-dock.is-resizing {
   user-select: none;

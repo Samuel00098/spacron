@@ -1511,6 +1511,7 @@ function BotChat({
             style={fileViewerResize.styleVars}
           >
             {filesNodes}
+            <PanelSnow />
           </div>,
           filesHost,
         )
