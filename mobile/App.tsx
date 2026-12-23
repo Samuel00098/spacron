@@ -1,4 +1,6 @@
 import { newestFirst, reconcileRows, stableValue } from './src/threadRows';
+import { foldTurns, type TurnInfo } from './src/turnRows';
+import TurnHeader from './src/TurnHeader';
 import HandoverCard, { type Handover } from './src/HandoverCard';
 import ChatDetailsSheet, { askToMerge, type ChatAction } from './src/ChatDetailsSheet';
 import { WorkspaceBar, WorkspaceRow, type ChatPlace } from './src/ChatWorkspace';
@@ -45,7 +47,7 @@ import TerminalRoom, { TerminalScreen } from './src/TerminalRoom';
 import { ArenaList, ArenaMatchView, ArenaSetupModal } from './src/ArenaRoom';
 import { sampleArenaRuns, type ArenaAgentOption, type ArenaCompetitorView, type ArenaRunView } from './src/arenaUtils';
 
-type ChatMessage = { pastQuestions?: string[]; images?: string[]; visuals?: Record<string,string>; changes?: ChangedFileSummary[]; calls?: ChatMessage[]; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity'; text: string; at?: number; handover?: Handover; author?: string; status?: 'running' | 'done' | 'error' };
+type ChatMessage = { turn?: TurnInfo; steps?: ChatMessage[]; pastQuestions?: string[]; images?: string[]; visuals?: Record<string,string>; changes?: ChangedFileSummary[]; calls?: ChatMessage[]; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity' | 'turn'; text: string; at?: number; handover?: Handover; author?: string; status?: 'running' | 'done' | 'error' };
 type Tab = 'chats' | 'bots' | 'tasks' | 'usage' | 'settings';
 // Automations share the Tasks tab; its switcher picks between them.
 type Page = Tab | 'automations';
@@ -134,6 +136,18 @@ function WorkingLine({text,t}: {text:string; t:Theme}) {
   </View>;
 }
 
+/** `on`, held for `ms` after it goes off; switching `key` drops the hold. */
+function useHeld(on: boolean, ms: number, key?: string) {
+  const [held, setHeld] = useState<string | null>(null);
+  const id = key ?? '';
+  useEffect(() => {
+    if (on) { setHeld(id); return; }
+    const timer = setTimeout(() => setHeld(null), ms);
+    return () => clearTimeout(timer);
+  }, [on, ms, id]);
+  return on || held === id;
+}
+
 /** When a message was sent: the time today, with the date before that. */
 function messageTime(at: number) {
   const date = new Date(at);
@@ -159,6 +173,9 @@ const EXAMPLE_CHATS: Record<string, ChatMessage[]> = {
       sameAgent: false, effort: 'high', carriesContext: true,
     } },
     { id: 'prompt', kind: 'user', text: 'Help me plan a short product demo.', at: SAMPLE_START - 3_600_000 },
+    { id: 'step-look', kind: 'assistant', text: 'I’ll look at the product notes first.', at: SAMPLE_START - 3_595_000 },
+    { id: 'step-read', kind: 'activity', text: 'Read: product-notes.md', status: 'done', at: SAMPLE_START - 3_590_000 },
+    { id: 'step-search', kind: 'activity', text: 'Search: customer problems', status: 'done', at: SAMPLE_START - 3_580_000 },
     { id: 'reply', kind: 'assistant', text: 'Start with the problem, show one complete workflow, and end with what the audience can try next.', at: SAMPLE_START - 3_560_000 },
   ],
   onboarding: [{ id: 'prompt', kind: 'user', text: 'Review the onboarding checklist and suggest the first improvement.', at: SAMPLE_START - 600_000 }],
@@ -323,6 +340,17 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const visualDraft = useRef<((text: string) => void) | null>(null);
   const threadList = useRef<FlatList<ChatMessage>>(null);
   const [readingHistory, setReadingHistory] = useState(false);
+  const threadOffset = useRef(0);
+  const [openTurns, setOpenTurns] = useState<ReadonlySet<string>>(new Set());
+  const toggleTurn = useCallback((id: string) => setOpenTurns(old => {
+    const next = new Set(old);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  }), []);
+  // The list grows upward, so follow the steps to keep the tapped line in place.
+  const followSteps = useCallback((grown: number) => {
+    threadList.current?.scrollToOffset({ offset: Math.max(0, threadOffset.current + grown), animated: false });
+  }, []);
   const jumpToLatest = () => {
     setReadingHistory(false);
     threadList.current?.scrollToOffset({ offset: 0, animated: false });
@@ -660,7 +688,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       scheduled = undefined;
       loading = true;
       try {
-        const result = await c.call<{ messages: ChatMessage[]; changedFiles?: ChangedFileEntry[]; queue?: QueuedItem[]; title?:string; ask?: ChatAsk; limited: boolean; chat?: ChatState; hasArchived?: boolean; canDelete?: boolean; conversation?: number }>(openChatIsBot ? 'bots.chat.history' : 'chats.history', { id, showArchived: showArchivedBotChats, cachedMedia: [...media.keys()] }, 65_000);
+        const result = await c.call<{ messages: ChatMessage[]; changedFiles?: ChangedFileEntry[]; queue?: QueuedItem[]; title?:string; ask?: ChatAsk; limited: boolean; chat?: ChatState; hasArchived?: boolean; canDelete?: boolean; conversation?: number }>(openChatIsBot ? 'bots.chat.history' : 'chats.history', { id, steps: true, showArchived: showArchivedBotChats, cachedMedia: [...media.keys()] }, 65_000);
         if (!active) return;
         if (result.title) setOpenChat(chat => chat?.id === id && chat.title !== result.title
           ? {...chat,title:result.title!} : chat);
@@ -1352,6 +1380,9 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     : pairing === undefined ? 'Connecting' : 'Unpaired';
 
   const rawThread = preview ? [...previewMessages, ...sampleMessages] : messages;
+  const threadBusy = !preview && Boolean(openChat && (activeChat?.busy || sendingNow));
+  // An agent can read as idle for a moment mid-turn; its steps stay open until that lasts.
+  const turnHeld = useHeld(threadBusy, 1500, openChat?.id);
   const threadData = useMemo(() => {
     const grouped = newestFirst(rawThread);
     if (!preview && openChat && (activeChat?.busy || sendingNow)) {
@@ -1366,8 +1397,9 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         });
       }
     }
-    return grouped;
-  }, [rawThread, preview, openChat, activeChat?.busy, activeChat?.activity, activeChat?.author, sendingNow, ask]);
+    // A bot's thread is one reply per run, with no steps to fold.
+    return openChat?.bot ? grouped : foldTurns(grouped, turnHeld);
+  }, [rawThread, preview, openChat, activeChat?.busy, activeChat?.activity, activeChat?.author, sendingNow, ask, turnHeld]);
 
   const isTerminalThread = !openChat?.bot && (activeChat?.view ?? openChat?.view) === 'terminal';
   const terminalThreadSessionId = isTerminalThread
@@ -1396,6 +1428,70 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const newThread = !!openChat && !openChat.bot && !isTerminalThread && !threadData.length && !historyStatus && !showQuestion
     && (chatLoaded || viaServerChat || createdChatId === openChat.id)
     && !activeChat?.busy && !chatQueue.length;
+  const renderMessage = (item: ChatMessage): React.ReactElement => item.handover ? (
+    <HandoverCard handover={item.handover} theme={t}/>
+  ) : item.kind === 'turn' && item.turn ? (
+    <TurnHeader turn={item.turn} open={openTurns.has(item.id)} time={item.turn.endedAt == null ? undefined : messageTime(item.turn.endedAt)} theme={t}
+      onToggle={() => toggleTurn(item.id)} onGrow={followSteps}>
+      {item.steps?.map(step => <View key={step.id}>{renderMessage(step)}</View>)}
+    </TurnHeader>
+  ) : item.kind === 'divider' ? (
+    <View style={s.chatDivider}><Text style={s.muted}>{item.text}</Text></View>
+  ) : item.id === '__local_working__' ? (
+    <WorkingLine text={item.text} t={t}/>
+  ) : item.kind === 'activity' ? (
+    <ToolStrip calls={item.calls ?? [item]} t={t}/>
+  ) : item.kind === 'user' ? (
+    <View>
+    <View style={[s.message, s.userMessage, wide && { maxWidth: '80%' }]}>
+      {item.images?.map((uri,i) => (
+        <Pressable key={i} accessibilityRole="button" accessibilityLabel="View image"
+          onPress={() => setPreviewImage({ uri })}
+          style={({ pressed }) => ({ borderRadius: 12, overflow: 'hidden', opacity: pressed ? 0.85 : 1 })}>
+          <Image source={{uri}} resizeMode="contain" style={{width:210,height:180}}/>
+        </Pressable>
+      ))}
+      {visibleUserMessage(item.text) ? <Text selectable style={s.messageText}>{visibleUserMessage(item.text)}</Text> : null}
+    </View>
+    {!!item.at && <Text style={[s.messageTime, { alignSelf: 'flex-end' }]}>{messageTime(item.at)}</Text>}
+    </View>
+  ) : (
+    <View>
+      {!!item.text && <Reply onImagePress={(uri, label) => setPreviewImage({ uri, label })} localLink={desktop && threadProject ? href=>{
+        const initial=fileLink(href,threadProject.path);
+        return initial===undefined ? undefined : ()=>openFiles({project:threadProject,initial});
+      }:undefined} text={item.text} onVisualCompose={text => visualDraft.current?.(text)} syncVisual={desktop && item.visuals ? (file, controls) =>
+        chatCall('visuals.controls', { file, controls, bot: openChatIsBot }) : undefined} visuals={item.visuals} theme={t}/>}
+      {item.pastQuestions && <View style={[s.card, { padding: 14 }]}>
+        <Text style={s.muted}>Questions</Text>
+        {item.pastQuestions.map((question, i) => <Text key={i} style={{color:t.text}}>{question}</Text>)}
+      </View>}
+      <View style={s.replyActions}>
+        {!!item.text && <>
+          <Pressable accessibilityRole="button" accessibilityLabel="Copy or share this reply" hitSlop={5}
+            onPress={() => void Share.share({ message: item.text }).catch(() => {})} style={({ pressed }) => [s.replyAction, pressed && { backgroundColor: t.active }]}>
+            <Ionicons name="copy-outline" size={15} color={t.textSecondary} />
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Reply to this message" hitSlop={5}
+            onPress={() => visualDraft.current?.(quoteReply(item.text))} style={({ pressed }) => [s.replyAction, pressed && { backgroundColor: t.active }]}>
+            <Ionicons name="arrow-undo-outline" size={15} color={t.textSecondary} />
+          </Pressable>
+        </>}
+        <Pressable accessibilityRole="button" accessibilityLabel="Report this reply" hitSlop={5} onPress={reportReply}
+          style={({ pressed }) => [s.replyAction, pressed && { backgroundColor: t.active }]}>
+          <Ionicons name="flag-outline" size={14} color={t.textSecondary} />
+        </Pressable>
+        {!!item.at && <Text style={s.messageTime}>{messageTime(item.at)}</Text>}
+      </View>
+      {item.changes && item.changes.length > 0 && (
+        <TurnChangesStrip
+          changes={item.changes}
+          theme={t}
+          onOpen={(focusPath) => setChangesSheet({ open: true, focusPath })}
+        />
+      )}
+    </View>
+  );
   const chatSurface = openChat ? (
     <KeyboardAvoidingView style={s.threadSurface} behavior="padding" enabled={Platform.OS === 'ios' || chatKeyboardOpen}>
       <View style={s.threadSurface} onLayout={event => setThreadHeight(event.nativeEvent.layout.height)}>
@@ -1465,6 +1561,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             maintainVisibleContentPosition={readingHistory ? { minIndexForVisible: 0 } : undefined}
             scrollEventThrottle={16}
             onScroll={({ nativeEvent }) => {
+              threadOffset.current = nativeEvent.contentOffset.y;
               const away = nativeEvent.contentOffset.y > 8;
               setReadingHistory(away);
             }}
@@ -1473,65 +1570,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             ListEmptyComponent={historyStatus || newThread || !chatLoaded ? null : <Text style={s.muted}>No messages yet.</Text>}
             ListFooterComponent={!preview && historyStatus ? <Text style={s.muted}>{historyStatus}</Text> : null}
             ItemSeparatorComponent={() => <View style={s.threadGap} />}
-            renderItem={({ item }) => item.handover ? (
-              <HandoverCard handover={item.handover} theme={t}/>
-            ) : item.kind === 'divider' ? (
-              <View style={s.chatDivider}><Text style={s.muted}>{item.text}</Text></View>
-            ) : item.id === '__local_working__' ? (
-              <WorkingLine text={item.text} t={t}/>
-            ) : item.kind === 'activity' ? (
-              <ToolStrip calls={item.calls ?? [item]} t={t}/>
-            ) : item.kind === 'user' ? (
-              <View>
-              <View style={[s.message, s.userMessage, wide && { maxWidth: '80%' }]}>
-                {item.images?.map((uri,i) => (
-                  <Pressable key={i} accessibilityRole="button" accessibilityLabel="View image"
-                    onPress={() => setPreviewImage({ uri })}
-                    style={({ pressed }) => ({ borderRadius: 12, overflow: 'hidden', opacity: pressed ? 0.85 : 1 })}>
-                    <Image source={{uri}} resizeMode="contain" style={{width:210,height:180}}/>
-                  </Pressable>
-                ))}
-                {visibleUserMessage(item.text) ? <Text selectable style={s.messageText}>{visibleUserMessage(item.text)}</Text> : null}
-              </View>
-              {!!item.at && <Text style={[s.messageTime, { alignSelf: 'flex-end' }]}>{messageTime(item.at)}</Text>}
-              </View>
-            ) : (
-              <View>
-                {!!item.text && <Reply onImagePress={(uri, label) => setPreviewImage({ uri, label })} localLink={desktop && threadProject ? href=>{
-                  const initial=fileLink(href,threadProject.path);
-                  return initial===undefined ? undefined : ()=>openFiles({project:threadProject,initial});
-                }:undefined} text={item.text} onVisualCompose={text => visualDraft.current?.(text)} syncVisual={desktop && item.visuals ? (file, controls) =>
-                  chatCall('visuals.controls', { file, controls, bot: openChatIsBot }) : undefined} visuals={item.visuals} theme={t}/>}
-                {item.pastQuestions && <View style={[s.card, { padding: 14 }]}>
-                  <Text style={s.muted}>Questions</Text>
-                  {item.pastQuestions.map((question, i) => <Text key={i} style={{color:t.text}}>{question}</Text>)}
-                </View>}
-                <View style={s.replyActions}>
-                  {!!item.text && <>
-                    <Pressable accessibilityRole="button" accessibilityLabel="Copy or share this reply" hitSlop={5}
-                      onPress={() => void Share.share({ message: item.text }).catch(() => {})} style={({ pressed }) => [s.replyAction, pressed && { backgroundColor: t.active }]}>
-                      <Ionicons name="copy-outline" size={15} color={t.textSecondary} />
-                    </Pressable>
-                    <Pressable accessibilityRole="button" accessibilityLabel="Reply to this message" hitSlop={5}
-                      onPress={() => visualDraft.current?.(quoteReply(item.text))} style={({ pressed }) => [s.replyAction, pressed && { backgroundColor: t.active }]}>
-                      <Ionicons name="arrow-undo-outline" size={15} color={t.textSecondary} />
-                    </Pressable>
-                  </>}
-                  <Pressable accessibilityRole="button" accessibilityLabel="Report this reply" hitSlop={5} onPress={reportReply}
-                    style={({ pressed }) => [s.replyAction, pressed && { backgroundColor: t.active }]}>
-                    <Ionicons name="flag-outline" size={14} color={t.textSecondary} />
-                  </Pressable>
-                  {!!item.at && <Text style={s.messageTime}>{messageTime(item.at)}</Text>}
-                </View>
-                {item.changes && item.changes.length > 0 && (
-                  <TurnChangesStrip
-                    changes={item.changes}
-                    theme={t}
-                    onOpen={(focusPath) => setChangesSheet({ open: true, focusPath })}
-                  />
-                )}
-              </View>
-            )} />
+            renderItem={({ item }) => renderMessage(item)} />
         </View>
         )}
         {!answering && !isTerminalThread && <EdgeScrim edge="top" height={headerHeight + 8} solid={14} dark={isDark} />}

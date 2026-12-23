@@ -719,7 +719,7 @@ interface PhoneHandover {
   carriesContext: boolean;
 }
 
-function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, includeLiveActivity = true, windowed = false) {
+function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, includeLiveActivity = true, windowed = false, pastSteps = 0) {
   const chat = phoneChatState(record);
   const history = structuredSessionHistory(record.id, limit);
   const pane = findPaneForRecord(record.id);
@@ -769,6 +769,7 @@ function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, i
     return Number.isFinite(at) ? { at } : {};
   };
   let hasRunningActivity = false;
+  let pastStepsLeft = pastSteps;
   for (let idx = combined.length - 1; idx >= 0; idx -= 1) {
     const item = combined[idx];
     if (item.agentSwitch) {
@@ -797,14 +798,18 @@ function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, i
     } else if (item.kind === 'notice') {
       const text = (item.text ?? '').trim();
       if (text) messages.push({ id: item.id, kind: 'divider', text: text.length > 800 ? text.slice(0, 800) + '…' : text });
-    } else if (includeLiveActivity && idx > lastUserIndex && item.kind === 'tool') {
+    } else if (includeLiveActivity && item.kind === 'tool' && (idx > lastUserIndex || pastStepsLeft > 0)) {
       const summary = formatToolActivity(item);
       if (summary) {
-        const status = item.toolStatus ?? (chat.busy ? 'running' : 'done');
+        const past = idx < lastUserIndex;
+        if (past) pastStepsLeft -= 1;
+        // A step of a finished turn is never still running.
+        const status = past ? (item.toolStatus === 'error' ? 'error' : 'done') : item.toolStatus ?? (chat.busy ? 'running' : 'done');
         if (status === 'running') hasRunningActivity = true;
         messages.push({
           id: item.id,
           kind: 'activity',
+          ...sentAt(item),
           text: summary,
           status,
         });
@@ -1198,7 +1203,8 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       const record = phoneChat(p.id);
       const windowed = typeof p.arenaLimit === 'number' && Number.isInteger(p.arenaLimit);
       const limit = windowed ? Math.max(1, Math.min(5000, Number(p.arenaLimit))) : 5000;
-      const result = buildChatHistory(record, limit, true, windowed);
+      // `steps`: the phone folds finished turns, so it can take their steps too.
+      const result = buildChatHistory(record, limit, true, windowed, p.steps === true ? 400 : 0);
       if (windowed) {
         // Bound the total inline diff across all files on mobile.
         let budget = 32000;
