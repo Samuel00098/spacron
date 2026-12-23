@@ -2,6 +2,28 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v6.0.2] - 2026-12-23
+
+Spacron 6.0.2 makes the built-in browser lighter, repairs the Sessions panel, and lets a chat from one project be used in another. Android moves to 1.0.10 and shows the pictures and videos made in a chat, which it fetches from the desktop, so update desktop and Android together.
+
+### Desktop
+
+- **One browser for each project.** Chats in the same project now share one built-in browser instead of each opening its own, which keeps the app lighter with many chats open. Each chat still keeps its own layout.
+- **Idle pages go to sleep.** Browser pages you have not used for a while are unloaded to free memory. When you return, a page reloads with its Back list, scroll position and form text. A page with unsaved typing stays loaded.
+- **Use a chat from another project.** Drag a chat into the composer of a chat in a different project to give the agent its conversation. The composer names the project it came from.
+- **Session history covers every open project.** Choose Current, Projects or All. Projects now lists sessions from all the projects you have open, and resuming one switches to its project first.
+
+### Android 1.0.10
+
+- **Pictures and videos in chats.** The phone now shows the images and videos an agent made during a turn, and plays the videos in the chat. The desktop only sends files named in that chat.
+
+### Fixed
+
+- **Clearer Sessions panel.** Session titles, the copy buttons and the folders shown for Antigravity sessions are now correct.
+- **No blank gaps in the project list.** Scrolling the list quickly no longer shows empty space, and hover cards wait until the list stops moving.
+- **Project names in Operations.** The project menu in Settings lists names instead of file paths.
+- **Handed-over chats show only your message.** Spacron's instructions to the agent no longer appear in a chat handed over from another agent.
+
 ## [v6.0.1] - 2026-12-23
 
 A polish release for Spacron 6 that tidies the chat list and chat window, adds custom snooze and auto-settle times, and lets Google sign-in work in the built-in browser. Android moves to 1.0.9 so finished turns fold away in the phone's chats too.
