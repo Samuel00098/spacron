@@ -110,7 +110,7 @@ export const chatInlineVisuals = persisted('spacron_chat_inline_visuals', true, 
 export interface ChatSnapshotSettings {
   /** Global shortcut enabled to capture any desktop window straight into the active chat. */
   enabled: boolean;
-  /** Electron accelerator string (e.g. "Alt+Shift+S", "CommandOrControl+Alt+S", "F8"). */
+  /** Electron accelerator string (e.g. "Alt+Shift+P", "CommandOrControl+Shift+9", "F8"). */
   shortcut: string;
   /** Also read the target window's accessibility tree / visible UI text when supported. */
   includeAppText: boolean;
@@ -121,15 +121,15 @@ export interface ChatSnapshotSettings {
 }
 
 export const CHAT_SNAPSHOT_SHORTCUT_PRESETS = [
-  'Alt+Shift+S',
-  'CommandOrControl+Alt+S',
+  'Alt+Shift+P',
   'CommandOrControl+Shift+9',
+  'CommandOrControl+Shift+8',
   'F8',
 ] as const;
 
 export const DEFAULT_CHAT_SNAPSHOT_SETTINGS: ChatSnapshotSettings = {
   enabled: false,
-  shortcut: 'Alt+Shift+S',
+  shortcut: 'Alt+Shift+P',
   includeAppText: true,
   sound: true,
   flash: true,

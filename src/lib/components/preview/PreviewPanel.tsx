@@ -92,6 +92,7 @@ import { useProjectPanelState } from '$lib/react/useProjectPanelState';
 
 import { useLayoutStore } from '$lib/stores/zustand/layout';
 import { openSettings } from '$lib/stores/layout';
+import { isModalOpen } from '$lib/react/useModalFocus';
 import './PreviewPanel.css';
 
 /** Explicit percentage, or 'fit' to auto-scale the viewport into the pane. */
@@ -1083,12 +1084,15 @@ export default function PreviewPanel() {
     return () => ro.disconnect();
   }, [annotateMode, deviceMode]);
 
-  // Alt+D shortcut to toggle Design Mode
+  // Alt+D shortcut to toggle Design Mode when Preview is visible
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'd') {
-        const active = document.activeElement;
-        const inInput = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement;
+      if (e.defaultPrevented || isModalOpen()) return;
+      if (!useLayoutStore.getState().previewVisible) return;
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'd') {
+        const active = document.activeElement as HTMLElement | null;
+        if (active?.getAttribute?.('data-shortcut-recorder') === 'true') return;
+        const inInput = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || active?.isContentEditable;
         if (!inInput) {
           e.preventDefault();
           toggleInspectMode();

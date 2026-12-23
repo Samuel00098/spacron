@@ -14,6 +14,7 @@ import { openFile, updateContent } from '$lib/stores/editor';
 import { openUrlInPreviewPanel, previewLocalFile } from '$lib/stores/preview';
 import { headingSlug, loadMarkdownImageSrc, peekMarkdownImageSrc, resolveMarkdownImageSrc, resolveMarkdownImageTarget, resolveMarkdownLink } from './markdownLinks';
 import { normalizeMarkdownFileDestinations } from './markdownArtifact';
+import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 import '$lib/components/preview/MarkdownPreview.css';
 import './RichMarkdownEditor.css';
 
@@ -518,8 +519,8 @@ function Toolbar({
       <ToolButton text="H4" label="Heading 4" active={s.h4} onClick={() => c().toggleHeading({ level: 4 }).run()} />
       <ToolButton text="H5" label="Heading 5" active={s.h5} onClick={() => c().toggleHeading({ level: 5 }).run()} />
       <span className="rich-md-sep" />
-      <ToolButton icon="bold" label="Bold (Ctrl+B)" active={s.bold} onClick={() => c().toggleBold().run()} />
-      <ToolButton icon="italic" label="Italic (Ctrl+I)" active={s.italic} onClick={() => c().toggleItalic().run()} />
+      <ToolButton icon="bold" label={`Bold (${formatShortcutLabel('Ctrl+B')})`} active={s.bold} onClick={() => c().toggleBold().run()} />
+      <ToolButton icon="italic" label={`Italic (${formatShortcutLabel('Ctrl+I')})`} active={s.italic} onClick={() => c().toggleItalic().run()} />
       <ToolButton icon="strike" label="Strikethrough" active={s.strike} onClick={() => c().toggleStrike().run()} />
       <ToolButton icon="code" label="Inline code" active={s.code} onClick={() => c().toggleCode().run()} />
       <span className="rich-md-sep" />
@@ -538,8 +539,8 @@ function Toolbar({
       />
       <ToolButton icon="rule" label="Divider" onClick={() => c().setHorizontalRule().run()} />
       <span className="rich-md-sep" />
-      <ToolButton icon="undo" label="Undo (Ctrl+Z)" disabled={!s.canUndo} onClick={() => c().undo().run()} />
-      <ToolButton icon="redo" label="Redo (Ctrl+Shift+Z)" disabled={!s.canRedo} onClick={() => c().redo().run()} />
+      <ToolButton icon="undo" label={`Undo (${formatShortcutLabel('Ctrl+Z')})`} disabled={!s.canUndo} onClick={() => c().undo().run()} />
+      <ToolButton icon="redo" label={`Redo (${formatShortcutLabel('Ctrl+Shift+Z')})`} disabled={!s.canRedo} onClick={() => c().redo().run()} />
     </div>
   );
 }

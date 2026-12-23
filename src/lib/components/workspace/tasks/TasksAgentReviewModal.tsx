@@ -12,6 +12,7 @@ import type { AgentProviderModel } from '$lib/services/agent-provider-catalogue'
 import type { ChatReasoningEffort } from '$lib/types/chat';
 import { AgentSparklesIcon } from './TasksIcons';
 import Dropdown, { type DropdownOption } from '$lib/components/shared/Dropdown';
+import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 import { useStore } from '$lib/react/useStore';
 import {
   worktreesByProject,
@@ -373,7 +374,7 @@ export default function TasksAgentReviewModal({
         {/* Footer actions */}
         <footer className="apm-footer">
           <span className="apm-hint">
-            <kbd>Esc</kbd> to cancel · <kbd>Ctrl+Enter</kbd> to send
+            <kbd>Esc</kbd> to cancel · <kbd>{formatShortcutLabel('Ctrl+Enter')}</kbd> to send
           </span>
           <div className="apm-actions" data-slot="dialog-actions">
             <Button type="button" variant="secondary" onClick={onClose}>

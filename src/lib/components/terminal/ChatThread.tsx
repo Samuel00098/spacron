@@ -5,6 +5,7 @@ import { formatDuration } from '$lib/services/orchestrator/turn-timing';
 import { formatMessageTimestamp } from '$lib/services/terminal-chat-rich';
 import { turnElapsed } from '$lib/services/chat-turns';
 import { ToolGlyphIcon } from './TerminalChatToolRun';
+import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 import './ChatThread.css';
 
 /*
@@ -141,7 +142,7 @@ export function ChatScroller({
             {children}
           </MessageScroller.Content>
         </MessageScroller.Viewport>
-        <MessageScroller.Button className="tcs-end" behavior="auto" title="Scroll to end (Ctrl+End)">
+        <MessageScroller.Button className="tcs-end" behavior="auto" title={`Scroll to end (${formatShortcutLabel('Ctrl+End')})`}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
           {unread > 0 ? (unread === 1 ? '1 new message' : `${unread} new messages`) : 'Scroll to end'}
         </MessageScroller.Button>

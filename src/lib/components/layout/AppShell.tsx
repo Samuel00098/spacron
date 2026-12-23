@@ -1784,12 +1784,12 @@ export default function AppShell() {
       // send, start, send — which is how a single deliberate press ended up
       // delivering nothing.
       if (event.repeat) return;
-      const binding = (shortcuts || []).find((shortcut) => {
+      const matchesTranscribe = (shortcuts || []).some((shortcut) => {
         if (!shortcut) return false;
         const actionId = shortcut.id.startsWith('custom_') ? shortcut.action : shortcut.id;
-        return actionId === 'transcribeToTerminal';
+        return actionId === 'transcribeToTerminal' && matchShortcut(event, shortcut.keys);
       });
-      if (!binding || !matchShortcut(event, binding.keys)) return;
+      if (!matchesTranscribe) return;
       event.preventDefault();
       event.stopPropagation();
       // The dictation hotkey is mode-routed: in conversational mode it must aim

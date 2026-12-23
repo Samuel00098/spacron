@@ -11,6 +11,7 @@ import { isImagePath, getImageMimeType } from '$lib/stores/editor';
 import { isTauriRuntime, dropPositionToCss } from '$lib/utils/tauri';
 import { isPointOverDropTarget } from '$lib/utils/drop-target';
 import { useStore } from '$lib/react/useStore';
+import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 import './AgentPanelImages.css';
 
 interface Props {
@@ -401,7 +402,7 @@ export default function AgentPanelImages({ sessionId }: Props) {
             type="button"
             className="api-add"
             onClick={() => void pickImageFiles()}
-            title="Attach images (or paste with Ctrl+V, drop files here)"
+            title={`Attach images (or paste with ${formatShortcutLabel('Ctrl+V')}, drop files here)`}
             aria-label="Attach images"
           >
             +
@@ -413,7 +414,7 @@ export default function AgentPanelImages({ sessionId }: Props) {
           type="button"
           className={`api-empty-add${isDragOver ? ' drag-over' : ''}`}
           onClick={() => void pickImageFiles()}
-          title="Attach images (or paste with Ctrl+V, drop files here)"
+          title={`Attach images (or paste with ${formatShortcutLabel('Ctrl+V')}, drop files here)`}
         >
           {isDragOver ? 'Drop images to attach' : 'Attach images · paste · drop'}
         </button>

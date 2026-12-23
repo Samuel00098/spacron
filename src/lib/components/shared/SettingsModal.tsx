@@ -57,6 +57,7 @@ import {
   currentVoiceAiModel,
   currentVoiceInputModel,
   SHORTCUT_CATEGORY_ORDER,
+  canonicalShortcutString,
   defaultShortcuts,
   enableLsp,
   findShortcutKeys,
@@ -229,6 +230,7 @@ import { useLayoutStore } from '$lib/stores/zustand/layout';
 import type { SettingsTab as Tab } from '$lib/types/layout';
 import LinearSettings from './LinearSettings';
 import { formatShortcutLabel } from '$lib/utils/shortcut-label';
+import { chatSnapshotSettings } from '$lib/stores/chatViewSettings';
 
 // Every app action a custom shortcut can be bound to.
 const assignableActions = shortcutActions;
@@ -3939,11 +3941,17 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
   function updateShortcut(id: string, keys: string) {
     const trimmed = keys.trim();
     if (!trimmed) return;
+    const targetCanonical = canonicalShortcutString(trimmed) || trimmed.toLowerCase();
     const conflict = shortcuts.find(
-      (s) => s && s.id !== id && s.keys.trim().toLowerCase() === trimmed.toLowerCase(),
+      (s) => s && s.id !== id && (canonicalShortcutString(s.keys) || s.keys.trim().toLowerCase()) === targetCanonical,
     );
     if (conflict) {
       showToast(`'${formatShortcutLabel(trimmed)}' is already assigned to ${conflict.label}.`, 'warning');
+      return;
+    }
+    const snap = get(chatSnapshotSettings);
+    if (snap?.enabled && canonicalShortcutString(snap.shortcut) === targetCanonical) {
+      showToast(`'${formatShortcutLabel(trimmed)}' is already used by the global SnapShots shortcut in Settings → Chat.`, 'warning');
       return;
     }
     userShortcuts.set(
@@ -3957,10 +3965,18 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
       return;
     }
 
-    const keysLower = customKeys.trim().toLowerCase();
-    const conflict = shortcuts.find((s) => s && s.keys.trim().toLowerCase() === keysLower);
+    const trimmed = customKeys.trim();
+    const targetCanonical = canonicalShortcutString(trimmed) || trimmed.toLowerCase();
+    const conflict = shortcuts.find(
+      (s) => s && (canonicalShortcutString(s.keys) || s.keys.trim().toLowerCase()) === targetCanonical,
+    );
     if (conflict) {
-      showToast(`'${formatShortcutLabel(customKeys.trim())}' is already assigned to ${conflict.label}.`, 'warning');
+      showToast(`'${formatShortcutLabel(trimmed)}' is already assigned to ${conflict.label}.`, 'warning');
+      return;
+    }
+    const snap = get(chatSnapshotSettings);
+    if (snap?.enabled && canonicalShortcutString(snap.shortcut) === targetCanonical) {
+      showToast(`'${formatShortcutLabel(trimmed)}' is already used by the global SnapShots shortcut in Settings → Chat.`, 'warning');
       return;
     }
 
@@ -3968,7 +3984,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
     const newShortcut: KeyboardShortcut = {
       id: newId,
       label: customLabel.trim(),
-      keys: customKeys.trim(),
+      keys: trimmed,
       action: customAction,
     };
 
@@ -5401,7 +5417,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                   {computerUseExpanded && (
                     <div className="settings-computer-use-dropdown">
                       <p className="shell-hint" style={{ margin: '14px 28px 6px', padding: 0 }}>
-                        Allows agents to view and control desktop apps with your permission. Press <kbd>Ctrl+Alt+Esc</kbd> anytime to revoke.
+                        Allows agents to view and control desktop apps with your permission. Press <kbd>{formatShortcutLabel('Ctrl+Alt+Esc')}</kbd> anytime to revoke.
                       </p>
                       <ComputerUseDetails />
                     </div>
@@ -5844,7 +5860,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                   </div>
                 </Section>
                 <div className="settings-footer-actions">
-                  <button className="settings-secondary" onClick={() => userShortcuts.set(defaultShortcuts)}>Reset shortcuts</button>
+                  <button className="settings-secondary" onClick={() => userShortcuts.set(defaultShortcuts.map((s) => ({ ...s })))}>Reset shortcuts</button>
                 </div>
               </>
             )}

@@ -5,6 +5,7 @@ import { activeProject } from '$lib/stores/workspace';
 import { useStore } from '$lib/react/useStore';
 import { useProjectPanelState } from '$lib/react/useProjectPanelState';
 import { copyTextToClipboard } from '$lib/utils/clipboard';
+import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 import './DbExplorerPanel.css';
 
 interface QueryResult {
@@ -242,10 +243,10 @@ export default function DbExplorerPanel() {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder="Write SQL query here... (Ctrl+Enter to Run)"
+                placeholder={`Write SQL query here... (${formatShortcutLabel('Ctrl+Enter')} to Run)`}
               ></textarea>
               <div className="editor-actions">
-                <span className="editor-hint">Ctrl+Enter to Execute</span>
+                <span className="editor-hint">{formatShortcutLabel('Ctrl+Enter')} to Execute</span>
                 <button className="action-btn primary" onClick={() => runQuery()} disabled={loading}>
                   {loading ? (
                     <>

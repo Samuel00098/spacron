@@ -11,15 +11,22 @@ export function isMacPlatform(platform?: string, userAgent?: string): boolean {
  * Windows/Linux and maps to Command through `matchShortcut` on macOS.
  */
 export function formatShortcutLabel(shortcut: string, platform?: string, userAgent?: string): string {
-  if (!isMacPlatform(platform, userAgent)) return shortcut;
+  const mac = isMacPlatform(platform, userAgent);
 
   return shortcut
     .split('+')
     .map((part) => {
       const token = part.trim();
-      if (token.toLowerCase() === 'ctrl' || token.toLowerCase() === 'meta') return '⌘';
-      if (token.toLowerCase() === 'shift') return '⇧';
-      if (token.toLowerCase() === 'alt') return '⌥';
+      const lower = token.toLowerCase();
+      if (lower === 'commandorcontrol' || lower === 'cmdorctrl' || lower === 'ctrl' || lower === 'control') {
+        return mac ? '⌘' : 'Ctrl';
+      }
+      if (lower === 'meta' || lower === 'cmd' || lower === 'command') {
+        return mac ? '⌘' : 'Meta';
+      }
+      if (lower === 'shift') return mac ? '⇧' : 'Shift';
+      if (lower === 'alt' || lower === 'option') return mac ? '⌥' : 'Alt';
+      if (lower === 'escape') return 'Esc';
       return token;
     })
     .join('+');

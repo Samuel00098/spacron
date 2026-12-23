@@ -552,11 +552,11 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
     const el = viewRef.current;
     if (!el) return undefined;
     const onKey = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'f') {
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'f') {
         event.preventDefault();
         event.stopPropagation();
         setFindOpen(true);
-      } else if (event.key === 'End' && event.ctrlKey) {
+      } else if (event.key === 'End' && (event.ctrlKey || event.metaKey) && !event.altKey) {
         event.preventDefault();
         jumpToLatest();
       }

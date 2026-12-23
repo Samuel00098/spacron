@@ -23,6 +23,7 @@ import {
   isLocalProvider,
 } from '$lib/stores/settings';
 import { isProviderApiKeyConfiguredLocal } from '$lib/services/ai-keychain';
+import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 import { createGithubRepo } from '$lib/services/github';
 import { useGithubSignIn } from '$lib/react/useGithubSignIn';
 import { useStore } from '$lib/react/useStore';
@@ -1222,7 +1223,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
                 <div className="sc-commit-input-wrap">
                   <textarea
                     className="sc-commit-input"
-                    placeholder="Commit message (Ctrl+Enter to commit)..."
+                    placeholder={`Commit message (${formatShortcutLabel('Ctrl+Enter')} to commit)...`}
                     value={commitMessage}
                     onFocus={() => armCommitGrace(commitMessageRef.current)}
                     onChange={(event) => {
@@ -1285,7 +1286,7 @@ export default function SourceControl({ onOpenIssues }: { onOpenIssues: () => vo
                   className="sc-action-btn commit-btn"
                   onClick={() => void triggerGitCommit()}
                   disabled={isCommitting || !commitMessage.trim() || (totalChanges > 0 && selectedCount === 0 && stagedPaths.size === 0)}
-                  title={totalChanges > 0 && selectedCount === 0 && stagedPaths.size === 0 ? 'Select at least one file to commit' : amendMode ? 'Amend the last commit (Ctrl+Enter)' : 'Commit changes locally (Ctrl+Enter)'}
+                  title={totalChanges > 0 && selectedCount === 0 && stagedPaths.size === 0 ? 'Select at least one file to commit' : amendMode ? `Amend the last commit (${formatShortcutLabel('Ctrl+Enter')})` : `Commit changes locally (${formatShortcutLabel('Ctrl+Enter')})`}
                 >
                   {isCommitting ? <><Spinner /><span>{amendMode ? 'Amending...' : 'Committing...'}</span></> : <span>{amendMode ? 'Amend' : 'Commit'}</span>}
                 </button>

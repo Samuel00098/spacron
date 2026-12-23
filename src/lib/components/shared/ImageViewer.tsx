@@ -5,6 +5,7 @@ import { renameChatImageAttachments } from '$lib/stores/chatThreads';
 import { useModalFocus } from '$lib/react/useModalFocus';
 import { copyPngToClipboard } from '$lib/utils/clipboard';
 import Dropdown, { type DropdownOption } from '$lib/components/shared/Dropdown';
+import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 import './ImageViewer.css';
 
 export interface ViewerImage {
@@ -711,7 +712,7 @@ export default function ImageViewer({ images, startIndex = 0, projectRoot, onClo
             </div>
             <span className="image-viewer-divider" aria-hidden />
             <div className="image-viewer-draw-actions">
-              <button type="button" onClick={() => setStrokes((current) => current.slice(0, -1))} disabled={strokes.length === 0 || savingAnnotation} title="Undo (Ctrl+Z)">Undo</button>
+              <button type="button" onClick={() => setStrokes((current) => current.slice(0, -1))} disabled={strokes.length === 0 || savingAnnotation} title={`Undo (${formatShortcutLabel('Ctrl+Z')})`}>Undo</button>
               <button type="button" onClick={() => setStrokes([])} disabled={strokes.length === 0 || savingAnnotation}>Clear</button>
               {onSaveAnnotation ? (
                 <>
@@ -783,7 +784,7 @@ export default function ImageViewer({ images, startIndex = 0, projectRoot, onClo
           {status && <span className="image-viewer-status">{status}</span>}
           <span className="image-viewer-hint">{
             annotating
-              ? 'Drag on image to draw · Ctrl+Z to undo · scroll to zoom'
+              ? `Drag on image to draw · ${formatShortcutLabel('Ctrl+Z')} to undo · scroll to zoom`
               : editing
                 ? 'Paint over what to change · scroll to zoom · Enter to apply'
                 : 'Scroll to zoom · drag to pan · double-click for 100%'

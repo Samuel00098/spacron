@@ -1,6 +1,7 @@
 import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
 import type { SlashCommand } from '$lib/services/terminal-chat-rich';
+import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 
 export type ChatMenuAgent = { command: string; name: string };
 export type ChatMenuPoint = { x: number; y: number };
@@ -37,10 +38,10 @@ export default function TerminalChatContextMenu({
 }: Props) {
   return (
     <TerminalActionsMenu point={point} label="Chat actions" onClose={onClose}>
-      <MenuButton icon="search" shortcut="Ctrl+F" onClick={onFind}>Find in chat</MenuButton>
+      <MenuButton icon="search" shortcut={formatShortcutLabel('Ctrl+F')} onClick={onFind}>Find in chat</MenuButton>
       <div className="terminal-chat-context-menu-separator" />
       {onCopyText && (
-        <MenuButton icon="copy" shortcut="Ctrl+C" disabled={!canCopyText} onClick={onCopyText}>
+        <MenuButton icon="copy" shortcut={formatShortcutLabel('Ctrl+C')} disabled={!canCopyText} onClick={onCopyText}>
           {copyTextLabel}
         </MenuButton>
       )}

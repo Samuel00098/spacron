@@ -1287,23 +1287,24 @@ function TerminalPane({
       }
 
       const primary = event.ctrlKey || event.metaKey;
-      if (!primary || event.shiftKey || event.altKey) return true;
-      const key = event.key.toLowerCase();
-      if (key === 'c') {
-        // Only intercept when there's a selection; otherwise let Ctrl+C be SIGINT.
-        if (copySelection()) { event.preventDefault(); event.stopPropagation(); return false; }
-        return true;
-      }
-      if (key === 'v') {
-        event.preventDefault();
-        event.stopPropagation();
-        pasteClipboard();
-        return false;
+      if (primary && !event.shiftKey && !event.altKey) {
+        const key = event.key.toLowerCase();
+        if (key === 'c') {
+          // Only intercept when there's a selection; otherwise let Ctrl+C be SIGINT.
+          if (copySelection()) { event.preventDefault(); event.stopPropagation(); return false; }
+          return true;
+        }
+        if (key === 'v') {
+          event.preventDefault();
+          event.stopPropagation();
+          pasteClipboard();
+          return false;
+        }
       }
 
-      // Block app-wide shortcuts from leaking control bytes (e.g. ^C on
-      // Ctrl+Shift+C, ^D on Ctrl+Shift+D, ^S on Ctrl+S) into the PTY while
-      // letting the DOM keydown bubble cleanly to AppShell / App.
+      // Block app-wide shortcuts from leaking control bytes or ESC sequences
+      // (e.g. ^C on Ctrl+Shift+C, ^D on Ctrl+Shift+D, ^S on Ctrl+S, Alt+Shift+*)
+      // into the PTY while letting the DOM keydown bubble cleanly to AppShell / App.
       if (!isModalOpen()) {
         const activeShortcuts = useSettingsStore.getState().userShortcuts;
         if (activeShortcuts?.some((shortcut) => shortcut && matchShortcut(event, shortcut.keys))) {

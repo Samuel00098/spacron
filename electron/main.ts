@@ -6,6 +6,7 @@ import {
   ClipboardItem as ElectronClipboardItem,
   dialog,
   ipcMain,
+  Menu,
   nativeImage,
   nativeTheme,
   net,
@@ -749,6 +750,46 @@ function registerDaemonShellHandlers(supervisor: DaemonSupervisor): void {
   });
 }
 
+function configureApplicationMenu(): void {
+  // Electron's default application menu registers native accelerators
+  // (CmdOrCtrl+Shift+R Force Reload, CmdOrCtrl+Shift+V Paste and Match Style,
+  // CmdOrCtrl+=/CmdOrCtrl+-/CmdOrCtrl+0 native zoom, CmdOrCtrl+W Close) that
+  // intercept Spacron's own shortcuts before the renderer handles them.
+  if (process.platform === 'darwin') {
+    const template: Electron.MenuItemConstructorOptions[] = [
+      {
+        label: app.name,
+        submenu: [
+          { role: 'about' },
+          { type: 'separator' },
+          { role: 'services' },
+          { type: 'separator' },
+          { role: 'hide' },
+          { role: 'hideOthers' },
+          { role: 'unhide' },
+          { type: 'separator' },
+          { role: 'quit' },
+        ],
+      },
+      {
+        label: 'Edit',
+        submenu: [
+          { role: 'undo' },
+          { role: 'redo' },
+          { type: 'separator' },
+          { role: 'cut' },
+          { role: 'copy' },
+          { role: 'paste' },
+          { role: 'selectAll' },
+        ],
+      },
+    ];
+    Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  } else {
+    Menu.setApplicationMenu(null);
+  }
+}
+
 async function createMainWindow(): Promise<void> {
   const isMac = process.platform === 'darwin';
   const appIcon = getSystemAppIcon();
@@ -826,6 +867,15 @@ async function createMainWindow(): Promise<void> {
     event.preventDefault();
     emitToRenderer('app:open-web-link', url);
   });
+
+  if (!app.isPackaged) {
+    win.webContents.on('before-input-event', (event, input) => {
+      if (input.type === 'keyDown' && input.key === 'F12' && !input.control && !input.meta && !input.alt && !input.shift) {
+        event.preventDefault();
+        win.webContents.toggleDevTools();
+      }
+    });
+  }
 
   mainWindow = win;
   allowWindowClose = false;
@@ -992,6 +1042,7 @@ app.whenReady().then(async () => {
     appRoot: APP_ROOT,
   });
 
+  configureApplicationMenu();
   await createMainWindow();
 });
 

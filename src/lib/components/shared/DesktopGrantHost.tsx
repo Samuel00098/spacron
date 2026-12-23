@@ -1,6 +1,7 @@
 import ConfirmDialog from './ConfirmDialog';
 import { useStore } from '$lib/react/useStore';
 import { answerDesktopGrant, desktopGrantQueue } from '$lib/stores/computerUse';
+import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 
 /**
  * Asks the user whether an agent may see, or control, their desktop
@@ -56,7 +57,7 @@ export default function DesktopGrantHost() {
           ) : null}
           <p style={{ margin: 0 }}>
             {control
-              ? 'An orange frame shows while it is in control. Press Ctrl+Alt+Esc at any time to stop it and withdraw every permission. '
+              ? `An orange frame shows while it is in control. Press ${formatShortcutLabel('Ctrl+Alt+Esc')} at any time to stop it and withdraw every permission. `
               : 'It can look but not click or type. '}
             {lasts}
             {waiting > 0 ? ` ${waiting} more request${waiting === 1 ? '' : 's'} waiting.` : ''}

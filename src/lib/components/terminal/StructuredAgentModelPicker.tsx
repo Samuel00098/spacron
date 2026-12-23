@@ -18,6 +18,7 @@ import {
 import { claudeCatalogId, modelCatalogNote, modelCatalogStatus, selectedModelIssue } from '$lib/services/structured-chat/model-catalog';
 import { commandForStructuredAgent, type StructuredChatAgent } from '$lib/services/structured-chat/panes';
 import type { StructuredChatState } from '$lib/services/structured-chat/provider';
+import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 import './StructuredAgentModelPicker.css';
 
 function effortLabel(value: string): string {
@@ -457,7 +458,7 @@ export default function StructuredAgentModelPicker({
               next.focus();
               return;
             }
-            if (!event.ctrlKey || event.altKey || event.shiftKey || !/^[1-9]$/.test(event.key)) return;
+            if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || !/^[1-9]$/.test(event.key)) return;
             const row = visibleModels[Number(event.key) - 1];
             if (!row) return;
             event.preventDefault();
@@ -661,7 +662,7 @@ export default function StructuredAgentModelPicker({
                         <span className="structured-model-label" title={[model.label, model.id, model.description].filter(Boolean).join('\n')}>{modelName(model)}</span>
                         {selected && <span aria-hidden="true">&#10003;</span>}
                         {agent === 'opencode' && <small>{providerName(model.id)}</small>}
-                        {index < 9 && <kbd>Ctrl+{index + 1}</kbd>}
+                        {index < 9 && <kbd>{formatShortcutLabel(`Ctrl+${index + 1}`)}</kbd>}
                       </button>
                       <button
                         type="button"

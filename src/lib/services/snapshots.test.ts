@@ -130,9 +130,9 @@ describe('SnapShots service', () => {
       .mockResolvedValueOnce({ ok: true });
     window.__spacronBridge = { shortcuts: { setSnapshot } } as never;
 
-    const ok = await syncSnapshotShortcut({ ...DEFAULT_CHAT_SNAPSHOT_SETTINGS, enabled: true, shortcut: 'Alt+Shift+S' });
+    const ok = await syncSnapshotShortcut({ ...DEFAULT_CHAT_SNAPSHOT_SETTINGS, enabled: true, shortcut: 'Alt+Shift+P' });
     expect(ok.ok).toBe(true);
-    expect(setSnapshot).toHaveBeenCalledWith('Alt+Shift+S');
+    expect(setSnapshot).toHaveBeenCalledWith('Alt+Shift+P');
     expect(get(snapshotRegistrationError)).toBeNull();
 
     const conflict = await syncSnapshotShortcut({ ...DEFAULT_CHAT_SNAPSHOT_SETTINGS, enabled: true, shortcut: 'F8' });

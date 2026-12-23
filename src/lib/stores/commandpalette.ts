@@ -249,6 +249,17 @@ chatThreadState.subscribe(() => {
   registerThreadCommands();
 });
 
+// Keep default command shortcut badges in sync whenever the user edits or
+// resets keyboard shortcuts in Settings.
+let lastPaletteShortcuts = useSettingsStore.getState().userShortcuts;
+useSettingsStore.subscribe((state) => {
+  if (state.userShortcuts === lastPaletteShortcuts) return;
+  lastPaletteShortcuts = state.userShortcuts;
+  if (get(commands).length > 0) {
+    initDefaultCommands();
+  }
+});
+
 export function registerCommand(command: any) {
   commands.update((cmds) => {
     if (cmds.some((c: any) => c.id === command.id)) {

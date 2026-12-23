@@ -1087,6 +1087,7 @@ export const autoSave = persistentWritable('autoSave', true);
 // Keyboard Shortcuts — single source of truth lives in `./shortcuts`.
 import {
   SHORTCUT_CATEGORY_ORDER,
+  canonicalShortcutString,
   defaultShortcuts,
   findShortcutKeys,
   formatEventToShortcut,
@@ -1101,6 +1102,7 @@ import {
 
 export {
   SHORTCUT_CATEGORY_ORDER,
+  canonicalShortcutString,
   defaultShortcuts,
   findShortcutKeys,
   formatEventToShortcut,
@@ -1273,7 +1275,7 @@ export function resetSettingsToDefault() {
   swipeNavigationEnabled.set(true);
   formatOnSave.set(true);
   autoSave.set(false);
-  userShortcuts.set(defaultShortcuts);
+  userShortcuts.set(defaultShortcuts.map((s) => ({ ...s })));
   appearance.set('system');
   accentColor.set('');
   interfaceTransparency.set(0);

@@ -3,7 +3,9 @@ import { invoke } from '@tauri-apps/api/core';
 import { activeProject } from '$lib/stores/workspace';
 import { showToast } from '$lib/stores/notification';
 import { useStore } from '$lib/react/useStore';
+import { isModalOpen } from '$lib/react/useModalFocus';
 import { appearance, matchShortcut, userShortcuts } from '$lib/stores/settings';
+import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 import { sketchCursor } from './cursors';
 import './SketchPanel.css';
 
@@ -3675,7 +3677,9 @@ export default function SketchPanel({ onClose }: SketchPanelProps) {
       // the drawing surface is not a focusable element). Without this, Delete
       // would wipe a shape while you were typing in CodeMirror, whose
       // contenteditable the `isTyping` tag check below does not catch.
-      const focused = document.activeElement;
+      if (isModalOpen()) return;
+      const focused = document.activeElement as HTMLElement | null;
+      if (focused?.getAttribute?.('data-shortcut-recorder') === 'true') return;
       const focusInsidePanel = Boolean(
         rootRef.current && focused instanceof Node && rootRef.current.contains(focused),
       );
@@ -3684,12 +3688,9 @@ export default function SketchPanel({ onClose }: SketchPanelProps) {
 
       const isTyping = document.activeElement?.tagName === 'TEXTAREA' || document.activeElement?.tagName === 'INPUT';
       const s = stateRef.current;
-      const activeShortcutsList = s.activeShortcuts;
-      
-      const canvasZoomInShortcut = activeShortcutsList.find((shortcut) => shortcut && shortcut.id === 'canvasZoomIn');
-      const canvasZoomOutShortcut = activeShortcutsList.find((shortcut) => shortcut && shortcut.id === 'canvasZoomOut');
-      const canvasResetZoomShortcut = activeShortcutsList.find((shortcut) => shortcut && shortcut.id === 'canvasResetZoom');
-      
+      const primary = e.ctrlKey || e.metaKey;
+      const keyLower = e.key.toLowerCase();
+
       if (e.key === 'Escape') {
         if (resetDialogOpen) {
           e.preventDefault();
@@ -3709,20 +3710,35 @@ export default function SketchPanel({ onClose }: SketchPanelProps) {
         if (selectedShapeId || selectedTextId || selectedArrowId || s.selectedElementIds.length > 0) {
           deleteSelected();
         }
-      } else if ((e.key === 'c' || e.key === 'C') && (e.ctrlKey || e.metaKey) && !isTyping) {
-        e.preventDefault();
-        copySelected();
-      } else if ((e.key === 'v' || e.key === 'V') && (e.ctrlKey || e.metaKey) && !isTyping) {
-        e.preventDefault();
-        void pasteSelected();
-      } else if ((e.key === 'd' || e.key === 'D') && (e.ctrlKey || e.metaKey) && !isTyping) {
-        e.preventDefault();
-        duplicateSelected();
-      } else if (e.key.toLowerCase() === 'g' && (e.ctrlKey || e.metaKey) && !isTyping) {
+      } else if (keyLower === 'z' && primary && !e.altKey && !isTyping) {
         e.preventDefault();
         if (e.shiftKey) {
-          ungroupSelected();
+          redo();
         } else {
+          undo();
+        }
+      } else if (keyLower === 'y' && primary && !e.shiftKey && !e.altKey && !isTyping) {
+        e.preventDefault();
+        redo();
+      } else if (keyLower === 'c' && primary && !e.shiftKey && !e.altKey && !isTyping) {
+        e.preventDefault();
+        copySelected();
+      } else if (keyLower === 'v' && primary && !e.shiftKey && !e.altKey && !isTyping) {
+        e.preventDefault();
+        void pasteSelected();
+      } else if (keyLower === 'd' && primary && !e.shiftKey && !e.altKey && !isTyping) {
+        e.preventDefault();
+        duplicateSelected();
+      } else if (keyLower === 'g' && primary && !e.altKey && !isTyping) {
+        if (e.shiftKey) {
+          // Only intercept Ctrl+Shift+G when elements are selected to ungroup;
+          // otherwise let the global Sessions shortcut handle it.
+          if (selectedShapeId || selectedTextId || selectedArrowId || s.selectedElementIds.length > 0) {
+            e.preventDefault();
+            ungroupSelected();
+          }
+        } else {
+          e.preventDefault();
           groupSelected();
         }
       } else if (e.code === 'Space' && !isTyping) {
@@ -3730,28 +3746,18 @@ export default function SketchPanel({ onClose }: SketchPanelProps) {
         if (currentTool !== 'pan') {
           e.preventDefault();
         }
-      } else if (!isTyping) {
-        if (e.key.toLowerCase() === 'v' || e.key === '1') { commitText(); setCurrentTool('select'); }
-        else if (e.key.toLowerCase() === 'h' || e.key === '2') { commitText(); setCurrentTool('pan'); }
-        else if (e.key.toLowerCase() === 'r' || e.key === '3') { commitText(); setCurrentTool('rectangle'); }
-        else if (e.key.toLowerCase() === 'd' || e.key === '4') { commitText(); setCurrentTool('diamond'); }
-        else if (e.key.toLowerCase() === 'o' || e.key === '5') { commitText(); setCurrentTool('circle'); }
-        else if (e.key.toLowerCase() === 'l' || e.key === '6') { commitText(); setCurrentTool('line'); }
-        else if (e.key.toLowerCase() === 'a' || e.key === '7') { commitText(); setCurrentTool('connector'); }
-        else if (e.key.toLowerCase() === 'p' || e.key === '8') { commitText(); setCurrentTool('pen'); }
-        else if (e.key.toLowerCase() === 't' || e.key === '9') { commitText(); setCurrentTool('text'); }
-        else if (e.key.toLowerCase() === 'i') { commitText(); imageInputRef.current?.click(); }
-        else if (e.key.toLowerCase() === 'e' || e.key === '0') { commitText(); setCurrentTool('eraser'); }
-        else if (canvasZoomInShortcut && matchShortcut(e, canvasZoomInShortcut.keys)) {
-          e.preventDefault();
-          zoomCentered(1.15);
-        } else if (canvasZoomOutShortcut && matchShortcut(e, canvasZoomOutShortcut.keys)) {
-          e.preventDefault();
-          zoomCentered(0.85);
-        } else if (canvasResetZoomShortcut && matchShortcut(e, canvasResetZoomShortcut.keys)) {
-          e.preventDefault();
-          resetZoom();
-        }
+      } else if (!isTyping && !primary && !e.altKey) {
+        if (keyLower === 'v' || e.key === '1') { commitText(); setCurrentTool('select'); }
+        else if (keyLower === 'h' || e.key === '2') { commitText(); setCurrentTool('pan'); }
+        else if (keyLower === 'r' || e.key === '3') { commitText(); setCurrentTool('rectangle'); }
+        else if (keyLower === 'd' || e.key === '4') { commitText(); setCurrentTool('diamond'); }
+        else if (keyLower === 'o' || e.key === '5') { commitText(); setCurrentTool('circle'); }
+        else if (keyLower === 'l' || e.key === '6') { commitText(); setCurrentTool('line'); }
+        else if (keyLower === 'a' || e.key === '7') { commitText(); setCurrentTool('connector'); }
+        else if (keyLower === 'p' || e.key === '8') { commitText(); setCurrentTool('pen'); }
+        else if (keyLower === 't' || e.key === '9') { commitText(); setCurrentTool('text'); }
+        else if (keyLower === 'i') { commitText(); imageInputRef.current?.click(); }
+        else if (keyLower === 'e' || e.key === '0') { commitText(); setCurrentTool('eraser'); }
       }
     }
 
@@ -4485,7 +4491,7 @@ export default function SketchPanel({ onClose }: SketchPanelProps) {
                     <button
                       className="style-panel-btn"
                       onClick={copySelected}
-                      title="Copy selected elements (Ctrl+C)"
+                      title={`Copy selected elements (${formatShortcutLabel('Ctrl+C')})`}
                       style={{ flex: '1 1 45%' }}
                     >
                       Copy
@@ -4493,7 +4499,7 @@ export default function SketchPanel({ onClose }: SketchPanelProps) {
                     <button
                       className="style-panel-btn"
                       onClick={duplicateSelected}
-                      title="Duplicate selected elements (Ctrl+D)"
+                      title={`Duplicate selected elements (${formatShortcutLabel('Ctrl+D')})`}
                       style={{ flex: '1 1 45%' }}
                     >
                       Duplicate
@@ -4502,7 +4508,7 @@ export default function SketchPanel({ onClose }: SketchPanelProps) {
                       <button
                         className="style-panel-btn"
                         onClick={() => void pasteSelected()}
-                        title="Paste elements from clipboard (Ctrl+V)"
+                        title={`Paste elements from clipboard (${formatShortcutLabel('Ctrl+V')})`}
                         style={{ flex: '1 1 100%' }}
                       >
                         Paste
@@ -4536,7 +4542,7 @@ export default function SketchPanel({ onClose }: SketchPanelProps) {
                     <button
                       className="style-panel-btn"
                       onClick={() => void pasteSelected()}
-                      title="Paste elements from clipboard (Ctrl+V)"
+                      title={`Paste elements from clipboard (${formatShortcutLabel('Ctrl+V')})`}
                       style={{ flex: '1 1 100%' }}
                     >
                       Paste Elements
@@ -4578,7 +4584,7 @@ export default function SketchPanel({ onClose }: SketchPanelProps) {
               caretColor: 'var(--accent)',
               boxShadow: 'var(--shadow-sm)'
             }}
-            placeholder="Type notes... (Ctrl+Enter to commit)"
+            placeholder={`Type notes... (${formatShortcutLabel('Ctrl+Enter')} to commit)`}
           />
         )}
       </div>
@@ -4808,7 +4814,7 @@ export default function SketchPanel({ onClose }: SketchPanelProps) {
             style={{ width: '24px', height: '24px' }}
             disabled={!canUndo}
             onClick={undo}
-            title="Undo (Ctrl+Z)"
+            title={`Undo (${formatShortcutLabel('Ctrl+Z')})`}
           >
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M3 7v6h6"/>
@@ -4820,7 +4826,7 @@ export default function SketchPanel({ onClose }: SketchPanelProps) {
             style={{ width: '24px', height: '24px' }}
             disabled={!canRedo}
             onClick={redo}
-            title="Redo (Ctrl+Y)"
+            title={`Redo (${formatShortcutLabel('Ctrl+Y')} / ${formatShortcutLabel('Ctrl+Shift+Z')})`}
           >
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M21 7v6h-6"/>

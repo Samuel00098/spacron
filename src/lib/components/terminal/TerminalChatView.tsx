@@ -1618,11 +1618,11 @@ export default function TerminalChatView({
     const el = viewRef.current;
     if (!el) return undefined;
     const onKey = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === 'f') {
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'f') {
         event.preventDefault();
         event.stopPropagation();
         openFind();
-      } else if (event.key === 'End' && event.ctrlKey) {
+      } else if (event.key === 'End' && (event.ctrlKey || event.metaKey) && !event.altKey) {
         event.preventDefault();
         jumpToLatest();
       } else if ((event.ctrlKey || event.metaKey) && !event.altKey && ['=', '+', '-', '_', '0'].includes(event.key)) {
@@ -2905,7 +2905,7 @@ export default function TerminalChatView({
             spellCheck={spellcheck}
             autoCorrect={spellcheck ? 'on' : 'off'}
             placeholder={followUp && !draft ? followUp : isRunning
-              ? busy && queueFollowUps ? `Queue a follow-up (Ctrl+Enter sends it now)` : 'Ask anything. @ files, $ skills, / commands'
+              ? busy && queueFollowUps ? `Queue a follow-up (${formatShortcutLabel('Ctrl+Enter')} sends it now)` : 'Ask anything. @ files, $ skills, / commands'
               : `${agentLabel} has exited`}
             disabled={!isRunning}
             onChange={(e) => {

@@ -199,16 +199,40 @@ function canonicalKey(key: string): string {
   return UNSHIFTED_PUNCTUATION[lower] ?? lower;
 }
 
+export function canonicalShortcutString(str: string): string {
+  if (!str || !str.trim()) return '';
+  const parts = parseShortcutString(str).map((p) => p.toLowerCase()).filter(Boolean);
+  const modifiers = new Set(['ctrl', 'control', 'commandorcontrol', 'cmdorctrl', 'shift', 'alt', 'option', 'meta', 'cmd', 'command']);
+  const hasCtrl = parts.some((p) => p === 'ctrl' || p === 'control' || p === 'commandorcontrol' || p === 'cmdorctrl');
+  const hasMeta = parts.some((p) => p === 'meta' || p === 'cmd' || p === 'command');
+  const hasAlt = parts.some((p) => p === 'alt' || p === 'option');
+  const hasShift = parts.includes('shift');
+  const primary = parts.find((p) => !modifiers.has(p));
+  if (!primary) return '';
+
+  let normalizedPrimary = canonicalKey(primary);
+  if (normalizedPrimary === ' ' || normalizedPrimary === 'spacebar') normalizedPrimary = 'space';
+  else if (normalizedPrimary === 'esc') normalizedPrimary = 'escape';
+
+  const out: string[] = [];
+  if (hasCtrl) out.push('ctrl');
+  if (hasMeta) out.push('meta');
+  if (hasAlt) out.push('alt');
+  if (hasShift) out.push('shift');
+  out.push(normalizedPrimary);
+  return out.join('+');
+}
+
 export function matchShortcut(e: KeyboardEvent, shortcutKeys: string): boolean {
   if (!shortcutKeys) return false;
   const parts = parseShortcutString(shortcutKeys).map((p) => p.toLowerCase());
 
-  const hasCtrl = parts.includes('ctrl');
+  const hasCtrl = parts.some((p) => p === 'ctrl' || p === 'control' || p === 'commandorcontrol' || p === 'cmdorctrl');
   const hasShift = parts.includes('shift');
-  const hasAlt = parts.includes('alt');
-  const hasMeta = parts.includes('meta');
+  const hasAlt = parts.includes('alt') || parts.includes('option');
+  const hasMeta = parts.includes('meta') || parts.includes('cmd') || parts.includes('command');
 
-  const modifiers = ['ctrl', 'shift', 'alt', 'meta'];
+  const modifiers = ['ctrl', 'control', 'commandorcontrol', 'cmdorctrl', 'shift', 'alt', 'option', 'meta', 'cmd', 'command'];
   const primaryKeyPart = parts.find((p) => !modifiers.includes(p));
   if (!primaryKeyPart) return false;
 

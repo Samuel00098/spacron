@@ -66,10 +66,13 @@ import {
   agentDefaultArgs,
   agentDefaultEnv,
   agentPermissionMode,
+  canonicalShortcutString,
   chatAutoAnswerInline,
   chatFollowUpSuggestions,
   chatDefaultAccessMode,
+  userShortcuts,
 } from '$lib/stores/settings';
+import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 import type { ChatAccessMode } from '$lib/types/chat';
 import { effectiveAgentMode } from '$lib/services/agent-permissions';
 import { getAgentRoster } from '$lib/stores/runs';
@@ -623,9 +626,15 @@ function SnapShotsCard() {
   const settings = useStore(chatSnapshotSettings);
   const regError = useStore(snapshotRegistrationError);
   const capturing = useStore(snapshotCapturing);
+  const appShortcuts = useStore(userShortcuts);
   const [recording, setRecording] = useState(false);
 
   const patch = (next: Partial<typeof settings>) => chatSnapshotSettings.set({ ...settings, ...next });
+
+  const canonicalSnapshot = canonicalShortcutString(settings.shortcut);
+  const appConflict = canonicalSnapshot
+    ? (appShortcuts || []).find((s) => s && canonicalShortcutString(s.keys) === canonicalSnapshot)
+    : undefined;
 
   useEffect(() => {
     if (!recording) return undefined;
@@ -646,10 +655,10 @@ function SnapShotsCard() {
   }, [recording, settings]);
 
   const shortcutOptions = (CHAT_SNAPSHOT_SHORTCUT_PRESETS as readonly string[]).includes(settings.shortcut)
-    ? CHAT_SNAPSHOT_SHORTCUT_PRESETS.map((value) => ({ value, label: value.replace('CommandOrControl', 'Ctrl/Cmd') }))
+    ? CHAT_SNAPSHOT_SHORTCUT_PRESETS.map((value) => ({ value, label: formatShortcutLabel(value) }))
     : [
-        { value: settings.shortcut, label: `${settings.shortcut.replace('CommandOrControl', 'Ctrl/Cmd')} (custom)` },
-        ...CHAT_SNAPSHOT_SHORTCUT_PRESETS.map((value) => ({ value, label: value.replace('CommandOrControl', 'Ctrl/Cmd') })),
+        { value: settings.shortcut, label: `${formatShortcutLabel(settings.shortcut)} (custom)` },
+        ...CHAT_SNAPSHOT_SHORTCUT_PRESETS.map((value) => ({ value, label: formatShortcutLabel(value) })),
       ];
 
   return (
@@ -667,7 +676,18 @@ function SnapShotsCard() {
           onChange={(enabled) => patch({ enabled })}
         />
       </Row>
-      <Row title="Shortcut" detail="Pick a preset or click Record and press a key combination (Esc to cancel).">
+      <Row
+        title="Shortcut"
+        detail={
+          appConflict ? (
+            <span className="chat-settings-error">
+              Conflicts with Spacron shortcut "{appConflict.label}" ({formatShortcutLabel(appConflict.keys)}). Pick a different key so it doesn&apos;t override it.
+            </span>
+          ) : (
+            'Pick a preset or click Record and press a key combination (Esc to cancel).'
+          )
+        }
+      >
         <div className="chat-settings-snapshot-shortcut">
           <Dropdown
             options={shortcutOptions}

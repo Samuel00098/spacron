@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   SHORTCUT_CATEGORY_ORDER,
+  canonicalShortcutString,
   defaultShortcuts,
   formatEventToShortcut,
   matchShortcut,
@@ -10,6 +11,10 @@ import {
   parseShortcutString,
   shortcutActions,
 } from './shortcuts';
+import {
+  CHAT_SNAPSHOT_SHORTCUT_PRESETS,
+  DEFAULT_CHAT_SNAPSHOT_SETTINGS,
+} from './chatViewSettings';
 
 /**
  * The characters a US layout produces when Shift is held. `KeyboardEvent.key`
@@ -177,6 +182,27 @@ describe('defaultShortcuts', () => {
       .map((a) => a.id)
       .filter((id) => !separatelyHandled.has(id) && !appShellSource.includes(`case '${id}':`));
     expect(unhandled).toEqual([]);
+  });
+
+  it('never collides with the default SnapShots shortcut or presets', () => {
+    const builtInCanonical = new Set(defaultShortcuts.map((s) => canonicalShortcutString(s.keys)));
+    expect(builtInCanonical.has(canonicalShortcutString(DEFAULT_CHAT_SNAPSHOT_SETTINGS.shortcut))).toBe(false);
+
+    for (const preset of CHAT_SNAPSHOT_SHORTCUT_PRESETS) {
+      const canonical = canonicalShortcutString(preset);
+      expect(builtInCanonical.has(canonical)).toBe(false);
+      // Presets must also avoid Windows AltGr (Ctrl+Alt+<key>)
+      const parts = canonical.split('+');
+      expect(parts.includes('ctrl') && parts.includes('alt')).toBe(false);
+    }
+  });
+
+  it('canonicalizes equivalent shortcut spellings identically', () => {
+    expect(canonicalShortcutString('CommandOrControl+Shift+9')).toBe('ctrl+shift+9');
+    expect(canonicalShortcutString('Shift+Ctrl+P')).toBe('ctrl+shift+p');
+    expect(canonicalShortcutString('Ctrl++')).toBe('ctrl+=');
+    expect(canonicalShortcutString('Ctrl+Alt+Escape')).toBe('ctrl+alt+escape');
+    expect(canonicalShortcutString('Ctrl+Alt+Esc')).toBe('ctrl+alt+escape');
   });
 });
 

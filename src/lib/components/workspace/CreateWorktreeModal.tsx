@@ -11,6 +11,7 @@ import { getPresetRuns, filterInstalledAgents } from '$lib/stores/runs';
 import { customAgents } from '$lib/stores/customAgents';
 import { usageState, installedAgentCommands, haveAgentDetection } from '$lib/stores/usage';
 import Dropdown from '$lib/components/shared/Dropdown';
+import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 import { ProjectIconBadge } from '$lib/components/shared/ProjectIcons';
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
 import {
@@ -584,8 +585,8 @@ export default function CreateWorktreeModal({
             onClick={() => void submit()}
             disabled={busy || switchingComputer || !name.trim()}
           >
-            {busy ? 'Creatingâ€¦' : 'Create'}
-            <kbd>Ctrl â†µ</kbd>
+            {busy ? 'Creating…' : 'Create'}
+            <kbd>{formatShortcutLabel('Ctrl+↵')}</kbd>
           </button>
         </div>
       </div>

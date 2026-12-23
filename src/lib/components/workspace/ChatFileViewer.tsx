@@ -9,6 +9,7 @@ import { detectLanguage, isViewerPath, loadViewerFile, revokeEditorAsset } from 
 import { copyTextToClipboard } from '$lib/utils/clipboard';
 import { showToast } from '$lib/stores/notification';
 import { isTauriRuntime } from '$lib/utils/tauri';
+import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 import ChatFileGlyph from './ChatFileGlyph';
 import { ChatFileViewerResizeHandle } from './chatFileViewerResize';
 import MarkdownArtifactView from '$lib/components/editor/MarkdownArtifactView';
@@ -310,7 +311,7 @@ export default function ChatFileViewer({ path, label, line, readOnly = false, re
         {editing ? (
           <div className="chat-file-viewer-edit-actions">
             <button type="button" onClick={() => leaveEdit()} disabled={saving}>Cancel</button>
-            <button type="button" className="primary" onClick={() => void save()} disabled={saving || !dirty} title="Save (Ctrl+S)">{saving ? 'Saving…' : 'Save'}</button>
+            <button type="button" className="primary" onClick={() => void save()} disabled={saving || !dirty} title={`Save (${formatShortcutLabel('Ctrl+S')})`}>{saving ? 'Saving…' : 'Save'}</button>
           </div>
         ) : previewable && (
           <div className="chat-file-viewer-toggle" role="group" aria-label="View">
