@@ -241,10 +241,12 @@ describe('watchLeasedAgentTurn', () => {
     // A terse agent answers in a few lines and goes silent — under the work
     // floor, so the normal idle window must not complete it, but the longer
     // quiet window must, or the task hangs in-progress forever with no card.
-    const p = watchLeasedAgentTurn(1, { shouldContinue: () => true, pollMs: 10, idleMs: 50, minWorkChars: 200 });
+    // One-second polls: at 10ms the ten-minute window is 60,000 ticks, which
+    // overran the test timeout on slow CI runners.
+    const p = watchLeasedAgentTurn(1, { shouldContinue: () => true, pollMs: 1_000, idleMs: 5_000, minWorkChars: 200 });
     buf = 'Done.'; // below minWorkChars
-    await vi.advanceTimersByTimeAsync(10); // activity
-    await vi.advanceTimersByTimeAsync(120); // long past the normal idleMs
+    await vi.advanceTimersByTimeAsync(1_000); // activity
+    await vi.advanceTimersByTimeAsync(12_000); // long past the normal idleMs
     const settled = await Promise.race([p, Promise.resolve('pending')]);
     expect(settled).toBe('pending');
 
