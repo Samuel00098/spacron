@@ -191,3 +191,51 @@ export const standaloneChatDefaultAccess = persisted<'ask' | 'auto' | 'full-acce
   'spacron_standalone_chat_default_access', 'ask',
   (raw) => raw === 'auto' || raw === 'full-access' ? raw : 'ask',
 );
+
+export type AutoSettleUnit = 'minutes' | 'hours' | 'days';
+
+export const AUTO_SETTLE_UNIT_MS: Record<AutoSettleUnit, number> = {
+  minutes: 60_000,
+  hours: 3_600_000,
+  days: 86_400_000,
+};
+
+export const AUTO_SETTLE_UNIT_MAX: Record<AutoSettleUnit, number> = {
+  minutes: 365 * 24 * 60,
+  hours: 365 * 24,
+  days: 365,
+};
+
+/** Idle time before a quiet thread auto-settles: 1 minute to 365 days (default 7 days). */
+export const CHAT_AUTO_SETTLE_MIN_MS = AUTO_SETTLE_UNIT_MS.minutes;
+export const CHAT_AUTO_SETTLE_MAX_MS = 365 * AUTO_SETTLE_UNIT_MS.days;
+export const DEFAULT_CHAT_AUTO_SETTLE_MS = 7 * AUTO_SETTLE_UNIT_MS.days;
+
+export function normalizeChatAutoSettleMs(raw: unknown): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return DEFAULT_CHAT_AUTO_SETTLE_MS;
+  const rounded = Math.round(raw / CHAT_AUTO_SETTLE_MIN_MS) * CHAT_AUTO_SETTLE_MIN_MS;
+  return Math.min(CHAT_AUTO_SETTLE_MAX_MS, Math.max(CHAT_AUTO_SETTLE_MIN_MS, rounded));
+}
+
+export function splitAutoSettleDuration(ms: number): { amount: number; unit: AutoSettleUnit } {
+  const clean = normalizeChatAutoSettleMs(ms);
+  if (clean % AUTO_SETTLE_UNIT_MS.days === 0) return { amount: clean / AUTO_SETTLE_UNIT_MS.days, unit: 'days' };
+  if (clean % AUTO_SETTLE_UNIT_MS.hours === 0) return { amount: clean / AUTO_SETTLE_UNIT_MS.hours, unit: 'hours' };
+  return { amount: Math.max(1, Math.round(clean / AUTO_SETTLE_UNIT_MS.minutes)), unit: 'minutes' };
+}
+
+export function formatAutoSettleDuration(ms: number): string {
+  const { amount, unit } = splitAutoSettleDuration(ms);
+  const label = amount === 1 ? unit.slice(0, -1) : unit;
+  return `${amount} ${label}`;
+}
+
+/** Whether idle threads automatically move into Settled. */
+export const chatAutoSettleEnabled = persisted('spacron_chat_auto_settle_enabled', true, bool(true));
+
+/** Idle time (ms) before a thread automatically moves into Settled. */
+export const chatAutoSettleMs = persisted(
+  'spacron_chat_auto_settle_ms',
+  DEFAULT_CHAT_AUTO_SETTLE_MS,
+  normalizeChatAutoSettleMs,
+);

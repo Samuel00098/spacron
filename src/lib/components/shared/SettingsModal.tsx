@@ -413,6 +413,8 @@ const settingsSearchEntries: SettingsSearchEntry[] = [
   { id: 'chat-snooze-evening', tab: 'chat', section: 'Scheduling', label: 'Evening time', keywords: 'chat schedule snooze this evening later remind' },
   { id: 'chat-snooze-weekday', tab: 'chat', section: 'Scheduling', label: 'Next week starts on', keywords: 'chat schedule snooze monday weekday' },
   { id: 'chat-snooze-list', tab: 'chat', section: 'Scheduling', label: 'Scheduled chats', keywords: 'chat snoozed waiting wake bring back' },
+  { id: 'chat-auto-settle', tab: 'chat', section: 'Auto-settle', label: 'Auto-settle idle threads', keywords: 'chat thread threads auto settle automatic idle timeout' },
+  { id: 'chat-auto-settle-time', tab: 'chat', section: 'Auto-settle', label: 'Settle after', keywords: 'chat thread threads auto settle custom time duration minutes hours days' },
   { id: 'chat-scroll-on-send', tab: 'chat', section: 'Behavior', label: 'Scroll to latest when sending', keywords: 'chat scroll position follow' },
   { id: 'chat-spellcheck', tab: 'chat', section: 'Behavior', label: 'Spellcheck and autocorrect', keywords: 'chat spelling message box' },
   { id: 'chat-inline-visuals', tab: 'chat', section: 'Turn activity', label: 'Inline visuals', keywords: 'chat charts diagrams mockups html' },

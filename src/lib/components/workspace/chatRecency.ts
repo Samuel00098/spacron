@@ -1,8 +1,12 @@
-import { DEFAULT_CHAT_SNOOZE_TIMES, type ChatSnoozeTimes } from '$lib/stores/chatViewSettings';
+import {
+  DEFAULT_CHAT_AUTO_SETTLE_MS,
+  DEFAULT_CHAT_SNOOZE_TIMES,
+  type ChatSnoozeTimes,
+} from '$lib/stores/chatViewSettings';
 
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
-const AUTO_SETTLE_IDLE_MS = 7 * DAY;
+const AUTO_SETTLE_IDLE_MS = DEFAULT_CHAT_AUTO_SETTLE_MS;
 
 export function chatAge(updatedAt: number, now: number): string {
   const minutes = Math.floor((now - updatedAt) / 60_000);
@@ -118,6 +122,7 @@ export function classifyChatBucket(
   row: PartitionableChatRow,
   now: number,
   searching: boolean,
+  autoSettleIdleMs: number | null = AUTO_SETTLE_IDLE_MS,
 ): ChatAttentionBucket {
   if (searching) return row.record.pinned ? 'pinned' : 'active';
   const urgent = row.statusKind === 'working' || row.statusKind === 'needs-input' || row.statusKind === 'failed';
@@ -130,7 +135,13 @@ export function classifyChatBucket(
     return 'settled';
   }
   const hasAnyStatus = row.statusKind !== null;
-  if (!row.active && !hasAnyStatus && now - row.record.updatedAt >= AUTO_SETTLE_IDLE_MS) {
+  if (
+    autoSettleIdleMs != null
+    && autoSettleIdleMs > 0
+    && !row.active
+    && !hasAnyStatus
+    && now - row.record.updatedAt >= autoSettleIdleMs
+  ) {
     return 'settled';
   }
   return 'active';
@@ -140,6 +151,7 @@ export function partitionSidebarChats<T extends PartitionableChatRow>(
   rows: readonly T[],
   now: number,
   searching: boolean,
+  autoSettleIdleMs: number | null = AUTO_SETTLE_IDLE_MS,
 ): {
   /** Chats with a turn under way, above everything else. */
   running: T[];
@@ -158,7 +170,7 @@ export function partitionSidebarChats<T extends PartitionableChatRow>(
       running.push(row);
       continue;
     }
-    const bucket = classifyChatBucket(row, now, searching);
+    const bucket = classifyChatBucket(row, now, searching, autoSettleIdleMs);
     if (bucket === 'pinned') pinned.push(row);
     else if (bucket === 'snoozed') snoozed.push(row);
     else if (bucket === 'settled') settled.push(row);

@@ -15,12 +15,16 @@ import { subagentOpenIn } from '$lib/services/structured-chat/subagent-pane-poli
 import { useStore } from '$lib/react/useStore';
 import Dropdown from '$lib/components/shared/Dropdown.tsx';
 import {
+  AUTO_SETTLE_UNIT_MAX,
+  AUTO_SETTLE_UNIT_MS,
   CHAT_CODE_FONT_SIZE_RANGE,
   CHAT_CONTRAST_RANGE,
   CHAT_FONT_SIZE_RANGE,
   DEFAULT_CHAT_APPEARANCE,
   chatAppearance,
   chatAutoNames,
+  chatAutoSettleEnabled,
+  chatAutoSettleMs,
   chatModelNames,
   chatCiLines,
   chatComposerSpellcheck,
@@ -38,8 +42,12 @@ import {
   chatUsageAutoContinue,
   CHAT_RETENTION_CHOICES,
   chatSnoozeTimes,
+  formatAutoSettleDuration,
+  normalizeChatAutoSettleMs,
+  splitAutoSettleDuration,
   standaloneChatDefaultAccess,
   standaloneChatRetentionDays,
+  type AutoSettleUnit,
   type ChatAppearance,
   type ChatFontChoice,
   type ChatWidthChoice,
@@ -173,6 +181,141 @@ function SchedulingCard() {
           </button>
         </Row>
       ))}
+    </Card>
+  );
+}
+
+const AUTO_SETTLE_PRESETS: { label: string; ms: number; unit: AutoSettleUnit }[] = [
+  { label: '15m', ms: 15 * AUTO_SETTLE_UNIT_MS.minutes, unit: 'minutes' },
+  { label: '30m', ms: 30 * AUTO_SETTLE_UNIT_MS.minutes, unit: 'minutes' },
+  { label: '1h', ms: 1 * AUTO_SETTLE_UNIT_MS.hours, unit: 'hours' },
+  { label: '6h', ms: 6 * AUTO_SETTLE_UNIT_MS.hours, unit: 'hours' },
+  { label: '1d', ms: 1 * AUTO_SETTLE_UNIT_MS.days, unit: 'days' },
+  { label: '3d', ms: 3 * AUTO_SETTLE_UNIT_MS.days, unit: 'days' },
+  { label: '7d', ms: 7 * AUTO_SETTLE_UNIT_MS.days, unit: 'days' },
+];
+
+const AUTO_SETTLE_UNIT_OPTIONS: { value: AutoSettleUnit; label: string }[] = [
+  { value: 'minutes', label: 'Minutes' },
+  { value: 'hours', label: 'Hours' },
+  { value: 'days', label: 'Days' },
+];
+
+/** Automatic settling of quiet threads after a configurable idle duration. */
+function AutoSettleCard() {
+  const enabled = useStore(chatAutoSettleEnabled);
+  const idleMs = useStore(chatAutoSettleMs);
+  const split = splitAutoSettleDuration(idleMs);
+  const [unit, setUnit] = useState<AutoSettleUnit>(split.unit);
+  const [text, setText] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (idleMs % AUTO_SETTLE_UNIT_MS[unit] !== 0) {
+      setUnit(splitAutoSettleDuration(idleMs).unit);
+    }
+  }, [idleMs, unit]);
+
+  const maxAmount = AUTO_SETTLE_UNIT_MAX[unit];
+  const amount = Math.min(maxAmount, Math.max(1, Math.round(idleMs / AUTO_SETTLE_UNIT_MS[unit])));
+
+  const saveAmount = (nextAmount: number, nextUnit: AutoSettleUnit = unit) => {
+    const clamped = Math.min(AUTO_SETTLE_UNIT_MAX[nextUnit], Math.max(1, Math.round(nextAmount)));
+    chatAutoSettleMs.set(normalizeChatAutoSettleMs(clamped * AUTO_SETTLE_UNIT_MS[nextUnit]));
+  };
+
+  const commit = () => {
+    if (text == null) return;
+    const n = Math.round(Number(text));
+    if (Number.isFinite(n) && n >= 1) saveAmount(n);
+    setText(null);
+  };
+
+  return (
+    <Card
+      title="Auto-settle"
+      subtitle="Move idle threads into Settled automatically after the time you pick. Pinned, running, and open threads stay active."
+    >
+      <Row
+        title="Auto-settle idle threads"
+        detail={
+          enabled
+            ? `Idle threads move to Settled after ${formatAutoSettleDuration(idleMs)}.`
+            : 'Threads stay in your active list until you settle them yourself.'
+        }
+      >
+        <Toggle
+          label="Toggle auto-settle idle threads"
+          checked={enabled}
+          onChange={chatAutoSettleEnabled.set}
+        />
+      </Row>
+      <div
+        className={`settings-control-row chat-settings-autosettle${enabled ? '' : ' is-disabled'}`}
+        data-settings-key="settle-after"
+      >
+        <div className="settings-control-copy">
+          <span>Settle after</span>
+          <small>Pick a preset or enter any custom duration.</small>
+        </div>
+        <div className="settings-control chat-settings-duration">
+          <input
+            type="number"
+            min={1}
+            max={maxAmount}
+            step={1}
+            disabled={!enabled}
+            value={text ?? String(amount)}
+            aria-label="Auto-settle custom duration"
+            onChange={(e) => {
+              const raw = e.target.value;
+              setText(raw);
+              const parsed = Math.round(Number(raw));
+              if (raw.trim() !== '' && Number.isFinite(parsed) && parsed >= 1) {
+                saveAmount(parsed);
+              }
+            }}
+            onBlur={commit}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') commit();
+              if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                e.preventDefault();
+                saveAmount(amount + (e.key === 'ArrowUp' ? 1 : -1));
+                setText(null);
+              }
+            }}
+          />
+          <Dropdown
+            options={AUTO_SETTLE_UNIT_OPTIONS}
+            value={unit}
+            disabled={!enabled}
+            ariaLabel="Auto-settle duration unit"
+            onChange={(next) => {
+              const nextUnit = next as AutoSettleUnit;
+              setUnit(nextUnit);
+              setText(null);
+              saveAmount(amount, nextUnit);
+            }}
+          />
+        </div>
+        <div className="chat-settings-presets" role="group" aria-label="Auto-settle presets">
+          {AUTO_SETTLE_PRESETS.map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              disabled={!enabled}
+              aria-pressed={enabled && idleMs === preset.ms}
+              className={idleMs === preset.ms ? 'active' : undefined}
+              onClick={() => {
+                setUnit(preset.unit);
+                setText(null);
+                chatAutoSettleMs.set(preset.ms);
+              }}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+      </div>
     </Card>
   );
 }
@@ -482,6 +625,8 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
       </Card>
 
       <SchedulingCard />
+
+      <AutoSettleCard />
 
       <Card title="Behavior">
         <Row

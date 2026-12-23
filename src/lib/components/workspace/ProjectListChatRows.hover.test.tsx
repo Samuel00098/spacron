@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import ProjectListChatRows from './ProjectListChatRows';
 import { archiveStructuredRecord, renameStructuredRecord, updateStandaloneStructuredRecord, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
+import { chatAutoSettleEnabled, chatAutoSettleMs, DEFAULT_CHAT_AUTO_SETTLE_MS } from '$lib/stores/chatViewSettings';
 
 vi.mock('$lib/stores/chatNavigation', async () => {
   const { writable } = await import('$lib/stores/storeCompat');
@@ -30,9 +31,16 @@ vi.mock('./MoveChatPicker', () => ({ default: () => <button type="button" role="
 vi.mock('$lib/stores/defaultChat', () => ({ openNextProjectChat: vi.fn(async () => {}) }));
 vi.mock('$lib/stores/terminal', async () => {
   const { writable } = await import('$lib/stores/storeCompat');
+  const names: Record<string, string> = {
+    codex: 'Codex',
+    agy: 'Antigravity',
+    opencode: 'OpenCode',
+    copilot: 'GitHub Copilot',
+    claude: 'Claude Code',
+  };
   return {
     allProjectSessions: writable([]),
-    getAgentDisplayName: (preset: string | null) => (preset === 'codex' ? 'Codex' : preset),
+    getAgentDisplayName: (preset: string | null) => (preset ? (names[preset] ?? preset) : null),
   };
 });
 vi.mock('$lib/services/structured-chat/panes', async () => {
@@ -69,7 +77,11 @@ vi.mock('$lib/services/bots/bots', async () => {
   return { arenaOpen: writable(false), botsOpen: writable(false) };
 });
 
-beforeEach(cleanup);
+beforeEach(() => {
+  cleanup();
+  chatAutoSettleEnabled.set(true);
+  chatAutoSettleMs.set(DEFAULT_CHAT_AUTO_SETTLE_MS);
+});
 
 /** Right-clicks a row and gives back its full list of options. */
 function openMenu(row = '.chat-card-row') {
@@ -343,6 +355,90 @@ describe('what the right-click menu opens', () => {
     const row = [...document.querySelectorAll('.chat-slim-hover-row')].find((el) => el.textContent === 'opencode/big-pickle');
     expect(logo(row)).toBeTruthy();
     expect(logo(row)).toBe(logo(document.querySelector('[data-agent="opencode"]')));
+  });
+
+  it('shows the Antigravity agent icon rather than the Gemini icon for Antigravity running a Gemini model', () => {
+    show({ provider: 'antigravity', preset: 'agy', model: 'gemini-4-neon', effort: 'medium' });
+    fireEvent.mouseEnter(document.querySelector('.chat-card-row')!);
+    const row = [...document.querySelectorAll('.chat-slim-hover-row')].find((el) => el.textContent === 'gemini-4-neon · medium');
+    const cardAgentImg = document.querySelector<HTMLImageElement>('[data-agent="agy"] img');
+    const hoverImg = row?.querySelector<HTMLImageElement>('img');
+    expect(hoverImg?.src).toBeTruthy();
+    expect(hoverImg?.src).toBe(cardAgentImg?.src);
+    expect(row?.querySelector('svg')).toBeNull();
+  });
+
+  it('shows Handed off from previous agent in the hover card for both active and settled threads', () => {
+    const activeView = show({
+      provider: 'antigravity',
+      preset: 'agy',
+      model: 'gemini-4-neon',
+      previousAgentCommands: ['copilot'],
+    });
+    fireEvent.mouseEnter(document.querySelector('.chat-card-row')!);
+    expect(document.querySelector('.chat-slim-hover-card')?.textContent).toContain('Handed off from GitHub Copilot');
+    activeView.unmount();
+
+    const settledView = render(
+      <ProjectListChatRows
+        searching={false}
+        records={[{
+          ...makeSettledRecord(),
+          provider: 'antigravity',
+          preset: 'agy',
+          model: 'gemini-4-neon',
+          previousAgentCommands: ['opencode'],
+        }]}
+        labels={{}}
+        projectIcons={{}}
+        onOpenProject={vi.fn()}
+        hideChat={vi.fn()}
+        worktreeByRecordId={{}}
+      />,
+    );
+    fireEvent.click(document.querySelector('.earlier-chats-toggle')!);
+    fireEvent.mouseEnter(document.querySelector('.chat-slim-row')!);
+    expect(document.querySelector('.chat-slim-hover-card')?.textContent).toContain('Handed off from OpenCode');
+    settledView.unmount();
+  });
+
+  it('auto-settles idle threads according to the configured chat auto-settle setting', () => {
+    const now = Date.now();
+    const idleRecord: StructuredSessionRecord = {
+      ...makeSettledRecord(),
+      settledAt: undefined,
+      updatedAt: now - 45 * 60_000,
+    };
+    chatAutoSettleEnabled.set(true);
+    chatAutoSettleMs.set(30 * 60_000);
+    const view = render(
+      <ProjectListChatRows
+        searching={false}
+        records={[idleRecord]}
+        labels={{}}
+        projectIcons={{}}
+        onOpenProject={vi.fn()}
+        hideChat={vi.fn()}
+        worktreeByRecordId={{}}
+      />,
+    );
+    expect(document.querySelector('.chat-card-row')).toBeNull();
+    expect(document.querySelector('.earlier-chats-toggle')).not.toBeNull();
+
+    chatAutoSettleEnabled.set(false);
+    view.rerender(
+      <ProjectListChatRows
+        searching={false}
+        records={[idleRecord]}
+        labels={{}}
+        projectIcons={{}}
+        onOpenProject={vi.fn()}
+        hideChat={vi.fn()}
+        worktreeByRecordId={{}}
+      />,
+    );
+    expect(document.querySelector('.chat-card-row')).not.toBeNull();
+    view.unmount();
   });
 });
 

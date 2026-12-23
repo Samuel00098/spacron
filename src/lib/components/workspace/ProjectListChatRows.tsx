@@ -15,7 +15,7 @@ import { NO_PROJECT_SCOPE, NoProjectGlyph } from './ProjectsScopePopover';
 import ConfirmDialog from '$lib/components/shared/ConfirmDialog';
 import { ProjectIconBadge } from '$lib/components/shared/ProjectIcons';
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
-import { ModelBrandMark } from '$lib/components/shared/providerBrands';
+import { chatAutoSettleEnabled, chatAutoSettleMs } from '$lib/stores/chatViewSettings';
 import {
   closeProjectListChat,
   projectListChat,
@@ -138,6 +138,17 @@ function BranchGlyph() {
   );
 }
 
+function HandoffGlyph() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M16 3l4 4-4 4" />
+      <path d="M20 7H4" />
+      <path d="M8 21l-4-4 4-4" />
+      <path d="M4 17h16" />
+    </svg>
+  );
+}
+
 function HoverWorkspace({ projectId, projectRoot, cwd }: { projectId: string; projectRoot: string; cwd: string }) {
   const { inWorktree, branch } = useChatWorkspace(projectId, projectRoot, cwd);
   const place = inWorktree ? `Worktree · ${cwd.split(/[\\/]/).filter(Boolean).pop()}` : 'Main checkout';
@@ -200,10 +211,17 @@ export default function ProjectListChatRows({
     return () => window.removeEventListener('scroll', clear, true);
   }, [hoveredSlim]);
 
+  const autoSettleOn = useStore(chatAutoSettleEnabled);
+  const autoSettleIdleMs = useStore(chatAutoSettleMs);
+  const effectiveAutoSettleMs = autoSettleOn ? autoSettleIdleMs : null;
+
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+    const tickMs = effectiveAutoSettleMs && effectiveAutoSettleMs < 5 * 60_000
+      ? Math.max(10_000, Math.floor(effectiveAutoSettleMs / 2))
+      : 60_000;
+    const timer = window.setInterval(() => setNow(Date.now()), tickMs);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [effectiveAutoSettleMs]);
 
   const selectedId = useStore(selectedStandaloneChatId);
   const standaloneOpen = useStore(standaloneChatOpen);
@@ -271,8 +289,8 @@ export default function ProjectListChatRows({
   }, [records, coveredByBots, standaloneOpen, selectedId, open?.recordId, turns, unread, continueAt, liveTerminalThreads, everyTerminalSession]);
 
   const { running, pinned, active: activeRows, snoozed, settled } = useMemo(
-    () => partitionSidebarChats(preparedRows, now, searching),
-    [preparedRows, now, searching],
+    () => partitionSidebarChats(preparedRows, now, searching, effectiveAutoSettleMs),
+    [preparedRows, now, searching, effectiveAutoSettleMs],
   );
 
   const groupedActive = useMemo(() => {
@@ -825,6 +843,10 @@ export default function ProjectListChatRows({
         const projectLabel = labels[record.id] || 'No Project';
         const preset = record.preset ?? commandForStructuredAgent(record.provider);
         const agent = getAgentDisplayName(preset) ?? record.provider;
+        const previousCommands = (record.previousAgentCommands ?? []).filter((command) => command !== preset);
+        const handedOffFrom = previousCommands.length > 0
+          ? (getAgentDisplayName(previousCommands[0]) ?? previousCommands[0])
+          : (record.handoffFrom?.paneLabel?.trim() || null);
         const effort = record.effort && record.effort !== 'default' ? record.effort : null;
         const model = record.model?.trim();
         const projectRoot = record.projectId && !record.standalone ? allProjects.get(record.projectId)?.root_path : null;
@@ -854,7 +876,7 @@ export default function ProjectListChatRows({
               </div>
               {model || effort ? (
                 <div className="chat-slim-hover-row">
-                  <span className="chat-slim-hover-icon"><ModelBrandMark model={model} fallback={<AgentBrandMark command={preset} name={agent} />} /></span>
+                  <span className="chat-slim-hover-icon"><AgentBrandMark command={preset} name={agent} /></span>
                   <span>{[model, effort].filter(Boolean).join(' · ')}</span>
                 </div>
               ) : (
@@ -862,6 +884,12 @@ export default function ProjectListChatRows({
                 <div className="chat-slim-hover-row">
                   <span className="chat-slim-hover-icon"><AgentBrandMark command={preset} name={agent} /></span>
                   <span>{agent}</span>
+                </div>
+              )}
+              {handedOffFrom && (
+                <div className="chat-slim-hover-row">
+                  <span className="chat-slim-hover-icon"><HandoffGlyph /></span>
+                  <span>Handed off from {handedOffFrom}</span>
                 </div>
               )}
               <div className="chat-slim-hover-divider" />

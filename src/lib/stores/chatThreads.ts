@@ -1,6 +1,7 @@
 import { deleteAgentCheckpoint } from '$lib/services/orchestrator/agent-checkpoints';
 import { forkClaudeSession } from '$lib/services/claude-agent-sdk';
 import { derived, get, writable } from '$lib/stores/storeCompat';
+import { chatAutoSettleEnabled, chatAutoSettleMs } from '$lib/stores/chatViewSettings';
 import { loadJson } from '$lib/utils/storage';
 import { idbAvailable, idbGet, idbSet, requestPersistentStorage } from '$lib/services/idb-kv';
 import { invoke } from '@tauri-apps/api/core';
@@ -1136,6 +1137,7 @@ export const AUTO_SETTLE_IDLE_MS = 5 * 60 * 1000;
 export function autoSettleStaleThreads(
   threads: ChatThread[],
   now = Date.now(),
+  idleMs = AUTO_SETTLE_IDLE_MS,
 ): { settled: string[]; remaining: ChatThread[] } {
   const settled: string[] = [];
   const remaining: ChatThread[] = [];
@@ -1148,11 +1150,11 @@ export function autoSettleStaleThreads(
       remaining.push(thread);
       continue;
     }
-    if (thread.settledAt && thread.settledAt > now - AUTO_SETTLE_IDLE_MS) {
+    if (thread.settledAt && thread.settledAt > now - idleMs) {
       remaining.push(thread);
       continue;
     }
-    if (thread.lastActivityAt && thread.lastActivityAt > now - AUTO_SETTLE_IDLE_MS) {
+    if (thread.lastActivityAt && thread.lastActivityAt > now - idleMs) {
       remaining.push(thread);
       continue;
     }
@@ -1166,9 +1168,10 @@ export function autoSettleStaleThreads(
 
 /** Apply the stale-idle heuristic to every persisted thread once per run. */
 export function runAutoSettle(): string[] {
+  if (!get(chatAutoSettleEnabled)) return [];
   const state = get(chatThreadState);
   const threads: ChatThread[] = Object.values(state.threadsByProject).flat();
-  const { settled, remaining } = autoSettleStaleThreads(threads, Date.now());
+  const { settled } = autoSettleStaleThreads(threads, Date.now(), get(chatAutoSettleMs));
   for (const id of settled) updateChatThread(id, { settledAt: Date.now(), snoozedUntil: null, updatedAt: Date.now() });
   return settled;
 }

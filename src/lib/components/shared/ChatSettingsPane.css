@@ -131,3 +131,63 @@
 }
 
 .chat-settings-link:hover { background: color-mix(in srgb, var(--text-primary) 8%, transparent); }
+
+/* Auto-settle duration input + unit + quick presets */
+.settings-control-row.chat-settings-autosettle { row-gap: 12px; }
+.settings-control-row.chat-settings-autosettle.is-disabled { opacity: 0.55; }
+
+.chat-settings-duration {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chat-settings-duration input[type='number'] {
+  width: 82px;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 9px;
+  outline: none;
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--text-primary) 4%, var(--app-surface, transparent));
+  box-shadow: var(--surface-outline, inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 12%, transparent)) !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-settings-duration input[type='number']:focus {
+  box-shadow: var(--surface-outline-active, inset 0 0 0 1px var(--accent)) !important;
+}
+
+.chat-settings-presets {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chat-settings-presets button {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--text-primary) 4%, var(--app-surface, transparent));
+  color: var(--text-muted);
+  box-shadow: var(--surface-outline, inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 12%, transparent)) !important;
+  cursor: pointer;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-settings-presets button:hover:not(:disabled) {
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--text-primary) 8%, var(--app-surface, transparent));
+}
+
+.chat-settings-presets button.active {
+  color: var(--text-primary);
+  background: var(--surface-selected, color-mix(in srgb, var(--text-primary) 12%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 24%, transparent) !important;
+}
+
+.chat-settings-presets button:disabled {
+  cursor: default;
+}

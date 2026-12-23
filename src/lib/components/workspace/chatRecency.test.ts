@@ -10,6 +10,11 @@ import {
   SNOOZE_INDEFINITELY,
   type PartitionableChatRow,
 } from './chatRecency';
+import {
+  formatAutoSettleDuration,
+  normalizeChatAutoSettleMs,
+  splitAutoSettleDuration,
+} from '$lib/stores/chatViewSettings';
 
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
@@ -134,5 +139,29 @@ describe('attention buckets (pinned, active, snoozed, settled)', () => {
   it('labels an indefinite snooze without a date', () => {
     expect(formatSnoozeUntil(SNOOZE_INDEFINITELY, now)).toBe('No date');
     expect(snoozeWakeLabel(SNOOZE_INDEFINITELY, now)).toBe('Snoozed until you wake it');
+  });
+
+  it('respects custom auto-settle durations and disabling auto-settle', () => {
+    const idle35m = row({ id: 'idle-35m', updatedAt: now - 35 * 60_000 });
+    const manualSettled = row({ id: 'manual', settledAt: now - 1000, updatedAt: now - 5 * 60_000 });
+    expect(classifyChatBucket(idle35m, now, false, 30 * 60_000)).toBe('settled');
+    expect(classifyChatBucket(idle35m, now, false, 60 * 60_000)).toBe('active');
+    expect(classifyChatBucket(idle35m, now, false, null)).toBe('active');
+    expect(classifyChatBucket(manualSettled, now, false, null)).toBe('settled');
+
+    const disabled = partitionSidebarChats([idle35m, manualSettled], now, false, null);
+    expect(disabled.active.map((r) => r.id)).toEqual(['idle-35m']);
+    expect(disabled.settled.map((r) => r.id)).toEqual(['manual']);
+  });
+
+  it('normalizes, splits, and formats custom auto-settle durations', () => {
+    expect(normalizeChatAutoSettleMs(10_000)).toBe(60_000);
+    expect(splitAutoSettleDuration(45 * 60_000)).toEqual({ amount: 45, unit: 'minutes' });
+    expect(splitAutoSettleDuration(2 * HOUR)).toEqual({ amount: 2, unit: 'hours' });
+    expect(splitAutoSettleDuration(7 * DAY)).toEqual({ amount: 7, unit: 'days' });
+    expect(formatAutoSettleDuration(60_000)).toBe('1 minute');
+    expect(formatAutoSettleDuration(HOUR)).toBe('1 hour');
+    expect(formatAutoSettleDuration(DAY)).toBe('1 day');
+    expect(formatAutoSettleDuration(3 * DAY)).toBe('3 days');
   });
 });
