@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import LiveAgentVoice from './LiveAgentVoice';
+import { DictationIcon, useTitleBarDictation } from '$lib/components/shared/DictationControls';
+import { toggleTerminalTranscription } from '$lib/services/transcription-hotkey';
 import { readTerminalScreen } from '$lib/services/terminal-screen';
 import { serialPaneWrite } from '$lib/services/terminal-chat';
 import { sendAgentInputLine, sendAgentPromptDirect, writeToSession } from '$lib/stores/terminal';
@@ -37,6 +39,8 @@ export default function TerminalScreenVoice({
 }) {
   const [screen, setScreen] = useState('');
   const [busy, setBusy] = useState(false);
+  const dictation = useTitleBarDictation();
+  const dictating = dictation !== 'idle';
 
   useEffect(() => {
     if (!isRunning) return;
@@ -59,6 +63,20 @@ export default function TerminalScreenVoice({
     <LiveAgentVoice
       key={sessionId}
       disabled={!isRunning}
+      beside={
+        <button
+          type="button"
+          className={`terminal-chat-icon-btn${dictating ? ' recording' : ''}`}
+          title={dictating ? 'Stop dictation and type the transcript' : 'Dictate into the terminal'}
+          aria-label={dictating ? 'Stop dictation' : 'Dictate into the terminal'}
+          aria-pressed={dictating}
+          // Keep focus in the terminal, which is where the words are typed.
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={toggleTerminalTranscription}
+        >
+          <DictationIcon phase={dictation} />
+        </button>
+      }
       historyContext={{ projectName }}
       agentState={{
         busy,

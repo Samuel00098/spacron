@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { showToast } from '$lib/stores/notification';
 import {
@@ -84,6 +84,7 @@ let closeActiveCall: (() => void) | undefined;
 
 export default function LiveAgentVoice({
   disabled,
+  beside,
   agentState = { busy: false, waitingForApproval: false, reply: '' },
   onSend,
   onApproval,
@@ -92,6 +93,8 @@ export default function LiveAgentVoice({
   historyContext,
 }: {
   disabled: boolean;
+  /** Extra control shown next to the Live Voice button (for example a dictation mic). */
+  beside?: ReactNode;
   agentState?: LiveAgentState;
   onSend?: (text: string) => Promise<string>;
   onStop?: () => Promise<string> | string;
@@ -550,14 +553,18 @@ export default function LiveAgentVoice({
         Math.max(0.2, micLevel * 0.55),
       ];
 
-  return <>
-    <audio ref={audio} autoPlay />
+  const liveButton = (
     <button type="button" className={`terminal-chat-icon-btn${active ? ' active' : ''}`}
       title={label} aria-label={label} disabled={disabled && !active} onClick={toggle}>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
         <path d="M3 10v4m4-7v10m5-14v18m5-14v10m4-7v4" />
       </svg>
     </button>
+  );
+
+  return <>
+    <audio ref={audio} autoPlay />
+    {beside ? <span className="terminal-chat-live-voice-buttons">{beside}{liveButton}</span> : liveButton}
     {(status || caption || active) && (
       <div className={`terminal-chat-live-voice-feedback${error ? ' has-error' : ''}`}>
         {active && <button type="button" className={`terminal-chat-icon-btn terminal-chat-live-voice-mute${muted ? ' active' : ''}`}

@@ -63,6 +63,7 @@ import { activeProject, projects } from '$lib/stores/workspace';
 import { currentUrl, openUrlInPreviewPanel } from '$lib/stores/preview';
 import { showToast } from '$lib/stores/notification';
 import TerminalChatView from './TerminalChatView';
+import { HolidaySnow } from '$lib/components/shared/HolidaySnow';
 import TerminalScreenVoice from './TerminalScreenVoice';
 import { TerminalSelectionMenu, type ChatMenuPoint, type TerminalSelectionTarget } from './TerminalChatContextMenu';
 import {
@@ -2123,6 +2124,11 @@ function TerminalPane({
         <div className="xterm-container" ref={containerRef}>
           <div className="xterm-fit-host" ref={fitHostRef}></div>
         </div>
+        {!chatActive && (
+          <div className="pane-snow" aria-hidden="true">
+            <HolidaySnow />
+          </div>
+        )}
         {chatActive && effectiveAgentPreset && (
           <TerminalChatView
             key={`${effectiveAgentPreset}:${structuredChat ?? 'terminal'}`}
