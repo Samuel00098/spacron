@@ -2171,17 +2171,10 @@ export default function AppShell() {
     'mobile',
     'terminal',
   ]);
-  const STANDALONE_FOLDER_SURFACES: ReadonlySet<RightSurfaceId> = new Set<RightSurfaceId>([
-    'files',
-    'editor',
-    'terminal',
-    'review',
-  ]);
   const isSurfaceBlockedWithoutProject = (surface: RightSurfaceId): boolean => {
-    if (activeProjectIdValue != null) return false;
-    if (PROJECT_FREE_RIGHT_SURFACES.has(surface)) return false;
-    if (standaloneRootPath != null && STANDALONE_FOLDER_SURFACES.has(surface)) return false;
-    return true;
+    // Every surface opens with no project; the ones that need a project show
+    // their own empty state. Side chats still open only from /side.
+    return false;
   };
   const isProjectOnlySurface = (surface: RightSurfaceId): boolean =>
     !PROJECT_FREE_RIGHT_SURFACES.has(surface);
