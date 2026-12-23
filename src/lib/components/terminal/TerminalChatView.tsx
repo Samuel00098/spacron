@@ -1,7 +1,7 @@
 import { useFloatingComposer } from './useFloatingComposer';
 import { stripSideChatContext } from '$lib/services/side-chat-context';
 import { addSideChat } from '$lib/services/structured-chat/side-chats';
-import { canReference, threadIds, threadPrompt } from '$lib/services/structured-chat/thread-links';
+import { canReference, threadIds, threadPrompt, threadToken } from '$lib/services/structured-chat/thread-links';
 import { forkStructuredSession, structuredSessions, recordItemsSnapshot, linkThreads, openStructuredRecordBeside, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { visibleAgentPrompt } from '$lib/services/orchestrator/agent-charter';
 import LiveAgentVoice from './LiveAgentVoice';
@@ -1247,11 +1247,11 @@ export default function TerminalChatView({
     // waits here. Ctrl+Enter ("send now") types it into the running turn.
     const willQueue = busy && !options.now && queueFollowUps && !isSide;
     if ((!text && !images.length) || (sending && !isSide && !willQueue) || !isRunning || relaunching) return;
-    if (structuredMode && threadIds(text).length) {
+    if (structuredMode && threadIds(text, threads).length) {
       try {
         if (arenaLabel) throw new Error('Thread links are unavailable in Agent Arena.');
         if (!source) throw new Error('No active thread.');
-        const ids = threadIds(text);
+        const ids = threadIds(text, threads);
         text = threadPrompt(text, threads, recordItemsSnapshot);
         linkThreads(source.id, ids);
       } catch (err) {
@@ -1521,7 +1521,8 @@ export default function TerminalChatView({
         setCaret(item.skill.insert.length);
       }
     } else if (mention && item.kind === 'thread') {
-      replaceToken(mention.start, 'spacron-thread://' + item.id + ' ');
+      const target = threads.find(row => row.id === item.id);
+      if (target) replaceToken(mention.start, threadToken(target, threads) + ' ');
     } else if (mention && item.kind === 'file') {
       replaceToken(mention.start, `@${/\s/.test(item.path) ? `"${item.path}"` : item.path} `);
     }
@@ -2219,7 +2220,13 @@ export default function TerminalChatView({
     event.stopPropagation();
     setDropOver(false);
     if (!files.length) {
-      if (source && hint.startsWith('spacron-thread://')) replaceToken(caret, ' ' + hint + ' ');
+      if (source && hint.startsWith('spacron-thread://')) {
+        const target = threads.find(row => hint === 'spacron-thread://' + row.id);
+        if (target) replaceToken(caret, (/\S$/.test(draft.slice(0, caret)) ? ' ' : '') + threadToken(target, threads) + ' ');
+        else setError(hint === 'spacron-thread://' + source.id
+          ? 'This is the chat you are in. Drag a different one here.'
+          : 'That chat cannot be shared here. Only chats from the same place can be.');
+      }
       else await attachDroppedPaths(parseDroppedPaths(hint));
       requestAnimationFrame(() => textareaRef.current?.focus());
       return;
@@ -2805,8 +2812,8 @@ export default function TerminalChatView({
             onDictate={toggleTerminalTranscription}
           />
         )}
-        {source && threadIds(draft).map(id => (
-          <small key={id}>Sharing recent messages from {threads.find(row => row.id === id)?.title ?? id}</small>
+        {source && threadIds(draft, threads).map(id => (
+          <small key={id}>Sharing recent messages from {threads.find(row => row.id === id)?.title || 'an unavailable chat'}</small>
         ))}
         <div
           ref={composerRef}

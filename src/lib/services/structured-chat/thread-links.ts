@@ -15,12 +15,38 @@ export function linked(a: Thread, b: Thread) {
     || a.forkedFrom === b.id || b.forkedFrom === a.id;
 }
 
-export function threadIds(text: string) {
-  return [...new Set([...text.matchAll(/spacron-thread:\/\/([a-zA-Z0-9_-]+)/g)].map(match => match[1]))];
+/** Labels put in a composer this session, so a thread renamed since still resolves. */
+const issued = new Map<string, string>();
+
+/** The label a thread goes by in a message; same-titled threads get an id tail. */
+function threadLabel(target: Thread, threads: Thread[]) {
+  const name = (row: Thread) => (row.title ?? '').replace(/[[\]\s]+/g, ' ').trim().slice(0, 80).trim() || 'Untitled';
+  const label = name(target);
+  const taken = issued.get(label);
+  const shared = threads.some(row => row.id !== target.id && (name(row) === label || row.id === taken));
+  return shared ? label + ' ' + target.id.slice(-6) : label;
+}
+
+/** What a composer shows for a thread: its title, not its id. */
+export function threadToken(target: Thread, threads: Thread[]) {
+  const label = threadLabel(target, threads);
+  issued.set(label, target.id);
+  return '@[' + label + ']';
+}
+
+/** Threads a message refers to, by `@[Title]` or by a copied link. */
+export function threadIds(text: string, threads: Thread[]) {
+  const ids = [...text.matchAll(/spacron-thread:\/\/([a-zA-Z0-9_-]+)|@\[([^[\]\n]+)\]/g)].map(([, id, label]) => {
+    if (id) return id;
+    const known = issued.get(label);
+    if (known && threads.some(row => row.id === known)) return known;
+    return threads.find(row => threadLabel(row, threads) === label)?.id ?? known;
+  });
+  return [...new Set(ids.filter((id): id is string => Boolean(id)))];
 }
 
 export function threadPrompt(text: string, threads: Thread[], read: (id: string) => TerminalChatItem[]) {
-  const ids = threadIds(text);
+  const ids = threadIds(text, threads);
   if (!ids.length) return text;
   if (ids.length > 5) throw new Error('Attach at most five threads per message.');
   if (text.startsWith('/')) throw new Error('Use thread references in a message outside a slash command.');
