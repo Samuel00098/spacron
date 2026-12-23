@@ -88,12 +88,10 @@
 }
 
 .project-list-chat-folder {
+  /* Always in full: a long thread title is what gives way. */
   flex: 0 0 auto;
-  max-width: 40%;
-  overflow: hidden;
   color: var(--text-muted);
   font-size: 12px;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 

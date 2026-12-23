@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { showToast } from '$lib/stores/notification';
 import { openProject } from '$lib/stores/workspace';
-import { showProjectListChat, startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
+import { showProjectListChat, newStandaloneStructuredChat } from '$lib/stores/chatNavigation';
 import { openProjectOnBlankThread, openProjectStartChat, openStartupStandaloneChat, projectOpenRequests, workspaceSettled } from '$lib/stores/defaultChat';
 import { createProjectListChat } from '$lib/services/structured-chat/standalone-structured';
 import './EmptyStage.css';
@@ -27,7 +27,7 @@ export default function EmptyStage({ project }: { project: { id: string; name: s
 
   function newChat() {
     if (project) showProjectListChat(project.id, createProjectListChat(project.id, project.root_path).id);
-    else startStandaloneStructuredChat();
+    else newStandaloneStructuredChat();
   }
 
   async function openFolder() {

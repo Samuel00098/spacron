@@ -1,5 +1,5 @@
-import { startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
-import { openBlankProjectThread } from '$lib/stores/defaultChat';
+import { newStandaloneStructuredChat } from '$lib/stores/chatNavigation';
+import { openNewProjectThread } from '$lib/stores/defaultChat';
 import { showToast } from '$lib/stores/notification';
 
 /**
@@ -15,8 +15,8 @@ export default function ThreadPlace({ name, projectId, standalone = false }: {
 }) {
   async function startThread() {
     try {
-      if (standalone) startStandaloneStructuredChat();
-      else if (projectId) await openBlankProjectThread(projectId);
+      if (standalone) newStandaloneStructuredChat();
+      else if (projectId) await openNewProjectThread(projectId);
     } catch (error) {
       showToast(error instanceof Error ? error.message : String(error), 'error');
     }

@@ -5,6 +5,7 @@ const h = vi.hoisted(() => ({
   startStandaloneStructuredChat: vi.fn(),
   restUntouchedProjectChats: vi.fn(async () => {}),
   topProjectListChat: vi.fn((projectId: string): { id: string } | null => ({ id: `chat-${projectId}` })),
+  createProjectListChat: vi.fn((projectId: string): { id: string } => ({ id: `another-${projectId}` })),
   emptyOrNewProjectListChat: vi.fn((projectId: string): { id: string } => ({ id: `new-${projectId}` })),
 }));
 
@@ -15,13 +16,14 @@ vi.mock('$lib/stores/chatNavigation', () => ({
 vi.mock('$lib/services/structured-chat/standalone-structured', () => ({
   topProjectListChat: h.topProjectListChat,
   restUntouchedProjectChats: h.restUntouchedProjectChats,
+  createProjectListChat: h.createProjectListChat,
   emptyOrNewProjectListChat: h.emptyOrNewProjectListChat,
 }));
 
 import { get } from './storeCompat';
 import { projectListChat } from './projectListChatOpen';
 import { useWorkspaceStore } from './zustand/workspace';
-import { __resetDefaultChatForTests, noteProjectChatShown, noteProjectOpened, openBlankProjectThread, openProjectOnBlankThread, openProjectStartChat, openStartupStandaloneChat, projectOpenRequests } from './defaultChat';
+import { __resetDefaultChatForTests, noteProjectChatShown, noteProjectOpened, openBlankProjectThread, openNewProjectThread, openProjectOnBlankThread, openProjectStartChat, openStartupStandaloneChat, projectOpenRequests } from './defaultChat';
 
 describe('default chats', () => {
   beforeEach(() => {
@@ -122,6 +124,13 @@ describe('opening a project', () => {
     expect(get(projectOpenRequests)).toBe(2);
     await openProjectStartChat('p1', 'C:/p1');
     expect(h.showProjectListChat).toHaveBeenCalledWith('p1', 'chat-p1');
+  });
+
+  it('makes another thread when the user asks for a new one, whatever is blank already', async () => {
+    activate('p1');
+    await openNewProjectThread('p1');
+    expect(h.showProjectListChat.mock.calls).toEqual([['p1', 'another-p1']]);
+    expect(h.emptyOrNewProjectListChat).not.toHaveBeenCalled();
   });
 
   it('shows a blank thread in a project that is already open, as after a clone', async () => {

@@ -75,7 +75,7 @@ import {
   showProjectListChat,
   showStandaloneStructuredChat,
   standaloneChatOpen,
-  startStandaloneStructuredChat,
+  newStandaloneStructuredChat, startStandaloneStructuredChat,
 } from '$lib/stores/chatNavigation';
 import { chatDiffReview } from '$lib/stores/chatDiffReview';
 import { loadChatLayout, loadChatReview, newChatLayout, pageInOtherLayout, resolveChatLayout, saveChatLayout } from '$lib/stores/chatLayoutMemory';
@@ -1648,7 +1648,7 @@ export default function AppShell() {
           const record = createProjectListChat(project.id, project.root_path);
           showProjectListChat(project.id, record.id);
         } else {
-          startStandaloneStructuredChat();
+          newStandaloneStructuredChat();
         }
         return true;
       }
@@ -1669,7 +1669,7 @@ export default function AppShell() {
       }
       case 'newStandaloneChat': {
         if (botsLayerOpen) closeBots();
-        startStandaloneStructuredChat();
+        newStandaloneStructuredChat();
         return true;
       }
       case 'toggleBots': {

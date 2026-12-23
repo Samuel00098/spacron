@@ -84,7 +84,7 @@ import { createProjectWorktree, worktreeForPath } from '$lib/services/project-wo
 import AgentQuickAdd from '$lib/components/shared/AgentQuickAdd';
 import { showToast } from '$lib/stores/notification';
 import { listArchivedProjectListChatRecords, listProjectListChatRecords, listStandaloneStructuredRecords, structuredSessions } from '$lib/services/structured-chat/session-store';
-import { projectListChat, showProjectListChat, startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
+import { projectListChat, showProjectListChat, newStandaloneStructuredChat } from '$lib/stores/chatNavigation';
 import ProjectsScopePopover, { NO_PROJECT_SCOPE, NoProjectGlyph, type ScopePopoverProject } from './ProjectsScopePopover';
 import NewChatTargetPopover from './NewChatTargetPopover';
 import { newThreadTarget } from './newThreadTarget';
@@ -2225,7 +2225,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
               return;
             }
             setNewChatMenuOpen(false);
-            if (target === NO_PROJECT_SCOPE) startStandaloneStructuredChat();
+            if (target === NO_PROJECT_SCOPE) newStandaloneStructuredChat();
             else void startNewChatInScopeProject(target);
           }}
           title={newThreadPlace
@@ -2395,7 +2395,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
         scopedProjectId={scopedProjectId}
         onClose={() => setNewChatMenuOpen(false)}
         onSelectNoProject={() => {
-          startStandaloneStructuredChat();
+          newStandaloneStructuredChat();
         }}
         onSelectProject={(project) => {
           void startNewChatInScopeProject(project);

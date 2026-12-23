@@ -78,7 +78,7 @@ import {
 } from './session-store';
 import { writeChatDraft } from './drafts';
 import { structuredChatPanes } from '$lib/services/structured-chat/panes';
-import { projectListChat, startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
+import { newStandaloneStructuredChat, projectListChat, startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
 import {
   __resetStandaloneStructuredForTests,
   busyChatsInFolder,
@@ -163,6 +163,11 @@ describe('standalone-structured', () => {
     expect(startStandaloneStructuredChat()).toBe(first);
     await sendStandaloneStructuredMessage(first, 'Hello');
     expect(startStandaloneStructuredChat()).not.toBe(first);
+  });
+
+  it('makes another empty chat every time the user asks for a new one', () => {
+    const ids = [newStandaloneStructuredChat(), newStandaloneStructuredChat(), newStandaloneStructuredChat()];
+    expect(new Set(ids).size).toBe(3);
   });
 
   it('starts another chat when the empty one holds an unsent message or was settled', () => {

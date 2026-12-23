@@ -73,6 +73,12 @@ export function showStandaloneStructuredChat(recordId: string): void {
   setInteractionMode('chat');
 }
 
+/** The user asked for a new No Project chat: always another one, even beside an empty one. */
+export function newStandaloneStructuredChat(): string {
+  return startStandaloneStructuredChat({});
+}
+
+/** Show a blank No Project chat when the app needs one to land on. */
 export function startStandaloneStructuredChat(opts?: {
   provider?: StructuredChatAgent;
   model?: string | null;

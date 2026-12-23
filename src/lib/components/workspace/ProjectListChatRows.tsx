@@ -22,7 +22,7 @@ import {
   selectedStandaloneChatId,
   showStandaloneStructuredChat,
   standaloneChatOpen,
-  startStandaloneStructuredChat,
+  newStandaloneStructuredChat, startStandaloneStructuredChat,
 } from '$lib/stores/chatNavigation';
 import { openNextProjectChat } from '$lib/stores/defaultChat';
 import { allProjectSessions, getAgentDisplayName } from '$lib/stores/terminal';
@@ -1079,7 +1079,7 @@ export default function ProjectListChatRows({
                       if (group.projectId && onCreateProjectChat) {
                         onCreateProjectChat(group.projectId);
                       } else {
-                        startStandaloneStructuredChat();
+                        newStandaloneStructuredChat();
                       }
                     }}
                   >

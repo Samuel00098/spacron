@@ -37,19 +37,29 @@ export function noteProjectOpened(): void {
 let opening = 0;
 
 /**
- * Show a blank thread in a project, by default the active one. Its unused one is taken again, so
+ * Show a blank thread in the active project. Its unused one is taken again, so
  * going back and forth between projects does not pile them up.
  */
-export async function openBlankProjectThread(projectId?: string): Promise<void> {
+export async function openBlankProjectThread(): Promise<void> {
+  const { activeProjectId } = useWorkspaceStore.getState();
+  if (activeProjectId) await showBlankThread(activeProjectId, true);
+}
+
+/** The user asked for a new thread in this project: always another one, even beside an empty one. */
+export async function openNewProjectThread(projectId: string): Promise<void> {
+  await showBlankThread(projectId, false);
+}
+
+async function showBlankThread(projectId: string, reuse: boolean): Promise<void> {
   const [chats, { showProjectListChat }] = await Promise.all([
     import('$lib/services/structured-chat/standalone-structured'),
     import('$lib/stores/chatNavigation'),
   ]);
-  const { activeProjectId, projects } = useWorkspaceStore.getState();
-  const id = projectId ?? activeProjectId;
-  const project = id ? projects.get(id) : null;
+  const project = useWorkspaceStore.getState().projects.get(projectId);
   if (!project) return;
-  const record = chats.emptyOrNewProjectListChat(project.id, project.root_path);
+  const record = reuse
+    ? chats.emptyOrNewProjectListChat(project.id, project.root_path)
+    : chats.createProjectListChat(project.id, project.root_path);
   noteProjectChatShown(project.id);
   showProjectListChat(project.id, record.id);
   void chats.restUntouchedProjectChats().catch((error) => {
