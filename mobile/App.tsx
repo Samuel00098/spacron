@@ -929,7 +929,12 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       setCreatedChatId(row.id);
       setOpenChat(row);
       showCreated();
-    } catch (e) { setCreateError(e instanceof Error ? e.message : 'Could not create a chat.'); }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'Could not create a chat.';
+      // The chat list, where this shows, is usually hidden while a chat is open.
+      if (openChat) Alert.alert('Could not start a new thread', message);
+      else setCreateError(message);
+    }
     finally { creatingChat.current = false; }
   };
 
@@ -1282,6 +1287,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const selectedProject = displayedProjects.find((project) => project.id === projectId);
   const desktop = !preview && state==='online' && source==='desktop' ? client.current : null;
   const threadProject = displayedProjects.find(p=>p.id===openChat?.projectId);
+  const showDetails = () => {
+    if (!openChat) return;
+    setDetailsFor(chatRows.find((row) => row.id === openChat.id) ?? { ...openChat, author: activeChat?.author, brand: activeChat?.brand ?? openChat.brand, model: activeChat?.model, effort: activeChat?.effort, access: activeChat?.access });
+  };
   const viewer = files && desktop && <ProjectFiles theme={t} {...files} client={desktop} close={()=>openFiles(undefined)}/>;
   useEffect(() => { if (!desktop) setBrowserOpen(false); }, [desktop]);
   // Each Project, Bot and Standard chat has its own browser; with none picked, show them all.
@@ -1596,19 +1605,28 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             <Pressable style={s.iconAction} accessibilityRole="button" accessibilityLabel={splitLayout ? 'Close chat' : openChat.bot ? 'Back to bots' : 'Back to chats'} disabled={deletingChat} onPress={() => setOpenChat(null)} hitSlop={6}>
               <Ionicons name={splitLayout ? 'close' : 'arrow-back'} size={22} color={t.text} />
             </Pressable>
-            <Pressable style={s.rowCopy} disabled={Boolean(openChat.bot)} accessibilityRole={openChat.bot ? undefined : 'button'}
-              accessibilityHint={openChat.bot ? undefined : 'Shows chat details'}
-              onPress={() => setDetailsFor(chatRows.find((row) => row.id === openChat.id) ?? { ...openChat, author: activeChat?.author, brand: activeChat?.brand ?? openChat.brand, model: activeChat?.model, effort: activeChat?.effort, access: activeChat?.access })}>
-              <Text style={s.threadTitle} numberOfLines={shortLandscape ? 1 : 2}>
-                {openChat.title}
-                {!openChat.bot && <Text style={s.threadProject}>{' '}<Text style={s.threadSlash}>{'\u00a0/\u00a0\u00a0'}</Text>{(threadProject?.name ?? 'No Project').replace(/ /g, '\u00a0')}</Text>}
-              </Text>
+            <View style={s.rowCopy}>
+              {/* Full names when they fit on one line; otherwise the thread name moves to the next. */}
+              <View style={[s.threadCrumbs, shortLandscape && { flexWrap: 'nowrap' }]}>
+                {!openChat.bot && <View style={s.threadCrumb}>
+                  <Pressable style={({ pressed }) => [s.threadProjectButton, pressed && { opacity: 0.6 }]} hitSlop={{ top: 12, bottom: 8, left: 6, right: 4 }}
+                    accessibilityRole="button" accessibilityLabel={`New thread in ${threadProject?.name ?? 'No Project'}`}
+                    disabled={deletingChat} onPress={() => void createChat(openChat.projectId ?? null)}>
+                    <Text style={s.threadProject} numberOfLines={1}>{threadProject?.name ?? 'No Project'}</Text>
+                  </Pressable>
+                  <Text style={s.threadSlash} importantForAccessibility="no" accessibilityElementsHidden>/</Text>
+                </View>}
+                <Pressable style={s.threadTitleButton} disabled={Boolean(openChat.bot)} hitSlop={{ top: 8, bottom: 12, right: 6 }}
+                  accessibilityRole={openChat.bot ? undefined : 'button'} accessibilityHint={openChat.bot ? undefined : 'Shows chat details'} onPress={showDetails}>
+                  <Text style={s.threadTitle} numberOfLines={openChat.bot && !shortLandscape ? 2 : 1}>{openChat.title}</Text>
+                </Pressable>
+              </View>
               {(preview || openChat.bot || isTerminalThread) && (
                 <Text numberOfLines={1} style={s.muted}>
                   {preview ? 'Sample conversation' : openChat.bot ? openChat.sub : 'Terminal'}
                 </Text>
               )}
-            </Pressable>
+            </View>
             {!!activeChat?.activeSubagents && (
               <View accessible accessibilityLabel={activeChat.activeSubagents + ' active sub-agents'}
                 style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: t.raised, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 10 }}>
@@ -2715,8 +2733,12 @@ function createStyles(t: Theme) {
     previewTask: { marginBottom: 10 },
     emptyCard: { padding: 20, gap: 12, alignItems: 'flex-start' },
     threadTitle: { color: t.text, fontSize: 15.5, lineHeight: 20, fontWeight: '600', letterSpacing: -0.15 },
-    threadProject: { color: t.textSecondary, fontSize: 13.5, fontWeight: '400' },
-    threadSlash: { color: t.textMuted },
+    threadProject: { color: t.textSecondary, fontSize: 13.5, lineHeight: 20, fontWeight: '400' },
+    threadSlash: { color: t.textMuted, fontSize: 13.5, lineHeight: 20 },
+    threadCrumbs: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 7 },
+    threadCrumb: { flexDirection: 'row', alignItems: 'center', gap: 7, maxWidth: '100%', flexShrink: 1 },
+    threadProjectButton: { flexShrink: 1 },
+    threadTitleButton: { maxWidth: '100%', flexShrink: 1 },
     threadBody: { paddingHorizontal: 16, flexGrow: 1, justifyContent: 'flex-end' },
     threadBodyWide: { width: '100%', maxWidth: 780, alignSelf: 'center' },
     threadGap: { height: 8 },
