@@ -25,6 +25,7 @@ import { samePath } from '$lib/utils/paths';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
+import { HolidaySnow } from '$lib/components/shared/HolidaySnow';
 import { copyTextToClipboard } from '$lib/utils/clipboard';
 import { showToast } from '$lib/stores/notification';
 import { getAgentRoster } from '$lib/stores/runs';
@@ -2413,6 +2414,7 @@ export default function TerminalChatView({
         }
         return filesNodes;
       })()}
+      <HolidaySnow />
       {/* The agent's mark lives only here, large and faint behind the thread, once a prompt is sent. */}
       {!arenaLabel && !newThread && <div className="terminal-chat-watermark" aria-hidden="true">
         <AgentBrandMark command={agentPreset} name={agentLabel} className="terminal-chat-watermark-mark" />

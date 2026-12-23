@@ -83,6 +83,7 @@ import { enqueue, moveQueued, removeQueued, shiftQueue, updateQueued, useQueue }
 import ImageViewer, { persistAnnotatedPng, type ViewerImage } from '$lib/components/shared/ImageViewer';
 import { ChatVisual, splitReply, visualReplyText } from './ChatVisual';
 import { AskCard, InlineAnswerReceipt } from './AskCard';
+import { HolidaySnow } from '$lib/components/shared/HolidaySnow';
 import { answerLabels, type AskAnswer } from '$lib/services/structured-chat/ask';
 import { formatTextAskReply, withoutPanelPrompt, trailingResponseQuestion } from '$lib/services/structured-chat/text-questions';
 import { structuredVisualsSpot } from '$lib/services/structured-chat/visuals';
@@ -1185,6 +1186,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
           ...(appearance.fontSize == null ? {} : { '--tc-font-size': `${appearance.fontSize}px` }),
         } as React.CSSProperties}
       >
+        <HolidaySnow />
         {findOpen && <FindBar root={threadEl} revision={items} onClose={() => { setFindOpen(false); textareaRef.current?.focus(); }} />}
         <SelectionQuote container={scrollEl} onQuote={quoteIntoComposer} />
         <div className="terminal-chat-transcript">

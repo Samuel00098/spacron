@@ -23,6 +23,7 @@ import { useAppIcon } from '$lib/react/useAppIcon';
 import './TitleBar.css';
 import { useTitleBarSlots } from '$lib/components/layout/titleBarSlots';
 import Automations from '$lib/components/automations/Automations';
+import { HolidaySnowToggle } from '$lib/components/shared/HolidaySnow';
 
 export default function TitleBar() {
   const win = useMemo(() => (isTauriRuntime() ? getCurrentWindow() : null), []);
@@ -178,6 +179,7 @@ export default function TitleBar() {
 
       {/* Right side: Mode switcher + Settings + Window controls */}
       <div className="titlebar-right" data-tauri-drag-region>
+        <HolidaySnowToggle />
         <Automations />
 
         {/* Right utility drawer toggle: always available even with no project
