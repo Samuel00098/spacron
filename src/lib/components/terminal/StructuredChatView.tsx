@@ -85,7 +85,7 @@ import { ChatVisual, splitReply, visualReplyText } from './ChatVisual';
 import { AskCard, InlineAnswerReceipt } from './AskCard';
 import { HolidaySnow } from '$lib/components/shared/HolidaySnow';
 import { answerLabels, type AskAnswer } from '$lib/services/structured-chat/ask';
-import { formatTextAskReply, withoutPanelPrompt, trailingResponseQuestion } from '$lib/services/structured-chat/text-questions';
+import { formatTextAskReply, withoutPanelPrompt, trailingAssistantTextAsk } from '$lib/services/structured-chat/text-questions';
 import { structuredVisualsSpot } from '$lib/services/structured-chat/visuals';
 import { renderedVisuals } from '$lib/services/rendered-visuals';
 import {
@@ -463,13 +463,13 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
   const [inlineAnswers, setInlineAnswers] = useState<Record<string, string>>({});
   const textAsk = useMemo(() => {
     if (state?.status !== 'ready' || pendingSend || asking || (state?.approvals.length ?? 0) > 0) return null;
-    const detected = trailingResponseQuestion(items);
+    const detected = trailingAssistantTextAsk(items);
     if (!detected || dismissedTextAskKeys.includes(detected.key)) return null;
     return detected;
   }, [state?.status, state?.approvals.length, pendingSend, asking, items, dismissedTextAskKeys]);
 
-  const blocks = useMemo(() => toBlocks(withoutPanelPrompt(items, null, asking?.questions)),
-    [items, asking?.questions]);
+  const blocks = useMemo(() => toBlocks(withoutPanelPrompt(items, textAsk, asking?.questions)),
+    [items, textAsk, asking?.questions]);
   // Tool rows are normalized once, so the diff and pull-request surfaces work
   // for providers that only send their arguments as text.
   const diffBlocks = useMemo(
@@ -1037,9 +1037,6 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
   );
   const todos = useMemo(() => latestTodos(items), [items]);
   const showTodos = Boolean(todos?.length) && (working || todos!.some((todo) => todo.status !== 'completed') || hasTodosInCurrentTurn(items));
-  const textAskInlineTargetId = !asking?.questions && textAsk && diffBlocks.some((b) => b.type === 'assistant' && b.item.id === textAsk.id)
-    ? textAsk.id
-    : null;
   const canFork = Boolean(capabilities?.fork) && !working && ready;
   const unread = atBottom ? 0 : Math.max(0, items.length - bottomCountRef.current);
 
@@ -1086,7 +1083,6 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
       );
     } else if (block.type === 'assistant') {
       const segments = splitReply(block.item.text);
-      const showInlineAsk = Boolean(textAsk && textAskInlineTargetId === block.item.id);
       const inlineAnswer = inlineAnswers[block.item.id];
       body = (
         <div key={key} className="tcr-msg">
@@ -1104,20 +1100,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
             ) : (
               <Markdown key={`${key}-text-${segmentIndex}`} text={segment.text} onOpenImage={openViewer} />
             ))}
-            {showInlineAsk && textAsk && (
-              <AskCard
-                key={`inline-ask-${textAsk.key}`}
-                variant="inline"
-                questions={textAsk.questions}
-                keysRef={viewRef}
-                onSubmit={(answers) => submitTextAsk(textAsk, answers)}
-                onSkip={() => {
-                  dismissTextAsk(textAsk.key);
-                  requestAnimationFrame(() => textareaRef.current?.focus());
-                }}
-              />
-            )}
-            {!showInlineAsk && inlineAnswer && <InlineAnswerReceipt answer={inlineAnswer} />}
+            {inlineAnswer && <InlineAnswerReceipt answer={inlineAnswer} />}
           </div>
           <MessageActions
             text={visualReplyText(segments)}
@@ -1152,7 +1135,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
     ready, working, pendingSend, scrollOnSend, deliver, quoteIntoComposer,
     visualsSpot, rendered, composeFromVisual, sessionId, canFork,
     lastAssistantIndex, forkHere, pullRequests, lastBlock, ciLines,
-    textAsk, textAskInlineTargetId, inlineAnswers,
+    inlineAnswers,
   ]);
 
   return (
@@ -1472,7 +1455,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
               onSkip={() => answerApproval(asking.requestId, asking.title, 'decline')}
             />
           )}
-          {!asking?.questions && textAsk && !textAskInlineTargetId && (
+          {!asking?.questions && textAsk && (
             <AskCard
               key={`text-ask-${textAsk.key}`}
               questions={textAsk.questions}
