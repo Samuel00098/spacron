@@ -2072,6 +2072,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           section={preview && section !== 'automations' ? 'tasks' : section}
           change={setSection}
           sample={preview}
+          short={shortLandscape}
           canOpenFiles={Boolean(desktop)}
           hPad={hPad}
           compact={compact}

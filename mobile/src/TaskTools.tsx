@@ -275,6 +275,7 @@ export function TaskTopOverlay({
   change,
   canOpenFiles,
   sample = false,
+  short = false,
   hPad,
   compact = false,
   onHeightChange,
@@ -289,6 +290,8 @@ export function TaskTopOverlay({
   canOpenFiles: boolean;
   /** Sample workspace: no project picker or GitHub pages, as they have no sample content. */
   sample?: boolean;
+  /** Phone on its side: the project picker shrinks to a button beside the switch, to leave room for the list. */
+  short?: boolean;
   hPad: number;
   compact?: boolean;
   onHeightChange?: (height: number) => void;
@@ -303,7 +306,7 @@ export function TaskTopOverlay({
 
   return (
     <>
-      <EdgeScrim edge="top" height={taskBars ? 174 : 70} dark={t.isDark} />
+      <EdgeScrim edge="top" height={taskBars ? (short ? 118 : 174) : 70} dark={t.isDark} />
       <View
         pointerEvents="box-none"
         style={[s.topOverlay, { paddingHorizontal: hPad }]}
@@ -311,29 +314,57 @@ export function TaskTopOverlay({
           if (!menuOpen) onHeightChange?.(Math.ceil(e.nativeEvent.layout.height) + 12);
         }}
       >
-        <View style={s.sectionGlassBar} accessibilityRole="tablist">
-          {([false, true] as const).map((side) => {
-            const active = side === automations;
-            return (
-              <Pressable
-                key={String(side)}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: active }}
-                onPress={() => {
-                  setMenuOpen(false);
-                  if (!active) change(side ? 'automations' : lastTaskSection.current);
-                }}
-                style={[s.sectionTab, active && s.sectionTabActive]}
-              >
-                <Text numberOfLines={1} style={[s.sectionTabText, active && s.sectionTabTextActive]}>
-                  {side ? 'Automations' : 'Tasks'}
-                </Text>
-              </Pressable>
-            );
-          })}
+        <View style={s.switchRow}>
+          <View style={[s.sectionGlassBar, s.flex1]} accessibilityRole="tablist">
+            {([false, true] as const).map((side) => {
+              const active = side === automations;
+              return (
+                <Pressable
+                  key={String(side)}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => {
+                    setMenuOpen(false);
+                    if (!active) change(side ? 'automations' : lastTaskSection.current);
+                  }}
+                  style={[s.sectionTab, active && s.sectionTabActive]}
+                >
+                  <Text numberOfLines={1} style={[s.sectionTabText, active && s.sectionTabTextActive]}>
+                    {side ? 'Automations' : 'Tasks'}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          {taskBars && short ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Choose project, ${project?.name || 'All projects'}`}
+              accessibilityState={{ expanded: menuOpen }}
+              hitSlop={4}
+              onPress={() => setMenuOpen((v) => !v)}
+              style={({ pressed }) => [s.roundButton, pressed && { opacity: 0.78 }]}
+            >
+              <Ionicons name={project ? 'folder-open' : 'folder-open-outline'} size={17} color={project ? t.text : t.textSecondary} />
+            </Pressable>
+          ) : null}
+          {taskBars && short && project && canOpenFiles ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Browse files in ${project.name}`}
+              hitSlop={4}
+              onPress={() => {
+                setMenuOpen(false);
+                files(project);
+              }}
+              style={({ pressed }) => [s.roundButton, pressed && { opacity: 0.78 }]}
+            >
+              <Ionicons name="document-text-outline" size={17} color={t.text} />
+            </Pressable>
+          ) : null}
         </View>
 
-        {taskBars && <View style={s.glassBar}>
+        {taskBars && !short && <View style={s.glassBar}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Choose project"
@@ -365,7 +396,7 @@ export function TaskTopOverlay({
 
         {taskBars && menuOpen ? (
           <View style={s.dropdownMenu}>
-            <ScrollView style={{ maxHeight: 300 }} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+            <ScrollView style={{ maxHeight: short ? 150 : 300 }} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
               <Pressable
                 accessibilityRole="button"
                 accessibilityState={{ selected: !project }}
@@ -1537,6 +1568,17 @@ const createStyles = (t: Theme) => {
     dropdownBorder: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border },
     dropdownTitle: { color: t.text, fontSize: 15, fontWeight: '500' },
     dropdownSub: { color: t.textSecondary, fontSize: 12, marginTop: 1 },
+    switchRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    roundButton: {
+      width: 38,
+      height: 38,
+      borderRadius: 19,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: glassBg,
+      borderWidth: 1,
+      borderColor: glassBorder,
+    },
     sectionGlassBar: {
       flexDirection: 'row',
       alignItems: 'center',
