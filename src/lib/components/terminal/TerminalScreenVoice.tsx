@@ -63,7 +63,12 @@ export default function TerminalScreenVoice({
       onSend={async (text) => {
         if (!isRunning) throw new Error('This agent session is unavailable.');
         const ok = await serialPaneWrite(sessionId, () => sendAgentPromptDirect(sessionId, text));
-        if (!ok) throw new Error('The terminal did not accept the message.');
+        // False means the pane never showed the prompt being taken. These agents
+        // have no transcript to confirm it, so a live terminal is not a failure.
+        if (!ok) {
+          if (readTerminalScreen(sessionId) === null) throw new Error('The terminal is not available.');
+          return 'Typed into the terminal, but it could not be confirmed that the agent took it. Check agent_status in a few seconds and tell the user plainly if nothing changed.';
+        }
         return 'Typed into the terminal. This agent has no transcript, so agent_status shows the terminal screen text; a permission prompt there must be answered by the user.';
       }}
       onStop={() => {

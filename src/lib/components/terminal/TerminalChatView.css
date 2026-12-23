@@ -2924,13 +2924,41 @@ dialog.chat-visual {
 }
 .chat-visual:not(.missing) > .chat-visual-bar > .chat-visual-title { display: none; }
 
-/* Live Voice for agents with no chat view: sits in the pane's top-right corner. */
+/* Live Voice for agents with no chat view: a compact card in the pane's top-right corner. */
 .terminal-pane .pane-screen-voice {
   position: absolute;
-  top: 6px;
-  right: 8px;
+  top: 8px;
+  right: 10px;
   z-index: 5;
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  max-width: min(320px, calc(100% - 20px));
+  pointer-events: none;
+}
+
+.terminal-pane .pane-screen-voice > * {
+  pointer-events: auto;
+}
+
+.terminal-pane .pane-screen-voice .terminal-chat-live-voice-feedback {
+  flex: none;
+  flex-wrap: wrap;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color, rgba(128, 128, 128, 0.25));
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+}
+
+.terminal-pane .pane-screen-voice .terminal-chat-live-voice-caption {
+  flex: 1 1 100%;
+  white-space: normal;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
 }
