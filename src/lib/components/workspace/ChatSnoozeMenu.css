@@ -92,11 +92,18 @@
 .chat-snooze-custom-actions button:hover { color: var(--text-primary); }
 
 .chat-snooze-custom-actions .is-primary {
-  background: var(--text-primary);
-  color: var(--bg-primary, #0b0b0d);
+  background: var(--accent, var(--text-primary));
+  color: var(--on-accent, var(--button-text, #ffffff));
+  font-weight: 600;
+  box-shadow: none !important;
 }
 
-.chat-snooze-custom-actions .is-primary:hover { color: var(--bg-primary, #0b0b0d); }
+.chat-snooze-custom-actions .is-primary:hover:not(:disabled) {
+  background: var(--accent-hover, var(--accent, var(--text-primary)));
+  color: var(--on-accent, var(--button-text, #ffffff));
+  opacity: 0.9;
+}
+
 .chat-snooze-custom-actions .is-primary:disabled { opacity: 0.45; cursor: default; }
 
 /* The right-click menu of a chat row. */
