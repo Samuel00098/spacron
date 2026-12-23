@@ -85,6 +85,7 @@ let closeActiveCall: (() => void) | undefined;
 export default function LiveAgentVoice({
   disabled,
   beside,
+  below,
   agentState = { busy: false, waitingForApproval: false, reply: '' },
   onSend,
   onApproval,
@@ -95,6 +96,8 @@ export default function LiveAgentVoice({
   disabled: boolean;
   /** Extra control shown next to the Live Voice button (for example a dictation mic). */
   beside?: ReactNode;
+  /** Shown right under the Live Voice button (for example a dictation note). */
+  below?: ReactNode;
   agentState?: LiveAgentState;
   onSend?: (text: string) => Promise<string>;
   onStop?: () => Promise<string> | string;
@@ -565,6 +568,7 @@ export default function LiveAgentVoice({
   return <>
     <audio ref={audio} autoPlay />
     {beside ? <span className="terminal-chat-live-voice-buttons">{beside}{liveButton}</span> : liveButton}
+    {below}
     {(status || caption || active) && (
       <div className={`terminal-chat-live-voice-feedback${error ? ' has-error' : ''}`}>
         {active && <button type="button" className={`terminal-chat-icon-btn terminal-chat-live-voice-mute${muted ? ' active' : ''}`}

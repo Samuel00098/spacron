@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import LiveAgentVoice from './LiveAgentVoice';
-import { DictationIcon, useTitleBarDictation } from '$lib/components/shared/DictationControls';
+import { DictationIcon, DictationNote, useTitleBarDictation } from '$lib/components/shared/DictationControls';
 import { toggleSessionTranscription } from '$lib/services/transcription-hotkey';
 import { readTerminalScreen } from '$lib/services/terminal-screen';
 import { serialPaneWrite } from '$lib/services/terminal-chat';
@@ -16,6 +16,25 @@ export function screenShows(screen: string | null, text: string): boolean {
   const squash = (value: string) => value.replace(/\s+/g, '');
   const needle = squash(text).slice(0, 30);
   return Boolean(screen && needle && squash(screen).includes(needle));
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Some TUIs drop an Enter that arrives while they are still taking in a paste,
+ * and the generic confirmation can mistake the repaint for a start. If the
+ * message is still sitting at the bottom of the screen, press Enter again.
+ * Enter on an empty composer does nothing, so a spare press is harmless.
+ */
+async function pressEnterUntilSent(sessionId: number, text: string): Promise<boolean> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await sleep(1500);
+    const tail = readTerminalScreen(sessionId, { maxLines: 6 });
+    if (tail === null || !screenShows(tail, text)) return true;
+    writeToSession(sessionId, '\r');
+  }
+  await sleep(1500);
+  return !screenShows(readTerminalScreen(sessionId, { maxLines: 6 }), text);
 }
 
 /**
@@ -63,6 +82,7 @@ export default function TerminalScreenVoice({
     <LiveAgentVoice
       key={sessionId}
       disabled={!isRunning}
+      below={<DictationNote phase={dictation} />}
       beside={
         <button
           type="button"
@@ -91,15 +111,21 @@ export default function TerminalScreenVoice({
         const wasShown = shown();
         // Paste first, the way every terminal agent is driven.
         const ok = await serialPaneWrite(sessionId, () => sendAgentPromptDirect(sessionId, text));
-        if (ok) return 'Sent to the terminal agent. Check agent_status for progress; its screen text is what you can read.';
+        if (ok) {
+          if (!(await pressEnterUntilSent(sessionId, text))) {
+            throw new Error('The message is in the terminal box, but the agent did not start on it. Press Enter in the terminal.');
+          }
+          return 'Sent to the terminal agent. Check agent_status for progress; its screen text is what you can read.';
+        }
         if (readTerminalScreen(sessionId) === null) throw new Error('The terminal is not available.');
         // Some CLIs ignore bracketed paste, so nothing reached their composer.
         // If the text is not on screen, type it as plain keystrokes instead.
         if (!wasShown && !shown() && !/[\r\n]/.test(text)) {
           const typed = await serialPaneWrite(sessionId, () => sendAgentInputLine(sessionId, text));
-          if (typed) return 'Typed into the terminal as keystrokes because pasting was not accepted. Check agent_status shortly and tell the user plainly if nothing changed.';
+          if (typed && await pressEnterUntilSent(sessionId, text)) return 'Typed into the terminal as keystrokes because pasting was not accepted. Check agent_status shortly and tell the user plainly if nothing changed.';
         }
-        if (shown()) return 'The text is on the terminal screen, but the agent may not have started yet. Check agent_status shortly.';
+        if (shown() && await pressEnterUntilSent(sessionId, text)) return 'Sent to the terminal agent after pressing Enter again. Check agent_status shortly.';
+        if (shown()) throw new Error('The message is in the terminal box, but the agent did not start on it. Press Enter in the terminal.');
         throw new Error('The terminal agent did not take the message. It may be waiting at a sign-in or startup screen.');
       }}
       onStop={() => {

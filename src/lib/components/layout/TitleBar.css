@@ -926,3 +926,9 @@
 [data-tauri-drag-region] [role='button'] {
   -webkit-app-region: no-drag;
 }
+
+/* The corner mic on each terminal replaces the title-bar one. The prompt bar
+   stays mounted so its hotkeys keep working; only its button is hidden. */
+.titlebar .titlebar-voice-slot .prompt-bubble {
+  display: none;
+}
