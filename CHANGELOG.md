@@ -24,6 +24,8 @@ A polish release for Spacron 6 that tidies the chat list and chat window, adds c
 
 ### Fixed
 
+- **Open pull requests and issues are no longer buried.** GitHub issues are fetched with an issue-only search and open and closed pull requests are fetched separately, so a long list of closed items can no longer push open ones out of the results.
+- **A mobile dependency alert.** The mobile app now pins the transitive `plist` package to 5.2.2 or later to resolve a Dependabot security alert. The Android app itself is unchanged.
 - **A slow-CI test.** The quiet-turn test now polls once a second so it fits slow CI runners.
 
 ## [v6.0.0] - 2026-12-23
