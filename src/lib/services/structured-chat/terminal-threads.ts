@@ -11,6 +11,7 @@
  */
 import { get, writable } from '$lib/stores/storeCompat';
 import { useStore } from '$lib/react/useStore';
+import { forgetAgentTurnState, noteAgentLaunched } from '$lib/stores/agentTurnState';
 import {
   getAgentDisplayName,
   getSessionAgentStartedAt,
@@ -64,6 +65,7 @@ function ensureExitWatcher(): void {
       }
     }
     if (!matchedRecordId) return;
+    forgetAgentTurnState(sessionId);
     terminalThreadSessions.update((current) => {
       if (current[matchedRecordId!] !== sessionId) return current;
       const next = { ...current };
@@ -230,6 +232,7 @@ async function launchTerminalThreadInternal(
     return null;
   }
 
+  noteAgentLaunched(sessionId);
   terminalThreadSessions.update((current) => ({ ...current, [recordId]: sessionId }));
   updateStandaloneStructuredRecord(recordId, { lifecycle: 'ready' });
   return sessionId;
@@ -320,6 +323,7 @@ export async function switchTerminalThreadToChat(recordId: string): Promise<bool
 export async function stopTerminalThread(recordId: string): Promise<void> {
   const livePtyId = get(terminalThreadSessions)[recordId] ?? null;
   if (livePtyId === null) return;
+  forgetAgentTurnState(livePtyId);
   terminalThreadSessions.update((current) => {
     if (!(recordId in current)) return current;
     const next = { ...current };

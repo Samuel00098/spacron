@@ -11,15 +11,21 @@ import type { Theme } from './theme';
 
 export type ChatState = {
   provider: string; author: string; brand?: string | null; model: string | null; effort?: string; access?: string; busy: boolean; activity?: string; writable: boolean; botAttachments?: boolean; canDelete?: boolean;
+  view?: 'chat' | 'terminal';
+  terminalSessionId?: number | null;
+  terminalRunning?: boolean;
+  canSwitchToChat?: boolean;
+  canSwitchToTerminal?: boolean;
   activeSubagents?: number;
   backgroundTasks?: string[];
 };
-export type ChatAgent = { id: string; name: string; brand?: string | null };
+export type ChatAgent = { id: string; command?: string; name: string; brand?: string | null };
+export type TerminalAgent = { id: string; command: string; name: string; brand?: string | null };
 export type ChatEffort = { id: string; label: string };
 export type ChatModel = { id: string; label: string; efforts?: ChatEffort[] };
 export type QueuedItem = { id: string; text: string };
 
-export default function ChatComposer({ visualDraft, catalogVersion, chat, connected, theme, fixedProvider, anonymousLabel, keyboardOpen, short = false, paneWidth, queue, removeQueued, footer, agents, models, configure, send, stop }: {
+export default function ChatComposer({ visualDraft, catalogVersion, chat, connected, theme, fixedProvider, anonymousLabel, keyboardOpen, short = false, paneWidth, queue, removeQueued, footer, agents, terminalAgents, models, configure, openTerminal, send, stop }: {
   visualDraft?: React.Ref<(text: string) => void>;
   chat?: ChatState; connected: boolean; theme: Theme;
   stop?: () => Promise<void>;
@@ -28,8 +34,11 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
   removeQueued?: (queueId: string) => Promise<void>;
   /** Drawn under the card, inside the composer's safe area. */
   footer?: ReactNode;
-  agents: () => Promise<ChatAgent[]>; models: (agent: string) => Promise<ChatModel[]>;
+  agents: () => Promise<ChatAgent[]>;
+  terminalAgents?: () => Promise<TerminalAgent[]>;
+  models: (agent: string) => Promise<ChatModel[]>;
   configure: (agent: string, model: string | null | undefined, effort?: string) => Promise<void>;
+  openTerminal?: (command?: string, model?: string | null) => Promise<void>;
   send: (text: string, photo?: string, file?: {name:string; data:string}, queue?: boolean) => Promise<void>;
 }) {
   const insets = useSafeAreaInsets();
@@ -47,6 +56,7 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
   const [removingQueueId, setRemovingQueueId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [choices, setChoices] = useState<ChatAgent[] | null>(null);
+  const [terminalChoices, setTerminalChoices] = useState<TerminalAgent[]>([]);
   const [agent, setAgent] = useState<ChatAgent | null>(null);
   const [modelChoices, setModelChoices] = useState<ChatModel[]>([]);
   const [efforts, setEfforts] = useState<ChatEffort[] | null>(null);
@@ -68,7 +78,7 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
     setDraft,
     onError: setError,
   });
-  useEffect(() => { if (configLocked) { setChoices(null); setAgent(null); setModelChoices([]); setEffortOpen(false); } }, [configLocked]);
+  useEffect(() => { if (configLocked) { setChoices(null); setTerminalChoices([]); setAgent(null); setModelChoices([]); setEffortOpen(false); } }, [configLocked]);
   useEffect(() => { if (composeLocked && (voice.listening || voice.starting)) voice.cancel(); }, [composeLocked, voice]);
 
   const runConfig = async (work: () => Promise<void>) => {
@@ -87,7 +97,7 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
     catch (e) { setError(e instanceof Error ? e.message : 'The desktop did not respond.'); }
     finally { setWorking(false); }
   };
-  const close = () => { setChoices(null); setAgent(null); setModelChoices([]); setEffortOpen(false); };
+  const close = () => { setChoices(null); setTerminalChoices([]); setAgent(null); setModelChoices([]); setEffortOpen(false); };
   const effortLabel = (id?: string) => (efforts?.find((e) => e.id === id)?.label ?? (id && id !== 'default' ? id : 'Default'));
   // The desktop sends a model id; show its name once the model list has arrived.
   const [namedModel, setNamedModel] = useState<{ id: string; label: string } | null>(null);
@@ -134,9 +144,10 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
   useEffect(() => {
     if (!choices || configLocked) return;
     let active = true;
-    void agents().then(list => {
+    void Promise.all([agents(), terminalAgents ? terminalAgents().catch(() => []) : Promise.resolve([])]).then(([list, termList]) => {
       if (!active) return;
       setChoices(list);
+      setTerminalChoices(termList);
       if (agent && !list.some(entry => entry.id === agent.id)) setAgent(null);
     }).catch(() => {});
     return () => { active = false; };
@@ -150,6 +161,10 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
   });
   const apply = (model: string | null) => runConfig(async () => {
     if (agent) await configure(agent.id, model);
+    close();
+  });
+  const launchInTerminal = (command?: string, model?: string | null) => runConfig(async () => {
+    if (openTerminal) await openTerminal(command, model);
     close();
   });
 
@@ -212,6 +227,11 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
           </View>
           <ScrollView style={{ maxHeight: optionsMaxHeight }} keyboardShouldPersistTaps="handled">
             {agent ? <>
+              {openTerminal && <Pressable disabled={configDisabled} onPress={() => void launchInTerminal(agent.command ?? agent.id, agent.id === chat?.provider ? chat.model : null)} style={s.option} accessibilityRole="button">
+                <Ionicons name="terminal-outline" size={18} color={theme.textSecondary} />
+                <Text numberOfLines={1} style={[s.grow, { color: theme.text, fontWeight: '600' }]}>Open {agent.name} in terminal</Text>
+                <Ionicons name="chevron-forward" size={15} color={theme.textSecondary} />
+              </Pressable>}
               {agent.id !== chat?.provider && <Pressable disabled={configDisabled} onPress={() => void apply(null)} style={s.option} accessibilityRole="button">
                 <AgentMark brand={agent.brand ?? agent.id} name={agent.name} fallback color={theme.text} size={20}/>
                 <Text style={{ color: theme.text }}>Use agent default</Text>
@@ -226,14 +246,30 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
                 </Pressable>;
               })}
               {!modelChoices.length && <Text style={[s.note, { color: theme.textSecondary }]}>No models listed by the desktop.</Text>}
-            </> : choices.map((item) => (
-              <Pressable key={item.id} disabled={configDisabled} onPress={() => void choose(item)} accessibilityState={{selected:item.id===chat?.provider}} style={s.option} accessibilityRole="button">
-                <AgentMark brand={item.brand ?? item.id} name={item.name} fallback color={theme.text} size={20} />
-                <Text numberOfLines={1} style={[s.grow, { color: theme.text }]}>{item.name}</Text>
-                {item.id===chat?.provider && <Ionicons name="checkmark" size={18} color={theme.text}/>}
-                <Ionicons name="chevron-forward" size={15} color={theme.textSecondary} />
-              </Pressable>
-            ))}
+            </> : <>
+              {choices.map((item) => (
+                <Pressable key={item.id} disabled={configDisabled} onPress={() => void choose(item)} accessibilityState={{selected:item.id===chat?.provider}} style={s.option} accessibilityRole="button">
+                  <AgentMark brand={item.brand ?? item.id} name={item.name} fallback color={theme.text} size={20} />
+                  <Text numberOfLines={1} style={[s.grow, { color: theme.text }]}>{item.name}</Text>
+                  {item.id===chat?.provider && <Ionicons name="checkmark" size={18} color={theme.text}/>}
+                  <Ionicons name="chevron-forward" size={15} color={theme.textSecondary} />
+                </Pressable>
+              ))}
+              {openTerminal && terminalChoices.length > 0 && <>
+                <View style={[s.sectionDivider, { borderTopColor: theme.border }]}>
+                  <Text style={[s.sectionHeading, { color: theme.textMuted }]}>TERMINAL</Text>
+                </View>
+                {terminalChoices.map((item) => (
+                  <Pressable key={`term:${item.command}`} disabled={configDisabled} onPress={() => void launchInTerminal(item.command, null)} style={s.option} accessibilityRole="button">
+                    <AgentMark brand={item.brand ?? item.command} name={item.name} fallback color={theme.text} size={20} />
+                    <Text numberOfLines={1} style={[s.grow, { color: theme.text }]}>{item.name}</Text>
+                    <View style={[s.termBadge, { backgroundColor: theme.active }]}>
+                      <Text style={[s.termBadgeText, { color: theme.textSecondary }]}>&gt;_</Text>
+                    </View>
+                  </Pressable>
+                ))}
+              </>}
+            </>}
           </ScrollView>
         </View>
       )}
@@ -324,7 +360,15 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
               accessibilityValue={fixedProvider ? undefined : { text: fullLabel }} onPress={() => {
                 Keyboard.dismiss();
                 if (choices) close();
-                else void runConfig(async () => { setEffortOpen(false); setChoices(await agents()); });
+                else void runConfig(async () => {
+                  setEffortOpen(false);
+                  const [list, termList] = await Promise.all([
+                    agents(),
+                    terminalAgents ? terminalAgents().catch(() => []) : Promise.resolve([]),
+                  ]);
+                  setChoices(list);
+                  setTerminalChoices(termList);
+                });
               }}>
               {!fixedProvider && <AgentMark brand={chat?.brand ?? chat?.provider} name={chat?.author} fallback color={theme.text} size={16} />}
               <Text numberOfLines={1} style={[s.pillText, { color: fixedProvider ? theme.textSecondary : theme.text }]}>
@@ -383,6 +427,10 @@ const s = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   picker: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 14, borderWidth: 1 },
   option: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  sectionDivider: { marginTop: 4, paddingTop: 8, paddingBottom: 2, borderTopWidth: StyleSheet.hairlineWidth },
+  sectionHeading: { fontSize: 11, fontWeight: '700', letterSpacing: 0.6 },
+  termBadge: { borderRadius: 5, paddingHorizontal: 5, paddingVertical: 2 },
+  termBadgeText: { fontSize: 10.5, fontWeight: '600', fontFamily: 'monospace' },
   action: { minHeight: 40, paddingHorizontal: 6, justifyContent: 'center' },
   label: { fontWeight: '600' },
   note: { paddingVertical: 8 },

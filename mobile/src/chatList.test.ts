@@ -82,6 +82,8 @@ describe('chat details', () => {
   it('names the agent, model and effort without defaults', () => {
     expect(agentLine({ author: 'Codex', model: 'GPT', effort: 'high' })).toBe('Codex · GPT · high');
     expect(agentLine({ author: 'Codex', model: null, effort: 'default' })).toBe('Codex');
+    expect(agentLine({ author: 'Freebuff', view: 'terminal', terminalSessionId: 9 })).toBe('Freebuff · Terminal · Live');
+    expect(agentLine({ author: 'Freebuff', view: 'terminal', terminalSessionId: null })).toBe('Freebuff · Terminal');
   });
 
   it('says when a snoozed chat wakes', () => {

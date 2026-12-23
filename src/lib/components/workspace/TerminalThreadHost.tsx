@@ -101,7 +101,6 @@ export default function TerminalThreadHost({ activeRecordId }: { activeRecordId:
           >
             <div className="standalone-structured-header project-list-chat-header">
               <div className="project-list-chat-heading terminal-thread-heading" title={record.cwd}>
-                <AgentBrandMark command={preset} name={agentName} className="terminal-thread-header-brand" />
                 <span className="project-list-chat-title">{title}</span>
                 <span className="project-list-chat-sep" aria-hidden="true">/</span>
                 <span className="project-list-chat-folder">{folderLabel}</span>
@@ -226,7 +225,6 @@ export function TerminalThreadRelaunch({
     <section className="chat-mode-panel standalone-structured-panel project-list-chat-panel" aria-label={`Terminal thread: ${title}`}>
       <div className="standalone-structured-header project-list-chat-header">
         <div className="project-list-chat-heading terminal-thread-heading" title={record.cwd}>
-          <AgentBrandMark command={preset} name={agentName} className="terminal-thread-header-brand" />
           <span className="project-list-chat-title">{title}</span>
           <span className="project-list-chat-sep" aria-hidden="true">/</span>
           <span className="project-list-chat-folder">{projectName}</span>

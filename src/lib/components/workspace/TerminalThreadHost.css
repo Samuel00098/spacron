@@ -21,24 +21,7 @@
 
 .terminal-thread-heading {
   align-items: center;
-  gap: 7px;
-}
-
-.terminal-thread-header-brand {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 15px;
-  height: 15px;
-  flex: none;
-}
-
-.terminal-thread-header-brand :is(svg, img) {
-  width: 15px;
-  height: 15px;
-  max-width: 15px;
-  max-height: 15px;
-  object-fit: contain;
+  gap: 6px;
 }
 
 .terminal-thread-pill {
@@ -47,15 +30,16 @@
   gap: 4px;
   height: 20px;
   padding: 0 7px;
+  margin-left: 2px;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 500;
   color: var(--text-muted);
-  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
   flex: none;
 }
 
-.terminal-thread-header-btn {
+.app-shell .terminal-thread-header-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -63,7 +47,7 @@
   padding: 0 9px;
   border: 0;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
   color: var(--text-secondary);
   font: inherit;
   font-size: 12px;
@@ -72,19 +56,19 @@
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 
-.terminal-thread-header-btn.icon-only {
+.app-shell .terminal-thread-header-btn.icon-only {
   width: 26px;
   padding: 0;
   justify-content: center;
 }
 
-.terminal-thread-header-btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--text-primary) 11%, transparent);
+.app-shell .terminal-thread-header-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text-primary) 13%, transparent);
   color: var(--text-primary);
 }
 
-.terminal-thread-header-btn:disabled {
-  opacity: 0.5;
+.app-shell .terminal-thread-header-btn:disabled {
+  opacity: 0.45;
   cursor: default;
 }
 
@@ -132,6 +116,7 @@
   background: color-mix(in srgb, var(--text-primary) 6%, transparent);
 }
 
+.app-shell .terminal-thread-relaunch-brand .agent-brand-mark,
 .terminal-thread-relaunch-icon,
 .terminal-thread-relaunch-icon :is(svg, img) {
   width: 24px;
@@ -179,8 +164,8 @@
   margin-top: 6px;
 }
 
-.terminal-thread-relaunch-primary,
-.terminal-thread-relaunch-secondary {
+.app-shell .terminal-thread-relaunch-primary,
+.app-shell .terminal-thread-relaunch-secondary {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -190,31 +175,32 @@
   border-radius: 8px;
   font: inherit;
   font-size: 12.5px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
-  transition: filter var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
 }
 
-.terminal-thread-relaunch-primary {
-  background: var(--accent, #4285ff);
-  color: #fff;
+.app-shell .terminal-thread-relaunch-primary {
+  background: var(--button-bg, var(--accent));
+  color: var(--button-text, var(--on-accent));
 }
 
-.terminal-thread-relaunch-primary:hover:not(:disabled) {
-  filter: brightness(1.08);
+.app-shell .terminal-thread-relaunch-primary:hover:not(:disabled) {
+  background: var(--button-hover-bg, var(--accent-hover, var(--accent)));
+  opacity: 0.92;
 }
 
-.terminal-thread-relaunch-secondary {
-  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+.app-shell .terminal-thread-relaunch-secondary {
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
   color: var(--text-primary);
 }
 
-.terminal-thread-relaunch-secondary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--text-primary) 12%, transparent);
+.app-shell .terminal-thread-relaunch-secondary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text-primary) 14%, transparent);
 }
 
-.terminal-thread-relaunch-primary:disabled,
-.terminal-thread-relaunch-secondary:disabled {
-  opacity: 0.55;
+.app-shell .terminal-thread-relaunch-primary:disabled,
+.app-shell .terminal-thread-relaunch-secondary:disabled {
+  opacity: 0.5;
   cursor: default;
 }

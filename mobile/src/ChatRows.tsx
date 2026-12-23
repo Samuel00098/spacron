@@ -7,6 +7,8 @@ import type { Theme } from './theme';
 
 export type ChatListRow = {
   id: string; title: string; status?: string; brand?: string; author?: string; projectId?: string | null;
+  view?: 'chat' | 'terminal'; terminalSessionId?: number | null; terminalRunning?: boolean;
+  canSwitchToChat?: boolean; canSwitchToTerminal?: boolean;
   updatedAt?: number; pinned?: boolean; unread?: boolean; continueAt?: number | null;
   snoozedUntil?: number | null; settledAt?: number | null;
   model?: string | null; effort?: string; access?: string; worktree?: string | null;
@@ -135,12 +137,17 @@ export default function ChatList<T extends ChatListRow>({
             <View style={s.line}>
               <Text numberOfLines={1} style={[s.title, { color: t.text }]}>{chat.title}</Text>
               {/* Agents the chat was handed over from sit behind the one it has now. */}
-              <View style={s.marks} accessible accessibilityLabel={[chat.author, ...(chat.previousAgents ?? []).map((agent) => `handed over from ${agent.name}`)].filter(Boolean).join(', ')}>
+              <View style={s.marks} accessible accessibilityLabel={[chat.author, chat.view === 'terminal' ? 'Terminal' : undefined, ...(chat.previousAgents ?? []).map((agent) => `handed over from ${agent.name}`)].filter(Boolean).join(', ')}>
                 {[...(chat.previousAgents ?? []).slice(0, 2).reverse(), { name: chat.author, brand: chat.brand }].map((agent, index, all) => (
                   <View key={index} style={index < all.length - 1 && s.markBehind}>
                     <AgentMark brand={agent.brand} name={agent.name} size={index < all.length - 1 ? 15 : 17} color={t.text} fallback />
                   </View>
                 ))}
+                {chat.view === 'terminal' && (
+                  <View style={[s.termTag, { backgroundColor: t.active }]}>
+                    <Text style={[s.termTagText, { color: t.textSecondary }]}>&gt;_</Text>
+                  </View>
+                )}
               </View>
             </View>
             {!!chat.worktree && <View style={s.worktree} accessible accessibilityLabel={`Worktree ${chat.worktree}`}>
@@ -160,8 +167,10 @@ const s = StyleSheet.create({
   noProject: { width: 13, height: 13, borderRadius: 7, borderWidth: 1.2, borderStyle: 'dashed', opacity: 0.78 },
   project: { flex: 1, minWidth: 0, fontSize: 13 },
   title: { flex: 1, minWidth: 0, fontSize: 15.5, lineHeight: 20, fontWeight: '600', letterSpacing: -0.15 },
-  marks: { flexDirection: 'row', alignItems: 'center', gap: 3, opacity: 0.86 },
+  marks: { flexDirection: 'row', alignItems: 'center', gap: 4, opacity: 0.86 },
   markBehind: { opacity: 0.5 },
+  termTag: { borderRadius: 4, paddingHorizontal: 4, paddingVertical: 1.5 },
+  termTagText: { fontSize: 10, fontWeight: '600', fontFamily: 'monospace' },
   worktree: { flexDirection: 'row', alignItems: 'center', gap: 4, maxWidth: '75%', marginTop: -2 },
   worktreeText: { flexShrink: 1, fontSize: 12, fontWeight: '500' },
   age: { fontSize: 12, fontVariant: ['tabular-nums'] },

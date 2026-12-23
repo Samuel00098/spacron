@@ -274,12 +274,13 @@
   color: var(--picker-muted);
 }
 
-.structured-terminal-launch-row {
-  background: color-mix(in srgb, var(--accent, #4285ff) 10%, transparent) !important;
+.structured-agent-popover .structured-terminal-launch-row {
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
 }
 
-.structured-terminal-launch-row:hover {
-  background: color-mix(in srgb, var(--accent, #4285ff) 16%, transparent) !important;
+.structured-agent-popover .structured-terminal-launch-row:enabled:hover,
+.structured-agent-popover .structured-terminal-launch-row:focus-visible {
+  background: color-mix(in srgb, var(--accent) 17%, transparent);
 }
 
 .structured-terminal-footer-row {
@@ -300,7 +301,7 @@
   white-space: nowrap;
 }
 
-.structured-terminal-open-btn {
+.structured-agent-popover .structured-terminal-open-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -312,22 +313,26 @@
   font-size: 12px;
   font-weight: 500;
   color: var(--text-secondary);
-  background: color-mix(in srgb, currentColor 7%, transparent);
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
 }
 
-.structured-terminal-open-btn:hover {
+.structured-agent-popover .structured-terminal-open-btn:enabled:hover,
+.structured-agent-popover .structured-terminal-open-btn:focus-visible {
   color: var(--text-primary);
-  background: color-mix(in srgb, currentColor 13%, transparent);
+  background: color-mix(in srgb, var(--text-primary) 14%, transparent);
 }
 
-.structured-terminal-open-btn.primary {
-  color: #fff;
-  background: var(--accent, #4285ff);
+.structured-agent-popover .structured-terminal-open-btn.primary {
+  font-weight: 600;
+  color: var(--button-text, var(--on-accent));
+  background: var(--button-bg, var(--accent));
 }
 
-.structured-terminal-open-btn.primary:hover {
-  filter: brightness(1.08);
-  background: var(--accent, #4285ff);
+.structured-agent-popover .structured-terminal-open-btn.primary:enabled:hover,
+.structured-agent-popover .structured-terminal-open-btn.primary:focus-visible {
+  color: var(--button-text, var(--on-accent));
+  background: var(--button-hover-bg, var(--accent-hover, var(--accent)));
+  opacity: 0.92;
 }
 .structured-toggle-strip {
   display: flex;

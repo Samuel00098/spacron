@@ -118,7 +118,7 @@ export default function ChatDetailsSheet({ theme: t, chat, project, loadIcon, lo
               {!put && !chat.pinned && !running && button('Settle', 'checkmark-circle-outline', settle)}
               {!running && button('Archive', 'archive-outline', () => act('Archiving…', 'archive'))}
             </>}
-            {remove && !running && button('Delete', 'trash-outline', remove, true)}
+            {remove && (!running || chat.view === 'terminal') && button('Delete', 'trash-outline', remove, true)}
           </>}
         </View>}
       </ScrollView>

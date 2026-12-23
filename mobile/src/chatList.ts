@@ -102,8 +102,11 @@ export function wakeLabel(until: number, now: number): string {
 }
 
 /** Agent, model and reasoning level on one line; defaults are left out. */
-export function agentLine(chat: { author?: string; model?: string | null; effort?: string }): string {
-  return [chat.author, chat.model, chat.effort && chat.effort !== 'default' ? chat.effort : undefined].filter(Boolean).join(' · ');
+export function agentLine(chat: { author?: string; model?: string | null; effort?: string; view?: 'chat' | 'terminal'; terminalSessionId?: number | null }): string {
+  const mode = chat.view === 'terminal'
+    ? (chat.terminalSessionId != null ? 'Terminal · Live' : 'Terminal')
+    : undefined;
+  return [chat.author, mode, chat.model, chat.effort && chat.effort !== 'default' ? chat.effort : undefined].filter(Boolean).join(' · ');
 }
 
 /** The message as a quote to answer, ready for the composer. */

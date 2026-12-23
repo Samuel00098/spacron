@@ -145,11 +145,11 @@
   pointer-events: auto;
 }
 
-.project-list-chats .standalone-chat-row:is(:hover, :has(.standalone-chat-row-actions:focus-within)) .standalone-chat-select {
+.project-list-chats .standalone-chat-row:not(.chat-card-row):is(:hover, :has(.standalone-chat-row-actions:focus-within)) .standalone-chat-select {
   padding-right: 98px;
 }
 
-.project-list-chats .standalone-chat-row:is(:hover, :has(.standalone-chat-row-actions:focus-within)) :is(time, .project-list-chat-status) {
+.project-list-chats .standalone-chat-row:not(.chat-card-row):is(:hover, :has(.standalone-chat-row-actions:focus-within)) :is(time, .project-list-chat-status) {
   display: none;
 }
 
@@ -448,7 +448,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 18px;
+  min-height: 22px;
 }
 
 .chat-card-project-wrap {
@@ -608,7 +608,7 @@
 }
 
 .project-list-chats .chat-card-row:is(:hover, :has(.standalone-chat-row-actions:focus-within), .menu-open) .chat-card-select {
-  padding-right: 10px;
+  padding-right: 11px;
 }
 
 .project-list-chats .chat-card-row:is(:hover, :has(.standalone-chat-row-actions:focus-within), .menu-open) .chat-card-right-slot {

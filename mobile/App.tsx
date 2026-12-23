@@ -37,11 +37,11 @@ import ChatList, { PulsingDot } from './src/ChatRows';
 import { matchesChatFilter, mergeChats, NO_PROJECT, searchChats, type ChatFilter, quoteReply } from './src/chatList';
 import BotGroups from './src/BotGroups';
 import BotEditor, { type BotEdit, type BotValues } from './src/BotEditor';
-import ChatComposer, { type ChatAgent, type ChatModel, type ChatState, type QueuedItem } from './src/ChatComposer';
+import ChatComposer, { type ChatAgent, type ChatModel, type ChatState, type QueuedItem, type TerminalAgent } from './src/ChatComposer';
 import { ChangedFilesModal, TurnChangesStrip, type ChangedFileEntry, type ChangedFileSummary } from './src/ChangedFilesModal';
 import { useDeviceLayout } from './src/deviceLayout';
 import BrowserRoom, { type BrowserScope } from './src/BrowserRoom';
-import TerminalRoom from './src/TerminalRoom';
+import TerminalRoom, { TerminalScreen } from './src/TerminalRoom';
 import { ArenaList, ArenaMatchView, ArenaSetupModal } from './src/ArenaRoom';
 import { sampleArenaRuns, type ArenaAgentOption, type ArenaCompetitorView, type ArenaRunView } from './src/arenaUtils';
 
@@ -49,7 +49,7 @@ type ChatMessage = { pastQuestions?: string[]; images?: string[]; visuals?: Reco
 type Tab = 'chats' | 'bots' | 'tasks' | 'usage' | 'settings';
 // Automations share the Tasks tab; its switcher picks between them.
 type Page = Tab | 'automations';
-type Row = { id: string; title: string; sub?: string; status?: string; tone?: 'ok' | 'warn' | 'bad' | 'idle'; brand?: string; avatar?: string; projectId?: string | null; author?: string; bot?: boolean; browserId?: string; updatedAt?: number; pinned?: boolean; unread?: boolean; continueAt?: number | null; snoozedUntil?: number | null; settledAt?: number | null; model?: string | null; effort?: string; access?: string; worktree?: string | null; previousAgents?: { name: string; brand?: string; model?: string }[]; canDelete?: boolean };
+type Row = { id: string; title: string; sub?: string; status?: string; tone?: 'ok' | 'warn' | 'bad' | 'idle'; brand?: string; avatar?: string; projectId?: string | null; author?: string; bot?: boolean; browserId?: string; view?: 'chat' | 'terminal'; terminalSessionId?: number | null; terminalRunning?: boolean; canSwitchToChat?: boolean; canSwitchToTerminal?: boolean; updatedAt?: number; pinned?: boolean; unread?: boolean; continueAt?: number | null; snoozedUntil?: number | null; settledAt?: number | null; model?: string | null; effort?: string; access?: string; worktree?: string | null; previousAgents?: { name: string; brand?: string; model?: string }[]; canDelete?: boolean };
 const SAMPLE_BOT: BotEdit = {
   values: {
     name: 'Weekly digest', instructions: 'Summarize the work completed this week.', soul: '', starterPrompts: [],
@@ -177,10 +177,10 @@ const THEMES: { value: ThemePreference; label: string; icon: keyof typeof Ionico
 const ThemeContext = createContext({ t: darkTheme as Theme, s: createStyles(darkTheme) });
 
 const tone = statusTone;
-function Button({ title, onPress, kind = 'primary' }: { title: string; onPress: () => void; kind?: 'primary' | 'secondary' | 'danger' }) {
+function Button({ title, onPress, kind = 'primary', disabled }: { title: string; onPress: () => void; kind?: 'primary' | 'secondary' | 'danger'; disabled?: boolean }) {
   const { t, s } = useContext(ThemeContext);
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [s.btn, kind === 'primary' && s.btnPrimary, kind !== 'primary' && s.btnGhost, pressed && { opacity: 0.7 }]}>
+    <Pressable disabled={disabled} onPress={onPress} style={({ pressed }) => [s.btn, kind === 'primary' && s.btnPrimary, kind !== 'primary' && s.btnGhost, disabled && { opacity: 0.45 }, pressed && { opacity: 0.7 }]}>
       <Text style={[s.btnText, kind === 'primary' && { color: t.onAccent }, kind === 'danger' && { color: t.error }]}>{title}</Text>
     </Pressable>
   );
@@ -302,6 +302,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [terminalProject, setTerminalProject] = useState<string | null>(null);
   const [deletingChat, setDeletingChat] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [switchingTerminal, setSwitchingTerminal] = useState(false);
+  const [terminalError, setTerminalError] = useState('');
   const [botConversation, setBotConversation] = useState<{ botId: string; number: number }>();
   const [chatDetails, setChatDetails] = useState<{ id: string; value: ChatState }>();
   const [sampleMessages, setSampleMessages] = useState<ChatMessage[]>([]);
@@ -426,7 +428,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     };
     try {
       if (which === 'chats') {
-        type ListedChat = { id: string; title: string; provider: string; author?: string; project?: string; projectId?: string; brand?: string; phase?: string; busy?: boolean; browserId?: string } & Pick<Row, 'updatedAt' | 'pinned' | 'unread' | 'continueAt' | 'snoozedUntil' | 'settledAt' | 'model' | 'effort' | 'access' | 'worktree' | 'previousAgents' | 'canDelete'>;
+        type ListedChat = { id: string; title: string; provider: string; author?: string; project?: string; projectId?: string; brand?: string; phase?: string; busy?: boolean; browserId?: string } & Pick<Row, 'view' | 'terminalSessionId' | 'terminalRunning' | 'canSwitchToChat' | 'canSwitchToTerminal' | 'updatedAt' | 'pinned' | 'unread' | 'continueAt' | 'snoozedUntil' | 'settledAt' | 'model' | 'effort' | 'access' | 'worktree' | 'previousAgents' | 'canDelete'>;
         const filter: ChatFilter = project ?? (noProject ? NO_PROJECT : null);
         const lists = await Promise.all([
           ...(filter ? [] : [{ scope: 'standalone' }]),
@@ -438,6 +440,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           return {
             id: chat.id, title: chat.title, sub: [chat.project, chat.author ?? chat.provider].filter(Boolean).join(' · '), status,
             tone: tone(status), brand: chat.brand, projectId: chat.projectId, author: chat.author ?? chat.provider, browserId: chat.browserId,
+            view: chat.view, terminalSessionId: chat.terminalSessionId, terminalRunning: chat.terminalRunning,
+            canSwitchToChat: chat.canSwitchToChat, canSwitchToTerminal: chat.canSwitchToTerminal,
             updatedAt: chat.updatedAt, pinned: chat.pinned, unread: chat.unread, continueAt: chat.continueAt,
             snoozedUntil: chat.snoozedUntil, settledAt: chat.settledAt, model: chat.model, effort: chat.effort, access: chat.access,
             worktree: chat.worktree, previousAgents: chat.previousAgents, canDelete: chat.canDelete,
@@ -810,6 +814,55 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     if (!openChat || !client.current) throw new Error('Connect to the desktop first.');
     return client.current.call<T>(method, { ...params, id: openChat.id }, 65_000);
   }
+
+  useEffect(() => {
+    setTerminalError('');
+    setSwitchingTerminal(false);
+  }, [openChatId]);
+
+  const runTerminalAction = async (
+    action: 'open' | 'relaunch' | 'chat',
+    opts?: { command?: string; model?: string | null; effort?: string | null; createWorktreeFirst?: boolean },
+  ) => {
+    if (!openChat || openChat.bot || preview || switchingTerminal) return;
+    setSwitchingTerminal(true);
+    setTerminalError('');
+    try {
+      const targetId = openChat.id;
+      if (opts?.createWorktreeFirst) {
+        setCreatingWorktree(true);
+        try {
+          const value = await chatCall<ChatPlace>('chats.workspace', { create: true });
+          setPlace(targetId, value);
+          setNewWorktreeFor(null);
+        } finally { setCreatingWorktree(false); }
+      }
+      const next = await chatCall<ChatState & { title?: string }>('chats.terminal', {
+        action,
+        command: opts?.command,
+        model: opts?.model,
+        effort: opts?.effort,
+      });
+      setChatDetails({ id: targetId, value: next });
+      setOpenChat((cur) => cur && cur.id === targetId ? {
+        ...cur,
+        title: next.title || cur.title,
+        author: next.author,
+        brand: next.brand ?? cur.brand,
+        view: next.view,
+        terminalSessionId: next.terminalSessionId,
+        terminalRunning: next.terminalRunning,
+        canSwitchToChat: next.canSwitchToChat,
+        canSwitchToTerminal: next.canSwitchToTerminal,
+      } : cur);
+      setChatRefresh((value) => value + 1);
+      void load('chats', projectId);
+    } catch (e) {
+      setTerminalError(e instanceof Error ? e.message : 'Could not update terminal view.');
+    } finally {
+      setSwitchingTerminal(false);
+    }
+  };
 
   /** `null` starts a chat outside any project; leave it out to use the current filter, or ask. */
   const createChat = async (target?: string | null) => {
@@ -1316,21 +1369,89 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     return grouped;
   }, [rawThread, preview, openChat, activeChat?.busy, activeChat?.activity, activeChat?.author, sendingNow, ask]);
 
+  const isTerminalThread = !openChat?.bot && (activeChat?.view ?? openChat?.view) === 'terminal';
+  const terminalThreadSessionId = isTerminalThread
+    ? (activeChat?.terminalSessionId !== undefined ? activeChat.terminalSessionId : openChat?.terminalSessionId ?? null)
+    : null;
+  const terminalThreadRunning = isTerminalThread
+    ? Boolean(activeChat?.terminalRunning ?? openChat?.terminalRunning ?? (terminalThreadSessionId != null))
+    : false;
+  const terminalCanSwitchToChat = isTerminalThread
+    ? Boolean(activeChat?.canSwitchToChat ?? openChat?.canSwitchToChat)
+    : false;
+  const canOpenInTerminal = !preview && desktop && Boolean(openChat) && !openChat?.bot && !isTerminalThread
+    && (activeChat?.canSwitchToTerminal ?? openChat?.canSwitchToTerminal ?? true);
   const canMerge = Boolean(canFileChats && openChat && !openChat.bot && openPlace?.worktree && openPlace.branch && openPlace.target);
   // Reserve space for the title before deciding whether to wrap the actions.
   const headerActionsWidth = (desktop ? 48 : 0) + (desktop && threadProject ? 48 : 0)
-    + (changedFiles.length && !preview ? 80 : 0) + (canDeleteChat && !preview ? 48 : 0) + (canMerge ? 48 : 0);
+    + (canOpenInTerminal ? 48 : 0)
+    + (isTerminalThread && desktop ? (terminalCanSwitchToChat ? 116 : 48) : 0)
+    + (!isTerminalThread && changedFiles.length && !preview ? 80 : 0)
+    + (canDeleteChat && !preview ? 48 : 0) + (canMerge ? 48 : 0);
   const wrapActions = headerActionsWidth > 0 && detailWidth < 104 + headerActionsWidth
     + (openChat?.bot ? 46 : 0) + (activeChat?.activeSubagents ? 114 * fontScale : 0) + 115 * fontScale;
-  const showQuestion = ask && !preview && (source === 'desktop' || (viaServerChat && ask.requestId === undefined));
+  const showQuestion = !isTerminalThread && ask && !preview && (source === 'desktop' || (viaServerChat && ask.requestId === undefined));
   const answering = !!showQuestion && chatKeyboardOpen;
   // Nothing sent yet: the composer waits in the middle, without the agent's mark.
-  const newThread = !!openChat && !openChat.bot && !threadData.length && !historyStatus && !showQuestion
+  const newThread = !!openChat && !openChat.bot && !isTerminalThread && !threadData.length && !historyStatus && !showQuestion
     && (chatLoaded || viaServerChat || createdChatId === openChat.id)
     && !activeChat?.busy && !chatQueue.length;
   const chatSurface = openChat ? (
     <KeyboardAvoidingView style={s.threadSurface} behavior="padding" enabled={Platform.OS === 'ios' || chatKeyboardOpen}>
       <View style={s.threadSurface} onLayout={event => setThreadHeight(event.nativeEvent.layout.height)}>
+        {isTerminalThread ? (
+          <View style={[s.threadSurface, { paddingTop: headerHeight }]}>
+            {terminalThreadSessionId != null && client.current ? (
+              <TerminalScreen
+                key={terminalThreadSessionId}
+                session={{
+                  id: terminalThreadSessionId,
+                  title: openChat.title,
+                  project: threadProject?.name,
+                  brand: activeChat?.brand ?? openChat.brand,
+                  running: terminalThreadRunning,
+                }}
+                client={client.current}
+                online={state === 'online'}
+                theme={t}
+              />
+            ) : (
+              <View style={s.terminalRelaunchWrap}>
+                <View style={[s.terminalRelaunchIcon, { backgroundColor: t.card, borderColor: t.border }]}>
+                  <AgentMark brand={activeChat?.brand ?? openChat.brand} name={activeChat?.author ?? openChat.author} fallback size={26} color={t.text} />
+                </View>
+                <Text style={[s.terminalRelaunchTitle, { color: t.text }]}>
+                  {switchingTerminal ? `Starting ${activeChat?.author ?? openChat.author ?? 'CLI'}…` : `${activeChat?.author ?? openChat.author ?? 'CLI'} terminal ended`}
+                </Text>
+                <Text style={[s.muted, { textAlign: 'center', maxWidth: 300 }]}>
+                  {desktop
+                    ? 'Terminal sessions stop when the CLI exits or the desktop restarts. Relaunch to pick back up in this workspace.'
+                    : 'Connect to your desktop to view or relaunch this terminal thread.'}
+                </Text>
+                <View style={s.terminalRelaunchActions}>
+                  <Button
+                    title={switchingTerminal ? 'Starting…' : `Relaunch ${activeChat?.author ?? openChat.author ?? 'terminal'}`}
+                    disabled={!desktop || switchingTerminal}
+                    onPress={() => { void runTerminalAction('relaunch'); }}
+                  />
+                  {terminalCanSwitchToChat && (
+                    <Button
+                      kind="secondary"
+                      title="Open in Chat"
+                      disabled={!desktop || switchingTerminal}
+                      onPress={() => { void runTerminalAction('chat'); }}
+                    />
+                  )}
+                </View>
+              </View>
+            )}
+            {openPlace?.show && threadProject && !shortLandscape && (
+              <View style={{ paddingVertical: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border }}>
+                <WorkspaceRow place={openPlace} theme={t} />
+              </View>
+            )}
+          </View>
+        ) : (
         <View style={[s.threadSurface, s.threadClip]}>
           {!openChat.bot && threadData.length > 0 && <View pointerEvents="none" style={s.threadBrand}><AgentMark brand={activeChat?.brand ?? openChat.brand} size={184} color={t.text} /></View>}
           {/* Offset zero is always the newest edge, independent of row measurements.
@@ -1412,7 +1533,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               </View>
             )} />
         </View>
-        {!answering && <EdgeScrim edge="top" height={headerHeight + 8} solid={14} dark={isDark} />}
+        )}
+        {!answering && !isTerminalThread && <EdgeScrim edge="top" height={headerHeight + 8} solid={14} dark={isDark} />}
         <View style={[s.threadHeader, answering && { display: 'none' }]} onLayout={e => setHeaderHeight(e.nativeEvent.layout.height + 8)}>
           <View style={[s.header, shortLandscape && s.headerCompact, wrapActions && { flexWrap: 'wrap', paddingHorizontal: 10, rowGap: 4 }]}>
             <Pressable style={s.iconAction} accessibilityRole="button" accessibilityLabel={splitLayout ? 'Close chat' : openChat.bot ? 'Back to bots' : 'Back to chats'} disabled={deletingChat} onPress={() => setOpenChat(null)} hitSlop={6}>
@@ -1425,7 +1547,11 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                 {openChat.title}
                 {!openChat.bot && <Text style={s.threadProject}>{' '}<Text style={s.threadSlash}>{'\u00a0/\u00a0\u00a0'}</Text>{(threadProject?.name ?? 'No Project').replace(/ /g, '\u00a0')}</Text>}
               </Text>
-              {(preview || openChat.bot) && <Text numberOfLines={1} style={s.muted}>{preview ? 'Sample conversation' : openChat.sub}</Text>}
+              {(preview || openChat.bot || isTerminalThread) && (
+                <Text numberOfLines={1} style={s.muted}>
+                  {preview ? 'Sample conversation' : openChat.bot ? openChat.sub : 'Terminal'}
+                </Text>
+              )}
             </Pressable>
             {!!activeChat?.activeSubagents && (
               <View accessible accessibilityLabel={activeChat.activeSubagents + ' active sub-agents'}
@@ -1438,7 +1564,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             )}
             {openChat.bot && <IconMark kind="bot" id={openChat.id} icon={openChat.avatar} load={loadIcon} size={38} color={t.text} />}
             <View style={wrapActions ? s.wrappedActions : s.headerActions}>
-              {changedFiles.length > 0 && !preview && (
+              {!isTerminalThread && changedFiles.length > 0 && !preview && (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`${changedFiles.length} changed ${changedFiles.length === 1 ? 'file' : 'files'}`}
@@ -1447,6 +1573,40 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                 >
                   <Ionicons name="git-compare-outline" size={15} color={t.text} />
                   <Text style={s.changesPillText}>{changedFiles.length}</Text>
+                </Pressable>
+              )}
+              {isTerminalThread && desktop && terminalCanSwitchToChat && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Switch to Chat view"
+                  disabled={switchingTerminal}
+                  onPress={() => void runTerminalAction('chat')}
+                  style={({ pressed }) => [s.changesPill, pressed && { opacity: 0.72 }, switchingTerminal && { opacity: 0.5 }]}
+                >
+                  <Ionicons name="chatbubble-ellipses-outline" size={14} color={t.text} />
+                  <Text style={s.changesPillText}>Chat</Text>
+                </Pressable>
+              )}
+              {isTerminalThread && desktop && (
+                <Pressable
+                  style={s.iconAction}
+                  accessibilityRole="button"
+                  accessibilityLabel="Restart terminal"
+                  disabled={switchingTerminal}
+                  onPress={() => void runTerminalAction('relaunch')}
+                >
+                  {switchingTerminal ? <ActivityIndicator size="small" color={t.text} /> : <Ionicons name="refresh-outline" size={20} color={t.text} />}
+                </Pressable>
+              )}
+              {canOpenInTerminal && (
+                <Pressable
+                  style={s.iconAction}
+                  accessibilityRole="button"
+                  accessibilityLabel="Open in terminal"
+                  disabled={switchingTerminal || activeChat?.busy}
+                  onPress={() => void runTerminalAction('open', { createWorktreeFirst: Boolean(newWorktree && newThread) })}
+                >
+                  {switchingTerminal ? <ActivityIndicator size="small" color={t.text} /> : <Ionicons name="terminal-outline" size={20} color={activeChat?.busy ? t.textMuted : t.text} />}
                 </Pressable>
               )}
               {canMerge && <Pressable style={s.iconAction} accessibilityRole="button" accessibilityLabel={`Merge into ${openPlace?.target}`}
@@ -1460,13 +1620,13 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               </Pressable>}
               {canDeleteChat && !preview && <Pressable style={s.iconAction} accessibilityRole="button"
                 accessibilityLabel={openChat.bot ? 'Delete current conversation' : 'Delete chat'}
-                disabled={state !== 'online' || activeChat?.busy || startingBotChat || deletingChat}
+                disabled={state !== 'online' || (!isTerminalThread && activeChat?.busy) || startingBotChat || deletingChat}
                 onPress={() => confirmDeleteChat()}>
                 <Ionicons name="trash-outline" size={20} color={t.error} />
               </Pressable>}
             </View>
           </View>
-          {!!deleteError && <Text accessibilityRole="alert" style={[s.previewBar, { color: t.error }]}>{deleteError}</Text>}
+          {!!(deleteError || terminalError) && <Text accessibilityRole="alert" style={[s.previewBar, { color: t.error }]}>{deleteError || terminalError}</Text>}
           {openChat.bot && <View style={s.botChatActions}>
             {hasArchivedBotChats && (
               <Pressable accessibilityRole="button" accessibilityLabel={showArchivedBotChats ? 'Hide archived chats' : 'Show archived chats'}
@@ -1499,7 +1659,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             </Pressable>
           </View>}
         </View>
-        <View style={[s.composerDock, showQuestion && { maxHeight: answering ? '100%' : '70%', gap: 8 }, { paddingHorizontal: detailWidth > 780 ? 16 : 8 }]}>
+        {!isTerminalThread && <View style={[s.composerDock, showQuestion && { maxHeight: answering ? '100%' : '70%', gap: 8 }, { paddingHorizontal: detailWidth > 780 ? 16 : 8 }]}>
           {showQuestion && ask ? (
             <QuestionCard key={openChat.id + ask.key} ask={ask} onEditing={setAnswerFocused} theme={t} compact={answering || shortLandscape} submit={async (answers,text) => {
               if (ask.requestId !== undefined) {
@@ -1537,6 +1697,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             chat={activeChat && (startingBotChat || deletingChat) ? { ...activeChat, busy: true } : activeChat}
             fixedProvider={openChat.bot || viaServerChat} connected={preview || (state === 'online' && (source !== 'server' || viaServerChat))} theme={t}
             agents={async () => preview ? SAMPLE_AGENTS : (await chatCall<{ agents: ChatAgent[] }>('chats.agents')).agents}
+            terminalAgents={preview || openChat.bot || !desktop ? undefined : async () => (await chatCall<{ terminalAgents?: TerminalAgent[] }>('chats.agents')).terminalAgents ?? []}
+            openTerminal={preview || openChat.bot || !desktop ? undefined : async (command, model) => {
+              await runTerminalAction('open', { command, model, createWorktreeFirst: Boolean(newWorktree && newThread) });
+            }}
             models={async (agent) => preview
               ? (agent === 'claude' ? [{ id: 'sonnet', label: 'Sonnet', efforts: SAMPLE_EFFORTS }, { id: 'opus', label: 'Opus', efforts: SAMPLE_EFFORTS }] : [{ id: 'codex', label: 'Codex' }, { id: 'codex-mini', label: 'Codex Mini' }])
               : (await chatCall<{ models: ChatModel[] }>('chats.models', { agent })).models}
@@ -1626,7 +1790,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               }
             }} />
           </View>
-        </View>
+        </View>}
         {newThread && !chatKeyboardOpen && !shortLandscape && <View style={s.threadSurface} />}
       </View>
       {viewer}
@@ -2392,6 +2556,10 @@ function createStyles(t: Theme) {
     headerCompact: { paddingTop: 6, paddingBottom: 6 },
     changesPill: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 34, paddingHorizontal: 10, borderRadius: 999, backgroundColor: t.card, borderWidth: 1, borderColor: t.borderStrong },
     changesPillText: { color: t.text, fontSize: 13, fontWeight: '700' },
+    terminalRelaunchWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 10 },
+    terminalRelaunchIcon: { width: 52, height: 52, borderRadius: 14, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+    terminalRelaunchTitle: { fontSize: 17, fontWeight: '600', textAlign: 'center' },
+    terminalRelaunchActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10, marginTop: 6 },
     headerIconBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: t.card, borderWidth: 1, borderColor: t.border, alignItems: 'center', justifyContent: 'center' },
     h1: { color: t.text, fontSize: 27, fontWeight: '700', letterSpacing: -0.6 },
     title: { color: t.text, fontSize: 15, fontWeight: '500' },

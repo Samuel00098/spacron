@@ -32,7 +32,7 @@ import { listen } from '@tauri-apps/api/event';
 import { isElectronRuntime } from '$lib/platform/bridge';
 import { get } from '$lib/stores/storeCompat';
 import { agentTurnStates } from '$lib/stores/agentTurnState';
-import { getAgentDisplayName, getSessionOutputLength, getSessionOutputProduced, getSessionOutputTail, getTerminalGeometry, sessions, writeToSession } from '$lib/stores/terminal';
+import { allProjectSessions, getAgentDisplayName, getSessionOutputLength, getSessionOutputProduced, getSessionOutputTail, getTerminalGeometry, sessions, writeToSession } from '$lib/stores/terminal';
 import { getPresetRuns, filterInstalledAgents } from '$lib/stores/runs';
 import { customAgents } from '$lib/stores/customAgents';
 import { quickSpawnAgent } from '$lib/services/quick-spawn';
@@ -63,7 +63,8 @@ import { agentBrandKey } from '$lib/components/shared/agentBrands';
 import { PROJECT_EMOJIS, PROJECT_SVG_ICONS } from '$lib/components/shared/ProjectIcons';
 import { allProjectSettings, projectIconFor, setProjectIcon } from '$lib/stores/projectSettings';
 import { findPaneForRecord, listStandaloneStructuredRecords, listStructuredSessions, recordForPane, recordItemsSnapshot, retargetStandaloneRecord, structuredSessionHistory, structuredSessions, subscribeStructuredEvents, switchStructuredAgent, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
-import { getStructuredAgentEntries, loadStructuredAgentModels, resolveStructuredAgentModels, STRUCTURED_AGENT_DEFS } from '$lib/services/structured-chat/agent-catalog';
+import { getStructuredAgentEntries, getTerminalAgentEntries, loadStructuredAgentModels, resolveStructuredAgentModels, STRUCTURED_AGENT_DEFS } from '$lib/services/structured-chat/agent-catalog';
+import { canSwitchTerminalThreadToChat, getTerminalThreadSessionId, launchTerminalThread, switchTerminalThreadToChat, switchThreadToTerminal, terminalThreadSessions } from '$lib/services/structured-chat/terminal-threads';
 import { getStructuredSubagents, answerStructuredChatApproval, getStructuredChat, subscribeStructuredChat, interruptStructuredChat, sendStructuredChat } from '$lib/services/structured-chat/registry';
 import { createDraftStandaloneStructuredChat, createProjectListChat, removeStandaloneStructuredChat, sendStandaloneStructuredMessage } from '$lib/services/structured-chat/standalone-structured';
 import { judgeEvidence, requestAgentVerdict, supportsJudge } from '$lib/services/arena-judge';
@@ -339,8 +340,13 @@ async function resolvePhoneProject(id: unknown): Promise<KnownPhoneProject | und
 function phoneTerminals() {
   const panes = get(structuredChatPanes);
   const openProjects = get(projects);
-  return get(sessions).filter(({ id, hidden, projectId }) =>
-    !hidden && !panes[id] && (!projectId || openProjects.has(projectId)));
+  const threadHostedIds = new Set(Object.values(get(terminalThreadSessions)));
+  const pool = get(allProjectSessions);
+  const list = pool.length ? pool : get(sessions);
+  return list.filter(({ id, hidden, projectId, threadHosted }) =>
+    !hidden && !panes[id] && (
+      threadHosted || threadHostedIds.has(id) || !projectId || openProjects.has(projectId)
+    ));
 }
 
 function terminalAgents(projectId: string) {
@@ -363,10 +369,42 @@ function phoneChat(id: unknown): StructuredSessionRecord {
 }
 
 function phoneChatState(record: StructuredSessionRecord) {
+  const isTerminal = record.view === 'terminal';
+  const command = record.preset || commandForStructuredAgent(record.provider);
+  const canManage = record.standalone || Boolean(record.listChat);
+  if (isTerminal) {
+    const terminalPtyId = getTerminalThreadSessionId(record.id);
+    const pool = get(allProjectSessions);
+    const terminalSession = terminalPtyId !== null
+      ? (pool.length ? pool : get(sessions)).find((s) => s.id === terminalPtyId) ?? null
+      : null;
+    const terminalRunning = terminalPtyId !== null && Boolean(terminalSession?.isRunning);
+    const turn = terminalRunning && terminalPtyId !== null ? get(agentTurnStates)[terminalPtyId] : undefined;
+    const author = getAgentDisplayName(command) ?? command;
+    return {
+      provider: record.provider,
+      view: 'terminal' as const,
+      terminalSessionId: terminalRunning ? terminalPtyId : null,
+      terminalRunning,
+      canSwitchToChat: canSwitchTerminalThreadToChat(record),
+      canSwitchToTerminal: canManage && !record.arenaMetrics,
+      browserId: record.standalone ? record.standaloneWorkspaceId || record.id : undefined,
+      author,
+      brand: agentBrandKey(command, author) ?? command,
+      model: record.model,
+      effort: record.effort ?? 'default',
+      access: record.access ?? undefined,
+      busy: phoneChatWrites.has(record.id) || (terminalRunning && turn?.phase === 'working'),
+      activity: undefined,
+      activeSubagents: 0,
+      backgroundTasks: undefined,
+      canDelete: canManage,
+      writable: canManage,
+    };
+  }
   const pane = findPaneForRecord(record.id);
   const state = pane === null ? null : getStructuredChat(record.provider, pane);
   const turn = pane === null ? undefined : get(agentTurnStates)[pane];
-  const command = record.preset || commandForStructuredAgent(record.provider);
   const author = STRUCTURED_AGENT_DEFS.find(entry => entry.agent === record.provider)?.name
     ?? getAgentDisplayName(command) ?? command;
   const liveTool = state?.items ? [...state.items].reverse().find((item) => item.kind === 'tool' && item.toolStatus === 'running') : undefined;
@@ -377,6 +415,11 @@ function phoneChatState(record: StructuredSessionRecord) {
       : undefined;
   return {
     provider: record.provider,
+    view: 'chat' as const,
+    terminalSessionId: null as number | null,
+    terminalRunning: false,
+    canSwitchToChat: false,
+    canSwitchToTerminal: canManage && !record.arenaMetrics,
     // A Standard chat has its own browser, keyed like the desktop's panel.
     browserId: record.standalone ? record.standaloneWorkspaceId || record.id : undefined,
     author,
@@ -389,8 +432,8 @@ function phoneChatState(record: StructuredSessionRecord) {
     activeSubagents: pane === null ? 0 : getStructuredSubagents(record.provider, pane)
       .filter(child => ['starting', 'running', 'needs-input'].includes(child.status)).length,
     backgroundTasks: state?.backgroundTasks?.map((task) => task.description),
-    canDelete: record.standalone || Boolean(record.listChat),
-    writable: record.standalone || Boolean(record.listChat) || state?.status === 'ready' || state?.status === 'working',
+    canDelete: canManage,
+    writable: canManage || state?.status === 'ready' || state?.status === 'working',
   };
 }
 
@@ -476,6 +519,14 @@ export function snapshotAutomationRuns() {
 
 
 function phoneChatPhase(record: StructuredSessionRecord, chat: ReturnType<typeof phoneChatState>): string {
+  if (record.view === 'terminal') {
+    const terminalPtyId = chat.terminalSessionId;
+    const turn = terminalPtyId !== null ? get(agentTurnStates)[terminalPtyId] : undefined;
+    if (turn?.phase === 'blocked') return 'Needs input';
+    if (chat.busy) return 'Running';
+    if (record.lifecycle === 'failed' || turn?.phase === 'failed') return 'Failed';
+    return 'Idle';
+  }
   const pane = findPaneForRecord(record.id);
   const state = pane === null ? null : getStructuredChat(record.provider, pane);
   const turn = pane === null ? undefined : get(agentTurnStates)[pane];
@@ -1203,7 +1254,7 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
     case 'chats.delete': {
       const record = phoneChat(p.id);
       if (!record.standalone && !record.listChat) throw new Error('Manage this pane chat on the desktop.');
-      if (phoneChatState(record).busy) throw new Error('Wait for the current turn to finish.');
+      if (phoneChatState(record).busy && record.view !== 'terminal') throw new Error('Wait for the current turn to finish.');
       phoneChatWrites.add(record.id);
       try {
         if (!await removeStandaloneStructuredChat(record.id)) throw new Error('Chat is unavailable.');
@@ -1244,9 +1295,65 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
     }
     case 'chats.agents': {
       const record = phoneChat(p.id);
-      return { agents: getStructuredAgentEntries().filter(({ agent, installed }) => installed || agent === record.provider).map(({ agent, name, command }) => ({
-        id: agent, name, brand: agentBrandKey(command, name) ?? command,
-      })) };
+      return {
+        agents: getStructuredAgentEntries().filter(({ agent, installed }) => installed || agent === record.provider).map(({ agent, name, command }) => ({
+          id: agent, name, command, brand: agentBrandKey(command, name) ?? command,
+        })),
+        terminalAgents: getTerminalAgentEntries().filter(({ installed }) => installed).map(({ command, name }) => ({
+          id: command, command, name, brand: agentBrandKey(command, name) ?? command,
+        })),
+      };
+    }
+    case 'chats.terminal': {
+      const record = phoneChat(p.id);
+      if (record.arenaMetrics) throw new Error('Arena competitors stay in chat view.');
+      if (!record.standalone && !record.listChat) throw new Error('Manage this pane chat on the desktop.');
+      const action = p.action === 'chat' || p.action === 'relaunch' ? p.action : 'open';
+      if (action === 'chat') {
+        phoneChatWrites.add(record.id);
+        try {
+          const ok = await switchTerminalThreadToChat(record.id);
+          if (!ok) throw new Error('This CLI does not support Chat view.');
+        } finally {
+          phoneChatWrites.delete(record.id);
+        }
+        const updated = phoneChat(record.id);
+        return { id: updated.id, title: updated.title || 'New thread', ...phoneChatState(updated) };
+      }
+      if (action === 'relaunch') {
+        phoneChatWrites.add(record.id);
+        try {
+          const sid = await launchTerminalThread(record.id, { restart: true, resumeId: record.nativeSessionId });
+          if (sid === null) throw new Error('Spacron could not relaunch this terminal.');
+        } finally {
+          phoneChatWrites.delete(record.id);
+        }
+        const updated = phoneChat(record.id);
+        return { id: updated.id, title: updated.title || 'New thread', ...phoneChatState(updated) };
+      }
+      const command = typeof p.command === 'string' && p.command.trim() ? p.command.trim() : undefined;
+      const model = typeof p.model === 'string' ? p.model : p.model === null ? null : undefined;
+      const effort = typeof p.effort === 'string' ? p.effort : p.effort === null ? null : undefined;
+      if (command) {
+        const knownStructured = getStructuredAgentEntries().some((entry) => entry.command === command || entry.agent === command);
+        const knownTerminal = getTerminalAgentEntries().some((entry) => entry.command === command && entry.installed);
+        const sameCurrent = command === record.preset || command === commandForStructuredAgent(record.provider);
+        if (!knownStructured && !knownTerminal && !sameCurrent) {
+          throw new Error('This CLI is unavailable on the desktop.');
+        }
+      }
+      const resolvedCommand = command
+        ? (getStructuredAgentEntries().find((entry) => entry.agent === command)?.command ?? command)
+        : undefined;
+      phoneChatWrites.add(record.id);
+      try {
+        const sid = await switchThreadToTerminal(record.id, { command: resolvedCommand, model, effort });
+        if (sid === null) throw new Error('Spacron could not open this CLI in terminal.');
+      } finally {
+        phoneChatWrites.delete(record.id);
+      }
+      const updated = phoneChat(record.id);
+      return { id: updated.id, title: updated.title || 'New thread', ...phoneChatState(updated) };
     }
     case 'chats.models':
     case 'chats.configure': {
@@ -2068,6 +2175,7 @@ export function initPhoneLink(): void {
     changed('chats');
   });
   agentTurnStates.subscribe(() => changed('chats'));
+  terminalThreadSessions.subscribe(() => { changed('chats'); changed('thread'); });
   for (const {agent} of STRUCTURED_AGENT_DEFS) {
     subscribeStructuredChat(agent, () => {
       changed('thread');

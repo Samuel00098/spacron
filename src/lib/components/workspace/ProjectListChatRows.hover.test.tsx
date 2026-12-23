@@ -267,3 +267,78 @@ describe('hovering an active chat', () => {
     await waitFor(() => expect(card()).toBeNull());
   });
 });
+
+describe('terminal threads in sidebar', () => {
+  it('allows deleting a terminal thread even while it shows working', async () => {
+    const { listChatRowStatus } = await import('$lib/services/structured-chat/standalone-structured');
+    vi.mocked(listChatRowStatus).mockReturnValueOnce({ kind: 'working' });
+    const record: StructuredSessionRecord = {
+      ...makeSettledRecord(),
+      id: 'rec-term-1',
+      title: 'Freebuff',
+      preset: 'freebuff',
+      view: 'terminal',
+      standalone: true,
+      projectId: null,
+      settledAt: undefined,
+    };
+    const view = render(
+      <ProjectListChatRows
+        searching={false}
+        records={[record]}
+        labels={{}}
+        projectIcons={{}}
+        onOpenProject={vi.fn()}
+        hideChat={vi.fn()}
+        worktreeByRecordId={{}}
+      />,
+    );
+    const deleteBtn = view.getByLabelText('Delete Freebuff') as HTMLButtonElement;
+    expect(deleteBtn.disabled).toBe(false);
+    fireEvent.click(deleteBtn);
+    const confirmDelete = view.getByText('Delete') as HTMLButtonElement;
+    expect(confirmDelete.disabled).toBe(false);
+    view.unmount();
+  });
+
+  it('does not mark an idle or exited terminal thread as working from isExecuting', async () => {
+    const { allProjectSessions } = await import('$lib/stores/terminal');
+    const { terminalThreadSessions } = await import('$lib/services/structured-chat/terminal-threads');
+    const { listChatRowStatus } = await import('$lib/services/structured-chat/standalone-structured');
+    vi.mocked(listChatRowStatus).mockClear();
+    allProjectSessions.set([
+      { id: 42, projectId: 'standalone:rec-term-idle', title: 'Freebuff', isRunning: true, isExecuting: true, threadHosted: true } as never,
+    ]);
+    terminalThreadSessions.set({ 'rec-term-idle': 42 });
+    const record: StructuredSessionRecord = {
+      ...makeSettledRecord(),
+      id: 'rec-term-idle',
+      title: 'Freebuff',
+      preset: 'freebuff',
+      view: 'terminal',
+      lifecycle: 'working',
+      standalone: true,
+      projectId: null,
+      settledAt: undefined,
+    };
+    const view = render(
+      <ProjectListChatRows
+        searching={false}
+        records={[record]}
+        labels={{}}
+        projectIcons={{}}
+        onOpenProject={vi.fn()}
+        hideChat={vi.fn()}
+        worktreeByRecordId={{}}
+      />,
+    );
+    expect(listChatRowStatus).toHaveBeenCalledWith(expect.objectContaining({
+      lifecycle: 'ready',
+      bound: true,
+      phase: null,
+    }));
+    terminalThreadSessions.set({});
+    allProjectSessions.set([]);
+    view.unmount();
+  });
+});

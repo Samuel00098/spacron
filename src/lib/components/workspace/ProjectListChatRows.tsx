@@ -191,15 +191,16 @@ export default function ProjectListChatRows({
       const terminalSession = terminalPtyId !== null
         ? everyTerminalSession.find((s) => s.id === terminalPtyId) ?? null
         : null;
-      const paneId = isTerminal ? terminalPtyId : findPaneForRecord(record.id);
-      const terminalPhase = terminalPtyId !== null
-        ? turns[terminalPtyId]?.phase ?? (terminalSession?.isExecuting ? 'working' : null)
+      const terminalAlive = terminalPtyId !== null && Boolean(terminalSession?.isRunning);
+      const paneId = isTerminal ? (terminalAlive ? terminalPtyId : null) : findPaneForRecord(record.id);
+      const terminalPhase = terminalAlive && terminalPtyId !== null
+        ? turns[terminalPtyId]?.phase ?? null
         : null;
       const status = listChatRowStatus({
-        lifecycle: isTerminal ? (terminalSession?.isExecuting ? 'working' : record.lifecycle) : record.lifecycle,
+        lifecycle: isTerminal ? (record.lifecycle === 'failed' ? 'failed' : 'ready') : record.lifecycle,
         bound: paneId !== null,
         phase: isTerminal ? terminalPhase : (paneId !== null ? turns[paneId]?.phase : null),
-        unread: Boolean(record.lastCompletedAt) || (paneId !== null && !active && Boolean(unread[paneId])),
+        unread: Boolean(record.lastCompletedAt) || (!isTerminal && paneId !== null && !active && Boolean(unread[paneId])),
         continueAt: continueAt[record.id] ?? null,
       });
       return {
@@ -331,6 +332,7 @@ export default function ProjectListChatRows({
 
   function renderDeleteConfirm(record: StructuredSessionRecord, active: boolean, working: boolean, wtName?: string) {
     if (deleting !== record.id) return null;
+    const blockDelete = working && record.view !== 'terminal';
     return (
       <div className="standalone-chat-delete-confirm">
         <span>
@@ -341,7 +343,7 @@ export default function ProjectListChatRows({
         <button type="button" onClick={() => setDeleting(null)}>Cancel</button>
         <button
           type="button"
-          disabled={working}
+          disabled={blockDelete}
           onClick={() => {
             leave(record.id);
             setDeleting(null);
@@ -564,9 +566,9 @@ export default function ProjectListChatRows({
           </button>
           <button
             type="button"
-            disabled={working}
+            disabled={working && record.view !== 'terminal'}
             aria-label={`Delete ${title}`}
-            title={working ? 'Stop the response before deleting' : 'Delete chat'}
+            title={working && record.view !== 'terminal' ? 'Stop the response before deleting' : 'Delete chat'}
             onClick={() => {
               setSnoozeMenu(null);
               setMoving(null);
@@ -678,7 +680,7 @@ export default function ProjectListChatRows({
           </button>
           <button
             type="button"
-            disabled={working}
+            disabled={working && record.view !== 'terminal'}
             aria-label={`Delete ${title}`}
             title="Delete chat"
             onClick={() => {

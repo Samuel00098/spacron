@@ -8,7 +8,8 @@ import type { GatewayClient } from './client';
 import type { Theme } from './theme';
 
 type Project = { id: string; name: string };
-type Session = { id: number; title: string; project?: string; brand?: string; running: boolean };
+export type TerminalSession = { id: number; title: string; project?: string; brand?: string; running: boolean };
+type Session = TerminalSession;
 type Agent = { command: string; name: string; brand?: string };
 type Frame = { output: string; cursor: number; reset: boolean; running: boolean; cols: number; rows: number };
 type Span = { text: string; color: string; backgroundColor: string; bold: boolean };
@@ -74,7 +75,7 @@ function screen(terminal: Terminal) {
   return lines;
 }
 
-function TerminalScreen({ session, client, online, theme }: { session: Session; client: GatewayClient; online: boolean; theme: Theme }) {
+export function TerminalScreen({ session, client, online, theme }: { session: TerminalSession; client: GatewayClient; online: boolean; theme: Theme }) {
   const [lines, setLines] = useState<Span[][]>([]);
   const [columns, setColumns] = useState(80);
   const [running, setRunning] = useState(session.running);
