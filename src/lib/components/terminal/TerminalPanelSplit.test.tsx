@@ -1,0 +1,80 @@
+// @vitest-environment jsdom
+import React, { useEffect } from 'react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+const mounts = vi.hoisted(() => {
+  const saved = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => void saved.set(key, value),
+    removeItem: (key: string) => void saved.delete(key),
+  });
+  return { ids: [] as number[], unmounts: 0 };
+});
+
+vi.mock('./TerminalPane.tsx', () => ({
+  default: function FakePane({ sessionId }: { sessionId: number }) {
+    useEffect(() => {
+      mounts.ids.push(sessionId);
+      return () => { mounts.unmounts += 1; };
+    }, []);
+    return <div data-testid="pane">{sessionId}</div>;
+  },
+}));
+vi.mock('$lib/services/read-aloud', () => ({ speakText: vi.fn() }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => undefined) }));
+vi.mock('$lib/services/pty-bridge', () => {
+  let nextId = 1;
+  return {
+    openPty: vi.fn(async () => ({ id: nextId++, write: vi.fn(async () => {}), resize: vi.fn(async () => {}), close: vi.fn(async () => {}) })),
+    attachPty: vi.fn(),
+    getAvailableShells: vi.fn(async () => []),
+  };
+});
+
+import '$lib/stores/workspace';
+import { createTerminalSession, sessions, setActiveTerminalProject } from '$lib/stores/terminal';
+import TerminalPanel from './TerminalPanel.tsx';
+import { terminalSplits } from './terminalSplits';
+
+vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+
+beforeEach(() => { mounts.ids = []; mounts.unmounts = 0; });
+afterEach(() => { cleanup(); sessions.set([]); terminalSplits.set([]); });
+
+const grid = () => document.querySelector('.terminal-split-grid') as HTMLElement;
+const shown = () => screen.getAllByTestId('pane').filter((pane) => !pane.closest('[style*="display: none"]')).length;
+
+async function open() {
+  setActiveTerminalProject('__no-project__');
+  render(<TerminalPanel tabbed />);
+  await createTerminalSession('C:/work', undefined, '__no-project__');
+  await waitFor(() => expect(shown()).toBe(1));
+}
+
+it.each([
+  ['Split below', 'gridTemplateRows', 'gridTemplateColumns'],
+  ['Split right', 'gridTemplateColumns', 'gridTemplateRows'],
+] as const)('%s lays the shells out along %s without remounting', async (label, used, unused) => {
+  await open();
+  fireEvent.click(screen.getAllByLabelText(label)[0]);
+  await waitFor(() => expect(shown()).toBe(2));
+  expect(grid().style[used]).toContain('repeat(2');
+  expect(grid().style[unused]).not.toContain('repeat(2');
+  expect(mounts.unmounts).toBe(0);
+  expect(new Set(mounts.ids).size).toBe(mounts.ids.length);
+});
+
+it('plus shows one new shell on its own and leaves the old one mounted', async () => {
+  await open();
+  // Earlier tests' shells stay parked with the project, so count from here.
+  const before = screen.getAllByTestId('pane').length;
+  fireEvent.click(screen.getAllByLabelText('New terminal')[0]);
+  await waitFor(() => expect(screen.getAllByTestId('pane').length).toBeGreaterThan(before));
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  expect(screen.getAllByTestId('pane')).toHaveLength(before + 1);
+  expect(shown()).toBe(1);
+  expect(mounts.unmounts).toBe(0);
+  expect(new Set(mounts.ids).size).toBe(mounts.ids.length);
+});

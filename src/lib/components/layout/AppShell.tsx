@@ -18,7 +18,8 @@ import { CreateWorktreeDialog } from '$lib/components/workspace/CreateWorktreeMo
 import { openIssuesRequest } from '$lib/stores/tasks';
 
 import { homeDir } from '$lib/platform/shims/path';
-import TerminalPanel, { terminalTabActions, terminalSplitGroup } from '$lib/components/terminal/TerminalPanel.tsx';
+import TerminalPanel, { terminalTabActions } from '$lib/components/terminal/TerminalPanel.tsx';
+import { splitOf, terminalSplits as terminalSplitsStore } from '$lib/components/terminal/terminalSplits';
 import TerminalPane from '$lib/components/terminal/TerminalPane.tsx';
 import FloatingPromptBar from '$lib/components/terminal/FloatingPromptBar.tsx';
 import { type ToolMenuGroup } from '$lib/components/layout/ToolsMenu.tsx';
@@ -944,7 +945,7 @@ export default function AppShell() {
   // The voice and layout controls render from here but live in the title bar.
   const titleBarSlots = useTitleBarSlots();
   const allTerminalSessions = useStore(terminalSessions);
-  const splitGroupIds = useStore(terminalSplitGroup);
+  const terminalSplits = useStore(terminalSplitsStore);
   const deepSeekPlacementState = useStore(deepSeekPlacements);
   const allDevTerminalSessions = useStore(devTerminalSessions);
   // Sessions across EVERY project, not just the active one — the stage mounts
@@ -2741,7 +2742,9 @@ export default function AppShell() {
       ? (
         <div className="terminal-room-body">
           {terminalHostProjectIds.length > 0 ? (
-            terminalHostProjectIds.map((pid) => (
+            // The live no-project panel below already draws the placeholder's
+            // shells; a parked copy would put a second xterm on each of them.
+            terminalHostProjectIds.filter((pid) => activeProjectIdValue != null || pid !== NO_PROJECT_TERMINAL_ID).map((pid) => (
               <div
                 key={pid}
                 className={`terminal-project-layer${pid === activeProjectIdValue ? '' : ' parked'}`}
@@ -2816,11 +2819,12 @@ export default function AppShell() {
                 const shells = allTerminalSessions.filter((session) => !isAgentSession(session) && !session.hidden);
                 if (shells.length > 0) {
                   // A split's extra terminals live in the panel's right-edge list, not here.
-                  const splitRest = new Set(splitGroupIds.slice(1));
-                  return shells.map((session, i) => ({ session, i })).filter(({ session }) => !splitRest.has(session.id)).map(({ session, i }) => {
+                  const shellIds = shells.map((session) => session.id);
+                  const tabIds = (id: number) => splitOf(terminalSplits, id, shellIds)?.ids ?? [id];
+                  return shells.map((session, i) => ({ session, i })).filter(({ session }) => tabIds(session.id)[0] === session.id).map(({ session, i }) => {
                     const title = `Terminal ${i + 1}`;
-                    const active = tab.id === activeRightTabId && (currentActiveSessionId === session.id
-                      || (splitGroupIds[0] === session.id && currentActiveSessionId != null && splitGroupIds.includes(currentActiveSessionId)));
+                    const active = tab.id === activeRightTabId && currentActiveSessionId != null
+                      && tabIds(session.id).includes(currentActiveSessionId);
                     return (
                       <div key={`${tab.id}-${session.id}`} className={`right-sidebar-tab${active ? ' active' : ''}`}>
                         <button
@@ -2831,7 +2835,8 @@ export default function AppShell() {
                           onClick={() => {
                             hideStageToolsForRightSidebar();
                             activateRightTab(tab);
-                            terminalTabActions.current?.select(session.id);
+                            if (terminalTabActions.current) terminalTabActions.current.select(session.id);
+                            else setActiveSession(session.id);
                           }}
                           onAuxClick={(event) => { if (event.button === 1) terminalTabActions.current?.close(session.id); }}
                           title={title}
@@ -4703,14 +4708,15 @@ export default function AppShell() {
     const isSplit = ambientLayout === 'gallery';
     const isExpanded = activeChatPanel !== null || stageExpandedRoom !== null;
 
-    // The terminal rooms also stay mounted (hidden, off the stage) while another
-    // project still has a live shell in them: the room is per project, and
+    // The dev terminal room also stays mounted (hidden, off the stage) while
+    // another project still has a live shell in it: the room is per project, and
     // unmounting it because the project you switched TO has it closed would
-    // dispose every other project's parked xterm with it.
+    // dispose every other project's parked xterm with it. The normal terminal
+    // must NOT: it lives in the right sidebar, and a hidden copy here would put a
+    // second xterm, at another size, on every shell.
     const persistentStageRooms: RoomId[] = [
       ...(['terminal', 'dev-terminal', 'preview', 'sketch', 'deepseek'] as RoomId[]).filter((room) =>
         openRooms.includes(room) || activeChatPanel === room ||
-        (room === 'terminal' && backgroundShellProjects.terminal.length > 0) ||
         (room === 'dev-terminal' && backgroundShellProjects.dev.length > 0),
       ),
       ...Array.from(new Set([...openRooms.filter(isAgentRoomId), ...mountedAgentRoomIds])).sort(

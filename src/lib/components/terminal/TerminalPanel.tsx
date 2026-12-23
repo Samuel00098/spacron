@@ -37,7 +37,15 @@ import { clampHorizontalScroll } from '$lib/actions/clampHorizontalScroll';
 import { useAction } from '$lib/react/useAction';
 import { useStore } from '$lib/react/useStore';
 import { homeDir } from '$lib/platform/shims/path';
-import { writable } from '$lib/stores/storeCompat';
+import {
+  MAX_TERMINALS_PER_SPLIT,
+  addToSplit,
+  neighbourOf,
+  removeFromSplits,
+  splitOf,
+  terminalSplits,
+  type SplitDirection,
+} from './terminalSplits';
 import './TerminalPanel.css';
 import { workingRootFor } from '$lib/stores/projectWorktrees';
 
@@ -97,10 +105,6 @@ const EMPTY_PANEL_STATE = Object.freeze({
 export const terminalTabActions: {
   current: { select: (id: number) => void; close: (id: number) => void; create: () => void } | null;
 } = { current: null };
-
-/** Shells grouped into one split. The sidebar header shows only the first as a
- *  tab; the rest live in the panel's right-edge list. */
-export const terminalSplitGroup = writable<number[]>([]);
 
 export default function TerminalPanel({
   devMode = false,
@@ -196,10 +200,8 @@ export default function TerminalPanel({
   const [colWidths, setColWidths] = useState<number[]>(initialGrid.colWidths);
   const [cellHeights, setCellHeights] = useState<number[][]>(initialGrid.cellHeights);
   const [maximizedPaneIndex, setMaximizedPaneIndex] = useState<number | null>(null);
-  // Sidebar tabs show one shell at a time until the user splits.
-  const [tabbedSplit, setTabbedSplit] = useState(false);
-  // The shells shown together when the user splits: Terminal 1 + Terminal 2 …
-  const [splitGroup, setSplitGroup] = useState<number[]>([]);
+  // Sidebar only: which shells share a tab, and which way they are split.
+  const splits = useStore(terminalSplits);
   const homeDirRef = useRef<string>('');
   useEffect(() => { void homeDir().then((dir) => { homeDirRef.current = dir; }).catch(() => {}); }, []);
 
@@ -251,10 +253,22 @@ export default function TerminalPanel({
   // Read inside the auto-open timer, which would otherwise close over the
   // shell list as it was 80ms earlier — before the workspace restore had
   // created its own startup shell.
-  const showRail = tabbed && tabbedSplit && splitGroup.length > 1;
-  const splitView = showRail;
   const shellSessionsRef = useRef(shellSessions);
   shellSessionsRef.current = shellSessions;
+
+  // ── Sidebar (tabbed) mode ──
+  // Modelled on T3 Code: a tab is one shell or one split, drawn as a single CSS
+  // grid. The pane mosaic below belongs to the full-size room and is not used.
+  const shellIds = shellSessions.map((session) => session.id);
+  const lastShellRef = useRef<number | null>(null);
+  // The active session can be an agent on the main stage; stay on the last shell then.
+  const currentShellId = [activeId, assignments[activePane], lastShellRef.current, shellIds[shellIds.length - 1]]
+    .find((id) => id != null && shellIds.includes(id)) ?? null;
+  lastShellRef.current = currentShellId;
+  const currentSplit = tabbed ? splitOf(splits, currentShellId, shellIds) : null;
+  const shownShellIds = currentSplit?.ids ?? (currentShellId != null ? [currentShellId] : []);
+  const showRail = currentSplit !== null;
+  const splitFull = shownShellIds.length >= MAX_TERMINALS_PER_SPLIT;
 
   function getStartingCwd(): string | undefined {
     // Inside the active worktree when one is selected for this project.
@@ -296,6 +310,14 @@ export default function TerminalPanel({
   }
 
   function focusAdjacentPane(direction: 'left' | 'right' | 'up' | 'down') {
+    if (tabbed) {
+      const along = currentSplit?.direction === 'column' ? ['up', 'down'] : ['left', 'right'];
+      const step = along.indexOf(direction) * 2 - 1;
+      if (!along.includes(direction) || currentShellId == null) return;
+      const next = shownShellIds[shownShellIds.indexOf(currentShellId) + step];
+      if (next != null) showShell(next);
+      return;
+    }
     const nextPaneIndex = findAdjacentPaneIndex(activePane, direction);
     if (nextPaneIndex === null) return;
     focusPane(nextPaneIndex);
@@ -857,6 +879,7 @@ export default function TerminalPanel({
   }, [storeMosaic, currentLayout]);
 
   useEffect(() => {
+    if (tabbed) return;
     const cellIndices = new Set(columnsRef.current.flatMap((column) => column.cells.map((cell) => cell.index)));
     for (let i = 0; i < assignments.length; i += 1) {
       if (assignments[i] !== null && !cellIndices.has(i)) {
@@ -922,47 +945,57 @@ export default function TerminalPanel({
     return () => window.removeEventListener('keydown', handleWindowKeyDown);
   }, [activePane, isActiveProject]);
 
-  const effectiveMaximizedIndex = tabbed
-    ? (!tabbedSplit && assignments[activePane] != null ? activePane : null)
-    : maximizedPaneIndex;
-  async function splitInto(split: () => Promise<number | null>) {
-    const base = assignmentsRef.current[activePaneRef.current];
-    const created = await split();
-    if (created == null) return;
-    setSplitGroup((group) => {
-      const seed = group.length > 1 ? group : base != null ? [base] : [];
-      return seed.includes(created) ? seed : [...seed, created];
-    });
-    setTabbedSplit(true);
+  const effectiveMaximizedIndex = maximizedPaneIndex;
+
+  function showShell(sessionId: number) {
+    const panes = assignmentsRef.current;
+    let paneIndex = panes.indexOf(sessionId);
+    if (paneIndex === -1) {
+      const empty = panes.indexOf(null);
+      paneIndex = empty === -1 ? panes.length : empty;
+      assignToPane(paneIndex, sessionId);
+    }
+    focusPane(paneIndex);
   }
 
-  useEffect(() => {
-    if (!tabbed || !isActiveProject) return;
-    terminalSplitGroup.set(splitGroup.length > 1 ? splitGroup : []);
-    return () => { terminalSplitGroup.set([]); };
-  }, [tabbed, isActiveProject, splitGroup]);
+  /** Top tab click: a split reopens on the shell last used in it. */
+  function selectTab(sessionId: number) {
+    const split = splitOf(splits, sessionId, shellIds);
+    if (!split) { showShell(sessionId); return; }
+    if (currentShellId != null && split.ids.includes(currentShellId)) { showShell(currentShellId); return; }
+    const recent = shellSessions
+      .filter((session) => split.ids.includes(session.id))
+      .reduce((a, b) => ((b.lastActivatedAt ?? 0) > (a.lastActivatedAt ?? 0) ? b : a));
+    showShell(recent.id);
+  }
 
-  // Drop closed shells from the split; fewer than two means no split view.
-  useEffect(() => {
-    if (!tabbed) return;
-    const live = new Set(shellSessions.map((session) => session.id));
-    setSplitGroup((group) => {
-      const next = group.filter((id) => live.has(id));
-      return next.length === group.length ? group : next;
-    });
-  }, [shellSessions, tabbed]);
-  useEffect(() => {
-    if (!tabbedSplit) return;
-    if (splitGroup.length < 2 || (activeId != null && !splitGroup.includes(activeId))) setTabbedSplit(false);
-  }, [tabbedSplit, splitGroup, activeId]);
+  async function splitShell(direction: SplitDirection) {
+    if (splitFull) return;
+    const base = currentShellId;
+    const created = await createTerminalSession(getStartingCwd());
+    if (created == null || base == null) return;
+    terminalSplits.update((all) => addToSplit(all, base, created, direction));
+  }
+
+  function closeShell(sessionId: number) {
+    const next = neighbourOf(splits, sessionId, shellIds);
+    void killSession(sessionId);
+    terminalSplits.update((all) => removeFromSplits(all, sessionId));
+    if (next != null) {
+      if (sessionId === currentShellId) showShell(next);
+    } else if (onLastClosed) {
+      releaseStartupShellClaim(project?.id ?? projectId);
+      onLastClosed();
+    }
+  }
 
   // The sidebar's tab strip drives this panel through these handles.
   useEffect(() => {
     if (!isActiveProject || devMode || !tabbed) return;
     terminalTabActions.current = {
-      select: (id) => { setTabbedSplit(splitGroup.length > 1 && splitGroup.includes(id)); handleTabClick(id); },
-      close: closeSession,
-      create: () => { setTabbedSplit(false); void handleNewTerminal(); },
+      select: selectTab,
+      close: closeShell,
+      create: () => { void createTerminalSession(getStartingCwd()); },
     };
     return () => { terminalTabActions.current = null; };
   });
@@ -978,19 +1011,85 @@ export default function TerminalPanel({
     return Boolean(session && isAgentSession(session));
   })();
 
-  // Split view draws only the split's terminals, evenly sized; otherwise the whole grid.
-  const renderColumns = columns
-    .map((column, origIdx) => ({
-      origIdx,
-      column: splitView
-        ? { ...column, cells: column.cells.filter((c) => { const id = assignments[c.index]; return id != null && splitGroup.includes(id); }) }
-        : column,
-    }))
-    .filter(({ column }) => !splitView || column.cells.length > 0);
+  if (tabbed) {
+    const actions = (
+      <>
+        <button type="button" disabled={splitFull} title="Split right" aria-label="Split right" onClick={() => void splitShell('row')}>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <rect x="3" y="3" width="18" height="18" rx="2" /><line x1="12" y1="3" x2="12" y2="21" />
+          </svg>
+        </button>
+        <button type="button" disabled={splitFull} title="Split below" aria-label="Split below" onClick={() => void splitShell('column')}>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <rect x="3" y="3" width="18" height="18" rx="2" /><line x1="3" y1="12" x2="21" y2="12" />
+          </svg>
+        </button>
+        <button type="button" title="New terminal" aria-label="New terminal" onClick={() => void createTerminalSession(getStartingCwd())}>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </button>
+      </>
+    );
+    const tracks = `repeat(${Math.max(shownShellIds.length, 1)}, minmax(0, 1fr))`;
+    const stacked = currentSplit?.direction === 'column';
+    return (
+      <div className="terminal-fullscreen">
+        {showRail ? (
+          <aside className="terminal-split-rail" aria-label="Terminals">
+            <div className="terminal-split-rail-head">{actions}</div>
+            <div className="terminal-split-rail-list" role="list">
+              {shownShellIds.map((id) => {
+                const label = `Terminal ${shellIds.indexOf(id) + 1}`;
+                return (
+                  <div key={id} role="listitem" className={`terminal-split-rail-item${currentShellId === id ? ' active' : ''}`}>
+                    <button type="button" className="terminal-split-rail-main" onClick={() => showShell(id)} title={label}>{label}</button>
+                    <button type="button" className="terminal-split-rail-close" onClick={() => closeShell(id)} title={`Close ${label}`} aria-label={`Close ${label}`}>
+                      <svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><line x1="2" y1="2" x2="8" y2="8" /><line x1="8" y1="2" x2="2" y2="8" /></svg>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </aside>
+        ) : (
+          <div className="terminal-float-actions">{actions}</div>
+        )}
+        <div
+          className={`terminal-grid-flex terminal-split-grid${stacked ? ' stacked' : ''}${showRail ? ' with-split-rail' : ''}`}
+          style={stacked ? { gridTemplateRows: tracks } : { gridTemplateColumns: tracks }}
+        >
+          {/* Every shell stays mounted in one flat list, so changing tab or
+              splitting never rebuilds an xterm. Hidden ones are display:none:
+              they measure zero and so never resize their shell. */}
+          {shellSessions.map((session) => {
+            const at = shownShellIds.indexOf(session.id);
+            return (
+              <div
+                key={session.id}
+                className={`terminal-cell${at > 0 ? ' split-after' : ''}`}
+                style={at === -1 ? { display: 'none' } : { order: at }}
+              >
+                <TerminalPane
+                  sessionId={session.id}
+                  paneIndex={assignments.indexOf(session.id)}
+                  isActive={session.id === currentShellId}
+                  onActivate={() => showShell(session.id)}
+                  onClose={() => closeShell(session.id)}
+                  onMaximize={() => {}}
+                  devMode={devMode}
+                />
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="terminal-fullscreen">
-      {!tabbed && <div className="terminal-toolbar">
+      <div className="terminal-toolbar">
         <div className="session-tabs" ref={tabsRef}>
           {shellSessions.map((session) => (
             <div key={session.id} className={`session-tab${activeId === session.id ? ' active' : ''}${session.isRunning ? '' : ' dead'}${isAgentSession(session) ? ' agent-tab' : ''}`}>
@@ -1023,67 +1122,10 @@ export default function TerminalPanel({
           </button>
 
         </div>
-      </div>}
-
-      {tabbed && showRail && (
-        <aside className="terminal-split-rail" aria-label="Terminals">
-          <div className="terminal-split-rail-head">
-
-              <button type="button" title="Split right" aria-label="Split right" onClick={() => { void splitInto(handleSplitRight); }}>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                <rect x="3" y="3" width="18" height="18" rx="2" /><line x1="12" y1="3" x2="12" y2="21" />
-              </svg>
-              </button>
-              <button type="button" title="Split below" aria-label="Split below" onClick={() => { void splitInto(handleSplitBelow); }}>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                <rect x="3" y="3" width="18" height="18" rx="2" /><line x1="3" y1="12" x2="21" y2="12" />
-              </svg>
-              </button>
-              <button type="button" title="New terminal" aria-label="New terminal" onClick={() => { setTabbedSplit(false); void handleNewTerminal(); }}>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                <path d="M12 5v14M5 12h14" />
-              </svg>
-              </button>
-          </div>
-          <div className="terminal-split-rail-list" role="list">
-            {shellSessions.map((session, idx) => ({ session, idx })).filter(({ session }) => splitGroup.includes(session.id)).map(({ session, idx }) => {
-              return (
-                <div key={session.id} role="listitem" className={`terminal-split-rail-item${activeId === session.id ? ' active' : ''}`}>
-                  <button type="button" className="terminal-split-rail-main" onClick={() => terminalTabActions.current?.select(session.id)} title={`Terminal ${idx + 1}`}>
-                    Terminal {idx + 1}
-                  </button>
-                  <button type="button" className="terminal-split-rail-close" onClick={() => closeSession(session.id)} title={`Close Terminal ${idx + 1}`} aria-label={`Close Terminal ${idx + 1}`}>
-                    <svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><line x1="2" y1="2" x2="8" y2="8" /><line x1="8" y1="2" x2="2" y2="8" /></svg>
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </aside>
-      )}
-
-      {tabbed && !showRail && (
-        <div className="terminal-float-actions">
-          <button type="button" title="Split right" aria-label="Split right" onClick={() => { void splitInto(handleSplitRight); }}>
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-              <rect x="3" y="3" width="18" height="18" rx="2" /><line x1="12" y1="3" x2="12" y2="21" />
-            </svg>
-          </button>
-          <button type="button" title="Split below" aria-label="Split below" onClick={() => { void splitInto(handleSplitBelow); }}>
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-              <rect x="3" y="3" width="18" height="18" rx="2" /><line x1="3" y1="12" x2="21" y2="12" />
-            </svg>
-          </button>
-          <button type="button" title="New terminal" aria-label="New terminal" onClick={() => { setTabbedSplit(false); void handleNewTerminal(); }}>
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-          </button>
-        </div>
-      )}
+      </div>
 
       <div
-        className={`terminal-grid-flex${splitView ? ' split-view' : ''}${tabbed && showRail ? ' with-split-rail' : ''}${!maximizedCell && columns.length === 1 && columns[0].cells.length === 1 ? ' single-pane' : ''}${isDraggingCol ? ' dragging-col' : ''}${isDraggingRow ? ' dragging-row' : ''}`}
+        className={`terminal-grid-flex${!maximizedCell && columns.length === 1 && columns[0].cells.length === 1 ? ' single-pane' : ''}${isDraggingCol ? ' dragging-col' : ''}${isDraggingRow ? ' dragging-row' : ''}`}
         ref={gridElRef}
       >
         {maximizedCell ? (
@@ -1106,11 +1148,11 @@ export default function TerminalPanel({
             )}
           </div>
         ) : (
-          renderColumns.map(({ column, origIdx }, colIdx) => (
-            <React.Fragment key={origIdx}>
+          columns.map((column, colIdx) => (
+            <React.Fragment key={colIdx}>
               <div
                 className="terminal-column"
-                style={{ flex: `${splitView ? 100 : (colWidths[origIdx] ?? 100)} 1 0%` }}
+                style={{ flex: `${colWidths[colIdx] ?? 100} 1 0%` }}
               >
                 {column.cells.map((cell, cellIdx) => {
                   const sessionId = assignments[cell.index];
@@ -1126,7 +1168,7 @@ export default function TerminalPanel({
                         data-pane-index={cell.index}
                         data-drop-edge={isDropTarget ? paneDropState!.over!.edge : undefined}
                         data-drop-label={isDropTarget ? `Insert ${paneDropState!.over!.edge}` : undefined}
-                        style={{ flex: `${splitView ? 100 : (cellHeights[origIdx]?.[cellIdx] ?? 100)} 1 0%` }}
+                        style={{ flex: `${cellHeights[colIdx]?.[cellIdx] ?? 100} 1 0%` }}
                       >
                         {isAgentCell ? (
                           /* This session was promoted to an agent (the user
@@ -1159,10 +1201,10 @@ export default function TerminalPanel({
                             onClose={() => closePane(cell.index)}
                             onMaximize={() => setMaximizedPaneIndex((current) => current === cell.index ? null : cell.index)}
                             onPaneDragStart={startPaneDrag}
-                            onResizeLeft={!splitView && colIdx > 0 ? (e) => startColResize(e, colIdx - 1) : undefined}
-                            onResizeRight={!splitView && colIdx < renderColumns.length - 1 ? (e) => startColResize(e, colIdx) : undefined}
-                            onResizeTop={!splitView && cellIdx > 0 ? (e) => startCellResize(e, colIdx, cellIdx - 1) : undefined}
-                            onResizeBottom={!splitView && cellIdx < column.cells.length - 1 ? (e) => startCellResize(e, colIdx, cellIdx) : undefined}
+                            onResizeLeft={colIdx > 0 ? (e) => startColResize(e, colIdx - 1) : undefined}
+                            onResizeRight={colIdx < columns.length - 1 ? (e) => startColResize(e, colIdx) : undefined}
+                            onResizeTop={cellIdx > 0 ? (e) => startCellResize(e, colIdx, cellIdx - 1) : undefined}
+                            onResizeBottom={cellIdx < column.cells.length - 1 ? (e) => startCellResize(e, colIdx, cellIdx) : undefined}
                             devMode={devMode}
                           />
                         ) : (
@@ -1211,7 +1253,7 @@ export default function TerminalPanel({
                           </div>
                         )}
                       </div>
-                      {!splitView && cellIdx < column.cells.length - 1 && (
+                      {cellIdx < column.cells.length - 1 && (
                         <div
                           className="row-resize-divider"
                           onMouseDown={(e) => startCellResize(e, colIdx, cellIdx)}
@@ -1224,7 +1266,7 @@ export default function TerminalPanel({
                   );
                 })}
               </div>
-              {!splitView && colIdx < renderColumns.length - 1 && (
+              {colIdx < columns.length - 1 && (
                 <div
                   className="col-resize-divider"
                   onMouseDown={(e) => startColResize(e, colIdx)}

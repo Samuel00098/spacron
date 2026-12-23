@@ -777,6 +777,9 @@ function TerminalPane({
   function forcePtyRepaint() {
     const term = termRef.current;
     if (!term) return;
+    // A plain shell gains nothing from this: it answers each fake resize by
+    // printing its prompt again, which stacks up as a list of empty prompts.
+    if (!agentPresetRef.current && term.buffer.active.type !== 'alternate') return;
     const cols = term.cols;
     const rows = term.rows;
     if (!cols || !rows || rows < MIN_ROWS + 1) return;
