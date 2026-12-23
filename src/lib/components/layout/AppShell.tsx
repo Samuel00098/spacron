@@ -2754,9 +2754,12 @@ export default function AppShell() {
                 />
               </div>
             ))
-          ) : (
+          ) : null}
+          {(terminalHostProjectIds.length === 0 || activeProjectIdValue == null) && (
+            /* No project open: the placeholder-project shells need a live panel
+               of their own — every per-project layer above is parked. */
             <div className="terminal-project-layer">
-              <TerminalPanel tabbed />
+              <TerminalPanel tabbed isActiveProject={showingTerminalTab} onLastClosed={() => removeRightTab(tab)} />
             </div>
           )}
         </div>
@@ -2837,6 +2840,7 @@ export default function AppShell() {
                           className="right-sidebar-tab-close"
                           onClick={() => {
                             if (terminalTabActions.current) terminalTabActions.current.close(session.id);
+                            else if (shells.length > 1) void killSession(session.id);
                             else closeRightTab(tab);
                           }}
                           title={`Close ${title}`}
