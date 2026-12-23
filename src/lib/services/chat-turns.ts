@@ -5,7 +5,8 @@
 
 export interface TurnRow {
   id: string;
-  kind: 'user' | 'assistant' | 'activity' | 'other';
+  /** `notice`: a status line, folded only when it comes before the answer. */
+  kind: 'user' | 'assistant' | 'activity' | 'notice' | 'other';
   /** When the row's first and last entries were written, in ms. */
   time: number | null;
   lastTime?: number | null;
@@ -40,7 +41,7 @@ export function chatTurns(rows: TurnRow[]): ChatTurn[] {
     if (answer >= 0) {
       for (let i = start + 1; i < end; i += 1) {
         const { kind, keep } = rows[i];
-        if (i !== answer && !keep && (kind === 'activity' || kind === 'assistant')) steps.push(i);
+        if (i !== answer && !keep && (kind === 'activity' || kind === 'assistant' || (kind === 'notice' && i < answer))) steps.push(i);
       }
     }
     turns.push({ id: rows[start].id, start, steps, startedAt: rows[start].time, endedAt });

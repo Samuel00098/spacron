@@ -1,12 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { useUpdaterStore } from '$lib/stores/zustand/updater';
-import { agentUpdates, checkAgentUpdates, installAgentUpdate } from '$lib/stores/agentUpdates';
+import { agentUpdates, checkAgentUpdates, installAgentUpdate, type AgentUpdatesState } from '$lib/stores/agentUpdates';
 import { usageState } from '$lib/stores/usage';
 import { openChangelogPage } from '$lib/services/changelog';
 import { releaseHighlights } from '$lib/services/release-notes';
 import { showToast } from '$lib/stores/notification';
 import './UpdateCenter.css';
+
+function timeOf(at: number): string {
+  return new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
+/** What the line under a self-updating agent says: always the current state, never a dead end. */
+function vendorLine(state: AgentUpdatesState, command: string): string {
+  if (state.updating.includes(command)) return 'Checking, and installing if there is a newer version…';
+  if (state.waiting?.includes(command)) return 'Starts once its open terminals close, its chats finish and no other update is running.';
+  const result = state.results?.[command];
+  if (result?.outcome === 'current') return `Up to date. Checked at ${timeOf(result.at)}.`;
+  if (result?.outcome === 'updated') return `Updated to ${result.version} at ${timeOf(result.at)}.`;
+  if (result?.outcome === 'failed') return `The check failed at ${timeOf(result.at)}. Details are in your inbox.`;
+  return 'Not checked yet. It installs a newer version if there is one.';
+}
 
 const HOVER_OPEN_MS = 150;
 /** Long enough to cross the gap between the icon and the card. */
@@ -34,6 +49,7 @@ export default function UpdateCenter() {
 
   const outdated = Object.values(agents.byCommand).filter((a) => a.updateAvailable);
   const vendorChecks = Object.values(agents.byCommand).filter(a => a.checkOnIdle && !a.updateAvailable);
+  const uncheckedVendors = vendorChecks.filter((a) => !['current', 'updated'].includes(agents.results?.[a.command]?.outcome ?? ''));
   const unsupported = usage.detected.filter(d => d.installed && agents.lastCheckedAt && !agents.byCommand[d.command]);
   const unverified = Object.values(agents.byCommand).filter(a => !a.latest && !a.checkOnIdle);
   const checking = appChecking || agents.checking;
@@ -113,10 +129,11 @@ export default function UpdateCenter() {
   const updatingAgents = agents.updating.length > 0;
   // Only an update that is still to come has notes worth reading.
   const highlights = releaseHighlights(update?.body);
+  const onlyVendorChecks = updatingAgents && agents.updating.every((command) => vendorChecks.some((a) => a.command === command));
   const title = downloading
     ? 'Downloading update…'
     : updatingAgents
-      ? 'Updating agents…'
+      ? onlyVendorChecks ? 'Checking for updates…' : 'Updating agents…'
       : ready
         ? 'Update ready to install'
         : update
@@ -125,7 +142,7 @@ export default function UpdateCenter() {
             ? outdated.length === 1 ? '1 available update' : `${outdated.length} available updates`
             : asked || checking ? 'Checking for updates…'
               : checkFailed || agents.checkFailed ? "Couldn't check for updates"
-                : unsupported.length || unverified.length || vendorChecks.length ? 'Some agents need a manual check' : "You're up to date";
+                : unsupported.length || unverified.length || uncheckedVendors.length ? 'Some agents need a manual check' : "You're up to date";
   const subtitle = update
     ? `Spacron ${update.version}`
     : version ? `Spacron ${version}` : 'Spacron';
@@ -288,11 +305,12 @@ export default function UpdateCenter() {
                 <span>{nameOf(agent.command)} {agent.installed}</span>
                 <button type="button" className="update-center-action"
                   disabled={agents.updating.includes(agent.command) || agents.waiting?.includes(agent.command)}
+                  aria-label={`Check ${nameOf(agent.command)} for updates`}
                   onClick={() => void installAgentUpdate(agent.command)}>
-                  {agents.waiting?.includes(agent.command) ? 'Waiting...' : agents.updating.includes(agent.command) ? 'Updating...' : 'Check and update'}
+                  {agents.waiting?.includes(agent.command) ? 'Waiting…' : agents.updating.includes(agent.command) ? 'Checking…' : agents.results?.[agent.command] ? 'Check again' : 'Check and update'}
                 </button>
               </div>
-              <div className="update-center-more">The vendor checks and installs in one step.</div>
+              <div className="update-center-more" role="status">{vendorLine(agents, agent.command)}</div>
             </div>
           ))}
           {unsupported.length > 0 && (

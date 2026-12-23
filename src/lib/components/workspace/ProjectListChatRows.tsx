@@ -26,6 +26,8 @@ import {
 import { openNextProjectChat } from '$lib/stores/defaultChat';
 import { allProjectSessions, getAgentDisplayName } from '$lib/stores/terminal';
 import { projects } from '$lib/stores/workspace';
+import { remoteConnections } from '$lib/stores/remoteWorkspace';
+import { machineLabel } from '$lib/services/chat-machine';
 import { commandForStructuredAgent } from '$lib/services/structured-chat/panes';
 import { terminalThreadSessions } from '$lib/services/structured-chat/terminal-threads';
 import {
@@ -71,6 +73,26 @@ interface PreparedRow {
   active: boolean;
   status: ListChatRowStatus | null;
   statusKind: ListChatRowStatus['kind'] | null;
+}
+
+/** Which computer a chat runs on. */
+function MachineGlyph({ remote, size }: { remote: boolean; size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {remote ? (
+        <>
+          <rect x="3" y="4" width="18" height="7" rx="2" />
+          <rect x="3" y="13" width="18" height="7" rx="2" />
+          <path d="M7 7.5h.01M7 16.5h.01" />
+        </>
+      ) : (
+        <>
+          <rect x="3" y="4" width="18" height="12" rx="2" />
+          <path d="M8 20h8M12 16v4" />
+        </>
+      )}
+    </svg>
+  );
 }
 
 function BranchGlyph() {
@@ -132,6 +154,7 @@ export default function ProjectListChatRows({
   const [renaming, setRenaming] = useState<string | null>(null);
   const [settling, setSettling] = useState<{ id: string; tree: ChatWorktree; merging: boolean } | null>(null);
   const allProjects = useStore(projects);
+  const servers = useStore(remoteConnections);
   const [hoveredSlim, setHoveredSlim] = useState<{
     recordId: string;
     mode: 'active' | 'snoozed' | 'settled';
@@ -411,6 +434,7 @@ export default function ProjectListChatRows({
       </span>
     );
     const wtName = worktreeByRecordId[record.id];
+    const machine = machineLabel(record, servers);
     const projectLabel = labels[record.id] || 'No Project';
     const showSnoozeMenu = snoozeMenu?.id === record.id;
 
@@ -479,9 +503,15 @@ export default function ProjectListChatRows({
             ) : badge}
           </div>
 
-          {(wtName || hideProjectHeader) && (
+          {(machine || wtName || hideProjectHeader) && (
             <div className="chat-card-meta-bottom">
-              {wtName ? (
+              {machine && (
+                <span className="chat-card-machine" title={`Runs on ${machine.remote ? machine.name : 'this computer'}`}>
+                  <MachineGlyph remote={machine.remote} size={11} />
+                  <span>{machine.name}</span>
+                </span>
+              )}
+              {wtName && (
                 <span className="project-list-chat-worktree-chip">
                   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <circle cx="6" cy="6" r="2.5" />
@@ -491,10 +521,8 @@ export default function ProjectListChatRows({
                   </svg>
                   <span>{wtName}</span>
                 </span>
-              ) : (
-                <span />
               )}
-              {hideProjectHeader && badge}
+              {hideProjectHeader && <span className="chat-card-meta-badge">{badge}</span>}
             </div>
           )}
         </button>
@@ -756,6 +784,7 @@ export default function ProjectListChatRows({
         const previous = previousChatAgents(record, preset);
         const projectRoot = record.projectId && !record.standalone ? allProjects.get(record.projectId)?.root_path : null;
         const wtName = worktreeByRecordId[record.id];
+        const machine = machineLabel(record, servers);
         const accessLabel = record.access === 'full-access'
           ? 'Full access'
           : record.access === 'auto'
@@ -799,6 +828,12 @@ export default function ProjectListChatRows({
                 </div>
               ))}
               <div className="chat-slim-hover-divider" />
+              {machine && (
+                <div className="chat-slim-hover-row">
+                  <span className="chat-slim-hover-icon"><MachineGlyph remote={machine.remote} size={13} /></span>
+                  <span>{machine.name}</span>
+                </div>
+              )}
               {record.projectId && projectRoot && (
                 <HoverWorkspace key={record.id} projectId={record.projectId} projectRoot={projectRoot} cwd={record.cwd} />
               )}

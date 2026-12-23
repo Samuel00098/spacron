@@ -264,6 +264,19 @@ export function chatItemFor(item: Json): TerminalChatItem | null {
         toolStatus: status === 'inProgress' ? 'running' : status === 'failed' ? 'error' : 'done',
       };
     }
+    case 'imageGeneration': {
+      const status = str(item.status);
+      const saved = str(item.savedPath);
+      return {
+        id,
+        kind: 'tool',
+        text: '',
+        toolName: 'image_generation',
+        toolInput: str(item.revisedPrompt) ?? '',
+        toolOutput: saved ? `Saved the image to ${saved}` : null,
+        toolStatus: item.failure || status === 'failed' ? 'error' : saved || status === 'completed' ? 'done' : 'running',
+      };
+    }
     case 'webSearch':
       return { id, kind: 'tool', text: '', toolName: 'web_search', toolInput: str(item.query) ?? '', toolStatus: 'done' };
     case 'contextCompaction':

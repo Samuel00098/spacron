@@ -573,9 +573,35 @@
 .chat-card-meta-bottom {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
+}
+
+.chat-card-meta-badge {
+  display: inline-flex;
+  flex: none;
+  margin-left: auto;
+}
+
+.chat-card-machine {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.chat-card-machine svg {
+  flex: none;
+}
+
+.chat-card-machine span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .chat-card-agent-label {

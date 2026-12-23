@@ -168,6 +168,8 @@ import type { StructuredAccess } from '$lib/services/structured-chat/provider';
 import StructuredAgentModelPicker from './StructuredAgentModelPicker';
 import RemoteControlBadge from './RemoteControlBadge';
 import { renderedVisuals } from '$lib/services/rendered-visuals';
+import { mediaKind, turnMedia } from '$lib/services/chat-media';
+import ChatMedia from './ChatMedia';
 import {
   CommandOutput,
   CommandRow,
@@ -1739,19 +1741,20 @@ export default function TerminalChatView({
     }
     const row = { id: block.item.id, time: itemTime(block.item.time) };
     if (block.type === 'assistant') return { ...row, kind: 'assistant', keep: splitReply(block.item.text).some((segment) => segment.type === 'visual') };
-    return { ...row, kind: block.type === 'user' ? 'user' : 'other' };
+    return { ...row, kind: block.type === 'user' ? 'user' : block.type === 'notice' ? 'notice' : 'other' };
   })), [blocks]);
+  // Pictures and videos a turn made, by the block that shows them.
+  const media = useMemo(() => turnMedia(blocks), [blocks]);
   const lastTurnId = turns[turns.length - 1]?.id ?? null;
   // An agent can read as idle for a moment mid-turn; the turn keeps its layout until that lasts.
   const turnHeld = useLinger(busy, 1500);
+  const stepsShown = useFoldInPlace(turnHeld, awayRef, scrollEl);
   const turnWasBusyRef = useRef(false);
   useEffect(() => {
     const ended = turnWasBusyRef.current && !busy;
     turnWasBusyRef.current = busy;
     if (!ended || !lastTurnId) return;
     setTurnEnds((ends) => ({ ...ends, [lastTurnId]: Date.now() }));
-    // Never fold steps away from under someone who scrolled up to read them.
-    if (awayRef.current) setTurnOpen((open) => ({ [lastTurnId]: true, ...open }));
   }, [busy, lastTurnId]);
 
   const todos = useMemo(() => latestTodos(items), [items]);
@@ -2253,6 +2256,11 @@ export default function TerminalChatView({
     <ChatVisual key={visual.file} visual={visual} spot={visualsSpot} onPreview={arenaLabel ? onOpenUrl : undefined} onCompose={composeFromVisual} onOpenFile={openPath} />
   ));
 
+  const mediaFor = (key: string) => {
+    const made = media.get(key);
+    return made && <ChatMedia media={made} root={root} onOpenImage={openViewer} />;
+  };
+
   // A visual's "send to agent" button: the request lands in the composer for
   // the user to read and send. Never sent on its own: the page is the agent's
   // own output, and auto-sending it could loop.
@@ -2288,7 +2296,7 @@ export default function TerminalChatView({
   const active = busy || connecting;
   const turnAt = new Map(turns.map((turn) => [turn.start, turn]));
   const liveTurn = busy && !visiblePending.length ? turns[turns.length - 1] : undefined;
-  const unfoldedTurn = turnHeld && !visiblePending.length ? turns[turns.length - 1] : undefined;
+  const unfoldedTurn = stepsShown && !visiblePending.length ? turns[turns.length - 1] : undefined;
   const foldedSteps = new Set(turns.flatMap((turn) => (turn === unfoldedTurn || findOpen || turnOpen[turn.id] ? [] : turn.steps)));
   // A sent message keeps its row when the real one replaces the pending one.
   const userRowId = (id: string) => {
@@ -2539,7 +2547,7 @@ export default function TerminalChatView({
                 </div>
               );
             } else if (block.type === 'notice') {
-              body = <ChatNotice key={key} item={block.item} />;
+              body = folded ? null : <ChatNotice key={key} item={block.item} />;
             } else if (block.type === 'assistant' && folded) {
               body = null;
             } else if (block.type === 'assistant') {
@@ -2548,6 +2556,7 @@ export default function TerminalChatView({
                 <div key={key} className="tcr-msg">
                   <div className="terminal-chat-agent">
                     {renderedFor(key)}
+                    {mediaFor(key)}
                     {segments.map((segment, i) => (segment.type === 'visual'
                       ? <ChatVisual key={`v-${i}`} visual={segment.visual} spot={visualsSpot} onPreview={arenaLabel ? onOpenUrl : undefined} onCompose={composeFromVisual} onOpenFile={openPath} />
                       : <Markdown key={`t-${i}`} text={segment.text} onOpenImage={openViewer} />))}
@@ -2571,6 +2580,7 @@ export default function TerminalChatView({
               body = folded && !prs.length ? null : (
                 <div key={key} className="terminal-chat-agent">
                   {!folded && <Activity items={block.items} live={busy && block === lastActivity} compact={structuredMode} />}
+                  {mediaFor(key)}
                   {prs.map((url) => <PullRequestCard key={url} url={url} ciLines={ciLines} />)}
                 </div>
               );
@@ -3216,6 +3226,38 @@ function useLinger(on: boolean, ms: number): boolean {
   return on || lingering;
 }
 
+/**
+ * `held`, let go one paint later so a finished turn folds in place: someone who
+ * scrolled up keeps the row they were reading, or lands on the "Worked for …"
+ * line when that row was one of the steps.
+ */
+function useFoldInPlace(held: boolean, away: React.RefObject<boolean>, viewport: HTMLElement | null): boolean {
+  const [shown, setShown] = useState(held);
+  const spot = useRef<{ rows: HTMLElement[]; index: number; offset: number } | null>(null);
+  useLayoutEffect(() => {
+    if (shown === held) return;
+    spot.current = null;
+    if (!held && away.current && viewport?.clientHeight) {
+      const top = viewport.getBoundingClientRect().top;
+      const rows = Array.from(viewport.querySelectorAll<HTMLElement>('.tcs-item'));
+      const index = rows.findIndex((row) => row.getBoundingClientRect().bottom > top + 1);
+      if (index >= 0) spot.current = { rows, index, offset: rows[index].getBoundingClientRect().top - top };
+    }
+    setShown(held);
+  }, [held, shown, away, viewport]);
+  useLayoutEffect(() => {
+    const from = spot.current;
+    if (shown || !from || !viewport) return;
+    spot.current = null;
+    let index = from.index;
+    while (index >= 0 && !from.rows[index].isConnected) index -= 1;
+    if (index < 0) return;
+    const offset = index === from.index ? from.offset : 0;
+    viewport.scrollTop += from.rows[index].getBoundingClientRect().top - viewport.getBoundingClientRect().top - offset;
+  }, [shown, viewport]);
+  return held || shown;
+}
+
 /** True while `mark` keeps changing; false once it has stood still for a moment (or is null). */
 function useGrowing(mark: string | null): boolean {
   const [settled, setSettled] = useState<string | null>(null);
@@ -3819,6 +3861,8 @@ export function Markdown({ text, onOpenImage }: { text: string; onOpenImage: (im
       img.dataset.enhanced = 'true';
       img.classList.add('terminal-chat-md-image');
       const src = img.getAttribute('src') ?? '';
+      // A video written as a picture plays above the reply instead.
+      if (mediaKind(src) === 'video') { img.style.display = 'none'; return; }
       if (src && !/^(data:|blob:|https?:)/i.test(src)) {
         let path = src.replace(/^file:\/\/\/?/i, '');
         try { path = decodeURI(path); } catch { /* Keep the literal filename. */ }

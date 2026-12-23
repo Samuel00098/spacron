@@ -12,6 +12,10 @@ describe('chatTurns', () => {
     expect(turnElapsed(turn.startedAt, turn.endedAt)).toBe(8000);
   });
 
+  it('folds status lines before the answer, not after it', () => {
+    expect(chatTurns([row('u', 'user'), row('n1', 'notice'), row('a', 'assistant'), row('n2', 'notice')])[0].steps).toEqual([1]);
+  });
+
   it('folds nothing without an answer, and keeps rows marked keep', () => {
     expect(chatTurns([row('u', 'user'), row('t', 'activity')])[0].steps).toEqual([]);
     expect(chatTurns([row('u', 'user'), row('v', 'assistant', null, { keep: true }), row('a', 'assistant')])[0].steps).toEqual([]);

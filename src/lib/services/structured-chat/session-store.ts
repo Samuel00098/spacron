@@ -45,6 +45,7 @@ import {
   structuredChatPreset,
   type StructuredChatAgent,
 } from './panes';
+import { currentMachine, type ChatMachine } from '$lib/services/chat-machine';
 import { structuredChatProvider } from './registry';
 import { structuredAccessFor } from './defaults';
 import { rememberModelCatalog } from './model-catalog';
@@ -162,6 +163,8 @@ export interface StructuredSessionRecord {
   subagentSpawnReceipts?: SubagentSpawnReceipt[];
   /** Local file paths explicitly attached to this conversation. */
   sourcePaths?: string[];
+  /** The server its agent last started on; null for this computer, unset for older chats. */
+  machine?: ChatMachine;
   createdAt: number;
   updatedAt: number;
 }
@@ -614,6 +617,7 @@ function attach(paneId: number, agent: StructuredChatAgent): void {
       titleAuto: !info?.agentPreset,
       handoffFrom: null,
       handoffTo: [],
+      machine: currentMachine(),
       createdAt: now,
       updatedAt: now,
     };
@@ -627,7 +631,7 @@ function attach(paneId: number, agent: StructuredChatAgent): void {
     }
     scheduleSave();
   } else {
-    patchRecord(existing.id, { view: 'chat', lifecycle: 'starting' });
+    patchRecord(existing.id, { view: 'chat', lifecycle: 'starting', machine: currentMachine() });
   }
   paneRecords.set(paneId, recordId!);
 
@@ -1588,6 +1592,7 @@ export async function forkStructuredSession(
     // A source still waiting to be sent its history cannot pass it on natively.
     seedContext: current.seedContext === true || (!nativeSessionId && !forkSourceId && snap.items.some((item) => item.kind === 'user')),
     lifecycle: 'closed',
+    machine: currentMachine(),
     createdAt: Date.now(),
     updatedAt: Date.now(),
   };
@@ -1806,6 +1811,7 @@ export function createStandaloneStructuredRecord(opts: {
     titleAuto: !opts.title,
     handoffFrom: null,
     handoffTo: [],
+    machine: currentMachine(),
     createdAt: now,
     updatedAt: opts.updatedAt ?? now,
   };
@@ -1875,6 +1881,7 @@ export function createProjectListChatRecord(opts: {
     titleAuto: !opts.history,
     handoffFrom: null,
     handoffTo: [],
+    machine: currentMachine(),
     createdAt: now,
     updatedAt: now,
   };

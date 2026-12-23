@@ -375,3 +375,13 @@ describe('terminal threads in sidebar', () => {
     view.unmount();
   });
 });
+
+it('shows the computer a chat runs on under its title', () => {
+  const record = { ...makeSettledRecord(), settledAt: undefined, updatedAt: Date.now(), listChat: true, machine: { id: 'vps', name: 'My VPS' } };
+  const view = render(<ProjectListChatRows searching={false} records={[record]} labels={{}} projectIcons={{}}
+    onOpenProject={vi.fn()} hideChat={vi.fn()} worktreeByRecordId={{}} />);
+  expect(view.container.querySelector('.chat-card-machine')?.textContent).toBe('My VPS');
+  view.rerender(<ProjectListChatRows searching={false} records={[{ ...record, machine: null }]} labels={{}} projectIcons={{}}
+    onOpenProject={vi.fn()} hideChat={vi.fn()} worktreeByRecordId={{}} />);
+  expect(view.container.querySelector('.chat-card-machine')?.textContent).toBe('This computer');
+});

@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { get } from './storeCompat';
+import { showToast } from './notification';
 import { agentUpdates, installAgentUpdate, isAgentUpdating, startAgentUpdateChecks } from './agentUpdates';
 
 const live = vi.hoisted(() => ({ desktop: false, detected: [] as { command: string; launchAlias: string; installed: boolean }[], status: 'working', install: vi.fn(async (_cmd: string): Promise<unknown> => ({to:'2'})) }));
@@ -94,4 +95,17 @@ it('recognises the MiniMax launch alias while the canonical entry updates', () =
     live.detected.pop();
     agentUpdates.set(before);
   }
+});
+
+it('says when a checked agent was already up to date, and when the check failed', async () => {
+  live.status = 'ready';
+  const cursor = { command: 'cursor-agent', installed: '1', latest: null, updateAvailable: false, checkOnIdle: true };
+  agentUpdates.set({ byCommand: { 'cursor-agent': cursor }, updating: [], checking: false, lastCheckedAt: 1 } as never);
+  live.install.mockReset().mockResolvedValueOnce({ from: '1', to: '1' });
+  await installAgentUpdate('cursor-agent');
+  expect(get(agentUpdates).results?.['cursor-agent']).toMatchObject({ outcome: 'current', version: '1' });
+  expect(vi.mocked(showToast).mock.lastCall?.[0]).toContain('already up to date');
+  live.install.mockRejectedValueOnce(new Error('offline'));
+  await installAgentUpdate('cursor-agent');
+  expect(get(agentUpdates).results?.['cursor-agent']).toMatchObject({ outcome: 'failed' });
 });
