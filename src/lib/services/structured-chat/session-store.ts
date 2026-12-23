@@ -59,6 +59,16 @@ import {
   type StructuredEvent,
 } from './event-journal';
 import { startStructuredChatNotifications } from './notifications';
+import {
+  __resetStructuredVisualsForTests,
+  bindStructuredVisualsKey,
+  copyVisualsFolder,
+  deleteVisualsFolder,
+  hydrateStructuredVisuals,
+  structuredVisualsKey,
+  unbindStructuredVisualsPane,
+} from './visuals';
+import { isSafeVisualsKey } from '$lib/services/visualControls';
 
 export type StructuredLifecycle = 'starting' | 'ready' | 'working' | 'failed' | 'detached' | 'closed';
 
@@ -164,6 +174,8 @@ export interface StructuredSessionRecord {
   sourcePaths?: string[];
   /** The server its agent last started on; null for this computer, unset for older chats. */
   machine?: ChatMachine;
+  /** Persistent folder key under Spacron's chat-visuals directory for this chat's HTML pages. */
+  visualsKey?: string | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -278,12 +290,17 @@ export function flushSessionStore(): void {
   } catch {
     // Quota: the records stay in memory for this run.
   }
+  const evictedIds = new Set<string>();
   for (const id of Object.keys(all)) {
     if (!keptIds.has(id)) {
+      evictedIds.add(id);
       try { store.removeItem(JOURNAL_PREFIX + id); } catch { /* ignore */ }
       if (idbUsable) { idbJournals.delete(id); void idbDelete(JOURNAL_PREFIX + id).catch(() => {}); }
       journals.delete(id);
     }
+  }
+  for (const id of evictedIds) {
+    deleteRecordVisualsIfUnused(all[id]?.visualsKey, evictedIds);
   }
   for (const id of dirtyJournals) {
     const journal = journals.get(id);
@@ -327,7 +344,7 @@ function patchRecord(id: string, patch: Partial<StructuredSessionRecord>): void 
     // Reading a chat, dismissing its badge or naming it must not reorder the sidebar.
     const keys = Object.keys(patch);
     const readOnly = keys.length > 0 && keys.every(key =>
-      key === 'lastVisitedAt' || key === 'title' || key === 'titleAuto' || (key === 'lastCompletedAt' && patch.lastCompletedAt === null));
+      key === 'lastVisitedAt' || key === 'title' || key === 'titleAuto' || key === 'visualsKey' || (key === 'lastCompletedAt' && patch.lastCompletedAt === null));
     const next = { ...prev, ...patch, updatedAt: readOnly ? prev.updatedAt : updatedAt };
     const metrics = next.arenaMetrics;
     if (metrics && patch.lifecycle) {
@@ -340,6 +357,22 @@ function patchRecord(id: string, patch: Partial<StructuredSessionRecord>): void 
     return { ...all, [id]: next };
   });
   scheduleSave();
+}
+
+function ensureRecordVisualsKey(record: StructuredSessionRecord, fallbackKey?: string | null): string {
+  if (isSafeVisualsKey(record.visualsKey)) return record.visualsKey;
+  const key = isSafeVisualsKey(fallbackKey) ? fallbackKey : crypto.randomUUID();
+  patchRecord(record.id, { visualsKey: key });
+  return key;
+}
+
+function deleteRecordVisualsIfUnused(key: string | null | undefined, excludedIds: ReadonlySet<string>): void {
+  if (!isSafeVisualsKey(key)) return;
+  const all = get(structuredSessions);
+  for (const [id, record] of Object.entries(all)) {
+    if (!excludedIds.has(id) && record.visualsKey === key) return;
+  }
+  void deleteVisualsFolder(key);
 }
 
 export function rememberStructuredSources(paneId: number, paths: string[]): void {
@@ -593,6 +626,7 @@ function attach(paneId: number, agent: StructuredChatAgent): void {
     const preset = structuredChatPreset(paneId);
     const info = get(sessions).find((session) => session.id === paneId);
     const now = Date.now();
+    const visualsKey = structuredVisualsKey(paneId) ?? crypto.randomUUID();
     const record: StructuredSessionRecord = {
       id: newRecordId(),
       provider: agent,
@@ -617,10 +651,12 @@ function attach(paneId: number, agent: StructuredChatAgent): void {
       handoffFrom: null,
       handoffTo: [],
       machine: currentMachine(),
+      visualsKey,
       createdAt: now,
       updatedAt: now,
     };
     recordId = record.id;
+    bindStructuredVisualsKey(paneId, visualsKey);
     structuredSessions.update((all) => ({ ...all, [record.id]: record }));
     // A CLI conversation switched into chat: keep its transcript as history.
     const history = get(structuredChatHistory)[paneId] ?? [];
@@ -630,6 +666,8 @@ function attach(paneId: number, agent: StructuredChatAgent): void {
     }
     scheduleSave();
   } else {
+    const visualsKey = ensureRecordVisualsKey(existing, structuredVisualsKey(paneId));
+    bindStructuredVisualsKey(paneId, visualsKey);
     patchRecord(existing.id, { view: 'chat', lifecycle: 'starting', machine: currentMachine() });
   }
   paneRecords.set(paneId, recordId!);
@@ -662,6 +700,8 @@ function detach(paneId: number): void {
     formerRecords.set(paneId, record.id);
     // The CLI relaunches unprompted; the chat's last phase is not its own.
     noteAgentLaunched(paneId);
+  } else {
+    unbindStructuredVisualsPane(paneId);
   }
   patchRecord(record.id, backToTerminal ? { view: 'terminal', lifecycle: 'detached' } : { lifecycle: 'closed' });
 }
@@ -783,6 +823,9 @@ async function openRecordInPane(paneId: number, record: StructuredSessionRecord)
   const provider = structuredChatProvider(record.provider);
   if (!provider) throw new Error(`No structured chat provider for ${record.provider}`);
   const access = accessFor(record);
+  const visualsKey = ensureRecordVisualsKey(record);
+  bindStructuredVisualsKey(paneId, visualsKey);
+  void hydrateStructuredVisuals(paneId, visualsKey);
   const history = journalFor(record).snapshot().items;
   setStructuredChatHistory(paneId, history);
   const standaloneBrowser = record.arenaMetrics
@@ -1287,10 +1330,14 @@ export async function clearStructuredConversation(paneId: number): Promise<boole
   dirtyJournals.add(record.id);
   clearPaneContext(paneId);
   await restoreRecordSubagents(paneId, { ...record, subagents: [] });
+  const nextVisualsKey = crypto.randomUUID();
+  deleteRecordVisualsIfUnused(record.visualsKey, new Set([record.id]));
   patchRecord(record.id, {
     nativeSessionId: null, forkSourceId: null, seedContext: false, lifecycle: 'starting', turnId: null,
-    subagents: [], subagentSpawnReceipts: [], sourcePaths: [],
+    subagents: [], subagentSpawnReceipts: [], sourcePaths: [], visualsKey: nextVisualsKey,
   });
+  bindStructuredVisualsKey(paneId, nextVisualsKey);
+  await hydrateStructuredVisuals(paneId, nextVisualsKey);
   setStructuredChatHistory(paneId, []);
   const { forgetChatCommands } = await import('$lib/services/terminal-chat-commands');
   const { clearQueue } = await import('$lib/services/terminal-chat-queue');
@@ -1462,6 +1509,7 @@ export async function resumeStructuredSessionInPane(paneId: number, recordId: st
   if (!provider) return false;
   recordState(paneId);
   await provider.close(paneId).catch(() => {});
+  unbindStructuredVisualsPane(paneId);
   patchRecord(current.id, { lifecycle: 'detached' });
   attachment.recordId = target.id;
   attachment.last = null;
@@ -1560,6 +1608,7 @@ export async function forkStructuredSession(
   dirtyJournals.add(newId);
 
   const title = options.title ?? `${current.title ?? 'Chat'} (fork)`;
+  const nextVisualsKey = crypto.randomUUID();
   const record: StructuredSessionRecord = {
     ...current,
     id: newId,
@@ -1592,10 +1641,14 @@ export async function forkStructuredSession(
     seedContext: current.seedContext === true || (!nativeSessionId && !forkSourceId && snap.items.some((item) => item.kind === 'user')),
     lifecycle: 'closed',
     machine: currentMachine(),
+    visualsKey: nextVisualsKey,
     createdAt: Date.now(),
     updatedAt: Date.now(),
   };
 
+  if (isSafeVisualsKey(current.visualsKey)) {
+    void copyVisualsFolder(current.visualsKey, nextVisualsKey);
+  }
   structuredSessions.update((all) => ({ ...all, [newId]: record }));
   scheduleSave();
   return record;
@@ -1760,6 +1813,7 @@ export function __resetSessionStoreForTests(): void {
   nextVirtualPaneId = -1000;
   structuredSessions.set({});
   shuttingDown = false;
+  __resetStructuredVisualsForTests();
 }
 
 // ---------------------------------------------------------------------------
@@ -1811,6 +1865,7 @@ export function createStandaloneStructuredRecord(opts: {
     handoffFrom: null,
     handoffTo: [],
     machine: currentMachine(),
+    visualsKey: crypto.randomUUID(),
     createdAt: now,
     updatedAt: opts.updatedAt ?? now,
   };
@@ -1881,6 +1936,7 @@ export function createProjectListChatRecord(opts: {
     handoffFrom: null,
     handoffTo: [],
     machine: currentMachine(),
+    visualsKey: crypto.randomUUID(),
     createdAt: now,
     updatedAt: now,
   };
@@ -2030,6 +2086,7 @@ export async function detachStructuredPaneForRecord(recordId: string): Promise<v
     attachments.delete(paneId);
   }
   paneRecords.delete(paneId);
+  unbindStructuredVisualsPane(paneId);
   const provider = structuredChatProvider(existing.provider);
   await provider?.close(paneId).catch(() => {});
   structuredChatHistory.update((all) => {
@@ -2057,6 +2114,10 @@ export async function attachStandaloneRecordToPane(
   if (!record || !provider) return false;
 
   const existingState = provider.get(paneId);
+  if (isSafeVisualsKey(record.visualsKey)) {
+    bindStructuredVisualsKey(paneId, record.visualsKey);
+    void hydrateStructuredVisuals(paneId, record.visualsKey);
+  }
   // An agent already bound to this pane holds its own turns. Reloading the
   // journal (which has them too) beside it would show the thread twice.
   const bound = paneRecords.get(paneId) === recordId && existingState !== null;
@@ -2111,6 +2172,7 @@ export async function deleteStandaloneStructuredRecord(recordId: string): Promis
     await import('./terminal-threads').then((mod) => mod.stopTerminalThread(recordId)).catch(() => {});
   }
   await detachStructuredPaneForRecord(recordId);
+  deleteRecordVisualsIfUnused(existing.visualsKey, new Set([recordId]));
   const store = storage();
   try { store?.removeItem(JOURNAL_PREFIX + recordId); } catch { /* ignore */ }
   idbJournals.delete(recordId);
@@ -2236,6 +2298,9 @@ export function pruneStructuredSessions(cutoff: number, standalone: boolean): nu
     if (idbUsable) void idbDelete(JOURNAL_PREFIX + record.id).catch(() => {});
   }
   const gone = new Set(doomed.map((record) => record.id));
+  for (const record of doomed) {
+    deleteRecordVisualsIfUnused(record.visualsKey, gone);
+  }
   structuredSessions.update((all) => Object.fromEntries(Object.entries(all).filter(([id]) => !gone.has(id))));
   flushSessionStore();
   return doomed.length;

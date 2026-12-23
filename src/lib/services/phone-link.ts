@@ -45,7 +45,7 @@ import { tasks, type Task } from '$lib/stores/tasks';
 import { readProjectState } from '$lib/services/project-state';
 import { haveAgentDetection, installedAgentCommands, usageState } from '$lib/stores/usage';
 import { automationSnapshot } from '$lib/services/automations/automations';
-import { readControls, saveControls, visualKey } from './visualControls';
+import { isSafeVisualsKey, readControls, saveControls, visualKey, visualsKeyFromSpot } from './visualControls';
 import { botVisualFolder, botVisualSpot, attachToBot, attachmentPreview, bots, botHostState, agentProgram, botAgents, connectorChoices, deleteBotChat, fetchBotLog, hiddenBotIds, LOCAL_HOST, refreshBotState, runsFor, saveBot, sendBotMessage, setBotAvatar, setBotHidden, stopBotRun, unhideAllBots, validAvatar, visibleBots } from '$lib/services/bots/bots';
 import { botGroups, clearGroup, deleteGroup, refreshGroups, saveGroup, sendGroupMessage } from '$lib/services/bots/groups';
 import { botChats, botTimeline, splitChats, startNextBotChat } from '$lib/services/bots/botChats';
@@ -1199,8 +1199,11 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
         const bot = visibleBots().find(entry => entry.id === p.id);
         if (bot) folder = botVisualFolder(bot);
       } else {
-        const pane = findPaneForRecord(phoneChat(p.id).id);
-        if (pane !== null) folder = structuredVisualsSpot(pane)?.baseUrl.split('/').at(-2);
+        const record = phoneChat(p.id);
+        const pane = findPaneForRecord(record.id);
+        folder = isSafeVisualsKey(record.visualsKey)
+          ? record.visualsKey
+          : pane !== null ? visualsKeyFromSpot(structuredVisualsSpot(pane)) ?? undefined : undefined;
       }
       if (!folder) return null;
       const key = visualKey(folder, p.file);
@@ -1232,7 +1235,9 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
         }
       }
       const pane = findPaneForRecord(record.id);
-      const key = pane === null ? undefined : structuredVisualsSpot(pane)?.baseUrl.split('/').at(-2);
+      const key = isSafeVisualsKey(record.visualsKey)
+        ? record.visualsKey
+        : pane === null ? undefined : visualsKeyFromSpot(structuredVisualsSpot(pane)) ?? undefined;
       const cached = new Set(Array.isArray(p.cachedMedia) ? p.cachedMedia : []);
       let remaining = 2_000_000;
       let reads = 12;

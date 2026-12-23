@@ -3,6 +3,8 @@ import type { Project, Workspace } from '$lib/types/workspace';
 import { openFiles, activeFile, fileCache, activeLine, activeColumn, restoreEditorFiles, resetEditorSession } from './editor';
 import { isNewStructuredChatPane, structuredChatPanes } from '$lib/services/structured-chat/panes';
 import { sessions, activeSessionId, gridLayout, paneAssignments, activePaneIndex, createTerminalSession, attachTerminalSession, setSessionOwnerTask, killSession, getTerminalProjectState, restoreTerminalProjectState, setActiveTerminalProject, setTerminalProjectRoot, setSessionCwd, applyRestoredSessionMetadata, relaunchRestoredAgentSession } from './terminal';
+import { getSessionVisuals, setSessionVisuals, type ChatVisualsSpot } from './sessionVisuals';
+import { isSafeVisualsKey, visualsKeyFromSpot } from '$lib/services/visualControls';
 import { browserDefaultPort, browserPreferredHost } from './settings';
 import { targetPort, proxyPort, proxyStarted, currentUrl, preferredLocalHost, parseLocalPreviewUrl, previewTabs, activePreviewTabId, restorePreviewTabsState, resetPreviewTabsState, setPreferredLocalHost, setTargetPort, type PreviewTab } from './preview';
 import { expandedPaths, selectedPath, selectedPaths, cancelCreate, cancelRename, hideContextMenu } from './explorer';
@@ -426,6 +428,8 @@ interface PersistedTerminalPane {
   /** The orchestrator task that leased this terminal, so a restored agent is
    *  handed back to its task card instead of the card resetting to todo. */
   ownerTaskId?: string | null;
+  /** Saved chat visuals folder key so interactive HTML pages reload after restart. */
+  visualsKey?: string | null;
 }
 
 interface PersistedProjectState {
@@ -567,6 +571,7 @@ function saveProjectStateToStorage(projectId: string) {
         agentPreset: session.agentPreset ?? null,
         taskSummary: session.taskSummary ?? null,
         ownerTaskId: session.ownerTaskId ?? null,
+        visualsKey: visualsKeyFromSpot(getSessionVisuals(session.id)),
         worktree: session.worktree
           ? {
               path: session.worktree.path,
@@ -722,10 +727,11 @@ function sanitisePersistedProjectState(raw: unknown): PersistedProjectState | nu
     const taskSummary = isSafeLabel(pane.taskSummary, 256) ? pane.taskSummary : null;
     const worktree = sanitisePersistedWorktree(pane.worktree);
     const ownerTaskId = typeof pane.ownerTaskId === 'string' && /^[\w\-]{1,80}$/.test(pane.ownerTaskId) ? pane.ownerTaskId : null;
+    const visualsKey = isSafeVisualsKey(pane.visualsKey) ? pane.visualsKey : null;
     // Back-compat: entries persisted before hasSession existed are treated as
     // occupied panes so previously-saved terminals still get recreated.
     const hasSession = pane.hasSession === undefined ? true : Boolean(pane.hasSession);
-    return { backendSessionId, role, cwd, hasSession, title, paneTitle, agentName, agentPreset, taskSummary, worktree, ownerTaskId };
+    return { backendSessionId, role, cwd, hasSession, title, paneTitle, agentName, agentPreset, taskSummary, worktree, ownerTaskId, visualsKey };
   });
 
   const terminalLayout = typeof r.terminalLayout === 'string' ? r.terminalLayout : undefined;
@@ -1364,16 +1370,49 @@ export async function restoreProjectState(projectId: string, rootPath: string) {
               if (attachedId !== null) {
                 // Same live process, so the same task still owns it.
                 if (pane.ownerTaskId) setSessionOwnerTask(attachedId, pane.ownerTaskId);
+                if (pane.visualsKey) {
+                  void import('@tauri-apps/api/core')
+                    .then(({ invoke }) => invoke<ChatVisualsSpot>('chat_visuals_prepare', { key: pane.visualsKey }))
+                    .then((spot) => { if (spot?.dir && spot?.baseUrl) setSessionVisuals(attachedId, { ...spot, key: spot.key ?? pane.visualsKey! }); })
+                    .catch(() => {});
+                }
                 return attachedId;
               }
-              const roomId = await createTerminalSession(pane.cwd || rootPath, undefined, projectId, { assignPane: false, agentPreset: pane.agentPreset });
+              const structured = await import('$lib/services/structured-chat/session-store').catch(() => null);
+              const claimed = structured?.claimConvertedSession(projectId, pane.agentPreset, pane.cwd || rootPath) ?? null;
+              let visuals: ChatVisualsSpot | null = null;
+              let visualsEnabled = false;
+              const { remoteTarget } = await import('./remoteWorkspace');
+              if (!get(remoteTarget)) {
+                const { chatInlineVisuals } = await import('./chatViewSettings');
+                visualsEnabled = get(chatInlineVisuals);
+                const savedKey = isSafeVisualsKey(claimed?.visualsKey)
+                  ? claimed!.visualsKey!
+                  : isSafeVisualsKey(pane.visualsKey)
+                  ? pane.visualsKey!
+                  : null;
+                const key = savedKey ?? (visualsEnabled ? crypto.randomUUID() : null);
+                if (key) {
+                  try {
+                    const { invoke } = await import('@tauri-apps/api/core');
+                    const spot = await invoke<ChatVisualsSpot>('chat_visuals_prepare', { key });
+                    if (spot?.dir && spot?.baseUrl) visuals = { ...spot, key: spot.key ?? key };
+                  } catch {
+                    // Best-effort: restore still proceeds without visuals.
+                  }
+                }
+              }
+              const roomId = await createTerminalSession(pane.cwd || rootPath, undefined, projectId, {
+                assignPane: false,
+                agentPreset: pane.agentPreset,
+                extraEnv: visuals && visualsEnabled ? { SPACRON_CHAT_VISUALS_DIR: visuals.dir } : undefined,
+              });
               if (roomId !== null) {
+                if (visuals) setSessionVisuals(roomId, visuals);
                 // A CLI pane that had been switched into structured chat comes
                 // back as that chat; one switched back to its terminal resumes
                 // the same conversation in the CLI. Dynamic import: the session
                 // store reaches the terminal store, which imports this one.
-                const structured = await import('$lib/services/structured-chat/session-store').catch(() => null);
-                const claimed = structured?.claimConvertedSession(projectId, pane.agentPreset, pane.cwd || rootPath) ?? null;
                 if (structured && claimed?.view === 'chat') {
                   applyRestoredSessionMetadata(roomId, metadata);
                   if (await structured.restoreStructuredInChat(roomId, claimed)) return roomId;
@@ -1385,6 +1424,7 @@ export async function restoreProjectState(projectId: string, rootPath: string) {
                 if (structured && claimed) structured.adoptConvertedPane(roomId, claimed.id);
                 return roomId;
               }
+              if (structured && claimed) structured.releaseStructuredSessionClaim(claimed.id);
               return null;
             }
             // Legacy plain-terminal panes (persisted before only agents were

@@ -28,6 +28,7 @@ import {
 } from '$lib/services/terminal-chat';
 import { showToast } from '$lib/stores/notification';
 import { isAgentUpdating } from '$lib/stores/agentUpdates';
+import { isSafeVisualsKey } from '$lib/services/visualControls';
 import type { ChatReasoningEffort } from '$lib/types/chat';
 import { commandForStructuredAgent, structuredChatAgentFor } from './panes';
 import {
@@ -204,6 +205,7 @@ async function launchTerminalThreadInternal(
 
   // Name untouched threads after the CLI so the sidebar row reads cleanly.
   const keepTitle = Boolean(freshRecord.title?.trim()) && !freshRecord.titleAuto;
+  const visualsKey = isSafeVisualsKey(freshRecord.visualsKey) ? freshRecord.visualsKey : crypto.randomUUID();
   updateStandaloneStructuredRecord(recordId, {
     view: 'terminal',
     preset: command,
@@ -212,6 +214,7 @@ async function launchTerminalThreadInternal(
     effort: effort ?? null,
     ...(cwd && cwd !== freshRecord.cwd ? { cwd } : {}),
     ...(!keepTitle ? { title: displayName, titleAuto: false } : {}),
+    ...(freshRecord.visualsKey !== visualsKey ? { visualsKey } : {}),
     settledAt: null,
     snoozedUntil: null,
     lastCompletedAt: null,
@@ -231,6 +234,7 @@ async function launchTerminalThreadInternal(
     runtimeArgs,
     accountId: freshRecord.accountId,
     threadHosted: true,
+    visualsKey,
   });
 
   if (sessionId === null) {

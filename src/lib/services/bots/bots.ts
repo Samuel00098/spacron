@@ -28,6 +28,7 @@ import { mcpServers } from '$lib/stores/settings';
 import { backendInvoke } from '$lib/services/backend';
 import { botChatVisuals } from '$lib/stores/botChatSettings';
 import type { ChatVisualsSpot } from '$lib/stores/terminal';
+import { deleteControlsForFolder } from '$lib/services/visualControls';
 import { enabledServers, standardEntry, withSignInProxy, SPACRON_OWN_KEY, SPACRON_BROWSER_KEY, SPACRON_BROWSER_VISIBLE_KEY, type McpServer } from '$lib/services/mcp-servers';
 import { nextOccurrence, type Schedule } from '$lib/services/automations/schedule';
 import { sharedWith } from '$lib/services/box-signins';
@@ -631,6 +632,14 @@ export function removeBot(id: string) {
   const bot = get(bots).find((b) => b.id === id);
   commit(get(bots).filter((b) => b.id !== id), bot ? [bot.boxId] : []);
   if (get(selectedBotId) === id) selectedBotId.set(null);
+  if (bot) {
+    const folder = botVisualFolder(bot);
+    for (const cacheKey of [...visualSpots.keys()]) {
+      if (cacheKey.startsWith(`${bot.boxId}:${bot.id}:`)) visualSpots.delete(cacheKey);
+    }
+    deleteControlsForFolder(folder);
+    void invoke('chat_visuals_delete', { key: folder }).catch(() => {});
+  }
 }
 
 export function updateBotSettings(patch: Partial<BotSettings>) {

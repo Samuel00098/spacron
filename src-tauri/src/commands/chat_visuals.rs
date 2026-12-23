@@ -1,7 +1,7 @@
 //! Inline interactive visuals in the terminal chat view (Orca's model, see
 //! `.spacron/memory/orca-chat-view.md`).
 //!
-//! An agent writes one self-contained HTML page into its chat's scratch folder
+//! An agent writes one self-contained HTML page into its chat's visuals folder
 //! (`$SPACRON_CHAT_VISUALS_DIR`) and puts `::spacron-visual{file="x.html"}` on
 //! a line of its reply. The chat shows that page inline, live and interactive.
 //!
@@ -40,7 +40,11 @@ struct Server {
 static SERVER: OnceLock<Server> = OnceLock::new();
 
 pub(crate) fn visuals_root() -> PathBuf {
-    std::env::temp_dir().join("spacron").join("chat-visuals")
+    dirs::data_local_dir()
+        .or_else(dirs::config_dir)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("spacron")
+        .join("chat-visuals")
 }
 
 /// `[A-Za-z0-9-]{1,64}`: a chat key, one folder under the visuals root.
@@ -232,13 +236,15 @@ async fn ensure_server() -> Result<&'static Server, String> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatVisualsSpot {
+    /// Stable folder key under the visuals root.
+    pub key: String,
     /// The folder the agent writes pages into (`$SPACRON_CHAT_VISUALS_DIR`).
     pub dir: String,
     /// The URL prefix a page in that folder is served under.
     pub base_url: String,
 }
 
-/// Make (or reuse) the scratch folder for one chat and return where its pages are served.
+/// Make (or reuse) the visuals folder for one chat and return where its pages are served.
 #[spacron_rpc_macro::spacron_command]
 pub async fn chat_visuals_prepare(key: String) -> Result<ChatVisualsSpot, String> {
     if !is_safe_key(&key) {
@@ -248,8 +254,9 @@ pub async fn chat_visuals_prepare(key: String) -> Result<ChatVisualsSpot, String
     let dir = visuals_root().join(&key);
     tokio::fs::create_dir_all(&dir).await.map_err(|e| e.to_string())?;
     Ok(ChatVisualsSpot {
-        dir: dir.to_string_lossy().to_string(),
         base_url: format!("http://127.0.0.1:{}/v/{}/{}/", server.port, server.secret, key),
+        key,
+        dir: dir.to_string_lossy().to_string(),
     })
 }
 
@@ -312,7 +319,57 @@ mod tests {
         assert_eq!(missing.status(), 404);
         let wrong_secret = spot.base_url.replace("/v/", "/v/x");
         assert_eq!(reqwest::get(format!("{wrong_secret}chart.html")).await.unwrap().status(), 404);
+        assert_eq!(spot.key, key);
         let _ = std::fs::remove_dir_all(&spot.dir);
+    }
+
+    #[test]
+    fn visuals_root_lives_in_permanent_app_data() {
+        let root = visuals_root();
+        assert!(root.ends_with(PathBuf::from("spacron").join("chat-visuals")));
+        if dirs::data_local_dir().is_some() || dirs::config_dir().is_some() {
+            assert!(!root.starts_with(std::env::temp_dir()), "visuals_root should not live in temp: {root:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn deletes_folder_and_is_idempotent() {
+        let key = format!("test-del-{}", uuid::Uuid::new_v4().simple());
+        let spot = chat_visuals_prepare(key.clone()).await.expect("prepare");
+        let dir = PathBuf::from(&spot.dir);
+        std::fs::write(dir.join("chart.html"), "<p>bye</p>").unwrap();
+        assert!(dir.exists());
+
+        chat_visuals_delete(key.clone()).await.expect("delete");
+        assert!(!dir.exists());
+        // Deleting an already-gone folder succeeds quietly.
+        chat_visuals_delete(key).await.expect("idempotent delete");
+        assert!(chat_visuals_delete("../escape".into()).await.is_err());
+        assert!(chat_visuals_delete(String::new()).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn copies_only_safe_html_visuals_independently() {
+        let from_key = format!("test-src-{}", uuid::Uuid::new_v4().simple());
+        let to_key = format!("test-dst-{}", uuid::Uuid::new_v4().simple());
+        let src = chat_visuals_prepare(from_key.clone()).await.expect("prepare src");
+        std::fs::write(PathBuf::from(&src.dir).join("chart.html"), "<p>kept</p>").unwrap();
+        std::fs::write(PathBuf::from(&src.dir).join("notes.txt"), "ignored").unwrap();
+
+        chat_visuals_copy(from_key.clone(), to_key.clone()).await.expect("copy");
+        assert_eq!(chat_visuals_read(to_key.clone(), "chart.html".into()).await.unwrap(), "<p>kept</p>");
+        assert!(!visuals_root().join(&to_key).join("notes.txt").exists());
+
+        // Deleting the source leaves the fork's copy intact.
+        chat_visuals_delete(from_key).await.expect("delete src");
+        assert_eq!(chat_visuals_read(to_key.clone(), "chart.html".into()).await.unwrap(), "<p>kept</p>");
+        chat_visuals_delete(to_key).await.expect("delete dst");
+
+        // Copying from a missing key is a safe no-op and does not create a folder.
+        let ghost = format!("test-ghost-{}", uuid::Uuid::new_v4().simple());
+        let dst_ghost = format!("test-dst-ghost-{}", uuid::Uuid::new_v4().simple());
+        chat_visuals_copy(ghost, dst_ghost.clone()).await.expect("copy missing");
+        assert!(!visuals_root().join(&dst_ghost).exists());
     }
 
     #[test]
@@ -338,4 +395,72 @@ pub async fn chat_visuals_read(key: String, file: String) -> Result<String, Stri
         }
     }
     tokio::fs::read_to_string(path).await.map_err(|e| e.to_string())
+}
+
+/// Remove a chat's saved visuals folder when the chat is deleted or pruned.
+/// Idempotent: succeeds if the folder does not exist.
+#[spacron_rpc_macro::spacron_command]
+pub async fn chat_visuals_delete(key: String) -> Result<(), String> {
+    if !is_safe_key(&key) {
+        return Err("Invalid chat key".into());
+    }
+    let root = visuals_root();
+    let dir = root.join(&key);
+    let meta = match tokio::fs::symlink_metadata(&dir).await {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.to_string()),
+    };
+    if meta.is_symlink() || !meta.is_dir() {
+        return Err("Invalid chat key".into());
+    }
+    let canon_root = tokio::fs::canonicalize(&root).await.map_err(|e| e.to_string())?;
+    let canon_dir = tokio::fs::canonicalize(&dir).await.map_err(|e| e.to_string())?;
+    if canon_dir.parent() != Some(canon_root.as_path()) {
+        return Err("Invalid chat key".into());
+    }
+    tokio::fs::remove_dir_all(&canon_dir).await.map_err(|e| e.to_string())
+}
+
+/// Copy a chat's saved `.html` visuals into a new folder (used when forking a
+/// chat so historical visuals stay intact and independent of the parent).
+#[spacron_rpc_macro::spacron_command]
+pub async fn chat_visuals_copy(from_key: String, to_key: String) -> Result<(), String> {
+    if !is_safe_key(&from_key) || !is_safe_key(&to_key) {
+        return Err("Invalid chat key".into());
+    }
+    if from_key == to_key {
+        return Ok(());
+    }
+    let root = visuals_root();
+    let src_dir = root.join(&from_key);
+    let meta = match tokio::fs::symlink_metadata(&src_dir).await {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.to_string()),
+    };
+    if meta.is_symlink() || !meta.is_dir() {
+        return Ok(());
+    }
+    let dst_dir = root.join(&to_key);
+    let mut entries = tokio::fs::read_dir(&src_dir).await.map_err(|e| e.to_string())?;
+    let mut created = false;
+    while let Some(entry) = entries.next_entry().await.map_err(|e| e.to_string())? {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else { continue };
+        if !is_safe_visual_file(name_str) {
+            continue;
+        }
+        let path = entry.path();
+        let Ok(file_meta) = tokio::fs::symlink_metadata(&path).await else { continue };
+        if file_meta.is_symlink() || !file_meta.is_file() || file_meta.len() > MAX_VISUAL_BYTES {
+            continue;
+        }
+        if !created {
+            tokio::fs::create_dir_all(&dst_dir).await.map_err(|e| e.to_string())?;
+            created = true;
+        }
+        let _ = tokio::fs::copy(&path, dst_dir.join(name_str)).await;
+    }
+    Ok(())
 }

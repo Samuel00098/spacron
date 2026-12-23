@@ -87,7 +87,7 @@ import { AskCard, InlineAnswerReceipt } from './AskCard';
 import { HolidaySnow } from '$lib/components/shared/HolidaySnow';
 import { answerLabels, type AskAnswer } from '$lib/services/structured-chat/ask';
 import { formatTextAskReply, withoutPanelPrompt, trailingAssistantTextAsk } from '$lib/services/structured-chat/text-questions';
-import { structuredVisualsSpot } from '$lib/services/structured-chat/visuals';
+import { useSessionVisuals } from '$lib/services/structured-chat/visuals';
 import { renderedVisuals } from '$lib/services/rendered-visuals';
 import {
   Markdown,
@@ -658,8 +658,8 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
     },
   }), [cwd, openPath, sessionId, onLinkHover, turnDiffs]);
 
-  // Where this chat's agent writes inline visuals (prepared at launch).
-  const visualsSpot = structuredVisualsSpot(sessionId);
+  // Where this chat's agent writes inline visuals (prepared at launch or restored from the record).
+  const visualsSpot = useSessionVisuals(sessionId);
   // Pages shown by an `html_render` tool call, keyed by the block that carries
   // them (the turn's last reply, or its last activity while there is no reply).
   const rendered = useMemo(() => renderedVisuals(blocks), [blocks]);

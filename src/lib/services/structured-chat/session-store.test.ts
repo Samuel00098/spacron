@@ -896,6 +896,48 @@ describe('structured session store', () => {
     expect(fake.provider.start).toHaveBeenCalledWith(pane, '/repo', expect.objectContaining({ resumeId: 'thread-61' }));
     expect(fake.provider.resumeTurn).toHaveBeenCalledWith(pane);
   });
+
+  it('persists visualsKey across restart, copies on fork, rotates on clear, and deletes on remove/prune', async () => {
+    const created = createStandaloneStructuredRecord({ provider: 'claude', cwd: '/repo', title: 'Charts' });
+    const initialKey = created.visualsKey;
+    expect(initialKey).toMatch(/^[A-Za-z0-9-]{1,64}$/);
+    flushSessionStore();
+
+    const persisted = JSON.parse(env.data.get('spacron_structured_sessions') ?? '{}') as Record<string, { visualsKey?: string }>;
+    expect(persisted[created.id]?.visualsKey).toBe(initialKey);
+
+    // Hydrating after restart prepares the saved visuals folder key.
+    titles.agent.mockClear();
+    await attachStandaloneRecordToPane(-1001, created.id, { startProvider: false });
+    expect(titles.agent).toHaveBeenCalledWith('chat_visuals_prepare', { key: initialKey });
+
+    // Forking assigns a new independent visualsKey and copies the parent's pages.
+    titles.agent.mockClear();
+    await attachStandaloneRecordToPane(-1001, created.id, { startProvider: true });
+    const forked = await forkStructuredSession(-1001, { title: 'Charts fork' });
+    expect(forked?.visualsKey).toMatch(/^[A-Za-z0-9-]{1,64}$/);
+    expect(forked?.visualsKey).not.toBe(initialKey);
+    expect(titles.agent).toHaveBeenCalledWith('chat_visuals_copy', { fromKey: initialKey, toKey: forked?.visualsKey });
+
+    // Clearing rotates the key and removes the previous folder.
+    titles.agent.mockClear();
+    expect(await clearStructuredConversation(-1001)).toBe(true);
+    const afterClear = get(structuredSessions)[created.id];
+    expect(afterClear.visualsKey).toMatch(/^[A-Za-z0-9-]{1,64}$/);
+    expect(afterClear.visualsKey).not.toBe(initialKey);
+    expect(titles.agent).toHaveBeenCalledWith('chat_visuals_delete', { key: initialKey });
+
+    // Deleting a chat deletes its visuals folder.
+    titles.agent.mockClear();
+    await deleteStandaloneStructuredRecord(created.id);
+    expect(titles.agent).toHaveBeenCalledWith('chat_visuals_delete', { key: afterClear.visualsKey });
+
+    // Pruning an expired chat also deletes its visuals folder.
+    titles.agent.mockClear();
+    const old = createStandaloneStructuredRecord({ provider: 'claude', cwd: '/repo', createdAt: 1, updatedAt: 1 });
+    expect(pruneStructuredSessions(100, true)).toBe(1);
+    expect(titles.agent).toHaveBeenCalledWith('chat_visuals_delete', { key: old.visualsKey });
+  });
 });
 
 describe('missing native session errors', () => {

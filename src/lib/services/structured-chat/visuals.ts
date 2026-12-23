@@ -6,30 +6,135 @@
  * backend for a folder (`commands/chat_visuals.rs`) and passes the variable to
  * the agent's own process; the reply is then rendered with `ChatVisual`.
  *
- * The spot is recorded per pane through the terminal store's map, so a pane
- * switched from a CLI into chat keeps the folder the CLI already had.
+ * Each chat's folder key is saved on its `StructuredSessionRecord` and bound
+ * to its active pane here, so reopening, resuming, switching agents, or
+ * restarting Spacron serves the same saved pages.
  */
 import { invoke } from '@tauri-apps/api/core';
-import { getSessionVisuals, setSessionVisuals, type ChatVisualsSpot } from '$lib/stores/terminal';
+import {
+  clearSessionVisualsForTests,
+  getSessionVisuals,
+  sessionVisualsStore,
+  setSessionVisuals,
+  type ChatVisualsSpot,
+} from '$lib/stores/sessionVisuals';
+import { useStore } from '$lib/react/useStore';
+import { deleteControlsForFolder, isSafeVisualsKey, visualsKeyFromSpot } from '$lib/services/visualControls';
+
+/** Desired persistent visuals folder key bound to a pane by the session store. */
+const paneVisualsKeys = new Map<number, string>();
+/** In-flight `chat_visuals_prepare` calls keyed by `paneId:key` so concurrent starts share one IPC call. */
+const pendingPreparations = new Map<string, Promise<ChatVisualsSpot | null>>();
 
 /** The visuals folder this chat's agent was started with, if any. */
 export function structuredVisualsSpot(sessionId: number): ChatVisualsSpot | null {
   return getSessionVisuals(sessionId);
 }
 
+/** Reactive visuals folder for a chat or terminal pane (updates when async hydration finishes). */
+export function useSessionVisuals(sessionId: number): ChatVisualsSpot | null {
+  const spots = useStore(sessionVisualsStore);
+  return spots[sessionId] ?? getSessionVisuals(sessionId);
+}
+
+/** The folder key currently known for `sessionId` (bound key or prepared spot). */
+export function structuredVisualsKey(sessionId: number): string | null {
+  return paneVisualsKeys.get(sessionId) ?? visualsKeyFromSpot(getSessionVisuals(sessionId));
+}
+
+/** Remember which saved folder key belongs to `sessionId` before its agent starts. */
+export function bindStructuredVisualsKey(sessionId: number, key: string | null | undefined): void {
+  if (isSafeVisualsKey(key)) {
+    paneVisualsKeys.set(sessionId, key);
+  } else {
+    paneVisualsKeys.delete(sessionId);
+  }
+}
+
+/** Drop ephemeral pane-to-visuals bindings when a pane detaches (files on disk stay). */
+export function unbindStructuredVisualsPane(sessionId: number): void {
+  paneVisualsKeys.delete(sessionId);
+  setSessionVisuals(sessionId, null);
+}
+
 /**
- * The env a structured agent needs to write visuals, prepared once per pane.
- * Best effort: a chat still starts without it, and a reply that references a
- * visual then says it cannot be shown instead of showing a broken frame.
+ * Prepare (or reuse) the visuals spot for `sessionId` under `key` so saved
+ * visuals render immediately, even before the agent process starts.
+ */
+export async function hydrateStructuredVisuals(sessionId: number, key: string | null | undefined): Promise<ChatVisualsSpot | null> {
+  if (!isSafeVisualsKey(key)) return null;
+  paneVisualsKeys.set(sessionId, key);
+  const existing = getSessionVisuals(sessionId);
+  if (existing && visualsKeyFromSpot(existing) === key) return existing;
+
+  const inflightKey = `${sessionId}:${key}`;
+  const inflight = pendingPreparations.get(inflightKey);
+  if (inflight) return inflight;
+
+  const task = (async () => {
+    try {
+      const spot = await invoke<ChatVisualsSpot>('chat_visuals_prepare', { key });
+      if (!spot || typeof spot !== 'object' || !spot.dir || !spot.baseUrl) return null;
+      const normalized: ChatVisualsSpot = { ...spot, key: spot.key ?? key };
+      // Only apply if this pane is still bound to the same key.
+      if (paneVisualsKeys.get(sessionId) === key) {
+        setSessionVisuals(sessionId, normalized);
+      }
+      return normalized;
+    } catch {
+      return null;
+    } finally {
+      pendingPreparations.delete(inflightKey);
+    }
+  })();
+  pendingPreparations.set(inflightKey, task);
+  return task;
+}
+
+/**
+ * The env a structured agent needs to write visuals, prepared once per pane
+ * under its saved visuals folder key. Best effort: a chat still starts without
+ * it, and a reply that references a visual then says it cannot be shown instead
+ * of showing a broken frame.
  */
 export async function prepareStructuredVisuals(sessionId: number): Promise<Record<string, string>> {
   const existing = getSessionVisuals(sessionId);
-  if (existing) return { SPACRON_CHAT_VISUALS_DIR: existing.dir };
-  try {
-    const spot = await invoke<ChatVisualsSpot>('chat_visuals_prepare', { key: crypto.randomUUID() });
-    setSessionVisuals(sessionId, spot);
-    return { SPACRON_CHAT_VISUALS_DIR: spot.dir };
-  } catch {
-    return {};
+  const boundKey = paneVisualsKeys.get(sessionId);
+  const existingKey = visualsKeyFromSpot(existing);
+
+  if (existing && (!boundKey || existingKey === boundKey)) {
+    return { SPACRON_CHAT_VISUALS_DIR: existing.dir };
   }
+
+  const key = boundKey ?? existingKey ?? crypto.randomUUID();
+  paneVisualsKeys.set(sessionId, key);
+  const spot = await hydrateStructuredVisuals(sessionId, key);
+  return spot ? { SPACRON_CHAT_VISUALS_DIR: spot.dir } : {};
+}
+
+/** Delete a chat's saved visuals folder from disk and forget its saved control state. */
+export async function deleteVisualsFolder(key: string | null | undefined): Promise<void> {
+  if (!isSafeVisualsKey(key)) return;
+  deleteControlsForFolder(key);
+  try {
+    await invoke('chat_visuals_delete', { key });
+  } catch {
+    // Best-effort cleanup: never block chat deletion if the folder is already gone.
+  }
+}
+
+/** Copy a chat's saved visuals into a forked chat's own folder. */
+export async function copyVisualsFolder(fromKey: string | null | undefined, toKey: string | null | undefined): Promise<void> {
+  if (!isSafeVisualsKey(fromKey) || !isSafeVisualsKey(toKey) || fromKey === toKey) return;
+  try {
+    await invoke('chat_visuals_copy', { fromKey, toKey });
+  } catch {
+    // Best-effort: the fork still opens even if old visuals could not be copied.
+  }
+}
+
+export function __resetStructuredVisualsForTests(): void {
+  paneVisualsKeys.clear();
+  pendingPreparations.clear();
+  clearSessionVisualsForTests();
 }

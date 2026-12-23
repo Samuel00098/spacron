@@ -72,6 +72,8 @@ import { readTerminalScreen } from '$lib/services/terminal-screen';
 import { getActiveWorktreePath } from '$lib/stores/projectWorktrees';
 import { allProjectSettings, projectConfigFor } from '$lib/stores/projectSettings';
 import { chatInlineVisuals } from '$lib/stores/chatViewSettings';
+import { getSessionVisuals, setSessionVisuals, sessionVisualsStore, type ChatVisualsSpot } from '$lib/stores/sessionVisuals';
+export { getSessionVisuals, setSessionVisuals, sessionVisualsStore, type ChatVisualsSpot };
 
 export type TerminalSessionInfo = {
   id: number;
@@ -2796,19 +2798,6 @@ export function registerMosaicClose(fn: ((paneIndex: number) => void) | null, is
  * `command` is the launch command, so a user's custom agent (`aider --no-x`)
  * works exactly like a built-in preset.
  */
-export type ChatVisualsSpot = { dir: string; baseUrl: string };
-
-/** Each agent session's chat-visuals folder and the URL its pages are served under. */
-const sessionVisuals = new Map<number, ChatVisualsSpot>();
-
-export function getSessionVisuals(id: number): ChatVisualsSpot | null {
-  return sessionVisuals.get(id) ?? null;
-}
-
-export function setSessionVisuals(id: number, spot: ChatVisualsSpot | null): void {
-  if (spot) sessionVisuals.set(id, spot);
-  else sessionVisuals.delete(id);
-}
 
 export async function spawnAgentPreset(
   command: string,
@@ -2839,6 +2828,11 @@ export async function spawnAgentPreset(
      * ambient stage room, so AppShell never mounts a duplicate TerminalPane.
      */
     threadHosted?: boolean;
+    /**
+     * Reuse a saved chat visuals folder key instead of allocating a fresh one,
+     * so terminal threads and restored panes keep earlier interactive pages.
+     */
+    visualsKey?: string | null;
     /**
      * Run against the new session before the CLI is launched. Used to attach a
      * worktree, which has to be registered while the pane is still empty — the
@@ -2927,7 +2921,10 @@ export async function spawnAgentPreset(
   // brief's visuals rule is skipped ("If the variable is unset").
   if (!get(remoteTarget) && get(chatInlineVisuals)) {
     try {
-      visuals = await invoke<ChatVisualsSpot>('chat_visuals_prepare', { key: crypto.randomUUID() });
+      const key = opts?.visualsKey && /^[A-Za-z0-9-]{1,64}$/.test(opts.visualsKey)
+        ? opts.visualsKey
+        : crypto.randomUUID();
+      visuals = await invoke<ChatVisualsSpot>('chat_visuals_prepare', { key });
     } catch (err) {
       console.warn('Chat visuals folder unavailable:', err);
     }
@@ -2944,7 +2941,7 @@ export async function spawnAgentPreset(
     threadHosted: opts?.threadHosted,
   });
   if (sessionId === null || sessionId === undefined) return null;
-  if (visuals) sessionVisuals.set(sessionId, visuals);
+  if (visuals) setSessionVisuals(sessionId, visuals);
 
   opts?.onSessionCreated?.(sessionId);
 
@@ -3133,6 +3130,7 @@ export async function killSession(id: number, opts?: { preserveWorktree?: boolea
   // session closed — the entry simply stayed in the map — so every image ever
   // attached leaked for the life of the window. `clear` does the revoking.
   agentPanelImages.clear(id);
+  setSessionVisuals(id, null);
 
   // Close the mosaic cell so surrounding terminals reclaim the freed space.
   // No-op when: called from closePane (cell already removed before killSession),

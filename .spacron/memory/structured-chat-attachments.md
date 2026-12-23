@@ -18,11 +18,17 @@ A provider item's `images` still holds data URLs, so the transcript thumbnail
 and the bytes the model saw are the same image; the journal drops them
 (`journalItem`) and keeps a count in the text instead.
 
-**Visuals need a folder, not a PTY.** `structured-chat/visuals.ts` asks
-`chat_visuals_prepare` for a spot per pane and passes
-`SPACRON_CHAT_VISUALS_DIR` to the agent's own process at launch (ACP, Codex,
-Claude, Pi). It writes the spot into the terminal store's
-`setSessionVisuals` map, which is also where a CLI pane switched into chat
-finds the folder it already had — so don't create a second map. A reply's
+**Visuals need a folder, not a PTY.** Visuals live permanently under
+`<local-app-data>/spacron/chat-visuals/<key>` (`commands/chat_visuals.rs`),
+not temp. Each `StructuredSessionRecord` (and `PersistedTerminalPane`) saves
+its `visualsKey`, so reopening, resuming, switching agents, restarting, or
+loading from the phone finds the same pages. `structured-chat/visuals.ts`
+binds that key to the pane, hydrates it into the reactive
+`$lib/stores/sessionVisuals.ts` store (re-exported by `terminal.ts`, shared
+with CLI panes — don't create a second map), and passes
+`SPACRON_CHAT_VISUALS_DIR` at launch (ACP, Codex, Claude, Pi). Forking copies
+the parent's `.html` files into a new key (`chat_visuals_copy`); deleting,
+pruning, evicting, or `/clear`ing a chat removes its folder
+(`chat_visuals_delete`) and its saved control state. A reply's
 `::spacron-visual{…}` then renders with `ChatVisual`; without a spot it says
 the visual cannot be shown rather than rendering a broken frame.

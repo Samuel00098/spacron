@@ -190,12 +190,13 @@ it('settings reach the host and pause next runs', async () => {
   expect(api.nextBotRun({ schedule: 'daily', time: '08:00', day: 1, enabled: true })).toBeNull();
 });
 
-it('removing a bot drops it from the next sync', async () => {
+it('removing a bot drops it from the next sync and cleans up its local visuals folder', async () => {
   const { api } = await setup();
   const bot = api.saveBot(input);
   api.removeBot(bot.id);
   await api.syncHost('local');
   expect(lastSync(mock.local, 'local_bots_sync').args!.bots).toEqual([]);
+  expect(mock.local).toHaveBeenCalledWith('chat_visuals_delete', { key: api.botVisualFolder(bot) });
 });
 
 it('announces observed scheduled runs once when they finish', async () => {

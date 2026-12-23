@@ -118,6 +118,7 @@ describe('terminal threads', () => {
         activate: false,
         projectId: 'proj-1',
         threadHosted: true,
+        visualsKey: record.visualsKey,
       }),
     );
 

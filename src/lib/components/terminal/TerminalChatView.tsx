@@ -83,7 +83,8 @@ import { toggleTerminalTranscription } from '$lib/services/transcription-hotkey'
 import { DictationIcon, DictationNote, DictationPreview, useComposerDictation } from '$lib/components/shared/DictationControls';
 import type { WorktreeInfo } from '$lib/services/orchestrator/worktree-manager';
 import ImageViewer, { persistAnnotatedPng, type ViewerImage } from '$lib/components/shared/ImageViewer';
-import { getSessionVisuals, requestTerminalInput, terminalInputRequest, terminalChatInputRequest } from '$lib/stores/terminal';
+import { requestTerminalInput, terminalInputRequest, terminalChatInputRequest } from '$lib/stores/terminal';
+import { useSessionVisuals } from '$lib/services/structured-chat/visuals';
 import { ChatVisual, splitReply, visualReplyText } from './ChatVisual';
 import { AgentModeChip, AnswerReceipts, useApprovalReceipts, GoalPanel, SignInNotice, StoppedTurnNotice, SubagentBackButton, looksLikeAuthError } from './StructuredChatExtras';
 import StructuredSubagentsPanel, { SubagentSpawnReceipts } from './StructuredSubagentsPanel';
@@ -2269,7 +2270,7 @@ export default function TerminalChatView({
     }
   }
 
-  const visualsSpot = getSessionVisuals(sessionId);
+  const visualsSpot = useSessionVisuals(sessionId);
   // Pages shown by `html_render`, keyed by the block that carries them.
   const rendered = renderedVisuals(blocks);
   const renderedFor = (key: string) => rendered.get(key)?.map((visual) => (

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { readControls, saveControls, visualKey } from './visualControls';
+import { deleteControlsForFolder, isSafeVisualsKey, readControls, saveControls, visualKey, visualsKeyFromSpot } from './visualControls';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -23,4 +23,26 @@ it('rejects text, invalid numbers, nested data and oversized control lists', () 
   for (const value of [['text'], [Infinity], [{}], Array(129).fill(false)]) saveControls('key', value);
   expect(setItem).not.toHaveBeenCalled();
   expect(readControls('key')).toBeNull();
+});
+
+it('extracts safe folder keys and deletes only that folder’s saved controls', () => {
+  expect(isSafeVisualsKey('abc-123')).toBe(true);
+  expect(isSafeVisualsKey('../escape')).toBe(false);
+  expect(visualsKeyFromSpot({ key: 'folder-1', baseUrl: 'http://127.0.0.1:99/v/sec/other/' })).toBe('folder-1');
+  expect(visualsKeyFromSpot({ baseUrl: 'http://127.0.0.1:99/v/sec/folder-2/' })).toBe('folder-2');
+  expect(visualsKeyFromSpot(null)).toBeNull();
+
+  const store = new Map<string, string>([
+    [visualKey('chat-a', 'one.html'), '[true]'],
+    [visualKey('chat-a', 'two.html'), '[1]'],
+    [visualKey('chat-b', 'one.html'), '[false]'],
+  ]);
+  vi.stubGlobal('localStorage', {
+    get length() { return store.size; },
+    key: (i: number) => [...store.keys()][i] ?? null,
+    getItem: (k: string) => store.get(k) ?? null,
+    removeItem: (k: string) => { store.delete(k); },
+  });
+  deleteControlsForFolder('chat-a');
+  expect([...store.keys()]).toEqual([visualKey('chat-b', 'one.html')]);
 });
