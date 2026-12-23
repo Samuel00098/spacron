@@ -12,6 +12,7 @@ import MoveChatPicker from './MoveChatPicker';
 import { ThreadTitleInput } from './ThreadTitle';
 import { mergeChatWorktree, unmergedChatWorktree, useChatWorkspace, type ChatWorktree } from './chatWorkspace';
 import { NO_PROJECT_SCOPE, NoProjectGlyph } from './ProjectsScopePopover';
+import PinIcon from '$lib/components/shared/PinIcon';
 import ConfirmDialog from '$lib/components/shared/ConfirmDialog';
 import { ProjectIconBadge } from '$lib/components/shared/ProjectIcons';
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
@@ -665,7 +666,7 @@ export default function ProjectListChatRows({
           <div className="chat-card-meta-top">
             <span className="chat-card-project-wrap">
               {renderProjectGlyph(record, 14)}
-              {record.pinned && <span className="standalone-chat-pin" aria-label="Pinned">⌖</span>}
+              {record.pinned && <PinIcon variant="mark" size={12} label="Pinned" />}
               <span className="chat-card-project-name">{projectLabel}</span>
             </span>
             <span className="chat-card-right-slot">

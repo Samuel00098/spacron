@@ -347,6 +347,12 @@ describe('what the right-click menu opens', () => {
     <ProjectListChatRows searching={false} records={[{ ...makeSettledRecord(), settledAt: undefined, ...patch }]}
       labels={{}} projectIcons={{}} onOpenProject={vi.fn()} hideChat={vi.fn()} worktreeByRecordId={{}} />);
 
+  it('marks a pinned thread with the pin icon, and only a pinned one', () => {
+    expect(show({ pinned: true }).getByRole('img', { name: 'Pinned' }).classList.contains('pin-icon-mark')).toBe(true);
+    cleanup();
+    expect(show().queryByRole('img', { name: 'Pinned' })).toBeNull();
+  });
+
   it('lists the projects beside the menu, which stays open', () => {
     const view = show();
     openMenu().pick('Move to a project');

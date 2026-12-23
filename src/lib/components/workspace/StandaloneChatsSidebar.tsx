@@ -13,6 +13,7 @@ import {
   updateStandaloneStructuredRecord,
 } from '$lib/services/structured-chat/session-store';
 import { migrateLegacyStandaloneChats } from '$lib/services/structured-chat/standalone-structured';
+import PinIcon from '$lib/components/shared/PinIcon';
 import ProjectArchivedChatsButton from './ProjectArchivedChatsButton';
 import ProjectListChatRows, { type ChatRowsProps } from './ProjectListChatRows';
 import './StandaloneChats.css';
@@ -206,7 +207,7 @@ export default function StandaloneChatsSidebar({ searching, ...rows }: Standalon
                   </svg>
                 </span>
                 {working && <span className="standalone-chat-working" aria-label="Thinking" />}
-                {record.pinned && <span className="standalone-chat-pin" aria-label="Pinned">⌖</span>}
+                {record.pinned && <PinIcon variant="mark" size={12} label="Pinned" />}
                 <span className="standalone-chats-hidden-item-label">{title}</span>
               </button>
             );

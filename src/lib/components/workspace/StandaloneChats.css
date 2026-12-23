@@ -297,7 +297,6 @@
 .standalone-chat-row:hover .standalone-chat-row-actions,
 .standalone-chat-row-actions:focus-within { opacity: 1; }
 .standalone-chat-working { flex: 0 0 6px; height: 6px; border-radius: 50%; background: var(--accent); }
-.standalone-chat-pin { color: var(--text-muted); }
 .standalone-chat-rename {
   flex: 1 1 0;
   min-width: 0;
