@@ -9,6 +9,7 @@ interface Message {
   at?: number;
   handover?: unknown;
   images?: string[];
+  media?: unknown[];
   pastQuestions?: string[];
   calls?: Message[];
 }
@@ -21,7 +22,7 @@ function turnRow(row: Message): TurnRow {
   }
   if (row.kind === 'assistant') {
     // Pictures, visuals and questions stay in view, like on the desktop.
-    const keep = Boolean(row.images?.length || row.pastQuestions?.length || /^ *::spacron-visual\{/m.test(row.text));
+    const keep = Boolean(row.images?.length || row.media?.length || row.pastQuestions?.length || /^ *::spacron-visual\{/m.test(row.text));
     return { id: row.id, kind: 'assistant', time, keep };
   }
   return { id: row.id, kind: row.kind === 'user' ? 'user' : row.kind === 'divider' && !row.handover ? 'notice' : 'other', time };

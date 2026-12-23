@@ -3,20 +3,10 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import { get } from '$lib/stores/storeCompat';
 import { loadViewerFile } from '$lib/stores/editor';
 import { remoteTarget } from '$lib/stores/remoteWorkspace';
-import { resolveChatFilePath } from '$lib/services/chat-markdown-links';
-import type { ChatMediaRef } from '$lib/services/chat-media';
+import { mediaCandidates, type ChatMediaRef } from '$lib/services/chat-media';
 import './ChatMedia.css';
 
 const nameOf = (path: string) => path.replace(/[?#].*$/, '').split(/[\\/]/).pop() ?? path;
-
-/** Where the file can be: as written, or in the folder the media tools save to. */
-export function mediaCandidates(root: string | null, path: string): string[] {
-  const candidates = [resolveChatFilePath(root, path)];
-  if (root && !/^(?:[a-z]:|file:|~|[\\/])/i.test(path) && !/^(?:\.[\\/])?generations[\\/]/.test(path)) {
-    candidates.push(resolveChatFilePath(root, `generations/${path}`));
-  }
-  return candidates;
-}
 
 /** A source the webview can load, or null when the file cannot be read. */
 async function mediaSource(ref: ChatMediaRef, roots: (string | null)[]): Promise<string | null> {

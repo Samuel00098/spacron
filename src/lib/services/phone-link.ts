@@ -23,6 +23,7 @@ import type { StructuredApproval } from './structured-chat/codex-session';
 import { extractTextQuestions, stripTextAskBlock, trailingAssistantTextAsk } from './structured-chat/text-questions';
 import { structuredVisualsSpot } from './structured-chat/visuals';
 import { imageDataUrlsFor } from './structured-chat/attachments';
+import { mediaByItem, type ChatMediaRef } from './chat-media';
 /**
  * Renderer side of the phone link. The Electron main process owns the socket;
  * this answers the allowlisted requests it forwards and pushes live changes.
@@ -719,6 +720,9 @@ interface PhoneHandover {
   carriesContext: boolean;
 }
 
+/** Per chat, the files its history shows: the only ones `chats.media` hands to a phone. */
+const phoneMediaFiles = new Map<string, Set<string>>();
+
 function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, includeLiveActivity = true, windowed = false, pastSteps = 0) {
   const chat = phoneChatState(record);
   const history = structuredSessionHistory(record.id, limit);
@@ -762,8 +766,11 @@ function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, i
   for (let i = combined.length - 1; i >= 0; i -= 1) {
     if (combined[i].kind === 'user' || combined[i].kind === 'command') { lastUserIndex = i; break; }
   }
+  const shown = includeLiveActivity && !windowed
+    ? mediaByItem(combined.filter(item => item.kind !== 'assistant' && item.kind !== 'progress' || stripFollowUp(item.text).trim())) : null;
+  if (shown) phoneMediaFiles.set(record.id, shown.files);
   let author = chat.author;
-  const messages: Array<{ images?: string[]; visuals?: Record<string,string>; changes?: Array<{ path: string; kind: 'edit' | 'write' | 'delete'; added: number; removed: number }>; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity'; text: string; author?: string; status?: 'running' | 'done' | 'error'; at?: number; handover?: PhoneHandover }> = [];
+  const messages: Array<{ media?: ChatMediaRef[]; images?: string[]; visuals?: Record<string,string>; changes?: Array<{ path: string; kind: 'edit' | 'write' | 'delete'; added: number; removed: number }>; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity'; text: string; author?: string; status?: 'running' | 'done' | 'error'; at?: number; handover?: PhoneHandover }> = [];
   const sentAt = (item: TerminalChatItem) => {
     const at = item.time ? Date.parse(item.time) : NaN;
     return Number.isFinite(at) ? { at } : {};
@@ -793,6 +800,7 @@ function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, i
           id: item.id, kind: 'assistant', author, ...sentAt(item),
           text: text.length > 60000 ? text.slice(0, 60000) + '…' : text,
           ...(changes?.length ? { changes } : {}),
+          ...(shown?.media.has(item.id) ? { media: shown.media.get(item.id) } : {}),
         });
       }
     } else if (item.kind === 'notice') {
@@ -812,6 +820,7 @@ function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, i
           ...sentAt(item),
           text: summary,
           status,
+          ...(shown?.media.has(item.id) ? { media: shown.media.get(item.id) } : {}),
         });
       }
     }
@@ -1198,6 +1207,13 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       const key = visualKey(folder, p.file);
       if (p.controls !== undefined) saveControls(key, p.controls);
       return readControls(key);
+    }
+    case 'chats.media': {
+      const record = phoneChat(p.id);
+      if (typeof p.path !== 'string' || !phoneMediaFiles.get(record.id)?.has(p.path)) throw new Error('This file is not in the chat.');
+      const offset = typeof p.offset === 'number' && Number.isSafeInteger(p.offset) && p.offset > 0 ? p.offset : 0;
+      const { phoneChatMedia } = await import('./phone-chat-media');
+      return phoneChatMedia(record.cwd, p.path, offset);
     }
     case 'chats.history': {
       const record = phoneChat(p.id);

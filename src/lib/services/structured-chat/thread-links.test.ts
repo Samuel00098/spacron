@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canReference, linked, threadIds, threadPrompt, threadToken } from './thread-links';
+import { canReference, linked, samePlace, threadIds, threadPrompt, threadToken } from './thread-links';
 import type { StructuredSessionRecord } from './session-store';
 
 const a = { id: 'a', projectId: 'project' } as StructuredSessionRecord;
@@ -12,7 +12,11 @@ describe('thread references', () => {
     const arena = { ...b, arenaMetrics: { elapsed: 0, competitorNumber: 1 } };
     expect(canReference(a, arena)).toBe(false);
     expect(canReference(arena, a)).toBe(false);
-    expect(canReference(a, { ...b, projectId: 'other' })).toBe(false);
+    // Any project's chat can be dropped in; the menus list this project's only.
+    expect(canReference(a, { ...b, projectId: 'other' })).toBe(true);
+    expect(samePlace(a, b)).toBe(true);
+    expect(samePlace(a, { ...b, projectId: 'other' })).toBe(false);
+    expect(samePlace(a, { ...b, projectId: null, standalone: true })).toBe(false);
     expect(canReference(a, { ...b, archived: true })).toBe(false);
     expect(linked(a, b)).toBe(true);
     expect(linked(b, a)).toBe(true);

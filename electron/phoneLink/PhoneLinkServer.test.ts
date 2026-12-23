@@ -26,7 +26,7 @@ async function make(port: number, sendPush?: (t: string[], title: string, body: 
       if (method === 'bots.list') setTimeout(() => ref.s!.reply(reqId, { bots: [{ id: 'b1', name: 'Bot' }] }), 5);
       if (method === 'projects.icon.get' || method === 'projects.icon.set'
           || method === 'bots.avatar.get' || method === 'bots.avatar.set'
-          || ['projects.file', 'tasks.github', 'tasks.github.detail', 'tasks.github.action', 'tasks.agents', 'tasks.sendToAgent', 'agents.icons', 'chats.create', 'chats.agents', 'chats.models', 'chats.configure', 'chats.answer', 'chats.send', 'chats.stop', 'chats.queue.remove', 'chats.update', 'chats.details', 'chats.workspace', 'chats.merge', 'chats.delete',
+          || ['projects.file', 'tasks.github', 'tasks.github.detail', 'tasks.github.action', 'tasks.agents', 'tasks.sendToAgent', 'agents.icons', 'chats.media', 'chats.create', 'chats.agents', 'chats.models', 'chats.configure', 'chats.answer', 'chats.send', 'chats.stop', 'chats.queue.remove', 'chats.update', 'chats.details', 'chats.workspace', 'chats.merge', 'chats.delete',
             'bots.chat.delete', 'bots.chat.queue.remove', 'terminals.list', 'terminals.agents', 'terminals.launch', 'terminals.read', 'terminals.input',
             'bots.chat.history', 'bots.chat.new', 'bots.chat.send', 'bots.chat.stop', 'bots.edit.get', 'bots.edit.models', 'bots.edit.save',
             'arena.list', 'arena.models', 'arena.start', 'arena.rank', 'arena.judge.preview', 'arena.judge', 'arena.delete', 'arena.files'].includes(method)) {
@@ -116,6 +116,7 @@ describe('PhoneLinkServer', () => {
       ['projects.icon.set', { id: 'p1', icon: 'icon:code' }],
       ['bots.avatar.get', { id: 'b1' }],
       ['bots.avatar.set', { id: 'b1', icon: 'owl' }],
+      ['chats.media', { id: 'c1', path: 'generations/cat.png' }],
       ['chats.create', { projectId: 'p1' }],
       ['chats.agents', { id: 'c1' }],
       ['chats.models', { id: 'c1', agent: 'claude' }],

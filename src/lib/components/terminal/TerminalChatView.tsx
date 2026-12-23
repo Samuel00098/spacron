@@ -1,7 +1,7 @@
 import { useFloatingComposer } from './useFloatingComposer';
 import { stripSideChatContext } from '$lib/services/side-chat-context';
 import { addSideChat } from '$lib/services/structured-chat/side-chats';
-import { canReference, threadIds, threadPrompt, threadToken } from '$lib/services/structured-chat/thread-links';
+import { canReference, samePlace, threadIds, threadPrompt, threadToken } from '$lib/services/structured-chat/thread-links';
 import { forkStructuredSession, structuredSessions, recordItemsSnapshot, linkThreads, openStructuredRecordBeside, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { visibleAgentPrompt } from '$lib/services/orchestrator/agent-charter';
 import LiveAgentVoice from './LiveAgentVoice';
@@ -170,8 +170,8 @@ import type { StructuredAccess } from '$lib/services/structured-chat/provider';
 import StructuredAgentModelPicker from './StructuredAgentModelPicker';
 import RemoteControlBadge from './RemoteControlBadge';
 import { renderedVisuals } from '$lib/services/rendered-visuals';
-import { mediaKind, turnMedia } from '$lib/services/chat-media';
-import ChatMedia, { mediaCandidates } from './ChatMedia';
+import { mediaCandidates, mediaKind, turnMedia } from '$lib/services/chat-media';
+import ChatMedia from './ChatMedia';
 import {
   CommandOutput,
   CommandRow,
@@ -909,9 +909,12 @@ export default function TerminalChatView({
   const [forking, setForking] = useState(false);
   const records = useStore(structuredSessions);
   const source = structuredMode && !arenaLabel ? structuredRecord ?? (savedThreadId ? records[savedThreadId] : null) : null;
-  const threads = useMemo(() => source ? Object.values(records).filter(row => canReference(source, row))
+  // Every chat a message here can refer to, and the ones from this place, which the menus list.
+  const reachable = useMemo(() => source ? Object.values(records).filter(row => canReference(source, row))
     .sort((a, b) => b.updatedAt - a.updatedAt) : [], [records, source]);
-  const chatProject = useStore(projects).get(structuredRecord?.projectId ?? '');
+  const threads = useMemo(() => source ? reachable.filter(row => samePlace(source, row)) : [], [reachable, source]);
+  const projectMap = useStore(projects);
+  const chatProject = projectMap.get(structuredRecord?.projectId ?? '');
   const chatRepoPath = worktree?.path
     ?? (structuredRecord?.listChat && !samePath(root, chatProject?.root_path) ? root : null);
   const spawnReceipts = useMemo(() => structuredMode && structuredRecord ? subagentSpawnReceipts(structuredRecord) : [], [structuredMode, structuredRecord]);
@@ -1247,12 +1250,12 @@ export default function TerminalChatView({
     // waits here. Ctrl+Enter ("send now") types it into the running turn.
     const willQueue = busy && !options.now && queueFollowUps && !isSide;
     if ((!text && !images.length) || (sending && !isSide && !willQueue) || !isRunning || relaunching) return;
-    if (structuredMode && threadIds(text, threads).length) {
+    if (structuredMode && threadIds(text, reachable).length) {
       try {
         if (arenaLabel) throw new Error('Thread links are unavailable in Agent Arena.');
         if (!source) throw new Error('No active thread.');
-        const ids = threadIds(text, threads);
-        text = threadPrompt(text, threads, recordItemsSnapshot);
+        const ids = threadIds(text, reachable);
+        text = threadPrompt(text, reachable, recordItemsSnapshot);
         linkThreads(source.id, ids);
       } catch (err) {
         setError(String(err));
@@ -1522,7 +1525,7 @@ export default function TerminalChatView({
       }
     } else if (mention && item.kind === 'thread') {
       const target = threads.find(row => row.id === item.id);
-      if (target) replaceToken(mention.start, threadToken(target, threads) + ' ');
+      if (target) replaceToken(mention.start, threadToken(target, reachable) + ' ');
     } else if (mention && item.kind === 'file') {
       replaceToken(mention.start, `@${/\s/.test(item.path) ? `"${item.path}"` : item.path} `);
     }
@@ -2221,11 +2224,11 @@ export default function TerminalChatView({
     setDropOver(false);
     if (!files.length) {
       if (source && hint.startsWith('spacron-thread://')) {
-        const target = threads.find(row => hint === 'spacron-thread://' + row.id);
-        if (target) replaceToken(caret, (/\S$/.test(draft.slice(0, caret)) ? ' ' : '') + threadToken(target, threads) + ' ');
+        const target = reachable.find(row => hint === 'spacron-thread://' + row.id);
+        if (target) replaceToken(caret, (/\S$/.test(draft.slice(0, caret)) ? ' ' : '') + threadToken(target, reachable) + ' ');
         else setError(hint === 'spacron-thread://' + source.id
           ? 'This is the chat you are in. Drag a different one here.'
-          : 'That chat cannot be shared here. Only chats from the same place can be.');
+          : 'That chat cannot be shared here.');
       }
       else await attachDroppedPaths(parseDroppedPaths(hint));
       requestAnimationFrame(() => textareaRef.current?.focus());
@@ -2812,9 +2815,11 @@ export default function TerminalChatView({
             onDictate={toggleTerminalTranscription}
           />
         )}
-        {source && threadIds(draft, threads).map(id => (
-          <small key={id}>Sharing recent messages from {threads.find(row => row.id === id)?.title || 'an unavailable chat'}</small>
-        ))}
+        {source && threadIds(draft, reachable).map(id => {
+          const row = reachable.find(entry => entry.id === id);
+          const from = row && !samePlace(source, row) ? projectMap.get(row.projectId ?? '')?.name : null;
+          return <small key={id}>Sharing recent messages from {row ? row.title || 'Untitled' : 'an unavailable chat'}{from ? ` in ${from}` : ''}</small>;
+        })}
         <div
           ref={composerRef}
           className={`terminal-chat-composer${isRunning ? '' : ' exited'}${dropOver ? ' drop-over' : ''}`}

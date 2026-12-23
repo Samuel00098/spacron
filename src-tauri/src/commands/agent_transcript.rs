@@ -167,6 +167,48 @@ pub async fn chat_image_preview(path: String) -> Result<String, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// Largest video a phone may copy from a chat.
+const MAX_PHONE_VIDEO_BYTES: u64 = 200 * 1024 * 1024;
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoChunk {
+    pub size: u64,
+    /// Milliseconds since the epoch, so a changed file is not mistaken for a saved copy.
+    pub modified: u64,
+    pub data: String,
+}
+
+/// One base64 piece of a video a chat shows, for a paired phone. Videos only,
+/// size-capped; the caller has already checked that the chat names the file.
+#[spacron_rpc_macro::spacron_command]
+pub async fn chat_video_chunk(path: String, offset: u64, length: u64) -> Result<VideoChunk, String> {
+    crate::rpc::runtime::spawn_blocking(move || {
+        use base64::Engine;
+        use std::io::{Read, Seek, SeekFrom};
+        let p = PathBuf::from(&path);
+        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        if !matches!(ext.as_str(), "mp4" | "m4v" | "webm" | "mov") {
+            return Err("Not a video".to_string());
+        }
+        let meta = fs::metadata(&p).map_err(|e| e.to_string())?;
+        if !meta.is_file() {
+            return Err("Not a file".to_string());
+        }
+        if meta.len() > MAX_PHONE_VIDEO_BYTES {
+            return Err("This video is too large for the phone. Open it on your computer.".to_string());
+        }
+        let modified = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
+        let mut file = fs::File::open(&p).map_err(|e| e.to_string())?;
+        file.seek(SeekFrom::Start(offset)).map_err(|e| e.to_string())?;
+        let mut bytes = Vec::new();
+        file.take(length.min(2 * 1024 * 1024)).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+        Ok(VideoChunk { size: meta.len(), modified, data: base64::engine::general_purpose::STANDARD.encode(bytes) })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SubagentQuery {
@@ -1457,6 +1499,27 @@ fn read_opencode(q: &TranscriptQuery) -> Result<TranscriptResult, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn video_chunks_cover_the_file_and_refuse_other_files() {
+        use base64::Engine;
+        let read = |path: &Path, offset, length| {
+            tokio::runtime::Runtime::new().unwrap().block_on(chat_video_chunk(path.to_string_lossy().to_string(), offset, length))
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let clip = dir.path().join("clip.MP4");
+        fs::write(&clip, b"0123456789").unwrap();
+        let mut whole = Vec::new();
+        for offset in [0, 4, 8, 10] {
+            let part = read(&clip, offset, 4).unwrap();
+            assert_eq!(part.size, 10);
+            whole.extend(base64::engine::general_purpose::STANDARD.decode(part.data).unwrap());
+        }
+        assert_eq!(whole, b"0123456789");
+        let secret = dir.path().join("secret.txt");
+        fs::write(&secret, b"x").unwrap();
+        assert!(read(&secret, 0, 4).is_err());
+    }
 
     #[test]
     fn claude_dir_name_matches_cli_encoding() {

@@ -4,6 +4,7 @@
  * files its replies point to, and sit above the turn's last reply, where they
  * stay when the steps fold away.
  */
+import { resolveChatFilePath } from './chat-markdown-links';
 import type { VisualBlock } from './rendered-visuals';
 
 export interface ChatMediaRef {
@@ -34,6 +35,15 @@ export function mediaKind(path: string): ChatMediaRef['kind'] | null {
   const clean = path.replace(/[?#].*$/, '');
   if (new RegExp(`\\.(?:${IMAGE})$`, 'i').test(clean)) return 'image';
   return new RegExp(`\\.(?:${VIDEO})$`, 'i').test(clean) ? 'video' : null;
+}
+
+/** Where the file can be: as written, or in the folder the media tools save to. */
+export function mediaCandidates(root: string | null, path: string): string[] {
+  const candidates = [resolveChatFilePath(root, path)];
+  if (root && !/^(?:[a-z]:|file:|~|[\\/])/i.test(path) && !/^(?:\.[\\/])?generations[\\/]/.test(path)) {
+    candidates.push(resolveChatFilePath(root, `generations/${path}`));
+  }
+  return candidates;
 }
 
 function refs(paths: string[]): ChatMediaRef[] {
@@ -87,9 +97,14 @@ function decoded(target: string): string {
   try { return decodeURI(target); } catch { return target; }
 }
 
+/** What a reply embeds, as written. */
+function embedTargets(text: string): string[] {
+  return [...text.matchAll(/!\[[^\]]*\]\(\s*(?:<([^>]+)>|([^)\s]+))/g)].map((match) => match[1] ?? match[2]);
+}
+
 /** The pictures and videos a reply embeds itself. */
 function embedsIn(text: string): ChatMediaRef[] {
-  return refs([...text.matchAll(/!\[[^\]]*\]\(\s*(?:<([^>]+)>|([^)\s]+))/g)].map((match) => decoded(match[1] ?? match[2])));
+  return refs(embedTargets(text).map(decoded));
 }
 
 /** What one reply points to and does not already show itself. Plain text (`plain`) shows no pictures of its own. */
@@ -135,4 +150,32 @@ export function turnMedia(blocks: VisualBlock[]): Map<string, ChatMediaRef[]> {
   }
   close();
   return out;
+}
+
+/**
+ * The same media for a plain list of chat items (the phone's history), by the id
+ * of the item that shows it, and every file those items may ask to load.
+ */
+export function mediaByItem(items: { id: string; kind: string; text: string; toolName?: string | null; toolOutput?: string | null; toolStatus?: string | null }[]) {
+  const blocks: VisualBlock[] = [];
+  const files = new Set<string>();
+  let steps: typeof items = [];
+  const flush = () => {
+    // The newest step carries it, so it stays put in a growing strip.
+    if (steps.length) blocks.push({ type: 'activity', id: steps[steps.length - 1].id, items: steps });
+    steps = [];
+  };
+  for (const item of items) {
+    if (item.kind === 'tool') { steps.push(item); continue; }
+    const type = item.kind === 'user' || item.kind === 'command' ? 'user'
+      : item.kind === 'assistant' || item.kind === 'progress' ? 'assistant' : null;
+    if (!type) continue;
+    flush();
+    blocks.push({ type, item });
+    if (type === 'assistant' && item.text.includes('![')) for (const target of embedTargets(item.text)) files.add(target).add(decoded(target));
+  }
+  flush();
+  const media = turnMedia(blocks);
+  for (const list of media.values()) for (const ref of list) files.add(ref.path);
+  return { media, files };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mediaFromReply, mediaFromTool, replyMedia, turnMedia } from './chat-media';
+import { mediaByItem, mediaFromReply, mediaFromTool, replyMedia, turnMedia } from './chat-media';
 
 const tool = (toolOutput: string, extra = {}) => ({ id: 't', kind: 'tool', text: '', toolName: 'mcp__spacron-mcp__generate_image', toolOutput, toolStatus: 'done', ...extra });
 const say = (id: string, text: string) => ({ type: 'assistant', item: { id, kind: 'assistant', text } });
@@ -46,4 +46,28 @@ it('gives one reply its files once, and embeds only where the text cannot show t
   const text = 'Made ![one](one.png), [two](out/two.png) and `out/two.png`.';
   expect(replyMedia(text)).toEqual([{ path: 'out/two.png', kind: 'image' }]);
   expect(replyMedia(text, true).map((ref) => ref.path)).toEqual(['one.png', 'out/two.png']);
+});
+
+describe('mediaByItem', () => {
+  const item = (id: string, kind: string, text = '', extra = {}) => ({ id, kind, text, ...extra });
+  it('puts a turn\'s media on its last reply and lists every file it may load', () => {
+    const { media, files } = mediaByItem([
+      item('u1', 'user', 'draw `C:\\secret.png`'), { ...tool('Saved the image to /w/generations/cat.png'), id: 't1' },
+      item('p1', 'progress', 'Working'), item('a1', 'assistant', 'Done ![chart](out/my%20chart.svg)'),
+      item('u2', 'user', 'again'), { ...tool('Saved the video to /w/generations/a.mp4', { toolName: 'generate_video' }), id: 't2' }, item('t3', 'tool'),
+    ]);
+    expect([...media]).toEqual([
+      ['a1', [{ path: '/w/generations/cat.png', kind: 'image' }]],
+      ['t3', [{ path: '/w/generations/a.mp4', kind: 'video' }]],
+    ]);
+    expect([...files].sort()).toEqual(['/w/generations/a.mp4', '/w/generations/cat.png', 'out/my chart.svg', 'out/my%20chart.svg']);
+  });
+  it('stays quick on a long chat, which the phone asks for every second', () => {
+    const items = Array.from({ length: 5000 }, (_, i) => item(String(i), i % 10 ? (i % 2 ? 'tool' : 'assistant') : 'user', 'Some words about `src/a.ts` and [a page](https://x.com). '.repeat(20)));
+    const started = performance.now();
+    mediaByItem(items);
+    const took = performance.now() - started;
+    console.log('mediaByItem 5000:', Math.round(took), 'ms');
+    expect(took).toBeLessThan(500);
+  });
 });

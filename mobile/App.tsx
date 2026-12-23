@@ -7,7 +7,8 @@ import { WorkspaceBar, WorkspaceRow, type ChatPlace } from './src/ChatWorkspace'
 import { panelHistory } from './src/panelHistory';
 import { QuestionCard, type ChatAsk } from './src/QuestionCard';
 import { Image } from 'react-native';
-import { Reply } from './src/Reply';
+import { ChatMedia, ChatReply } from './src/ChatMedia';
+import type { ChatMediaRef, MediaLoad } from './src/chatMediaStore';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, FlatList, Keyboard, KeyboardAvoidingView, Linking, Platform, Modal, Pressable, RefreshControl, ScrollView, Share, StyleSheet, Switch, Text, TextInput, useColorScheme, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -47,7 +48,7 @@ import TerminalRoom, { TerminalScreen } from './src/TerminalRoom';
 import { ArenaList, ArenaMatchView, ArenaSetupModal } from './src/ArenaRoom';
 import { sampleArenaRuns, type ArenaAgentOption, type ArenaCompetitorView, type ArenaRunView } from './src/arenaUtils';
 
-type ChatMessage = { turn?: TurnInfo; steps?: ChatMessage[]; pastQuestions?: string[]; images?: string[]; visuals?: Record<string,string>; changes?: ChangedFileSummary[]; calls?: ChatMessage[]; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity' | 'turn'; text: string; at?: number; handover?: Handover; author?: string; status?: 'running' | 'done' | 'error' };
+type ChatMessage = { media?: ChatMediaRef[]; turn?: TurnInfo; steps?: ChatMessage[]; pastQuestions?: string[]; images?: string[]; visuals?: Record<string,string>; changes?: ChangedFileSummary[]; calls?: ChatMessage[]; id: string; kind: 'user' | 'assistant' | 'divider' | 'activity' | 'turn'; text: string; at?: number; handover?: Handover; author?: string; status?: 'running' | 'done' | 'error' };
 type Tab = 'chats' | 'bots' | 'tasks' | 'usage' | 'settings';
 // Automations share the Tasks tab; its switcher picks between them.
 type Page = Tab | 'automations';
@@ -1428,6 +1429,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const newThread = !!openChat && !openChat.bot && !isTerminalThread && !threadData.length && !historyStatus && !showQuestion
     && (chatLoaded || viaServerChat || createdChatId === openChat.id)
     && !activeChat?.busy && !chatQueue.length;
+  const loadMedia: MediaLoad | undefined = desktop && openChat && !openChatIsBot
+    ? (path, offset = 0) => desktop.call('chats.media', { id: openChat.id, path, offset }, 65_000) : undefined;
+  const mediaOf = (media?: ChatMediaRef[]) => media?.length ? <ChatMedia chat={openChatId ?? ''} media={media} load={loadMedia} theme={t}
+    onOpenImage={(uri, label) => setPreviewImage({ uri, label })}/> : null;
   const renderMessage = (item: ChatMessage): React.ReactElement => item.handover ? (
     <HandoverCard handover={item.handover} theme={t}/>
   ) : item.kind === 'turn' && item.turn ? (
@@ -1440,7 +1445,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   ) : item.id === '__local_working__' ? (
     <WorkingLine text={item.text} t={t}/>
   ) : item.kind === 'activity' ? (
-    <ToolStrip calls={item.calls ?? [item]} t={t}/>
+    <View style={{gap:10}}>
+      <ToolStrip calls={item.calls ?? [item]} t={t}/>
+      {mediaOf((item.calls ?? [item]).flatMap(call => call.media ?? []))}
+    </View>
   ) : item.kind === 'user' ? (
     <View>
     <View style={[s.message, s.userMessage, wide && { maxWidth: '80%' }]}>
@@ -1457,7 +1465,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     </View>
   ) : (
     <View>
-      {!!item.text && <Reply onImagePress={(uri, label) => setPreviewImage({ uri, label })} localLink={desktop && threadProject ? href=>{
+      {mediaOf(item.media)}
+      {!!item.text && <ChatReply chat={openChatId ?? ''} load={loadMedia} onImagePress={(uri, label) => setPreviewImage({ uri, label })} localLink={desktop && threadProject ? href=>{
         const initial=fileLink(href,threadProject.path);
         return initial===undefined ? undefined : ()=>openFiles({project:threadProject,initial});
       }:undefined} text={item.text} onVisualCompose={text => visualDraft.current?.(text)} syncVisual={desktop && item.visuals ? (file, controls) =>

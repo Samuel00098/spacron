@@ -344,6 +344,7 @@ pub fn build_registry() -> RpcRegistry {
         crate::commands::agent_transcript::agent_transcript_read,
         crate::commands::agent_transcript::chat_allow_image_preview,
         crate::commands::agent_transcript::chat_image_preview,
+        crate::commands::agent_transcript::chat_video_chunk,
         crate::commands::agent_transcript::agent_subagent_transcript_read,
         crate::commands::chat_extras::chat_list_files,
         crate::commands::chat_extras::chat_find_file,
