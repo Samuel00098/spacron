@@ -53,6 +53,7 @@ export default function TerminalThreadHost({ activeRecordId }: { activeRecordId:
   const everySession = useStore(allProjectSessions);
   const showWorkspace = useStore(chatShowWorkspace);
   const [switchingId, setSwitchingId] = useState<string | null>(null);
+  const [restartingId, setRestartingId] = useState<string | null>(null);
 
   const entries = Object.entries(liveMap);
   if (entries.length === 0) return null;
@@ -137,9 +138,13 @@ export default function TerminalThreadHost({ activeRecordId }: { activeRecordId:
                 <button
                   type="button"
                   className="terminal-thread-header-btn icon-only"
+                  disabled={restartingId === record.id}
                   title={`Restart ${agentName}`}
                   aria-label={`Restart ${agentName}`}
-                  onClick={() => void launchTerminalThread(record.id, { restart: true })}
+                  onClick={() => {
+                    setRestartingId(record.id);
+                    void launchTerminalThread(record.id, { restart: true }).finally(() => setRestartingId(null));
+                  }}
                 >
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M21 12a9 9 0 1 1-2.64-6.36" />
@@ -167,6 +172,7 @@ export default function TerminalThreadHost({ activeRecordId }: { activeRecordId:
 
             <div className="terminal-thread-body">
               <TerminalPane
+                key={ptySessionId}
                 sessionId={ptySessionId}
                 paneIndex={0}
                 isActive={isVisible}

@@ -1158,8 +1158,10 @@ function TerminalPane({
         const barRect = barEl.getBoundingClientRect();
         overBar = cx >= barRect.left && cx <= barRect.right && cy >= barRect.top && cy <= barRect.bottom;
       }
-      const overChat = typeof cx === 'number' && typeof cy === 'number'
-        && document.elementFromPoint(cx, cy)?.closest('.terminal-chat-view, .chat-mode-panel');
+      const overChatEl = typeof cx === 'number' && typeof cy === 'number'
+        ? document.elementFromPoint(cx, cy)?.closest('.terminal-chat-view, .chat-mode-panel')
+        : null;
+      const overChat = Boolean(overChatEl && !overChatEl.classList.contains('terminal-thread-layer'));
       if (endedPath && overPane && !overBar && !overChat) {
         const text = endedPath.replace(/\\/g, '/');
         pasteIntoTerminal(text);
@@ -1473,6 +1475,9 @@ function TerminalPane({
         requestAnimationFrame(async () => {
           await fitAfterFonts();
           if (isReattach) forcePtyRepaint();
+          if (!disposed && embedded && isActiveRef.current && !isModalOpen()) {
+            term.focus();
+          }
         }),
       );
 
@@ -1882,7 +1887,15 @@ function TerminalPane({
   return (
     <div
       className={classNames}
-      onClick={onActivate}
+      onClick={(event) => {
+        onActivate();
+        if (embedded && !chatActive && termRef.current && !termRef.current.hasSelection()) {
+          const target = event.target as HTMLElement | null;
+          if (!target?.closest('button, a, input, textarea, [role="menu"]')) {
+            termRef.current.focus();
+          }
+        }
+      }}
       onContextMenu={handleContextMenu}
       style={{ '--terminal-font-family': fontFamily } as React.CSSProperties}
     >

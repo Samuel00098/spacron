@@ -55,6 +55,7 @@ import {
 import StandaloneChatPanel from '$lib/components/workspace/StandaloneChatPanel.tsx';
 import ProjectListChatPanel from '$lib/components/workspace/ProjectListChatPanel.tsx';
 import TerminalThreadHost from '$lib/components/workspace/TerminalThreadHost.tsx';
+import { terminalThreadSessions } from '$lib/services/structured-chat/terminal-threads';
 import BotsPanel from '$lib/components/bots/BotsPanel';
 import BotBrowserPane from '$lib/components/bots/BotBrowserPane';
 import ArenaPanel from './ArenaPanel';
@@ -717,6 +718,17 @@ export default function AppShell() {
     : null;
   const openProjectListChat = useStore(projectListChat);
   const projectListChatOpen = openProjectListChat !== null;
+  const liveTerminalThreads = useStore(terminalThreadSessions);
+  const activeTerminalThreadId = botsLayerOpen
+    ? null
+    : standaloneLayerOpen
+      ? activeStandaloneRecord?.id ?? null
+      : openProjectListChat?.recordId ?? null;
+  const activeTerminalThreadLive = Boolean(
+    activeTerminalThreadId
+    && allStructuredSessions[activeTerminalThreadId]?.view === 'terminal'
+    && liveTerminalThreads[activeTerminalThreadId] != null,
+  );
   useEffect(() => {
     if (botsLayerOpen && get(standaloneChatOpen)) dismissStandaloneChat();
   }, [botsLayerOpen]);
@@ -4748,28 +4760,20 @@ export default function AppShell() {
                       so switching projects never unmounts a running bot's webview or
                       disturbs any project's own Browser room or tabs. */}
                   {botBrowserMounted && <BotBrowserPane visible={botBrowserVisible} />}
-                  {standaloneLayerOpen && (
+                  {standaloneLayerOpen && !activeTerminalThreadLive && (
                     <div className="standalone-chat-layer">
                       <StandaloneChatPanel />
                     </div>
                   )}
                   {/* A project list chat uses the same layer, in its project's folder. */}
-                  {projectListChatOpen && !standaloneLayerOpen && !botsLayerOpen && (
+                  {projectListChatOpen && !standaloneLayerOpen && !botsLayerOpen && !activeTerminalThreadLive && (
                     <div className="standalone-chat-layer project-list-chat-layer">
                       <ProjectListChatPanel />
                     </div>
                   )}
                   {/* Persistent live Terminal Threads: stay mounted (parked) across
                       thread, project, Bots, and Arena switches so xterm never resets. */}
-                  <TerminalThreadHost
-                    activeRecordId={
-                      botsLayerOpen
-                        ? null
-                        : standaloneLayerOpen
-                          ? activeStandaloneRecord?.id ?? null
-                          : openProjectListChat?.recordId ?? null
-                    }
-                  />
+                  <TerminalThreadHost activeRecordId={activeTerminalThreadId} />
                 </main>
 
                 {renderRightUtilityPanel()}

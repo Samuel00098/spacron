@@ -1,6 +1,6 @@
 /* Unified Terminal Thread host — lives in .rooms-table alongside .standalone-chat-layer */
 
-.app-shell .terminal-thread-layer {
+.app-shell .rooms-table > .terminal-thread-layer {
   position: absolute;
   inset: 0;
   z-index: 125;
@@ -9,11 +9,12 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  pointer-events: auto;
   border-radius: var(--bento-radius, 16px);
   background: var(--major-panel-surface, var(--bg-secondary));
 }
 
-.app-shell .terminal-thread-layer.parked {
+.app-shell .rooms-table > .terminal-thread-layer.parked {
   visibility: hidden;
   pointer-events: none;
   z-index: -1;
