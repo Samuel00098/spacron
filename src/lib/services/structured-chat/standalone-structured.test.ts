@@ -185,11 +185,11 @@ describe('standalone-structured', () => {
     expect(saved[old.id]).toBeTruthy();
   });
 
-  it('starts a new standalone chat asking before it acts', async () => {
+  it('starts a new no-project chat with full access by default', async () => {
     const rec = createStandaloneStructuredRecord({ provider: 'claude' });
-    expect(rec.access).toBe('ask');
+    expect(rec.access).toBe('full-access');
     await sendStandaloneStructuredMessage(rec.id, 'Hello');
-    expect(h.claude.start).toHaveBeenCalledWith(expect.any(Number), expect.any(String), expect.objectContaining({ access: 'ask' }));
+    expect(h.claude.start).toHaveBeenCalledWith(expect.any(Number), expect.any(String), expect.objectContaining({ access: 'full-access' }));
   });
 
   it('promotes a standalone structured chat to a project with exported files and brief', async () => {

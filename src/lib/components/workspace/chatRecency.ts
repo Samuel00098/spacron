@@ -1,9 +1,12 @@
 import {
   DEFAULT_CHAT_AUTO_SETTLE_MS,
+  DEFAULT_CHAT_SNOOZE_QUICK_MINUTES,
   DEFAULT_CHAT_SNOOZE_TIMES,
+  formatSnoozeQuickMinutes,
   type ChatSnoozeTimes,
 } from '$lib/stores/chatViewSettings';
 
+const MINUTE = 60_000;
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
 const AUTO_SETTLE_IDLE_MS = DEFAULT_CHAT_AUTO_SETTLE_MS;
@@ -46,16 +49,22 @@ function clockOn(now: number, days: number, time: string): number {
 
 export function snoozePresets(now = Date.now(), times: ChatSnoozeTimes = DEFAULT_CHAT_SNOOZE_TIMES): SnoozePreset[] {
   const evening = clockOn(now, 0, times.evening);
+  const tomorrow = clockOn(now, 1, times.morning);
   const daysToWeek = (times.weekday - new Date(now).getDay() + 7) % 7 || 7;
-  const today = [
-    { id: '1h', label: 'In 1 hour', until: now + HOUR },
-    { id: '3h', label: 'In 3 hours', until: now + 3 * HOUR },
+  const week = clockOn(now, daysToWeek, times.morning);
+  const quickList = times.quickMinutes ?? [...DEFAULT_CHAT_SNOOZE_QUICK_MINUTES];
+  const quickPresets = quickList.map((minutes) => {
+    const { id, label } = formatSnoozeQuickMinutes(minutes);
+    return { id, label, until: now + minutes * MINUTE };
+  });
+  const timed = [
+    ...quickPresets,
     ...(evening > now ? [{ id: 'evening', label: 'This evening', until: evening }] : []),
+    { id: 'tomorrow', label: 'Tomorrow', until: tomorrow },
+    { id: 'week', label: 'Next week', until: week },
   ].sort((a, b) => a.until - b.until);
   return [
-    ...today,
-    { id: 'tomorrow', label: 'Tomorrow', until: clockOn(now, 1, times.morning) },
-    { id: 'week', label: 'Next week', until: clockOn(now, daysToWeek, times.morning) },
+    ...timed,
     { id: 'indefinitely', label: 'Indefinitely', until: SNOOZE_INDEFINITELY },
   ];
 }
@@ -107,6 +116,8 @@ export type ChatAttentionBucket = 'pinned' | 'active' | 'snoozed' | 'settled';
 
 export interface PartitionableChatRow {
   record: {
+    id?: string;
+    createdAt?: number;
     updatedAt: number;
     pinned?: boolean;
     settledAt?: number | null;
@@ -176,8 +187,13 @@ export function partitionSidebarChats<T extends PartitionableChatRow>(
     else if (bucket === 'settled') settled.push(row);
     else active.push(row);
   }
-  // Newest turn first. Not by `updatedAt`: that moves with every step, so two would keep trading places.
-  running.sort((a, b) => (b.turnSince ?? 0) - (a.turnSince ?? 0));
+  // Newest turn first, with deterministic tie-breakers so `updatedAt` (which
+  // ticks on every streamed step) can never make two running chats trade places.
+  running.sort((a, b) =>
+    (b.turnSince ?? 0) - (a.turnSince ?? 0)
+    || (b.record.createdAt ?? 0) - (a.record.createdAt ?? 0)
+    || (a.record.id ?? '').localeCompare(b.record.id ?? ''),
+  );
   // Snoozed sorted by soonest wake time first.
   snoozed.sort((a, b) => (a.record.snoozedUntil ?? 0) - (b.record.snoozedUntil ?? 0));
   return { running, pinned, active, snoozed, settled };

@@ -43,9 +43,12 @@ describe('attention buckets (pinned, active, snoozed, settled)', () => {
     statusKind?: PartitionableChatRow['statusKind'];
     turnSince?: number;
   } = {}) {
+    const id = overrides.id ?? 'c1';
     return {
-      id: overrides.id ?? 'c1',
+      id,
       record: {
+        id,
+        createdAt: overrides.createdAt ?? now - 20 * 60_000,
         updatedAt: overrides.updatedAt ?? now - 10 * 60_000,
         pinned: overrides.pinned,
         settledAt: overrides.settledAt,
@@ -124,6 +127,24 @@ describe('attention buckets (pinned, active, snoozed, settled)', () => {
     // Local times, like the menu itself. 22 December 2026 is a Tuesday.
     expect(ids(new Date(2026, 11, 22, 15, 57))).toEqual(['1h', 'evening', '3h', 'tomorrow', 'week', 'indefinitely']);
     expect(ids(new Date(2026, 11, 22, 18, 0))).toEqual(['1h', '3h', 'tomorrow', 'week', 'indefinitely']);
+  });
+
+  it('keeps tied running chats in deterministic order even when updatedAt order flips', () => {
+    const first = row({ id: 'chat-a', statusKind: 'working', createdAt: now - 5_000, updatedAt: now - 100 });
+    const second = row({ id: 'chat-b', statusKind: 'working', createdAt: now - 1_000, updatedAt: now - 500 });
+    expect(partitionSidebarChats([first, second], now, false).running.map((r) => r.id)).toEqual(['chat-b', 'chat-a']);
+    // Flip input order and updatedAt as happens when streaming chunks arrive.
+    const firstUpdated = { ...first, record: { ...first.record, updatedAt: now + 500 } };
+    expect(partitionSidebarChats([firstUpdated, second], now, false).running.map((r) => r.id)).toEqual(['chat-b', 'chat-a']);
+  });
+
+  it('uses custom quick snooze presets from Settings', () => {
+    const at = new Date(2026, 11, 22, 12, 0).getTime();
+    const presets = snoozePresets(at, { morning: '09:00', evening: '18:00', weekday: 1, quickMinutes: [15, 120, 2880] });
+    expect(presets.map((preset) => preset.id)).toEqual(['15m', '2h', 'evening', 'tomorrow', '2d', 'week', 'indefinitely']);
+    expect(presets.find((preset) => preset.id === '15m')?.label).toBe('In 15 minutes');
+    expect(presets.find((preset) => preset.id === '2h')?.label).toBe('In 2 hours');
+    expect(presets.find((preset) => preset.id === '2d')?.label).toBe('In 2 days');
   });
 
   it('uses the times and weekday from Settings', () => {

@@ -176,15 +176,15 @@ describe('structured session store', () => {
     expect(listStandaloneStructuredRecords()[0].id).toBe(older.id);
   });
 
-  it('applies the standalone access default only when creating a new chat', () => {
+  it('applies the no-project chat access default only when creating a new chat', () => {
     const existing = createStandaloneStructuredRecord({ provider: 'codex' });
-    standaloneChatDefaultAccess.set('full-access');
+    standaloneChatDefaultAccess.set('ask');
     try {
       const created = createStandaloneStructuredRecord({ provider: 'codex' });
-      expect(created.access).toBe('full-access');
-      expect(get(structuredSessions)[existing.id].access).toBe('ask');
+      expect(created.access).toBe('ask');
+      expect(get(structuredSessions)[existing.id].access).toBe('full-access');
     } finally {
-      standaloneChatDefaultAccess.set('ask');
+      standaloneChatDefaultAccess.set('full-access');
     }
   });
 

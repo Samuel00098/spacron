@@ -20,7 +20,10 @@ import {
   CHAT_CODE_FONT_SIZE_RANGE,
   CHAT_CONTRAST_RANGE,
   CHAT_FONT_SIZE_RANGE,
+  CHAT_SNOOZE_QUICK_MAX_ITEMS,
+  CHAT_SNOOZE_QUICK_MAX_MINUTES,
   DEFAULT_CHAT_APPEARANCE,
+  DEFAULT_CHAT_SNOOZE_QUICK_MINUTES,
   chatAppearance,
   chatAutoNames,
   chatAutoSettleEnabled,
@@ -43,7 +46,9 @@ import {
   CHAT_RETENTION_CHOICES,
   chatSnoozeTimes,
   formatAutoSettleDuration,
+  formatSnoozeQuickMinutes,
   normalizeChatAutoSettleMs,
+  normalizeChatSnoozeQuickMinutes,
   splitAutoSettleDuration,
   standaloneChatDefaultAccess,
   standaloneChatRetentionDays,
@@ -142,11 +147,31 @@ function Segmented<T extends string>({ value, options, onChange, label, size = '
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
+const DURATION_UNIT_OPTIONS: { value: AutoSettleUnit; label: string }[] = [
+  { value: 'minutes', label: 'Minutes' },
+  { value: 'hours', label: 'Hours' },
+  { value: 'days', label: 'Days' },
+];
+
+const SNOOZE_UNIT_MINUTES: Record<AutoSettleUnit, number> = {
+  minutes: 1,
+  hours: 60,
+  days: 24 * 60,
+};
+
+const SNOOZE_UNIT_MAX: Record<AutoSettleUnit, number> = {
+  minutes: CHAT_SNOOZE_QUICK_MAX_MINUTES,
+  hours: Math.floor(CHAT_SNOOZE_QUICK_MAX_MINUTES / 60),
+  days: Math.floor(CHAT_SNOOZE_QUICK_MAX_MINUTES / (24 * 60)),
+};
+
 /** Times for the clock menu on a chat row, and the chats waiting to come back. */
 function SchedulingCard() {
   const times = useStore(chatSnoozeTimes);
   const sessions = useStore(structuredSessions);
   const [now, setNow] = useState(Date.now);
+  const [quickAmount, setQuickAmount] = useState('30');
+  const [quickUnit, setQuickUnit] = useState<AutoSettleUnit>('minutes');
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
     return () => window.clearInterval(timer);
@@ -154,11 +179,93 @@ function SchedulingCard() {
   const waiting = Object.values(sessions)
     .filter((record) => (record.snoozedUntil ?? 0) > now && !record.archived && !record.hidden)
     .sort((a, b) => (a.snoozedUntil ?? 0) - (b.snoozedUntil ?? 0));
+  const quickMinutes = times.quickMinutes ?? [...DEFAULT_CHAT_SNOOZE_QUICK_MINUTES];
+  const isDefaultQuick = quickMinutes.length === DEFAULT_CHAT_SNOOZE_QUICK_MINUTES.length
+    && quickMinutes.every((value, index) => value === DEFAULT_CHAT_SNOOZE_QUICK_MINUTES[index]);
+  const parsedQuickAmount = Math.round(Number(quickAmount));
+  const candidateMinutes = Number.isFinite(parsedQuickAmount) && parsedQuickAmount >= 1
+    ? Math.min(CHAT_SNOOZE_QUICK_MAX_MINUTES, parsedQuickAmount * SNOOZE_UNIT_MINUTES[quickUnit])
+    : null;
+  const canAddQuick = candidateMinutes !== null
+    && quickMinutes.length < CHAT_SNOOZE_QUICK_MAX_ITEMS
+    && !quickMinutes.includes(candidateMinutes);
+
   const setTime = (key: 'morning' | 'evening', value: string) => {
     if (value) chatSnoozeTimes.set({ ...times, [key]: value });
   };
+  const setQuickPresets = (next: number[]) => {
+    chatSnoozeTimes.set({ ...times, quickMinutes: normalizeChatSnoozeQuickMinutes(next) });
+  };
+  const addQuickPreset = () => {
+    if (!canAddQuick || candidateMinutes === null) return;
+    setQuickPresets([...quickMinutes, candidateMinutes]);
+  };
   return (
-    <Card title="Scheduling" subtitle="The clock on a chat puts it away and brings it back to your list at the time you pick.">
+    <Card title="Scheduling" subtitle="The clock on a chat puts it away and brings it back to your list at the time you pick. You can customize quick snooze options here or pick a custom date from the snooze menu.">
+      <div className="settings-control-row chat-settings-snooze-presets" data-settings-key="custom-snooze-presets">
+        <div className="settings-control-copy">
+          <span>Custom snooze presets</span>
+          <small>Quick durations shown in the Snooze menu on each chat.</small>
+        </div>
+        <div className="settings-control chat-settings-duration">
+          <input
+            type="number"
+            min={1}
+            max={SNOOZE_UNIT_MAX[quickUnit]}
+            step={1}
+            value={quickAmount}
+            aria-label="Custom snooze duration"
+            onChange={(e) => setQuickAmount(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                addQuickPreset();
+              }
+            }}
+          />
+          <Dropdown
+            options={DURATION_UNIT_OPTIONS}
+            value={quickUnit}
+            ariaLabel="Custom snooze duration unit"
+            onChange={(value) => setQuickUnit(value as AutoSettleUnit)}
+          />
+          <button
+            type="button"
+            className="settings-secondary chat-settings-add-btn"
+            disabled={!canAddQuick}
+            onClick={addQuickPreset}
+          >
+            Add
+          </button>
+        </div>
+        <div className="chat-settings-presets chat-settings-snooze-chips" role="group" aria-label="Configured snooze presets">
+          {quickMinutes.map((minutes) => {
+            const formatted = formatSnoozeQuickMinutes(minutes);
+            return (
+              <span key={minutes} className="chat-settings-snooze-chip">
+                <span>{formatted.label}</span>
+                <button
+                  type="button"
+                  aria-label={`Remove ${formatted.label}`}
+                  title={`Remove ${formatted.label}`}
+                  onClick={() => setQuickPresets(quickMinutes.filter((item) => item !== minutes))}
+                >
+                  ×
+                </button>
+              </span>
+            );
+          })}
+          {!isDefaultQuick && (
+            <button
+              type="button"
+              className="chat-settings-snooze-reset"
+              onClick={() => setQuickPresets([...DEFAULT_CHAT_SNOOZE_QUICK_MINUTES])}
+            >
+              Reset defaults
+            </button>
+          )}
+        </div>
+      </div>
       <Row title="Morning time" detail="Used by Tomorrow and Next week.">
         <input type="time" className="settings-input" value={times.morning} aria-label="Morning time" onChange={(e) => setTime('morning', e.target.value)} />
       </Row>
@@ -193,12 +300,6 @@ const AUTO_SETTLE_PRESETS: { label: string; ms: number; unit: AutoSettleUnit }[]
   { label: '1d', ms: 1 * AUTO_SETTLE_UNIT_MS.days, unit: 'days' },
   { label: '3d', ms: 3 * AUTO_SETTLE_UNIT_MS.days, unit: 'days' },
   { label: '7d', ms: 7 * AUTO_SETTLE_UNIT_MS.days, unit: 'days' },
-];
-
-const AUTO_SETTLE_UNIT_OPTIONS: { value: AutoSettleUnit; label: string }[] = [
-  { value: 'minutes', label: 'Minutes' },
-  { value: 'hours', label: 'Hours' },
-  { value: 'days', label: 'Days' },
 ];
 
 /** Automatic settling of quiet threads after a configurable idle duration. */
@@ -285,7 +386,7 @@ function AutoSettleCard() {
             }}
           />
           <Dropdown
-            options={AUTO_SETTLE_UNIT_OPTIONS}
+            options={DURATION_UNIT_OPTIONS}
             value={unit}
             disabled={!enabled}
             ariaLabel="Auto-settle duration unit"
@@ -601,8 +702,8 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
         </Row>
       </Card>
 
-      <Card title="Standalone chat">
-        <Row title="Standalone chat access" detail="Default for new standalone chats. You can change access for an individual chat in its composer. Available modes depend on the agent.">
+      <Card title="No-project chat">
+        <Row title="No-project chat access" detail="Default for new no-project chats. You can change access for an individual chat in its composer. Available modes depend on the agent.">
           <Dropdown
             options={[
               { value: 'ask', label: 'Ask for approval' },
@@ -611,15 +712,15 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
             ]}
             value={standaloneAccess}
             onChange={(value) => standaloneChatDefaultAccess.set(value === 'auto' || value === 'full-access' ? value : 'ask')}
-            ariaLabel="Standalone chat access"
+            ariaLabel="No-project chat access"
           />
         </Row>
-        <Row title="Delete old standalone chats" detail="Permanently remove inactive conversations while keeping pinned chats, open chats, and files the agent created.">
+        <Row title="Delete old no-project chats" detail="Permanently remove inactive conversations while keeping pinned chats, open chats, and files the agent created.">
           <Dropdown
             value={String(standaloneRetentionDays)}
             options={CHAT_RETENTION_CHOICES.map((days) => ({ value: String(days), label: days ? `${days} days` : 'Never' }))}
             onChange={(value) => standaloneChatRetentionDays.set(Number(value))}
-            ariaLabel="Delete standalone chats after"
+            ariaLabel="Delete no-project chats after"
           />
         </Row>
       </Card>

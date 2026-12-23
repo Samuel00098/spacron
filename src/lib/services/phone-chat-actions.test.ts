@@ -9,8 +9,15 @@ const m = vi.hoisted(() => ({
   merge: vi.fn(), branch: vi.fn(async () => 'fix-login' as string | null), unmerged: vi.fn(async () => ({ branch: 'fix-login' })), busy: vi.fn((): unknown[] => []),
   create: vi.fn(async () => ({ path: '/app/.spacron/worktrees/new' })),
 }));
-vi.mock('$lib/stores/storeCompat', () => ({ get: (value: unknown) => value }));
-vi.mock('$lib/stores/chatViewSettings', () => ({ chatShowWorkspace: true, chatSnoozeTimes: { morning: '09:00', evening: '18:00', weekday: 1 } }));
+vi.mock('$lib/stores/storeCompat', () => ({
+  get: (value: unknown) => value,
+  writable: (value: unknown) => ({ subscribe: () => () => {}, set: () => {}, update: () => {}, value }),
+}));
+vi.mock('$lib/stores/chatViewSettings', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$lib/stores/chatViewSettings')>()),
+  chatShowWorkspace: true,
+  chatSnoozeTimes: { morning: '09:00', evening: '18:00', weekday: 1 },
+}));
 vi.mock('$lib/stores/chatNavigation', () => ({ projectListChat: null, selectedStandaloneChatId: null, standaloneChatOpen: false }));
 vi.mock('$lib/stores/defaultChat', () => ({ openNextProjectChat: vi.fn() }));
 vi.mock('$lib/stores/projectWorktrees', () => ({ refreshProjectWorktrees: m.rows }));

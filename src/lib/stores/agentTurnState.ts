@@ -55,6 +55,9 @@ function taskLine(text: string | null | undefined): string | undefined {
   return line.length > 200 ? `${line.slice(0, 199)}…` : line;
 }
 
+const isActiveTurnPhase = (phase?: AgentTurnPhase): boolean =>
+  phase === 'working' || phase === 'blocked' || phase === 'quiet';
+
 /**
  * A prompt reached the agent: it is working now. With no text (an answer to
  * the agent's own question) the turn resumes on the task it already had.
@@ -66,7 +69,7 @@ export function noteAgentPrompted(sessionId: number, text?: string | null): void
     if (prev?.phase === 'working' && prev.task === task) return all;
     return {
       ...all,
-      [sessionId]: { phase: 'working', since: prev?.phase === 'working' ? prev.since : Date.now(), task },
+      [sessionId]: { phase: 'working', since: isActiveTurnPhase(prev?.phase) ? prev!.since : Date.now(), task },
     };
   });
 }
@@ -131,9 +134,10 @@ export function syncStructuredTurn(
   agentTurnStates.update((all) => {
     const prev = all[sessionId];
     if (prev?.phase === phase && prev.task === task) return all;
+    const keepSince = prev?.phase === phase || (isActiveTurnPhase(prev?.phase) && isActiveTurnPhase(phase));
     return {
       ...all,
-      [sessionId]: { phase, since: prev?.phase === phase ? prev.since : Date.now(), task },
+      [sessionId]: { phase, since: keepSince && prev ? prev.since : Date.now(), task },
     };
   });
 }

@@ -162,9 +162,44 @@ export interface ChatSnoozeTimes {
   evening: string;
   /** Day Next week lands on, 0 = Sunday. */
   weekday: number;
+  /** Custom relative snooze presets in minutes (e.g. 60 = "In 1 hour", 180 = "In 3 hours"). */
+  quickMinutes?: number[];
 }
 
-export const DEFAULT_CHAT_SNOOZE_TIMES: ChatSnoozeTimes = { morning: '09:00', evening: '18:00', weekday: 1 };
+export const DEFAULT_CHAT_SNOOZE_QUICK_MINUTES = [60, 180] as const;
+export const CHAT_SNOOZE_QUICK_MIN_MINUTES = 1;
+export const CHAT_SNOOZE_QUICK_MAX_MINUTES = 30 * 24 * 60;
+export const CHAT_SNOOZE_QUICK_MAX_ITEMS = 8;
+
+export const DEFAULT_CHAT_SNOOZE_TIMES: ChatSnoozeTimes = {
+  morning: '09:00',
+  evening: '18:00',
+  weekday: 1,
+  quickMinutes: [...DEFAULT_CHAT_SNOOZE_QUICK_MINUTES],
+};
+
+export function normalizeChatSnoozeQuickMinutes(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [...DEFAULT_CHAT_SNOOZE_QUICK_MINUTES];
+  const unique = new Set<number>();
+  for (const item of raw) {
+    const minutes = clampInt(item, CHAT_SNOOZE_QUICK_MIN_MINUTES, CHAT_SNOOZE_QUICK_MAX_MINUTES);
+    if (minutes !== null) unique.add(minutes);
+  }
+  return [...unique].sort((a, b) => a - b).slice(0, CHAT_SNOOZE_QUICK_MAX_ITEMS);
+}
+
+export function formatSnoozeQuickMinutes(minutes: number): { id: string; chip: string; label: string } {
+  const clean = clampInt(minutes, CHAT_SNOOZE_QUICK_MIN_MINUTES, CHAT_SNOOZE_QUICK_MAX_MINUTES) ?? 60;
+  if (clean % (24 * 60) === 0) {
+    const days = clean / (24 * 60);
+    return { id: `${days}d`, chip: `${days}d`, label: days === 1 ? 'In 1 day' : `In ${days} days` };
+  }
+  if (clean % 60 === 0) {
+    const hours = clean / 60;
+    return { id: `${hours}h`, chip: `${hours}h`, label: hours === 1 ? 'In 1 hour' : `In ${hours} hours` };
+  }
+  return { id: `${clean}m`, chip: `${clean}m`, label: clean === 1 ? 'In 1 minute' : `In ${clean} minutes` };
+}
 
 const clockTime = (value: unknown, fallback: string) =>
   typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value) ? value : fallback;
@@ -176,6 +211,7 @@ export const chatSnoozeTimes = persisted<ChatSnoozeTimes>('spacron_chat_snooze_t
     morning: clockTime(v.morning, DEFAULT_CHAT_SNOOZE_TIMES.morning),
     evening: clockTime(v.evening, DEFAULT_CHAT_SNOOZE_TIMES.evening),
     weekday: clampInt(v.weekday, 0, 6) ?? DEFAULT_CHAT_SNOOZE_TIMES.weekday,
+    quickMinutes: normalizeChatSnoozeQuickMinutes(v.quickMinutes),
   };
 });
 
@@ -187,9 +223,21 @@ export const chatRetentionDays = persisted('spacron_chat_retention_days', 30, (r
 export const standaloneChatRetentionDays = persisted('spacron_standalone_chat_retention_days', 0, (raw) =>
   typeof raw === 'number' && (CHAT_RETENTION_CHOICES as readonly number[]).includes(raw) ? raw : 0);
 
+function initialNoProjectDefaultAccess(): 'ask' | 'auto' | 'full-access' {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage.getItem('spacron_no_project_chat_default_access') == null) {
+      const legacy = window.localStorage.getItem('spacron_standalone_chat_default_access');
+      if (legacy != null && JSON.parse(legacy) === 'auto') return 'auto';
+    }
+  } catch {
+    // Restricted storage: fall back to full access.
+  }
+  return 'full-access';
+}
+
 export const standaloneChatDefaultAccess = persisted<'ask' | 'auto' | 'full-access'>(
-  'spacron_standalone_chat_default_access', 'ask',
-  (raw) => raw === 'auto' || raw === 'full-access' ? raw : 'ask',
+  'spacron_no_project_chat_default_access', initialNoProjectDefaultAccess(),
+  (raw) => raw === 'ask' || raw === 'auto' || raw === 'full-access' ? raw : 'full-access',
 );
 
 export type AutoSettleUnit = 'minutes' | 'hours' | 'days';

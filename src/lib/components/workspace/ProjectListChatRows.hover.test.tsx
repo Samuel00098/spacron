@@ -515,6 +515,76 @@ describe('terminal threads in sidebar', () => {
   });
 });
 
+it('keeps two working threads in a stable order even when updatedAt or turn timestamps move', async () => {
+  const { findPaneForRecord } = await import('$lib/services/structured-chat/session-store');
+  const { listChatRowStatus } = await import('$lib/services/structured-chat/standalone-structured');
+  const { agentTurnStates } = await import('$lib/stores/agentTurnState');
+
+  vi.mocked(findPaneForRecord).mockImplementation((id) => (id === 'work-a' ? -101 : id === 'work-b' ? -102 : null));
+  vi.mocked(listChatRowStatus).mockImplementation(() => ({ kind: 'working' }));
+  agentTurnStates.set({
+    [-101]: { phase: 'working', since: 2000 },
+    [-102]: { phase: 'working', since: 1000 },
+  });
+
+  const now = Date.now();
+  const threadA: StructuredSessionRecord = {
+    ...makeSettledRecord(),
+    id: 'work-a',
+    title: 'Thread Alpha',
+    settledAt: undefined,
+    createdAt: now - 5000,
+    updatedAt: now - 1000,
+  };
+  const threadB: StructuredSessionRecord = {
+    ...makeSettledRecord(),
+    id: 'work-b',
+    title: 'Thread Beta',
+    settledAt: undefined,
+    createdAt: now - 4000,
+    updatedAt: now - 2000,
+  };
+
+  try {
+    const view = render(
+      <ProjectListChatRows
+        searching={false}
+        records={[threadA, threadB]}
+        labels={{}}
+        projectIcons={{}}
+        onOpenProject={vi.fn()}
+        hideChat={vi.fn()}
+        worktreeByRecordId={{}}
+      />,
+    );
+    const titles = () => Array.from(view.container.querySelectorAll('.chat-card-title'), (el) => el.textContent);
+    expect(titles()).toEqual(['Thread Alpha', 'Thread Beta']);
+
+    // Simulate Thread Beta streaming newer updatedAt and even its turn timestamp bumping while both remain working.
+    agentTurnStates.set({
+      [-101]: { phase: 'working', since: 2000 },
+      [-102]: { phase: 'working', since: 9000 },
+    });
+    view.rerender(
+      <ProjectListChatRows
+        searching={false}
+        records={[{ ...threadB, updatedAt: now + 5000 }, threadA]}
+        labels={{}}
+        projectIcons={{}}
+        onOpenProject={vi.fn()}
+        hideChat={vi.fn()}
+        worktreeByRecordId={{}}
+      />,
+    );
+    expect(titles()).toEqual(['Thread Alpha', 'Thread Beta']);
+    view.unmount();
+  } finally {
+    vi.mocked(findPaneForRecord).mockImplementation(() => null);
+    vi.mocked(listChatRowStatus).mockImplementation(() => null);
+    agentTurnStates.set({});
+  }
+});
+
 it('shows the computer a chat runs on under its title', () => {
   window.__spacronBridge = { computerName: 'STUDIO-PC' } as never;
   const record = { ...makeSettledRecord(), settledAt: undefined, updatedAt: Date.now(), listChat: true, machine: { id: 'vps', name: 'My VPS' } };

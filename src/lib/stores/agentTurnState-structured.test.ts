@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { get } from '$lib/stores/storeCompat';
 import {
   agentTurnStates,
@@ -36,6 +36,23 @@ describe('structured chat turn state', () => {
     // A later model or settings change is not a new turn.
     syncStructuredTurn(1, chat('ready'), chat('ready'));
     expect(phase()).toBe('finished');
+  });
+
+  it('keeps turn start timestamp stable across working and blocked transitions', () => {
+    let clock = 10_000;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    try {
+      syncStructuredTurn(1, chat('working'), null);
+      expect(get(agentTurnStates)[1]).toMatchObject({ phase: 'working', since: 10_000 });
+      clock = 25_000;
+      syncStructuredTurn(1, chat('working', { approvals: [{}] }), chat('working'));
+      expect(get(agentTurnStates)[1]).toMatchObject({ phase: 'blocked', since: 10_000 });
+      clock = 40_000;
+      syncStructuredTurn(1, chat('working', { approvals: [] }), chat('working', { approvals: [{}] }));
+      expect(get(agentTurnStates)[1]).toMatchObject({ phase: 'working', since: 10_000 });
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 
   it('tells an error and an interrupt apart from a finish', () => {

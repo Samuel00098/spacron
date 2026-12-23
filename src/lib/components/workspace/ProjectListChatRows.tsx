@@ -252,7 +252,9 @@ export default function ProjectListChatRows({
     }
   }, [activeRecordId, records, unread]);
 
+  const runningSinceRef = useRef<Map<string, number>>(new Map());
   const preparedRows = useMemo<PreparedRow[]>(() => {
+    const runningMap = runningSinceRef.current;
     return records.map((record) => {
       const title = record.title?.trim() || 'New thread';
       const active = !coveredByBots && (
@@ -267,23 +269,41 @@ export default function ProjectListChatRows({
         : null;
       const terminalAlive = terminalPtyId !== null && Boolean(terminalSession?.isRunning);
       const paneId = isTerminal ? (terminalAlive ? terminalPtyId : null) : findPaneForRecord(record.id);
+      const turn = paneId !== null ? turns[paneId] : undefined;
       const terminalPhase = terminalAlive && terminalPtyId !== null
-        ? turns[terminalPtyId]?.phase ?? null
+        ? turn?.phase ?? null
         : null;
       const status = listChatRowStatus({
         lifecycle: isTerminal ? (record.lifecycle === 'failed' ? 'failed' : 'ready') : record.lifecycle,
         bound: paneId !== null,
-        phase: isTerminal ? terminalPhase : (paneId !== null ? turns[paneId]?.phase : null),
+        phase: isTerminal ? terminalPhase : (turn?.phase ?? null),
         unread: Boolean(record.lastCompletedAt) || (!isTerminal && paneId !== null && !active && Boolean(unread[paneId])),
         continueAt: continueAt[record.id] ?? null,
       });
+      const statusKind = status?.kind ?? null;
+      const isRunning = statusKind === 'working' || statusKind === 'needs-input';
+      let turnSince: number | null = null;
+      if (isRunning) {
+        const locked = runningMap.get(record.id);
+        if (locked !== undefined) {
+          turnSince = locked;
+        } else {
+          const activeTurnSince = turn && (turn.phase === 'working' || turn.phase === 'blocked' || turn.phase === 'quiet')
+            ? turn.since
+            : null;
+          turnSince = activeTurnSince ?? Date.now();
+          runningMap.set(record.id, turnSince);
+        }
+      } else {
+        turnSince = turn?.since ?? null;
+      }
       return {
         record,
         title,
         active,
         status,
-        statusKind: status?.kind ?? null,
-        turnSince: paneId !== null ? turns[paneId]?.since ?? null : null,
+        statusKind,
+        turnSince,
       };
     });
   }, [records, coveredByBots, standaloneOpen, selectedId, open?.recordId, turns, unread, continueAt, liveTerminalThreads, everyTerminalSession]);
@@ -292,6 +312,13 @@ export default function ProjectListChatRows({
     () => partitionSidebarChats(preparedRows, now, searching, effectiveAutoSettleMs),
     [preparedRows, now, searching, effectiveAutoSettleMs],
   );
+
+  useEffect(() => {
+    const activeIds = new Set(running.map((row) => row.record.id));
+    for (const id of runningSinceRef.current.keys()) {
+      if (!activeIds.has(id)) runningSinceRef.current.delete(id);
+    }
+  }, [running]);
 
   const groupedActive = useMemo(() => {
     if (!groupByProject || searching) return null;
