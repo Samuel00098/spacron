@@ -9,10 +9,12 @@ import {
 } from './chatRecency';
 import ChatSnoozeMenu from './ChatSnoozeMenu';
 import MoveChatPicker from './MoveChatPicker';
+import { ThreadTitleInput } from './ThreadTitle';
 import { mergeChatWorktree, unmergedChatWorktree, useChatWorkspace, type ChatWorktree } from './chatWorkspace';
 import { NO_PROJECT_SCOPE, NoProjectGlyph } from './ProjectsScopePopover';
 import { ProjectIconBadge } from '$lib/components/shared/ProjectIcons';
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
+import { ModelBrandMark } from '$lib/components/shared/providerBrands';
 import {
   closeProjectListChat,
   projectListChat,
@@ -127,6 +129,7 @@ export default function ProjectListChatRows({
   const [snoozeMenu, setSnoozeMenu] = useState<{ id: string; anchor: HTMLElement } | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
   const [settling, setSettling] = useState<{ id: string; tree: ChatWorktree; merging: boolean } | null>(null);
   const allProjects = useStore(projects);
   const [hoveredSlim, setHoveredSlim] = useState<{
@@ -361,7 +364,36 @@ export default function ProjectListChatRows({
     );
   }
 
-  function renderCardRow({ record, title, active, status }: PreparedRow, hideProjectHeader = false) {
+  function startRename(recordId: string) {
+    setHoveredSlim(null);
+    setSnoozeMenu(null);
+    setMoving(null);
+    setDeleting(null);
+    setRenaming(recordId);
+  }
+
+  function renderRename({ record, title }: PreparedRow) {
+    return (
+      <div key={record.id} className="standalone-chat-row chat-rename-row">
+        {renderProjectGlyph(record, 14)}
+        <ThreadTitleInput recordId={record.id} title={title} onDone={() => setRenaming(null)} />
+      </div>
+    );
+  }
+
+  function renderRenameButton(recordId: string, title: string) {
+    return (
+      <button type="button" aria-label={`Rename ${title}`} title="Rename chat" onClick={() => startRename(recordId)}>
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4" />
+        </svg>
+      </button>
+    );
+  }
+
+  function renderCardRow(row: PreparedRow, hideProjectHeader = false) {
+    const { record, title, active, status } = row;
+    if (renaming === record.id) return renderRename(row);
     const working = status?.kind === 'working' || status?.kind === 'needs-input';
     const preset = record.preset ?? commandForStructuredAgent(record.provider);
     const agent = getAgentDisplayName(preset) ?? record.provider;
@@ -398,6 +430,8 @@ export default function ProjectListChatRows({
           draggable
           onDragStart={(event) => event.dataTransfer.setData('text/plain', 'spacron-thread://' + record.id)}
           onClick={() => openRow(record)}
+          onDoubleClick={() => startRename(record.id)}
+          onKeyDown={(event) => { if (event.key === 'F2') startRename(record.id); }}
         >
           {!hideProjectHeader && (
             <div className="chat-card-meta-top">
@@ -466,6 +500,7 @@ export default function ProjectListChatRows({
         </button>
 
         <div className="standalone-chat-row-actions chat-card-actions">
+          {renderRenameButton(record.id, title)}
           <button
             type="button"
             aria-label={`${record.pinned ? 'Unpin' : 'Pin'} ${title}`}
@@ -632,7 +667,9 @@ export default function ProjectListChatRows({
     setHoveredSlim({ recordId, mode, left, ...edge });
   }
 
-  function renderSlimRow({ record, title, active, status }: PreparedRow, mode: 'snoozed' | 'settled') {
+  function renderSlimRow(row: PreparedRow, mode: 'snoozed' | 'settled') {
+    const { record, title, active, status } = row;
+    if (renaming === record.id) return renderRename(row);
     const working = status?.kind === 'working' || status?.kind === 'needs-input';
     const wtName = worktreeByRecordId[record.id];
     const rightText = mode === 'snoozed' && record.snoozedUntil
@@ -654,6 +691,8 @@ export default function ProjectListChatRows({
             setHoveredSlim(null);
             openRow(record);
           }}
+          onDoubleClick={() => startRename(record.id)}
+          onKeyDown={(event) => { if (event.key === 'F2') startRename(record.id); }}
         >
           {renderProjectGlyph(record, 13)}
           <span className="chat-slim-title">{title}</span>
@@ -661,6 +700,7 @@ export default function ProjectListChatRows({
         </button>
 
         <div className="standalone-chat-row-actions chat-slim-actions">
+          {renderRenameButton(record.id, title)}
           <button
             type="button"
             aria-label={mode === 'snoozed' ? `Wake ${title}` : `Move ${title} back to active`}
@@ -712,6 +752,7 @@ export default function ProjectListChatRows({
         const preset = record.preset ?? commandForStructuredAgent(record.provider);
         const agent = getAgentDisplayName(preset) ?? record.provider;
         const effort = record.effort && record.effort !== 'default' ? record.effort : null;
+        const model = record.model?.trim();
         const previous = previousChatAgents(record, preset);
         const projectRoot = record.projectId && !record.standalone ? allProjects.get(record.projectId)?.root_path : null;
         const wtName = worktreeByRecordId[record.id];
@@ -733,24 +774,31 @@ export default function ProjectListChatRows({
           >
             <div className="chat-slim-hover-title">{title}</div>
             <div className="chat-slim-hover-meta">
-              <div className="chat-slim-hover-row is-primary">
+              <div className="chat-slim-hover-row">
                 <span className="chat-slim-hover-icon">{renderProjectGlyph(record, 14)}</span>
                 <span>{projectLabel}</span>
               </div>
               <div className="chat-slim-hover-row">
                 <span className="chat-slim-hover-icon">
-                  <AgentBrandMark command={preset} name={agent} className="chat-slim-hover-agent-icon" />
+                  <AgentBrandMark command={preset} name={agent} />
                 </span>
-                <span>{[agent, record.view === 'terminal' ? (liveTerminalThreads[record.id] != null ? 'Terminal · Live' : 'Terminal') : null, record.model?.trim(), effort].filter(Boolean).join(' · ')}</span>
+                <span>{[agent, record.view === 'terminal' ? (liveTerminalThreads[record.id] != null ? 'Terminal · Live' : 'Terminal') : null].filter(Boolean).join(' · ')}</span>
               </div>
+              {(model || effort) && (
+                <div className="chat-slim-hover-row">
+                  <span className="chat-slim-hover-icon"><ModelBrandMark model={model} /></span>
+                  <span>{[model, effort].filter(Boolean).join(' · ')}</span>
+                </div>
+              )}
               {previous.map((from) => (
                 <div key={from.command} className="chat-slim-hover-row">
                   <span className="chat-slim-hover-icon">
-                    <AgentBrandMark command={from.command} name={from.name} className="chat-slim-hover-agent-icon" />
+                    <AgentBrandMark command={from.command} name={from.name} />
                   </span>
                   <span>{['Handed over from ' + from.name, from.model].filter(Boolean).join(' · ')}</span>
                 </div>
               ))}
+              <div className="chat-slim-hover-divider" />
               {record.projectId && projectRoot && (
                 <HoverWorkspace key={record.id} projectId={record.projectId} projectRoot={projectRoot} cwd={record.cwd} />
               )}

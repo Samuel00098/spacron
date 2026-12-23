@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import ProjectListChatRows from './ProjectListChatRows';
-import { archiveStructuredRecord, recordItemsSnapshot, updateStandaloneStructuredRecord, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
+import { archiveStructuredRecord, recordItemsSnapshot, renameStructuredRecord, updateStandaloneStructuredRecord, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 
 vi.mock('$lib/stores/chatNavigation', async () => {
   const { writable } = await import('$lib/stores/storeCompat');
@@ -48,6 +48,7 @@ vi.mock('$lib/services/structured-chat/session-store', () => ({
   findPaneForRecord: vi.fn(() => null),
   listStandaloneStructuredRecords: vi.fn(() => []),
   recordItemsSnapshot: vi.fn(() => []),
+  renameStructuredRecord: vi.fn(),
   updateStandaloneStructuredRecord: vi.fn(),
 }));
 vi.mock('$lib/services/structured-chat/standalone-structured', () => ({
@@ -153,7 +154,7 @@ describe('ProjectListChatRows settled hover preview card', () => {
     expect(card).not.toBeNull();
     expect(card?.textContent).toContain('Qwen 4 PC Compatibility');
     expect(card?.textContent).toContain('Freedom');
-    expect(card?.textContent).toContain('Codex · gpt-5.4');
+    expect(card?.textContent).toMatch(/Codex\s*gpt-5\.4/);
     expect(card?.textContent).toContain('Worktree');
     expect(card?.textContent).toContain('spacron/fix-login');
     expect(card?.textContent).toContain('Auto');
@@ -179,12 +180,44 @@ it('lists the full model and every agent the chat was handed over from', () => {
   fireEvent.click(document.querySelector('.earlier-chats-toggle')!);
   fireEvent.mouseEnter(document.querySelector('.chat-slim-row')!);
   const lines = Array.from(document.querySelectorAll('.chat-slim-hover-row'), (el) => el.textContent);
-  expect(lines).toContain(`Codex · ${model}`);
+  expect(lines).toContain('Codex');
+  expect(lines).toContain(model);
   expect(lines.filter((line) => line?.startsWith('Handed over'))).toEqual([
     'Handed over from Claude Code · claude-opus-5-6',
     'Handed over from Gemini · gemini-3',
     'Handed over from OpenCode · qwen-4',
   ]);
+});
+
+describe('renaming a chat', () => {
+  const field = () => document.querySelector<HTMLInputElement>('.thread-title-input');
+  const open = (settledAt?: number) => {
+    vi.mocked(renameStructuredRecord).mockClear();
+    const view = render(<ProjectListChatRows searching={false} records={[{ ...makeSettledRecord(), listChat: true, settledAt }]}
+      labels={{}} projectIcons={{}} onOpenProject={vi.fn()} hideChat={vi.fn()} worktreeByRecordId={{}} />);
+    if (settledAt) fireEvent.click(document.querySelector('.earlier-chats-toggle')!);
+    return view;
+  };
+
+  it('saves the new title once on Enter', () => {
+    fireEvent.click(open().getByTitle('Rename chat'));
+    fireEvent.change(field()!, { target: { value: ' Sidebar ' } });
+    fireEvent.keyDown(field()!, { key: 'Enter' });
+    expect(vi.mocked(renameStructuredRecord).mock.calls).toEqual([['rec-settled-1', 'Sidebar']]);
+    expect(field()).toBeNull();
+  });
+
+  it('opens on a double click, and Escape or an empty title keeps the old one', () => {
+    open(1);
+    fireEvent.doubleClick(document.querySelector('.chat-slim-select')!);
+    fireEvent.change(field()!, { target: { value: 'Nope' } });
+    fireEvent.keyDown(field()!, { key: 'Escape' });
+    fireEvent.keyDown(document.querySelector('.chat-slim-select')!, { key: 'F2' });
+    fireEvent.change(field()!, { target: { value: '  ' } });
+    fireEvent.blur(field()!);
+    expect(field()).toBeNull();
+    expect(renameStructuredRecord).not.toHaveBeenCalled();
+  });
 });
 
 describe('settling a chat', () => {
@@ -244,7 +277,7 @@ describe('hovering an active chat', () => {
 
   it('shows the same details card and hides it on leave', () => {
     const { row } = show();
-    expect(card()?.textContent).toContain('Codex · gpt-5.4');
+    expect(card()?.textContent).toMatch(/Codex\s*gpt-5\.4/);
     expect(card()?.textContent).toContain('spacron/fix-login');
     fireEvent.mouseLeave(row);
     expect(card()).toBeNull();

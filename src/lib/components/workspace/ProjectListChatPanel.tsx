@@ -12,6 +12,7 @@ import { useStore } from '$lib/react/useStore';
 import { chatShowWorkspace } from '$lib/stores/chatViewSettings';
 import { projects } from '$lib/stores/workspace';
 import { closeProjectListChat, projectListChat } from '$lib/stores/chatNavigation';
+import ThreadTitle from './ThreadTitle';
 import { clearStructuredChatUnread, commandForStructuredAgent, structuredChatUnread } from '$lib/services/structured-chat/panes';
 import { openNextProjectChat } from '$lib/stores/defaultChat';
 import { structuredAccessFor } from '$lib/services/structured-chat/defaults';
@@ -128,7 +129,7 @@ export default function ProjectListChatPanel() {
     <section className="chat-mode-panel standalone-structured-panel project-list-chat-panel" aria-label={`Chat: ${title}`}>
       <div className="standalone-structured-header project-list-chat-header">
         <div className="project-list-chat-heading" title={record.cwd}>
-          <span className="project-list-chat-title">{title}</span>
+          <ThreadTitle recordId={record.id} title={title} />
           <span className="project-list-chat-sep" aria-hidden="true">/</span>
           <span className="project-list-chat-folder">{projectName}</span>
         </div>

@@ -7,6 +7,7 @@ import { TerminalThreadRelaunch } from '$lib/components/workspace/TerminalThread
 import { getAgentDisplayName } from '$lib/stores/terminal';
 import { useStore } from '$lib/react/useStore';
 import { dismissStandaloneChat, selectedStandaloneChatId, showStandaloneStructuredChat } from '$lib/stores/chatNavigation';
+import ThreadTitle from './ThreadTitle';
 import { commandForStructuredAgent } from '$lib/services/structured-chat/panes';
 import { openStandaloneWorkspace } from '$lib/services/standalone-chat';
 import {
@@ -110,7 +111,7 @@ export default function StandaloneChatPanel() {
     <section className="chat-mode-panel standalone-structured-panel project-list-chat-panel" aria-label={`Chat: ${title}`}>
       <div className="standalone-structured-header project-list-chat-header">
         <div className="project-list-chat-heading" title={record.cwd !== '.' ? record.cwd : undefined}>
-          <span className="project-list-chat-title">{title}</span>
+          <ThreadTitle recordId={record.id} title={title} />
           <span className="project-list-chat-sep" aria-hidden="true">/</span>
           <span className="project-list-chat-folder">No Project</span>
         </div>

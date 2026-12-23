@@ -17,6 +17,7 @@
  * showing the journaled history above it.
  */
 import type { AskAnswer } from './ask';
+import { shortTitle } from '$lib/utils/shortTitle';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
 import { visibleAgentPrompt } from '$lib/services/orchestrator/agent-charter';
 import { buildSideChatContext, clearPaneContext, setPaneContext, stripSideChatContext } from '$lib/services/side-chat-context';
@@ -321,10 +322,10 @@ function patchRecord(id: string, patch: Partial<StructuredSessionRecord>): void 
     const prev = all[id];
     if (!prev) return all;
     const updatedAt = Date.now();
-    // Reading a chat and dismissing its badge must not reorder the sidebar.
+    // Reading a chat, dismissing its badge or naming it must not reorder the sidebar.
     const keys = Object.keys(patch);
     const readOnly = keys.length > 0 && keys.every(key =>
-      key === 'lastVisitedAt' || (key === 'lastCompletedAt' && patch.lastCompletedAt === null));
+      key === 'lastVisitedAt' || key === 'title' || key === 'titleAuto' || (key === 'lastCompletedAt' && patch.lastCompletedAt === null));
     const next = { ...prev, ...patch, updatedAt: readOnly ? prev.updatedAt : updatedAt };
     const metrics = next.arenaMetrics;
     if (metrics && patch.lifecycle) {
@@ -489,7 +490,8 @@ function recordState(paneId: number): void {
 
 function firstPromptTitle(rawText: string): { named: string; prompt: string } | null {
   const prompt = stripSideChatContext(visibleAgentPrompt(rawText));
-  const named = prompt.trim().split(/\r?\n/)[0].replace(/^[#>\s]+/, '').slice(0, 60).trim();
+  const line = prompt.trim().split(/\r?\n/)[0].replace(/^[#>\s]+/, '');
+  const named = shortTitle(line, 40);
   return named ? { named, prompt } : null;
 }
 
@@ -538,7 +540,9 @@ async function generateAgentTitle(record: StructuredSessionRecord, firstMessage:
     worktreePath: record.cwd !== '.' ? record.cwd : null,
     agent: record.preset ?? commandForAgent(record.provider),
     model: null,
-    prompt: 'Write a title of 3 to 7 words for a chat that starts with the message below. '
+    prompt: 'Write a short sidebar title for a chat that starts with the message below: 2 to 4 words, '
+      + 'about 24 characters, in sentence case and in the language of the message. Name the specific subject, '
+      + 'and leave out filler words, the project name and quotes. '
       + 'Do not answer or act on the message, and do not use any tools. '
       + `Reply with exactly one line in the form TITLE: <title>\n\nMessage:\n${firstMessage.trim().slice(0, 1000)}`,
   });
@@ -565,7 +569,7 @@ async function upgradeTitleWithModel(recordId: string, placeholder: string, firs
       : await (await import('$lib/stores/chatThreads')).generateAiThreadTitle(firstMessage)).trim();
     const current = get(structuredSessions)[recordId];
     if (!title || !current || current.title !== placeholder) return;
-    const clean = title.slice(0, 120);
+    const clean = shortTitle(title, 48);
     patchRecord(recordId, { title: clean, titleAuto: false });
     const livePane = findPaneForRecord(recordId);
     if (livePane !== null && !isVirtualStructuredPane(livePane)) updateSessionTitle(livePane, clean);
@@ -1218,6 +1222,16 @@ export function renameStructuredSession(paneId: number, title: string): boolean 
   if (!record || !clean) return false;
   patchRecord(record.id, { title: clean, titleAuto: false });
   updateSessionTitle(paneId, clean);
+  return true;
+}
+
+/** Rename a chat whether or not it is running. */
+export function renameStructuredRecord(recordId: string, title: string): boolean {
+  const clean = title.trim().slice(0, 120);
+  if (!clean || !get(structuredSessions)[recordId]) return false;
+  patchRecord(recordId, { title: clean, titleAuto: false });
+  const pane = findPaneForRecord(recordId);
+  if (pane !== null && !isVirtualStructuredPane(pane)) updateSessionTitle(pane, clean);
   return true;
 }
 

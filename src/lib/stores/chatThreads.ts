@@ -1452,7 +1452,7 @@ export async function generateAiThreadTitle(
   if (!sample) return fallback;
 
   const systemPrompt =
-    'You are a title generator. Generate a concise, natural, 3 to 7 word summary or title describing what this chat is about based on the user\'s first message. ' +
+    'You are a title generator. Generate a short, natural title of 2 to 4 words, about 24 characters, in sentence case, naming what this chat is about based on the user\'s first message. ' +
     'Do NOT prefix with "Title:", do NOT wrap in quotes, and do NOT add markdown punctuation or period at the end. Be concise, direct, and helpful.';
 
   try {

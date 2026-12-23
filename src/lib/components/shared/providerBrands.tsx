@@ -168,6 +168,39 @@ export function getProviderBrand(id: string, label: string): AgentBrand {
   return fallbackAgentBrand(id, label);
 }
 
+const MODEL_MAKERS: [RegExp, string][] = [
+  [/claude|\b(?:opus|sonnet|haiku|fable)\b/i, 'anthropic'],
+  [/gemini|gemma/i, 'google'],
+  [/grok/i, 'xai'],
+  [/deepseek/i, 'deepseek'],
+  [/kimi|moonshot/i, 'moonshot'],
+  [/minimax/i, 'minimax'],
+  [/mistral|devstral|codestral/i, 'mistral'],
+  [/gpt|codex|(?:^|\/)o\d/i, 'openai'],
+];
+
+/** The provider whose logo a model wears, or null when its name does not say. */
+export function modelMaker(model: string): string | null {
+  return MODEL_MAKERS.find(([pattern]) => pattern.test(model))?.[1] ?? null;
+}
+
+/** A model's own logo, or a plain chip for one we have no logo for. */
+export function ModelBrandMark({ model }: { model: string | null | undefined }) {
+  const maker = modelMaker(model ?? '');
+  if (maker) return <ProviderBrandMark id={maker} label={model} />;
+  const qwen = /qwen|qwq/i.test(model ?? '') ? lookupAgentBrand('qwen', 'Qwen') : null;
+  return (
+    <span className="agent-brand-mark" style={qwen ? { color: 'var(--text-primary)' } : undefined} aria-hidden="true">
+      {qwen?.mark ?? (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="6" y="6" width="12" height="12" rx="2" />
+          <path d="M9.5 2.5V6M14.5 2.5V6M9.5 18v3.5M14.5 18v3.5M2.5 9.5H6M2.5 14.5H6M18 9.5h3.5M18 14.5h3.5" />
+        </svg>
+      )}
+    </span>
+  );
+}
+
 /** Renders an AI provider mark at the size chosen by its parent container. */
 export function ProviderBrandMark({
   id,

@@ -842,7 +842,7 @@
 }
 
 .project-list-chats .chat-slim-row:is(:hover, :has(.standalone-chat-row-actions:focus-within)) .chat-slim-select {
-  padding-right: 54px;
+  padding-right: 76px;
 }
 
 .project-list-chats .chat-slim-row:is(:hover, :has(.standalone-chat-row-actions:focus-within)) .chat-slim-time {
@@ -923,9 +923,10 @@
   color: var(--text-secondary);
 }
 
-.chat-slim-hover-row.is-primary {
-  font-weight: 500;
-  color: var(--text-primary);
+.chat-slim-hover-divider {
+  height: 1px;
+  margin: 2px 0;
+  background: color-mix(in srgb, var(--text-primary) 9%, transparent);
 }
 
 .chat-slim-hover-row > span:last-child {
@@ -947,8 +948,27 @@
   color: var(--text-muted);
 }
 
-.chat-slim-hover-agent-icon {
+/* The card is outside .app-shell, so the brand mark sizing there does not reach it. */
+.chat-slim-hover-icon .agent-brand-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 14px;
   height: 14px;
-  display: inline-flex;
+}
+
+.chat-slim-hover-icon > svg { width: 14px; height: 14px; }
+
+.chat-slim-hover-icon .agent-brand-mark > :is(svg, img) {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.project-list-chats .chat-rename-row {
+  flex-wrap: nowrap;
+  gap: 7px;
+  min-height: 32px;
+  padding: 4px 8px;
+  background: var(--bg-hover);
 }
