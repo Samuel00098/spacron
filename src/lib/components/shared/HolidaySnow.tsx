@@ -1,11 +1,12 @@
 import { useEffect, useRef } from 'react';
 import { persisted, bool } from '$lib/stores/chatViewSettings';
 import { useStore } from '$lib/react/useStore';
+import { SnowPile } from './snowPile';
 import './HolidaySnow.css';
 
 /**
  * Seasonal falling-dot snow shown behind chat views during the holidays
- * (Dec 20 – Jan 2). Opt-out via the titlebar snowflake toggle, paused when
+ * (Dec 20 – Jan 2), piling up at the bottom until it melts and starts over. Opt-out via the titlebar snowflake toggle, paused when
  * the window is hidden, and respectful of `prefers-reduced-motion`.
  */
 export function isHolidaySnowSeason(date: Date = new Date()): boolean {
@@ -77,6 +78,9 @@ export function HolidaySnow() {
     let width = 0;
     let height = 0;
     let flakes: Flake[] = [];
+    const pile = new SnowPile();
+    // Snow lying over a panel's own controls stays low and faint so they can be read.
+    const overContent = Boolean(canvas.closest('.panel-snow, .pane-snow'));
     let rafId: number | null = null;
     let lastTime = 0;
 
@@ -92,17 +96,22 @@ export function HolidaySnow() {
       canvas.height = Math.floor(height * dpr);
       ctx!.setTransform(dpr, 0, 0, dpr, 0, 0);
       flakes = seedFlakes(width, height);
+      const fallSpeed = flakes.reduce((sum, f) => sum + f.vy, 0);
+      pile.resize(width, Math.min(overContent ? 12 : 36, height * 0.06), fallSpeed / height);
     };
 
     const draw = (dt: number, nowSec: number) => {
       if (!width || !height) return;
       ctx!.clearRect(0, 0, width, height);
       const rgb = dotRgb();
+      if (dt > 0) pile.step(dt);
+      pile.draw(ctx!, height, rgb, overContent ? 0.2 : 0.34);
       for (const f of flakes) {
         if (dt > 0) {
           f.y += f.vy * dt;
           f.x += (f.vx + Math.sin(nowSec * 0.65 + f.phase) * f.sway * 0.25) * dt;
-          if (f.y - f.r > height) {
+          if (f.y + f.r > height - pile.heightAt(f.x)) {
+            pile.land(f.x);
             f.y = -f.r;
             f.x = Math.random() * width;
           }
