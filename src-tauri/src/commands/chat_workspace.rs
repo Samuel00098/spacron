@@ -26,46 +26,44 @@ fn chat_root(config_dir: &Path, workspace_id: &str) -> Result<PathBuf, String> {
     Ok(crate::commands::clean_path_buf(root))
 }
 
-/// A folder name from free text, safe on every platform.
-fn folder_name(text: &str) -> String {
+/// The first words of free text as a lowercase, dashed folder name part.
+fn slug(text: &str) -> String {
     let kept: String = text
         .chars()
-        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { ' ' })
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
         .collect();
     let mut name = String::new();
-    for word in kept.split_whitespace() {
-        if !name.is_empty() && name.chars().count() + word.chars().count() >= 48 {
+    for word in kept.split_whitespace().take(6) {
+        if !name.is_empty() && name.chars().count() + word.chars().count() >= 40 {
             break;
         }
         if !name.is_empty() {
-            name.push(' ');
+            name.push('-');
         }
-        name.extend(word.chars().take(48));
+        name.extend(word.to_lowercase().chars().take(40));
     }
-    let upper = name.to_ascii_uppercase();
-    // Windows refuses these as folder names, with or without an extension.
-    let reserved = matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || (upper.len() == 4 && (upper.starts_with("COM") || upper.starts_with("LPT")));
-    if name.is_empty() || reserved {
-        "Chat".into()
-    } else {
-        name
-    }
+    if name.is_empty() { "chat".into() } else { name }
 }
 
-/// The system temp area new chats keep their files in.
-fn temp_shelf() -> PathBuf {
-    // Linux shares one temp folder between users; Windows and macOS do not.
-    let owner = if cfg!(target_os = "linux") { std::env::var("USER").unwrap_or_default() } else { String::new() };
-    let owner: String = owner.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-    std::env::temp_dir().join(if owner.is_empty() { "spacron-chats".into() } else { format!("spacron-chats-{owner}") })
+/// `2026-12-23-plan-a-herb-garden-44dda70a`: the (UTC) day, the first words, and
+/// a code that keeps two chats with the same first words apart.
+fn folder_name(text: &str) -> String {
+    let days = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs() / 86_400);
+    let (y, m, d) = crate::commands::agent_transcript::civil_from_days(days as i64);
+    let code = uuid::Uuid::new_v4().simple().to_string();
+    format!("{y:04}-{m:02}-{d:02}-{}-{}", slug(text), &code[..8])
 }
 
-/// Where a new chat's files go: a folder named after `name` in `shelf`, the
-/// system temp area. It sits under the chat's own id, so a chat whose folder
-/// was cleaned away never ends up sharing one with a newer chat. A chat that
-/// already has a folder, named or hidden, keeps it, so an agent can still
-/// resume there.
+/// `~/.spacron/scratch`, where new chats keep their files.
+fn scratch_shelf(config_dir: &Path) -> PathBuf {
+    dirs::home_dir().map_or_else(|| config_dir.join("scratch"), |home| home.join(".spacron").join("scratch"))
+}
+
+/// Where a new chat's files go: its own dated folder in `shelf`, named after
+/// `name`. A chat that already has a folder, named or hidden, keeps it, so an
+/// agent can still resume there.
 fn named_chat_root(config_dir: &Path, shelf: &Path, workspace_id: &str, name: &str) -> Result<PathBuf, String> {
     let pointer = config_dir.join("chat-files").join(format!("{workspace_id}.folder"));
     // `chat_root` validates the identifier before it is used as a path below.
@@ -80,7 +78,7 @@ fn named_chat_root(config_dir: &Path, shelf: &Path, workspace_id: &str, name: &s
     builder.recursive(true);
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    let folder = shelf.join(workspace_id).join(folder_name(name));
+    let folder = shelf.join(folder_name(name));
     builder.create(&folder).map_err(|e| e.to_string())?;
     std::fs::write(&pointer, folder.to_string_lossy().as_bytes()).map_err(|e| e.to_string())?;
     chat_root(config_dir, workspace_id)
@@ -93,7 +91,7 @@ pub fn chat_workspace_open(
     state: State<AppState>,
 ) -> Result<Project, String> {
     let name = name.as_deref().unwrap_or("Chat");
-    let root = named_chat_root(&state.config_dir, &temp_shelf(), &workspace_id, name)?;
+    let root = named_chat_root(&state.config_dir, &scratch_shelf(&state.config_dir), &workspace_id, name)?;
     Ok(state.workspace_manager.register_chat_workspace(&workspace_id, root))
 }
 
@@ -165,11 +163,13 @@ mod tests {
     fn a_new_chat_gets_a_named_folder_and_keeps_it() {
         let base = temporary();
         let config = base.join("config");
-        let shelf = base.join("temp");
+        let shelf = base.join("scratch");
         let first = named_chat_root(&config, &shelf, "ss_1", "Plan a herb garden: balcony?").unwrap();
-        let home = crate::commands::clean_path_buf(std::fs::canonicalize(shelf.join("ss_1")).unwrap());
+        let home = crate::commands::clean_path_buf(std::fs::canonicalize(&shelf).unwrap());
         assert_eq!(first.parent(), Some(home.as_path()));
-        assert!(first.ends_with("Plan a herb garden balcony"));
+        let folder = first.file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(&folder[10..folder.len() - 8], "-plan-a-herb-garden-balcony-");
+        assert!(folder.starts_with("20") && folder.as_bytes()[4] == b'-' && folder.as_bytes()[7] == b'-');
         // Later calls, with or without a name, find the same folder.
         assert_eq!(first, named_chat_root(&config, &shelf, "ss_1", "something else").unwrap());
         assert_eq!(first, chat_root(&config, "ss_1").unwrap());
@@ -195,8 +195,9 @@ mod tests {
         assert_eq!(reopened, crate::commands::clean_path_buf(std::fs::canonicalize(legacy).unwrap()));
         assert_eq!(std::fs::read_to_string(reopened.join("report.md")).unwrap(), "Saved research");
         assert!(named_chat_root(&config, &shelf, "../outside", "x").is_err());
-        assert_eq!(folder_name("../.."), "Chat");
-        assert_eq!(folder_name("con"), "Chat");
+        assert_eq!(slug("../.."), "chat");
+        assert_eq!(slug("One two three four five six seven"), "one-two-three-four-five-six");
+        assert_eq!(slug(&"x".repeat(200)).len(), 40);
         std::fs::remove_dir_all(base).unwrap();
     }
     #[test]
