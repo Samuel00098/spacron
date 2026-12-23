@@ -2,7 +2,7 @@
   "expo": {
     "name": "Spacron",
     "slug": "spacron-mobile",
-    "version": "1.0.10",
+    "version": "1.0.11",
     "icon": "./assets/icon.png",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
@@ -19,7 +19,7 @@
     },
     "android": {
       "package": "app.spacron.mobile",
-      "versionCode": 10010,
+      "versionCode": 10011,
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.READ_EXTERNAL_STORAGE",

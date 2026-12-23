@@ -2,6 +2,32 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v6.0.4] - 2026-12-23
+
+Spacron 6.0.4 makes switching models and agents instant, makes starting and organising threads simpler, and lets holiday snow settle around the app. Android moves to 1.0.11 with a clearer chat header, one-tap new threads and its own snow.
+
+### Desktop
+
+- **Switch models and agents without waiting.** Your pick shows at once and the composer stays usable while the new agent starts in the background. A message sent meanwhile waits for that agent, and clicking through several agents starts only the last one. The conversation so far still carries over.
+- **Start a thread from the chat header.** Headers now read "project / thread". Click the project name, or No Project, to start a new thread there. The New thread button always makes a new thread, so a project can have several unused ones open.
+- **Projects open on a blank thread.** Opening a project lands on its unused thread, or a new one, instead of reopening an old chat. Settled and snoozed chats stay put until you open them.
+- **A tidier thread list.** Project names show in full, pinned threads have a proper pin icon, and a pinned thread can be snoozed or settled like any other. Threads are renamed from the list.
+- **Snow that settles.** Holiday snow now piles up at the bottom of panels, melts and starts again. It also falls in Bots, Agent Arena and Settings.
+- **A smaller new-chat heading.** The greeting in an empty chat is smaller and lighter.
+
+### Android 1.0.11
+
+- **Project before thread.** A chat's header now shows the project name first, then the thread name. Tap the project name to start a new thread there.
+- **Holiday snow on the phone.** Snow falls and piles up during the season, with a switch to turn it off.
+- **Faster agent switching.** Picking another agent answers sooner once the paired desktop is on 6.0.4.
+
+### Fixed
+
+- **Chats keep their own model.** Reopening, clearing or rewinding a chat, or continuing a terminal in chat, no longer picks up the model last used in another chat.
+- **Unsent text stays with its chat.** Drafts are saved with the chat they were typed in, so they no longer turn up in a different one after a restart.
+- **No-project terminals stay separate.** They no longer mix with the project open underneath.
+- **Quieter agent updates.** The update panel no longer lists agents whose version could not be checked.
+
 ## [v6.0.3] - 2026-12-23
 
 Spacron 6.0.3 keeps interactive chat visuals across restarts, adds global desktop SnapShots, lets you attach files and screenshots right inside agent question cards, and cleans up chat activity and keyboard shortcuts across the app. Android stays on 1.0.10 with no app changes required.
