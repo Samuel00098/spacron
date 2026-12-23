@@ -971,9 +971,13 @@ async function startListening(): Promise<void> {
   // capture started (now, or the last field before focus moved to the bar's
   // mic button) is where the transcript lands — unless the user moves the caret
   // to another text surface before it ends, which retargets it.
-  const inChat = get(interactionMode) === 'chat';
-  const field = resolveEditableTarget();
-  const sessionId = (field || inChat) ? null : resolveTargetSession();
+  // A mic that belongs to one terminal names it, so a pane outside the project
+  // session lists (a standalone terminal chat) still receives the words.
+  const explicitSession = requestedSessionId;
+  requestedSessionId = null;
+  const inChat = explicitSession == null && get(interactionMode) === 'chat';
+  const field = explicitSession == null ? resolveEditableTarget() : null;
+  const sessionId = explicitSession ?? ((field || inChat) ? null : resolveTargetSession());
   if (!field && sessionId == null) {
     showToast(
       inChat
@@ -1148,6 +1152,14 @@ export function sendTranscriptionNow(): void {
  * dictation. Nothing is delivered until one of them happens, which is what
  * lets you pause mid-thought without losing the sentence.
  */
+let requestedSessionId: number | null = null;
+
+/** Dictate into one specific terminal session, wherever it is shown. */
+export function toggleSessionTranscription(sessionId: number): void {
+  if (phase === 'idle' && !starting) requestedSessionId = sessionId;
+  toggleTerminalTranscription();
+}
+
 export function toggleTerminalTranscription(): void {
   if (starting || phase === 'processing') return;
   if (phase === 'listening') {

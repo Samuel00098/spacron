@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import LiveAgentVoice from './LiveAgentVoice';
 import { DictationIcon, useTitleBarDictation } from '$lib/components/shared/DictationControls';
-import { toggleTerminalTranscription } from '$lib/services/transcription-hotkey';
+import { toggleSessionTranscription } from '$lib/services/transcription-hotkey';
 import { readTerminalScreen } from '$lib/services/terminal-screen';
 import { serialPaneWrite } from '$lib/services/terminal-chat';
 import { sendAgentInputLine, sendAgentPromptDirect, writeToSession } from '$lib/stores/terminal';
@@ -72,7 +72,7 @@ export default function TerminalScreenVoice({
           aria-pressed={dictating}
           // Keep focus in the terminal, which is where the words are typed.
           onMouseDown={(event) => event.preventDefault()}
-          onClick={toggleTerminalTranscription}
+          onClick={() => toggleSessionTranscription(sessionId)}
         >
           <DictationIcon phase={dictation} />
         </button>
