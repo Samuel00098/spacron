@@ -14,8 +14,12 @@ import { appendConversationTurn, endConversationRecord, startConversationRecord 
 const baseTools = [
   {
     type: 'function', name: 'send_to_agent',
-    description: 'Send a task or follow-up to the coding agent in this chat.',
-    parameters: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
+    description: 'Send a task or follow-up to the coding agent in this chat. Always pass the full request, in the user’s words, as the text argument.',
+    parameters: {
+      type: 'object',
+      properties: { text: { type: 'string', description: 'The complete message to deliver to the coding agent, exactly what the user wants it to do.' } },
+      required: ['text'],
+    },
   },
   {
     type: 'function', name: 'agent_status',
@@ -43,6 +47,22 @@ const approvalTool = {
 };
 
 const REPLY_PIECE = 6000;
+
+/** The message a send_to_agent call carries; models sometimes rename the argument. */
+export function requestText(raw: unknown): string {
+  let args: unknown = raw;
+  if (typeof raw === 'string') {
+    try { args = JSON.parse(raw); } catch { return raw; }
+  }
+  if (typeof args === 'string') return args;
+  if (!args || typeof args !== 'object') return '';
+  const record = args as Record<string, unknown>;
+  for (const key of ['text', 'request', 'message', 'task', 'prompt', 'content', 'query', 'input']) {
+    if (typeof record[key] === 'string' && record[key].trim()) return record[key] as string;
+  }
+  const strings = Object.values(record).filter((v): v is string => typeof v === 'string' && v.trim() !== '');
+  return strings.length === 1 ? strings[0] : '';
+}
 
 export interface LiveAgentState {
   busy: boolean;
@@ -424,8 +444,8 @@ export default function LiveAgentVoice({
             if (closed) return;
             result = await latest.current.onApproval(decision);
           } else if (item.name === 'send_to_agent' && latest.current.onSend) {
-            const { text } = JSON.parse(item.arguments);
-            if (typeof text !== 'string' || !text.trim()) throw new Error('A request is required.');
+            const text = requestText(item.arguments);
+            if (!text.trim()) throw new Error('The voice model sent an empty request. Ask the user to repeat what they want sent.');
             if (closed) return;
             result = await latest.current.onSend(text.trim());
           } else if (item.name === 'stop_agent' && latest.current.onStop) {

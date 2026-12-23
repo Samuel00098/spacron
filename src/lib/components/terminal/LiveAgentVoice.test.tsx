@@ -303,3 +303,12 @@ it('auto-selects a realtime model from a configured API key when no Live Voice m
   fireEvent.click(screen.getByRole('button', { name: 'End voice' }));
   Reflect.deleteProperty(navigator, 'mediaDevices');
 });
+
+it('finds the request even when the voice model renames the argument', async () => {
+  const { requestText } = await import('./LiveAgentVoice');
+  expect(requestText('{"text":"fix it"}')).toBe('fix it');
+  expect(requestText('{"request":"fix it"}')).toBe('fix it');
+  expect(requestText('{"anything":"fix it"}')).toBe('fix it');
+  expect(requestText('{}')).toBe('');
+  expect(requestText(undefined)).toBe('');
+});
