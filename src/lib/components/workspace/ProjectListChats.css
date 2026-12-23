@@ -89,8 +89,27 @@
 
 .project-list-chat-folder {
   flex: 0 0 auto;
+  max-width: 40%;
+  overflow: hidden;
   color: var(--text-muted);
   font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thread-place-btn {
+  margin: 0 -5px;
+  padding: 2px 5px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.thread-place-btn:is(:hover, :focus-visible) {
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 
 .project-list-chats {

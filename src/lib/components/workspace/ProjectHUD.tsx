@@ -87,6 +87,7 @@ import { listArchivedProjectListChatRecords, listProjectListChatRecords, listSta
 import { projectListChat, showProjectListChat, startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
 import ProjectsScopePopover, { NO_PROJECT_SCOPE, NoProjectGlyph, type ScopePopoverProject } from './ProjectsScopePopover';
 import NewChatTargetPopover from './NewChatTargetPopover';
+import { newThreadTarget } from './newThreadTarget';
 import WorkspaceToolsPopover from './WorkspaceToolsPopover';
 
 import ProjectArchivedChatsButton from './ProjectArchivedChatsButton';
@@ -1198,6 +1199,9 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
   const scopedProjectId = selectedScopes.length === 1 && selectedScopes[0] !== NO_PROJECT_SCOPE && owners.has(selectedScopes[0])
     ? selectedScopes[0]
     : null;
+  /** The one place the New thread button starts in without asking. */
+  const newThreadPlace = selectedScopes.length !== 1 ? null
+    : selectedScopes[0] === NO_PROJECT_SCOPE ? 'No Project' : singleScopedProject?.name ?? null;
   const activeScopeSummary = useMemo(() => {
     if (selectedScopes.length === 0) return null;
     if (selectedScopes.length === 1) {
@@ -2206,14 +2210,29 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
           ref={newChatButtonRef}
           type="button"
           className={`projects-tool-btn${newChatMenuOpen ? ' active' : ''}`}
-          onClick={() => {
+          onClick={(event) => {
             setSourceMenuOpen(false);
             setToolsMenuOpen(false);
-            setNewChatMenuOpen((current) => !current);
+            const target = newThreadTarget({
+              shiftKey: event.shiftKey,
+              selectedScopes,
+              scopedProject: singleScopedProject,
+              projects: scopePopoverProjects,
+              activeProjectId: activeProjId,
+            });
+            if (!target) {
+              setNewChatMenuOpen((current) => !current);
+              return;
+            }
+            setNewChatMenuOpen(false);
+            if (target === NO_PROJECT_SCOPE) startStandaloneStructuredChat();
+            else void startNewChatInScopeProject(target);
           }}
-          title="New thread (choose project or No Project)"
-          aria-label="New thread"
-          aria-haspopup="menu"
+          title={newThreadPlace
+            ? `New thread in ${newThreadPlace}`
+            : 'New thread (choose a project)\nShift+click: in the open project'}
+          aria-label={newThreadPlace ? `New thread in ${newThreadPlace}` : 'New thread'}
+          aria-haspopup={newThreadPlace ? undefined : 'menu'}
           aria-expanded={newChatMenuOpen}
         >
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" aria-hidden="true">

@@ -9,6 +9,7 @@ import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
 import TerminalPane from '$lib/components/terminal/TerminalPane';
 import ChatMergeButton from '$lib/components/workspace/ChatMergeButton';
 import ChatWorkspaceRow from '$lib/components/workspace/ChatWorkspaceRow';
+import ThreadPlace from './ThreadPlace';
 import ThreadTitle from './ThreadTitle';
 import { structuredSessions, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { busyChatsInFolder } from '$lib/services/structured-chat/standalone-structured';
@@ -102,9 +103,8 @@ export default function TerminalThreadHost({ activeRecordId }: { activeRecordId:
           >
             <div className="standalone-structured-header project-list-chat-header">
               <div className="project-list-chat-heading terminal-thread-heading" title={record.cwd}>
+                <ThreadPlace name={folderLabel} projectId={project?.id ?? null} />
                 <ThreadTitle recordId={record.id} title={title} />
-                <span className="project-list-chat-sep" aria-hidden="true">/</span>
-                <span className="project-list-chat-folder">{folderLabel}</span>
                 <span className="terminal-thread-pill" title={`Running ${preset} in terminal`}>
                   <TerminalGlyph />
                   <span>Terminal</span>
@@ -224,9 +224,8 @@ export function TerminalThreadRelaunch({
     <section className="chat-mode-panel standalone-structured-panel project-list-chat-panel" aria-label={`Terminal thread: ${title}`}>
       <div className="standalone-structured-header project-list-chat-header">
         <div className="project-list-chat-heading terminal-thread-heading" title={record.cwd}>
+          <ThreadPlace name={projectName} projectId={project?.id ?? null} />
           <ThreadTitle recordId={record.id} title={title} />
-          <span className="project-list-chat-sep" aria-hidden="true">/</span>
-          <span className="project-list-chat-folder">{projectName}</span>
           <span className="terminal-thread-pill">
             <TerminalGlyph />
             <span>Terminal</span>
