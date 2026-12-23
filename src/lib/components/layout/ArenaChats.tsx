@@ -350,7 +350,7 @@ function CompetitorChat({ run, competitor, preview, expanded, hidden, canExpand,
     {!preview && error && <p role="alert">{revealed ? error : 'This competitor failed. Reveal for details.'}</p>}
     {!preview && !chatId && !error && <p>{(revealed && competitor.worktreePath) || 'No saved chat for this run.'}</p>}
     {record && pane !== null ? <div hidden={preview} className="standalone-structured-panel">
-      <TerminalChatView arenaLabel={label} sessionId={pane} agentPreset={command} cwd={record.cwd}
+      <TerminalChatView arenaLabel={label} sessionId={pane} savedThreadId={record.id} agentPreset={command} cwd={record.cwd}
         onOpenUrl={url => {
           if (!/^https?:\/\//i.test(url)) return;
           setHref(url);

@@ -17,6 +17,7 @@
  * showing the journaled history above it.
  */
 import type { AskAnswer } from './ask';
+import { clearChatDraft, forgetInflightSend, readChatDraft } from './drafts';
 import { shortTitle } from '$lib/utils/shortTitle';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
 import { buildSideChatContext, clearPaneContext, setPaneContext, typedPrompt } from '$lib/services/side-chat-context';
@@ -275,12 +276,12 @@ function scheduleSave(): void {
   saveTimer = setTimeout(flushSessionStore, SAVE_DELAY_MS);
 }
 
-/** A project thread nothing was sent in. When its journal cannot be read yet, it counts as used. */
+/** A project thread nothing was sent in or typed for it. When its journal cannot be read yet, it counts as used. */
 function isBlankListChat(record: StructuredSessionRecord): boolean {
   if (!record.listChat || record.titleAuto !== true || record.title || record.pinned
     || record.view === 'terminal' || record.lifecycle === 'working' || record.arenaMetrics) return false;
   if (record.lastSeq > 0 && !journals.has(record.id) && !loadJournal(record.id)) return false;
-  return !recordHasConversation(record);
+  return !recordHasConversation(record) && !readChatDraft(record.id);
 }
 
 /** Write pending records and journals now. Also runs on page unload. */
@@ -309,6 +310,8 @@ export function flushSessionStore(): void {
   for (const id of Object.keys(all)) {
     if (!keptIds.has(id)) {
       evictedIds.add(id);
+      clearChatDraft(id);
+      forgetInflightSend(id);
       try { store.removeItem(JOURNAL_PREFIX + id); } catch { /* ignore */ }
       if (idbUsable) { idbJournals.delete(id); void idbDelete(JOURNAL_PREFIX + id).catch(() => {}); }
       journals.delete(id);
@@ -2194,6 +2197,8 @@ export async function deleteStandaloneStructuredRecord(recordId: string): Promis
   }
   await detachStructuredPaneForRecord(recordId);
   deleteRecordVisualsIfUnused(existing.visualsKey, new Set([recordId]));
+  clearChatDraft(recordId);
+  forgetInflightSend(recordId);
   const store = storage();
   try { store?.removeItem(JOURNAL_PREFIX + recordId); } catch { /* ignore */ }
   idbJournals.delete(recordId);

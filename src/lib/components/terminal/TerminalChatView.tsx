@@ -88,7 +88,10 @@ import { useSessionVisuals } from '$lib/services/structured-chat/visuals';
 import { ChatVisual, splitReply, visualReplyText } from './ChatVisual';
 import { AgentModeChip, AnswerReceipts, useApprovalReceipts, GoalPanel, SignInNotice, StoppedTurnNotice, SubagentBackButton, looksLikeAuthError } from './StructuredChatExtras';
 import StructuredSubagentsPanel, { SubagentSpawnReceipts } from './StructuredSubagentsPanel';
-import { readChatDraft, writeChatDraft } from '$lib/services/structured-chat/drafts';
+import {
+  clearChatDraft, forgetInflightSend, normalizeDraft, readChatDraft, rememberInflightSend, takeInflightSend, writeChatDraft,
+  type DraftOwner,
+} from '$lib/services/structured-chat/drafts';
 import { parseDroppedPaths } from '$lib/services/structured-chat/attachments';
 import { clearStructuredChatUnread, markStructuredChatUnread } from '$lib/services/structured-chat/panes';
 import PromptCard from './PromptCard';
@@ -461,6 +464,14 @@ export default function TerminalChatView({
   const canSwitchAgent = standalone || agentPicker;
   const structuredState = useStructuredRuntime(structuredAgent, sessionId);
   const structuredHistory = useStructuredChatHistory(sessionId);
+  const structuredRecord = useStructuredSessionRecord(sessionId);
+  // Whose unsent text this is: the chat's own id, which outlives the pane number.
+  // Kept while the pane lets go of its record (a chat closing or resting).
+  const lastRecordRef = useRef<{ sessionId: number; id: string } | null>(null);
+  const recordId = savedThreadId ?? structuredRecord?.id;
+  if (recordId) lastRecordRef.current = { sessionId, id: recordId };
+  const draftOwner: DraftOwner = recordId
+    ?? (lastRecordRef.current?.sessionId === sessionId ? lastRecordRef.current.id : sessionId);
   // The journal is the durable copy of the conversation: a view mounting with
   // no history picks up whatever the live provider no longer holds.
   useEffect(() => {
@@ -469,18 +480,12 @@ export default function TerminalChatView({
   // A send that was in flight when the app closed may never have arrived. Once
   // the journal is read back, a message the transcript does not show is offered
   // again instead of vanishing.
-  const restoredInflightRef = useRef(false);
+  const restoredInflightRef = useRef<DraftOwner | null>(null);
   useEffect(() => {
-    if (!structuredMode || restoredInflightRef.current) return undefined;
-    restoredInflightRef.current = true;
-    const key = `spacron_structured_inflight_${sessionId}`;
-    let raw: string | null = null;
-    try { raw = localStorage.getItem(key); } catch { return undefined; }
-    if (!raw) return undefined;
-    try { localStorage.removeItem(key); } catch { /* nothing saved */ }
-    let saved: { text?: string; at?: number } = {};
-    try { saved = JSON.parse(raw) as { text?: string; at?: number }; } catch { return undefined; }
-    if (!saved.text || !saved.at || Date.now() - saved.at < 1500) return undefined;
+    if (!structuredMode || restoredInflightRef.current === draftOwner) return undefined;
+    restoredInflightRef.current = draftOwner;
+    const saved = takeInflightSend(draftOwner);
+    if (!saved || Date.now() - saved.at < 1500) return undefined;
     const text = saved.text;
     const timer = setTimeout(() => {
       const shown = [...structuredHistory, ...(structuredState?.items ?? [])]
@@ -488,7 +493,7 @@ export default function TerminalChatView({
       if (!shown) setUncertainSend(text);
     }, 800);
     return () => clearTimeout(timer);
-  }, [structuredMode, sessionId]);
+  }, [structuredMode, draftOwner]);
   const agent = transcriptAgentFor(agentPreset) ?? (structuredAgent as NonNullable<ReturnType<typeof transcriptAgentFor>> | null);
   const agentLabel = arenaLabel ?? getAgentDisplayName(agentPreset) ?? agentPreset;
   const isRunning = structuredMode
@@ -534,13 +539,27 @@ export default function TerminalChatView({
   const [pending, setPending] = useState<PendingSend[]>([]);
   const [draft, setDraft] = useState('');
   const [historyAt, setHistoryAt] = useState<number | null>(null);
-  // The unsent message (and its attachments) stays with the pane across a
-  // reload, as Orca keeps it across a reconnect.
-  const restoredDraftRef = useRef(false);
+  // The unsent message (and its attachments) stays with its chat across a
+  // reload or a restart, as Orca keeps it across a reconnect.
+  const draftShownRef = useRef<{ sessionId: number; owner: DraftOwner } | null>(null);
   useEffect(() => {
-    if (restoredDraftRef.current) return;
-    restoredDraftRef.current = true;
-    const saved = readChatDraft(sessionId);
+    const shown = draftShownRef.current;
+    if (shown?.owner === draftOwner) return;
+    draftShownRef.current = { sessionId, owner: draftOwner };
+    if (shown) {
+      const typed = { text: draft, attachments };
+      if (shown.sessionId === sessionId && typeof shown.owner === 'number') {
+        // The same chat, which now has its record: what is typed moves to it.
+        clearChatDraft(shown.owner);
+        if (normalizeDraft(typed)) return;
+      } else {
+        // Another chat in this pane: each keeps its own unsent message.
+        writeChatDraft(shown.owner, typed);
+        setDraft('');
+        setAttachments([]);
+      }
+    }
+    const saved = readChatDraft(draftOwner);
     if (!saved) return;
     if (saved.text) setDraft(saved.text);
     if (!saved.attachments.length) return;
@@ -556,7 +575,7 @@ export default function TerminalChatView({
         .then((preview) => setAttachments((list) => list.map((a) => (a.id === attachment.id ? { ...a, preview } : a))))
         .catch(() => undefined);
     }
-  }, [sessionId]);
+  }, [draftOwner, sessionId]);
 
   const appearance = useStore(chatAppearance);
   const spellcheck = useStore(chatComposerSpellcheck);
@@ -571,14 +590,14 @@ export default function TerminalChatView({
   const [answering, setAnswering] = useState<number | null>(null);
   const promptKeyRef = useRef<string | null>(null);
   const attachmentIdRef = useRef(0);
-  // Save the draft (and its attachment paths) with the pane, debounced.
+  // Save the draft (and its attachment paths) with its chat, debounced.
   useEffect(() => {
-    const timer = setTimeout(() => writeChatDraft(sessionId, {
+    const timer = setTimeout(() => writeChatDraft(draftOwner, {
       text: draft,
       attachments: attachments.map(({ path, name, reference }) => ({ path, name, reference })),
     }), 300);
     return () => clearTimeout(timer);
-  }, [draft, attachments, sessionId]);
+  }, [draft, attachments, draftOwner]);
   const picks = useSessionPicks(sessionId);
   const [relaunching, setRelaunching] = useState(false);
   const relaunchingRef = useRef(false);
@@ -910,7 +929,6 @@ export default function TerminalChatView({
 
   // Answered cards sit where they were answered.
   const receipts = useApprovalReceipts(sessionId);
-  const structuredRecord = useStructuredSessionRecord(sessionId);
   const [forking, setForking] = useState(false);
   const records = useStore(structuredSessions);
   const source = structuredMode && !arenaLabel ? structuredRecord ?? (savedThreadId ? records[savedThreadId] : null) : null;
@@ -1100,8 +1118,7 @@ export default function TerminalChatView({
     try {
       if (structuredMode && structuredAgent) {
         autoNameStructuredPane(sessionId, text);
-        const inflightKey = `spacron_structured_inflight_${sessionId}`;
-        try { localStorage.setItem(inflightKey, JSON.stringify({ text, at: Date.now() })); } catch { /* nothing to remember */ }
+        rememberInflightSend(draftOwner, text);
         try {
           if (lazyStart && onLazySend) {
             await onLazySend(text, images.map((image) => image.path));
@@ -1110,7 +1127,7 @@ export default function TerminalChatView({
           }
           rememberStructuredSources(sessionId, files.map((file) => file.path));
         } finally {
-          try { localStorage.removeItem(inflightKey); } catch { /* nothing saved */ }
+          forgetInflightSend(draftOwner);
         }
         for (const image of images) if (image.revoke) URL.revokeObjectURL(image.revoke);
         return;

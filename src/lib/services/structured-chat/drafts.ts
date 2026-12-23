@@ -5,7 +5,16 @@
  * no PTY to hold them, so they live here. Attachments are stored as paths (the
  * scratch file and the picked file both survive a reload); previews are not
  * stored, because a data URL of a few MB does not belong in localStorage.
+ *
+ * What is unsent belongs to a chat, not to the pane showing it: pane and
+ * terminal numbers start over on every launch, so text kept under one turned up
+ * in whichever chat was given that number next. A chat is named by its record
+ * id. A plain terminal has only its number, so what is typed there is kept for
+ * this launch (sessionStorage outlives a reload, not the app).
  */
+
+/** A chat's record id, or the number of a terminal that has no record. */
+export type DraftOwner = string | number;
 
 export interface DraftAttachment {
   path: string;
@@ -22,13 +31,18 @@ export interface ChatDraft {
 const MAX_TEXT = 60_000;
 const MAX_ATTACHMENTS = 12;
 
-export function chatDraftKey(sessionId: number): string {
-  return `spacron_chat_draft_${sessionId}`;
+export function chatDraftKey(owner: DraftOwner): string {
+  return `spacron_chat_draft_${owner}`;
 }
 
-function storage(): Storage | null {
+function inflightKey(owner: DraftOwner): string {
+  return `spacron_structured_inflight_${owner}`;
+}
+
+function storage(owner: DraftOwner): Storage | null {
   try {
-    return typeof window !== 'undefined' ? window.localStorage : null;
+    if (typeof window === 'undefined') return null;
+    return typeof owner === 'number' ? window.sessionStorage : window.localStorage;
   } catch {
     return null;
   }
@@ -45,9 +59,9 @@ export function normalizeDraft(draft: ChatDraft): ChatDraft | null {
   return { text, attachments };
 }
 
-export function readChatDraft(sessionId: number): ChatDraft | null {
+export function readChatDraft(owner: DraftOwner): ChatDraft | null {
   try {
-    const raw = storage()?.getItem(chatDraftKey(sessionId));
+    const raw = storage(owner)?.getItem(chatDraftKey(owner));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<ChatDraft>;
     if (typeof parsed?.text !== 'string' || !Array.isArray(parsed.attachments)) return null;
@@ -58,22 +72,53 @@ export function readChatDraft(sessionId: number): ChatDraft | null {
 }
 
 /** Save, or remove the key when the draft is empty (the pane's usual state). */
-export function writeChatDraft(sessionId: number, draft: ChatDraft): void {
-  const store = storage();
+export function writeChatDraft(owner: DraftOwner, draft: ChatDraft): void {
+  const store = storage(owner);
   if (!store) return;
   const keep = normalizeDraft(draft);
   try {
-    if (keep) store.setItem(chatDraftKey(sessionId), JSON.stringify(keep));
-    else store.removeItem(chatDraftKey(sessionId));
+    if (keep) store.setItem(chatDraftKey(owner), JSON.stringify(keep));
+    else store.removeItem(chatDraftKey(owner));
   } catch {
     // Full or restricted storage: the draft simply does not outlive the pane.
   }
 }
 
-export function clearChatDraft(sessionId: number): void {
+export function clearChatDraft(owner: DraftOwner): void {
   try {
-    storage()?.removeItem(chatDraftKey(sessionId));
+    storage(owner)?.removeItem(chatDraftKey(owner));
   } catch {
     // Nothing saved.
+  }
+}
+
+/** Remember a message while it is being sent, in case the app closes first. */
+export function rememberInflightSend(owner: DraftOwner, text: string): void {
+  try {
+    storage(owner)?.setItem(inflightKey(owner), JSON.stringify({ text, at: Date.now() }));
+  } catch {
+    // Nothing to remember it with.
+  }
+}
+
+export function forgetInflightSend(owner: DraftOwner): void {
+  try {
+    storage(owner)?.removeItem(inflightKey(owner));
+  } catch {
+    // Nothing saved.
+  }
+}
+
+/** The message this chat was sending when the app closed, handed over once. */
+export function takeInflightSend(owner: DraftOwner): { text: string; at: number } | null {
+  try {
+    const raw = storage(owner)?.getItem(inflightKey(owner));
+    if (!raw) return null;
+    forgetInflightSend(owner);
+    const saved = JSON.parse(raw) as { text?: unknown; at?: unknown } | null;
+    return typeof saved?.text === 'string' && saved.text && typeof saved.at === 'number'
+      ? { text: saved.text, at: saved.at } : null;
+  } catch {
+    return null;
   }
 }

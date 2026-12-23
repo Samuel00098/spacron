@@ -481,8 +481,7 @@ function isUntouchedChat(record: StructuredSessionRecord): boolean {
 
 /** Text or files are waiting in this chat's message box. */
 function hasUnsentDraft(recordId: string): boolean {
-  const paneId = findPaneForRecord(recordId) ?? recordVirtualPanes.get(recordId);
-  return paneId !== undefined && readChatDraft(paneId) !== null;
+  return readChatDraft(recordId) !== null;
 }
 
 /**

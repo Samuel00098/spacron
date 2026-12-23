@@ -466,8 +466,7 @@ describe('the chat a project opens on', () => {
     vi.stubGlobal('window', { localStorage: { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => stored.set(k, v), removeItem: (k: string) => stored.delete(k) } });
     try {
       const first = emptyOrNewProjectListChat('proj-1', 'C:/Projects/App');
-      const paneId = virtualPaneForStandaloneRecord(first.id);
-      writeChatDraft(paneId, { text: 'half a thought', attachments: [] });
+      writeChatDraft(first.id, { text: 'half a thought', attachments: [] });
       const second = emptyOrNewProjectListChat('proj-1', 'C:/Projects/App');
       expect(second.id).not.toBe(first.id);
       expect(emptyOrNewProjectListChat('proj-1', 'C:/Projects/App').id).toBe(second.id);
