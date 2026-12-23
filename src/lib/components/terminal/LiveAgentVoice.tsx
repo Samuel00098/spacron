@@ -123,7 +123,13 @@ export default function LiveAgentVoice({
     if (el) el.scrollLeft = el.scrollWidth;
   }, [caption]);
 
-  useEffect(() => () => call.current?.close(), []);
+  // Leaving the chat ends a live call (the microphone must not stay open out of
+  // sight), so say so; otherwise coming back to a silent voice looks like a crash.
+  useEffect(() => () => {
+    if (!call.current) return;
+    call.current.close();
+    showToast('Live Voice ended because you left the chat. Start it again when you are back.', 'info', 5000);
+  }, []);
   useEffect(() => { if (disabled) call.current?.close(); }, [disabled]);
 
   // Push-to-talk: hold Spacebar (when not focused in an input) to unmute while in a live call.
