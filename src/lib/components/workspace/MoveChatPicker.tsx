@@ -20,8 +20,8 @@ function getFilename(path: string): string {
 }
 
 /**
- * Inline "Move to project" picker under a standalone chat row: lists only the
- * folders currently open as projects in the sidebar, styled to match app menus.
+ * The projects a chat can move to, shown beside "Move to a project" in its
+ * right-click menu: only the folders currently open in the sidebar.
  */
 export default function MoveChatPicker({ recordId, currentProjectId, onClose, onMoved }: {
   recordId: string;
@@ -102,18 +102,7 @@ export default function MoveChatPicker({ recordId, currentProjectId, onClose, on
   }
 
   return (
-    <div className="project-list-chat-move" role="menu" aria-label="Move to project">
-      <div className="project-list-chat-move-header">
-        <span>Move to project</span>
-        <button
-          type="button"
-          className="project-list-chat-move-close"
-          aria-label="Cancel move"
-          onClick={onClose}
-        >
-          ×
-        </button>
-      </div>
+    <div className="project-list-chat-move">
       {targets.length === 0 ? (
         <div className="project-list-chat-move-empty">No open projects.</div>
       ) : (
@@ -130,7 +119,7 @@ export default function MoveChatPicker({ recordId, currentProjectId, onClose, on
                 disabled={movingPath !== null}
                 onClick={() => void moveTo(target)}
               >
-                <svg className="project-list-chat-move-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <svg className="project-list-chat-move-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M3 7h6l2 2h10v10H3z" />
                 </svg>
                 <span className="project-list-chat-move-label">

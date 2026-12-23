@@ -36,6 +36,7 @@ describe('attention buckets (pinned, active, snoozed, settled)', () => {
     id?: string;
     active?: boolean;
     statusKind?: PartitionableChatRow['statusKind'];
+    turnSince?: number;
   } = {}) {
     return {
       id: overrides.id ?? 'c1',
@@ -47,6 +48,7 @@ describe('attention buckets (pinned, active, snoozed, settled)', () => {
       },
       active: overrides.active ?? false,
       statusKind: overrides.statusKind ?? null,
+      turnSince: overrides.turnSince,
     };
   }
 
@@ -70,9 +72,24 @@ describe('attention buckets (pinned, active, snoozed, settled)', () => {
     ];
     const result = partitionSidebarChats(rows, now, false);
     expect(result.pinned.map((r) => r.id)).toEqual(['pinned-1']);
-    expect(result.active.map((r) => r.id)).toEqual(['working-1', 'done-1', 'snooze-expired', 'active-old']);
+    expect(result.active.map((r) => r.id)).toEqual(['done-1', 'snooze-expired', 'active-old']);
+    expect(result.running.map((r) => r.id)).toEqual(['working-1']);
     expect(result.snoozed.map((r) => r.id)).toEqual(['snooze-soon', 'snooze-late']);
     expect(result.settled.map((r) => r.id)).toEqual(['settled-manual', 'settled-7d']);
+  });
+
+  it('puts running chats first, pinned or not, by when their turn started', () => {
+    const rows = [
+      row({ id: 'pinned-idle', pinned: true }),
+      row({ id: 'older-turn', statusKind: 'working', turnSince: now - 5000, updatedAt: now }),
+      row({ id: 'idle' }),
+      row({ id: 'newer-turn', statusKind: 'needs-input', turnSince: now - 1000, updatedAt: now - HOUR }),
+      row({ id: 'pinned-turn', pinned: true, statusKind: 'working', turnSince: now - 9000 }),
+    ];
+    const result = partitionSidebarChats(rows, now, false);
+    expect(result.running.map((r) => r.id)).toEqual(['newer-turn', 'older-turn', 'pinned-turn']);
+    expect(result.pinned.map((r) => r.id)).toEqual(['pinned-idle']);
+    expect(result.active.map((r) => r.id)).toEqual(['idle']);
   });
 
   it('surfaces snoozed and settled chats in active during search', () => {

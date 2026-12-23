@@ -26,7 +26,7 @@ vi.mock('$lib/stores/workspace', async () => {
   const { writable } = await import('$lib/stores/storeCompat');
   return { projects: writable(new Map([['proj-freedom', { id: 'proj-freedom', root_path: '/work/freedom' }]])) };
 });
-vi.mock('./MoveChatPicker', () => ({ default: () => null }));
+vi.mock('./MoveChatPicker', () => ({ default: () => <button type="button" role="menuitem">Freedom project</button> }));
 vi.mock('$lib/stores/defaultChat', () => ({ openNextProjectChat: vi.fn(async () => {}) }));
 vi.mock('$lib/stores/terminal', async () => {
   const { writable } = await import('$lib/stores/storeCompat');
@@ -132,7 +132,7 @@ it('offers project actions and paints the current agent last', () => {
   expect(Array.from(view.container.querySelectorAll('.chat-card-agent-layer'), el => el.getAttribute('data-agent')))
     .toEqual(['opencode', 'claude', 'codex']);
   const menu = openMenu();
-  expect(menu.labels).toEqual(['Rename', 'Pin', 'Snooze…', 'Mark settled', 'Move to a project…', 'Hide', 'Archive', 'Delete…']);
+  expect(menu.labels).toEqual(['Rename', 'Pin', 'Snooze…', 'Mark settled', 'Move to a project', 'Hide', 'Archive', 'Delete…']);
   menu.pick('Hide');
   expect(hideChat).toHaveBeenCalledWith(record.id);
   view.unmount();
@@ -303,6 +303,46 @@ describe('hovering an active chat', () => {
     fireEvent.mouseEnter(row);
     await waitFor(() => expect(updateStandaloneStructuredRecord).toHaveBeenCalled());
     await waitFor(() => expect(card()).toBeNull());
+  });
+});
+
+describe('what the right-click menu opens', () => {
+  const show = (patch: Partial<StructuredSessionRecord> = {}) => render(
+    <ProjectListChatRows searching={false} records={[{ ...makeSettledRecord(), settledAt: undefined, ...patch }]}
+      labels={{}} projectIcons={{}} onOpenProject={vi.fn()} hideChat={vi.fn()} worktreeByRecordId={{}} />);
+
+  it('lists the projects beside the menu, which stays open', () => {
+    const view = show();
+    openMenu().pick('Move to a project');
+    const project = view.getByText('Freedom project');
+    expect(project.closest('.chat-row-submenu')).toBeTruthy();
+    expect(document.querySelector('.chat-card-row')!.contains(project)).toBe(false);
+    fireEvent.keyDown(project, { key: 'Escape' });
+    expect(view.queryByText('Freedom project')).toBeNull();
+    expect(document.querySelector('.chat-row-menu')).toBeTruthy();
+  });
+
+  it('asks before deleting, in a dialog of its own', async () => {
+    const { removeStandaloneStructuredChat } = await import('$lib/services/structured-chat/standalone-structured');
+    vi.mocked(removeStandaloneStructuredChat).mockReset().mockResolvedValue(undefined as never);
+    const view = show();
+    openMenu().pick('Delete…');
+    expect(document.querySelector('.chat-card-row')!.contains(view.getByRole('alertdialog'))).toBe(false);
+    fireEvent.click(view.getByText('Cancel'));
+    expect(view.queryByRole('alertdialog')).toBeNull();
+    expect(removeStandaloneStructuredChat).not.toHaveBeenCalled();
+    openMenu().pick('Delete…');
+    fireEvent.click(view.getByText('Delete'));
+    expect(removeStandaloneStructuredChat).toHaveBeenCalledWith('rec-settled-1');
+  });
+
+  it('shows the logo of the agent for a model whose maker is unknown', () => {
+    show({ provider: 'opencode' as never, preset: 'opencode', model: 'opencode/big-pickle' });
+    fireEvent.mouseEnter(document.querySelector('.chat-card-row')!);
+    const logo = (el: Element | null | undefined) => el?.querySelector('svg')?.innerHTML;
+    const row = [...document.querySelectorAll('.chat-slim-hover-row')].find((el) => el.textContent === 'opencode/big-pickle');
+    expect(logo(row)).toBeTruthy();
+    expect(logo(row)).toBe(logo(document.querySelector('[data-agent="opencode"]')));
   });
 });
 

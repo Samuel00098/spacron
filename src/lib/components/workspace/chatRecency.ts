@@ -110,6 +110,8 @@ export interface PartitionableChatRow {
   };
   active: boolean;
   statusKind: 'working' | 'needs-input' | 'failed' | 'unread' | 'waiting' | null;
+  /** When its turn started (epoch ms), while it has one. */
+  turnSince?: number | null;
 }
 
 export function classifyChatBucket(
@@ -139,23 +141,32 @@ export function partitionSidebarChats<T extends PartitionableChatRow>(
   now: number,
   searching: boolean,
 ): {
+  /** Chats with a turn under way, above everything else. */
+  running: T[];
   pinned: T[];
   active: T[];
   snoozed: T[];
   settled: T[];
 } {
+  const running: T[] = [];
   const pinned: T[] = [];
   const active: T[] = [];
   const snoozed: T[] = [];
   const settled: T[] = [];
   for (const row of rows) {
+    if (row.statusKind === 'working' || row.statusKind === 'needs-input') {
+      running.push(row);
+      continue;
+    }
     const bucket = classifyChatBucket(row, now, searching);
     if (bucket === 'pinned') pinned.push(row);
     else if (bucket === 'snoozed') snoozed.push(row);
     else if (bucket === 'settled') settled.push(row);
     else active.push(row);
   }
+  // Newest turn first. Not by `updatedAt`: that moves with every step, so two would keep trading places.
+  running.sort((a, b) => (b.turnSince ?? 0) - (a.turnSince ?? 0));
   // Snoozed sorted by soonest wake time first.
   snoozed.sort((a, b) => (a.record.snoozedUntil ?? 0) - (b.record.snoozedUntil ?? 0));
-  return { pinned, active, snoozed, settled };
+  return { running, pinned, active, snoozed, settled };
 }

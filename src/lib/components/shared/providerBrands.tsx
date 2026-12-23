@@ -184,11 +184,12 @@ export function modelMaker(model: string): string | null {
   return MODEL_MAKERS.find(([pattern]) => pattern.test(model))?.[1] ?? null;
 }
 
-/** A model's own logo, or a plain chip for one we have no logo for. */
-export function ModelBrandMark({ model }: { model: string | null | undefined }) {
+/** A model's own logo, or `fallback` (a plain chip without one) when its name says nothing about its maker. */
+export function ModelBrandMark({ model, fallback }: { model: string | null | undefined; fallback?: ReactNode }) {
   const maker = modelMaker(model ?? '');
   if (maker) return <ProviderBrandMark id={maker} label={model} />;
   const qwen = /qwen|qwq/i.test(model ?? '') ? lookupAgentBrand('qwen', 'Qwen') : null;
+  if (!qwen && fallback) return <>{fallback}</>;
   return (
     <span className="agent-brand-mark" style={qwen ? { color: 'var(--text-primary)' } : undefined} aria-hidden="true">
       {qwen?.mark ?? (

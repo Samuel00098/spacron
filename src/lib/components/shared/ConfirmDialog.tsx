@@ -11,6 +11,9 @@ export interface ConfirmDialogProps {
   cancelLabel?: string;
   /** Styles the confirm button as destructive. */
   danger?: boolean;
+  confirmDisabled?: boolean;
+  /** A second way to go ahead, between Cancel and confirm. */
+  alternative?: { label: string; onSelect: () => void; disabled?: boolean };
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -30,6 +33,8 @@ export default function ConfirmDialog({
   confirmLabel,
   cancelLabel = 'Cancel',
   danger = false,
+  confirmDisabled = false,
+  alternative,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -55,11 +60,17 @@ export default function ConfirmDialog({
           <Button type="button" className="confirm-btn" size="sm" variant="secondary" onClick={onCancel}>
             {cancelLabel}
           </Button>
+          {alternative && (
+            <Button type="button" className="confirm-btn" size="sm" variant="secondary" disabled={alternative.disabled} onClick={alternative.onSelect}>
+              {alternative.label}
+            </Button>
+          )}
           <Button
             type="button"
             className="confirm-btn"
             size="sm"
             variant={danger ? 'destructive' : 'default'}
+            disabled={confirmDisabled}
             onClick={onConfirm}
           >
             {confirmLabel}

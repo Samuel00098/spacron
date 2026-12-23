@@ -12,6 +12,7 @@ import MoveChatPicker from './MoveChatPicker';
 import { ThreadTitleInput } from './ThreadTitle';
 import { mergeChatWorktree, unmergedChatWorktree, useChatWorkspace, type ChatWorktree } from './chatWorkspace';
 import { NO_PROJECT_SCOPE, NoProjectGlyph } from './ProjectsScopePopover';
+import ConfirmDialog from '$lib/components/shared/ConfirmDialog';
 import { ProjectIconBadge } from '$lib/components/shared/ProjectIcons';
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
 import { ModelBrandMark } from '$lib/components/shared/providerBrands';
@@ -73,6 +74,7 @@ interface PreparedRow {
   active: boolean;
   status: ListChatRowStatus | null;
   statusKind: ListChatRowStatus['kind'] | null;
+  turnSince: number | null;
 }
 
 /** Drawn in the hover buttons and in the right-click menu alike. */
@@ -178,7 +180,6 @@ export default function ProjectListChatRows({
   const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(() => new Set());
   const [snoozeMenu, setSnoozeMenu] = useState<{ id: string; anchor: HTMLElement } | null>(null);
   const [rowMenu, setRowMenu] = useState<{ id: string; at: { x: number; y: number }; row: HTMLElement } | null>(null);
-  const [moving, setMoving] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [settling, setSettling] = useState<{ id: string; tree: ChatWorktree; merging: boolean } | null>(null);
@@ -264,11 +265,12 @@ export default function ProjectListChatRows({
         active,
         status,
         statusKind: status?.kind ?? null,
+        turnSince: paneId !== null ? turns[paneId]?.since ?? null : null,
       };
     });
   }, [records, coveredByBots, standaloneOpen, selectedId, open?.recordId, turns, unread, continueAt, liveTerminalThreads, everyTerminalSession]);
 
-  const { pinned, active: activeRows, snoozed, settled } = useMemo(
+  const { running, pinned, active: activeRows, snoozed, settled } = useMemo(
     () => partitionSidebarChats(preparedRows, now, searching),
     [preparedRows, now, searching],
   );
@@ -359,60 +361,51 @@ export default function ProjectListChatRows({
   function renderSettleConfirm(record: StructuredSessionRecord, working: boolean) {
     if (settling?.id !== record.id) return null;
     const { tree, merging } = settling;
-    return (
-      <div className="standalone-chat-delete-confirm chat-settle-confirm">
-        <span>
-          Merge {tree.branch} into {tree.target}? It has changes {tree.target} does not have yet. Uncommitted
-          changes are committed to its branch first.
-        </span>
-        <button type="button" disabled={merging} onClick={() => setSettling(null)}>Cancel</button>
-        <button type="button" disabled={merging} onClick={() => settle(record.id)}>Just settle</button>
-        <button
-          type="button"
-          disabled={merging || working || busyChatsInFolder(record.id).length > 0}
-          onClick={() => {
-            setSettling({ id: record.id, tree, merging: true });
-            // A merge that failed leaves the chat active, so it can be fixed there.
-            void mergeChatWorktree(tree).then((merged) => {
-              if (merged) settle(record.id);
-              else setSettling(null);
-            });
-          }}
-        >
-          {merging ? 'Merging…' : 'Merge and settle'}
-        </button>
-      </div>
+    return createPortal(
+      <ConfirmDialog
+        title={`Merge ${tree.branch} into ${tree.target}?`}
+        body={`It has changes ${tree.target} does not have yet. Uncommitted changes are committed to its branch first.`}
+        confirmLabel={merging ? 'Merging…' : 'Merge and settle'}
+        confirmDisabled={merging || working || busyChatsInFolder(record.id).length > 0}
+        alternative={{ label: 'Just settle', disabled: merging, onSelect: () => settle(record.id) }}
+        onCancel={() => { if (!merging) setSettling(null); }}
+        onConfirm={() => {
+          setSettling({ id: record.id, tree, merging: true });
+          // A merge that failed leaves the chat active, so it can be fixed there.
+          void mergeChatWorktree(tree).then((merged) => {
+            if (merged) settle(record.id);
+            else setSettling(null);
+          });
+        }}
+      />,
+      document.body,
     );
   }
 
-  function renderDeleteConfirm(record: StructuredSessionRecord, active: boolean, working: boolean, wtName?: string) {
+  function renderDeleteConfirm({ record, title, active }: PreparedRow, working: boolean) {
     if (deleting !== record.id) return null;
-    const blockDelete = working && record.view !== 'terminal';
-    return (
-      <div className="standalone-chat-delete-confirm">
-        <span>
-          Delete this chat?
-          {/* A chat never takes its worktree with it: its changes may not be brought in yet. */}
-          {wtName && ` Worktree ${wtName} is kept.`}
-        </span>
-        <button type="button" onClick={() => setDeleting(null)}>Cancel</button>
-        <button
-          type="button"
-          disabled={blockDelete}
-          onClick={() => {
-            leave(record.id);
-            setDeleting(null);
-            void removeStandaloneStructuredChat(record.id).then(() => {
-              if (!record.standalone || !active) return;
-              const next = listStandaloneStructuredRecords()[0];
-              if (next) showStandaloneStructuredChat(next.id);
-              else startStandaloneStructuredChat();
-            });
-          }}
-        >
-          Delete
-        </button>
-      </div>
+    const wtName = worktreeByRecordId[record.id];
+    return createPortal(
+      <ConfirmDialog
+        danger
+        title="Delete this chat?"
+        // A chat never takes its worktree with it: its changes may not be brought in yet.
+        body={`“${title}” will be deleted.${wtName ? ` Worktree ${wtName} is kept.` : ''}`}
+        confirmLabel="Delete"
+        confirmDisabled={working && record.view !== 'terminal'}
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => {
+          leave(record.id);
+          setDeleting(null);
+          void removeStandaloneStructuredChat(record.id).then(() => {
+            if (!record.standalone || !active) return;
+            const next = listStandaloneStructuredRecords()[0];
+            if (next) showStandaloneStructuredChat(next.id);
+            else startStandaloneStructuredChat();
+          });
+        }}
+      />,
+      document.body,
     );
   }
 
@@ -421,7 +414,6 @@ export default function ProjectListChatRows({
     setHoveredSlim(null);
     setRowMenu(null);
     setSnoozeMenu(null);
-    setMoving(null);
     setDeleting(null);
   }
 
@@ -504,7 +496,24 @@ export default function ProjectListChatRows({
       }
     }
     items.push(
-      { label: 'Move to a project…', icon: ICONS.move, disabled: working, separated: true, onSelect: () => setMoving(record.id) },
+      {
+        label: 'Move to a project',
+        icon: ICONS.move,
+        disabled: working,
+        separated: true,
+        submenu: (
+          <MoveChatPicker
+            recordId={record.id}
+            currentProjectId={record.standalone ? null : record.projectId}
+            onClose={() => setRowMenu(null)}
+            onMoved={() => {
+              if (!record.standalone) return;
+              const next = listStandaloneStructuredRecords()[0];
+              selectedStandaloneChatId.set(next?.id ?? null);
+            }}
+          />
+        ),
+      },
       { label: 'Hide', icon: ICONS.hide, onSelect: () => hide(record) },
       { label: 'Archive', icon: ICONS.archive, disabled: working, onSelect: () => archive(record, active) },
       {
@@ -528,9 +537,9 @@ export default function ProjectListChatRows({
     );
   }
 
-  /** What a row's buttons and menu open: the snooze times, the project list and the questions. */
+  /** What a row's buttons and menu open. All of it floats, so the list never shifts. */
   function renderRowPanels(row: PreparedRow, mode: 'active' | 'snoozed' | 'settled') {
-    const { record, title, active, status } = row;
+    const { record, title, status } = row;
     const working = status?.kind === 'working' || status?.kind === 'needs-input';
     return (
       <>
@@ -547,20 +556,8 @@ export default function ProjectListChatRows({
             onClose={() => setSnoozeMenu(null)}
           />
         )}
-        {moving === record.id && (
-          <MoveChatPicker
-            recordId={record.id}
-            currentProjectId={record.standalone ? null : record.projectId}
-            onClose={() => setMoving(null)}
-            onMoved={() => {
-              if (!record.standalone) return;
-              const next = listStandaloneStructuredRecords()[0];
-              selectedStandaloneChatId.set(next?.id ?? null);
-            }}
-          />
-        )}
         {renderSettleConfirm(record, working)}
-        {renderDeleteConfirm(record, active, working, worktreeByRecordId[record.id])}
+        {renderDeleteConfirm(row, working)}
       </>
     );
   }
@@ -821,7 +818,7 @@ export default function ProjectListChatRows({
     : null;
   // A row with its own menu or question open does not need the card over it.
   const hoverBlocked = hoveredSlim !== null
-    && [rowMenu?.id, snoozeMenu?.id, settling?.id, moving, deleting, renaming].includes(hoveredSlim.recordId);
+    && [rowMenu?.id, snoozeMenu?.id, settling?.id, deleting, renaming].includes(hoveredSlim.recordId);
   const slimHoverCard = hoveredSlim && hoveredSlimEntry && !hoverBlocked && typeof document !== 'undefined'
     ? (() => {
         const { record, title } = hoveredSlimEntry;
@@ -857,7 +854,7 @@ export default function ProjectListChatRows({
               </div>
               {model || effort ? (
                 <div className="chat-slim-hover-row">
-                  <span className="chat-slim-hover-icon"><ModelBrandMark model={model} /></span>
+                  <span className="chat-slim-hover-icon"><ModelBrandMark model={model} fallback={<AgentBrandMark command={preset} name={agent} />} /></span>
                   <span>{[model, effort].filter(Boolean).join(' · ')}</span>
                 </div>
               ) : (
@@ -915,20 +912,20 @@ export default function ProjectListChatRows({
   return (
     <div className="project-list-chats" aria-label="Chats">
       <div className="chat-active-list">
-      {pinned.length > 0 && (
-        <div className="chat-bucket-group chat-bucket-pinned">
-          {pinned.map((row) => renderCardRow(row, false))}
-        </div>
-      )}
+      {/* One keyed list, so a chat keeps its row (and a half-typed title) as it moves up and down. */}
+      {[
+        ...running.map((row) => renderCardRow(row, false)),
+        ...pinned.map((row) => renderCardRow(row, false)),
+        pinned.length > 0 && activeRows.length > 0 && <div key="divider" className="chat-bucket-divider" aria-hidden="true" />,
+        ...(groupedActive ? [] : activeRows.map((row) => renderCardRow(row, false))),
+      ]}
 
-      {pinned.length > 0 && activeRows.length > 0 && <div className="chat-bucket-divider" aria-hidden="true" />}
-
-      {groupedActive ? (
+      {groupedActive && (
         <div className="chat-grouped-folders">
           {groupedActive.map((group) => {
             const isCollapsed = collapsedFolders.has(group.key);
             const attentionStatus = group.rows.find((row) =>
-              row.statusKind === 'needs-input' || row.statusKind === 'failed' || row.statusKind === 'working' || row.statusKind === 'unread',
+              row.statusKind === 'failed' || row.statusKind === 'unread',
             )?.statusKind ?? null;
             return (
               <div key={group.key} className="chat-project-folder">
@@ -982,8 +979,6 @@ export default function ProjectListChatRows({
             );
           })}
         </div>
-      ) : (
-        activeRows.map((row) => renderCardRow(row, false))
       )}
       </div>
 

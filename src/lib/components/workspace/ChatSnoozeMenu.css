@@ -106,3 +106,6 @@
 .chat-row-menu > button.is-danger,
 .chat-row-menu > button.is-danger > svg { color: var(--danger, #f85149); }
 .chat-row-menu > button:disabled { opacity: 0.45; background: transparent; cursor: default; }
+.chat-row-menu > button[aria-expanded='true'] { background: var(--bg-hover, color-mix(in srgb, var(--text-primary) 8%, transparent)); }
+.chat-row-menu > button > .chat-row-menu-more { margin-left: auto; }
+.chat-row-submenu { width: 230px; }
