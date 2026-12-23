@@ -1,5 +1,5 @@
 import { getAgentPresetCatalog } from '$lib/stores/runs';
-import { customAgents, getCustomAgents } from '$lib/stores/customAgents';
+import { customAgents, getCustomAgents, getRemovedPresetAgents, removedPresetAgents } from '$lib/stores/customAgents';
 import { acpDisabledCommands, acpExplicitCommands, acpRegistryEnabled, acpCommandOverrides, discoveredAcpCommands, getExplicitAcpCommands } from '$lib/stores/acpRegistry';
 /**
  * Unified Agent -> Model -> Reasoning catalog for structured chats (standalone
@@ -34,6 +34,15 @@ export interface StructuredAgentDef {
 export interface StructuredAgentEntry extends StructuredAgentDef {
   installed: boolean;
   installDocs: { url: string; known: boolean };
+}
+
+export interface TerminalAgentEntry {
+  command: string;
+  name: string;
+  installed: boolean;
+  installDocs: { url: string; known: boolean };
+  note?: string;
+  isCustom?: boolean;
 }
 
 export const STRUCTURED_AGENT_DEFS: readonly StructuredAgentDef[] = [
@@ -252,6 +261,88 @@ export function useStructuredAgentCatalog(): StructuredAgentEntry[] {
   }, [usage, favourites, registered, explicit, disabled, acpEnabled, discovered, overrides]);
 }
 
+/**
+ * Return all agents that do not have a structured-chat protocol (built-in CLI
+ * presets + user-defined custom agents), sorted with installed & favourite
+ * agents first. DeepSeek Harness (`dsh`) has no terminal UI and is omitted.
+ */
+export function getTerminalAgentEntries(opts?: {
+  installedCommands?: Set<string>;
+  detected?: boolean;
+  favourites?: readonly string[];
+}): TerminalAgentEntry[] {
+  const usage = get(usageState);
+  const detected = opts?.detected ?? haveAgentDetection(usage);
+  const installedSet = opts?.installedCommands ?? installedAgentCommands(usage);
+  const favourites = opts?.favourites ?? get(favouriteAgentCommands);
+  const removed = new Set(getRemovedPresetAgents().map((c) => c.toLowerCase()));
+  const structuredCommands = new Set(
+    getStructuredAgentEntries({ installedCommands: installedSet, detected, favourites })
+      .map((entry) => entry.command.toLowerCase()),
+  );
+
+  const rankFavourite = (command: string): number => {
+    const idx = favourites.indexOf(command.trim().toLowerCase());
+    return idx === -1 ? favourites.length : idx;
+  };
+
+  const seen = new Set<string>();
+  const rows: TerminalAgentEntry[] = [];
+
+  for (const preset of getAgentPresetCatalog()) {
+    const key = preset.command.trim().toLowerCase();
+    if (!key || key === 'dsh' || removed.has(key) || structuredCommands.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    rows.push({
+      command: preset.command,
+      name: preset.name,
+      note: preset.note,
+      installed: !detected || installedSet.has(key),
+      installDocs: installDocsFor(preset.command, preset.name),
+    });
+  }
+
+  for (const agent of getCustomAgents()) {
+    const key = agent.command.trim().toLowerCase();
+    if (!key || structuredCommands.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    rows.push({
+      command: agent.command,
+      name: agent.name,
+      installed: true,
+      isCustom: true,
+      installDocs: installDocsFor(agent.command, agent.name),
+    });
+  }
+
+  return rows
+    .map((entry, index) => ({ entry, index }))
+    .sort((a, b) => {
+      if (a.entry.installed !== b.entry.installed) return a.entry.installed ? -1 : 1;
+      const favDiff = rankFavourite(a.entry.command) - rankFavourite(b.entry.command);
+      return favDiff !== 0 ? favDiff : a.index - b.index;
+    })
+    .map((item) => item.entry);
+}
+
+/** Reactive hook returning the sorted terminal-only agent catalog. */
+export function useTerminalAgentCatalog(): TerminalAgentEntry[] {
+  const usage = useStore(usageState);
+  const favourites = useStore(favouriteAgentCommands);
+  const registered = useStore(customAgents);
+  const removed = useStore(removedPresetAgents);
+  const explicit = useStore(acpExplicitCommands);
+  const disabled = useStore(acpDisabledCommands);
+  const acpEnabled = useStore(acpRegistryEnabled);
+  const discovered = useStore(discoveredAcpCommands);
+  const overrides = useStore(acpCommandOverrides);
+  return useMemo(() => {
+    const installedCommands = installedAgentCommands(usage);
+    const detected = haveAgentDetection(usage);
+    return getTerminalAgentEntries({ installedCommands, detected, favourites });
+  }, [usage, favourites, registered, removed, explicit, disabled, acpEnabled, discovered, overrides]);
+}
+
 /** Pick the best installed default structured agent for a fresh chat. */
 export function pickDefaultStructuredAgent(): StructuredChatAgent {
   const entries = getStructuredAgentEntries();
@@ -325,4 +416,19 @@ export async function loadStructuredAgentModels(
     ? await freshLiveAgentProviderModels(command, true)
     : await loadLiveAgentProviderModels(command);
   return finalizeAgentModels(agent, list);
+}
+
+/** Synchronously peek any cached models for a terminal-only CLI agent. */
+export function peekTerminalAgentModels(command: string): AgentProviderModel[] {
+  return peekLiveAgentProviderModels(command) ?? [];
+}
+
+/** Load or force-refresh models for a terminal-only CLI agent. */
+export async function loadTerminalAgentModels(
+  command: string,
+  force = false,
+): Promise<AgentProviderModel[]> {
+  return force
+    ? await freshLiveAgentProviderModels(command, true)
+    : await loadLiveAgentProviderModels(command);
 }

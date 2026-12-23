@@ -170,6 +170,7 @@ function TerminalPane({
   onResizeTop,
   onResizeBottom,
   devMode = false,
+  embedded = false,
 }: {
   sessionId: number;
   paneIndex: number;
@@ -184,6 +185,8 @@ function TerminalPane({
   onResizeTop?: (e: React.MouseEvent) => void;
   onResizeBottom?: (e: React.MouseEvent) => void;
   devMode?: boolean;
+  /** Borderless, headerless surface for unified Terminal Threads. */
+  embedded?: boolean;
 }) {
   const sessions = devMode ? devSessions : sessionsOrig;
   const paneAssignments = devMode ? devPaneAssignments : paneAssignmentsOrig;
@@ -1862,6 +1865,7 @@ function TerminalPane({
 
   const classNames = [
     'terminal-pane',
+    embedded && 'terminal-pane-embedded',
     chatActive && 'chat-view',
     structuredChat && 'structured-chat',
     isActive && 'active',
@@ -1919,7 +1923,8 @@ function TerminalPane({
         ></div>
       )}
 
-      {/* Pane title bar with role picker */}
+      {/* Pane title bar with role picker (omitted in embedded unified threads) */}
+      {!embedded && (
       <div
         className={`pane-titlebar${onPaneDragStart ? ' draggable' : ''}`}
         onMouseDown={handleTitlebarMouseDown}
@@ -2055,6 +2060,7 @@ function TerminalPane({
         )}
 
       </div>
+      )}
 
       {/* Command history blocks above the live terminal */}
 

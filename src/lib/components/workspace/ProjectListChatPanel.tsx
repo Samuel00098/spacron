@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import ChatMergeButton from '$lib/components/workspace/ChatMergeButton';
 import ChatWorkspaceRow from '$lib/components/workspace/ChatWorkspaceRow';
 import NewThreadWorkspaceBar from '$lib/components/workspace/NewThreadWorkspaceBar';
+import { TerminalThreadRelaunch } from '$lib/components/workspace/TerminalThreadHost';
 import { createThreadWorktree } from '$lib/services/thread-worktree';
 import { showToast } from '$lib/stores/notification';
 import LongChatWarning from '$lib/components/terminal/LongChatWarning';
@@ -29,6 +30,10 @@ import {
   switchStandaloneStructuredAgent,
   virtualPaneForStandaloneRecord,
 } from '$lib/services/structured-chat/standalone-structured';
+import {
+  switchThreadToTerminal,
+  useTerminalThreadSessionId,
+} from '$lib/services/structured-chat/terminal-threads';
 import './StandaloneChats.css';
 import './ProjectListChats.css';
 
@@ -43,6 +48,8 @@ export default function ProjectListChatPanel() {
   const showWorkspace = useStore(chatShowWorkspace);
   const record = open ? allSessions[open.recordId] ?? null : null;
   const activeId = record?.listChat ? record.id : null;
+  const isTerminal = record?.view === 'terminal';
+  const liveTerminalId = useTerminalThreadSessionId(activeId);
   const virtualPaneId = activeId ? virtualPaneForStandaloneRecord(activeId) : null;
   const liveRecord = useStructuredSessionRecord(virtualPaneId ?? 0);
   // New worktree mode (like T3 Code): the checkout is made on the first send.
@@ -63,12 +70,12 @@ export default function ProjectListChatPanel() {
   }, [open, record]);
 
   useEffect(() => {
-    if (!activeId) return;
+    if (!activeId || isTerminal) return;
     void hydrateStandaloneVirtualPane(activeId);
     void ensureStandaloneRecordStarted(activeId).catch(() => {
       // The chat shows provider failures, and sending a prompt retries startup.
     });
-  }, [activeId, record?.provider]);
+  }, [activeId, isTerminal, record?.provider]);
 
   // Seeing the chat reads its new reply; one that arrives while it is open never marks it.
   const unreadMap = useStore(structuredChatUnread);
@@ -79,17 +86,43 @@ export default function ProjectListChatPanel() {
 
   if (!record || !activeId || virtualPaneId === null) return null;
 
+  const project = record.projectId ? allProjects.get(record.projectId) ?? null : null;
+  const projectName = project?.name?.trim()
+    || record.cwd.replace(/\\/g, '/').split('/').filter(Boolean).pop()
+    || record.cwd;
+
+  // Live Terminal Threads are hosted persistently by <TerminalThreadHost> in AppShell.
+  if (isTerminal) {
+    if (liveTerminalId !== null) return null;
+    return <TerminalThreadRelaunch record={record} projectName={projectName} onClose={leaveChat} />;
+  }
+
   const boundPane = findPaneForRecord(record.id);
   const isLive = boundPane !== null
     && (liveRecord?.lifecycle === 'ready' || liveRecord?.lifecycle === 'working');
   const preset = record.preset ?? commandForStructuredAgent(record.provider);
   const title = record.title?.trim() || 'New thread';
-  const project = record.projectId ? allProjects.get(record.projectId) ?? null : null;
-  const projectName = project?.name?.trim()
-    || record.cwd.replace(/\\/g, '/').split('/').filter(Boolean).pop()
-    || record.cwd;
   const sharing = busyChatsInFolder(record.id, allSessions);
   const sharingNames = sharing.map((other) => `“${other.title?.trim() || 'New thread'}”`).join(', ');
+
+  async function openInTerminal(command?: string, model?: string | null, effort?: string | null) {
+    let cwd = record!.cwd;
+    if (newWorktree && project) {
+      setPreparing(true);
+      try {
+        const created = await createThreadWorktree({ projectId: project.id, threadId: record!.id, title: record!.title });
+        await moveEmptyStructuredRecord(record!.id, created.path);
+        cwd = created.path;
+        setNewWorktree(false);
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : String(error), 'error');
+        return;
+      } finally {
+        setPreparing(false);
+      }
+    }
+    await switchThreadToTerminal(record!.id, { command, model, effort, cwd });
+  }
 
   return (
     <section className="chat-mode-panel standalone-structured-panel project-list-chat-panel" aria-label={`Chat: ${title}`}>
@@ -109,6 +142,19 @@ export default function ProjectListChatPanel() {
               busy={liveRecord?.lifecycle === 'working' || sharing.length > 0}
             />
           )}
+          <button
+            type="button"
+            className="terminal-thread-header-btn icon-only"
+            aria-label="Open in terminal"
+            title={`Open ${getAgentDisplayName(preset) ?? preset} in terminal`}
+            disabled={liveRecord?.lifecycle === 'working' || preparing}
+            onClick={() => void openInTerminal()}
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2.5" />
+              <path d="m7.5 9.5 3 2.5-3 2.5M13 15h3.5" />
+            </svg>
+          </button>
           <button
             type="button"
             className="standalone-structured-close-btn"
@@ -151,6 +197,7 @@ export default function ProjectListChatPanel() {
         pendingAccess={record.access ?? structuredAccessFor(preset)}
         onPickAccess={(access) => updateStandaloneStructuredRecord(record.id, { access })}
         onSwitchAgent={(agent, model, effort) => switchStandaloneStructuredAgent(record.id, agent, { model, effort })}
+        onSelectTerminalAgent={(command, model, effort) => openInTerminal(command, model, effort)}
         savedThreadId={record.id}
         newThreadBar={project ? (
           <NewThreadWorkspaceBar

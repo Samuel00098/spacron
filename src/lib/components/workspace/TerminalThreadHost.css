@@ -1,0 +1,220 @@
+/* Unified Terminal Thread host — lives in .rooms-table alongside .standalone-chat-layer */
+
+.app-shell .terminal-thread-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 125;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--bento-radius, 16px);
+  background: var(--major-panel-surface, var(--bg-secondary));
+}
+
+.app-shell .terminal-thread-layer.parked {
+  visibility: hidden;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.terminal-thread-heading {
+  align-items: center;
+  gap: 7px;
+}
+
+.terminal-thread-header-brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.terminal-thread-header-brand :is(svg, img) {
+  width: 15px;
+  height: 15px;
+  max-width: 15px;
+  max-height: 15px;
+  object-fit: contain;
+}
+
+.terminal-thread-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  flex: none;
+}
+
+.terminal-thread-header-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.terminal-thread-header-btn.icon-only {
+  width: 26px;
+  padding: 0;
+  justify-content: center;
+}
+
+.terminal-thread-header-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text-primary) 11%, transparent);
+  color: var(--text-primary);
+}
+
+.terminal-thread-header-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.terminal-thread-body {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.terminal-thread-footer {
+  flex: none;
+  padding: 0 4px 8px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+/* Relaunch state when a terminal thread's PTY isn't currently live */
+.terminal-thread-relaunch {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.terminal-thread-relaunch-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  max-width: 360px;
+  gap: 10px;
+}
+
+.terminal-thread-relaunch-brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+}
+
+.terminal-thread-relaunch-icon,
+.terminal-thread-relaunch-icon :is(svg, img) {
+  width: 24px;
+  height: 24px;
+  max-width: 24px;
+  max-height: 24px;
+  object-fit: contain;
+}
+
+.terminal-thread-relaunch-title {
+  margin: 2px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.terminal-thread-relaunch-copy {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.terminal-thread-relaunch-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.terminal-thread-relaunch-meta code {
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+}
+
+.terminal-thread-relaunch-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.terminal-thread-relaunch-primary,
+.terminal-thread-relaunch-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: filter var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+}
+
+.terminal-thread-relaunch-primary {
+  background: var(--accent, #4285ff);
+  color: #fff;
+}
+
+.terminal-thread-relaunch-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.terminal-thread-relaunch-secondary {
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  color: var(--text-primary);
+}
+
+.terminal-thread-relaunch-secondary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text-primary) 12%, transparent);
+}
+
+.terminal-thread-relaunch-primary:disabled,
+.terminal-thread-relaunch-secondary:disabled {
+  opacity: 0.55;
+  cursor: default;
+}

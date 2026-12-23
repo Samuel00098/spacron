@@ -113,12 +113,16 @@ export async function ensureStandaloneWorkspaceCwd(recordId: string, firstMessag
 /** Hydrate journal items onto a virtual pane without starting its CLI yet. */
 export async function hydrateStandaloneVirtualPane(recordId: string): Promise<number> {
   const paneId = virtualPaneForStandaloneRecord(recordId);
+  const record = get(structuredSessions)[recordId];
+  if (record?.view === 'terminal') return paneId;
   await attachStandaloneRecordToPane(paneId, recordId, { startProvider: false });
   return paneId;
 }
 
 /** Ensure the scratch workspace + structured provider process are running for a standalone chat. */
 export function ensureStandaloneRecordStarted(recordId: string, firstMessage?: string): Promise<number> {
+  const record = get(structuredSessions)[recordId];
+  if (record?.view === 'terminal') return Promise.resolve(virtualPaneForStandaloneRecord(recordId));
   const existing = recordStartups.get(recordId);
   if (existing) return existing;
   const startup = startStandaloneRecord(recordId, firstMessage).finally(() => recordStartups.delete(recordId));
@@ -389,6 +393,9 @@ export async function moveChatToProject(
   if (live?.status === 'working' || live?.approvals.length) return 'Wait for the response to finish before moving the chat.';
   const items = live?.items.length ? live.items : recordItemsSnapshot(recordId);
   // The agent ran in the old folder: close it, so the next message starts one in the new folder.
+  if (record.view === 'terminal') {
+    await import('./terminal-threads').then((mod) => mod.stopTerminalThread(recordId)).catch(() => {});
+  }
   if (paneId !== null && provider) await provider.close(paneId).catch(() => {});
   recordVirtualPanes.delete(recordId);
   const hasConversation = items.some((item) => item.kind === 'user');
@@ -467,7 +474,8 @@ function agentName(record: StructuredSessionRecord): string {
 export function emptyOrNewProjectListChat(projectId: string, cwd: string, state = get(structuredSessions)): StructuredSessionRecord {
   const folder = normalizeFolder(cwd);
   const untouched = listProjectListChatRecords(projectId, state).find((record) =>
-    normalizeFolder(record.cwd) === folder
+    record.view !== 'terminal'
+    && normalizeFolder(record.cwd) === folder
     && record.titleAuto && !record.title && !record.pinned && record.lifecycle !== 'working'
     && !recordItemsSnapshot(record.id).some((item) => item.kind === 'user'));
   return untouched ?? createProjectListChat(projectId, cwd);

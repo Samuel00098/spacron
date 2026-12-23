@@ -12,6 +12,11 @@ vi.mock('$lib/services/structured-chat/agent-catalog', () => ({
   useStructuredAgentCatalog: () => ['claude', 'codex', 'opencode'].map(agent => ({
     agent, command: agent, name: agent, installed: true,
   })),
+  useTerminalAgentCatalog: () => [
+    { command: 'aider', name: 'Aider', installed: true, installDocs: { url: '', known: false } },
+  ],
+  peekTerminalAgentModels: () => [],
+  loadTerminalAgentModels: async () => [],
   loadStructuredAgentModels: async () => [],
   resolveStructuredAgentModels: (agent: string, state?: StructuredChatState) => {
     if (state?.models.length) return state.models;
@@ -138,5 +143,31 @@ it('switches speed independently and leaves Codex Ultra in reasoning', () => {
   view.rerender(picker('codex', false));
   fireEvent.click(screen.getByText('Ultracode'));
   expect(onToggle.mock.calls).toEqual([['fast', true], ['fast', false], ['ultra', true]]);
+  view.unmount();
+});
+
+it('lists terminal-only agents and launches them via onSelectTerminal', () => {
+  const onSelectTerminal = vi.fn();
+  const view = render(
+    <StructuredAgentModelPicker
+      activeAgent="claude"
+      activeModel="opus"
+      activeEffort="medium"
+      liveState={null}
+      onSelect={vi.fn()}
+      onSelectTerminal={onSelectTerminal}
+    />,
+  );
+  fireEvent.click(screen.getByText('Opus 5.6'));
+  // Structured agent footer offers opening the active CLI in terminal.
+  fireEvent.click(screen.getByRole('button', { name: 'Terminal' }));
+  expect(onSelectTerminal).toHaveBeenCalledWith('claude', 'opus', 'medium');
+
+  // Reopen and pick a terminal-only agent from the Terminal section.
+  fireEvent.click(screen.getByText('Opus 5.6'));
+  fireEvent.click(screen.getByRole('option', { name: 'Aider (Terminal)' }));
+  expect(screen.getByText(/runs directly in this thread/i)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Open in terminal' }));
+  expect(onSelectTerminal).toHaveBeenLastCalledWith('aider', null, null);
   view.unmount();
 });

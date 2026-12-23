@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { showToast } from '$lib/stores/notification';
 import LongChatWarning from '$lib/components/terminal/LongChatWarning';
 import TerminalChatView from '$lib/components/terminal/TerminalChatView';
+import { TerminalThreadRelaunch } from '$lib/components/workspace/TerminalThreadHost';
 import { getAgentDisplayName } from '$lib/stores/terminal';
 import { useStore } from '$lib/react/useStore';
 import { dismissStandaloneChat, selectedStandaloneChatId, showStandaloneStructuredChat } from '$lib/stores/chatNavigation';
@@ -27,6 +28,10 @@ import {
   switchStandaloneStructuredAgent,
   virtualPaneForStandaloneRecord,
 } from '$lib/services/structured-chat/standalone-structured';
+import {
+  switchThreadToTerminal,
+  useTerminalThreadSessionId,
+} from '$lib/services/structured-chat/terminal-threads';
 import './StandaloneChats.css';
 import './ProjectListChats.css';
 
@@ -58,6 +63,8 @@ export default function StandaloneChatPanel() {
   }, [record?.id, selectedId]);
 
   const activeId = record?.id ?? null;
+  const isTerminal = record?.view === 'terminal';
+  const liveTerminalId = useTerminalThreadSessionId(activeId);
   const virtualPaneId = activeId ? virtualPaneForStandaloneRecord(activeId) : null;
   const liveRecord = useStructuredSessionRecord(virtualPaneId ?? 0);
   const workspaceId = record?.standaloneWorkspaceId;
@@ -66,13 +73,13 @@ export default function StandaloneChatPanel() {
   }, [workspaceId]);
 
   useEffect(() => {
-    if (!activeId) return;
+    if (!activeId || isTerminal) return;
     void ensureStandaloneWorkspaceCwd(activeId).catch(() => {});
     void hydrateStandaloneVirtualPane(activeId);
     void ensureStandaloneRecordStarted(activeId).catch(() => {
       // The chat shows provider failures, and sending a prompt can retry startup.
     });
-  }, [activeId, record?.provider]);
+  }, [activeId, isTerminal, record?.provider]);
 
   if (!record || virtualPaneId === null) {
     return (
@@ -83,6 +90,11 @@ export default function StandaloneChatPanel() {
         </div>
       </section>
     );
+  }
+
+  if (isTerminal) {
+    if (liveTerminalId !== null) return null;
+    return <TerminalThreadRelaunch record={record} projectName="No Project" onClose={dismissStandaloneChat} />;
   }
 
   const boundPane = findPaneForRecord(record.id);
@@ -113,6 +125,19 @@ export default function StandaloneChatPanel() {
               Create project from chat
             </button>
           )}
+          <button
+            type="button"
+            className="terminal-thread-header-btn icon-only"
+            aria-label="Open in terminal"
+            title={`Open ${getAgentDisplayName(preset) ?? preset} in terminal`}
+            disabled={busy}
+            onClick={() => void switchThreadToTerminal(record.id)}
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2.5" />
+              <path d="m7.5 9.5 3 2.5-3 2.5M13 15h3.5" />
+            </svg>
+          </button>
           <button
             type="button"
             className="standalone-structured-close-btn"
@@ -156,6 +181,7 @@ export default function StandaloneChatPanel() {
         pendingAccess={record.access ?? 'ask'}
         onPickAccess={(access) => updateStandaloneStructuredRecord(record.id, { access })}
         onSwitchAgent={(agent, model, effort) => switchStandaloneStructuredAgent(record.id, agent, { model, effort })}
+        onSelectTerminalAgent={(command, model, effort) => { void switchThreadToTerminal(record.id, { command, model, effort }); }}
         savedThreadId={record.id}
         onLazySend={(text, images) => sendStandaloneStructuredMessage(record.id, text, images)}
         onEnsureStarted={() => ensureStandaloneRecordStarted(record.id)}

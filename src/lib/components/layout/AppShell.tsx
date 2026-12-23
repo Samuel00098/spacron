@@ -54,6 +54,7 @@ import {
 } from '$lib/services/structured-chat/standalone-structured';
 import StandaloneChatPanel from '$lib/components/workspace/StandaloneChatPanel.tsx';
 import ProjectListChatPanel from '$lib/components/workspace/ProjectListChatPanel.tsx';
+import TerminalThreadHost from '$lib/components/workspace/TerminalThreadHost.tsx';
 import BotsPanel from '$lib/components/bots/BotsPanel';
 import BotBrowserPane from '$lib/components/bots/BotBrowserPane';
 import ArenaPanel from './ArenaPanel';
@@ -961,7 +962,7 @@ export default function AppShell() {
   );
 
   const agentSessions = useMemo(
-    () => allTerminalSessions.filter((session) => session.isRunning && !session.hidden && isAgentSession(session)),
+    () => allTerminalSessions.filter((session) => session.isRunning && !session.hidden && !session.threadHosted && isAgentSession(session)),
     [allTerminalSessions],
   );
   const agentRoomIds = useMemo<AgentRoomId[]>(
@@ -985,7 +986,7 @@ export default function AppShell() {
   const mountedAgentRoomIds = useMemo<AgentRoomId[]>(
     () =>
       crossProjectSessions
-        .filter((session) => session.isRunning && !session.hidden && isAgentSession(session))
+        .filter((session) => session.isRunning && !session.hidden && !session.threadHosted && isAgentSession(session))
         .map((session) => `agent:${session.id}` as AgentRoomId),
     [crossProjectSessions],
   );
@@ -4758,6 +4759,17 @@ export default function AppShell() {
                       <ProjectListChatPanel />
                     </div>
                   )}
+                  {/* Persistent live Terminal Threads: stay mounted (parked) across
+                      thread, project, Bots, and Arena switches so xterm never resets. */}
+                  <TerminalThreadHost
+                    activeRecordId={
+                      botsLayerOpen
+                        ? null
+                        : standaloneLayerOpen
+                          ? activeStandaloneRecord?.id ?? null
+                          : openProjectListChat?.recordId ?? null
+                    }
+                  />
                 </main>
 
                 {renderRightUtilityPanel()}

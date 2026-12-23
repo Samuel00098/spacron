@@ -553,7 +553,7 @@ function saveProjectStateToStorage(projectId: string) {
   const terminalState = getTerminalProjectState(projectId);
   const chatPanes = get(structuredChatPanes);
   const terminalPanes: PersistedTerminalPane[] = terminalState.sessions
-    .filter((session) => session.isRunning && session.agentPreset &&
+    .filter((session) => session.isRunning && session.agentPreset && !session.threadHosted &&
       !(chatPanes[session.id] && isNewStructuredChatPane(session.id)))
     .map((session) => {
       return {

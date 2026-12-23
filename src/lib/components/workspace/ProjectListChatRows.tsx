@@ -22,9 +22,10 @@ import {
   startStandaloneStructuredChat,
 } from '$lib/stores/chatNavigation';
 import { openNextProjectChat } from '$lib/stores/defaultChat';
-import { getAgentDisplayName } from '$lib/stores/terminal';
+import { allProjectSessions, getAgentDisplayName } from '$lib/stores/terminal';
 import { projects } from '$lib/stores/workspace';
 import { commandForStructuredAgent } from '$lib/services/structured-chat/panes';
+import { terminalThreadSessions } from '$lib/services/structured-chat/terminal-threads';
 import {
   archiveStructuredRecord,
   findPaneForRecord,
@@ -157,6 +158,8 @@ export default function ProjectListChatRows({
   const turns = useStore(agentTurnStates);
   const unread = useStore(structuredChatUnread);
   const continueAt = useStore(usageContinueAt);
+  const liveTerminalThreads = useStore(terminalThreadSessions);
+  const everyTerminalSession = useStore(allProjectSessions);
 
   const activeRecordId = !coveredByBots
     ? (standaloneOpen ? selectedId : open?.recordId ?? null)
@@ -183,11 +186,19 @@ export default function ProjectListChatRows({
           ? standaloneOpen && selectedId === record.id
           : !standaloneOpen && open?.recordId === record.id
       );
-      const paneId = findPaneForRecord(record.id);
+      const isTerminal = record.view === 'terminal';
+      const terminalPtyId = isTerminal ? liveTerminalThreads[record.id] ?? null : null;
+      const terminalSession = terminalPtyId !== null
+        ? everyTerminalSession.find((s) => s.id === terminalPtyId) ?? null
+        : null;
+      const paneId = isTerminal ? terminalPtyId : findPaneForRecord(record.id);
+      const terminalPhase = terminalPtyId !== null
+        ? turns[terminalPtyId]?.phase ?? (terminalSession?.isExecuting ? 'working' : null)
+        : null;
       const status = listChatRowStatus({
-        lifecycle: record.lifecycle,
+        lifecycle: isTerminal ? (terminalSession?.isExecuting ? 'working' : record.lifecycle) : record.lifecycle,
         bound: paneId !== null,
-        phase: paneId !== null ? turns[paneId]?.phase : null,
+        phase: isTerminal ? terminalPhase : (paneId !== null ? turns[paneId]?.phase : null),
         unread: Boolean(record.lastCompletedAt) || (paneId !== null && !active && Boolean(unread[paneId])),
         continueAt: continueAt[record.id] ?? null,
       });
@@ -199,7 +210,7 @@ export default function ProjectListChatRows({
         statusKind: status?.kind ?? null,
       };
     });
-  }, [records, coveredByBots, standaloneOpen, selectedId, open?.recordId, turns, unread, continueAt]);
+  }, [records, coveredByBots, standaloneOpen, selectedId, open?.recordId, turns, unread, continueAt, liveTerminalThreads, everyTerminalSession]);
 
   const { pinned, active: activeRows, snoozed, settled } = useMemo(
     () => partitionSidebarChats(preparedRows, now, searching),
@@ -354,12 +365,15 @@ export default function ProjectListChatRows({
     const agent = getAgentDisplayName(preset) ?? record.provider;
     const previous = (record.previousAgentCommands ?? []).filter(command => command !== preset);
     const badge = (
-      <span className="chat-card-agent-badge">
+      <span className={`chat-card-agent-badge${record.view === 'terminal' ? ' is-terminal' : ''}`}>
         {[...previous].reverse().concat(preset).map(command => (
           <span key={command} className="chat-card-agent-layer" data-agent={command}>
             <AgentBrandMark command={command} name={command === preset ? agent : getAgentDisplayName(command) ?? command} className="chat-card-agent-icon" />
           </span>
         ))}
+        {record.view === 'terminal' && (
+          <span className="chat-card-terminal-tag" title="Terminal thread" aria-label="Terminal">&gt;_</span>
+        )}
       </span>
     );
     const wtName = worktreeByRecordId[record.id];
@@ -725,7 +739,7 @@ export default function ProjectListChatRows({
                 <span className="chat-slim-hover-icon">
                   <AgentBrandMark command={preset} name={agent} className="chat-slim-hover-agent-icon" />
                 </span>
-                <span>{[agent, record.model?.trim(), effort].filter(Boolean).join(' · ')}</span>
+                <span>{[agent, record.view === 'terminal' ? (liveTerminalThreads[record.id] != null ? 'Terminal · Live' : 'Terminal') : null, record.model?.trim(), effort].filter(Boolean).join(' · ')}</span>
               </div>
               {previous.map((from) => (
                 <div key={from.command} className="chat-slim-hover-row">

@@ -234,9 +234,100 @@
   flex: 0 0 50px;
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   overflow: clip;
   border-top: 1px solid var(--tc-line);
   padding: 0 12px;
+}
+
+.structured-agent-section-label {
+  padding: 8px 6px 3px;
+  margin-top: 4px;
+  border-top: 1px solid var(--tc-line);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--picker-muted);
+  user-select: none;
+}
+
+.structured-agent-term-glyph {
+  margin-left: auto;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--picker-muted);
+  opacity: 0.8;
+  flex: none;
+}
+
+.structured-agent-item.is-terminal-only:is(:hover, :focus-within) .structured-agent-term-glyph {
+  opacity: 0;
+}
+
+.structured-terminal-intro {
+  padding: 2px 8px 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--picker-muted);
+}
+
+.structured-terminal-launch-row {
+  background: color-mix(in srgb, var(--accent, #4285ff) 10%, transparent) !important;
+}
+
+.structured-terminal-launch-row:hover {
+  background: color-mix(in srgb, var(--accent, #4285ff) 16%, transparent) !important;
+}
+
+.structured-terminal-footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.structured-terminal-footer-cmd {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  color: var(--picker-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.structured-terminal-open-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  margin-left: auto;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+
+.structured-terminal-open-btn:hover {
+  color: var(--text-primary);
+  background: color-mix(in srgb, currentColor 13%, transparent);
+}
+
+.structured-terminal-open-btn.primary {
+  color: #fff;
+  background: var(--accent, #4285ff);
+}
+
+.structured-terminal-open-btn.primary:hover {
+  filter: brightness(1.08);
+  background: var(--accent, #4285ff);
 }
 .structured-toggle-strip {
   display: flex;

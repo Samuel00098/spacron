@@ -1122,6 +1122,9 @@ export function archiveStructuredSession(paneId: number, archived = true): boole
 export function archiveStructuredRecord(recordId: string, archived = true): boolean {
   const record = get(structuredSessions)[recordId];
   if (!record) return false;
+  if (archived && record.view === 'terminal') {
+    void import('./terminal-threads').then((mod) => mod.stopTerminalThread(recordId)).catch(() => {});
+  }
   patchRecord(record.id, archived ? { archived: true, archivedAt: Date.now() } : { archived: false, archivedAt: undefined });
   return true;
 }
@@ -1918,7 +1921,7 @@ export function listArchivedProjectListChatRecords(
 
 export function updateStandaloneStructuredRecord(
   recordId: string,
-  patch: Partial<Pick<StructuredSessionRecord, 'title' | 'titleAuto' | 'pinned' | 'hidden' | 'settledAt' | 'snoozedUntil' | 'lastVisitedAt' | 'lastCompletedAt' | 'continuedLimitId' | 'listChat' | 'handoverFrom' | 'provider' | 'preset' | 'model' | 'effort' | 'access' | 'cwd' | 'standaloneWorkspaceId' | 'standalone' | 'projectId' | 'nativeSessionId' | 'forkSourceId' | 'seedContext' | 'lifecycle' | 'side'>>,
+  patch: Partial<Pick<StructuredSessionRecord, 'title' | 'titleAuto' | 'pinned' | 'hidden' | 'settledAt' | 'snoozedUntil' | 'lastVisitedAt' | 'lastCompletedAt' | 'continuedLimitId' | 'listChat' | 'handoverFrom' | 'provider' | 'preset' | 'model' | 'effort' | 'access' | 'cwd' | 'standaloneWorkspaceId' | 'standalone' | 'projectId' | 'nativeSessionId' | 'forkSourceId' | 'seedContext' | 'lifecycle' | 'side' | 'view'>>,
 ): boolean {
   const existing = get(structuredSessions)[recordId];
   if (!existing) return false;
@@ -1984,10 +1987,43 @@ export function recordItemsSnapshot(recordId: string): import('$lib/services/ter
 }
 
 export function hasStandaloneConversation(record: StructuredSessionRecord): boolean {
+  if (record.view === 'terminal') return true;
   const paneId = findPaneForRecord(record.id);
   const live = paneId === null ? null : structuredChatProvider(record.provider)?.get(paneId);
   return Boolean(live?.items.some((item) => item.kind === 'user'))
     || recordItemsSnapshot(record.id).some((item) => item.kind === 'user');
+}
+
+/**
+ * Stop and unbind any live structured-chat provider process attached to
+ * `recordId`, while keeping the durable thread record and journal intact.
+ */
+export async function detachStructuredPaneForRecord(recordId: string): Promise<void> {
+  const existing = get(structuredSessions)[recordId];
+  if (!existing) return;
+  const paneId = findPaneForRecord(recordId);
+  if (paneId === null) return;
+  const attachment = attachments.get(paneId);
+  if (attachment) {
+    if (attachment.timer) clearTimeout(attachment.timer);
+    attachment.unsubscribe();
+    attachments.delete(paneId);
+  }
+  paneRecords.delete(paneId);
+  const provider = structuredChatProvider(existing.provider);
+  await provider?.close(paneId).catch(() => {});
+  structuredChatHistory.update((all) => {
+    if (!(paneId in all)) return all;
+    const next = { ...all };
+    delete next[paneId];
+    return next;
+  });
+  structuredChatPanes.update((panes) => {
+    if (!(paneId in panes)) return panes;
+    const next = { ...panes };
+    delete next[paneId];
+    return next;
+  });
 }
 
 export async function attachStandaloneRecordToPane(
@@ -2051,30 +2087,10 @@ export async function moveEmptyStructuredRecord(recordId: string, cwd: string): 
 export async function deleteStandaloneStructuredRecord(recordId: string): Promise<boolean> {
   const existing = get(structuredSessions)[recordId];
   if (!existing) return false;
-  const paneId = findPaneForRecord(recordId);
-  if (paneId !== null) {
-    const attachment = attachments.get(paneId);
-    if (attachment) {
-      if (attachment.timer) clearTimeout(attachment.timer);
-      attachment.unsubscribe();
-      attachments.delete(paneId);
-    }
-    paneRecords.delete(paneId);
-    const provider = structuredChatProvider(existing.provider);
-    await provider?.close(paneId).catch(() => {});
-    structuredChatHistory.update((all) => {
-      if (!(paneId in all)) return all;
-      const next = { ...all };
-      delete next[paneId];
-      return next;
-    });
-    structuredChatPanes.update((panes) => {
-      if (!(paneId in panes)) return panes;
-      const next = { ...panes };
-      delete next[paneId];
-      return next;
-    });
+  if (existing.view === 'terminal') {
+    await import('./terminal-threads').then((mod) => mod.stopTerminalThread(recordId)).catch(() => {});
   }
+  await detachStructuredPaneForRecord(recordId);
   const store = storage();
   try { store?.removeItem(JOURNAL_PREFIX + recordId); } catch { /* ignore */ }
   idbJournals.delete(recordId);

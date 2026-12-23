@@ -515,9 +515,21 @@
   align-items: center;
   justify-content: center;
   flex: none;
+  gap: 4px;
   min-width: 16px;
   height: 16px;
   opacity: 0.86;
+}
+
+.chat-card-terminal-tag {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 2px 4px;
+  border-radius: 4px;
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
 }
 
 .chat-card-agent-layer {

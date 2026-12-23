@@ -366,6 +366,7 @@ export default function TerminalChatView({
   standaloneFolderLabel,
   onEnsureFileWorkspace,
   onSwitchAgent,
+  onSelectTerminalAgent,
   onLazySend,
   onEnsureStarted,
   onCreateProjectFromChat,
@@ -419,6 +420,8 @@ export default function TerminalChatView({
   standaloneFolderLabel?: string;
   onEnsureFileWorkspace?: () => Promise<void>;
   onSwitchAgent?: (agent: StructuredChatAgent, model: string | null, effort: string | null) => Promise<void>;
+  /** Open a terminal-only CLI (or chat-capable CLI in native terminal mode) inside this thread. */
+  onSelectTerminalAgent?: (command: string, model: string | null, effort: string | null) => Promise<void> | void;
   onLazySend?: (text: string, images: string[]) => Promise<void>;
   onEnsureStarted?: () => Promise<number | null>;
   onCreateProjectFromChat?: () => void;
@@ -2923,6 +2926,9 @@ export default function TerminalChatView({
                 onSelect={(nextAgent, nextModel, nextEffort) => {
                   applyStructuredSelection(nextAgent, nextModel, nextEffort);
                 }}
+                onSelectTerminal={onSelectTerminalAgent ? (command, model, effort) => {
+                  void onSelectTerminalAgent(command, model, effort);
+                } : undefined}
                 onToggle={(id, on) => void applyToggle(id, on)}
               />
             ) : (

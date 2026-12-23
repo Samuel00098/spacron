@@ -91,6 +91,8 @@ export type TerminalSessionInfo = {
   // Internal background sessions (e.g. embedded status probes). Never take a
   // pane, never show in the session-tab bar, and their exit is silent.
   hidden?: boolean;
+  /** Hosted inside a unified thread in the chat-first shell rather than an old stage room. */
+  threadHosted?: boolean;
   cwd?: string | null;
   taskSummary?: string | null;
   lastExitCode?: number | null;
@@ -1178,6 +1180,7 @@ function registerPtySession(
     ownerTaskId: existing?.ownerTaskId ?? null,
     worktree: metadata.worktree ?? existing?.worktree ?? null,
     hidden: metadata.hidden ?? existing?.hidden ?? false,
+    threadHosted: metadata.threadHosted ?? existing?.threadHosted ?? false,
   };
 
   updateProjectState(owningProjectId, (state) => ({
@@ -1185,9 +1188,9 @@ function registerPtySession(
     sessions: existing
       ? state.sessions.map((session) => (session.id === pty.id ? info : session))
       : [...state.sessions, info],
-    // Hidden sessions stay out of the way entirely — they must not steal the
-    // active highlight from the terminal the user is actually looking at.
-    activeSessionId: info.hidden ? state.activeSessionId : pty.id,
+    // Hidden and thread-hosted sessions stay out of the way of the shell tabs
+    // — they must not steal the active highlight from the personal terminal.
+    activeSessionId: (info.hidden || info.threadHosted) ? state.activeSessionId : pty.id,
   }), isDev);
 
   // Register with MCP server so other agents can discover this one
@@ -1350,6 +1353,8 @@ export async function createTerminalSession(
     initialRows?: number;
     /** Hidden background session — no pane, no tab, silent exit. */
     hidden?: boolean;
+    /** Hosted inside a unified terminal thread in the main thread layer. */
+    threadHosted?: boolean;
   }
 ): Promise<number | null> {
   const assignPane = opts?.assignPane ?? true;
@@ -1519,7 +1524,7 @@ export async function createTerminalSession(
     if (statusChannel) {
       attachTurnSignals(pty.id, { command: '', channelId: statusChannel.channelId });
     }
-    registerPtySession(pty, owningProjectId, resolvedCwd, targetPaneIndex, { agentPreset, hidden: opts?.hidden }, assignPane, isDev);
+    registerPtySession(pty, owningProjectId, resolvedCwd, targetPaneIndex, { agentPreset, hidden: opts?.hidden, threadHosted: opts?.threadHosted }, assignPane, isDev);
     return pty.id;
   } catch (err) {
     console.error('Failed to create terminal session:', err);
@@ -1977,6 +1982,7 @@ export type RestoredSessionMetadata = {
   // orphaned, since cleanup on close keys off this field.
   worktree?: WorktreeInfo | null;
   hidden?: boolean;
+  threadHosted?: boolean;
 };
 
 export function applyRestoredSessionMetadata(id: number, metadata: RestoredSessionMetadata) {
@@ -2789,6 +2795,11 @@ export async function spawnAgentPreset(
      */
     accountId?: string | null;
     /**
+     * Hosted inside a unified thread in the chat-first shell rather than an old
+     * ambient stage room, so AppShell never mounts a duplicate TerminalPane.
+     */
+    threadHosted?: boolean;
+    /**
      * Run against the new session before the CLI is launched. Used to attach a
      * worktree, which has to be registered while the pane is still empty — the
      * reconciler stages that branch back, and a late registration races the
@@ -2890,6 +2901,7 @@ export async function spawnAgentPreset(
     agentPreset: command,
     isDev,
     extraEnv: effectiveEnv,
+    threadHosted: opts?.threadHosted,
   });
   if (sessionId === null || sessionId === undefined) return null;
   if (visuals) sessionVisuals.set(sessionId, visuals);

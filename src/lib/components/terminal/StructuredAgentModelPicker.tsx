@@ -9,8 +9,11 @@ import type { ModelToggleId, ModelToggleSpec } from '$lib/services/model-toggles
 import { REASONING_LABELS } from '$lib/services/orchestrator/reasoning-levels';
 import {
   loadStructuredAgentModels,
+  loadTerminalAgentModels,
+  peekTerminalAgentModels,
   resolveStructuredAgentModels,
   useStructuredAgentCatalog,
+  useTerminalAgentCatalog,
 } from '$lib/services/structured-chat/agent-catalog';
 import { claudeCatalogId, modelCatalogNote, modelCatalogStatus, selectedModelIssue } from '$lib/services/structured-chat/model-catalog';
 import { commandForStructuredAgent, type StructuredChatAgent } from '$lib/services/structured-chat/panes';
@@ -62,6 +65,8 @@ export interface StructuredAgentModelPickerProps {
   applying?: boolean;
   error?: string | null;
   onSelect: (agent: StructuredChatAgent, model: string | null, effort: string | null) => void;
+  /** Launch a terminal-only agent (or a chat-capable agent's native CLI) inside this thread's terminal. */
+  onSelectTerminal?: (command: string, model: string | null, effort: string | null) => void;
   onToggle?: (id: ModelToggleId, on: boolean) => void;
 }
 
@@ -77,10 +82,12 @@ export default function StructuredAgentModelPicker({
   applying = false,
   error = null,
   onSelect,
+  onSelectTerminal,
   onToggle,
 }: StructuredAgentModelPickerProps) {
   const [open, setOpen] = useState(false);
   const [previewAgent, setPreviewAgent] = useState<StructuredChatAgent>(activeAgent);
+  const [previewTerminalCommand, setPreviewTerminalCommand] = useState<string | null>(null);
   const [pinnedOnly, setPinnedOnly] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [query, setQuery] = useState('');
@@ -89,8 +96,10 @@ export default function StructuredAgentModelPicker({
     model: string | null;
     effort: string | null;
   } | null>(null);
-  const [refreshingAgent, setRefreshingAgent] = useState<StructuredChatAgent | null>(null);
+  const [refreshingAgent, setRefreshingAgent] = useState<string | null>(null);
   const [probedModels, setProbedModels] = useState<Partial<Record<StructuredChatAgent, AgentProviderModel[]>>>({});
+  const [probedTerminalModels, setProbedTerminalModels] = useState<Record<string, AgentProviderModel[]>>({});
+  const [loadingTerminalCommand, setLoadingTerminalCommand] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -127,6 +136,7 @@ export default function StructuredAgentModelPicker({
   const searchRef = useRef<HTMLInputElement | null>(null);
 
   const catalog = useStructuredAgentCatalog();
+  const terminalCatalog = useTerminalAgentCatalog();
   useStore(favouriteAgentCommands);
   const pins = useStore(favouriteModels);
 
@@ -138,6 +148,7 @@ export default function StructuredAgentModelPicker({
       setPinnedOnly(pins.some(pin => catalog.some(entry => entry.installed && entry.command === pin.provider)));
       setExpanded(false);
       setPreviewAgent(activeAgent);
+      setPreviewTerminalCommand(null);
       setQuery('');
     }
     if (!open) return;
@@ -190,9 +201,61 @@ export default function StructuredAgentModelPicker({
     return () => { cancelled = true; };
   }, [open, previewAgent, previewInstalled, activeAgent, liveState?.models?.length, cwd]);
 
+  // Warm the previewed terminal-only agent's models if its CLI exposes them.
+  useEffect(() => {
+    if (!open || !previewTerminalCommand || !onSelectTerminal) return;
+    const cached = peekTerminalAgentModels(previewTerminalCommand);
+    if (cached.length) {
+      setProbedTerminalModels((prev) => ({ ...prev, [previewTerminalCommand]: cached }));
+      return;
+    }
+    let cancelled = false;
+    setLoadingTerminalCommand(previewTerminalCommand);
+    void loadTerminalAgentModels(previewTerminalCommand, false).then((list) => {
+      if (!cancelled && list.length) {
+        setProbedTerminalModels((prev) => ({ ...prev, [previewTerminalCommand]: list }));
+      }
+    }).catch(() => {}).finally(() => {
+      if (!cancelled) setLoadingTerminalCommand((cur) => (cur === previewTerminalCommand ? null : cur));
+    });
+    return () => { cancelled = true; };
+  }, [open, previewTerminalCommand, onSelectTerminal]);
+
   const activeEntry = catalog.find((item) => item.agent === activeAgent) ?? catalog[0];
   const installedAgents = useMemo(() => catalog.filter((item) => item.installed), [catalog]);
   const uninstalledAgents = useMemo(() => catalog.filter((item) => !item.installed), [catalog]);
+  const installedTerminalAgents = useMemo(
+    () => (onSelectTerminal ? terminalCatalog.filter((item) => item.installed) : []),
+    [terminalCatalog, onSelectTerminal],
+  );
+  const uninstalledTerminalAgents = useMemo(
+    () => (onSelectTerminal ? terminalCatalog.filter((item) => !item.installed) : []),
+    [terminalCatalog, onSelectTerminal],
+  );
+  const previewTerminalEntry = useMemo(
+    () => (previewTerminalCommand ? installedTerminalAgents.find((item) => item.command === previewTerminalCommand) ?? null : null),
+    [previewTerminalCommand, installedTerminalAgents],
+  );
+  const terminalModels = useMemo(() => {
+    if (!previewTerminalEntry) return [];
+    const list = probedTerminalModels[previewTerminalEntry.command]
+      ?? peekTerminalAgentModels(previewTerminalEntry.command);
+    const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    const cleaned = list.filter((m) => m.id !== 'default');
+    if (!terms.length) return cleaned;
+    return cleaned.filter((m) => {
+      const fields = [modelName(m), m.label, m.id, previewTerminalEntry.name, previewTerminalEntry.command].join(' ').toLowerCase();
+      return terms.every((term) => fields.includes(term));
+    });
+  }, [previewTerminalEntry, probedTerminalModels, query]);
+  const matchingTerminalAgents = useMemo(() => {
+    const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    if (!terms.length || previewTerminalEntry || !onSelectTerminal) return [];
+    return installedTerminalAgents.filter((entry) => {
+      const fields = `${entry.name} ${entry.command} terminal cli`.toLowerCase();
+      return terms.every((term) => fields.includes(term));
+    });
+  }, [query, previewTerminalEntry, installedTerminalAgents, onSelectTerminal]);
 
   const activeModels = useMemo(() => {
     const resolved = resolveStructuredAgentModels(activeAgent, liveState);
@@ -302,6 +365,21 @@ export default function StructuredAgentModelPicker({
   }
 
   async function refreshModels() {
+    if (previewTerminalEntry) {
+      if (refreshingAgent) return;
+      setRefreshingAgent(previewTerminalEntry.command);
+      try {
+        const fresh = await loadTerminalAgentModels(previewTerminalEntry.command, true);
+        if (fresh.length) {
+          setProbedTerminalModels((prev) => ({ ...prev, [previewTerminalEntry.command]: fresh }));
+        }
+      } catch {
+        // CLI default stays available.
+      } finally {
+        setRefreshingAgent(null);
+      }
+      return;
+    }
     if (!previewEntry?.installed || refreshingAgent) return;
     setRefreshingAgent(previewAgent);
     try {
@@ -314,6 +392,12 @@ export default function StructuredAgentModelPicker({
     } finally {
       setRefreshingAgent(null);
     }
+  }
+
+  function pickTerminalAgent(command: string, modelId: string | null = null, effortVal: string | null = null) {
+    if (!onSelectTerminal) return;
+    setOpen(false);
+    onSelectTerminal(command, modelId, effortVal);
   }
 
   return (
@@ -385,10 +469,10 @@ export default function StructuredAgentModelPicker({
           <div className="structured-agent-columns">
             <div className="structured-agent-col structured-agent-list" role="listbox" aria-label="Agents">
               <button type="button" className="structured-pins" title="Favorites"
-                aria-pressed={pinnedOnly} onClick={() => { setQuery(''); setPinnedOnly(true); }}><span aria-hidden="true">&#9733;</span> Favorites</button>
+                aria-pressed={pinnedOnly} onClick={() => { setQuery(''); setPreviewTerminalCommand(null); setPinnedOnly(true); }}><span aria-hidden="true">&#9733;</span> Favorites</button>
               {installedAgents.map((entry) => {
                 const selected = entry.agent === activeAgent;
-                const previewing = !pinnedOnly && entry.agent === previewAgent;
+                const previewing = !pinnedOnly && !previewTerminalCommand && entry.agent === previewAgent;
                 const fav = isFavouriteAgent(entry.command);
                 return (
                   <div
@@ -405,6 +489,7 @@ export default function StructuredAgentModelPicker({
                       onClick={() => {
                         setPinnedOnly(false);
                         setExpanded(false);
+                        setPreviewTerminalCommand(null);
                         setPreviewAgent(entry.agent);
                         setQuery('');
                       }}
@@ -429,8 +514,64 @@ export default function StructuredAgentModelPicker({
                 );
               })}
 
+              {installedTerminalAgents.length > 0 && (
+                <>
+                  <div className="structured-agent-section-label">Terminal</div>
+                  {installedTerminalAgents.map((entry) => {
+                    const previewing = !pinnedOnly && previewTerminalCommand === entry.command;
+                    const fav = isFavouriteAgent(entry.command);
+                    return (
+                      <div
+                        key={`term:${entry.command}`}
+                        className={`structured-agent-item is-terminal-only${previewing ? ' previewing' : ''}`}
+                      >
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected={previewing}
+                          title={`${entry.name} (Terminal)`}
+                          aria-label={`${entry.name} (Terminal)`}
+                          className="structured-agent-item-btn"
+                          onClick={() => {
+                            setPinnedOnly(false);
+                            setExpanded(false);
+                            setPreviewTerminalCommand(entry.command);
+                            setQuery('');
+                          }}
+                        >
+                          <AgentBrandMark command={entry.command} name={entry.name} className="structured-agent-brand" />
+                          <span className="structured-agent-name">{entry.name}</span>
+                          <span className="structured-agent-term-glyph" aria-hidden="true">&gt;_</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={`structured-star-btn${fav ? ' pinned' : ''}`}
+                          aria-label={`${fav ? 'Unpin' : 'Pin'} ${entry.name}`}
+                          title={fav ? 'Unpin agent' : 'Pin agent'}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            toggleFavouriteAgent(entry.command);
+                          }}
+                        >
+                          ★
+                        </button>
+                      </div>
+                    );
+                  })}
+                </>
+              )}
+
               {uninstalledAgents.map(entry => (
                 <button key={entry.agent} type="button" className="structured-install-btn"
+                  title={'Install ' + entry.name} aria-label={'Install ' + entry.name}
+                  onClick={() => void openAgentInstallDocs(entry.command, entry.name)}>
+                  <AgentBrandMark command={entry.command} name={entry.name} className="structured-agent-brand" />
+                  <span className="structured-agent-name">{entry.name}</span>
+                </button>
+              ))}
+
+              {uninstalledTerminalAgents.map(entry => (
+                <button key={`term-install:${entry.command}`} type="button" className="structured-install-btn"
                   title={'Install ' + entry.name} aria-label={'Install ' + entry.name}
                   onClick={() => void openAgentInstallDocs(entry.command, entry.name)}>
                   <AgentBrandMark command={entry.command} name={entry.name} className="structured-agent-brand" />
@@ -455,17 +596,55 @@ export default function StructuredAgentModelPicker({
                 <button
                   type="button"
                   className="structured-refresh-btn"
-                  title={`Refresh ${previewEntry?.name ?? previewAgent} models`}
+                  title={`Refresh ${previewTerminalEntry?.name ?? previewEntry?.name ?? previewAgent} models`}
                   aria-label="Refresh models"
-                  disabled={refreshingAgent === previewAgent}
+                  disabled={refreshingAgent === (previewTerminalEntry?.command ?? previewAgent)}
                   onClick={() => void refreshModels()}
                 >
-                  {refreshingAgent === previewAgent ? '…' : '↻'}
+                  {refreshingAgent === (previewTerminalEntry?.command ?? previewAgent) ? '…' : '↻'}
                 </button>
               </div>
 
-              {catalogNote && <div className="structured-model-note">{catalogNote}</div>}
+              {!previewTerminalEntry && catalogNote && <div className="structured-model-note">{catalogNote}</div>}
 
+              {previewTerminalEntry ? (
+                <div className="structured-model-list" role="listbox" aria-label={`${previewTerminalEntry.name} terminal launch options`}>
+                  <div className="structured-terminal-intro">
+                    <span>{previewTerminalEntry.name} runs directly in this thread&apos;s terminal.</span>
+                  </div>
+                  <div className="structured-model-row-wrap">
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={false}
+                      className="structured-model-row structured-terminal-launch-row"
+                      onClick={() => pickTerminalAgent(previewTerminalEntry.command, null, null)}
+                    >
+                      <AgentBrandMark command={previewTerminalEntry.command} name={previewTerminalEntry.name} className="structured-model-icon" />
+                      <span className="structured-model-label">CLI default</span>
+                      <small>Open in terminal</small>
+                    </button>
+                  </div>
+                  {terminalModels.map((model) => (
+                    <div key={`tmodel:${model.id}`} className="structured-model-row-wrap">
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={false}
+                        className="structured-model-row"
+                        onClick={() => pickTerminalAgent(previewTerminalEntry.command, model.id, null)}
+                      >
+                        <AgentBrandMark command={previewTerminalEntry.command} name={previewTerminalEntry.name} className="structured-model-icon" />
+                        <span className="structured-model-label" title={[model.label, model.id, model.description].filter(Boolean).join('\n')}>{modelName(model)}</span>
+                        <small>Terminal</small>
+                      </button>
+                    </div>
+                  ))}
+                  {loadingTerminalCommand === previewTerminalEntry.command && terminalModels.length === 0 && (
+                    <div className="structured-model-status">Checking {previewTerminalEntry.name} models…</div>
+                  )}
+                </div>
+              ) : (
               <div className="structured-model-list" role="listbox" aria-label="Models">
                 {visibleModels.map(({ model, agent, command, name, fav, pinId }, index) => {
                   const selected = agent === effectiveAgent && model.id === effectiveSelectedId;
@@ -500,6 +679,22 @@ export default function StructuredAgentModelPicker({
                   );
                 })}
 
+                {matchingTerminalAgents.map((entry) => (
+                  <div key={`match-term:${entry.command}`} className="structured-model-row-wrap">
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={false}
+                      className="structured-model-row"
+                      onClick={() => pickTerminalAgent(entry.command, null, null)}
+                    >
+                      <AgentBrandMark command={entry.command} name={entry.name} className="structured-model-icon" />
+                      <span className="structured-model-label">{entry.name}</span>
+                      <small>Terminal</small>
+                    </button>
+                  </div>
+                ))}
+
                 {collapsedModels.length < filteredModels.length && (
                   <button type="button" className="structured-show-more" aria-expanded={expanded}
                     onClick={() => setExpanded(value => !value)}>
@@ -509,7 +704,7 @@ export default function StructuredAgentModelPicker({
                 {pinnedOnly && !query.trim() && !filteredModels.length && (
                   <div className="structured-model-status">No pinned models.</div>
                 )}
-                {filteredModels.length === 0 && query.trim() && (
+                {filteredModels.length === 0 && matchingTerminalAgents.length === 0 && query.trim() && (
                   <div className="terminal-chat-menu-empty">No models match “{query.trim()}”</div>
                 )}
                 {!pinnedOnly && filteredModels.length === 0 && !query.trim() && (
@@ -524,8 +719,9 @@ export default function StructuredAgentModelPicker({
                   </div>
                 )}
               </div>
+              )}
             </div>
-              {footerEfforts.length > 0 && (
+              {!previewTerminalEntry && footerEfforts.length > 0 && (
                 <div className="structured-effort-strip" role="radiogroup" aria-label="Reasoning level">
                   <span className="structured-effort-title">Reasoning<small>{footerModel && footerModel.id !== 'default' ? modelName(footerModel).replace(/^Claude /, '') : ''}</small></span>
                   <div className="structured-effort-pills">
@@ -551,32 +747,69 @@ export default function StructuredAgentModelPicker({
           </div>
 
           <div className="structured-agent-footer">
-            <div className="structured-toggle-strip">
-              <div className="structured-speed" role="group" aria-label="Response speed">
-                <button type="button" className="structured-toggle-btn" aria-pressed={!fast?.on}
-                  disabled={locked || !fast} onClick={() => fast?.on && onToggle?.('fast', false)}>
-                  Standard
-                </button>
-                <button type="button" className="structured-toggle-btn" aria-pressed={!!fast?.on}
-                  title={fast?.hint ?? 'Fast is unavailable for this model'}
-                  disabled={locked || !fast} onClick={() => !fast?.on && onToggle?.('fast', true)}>
-                  <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="currentColor">
-                    <path d="M9 1 2 9h5l-1 6 8-9H9z" />
+            {previewTerminalEntry ? (
+              <div className="structured-terminal-footer-row">
+                <span className="structured-terminal-footer-cmd">{previewTerminalEntry.command}</span>
+                <button
+                  type="button"
+                  className="structured-terminal-open-btn primary"
+                  onClick={() => pickTerminalAgent(previewTerminalEntry.command, null, null)}
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="16" rx="2.5" />
+                    <path d="m7.5 9.5 3 2.5-3 2.5M13 15h3.5" />
                   </svg>
-                  Fast
+                  Open in terminal
                 </button>
               </div>
-              <button type="button" className="structured-toggle-btn" aria-pressed={!!ultracode?.on}
-                title={ultracode?.hint ?? 'Ultracode is unavailable for this model'}
-                disabled={locked || !ultracode} onClick={() => onToggle?.('ultra', !ultracode?.on)}>
-                <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor">
-                  <rect x="1" y="1" width="5" height="5" rx="1" />
-                  <path d="M3.5 6v4a2 2 0 0 0 2 2H10" />
-                  <rect x="10" y="9" width="5" height="5" rx="1" />
-                </svg>
-                Ultracode
-              </button>
-            </div>
+            ) : (
+              <>
+                <div className="structured-toggle-strip">
+                  <div className="structured-speed" role="group" aria-label="Response speed">
+                    <button type="button" className="structured-toggle-btn" aria-pressed={!fast?.on}
+                      disabled={locked || !fast} onClick={() => fast?.on && onToggle?.('fast', false)}>
+                      Standard
+                    </button>
+                    <button type="button" className="structured-toggle-btn" aria-pressed={!!fast?.on}
+                      title={fast?.hint ?? 'Fast is unavailable for this model'}
+                      disabled={locked || !fast} onClick={() => !fast?.on && onToggle?.('fast', true)}>
+                      <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="currentColor">
+                        <path d="M9 1 2 9h5l-1 6 8-9H9z" />
+                      </svg>
+                      Fast
+                    </button>
+                  </div>
+                  <button type="button" className="structured-toggle-btn" aria-pressed={!!ultracode?.on}
+                    title={ultracode?.hint ?? 'Ultracode is unavailable for this model'}
+                    disabled={locked || !ultracode} onClick={() => onToggle?.('ultra', !ultracode?.on)}>
+                    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor">
+                      <rect x="1" y="1" width="5" height="5" rx="1" />
+                      <path d="M3.5 6v4a2 2 0 0 0 2 2H10" />
+                      <rect x="10" y="9" width="5" height="5" rx="1" />
+                    </svg>
+                    Ultracode
+                  </button>
+                </div>
+                {onSelectTerminal && previewEntry?.installed && (
+                  <button
+                    type="button"
+                    className="structured-terminal-open-btn"
+                    title={`Open ${previewEntry.name} in terminal`}
+                    onClick={() => pickTerminalAgent(
+                      previewEntry.command,
+                      previewAgent === effectiveAgent ? effectiveModel : null,
+                      previewAgent === effectiveAgent ? effectiveEffort : null,
+                    )}
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <rect x="3" y="4" width="18" height="16" rx="2.5" />
+                      <path d="m7.5 9.5 3 2.5-3 2.5M13 15h3.5" />
+                    </svg>
+                    Terminal
+                  </button>
+                )}
+              </>
+            )}
           </div>
         </div>
       )}

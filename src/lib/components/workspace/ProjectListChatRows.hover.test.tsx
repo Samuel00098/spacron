@@ -28,7 +28,13 @@ vi.mock('$lib/stores/workspace', async () => {
 });
 vi.mock('./MoveChatPicker', () => ({ default: () => null }));
 vi.mock('$lib/stores/defaultChat', () => ({ openNextProjectChat: vi.fn(async () => {}) }));
-vi.mock('$lib/stores/terminal', () => ({ getAgentDisplayName: (preset: string | null) => (preset === 'codex' ? 'Codex' : preset) }));
+vi.mock('$lib/stores/terminal', async () => {
+  const { writable } = await import('$lib/stores/storeCompat');
+  return {
+    allProjectSessions: writable([]),
+    getAgentDisplayName: (preset: string | null) => (preset === 'codex' ? 'Codex' : preset),
+  };
+});
 vi.mock('$lib/services/structured-chat/panes', async () => {
   const { writable } = await import('$lib/stores/storeCompat');
   return {
