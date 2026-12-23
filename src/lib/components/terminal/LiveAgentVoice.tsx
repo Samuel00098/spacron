@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { showToast } from '$lib/stores/notification';
 import {
   getLiveVoiceSettings,
   liveVoiceRequiresVoice,
@@ -432,7 +433,11 @@ export default function LiveAgentVoice({
             result = await latest.current.onStop();
           } else throw new Error('Unknown voice action.');
         } catch (failure) {
-          result = { error: String(failure) };
+          // The model only says "trouble connecting"; show the real reason.
+          const reason = failure instanceof Error ? failure.message : String(failure);
+          console.error(`Live voice action ${item.name} failed:`, failure);
+          showToast(`Live voice could not ${item.name === 'send_to_agent' ? 'send to the agent' : `run ${item.name}`}: ${reason}`, 'error', 10000);
+          result = { error: reason };
         }
         send({ type: 'conversation.item.create', item: {
           type: 'function_call_output', call_id: item.call_id, output: JSON.stringify(result),
