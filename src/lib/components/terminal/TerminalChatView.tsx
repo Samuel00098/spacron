@@ -1,5 +1,5 @@
 import { useFloatingComposer } from './useFloatingComposer';
-import { stripSideChatContext } from '$lib/services/side-chat-context';
+import { stripSideChatContext, typedPrompt } from '$lib/services/side-chat-context';
 import { addSideChat } from '$lib/services/structured-chat/side-chats';
 import { canReference, samePlace, threadIds, threadPrompt, threadToken } from '$lib/services/structured-chat/thread-links';
 import { forkStructuredSession, structuredSessions, recordItemsSnapshot, linkThreads, openStructuredRecordBeside, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
@@ -480,7 +480,7 @@ export default function TerminalChatView({
     const text = saved.text;
     const timer = setTimeout(() => {
       const shown = [...structuredHistory, ...(structuredState?.items ?? [])]
-        .some((item) => item.kind === 'user' && visibleAgentPrompt(item.text).trim() === text.trim());
+        .some((item) => item.kind === 'user' && typedPrompt(item.text).trim() === typedPrompt(text).trim());
       if (!shown) setUncertainSend(text);
     }, 800);
     return () => clearTimeout(timer);
@@ -497,7 +497,7 @@ export default function TerminalChatView({
   const items = useMemo(() => visibleSwitches(stripFollowUpItems(rawItems))
     .filter((item) => !structuredMode || item.kind !== 'reasoning')
     .map((item) => item.kind === 'user'
-      ? { ...item, text: stripSideChatContext(visibleAgentPrompt(item.text)) } : item), [rawItems, structuredMode]);
+      ? { ...item, text: typedPrompt(item.text) } : item), [rawItems, structuredMode]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resumingTurn, setResumingTurn] = useState(false);

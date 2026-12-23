@@ -54,8 +54,7 @@ import { botMediaProviders } from '$lib/services/media-generation';
 import { freshLiveAgentProviderModels } from '$lib/services/live-agent-models';
 import { BOT_SPEECH_ENGINES, isLocalSpeechEngine } from '$lib/stores/readAloud';
 import { stripFollowUp, stripFollowUpItems } from '$lib/services/follow-up-suggestions';
-import { visibleAgentPrompt } from '$lib/services/orchestrator/agent-charter';
-import { stripSideChatContext } from '$lib/services/side-chat-context';
+import { typedPrompt } from '$lib/services/side-chat-context';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
 import { fileChangesFor, withContext } from '$lib/services/terminal-chat-rich';
 import { DEFAULT_AVATAR } from '$lib/services/bots/avatars';
@@ -615,7 +614,7 @@ export function arenaHistoryWindow(history: readonly TerminalChatItem[], live: r
 }
 
 export function cleanUserText(raw: string): string {
-  return stripSideChatContext(visibleAgentPrompt(stripSideChatContext(raw))).trim();
+  return typedPrompt(raw).trim();
 }
 
 export function approvalQuestionsFor(approval: StructuredApproval): AskQuestion[] {

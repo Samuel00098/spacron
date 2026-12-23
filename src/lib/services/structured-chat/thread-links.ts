@@ -1,5 +1,4 @@
-import { conversationLines, stripSideChatContext, withContext, wrapContextBlock } from '../side-chat-context';
-import { visibleAgentPrompt } from '../orchestrator/agent-charter';
+import { conversationLines, typedPrompt, withContext, wrapContextBlock } from '../side-chat-context';
 import type { StructuredSessionRecord as Thread } from './session-store';
 import type { TerminalChatItem } from '../terminal-chat';
 
@@ -60,7 +59,7 @@ export function threadPrompt(text: string, threads: Thread[], read: (id: string)
     const target = threads.find(row => row.id === id);
     if (!target) throw new Error('A referenced chat is no longer available. Remove its link to send.');
     const lines = conversationLines(read(id).filter(item => item.kind === 'assistant' || item.kind === 'user')
-      .map(item => ({ ...item, text: stripSideChatContext(visibleAgentPrompt(item.text ?? '')) })));
+      .map(item => ({ ...item, text: typedPrompt(item.text ?? '') })));
     if (!lines.length) throw new Error('No saved messages in ' + (target.title || id));
     return JSON.stringify({ id, title: target.title, excerpt: lines.join('\n').slice(-Math.floor(24000 / ids.length)) });
   });

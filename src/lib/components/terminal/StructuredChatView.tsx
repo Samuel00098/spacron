@@ -1,5 +1,6 @@
 import { useFloatingComposer } from './useFloatingComposer';
 import { visibleAgentPrompt } from '$lib/services/orchestrator/agent-charter';
+import { typedPrompt } from '$lib/services/side-chat-context';
 import { chatFollowUpSuggestions } from '$lib/stores/settings';
 import { turnFollowUp, stripFollowUp } from '$lib/services/follow-up-suggestions';
 /**
@@ -452,7 +453,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
   const history = useStructuredChatHistory(sessionId);
   const live = state?.items ?? EMPTY_ITEMS;
   const rawItems = useMemo(() => (history.length ? [...history, ...live] : live), [history, live]);
-  const items = useMemo(() => rawItems.map((item) => item.kind === 'user' ? { ...item, text: stripFollowUp(visibleAgentPrompt(item.text)) }
+  const items = useMemo(() => rawItems.map((item) => item.kind === 'user' ? { ...item, text: typedPrompt(item.text) }
     : item.kind === 'assistant' ? { ...item, text: stripFollowUp(item.text ?? '') } : item), [rawItems]);
   const suggestionsEnabled = useStore(chatFollowUpSuggestions);
   const lastResponse = useMemo(() => [...rawItems].reverse().find((item) => item.kind === 'assistant' || item.kind === 'user'), [rawItems]);

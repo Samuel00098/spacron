@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { buildProjectBriefMessage } from './orchestrator/agent-charter';
 import {
   buildSideChatContext,
   clearPaneContext,
@@ -6,6 +7,7 @@ import {
   setPaneContext,
   sideChatContextFor,
   stripSideChatContext,
+  typedPrompt,
   withContext,
 } from './side-chat-context';
 
@@ -45,6 +47,13 @@ describe('side chat context', () => {
     const block = buildSideChatContext([{ kind: 'user', text: 'earlier' }]);
     expect(stripSideChatContext(withContext(block, 'new question'))).toBe('new question');
     expect(stripSideChatContext('plain')).toBe('plain');
+  });
+
+  it('shows only the typed text when the context block comes before or inside the brief', () => {
+    const block = buildSideChatContext([{ kind: 'user', text: 'earlier' }]);
+    expect(typedPrompt(withContext(block, buildProjectBriefMessage('finish up')))).toBe('finish up');
+    expect(typedPrompt(buildProjectBriefMessage(withContext(block, 'finish up')))).toBe('finish up');
+    expect(typedPrompt('plain')).toBe('plain');
   });
 
   it('keeps the block for a pane until a prompt is delivered', () => {

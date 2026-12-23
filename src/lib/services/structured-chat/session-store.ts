@@ -19,8 +19,7 @@
 import type { AskAnswer } from './ask';
 import { shortTitle } from '$lib/utils/shortTitle';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
-import { visibleAgentPrompt } from '$lib/services/orchestrator/agent-charter';
-import { buildSideChatContext, clearPaneContext, setPaneContext, stripSideChatContext } from '$lib/services/side-chat-context';
+import { buildSideChatContext, clearPaneContext, setPaneContext, typedPrompt } from '$lib/services/side-chat-context';
 import { buildSwitchHandoffContext, type HandoverFrom } from './handoff-summary';
 import { get, writable } from '$lib/stores/storeCompat';
 import { useStore } from '$lib/react/useStore';
@@ -492,7 +491,7 @@ function recordState(paneId: number): void {
 }
 
 function firstPromptTitle(rawText: string): { named: string; prompt: string } | null {
-  const prompt = stripSideChatContext(visibleAgentPrompt(rawText));
+  const prompt = typedPrompt(rawText);
   const line = prompt.trim().split(/\r?\n/)[0].replace(/^[#>\s]+/, '');
   const named = shortTitle(line, 40);
   return named ? { named, prompt } : null;

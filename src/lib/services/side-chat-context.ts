@@ -2,6 +2,7 @@ import { get } from '$lib/stores/storeCompat';
 import { chatFollowUpSuggestions } from '$lib/stores/settings';
 import { FOLLOW_UP_INSTRUCTION, stripFollowUp } from './follow-up-suggestions';
 import { tokenSaver } from '$lib/stores/tokenSaver';
+import { visibleAgentPrompt } from './orchestrator/agent-charter';
 /**
  * The earlier conversation, for an agent that did not take part in it. A side
  * chat or fork shows the copied messages on screen, but unless the provider
@@ -67,6 +68,14 @@ export function withContext(block: string | null, prompt: string): string {
 /** For agents that echo the prompt back: show only what the user typed. */
 export function stripSideChatContext(text: string): string {
   return stripFollowUp(text.replace(BLOCK, ''));
+}
+
+/**
+ * What the user typed, from a prompt as the agent received it. A handed-over
+ * chat puts the context block before the brief, so strip it on both sides.
+ */
+export function typedPrompt(raw: string): string {
+  return stripSideChatContext(visibleAgentPrompt(stripSideChatContext(raw)));
 }
 
 // Structured panes: the block waits here until the adapter has delivered it.
