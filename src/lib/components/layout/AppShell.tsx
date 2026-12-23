@@ -2860,7 +2860,9 @@ export default function AppShell() {
                       className="right-sidebar-add-tab right-sidebar-add-terminal"
                       onClick={() => {
                         activateRightTab(tab);
-                        if (terminalTabActions.current) terminalTabActions.current.create();
+                        // A no-project chat's terminals start in that chat's folder
+                        // (or home), which the panel's own "new" would not know.
+                        if (terminalTabActions.current && activeProjectIdValue != null && !standaloneRootPath) terminalTabActions.current.create();
                         else openTerminalTab(true);
                       }}
                       title="New terminal"
