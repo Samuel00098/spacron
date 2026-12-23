@@ -2023,17 +2023,6 @@ function TerminalPane({
           />
         )}
 
-        {!chatCapable && effectiveAgentPreset && sessionInfo?.isRunning && (
-          <div className="pane-screen-voice" onMouseDown={(e) => e.stopPropagation()}>
-            <TerminalScreenVoice
-              sessionId={sessionId}
-              isRunning={Boolean(sessionInfo?.isRunning)}
-              executing={Boolean(sessionInfo?.isExecuting)}
-              projectName={agentName ?? effectiveAgentPreset}
-            />
-          </div>
-        )}
-
         {chatCapable && (
           <div
             className="pane-view-switch"
@@ -2120,6 +2109,16 @@ function TerminalPane({
             structuredAgent={structuredChat}
             chatActive={chatActive}
           />
+        )}
+        {!chatCapable && effectiveAgentPreset && sessionInfo?.isRunning && (
+          <div className="pane-screen-voice" onMouseDown={(e) => e.stopPropagation()}>
+            <TerminalScreenVoice
+              sessionId={sessionId}
+              isRunning={Boolean(sessionInfo?.isRunning)}
+              executing={Boolean(sessionInfo?.isExecuting)}
+              projectName={agentName ?? effectiveAgentPreset}
+            />
+          </div>
         )}
         <div className="xterm-container" ref={containerRef}>
           <div className="xterm-fit-host" ref={fitHostRef}></div>
