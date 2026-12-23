@@ -190,6 +190,8 @@ export default function TerminalPanel({
   const [colWidths, setColWidths] = useState<number[]>(initialGrid.colWidths);
   const [cellHeights, setCellHeights] = useState<number[][]>(initialGrid.cellHeights);
   const [maximizedPaneIndex, setMaximizedPaneIndex] = useState<number | null>(null);
+  // Sidebar tabs show one shell at a time until the user splits.
+  const [tabbedSplit, setTabbedSplit] = useState(false);
 
   const columnsRef = useRef(columns);
   const colWidthsRef = useRef(colWidths);
@@ -892,15 +894,15 @@ export default function TerminalPanel({
   }, [activePane, isActiveProject]);
 
   const effectiveMaximizedIndex = tabbed
-    ? (assignments[activePane] != null ? activePane : null)
+    ? (!tabbedSplit && assignments[activePane] != null ? activePane : null)
     : maximizedPaneIndex;
   // The sidebar's tab strip drives this panel through these handles.
   useEffect(() => {
     if (!isActiveProject || devMode || !tabbed) return;
     terminalTabActions.current = {
-      select: handleTabClick,
+      select: (id) => { setTabbedSplit(false); handleTabClick(id); },
       close: closeSession,
-      create: () => { void handleNewTerminal(); },
+      create: () => { setTabbedSplit(false); void handleNewTerminal(); },
     };
     return () => { terminalTabActions.current = null; };
   });
@@ -952,6 +954,26 @@ export default function TerminalPanel({
 
         </div>
       </div>}
+
+      {tabbed && (
+        <div className="terminal-float-actions">
+          <button type="button" title="Split right" aria-label="Split right" onClick={() => { setTabbedSplit(true); void handleSplitRight(); }}>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <rect x="3" y="3" width="18" height="18" rx="2" /><line x1="12" y1="3" x2="12" y2="21" />
+            </svg>
+          </button>
+          <button type="button" title="Split below" aria-label="Split below" onClick={() => { setTabbedSplit(true); void handleSplitBelow(); }}>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <rect x="3" y="3" width="18" height="18" rx="2" /><line x1="3" y1="12" x2="21" y2="12" />
+            </svg>
+          </button>
+          <button type="button" title="New terminal" aria-label="New terminal" onClick={() => { setTabbedSplit(false); void handleNewTerminal(); }}>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </button>
+        </div>
+      )}
 
       <div
         className={`terminal-grid-flex${!maximizedCell && columns.length === 1 && columns[0].cells.length === 1 ? ' single-pane' : ''}${isDraggingCol ? ' dragging-col' : ''}${isDraggingRow ? ' dragging-row' : ''}`}

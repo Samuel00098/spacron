@@ -604,3 +604,44 @@ body.dragging-row { cursor: row-resize !important; }
   background: rgba(34, 211, 199, 0.15);
   color: var(--accent);
 }
+
+.terminal-fullscreen { position: relative; }
+
+.terminal-fullscreen .terminal-float-actions {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  z-index: 60;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: rgba(var(--titlebar-bg-rgb, 18, 18, 22), 0.78);
+  backdrop-filter: blur(10px);
+  opacity: 0.55;
+  transition: opacity 120ms ease;
+}
+
+.terminal-fullscreen:hover .terminal-float-actions,
+.terminal-fullscreen .terminal-float-actions:focus-within {
+  opacity: 1;
+}
+
+.terminal-fullscreen .terminal-float-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.terminal-fullscreen .terminal-float-actions button:hover {
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  color: var(--text-primary);
+}

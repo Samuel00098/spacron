@@ -2846,24 +2846,7 @@ export default function AppShell() {
                         </button>
                       </div>
                     );
-                  }).concat(
-                    <button
-                      key={`${tab.id}-new`}
-                      type="button"
-                      className="right-sidebar-add-tab right-sidebar-add-terminal"
-                      onClick={() => {
-                        activateRightTab(tab);
-                        // A no-project chat's terminals start in that chat's folder
-                        // (or home), which the panel's own "new" would not know.
-                        if (terminalTabActions.current && activeProjectIdValue != null && !standaloneRootPath) terminalTabActions.current.create();
-                        else openTerminalTab(true);
-                      }}
-                      title="New terminal"
-                      aria-label="New terminal"
-                    >
-                      <Icon><path d="M12 5v14M5 12h14" /></Icon>
-                    </button>,
-                  );
+                  });
                 }
               }
               const sideNumber = tab.sidePaneId == null ? 0 : rightTabs.filter((t) => t.sidePaneId != null).indexOf(tab) + 1;

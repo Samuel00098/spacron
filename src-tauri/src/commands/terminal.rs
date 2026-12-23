@@ -31,7 +31,12 @@ fn resolve_terminal_cwd(cwd: Option<String>, state: &AppState) -> Result<String,
         raw
     };
     let clean = crate::commands::clean_path_buf(canonical);
-    super::file_system::require_in_project(&clean, state)?;
+    // With no project open there is nothing to confine to: a shell in the home
+    // folder (or a no-project chat's folder) is a normal request. Once any
+    // project is open, terminals stay inside the open projects.
+    if !state.workspace_manager.list_projects().is_empty() {
+        super::file_system::require_in_project(&clean, state)?;
+    }
     if !clean.is_dir() {
         return Err("Terminal directory must be a folder inside an open project".to_string());
     }
