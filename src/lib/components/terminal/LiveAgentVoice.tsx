@@ -29,6 +29,20 @@ const stopTool = {
   parameters: { type: 'object', properties: {} },
 };
 
+const readReplyTool = {
+  type: 'function', name: 'read_reply',
+  description: 'Read the agent’s latest reply in pieces when agent_status says it is truncated. start is a character offset into the reply.',
+  parameters: { type: 'object', properties: { start: { type: 'number' } } },
+};
+
+const approvalTool = {
+  type: 'function', name: 'answer_approval',
+  description: 'Allow or deny the agent’s pending permission request, once. Only call it after the user has clearly said, in this conversation, to approve or deny that specific request; read the request aloud first and never decide for them.',
+  parameters: { type: 'object', properties: { decision: { type: 'string', enum: ['approve', 'deny'] } }, required: ['decision'] },
+};
+
+const REPLY_PIECE = 6000;
+
 export interface LiveAgentState {
   busy: boolean;
   waitingForApproval: boolean;
@@ -51,6 +65,7 @@ export default function LiveAgentVoice({
   disabled,
   agentState = { busy: false, waitingForApproval: false, reply: '' },
   onSend,
+  onApproval,
   onStop,
   preview,
   historyContext,
@@ -59,6 +74,7 @@ export default function LiveAgentVoice({
   agentState?: LiveAgentState;
   onSend?: (text: string) => Promise<string>;
   onStop?: () => Promise<string> | string;
+  onApproval?: (decision: 'approve' | 'deny') => Promise<string> | string;
   preview?: LiveVoiceSettings;
   historyContext?: { projectId?: string; projectName?: string };
 }) {
@@ -72,8 +88,8 @@ export default function LiveAgentVoice({
   const call = useRef<{ close: () => void; track?: MediaStreamTrack; announce?: (text: string) => void } | undefined>(undefined);
   const audio = useRef<HTMLAudioElement>(null);
   const captionRef = useRef<HTMLDivElement>(null);
-  const latest = useRef({ agentState, onSend, onStop });
-  latest.current = { agentState, onSend, onStop };
+  const latest = useRef({ agentState, onSend, onStop, onApproval });
+  latest.current = { agentState, onSend, onStop, onApproval };
 
   useEffect(() => {
     const el = captionRef.current;
@@ -390,8 +406,22 @@ export default function LiveAgentVoice({
         let result: unknown;
         try {
           if (item.name === 'agent_status') {
-            const { recentContext: _ignored, ...liveStatus } = latest.current.agentState;
-            result = liveStatus;
+            const { recentContext: _ignored, reply, ...liveStatus } = latest.current.agentState;
+            const clipped = reply.length > REPLY_PIECE;
+            result = { ...liveStatus, reply: clipped ? reply.slice(-REPLY_PIECE) : reply, ...(clipped ? {
+              replyTruncated: true, replyChars: reply.length,
+              note: `Only the last ${REPLY_PIECE} characters are shown. Call read_reply with start to read earlier parts.`,
+            } : {}) };
+          } else if (item.name === 'read_reply') {
+            const { reply } = latest.current.agentState;
+            const args = item.arguments ? JSON.parse(item.arguments) : {};
+            const start = Math.max(0, Math.min(reply.length, Math.floor(Number(args.start) || 0)));
+            result = { text: reply.slice(start, start + REPLY_PIECE), start, replyChars: reply.length, more: start + REPLY_PIECE < reply.length };
+          } else if (item.name === 'answer_approval' && latest.current.onApproval) {
+            const { decision } = JSON.parse(item.arguments);
+            if (decision !== 'approve' && decision !== 'deny') throw new Error('decision must be approve or deny.');
+            if (closed) return;
+            result = await latest.current.onApproval(decision);
           } else if (item.name === 'send_to_agent' && latest.current.onSend) {
             const { text } = JSON.parse(item.arguments);
             if (typeof text !== 'string' || !text.trim()) throw new Error('A request is required.');
@@ -419,14 +449,18 @@ export default function LiveAgentVoice({
         try { void onEvent(JSON.parse(data)); } catch { /* ignore malformed events */ }
       };
     }
-    const activeTools = preview ? [] : (latest.current.onStop ? [...baseTools, stopTool] : baseTools);
+    const activeTools = preview ? [] : [
+      ...baseTools, readReplyTool,
+      ...(latest.current.onStop ? [stopTool] : []),
+      ...(latest.current.onApproval ? [approvalTool] : []),
+    ];
     try {
       const contextSnippet = !preview && latest.current.agentState.recentContext?.trim()
         ? `\n\nRecent conversation context (for orientation; call agent_status for latest progress):\n${latest.current.agentState.recentContext.trim().slice(-2400)}`
         : '';
       const instructions = preview
         ? 'You are playing a voice sample.'
-        : `You are the live voice interface for the coding agent in this chat. When asked to do or change work, call send_to_agent with the request. Use agent_status for progress, active tool activity, and results.${latest.current.onStop ? ' Call stop_agent when the user asks to stop or cancel a running turn.' : ''} Never claim work is done without checking. Keep replies short and conversational. Approval decisions must be handled by the user in chat.${contextSnippet}`;
+        : `You are the live voice interface for the coding agent in this chat. When asked to do or change work, call send_to_agent with the request. Use agent_status for progress, active tool activity, and results.${latest.current.onStop ? ' Call stop_agent when the user asks to stop or cancel a running turn.' : ''} Never claim work is done without checking. Keep replies short and conversational. When the agent has a pending permission request, read it to the user and call answer_approval only after they clearly say approve or deny; a question the agent asks must be answered by the user in chat. If agent_status says the reply is truncated, use read_reply for the rest.${contextSnippet}`;
       if (!preview) {
         const audioConstraints: MediaTrackConstraints = {
           echoCancellation: true,

@@ -3015,7 +3015,7 @@ export default function TerminalChatView({
               agentState={{
                 busy,
                 waitingForApproval: Boolean(structuredState?.approvals.length),
-                reply: [...items].reverse().find((item) => item.kind === 'assistant')?.text.slice(-6000) ?? '',
+                reply: [...items].reverse().find((item) => item.kind === 'assistant')?.text.slice(-60000) ?? '',
                 currentActivity: (() => {
                   const runningTool = [...items].reverse().find((item) => item.kind === 'tool' && item.toolStatus === 'running');
                   if (runningTool) return `Running ${runningTool.toolName || 'tool'}: ${runningTool.text || ''}`.trim();
@@ -3040,6 +3040,17 @@ export default function TerminalChatView({
                 await deliver(text, []);
                 return 'Sent to the agent. Check agent_status for progress.';
               }}
+              onApproval={structuredMode ? (decision) => {
+                const card = structuredState?.approvals.find((approval) => !approval.questions);
+                if (!card) return structuredState?.approvals.length
+                  ? 'The agent is asking a question, not a permission. The user must answer it in chat.'
+                  : 'There is no pending permission request.';
+                const allow = decision === 'approve';
+                const option = card.options?.find((o) => o.kind === (allow ? 'allow_once' : 'reject_once'));
+                if (card.options?.length && !option) return 'This request has no one-time answer. The user must choose in chat.';
+                answerStructuredCard(card, allow ? 'accept' : 'decline', option?.id, option?.label);
+                return allow ? `Allowed once: ${card.title}` : `Denied: ${card.title}`;
+              } : undefined}
               onStop={() => {
                 if (!busy) return 'The agent is not currently running.';
                 stop();
