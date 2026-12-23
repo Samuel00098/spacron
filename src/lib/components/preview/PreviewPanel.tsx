@@ -40,7 +40,9 @@ import {
   previewAddressBarValue,
   selectPreviewBrowserTab,
   closePreviewBrowserTab,
+  isOtherChatsPreviewTab,
 } from '$lib/stores/preview';
+import { chatOnScreen } from '$lib/stores/chatOnScreen';
 import { previewConsoleLogs, pushConsoleLog, clearConsoleLogs as clearConsoleLogsStore } from '$lib/stores/previewConsole';
 import Dropdown, { type DropdownOption } from '$lib/components/shared/Dropdown.tsx';
 import {
@@ -372,6 +374,7 @@ function getInspectorScript(): string {
 
 export default function PreviewPanel() {
   const tabs = useStore(previewTabs);
+  const chatIdOnScreen = useStore(chatOnScreen)?.chatId;
   const activeTabId = useStore(activePreviewTabId);
   const currentUrlValue = useStore(currentUrl);
   const port = useStore(targetPort);
@@ -2004,7 +2007,7 @@ export default function PreviewPanel() {
     >
       <div className="preview-tabs">
         <div className="preview-tab-list" ref={tabListRef}>
-          {(tabs || []).map((tab) => (
+          {(tabs || []).filter((tab) => !isOtherChatsPreviewTab(tab, chatIdOnScreen)).map((tab) => (
             <button
               key={tab.id}
               className={`preview-tab${tab.id === activeTabId ? ' active' : ''}`}
@@ -2628,7 +2631,7 @@ export default function PreviewPanel() {
         {tabs.filter((tab) => tab.url === YOUTUBE_PREVIEW_URL).map((tab) => (
           <YouTubeSearch key={tab.id} active={tab.id === activeTabId} />
         ))}
-        {activeIframeSrc || currentUrlValue === YOUTUBE_PREVIEW_URL ? (
+        {activeIframeSrc || currentUrlValue === YOUTUBE_PREVIEW_URL || (electronMode && tabs.some((tab) => tab.agentLive)) ? (
           // One tree for both modes: keeping the iframe stack at the same
           // position means switching in and out of device mode re-lays-out the
           // page instead of remounting (and reloading) every tab.

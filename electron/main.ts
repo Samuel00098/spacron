@@ -553,6 +553,9 @@ function registerIpcHandlers(): void {
   ipcMain.handle('spacron:browser:setAgentBrowserAutoShow', (_e, enabled: unknown) => {
     agentCdp?.setDefaultAgentBrowserAutoShow(enabled !== false);
   });
+  ipcMain.handle('spacron:browser:setAgentChatPlaces', (_e, places: unknown) => {
+    agentCdp?.setAgentChatPlaces(places);
+  });
   ipcMain.handle(
     'spacron:browser:setDeviceEmulation',
     (_e, tabId: string, params: DeviceEmulationParams) =>

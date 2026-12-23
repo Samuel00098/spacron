@@ -97,15 +97,15 @@ it('recognises the MiniMax launch alias while the canonical entry updates', () =
   }
 });
 
-it('says when a checked agent was already up to date, and when the check failed', async () => {
+it('installs only an agent that has an update, and says so when it was already current', async () => {
   live.status = 'ready';
-  const cursor = { command: 'cursor-agent', installed: '1', latest: null, updateAvailable: false, checkOnIdle: true };
+  const cursor = { command: 'cursor-agent', installed: '1', latest: '1', updateAvailable: false };
   agentUpdates.set({ byCommand: { 'cursor-agent': cursor }, updating: [], checking: false, lastCheckedAt: 1 } as never);
   live.install.mockReset().mockResolvedValueOnce({ from: '1', to: '1' });
   await installAgentUpdate('cursor-agent');
-  expect(get(agentUpdates).results?.['cursor-agent']).toMatchObject({ outcome: 'current', version: '1' });
-  expect(vi.mocked(showToast).mock.lastCall?.[0]).toContain('already up to date');
-  live.install.mockRejectedValueOnce(new Error('offline'));
+  expect(live.install).not.toHaveBeenCalled();
+  const newer = { ...cursor, latest: '2', updateAvailable: true };
+  agentUpdates.set({ byCommand: { 'cursor-agent': newer }, updating: [], checking: false, lastCheckedAt: 1 } as never);
   await installAgentUpdate('cursor-agent');
-  expect(get(agentUpdates).results?.['cursor-agent']).toMatchObject({ outcome: 'failed' });
+  expect(vi.mocked(showToast).mock.lastCall?.[0]).toContain('already up to date');
 });

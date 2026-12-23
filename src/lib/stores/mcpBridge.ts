@@ -671,11 +671,21 @@ export function initMcpBridge(): void {
     agentBrowserAutoShow.subscribe((on) => {
       void electronBridge.browser.setAgentBrowserAutoShow?.(on === true).catch(() => {});
     });
+    // An agent whose chat is not on screen browses behind it, not over the chat you are in.
+    if (electronBridge.browser.setAgentChatPlaces) {
+      void import('./agentBrowserChats')
+        .then(({ watchAgentChats }) => watchAgentChats(chatIdentityId, (places) => {
+          void electronBridge.browser.setAgentChatPlaces?.(places).catch(() => {});
+        }))
+        .catch(() => {});
+    }
     electronBridge.listen('browser:agent-open-preview', (raw) => {
       const payload = raw as {
         url?: string;
         partition?: string;
         newTab?: boolean;
+        agentId?: string;
+        tabId?: string;
         agentName?: string;
         snapToSidebar?: boolean;
       } | null;
@@ -699,24 +709,25 @@ export function initMcpBridge(): void {
           .catch(() => {});
         return;
       }
-      void import('./preview')
-        .then(({ openUrlInPreviewPanel }) => {
+      void import('./agentBrowserChats')
+        .then(({ agentChats, openAgentPreview }) => {
           if (!get(agentBrowserAutoShow)) return;
-          return openUrlInPreviewPanel(targetUrl, {
-            inApp: true,
+          return openAgentPreview({
+            url: targetUrl,
+            tabId: payload?.tabId,
             newTab: Boolean(payload?.newTab),
             partition,
             snapToSidebar: Boolean(payload?.snapToSidebar),
-          });
+          }, agentChats(chatIdentityId).get(payload?.agentId ?? ''));
         })
         .catch(() => {});
     });
     electronBridge.listen('browser:agent-reveal-preview', (raw) => {
-      const payload = raw as { tabId?: string } | null;
-      void import('./preview')
-        .then(({ revealPreviewInSidebar }) => {
+      const payload = raw as { tabId?: string; agentId?: string } | null;
+      void import('./agentBrowserChats')
+        .then(({ agentChats, revealAgentPreview }) => {
           if (!get(agentBrowserAutoShow)) return;
-          return revealPreviewInSidebar(payload?.tabId);
+          return revealAgentPreview(payload?.tabId, agentChats(chatIdentityId).get(payload?.agentId ?? ''));
         })
         .catch(() => {});
     });

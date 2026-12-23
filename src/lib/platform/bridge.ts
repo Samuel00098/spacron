@@ -118,6 +118,7 @@ export interface SpacronBridge {
     setPageTheme(tabId: string, theme: 'light' | 'dark'): Promise<void>;
     setDefaultPageTheme?(theme: 'light' | 'dark'): Promise<void>;
     setAgentBrowserAutoShow?(enabled: boolean): Promise<void>;
+    setAgentChatPlaces?(places: Record<string, 'behind' | 'elsewhere'>): Promise<void>;
     setDeviceEmulation(tabId: string, params: Record<string, unknown>): Promise<void>;
     toggleDevTools(tabId: string, mode?: 'bottom' | 'right' | 'detach'): Promise<boolean>;
     setDesignMode(tabId: string, enabled: boolean): Promise<void>;

@@ -1,3 +1,4 @@
+import { chatOnScreen } from './chatOnScreen';
 import { writable, get } from '$lib/stores/storeCompat';
 import { arenaOpen } from './arenaOpen';
 import { showToast } from './notification';
@@ -29,6 +30,10 @@ export type PreviewTab = {
   historyIndex: number;
   /** Optional isolated Electron browser session partition (e.g. for visible bot runs). */
   partition?: string;
+  /** The chat whose agent opened this page. Other chats do not list it. */
+  ownerChatId?: string;
+  /** An agent has worked in this page, so it stays loaded while out of sight. This run only. */
+  agentLive?: boolean;
   mediaPlaybackState?: {
     currentTime: number;
     paused: boolean;
@@ -288,6 +293,35 @@ export function createPreviewBrowserTab(url = '/', partition?: string) {
   return nextTab.id;
 }
 
+/** Add a page without showing it or moving the active tab. */
+export function addPreviewTabBehind(url: string, options: { id?: string; partition?: string } = {}): string {
+  const tab = createPreviewTab(url, options.partition);
+  if (options.id) tab.id = options.id;
+  if (!get(previewTabs).some((item) => item.id === tab.id)) previewTabs.update((tabs) => [...tabs, tab]);
+  return tab.id;
+}
+
+export function markAgentPreviewTab(tabId: string, ownerChatId?: string) {
+  previewTabs.update((tabs) => tabs.map((tab) => tab.id === tabId
+    ? { ...tab, agentLive: true, ...(ownerChatId ? { ownerChatId } : {}) }
+    : tab));
+}
+
+/** Whether an agent in a chat other than the one on screen opened this page. */
+export function isOtherChatsPreviewTab(tab: PreviewTab, chatId = get(chatOnScreen)?.chatId): boolean {
+  return Boolean(tab.ownerChatId && tab.ownerChatId !== chatId);
+}
+
+/** Leave another chat's page for one that may be seen here. */
+export function leaveOtherChatsPreviewTab() {
+  const tabs = get(previewTabs);
+  const active = tabs.find((tab) => tab.id === getActiveTabId());
+  if (!active || !isOtherChatsPreviewTab(active)) return;
+  const own = tabs.filter((tab) => !isOtherChatsPreviewTab(tab)).at(-1);
+  if (own) selectPreviewBrowserTab(own.id);
+  else createPreviewBrowserTab('/');
+}
+
 export function createBlankPreviewBrowserTab() {
   return createPreviewBrowserTab(BLANK_PREVIEW_URL);
 }
@@ -319,6 +353,7 @@ export function closePreviewBrowserTab(tabId: string) {
     const fallbackTab = remaining[fallbackIndex] || remaining[0];
     activePreviewTabId.set(fallbackTab.id);
     setCurrentUrlStore(fallbackTab.url);
+    leaveOtherChatsPreviewTab();
   }
 }
 
@@ -355,6 +390,7 @@ export function restorePreviewTabsState(tabs: PreviewTab[] | null | undefined, a
   previewTabs.set(
     safeTabs.map((tab) => ({
       ...tab,
+      agentLive: undefined,
       title: derivePreviewTabTitle(tab.url),
       // Load the displayed page fresh on restore (ignore any stale loadUrl).
       loadUrl: tab.url,

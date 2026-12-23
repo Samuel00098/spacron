@@ -259,6 +259,7 @@ export class BrowserManager {
     excludeIds?: Set<string>;
     partition?: string;
     projectOnly?: boolean;
+    tabId?: string;
     resolve: (tabId: string | null) => void;
     timer: ReturnType<typeof setTimeout>;
   }> = [];
@@ -780,7 +781,7 @@ export class BrowserManager {
     const attached = this.tabs.get(tabId);
     const remaining: typeof this.guestAttachWaiters = [];
     for (const waiter of this.guestAttachWaiters) {
-      const excluded = waiter.excludeIds?.has(tabId);
+      const excluded = waiter.excludeIds?.has(tabId) || (waiter.tabId && waiter.tabId !== tabId);
       const partitionMismatch = waiter.partition && attached?.partition !== waiter.partition;
       if (excluded || partitionMismatch || (waiter.projectOnly && isRoutingPartition(attached?.partition))) {
         remaining.push(waiter);
@@ -794,19 +795,22 @@ export class BrowserManager {
 
   requestOpenPreview(
     url: string,
-    opts?: { partition?: string; newTab?: boolean; agentName?: string; snapToSidebar?: boolean },
+    opts?: { partition?: string; newTab?: boolean; agentName?: string; snapToSidebar?: boolean; agentId?: string; tabId?: string },
   ): void {
     this.emitToShell('browser:agent-open-preview', {
       url,
       ...(opts?.partition ? { partition: opts.partition } : {}),
       ...(opts?.newTab ? { newTab: true } : {}),
+      ...(opts?.agentId ? { agentId: opts.agentId } : {}),
+      ...(opts?.tabId ? { tabId: opts.tabId } : {}),
       ...(opts?.agentName ? { agentName: opts.agentName } : {}),
       ...(opts?.snapToSidebar ? { snapToSidebar: true } : {}),
     });
   }
 
-  requestRevealPreview(opts?: { agentName?: string; snapToSidebar?: boolean; tabId?: string }): void {
+  requestRevealPreview(opts?: { agentId?: string; agentName?: string; snapToSidebar?: boolean; tabId?: string }): void {
     this.emitToShell('browser:agent-reveal-preview', {
+      ...(opts?.agentId ? { agentId: opts.agentId } : {}),
       ...(opts?.tabId ? { tabId: opts.tabId } : {}),
       ...(opts?.agentName ? { agentName: opts.agentName } : {}),
       ...(opts?.snapToSidebar ? { snapToSidebar: true } : {}),
@@ -823,7 +827,7 @@ export class BrowserManager {
 
   waitForGuestTab(
     timeoutMs: number,
-    opts?: { excludeIds?: Set<string>; partition?: string; projectOnly?: boolean },
+    opts?: { excludeIds?: Set<string>; partition?: string; projectOnly?: boolean; tabId?: string },
   ): Promise<string | null> {
     // Check if a matching attached guest tab already exists.
     for (const [id, tab] of this.tabs) {
@@ -832,6 +836,7 @@ export class BrowserManager {
         tab.view === null &&
         !tab.wc.isDestroyed() &&
         !opts?.excludeIds?.has(id) &&
+        (!opts?.tabId || opts.tabId === id) &&
         (!opts?.projectOnly || !isRoutingPartition(tab.partition)) &&
         (!opts?.partition || tab.partition === opts.partition)
       ) {
@@ -843,6 +848,7 @@ export class BrowserManager {
         excludeIds: opts?.excludeIds,
         partition: opts?.partition,
         projectOnly: opts?.projectOnly,
+        tabId: opts?.tabId,
         resolve,
         timer: setTimeout(() => {
           this.guestAttachWaiters = this.guestAttachWaiters.filter((w) => w !== waiter);

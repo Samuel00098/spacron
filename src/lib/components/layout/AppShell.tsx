@@ -122,8 +122,9 @@ import {
 import { toggleCommandPalette, registerCommand } from '$lib/stores/commandpalette';
 import { showToast } from '$lib/stores/notification';
 import { saveActiveFile, formatActiveFile } from '$lib/stores/editor';
-import { previewTabs, activePreviewTabId, selectPreviewBrowserTab, closePreviewBrowserTab } from '$lib/stores/preview';
-import { getElectronBridge } from '$lib/platform/bridge';
+import { previewTabs, activePreviewTabId, selectPreviewBrowserTab, closePreviewBrowserTab, leaveOtherChatsPreviewTab } from '$lib/stores/preview';
+import { chatOnScreen, previewOpenedBehind } from '$lib/stores/chatOnScreen';
+import { getElectronBridge, isElectronRuntime } from '$lib/platform/bridge';
 import { useSettingsStore } from '$lib/stores/zustand/settings';
 import { appearance, findShortcutKeys, matchShortcut, speakAgentCompletions } from '$lib/stores/settings';
 import { toggleFloatingSearch } from '$lib/stores/projectsearch';
@@ -1890,6 +1891,10 @@ export default function AppShell() {
   // change, so the page inside never reloads (the same rule the stage applies
   // through `isPersistentRoomId`).
   const previewDockedOpen = layoutState.previewVisible && layoutState.previewDocked;
+  // A page an agent works in stays loaded while the sidebar is closed or on
+  // another tab, so its agent can go on without it coming into view.
+  const agentPageLive = useStore(previewTabs).some((tab) => tab.agentLive);
+  const keepBrowserLoaded = previewDockedOpen && agentPageLive && isElectronRuntime();
   const showingDockedPreview =
     previewDockedOpen && rightSidebarTab === 'preview' && rightDrawerToolOf(layoutState) === null;
   // Tabs are declared here (not with the rest of the tab code below) because
@@ -1925,10 +1930,13 @@ export default function AppShell() {
   // misses it; `projectSwitching` covers the whole restore.
   const prevPreviewDockedOpenRef = useRef({ open: previewDockedOpen, projectId: activeProjectIdValue });
   useEffect(() => {
+    // Switched on for an agent whose chat is not on screen: load it, show nothing.
+    const behind = previewOpenedBehind.current;
+    previewOpenedBehind.current = false;
     const was = prevPreviewDockedOpenRef.current;
     prevPreviewDockedOpenRef.current = { open: previewDockedOpen, projectId: activeProjectIdValue };
     if (projectSwitching || was.projectId !== activeProjectIdValue) return;
-    if (previewDockedOpen && !was.open) showDockedPreview();
+    if (previewDockedOpen && !was.open && !behind) showDockedPreview();
   }, [previewDockedOpen, activeProjectIdValue, projectSwitching]);
 
   // Beyond this width only the fluid stage grows. Keep the snapshot stable
@@ -2381,6 +2389,13 @@ export default function AppShell() {
         ? openProjectListChat.recordId
         : null;
 
+  // Must stay before the effect that puts a chat's own sidebar back, which then
+  // picks the page that chat was on.
+  useEffect(() => {
+    chatOnScreen.set({ chatId: layoutChatId, projectId: activeProjectIdValue ?? null });
+    if (!projectSwitching) leaveOtherChatsPreviewTab();
+  }, [layoutChatId, activeProjectIdValue, projectSwitching]);
+
   // --- Side chats: one tab each, in the chat they were opened from -----------
   const sideChatState = useStore(sideChats);
   const openingSideChatRef = useRef(false);
@@ -2745,19 +2760,22 @@ export default function AppShell() {
   }
 
   function renderRightUtilityPanel() {
-    if (!rightSidebarOpen) return null;
-    const showingBrowserTab = activeRightTab?.surface === 'preview';
-    const hiddenByOverlay = botsLayerOpen;
+    if (!rightSidebarOpen && !keepBrowserLoaded) return null;
+    const showingBrowserTab = rightSidebarOpen && activeRightTab?.surface === 'preview';
+    const outOfView = botsLayerOpen || !rightSidebarOpen;
+    // Parked instead of hidden: a hidden page would stop drawing under its agent.
+    const parked = outOfView && keepBrowserLoaded;
+    const browserParked = !showingBrowserTab && keepBrowserLoaded;
     return (
       <aside
-        className={`right-utility-panel right-sidebar bento-card${rightDrawerResizing ? ' resizing' : ''}`}
+        className={`right-utility-panel right-sidebar bento-card${rightDrawerResizing ? ' resizing' : ''}${parked ? ' is-parked' : ''}`}
         style={{ width: rightDrawerWidthFit }}
-        hidden={hiddenByOverlay || undefined}
-        inert={hiddenByOverlay || undefined}
-        aria-hidden={hiddenByOverlay || undefined}
+        hidden={(outOfView && !parked) || undefined}
+        inert={outOfView || undefined}
+        aria-hidden={outOfView || undefined}
         aria-label="Project tools"
       >
-        <div
+        {rightSidebarOpen && <div
           className="right-drawer-resize-handle"
           onPointerDown={startRightDrawerResize}
           onPointerMove={moveRightDrawerResize}
@@ -2766,8 +2784,8 @@ export default function AppShell() {
           onLostPointerCapture={endRightDrawerResize}
           role="separator"
           aria-orientation="vertical"
-        />
-        <header className={`drawer-header right-sidebar-header${rightTabs.length === 0 ? ' is-picker' : ''}`}>
+        />}
+        {rightSidebarOpen && <header className={`drawer-header right-sidebar-header${rightTabs.length === 0 ? ' is-picker' : ''}`}>
           <div className="right-sidebar-tabs" role="tablist" aria-label="Open surfaces">
             {rightTabs.filter((tab) => tab.surface !== 'preview' || !layoutState.previewVisible || layoutState.previewDocked).map((tab) => {
               const sideNumber = tab.sidePaneId == null ? 0 : rightTabs.filter((t) => t.sidePaneId != null).indexOf(tab) + 1;
@@ -2831,15 +2849,19 @@ export default function AppShell() {
           >
             <XIcon />
           </button>
-        </header>
-        {renderSurfaceMenu()}
+        </header>}
+        {rightSidebarOpen && renderSurfaceMenu()}
         <div className="drawer-body">
           {previewDockedOpen && (
-            <div className="right-sidebar-preview" hidden={!showingBrowserTab}>
+            <div
+              className={`right-sidebar-preview${browserParked ? ' is-parked' : ''}`}
+              hidden={!showingBrowserTab && !browserParked}
+              inert={browserParked || undefined}
+            >
               <PreviewPanel />
             </div>
           )}
-          {projectSwitching ? (
+          {!rightSidebarOpen ? null : projectSwitching ? (
             <div className="right-sidebar-loading-tools" role="status">
               <div className="right-sidebar-loading-spinner" />
               <span>Loading project tools…</span>
@@ -3077,7 +3099,8 @@ export default function AppShell() {
       if (previewDockedOpen) {
         // Showing → close it; open but hidden behind another tab → show it.
         if (!leavingBots && showingDockedPreview && rightSidebarOpen) {
-          togglePreviewVisible();
+          // Switching Preview off would unload the page an agent is working in.
+          if (!keepBrowserLoaded) togglePreviewVisible();
           closeRightSidebar();
         }
         else {

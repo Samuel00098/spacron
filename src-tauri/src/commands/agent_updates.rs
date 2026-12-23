@@ -52,8 +52,6 @@ pub struct AgentUpdateInfo {
     /// The version an update would install; `None` when the check failed.
     pub latest: Option<String>,
     pub update_available: bool,
-    /// Cursor exposes only a combined check/install operation.
-    pub check_on_idle: bool,
 }
 
 /// Where a package-managed CLI lives.
@@ -226,6 +224,47 @@ fn pick_native_update(
     (compare_versions(&target, &current) == std::cmp::Ordering::Greater).then(|| text.to_string())
 }
 
+/// A Cursor build's place in time: its date, then its time when it has one.
+/// Builds are `2026.12.15-99da7c2` or `2026.12.15-10-30-00-99da7c2`; the commit
+/// at the end says nothing about order, so SemVer must not compare it.
+fn cursor_build(text: &str) -> Option<([u64; 3], Option<[u64; 3]>)> {
+    let version = parse_version(text)?;
+    let rest = version.pre.join(".");
+    let mut parts = rest.split('-').map(|p| (p.len() == 2).then(|| p.parse::<u64>().ok()).flatten());
+    let time = match (parts.next().flatten(), parts.next().flatten(), parts.next().flatten()) {
+        (Some(h), Some(m), Some(s)) => Some([h, m, s]),
+        _ => None,
+    };
+    Some((version.core, time))
+}
+
+/// Whether Cursor build `next` came out after `current`. Two builds of one day
+/// without times cannot be ordered, so neither counts as newer.
+fn cursor_is_newer(next: &str, current: &str) -> bool {
+    let (Some((next_day, next_time)), Some((day, time))) = (cursor_build(next), cursor_build(current)) else {
+        return false;
+    };
+    next_day > day || (next_day == day && next_time.zip(time).is_some_and(|(next, now)| next > now))
+}
+
+/// The build Cursor's install script downloads, read from the script's text.
+fn cursor_release_in(script: &str) -> Option<String> {
+    let (_, rest) = script.split_once("downloads.cursor.com/lab/")?;
+    let version = rest.split(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '-')).next()?;
+    cursor_build(version).map(|_| version.to_string())
+}
+
+/// Cursor's newest build. Its CLI can only check and install in one step, but
+/// its public install script names the build, so reading that changes nothing.
+async fn cursor_release(client: &reqwest::Client) -> Result<String, String> {
+    let url = if cfg!(windows) { "https://cursor.com/install?win32=true" } else { "https://cursor.com/install" };
+    let script = client.get(url).send().await
+        .and_then(|response| response.error_for_status())
+        .map_err(|e| format!("Could not check for a Cursor update: {e}"))?
+        .text().await.map_err(|e| e.to_string())?;
+    cursor_release_in(&script).ok_or_else(|| "Cursor did not report a version".to_string())
+}
+
 /// The release channel Claude Code updates from: `stable` or `latest`.
 fn claude_channel() -> String {
     dirs::home_dir()
@@ -323,6 +362,11 @@ async fn find_install(command: &str) -> Option<Install> {
 fn pick_for(install: &Install, tags: &serde_json::Map<String, serde_json::Value>) -> Option<String> {
     match install {
         Install::Managed(i) => pick_update(&i.version, tags),
+        Install::Native(i) if i.updater.command == "cursor-agent" => tags
+            .get("latest")
+            .and_then(|v| v.as_str())
+            .filter(|latest| cursor_is_newer(latest, &i.version))
+            .map(str::to_string),
         Install::Native(i) => pick_native_update(&i.version, tags, &channel_for(i.updater)),
     }
 }
@@ -464,7 +508,7 @@ async fn release_tags(client: &reqwest::Client, install: &Install)
             }
             report["latestVersion"].as_str().ok_or("Grok did not report a version")?.to_string()
         }
-        "cursor-agent" => return Ok(serde_json::Map::new()),
+        "cursor-agent" => cursor_release(client).await?,
         _ => return fetch_dist_tags(client, install.package()).await,
     };
     Ok(serde_json::Map::from_iter([("latest".to_string(), latest.into())]))
@@ -538,12 +582,10 @@ pub async fn agent_updates_check(commands: Vec<String>) -> Vec<AgentUpdateInfo> 
         let client = client.clone();
         async move {
             let latest = release_tags(&client, &install).await.ok();
-            let check_on_idle = matches!(&install, Install::Native(i) if i.updater.command == "cursor-agent");
             let target = latest.as_ref().and_then(|tags| pick_for(&install, tags));
             AgentUpdateInfo {
                 command,
                 package: install.package().to_string(),
-                check_on_idle,
                 update_available: target.is_some(),
                 latest: target.or_else(|| latest.map(|_| install.version().to_string())),
                 installed: install.version().to_string(),
@@ -559,7 +601,7 @@ pub async fn agent_updates_check(commands: Vec<String>) -> Vec<AgentUpdateInfo> 
             .is_some_and(|(next, current)| compare_versions(&next, &current).is_gt());
         results.push(AgentUpdateInfo {
             command: "antigravity-runtime".into(), package: "Antigravity runtime".into(),
-            installed: runtime.version, latest, update_available, check_on_idle: false,
+            installed: runtime.version, latest, update_available,
         });
     }
     results
@@ -647,11 +689,6 @@ pub async fn agent_update_install(command: String) -> Result<AgentUpdateResult, 
         .user_agent("spacron-agent-updates")
         .build()
         .map_err(|e| e.to_string())?;
-    if let Install::Native(native) = &install {
-        if native.updater.command == "cursor-agent" {
-            return install_native(native.clone(), from).await;
-        }
-    }
     let tags = release_tags(&client, &install).await?;
     let target =
         pick_for(&install, &tags).ok_or_else(|| format!("{package} {from} is already the newest version."))?;
@@ -678,13 +715,15 @@ async fn install_native(native: NativeInstall, target: String) -> Result<AgentUp
 
     // The CLI's own report is not the answer; its version afterwards is.
     let now = cli_version(&native.exe).await;
-    let moved = now
-        .as_deref()
-        .and_then(parse_version)
-        .zip(parse_version(&native.version))
-        .is_some_and(|(now, before)| compare_versions(&now, &before) == std::cmp::Ordering::Greater);
-    let cursor_checked = native.updater.command == "cursor-agent" && output.status.success() && now.is_some();
-    if moved || cursor_checked {
+    let moved = if native.updater.command == "cursor-agent" {
+        now.as_deref().is_some_and(|now| cursor_is_newer(now, &native.version))
+    } else {
+        now.as_deref()
+            .and_then(parse_version)
+            .zip(parse_version(&native.version))
+            .is_some_and(|(now, before)| compare_versions(&now, &before) == std::cmp::Ordering::Greater)
+    };
+    if moved {
         return Ok(AgentUpdateResult {
             package: native.updater.package.to_string(),
             from: native.version,
@@ -897,7 +936,7 @@ mod tests {
         let results = agent_updates_check(commands.clone()).await;
         for info in &results {
             println!("{} {} -> {}", info.command, info.installed,
-                if info.check_on_idle { "vendor check on idle" } else { info.latest.as_deref().unwrap_or("unknown") });
+                info.latest.as_deref().unwrap_or("unknown"));
         }
         let missing: Vec<_> = commands.iter().filter(|c| !results.iter().any(|i| &i.command == *c)).collect();
         println!("Without a supported updater: {missing:?}");
@@ -950,6 +989,26 @@ mod tests {
         assert_eq!(pick_native_update("2.1.270", &claude, "stable").as_deref(), Some("2.1.273"));
         assert_eq!(pick_native_update("2.1.273", &claude, "stable"), None);
         assert_eq!(pick_native_update("2.1.281", &claude, "latest"), None);
+    }
+
+    #[test]
+    fn cursor_builds_order_by_date_and_time_never_by_commit() {
+        assert!(cursor_is_newer("2026.12.18-0a1b2c3", "2026.12.15-99da7c2"));
+        assert!(!cursor_is_newer("2026.12.15-99da7c2", "2026.12.18-0a1b2c3"));
+        assert!(!cursor_is_newer("2026.12.15-99da7c2", "2026.12.15-99da7c2"));
+        assert!(!cursor_is_newer("2026.12.15-ffffff0", "2026.12.15-99da7c2"));
+        assert!(cursor_is_newer("2026.12.15-14-05-00-0a1b2c3", "2026.12.15-09-30-00-ffffff0"));
+        assert!(cursor_is_newer("2027.01.05-0a1b2c3", "2026.12.31-99da7c2"));
+    }
+
+    #[test]
+    fn cursor_release_is_read_from_either_install_script() {
+        let unix = r#"DOWNLOAD_URL="https://downloads.cursor.com/lab/2026.12.15-99da7c2/${OS}/${ARCH}/agent-cli-package.tar.gz""#;
+        let windows = "$downloadUrl = 'https://downloads.cursor.com/lab/2026.12.15-99da7c2/'";
+        assert_eq!(cursor_release_in(unix).as_deref(), Some("2026.12.15-99da7c2"));
+        assert_eq!(cursor_release_in(windows).as_deref(), Some("2026.12.15-99da7c2"));
+        assert_eq!(cursor_release_in("https://downloads.cursor.com/lab/${VERSION}/x"), None);
+        assert_eq!(cursor_release_in("<html>maintenance</html>"), None);
     }
 
     #[test]

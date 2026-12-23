@@ -29,7 +29,6 @@ export interface AgentUpdateInfo {
   installed: string;
   latest: string | null;
   updateAvailable: boolean;
-  checkOnIdle?: boolean;
 }
 
 interface Failure {
@@ -57,14 +56,6 @@ export interface AgentUpdatesState {
   checking: boolean;
   lastCheckedAt: number;
   checkFailed?: boolean;
-  /** How the last install or vendor check of each command ended, this app run. */
-  results?: Record<string, AgentUpdateResult>;
-}
-
-export interface AgentUpdateResult {
-  outcome: 'current' | 'updated' | 'failed';
-  version?: string;
-  at: number;
 }
 
 const NOTICE_KEY = 'spacron.agentUpdateNotices';
@@ -113,10 +104,6 @@ function cap(list: string[]): string[] {
 
 function availableId(info: AgentUpdateInfo): string {
   return `${UPDATE_ID_PREFIX}${info.command}:${info.latest}`;
-}
-
-function noteResult(command: string, result: Omit<AgentUpdateResult, 'at'>): void {
-  agentUpdates.update((s) => ({ ...s, results: { ...s.results, [command]: { ...result, at: Date.now() } } }));
 }
 
 /** Whether an update is available for `command` (and not already running). */
@@ -316,14 +303,12 @@ async function runningSessionsOf(command: string): Promise<number> {
  * also as an inbox notice.
  */
 export async function installAgentUpdate(command: string): Promise<void> {
-  const eligible = (state: AgentUpdatesState) => updateFor(state, command)
-    || state.byCommand[command]?.checkOnIdle;
   const state = get(agentUpdates);
-  if (state.updating.includes(command) || state.waiting?.includes(command) || !eligible(state)) return;
+  if (state.updating.includes(command) || state.waiting?.includes(command) || !updateFor(state, command)) return;
   const name = agentName(command);
   const running = await runningSessionsOf(command);
   const current = get(agentUpdates);
-  if (current.updating.includes(command) || current.waiting?.includes(command) || !eligible(current)) return;
+  if (current.updating.includes(command) || current.waiting?.includes(command) || !updateFor(current, command)) return;
   if (running || current.updating.length) {
     agentUpdates.update(s => ({ ...s, waiting: [...(s.waiting ?? []), command] }));
     showToast(
@@ -355,7 +340,6 @@ export async function installAgentUpdate(command: string): Promise<void> {
       await syncRuntime();
     }
     const changed = result.from !== result.to;
-    noteResult(command, { outcome: changed ? 'updated' : 'current', version: result.to });
     if (result.warning) {
       // The CLI moved but a companion (Codex's daemon) did not: say so, and
       // keep the toast up until it is read, since sessions still run the old one.
@@ -372,7 +356,6 @@ export async function installAgentUpdate(command: string): Promise<void> {
     }));
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
-    noteResult(command, { outcome: 'failed' });
     showToast(`${name} could not be updated. Details are in your inbox.`, 'error', 7000, true);
     agentUpdateNotices.update((n) => ({
       ...n,

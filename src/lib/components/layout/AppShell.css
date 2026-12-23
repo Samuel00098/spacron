@@ -132,7 +132,7 @@
 /* Nothing scrolls here while Preview or a tab pane owns its own scroll
    container, so the app-wide stable scrollbar gutter would only leave an
    empty strip down the panel's right edge. */
-.app-shell .right-utility-panel .drawer-body:has(> .right-sidebar-preview:not([hidden])),
+.app-shell .right-utility-panel .drawer-body:has(> .right-sidebar-preview:not([hidden]):not(.is-parked)),
 .app-shell .right-utility-panel .drawer-body:has(> .right-sidebar-tab-pane:not([hidden])) {
   overflow: hidden;
   scrollbar-gutter: auto;
@@ -140,6 +140,24 @@
 
 .app-shell .right-utility-panel .drawer-body > .right-sidebar-preview[hidden] {
   display: none;
+}
+
+/* Out of view with an agent still working in its page: full size and loaded,
+   but taking no room and never seen. */
+.app-shell .right-utility-panel.right-sidebar.is-parked,
+.app-shell .right-utility-panel .drawer-body > .right-sidebar-preview.is-parked {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: none;
+  animation: none;
+}
+
+.app-shell .right-utility-panel.right-sidebar.is-parked {
+  left: auto;
 }
 
 /* FileExplorer owns the tree scroll area. The drawer must not compete with it
@@ -454,11 +472,11 @@
    than it used to: the rail's cards now sit at the stage's right edge, so
    without it a card's border touches the utility panel's and the two read as
    one surface. Mirrors the left rule exactly. */
-.app-shell .rooms-content-horizontal:has(> .right-utility-panel) > .rooms-table.ambient-focus {
+.app-shell .rooms-content-horizontal:has(> .right-utility-panel:not(.is-parked)) > .rooms-table.ambient-focus {
   margin-right: 8px;
 }
 
-.app-shell .rooms-content-horizontal:has(> .right-utility-panel) > .rooms-table.ambient-gallery {
+.app-shell .rooms-content-horizontal:has(> .right-utility-panel:not(.is-parked)) > .rooms-table.ambient-gallery {
   margin-right: 8px;
 }
 

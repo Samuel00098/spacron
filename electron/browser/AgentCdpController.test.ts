@@ -83,6 +83,58 @@ describe('agent browser screenshots', () => {
     expect(browser.requestOpenPreview).not.toHaveBeenCalled();
   });
 
+  describe('an agent whose chat is not on screen', () => {
+    const agent = { agentId: 'agent-7', agentName: 'Codex', hidden: false };
+    const setup = (place: 'behind' | 'elsewhere', attached = true) => {
+      const opened: string[] = [];
+      const browser = {
+        listTabs: vi.fn().mockReturnValue([{ id: 'yours', url: 'http://localhost:3000/', ownerAgent: null }]),
+        getActiveTabId: vi.fn().mockReturnValue('yours'),
+        isTabHidden: () => false,
+        isHostedTab: () => true,
+        isAgentPaused: () => false,
+        createHiddenTab: vi.fn().mockReturnValue({ id: 'hidden-tab', url: 'about:blank' }),
+        requestOpenPreview: vi.fn((_url: string, opts: { tabId: string }) => { opened.push(opts.tabId); }),
+        requestRevealPreview: vi.fn(),
+        waitForGuestTab: vi.fn(async (_ms: number, opts: { tabId: string }) => (attached ? opts.tabId : null)),
+        getTabWebContents: vi.fn().mockReturnValue({ getURL: () => 'about:blank' }),
+        navigate: vi.fn().mockResolvedValue(undefined),
+        selectTab: vi.fn(),
+        setTabAgentControl: vi.fn(),
+      };
+      const controller = new AgentCdpController(browser as unknown as BrowserManager);
+      controller.setDefaultAgentBrowserAutoShow(true);
+      controller.setAgentChatPlaces({ 'agent-7': place });
+      return { browser, controller, opened };
+    };
+
+    it('opens a page of its own and leaves yours alone', async () => {
+      const { browser, controller, opened } = setup('behind');
+      const result = await controller.callTool('browser_tabs', { action: 'new', url: 'http://localhost:3000/' }, agent);
+      expect(result.isError).toBeUndefined();
+      expect(browser.requestOpenPreview).toHaveBeenCalledWith('about:blank',
+        expect.objectContaining({ agentId: 'agent-7', newTab: true, tabId: expect.stringMatching(/^preview-tab-/) }));
+      expect(browser.navigate).toHaveBeenCalledWith(opened[0], 'http://localhost:3000/');
+      expect(browser.setTabAgentControl.mock.calls.map(([id]) => id)).not.toContain('yours');
+      expect(browser.selectTab).not.toHaveBeenCalled();
+      expect(browser.createHiddenTab).not.toHaveBeenCalled();
+    });
+
+    it('works in a hidden page when its own cannot load', async () => {
+      const { browser, controller } = setup('behind', false);
+      await controller.callTool('browser_tabs', { action: 'new' }, agent);
+      expect(browser.createHiddenTab).toHaveBeenCalledOnce();
+      expect(browser.selectTab).not.toHaveBeenCalled();
+    });
+
+    it('works in a hidden page when its chat is in another project', async () => {
+      const { browser, controller } = setup('elsewhere');
+      await controller.callTool('browser_tabs', { action: 'new' }, agent);
+      expect(browser.createHiddenTab).toHaveBeenCalledOnce();
+      expect(browser.requestOpenPreview).not.toHaveBeenCalled();
+    });
+  });
+
   describe('No Project chat', () => {
     const chat = { agentId: 'chat-1', agentName: 'Chat', partition: 'spacron-chat-1', forceNewTab: true, hidden: false };
     const fakeBrowser = () => ({

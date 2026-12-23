@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { WebContents } from 'electron';
 import { insertHostedText, pressHostedKey, pressKeepingAppFocus, type FrameSessions } from './hostedTabInput';
 import { BrowserManager } from './BrowserManager';
@@ -79,6 +80,8 @@ export class AgentCdpController {
   private agentTabBindings = new Map<string, string>(); // agentId -> tabId
   private callsInFlight = new Map<string, number>(); // agentId -> running tool calls
   private idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Agents whose chat is not on screen, and whether its page can load behind it. */
+  private chatPlaces = new Map<string, 'behind' | 'elsewhere'>();
   private defaultReuseActiveTab = true;
   private defaultAgentBrowserAutoShow = true;
 
@@ -92,6 +95,18 @@ export class AgentCdpController {
 
   setDefaultAgentBrowserAutoShow(enabled: boolean): void {
     this.defaultAgentBrowserAutoShow = enabled;
+  }
+
+  setAgentChatPlaces(places: unknown): void {
+    this.chatPlaces = new Map(
+      Object.entries(places && typeof places === 'object' ? places : {})
+        .filter((entry): entry is [string, 'behind' | 'elsewhere'] => entry[1] === 'behind' || entry[1] === 'elsewhere'),
+    );
+  }
+
+  /** The agent's chat is not the one on screen: its pages must not touch what is. */
+  private isOffScreen(ctx: AgentToolContext): boolean {
+    return this.usesSidebarBrowser(ctx) && this.chatPlaces.has(ctx.agentId || 'default');
   }
 
   private isNormalProjectAgent(ctx: AgentToolContext): boolean {
@@ -108,7 +123,8 @@ export class AgentCdpController {
   }
 
   private shouldRunHidden(ctx: AgentToolContext): boolean {
-    return Boolean(ctx.hidden) || (this.usesSidebarBrowser(ctx) && !this.defaultAgentBrowserAutoShow);
+    return Boolean(ctx.hidden) || (this.usesSidebarBrowser(ctx)
+      && (!this.defaultAgentBrowserAutoShow || this.chatPlaces.get(ctx.agentId || 'default') === 'elsewhere'));
   }
 
   pauseTabForUser(tabId: string): void {
@@ -237,6 +253,28 @@ export class AgentCdpController {
     return sameSiteId;
   }
 
+  /** Open a page in the agent's own chat while another one is on screen. */
+  private async openOffScreenTab(ctx: AgentToolContext): Promise<string> {
+    const agentId = ctx.agentId || 'default';
+    const agentName = ctx.agentName || 'Agent';
+    // Asked for by id: the user's own tabs may load at the same moment.
+    const tabId = `preview-tab-${randomUUID()}`;
+    this.browser.requestOpenPreview('about:blank', {
+      partition: ctx.partition, newTab: true, agentId, agentName, tabId,
+    });
+    const attachedId = await this.browser.waitForGuestTab(5000, { tabId });
+    const id = attachedId && this.browser.getTabWebContents(attachedId)
+      ? attachedId
+      : this.browser.createHiddenTab({
+        url: 'about:blank',
+        partition: 'persist:spacron-browser',
+        ownerAgent: { sessionId: agentId, name: agentName },
+      }).id;
+    this.agentTabBindings.set(agentId, id);
+    this.browser.setTabAgentControl(id, { sessionId: agentId, name: agentName });
+    return id;
+  }
+
   private async resolveTabForAgent(
     ctx: AgentToolContext,
     isNavigate = false,
@@ -264,7 +302,8 @@ export class AgentCdpController {
         // User switched to background mode mid-session: release the visible tab and fall through to create a hidden tab.
         this.browser.setTabAgentControl(bound, null);
         this.agentTabBindings.delete(agentId);
-      } else if (sidebarAgent && !hidden && this.browser.isTabHidden(bound)) {
+      } else if (sidebarAgent && !hidden && isNavigate && this.browser.isTabHidden(bound)) {
+        // Only when it moves to another page, so work on the hidden one is not lost.
         // User switched back to visible sidebar mode mid-session: close the hidden tab and open/reuse a visible one.
         this.releaseAgent(agentId, { closeHidden: true });
       } else {
@@ -272,7 +311,7 @@ export class AgentCdpController {
         // re-using (or opening) one more. Stay put if the bound tab is already on that site.
         const boundUrl = this.browser.listTabs({ includeHidden: true, includeBot: true }).find((t) => t.id === bound)?.url ?? '';
         const wantsOther =
-          isNavigate && targetUrl && !ctx.forceNewTab && !this.browser.isTabHidden(bound) &&
+          isNavigate && targetUrl && !ctx.forceNewTab && !this.isOffScreen(ctx) && !this.browser.isTabHidden(bound) &&
           !AgentCdpController.sameSite(boundUrl, /^[a-z][a-z0-9+.-]*:/i.test(targetUrl) ? targetUrl : `https://${targetUrl}`);
         const otherId = wantsOther ? this.findIdleTabForUrl(targetUrl, agentId, ctx.partition, bound) : null;
         if (otherId) {
@@ -280,13 +319,13 @@ export class AgentCdpController {
           this.agentTabBindings.set(agentId, otherId);
           this.browser.setTabAgentControl(otherId, { sessionId: agentId, name: agentName });
           this.browser.selectTab(otherId);
-          this.browser.requestRevealPreview({ agentName, snapToSidebar: true, tabId: otherId });
+          this.browser.requestRevealPreview({ agentId, agentName, snapToSidebar: true, tabId: otherId });
           return otherId;
         }
         this.ensureAgentControl(bound);
         this.browser.setTabAgentControl(bound, { sessionId: agentId, name: agentName });
         if (!hidden && sidebarAgent && isNavigate) {
-          this.browser.requestRevealPreview({ agentName, snapToSidebar: true, tabId: bound });
+          this.browser.requestRevealPreview({ agentId, agentName, snapToSidebar: true, tabId: bound });
         }
         return bound;
       }
@@ -302,6 +341,8 @@ export class AgentCdpController {
       return tab.id;
     }
 
+    if (this.isOffScreen(ctx)) return this.openOffScreenTab(ctx);
+
     if (ctx.forceNewTab) {
       const existingIds = new Set(this.browser.listTabs({ includeBot: true }).map((t) => t.id));
       // Mount the `<webview>` on `about:blank` first so `dom-ready` fires locally in ~30ms
@@ -310,7 +351,7 @@ export class AgentCdpController {
       this.browser.requestOpenPreview('about:blank', {
         partition: ctx.partition,
         newTab: true,
-        agentName,
+        agentId, agentName,
         snapToSidebar: sidebarAgent,
       });
       const attachedId = await this.browser.waitForGuestTab(5000, {
@@ -339,7 +380,7 @@ export class AgentCdpController {
       this.agentTabBindings.set(agentId, idleId);
       this.browser.setTabAgentControl(idleId, { sessionId: agentId, name: agentName });
       this.browser.selectTab(idleId);
-      this.browser.requestRevealPreview({ agentName, snapToSidebar: true, tabId: idleId });
+      this.browser.requestRevealPreview({ agentId, agentName, snapToSidebar: true, tabId: idleId });
       return idleId;
     }
 
@@ -357,7 +398,7 @@ export class AgentCdpController {
       && this.browser.isHostedTab(activeId, activeContents)) {
       this.agentTabBindings.set(agentId, activeId);
       this.browser.setTabAgentControl(activeId, { sessionId: agentId, name: agentName });
-      this.browser.requestRevealPreview({ agentName, snapToSidebar: true, tabId: activeId });
+      this.browser.requestRevealPreview({ agentId, agentName, snapToSidebar: true, tabId: activeId });
       return activeId;
     }
 
@@ -365,7 +406,7 @@ export class AgentCdpController {
     // ask the shell UI to open the Browser panel in the right sidebar / a new tab so the user can watch live.
     const existingIds = new Set(this.browser.listTabs().map((t) => t.id));
     if (existingIds.size === 0) {
-      this.browser.requestOpenPreview('about:blank', { agentName, snapToSidebar: true });
+      this.browser.requestOpenPreview('about:blank', { agentId, agentName, snapToSidebar: true });
       const attachedId = await this.browser.waitForGuestTab(4000, { projectOnly: true });
       if (attachedId && this.browser.getTabWebContents(attachedId)) {
         this.agentTabBindings.set(agentId, attachedId);
@@ -375,7 +416,7 @@ export class AgentCdpController {
     } else {
       this.browser.requestOpenPreview('about:blank', {
         newTab: true,
-        agentName,
+        agentId, agentName,
         snapToSidebar: true,
       });
       const attachedId = await this.browser.waitForGuestTab(4000, { excludeIds: existingIds, projectOnly: true });
@@ -601,7 +642,9 @@ export class AgentCdpController {
         if (!this.isNormalProjectAgent(ctx) || ctx.hidden) {
           throw new Error('Project Preview screenshots are only available to project agents.');
         }
-        const previewId = this.browser.getActiveTabId();
+        const previewId = this.isOffScreen(ctx)
+          ? this.agentTabBindings.get(ctx.agentId || 'default')
+          : this.browser.getActiveTabId();
         const contents = previewId && this.browser.getTabWebContents(previewId);
         if (!previewId || !contents || !this.browser.isHostedTab(previewId, contents)) {
           throw new Error('Open a page in the project Preview before taking a screenshot.');
@@ -738,6 +781,7 @@ export class AgentCdpController {
     }
 
     const isolated = Boolean(ctx.forceNewTab && ctx.partition);
+    const offScreen = this.isOffScreen(ctx);
     const allTabs = this.browser.listTabs({ includeBot: true });
     const tabs = isolated
       ? this.browser.listTabs({ partition: ctx.partition })
@@ -745,7 +789,7 @@ export class AgentCdpController {
     const bound = this.agentTabBindings.get(agentId) ?? null;
 
     if (action === 'list') {
-      const current = isolated ? bound : this.browser.getActiveTabId();
+      const current = isolated || offScreen ? bound : this.browser.getActiveTabId();
       const lines = tabs.map(
         (t, idx) =>
           `${idx}: ${t.id === current ? '(current) ' : ''}[${t.title || 'Untitled'}](${t.url})${t.ownerAgent ? ` [${t.ownerAgent.name}]` : ''}`,
@@ -758,18 +802,23 @@ export class AgentCdpController {
       const url = typeof args.url === 'string' ? args.url : 'about:blank';
       const idleId = isolated
         ? (/^https?:/i.test(url) ? tabs.find((t) => AgentCdpController.sameSite(t.url, url))?.id ?? null : null)
-        : this.findIdleTabForUrl(url, agentId, ctx.partition);
+        : offScreen ? null : this.findIdleTabForUrl(url, agentId, ctx.partition);
       if (idleId) {
         const idleUrl = tabs.find((t) => t.id === idleId)?.url ?? '';
         if (!AgentCdpController.sameDestination(idleUrl, url)) {
           await this.browser.navigate(idleId, url).catch(() => {});
         }
         this.ensureAgentControl(idleId);
-        this.browser.selectTab(idleId);
-        this.browser.requestRevealPreview({ agentName, snapToSidebar: true, tabId: idleId });
+        if (!offScreen) this.browser.selectTab(idleId);
+        this.browser.requestRevealPreview({ agentId, agentName, snapToSidebar: true, tabId: idleId });
         this.agentTabBindings.set(agentId, idleId);
         this.browser.setTabAgentControl(idleId, { sessionId: agentId, name: agentName });
         return { content: [{ type: 'text', text: `Reused already-open tab ${idleId} at ${url}` }] };
+      }
+      if (offScreen) {
+        const id = await this.openOffScreenTab(ctx);
+        if (url !== 'about:blank') await this.browser.navigate(id, url).catch(() => {});
+        return { content: [{ type: 'text', text: `Opened tab ${id} at ${url}` }] };
       }
       const existingIds = new Set(allTabs.map((t) => t.id));
       let attachedId: string | null = null;
@@ -778,7 +827,7 @@ export class AgentCdpController {
           this.browser.requestOpenPreview('about:blank', {
             partition: ctx.partition,
             newTab: true,
-            agentName,
+            agentId, agentName,
             snapToSidebar: sidebarAgent,
           });
         } else {
@@ -794,7 +843,7 @@ export class AgentCdpController {
       } else {
         this.browser.requestOpenPreview('about:blank', {
           newTab: existingIds.size > 0,
-          agentName,
+          agentId, agentName,
           snapToSidebar: true,
         });
         attachedId = await this.browser.waitForGuestTab(4000, {
@@ -831,8 +880,8 @@ export class AgentCdpController {
       if (!target) throw new Error(`Tab index ${index} out of range`);
       this.ensureAgentControl(target.id);
       if (sidebarAgent) {
-        this.browser.selectTab(target.id);
-        this.browser.requestRevealPreview({ agentName, snapToSidebar: true, tabId: target.id });
+        if (!offScreen) this.browser.selectTab(target.id);
+        this.browser.requestRevealPreview({ agentId, agentName, snapToSidebar: true, tabId: target.id });
       }
       this.agentTabBindings.set(agentId, target.id);
       this.browser.setTabAgentControl(target.id, { sessionId: agentId, name: agentName });
@@ -842,7 +891,7 @@ export class AgentCdpController {
       const target =
         typeof args.index === 'number'
           ? tabs[args.index]
-          : isolated
+          : isolated || offScreen
             ? tabs.find((t) => t.id === bound)
             : tabs.find((t) => t.id === this.browser.getActiveTabId());
       if (!target) throw new Error('No tab to close');

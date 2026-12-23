@@ -20,7 +20,7 @@ vi.mock('$lib/stores/agentUpdates', () => ({
   agentUpdates: { updating: [], byCommand: {
     codex: { command: 'codex', installed: '1', latest: '2', updateAvailable: true },
     runtime: { command: 'antigravity-runtime', installed: '1', latest: '2', updateAvailable: true },
-    cursor: { command: 'cursor-agent', installed: '1', checkOnIdle: true },
+    cursor: { command: 'cursor-agent', installed: '1', latest: '1', updateAvailable: false },
   } },
 }));
 
@@ -35,7 +35,8 @@ it('opens the update list without downloading the app or installing agents', () 
   expect(actions.downloadUpdate).not.toHaveBeenCalled();
   fireEvent.click(screen.getByLabelText('Update Antigravity runtime'));
   expect(actions.installAgentUpdate).toHaveBeenCalledExactlyOnceWith('antigravity-runtime');
-  fireEvent.click(screen.getByText('Check and update'));
-  expect(actions.installAgentUpdate).toHaveBeenLastCalledWith('cursor-agent');
+  // An agent that is already current has no row and no button.
+  expect(screen.queryByText('Check and update')).toBeNull();
+  expect(screen.queryByText(/cursor/i)).toBeNull();
   view.unmount();
 });

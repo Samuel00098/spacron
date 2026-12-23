@@ -221,6 +221,8 @@ const bridge = {
       ipcRenderer.invoke('spacron:browser:setDefaultPageTheme', theme),
     setAgentBrowserAutoShow: (enabled: boolean) =>
       ipcRenderer.invoke('spacron:browser:setAgentBrowserAutoShow', Boolean(enabled)),
+    setAgentChatPlaces: (places: Record<string, 'behind' | 'elsewhere'>) =>
+      ipcRenderer.invoke('spacron:browser:setAgentChatPlaces', places),
     setDeviceEmulation: (tabId: string, params: Record<string, unknown>) =>
       ipcRenderer.invoke('spacron:browser:setDeviceEmulation', tabId, params),
     toggleDevTools: (tabId: string, mode?: 'bottom' | 'right' | 'detach') =>
