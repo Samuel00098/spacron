@@ -247,6 +247,7 @@ export default function TerminalPanel({
   // shell list as it was 80ms earlier — before the workspace restore had
   // created its own startup shell.
   const showRail = tabbed && tabbedSplit && splitGroup.length > 1;
+  const splitView = showRail;
   const shellSessionsRef = useRef(shellSessions);
   shellSessionsRef.current = shellSessions;
 
@@ -966,6 +967,16 @@ export default function TerminalPanel({
     return Boolean(session && isAgentSession(session));
   })();
 
+  // Split view draws only the split's terminals, evenly sized; otherwise the whole grid.
+  const renderColumns = columns
+    .map((column, origIdx) => ({
+      origIdx,
+      column: splitView
+        ? { ...column, cells: column.cells.filter((c) => { const id = assignments[c.index]; return id != null && splitGroup.includes(id); }) }
+        : column,
+    }))
+    .filter(({ column }) => !splitView || column.cells.length > 0);
+
   return (
     <div className="terminal-fullscreen">
       {!tabbed && <div className="terminal-toolbar">
@@ -1061,7 +1072,7 @@ export default function TerminalPanel({
       )}
 
       <div
-        className={`terminal-grid-flex${tabbed && showRail ? ' with-split-rail' : ''}${!maximizedCell && columns.length === 1 && columns[0].cells.length === 1 ? ' single-pane' : ''}${isDraggingCol ? ' dragging-col' : ''}${isDraggingRow ? ' dragging-row' : ''}`}
+        className={`terminal-grid-flex${splitView ? ' split-view' : ''}${tabbed && showRail ? ' with-split-rail' : ''}${!maximizedCell && columns.length === 1 && columns[0].cells.length === 1 ? ' single-pane' : ''}${isDraggingCol ? ' dragging-col' : ''}${isDraggingRow ? ' dragging-row' : ''}`}
         ref={gridElRef}
       >
         {maximizedCell ? (
@@ -1084,14 +1095,11 @@ export default function TerminalPanel({
             )}
           </div>
         ) : (
-          columns.map((column, colIdx) => (
-            <React.Fragment key={colIdx}>
+          renderColumns.map(({ column, origIdx }, colIdx) => (
+            <React.Fragment key={origIdx}>
               <div
                 className="terminal-column"
-                style={{
-                  flex: `${colWidths[colIdx] ?? 100} 1 0%`,
-                  ...(tabbed && tabbedSplit && column.cells.every((c) => { const id = assignments[c.index]; return id != null && !splitGroup.includes(id); }) ? { display: 'none' } : null),
-                }}
+                style={{ flex: `${splitView ? 100 : (colWidths[origIdx] ?? 100)} 1 0%` }}
               >
                 {column.cells.map((cell, cellIdx) => {
                   const sessionId = assignments[cell.index];
@@ -1107,10 +1115,7 @@ export default function TerminalPanel({
                         data-pane-index={cell.index}
                         data-drop-edge={isDropTarget ? paneDropState!.over!.edge : undefined}
                         data-drop-label={isDropTarget ? `Insert ${paneDropState!.over!.edge}` : undefined}
-                        style={{
-                          flex: `${cellHeights[colIdx]?.[cellIdx] ?? 100} 1 0%`,
-                          ...(tabbed && tabbedSplit && sessionId != null && !splitGroup.includes(sessionId) ? { display: 'none' } : null),
-                        }}
+                        style={{ flex: `${splitView ? 100 : (cellHeights[origIdx]?.[cellIdx] ?? 100)} 1 0%` }}
                       >
                         {isAgentCell ? (
                           /* This session was promoted to an agent (the user
@@ -1143,10 +1148,10 @@ export default function TerminalPanel({
                             onClose={() => closePane(cell.index)}
                             onMaximize={() => setMaximizedPaneIndex((current) => current === cell.index ? null : cell.index)}
                             onPaneDragStart={startPaneDrag}
-                            onResizeLeft={colIdx > 0 ? (e) => startColResize(e, colIdx - 1) : undefined}
-                            onResizeRight={colIdx < columns.length - 1 ? (e) => startColResize(e, colIdx) : undefined}
-                            onResizeTop={cellIdx > 0 ? (e) => startCellResize(e, colIdx, cellIdx - 1) : undefined}
-                            onResizeBottom={cellIdx < column.cells.length - 1 ? (e) => startCellResize(e, colIdx, cellIdx) : undefined}
+                            onResizeLeft={!splitView && colIdx > 0 ? (e) => startColResize(e, colIdx - 1) : undefined}
+                            onResizeRight={!splitView && colIdx < renderColumns.length - 1 ? (e) => startColResize(e, colIdx) : undefined}
+                            onResizeTop={!splitView && cellIdx > 0 ? (e) => startCellResize(e, colIdx, cellIdx - 1) : undefined}
+                            onResizeBottom={!splitView && cellIdx < column.cells.length - 1 ? (e) => startCellResize(e, colIdx, cellIdx) : undefined}
                             devMode={devMode}
                           />
                         ) : (
@@ -1195,7 +1200,7 @@ export default function TerminalPanel({
                           </div>
                         )}
                       </div>
-                      {cellIdx < column.cells.length - 1 && (
+                      {!splitView && cellIdx < column.cells.length - 1 && (
                         <div
                           className="row-resize-divider"
                           onMouseDown={(e) => startCellResize(e, colIdx, cellIdx)}
@@ -1208,7 +1213,7 @@ export default function TerminalPanel({
                   );
                 })}
               </div>
-              {colIdx < columns.length - 1 && (
+              {!splitView && colIdx < renderColumns.length - 1 && (
                 <div
                   className="col-resize-divider"
                   onMouseDown={(e) => startColResize(e, colIdx)}

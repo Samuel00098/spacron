@@ -748,3 +748,11 @@ body.dragging-row { cursor: row-resize !important; }
   font-size: 10px;
   opacity: 0.6;
 }
+
+.terminal-fullscreen .terminal-grid-flex.split-view .terminal-column + .terminal-column {
+  border-left: 1px solid var(--border);
+}
+
+.terminal-fullscreen .terminal-grid-flex.split-view .terminal-cell + .terminal-cell {
+  border-top: 1px solid var(--border);
+}
