@@ -23,7 +23,7 @@ A polish release for Spacron 6 that tidies the chat list and chat window, adds c
 - **Holiday snow.** A light fall of snow drifts across the chat and over terminals during the holiday season. Turn it off with the snowflake in the title bar or in Settings.
 - **Live Voice for terminal agents.** Agents that open in a terminal, such as Freebuff, now have Live Voice in a compact card in the pane's corner, with a dictation mic beside it that types into that terminal and a note under it while it listens. Voice can read what the terminal shows and tell when the agent has gone quiet, and answers approvals and long replies for chat agents. If a message is left unsent in the terminal box, Live Voice presses Enter again, and it reports the real reason when a send fails. The title-bar mic is hidden.
 - **Cleaner first messages.** Agents that read `AGENTS.md` or `CLAUDE.md` themselves now get just your task, with no pasted "read the brief" preamble.
-- **HTML opens as a page.** Full static HTML files open as the rendered Artifact, with Source one click away; scripted pages and fragments open as source.
+- **HTML opens as a page.** Every HTML file opens as the rendered Artifact (inline scripts run in an isolated frame), with Source one click away.
 
 ### Android 1.0.9
 
