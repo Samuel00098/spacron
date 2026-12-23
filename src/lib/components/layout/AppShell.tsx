@@ -23,6 +23,7 @@ import { splitOf, terminalSplits as terminalSplitsStore } from '$lib/components/
 import TerminalPane from '$lib/components/terminal/TerminalPane.tsx';
 import FloatingPromptBar from '$lib/components/terminal/FloatingPromptBar.tsx';
 import { type ToolMenuGroup } from '$lib/components/layout/ToolsMenu.tsx';
+import { PanelSnow } from '$lib/components/shared/HolidaySnow';
 import AgentQuickAdd, { type LauncherItem } from '$lib/components/shared/AgentQuickAdd';
 import EmptyStage from '$lib/components/workspace/EmptyStage';
 import {
@@ -2023,6 +2024,7 @@ export default function AppShell() {
         } as React.CSSProperties}
         aria-label="Projects"
       >
+        <PanelSnow />
         <div
           className="left-drawer-resize-handle"
           onMouseDown={startLeftPanelResize}
@@ -2800,6 +2802,7 @@ export default function AppShell() {
         aria-hidden={outOfView || undefined}
         aria-label="Project tools"
       >
+        {rightSidebarOpen && activeRightTab?.surface !== 'terminal' && activeRightTab?.sidePaneId == null && <PanelSnow />}
         {rightSidebarOpen && <div
           className="right-drawer-resize-handle"
           onPointerDown={startRightDrawerResize}
@@ -4303,7 +4306,7 @@ export default function AppShell() {
   // otherwise swallow keystrokes aimed at the stage) out of a 200px-tall card.
   // The overlay button that opens the room is a SIBLING of this section, so it
   // stays clickable.
-  function renderRoomFrame(id: RoomId, featured = false) {
+  function renderRoomFrame(id: RoomId, featured = false, onStage = true) {
     const title = roomTitle(id);
     const isThisExpanded = stageExpandedRoom === id || activeChatPanel === id;
     // Tasks and Sketch have no grid to restore to, so they get no zoom control
@@ -4440,6 +4443,7 @@ export default function AppShell() {
           </div>
         </header>
         <div className="room-content">{renderRoomContent(id)}</div>
+        {onStage && !agentSession && id !== 'terminal' && id !== 'dev-terminal' && <PanelSnow />}
       </section>
     );
   }
@@ -4805,7 +4809,7 @@ export default function AppShell() {
             const { className, style } = stagePaneProps(room);
             return (
               <div key={room} className={className} style={style} data-room-id={room}>
-                {renderRoomFrame(room, true)}
+                {renderRoomFrame(room, true, !className.includes('stage-hidden'))}
               </div>
             );
           })}
@@ -4813,7 +4817,7 @@ export default function AppShell() {
             const { className, style } = stagePaneProps(room);
             return (
               <div key={room} className={className} style={style} data-room-id={room}>
-                {renderRoomFrame(room, true)}
+                {renderRoomFrame(room, true, !className.includes('stage-hidden'))}
               </div>
             );
           })}
@@ -4929,6 +4933,7 @@ export default function AppShell() {
                     }}
                   >
                     <div className="tasks-overlay-panel">
+                      <PanelSnow />
                       <header className="tasks-overlay-header">
                         <div className="tasks-overlay-title">
                           <span className="tasks-overlay-icon" aria-hidden="true">

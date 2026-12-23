@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { HolidaySnow, HolidaySnowToggle, holidaySnowEnabled, isHolidaySnowSeason } from './HolidaySnow';
+import { HolidaySnow, HolidaySnowToggle, PanelSnow, holidaySnowEnabled, isHolidaySnowSeason } from './HolidaySnow';
 
 afterEach(() => {
   cleanup();
@@ -26,12 +26,12 @@ describe('HolidaySnow', () => {
     const view = render(
       <>
         <HolidaySnowToggle />
-        <HolidaySnow />
+        <PanelSnow />
       </>,
     );
     const toggle = screen.getByRole('button', { name: 'Hide holiday snow' });
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
-    expect(view.container.querySelector('canvas.holiday-snow-canvas')).not.toBeNull();
+    expect(view.container.querySelector('canvas.holiday-snow-canvas')?.closest('.panel-snow')).toBeTruthy();
 
     fireEvent.click(toggle);
     expect(screen.getByRole('button', { name: 'Show holiday snow' }).getAttribute('aria-pressed')).toBe('false');

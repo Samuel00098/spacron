@@ -7,6 +7,18 @@
   z-index: -1;
 }
 
+.panel-snow {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.panel-snow .holiday-snow-canvas {
+  z-index: 0;
+}
+
 .terminal-chat-view {
   isolation: isolate;
 }

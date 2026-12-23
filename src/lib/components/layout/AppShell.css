@@ -3871,6 +3871,7 @@
 }
 
 :root .app-shell .tasks-overlay-panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: min(1320px, 100%);

@@ -179,6 +179,12 @@ export function HolidaySnow() {
   return <canvas ref={canvasRef} className="holiday-snow-canvas" aria-hidden="true" />;
 }
 
+/** Snow drifting over a whole panel; it never takes clicks. The panel must be
+ *  positioned. Leave it off panels holding a chat or terminal: those have their own. */
+export function PanelSnow() {
+  return <div className="panel-snow" aria-hidden="true"><HolidaySnow /></div>;
+}
+
 export function HolidaySnowToggle() {
   const enabled = useStore(holidaySnowEnabled);
   if (!isHolidaySnowSeason()) return null;
