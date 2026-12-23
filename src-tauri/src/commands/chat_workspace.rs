@@ -53,10 +53,20 @@ fn folder_name(text: &str) -> String {
     }
 }
 
-/// Where a new chat's files go: a folder under app data named after `name`,
-/// numbered when that name is taken. A chat that already has a folder, named
-/// or hidden, keeps it, so an agent can still resume there.
-fn named_chat_root(config_dir: &Path, workspace_id: &str, name: &str) -> Result<PathBuf, String> {
+/// The system temp area new chats keep their files in.
+fn temp_shelf() -> PathBuf {
+    // Linux shares one temp folder between users; Windows and macOS do not.
+    let owner = if cfg!(target_os = "linux") { std::env::var("USER").unwrap_or_default() } else { String::new() };
+    let owner: String = owner.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    std::env::temp_dir().join(if owner.is_empty() { "spacron-chats".into() } else { format!("spacron-chats-{owner}") })
+}
+
+/// Where a new chat's files go: a folder named after `name` in `shelf`, the
+/// system temp area. It sits under the chat's own id, so a chat whose folder
+/// was cleaned away never ends up sharing one with a newer chat. A chat that
+/// already has a folder, named or hidden, keeps it, so an agent can still
+/// resume there.
+fn named_chat_root(config_dir: &Path, shelf: &Path, workspace_id: &str, name: &str) -> Result<PathBuf, String> {
     let pointer = config_dir.join("chat-files").join(format!("{workspace_id}.folder"));
     // `chat_root` validates the identifier before it is used as a path below.
     let known = pointer.exists() || config_dir.join("chat-files").join(workspace_id).exists();
@@ -65,22 +75,15 @@ fn named_chat_root(config_dir: &Path, workspace_id: &str, name: &str) -> Result<
     if known || !valid {
         return chat_root(config_dir, workspace_id);
     }
-    let shelf = config_dir.join("standalone-chats");
-    std::fs::create_dir_all(&shelf).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(config_dir.join("chat-files")).map_err(|e| e.to_string())?;
-    let base = folder_name(name);
-    for n in 1..1000 {
-        let folder = shelf.join(if n == 1 { base.clone() } else { format!("{base} ({n})") });
-        match std::fs::create_dir(&folder) {
-            Ok(()) => {
-                std::fs::write(&pointer, folder.to_string_lossy().as_bytes()).map_err(|e| e.to_string())?;
-                return chat_root(config_dir, workspace_id);
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(e.to_string()),
-        }
-    }
-    Err("Too many chat folders share this name".into())
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    let folder = shelf.join(workspace_id).join(folder_name(name));
+    builder.create(&folder).map_err(|e| e.to_string())?;
+    std::fs::write(&pointer, folder.to_string_lossy().as_bytes()).map_err(|e| e.to_string())?;
+    chat_root(config_dir, workspace_id)
 }
 
 #[spacron_rpc_macro::spacron_command(async)]
@@ -89,10 +92,8 @@ pub fn chat_workspace_open(
     name: Option<String>,
     state: State<AppState>,
 ) -> Result<Project, String> {
-    let root = match name {
-        Some(name) => named_chat_root(&state.config_dir, &workspace_id, &name)?,
-        None => chat_root(&state.config_dir, &workspace_id)?,
-    };
+    let name = name.as_deref().unwrap_or("Chat");
+    let root = named_chat_root(&state.config_dir, &temp_shelf(), &workspace_id, name)?;
     Ok(state.workspace_manager.register_chat_workspace(&workspace_id, root))
 }
 
@@ -164,19 +165,24 @@ mod tests {
     fn a_new_chat_gets_a_named_folder_and_keeps_it() {
         let base = temporary();
         let config = base.join("config");
-        let first = named_chat_root(&config, "ss_1", "Plan a herb garden: balcony?").unwrap();
-        let shelf = crate::commands::clean_path_buf(
-            std::fs::canonicalize(config.join("standalone-chats")).unwrap(),
-        );
-        assert_eq!(first.parent(), Some(shelf.as_path()));
+        let shelf = base.join("temp");
+        let first = named_chat_root(&config, &shelf, "ss_1", "Plan a herb garden: balcony?").unwrap();
+        let home = crate::commands::clean_path_buf(std::fs::canonicalize(shelf.join("ss_1")).unwrap());
+        assert_eq!(first.parent(), Some(home.as_path()));
         assert!(first.ends_with("Plan a herb garden balcony"));
         // Later calls, with or without a name, find the same folder.
-        assert_eq!(first, named_chat_root(&config, "ss_1", "something else").unwrap());
+        assert_eq!(first, named_chat_root(&config, &shelf, "ss_1", "something else").unwrap());
         assert_eq!(first, chat_root(&config, "ss_1").unwrap());
-        assert!(named_chat_root(&config, "ss_2", "Plan a herb garden balcony").unwrap().ends_with("Plan a herb garden balcony (2)"));
+        // Same name, separate folder, even once the first was cleaned away.
+        std::fs::remove_dir_all(&first).unwrap();
+        let second = named_chat_root(&config, &shelf, "ss_2", "Plan a herb garden balcony").unwrap();
+        assert_ne!(first, second);
+        // A cleaned folder comes back empty at the same path.
+        assert_eq!(first, chat_root(&config, "ss_1").unwrap());
+        assert!(first.is_dir());
         // A chat that already had a hidden folder is left there.
         let old = chat_root(&config, "ss_old").unwrap();
-        assert_eq!(old, named_chat_root(&config, "ss_old", "Renamed").unwrap());
+        assert_eq!(old, named_chat_root(&config, &shelf, "ss_old", "Renamed").unwrap());
         // Existing named folders outside app data keep their saved paths.
         let legacy = base.join("Documents").join("Spacron Chats").join("Research");
         std::fs::create_dir_all(&legacy).unwrap();
@@ -185,10 +191,10 @@ mod tests {
             config.join("chat-files/ss_legacy.folder"),
             legacy.to_string_lossy().as_bytes(),
         ).unwrap();
-        let reopened = named_chat_root(&config, "ss_legacy", "Research").unwrap();
+        let reopened = named_chat_root(&config, &shelf, "ss_legacy", "Research").unwrap();
         assert_eq!(reopened, crate::commands::clean_path_buf(std::fs::canonicalize(legacy).unwrap()));
         assert_eq!(std::fs::read_to_string(reopened.join("report.md")).unwrap(), "Saved research");
-        assert!(named_chat_root(&config, "../outside", "x").is_err());
+        assert!(named_chat_root(&config, &shelf, "../outside", "x").is_err());
         assert_eq!(folder_name("../.."), "Chat");
         assert_eq!(folder_name("con"), "Chat");
         std::fs::remove_dir_all(base).unwrap();
