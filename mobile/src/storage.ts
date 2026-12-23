@@ -28,6 +28,14 @@ export async function loadNotificationsEnabled(): Promise<boolean> {
 export const saveNotificationsEnabled = (enabled: boolean) =>
   SecureStore.setItemAsync(NOTIFICATIONS_KEY, enabled ? 'on' : 'off');
 
+const SNOW_KEY = 'spacron.snow';
+
+export async function loadSnowEnabled(): Promise<boolean> {
+  return (await SecureStore.getItemAsync(SNOW_KEY)) !== 'off';
+}
+
+export const saveSnowEnabled = (enabled: boolean) => SecureStore.setItemAsync(SNOW_KEY, enabled ? 'on' : 'off');
+
 const CONSENT_KEY = 'spacron.consent';
 
 export async function loadConsent(): Promise<boolean> {

@@ -25,8 +25,8 @@ describe('SnowPile', () => {
       landings += 1;
       expect(pile.heightAt(300)).toBeLessThanOrEqual(DEPTH * 1.5);
     }
-    expect(landings).toBeGreaterThan(100);
-    expect(landings).toBeLessThan(200);
+    expect(landings).toBeGreaterThan(60);
+    expect(landings).toBeLessThan(120);
     settle(pile, 6);
     expect(pile.melting).toBe(false);
     expect(pile.heightAt(300)).toBe(0);

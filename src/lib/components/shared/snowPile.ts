@@ -1,6 +1,6 @@
 const COLUMN = 6;
 /** Roughly how long a panel takes to fill, whatever its size. */
-const FILL_SECONDS = 150;
+const FILL_SECONDS = 90;
 const MELT_SECONDS = 5;
 
 /** Snow settled along the bottom of a panel. It builds up where flakes land,

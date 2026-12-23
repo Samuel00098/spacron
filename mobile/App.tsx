@@ -20,7 +20,7 @@ import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { GatewayClient } from './src/client';
 import { parsePairing, type PairingPayload } from './src/pairing';
-import { clearPairing, loadConsent, saveConsent, loadNotificationsEnabled, loadPairing, loadTheme, saveNotificationsEnabled, savePairing, saveTheme } from './src/storage';
+import { clearPairing, loadConsent, saveConsent, loadNotificationsEnabled, loadPairing, loadSnowEnabled, loadTheme, saveNotificationsEnabled, savePairing, saveSnowEnabled, saveTheme } from './src/storage';
 import { PRIVACY_URL, TERMS_URL, openLink, reportReply } from './src/legal';
 import { clearNotifications, ensureNotificationPermission, getPushToken, isBackgroundAlertServiceActive, requestStartupPermissions, showLocalNotification, syncBackgroundAlerts } from './src/push';
 import { chatPhase, statusTone } from './src/chatStatus';
@@ -37,6 +37,8 @@ import TaskTools, { SendToAgentModal, TaskTopOverlay, type Section, type SendAge
 import ProjectsPage from './src/ProjectsPage';
 import type { ProjectEntry } from './src/projectFilter';
 import ChatList, { PulsingDot } from './src/ChatRows';
+import { FallingSnow, SettledSnow, useSnow } from './src/HolidaySnow';
+import { isSnowSeason } from './src/snowSeason';
 import { matchesChatFilter, mergeChats, NO_PROJECT, searchChats, type ChatFilter, quoteReply } from './src/chatList';
 import BotGroups from './src/BotGroups';
 import BotEditor, { type BotEdit, type BotValues } from './src/BotEditor';
@@ -270,10 +272,13 @@ interface MainProps {
   onThemeChange: (value: ThemePreference) => void;
   notificationsEnabled: boolean | null;
   onNotificationsChange: (enabled: boolean) => void;
+  snowEnabled: boolean;
+  onSnowChange: (enabled: boolean) => void;
   settingsError: string | null;
 }
 
-function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, notificationsEnabled, onNotificationsChange, settingsError }: MainProps) {
+function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, notificationsEnabled, onNotificationsChange, snowEnabled, onSnowChange, settingsError }: MainProps) {
+  const snow = useSnow(snowEnabled);
   const { t, s } = useContext(ThemeContext);
   const { width, fontScale } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -1426,6 +1431,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const showQuestion = !isTerminalThread && ask && !preview && (source === 'desktop' || (viaServerChat && ask.requestId === undefined));
   const answering = !!showQuestion && chatKeyboardOpen;
   // Nothing sent yet: the composer waits in the middle, without the agent's mark.
+  // Not behind an open chat, where nobody would see it.
+  const snowOnList = snow && view === 'chats' && chatScope === 'chats' && (splitLayout || !openChat);
   const newThread = !!openChat && !openChat.bot && !isTerminalThread && !threadData.length && !historyStatus && !showQuestion
     && (chatLoaded || viaServerChat || createdChatId === openChat.id)
     && !activeChat?.busy && !chatQueue.length;
@@ -1558,6 +1565,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           </View>
         ) : (
         <View style={[s.threadSurface, s.threadClip]}>
+          {snow && newThread && <FallingSnow theme={t} />}
           {!openChat.bot && threadData.length > 0 && <View pointerEvents="none" style={s.threadBrand}><AgentMark brand={activeChat?.brand ?? openChat.brand} size={184} color={t.text} /></View>}
           {/* Offset zero is always the newest edge, independent of row measurements.
               Only preserve a particular visible row while reading older replies. */}
@@ -1723,6 +1731,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             {threadProject ? `What should we build in ${threadProject.name}?` : 'What should we work on?'}
           </Text>}
           <View style={answering && answerFocused && threadHeight < 260 ? { display: 'none' } : undefined}>
+          {snow && newThread && !shortLandscape && !chatKeyboardOpen && <SettledSnow theme={t} style={s.composerSnow} />}
           <ChatComposer visualDraft={visualDraft} catalogVersion={catalogVersion} key={openChat.id} keyboardOpen={chatKeyboardOpen} short={shortLandscape || answering} paneWidth={detailWidth}
             footer={openChat.bot || !canFileChats || !threadProject ? null
               : !openPlace ? (newThread ? expectsPlace.bar : expectsPlace.row && !shortLandscape) ? <View style={{ height: newThread ? 30 : 24 }} /> : null
@@ -1929,6 +1938,19 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               </Pressable>
             ))}
           </View>
+          {isSnowSeason() && (
+            <View style={[s.card, { marginTop: 12 }]}>
+              <View style={s.line}>
+                <Ionicons name="snow-outline" size={19} color={t.textSecondary} />
+                <View style={s.rowCopy}>
+                  <Text style={s.title}>Holiday snow</Text>
+                  <Text style={s.muted}>Falls on your chat list and new chats until January 2.</Text>
+                </View>
+                <Switch accessibilityLabel="Holiday snow" value={snowEnabled} onValueChange={onSnowChange}
+                  trackColor={{ true: t.success, false: t.raised }} />
+              </View>
+            </View>
+          )}
           <Text style={[s.section, s.nextSection]}>NOTIFICATIONS</Text>
           <View style={s.card}>
             <View style={s.line}>
@@ -2068,10 +2090,13 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           onDeleteRun={(run) => void deleteArena(run)}
         />
       ) : view === 'chats' ? (
+        <>
+        {snowOnList && <FallingSnow theme={t} />}
         <ChatList theme={t} chats={shownChats} projects={displayedProjects} searching={Boolean(chatQuery.trim())}
           openId={splitLayout ? openChat?.id : undefined} loadIcon={loadIcon} onOpen={setOpenChat} onDetails={setDetailsFor}
           onRefresh={pairing ? () => load(view, projectId) : undefined} header={<View style={s.chatListInset}>{listHeader}</View>} empty={<View style={s.chatListInset}>{listEmpty}</View>}
           padding={{ paddingHorizontal: Math.max(6, hPad - 8), paddingTop: chatTopPad, paddingBottom: contentBottomPad }} />
+        </>
       ) : (
         <FlatList key={`cols-${botCols}`} style={s.body} data={preview ? exampleRows[view] : pairing ? rows : []} keyboardShouldPersistTaps="handled" numColumns={botCols}
           columnWrapperStyle={grid ? s.gridRow : undefined} keyExtractor={(r) => r.id} refreshing={view === 'usage' && usageLoading}
@@ -2438,6 +2463,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
 
       <EdgeScrim edge="bottom" height={tabBarBottom + 80} dark={isDark} />
       <View style={[s.tabBarWrap, { bottom: tabBarBottom, paddingHorizontal: tabBarPadH }]} pointerEvents="box-none">
+      {snowOnList && <SettledSnow theme={t} style={s.tabBarSnow} />}
       <View style={[s.tabBar, (splitLayout || tightTabs) && s.tabBarCompact]} accessibilityRole="tablist">
         {TABS.map((x) => {
           const selected = x.key === tab;
@@ -2517,6 +2543,7 @@ export default function App() {
   const [scanning, setScanning] = useState(false);
   const [themePreference, setThemePreference] = useState<ThemePreference>('system');
   const [notificationsEnabled, setNotificationsEnabled] = useState<boolean | null>(null);
+  const [snowEnabled, setSnowEnabled] = useState(true);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [consented, setConsented] = useState<boolean | null>(null);
   const pendingPreferenceWrite = useRef(Promise.resolve());
@@ -2533,6 +2560,7 @@ export default function App() {
   }, [pairing === undefined]);
   useEffect(() => {
     void loadTheme().then(setThemePreference, () => {});
+    void loadSnowEnabled().then(setSnowEnabled, () => {});
     void loadConsent().then(setConsented, () => setConsented(false));
     void loadNotificationsEnabled().then(setNotificationsEnabled, () => setNotificationsEnabled(true));
   }, []);
@@ -2560,6 +2588,9 @@ export default function App() {
             }} notificationsEnabled={notificationsEnabled} onNotificationsChange={(enabled) => {
               setNotificationsEnabled(enabled);
               persistPreference(() => saveNotificationsEnabled(enabled));
+            }} snowEnabled={snowEnabled} onSnowChange={(enabled) => {
+              setSnowEnabled(enabled);
+              persistPreference(() => saveSnowEnabled(enabled));
             }} settingsError={settingsError} />
         )}
         </View>
@@ -2725,6 +2756,8 @@ function createStyles(t: Theme) {
     btnText: { color: t.text, fontSize: 15, fontWeight: '600' },
     scanFrame: { flex: 1, margin: 16, borderRadius: t.radius.lg, overflow: 'hidden', borderWidth: 1, borderColor: t.border, backgroundColor: t.card },
     tabBarWrap: { position: 'absolute', left: 0, right: 0, alignItems: 'center', zIndex: 30 },
+    composerSnow: { width: '88%', maxWidth: 720, alignSelf: 'center', marginTop: -14 },
+    tabBarSnow: { width: '88%', maxWidth: 520 },
     tabBar: {
       width: '100%',
       maxWidth: 580,

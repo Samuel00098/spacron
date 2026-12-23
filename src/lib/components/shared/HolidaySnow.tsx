@@ -79,8 +79,8 @@ export function HolidaySnow() {
     let height = 0;
     let flakes: Flake[] = [];
     const pile = new SnowPile();
-    // Snow lying over a panel's own controls stays low and faint so they can be read.
-    const overContent = Boolean(canvas.closest('.panel-snow, .pane-snow'));
+    // Snow lies over a panel's own controls and over terminal text, so it stays lower there.
+    const [depth, alpha] = canvas.closest('.pane-snow') ? [12, 0.2] : canvas.closest('.panel-snow') ? [22, 0.32] : [36, 0.34];
     let rafId: number | null = null;
     let lastTime = 0;
 
@@ -97,7 +97,7 @@ export function HolidaySnow() {
       ctx!.setTransform(dpr, 0, 0, dpr, 0, 0);
       flakes = seedFlakes(width, height);
       const fallSpeed = flakes.reduce((sum, f) => sum + f.vy, 0);
-      pile.resize(width, Math.min(overContent ? 12 : 36, height * 0.06), fallSpeed / height);
+      pile.resize(width, Math.min(depth, height * 0.06), fallSpeed / height);
     };
 
     const draw = (dt: number, nowSec: number) => {
@@ -105,7 +105,7 @@ export function HolidaySnow() {
       ctx!.clearRect(0, 0, width, height);
       const rgb = dotRgb();
       if (dt > 0) pile.step(dt);
-      pile.draw(ctx!, height, rgb, overContent ? 0.2 : 0.34);
+      pile.draw(ctx!, height, rgb, alpha);
       for (const f of flakes) {
         if (dt > 0) {
           f.y += f.vy * dt;
