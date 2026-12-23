@@ -2,6 +2,30 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v6.0.1] - 2026-12-23
+
+A polish release for Spacron 6 that tidies the chat list and chat window, adds custom snooze and auto-settle times, and lets Google sign-in work in the built-in browser. Android moves to 1.0.9 so finished turns fold away in the phone's chats too.
+
+### Desktop
+
+- **Chats stay in order.** Working chats stay on top, and Settled, Bots and Agent Arena stay docked at the bottom while the chat list scrolls above them. Before, the list could shrink but never scrolled by itself, so its rows ran underneath those sections.
+- **Rename and manage chats in place.** Right-click a chat for a menu, rename it inside its info card, and open Move and Delete outside the chat list. Chat titles are shorter, and the info card shows the real name of the computer the chat runs on.
+- **Custom snooze and auto-settle.** Add your own snooze times and set a custom auto-settle period for No Project chats, which now default to full access. The chat hover card shows the agent's icon and a handoff row.
+- **Finished work folds away.** A finished turn folds under "Worked for" even when you have scrolled up, and your place in the chat is kept when a turn's steps open. The Scroll to end button is centred.
+- **Images and videos inside chats.** Media an agent creates shows in the chat, and several images appear as small pictures.
+- **Each chat has its own sidebar.** A new chat starts with the sidebar closed, side chats show only in the chat they belong to, and the "also working in this folder" banner is gone. Merge still waits while another chat works in the same folder.
+- **Agent updates say what happened.** The update card says when an agent is already up to date or when its update failed, and Cursor is now checked for updates on its own.
+- **Google sign-in in the built-in browser.** Signing in with Google now works in the in-app browser.
+- **A tighter model picker.** Rows are more compact, the picker has a slim scrollbar, and models without their own logo show the agent's logo.
+
+### Android 1.0.9
+
+- **Finished turns fold away.** A finished turn's steps collapse behind "Worked for" in the phone's chats, so long conversations are easier to scan.
+
+### Fixed
+
+- **A slow-CI test.** The quiet-turn test now polls once a second so it fits slow CI runners.
+
 ## [v6.0.0] - 2026-12-23
 
 Spacron 6 puts your chats at the centre. Project chats and No Project chats now share one searchable sidebar, the chat window has been rebuilt, worktrees can be created and merged from the chat itself, and agents that only run in a terminal get threads of their own. Android moves to 1.0.8 with the same chat list, chat screen and terminal threads, so update desktop and Android together.
