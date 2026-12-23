@@ -852,6 +852,41 @@ html:root .terminal-pane.chat-view.chat-view .xterm-container.xterm-container {
   background: #ef4444;
 }
 
+.terminal-chat-live-voice-meter {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 14px;
+  padding: 0 2px;
+}
+
+.terminal-chat-live-voice-meter > span {
+  width: 2.5px;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent, currentColor);
+  transform-origin: center;
+  transition: transform 70ms linear;
+}
+
+.terminal-chat-live-voice-meter.is-speaking > span {
+  animation: live-voice-speak 680ms ease-in-out infinite alternate;
+}
+
+.terminal-chat-live-voice-meter.is-speaking > span:nth-child(2) { animation-delay: 120ms; }
+.terminal-chat-live-voice-meter.is-speaking > span:nth-child(3) { animation-delay: 240ms; }
+.terminal-chat-live-voice-meter.is-speaking > span:nth-child(4) { animation-delay: 360ms; }
+
+@keyframes live-voice-speak {
+  from { transform: scaleY(0.25); }
+  to { transform: scaleY(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .terminal-chat-live-voice-meter.is-speaking > span { animation: none; }
+}
+
 .terminal-chat-live-voice-caption {
   flex: 1 1 0;
   min-width: 0;

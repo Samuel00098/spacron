@@ -2996,7 +2996,7 @@ export default function TerminalChatView({
             >
               <DictationIcon phase={dictation} />
             </button>
-            {structuredMode && <LiveAgentVoice
+            <LiveAgentVoice
               key={sessionId}
               disabled={!isRunning}
               historyContext={{
@@ -3008,6 +3008,20 @@ export default function TerminalChatView({
                 busy,
                 waitingForApproval: Boolean(structuredState?.approvals.length),
                 reply: [...items].reverse().find((item) => item.kind === 'assistant')?.text.slice(-6000) ?? '',
+                currentActivity: (() => {
+                  const runningTool = [...items].reverse().find((item) => item.kind === 'tool' && item.toolStatus === 'running');
+                  if (runningTool) return `Running ${runningTool.toolName || 'tool'}: ${runningTool.text || ''}`.trim();
+                  if (structuredState?.error) return `Error: ${structuredState.error}`;
+                  return undefined;
+                })(),
+                approvalSummary: structuredState?.approvals[0]
+                  ? [structuredState.approvals[0].title, structuredState.approvals[0].detail].filter(Boolean).join(' — ')
+                  : undefined,
+                recentContext: items
+                  .filter((item) => (item.kind === 'user' || item.kind === 'assistant') && item.text.trim())
+                  .slice(-6)
+                  .map((item) => `${item.kind === 'user' ? 'User' : 'Agent'}: ${item.text.trim().slice(0, 400)}`)
+                  .join('\n') || undefined,
               }}
               onSend={async (text) => {
                 if (!isRunning) throw new Error('This agent session is unavailable.');
@@ -3018,7 +3032,12 @@ export default function TerminalChatView({
                 await deliver(text, []);
                 return 'Sent to the agent. Check agent_status for progress.';
               }}
-            />}
+              onStop={() => {
+                if (!busy) return 'The agent is not currently running.';
+                stop();
+                return 'Stopped the current agent turn.';
+              }}
+            />
             {busy && !draft.trim() ? (
               <button type="button" className="terminal-chat-send stop" title="Stop (Esc)" aria-label="Stop" onClick={stop}>
                 <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect width="10" height="10" rx="2.2" fill="currentColor" /></svg>

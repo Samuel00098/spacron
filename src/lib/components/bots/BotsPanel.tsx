@@ -1691,6 +1691,11 @@ function BotChat({
                 await send({ text, paths: [] });
                 return 'Sent to the bot. Check agent_status for progress.';
               }}
+              onStop={async () => {
+                if (!active) return 'The bot is not currently running.';
+                await stop();
+                return 'Stopped the current bot run.';
+              }}
             />
             {active ? (
               <button type="button" className="terminal-chat-send stop" title="Stop (Esc)" aria-label="Stop" disabled={busy !== null} onClick={() => void stop()}>

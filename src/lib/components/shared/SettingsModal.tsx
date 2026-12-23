@@ -844,8 +844,35 @@ function LiveVoiceSection() {
   const [catalogVoices, setCatalogVoices] = useState<{ provider: string; options: { id: string; label: string }[] }>();
   const [voiceCatalogFailed, setVoiceCatalogFailed] = useState(false);
   const [customVoice, setCustomVoice] = useState(false);
+  const [microphones, setMicrophones] = useState<{ id: string; label: string }[]>([]);
   const voiceCatalog = settings.model && settings.provider === 'xai' ? 'xai'
     : settings.provider === 'google' && /^gemini-4(?:[.-].*)?-live(?:-|$)/.test(settings.model) ? 'google-live' : '';
+
+  useEffect(() => {
+    const media = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
+    if (!media?.enumerateDevices) return;
+    let current = true;
+    const loadDevices = () => {
+      void media.enumerateDevices()
+        .then((list) => {
+          if (!current) return;
+          const inputs = list
+            .filter((device) => device.kind === 'audioinput' && device.deviceId && device.deviceId !== 'default' && device.deviceId !== 'communications')
+            .map((device, index) => ({
+              id: device.deviceId,
+              label: device.label?.trim() || `Microphone ${index + 1}`,
+            }));
+          setMicrophones(inputs);
+        })
+        .catch(() => {});
+    };
+    loadDevices();
+    media.addEventListener?.('devicechange', loadDevices);
+    return () => {
+      current = false;
+      media.removeEventListener?.('devicechange', loadDevices);
+    };
+  }, []);
 
   function update(next: LiveVoiceSettings) {
     saveLiveVoiceSettings(next);
@@ -949,6 +976,27 @@ function LiveVoiceSection() {
             placeholder={requiresVoice ? 'Provider voice ID' : 'Provider default'}
             onChange={(event) => update({ ...settings, voice: event.target.value })} />}
         </div>
+      </SettingRow>
+      <SettingRow title="Microphone" detail="Audio input device used for live voice calls (with echo cancellation and noise suppression).">
+        <SelectField
+          value={settings.deviceId ?? ''}
+          options={[
+            { id: '', label: 'Default microphone' },
+            ...(settings.deviceId && !microphones.some(({ id }) => id === settings.deviceId)
+              ? [{ id: settings.deviceId, label: 'Saved microphone' }]
+              : []),
+            ...microphones,
+          ]}
+          onChange={(deviceId) => update({ ...settings, deviceId })}
+          ariaLabel="Live Voice microphone"
+        />
+      </SettingRow>
+      <SettingRow title="Push to talk" detail="Keep the microphone muted during live calls until you hold the Spacebar.">
+        <Toggle
+          label="Toggle live voice push to talk"
+          checked={Boolean(settings.pushToTalk)}
+          onChange={(pushToTalk) => update({ ...settings, pushToTalk })}
+        />
       </SettingRow>
       <SettingRow title="Preview">
         <LiveAgentVoice key={JSON.stringify(settings)} disabled={!modelAvailable || (requiresVoice && !settings.voice.trim())} preview={settings} />

@@ -98,3 +98,64 @@ it.each([
   transport.close();
   expect(close).toHaveBeenCalledOnce();
 });
+
+it('captures microphone audio off-main-thread via AudioWorkletNode when supported and forwards transcript deltas', async () => {
+  const { downsamplePcmChunks } = await import('./voice-input');
+  vi.mocked(downsamplePcmChunks).mockReturnValue(new Float32Array([0, 0.5, -0.5, 0]));
+  const sent: Record<string, unknown>[] = [];
+  const addModule = vi.fn(async () => {});
+  let workletPort: { onmessage: ((ev: MessageEvent<Float32Array>) => void) | null } | undefined;
+  const connect = vi.fn();
+  const disconnect = vi.fn();
+  vi.stubGlobal('AudioWorkletNode', class {
+    port = { onmessage: null as ((ev: MessageEvent<Float32Array>) => void) | null };
+    disconnect = disconnect;
+    constructor() { workletPort = this.port; }
+  });
+  vi.stubGlobal('AudioContext', class {
+    sampleRate = 48000;
+    currentTime = 0;
+    audioWorklet = { addModule };
+    resume = vi.fn(async () => {});
+    close = vi.fn(async () => {});
+    createMediaStreamSource = () => ({ connect, disconnect });
+    createScriptProcessor = vi.fn();
+  });
+  let ws: { onopen?: () => void; onmessage?: (event: { data: string }) => void } | undefined;
+  vi.stubGlobal('WebSocket', class {
+    static OPEN = 1;
+    readyState = 1;
+    onopen?: () => void;
+    onmessage?: (event: { data: string }) => void;
+    send = vi.fn((payload: string) => sent.push(JSON.parse(payload)));
+    close = vi.fn();
+    constructor() { ws = this; }
+  });
+  const onEvent = vi.fn();
+  const stream = { getAudioTracks: () => [{ enabled: true }] } as unknown as MediaStream;
+  const transport = connectVoiceSocket({
+    settings: { provider: 'vercel', model: 'openai/gpt-realtime', voice: 'alloy' },
+    instructions: 'Assist.',
+    tools: [],
+    stream,
+    onOpen: vi.fn(),
+    onEvent,
+    onError: vi.fn(),
+  });
+  await vi.waitFor(() => expect(ws).toBeDefined());
+  ws!.onopen!();
+  await vi.waitFor(() => expect(addModule).toHaveBeenCalledOnce());
+  await vi.waitFor(() => expect(workletPort?.onmessage).toBeTypeOf('function'));
+
+  workletPort!.onmessage!({ data: new Float32Array([0.1, 0.2]) } as MessageEvent<Float32Array>);
+  expect(sent.some((event) => event.type === 'input-audio-append' && typeof event.audio === 'string')).toBe(true);
+
+  ws!.onmessage!({ data: JSON.stringify({ type: 'audio-transcript-delta', delta: 'Hello ' }) });
+  expect(onEvent).toHaveBeenLastCalledWith(expect.objectContaining({
+    type: 'response.output_audio_transcript.delta',
+    delta: 'Hello ',
+  }));
+
+  transport.close();
+  expect(disconnect).toHaveBeenCalled();
+});

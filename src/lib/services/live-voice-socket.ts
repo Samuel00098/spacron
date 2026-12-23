@@ -7,6 +7,43 @@ const rate = 24000;
 const geminiTokenReuseMs = 29 * 60 * 1000;
 type VoiceEvent = Record<string, any>;
 
+/**
+ * Inline AudioWorkletProcessor that collects ~20 ms frames off the main thread
+ * and transfers them to the socket sender, avoiding ScriptProcessorNode's
+ * ~85 ms main-thread jitter under heavy IDE/chat UI updates.
+ */
+const CAPTURE_WORKLET_NAME = 'spacron-voice-capture';
+const CAPTURE_WORKLET_SOURCE = `
+class SpacronVoiceCaptureProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.target = Math.max(128, Math.round(sampleRate * 0.02));
+    this.buffer = new Float32Array(this.target);
+    this.offset = 0;
+  }
+  process(inputs) {
+    const channel = inputs[0] && inputs[0][0];
+    if (!channel || !channel.length) return true;
+    let i = 0;
+    while (i < channel.length) {
+      const space = this.target - this.offset;
+      const take = Math.min(space, channel.length - i);
+      this.buffer.set(channel.subarray(i, i + take), this.offset);
+      this.offset += take;
+      i += take;
+      if (this.offset >= this.target) {
+        const chunk = this.buffer;
+        this.port.postMessage(chunk, [chunk.buffer]);
+        this.buffer = new Float32Array(this.target);
+        this.offset = 0;
+      }
+    }
+    return true;
+  }
+}
+registerProcessor('${CAPTURE_WORKLET_NAME}', SpacronVoiceCaptureProcessor);
+`;
+
 export function connectVoiceSocket(options: {
   settings: LiveVoiceSettings;
   instructions: string;
@@ -23,7 +60,9 @@ export function connectVoiceSocket(options: {
   const context = new AudioContext();
   let socket: WebSocket | undefined;
   let source: MediaStreamAudioSourceNode | undefined;
-  let capture: ScriptProcessorNode | undefined;
+  let capture: ScriptProcessorNode | AudioWorkletNode | undefined;
+  let captureStarting = false;
+  let captureWorkletUrl: string | undefined;
   let closed = false;
   let playbackEnd = 0;
   let responseDone = false;
@@ -56,7 +95,12 @@ export function connectVoiceSocket(options: {
     clearTimeout(resumeTimeout);
     stopPlayback();
     source?.disconnect();
+    if (capture && 'port' in capture) capture.port.onmessage = null;
     capture?.disconnect();
+    if (captureWorkletUrl) {
+      URL.revokeObjectURL(captureWorkletUrl);
+      captureWorkletUrl = undefined;
+    }
     socket?.close();
     void context.close().catch(() => {});
   }
@@ -121,6 +165,7 @@ export function connectVoiceSocket(options: {
     'speech-started': 'input_audio_buffer.speech_started',
     'speech-stopped': 'input_audio_buffer.speech_stopped',
     'input-transcription-completed': 'conversation.item.input_audio_transcription.completed',
+    'audio-transcript-delta': 'response.output_audio_transcript.delta',
     'audio-transcript-done': 'response.output_audio_transcript.done',
     'response-created': 'response.created',
   };
@@ -157,6 +202,7 @@ export function connectVoiceSocket(options: {
     const content = event.serverContent;
     if (!content) return;
     if (content.interrupted) {
+      geminiOutputTranscript = '';
       stopPlayback();
       onEvent({ type: 'output_audio_buffer.cleared' });
     }
@@ -183,11 +229,11 @@ export function connectVoiceSocket(options: {
   }
 
   function startCapture() {
-    if (!stream || capture || closed) return;
-    source = context.createMediaStreamSource(stream);
-    capture = context.createScriptProcessor(4096, 1, 1);
+    if (!stream || capture || captureStarting || closed) return;
+    captureStarting = true;
     let streaming = false;
-    capture.onaudioprocess = (event) => {
+    const sendChunk = (raw: Float32Array) => {
+      if (closed) return;
       if (!stream.getAudioTracks().some((track) => track.enabled)) {
         if (gemini && streaming) {
           streaming = false;
@@ -195,17 +241,66 @@ export function connectVoiceSocket(options: {
         }
         return;
       }
-      const samples = downsamplePcmChunks([event.inputBuffer.getChannelData(0)], context.sampleRate, inputRate);
+      const samples = downsamplePcmChunks([raw], context.sampleRate, inputRate);
+      if (!samples?.length) return;
       const pcm16 = Int16Array.from(samples, (sample) => Math.max(-1, Math.min(1, sample)) * 32767);
       const audio = btoa(String.fromCharCode(...new Uint8Array(pcm16.buffer)));
       streaming = true;
       if (gemini) {
         if (geminiAcceptsAudio) write({ realtimeInput: { audio: { data: audio, mimeType: 'audio/pcm;rate=16000' } } });
+      } else {
+        write({ type: gateway ? 'input-audio-append' : 'input_audio_buffer.append', audio });
       }
-      else write({ type: gateway ? 'input-audio-append' : 'input_audio_buffer.append', audio });
     };
-    source.connect(capture);
-    capture.connect(context.destination);
+
+    const startScriptFallback = () => {
+      if (closed || capture) return;
+      source ??= context.createMediaStreamSource(stream);
+      const processor = context.createScriptProcessor(2048, 1, 1);
+      processor.onaudioprocess = (event) => sendChunk(event.inputBuffer.getChannelData(0));
+      source.connect(processor);
+      processor.connect(context.destination);
+      capture = processor;
+    };
+
+    const supportsWorklet = typeof AudioWorkletNode !== 'undefined'
+      && Boolean(context.audioWorklet?.addModule)
+      && typeof URL !== 'undefined'
+      && typeof URL.createObjectURL === 'function';
+
+    if (!supportsWorklet) {
+      startScriptFallback();
+      captureStarting = false;
+      return;
+    }
+
+    const url = URL.createObjectURL(new Blob([CAPTURE_WORKLET_SOURCE], { type: 'application/javascript' }));
+    captureWorkletUrl = url;
+    void context.audioWorklet.addModule(url)
+      .then(() => {
+        if (closed) return;
+        source ??= context.createMediaStreamSource(stream);
+        const worklet = new AudioWorkletNode(context, CAPTURE_WORKLET_NAME, {
+          numberOfInputs: 1,
+          numberOfOutputs: 0,
+          channelCount: 1,
+        });
+        worklet.port.onmessage = (event: MessageEvent<Float32Array>) => {
+          if (event.data instanceof Float32Array) sendChunk(event.data);
+        };
+        source.connect(worklet);
+        capture = worklet;
+      })
+      .catch(() => {
+        if (!closed) startScriptFallback();
+      })
+      .finally(() => {
+        if (captureWorkletUrl === url) {
+          URL.revokeObjectURL(url);
+          captureWorkletUrl = undefined;
+        }
+        captureStarting = false;
+      });
   }
 
   async function connect(handle?: string) {

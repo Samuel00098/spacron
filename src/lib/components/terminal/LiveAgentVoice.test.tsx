@@ -7,11 +7,19 @@ import { readAloudSuppressed } from '$lib/services/read-aloud';
 import { clearConversationHistory, conversationHistory, voiceHistoryRetention } from '$lib/stores/voiceHistory';
 import LiveAgentVoice from './LiveAgentVoice';
 
+const mockKeychain = vi.hoisted(() => ({
+  providerApiKeyExists: vi.fn(async (_provider: string) => false),
+  listProviderModels: vi.fn(async () => [] as { id: string; supported?: boolean }[]),
+}));
+
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => 'answer') }));
+vi.mock('$lib/services/ai-keychain', () => mockKeychain);
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  mockKeychain.providerApiKeyExists.mockReset().mockResolvedValue(false);
+  mockKeychain.listProviderModels.mockReset().mockResolvedValue([]);
 });
 
 it('dispatches completed voice requests and releases the microphone without cancelling the task', async () => {
@@ -169,5 +177,129 @@ it('records user and assistant turns into conversationHistory and skips preview 
     { role: 'user', text: 'Check the build' },
     { role: 'assistant', text: 'Checking the build now.' },
   ]);
+  Reflect.deleteProperty(navigator, 'mediaDevices');
+});
+
+it('streams caption deltas, enables mic DSP + deviceId, injects recent context, and supports stop_agent + push-to-talk', async () => {
+  vi.stubGlobal('localStorage', {
+    getItem: () => JSON.stringify({
+      provider: 'openai',
+      model: 'gpt-realtime',
+      voice: 'alloy',
+      deviceId: 'mic-usb-1',
+      pushToTalk: true,
+    }),
+    setItem: () => {},
+  });
+  const channel = Object.assign(new EventTarget(), { readyState: 'open', send: vi.fn(), onopen: () => {}, onmessage: async (_event: { data: string }) => {} });
+  const track = { enabled: true, stop: vi.fn() };
+  const getUserMedia = vi.fn(async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }));
+  Object.defineProperty(navigator, 'mediaDevices', {
+    configurable: true,
+    value: { getUserMedia },
+  });
+  vi.stubGlobal('RTCPeerConnection', class {
+    createDataChannel = () => channel;
+    createOffer = async () => ({ sdp: 'offer' });
+    setLocalDescription = async () => {};
+    localDescription = { sdp: 'offer' };
+    addTrack = vi.fn();
+    setRemoteDescription = async () => channel.onopen();
+    close = vi.fn();
+  });
+
+  const onStop = vi.fn(() => 'Stopped the current agent turn.');
+  render(
+    <LiveAgentVoice
+      disabled={false}
+      agentState={{
+        busy: true,
+        waitingForApproval: false,
+        reply: '',
+        currentActivity: 'Running vitest',
+        recentContext: 'User: Fix login redirect\nAgent: Editing auth.ts',
+      }}
+      onStop={onStop}
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Live voice' }));
+  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Hold Space to talk'));
+
+  expect(getUserMedia).toHaveBeenCalledWith({
+    audio: {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+      deviceId: { ideal: 'mic-usb-1' },
+    },
+  });
+  expect(track.enabled).toBe(false);
+  expect(invoke).toHaveBeenCalledWith('openai_realtime_connect', expect.objectContaining({
+    instructions: expect.stringContaining('User: Fix login redirect'),
+    tools: expect.arrayContaining([expect.objectContaining({ name: 'stop_agent' })]),
+  }));
+
+  // Hold Space to unmute, release to re-mute.
+  fireEvent.keyDown(window, { code: 'Space' });
+  expect(track.enabled).toBe(true);
+  expect(screen.getByRole('status').textContent).toBe('Listening');
+  fireEvent.keyUp(window, { code: 'Space' });
+  expect(track.enabled).toBe(false);
+  expect(screen.getByRole('status').textContent).toBe('Hold Space to talk');
+
+  // Streaming caption deltas appear live before done.
+  await act(async () => channel.onmessage({ data: '{"type":"response.output_audio_transcript.delta","delta":"Stopping "}' }));
+  expect(screen.getByText('Stopping')).toBeTruthy();
+  await act(async () => channel.onmessage({ data: '{"type":"response.output_audio_transcript.delta","delta":"the run now."}' }));
+  expect(screen.getByText('Stopping the run now.')).toBeTruthy();
+
+  // Calling stop_agent invokes onStop and returns its result.
+  await act(async () => channel.onmessage({
+    data: JSON.stringify({
+      type: 'response.done',
+      response: { status: 'completed', output: [{ type: 'function_call', name: 'stop_agent', call_id: 'stop-1', arguments: '{}' }] },
+    }),
+  }));
+  expect(onStop).toHaveBeenCalledOnce();
+  expect(channel.send).toHaveBeenCalledWith(expect.stringContaining('Stopped the current agent turn.'));
+
+  fireEvent.click(screen.getByRole('button', { name: 'End voice' }));
+  Reflect.deleteProperty(navigator, 'mediaDevices');
+});
+
+it('auto-selects a realtime model from a configured API key when no Live Voice model is saved yet', async () => {
+  const saved: string[] = [];
+  vi.stubGlobal('localStorage', {
+    getItem: () => null,
+    setItem: (_k: string, v: string) => saved.push(v),
+  });
+  mockKeychain.providerApiKeyExists.mockImplementation(async (p: string) => p === 'openai');
+  mockKeychain.listProviderModels.mockResolvedValue([{ id: 'gpt-realtime', supported: true }]);
+  const channel = Object.assign(new EventTarget(), { readyState: 'open', send: vi.fn(), onopen: () => {}, onmessage: async () => {} });
+  const track = { enabled: true, stop: vi.fn() };
+  Object.defineProperty(navigator, 'mediaDevices', {
+    configurable: true,
+    value: { getUserMedia: async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }) },
+  });
+  vi.stubGlobal('RTCPeerConnection', class {
+    createDataChannel = () => channel;
+    createOffer = async () => ({ sdp: 'offer' });
+    setLocalDescription = async () => {};
+    localDescription = { sdp: 'offer' };
+    addTrack = vi.fn();
+    setRemoteDescription = async () => channel.onopen();
+    close = vi.fn();
+  });
+
+  render(<LiveAgentVoice disabled={false} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Live voice' }));
+  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Listening'));
+  expect(invoke).toHaveBeenCalledWith('openai_realtime_connect', expect.objectContaining({
+    provider: 'openai',
+    model: 'gpt-realtime',
+    voice: 'alloy',
+  }));
+  expect(saved.some((entry) => entry.includes('"model":"gpt-realtime"'))).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'End voice' }));
   Reflect.deleteProperty(navigator, 'mediaDevices');
 });

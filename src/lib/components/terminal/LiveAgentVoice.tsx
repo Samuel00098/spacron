@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { getLiveVoiceSettings, liveVoiceRequiresVoice, type LiveVoiceSettings } from '$lib/services/live-voice-settings';
+import {
+  getLiveVoiceSettings,
+  liveVoiceRequiresVoice,
+  resolveDefaultLiveVoiceSettings,
+  type LiveVoiceSettings,
+} from '$lib/services/live-voice-settings';
 import { connectVoiceSocket } from '$lib/services/live-voice-socket';
 import { setReadAloudSuppressed } from '$lib/services/read-aloud';
 import { appendConversationTurn, endConversationRecord, startConversationRecord } from '$lib/stores/voiceHistory';
 
-const tools = [
+const baseTools = [
   {
     type: 'function', name: 'send_to_agent',
     description: 'Send a task or follow-up to the coding agent in this chat.',
@@ -13,30 +18,62 @@ const tools = [
   },
   {
     type: 'function', name: 'agent_status',
-    description: 'Read the current agent status and latest written reply.',
+    description: 'Read the current agent status, active tool/activity, pending approval, and latest written reply.',
     parameters: { type: 'object', properties: {} },
   },
 ];
 
+const stopTool = {
+  type: 'function', name: 'stop_agent',
+  description: 'Stop or cancel the coding agent’s current running turn when the user asks to stop or abort it.',
+  parameters: { type: 'object', properties: {} },
+};
+
+export interface LiveAgentState {
+  busy: boolean;
+  waitingForApproval: boolean;
+  reply: string;
+  currentActivity?: string;
+  approvalSummary?: string;
+  recentContext?: string;
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+}
+
 let closeActiveCall: (() => void) | undefined;
 
-export default function LiveAgentVoice({ disabled, agentState = { busy: false, waitingForApproval: false, reply: '' }, onSend, preview, historyContext }: {
+export default function LiveAgentVoice({
+  disabled,
+  agentState = { busy: false, waitingForApproval: false, reply: '' },
+  onSend,
+  onStop,
+  preview,
+  historyContext,
+}: {
   disabled: boolean;
-  agentState?: { busy: boolean; waitingForApproval: boolean; reply: string };
+  agentState?: LiveAgentState;
   onSend?: (text: string) => Promise<string>;
+  onStop?: () => Promise<string> | string;
   preview?: LiveVoiceSettings;
   historyContext?: { projectId?: string; projectName?: string };
 }) {
   const [phase, setPhase] = useState('idle');
   const [muted, setMuted] = useState(false);
+  const [pushToTalkActive, setPushToTalkActive] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
   const [error, setError] = useState('');
   const [canRestartVoice, setCanRestartVoice] = useState(false);
   const [caption, setCaption] = useState('');
   const call = useRef<{ close: () => void; track?: MediaStreamTrack; announce?: (text: string) => void } | undefined>(undefined);
   const audio = useRef<HTMLAudioElement>(null);
   const captionRef = useRef<HTMLDivElement>(null);
-  const latest = useRef({ agentState, onSend });
-  latest.current = { agentState, onSend };
+  const latest = useRef({ agentState, onSend, onStop });
+  latest.current = { agentState, onSend, onStop };
 
   useEffect(() => {
     const el = captionRef.current;
@@ -45,12 +82,46 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
 
   useEffect(() => () => call.current?.close(), []);
   useEffect(() => { if (disabled) call.current?.close(); }, [disabled]);
+
+  // Push-to-talk: hold Spacebar (when not focused in an input) to unmute while in a live call.
+  useEffect(() => {
+    if (!pushToTalkActive || phase === 'idle' || phase === 'Connecting') return;
+    const setTalking = (talking: boolean) => {
+      const track = call.current?.track;
+      if (!track) return;
+      track.enabled = talking;
+      setMuted(!talking);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code !== 'Space' || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (isEditableTarget(event.target)) return;
+      event.preventDefault();
+      setTalking(true);
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.code !== 'Space') return;
+      if (isEditableTarget(event.target)) return;
+      event.preventDefault();
+      setTalking(false);
+    };
+    const onBlur = () => setTalking(false);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [pushToTalkActive, phase]);
+
   const previous = useRef(agentState);
   useEffect(() => {
     const before = previous.current;
     previous.current = agentState;
     if (!before.waitingForApproval && agentState.waitingForApproval) {
-      call.current?.announce?.('The agent needs input. Ask the user to review the prompt in chat.');
+      const detail = agentState.approvalSummary ? ` (${agentState.approvalSummary})` : '';
+      call.current?.announce?.(`The agent needs input${detail}. Ask the user to review the prompt in chat.`);
     } else if (before.busy && !agentState.busy && agentState.reply && before.reply !== agentState.reply) {
       call.current?.announce?.('The agent finished. Briefly summarize the latest reply using agent_status.');
     } else if (before.busy && !agentState.busy) {
@@ -60,15 +131,30 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
 
   async function start() {
     setCanRestartVoice(false);
-    const settings = preview ?? getLiveVoiceSettings();
-    if (!settings.model || (liveVoiceRequiresVoice(settings.provider) && !settings.voice.trim())) {
-      setError('Choose a model and voice in Settings → Voice → Live Voice.');
-      return;
-    }
-    closeActiveCall?.();
     setError('');
     setCaption('');
-    setMuted(false);
+    setMicLevel(0);
+    let settings = preview ?? getLiveVoiceSettings();
+    if (!settings.model || (liveVoiceRequiresVoice(settings.provider) && !settings.voice.trim())) {
+      if (!preview) {
+        setPhase('Connecting');
+        const resolved = await resolveDefaultLiveVoiceSettings(settings);
+        if (resolved) {
+          settings = resolved;
+        } else {
+          setPhase('idle');
+          setError('Choose a model and voice in Settings → Voice → Live Voice.');
+          return;
+        }
+      } else {
+        setError('Choose a model and voice in Settings → Voice → Live Voice.');
+        return;
+      }
+    }
+    closeActiveCall?.();
+    const ptt = !preview && Boolean(settings.pushToTalk);
+    setPushToTalkActive(ptt);
+    setMuted(ptt);
     setPhase('Connecting');
     const socketProvider = settings.provider === 'xai' || settings.provider === 'vercel' || settings.provider === 'google';
     let peer: RTCPeerConnection | undefined;
@@ -81,6 +167,8 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
     }
     const channel = peer?.createDataChannel('oai-events');
     let socket: ReturnType<typeof connectVoiceSocket> | undefined;
+    let meterContext: AudioContext | undefined;
+    let meterRaf: number | undefined;
     let connected = false;
     const player = audio.current;
     let closed = false;
@@ -94,6 +182,7 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
     let historyRecordId: string | null = null;
     let pendingUserTurn = '';
     let pendingAssistantTurn = '';
+    let streamingCaption = '';
     const flushUserTurn = () => {
       const text = pendingUserTurn.trim();
       pendingUserTurn = '';
@@ -127,11 +216,56 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
       responding = true;
       send({ type: 'response.create', response: { instructions: text } });
     };
+    const startMeter = (micStream: MediaStream) => {
+      if (typeof AudioContext === 'undefined' || typeof requestAnimationFrame === 'undefined') return;
+      try {
+        const ctx = new AudioContext();
+        if (typeof ctx.createMediaStreamSource !== 'function' || typeof ctx.createAnalyser !== 'function') {
+          void ctx.close?.().catch?.(() => {});
+          return;
+        }
+        meterContext = ctx;
+        const src = ctx.createMediaStreamSource(micStream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.65;
+        src.connect(analyser);
+        const data = new Uint8Array(analyser.fftSize);
+        let lastSent = 0;
+        const sample = (now: number) => {
+          if (closed) return;
+          meterRaf = requestAnimationFrame(sample);
+          if (now - lastSent < 70) return;
+          lastSent = now;
+          const trackEnabled = micStream.getAudioTracks().some((t) => t.enabled);
+          if (!trackEnabled) {
+            setMicLevel((prev) => (prev === 0 ? 0 : 0));
+            return;
+          }
+          analyser.getByteTimeDomainData(data);
+          let sum = 0;
+          for (let i = 0; i < data.length; i += 1) {
+            const v = (data[i] - 128) / 128;
+            sum += v * v;
+          }
+          const rms = Math.sqrt(sum / data.length);
+          const normalized = Math.min(1, Math.max(0, (rms - 0.01) * 5.5));
+          setMicLevel(Math.round(normalized * 100) / 100);
+        };
+        meterRaf = requestAnimationFrame(sample);
+      } catch {
+        // Level meter is purely visual; never block live voice if unavailable.
+      }
+    };
     const close = () => {
       if (closed) return;
       closed = true;
       window.clearTimeout(timeout);
       window.clearTimeout(disconnectTimeout);
+      if (meterRaf !== undefined) cancelAnimationFrame(meterRaf);
+      meterRaf = undefined;
+      void meterContext?.close?.().catch?.(() => {});
+      meterContext = undefined;
       flushUserTurn();
       flushAssistantTurn();
       try { endConversationRecord(historyRecordId); } catch { /* history must never break voice */ }
@@ -145,6 +279,8 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
         setReadAloudSuppressed(false);
       }
       call.current = undefined;
+      setPushToTalkActive(false);
+      setMicLevel(0);
       setCaption('');
       setPhase('idle');
     };
@@ -201,13 +337,27 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
           flushUserTurn();
         }
       }
-      if (event?.type === 'response.output_audio_transcript.done' && typeof event.transcript === 'string') {
+      if (
+        (event?.type === 'response.output_audio_transcript.delta' || event?.type === 'response.audio_transcript.delta')
+        && typeof event.delta === 'string'
+      ) {
         flushUserTurn();
-        setCaption(event.transcript);
+        streamingCaption += event.delta;
+        if (!preview) setCaption(streamingCaption);
+        pendingAssistantTurn = streamingCaption;
+      }
+      if (
+        (event?.type === 'response.output_audio_transcript.done' || event?.type === 'response.audio_transcript.done')
+        && typeof event.transcript === 'string'
+      ) {
+        flushUserTurn();
+        streamingCaption = event.transcript;
+        if (!preview) setCaption(event.transcript);
         pendingAssistantTurn = event.transcript;
       }
       if (event.type === 'response.created') {
         flushUserTurn();
+        streamingCaption = '';
         responding = true;
       }
       if (event.type === 'input_audio_buffer.speech_started') speaking = true;
@@ -219,6 +369,7 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
       }
       if (event.type === 'output_audio_buffer.stopped' || event.type === 'output_audio_buffer.cleared') {
         flushAssistantTurn();
+        if (event.type === 'output_audio_buffer.cleared') streamingCaption = '';
         if (preview) { close(); return; }
         playing = false;
         setPhase('Listening');
@@ -231,18 +382,24 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
       }
       if (event.type !== 'response.done') return;
       flushAssistantTurn();
+      streamingCaption = '';
       const calls = event.response?.status === 'completed'
         ? (event.response.output ?? []).filter((item: { type: string }) => item.type === 'function_call')
         : [];
       for (const item of calls) {
         let result: unknown;
         try {
-          if (item.name === 'agent_status') result = latest.current.agentState;
-          else if (item.name === 'send_to_agent' && latest.current.onSend) {
+          if (item.name === 'agent_status') {
+            const { recentContext: _ignored, ...liveStatus } = latest.current.agentState;
+            result = liveStatus;
+          } else if (item.name === 'send_to_agent' && latest.current.onSend) {
             const { text } = JSON.parse(item.arguments);
             if (typeof text !== 'string' || !text.trim()) throw new Error('A request is required.');
             if (closed) return;
             result = await latest.current.onSend(text.trim());
+          } else if (item.name === 'stop_agent' && latest.current.onStop) {
+            if (closed) return;
+            result = await latest.current.onStop();
           } else throw new Error('Unknown voice action.');
         } catch (failure) {
           result = { error: String(failure) };
@@ -262,18 +419,32 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
         try { void onEvent(JSON.parse(data)); } catch { /* ignore malformed events */ }
       };
     }
+    const activeTools = preview ? [] : (latest.current.onStop ? [...baseTools, stopTool] : baseTools);
     try {
-      const instructions = preview ? 'You are playing a voice sample.' : 'You are the live voice interface for the coding agent in this chat. When asked to do or change work, call send_to_agent with the request. Use agent_status for progress and results. Never claim work is done without checking. Keep replies short. Approval decisions must be handled by the user in chat.';
+      const contextSnippet = !preview && latest.current.agentState.recentContext?.trim()
+        ? `\n\nRecent conversation context (for orientation; call agent_status for latest progress):\n${latest.current.agentState.recentContext.trim().slice(-2400)}`
+        : '';
+      const instructions = preview
+        ? 'You are playing a voice sample.'
+        : `You are the live voice interface for the coding agent in this chat. When asked to do or change work, call send_to_agent with the request. Use agent_status for progress, active tool activity, and results.${latest.current.onStop ? ' Call stop_agent when the user asks to stop or cancel a running turn.' : ''} Never claim work is done without checking. Keep replies short and conversational. Approval decisions must be handled by the user in chat.${contextSnippet}`;
       if (!preview) {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true } });
+        const audioConstraints: MediaTrackConstraints = {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          ...(settings.deviceId ? { deviceId: { ideal: settings.deviceId } } : {}),
+        };
+        stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
         if (closed) { stream.getTracks().forEach((track) => track.stop()); return; }
         const track = stream.getAudioTracks()[0];
+        if (ptt && track) track.enabled = false;
         call.current!.track = track;
         peer?.addTrack(track, stream);
+        startMeter(stream);
       }
       if (!peer) {
         socket = connectVoiceSocket({
-          settings, instructions, tools: preview ? [] : tools, stream,
+          settings, instructions, tools: activeTools, stream,
           onOpen, onEvent: (event) => void onEvent(event), onError: fail,
         });
         return;
@@ -284,7 +455,7 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
       if (closed) return;
       const answer = await invoke<string>('openai_realtime_connect', {
         offerSdp: peer.localDescription?.sdp, model: settings.model, voice: settings.voice.trim(),
-        provider: settings.provider, tools: preview ? [] : tools,
+        provider: settings.provider, tools: activeTools,
         instructions,
       });
       if (!closed) await peer.setRemoteDescription({ type: 'answer', sdp: answer });
@@ -298,7 +469,9 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
   const label = active ? 'End voice' : 'Live voice';
   const toggle = () => active ? call.current?.close() : void start();
   const micLive = phase === 'Listening' || phase === 'Speaking';
-  const status = error || (active ? muted && micLive ? 'Mic muted' : phase : '');
+  const status = error || (active
+    ? (muted && micLive ? (pushToTalkActive ? 'Hold Space to talk' : 'Mic muted') : phase)
+    : '');
 
   if (preview) return <div className="settings-live-voice-test">
     <audio ref={audio} autoPlay />
@@ -309,6 +482,15 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
   </div>;
 
   const muteLabel = muted ? 'Unmute microphone' : 'Mute microphone';
+  const barHeights = phase === 'Speaking'
+    ? [0.45, 0.85, 0.65, 0.9]
+    : [
+        Math.max(0.22, micLevel * 0.65),
+        Math.max(0.26, micLevel * 1.0),
+        Math.max(0.24, micLevel * 0.8),
+        Math.max(0.2, micLevel * 0.55),
+      ];
+
   return <>
     <audio ref={audio} autoPlay />
     <button type="button" className={`terminal-chat-icon-btn${active ? ' active' : ''}`}
@@ -342,6 +524,16 @@ export default function LiveAgentVoice({ disabled, agentState = { busy: false, w
             </svg>
           )}
         </button>}
+        {micLive && (!muted || phase === 'Speaking') && (
+          <span
+            className={`terminal-chat-live-voice-meter${phase === 'Speaking' ? ' is-speaking' : ''}`}
+            aria-hidden="true"
+          >
+            {barHeights.map((h, i) => (
+              <span key={i} style={{ transform: `scaleY(${h.toFixed(2)})` }} />
+            ))}
+          </span>
+        )}
         <span role="status">
           {micLive && !muted && (
             <span className="terminal-chat-live-voice-recording-dot" aria-label="Microphone live" role="img" />
