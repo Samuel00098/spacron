@@ -18,7 +18,7 @@ import { CreateWorktreeDialog } from '$lib/components/workspace/CreateWorktreeMo
 import { openIssuesRequest } from '$lib/stores/tasks';
 
 import { homeDir } from '$lib/platform/shims/path';
-import TerminalPanel, { terminalTabActions } from '$lib/components/terminal/TerminalPanel.tsx';
+import TerminalPanel, { terminalTabActions, terminalSplitGroup } from '$lib/components/terminal/TerminalPanel.tsx';
 import TerminalPane from '$lib/components/terminal/TerminalPane.tsx';
 import FloatingPromptBar from '$lib/components/terminal/FloatingPromptBar.tsx';
 import { type ToolMenuGroup } from '$lib/components/layout/ToolsMenu.tsx';
@@ -944,6 +944,7 @@ export default function AppShell() {
   // The voice and layout controls render from here but live in the title bar.
   const titleBarSlots = useTitleBarSlots();
   const allTerminalSessions = useStore(terminalSessions);
+  const splitGroupIds = useStore(terminalSplitGroup);
   const deepSeekPlacementState = useStore(deepSeekPlacements);
   const allDevTerminalSessions = useStore(devTerminalSessions);
   // Sessions across EVERY project, not just the active one — the stage mounts
@@ -2814,9 +2815,12 @@ export default function AppShell() {
                 // second tab strip inside the panel.
                 const shells = allTerminalSessions.filter((session) => !isAgentSession(session) && !session.hidden);
                 if (shells.length > 0) {
-                  return shells.map((session, i) => {
+                  // A split's extra terminals live in the panel's right-edge list, not here.
+                  const splitRest = new Set(splitGroupIds.slice(1));
+                  return shells.map((session, i) => ({ session, i })).filter(({ session }) => !splitRest.has(session.id)).map(({ session, i }) => {
                     const title = `Terminal ${i + 1}`;
-                    const active = tab.id === activeRightTabId && currentActiveSessionId === session.id;
+                    const active = tab.id === activeRightTabId && (currentActiveSessionId === session.id
+                      || (splitGroupIds[0] === session.id && currentActiveSessionId != null && splitGroupIds.includes(currentActiveSessionId)));
                     return (
                       <div key={`${tab.id}-${session.id}`} className={`right-sidebar-tab${active ? ' active' : ''}`}>
                         <button

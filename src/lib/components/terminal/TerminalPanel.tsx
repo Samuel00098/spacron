@@ -37,6 +37,7 @@ import { clampHorizontalScroll } from '$lib/actions/clampHorizontalScroll';
 import { useAction } from '$lib/react/useAction';
 import { useStore } from '$lib/react/useStore';
 import { homeDir } from '$lib/platform/shims/path';
+import { writable } from '$lib/stores/storeCompat';
 import './TerminalPanel.css';
 import { workingRootFor } from '$lib/stores/projectWorktrees';
 
@@ -96,6 +97,10 @@ const EMPTY_PANEL_STATE = Object.freeze({
 export const terminalTabActions: {
   current: { select: (id: number) => void; close: (id: number) => void; create: () => void } | null;
 } = { current: null };
+
+/** Shells grouped into one split. The sidebar header shows only the first as a
+ *  tab; the rest live in the panel's right-edge list. */
+export const terminalSplitGroup = writable<number[]>([]);
 
 export default function TerminalPanel({
   devMode = false,
@@ -930,6 +935,12 @@ export default function TerminalPanel({
     });
     setTabbedSplit(true);
   }
+
+  useEffect(() => {
+    if (!tabbed || !isActiveProject) return;
+    terminalSplitGroup.set(splitGroup.length > 1 ? splitGroup : []);
+    return () => { terminalSplitGroup.set([]); };
+  }, [tabbed, isActiveProject, splitGroup]);
 
   // Drop closed shells from the split; fewer than two means no split view.
   useEffect(() => {
