@@ -112,7 +112,7 @@ export default function StandaloneChatPanel() {
     <section className="chat-mode-panel standalone-structured-panel project-list-chat-panel" aria-label={`Chat: ${title}`}>
       <div className="standalone-structured-header project-list-chat-header">
         <div className="project-list-chat-heading" title={record.cwd !== '.' ? record.cwd : undefined}>
-          <ThreadPlace name="No Project" projectId={null} />
+          <ThreadPlace name="No Project" projectId={null} standalone />
           <ThreadTitle title={title} />
         </div>
         <div className="standalone-structured-header-actions">

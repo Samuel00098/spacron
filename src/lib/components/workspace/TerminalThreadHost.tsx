@@ -103,7 +103,7 @@ export default function TerminalThreadHost({ activeRecordId }: { activeRecordId:
           >
             <div className="standalone-structured-header project-list-chat-header">
               <div className="project-list-chat-heading terminal-thread-heading" title={record.cwd}>
-                <ThreadPlace name={folderLabel} projectId={project?.id ?? null} />
+                <ThreadPlace name={folderLabel} projectId={project?.id ?? null} standalone={record.standalone} />
                 <ThreadTitle title={title} />
                 <span className="terminal-thread-pill" title={`Running ${preset} in terminal`}>
                   <TerminalGlyph />
@@ -224,7 +224,7 @@ export function TerminalThreadRelaunch({
     <section className="chat-mode-panel standalone-structured-panel project-list-chat-panel" aria-label={`Terminal thread: ${title}`}>
       <div className="standalone-structured-header project-list-chat-header">
         <div className="project-list-chat-heading terminal-thread-heading" title={record.cwd}>
-          <ThreadPlace name={projectName} projectId={project?.id ?? null} />
+          <ThreadPlace name={projectName} projectId={project?.id ?? null} standalone={record.standalone} />
           <ThreadTitle title={title} />
           <span className="terminal-thread-pill">
             <TerminalGlyph />

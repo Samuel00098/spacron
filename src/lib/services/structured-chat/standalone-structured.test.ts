@@ -165,6 +165,21 @@ describe('standalone-structured', () => {
     expect(startStandaloneStructuredChat()).not.toBe(first);
   });
 
+  it('starts another chat when the empty one holds an unsent message or was settled', () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal('window', { localStorage: { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => stored.set(k, v), removeItem: (k: string) => stored.delete(k) } });
+    try {
+      const typed = startStandaloneStructuredChat();
+      writeChatDraft(typed, { text: 'not sent yet', attachments: [] });
+      const settled = startStandaloneStructuredChat();
+      expect(settled).not.toBe(typed);
+      structuredSessions.update((all) => ({ ...all, [settled]: { ...all[settled], settledAt: Date.now() } }));
+      expect([typed, settled]).not.toContain(startStandaloneStructuredChat());
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('starts on open and shares that startup with a first prompt sent while loading', async () => {
     const rec = createStandaloneStructuredRecord({ provider: 'claude' });
     const startup = ensureStandaloneRecordStarted(rec.id);
