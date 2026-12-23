@@ -127,3 +127,4 @@ short enough that it says what the note is *about*, never what it says.
 ## Verification & bug replay
 
 - [bug-recorder](bug-recorder.md) - Local Record Bug + replay: shared types, isolated-world console seam, preload/IPC surface, and the no-prompt-change rule
+- [conpty-resize-repaint](conpty-resize-repaint.md) — every PTY resize repaints the full screen; why replay must use the recorded grid (blank space, repeated prompts)

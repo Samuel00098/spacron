@@ -1030,6 +1030,40 @@ export function getSessionOutputProduced(id: number): number {
   return sessionOutputBuffers.get(id)?.produced ?? 0;
 }
 
+// Which grid the PTY had while each stretch of output was produced, by absolute
+// output offset. ConPTY answers every resize by repainting its whole screen from
+// the top; replayed into a grid with fewer rows, that repaint scrolls, leaving a
+// blank band and old prompts above the live one.
+const sessionGridMarks = new Map<number, { at: number; cols: number; rows: number }[]>();
+
+function markSessionGrid(id: number, cols: number, rows: number, at = getSessionOutputProduced(id)) {
+  const marks = sessionGridMarks.get(id) ?? [];
+  // Resizes with no output between them: only the last one matters.
+  while (marks.length && marks[marks.length - 1].at >= at) marks.pop();
+  marks.push({ at, cols, rows });
+  // Drop marks superseded before the retained output begins.
+  const start = getSessionOutputProduced(id) - getSessionOutputLength(id);
+  while (marks.length > 1 && marks[1].at <= start) marks.shift();
+  sessionGridMarks.set(id, marks);
+}
+
+/** The buffered output, split by the grid each part was drawn for. */
+export function getSessionReplay(id: number): { text: string; cols: number; rows: number }[] {
+  const text = getSessionOutputBuffer(id);
+  if (!text) return [];
+  const marks = sessionGridMarks.get(id);
+  if (!marks?.length) return [{ text, ...getTerminalGeometry(id) }];
+  const start = getSessionOutputProduced(id) - text.length;
+  return marks
+    .map(({ at, cols, rows }, i) => ({
+      text: text.slice(i === 0 ? 0 : Math.max(0, at - start), i + 1 < marks.length ? Math.max(0, marks[i + 1].at - start) : undefined),
+      cols,
+      rows,
+    }))
+    // The last one stays even when empty: it is the grid the PTY has now.
+    .filter((part, i, all) => part.text || i === all.length - 1);
+}
+
 /**
  * Length of what {@link getSessionOutputBuffer} would return, without building
  * the string. The polling loops that only compare growth (prompt echo, submit
@@ -1517,6 +1551,7 @@ export async function createTerminalSession(
 
     pty = await ptyPromise;
     sessionGeometry.set(pty.id, { cols, rows });
+    markSessionGrid(pty.id, cols, rows, 0);
     // The token is already in the process's environment; this is what makes it
     // mean "session N" rather than "an agent this app started".
     if (agentChannel) void bindAgentChannel(agentChannel, pty.id);
@@ -2961,8 +2996,15 @@ export async function spawnAgentPreset(
 export function resizeSession(id: number, rows: number, cols: number) {
   const pty = ptyInstances.get(id);
   if (pty) {
+    // Even a same-size resize makes ConPTY repaint its whole screen.
+    const current = sessionGeometry.get(id);
+    if (current?.cols === cols && current.rows === rows) return;
     sessionGeometry.set(id, { cols, rows });
-    pty.resize(cols, rows).catch((err) => console.error('Failed to resize terminal:', err));
+    markSessionGrid(id, cols, rows);
+    pty.resize(cols, rows).catch((err) => {
+      sessionGeometry.delete(id);
+      console.error('Failed to resize terminal:', err);
+    });
   }
 }
 
@@ -2973,6 +3015,7 @@ export async function killAllSessions() {
   exitCallbacks.clear();
   sessionOutputBuffers.clear();
   sessionGeometry.clear();
+  sessionGridMarks.clear();
   sessionOutputDecoders.clear();
   releaseStartupShellClaim();
   sessionInputBuffers.clear();
@@ -3078,6 +3121,7 @@ export async function killSession(id: number, opts?: { preserveWorktree?: boolea
   exitCallbacks.delete(id);
   sessionOutputBuffers.delete(id);
   sessionGeometry.delete(id);
+  sessionGridMarks.delete(id);
   sessionOutputDecoders.delete(id);
   sessionInputBuffers.delete(id);
   agentLaunchStartLengths.delete(id);

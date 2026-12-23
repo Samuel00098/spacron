@@ -19,7 +19,7 @@ import {
   registerExitCallback,
   unregisterDataCallback,
   unregisterExitCallback,
-  getSessionOutputBuffer,
+  getSessionReplay,
   resizeSession,
   sessions as sessionsOrig,
   killSession,
@@ -648,12 +648,17 @@ function TerminalPane({
    * settle-only, and the cell size never changes across a resize, so a mid-drag
    * frame can safely keep painting from the atlas it already has.
    */
+  const replayingRef = useRef(false);
+  const shellResizeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   function applyFit(live: boolean) {
     const container = containerRef.current;
     const fitHost = fitHostRef.current;
     const fitAddon = fitAddonRef.current;
     const term = termRef.current;
     if (!container || !fitHost || !fitAddon || !term) return;
+    // The replay sets the grid itself and fits when it is done.
+    if (replayingRef.current) return;
     // Measure the host (the box FitAddon actually uses), not the padded
     // container — a degenerate host must skip the same way the old
     // container guard did.
@@ -1443,12 +1448,12 @@ function TerminalPane({
       htmlDragOverHandler = handleHtmlDragOver;
       htmlDropHandler = handleHtmlFileDrop;
 
-      const existingBuffer = getSessionOutputBuffer(sessionId);
+      const replay = getSessionReplay(sessionId);
       // A non-empty buffer means this pane is reattaching to a session that was
       // already running (e.g. after a project switch), so its TUI needs a resize
       // kick to repaint once the fit settles. A fresh session paints on its own.
-      const isReattach = !!existingBuffer;
-      if (existingBuffer) {
+      const isReattach = replay.length > 0;
+      if (isReattach) {
         // Gate outbound data until this historical write finishes parsing, so the
         // re-answered color/DA queries it contains don't leak into the live PTY.
         // The gate MUST never stay stuck `true` — while it is, every keystroke for
@@ -1466,9 +1471,25 @@ function TerminalPane({
         // re-answer them and the reply lands in the running child's input as
         // literal `]10;rgb:…` / `]11;rgb:…` junk. This removes the leak at its
         // source; the gate above is now only a backstop.
-        term.write(stripTerminalQueries(existingBuffer), () => {
-          clearTimeout(replayGateTimer);
-          clearReplayGate();
+        //
+        // Each part is parsed at the grid it was drawn for. xterm runs a write's
+        // callback before it parses the next queued write, so the resize lands
+        // between the two parts, and live output queues behind them all.
+        replayingRef.current = true;
+        term.resize(replay[0].cols, replay[0].rows);
+        replay.forEach((part, i) => {
+          term.write(stripTerminalQueries(part.text), () => {
+            if (disposed) return;
+            const next = replay[i + 1];
+            if (next) {
+              term.resize(next.cols, next.rows);
+              return;
+            }
+            replayingRef.current = false;
+            clearTimeout(replayGateTimer);
+            clearReplayGate();
+            doFit();
+          });
         });
       }
 
@@ -1495,7 +1516,21 @@ function TerminalPane({
         if (agentPresetRef.current) noteTerminalInput(sessionId, agentPresetRef.current, data);
         writeToSession(sessionId, data);
       });
-      term.onResize(({ cols, rows }: { cols: number; rows: number }) => resizeSession(sessionId, rows, cols));
+      term.onResize(({ cols, rows }: { cols: number; rows: number }) => {
+        if (replayingRef.current) return;
+        if (shellResizeTimerRef.current !== null) clearTimeout(shellResizeTimerRef.current);
+        shellResizeTimerRef.current = null;
+        if (agentPresetRef.current || term.buffer.active.type === 'alternate') {
+          resizeSession(sessionId, rows, cols);
+          return;
+        }
+        // One resize per gesture for a plain shell: a repaint for a taller,
+        // already outdated grid would scroll this one and leave blank lines.
+        shellResizeTimerRef.current = setTimeout(() => {
+          shellResizeTimerRef.current = null;
+          resizeSession(sessionId, term.rows, term.cols);
+        }, 100);
+      });
       term.onKey(() => {
         if (!isActiveRef.current) onActivate();
       });
@@ -1726,6 +1761,8 @@ function TerminalPane({
 
     return () => {
       disposed = true;
+      replayingRef.current = false;
+      if (shellResizeTimerRef.current !== null) clearTimeout(shellResizeTimerRef.current);
       unlistenOsDrop?.();
       if (executingTimeout) clearTimeout(executingTimeout);
       document.removeEventListener('pane-resize-end', onResizeEnd);
