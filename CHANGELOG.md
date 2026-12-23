@@ -17,6 +17,10 @@ A polish release for Spacron 6 that tidies the chat list and chat window, adds c
 - **Agent updates say what happened.** The update card says when an agent is already up to date or when its update failed, and Cursor is now checked for updates on its own.
 - **Google sign-in in the built-in browser.** Signing in with Google now works in the in-app browser.
 - **A tighter model picker.** Rows are more compact, the picker has a slim scrollbar, and models without their own logo show the agent's logo.
+- **A better Live Voice.** Live Voice now captures audio with an AudioWorklet, with microphone processing and a microphone picker, streaming captions, an audio level meter and push-to-talk. The voice agent can stop the agent it is talking to, and it works without any setup.
+- **Live to-do lists for every agent.** The to-do list an agent keeps now shows live in the chat for all agents, and answers to an agent's questions are sent from the question card itself.
+- **Questions stay in reach.** The question card stays docked above the composer and only appears when an agent asks an explicit structured choice, so ordinary replies no longer pop one up.
+- **Holiday snow.** A light fall of snow drifts across the chat during the holiday season. Turn it off with the snowflake in the title bar or in Settings.
 
 ### Android 1.0.9
 
