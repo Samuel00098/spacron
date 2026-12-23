@@ -246,7 +246,7 @@ export default function TerminalPanel({
   // Read inside the auto-open timer, which would otherwise close over the
   // shell list as it was 80ms earlier — before the workspace restore had
   // created its own startup shell.
-  const showRail = tabbed && shellSessions.length > 1;
+  const showRail = tabbed && tabbedSplit && splitGroup.length > 1;
   const shellSessionsRef = useRef(shellSessions);
   shellSessionsRef.current = shellSessions;
 
@@ -1024,12 +1024,11 @@ export default function TerminalPanel({
               </button>
           </div>
           <div className="terminal-split-rail-list" role="list">
-            {shellSessions.map((session, idx) => {
-              const inSplit = splitGroup.length > 1 && splitGroup.includes(session.id);
+            {shellSessions.map((session, idx) => ({ session, idx })).filter(({ session }) => splitGroup.includes(session.id)).map(({ session, idx }) => {
               return (
                 <div key={session.id} role="listitem" className={`terminal-split-rail-item${activeId === session.id ? ' active' : ''}`}>
                   <button type="button" className="terminal-split-rail-main" onClick={() => terminalTabActions.current?.select(session.id)} title={`Terminal ${idx + 1}`}>
-                    Terminal {idx + 1}{inSplit ? <span className="terminal-split-rail-tag">split</span> : null}
+                    Terminal {idx + 1}
                   </button>
                   <button type="button" className="terminal-split-rail-close" onClick={() => closeSession(session.id)} title={`Close Terminal ${idx + 1}`} aria-label={`Close Terminal ${idx + 1}`}>
                     <svg width="9" height="9" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><line x1="2" y1="2" x2="8" y2="8" /><line x1="8" y1="2" x2="2" y2="8" /></svg>
