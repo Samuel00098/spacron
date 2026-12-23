@@ -209,7 +209,44 @@ pub(super) fn antigravity_candidates(cwd: &str, base: Option<PathBuf>) -> Vec<Ca
     out
 }
 
-/// Conversation id → workspace, from history.jsonl and ACP's `conversations/<id>.meta`.
+/// Conversation id → workspace from the CLI's own `conversation_summaries.db`,
+/// the only place that knows every session's folder. Conversations a session
+/// started for itself are left out, so one is never taken for the session.
+fn antigravity_summary_workspaces(base: &Path) -> HashMap<String, String> {
+    let path = base.join("conversation_summaries.db");
+    if !path.is_file() {
+        return HashMap::new();
+    }
+    let read = || -> rusqlite::Result<HashMap<String, String>> {
+        let conn = rusqlite::Connection::open_with_flags(
+            &path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.busy_timeout(std::time::Duration::from_millis(500))?;
+        let mut stmt = conn.prepare(
+            "SELECT conversation_id, workspace_uris FROM conversation_summaries WHERE parent_conversation_id = ''",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        Ok(rows
+            .filter_map(Result::ok)
+            .filter_map(|(id, uris)| {
+                let uris: Vec<String> = serde_json::from_str(&uris).ok()?;
+                Some((id, folder_of_uri(uris.first()?)?))
+            })
+            .collect())
+    };
+    read().unwrap_or_default()
+}
+
+/// `file:///c%3A/My%20App` → `c:\My App`; `file:///home/me/app` → `/home/me/app`.
+fn folder_of_uri(uri: &str) -> Option<String> {
+    let path = percent_encoding::percent_decode_str(uri.strip_prefix("file://")?).decode_utf8().ok()?;
+    let drive = path.strip_prefix('/').filter(|p| p.as_bytes().get(1) == Some(&b':'));
+    Some(drive.map_or_else(|| path.to_string(), |p| p.replace('/', "\\")))
+}
+
+/// Conversation id → workspace, from history.jsonl, ACP's `conversations/<id>.meta`
+/// and the CLI's summary database.
 pub(super) fn antigravity_workspaces(base: &Path) -> HashMap<String, String> {
     let mut map = HashMap::new();
     for line in read_lines(&base.join("history.jsonl")) {
@@ -245,6 +282,9 @@ pub(super) fn antigravity_workspaces(base: &Path) -> HashMap<String, String> {
                 map.entry(id).or_insert(cwd);
             }
         }
+    }
+    for (id, workspace) in antigravity_summary_workspaces(base) {
+        map.entry(id).or_insert(workspace);
     }
     map
 }
@@ -581,6 +621,26 @@ mod tests {
         fs::write(base.join("cache").join("last_conversations.json"), r#"{ "C:\\work\\app": "abc-123" }"#).unwrap();
         let map = antigravity_workspaces(&base);
         assert_eq!(map.get("abc-123").map(String::as_str), Some("C:\\work\\app"));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn maps_antigravity_conversations_from_the_summary_database() {
+        let base = std::env::temp_dir().join(format!("spacron-agy-db-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&base).unwrap();
+        let conn = rusqlite::Connection::open(base.join("conversation_summaries.db")).unwrap();
+        conn.execute_batch(
+            r#"CREATE TABLE conversation_summaries (conversation_id text, workspace_uris text, parent_conversation_id text);
+            INSERT INTO conversation_summaries VALUES
+                ('win', '["file:///c%3A/My%20Work/app"]', ''), ('unix', '["file:///home/me/app"]', ''),
+                ('none', '[]', ''), ('child', '["file:///home/me/app"]', 'unix');"#,
+        ).unwrap();
+        drop(conn);
+        let map = antigravity_workspaces(&base);
+        assert_eq!(map.get("win").map(String::as_str), Some("c:\\My Work\\app"));
+        assert_eq!(map.get("unix").map(String::as_str), Some("/home/me/app"));
+        assert_eq!(map.len(), 2);
         let _ = fs::remove_dir_all(&base);
     }
 

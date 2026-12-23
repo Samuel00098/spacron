@@ -230,6 +230,39 @@ fn clip(text: &str, max: usize) -> String {
     }
 }
 
+/// The user's own words in a first message that opens with Spacron's brief.
+/// Mirrors `visibleAgentPrompt` in `agent-charter.ts`. Empty when the message
+/// was only the brief, so the next message counts as the first prompt.
+fn visible_prompt(text: &str) -> String {
+    let text = text.replace("\r\n", "\n");
+    // The earlier conversation Spacron sends ahead of a side chat's or a taken-over chat's first message.
+    let text = match text.trim_start().strip_prefix("<spacron-side-chat-context>").and_then(|t| t.split_once("</spacron-side-chat-context>")) {
+        Some((_, rest)) => rest.trim_start().to_string(),
+        None => text,
+    };
+    let mut opening = text.trim_start();
+    if opening.starts_with("Your assigned name is ") {
+        opening = opening.split_once('\n').map_or("", |(_, rest)| rest);
+    }
+    if !["Before taking any action, read and follow \"", "SPACRON AGENT BRIEF ", "SORYQ AGENT BRIEF "]
+        .iter()
+        .any(|brief| opening.starts_with(brief))
+    {
+        return text;
+    }
+    for marker in ["SPACRON_TASK", "SORYQ_TASK"] {
+        let Some((_, rest)) = opening.split_once(&format!("\n<<<{marker}\n")) else { continue };
+        let body = rest.rsplit_once(&format!("\n{marker}>>>")).map_or(rest, |(body, _)| body);
+        return body
+            .replace(&format!("< < <{marker}"), &format!("<<<{marker}"))
+            .replace(&format!("{marker}> > >"), &format!("{marker}>>>"));
+    }
+    if opening.trim_end().ends_with("\nWait for your task.") {
+        return String::new();
+    }
+    text
+}
+
 fn str_of(v: &Value, key: &str) -> Option<String> {
     v.get(key).and_then(Value::as_str).map(str::to_string).filter(|s| !s.is_empty())
 }
@@ -329,7 +362,7 @@ fn parse_claude(path: &Path, times: &Times, account: Option<String>) -> Option<H
                 }
                 if let Some(text) = claude_text(content) {
                     if row.first_prompt.is_empty() {
-                        row.first_prompt = clip(&text, PROMPT_CHARS);
+                        row.first_prompt = clip(&visible_prompt(&text), PROMPT_CHARS);
                     }
                     row.message_count += 1;
                 }
@@ -455,7 +488,7 @@ fn parse_codex(path: &Path, times: &Times, account: Option<String>) -> Option<Hi
                     Some("user") => {
                         if let Some(text) = codex_message_text(p, "input_text") {
                             if row.first_prompt.is_empty() {
-                                row.first_prompt = clip(&text, PROMPT_CHARS);
+                                row.first_prompt = clip(&visible_prompt(&text), PROMPT_CHARS);
                             }
                             row.message_count += 1;
                         }
@@ -567,7 +600,7 @@ fn scan_opencode(limit: usize) -> Vec<HistoryRow> {
             let first_prompt = first
                 .and_then(|data| serde_json::from_str::<Value>(&data).ok())
                 .and_then(|v| str_of(&v, "text"))
-                .map(|t| clip(&t, PROMPT_CHARS))
+                .map(|t| clip(&visible_prompt(&t), PROMPT_CHARS))
                 .unwrap_or_default();
             // `model` may be a bare id or a JSON object with one.
             let model = model.filter(|m| !m.is_empty()).map(|m| {
@@ -716,7 +749,7 @@ fn parse_extra(agent: &str, path: &Path, times: &Times) -> Option<HistoryRow> {
         };
         if matches!(role, "user" | "assistant") && !text.trim().is_empty() {
             row.message_count += 1;
-            if role == "user" && row.first_prompt.is_empty() { row.first_prompt = clip(&text, PROMPT_CHARS); }
+            if role == "user" && row.first_prompt.is_empty() { row.first_prompt = clip(&visible_prompt(&text), PROMPT_CHARS); }
         }
     }
     if head_only { row.message_count = 0; }
@@ -853,6 +886,23 @@ mod tests {
         assert_eq!(row.branch.as_deref(), Some("main"));
         assert_eq!(row.model.as_deref(), Some("claude-x"));
         assert_eq!(row.message_count, 2);
+    }
+
+    #[test]
+    fn the_first_prompt_is_the_task_and_not_the_brief() {
+        let brief = format!("Before taking any action, read and follow \"brief.md\". {}", "x".repeat(900));
+        let wrap = |task: &str| format!("Your assigned name is Ada.\n{brief}\nYOUR TASK (follow the project brief before acting):\n<<<SPACRON_TASK\n{task}\nSPACRON_TASK>>>");
+        assert_eq!(visible_prompt(&wrap("Fix the login\nbug")), "Fix the login\nbug");
+        assert_eq!(visible_prompt(&wrap("a SPACRON_TASK> > > b")), "a SPACRON_TASK>>> b");
+        assert_eq!(visible_prompt("Why <<<SPACRON_TASK?"), "Why <<<SPACRON_TASK?");
+        let handover = |rest: &str| format!("<spacron-side-chat-context>\nYou are taking over.\n</spacron-side-chat-context>\n\n{rest}");
+        assert_eq!(visible_prompt(&handover("Carry on")), "Carry on");
+        assert_eq!(visible_prompt(&handover(&wrap("Carry on"))), "Carry on");
+
+        let line = |text: &str| serde_json::json!({ "type": "user", "message": { "content": text } }).to_string();
+        let body = format!("{}\n{}\n", line(&format!("{brief}\nWait for your task.")), line("Add a retry"));
+        let (path, t) = tmp("brief-first.jsonl", &body);
+        assert_eq!(parse_claude(&path, &t, None).unwrap().first_prompt, "Add a retry");
     }
 
     #[test]

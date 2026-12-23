@@ -22,6 +22,7 @@ import {
 import { customAgents } from '$lib/stores/customAgents';
 import { readTerminalTranscript, resumeArgs, transcriptAgentFor } from '$lib/services/terminal-chat';
 import { showToast } from '$lib/stores/notification';
+import { copyTextToClipboard } from '$lib/utils/clipboard';
 import { get } from '$lib/stores/storeCompat';
 import { closeBots } from '$lib/services/bots/bots';
 import { showProjectListChat, showStandaloneStructuredChat } from '$lib/stores/chatNavigation';
@@ -89,7 +90,7 @@ function saveCollapsed(keys: Set<string>) {
 }
 
 function copy(text: string, what: string) {
-  void navigator.clipboard?.writeText(text).then(() => showToast(`Copied ${what}`, 'success')).catch(() => showToast(`Couldn't copy ${what}`, 'warning'));
+  void copyTextToClipboard(text).then(() => showToast(`Copied ${what}`, 'success')).catch(() => showToast(`Couldn't copy ${what}`, 'warning'));
 }
 
 const Check = () => (
@@ -290,6 +291,9 @@ export default function AgentHistoryTab() {
           knownRevision: null,
           account: targetRow.account === 'default' ? null : targetRow.account,
         }).catch(() => null);
+        if (!transcript?.messages?.length && row.messageCount > 0) {
+          showToast('The earlier messages could not be shown, but the agent still remembers this session.', 'warning');
+        }
         chat = savedChat(targetRow) ?? createProjectListChatRecord({
           projectId,
           cwd: row.cwd,
@@ -332,7 +336,8 @@ export default function AgentHistoryTab() {
     const key = rowKey(row);
     const expanded = open === key;
     const agent = agentOptions.find((a) => a.id === row.agent);
-    const accountText = sessionAccountLabel(row, accounts.accounts) ?? 'Account not recorded';
+    const knownAccount = sessionAccountLabel(row, accounts.accounts);
+    const accountText = knownAccount ?? 'Account not recorded';
     const target = resumeTarget(row);
     const others = continueAccounts(row, accounts.accounts);
     return (
@@ -417,7 +422,7 @@ export default function AgentHistoryTab() {
             )}
             <div className="ah-detail-actions">
               <button type="button" className="ah-btn" onClick={() => copy(row.id, 'session ID')}>Copy session ID</button>
-              {accountText && <button type="button" className="ah-btn" onClick={() => copy(accountText, 'account')}>Copy account</button>}
+              {knownAccount && !knownAccount.endsWith('(account not recorded)') && <button type="button" className="ah-btn" onClick={() => copy(knownAccount, 'account')}>Copy account</button>}
               {row.logPath && <button type="button" className="ah-btn" onClick={() => copy(row.logPath!, 'log path')}>Copy log path</button>}
               {row.firstPrompt && <button type="button" className="ah-btn" onClick={() => copy(row.firstPrompt, 'first prompt')}>Copy first prompt</button>}
             </div>
