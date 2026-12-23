@@ -6,6 +6,7 @@ import { pushConsoleLog } from '$lib/stores/previewConsole';
 import { useStore } from '$lib/react/useStore';
 import { showAgentBrowserCursor } from '$lib/stores/settings';
 import { AgentBrowserCursor } from './AgentBrowserCursor';
+import { pagesToLoad } from './browserSleep';
 
 const agentActivityLabels = {
   thinking: 'Thinking…',
@@ -30,6 +31,8 @@ export interface ElectronBrowserTabInput {
   title?: string;
   navNonce?: number;
   partition?: string;
+  /** When an agent last asked for this page. */
+  agentAskedAt?: number;
 }
 
 export interface ElectronBrowserHostProps {
@@ -67,6 +70,14 @@ interface ElectronWebviewElement extends HTMLElement {
   getWebContentsId(): number;
   getURL(): string;
   loadURL(url: string): Promise<void>;
+  isCurrentlyAudible?(): boolean;
+}
+
+/** Where a page was when it went to sleep, and the address it had been given by then. */
+interface SleptPage {
+  command: string;
+  navNonce: number;
+  at: string;
 }
 
 const DEFAULT_PARTITION = 'persist:spacron-browser';
@@ -83,6 +94,7 @@ interface WebviewTabProps {
   zoomFactor: number;
   pageTheme: 'light' | 'dark';
   lastReportedUrlRef: MutableRefObject<Map<string, string>>;
+  sleptPagesRef: MutableRefObject<Map<string, SleptPage>>;
   onWebviewUnsupported?: () => void;
 }
 
@@ -98,15 +110,18 @@ function ElectronWebviewTab({
   zoomFactor,
   pageTheme,
   lastReportedUrlRef,
+  sleptPagesRef,
   onWebviewUnsupported,
 }: WebviewTabProps) {
   // Fixed at mount: during a project switch the old tabs outlive the active project id.
   const projectIdRef = useRef(projectId);
   const webviewRef = useRef<ElectronWebviewElement | null>(null);
-  const initialUrlRef = useRef<string>(tab.url?.trim() || 'about:blank');
-  const lastCommandRef = useRef<{ url: string; navNonce: number }>({
-    url: initialUrlRef.current,
-    navNonce: tab.navNonce ?? 0,
+  const [firstCommand] = useState(() => ({ url: tab.url?.trim() || 'about:blank', navNonce: tab.navNonce ?? 0 }));
+  const lastCommandRef = useRef<{ url: string; navNonce: number }>(firstCommand);
+  // A page waking up goes back to where it was, unless it was sent somewhere else meanwhile.
+  const [initialUrl] = useState(() => {
+    const slept = sleptPagesRef.current.get(tab.id);
+    return slept && slept.command === firstCommand.url && slept.navNonce === firstCommand.navNonce ? slept.at : firstCommand.url;
   });
   const attachedWcIdRef = useRef<number | null>(null);
   const [registeredWcId, setRegisteredWcId] = useState<number | null>(null);
@@ -137,7 +152,7 @@ function ElectronWebviewTab({
           return;
         }
         attachedWcIdRef.current = wcId;
-        const desiredUrl = lastCommandRef.current.url;
+        const desiredUrl = lastCommandRef.current === firstCommand ? initialUrl : lastCommandRef.current.url;
         void bridge.browser
           .attachTab(tab.id, wcId, {
             url: desiredUrl,
@@ -185,8 +200,14 @@ function ElectronWebviewTab({
       wv.removeEventListener('did-attach', attachIfReady);
       wv.removeEventListener('dom-ready', attachIfReady);
       attachedWcIdRef.current = null;
+      const at = lastReportedUrlRef.current.get(tab.id);
+      if (at && at !== 'about:blank') {
+        sleptPagesRef.current.set(tab.id, { command: lastCommandRef.current.url, navNonce: lastCommandRef.current.navNonce, at });
+      }
       void bridge.browser.detachTab(tab.id).catch(() => {});
     };
+    // The rest are refs and values fixed at mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab.id, partition]);
 
   useEffect(() => {
@@ -266,7 +287,8 @@ function ElectronWebviewTab({
     // Keep the routing partition in tab metadata while using the saved browser profile.
     partition: DEFAULT_PARTITION,
     allowpopups: '',
-    src: initialUrlRef.current,
+    src: initialUrl,
+    'data-tab-id': tab.id,
     'data-blank-page': !tab.url?.trim() || tab.url.trim() === 'about:blank' ? '' : undefined,
     className: `electron-browser-webview${isActive ? ' is-active' : ''}`,
     style: {
@@ -322,6 +344,11 @@ export default function ElectronBrowserHost({
   const lastActiveTabIdRef = useRef<string | null>(null);
   const tabIdsRef = useRef<Set<string>>(new Set());
   tabIdsRef.current = new Set(tabs.map((t) => t.id));
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const sleptPagesRef = useRef<Map<string, SleptPage>>(new Map());
+  const usedAtRef = useRef<Map<string, number>>(new Map());
+  const [loadedIds, setLoadedIds] = useState<ReadonlySet<string>>(new Set());
+  const [wakeCount, setWakeCount] = useState(0);
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
   const callbacksRef = useRef({
@@ -340,6 +367,57 @@ export default function ElectronBrowserHost({
     onDesignSelect,
     onDesignCancel,
   };
+
+  // Only a few pages of a project stay loaded; bots' own pages are left alone.
+  const pageKey = JSON.stringify(tabs.map((tab) => [tab.id, tab.agentAskedAt ?? 0]));
+  const agentKey = Object.keys(agentTabs).sort().join('|');
+  useEffect(() => {
+    if (scope !== 'project') return;
+    const now = Date.now();
+    const usedAt = usedAtRef.current;
+    if (activeTabId) usedAt.set(activeTabId, now);
+    const audible = (id: string) => {
+      const page = hostRef.current?.querySelector<ElectronWebviewElement>(`webview[data-tab-id="${CSS.escape(id)}"]`);
+      try {
+        return Boolean(page?.isCurrentlyAudible?.());
+      } catch {
+        return false; // not attached yet
+      }
+    };
+    const next = pagesToLoad((JSON.parse(pageKey) as [string, number][]).map(([id, askedAt]) => ({
+      id,
+      usedAt: Math.max(askedAt, usedAt.get(id) ?? 0),
+      busy: id === activeTabId || agentKey.split('|').includes(id) || audible(id),
+    })), now);
+    setLoadedIds((previous) => (previous.size === next.size && [...next].every((id) => previous.has(id)) ? previous : next));
+  }, [scope, pageKey, agentKey, activeTabId, wakeCount]);
+
+  const isLoaded = (id: string) => scope !== 'project' || id === activeTabId || loadedIds.has(id);
+  const asleepKey = JSON.stringify(tabs.filter((tab) => !isLoaded(tab.id)).map((tab) => ({
+    id: tab.id,
+    url: lastReportedUrlRef.current.get(tab.id) ?? tab.url,
+    title: tab.title ?? '',
+    partition: tab.partition || partition,
+    projectId,
+  })));
+  useEffect(() => {
+    if (scope !== 'project') return;
+    void getElectronBridge()?.browser.setSleepingTabs?.(JSON.parse(asleepKey)).catch(() => {});
+  }, [scope, asleepKey]);
+  useEffect(() => {
+    if (scope !== 'project') return;
+    const bridge = getElectronBridge();
+    const stop = bridge?.listen('browser:wake-tab', (raw) => {
+      const tabId = (raw as { tabId?: string } | null)?.tabId;
+      if (!tabId || !tabIdsRef.current.has(tabId)) return;
+      usedAtRef.current.set(tabId, Date.now());
+      setWakeCount((count) => count + 1);
+    });
+    return () => {
+      stop?.();
+      void bridge?.browser.setSleepingTabs?.([]).catch(() => {});
+    };
+  }, [scope]);
 
   // Notify BrowserManager when active project tab changes (for DevTools & Agent CDP).
   // Dedicated (bot) hosts never touch BrowserManager's project `activeTabId`.
@@ -503,6 +581,7 @@ export default function ElectronBrowserHost({
 
   return (
     <div
+      ref={hostRef}
       className="electron-browser-host"
       style={{
         position: 'relative',
@@ -512,7 +591,7 @@ export default function ElectronBrowserHost({
         overflow: 'hidden',
       }}
     >
-      {tabs.map((tab) => (
+      {tabs.filter((tab) => isLoaded(tab.id)).map((tab) => (
         <ElectronWebviewTab
           key={tab.id}
           tab={tab}
@@ -526,6 +605,7 @@ export default function ElectronBrowserHost({
           viewportSize={viewportSize}
           zoomFactor={zoomFactor}
           lastReportedUrlRef={lastReportedUrlRef}
+          sleptPagesRef={sleptPagesRef}
           onWebviewUnsupported={() => setWebviewUnsupported(true)}
         />
       ))}

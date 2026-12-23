@@ -76,7 +76,7 @@ import {
   startStandaloneStructuredChat,
 } from '$lib/stores/chatNavigation';
 import { chatDiffReview } from '$lib/stores/chatDiffReview';
-import { loadChatLayout, loadChatReview, newChatLayout, resolveChatLayout, saveChatLayout } from '$lib/stores/chatLayoutMemory';
+import { loadChatLayout, loadChatReview, newChatLayout, pageInOtherLayout, resolveChatLayout, saveChatLayout } from '$lib/stores/chatLayoutMemory';
 import ChatDiffReview from '$lib/components/terminal/ChatDiffReview';
 import { speakText } from '$lib/services/read-aloud';
 import PreviewPanel from '$lib/components/preview/PreviewPanelLazy.tsx';
@@ -125,7 +125,7 @@ import {
 import { toggleCommandPalette, registerCommand } from '$lib/stores/commandpalette';
 import { showToast } from '$lib/stores/notification';
 import { saveActiveFile, formatActiveFile } from '$lib/stores/editor';
-import { previewTabs, activePreviewTabId, selectPreviewBrowserTab, closePreviewBrowserTab, leaveOtherChatsPreviewTab } from '$lib/stores/preview';
+import { previewTabs, activePreviewTabId, selectPreviewBrowserTab, closePreviewBrowserTab } from '$lib/stores/preview';
 import { chatOnScreen, previewOpenedBehind } from '$lib/stores/chatOnScreen';
 import { getElectronBridge, isElectronRuntime } from '$lib/platform/bridge';
 import { useSettingsStore } from '$lib/stores/zustand/settings';
@@ -1898,12 +1898,18 @@ export default function AppShell() {
   // change, so the page inside never reloads (the same rule the stage applies
   // through `isPersistentRoomId`).
   const previewDockedOpen = layoutState.previewVisible && layoutState.previewDocked;
-  // A page an agent works in stays loaded while the sidebar is closed or on
-  // another tab, so its agent can go on without it coming into view.
+  // The project's browser stays loaded while the sidebar is closed or on another
+  // tab: an agent goes on in its page, and a chat that has the browser closed
+  // does not make the page reload in the chat that has it open.
   const agentPageLive = useStore(previewTabs).some((tab) => tab.agentLive);
-  const keepBrowserLoaded = previewDockedOpen && agentPageLive && isElectronRuntime();
+  const [browserShownIn, setBrowserShownIn] = useState<string | null>(null);
+  const keepBrowserLoaded = previewDockedOpen && isElectronRuntime()
+    && (agentPageLive || browserShownIn === (activeProjectIdValue ?? ''));
   const showingDockedPreview =
     previewDockedOpen && rightSidebarTab === 'preview' && rightDrawerToolOf(layoutState) === null;
+  useEffect(() => {
+    if (showingDockedPreview && rightSidebarOpen && !projectSwitching) setBrowserShownIn(activeProjectIdValue ?? '');
+  }, [showingDockedPreview, rightSidebarOpen, projectSwitching, activeProjectIdValue]);
   // Tabs are declared here (not with the rest of the tab code below) because
   // the sidebar's width depends on whether the Editor tab is showing.
   type RightSurfaceId = 'preview' | 'sidechat' | 'editor' | 'terminal' | RightNavigatorTool | RightTool;
@@ -2340,8 +2346,9 @@ export default function AppShell() {
       removeSideChat(tab.sidePaneId);
       if (!tab.subagent) void killSession(tab.sidePaneId);
     }
-    if (tab.surface === 'preview' && tab.previewTabId && remaining.some((t) => t.surface === 'preview')) {
-      closePreviewBrowserTab(tab.previewTabId);
+    if (tab.surface === 'preview' && tab.previewTabId && !pageInOtherLayout(tab.previewTabId, layoutChatId)) {
+      if (remaining.some((t) => t.surface === 'preview')) closePreviewBrowserTab(tab.previewTabId);
+      else setBrowserShownIn(null);
     }
     if (activeRightTabId !== tab.id) return;
     const next = remaining[Math.max(0, index - 1)] ?? null;
@@ -2410,12 +2417,9 @@ export default function AppShell() {
         ? openProjectListChat.recordId
         : null;
 
-  // Must stay before the effect that puts a chat's own sidebar back, which then
-  // picks the page that chat was on.
   useEffect(() => {
     chatOnScreen.set({ chatId: layoutChatId, projectId: activeProjectIdValue ?? null });
-    if (!projectSwitching) leaveOtherChatsPreviewTab();
-  }, [layoutChatId, activeProjectIdValue, projectSwitching]);
+  }, [layoutChatId, activeProjectIdValue]);
 
   // --- Side chats: one tab each, in the chat they were opened from -----------
   const sideChatState = useStore(sideChats);
@@ -3178,8 +3182,8 @@ export default function AppShell() {
       if (previewDockedOpen) {
         // Showing → close it; open but hidden behind another tab → show it.
         if (!leavingBots && showingDockedPreview && rightSidebarOpen) {
-          // Switching Preview off would unload the page an agent is working in.
-          if (!keepBrowserLoaded) togglePreviewVisible();
+          // Switching Preview off would unload a page an agent works in or another chat shows.
+          if (!agentPageLive && !pageInOtherLayout(get(activePreviewTabId), layoutChatId)) togglePreviewVisible();
           closeRightSidebar();
         }
         else {

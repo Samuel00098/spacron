@@ -16,10 +16,9 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn().mockResolvedValue(3999)
 import { get } from './storeCompat';
 import { chatPlace, openAgentPreview, revealAgentPreview } from './agentBrowserChats';
 import { chatOnScreen, previewOpenedBehind } from './chatOnScreen';
-import { loadChatLayout } from './chatLayoutMemory';
+import { loadChatLayout, pageInOtherLayout } from './chatLayoutMemory';
 import {
-  activePreviewTabId, addPreviewTabBehind, closePreviewBrowserTab, createPreviewBrowserTab, isOtherChatsPreviewTab,
-  leaveOtherChatsPreviewTab, markAgentPreviewTab, previewTabs, selectPreviewBrowserTab,
+  activePreviewTabId, addPreviewTabBehind, closePreviewBrowserTab, createPreviewBrowserTab, previewTabs,
 } from './preview';
 import { useLayoutStore } from './zustand/layout';
 
@@ -27,7 +26,7 @@ type Owner = NonNullable<Parameters<typeof chatPlace>[0]>;
 const chat = (id: string, projectId: string | null = 'p1') => ({ id, projectId, listChat: true }) as unknown as Owner;
 const page = { url: 'https://example.com/', tabId: 'preview-tab-agent' };
 
-describe('an agent\'s browser belongs to its chat', () => {
+describe('one browser for the project, one layout for each chat', () => {
   beforeEach(() => {
     localStorage.clear();
     previewOpenedBehind.current = false;
@@ -42,7 +41,7 @@ describe('an agent\'s browser belongs to its chat', () => {
     await openAgentPreview(page, chat('theirs'));
     expect(get(activePreviewTabId)).toBe(active);
     expect(previewOpenedBehind.current).toBe(true);
-    expect(get(previewTabs).find((tab) => tab.id === page.tabId)).toMatchObject({ ownerChatId: 'theirs', agentLive: true });
+    expect(get(previewTabs).find((tab) => tab.id === page.tabId)).toMatchObject({ url: page.url, agentLive: expect.any(Number) });
     expect(loadChatLayout('theirs')).toMatchObject({ open: true, tab: 'preview' });
     expect(loadChatLayout('theirs')?.tabs).toEqual([expect.objectContaining({ previewTabId: page.tabId })]);
     expect(loadChatLayout('mine')).toBeNull();
@@ -55,7 +54,7 @@ describe('an agent\'s browser belongs to its chat', () => {
   it('shows the page when its chat is the one on screen', async () => {
     await openAgentPreview({ url: page.url, newTab: true }, chat('mine'));
     const shown = get(previewTabs).find((tab) => tab.id === get(activePreviewTabId));
-    expect(shown).toMatchObject({ url: page.url, ownerChatId: 'mine' });
+    expect(shown).toMatchObject({ url: page.url });
     expect(useLayoutStore.getState().previewVisible).toBe(true);
     expect(previewOpenedBehind.current).toBe(false);
   });
@@ -64,7 +63,6 @@ describe('an agent\'s browser belongs to its chat', () => {
     await openAgentPreview({ url: page.url, newTab: true }, undefined);
     const shown = get(previewTabs).find((tab) => tab.id === get(activePreviewTabId));
     expect(shown?.url).toBe(page.url);
-    expect(shown?.ownerChatId).toBeUndefined();
   });
 
   it('adds nothing for a chat in another project', async () => {
@@ -74,17 +72,15 @@ describe('an agent\'s browser belongs to its chat', () => {
     expect(get(previewTabs)).toHaveLength(before);
   });
 
-  it('leaves another chat\'s page when you move on, and never falls back to one', () => {
+  it('shares pages between chats, and knows when another chat still shows one', async () => {
     const mine = get(activePreviewTabId);
     const theirs = addPreviewTabBehind(page.url);
-    markAgentPreviewTab(theirs, 'theirs');
-    selectPreviewBrowserTab(theirs);
-    leaveOtherChatsPreviewTab();
-    expect(get(activePreviewTabId)).toBe(mine);
+    await revealAgentPreview(theirs, chat('theirs'));
+    expect(pageInOtherLayout(theirs, 'mine')).toBe(true);
+    expect(pageInOtherLayout(theirs, 'theirs')).toBe(false);
+    expect(pageInOtherLayout(mine, 'mine')).toBe(false);
 
     closePreviewBrowserTab(mine);
-    const active = get(previewTabs).find((tab) => tab.id === get(activePreviewTabId));
-    expect(active && isOtherChatsPreviewTab(active)).toBe(false);
-    expect(get(previewTabs).some((tab) => tab.id === theirs)).toBe(true);
+    expect(get(activePreviewTabId)).toBe(theirs);
   });
 });

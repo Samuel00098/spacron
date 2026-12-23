@@ -1,7 +1,8 @@
 /**
- * An agent's browser belongs to the chat the agent works in. While that chat is
- * not on screen its pages open behind it: they load and work, but the sidebar
- * you are looking at does not move. They are there when you open the chat.
+ * Browser pages belong to the project and every chat in it can open them; what
+ * belongs to a chat is its layout. While an agent's chat is not on screen its
+ * pages open behind it: they load and work, but the sidebar you are looking at
+ * does not move. Its own chat has the browser open when you go there.
  */
 import { get } from './storeCompat';
 import { chatOnScreen, previewOpenedBehind } from './chatOnScreen';
@@ -77,7 +78,7 @@ export async function openAgentPreview(
   if (place === 'elsewhere') return;
   if (owner && place === 'behind') {
     const tabId = addPreviewTabBehind(request.url, { id: request.tabId, partition: request.partition });
-    markAgentPreviewTab(tabId, owner.id);
+    markAgentPreviewTab(tabId);
     keepInLayout(owner, tabId);
     if (!useLayoutStore.getState().previewVisible) {
       previewOpenedBehind.current = true;
@@ -88,14 +89,14 @@ export async function openAgentPreview(
   if (request.tabId) {
     // Its chat came on screen after the browser asked for this exact tab.
     const tabId = addPreviewTabBehind(request.url, { id: request.tabId, partition: request.partition });
-    if (owner) markAgentPreviewTab(tabId, owner.id);
+    if (owner) markAgentPreviewTab(tabId);
     await revealPreviewInSidebar(tabId);
     return;
   }
   await openUrlInPreviewPanel(request.url, {
     inApp: true, newTab: request.newTab, partition: request.partition, snapToSidebar: request.snapToSidebar,
   });
-  if (owner) markAgentPreviewTab(get(activePreviewTabId), owner.id);
+  if (owner) markAgentPreviewTab(get(activePreviewTabId));
 }
 
 export async function revealAgentPreview(tabId: string | undefined, owner: ChatRecord | undefined): Promise<void> {

@@ -1,4 +1,3 @@
-import { chatOnScreen } from './chatOnScreen';
 import { writable, get } from '$lib/stores/storeCompat';
 import { arenaOpen } from './arenaOpen';
 import { showToast } from './notification';
@@ -30,10 +29,8 @@ export type PreviewTab = {
   historyIndex: number;
   /** Optional isolated Electron browser session partition (e.g. for visible bot runs). */
   partition?: string;
-  /** The chat whose agent opened this page. Other chats do not list it. */
-  ownerChatId?: string;
-  /** An agent has worked in this page, so it stays loaded while out of sight. This run only. */
-  agentLive?: boolean;
+  /** When an agent last asked for this page, so it loads while out of sight. This run only. */
+  agentLive?: number;
   mediaPlaybackState?: {
     currentTime: number;
     paused: boolean;
@@ -301,25 +298,8 @@ export function addPreviewTabBehind(url: string, options: { id?: string; partiti
   return tab.id;
 }
 
-export function markAgentPreviewTab(tabId: string, ownerChatId?: string) {
-  previewTabs.update((tabs) => tabs.map((tab) => tab.id === tabId
-    ? { ...tab, agentLive: true, ...(ownerChatId ? { ownerChatId } : {}) }
-    : tab));
-}
-
-/** Whether an agent in a chat other than the one on screen opened this page. */
-export function isOtherChatsPreviewTab(tab: PreviewTab, chatId = get(chatOnScreen)?.chatId): boolean {
-  return Boolean(tab.ownerChatId && tab.ownerChatId !== chatId);
-}
-
-/** Leave another chat's page for one that may be seen here. */
-export function leaveOtherChatsPreviewTab() {
-  const tabs = get(previewTabs);
-  const active = tabs.find((tab) => tab.id === getActiveTabId());
-  if (!active || !isOtherChatsPreviewTab(active)) return;
-  const own = tabs.filter((tab) => !isOtherChatsPreviewTab(tab)).at(-1);
-  if (own) selectPreviewBrowserTab(own.id);
-  else createPreviewBrowserTab('/');
+export function markAgentPreviewTab(tabId: string) {
+  previewTabs.update((tabs) => tabs.map((tab) => tab.id === tabId ? { ...tab, agentLive: Date.now() } : tab));
 }
 
 export function createBlankPreviewBrowserTab() {
@@ -353,7 +333,6 @@ export function closePreviewBrowserTab(tabId: string) {
     const fallbackTab = remaining[fallbackIndex] || remaining[0];
     activePreviewTabId.set(fallbackTab.id);
     setCurrentUrlStore(fallbackTab.url);
-    leaveOtherChatsPreviewTab();
   }
 }
 

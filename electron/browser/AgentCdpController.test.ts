@@ -101,6 +101,8 @@ describe('agent browser screenshots', () => {
         navigate: vi.fn().mockResolvedValue(undefined),
         selectTab: vi.fn(),
         setTabAgentControl: vi.fn(),
+        listSleepingTabs: vi.fn().mockReturnValue([]),
+        wakeTab: vi.fn().mockResolvedValue(true),
       };
       const controller = new AgentCdpController(browser as unknown as BrowserManager);
       controller.setDefaultAgentBrowserAutoShow(true);
@@ -118,6 +120,44 @@ describe('agent browser screenshots', () => {
       expect(browser.setTabAgentControl.mock.calls.map(([id]) => id)).not.toContain('yours');
       expect(browser.selectTab).not.toHaveBeenCalled();
       expect(browser.createHiddenTab).not.toHaveBeenCalled();
+    });
+
+    const open = { action: 'new', url: 'http://localhost:5173/' };
+    const others = (browser: ReturnType<typeof setup>['browser']) => {
+      browser.listTabs.mockReturnValue([{ id: 'shared', url: open.url, ownerAgent: null }]);
+      browser.getTabWebContents.mockReturnValue({ getURL: () => open.url, isDestroyed: () => false });
+    };
+
+    it('shares a page another chat of the project has open, without showing it here', async () => {
+      const { browser, controller } = setup('behind');
+      others(browser);
+      await controller.callTool('browser_tabs', open, agent);
+      expect(browser.requestOpenPreview).not.toHaveBeenCalled();
+      expect(browser.selectTab).not.toHaveBeenCalled();
+      expect(browser.requestRevealPreview).toHaveBeenCalledWith(expect.objectContaining({ agentId: 'agent-7', tabId: 'shared' }));
+    });
+
+    it('takes a page from another agent only once that agent is done', async () => {
+      const { browser, controller } = setup('behind');
+      others(browser);
+      controller.setAgentChatPlaces({ 'agent-7': 'behind', 'agent-8': 'behind' });
+      await controller.callTool('browser_tabs', open, { ...agent, agentId: 'agent-8' });
+      await controller.callTool('browser_tabs', open, agent);
+      expect(browser.requestOpenPreview).toHaveBeenCalledOnce();
+
+      controller.endAgentTurn('agent-8');
+      await controller.callTool('browser_tabs', open, { ...agent, agentId: 'agent-7' });
+      expect(browser.requestOpenPreview).toHaveBeenCalledOnce();
+      expect(browser.setTabAgentControl).toHaveBeenLastCalledWith('shared', { sessionId: 'agent-7', name: 'Codex' });
+    });
+
+    it('loads a sleeping page again instead of opening a copy', async () => {
+      const { browser, controller } = setup('behind');
+      browser.listSleepingTabs.mockReturnValue([{ id: 'asleep', url: open.url, partition: 'persist:spacron-browser' }]);
+      await controller.callTool('browser_tabs', open, agent);
+      expect(browser.wakeTab).toHaveBeenCalledWith('asleep');
+      expect(browser.requestOpenPreview).not.toHaveBeenCalled();
+      expect(browser.setTabAgentControl).toHaveBeenLastCalledWith('asleep', { sessionId: 'agent-7', name: 'Codex' });
     });
 
     it('works in a hidden page when its own cannot load', async () => {
@@ -144,6 +184,7 @@ describe('agent browser screenshots', () => {
       waitForGuestTab: vi.fn().mockResolvedValue('chat-tab'),
       getTabWebContents: vi.fn().mockReturnValue({ getURL: () => 'about:blank' }),
       setTabAgentControl: vi.fn(),
+      listSleepingTabs: () => [],
     });
 
     it('opens its tab in the right sidebar', async () => {

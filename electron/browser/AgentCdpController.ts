@@ -78,6 +78,8 @@ export class AgentCdpController {
   /** Where the agent's pointer last was per tab, so the next move glides from there. */
   private pointerPositions = new Map<string, { x: number; y: number }>();
   private agentTabBindings = new Map<string, string>(); // agentId -> tabId
+  /** Agents whose turn was reported over: the pages they used are free for others in the project. */
+  private finishedAgents = new Set<string>();
   private callsInFlight = new Map<string, number>(); // agentId -> running tool calls
   private idleTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Agents whose chat is not on screen, and whether its page can load behind it. */
@@ -135,8 +137,28 @@ export class AgentCdpController {
     this.browser.setAgentPaused(tabId, false);
   }
 
-  /** The agent's turn is over: take its name off every visible tab. The binding stays, so its next turn resumes the same tab. */
+  private bindTab(agentId: string, tabId: string): void {
+    for (const [other, tid] of this.agentTabBindings) {
+      if (other !== agentId && tid === tabId && this.finishedAgents.has(other)) this.agentTabBindings.delete(other);
+    }
+    this.agentTabBindings.set(agentId, tabId);
+  }
+
+  /** Another agent that is still at work has this page. */
+  private boundToOther(tabId: string, agentId: string): boolean {
+    return Array.from(this.agentTabBindings).some(
+      ([other, tid]) => other !== agentId && tid === tabId && !this.finishedAgents.has(other),
+    );
+  }
+
+  /** The agent's turn is over. Its next turn resumes the same tab, unless another agent has taken it by then. */
   endAgentTurn(agentId: string): void {
+    this.finishedAgents.add(agentId);
+    this.releaseNames(agentId);
+  }
+
+  /** Take the agent's name off every visible tab. */
+  private releaseNames(agentId: string): void {
     clearTimeout(this.idleTimers.get(agentId));
     this.idleTimers.delete(agentId);
     // Hidden tabs keep their owner: closing the run's tabs looks them up by it.
@@ -241,16 +263,35 @@ export class AgentCdpController {
       if (partition && t.partition !== partition) continue;
       if (t.agentPaused || this.browser.isAgentPaused(t.id)) continue;
       if (t.ownerAgent && t.ownerAgent.sessionId !== agentId) continue;
-      const boundElsewhere = Array.from(this.agentTabBindings.entries()).some(
-        ([other, tid]) => other !== agentId && tid === t.id,
-      );
-      if (boundElsewhere) continue;
+      if (this.boundToOther(t.id, agentId)) continue;
       const wc = this.browser.getTabWebContents(t.id);
       if (!wc || wc.isDestroyed() || !this.browser.isHostedTab(t.id, wc)) continue;
       if (AgentCdpController.sameDestination(t.url, url)) return t.id;
       if (!sameSiteId && /^https?:/i.test(url) && AgentCdpController.sameSite(t.url, url)) sameSiteId = t.id;
     }
     return sameSiteId;
+  }
+
+  /** The same for a page that is asleep; it is loaded again first. */
+  private async wakeTabForUrl(url: string | undefined, agentId: string, partition?: string): Promise<string | null> {
+    if (!url || url === 'about:blank') return null;
+    const full = /^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`;
+    const free = this.browser.listSleepingTabs().filter((t) =>
+      (partition ? t.partition === partition : !t.partition.startsWith('spacron-')) && !this.boundToOther(t.id, agentId));
+    const found = free.find((t) => AgentCdpController.sameDestination(t.url, full))
+      ?? free.find((t) => /^https?:/i.test(full) && AgentCdpController.sameSite(t.url, full));
+    return found && (await this.browser.wakeTab(found.id)) ? found.id : null;
+  }
+
+  /**
+   * A page of the project already on this site, so chats share it instead of
+   * each loading a copy. An agent out of sight never gets the one on screen.
+   */
+  private async findProjectTab(url: string | undefined, ctx: AgentToolContext): Promise<string | null> {
+    const agentId = ctx.agentId || 'default';
+    const onScreen = this.isOffScreen(ctx) ? this.browser.getActiveTabId() ?? undefined : undefined;
+    return this.findIdleTabForUrl(url, agentId, ctx.partition, onScreen)
+      ?? this.wakeTabForUrl(url, agentId, ctx.partition);
   }
 
   /** Open a page in the agent's own chat while another one is on screen. */
@@ -270,7 +311,7 @@ export class AgentCdpController {
         partition: 'persist:spacron-browser',
         ownerAgent: { sessionId: agentId, name: agentName },
       }).id;
-    this.agentTabBindings.set(agentId, id);
+    this.bindTab(agentId, id);
     this.browser.setTabAgentControl(id, { sessionId: agentId, name: agentName });
     return id;
   }
@@ -291,12 +332,13 @@ export class AgentCdpController {
       (!ctx.partition || this.browser.getTabPartition(ctx.tabId) === ctx.partition)
     ) {
       this.ensureAgentControl(ctx.tabId);
-      this.agentTabBindings.set(agentId, ctx.tabId);
+      this.bindTab(agentId, ctx.tabId);
       this.browser.setTabAgentControl(ctx.tabId, { sessionId: agentId, name: agentName });
       return ctx.tabId;
     }
 
     const bound = this.agentTabBindings.get(agentId);
+    if (bound && !hidden && !this.browser.getTabWebContents(bound)) await this.browser.wakeTab(bound);
     if (bound && this.browser.getTabWebContents(bound)) {
       if (sidebarAgent && hidden && !this.browser.isTabHidden(bound)) {
         // User switched to background mode mid-session: release the visible tab and fall through to create a hidden tab.
@@ -316,7 +358,7 @@ export class AgentCdpController {
         const otherId = wantsOther ? this.findIdleTabForUrl(targetUrl, agentId, ctx.partition, bound) : null;
         if (otherId) {
           this.browser.setTabAgentControl(bound, null);
-          this.agentTabBindings.set(agentId, otherId);
+          this.bindTab(agentId, otherId);
           this.browser.setTabAgentControl(otherId, { sessionId: agentId, name: agentName });
           this.browser.selectTab(otherId);
           this.browser.requestRevealPreview({ agentId, agentName, snapToSidebar: true, tabId: otherId });
@@ -337,11 +379,18 @@ export class AgentCdpController {
         partition: sidebarAgent ? 'persist:spacron-browser' : ctx.partition,
         ownerAgent: { sessionId: agentId, name: agentName },
       });
-      this.agentTabBindings.set(agentId, tab.id);
+      this.bindTab(agentId, tab.id);
       return tab.id;
     }
 
-    if (this.isOffScreen(ctx)) return this.openOffScreenTab(ctx);
+    if (this.isOffScreen(ctx)) {
+      const sharedId = await this.findProjectTab(targetUrl, ctx);
+      if (!sharedId) return this.openOffScreenTab(ctx);
+      this.bindTab(agentId, sharedId);
+      this.browser.setTabAgentControl(sharedId, { sessionId: agentId, name: agentName });
+      this.browser.requestRevealPreview({ agentId, agentName, tabId: sharedId });
+      return sharedId;
+    }
 
     if (ctx.forceNewTab) {
       const existingIds = new Set(this.browser.listTabs({ includeBot: true }).map((t) => t.id));
@@ -359,7 +408,7 @@ export class AgentCdpController {
         partition: ctx.partition,
       });
       if (attachedId && this.browser.getTabWebContents(attachedId)) {
-        this.agentTabBindings.set(agentId, attachedId);
+        this.bindTab(agentId, attachedId);
         this.browser.setTabAgentControl(attachedId, { sessionId: agentId, name: agentName });
         return attachedId;
       }
@@ -369,15 +418,15 @@ export class AgentCdpController {
         activate: false,
         ownerAgent: { sessionId: agentId, name: agentName },
       });
-      this.agentTabBindings.set(agentId, tab.id);
+      this.bindTab(agentId, tab.id);
       this.browser.setTabAgentControl(tab.id, { sessionId: agentId, name: agentName });
       return tab.id;
     }
 
     // The page is already open and nobody is using it: take over that tab instead of opening another.
-    const idleId = this.findIdleTabForUrl(targetUrl, agentId, ctx.partition);
+    const idleId = await this.findProjectTab(targetUrl, ctx);
     if (idleId) {
-      this.agentTabBindings.set(agentId, idleId);
+      this.bindTab(agentId, idleId);
       this.browser.setTabAgentControl(idleId, { sessionId: agentId, name: agentName });
       this.browser.selectTab(idleId);
       this.browser.requestRevealPreview({ agentId, agentName, snapToSidebar: true, tabId: idleId });
@@ -387,16 +436,13 @@ export class AgentCdpController {
     // Check whether another agent already owns the active tab.
     const activeId = this.browser.getActiveTabId();
     const activeOwnedByOther =
-      activeId != null &&
-      Array.from(this.agentTabBindings.entries()).some(
-        ([otherAgent, tid]) => otherAgent !== agentId && tid === activeId,
-      );
+      activeId != null && this.boundToOther(activeId, agentId);
 
     const reuse = ctx.reuseActiveTab ?? this.defaultReuseActiveTab;
     const activeContents = activeId ? this.browser.getTabWebContents(activeId) : null;
     if (reuse && activeId && activeContents && !activeOwnedByOther && !this.browser.isAgentPaused(activeId)
       && this.browser.isHostedTab(activeId, activeContents)) {
-      this.agentTabBindings.set(agentId, activeId);
+      this.bindTab(agentId, activeId);
       this.browser.setTabAgentControl(activeId, { sessionId: agentId, name: agentName });
       this.browser.requestRevealPreview({ agentId, agentName, snapToSidebar: true, tabId: activeId });
       return activeId;
@@ -409,7 +455,7 @@ export class AgentCdpController {
       this.browser.requestOpenPreview('about:blank', { agentId, agentName, snapToSidebar: true });
       const attachedId = await this.browser.waitForGuestTab(4000, { projectOnly: true });
       if (attachedId && this.browser.getTabWebContents(attachedId)) {
-        this.agentTabBindings.set(agentId, attachedId);
+        this.bindTab(agentId, attachedId);
         this.browser.setTabAgentControl(attachedId, { sessionId: agentId, name: agentName });
         return attachedId;
       }
@@ -421,7 +467,7 @@ export class AgentCdpController {
       });
       const attachedId = await this.browser.waitForGuestTab(4000, { excludeIds: existingIds, projectOnly: true });
       if (attachedId && this.browser.getTabWebContents(attachedId)) {
-        this.agentTabBindings.set(agentId, attachedId);
+        this.bindTab(agentId, attachedId);
         this.browser.setTabAgentControl(attachedId, { sessionId: agentId, name: agentName });
         return attachedId;
       }
@@ -433,7 +479,7 @@ export class AgentCdpController {
       activate: !activeOwnedByOther,
       ownerAgent: { sessionId: agentId, name: agentName },
     });
-    this.agentTabBindings.set(agentId, tab.id);
+    this.bindTab(agentId, tab.id);
     this.browser.setTabAgentControl(tab.id, { sessionId: agentId, name: agentName });
     return tab.id;
   }
@@ -595,6 +641,7 @@ export class AgentCdpController {
   async callTool(tool: string, args: Record<string, unknown>, ctx: AgentToolContext): ReturnType<AgentCdpController['runTool']> {
     const agentId = ctx.agentId || 'default';
     clearTimeout(this.idleTimers.get(agentId));
+    this.finishedAgents.delete(agentId);
     this.callsInFlight.set(agentId, (this.callsInFlight.get(agentId) ?? 0) + 1);
     try {
       return await this.runTool(tool, args, ctx);
@@ -605,7 +652,7 @@ export class AgentCdpController {
       } else {
         this.callsInFlight.delete(agentId);
         clearTimeout(this.idleTimers.get(agentId));
-        this.idleTimers.set(agentId, setTimeout(() => this.endAgentTurn(agentId), AGENT_IDLE_RELEASE_MS));
+        this.idleTimers.set(agentId, setTimeout(() => this.releaseNames(agentId), AGENT_IDLE_RELEASE_MS));
       }
     }
   }
@@ -743,7 +790,7 @@ export class AgentCdpController {
           ? tabs.find((t) => AgentCdpController.sameSite(t.url, url))
           : undefined;
         if (sameSiteTab) {
-          this.agentTabBindings.set(agentId, sameSiteTab.id);
+          this.bindTab(agentId, sameSiteTab.id);
           if (!AgentCdpController.sameDestination(sameSiteTab.url, url)) {
             await this.browser.navigate(sameSiteTab.id, url).catch(() => {});
           }
@@ -754,14 +801,14 @@ export class AgentCdpController {
           partition: sidebarAgent ? 'persist:spacron-browser' : ctx.partition,
           ownerAgent: { sessionId: agentId, name: agentName },
         });
-        this.agentTabBindings.set(agentId, tab.id);
+        this.bindTab(agentId, tab.id);
         return { content: [{ type: 'text', text: `Opened tab ${tab.id} at ${tab.url}` }] };
       }
       if (action === 'select') {
         const index = Number(args.index ?? 0);
         const target = tabs[index];
         if (!target) throw new Error(`Tab index ${index} out of range`);
-        this.agentTabBindings.set(agentId, target.id);
+        this.bindTab(agentId, target.id);
         return { content: [{ type: 'text', text: `Selected tab ${index}: ${target.url}` }] };
       }
       if (action === 'close') {
@@ -783,9 +830,10 @@ export class AgentCdpController {
     const isolated = Boolean(ctx.forceNewTab && ctx.partition);
     const offScreen = this.isOffScreen(ctx);
     const allTabs = this.browser.listTabs({ includeBot: true });
-    const tabs = isolated
-      ? this.browser.listTabs({ partition: ctx.partition })
-      : this.browser.listTabs();
+    const tabs = [
+      ...(isolated ? this.browser.listTabs({ partition: ctx.partition }) : this.browser.listTabs()),
+      ...this.browser.listSleepingTabs().filter((t) => !isolated || t.partition === ctx.partition),
+    ];
     const bound = this.agentTabBindings.get(agentId) ?? null;
 
     if (action === 'list') {
@@ -802,8 +850,8 @@ export class AgentCdpController {
       const url = typeof args.url === 'string' ? args.url : 'about:blank';
       const idleId = isolated
         ? (/^https?:/i.test(url) ? tabs.find((t) => AgentCdpController.sameSite(t.url, url))?.id ?? null : null)
-        : offScreen ? null : this.findIdleTabForUrl(url, agentId, ctx.partition);
-      if (idleId) {
+        : await this.findProjectTab(url, ctx);
+      if (idleId && (await this.browser.wakeTab(idleId))) {
         const idleUrl = tabs.find((t) => t.id === idleId)?.url ?? '';
         if (!AgentCdpController.sameDestination(idleUrl, url)) {
           await this.browser.navigate(idleId, url).catch(() => {});
@@ -811,7 +859,7 @@ export class AgentCdpController {
         this.ensureAgentControl(idleId);
         if (!offScreen) this.browser.selectTab(idleId);
         this.browser.requestRevealPreview({ agentId, agentName, snapToSidebar: true, tabId: idleId });
-        this.agentTabBindings.set(agentId, idleId);
+        this.bindTab(agentId, idleId);
         this.browser.setTabAgentControl(idleId, { sessionId: agentId, name: agentName });
         return { content: [{ type: 'text', text: `Reused already-open tab ${idleId} at ${url}` }] };
       }
@@ -852,7 +900,7 @@ export class AgentCdpController {
         });
       }
       if (attachedId && this.browser.getTabWebContents(attachedId)) {
-        this.agentTabBindings.set(agentId, attachedId);
+        this.bindTab(agentId, attachedId);
         this.browser.setTabAgentControl(attachedId, {
           sessionId: agentId,
           name: agentName,
@@ -871,19 +919,20 @@ export class AgentCdpController {
         activate: !isolated,
         ownerAgent: { sessionId: agentId, name: agentName },
       });
-      this.agentTabBindings.set(agentId, tab.id);
+      this.bindTab(agentId, tab.id);
       return { content: [{ type: 'text', text: `Opened tab ${tab.id} at ${tab.url}` }] };
     }
     if (action === 'select') {
       const index = Number(args.index ?? 0);
       const target = tabs[index];
       if (!target) throw new Error(`Tab index ${index} out of range`);
+      if (!(await this.browser.wakeTab(target.id))) throw new Error(`Tab ${index} could not be loaded again`);
       this.ensureAgentControl(target.id);
       if (sidebarAgent) {
         if (!offScreen) this.browser.selectTab(target.id);
         this.browser.requestRevealPreview({ agentId, agentName, snapToSidebar: true, tabId: target.id });
       }
-      this.agentTabBindings.set(agentId, target.id);
+      this.bindTab(agentId, target.id);
       this.browser.setTabAgentControl(target.id, { sessionId: agentId, name: agentName });
       return { content: [{ type: 'text', text: `Selected tab ${index}: ${target.url}` }] };
     }
@@ -896,7 +945,7 @@ export class AgentCdpController {
             : tabs.find((t) => t.id === this.browser.getActiveTabId());
       if (!target) throw new Error('No tab to close');
       this.ensureAgentControl(target.id);
-      this.browser.closeTab(target.id);
+      this.browser.closeTab(target.id, true);
       this.tabStates.delete(target.id);
       if (this.agentTabBindings.get(agentId) === target.id) {
         this.agentTabBindings.delete(agentId);

@@ -732,11 +732,18 @@ export function initMcpBridge(): void {
         .catch(() => {});
     });
     electronBridge.listen('browser:tab-closed', (raw) => {
-      const payload = raw as { tabId?: string } | null;
+      const payload = raw as { tabId?: string; byAgent?: boolean } | null;
       const tabId = typeof payload?.tabId === 'string' ? payload.tabId : '';
       if (tabId.startsWith('bot-tab-')) {
         void import('./botBrowser')
           .then(({ closeBotBrowserTab }) => closeBotBrowserTab(tabId))
+          .catch(() => {});
+      } else if (tabId && payload?.byAgent) {
+        // Otherwise the page an agent closed stays loaded in the panel for good.
+        void import('./preview')
+          .then(({ closePreviewBrowserTab, previewTabs }) => {
+            if (get(previewTabs).some((tab) => tab.id === tabId)) closePreviewBrowserTab(tabId);
+          })
           .catch(() => {});
       }
     });

@@ -1,7 +1,8 @@
 import type { BrowserManager } from '../browser/BrowserManager';
 import { createHash } from 'node:crypto';
 
-export type MirrorSource = Pick<BrowserManager, 'listTabs' | 'getActiveTabId' | 'getTabWebContents' | 'createTab' | 'prepareMirrorViewport'>;
+export type MirrorSource = Pick<BrowserManager, 'listTabs' | 'getActiveTabId' | 'getTabWebContents' | 'createTab' | 'prepareMirrorViewport'>
+  & Partial<Pick<BrowserManager, 'listSleepingTabs' | 'wakeTab'>>;
 type Target = { id: string; guest: number; url: string; width: number; height: number; seen: number };
 
 // The phone names whose browser it is looking at. No scope (older phone apps, or nothing
@@ -33,7 +34,7 @@ export class BrowserMirror {
     // Control and input are checked against the scope of the last frame shown.
     if (method === 'browser.frame') this.scope = scopeOf(p.scope);
     const scope = this.scope;
-    const list = () => browser.listTabs({ includeBot: true }).filter(tab => !scope ||
+    const list = () => [...browser.listTabs({ includeBot: true }), ...(browser.listSleepingTabs?.() ?? [])].filter(tab => !scope ||
       (scope.partition ? tab.partition === scope.partition : tab.projectId === scope.projectId));
     if (method === 'browser.frame' && p.openIfEmpty === true && p.id == null && !list().length) {
       // A scoped tab must not take over the desktop's active tab.
@@ -54,6 +55,7 @@ export class BrowserMirror {
         this.controlling = false;
         return { tabs, id: null };
       }
+      if (!browser.getTabWebContents(id)) await browser.wakeTab?.(id);
       const wc = browser.getTabWebContents(id);
       if (!wc) throw new Error('Tab closed.');
       browser.prepareMirrorViewport(id);

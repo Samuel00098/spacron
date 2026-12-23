@@ -255,6 +255,8 @@ export class BrowserManager {
   private pendingMainFrameHints = new Map<number, { theme: PageTheme; usesHint: boolean }>();
   private wiredWebContents = new WeakSet<WebContents>();
   private defaultPageTheme: PageTheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+  /** Pages the shell lists but has not loaded. */
+  private sleepingTabs: BrowserTabInfo[] = [];
   private guestAttachWaiters: Array<{
     excludeIds?: Set<string>;
     partition?: string;
@@ -334,6 +336,43 @@ export class BrowserManager {
         return true;
       })
       .map((t) => this.serializeTab(t));
+  }
+
+  setSleepingTabs(tabs: unknown): void {
+    this.sleepingTabs = (Array.isArray(tabs) ? tabs : [])
+      .filter((tab) => typeof tab?.id === 'string' && typeof tab.url === 'string')
+      .map((tab) => ({
+        id: tab.id,
+        url: tab.url,
+        title: typeof tab.title === 'string' ? tab.title : '',
+        partition: typeof tab.partition === 'string' ? tab.partition : DEFAULT_PARTITION,
+        ...(typeof tab.projectId === 'string' ? { projectId: tab.projectId } : {}),
+        isLoading: false,
+        canGoBack: false,
+        canGoForward: false,
+      }));
+  }
+
+  listSleepingTabs(): BrowserTabInfo[] {
+    return this.sleepingTabs.filter((tab) => !this.tabs.has(tab.id));
+  }
+
+  /** Load a sleeping page again without showing it. False when it did not come back. */
+  async wakeTab(tabId: string): Promise<boolean> {
+    if (this.tabs.has(tabId)) return true;
+    const sleeping = this.sleepingTabs.find((tab) => tab.id === tabId);
+    if (!sleeping) return false;
+    this.emitToShell('browser:wake-tab', { tabId });
+    if (!(await this.waitForGuestTab(5000, { tabId }))) return false;
+    const blank = !sleeping.url || sleeping.url === 'about:blank';
+    for (const until = Date.now() + 8000; Date.now() < until;) {
+      const wc = this.getTabWebContents(tabId);
+      if (!wc || wc.isDestroyed()) return false;
+      const url = wc.getURL();
+      if (!wc.isLoading() && (blank || (url && url !== 'about:blank'))) break;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return true;
   }
 
   isTabHidden(tabId: string): boolean {
@@ -1080,9 +1119,14 @@ export class BrowserManager {
     return info;
   }
 
-  closeTab(tabId: string): boolean {
+  closeTab(tabId: string, byAgent = false): boolean {
     const tab = this.tabs.get(tabId);
-    if (!tab) return false;
+    if (!tab) {
+      if (!byAgent || !this.sleepingTabs.some((sleeping) => sleeping.id === tabId)) return false;
+      this.sleepingTabs = this.sleepingTabs.filter((sleeping) => sleeping.id !== tabId);
+      this.emitToShell('browser:tab-closed', { tabId, byAgent });
+      return true;
+    }
     this.clearThemeReloadTimer(tab);
     if (tab.hiddenWindow) {
       if (!tab.hiddenWindow.isDestroyed()) {
@@ -1110,7 +1154,7 @@ export class BrowserManager {
       this.syncActiveViewLayout();
     }
     if (!tab.hidden) {
-      this.emitToShell('browser:tab-closed', { tabId });
+      this.emitToShell('browser:tab-closed', { tabId, ...(byAgent ? { byAgent } : {}) });
     }
     return true;
   }

@@ -54,6 +54,12 @@ export function loadChatLayout(chatId: string): ChatLayout | null {
   return readAll()[chatId] ?? null;
 }
 
+/** Whether another chat's sidebar has this browser page, so closing it here must leave the page open. */
+export function pageInOtherLayout(previewTabId: string, chatId: string | null): boolean {
+  return Object.entries(readAll()).some(([id, layout]) =>
+    id !== chatId && layout.tabs.some((tab) => tab.previewTabId === previewTabId));
+}
+
 /** A chat opened for the first time starts with its sidebar closed, not with the last chat's. */
 export function newChatLayout(drawerWidth: number, wideDrawerWidth: number): ChatLayout {
   return {

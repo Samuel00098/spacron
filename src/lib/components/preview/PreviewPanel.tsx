@@ -40,9 +40,7 @@ import {
   previewAddressBarValue,
   selectPreviewBrowserTab,
   closePreviewBrowserTab,
-  isOtherChatsPreviewTab,
 } from '$lib/stores/preview';
-import { chatOnScreen } from '$lib/stores/chatOnScreen';
 import { previewConsoleLogs, pushConsoleLog, clearConsoleLogs as clearConsoleLogsStore } from '$lib/stores/previewConsole';
 import Dropdown, { type DropdownOption } from '$lib/components/shared/Dropdown.tsx';
 import {
@@ -374,7 +372,6 @@ function getInspectorScript(): string {
 
 export default function PreviewPanel() {
   const tabs = useStore(previewTabs);
-  const chatIdOnScreen = useStore(chatOnScreen)?.chatId;
   const activeTabId = useStore(activePreviewTabId);
   const currentUrlValue = useStore(currentUrl);
   const port = useStore(targetPort);
@@ -2007,7 +2004,7 @@ export default function PreviewPanel() {
     >
       <div className="preview-tabs">
         <div className="preview-tab-list" ref={tabListRef}>
-          {(tabs || []).filter((tab) => !isOtherChatsPreviewTab(tab, chatIdOnScreen)).map((tab) => (
+          {(tabs || []).map((tab) => (
             <button
               key={tab.id}
               className={`preview-tab${tab.id === activeTabId ? ' active' : ''}`}
@@ -2692,6 +2689,7 @@ export default function PreviewPanel() {
                           title: t.title,
                           navNonce: electronNavNonces[t.id] ?? 0,
                           partition: t.partition,
+                          agentAskedAt: t.agentLive,
                         }))}
                       activeTabId={currentUrlValue === YOUTUBE_PREVIEW_URL ? null : activeTabId}
                       inspectMode={inspectMode}
