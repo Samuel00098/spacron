@@ -13,7 +13,7 @@ vi.mock('./LiveAgentVoice', () => ({
 }));
 vi.mock('$lib/services/terminal-screen', () => ({ readTerminalScreen: () => mocks.screen }));
 vi.mock('$lib/services/terminal-chat', () => ({ serialPaneWrite: vi.fn() }));
-vi.mock('$lib/stores/terminal', () => ({ sendAgentPromptDirect: vi.fn(), writeToSession: vi.fn() }));
+vi.mock('$lib/stores/terminal', () => ({ sendAgentPromptDirect: vi.fn(), sendAgentInputLine: vi.fn(), writeToSession: vi.fn() }));
 
 afterEach(() => { cleanup(); vi.useRealTimers(); mocks.states.length = 0; });
 
@@ -31,4 +31,11 @@ it('reads the terminal screen and reports done only after the pane stays quiet',
   expect(last().busy).toBe(true);
   act(() => { vi.advanceTimersByTime(600); });
   expect(last().busy).toBe(false);
+});
+
+it('sees a message on a wrapped screen', async () => {
+  const { screenShows } = await import('./TerminalScreenVoice');
+  expect(screenShows('> fix the login\nbug please', 'fix the login bug please')).toBe(true);
+  expect(screenShows('nothing here', 'fix the login bug')).toBe(false);
+  expect(screenShows(null, 'x')).toBe(false);
 });

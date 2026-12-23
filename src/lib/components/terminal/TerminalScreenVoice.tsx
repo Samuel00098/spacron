@@ -2,12 +2,19 @@ import { useEffect, useState } from 'react';
 import LiveAgentVoice from './LiveAgentVoice';
 import { readTerminalScreen } from '$lib/services/terminal-screen';
 import { serialPaneWrite } from '$lib/services/terminal-chat';
-import { sendAgentPromptDirect, writeToSession } from '$lib/stores/terminal';
+import { sendAgentInputLine, sendAgentPromptDirect, writeToSession } from '$lib/stores/terminal';
 
 /** How long the pane must stay quiet before the agent counts as finished. */
 export const TERMINAL_IDLE_MS = 4000;
 const SCREEN_POLL_MS = 1000;
 const SCREEN_LINES = 400;
+
+/** Whether the start of `text` is visible in the screen text, ignoring wrapping and spaces. */
+export function screenShows(screen: string | null, text: string): boolean {
+  const squash = (value: string) => value.replace(/\s+/g, '');
+  const needle = squash(text).slice(0, 30);
+  return Boolean(screen && needle && squash(screen).includes(needle));
+}
 
 /**
  * Live Voice for a terminal agent that has no transcript to parse (Freebuff and
@@ -62,14 +69,20 @@ export default function TerminalScreenVoice({
       }}
       onSend={async (text) => {
         if (!isRunning) throw new Error('This agent session is unavailable.');
+        const shown = () => screenShows(readTerminalScreen(sessionId, { maxLines: SCREEN_LINES }), text);
+        const wasShown = shown();
+        // Paste first, the way every terminal agent is driven.
         const ok = await serialPaneWrite(sessionId, () => sendAgentPromptDirect(sessionId, text));
-        // False means the pane never showed the prompt being taken. These agents
-        // have no transcript to confirm it, so a live terminal is not a failure.
-        if (!ok) {
-          if (readTerminalScreen(sessionId) === null) throw new Error('The terminal is not available.');
-          return 'Typed into the terminal, but it could not be confirmed that the agent took it. Check agent_status in a few seconds and tell the user plainly if nothing changed.';
+        if (ok) return 'Sent to the terminal agent. Check agent_status for progress; its screen text is what you can read.';
+        if (readTerminalScreen(sessionId) === null) throw new Error('The terminal is not available.');
+        // Some CLIs ignore bracketed paste, so nothing reached their composer.
+        // If the text is not on screen, type it as plain keystrokes instead.
+        if (!wasShown && !shown() && !/[\r\n]/.test(text)) {
+          const typed = await serialPaneWrite(sessionId, () => sendAgentInputLine(sessionId, text));
+          if (typed) return 'Typed into the terminal as keystrokes because pasting was not accepted. Check agent_status shortly and tell the user plainly if nothing changed.';
         }
-        return 'Typed into the terminal. This agent has no transcript, so agent_status shows the terminal screen text; a permission prompt there must be answered by the user.';
+        if (shown()) return 'The text is on the terminal screen, but the agent may not have started yet. Check agent_status shortly.';
+        throw new Error('The terminal agent did not take the message. It may be waiting at a sign-in or startup screen.');
       }}
       onStop={() => {
         if (!busy) return 'The agent is not currently running.';
