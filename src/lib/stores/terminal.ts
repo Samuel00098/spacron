@@ -30,10 +30,11 @@ import {
 import { playNudge } from '$lib/services/nudge';
 import { speakText } from '$lib/services/read-aloud';
 import { showToast } from '$lib/stores/notification';
-import { buildProjectBriefMessage, buildAgentCharter } from '$lib/services/orchestrator/agent-charter';
+import { buildProjectBriefMessage, buildAgentCharter, buildAgentTaskMessage } from '$lib/services/orchestrator/agent-charter';
 import { tokenSaver } from '$lib/stores/tokenSaver';
 import {
   agentExecutable,
+  agentReadsRulesFile,
   ensureProjectBrief,
 } from '$lib/services/orchestrator/agent-rules-file';
 
@@ -1809,7 +1810,11 @@ export async function sendAgentPromptDirect(sessionId: number, text: string, inc
   if (needsBrief) markSessionBriefed(sessionId, true);
   const path = needsBrief ? await prepareSessionBrief(sessionId) : null;
   const opts = { name: session?.agentName ?? null, saveTokens: get(tokenSaver) };
-  const payload = path ? buildProjectBriefMessage(text, opts, path)
+  // An agent that loads AGENTS.md / CLAUDE.md itself already has the brief from
+  // the file prepareSessionBrief just ensured, so only the task goes in the
+  // composer instead of a pasted "read the brief" preamble.
+  const payload = path
+    ? (agentReadsRulesFile(session?.agentPreset) ? buildAgentTaskMessage(text, opts) : buildProjectBriefMessage(text, opts, path))
     : needsBrief ? buildAgentCharter(text, opts) : text;
   noteAgentPrompted(sessionId, text);
   return deliverPromptRaw(sessionId, payload);
