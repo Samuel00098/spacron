@@ -335,9 +335,12 @@ mod tests {
     #[tokio::test]
     async fn deletes_folder_and_is_idempotent() {
         let key = format!("test-del-{}", uuid::Uuid::new_v4().simple());
-        let spot = chat_visuals_prepare(key.clone()).await.expect("prepare");
-        let dir = PathBuf::from(&spot.dir);
-        std::fs::write(dir.join("chart.html"), "<p>bye</p>").unwrap();
+        // Use chat_visuals_write rather than chat_visuals_prepare so this test
+        // does not bind the process-wide SERVER OnceLock to a short-lived test runtime.
+        chat_visuals_write(key.clone(), "chart.html".into(), "<p>bye</p>".into())
+            .await
+            .expect("write");
+        let dir = visuals_root().join(&key);
         assert!(dir.exists());
 
         chat_visuals_delete(key.clone()).await.expect("delete");
@@ -352,9 +355,10 @@ mod tests {
     async fn copies_only_safe_html_visuals_independently() {
         let from_key = format!("test-src-{}", uuid::Uuid::new_v4().simple());
         let to_key = format!("test-dst-{}", uuid::Uuid::new_v4().simple());
-        let src = chat_visuals_prepare(from_key.clone()).await.expect("prepare src");
-        std::fs::write(PathBuf::from(&src.dir).join("chart.html"), "<p>kept</p>").unwrap();
-        std::fs::write(PathBuf::from(&src.dir).join("notes.txt"), "ignored").unwrap();
+        chat_visuals_write(from_key.clone(), "chart.html".into(), "<p>kept</p>".into())
+            .await
+            .expect("write src");
+        std::fs::write(visuals_root().join(&from_key).join("notes.txt"), "ignored").unwrap();
 
         chat_visuals_copy(from_key.clone(), to_key.clone()).await.expect("copy");
         assert_eq!(chat_visuals_read(to_key.clone(), "chart.html".into()).await.unwrap(), "<p>kept</p>");
