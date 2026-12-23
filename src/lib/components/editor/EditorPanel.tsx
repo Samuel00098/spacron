@@ -58,6 +58,16 @@ function PencilIcon() {
   );
 }
 
+/**
+ * A complete page with no script reads best rendered. Fragments are snippets
+ * and scripts cannot run in the sandboxed inline view (the Preview tab runs
+ * them), so those open as source.
+ */
+export function htmlOpensAsArtifact(content: string): boolean {
+  if (!/<(html|body)[\s>]|<!doctype\s+html/i.test(content)) return false;
+  return !/<script[\s>]/i.test(content);
+}
+
 function ArtifactIcon() {
   return (
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -85,7 +95,8 @@ export default function EditorPanel() {
   const markdownCodeModePaths = useEditorStore((s) => s.markdownCodeModePaths);
   const setMarkdownPreview = useEditorStore((s) => s.setMarkdownPreview);
   const setFileLanguage = useEditorStore((s) => s.setFileLanguage);
-  const [htmlArtifact, setHtmlArtifact] = useState<string | null>(null);
+  // Per-file override of the HTML view; absent means use the default for that file.
+  const [htmlViewChoice, setHtmlViewChoice] = useState<Record<string, 'artifact' | 'source'>>({});
   const [markdownTocOpen, setMarkdownTocOpen] = useState(false);
   // Markdown files default to Artifact reader mode; users can switch any tab
   // into WYSIWYG Edit mode (RichMarkdownEditor) or raw Source mode (CodeEditor).
@@ -107,6 +118,10 @@ export default function EditorPanel() {
 
   const canPreviewMarkdown = file?.kind === 'text' && file?.language === 'markdown';
   const canPreviewHtml = file?.kind === 'text' && (file.language === 'html' || /\.(html?|htm)$/i.test(file.path));
+  const htmlDefaultsToArtifact = canPreviewHtml && file?.kind === 'text' && htmlOpensAsArtifact(file.content);
+  const htmlShowsArtifact = Boolean(
+    canPreviewHtml && file && (htmlViewChoice[file.path] ?? (htmlDefaultsToArtifact ? 'artifact' : 'source')) === 'artifact',
+  );
   const showMarkdownPreview = canPreviewMarkdown && active ? !markdownCodeModePaths?.has(active) : false;
   const markdownMode: 'artifact' | 'edit' | 'source' = !showMarkdownPreview
     ? 'source'
@@ -235,9 +250,9 @@ export default function EditorPanel() {
             </>
           )}
           {canPreviewHtml && file && <button type="button" className="html-preview-btn"
-            aria-pressed={htmlArtifact === file.path}
-            onClick={() => setHtmlArtifact(htmlArtifact === file.path ? null : file.path)}>
-            {htmlArtifact === file.path ? 'Source' : 'Artifact'}
+            aria-pressed={htmlShowsArtifact}
+            onClick={() => setHtmlViewChoice((c) => ({ ...c, [file.path]: htmlShowsArtifact ? 'source' : 'artifact' }))}>
+            {htmlShowsArtifact ? 'Source' : 'Artifact'}
           </button>}
           {canPreviewHtml && (
             <button
@@ -287,7 +302,7 @@ export default function EditorPanel() {
             mimeType={file.mimeType}
             size={file.size}
           />
-        ) : canPreviewHtml && htmlArtifact === file.path && file.kind === 'text' ? (
+        ) : canPreviewHtml && htmlShowsArtifact && file.kind === 'text' ? (
           <iframe title="HTML artifact" sandbox="" referrerPolicy="no-referrer"
             style={{flex:1,width:'100%',height:'100%',border:0,background:'white'}}
             srcDoc={`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'">${file.content}`} />
