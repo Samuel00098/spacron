@@ -3943,3 +3943,7 @@
   flex-direction: column;
   overflow: hidden;
 }
+
+.app-shell .right-sidebar-add-tab.right-sidebar-add-terminal {
+  margin-right: 0;
+}

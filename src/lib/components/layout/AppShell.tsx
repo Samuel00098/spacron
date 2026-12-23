@@ -17,7 +17,8 @@ import ProjectHUD from '$lib/components/workspace/ProjectHUD.tsx';
 import { CreateWorktreeDialog } from '$lib/components/workspace/CreateWorktreeModal';
 import { openIssuesRequest } from '$lib/stores/tasks';
 
-import TerminalPanel from '$lib/components/terminal/TerminalPanel.tsx';
+import { homeDir } from '$lib/platform/shims/path';
+import TerminalPanel, { terminalTabActions } from '$lib/components/terminal/TerminalPanel.tsx';
 import TerminalPane from '$lib/components/terminal/TerminalPane.tsx';
 import FloatingPromptBar from '$lib/components/terminal/FloatingPromptBar.tsx';
 import { type ToolMenuGroup } from '$lib/components/layout/ToolsMenu.tsx';
@@ -132,6 +133,7 @@ import { closeUsagePanel } from '$lib/stores/usage';
 import { interactionMode } from '$lib/stores/interactionMode';
 import {
   claimStartupShell,
+  setActiveTerminalProject,
   releaseStartupShellClaim,
   createTerminalSession,
   activeSessionId,
@@ -559,6 +561,8 @@ function subscribeWindowSize(onChange: () => void) {
     root.classList.remove('window-resizing');
   };
 }
+
+const NO_PROJECT_TERMINAL_ID = '__no-project__';
 
 export default function AppShell() {
   // 1 December through 5 January, local time.
@@ -2165,6 +2169,7 @@ export default function AppShell() {
     'http',
     'db',
     'mobile',
+    'terminal',
   ]);
   const STANDALONE_FOLDER_SURFACES: ReadonlySet<RightSurfaceId> = new Set<RightSurfaceId>([
     'files',
@@ -2216,7 +2221,7 @@ export default function AppShell() {
     if (surface === 'preview' && layoutState.previewVisible && !layoutState.previewDocked) return;
     setSurfaceMenuAnchor(null);
     if (surface === 'terminal') {
-      openTerminalTab();
+      openTerminalTab(rightTabs.some((t) => t.surface === 'terminal'));
       return;
     }
     hideStageToolsForRightSidebar();
@@ -2233,7 +2238,6 @@ export default function AppShell() {
 
   /** Show normal shell terminals as a tab in this sidebar (one tab, reused). */
   function openTerminalTab(createNewShell = false) {
-    if (activeProjectIdValue == null && standaloneRootPath == null) return;
     closeBots();
     hideStageToolsForRightSidebar();
     const existing = rightTabs.find((t) => t.surface === 'terminal');
@@ -2245,12 +2249,32 @@ export default function AppShell() {
     }
     rightSidebarVisible.set(true);
     setTerminalRoomOpen(true);
-    const pa = get(paneAssignments);
+    const noProject = activeProjectIdValue == null;
+    if (noProject) {
+      // No project open: terminals belong to a placeholder project so they can
+      // be created and listed like any other, starting in the home folder.
+      setActiveTerminalProject(NO_PROJECT_TERMINAL_ID);
+    }
     const preferredCwd = standaloneLayerOpen && standaloneRootPath ? standaloneRootPath : undefined;
-    if (createNewShell && pa.some((id) => id !== null)) {
-      void createTerminalSession(preferredCwd);
-    } else if (pa.every((id) => id === null) && (preferredCwd || (activeProjectIdValue && claimStartupShell(activeProjectIdValue)))) {
-      void createTerminalSession(preferredCwd);
+    const createShell = async () => {
+      let cwd = preferredCwd;
+      if (!cwd && noProject) cwd = (await homeDir()) || undefined;
+      await createTerminalSession(cwd, undefined, noProject ? NO_PROJECT_TERMINAL_ID : undefined);
+    };
+    // Judge by real shells, not pane slots: an agent session can occupy a pane
+    // (or the startup claim can already be spent) and the tab must still open
+    // a terminal of its own.
+    const shellCount = () => get(terminalSessions).filter((s) => !isAgentSession(s) && !s.hidden && s.isRunning).length;
+    if (shellCount() > 0) {
+      if (createNewShell) void createShell();
+      return;
+    }
+    const claimed = noProject || preferredCwd || (activeProjectIdValue && claimStartupShell(activeProjectIdValue));
+    if (claimed) {
+      void createShell();
+    } else {
+      // Another opener holds the claim; if it produced no shell, make one.
+      window.setTimeout(() => { if (shellCount() === 0) void createShell(); }, 700);
     }
   }
 
@@ -2732,13 +2756,14 @@ export default function AppShell() {
                 <TerminalPanel
                   projectId={pid}
                   isActiveProject={pid === activeProjectIdValue && showingTerminalTab}
+                  tabbed
                   onLastClosed={pid === activeProjectIdValue ? () => removeRightTab(tab) : undefined}
                 />
               </div>
             ))
           ) : (
             <div className="terminal-project-layer">
-              <TerminalPanel />
+              <TerminalPanel tabbed />
             </div>
           )}
         </div>
@@ -2787,7 +2812,65 @@ export default function AppShell() {
         />}
         {rightSidebarOpen && <header className={`drawer-header right-sidebar-header${rightTabs.length === 0 ? ' is-picker' : ''}`}>
           <div className="right-sidebar-tabs" role="tablist" aria-label="Open surfaces">
-            {rightTabs.filter((tab) => tab.surface !== 'preview' || !layoutState.previewVisible || layoutState.previewDocked).map((tab) => {
+            {rightTabs.filter((tab) => tab.surface !== 'preview' || !layoutState.previewVisible || layoutState.previewDocked).flatMap((tab) => {
+              if (tab.surface === 'terminal') {
+                // One tab per shell — Terminal 1, Terminal 2 — instead of a
+                // second tab strip inside the panel.
+                const shells = allTerminalSessions.filter((session) => !isAgentSession(session) && !session.hidden);
+                if (shells.length > 0) {
+                  return shells.map((session, i) => {
+                    const title = `Terminal ${i + 1}`;
+                    const active = tab.id === activeRightTabId && currentActiveSessionId === session.id;
+                    return (
+                      <div key={`${tab.id}-${session.id}`} className={`right-sidebar-tab${active ? ' active' : ''}`}>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          className="right-sidebar-tab-btn"
+                          onClick={() => {
+                            hideStageToolsForRightSidebar();
+                            activateRightTab(tab);
+                            terminalTabActions.current?.select(session.id);
+                          }}
+                          onAuxClick={(event) => { if (event.button === 1) terminalTabActions.current?.close(session.id); }}
+                          title={title}
+                        >
+                          <span className="right-sidebar-tab-icon" aria-hidden="true">{surfaceMeta('terminal').icon}</span>
+                          <span className="right-sidebar-tab-title">{title}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="right-sidebar-tab-close"
+                          onClick={() => {
+                            if (terminalTabActions.current) terminalTabActions.current.close(session.id);
+                            else closeRightTab(tab);
+                          }}
+                          title={`Close ${title}`}
+                          aria-label={`Close ${title}`}
+                        >
+                          <XIcon />
+                        </button>
+                      </div>
+                    );
+                  }).concat(
+                    <button
+                      key={`${tab.id}-new`}
+                      type="button"
+                      className="right-sidebar-add-tab right-sidebar-add-terminal"
+                      onClick={() => {
+                        activateRightTab(tab);
+                        if (terminalTabActions.current) terminalTabActions.current.create();
+                        else openTerminalTab(true);
+                      }}
+                      title="New terminal"
+                      aria-label="New terminal"
+                    >
+                      <Icon><path d="M12 5v14M5 12h14" /></Icon>
+                    </button>,
+                  );
+                }
+              }
               const sideNumber = tab.sidePaneId == null ? 0 : rightTabs.filter((t) => t.sidePaneId != null).indexOf(tab) + 1;
               const base = surfaceMeta(tab.surface);
               const meta = tab.subagent ? { ...base, title: crossProjectSessions.find((s) => s.id === tab.sidePaneId)?.title || 'Subagent' } : sideNumber > 1 ? { ...base, title: `${base.title} ${sideNumber}` } : base;

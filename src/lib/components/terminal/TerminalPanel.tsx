@@ -90,12 +90,23 @@ const EMPTY_PANEL_STATE = Object.freeze({
   activePaneIndex: 0,
 });
 
+/** Handles the active sidebar TerminalPanel registers so the sidebar's tabs can
+ *  select, close and add shells without owning the pane grid. */
+export const terminalTabActions: {
+  current: { select: (id: number) => void; close: (id: number) => void; create: () => void } | null;
+} = { current: null };
+
 export default function TerminalPanel({
   devMode = false,
   projectId = null,
   isActiveProject = true,
   onLastClosed,
+  tabbed = false,
 }: {
+  /** Hosted in the right sidebar: the sidebar's own tab strip lists the shells
+   *  (Terminal 1, Terminal 2…), so this panel hides its toolbar and shows only
+   *  the selected shell. */
+  tabbed?: boolean;
   devMode?: boolean;
   projectId?: string | null;
   isActiveProject?: boolean;
@@ -757,7 +768,8 @@ export default function TerminalPanel({
     if (!project?.root_path) return;
     const id = window.setTimeout(() => {
       if (autoOpenedShellRef.current) return;
-      if (assignmentsRef.current[0] != null) { autoOpenedShellRef.current = true; return; }
+      const pane0 = assignmentsRef.current[0];
+      if (pane0 != null && shellSessionsRef.current.some((s) => s.id === pane0)) { autoOpenedShellRef.current = true; return; }
       // Any shell at all means this project already has one — the workspace
       // restore creates a startup shell too, and both used to fire inside this
       // 80ms window, leaving two terminals on every launch where one was wanted.
@@ -879,8 +891,22 @@ export default function TerminalPanel({
     return () => window.removeEventListener('keydown', handleWindowKeyDown);
   }, [activePane, isActiveProject]);
 
-  const maximizedCell = maximizedPaneIndex !== null
-    ? columns.flatMap((column) => column.cells).find((cell) => cell.index === maximizedPaneIndex)
+  const effectiveMaximizedIndex = tabbed
+    ? (assignments[activePane] != null ? activePane : null)
+    : maximizedPaneIndex;
+  // The sidebar's tab strip drives this panel through these handles.
+  useEffect(() => {
+    if (!isActiveProject || devMode || !tabbed) return;
+    terminalTabActions.current = {
+      select: handleTabClick,
+      close: closeSession,
+      create: () => { void handleNewTerminal(); },
+    };
+    return () => { terminalTabActions.current = null; };
+  });
+
+  const maximizedCell = effectiveMaximizedIndex !== null
+    ? columns.flatMap((column) => column.cells).find((cell) => cell.index === effectiveMaximizedIndex)
     : null;
   const maximizedCellIsAgent = (() => {
     if (!maximizedCell) return false;
@@ -892,7 +918,7 @@ export default function TerminalPanel({
 
   return (
     <div className="terminal-fullscreen">
-      <div className="terminal-toolbar">
+      {!tabbed && <div className="terminal-toolbar">
         <div className="session-tabs" ref={tabsRef}>
           {shellSessions.map((session) => (
             <div key={session.id} className={`session-tab${activeId === session.id ? ' active' : ''}${session.isRunning ? '' : ' dead'}${isAgentSession(session) ? ' agent-tab' : ''}`}>
@@ -925,7 +951,7 @@ export default function TerminalPanel({
           </button>
 
         </div>
-      </div>
+      </div>}
 
       <div
         className={`terminal-grid-flex${!maximizedCell && columns.length === 1 && columns[0].cells.length === 1 ? ' single-pane' : ''}${isDraggingCol ? ' dragging-col' : ''}${isDraggingRow ? ' dragging-row' : ''}`}
