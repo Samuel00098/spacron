@@ -135,9 +135,9 @@ type AgentOption = { id: string; name: string; brand?: string };
 
 const MONO = Platform.OS === 'ios' ? 'Menlo' : 'monospace';
 
-const SECTIONS: { key: Section; label: string; title?: string }[] = [
+/** The Tasks side of the tab; Automations is the other side and has no sub-pages. */
+const SECTIONS: { key: Section; label: string }[] = [
   { key: 'tasks', label: 'Tasks' },
-  { key: 'automations', label: 'Auto', title: 'Automations' },
   { key: 'issues', label: 'Issues' },
   { key: 'prs', label: 'PRs' },
   { key: 'actions', label: 'Actions' },
@@ -287,7 +287,7 @@ export function TaskTopOverlay({
   section: Section;
   change: (s: Section) => void;
   canOpenFiles: boolean;
-  /** Sample workspace: only the pages that have sample content. */
+  /** Sample workspace: no project picker or GitHub pages, as they have no sample content. */
   sample?: boolean;
   hPad: number;
   compact?: boolean;
@@ -295,12 +295,15 @@ export function TaskTopOverlay({
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const s = useMemo(() => createStyles(t), [t]);
-  // Automations belong to no project, so there is nothing to pick on that page.
-  const everyProject = section === 'automations';
+  const automations = section === 'automations';
+  const taskBars = !automations && !sample;
+  // Coming back from Automations returns to the Tasks page that was open.
+  const lastTaskSection = useRef<Section>('tasks');
+  if (!automations) lastTaskSection.current = section;
 
   return (
     <>
-      <EdgeScrim edge="top" height={sample ? 70 : 126} dark={t.isDark} />
+      <EdgeScrim edge="top" height={taskBars ? 174 : 70} dark={t.isDark} />
       <View
         pointerEvents="box-none"
         style={[s.topOverlay, { paddingHorizontal: hPad }]}
@@ -308,22 +311,43 @@ export function TaskTopOverlay({
           if (!menuOpen) onHeightChange?.(Math.ceil(e.nativeEvent.layout.height) + 12);
         }}
       >
-        {!sample && <View style={s.glassBar}>
+        <View style={s.sectionGlassBar} accessibilityRole="tablist">
+          {([false, true] as const).map((side) => {
+            const active = side === automations;
+            return (
+              <Pressable
+                key={String(side)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                onPress={() => {
+                  setMenuOpen(false);
+                  if (!active) change(side ? 'automations' : lastTaskSection.current);
+                }}
+                style={[s.sectionTab, active && s.sectionTabActive]}
+              >
+                <Text numberOfLines={1} style={[s.sectionTabText, active && s.sectionTabTextActive]}>
+                  {side ? 'Automations' : 'Tasks'}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        {taskBars && <View style={s.glassBar}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={everyProject ? 'Automations cover all projects' : 'Choose project'}
-            accessibilityState={{ expanded: menuOpen, disabled: everyProject }}
-            disabled={everyProject}
+            accessibilityLabel="Choose project"
+            accessibilityState={{ expanded: menuOpen }}
             onPress={() => setMenuOpen((v) => !v)}
             style={({ pressed }) => [s.glassPicker, pressed && { opacity: 0.78 }]}
           >
             <Ionicons name="folder-open-outline" size={16} color={t.textSecondary} />
             <Text numberOfLines={1} style={[s.pickerTitle, s.flex1]}>
-              {(!everyProject && project?.name) || 'All projects'}
+              {project?.name || 'All projects'}
             </Text>
-            {!everyProject && <Ionicons name={menuOpen ? 'chevron-up' : 'chevron-down'} size={16} color={t.textSecondary} />}
+            <Ionicons name={menuOpen ? 'chevron-up' : 'chevron-down'} size={16} color={t.textSecondary} />
           </Pressable>
-          {project && canOpenFiles && !everyProject ? (
+          {project && canOpenFiles ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Browse files in ${project.name}`}
@@ -339,7 +363,7 @@ export function TaskTopOverlay({
           ) : null}
         </View>}
 
-        {menuOpen ? (
+        {taskBars && menuOpen ? (
           <View style={s.dropdownMenu}>
             <ScrollView style={{ maxHeight: 300 }} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
               <Pressable
@@ -378,28 +402,27 @@ export function TaskTopOverlay({
           </View>
         ) : null}
 
-        <View style={s.sectionGlassBar} accessibilityRole="tablist">
-          {SECTIONS.filter((tab) => !sample || tab.key === 'tasks' || tab.key === 'automations').map((tab) => {
+        {taskBars && <View style={s.sectionGlassBar} accessibilityRole="tablist">
+          {SECTIONS.map((tab) => {
             const active = tab.key === section;
             return (
               <Pressable
                 key={tab.key}
                 accessibilityRole="tab"
-                accessibilityLabel={tab.title ?? tab.label}
                 accessibilityState={{ selected: active }}
                 onPress={() => {
                   setMenuOpen(false);
                   change(tab.key);
                 }}
-                style={[s.sectionTab, active && s.sectionTabActive]}
+                style={[s.sectionTab, active && s.subTabActive]}
               >
-                <Text numberOfLines={1} style={[s.sectionTabText, compact && { fontSize: 12 }, active && s.sectionTabTextActive]}>
+                <Text numberOfLines={1} style={[s.sectionTabText, compact && { fontSize: 12 }, active && s.subTabTextActive]}>
                   {tab.label}
                 </Text>
               </Pressable>
             );
           })}
-        </View>
+        </View>}
       </View>
     </>
   );
@@ -1540,6 +1563,9 @@ const createStyles = (t: Theme) => {
     sectionTabActive: { backgroundColor: t.accent },
     sectionTabText: { color: t.textSecondary, fontSize: 13, fontWeight: '600' },
     sectionTabTextActive: { color: t.onAccent },
+    // Quieter than the Tasks/Automations switch above it.
+    subTabActive: { backgroundColor: t.pressed },
+    subTabTextActive: { color: t.text },
     filterHeader: { gap: 8, paddingBottom: 4 },
     searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     searchBox: {
