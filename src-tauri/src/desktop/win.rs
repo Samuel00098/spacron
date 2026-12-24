@@ -169,6 +169,32 @@ fn frame_bounds(hwnd: HWND) -> Bounds {
 /// invisible, cloaked (another virtual desktop, a suspended UWP app), untitled,
 /// Spacron's own, or on the never-targetable list.
 fn describe(hwnd: HWND, foreground: HWND) -> Option<WindowInfo> {
+    describe_for(hwnd, foreground, Viewer::Agent)
+}
+
+/// Who a window is being described for.
+#[derive(Clone, Copy, PartialEq)]
+enum Viewer {
+    /// Computer use: Spacron's own windows do not exist.
+    Agent,
+    /// The user's own SnapShot shortcut: Spacron's window counts, but overlays
+    /// that float above every app (voice-typing pills, click-through HUDs) do
+    /// not, because they are never what the user is looking at. Protected and
+    /// blocked apps stay out here too.
+    UserSnapshot,
+}
+
+/// Whether a window can never take focus or lets clicks through: an overlay
+/// drawn over other apps rather than an app window.
+fn is_overlay(ex_style: u32) -> bool {
+    ex_style & (WS_EX_NOACTIVATE.0 | WS_EX_TRANSPARENT.0) != 0
+}
+
+fn is_spacron(lower_process: &str) -> bool {
+    lower_process == "spacron.exe" || own_exe_name().as_deref() == Some(lower_process)
+}
+
+fn describe_for(hwnd: HWND, foreground: HWND, viewer: Viewer) -> Option<WindowInfo> {
     unsafe {
         if !IsWindowVisible(hwnd).as_bool() {
             return None;
@@ -202,19 +228,21 @@ fn describe(hwnd: HWND, foreground: HWND) -> Option<WindowInfo> {
         if ex_style & WS_EX_TOOLWINDOW.0 != 0 && ex_style & WS_EX_APPWINDOW.0 == 0 {
             return None;
         }
+        let for_user = viewer == Viewer::UserSnapshot;
+        if for_user && is_overlay(ex_style) {
+            return None;
+        }
 
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        if pid == std::process::id() {
+        if pid == std::process::id() && !for_user {
             return None;
         }
         let image = process_image(pid).unwrap_or_default();
         let process = image.rsplit(['\\', '/']).next().unwrap_or("").to_string();
         let lower = process.to_ascii_lowercase();
-        if NEVER_TARGETABLE.contains(&lower.as_str())
-            || own_exe_name().as_deref() == Some(lower.as_str())
-            || user_denied(&lower)
-        {
+        let own = is_spacron(&lower);
+        if (own && !for_user) || (!own && NEVER_TARGETABLE.contains(&lower.as_str())) || user_denied(&lower) {
             return None;
         }
 
@@ -238,6 +266,15 @@ unsafe extern "system" fn collect_window(hwnd: HWND, lparam: LPARAM) -> BOOL {
 }
 
 pub fn list_windows() -> Result<Vec<WindowInfo>, String> {
+    list_windows_for(Viewer::Agent)
+}
+
+/// The windows a user-triggered SnapShot may capture, front to back.
+pub fn list_snapshot_windows() -> Result<Vec<WindowInfo>, String> {
+    list_windows_for(Viewer::UserSnapshot)
+}
+
+fn list_windows_for(viewer: Viewer) -> Result<Vec<WindowInfo>, String> {
     let _scope = ThreadScope::enter();
     let mut handles: Vec<HWND> = Vec::new();
     unsafe {
@@ -245,7 +282,7 @@ pub fn list_windows() -> Result<Vec<WindowInfo>, String> {
             .map_err(|e| format!("Could not enumerate windows: {e}"))?;
     }
     let foreground = unsafe { GetForegroundWindow() };
-    Ok(handles.into_iter().filter_map(|h| describe(h, foreground)).collect())
+    Ok(handles.into_iter().filter_map(|h| describe_for(h, foreground, viewer)).collect())
 }
 
 /// Resolve an id to a window an agent may see, or say why not.
@@ -1263,7 +1300,21 @@ fn invoke_by_pattern(el: &IUIAutomationElement) -> Result<Option<&'static str>, 
 /// same frame rectangle that normalized coordinates are measured against — so
 /// a point picked from the screenshot is the point a click lands on.
 pub fn capture(id: &str) -> Result<(WindowInfo, image::RgbaImage), String> {
-    let info = window(id)?;
+    capture_described(window(id)?)
+}
+
+/// Capture for the user's own SnapShot. Unlike `capture`, Spacron's window is allowed.
+pub fn capture_snapshot(id: &str) -> Result<(WindowInfo, image::RgbaImage), String> {
+    let info = {
+        let _scope = ThreadScope::enter();
+        describe_for(hwnd_from_id(id)?, unsafe { GetForegroundWindow() }, Viewer::UserSnapshot)
+            .ok_or_else(|| "That window closed before it could be captured.".to_string())?
+    };
+    capture_described(info)
+}
+
+fn capture_described(info: WindowInfo) -> Result<(WindowInfo, image::RgbaImage), String> {
+    let id = info.id.clone();
     if info.minimized {
         return Err(format!("Window {id} is minimised, so there is nothing to capture."));
     }

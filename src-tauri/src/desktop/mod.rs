@@ -1653,22 +1653,43 @@ fn format_snapshot_text(nodes: &[Node], truncated: bool) -> (Option<String>, boo
     }
 }
 
+/// Smaller than this, an unfocused window is a floating widget, not an app.
+const SNAPSHOT_MIN_WIDTH: i32 = 160;
+const SNAPSHOT_MIN_HEIGHT: i32 = 120;
+
+/// The window the user is looking at: the focused one, or else the frontmost
+/// open window that is big enough to be an app.
 fn pick_snapshot_target(windows: &[WindowInfo]) -> Option<&WindowInfo> {
-    windows
-        .iter()
-        .find(|w| w.focused && !w.minimized)
-        .or_else(|| windows.iter().find(|w| !w.minimized))
-        .or_else(|| windows.first())
+    windows.iter().find(|w| w.focused && !w.minimized).or_else(|| {
+        windows.iter().find(|w| {
+            !w.minimized && w.bounds.width >= SNAPSHOT_MIN_WIDTH && w.bounds.height >= SNAPSHOT_MIN_HEIGHT
+        })
+    })
+}
+
+#[cfg(windows)]
+async fn list_snapshot_windows() -> Result<Vec<WindowInfo>, String> {
+    blocking(win::list_snapshot_windows).await
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+async fn list_snapshot_windows() -> Result<Vec<WindowInfo>, String> {
+    blocking(unix::list_snapshot_windows).await
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+async fn list_snapshot_windows() -> Result<Vec<WindowInfo>, String> {
+    Err(unsupported())
 }
 
 #[cfg(windows)]
 async fn capture_window_image(id: String) -> Result<(WindowInfo, image::RgbaImage), String> {
-    blocking(move || win::capture(&id)).await
+    blocking(move || win::capture_snapshot(&id)).await
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 async fn capture_window_image(id: String) -> Result<(WindowInfo, image::RgbaImage), String> {
-    blocking(move || unix::capture(&id)).await
+    blocking(move || unix::capture_snapshot(&id)).await
 }
 
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
@@ -1676,14 +1697,15 @@ async fn capture_window_image(_id: String) -> Result<(WindowInfo, image::RgbaIma
     Err(unsupported())
 }
 
-/// Capture the active external desktop window (or top visible external window
-/// behind Spacron) directly for the user's SnapShots shortcut. Does not prompt
-/// for agent computer-use grants because the user explicitly invoked it.
+/// Capture the window the user is looking at, Spacron's own included, for their
+/// SnapShots shortcut. Does not prompt for agent computer-use grants because the
+/// user explicitly invoked it. Spacron's own window yields an image without UI
+/// text: `walk` keeps refusing it, as it must for agents.
 pub async fn snapshot_foreground(include_app_text: bool) -> Result<DesktopSnapshot, String> {
     use base64::Engine as _;
-    let windows = list_windows().await?;
+    let windows = list_snapshot_windows().await?;
     let target = pick_snapshot_target(&windows)
-        .ok_or_else(|| "No other desktop window is open to capture.".to_string())?
+        .ok_or_else(|| "No open window to capture.".to_string())?
         .clone();
 
     let (info, raw_img) = capture_window_image(target.id.clone()).await?;
@@ -1853,6 +1875,45 @@ mod tests {
             },
         ];
         assert_eq!(pick_snapshot_target(&wins).map(|w| w.id.as_str()), Some("2"));
+    }
+
+    #[test]
+    fn a_snapshot_never_falls_back_to_a_small_floating_widget() {
+        let win = |id: &str, width, height, minimized| WindowInfo {
+            id: id.into(),
+            title: id.into(),
+            process: "app.exe".into(),
+            process_path: String::new(),
+            pid: 1,
+            bounds: Bounds { x: 0, y: 0, width, height },
+            focused: false,
+            minimized,
+        };
+        // The voice-typing pill floats above everything, so it is listed first.
+        let wins = vec![win("pill", 32, 39, false), win("hidden", 1920, 1040, true), win("app", 1920, 1040, false)];
+        assert_eq!(pick_snapshot_target(&wins).map(|w| w.id.as_str()), Some("app"));
+        assert!(pick_snapshot_target(&wins[..2]).is_none());
+    }
+
+    /// Real desktop: prints what a SnapShot would capture and saves it.
+    /// Run with `cargo test --lib live_snapshot -- --ignored --nocapture`.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "needs a desktop session"]
+    fn live_snapshot_target() {
+        let wins = win::list_snapshot_windows().unwrap();
+        for w in &wins {
+            println!("{} {}x{} focused={} minimized={}", w.process, w.bounds.width, w.bounds.height, w.focused, w.minimized);
+        }
+        let agent = win::list_windows().unwrap();
+        assert!(!agent.iter().any(|w| w.process.eq_ignore_ascii_case("spacron.exe")));
+        for w in wins.iter().filter(|w| w.process.eq_ignore_ascii_case("spacron.exe") && !w.minimized) {
+            assert!(win::capture(&w.id).is_err(), "agents must not capture Spacron");
+            let (_, img) = win::capture_snapshot(&w.id).unwrap();
+            println!("spacron image {}x{}", img.width(), img.height());
+            assert!(img.pixels().any(|p| p != img.get_pixel(0, 0)), "blank capture");
+        }
+        println!("target: {:?}", pick_snapshot_target(&wins).map(|w| &w.process));
     }
 
     #[tokio::test]

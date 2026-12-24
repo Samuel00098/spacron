@@ -622,7 +622,7 @@ pub fn mcp_desktop_set_blocked_apps(handle: State<'_, McpServer>, apps: Vec<Stri
     Ok(())
 }
 
-/// Capture the active external desktop window (screenshot + optional UI text)
+/// Capture the window in front, Spacron included (screenshot + optional UI text)
 /// for the user-triggered SnapShots shortcut.
 #[spacron_rpc_macro::spacron_command]
 pub async fn desktop_snapshot_foreground(include_app_text: Option<bool>) -> Result<crate::desktop::DesktopSnapshot, String> {

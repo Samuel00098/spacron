@@ -664,7 +664,7 @@ function SnapShotsCard() {
   return (
     <Card
       title="SnapShots"
-      subtitle="Press a global shortcut from any desktop window to capture its screenshot and visible UI text straight into your active chat."
+      subtitle="Press a global shortcut to capture the window you are looking at, in Spacron or any other app, straight into your active chat. Other apps also add their visible text."
     >
       <Row
         title="Enable SnapShots"
@@ -725,7 +725,7 @@ function SnapShotsCard() {
           onChange={(flash) => patch({ flash })}
         />
       </Row>
-      <Row title="Test SnapShot" detail="Captures the top external window behind Spacron and attaches it to your active chat.">
+      <Row title="Test SnapShot" detail="Captures the window in front, which is Spacron while this page is open, and attaches it to your active chat.">
         <button
           type="button"
           className="settings-secondary"

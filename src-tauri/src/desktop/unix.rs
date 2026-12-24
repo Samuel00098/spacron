@@ -373,6 +373,27 @@ pub fn list_windows() -> Result<Vec<WindowInfo>, String> {
     Ok(platform::all_windows()?.into_iter().filter(|w| !never_targetable(&w.process)).collect())
 }
 
+/// The windows a user-triggered SnapShot may capture. Spacron's own window
+/// counts here, unlike for agents; protected and blocked apps still do not.
+pub fn list_snapshot_windows() -> Result<Vec<WindowInfo>, String> {
+    if let Some(reason) = wayland_reason() {
+        return Err(reason.into());
+    }
+    Ok(platform::all_windows()?.into_iter().filter(|w| is_spacron(&w.process) || !never_targetable(&w.process)).collect())
+}
+
+fn is_spacron(process: &str) -> bool {
+    let p = plain_name(process);
+    p == "spacron" || own_name().as_deref() == Some(p.as_str())
+}
+
+/// Capture for the user's own SnapShot. Unlike `capture`, Spacron's window is allowed.
+pub fn capture_snapshot(id: &str) -> Result<(WindowInfo, image::RgbaImage), String> {
+    let info = list_snapshot_windows()?.into_iter().find(|w| w.id == id)
+        .ok_or_else(|| "That window closed before it could be captured.".to_string())?;
+    capture_described(info)
+}
+
 pub fn window(id: &str) -> Result<WindowInfo, String> {
     let id = id.trim();
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_digit()) {
@@ -383,7 +404,10 @@ pub fn window(id: &str) -> Result<WindowInfo, String> {
 }
 
 pub fn capture(id: &str) -> Result<(WindowInfo, image::RgbaImage), String> {
-    let info = window(id)?;
+    capture_described(window(id)?)
+}
+
+fn capture_described(info: WindowInfo) -> Result<(WindowInfo, image::RgbaImage), String> {
     let png = platform::capture_png(&info)?;
     let img = image::load_from_memory(&png).map_err(|e| format!("Could not read the screenshot: {e}"))?.to_rgba8();
     Ok((info, img))
