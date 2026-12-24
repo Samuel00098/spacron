@@ -29,10 +29,17 @@
 }
 
 /* SettingsModal.css draws the card outline on `h3 + .settings-card-body`.
-   Mirror the exact same outline when `.conn-section-head` precedes the body. */
+   Mirror the exact same outline when `.conn-section-head` precedes the body,
+   with a subtle frosted backing so cards stay crisp over starry/image wallpapers. */
 .conn-settings .settings-card > .conn-section-head + .settings-card-body {
-  box-shadow: inset 0 0 0 1px var(--settings-divider);
+  background: color-mix(in srgb, var(--bg-secondary, var(--bg-primary)) 60%, transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 9%, transparent),
+    0 8px 24px rgba(0, 0, 0, 0.16);
   border-radius: 16px;
+  overflow: hidden;
 }
 
 .conn-settings .settings-card > .conn-section-head + .settings-card-body > :first-child {
@@ -50,6 +57,18 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.conn-map-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.conn-map-btn.is-open {
+  color: var(--text-primary);
+  border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 /* ── Shared card row rhythm (matches .settings-control-row) ───────────────── */
@@ -84,30 +103,41 @@
 }
 
 .conn-env-row.is-active {
-  background: color-mix(in srgb, var(--accent) 5%, transparent);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--success, #3fb950) 6%, transparent), color-mix(in srgb, var(--accent) 3%, transparent) 48%, transparent);
+}
+
+.conn-env-row.is-active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 14px;
+  bottom: 14px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--success, #3fb950);
 }
 
 .conn-env-row.is-active:hover {
-  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--success, #3fb950) 9%, transparent), color-mix(in srgb, var(--accent) 5%, transparent) 48%, var(--bg-hover));
 }
 
 .conn-env-icon {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
   flex-shrink: 0;
   color: var(--text-secondary);
   background: color-mix(in srgb, var(--text-primary) 5%, transparent);
-  box-shadow: inset 0 0 0 1px var(--settings-divider);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 10%, transparent);
 }
 
 .conn-env-row.is-active .conn-env-icon {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
+  color: var(--success, #3fb950);
+  background: color-mix(in srgb, var(--success, #3fb950) 11%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--success, #3fb950) 28%, transparent);
 }
 
 .conn-env-copy {
@@ -161,6 +191,7 @@
 
 .conn-dot.is-connected {
   background: var(--success, #3fb950);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success, #3fb950) 20%, transparent);
 }
 
 .conn-dot.is-error {
@@ -180,47 +211,53 @@
 .conn-pill {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
+  padding: 2px 9px;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
   line-height: 1.35;
   color: var(--text-secondary);
-  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 8%, transparent);
 }
 
 .conn-pill.is-tailscale {
   color: var(--success, #3fb950);
-  background: color-mix(in srgb, var(--success, #3fb950) 14%, transparent);
+  background: color-mix(in srgb, var(--success, #3fb950) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--success, #3fb950) 26%, transparent);
 }
 
 .conn-status-badge {
   display: inline-flex;
   align-items: center;
-  padding: 4px 10px;
+  padding: 4px 11px;
   border-radius: 999px;
   font-size: 11.5px;
   font-weight: 600;
   line-height: 1.3;
   color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent);
 }
 
 .conn-status-badge.is-active,
 .conn-status-badge.is-connected {
   color: var(--success, #3fb950);
-  background: color-mix(in srgb, var(--success, #3fb950) 14%, transparent);
+  background: color-mix(in srgb, var(--success, #3fb950) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--success, #3fb950) 28%, transparent);
 }
 
 .conn-status-badge.is-connecting,
 .conn-status-badge.is-reconnecting {
   color: #f5a623;
-  background: color-mix(in srgb, #f5a623 15%, transparent);
+  background: color-mix(in srgb, #f5a623 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #f5a623 28%, transparent);
 }
 
 .conn-status-badge.is-error {
   color: var(--error, #e5484d);
-  background: color-mix(in srgb, var(--error, #e5484d) 14%, transparent);
+  background: color-mix(in srgb, var(--error, #e5484d) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--error, #e5484d) 28%, transparent);
 }
 
 /* Compact icon buttons for auto-reconnect / edit / delete */
@@ -262,13 +299,47 @@
 }
 
 .conn-empty-note {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   color: var(--text-muted);
   font-size: 12px;
   line-height: 1.5;
+  background: color-mix(in srgb, var(--text-primary) 1.5%, transparent);
 }
 
-.conn-empty-note strong {
-  color: var(--text-secondary);
+.conn-empty-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
+  box-shadow: inset 0 0 0 1px var(--settings-divider);
+}
+
+.conn-inline-action {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--text-primary) 30%, transparent);
+  text-underline-offset: 2px;
+  cursor: pointer;
+  transition: color var(--dur-fast, 120ms) var(--ease-out, ease),
+    text-decoration-color var(--dur-fast, 120ms) var(--ease-out, ease);
+}
+
+.conn-inline-action:hover {
+  color: var(--accent);
+  text-decoration-color: var(--accent);
 }
 
 /* ── Inline Add / Edit Remote Form ────────────────────────────────────────── */

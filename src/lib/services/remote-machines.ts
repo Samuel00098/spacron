@@ -89,9 +89,16 @@ export function loadLocalMachineInfo(): Promise<MachineInfo | null> {
   return localMachineReq;
 }
 
+/** Computer name exposed synchronously by the desktop preload bridge, if any. */
+function bridgeComputerName(): string {
+  if (typeof window === 'undefined') return '';
+  const raw = window.__spacronBridge?.computerName?.trim() ?? '';
+  return raw.replace(/\.local$/i, '');
+}
+
 /** Label for the local machine, placing the computer's name in front when known. */
 export function localComputerLabel(machine: MachineInfo | null): string {
-  const name = machine?.name?.trim();
+  const name = machine?.name?.trim().replace(/\.local$/i, '') || bridgeComputerName();
   return name ? `${name} · This computer` : 'This computer';
 }
 

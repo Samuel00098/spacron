@@ -1,7 +1,7 @@
 /** Geometry of the machine map. Pure, so it can be tested without a screen. */
 
-export const CARD = { width: 132, height: 48 };
-const GAP = 28;
+export const CARD = { width: 176, height: 60 };
+const GAP = 32;
 
 export interface Point {
   x: number;

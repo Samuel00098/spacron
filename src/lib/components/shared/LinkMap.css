@@ -4,45 +4,261 @@
 }
 
 .link-map {
-  margin-bottom: 10px;
-  padding: 10px 12px;
+  position: relative;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--bg-primary) 55%, transparent);
 }
+
+/* Flush surface when mounted as the top drawer inside the Environments card. */
+.link-map.is-embedded {
+  border: 0;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--bg-primary) 42%, transparent);
+}
+
+.link-map.is-embedded::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--settings-divider);
+  pointer-events: none;
+}
+
+/* ── Map Header Bar ──────────────────────────────────────────────────────── */
 
 .link-map-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 16px;
+  padding: 14px 24px 12px;
+  border-bottom: 1px solid var(--settings-divider, var(--border));
+  background: color-mix(in srgb, var(--text-primary) 2%, transparent);
+}
+
+.link-map-head-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.link-map-title-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.link-map-title {
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: -0.005em;
+  color: var(--text-primary);
+}
+
+.link-map-hint {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.link-map-legend {
+  display: inline-flex;
+  align-items: center;
   gap: 12px;
-  font-size: 12px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
+  box-shadow: inset 0 0 0 1px var(--settings-divider, var(--border));
+}
+
+.link-map-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  font-weight: 550;
   color: var(--text-secondary);
 }
 
-.link-map-head button {
+.link-map-swatch {
+  display: inline-block;
+  width: 16px;
+  height: 0;
+}
+
+.link-map-swatch.is-route {
+  border-top: 1.5px dashed color-mix(in srgb, var(--text-muted) 85%, transparent);
+}
+
+.link-map-swatch.is-link {
+  position: relative;
+  border-top: 2px solid var(--accent);
+}
+
+.link-map-swatch.is-link::after {
+  content: '';
+  position: absolute;
+  right: -1px;
+  top: -4.5px;
+  border-left: 5px solid var(--accent);
+  border-top: 3.5px solid transparent;
+  border-bottom: 3.5px solid transparent;
+}
+
+.link-map-hide-btn {
   flex-shrink: 0;
 }
+
+/* ── Topology Canvas ─────────────────────────────────────────────────────── */
 
 .link-map-box {
   position: relative;
   overflow-x: auto;
   user-select: none;
+  background-image:
+    radial-gradient(ellipse 65% 75% at 50% 45%, color-mix(in srgb, var(--accent) 7%, transparent), transparent 72%),
+    radial-gradient(circle, color-mix(in srgb, var(--text-primary) 11%, transparent) 1px, transparent 1px);
+  background-size: 100% 100%, 20px 20px;
+  background-position: center, 10px 10px;
+}
+
+.link-map-box.is-dragging {
+  cursor: grabbing;
 }
 
 .link-map-box svg {
   display: block;
 }
 
+/* ── Empty State Preview Stage ───────────────────────────────────────────── */
+
+.link-map-empty-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 24px;
+}
+
+.link-map-empty-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.link-map-empty-bridge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.link-map-empty-line {
+  stroke: color-mix(in srgb, var(--text-muted) 55%, transparent);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 5;
+}
+
+.link-map-empty-arrow {
+  stroke: color-mix(in srgb, var(--text-muted) 65%, transparent);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.link-map-ghost {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 224px;
+  height: 60px;
+  padding: 0 14px;
+  border: 1.5px dashed color-mix(in srgb, var(--text-primary) 18%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg-primary) 42%, transparent);
+  color: var(--text-secondary);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur-fast, 120ms) var(--ease-out, ease),
+    background var(--dur-fast, 120ms) var(--ease-out, ease),
+    transform var(--dur-fast, 120ms) var(--ease-out, ease),
+    color var(--dur-fast, 120ms) var(--ease-out, ease);
+}
+
+.link-map-ghost:hover:not(.is-inert) {
+  border-color: color-mix(in srgb, var(--accent) 65%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, var(--bg-primary));
+  color: var(--text-primary);
+  transform: translateY(-1px);
+}
+
+.link-map-ghost.is-inert {
+  cursor: default;
+  opacity: 0.75;
+}
+
+.link-map-ghost-plus {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  flex-shrink: 0;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 10%, transparent);
+}
+
+.link-map-ghost:hover:not(.is-inert) .link-map-ghost-plus {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.link-map-ghost-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.link-map-ghost-copy strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.link-map-ghost-copy small {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* ── SVG Routes & Agent Link Arrows ──────────────────────────────────────── */
+
 .link-map-route {
-  stroke: var(--text-muted);
-  stroke-width: 1;
-  stroke-dasharray: 3 5;
-  opacity: 0.6;
+  stroke: color-mix(in srgb, var(--text-muted) 75%, transparent);
+  stroke-width: 1.25;
+  stroke-dasharray: 4 6;
+  opacity: 0.55;
 }
 
 .link-map-route.is-active {
-  stroke: var(--text-primary);
-  opacity: 0.9;
+  stroke: var(--success, #3fb950);
+  stroke-width: 1.6;
+  stroke-dasharray: 5 5;
+  opacity: 0.85;
 }
 
 .link-map-link {
@@ -52,41 +268,159 @@
 .link-map-hit {
   fill: none;
   stroke: transparent;
-  stroke-width: 14;
+  stroke-width: 16;
 }
 
 .link-map-line,
 .link-map-drag {
   fill: none;
   stroke: var(--accent);
-  stroke-width: 1.75;
+  stroke-width: 2;
+  stroke-linecap: round;
+  transition: stroke-width var(--dur-fast, 120ms) var(--ease-out, ease),
+    filter var(--dur-fast, 120ms) var(--ease-out, ease),
+    opacity var(--dur-fast, 120ms) var(--ease-out, ease);
+}
+
+.link-map-link.is-read .link-map-line {
+  stroke-dasharray: 6 4;
 }
 
 .link-map-link:hover .link-map-line,
 .link-map-link.is-picked .link-map-line {
   stroke-width: 3;
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--accent) 55%, transparent));
 }
 
 .link-map-drag {
   stroke-dasharray: 5 4;
+  opacity: 0.9;
 }
 
-#link-map-arrow path {
+#link-map-arrow path,
+#link-map-arrow-drag path {
   fill: var(--accent);
 }
+
+/* ── Machine Node Cards ──────────────────────────────────────────────────── */
 
 .link-map-card {
   position: absolute;
   box-sizing: border-box;
   display: flex;
-  flex-direction: column;
-  justify-content: center;
+  align-items: center;
+  gap: 10px;
   padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg-primary);
+  border: 1px solid color-mix(in srgb, var(--text-primary) 13%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg-secondary, var(--bg-primary)) 86%, var(--bg-primary));
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 color-mix(in srgb, var(--text-primary) 7%, transparent);
   cursor: grab;
   touch-action: none;
+  transition: border-color var(--dur-fast, 120ms) var(--ease-out, ease),
+    box-shadow var(--dur-fast, 120ms) var(--ease-out, ease),
+    transform var(--dur-fast, 120ms) var(--ease-out, ease),
+    background var(--dur-fast, 120ms) var(--ease-out, ease);
+}
+
+.link-map-card.is-static {
+  position: relative;
+  cursor: default;
+}
+
+.link-map-card:not(.is-static):hover {
+  border-color: color-mix(in srgb, var(--text-primary) 26%, transparent);
+  transform: translateY(-1px);
+  box-shadow:
+    0 10px 24px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 color-mix(in srgb, var(--text-primary) 10%, transparent);
+}
+
+.link-map-card.is-active-env,
+.link-map-card.is-local.is-static {
+  border-color: color-mix(in srgb, var(--success, #3fb950) 34%, color-mix(in srgb, var(--text-primary) 12%, transparent));
+  box-shadow:
+    0 6px 20px rgba(0, 0, 0, 0.3),
+    0 0 0 1px color-mix(in srgb, var(--success, #3fb950) 10%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--text-primary) 9%, transparent);
+}
+
+.link-map-card.is-offline,
+.link-map-card.is-unauthorized {
+  border-style: dashed;
+  opacity: 0.82;
+}
+
+.link-map-card.is-source {
+  cursor: grabbing;
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  opacity: 0.92;
+}
+
+.link-map-card.is-over {
+  border-color: var(--accent);
+  border-style: solid;
+  transform: scale(1.03);
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent),
+    0 10px 26px rgba(0, 0, 0, 0.38);
+}
+
+.link-map-card-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  flex-shrink: 0;
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 9%, transparent);
+}
+
+.link-map-card-icon.is-local {
+  color: var(--success, #3fb950);
+  background: color-mix(in srgb, var(--success, #3fb950) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--success, #3fb950) 26%, transparent);
+}
+
+.link-map-card-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.link-map-card-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.link-map-dot {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--text-muted);
+}
+
+.link-map-dot.is-online {
+  background: var(--success, #3fb950);
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--success, #3fb950) 22%, transparent);
+}
+
+.link-map-dot.is-checking {
+  background: #f5a623;
+}
+
+.link-map-dot.is-unauthorized {
+  background: var(--error, #e5484d);
 }
 
 .link-map-card strong,
@@ -97,26 +431,73 @@
 }
 
 .link-map-card strong {
-  font-size: 13px;
+  font-size: 12.5px;
+  font-weight: 600;
   color: var(--text-primary);
 }
 
 .link-map-card small {
   font-size: 11px;
-  color: var(--text-secondary);
+  color: var(--text-muted);
 }
 
-.link-map-card.is-offline,
-.link-map-card.is-unauthorized {
-  border-style: dashed;
+/* ── Picked Link Inspector Drawer ────────────────────────────────────────── */
+
+.link-map-inspector {
+  padding: 12px 24px 14px;
+  border-top: 1px solid var(--settings-divider, var(--border));
+  background: color-mix(in srgb, var(--text-primary) 3%, transparent);
 }
 
-.link-map-card.is-over {
-  border-color: var(--accent);
+.link-map-inspector-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.link-map-inspector-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.link-map-inspector-arrow {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.link-map-inspector-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.link-map-inspector-close:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.link-map-inspector .machine-link {
+  margin-top: 4px;
 }
 
 .link-map-note {
-  margin: 6px 0 0;
+  margin: 4px 0 0;
   font-size: 12px;
+  line-height: 1.45;
   color: var(--text-secondary);
 }

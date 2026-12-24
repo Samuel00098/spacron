@@ -189,6 +189,7 @@ export default function ConnectionsSettings() {
   }, []);
 
   const [remoteForm, setRemoteForm] = useState<RemoteFormState | null>(null);
+  const [mapOpen, setMapOpen] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
@@ -356,6 +357,22 @@ export default function ConnectionsSettings() {
         title="Environments"
         headerAction={
           <div className="conn-head-buttons">
+            <button
+              type="button"
+              className={`settings-secondary conn-map-btn${mapOpen ? ' is-open' : ''}`}
+              aria-expanded={mapOpen}
+              onClick={() => setMapOpen((v) => !v)}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="12" cy="5" r="2.5" />
+                <circle cx="5" cy="19" r="2.5" />
+                <circle cx="19" cy="19" r="2.5" />
+                <path d="M10.8 7.2 6.2 16.8" />
+                <path d="M13.2 7.2 17.8 16.8" />
+                <path d="M7.5 19h9" />
+              </svg>
+              <span>{mapOpen ? 'Hide map' : 'Show map'}</span>
+            </button>
             {!remoteForm && (
               <button
                 type="button"
@@ -379,7 +396,12 @@ export default function ConnectionsSettings() {
           </div>
         }
       >
-        <LinkMap />
+        <LinkMap
+          open={mapOpen}
+          onOpenChange={setMapOpen}
+          onAddRemote={() => setRemoteForm({ ...EMPTY_REMOTE_FORM })}
+          localTailscaleIp={localTailscaleIp}
+        />
         {/* Local environment row */}
         <div
           className={`conn-row conn-env-row${!active ? ' is-active' : ''}`}
@@ -577,8 +599,36 @@ export default function ConnectionsSettings() {
 
         {connections.length === 0 && !remoteForm && (
           <div className="conn-row conn-empty-note">
-            No remote servers saved yet. Connect a Linux, Mac, or Windows machine over Tailscale using{' '}
-            <strong>Set up a new VPS…</strong> or <strong>+ Add remote</strong>.
+            <span className="conn-empty-icon" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="2" y="4" width="20" height="7" rx="2" />
+                <rect x="2" y="13" width="20" height="7" rx="2" />
+                <line x1="6" y1="7.5" x2="6.01" y2="7.5" />
+                <line x1="6" y1="16.5" x2="6.01" y2="16.5" />
+              </svg>
+            </span>
+            <span>
+              No remote servers saved yet. Connect a Linux, Mac, or Windows machine over Tailscale using{' '}
+              <button
+                type="button"
+                className="conn-inline-action"
+                onClick={() => {
+                  setRemoteForm(null);
+                  setSetupOpen(true);
+                }}
+              >
+                Set up a new VPS…
+              </button>{' '}
+              or{' '}
+              <button
+                type="button"
+                className="conn-inline-action"
+                onClick={() => setRemoteForm({ ...EMPTY_REMOTE_FORM })}
+              >
+                + Add remote
+              </button>
+              .
+            </span>
           </div>
         )}
 

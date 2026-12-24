@@ -253,4 +253,23 @@ describe('ConnectionsSettings', () => {
       });
     });
   });
+
+  it('toggles the machine map from the Environments header and falls back to the bridge computer name', async () => {
+    const prevBridge = (window as { __spacronBridge?: { computerName?: string } }).__spacronBridge;
+    (window as { __spacronBridge?: { computerName?: string } }).__spacronBridge = { computerName: 'Workstation.local' };
+    mocks.remoteConnections.set([]);
+    try {
+      render(<ConnectionsSettings />);
+      expect(screen.getByText('Workstation · This computer')).toBeTruthy();
+
+      fireEvent.click(screen.getByRole('button', { name: /Show map/i }));
+      expect(screen.getByText('Machine map')).toBeTruthy();
+      expect(screen.getByText(/Add a remote server to get started/i)).toBeTruthy();
+
+      fireEvent.click(screen.getByRole('button', { name: /Hide map/i }));
+      expect(screen.queryByText('Machine map')).toBeNull();
+    } finally {
+      (window as { __spacronBridge?: { computerName?: string } }).__spacronBridge = prevBridge;
+    }
+  });
 });

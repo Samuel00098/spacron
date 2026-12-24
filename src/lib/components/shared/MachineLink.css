@@ -3,31 +3,83 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 6px;
+  margin-top: 8px;
   font-size: 12px;
   color: var(--text-secondary);
 }
 
-.machine-link select,
-.machine-link button {
-  padding: 3px 6px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+.machine-link label {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.machine-link select {
+  height: 28px;
+  padding: 0 26px 0 9px;
+  border: 1px solid var(--input-border, var(--border));
+  border-radius: 7px;
   font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
   color: var(--text-primary);
-  background: var(--bg-secondary, transparent);
+  background-color: color-mix(in srgb, var(--bg-primary) 82%, transparent);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239aa0a6' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+  transition: border-color var(--dur-fast, 120ms) var(--ease-out, ease),
+    background-color var(--dur-fast, 120ms) var(--ease-out, ease),
+    box-shadow var(--dur-fast, 120ms) var(--ease-out, ease);
+}
+
+.machine-link select:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--text-primary) 24%, transparent);
+  background-color: var(--bg-primary);
+}
+
+.machine-link select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
+  outline: none;
+}
+
+.machine-link select:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.machine-link button {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  cursor: pointer;
+  transition: background var(--dur-fast, 120ms) var(--ease-out, ease),
+    border-color var(--dur-fast, 120ms) var(--ease-out, ease);
+}
+
+.machine-link button:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: color-mix(in srgb, var(--text-primary) 22%, transparent);
 }
 
 .machine-link-note {
   flex-basis: 100%;
+  font-size: 11.5px;
+  color: var(--text-muted);
 }
 
 .machine-link-note.is-error {
   color: var(--error, #e5484d);
-}
-
-.machine-link button {
-  cursor: pointer;
 }
 
 .machine-link-sr {
