@@ -3,6 +3,7 @@ import { Activity } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import ArenaPanel from './ArenaPanel';
+import { dictationComposer, toggleTerminalTranscription, transcriptionActive, transcriptionState } from '$lib/services/transcription-hotkey';
 import { startArenaRun } from '$lib/stores/agentArena';
 
 const catalogMock = vi.hoisted(() => ({
@@ -14,11 +15,16 @@ vi.mock('$lib/services/structured-chat/agent-catalog', () => ({
   resolveStructuredAgentModels: () => catalogMock.cached,
   loadStructuredAgentModels: async () => [{ id: 'alpha', label: 'Alpha', reasoningEfforts: ['low', 'high'] }, { id: 'beta', label: 'Beta' }],
 }));
+vi.mock('$lib/services/transcription-hotkey', () => ({
+  dictationComposer: { value: null }, transcriptionActive: { value: false }, transcriptionState: { value: 'idle' },
+  transcriptionLevel: { value: 0 }, transcriptionRefining: { value: false }, transcriptionWordCount: { value: 0 },
+  toggleTerminalTranscription: vi.fn(), sendTranscriptionNow: vi.fn(), abortTranscription: vi.fn(),
+}));
 vi.mock('../shared/useAgentBrand', () => ({ AgentBrandMark: () => null }));
 vi.mock('$lib/stores/agentArena', () => ({
   arenaHistory: [], selectedArenaRun: {}, arenaState: {}, loadArena: vi.fn(), startArenaRun: vi.fn(async () => ({})),
 }));
-vi.mock('$lib/react/useStore', () => ({ useStore: (store: unknown) => store }));
+vi.mock('$lib/react/useStore', () => ({ useStore: (store: unknown) => store && typeof store === 'object' && 'value' in store ? store.value : store }));
 
 afterEach(cleanup);
 
@@ -78,4 +84,21 @@ it('loads cached models immediately with no CLI default entry and unlocks reason
   fireEvent.click(screen.getByLabelText('Model 1'));
   expect(screen.queryByRole('option', { name: 'CLI default' })).toBeNull();
   expect(screen.getByRole('option', { name: 'Alpha' })).toBeTruthy();
+});
+
+it('dictates into the shared task and holds the launch until the words are in', () => {
+  const panel = () => <ArenaPanel projectId="test" rootPath="/repo" />;
+  const { rerender } = render(panel());
+  const task = screen.getByLabelText('Shared task');
+  fireEvent.click(screen.getByRole('button', { name: 'Dictate the task' }));
+  expect(document.activeElement).toBe(task);
+  expect(toggleTerminalTranscription).toHaveBeenCalledTimes(1);
+
+  const set = (store: unknown, value: unknown) => { (store as { value: unknown }).value = value; };
+  set(dictationComposer, task); set(transcriptionActive, true); set(transcriptionState, 'listening');
+  rerender(panel());
+  expect(task.className).toContain('dictation-textarea-live');
+  expect(document.querySelector('.arena-prompt .dictation-waveform-bar')).not.toBeNull();
+  expect(document.querySelector('.arena-mic')?.getAttribute('aria-pressed')).toBe('true');
+  set(dictationComposer, null); set(transcriptionActive, false); set(transcriptionState, 'idle');
 });

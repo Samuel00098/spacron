@@ -8,16 +8,39 @@
   box-sizing: border-box;
   resize: vertical;
   min-height: 96px;
-  margin: 10px 0 20px;
   border: 0;
-  border-radius: 10px;
-  padding: 12px 14px;
+  padding: 12px 14px 4px;
   color: var(--text-primary);
-  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
-  box-shadow: var(--surface-outline);
   line-height: 1.6;
 }
-.arena-panel textarea:focus-visible { outline: 1px solid var(--accent); }
+/* The box is the wrapper, so the mic sits inside it under the text. */
+.arena-prompt {
+  margin: 10px 0 20px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  box-shadow: var(--surface-outline);
+}
+.arena-prompt:focus-within { outline: 1px solid var(--accent); }
+#app .arena-panel .arena-prompt textarea { background: transparent !important; box-shadow: none !important; outline: none; }
+.arena-prompt .dictation-waveform-bar { margin: 4px 8px 0; }
+.arena-prompt-bar { display: flex; justify-content: flex-end; padding: 4px 8px 8px; }
+#app .arena-panel .arena-mic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  color: var(--text-muted);
+  background: transparent;
+  box-shadow: none !important;
+  cursor: pointer;
+}
+#app .arena-panel .arena-mic:hover { color: var(--text-primary); background: var(--bg-hover); }
+#app .arena-panel .arena-mic:focus-visible { outline: 1px solid var(--accent); }
+#app .arena-panel .arena-mic.recording { color: var(--error); background: color-mix(in srgb, var(--error) 14%, transparent); }
 .arena-panel textarea::placeholder, .arena-panel p { color: var(--text-muted); }
 .arena-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .arena-panel .arena-row + p { margin-top: 6px; }

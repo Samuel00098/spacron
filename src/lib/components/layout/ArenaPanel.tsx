@@ -3,8 +3,10 @@ import { useStore } from '$lib/react/useStore';
 import { arenaOpen } from '$lib/services/bots/bots';
 import { useStructuredAgentCatalog, loadStructuredAgentModels, resolveStructuredAgentModels } from '$lib/services/structured-chat/agent-catalog';
 import type { AgentProviderModel } from '$lib/services/chat-provider-adapters';
+import { toggleTerminalTranscription } from '$lib/services/transcription-hotkey';
 import { arenaHistory, selectedArenaRun, arenaState, loadArena, startArenaRun, type ArenaAgentSelection, type ArenaPlacement } from '$lib/stores/agentArena';
 import Dropdown from '../shared/Dropdown';
+import { DictationIcon, DictationWaveformBar, useComposerDictation } from '../shared/DictationControls';
 import { PanelSnow } from '../shared/HolidaySnow';
 import { AgentBrandMark } from '../shared/useAgentBrand';
 import '../bots/Bots.css';
@@ -101,6 +103,9 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
   const remote = projectId?.startsWith('remote:');
   const [placement, setPlacement] = useState<ArenaPlacement>('empty');
   const [task, setTask] = useState('');
+  const taskRef = useRef<HTMLTextAreaElement>(null);
+  const dictation = useComposerDictation(taskRef);
+  const dictating = dictation !== 'idle';
   const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState('');
   const [matchName, setMatchName] = useState('');
@@ -191,8 +196,21 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
                 <input id="arena-name" maxLength={48} value={matchName} placeholder="Auto-name from the shared task"
                   onChange={e => setMatchName(e.target.value)} />
                 <label htmlFor="arena-task"><strong>Shared task</strong></label>
-                <textarea id="arena-task" rows={5} value={task} placeholder="What should every competitor do?"
-                  onChange={e => { setTask(e.target.value); setConfirmed(false); }} />
+                <div className="arena-prompt">
+                  <textarea ref={taskRef} id="arena-task" rows={5} value={task} placeholder="What should every competitor do?"
+                    className={dictating ? 'dictation-textarea-live' : undefined}
+                    onChange={e => { setTask(e.target.value); setConfirmed(false); }} />
+                  <DictationWaveformBar phase={dictation} />
+                  <div className="arena-prompt-bar">
+                    <button type="button" className={`arena-mic${dictating ? ' recording' : ''}`}
+                      title={dictating ? 'Stop dictation' : 'Dictate the task'}
+                      aria-label={dictating ? 'Stop dictation' : 'Dictate the task'}
+                      aria-pressed={dictating}
+                      onClick={() => { taskRef.current?.focus(); toggleTerminalTranscription(); }}>
+                      <DictationIcon phase={dictation} />
+                    </button>
+                  </div>
+                </div>
                 </div>
                 <div className="arena-row">
                   <h3>Competitors</h3>
@@ -210,7 +228,7 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
                 <label><input type="checkbox" checked={confirmed} disabled={arena.launching} onChange={e => setConfirmed(e.target.checked)} />
                   <span>Run each competitor in a separate {placement === 'git' ? 'Git worktree' : 'Arena folder'}.<br/>Model usage may incur charges.</span>
                 </label>
-                <button className="bots-primary" disabled={!confirmed || duplicate || agents.length !== slots.length || !task.trim() || arena.launching} onClick={launch}>
+                <button className="bots-primary" disabled={!confirmed || duplicate || agents.length !== slots.length || !task.trim() || dictating || arena.launching} onClick={launch}>
                   {arena.launching ? 'Starting…' : 'Start arena'}
                 </button>
               </div>

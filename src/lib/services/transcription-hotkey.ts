@@ -121,7 +121,7 @@ export const transcriptionTarget = writable<TranscriptionTarget | null>(null);
 /** The chat message box the live dictation is headed for, if it is one. */
 export const dictationComposer = writable<Element | null>(null);
 
-const CHAT_COMPOSERS = '.terminal-chat-composer, .chat-mode-composer';
+const CHAT_COMPOSERS = '.terminal-chat-composer, .chat-mode-composer, .arena-prompt';
 
 /**
  * The gesture is a TAP, not a hold, and that is deliberate.
