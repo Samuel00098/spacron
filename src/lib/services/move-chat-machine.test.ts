@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => {
   const saved = new Map<string, string>();
@@ -77,6 +77,10 @@ vi.mock('./structured-chat/session-store', async () => {
   };
 });
 
+import { get } from '$lib/stores/storeCompat';
+import { rememberServerProject, serverProjects, serverQuestion } from '$lib/stores/serverProjects';
+import { openRemoteFolder } from '$lib/stores/workspace';
+import { compareCopies, openOnServer, openServerProject } from './open-on-server';
 import { machineMoveFor, moveChatBack, moveChatToServer, projectCopies } from './move-chat-machine';
 
 const chat = (patch: Record<string, unknown> = {}) => ({
@@ -218,4 +222,121 @@ it('offers the way that fits the chat', () => {
   expect(way({ side: {} })).toBeNull();
   expect(way({ view: 'terminal' })).toBeNull();
   expect(way({ machine: undefined, projectId: 'remote:s1' })).toBeNull();
+});
+
+describe('settings files git ignores', () => {
+  const files = [{ path: '.env', text: 'A=1' }, { path: 'api/.env', text: 'B=2' }];
+  const offer = (choice: 'confirm' | 'cancel') => {
+    const local = h.local.getMockImplementation()!;
+    const server = h.server.getMockImplementation()!;
+    h.local.mockImplementation(async (cmd, args) => (cmd === 'project_sync_private' ? files : local(cmd, args)));
+    h.server.mockImplementation(async (cmd, args) => {
+      if (cmd === 'remote_project_missing') return ['.env'];
+      if (cmd === 'remote_project_private') return ['.env'];
+      return server(cmd, args);
+    });
+    return serverQuestion.subscribe((q) => { if (q) queueMicrotask(() => q.answer({ choice, option: null })); });
+  };
+
+  it('sends only the ones the server lacks, after a yes', async () => {
+    const off = offer('confirm');
+    expect(await moveChatToServer('c1', 's1')).toBe(true);
+    off();
+    expect(callOf(h.server, 'remote_project_private')).toEqual({ path: '/ws/app', files: [files[0]] });
+    expect(lastToast()[0]).toContain('.env went along');
+  });
+
+  it('keeps them here after a no', async () => {
+    const off = offer('cancel');
+    expect(await moveChatToServer('c1', 's1')).toBe(true);
+    off();
+    expect(callOf(h.server, 'remote_project_private')).toBeUndefined();
+  });
+});
+
+describe('opening a project on a server', () => {
+  const at = (head: string, tree: string, patch = {}) => ({ repo: 'git/app', prefix: '', head, tree, clean: true, contains: false, ...patch });
+  let here: ReturnType<typeof at>, there: ReturnType<typeof at>, found: string[], asked: string[], choice: 'confirm' | 'alternative' | 'cancel';
+  let off: () => void;
+
+  beforeEach(() => {
+    [here, there, found, asked, choice] = [at('h1', 't1'), at('h1', 't1'), ['/ws/app'], [], 'confirm'];
+    const local = h.local.getMockImplementation()!;
+    const server = h.server.getMockImplementation()!;
+    h.local.mockImplementation(async (cmd, args) => (cmd === 'project_sync_state' ? here : local(cmd, args)));
+    h.server.mockImplementation(async (cmd, args) => {
+      if (cmd === 'remote_project_find') return found;
+      if (cmd === 'remote_project_state') return there;
+      return server(cmd, args);
+    });
+    off = serverQuestion.subscribe((q) => {
+      if (!q) return;
+      asked.push(q.title);
+      queueMicrotask(() => q.answer({ choice, option: q.options?.[1] ?? null }));
+    });
+  });
+  afterEach(() => off());
+  const open = () => openOnServer('C:\\work\\app', 'app', 's1');
+  const opened = () => vi.mocked(openRemoteFolder).mock.calls.at(-1)?.[0];
+
+  it('opens a matching copy without asking and remembers it', async () => {
+    expect(await open()).toBe(true);
+    expect(asked).toEqual([]);
+    expect(opened()).toBe('/ws/app');
+    expect(projectCopies()).toMatchObject([{ remote: '/ws/app', head: 'h1', tree: 't1' }]);
+  });
+
+  it('sends the project when the server has none, and goes back here after a no', async () => {
+    found = [];
+    choice = 'cancel';
+    expect(await open()).toBe(false);
+    expect(get(h.stores.activeRemoteId)).toBeNull();
+    expect(callOf(h.server, 'remote_project_apply')).toBeUndefined();
+    choice = 'confirm';
+    expect(await open()).toBe(true);
+    expect(callOf(h.server, 'remote_project_apply')).toMatchObject({ name: 'app' });
+  });
+
+  it('lets the user pick between several copies and opens the same subfolder', async () => {
+    found = ['/ws/a', '/ws/b'];
+    here = at('h1', 't1', { prefix: 'web' });
+    expect(await open()).toBe(true);
+    expect(opened()).toBe('/ws/b/web');
+  });
+
+  it('offers newer work from here, on top of what the server has', async () => {
+    here = at('h2', 't2', { contains: true });
+    choice = 'alternative';
+    expect(await open()).toBe(true);
+    expect(callOf(h.server, 'remote_project_apply')).toBeUndefined();
+    choice = 'confirm';
+    expect(await open()).toBe(true);
+    expect(callOf(h.local, 'project_sync_pack').base).toBe('h1');
+  });
+
+  it('warns when both changed and sends nothing', async () => {
+    here = at('h2', 't2');
+    there = at('h3', 't3');
+    expect(await open()).toBe(true);
+    expect(asked).toEqual(['Both copies have changed']);
+    expect(callOf(h.server, 'remote_project_apply')).toBeUndefined();
+    expect(projectCopies()).toEqual([]);
+  });
+
+  it('offers to drop a listed project that is gone from the server', async () => {
+    rememberServerProject('s1', 'old', '/ws/old');
+    vi.mocked(openRemoteFolder).mockRejectedValueOnce(new Error('Folder not found: /ws/old'));
+    expect(await openServerProject(get(serverProjects)[0])).toBe(false);
+    lastToast()[4].onClick();
+    expect(get(serverProjects)).toEqual([]);
+  });
+
+  it('compares copies', () => {
+    const base = { head: 'h1', tree: 't1' };
+    expect(compareCopies(at('h1', 't1'), at('h2', 't2'), base)).toBe('ahead');
+    expect(compareCopies(at('h2', 't2'), at('h1', 't1'), base)).toBe('behind');
+    expect(compareCopies(at('h1', 't1'), at('h2', 't2', { contains: true }), null)).toBe('ahead');
+    // Uncommitted work on the server is never written over.
+    expect(compareCopies(at('h2', 't2', { contains: true }), at('h1', 't9', { clean: false }), null)).toBe('both');
+  });
 });

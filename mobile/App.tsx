@@ -47,6 +47,7 @@ import ChatComposer, { type ChatAgent, type ChatModel, type ChatState, type Queu
 import { ChangedFilesModal, TurnChangesStrip, type ChangedFileEntry, type ChangedFileSummary } from './src/ChangedFilesModal';
 import { useDeviceLayout } from './src/deviceLayout';
 import BrowserRoom, { type BrowserScope } from './src/BrowserRoom';
+import LinkRequestSheet, { useLinkRequests } from './src/LinkRequests';
 import TerminalRoom, { TerminalScreen } from './src/TerminalRoom';
 import { ArenaList, ArenaMatchView, ArenaSetupModal } from './src/ArenaRoom';
 import { sampleArenaRuns, type ArenaAgentOption, type ArenaCompetitorView, type ArenaRunView } from './src/arenaUtils';
@@ -1287,6 +1288,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const activeTab = TABS.find((item) => item.key === tab)!;
   const empty = state === 'online' && source === 'server' && view !== 'chats' ? 'Not available while your computer is off. Your chats still are.' : state === 'online' ? loadError ?? (view === 'usage' && usageLoading ? 'Loading usage…' : `No ${view} right now.`) : state === 'connecting' ? 'Connecting to your computer…' : 'Your computer is not reachable. Make sure Spacron is open and on the same network.';
   const viaServer = state === 'online' && source === 'server';
+  const links = useLinkRequests(client.current, viaServer && !preview);
+  // Like the file viewer, shown inside the open chat's modal when there is one.
+  const linkSheet = links.request && <LinkRequestSheet key={links.request.id} theme={t} request={links.request} more={links.more}
+    answer={links.answer} onClose={() => links.close(links.request.id)} />;
   const displayedProjects = preview ? [{ id: SAMPLE_PROJECT_ID, name: 'Example project', icon: sampleProjectIcon }] : projects;
   const selectedProject = displayedProjects.find((project) => project.id === projectId);
   const desktop = !preview && state==='online' && source==='desktop' ? client.current : null;
@@ -1878,6 +1883,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         {newThread && !chatKeyboardOpen && !shortLandscape && <View style={s.threadSurface} />}
       </View>
       {viewer}
+      {linkSheet}
       {browserViewer}
       <ChangedFilesModal
         visible={changesSheet.open}
@@ -2453,6 +2459,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         }}
       />
       {!openChat && !openArenaRunId && viewer}
+      {!openChat && !openArenaRunId && linkSheet}
       {!openChat && !openArenaRunId && browserViewer}
       {terminalsOpen && pairing && client.current && <TerminalRoom catalogVersion={catalogVersion} client={client.current} online={state === 'online'}
         projects={projects} initialProject={terminalProject} theme={t} onClose={() => { setTerminalsOpen(false); setTerminalProject(null); }} />}

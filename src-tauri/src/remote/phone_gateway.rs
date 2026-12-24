@@ -261,6 +261,11 @@ fn drop_device(id: &str) {
     }
 }
 
+/// A request from a linked machine came in or was answered.
+pub(super) fn links_changed() {
+    send_all(&json!({ "event": "links.changed", "data": {} }));
+}
+
 /// A chat this server is running changed; phones reload what they show.
 pub(super) fn chats_changed() {
     send_all(&json!({ "event": "chats.changed", "data": {} }));
@@ -554,6 +559,23 @@ fn answer_as(text: &str, workspace: &Path, control: Control) -> Value {
                 Err(e) => json!({ "id": id, "error": { "message": e } }),
             }
         }
+        // What agents on other machines want to start here. Like `chats.answer`,
+        // only for a phone that was given control.
+        "links.requests" => {
+            let waiting = if control.on() { super::links::phone_requests(workspace) } else { Vec::new() };
+            json!({ "id": id, "result": { "requests": waiting } })
+        }
+        "links.answer" => {
+            let done = if control.on() {
+                super::links::phone_answer(workspace, &params)
+            } else {
+                Err("This phone may not answer for you here. Allow it in Spacron on your computer, under Settings, Phone.".to_string())
+            };
+            match done {
+                Ok(v) => json!({ "id": id, "result": v }),
+                Err(e) => json!({ "id": id, "error": { "message": e } }),
+            }
+        }
         "events.since" => {
             let after = params.get("after").and_then(|v| v.as_u64()).unwrap_or(0);
             let mut events = acp_bridge::tail_since(workspace, after);
@@ -622,6 +644,11 @@ mod tests {
         let refused = |c: Control| answer_as(ask, dir.path(), c)["error"]["message"].as_str().unwrap().contains("may not answer");
         assert!(refused(Control { given: false, safe: true }));
         assert!(refused(Control { given: true, safe: false }));
+        let link = r#"{"id":1,"method":"links.answer","params":{"id":"r1","allow":true}}"#;
+        for c in [Control { given: false, safe: true }, Control { given: true, safe: false }] {
+            assert!(answer_as(link, dir.path(), c)["error"]["message"].as_str().unwrap().contains("may not answer"));
+        }
+        assert!(answer_as(link, dir.path(), Control { given: true, safe: true })["error"]["message"].as_str().unwrap().contains("expired"));
         // Allowed through, but no such question is pending.
         assert!(!refused(Control { given: true, safe: true }));
         // With no agent running here, a message still waits for the desktop.

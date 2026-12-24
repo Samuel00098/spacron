@@ -21,3 +21,23 @@ export function serverChatNote(control: ServerControl | undefined, needsDesktop:
 export function serverStatusLabel(control: ServerControl | undefined): string {
   return control?.on ? 'Online via server' : 'Online via server (messages queue)';
 }
+
+/** An agent on another server, asking to use this one. */
+export interface LinkRequest {
+  id: string;
+  sourceName: string;
+  agent?: string | null;
+  /** Set when it sends more work to an agent it started before. */
+  handle?: string | null;
+  preset?: string | null;
+  workspace?: string | null;
+  folder?: string | null;
+  text?: string | null;
+}
+
+export function linkRequestLine(r: LinkRequest): string {
+  const who = `${r.agent?.trim() || 'An agent'} on ${r.sourceName}`;
+  const where = r.workspace === 'main' ? 'in the main checkout' : r.workspace === 'existing' ? 'in an existing worktree' : 'in a new worktree';
+  const what = r.handle ? `send more work to ${r.handle}` : `start ${r.preset || 'an agent'} ${where}`;
+  return `${who} wants to ${what}${r.folder ? `, folder ${r.folder}` : ''}.`;
+}

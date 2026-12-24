@@ -77,6 +77,11 @@ fn projects(workspace: &Path) -> Vec<PathBuf> {
     found
 }
 
+/// This server's copies of a project, by its Git address.
+pub(super) fn copies(workspace: &Path, repo: &str) -> Vec<PathBuf> {
+    projects(workspace).into_iter().filter(|p| origin(p).as_deref() == Some(repo)).collect()
+}
+
 /// How a folder is shown and asked for: its path inside the server's folder.
 pub(crate) fn label(workspace: &Path, folder: &Path) -> String {
     let inside = folder.strip_prefix(workspace).unwrap_or(folder).to_string_lossy().replace('\\', "/");

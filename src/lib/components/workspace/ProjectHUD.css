@@ -2397,6 +2397,38 @@
   color: var(--error, #f85149);
 }
 
+.projects-scope-popover .projects-scope-action-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.projects-scope-popover .projects-scope-server {
+  flex: 0 1 auto;
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.projects-scope-popover .projects-scope-server-remove {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.projects-scope-popover .projects-scope-server-remove:hover {
+  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  color: var(--text-primary);
+}
+
 .projects-scope-popover .projects-scope-action-divider {
   height: 1px;
   margin: 3px 6px;

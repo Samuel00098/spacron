@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { serverChatNote, serverStatusLabel } from './serverControl';
+import { linkRequestLine, serverChatNote, serverStatusLabel } from './serverControl';
 
 describe('serverChatNote', () => {
   it('stays quiet when the phone is in control', () => {
@@ -14,5 +14,14 @@ describe('serverChatNote', () => {
   it('points at the computer for answers the phone cannot give', () => {
     expect(serverChatNote({ on: true }, true)).toMatch(/only be given on your computer/);
     expect(serverChatNote({ on: false }, true)).toMatch(/turn on control/);
+  });
+});
+
+describe('linkRequestLine', () => {
+  it('says who asks, for what and where', () => {
+    expect(linkRequestLine({ id: '1', sourceName: 'Box B', agent: 'Iris', preset: 'claude', workspace: 'main', folder: '/ws/app' }))
+      .toBe('Iris on Box B wants to start claude in the main checkout, folder /ws/app.');
+    expect(linkRequestLine({ id: '1', sourceName: 'Box B', handle: 'iris-2' }))
+      .toBe('An agent on Box B wants to send more work to iris-2.');
   });
 });

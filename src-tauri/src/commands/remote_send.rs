@@ -138,6 +138,18 @@ pub fn project_sync_has_copy(root: String) -> bool {
     crate::project_sync::top_folder(Path::new(&root)).is_ok()
 }
 
+/// Where the copy here stands, to compare it with a server's.
+#[spacron_rpc_macro::spacron_command]
+pub fn project_sync_state(root: String, commit: Option<String>) -> Result<crate::project_sync::CopyState, String> {
+    crate::project_sync::state(Path::new(&root), commit.as_deref())
+}
+
+/// The project's ignored `.env` files, which only travel if the user says so.
+#[spacron_rpc_macro::spacron_command]
+pub fn project_sync_private(root: String) -> Result<Vec<crate::project_sync::PrivateFile>, String> {
+    crate::project_sync::private_files(Path::new(&root))
+}
+
 /// Bring work from a server into the copy here (`root`), or, with `parent` and
 /// `name`, into a new folder.
 #[spacron_rpc_macro::spacron_command]

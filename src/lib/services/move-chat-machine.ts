@@ -18,6 +18,7 @@ import { activeRemoteId, connectRemote, disconnectRemote, remoteConnections } fr
 import { activeProjectId, openProjectByPath, openRemoteFolder, projects } from '$lib/stores/workspace';
 import { backendInvoke } from './backend';
 import { currentMachine } from './chat-machine';
+import { offerPrivateFiles } from './private-files';
 import { boxFolderName } from './remote-send';
 import {
   collectServerChat,
@@ -80,12 +81,21 @@ function forgetCopy(copy: ProjectCopy): void {
   localStorage.setItem(COPIES_KEY, JSON.stringify(projectCopies().filter((c) => !sameCopy(c, copy))));
 }
 
-function saveCopy(copy: ProjectCopy): void {
+export function saveCopy(copy: ProjectCopy): void {
   const others = projectCopies().filter((c) => !sameCopy(c, copy) && !(c.connId === copy.connId && samePath(c.remote, copy.remote)));
   localStorage.setItem(COPIES_KEY, JSON.stringify([...others, copy]));
 }
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+/** The saved copy of a folder on the connected server, unless it is gone from there. */
+export async function liveCopy(connId: string, local: string): Promise<ProjectCopy | null> {
+  const copy = projectCopies().find((c) => c.connId === connId && samePath(c.local, local)) ?? null;
+  if (!copy) return null;
+  const gone = await backendInvoke('remote_list_folders', { path: copy.remote }).then(() => false, (e) => /not found/i.test(messageOf(e)));
+  if (gone) forgetCopy(copy);
+  return gone ? null : copy;
+}
+
+export const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Whether the menu offers a move at all, and which way. */
 export function machineMoveFor(record: StructuredSessionRecord): 'to-server' | 'back' | null {
@@ -95,14 +105,15 @@ export function machineMoveFor(record: StructuredSessionRecord): 'to-server' | '
   return record.projectId?.startsWith('remote:') ? null : 'to-server';
 }
 
-const moving = new Set<string>();
+/** What is moving now: chat ids, or a project being opened on a server. */
+export const moving = new Set<string>();
 
 /** One move at a time: each one changes which computer the whole app works on. */
 async function runMove(recordId: string, work: (record: StructuredSessionRecord) => Promise<string>): Promise<boolean> {
   const record = get(structuredSessions)[recordId];
   if (!record) return false;
   if (moving.size) {
-    showToast('Another chat is still moving. Wait for it to finish.', 'warning');
+    showToast('Another move is still running. Wait for it to finish.', 'warning');
     return false;
   }
   const pane = findPaneForRecord(recordId);
@@ -127,20 +138,20 @@ async function runMove(recordId: string, work: (record: StructuredSessionRecord)
   }
 }
 
-async function returnTo(connId: string | null): Promise<void> {
+export async function returnTo(connId: string | null): Promise<void> {
   if (get(activeRemoteId) === connId) return;
   await disconnectRemote();
   if (connId) await connectRemote(connId);
 }
 
-async function connectTo(connId: string, name: string): Promise<void> {
+export async function connectTo(connId: string, name: string): Promise<void> {
   if (get(activeRemoteId) === connId) return;
   await disconnectRemote();
   await connectRemote(connId);
-  if (get(activeRemoteId) !== connId) throw new Error(`Could not connect to ${name}, so the chat stays where it is.`);
+  if (get(activeRemoteId) !== connId) throw new Error(`Could not connect to ${name}, so nothing was moved.`);
 }
 
-function progress(what: string): (done: number, total: number) => void {
+export function progress(what: string): (done: number, total: number) => void {
   let last = Date.now();
   return (done, total) => {
     if (done >= total || Date.now() - last < 8000) return;
@@ -149,7 +160,7 @@ function progress(what: string): (done: number, total: number) => void {
   };
 }
 
-async function sendProject(root: string, copy: ProjectCopy | null, server: string, onProgress: (done: number, total: number) => void) {
+export async function sendProject(root: string, copy: ProjectCopy | null, server: string, onProgress: (done: number, total: number) => void) {
   const packed = await invoke<Packed & { bundlePath: string }>('project_sync_pack', { root, base: copy?.head ?? null });
   try {
     const uploadId = crypto.randomUUID();
@@ -173,7 +184,7 @@ async function sendProject(root: string, copy: ProjectCopy | null, server: strin
 }
 
 const conflict = (copy: string, work: string, branch: string) =>
-  `${copy} has changes of its own, so nothing there was overwritten and the chat did not move. ${work} is there on the branch ${branch}. Merge it, then move the chat again.`;
+  `${copy} has changes of its own, so nothing there was overwritten or moved. ${work} is there on the branch ${branch}. Merge it, then try again.`;
 
 async function fetchProject(
   remote: string,
@@ -220,16 +231,11 @@ export function moveChatToServer(recordId: string, connId: string): Promise<bool
     await detachStructuredPaneForRecord(recordId);
     await connectTo(connId, conn.name);
 
-    let copy = projectCopies().find((c) => c.connId === connId && samePath(c.local, local)) ?? null;
-    if (copy) {
-      const gone = await backendInvoke('remote_list_folders', { path: copy.remote }).then(() => false, (e) => /not found/i.test(messageOf(e)));
-      if (gone) {
-        forgetCopy(copy);
-        copy = null;
-      }
-    }
+    const copy = await liveCopy(connId, local);
     const { packed, path } = await sendProject(local, copy, conn.name, progress(`Sending the project to ${conn.name}:`));
     saveCopy({ connId, local, project, remote: path, head: packed.head, tree: packed.tree });
+    // Before the agent starts, so it can run the project.
+    const sent = copy ? [] : await offerPrivateFiles(local, path, conn.name);
 
     await openRemoteFolder(path);
     const projectId = get(activeProjectId);
@@ -255,7 +261,9 @@ export function moveChatToServer(recordId: string, connId: string): Promise<bool
         return true;
       })
       .catch(() => false);
-    const left = 'Files git ignores, such as .env, stayed on this computer.';
+    const left = sent.length
+      ? `${sent.join(', ')} went along; other files git ignores stayed on this computer.`
+      : 'Files git ignores, such as .env, stayed on this computer.';
     return phoneReady
       ? `The chat now runs on ${conn.name}. You can close this computer and go on from your phone. ${left}`
       : `The chat is on ${conn.name}, but its agent has not started there yet. Check the chat before closing this computer. ${left}`;

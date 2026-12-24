@@ -140,6 +140,19 @@ pub(super) fn project(cmd: &str, args: &Value, workspace: &Path, folder: impl Fn
     };
     let value = |v: Result<Value, serde_json::Error>| v.map_err(|e| e.to_string());
     match cmd {
+        "remote_project_find" => {
+            let repo = text(args, "repo").ok_or("Missing project address.")?;
+            Ok(json!(super::link_folders::copies(workspace, repo).iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>()))
+        }
+        "remote_project_state" => value(serde_json::to_value(crate::project_sync::state(&project()?, text(args, "commit"))?)),
+        "remote_project_missing" => {
+            let paths: Vec<String> = serde_json::from_value(args["paths"].clone()).map_err(|_| "Missing file names.")?;
+            Ok(json!(crate::project_sync::private_missing(&project()?, &paths)))
+        }
+        "remote_project_private" => {
+            let files: Vec<crate::project_sync::PrivateFile> = serde_json::from_value(args["files"].clone()).map_err(|_| "Missing files.")?;
+            Ok(json!(crate::project_sync::write_private(&project()?, &files)?))
+        }
         "remote_project_pack" => {
             let root = project()?;
             std::fs::create_dir_all(uploads(workspace)).map_err(|e| e.to_string())?;
@@ -174,7 +187,7 @@ pub(super) fn project(cmd: &str, args: &Value, workspace: &Path, folder: impl Fn
         "remote_project_apply" => {
             let bundle = bundle_file(args, workspace)?;
             if !bundle.is_file() {
-                return Err("The upload is missing; move the chat again.".into());
+                return Err("The upload is missing; try again.".into());
             }
             let branch = text(args, "branch");
             let applied = if text(args, "path").is_some() {
@@ -250,6 +263,14 @@ mod tests {
         assert!(applied["path"].as_str().unwrap().ends_with("app-2"));
         assert!(ws.join("app-2/draft.txt").exists());
         assert!(!uploads(ws).join(format!("{}.bundle", id.as_str().unwrap())).exists());
+        run(&app, &["remote", "add", "origin", "git@github.com:me/app.git"]);
+        assert_eq!(call("remote_project_find", json!({ "repo": "github.com/me/app" })).unwrap(), json!([app]));
+        assert_eq!(call("remote_project_find", json!({ "repo": "github.com/me/other" })).unwrap(), json!([]));
+        let state = call("remote_project_state", json!({ "path": app, "commit": packed["head"] })).unwrap();
+        assert_eq!((&state["head"], &state["tree"], &state["contains"]), (&packed["head"], &packed["tree"], &json!(true)));
+        for cmd in ["remote_project_state", "remote_project_missing", "remote_project_private"] {
+            assert_eq!(call(cmd, json!({ "path": outside, "paths": [], "files": [] })).unwrap_err(), "outside");
+        }
         // A repository that starts above the box folder is out of reach.
         run(tmp.path(), &["init", "-q"]);
         std::fs::create_dir_all(ws.join("plain")).unwrap();

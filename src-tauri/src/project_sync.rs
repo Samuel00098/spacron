@@ -9,13 +9,14 @@
 //! A copy that changed since the two last matched is never overwritten: the
 //! incoming work is saved there on its own branch instead.
 //!
-//! Files git ignores (`.env`, `node_modules`) do not travel. Used by the desktop
+//! Files git ignores (`.env`, `node_modules`) do not travel, except `.env` files
+//! the user agrees to send ([`write_private`]). Used by the desktop
 //! (`commands/remote_send.rs`) and by the server (`remote/receive.rs`).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// Work moved between machines arrives under this ref, inside the bundle.
 const SNAPSHOT_REF: &str = "refs/spacron/moved";
@@ -178,6 +179,110 @@ pub fn pack(root: &Path, bundle: &Path, base: Option<&str>) -> Result<Packed, St
     packed.map_err(|e| format!("Could not pack the project: {e}"))?;
     let size = std::fs::metadata(bundle).map_err(|e| e.to_string())?.len();
     Ok(Packed { size, origin_url, branch, head, tree, prefix, uncommitted })
+}
+
+/// Where a copy of a project stands, to compare it with the copy elsewhere.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CopyState {
+    /// The project's Git address as `host/owner/name`; None without one.
+    pub repo: Option<String>,
+    pub prefix: String,
+    pub head: String,
+    pub tree: String,
+    /// Everything is committed.
+    pub clean: bool,
+    /// The other copy's commit is part of this copy's history.
+    pub contains: bool,
+}
+
+pub fn state(root: &Path, other: Option<&str>) -> Result<CopyState, String> {
+    let top = top_folder(root)?;
+    let head = git(&top, &["rev-parse", "--verify", "-q", "HEAD"])
+        .map_err(|_| "This project has no commits yet. Commit your work first, then try again.".to_string())?;
+    crate::commands::workspace::ensure_spacron_excluded(&top);
+    let (_index, tree) = current_tree(&top)?;
+    Ok(CopyState {
+        repo: crate::remote::link_folders::repo_of(&top),
+        prefix: git(root, &["rev-parse", "--show-prefix"])?.trim_end_matches('/').to_string(),
+        clean: git(&top, &["rev-parse", "HEAD^{tree}"])? == tree,
+        contains: other.is_some_and(|c| valid_commit(c) && git(&top, &["merge-base", "--is-ancestor", c, "HEAD"]).is_ok()),
+        head,
+        tree,
+    })
+}
+
+const MAX_PRIVATE: usize = 20;
+const MAX_PRIVATE_SIZE: u64 = 64 * 1024;
+
+/// A settings file git ignores, such as `.env`. They hold secrets, so they only
+/// travel when the user says so.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PrivateFile {
+    /// Inside the project folder, with `/` between the parts.
+    pub path: String,
+    pub text: String,
+}
+
+fn private_name(path: &str) -> bool {
+    let parts: Vec<&str> = path.split('/').collect();
+    let name = parts.last().copied().unwrap_or_default();
+    (name == ".env" || name.starts_with(".env."))
+        && !path.contains(['\\', ':', '\0'])
+        && parts.iter().all(|p| !p.is_empty() && *p != "." && *p != ".." && !p.eq_ignore_ascii_case(".git") && *p != "node_modules")
+}
+
+/// The ignored `.env` files of a project, without following links.
+pub fn private_files(root: &Path) -> Result<Vec<PrivateFile>, String> {
+    let listed = git(root, &["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", ":(glob)**/.env", ":(glob)**/.env.*"])?;
+    Ok(listed
+        .split('\0')
+        .filter(|p| private_name(p))
+        .filter(|p| std::fs::symlink_metadata(root.join(p)).is_ok_and(|m| m.is_file() && m.len() <= MAX_PRIVATE_SIZE))
+        .filter_map(|p| Some(PrivateFile { path: p.to_string(), text: std::fs::read_to_string(root.join(p)).ok()? }))
+        .take(MAX_PRIVATE)
+        .collect())
+}
+
+/// Which of `paths` this copy does not have and could take.
+pub fn private_missing(root: &Path, paths: &[String]) -> Vec<String> {
+    let Ok(real_root) = std::fs::canonicalize(root) else { return Vec::new() };
+    paths
+        .iter()
+        .filter(|p| private_name(p))
+        .filter(|p| {
+            let file = root.join(p.as_str());
+            std::fs::symlink_metadata(&file).is_err()
+                // A linked folder could lead out of the project.
+                && file.parent().and_then(|d| std::fs::canonicalize(d).ok()).is_some_and(|d| d.starts_with(&real_root))
+                // Anywhere git would pick it up, a secret could end up in a commit.
+                && git(root, &["check-ignore", "-q", "--", p.as_str()]).is_ok()
+        })
+        .take(MAX_PRIVATE)
+        .cloned()
+        .collect()
+}
+
+/// Add the files this copy lacks. One that is already here is never replaced.
+pub fn write_private(root: &Path, files: &[PrivateFile]) -> Result<Vec<String>, String> {
+    use std::io::Write;
+    let missing = private_missing(root, &files.iter().map(|f| f.path.clone()).collect::<Vec<_>>());
+    for file in files.iter().filter(|f| missing.contains(&f.path)) {
+        if file.text.len() as u64 > MAX_PRIVATE_SIZE {
+            return Err(format!("{} is too large to send.", file.path));
+        }
+        let mut open = std::fs::OpenOptions::new();
+        open.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            open.mode(0o600);
+        }
+        open.open(root.join(&file.path))
+            .and_then(|mut f| f.write_all(file.text.as_bytes()))
+            .map_err(|e| format!("Could not write {}: {e}", file.path))?;
+    }
+    Ok(missing)
 }
 
 /// Commit ids come from the other machine and end up as git arguments.
@@ -409,6 +514,44 @@ mod tests {
         assert_eq!(git(&server, &["status", "--porcelain"]).unwrap().lines().count(), 3);
         assert_eq!(git(&server, &["remote", "get-url", "origin"]).unwrap(), "https://example.com/r.git");
         assert!(apply_new(&bundle, &server, "", None, None).is_err(), "never into a folder that exists");
+    }
+
+    #[test]
+    fn two_copies_can_be_compared() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (pc, server, _) = moved(tmp.path());
+        let here = state(&pc, None).unwrap();
+        let there = state(&server, Some(&here.head)).unwrap();
+        assert_eq!((&here.head, &here.tree), (&there.head, &there.tree));
+        assert!(there.contains && !here.contains && !here.clean);
+        assert_eq!(there.repo.as_deref(), Some("example.com/r"));
+
+        commit(&server, "on the server");
+        let there = state(&server, Some(&here.head)).unwrap();
+        assert!(there.contains && there.clean);
+        // The PC does not even have that commit; and an id is never an option.
+        assert!(!state(&pc, Some(&there.head)).unwrap().contains);
+        assert!(!state(&pc, Some("--all")).unwrap().contains);
+        assert!(state(tmp.path(), None).is_err());
+    }
+
+    #[test]
+    fn settings_files_are_added_but_never_replaced_or_put_where_git_sees_them() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (pc, server, _) = moved(tmp.path());
+        write(&pc, "src/.env", "INNER=1\n");
+        write(&pc, "node_modules/x/.env", "NO=1\n");
+        let files = private_files(&pc).unwrap();
+        assert_eq!(files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), [".env", "src/.env"]);
+
+        write(&server, ".env", "OWN=1\n");
+        assert_eq!(write_private(&server, &files).unwrap(), ["src/.env"]);
+        assert_eq!((read(&server, ".env").as_str(), read(&server, "src/.env").as_str()), ("OWN=1\n", "INNER=1\n"));
+
+        let bad = |path: &str| write_private(&server, &[PrivateFile { path: path.into(), text: "x".into() }]).unwrap().is_empty();
+        for path in ["../.env", ".git/.env", "a.txt", "/tmp/.env", "none/.env", ".env.local", "C:/.env"] {
+            assert!(bad(path), "{path}");
+        }
     }
 
     #[test]

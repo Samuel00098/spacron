@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { ProjectIconBadge } from '$lib/components/shared/ProjectIcons';
 import PinIcon from '$lib/components/shared/PinIcon';
 import { normalizeProjectPath } from './projectListPrefs';
+import { OpenOnServerItems, ServerProjectRows } from './ServerProjectItems';
 
 export const NO_PROJECT_SCOPE = '__no_project__';
 
@@ -434,6 +435,8 @@ export default function ProjectsScopePopover({
                         <span>Copy path</span>
                       </button>
 
+                      <OpenOnServerItems path={project.path} name={project.name} onClose={onClose} />
+
                       <div className="projects-scope-action-divider" />
 
                       <button
@@ -475,6 +478,8 @@ export default function ProjectsScopePopover({
             })
           )}
         </div>
+
+        <ServerProjectRows query={query} onClose={onClose} />
 
         {hiddenProjects.length > 0 && !query && (
           <div className="projects-scope-hidden-section">

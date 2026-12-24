@@ -8,11 +8,12 @@
 //!
 //! Access: `read` looks; `ask` needs a yes from the user for each task it
 //! starts or sends back; `full` does not ask and may also act on agents it did
-//! not start. Approvals come in with the main token (`link_request_answer`), and
-//! the approved request runs exactly as it was shown: its text is kept here and
-//! cannot be changed afterwards. A caller with no user in front of it (another
-//! server) sets `approveThere`: the request is listed by `link_list` for the
-//! user's app to answer, and the caller asks again until it is.
+//! not start. Approvals come in with the main token (`link_request_answer`) or
+//! from a phone that was given control (`phone_answer`), and the approved request
+//! runs exactly as it was shown: its text is kept here and cannot be changed
+//! afterwards. A caller with no user in front of it (another server) sets
+//! `approveThere`: the request is listed by `link_list` for the user's app to
+//! answer, and the caller asks again until it is.
 //!
 //! Links do not chain: an agent started through one cannot use this server's own
 //! links (`is_guest`).
@@ -292,6 +293,26 @@ fn forget(id: &str) {
     });
 }
 
+/// The same list for a phone that was given control.
+pub(super) fn phone_requests(workspace: &Path) -> Vec<Value> {
+    let links = {
+        let _guard = store();
+        load(workspace)
+    };
+    waiting(&links)
+}
+
+/// A phone answers only what it can be shown.
+pub(super) fn phone_answer(workspace: &Path, args: &Value) -> Result<Value, String> {
+    let id = text(args, "id", 64)?;
+    if !phone_requests(workspace).iter().any(|r| r["id"] == id) {
+        return Err("That request was already answered or has expired.".into());
+    }
+    let answered = answer_request(args);
+    super::phone_gateway::links_changed();
+    answered
+}
+
 fn answer_request(args: &Value) -> Result<Value, String> {
     let id = text(args, "id", 64)?;
     let allow = args["allow"].as_bool().unwrap_or(false);
@@ -556,10 +577,12 @@ fn ask(state: &ServerState, link: &Link, method: &str, params: &Value) -> Result
     }
     let id = uuid::Uuid::new_v4().simple().to_string();
     if params["approveThere"] == true {
-        phone_push::notify(&state.workspace, &link.source_name, "needs_input", Some("An agent there wants to start work here. Answer in Spacron on your computer."));
+        phone_push::notify(&state.workspace, &link.source_name, "needs_input", Some("An agent there wants to start work here. Answer in Spacron on your computer, or on this phone if it has control."));
     }
     let shown = params["folder"].clone();
     requests.insert(id.clone(), Request { link: link.id.clone(), method: method.into(), params, answer: None, outcome: None, expires: now + REQUEST_LIFE });
+    drop(requests);
+    super::phone_gateway::links_changed();
     Ok(json!({ "needsApproval": id, "folder": shown }))
 }
 
@@ -789,6 +812,27 @@ mod tests {
         let asked = call(&state, &link, "agents.delegate", &task).unwrap();
         invoke("link_request_answer", &json!({ "id": asked["needsApproval"], "allow": false }), dir.path());
         assert!(call(&state, &link, "request.run", &json!({ "request": asked["needsApproval"] })).is_err());
+    }
+
+    #[test]
+    fn a_phone_answers_only_requests_shown_for_its_own_folder() {
+        let (dir, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let state = server(dir.path());
+        let (link, _) = link(dir.path(), "ask");
+        let mut task = json!({ "preset": "claude", "prompt": "hi", "agent": "Iris" });
+        // Asked on the caller's own screen, so not a phone's to answer.
+        let hidden = call(&state, &link, "agents.delegate", &task).unwrap();
+        assert!(phone_requests(dir.path()).is_empty());
+        assert!(phone_answer(dir.path(), &json!({ "id": hidden["needsApproval"], "allow": true })).is_err());
+
+        task["approveThere"] = json!(true);
+        let asked = call(&state, &link, "agents.delegate", &task).unwrap();
+        let answer = json!({ "id": asked["needsApproval"], "allow": true });
+        assert_eq!(phone_requests(dir.path())[0]["id"], asked["needsApproval"]);
+        assert!(phone_requests(other.path()).is_empty());
+        assert!(phone_answer(other.path(), &answer).is_err());
+        assert_eq!(phone_answer(dir.path(), &answer).unwrap()["allowed"], true);
+        assert!(phone_answer(dir.path(), &answer).is_err(), "answered once");
     }
 
     #[test]

@@ -74,8 +74,10 @@ moves the project.
 
 - The project travels as a git bundle plus one snapshot commit of the uncommitted
   work. Later moves send only what is new. A project that is not in git is refused.
-- Not sent: files git ignores (`.env`, `node_modules`), LFS objects, submodule
-  contents and other branches.
+- Not sent: files git ignores (`node_modules`), LFS objects, submodule contents
+  and other branches. `.env` files are the exception: the first time a project
+  goes to a server, Spacron names the ones missing there and asks. It never
+  replaces one that is already on the server.
 - If the copy at the other end has changes of its own, nothing there is
   overwritten: the incoming work goes to a `spacron/from-<name>` branch and the
   chat stays where it is.
@@ -83,6 +85,20 @@ moves the project.
   uses that machine's own sign-in, so it must be installed and signed in there.
 - The server holds that conversation and hands it over with the first message, so
   the first message can come from a phone with this computer off.
+
+## Opening a project on a server (built)
+
+A project's menu in the project list has "Open on <server>" for each saved
+server (`src/lib/services/open-on-server.ts`). It looks for the copy Spacron sent
+before, then for a project there with the same Git address. With no copy it offers
+to send one. When this computer has work the server lacks it offers to send that;
+when both sides changed it says so and merges nothing.
+
+Projects opened on a server stay in the list under "On servers"
+(`src/lib/stores/serverProjects.ts`), so one click connects and opens them.
+
+A phone that was given control can answer another server's request while this
+computer is off (`links.requests`, `links.answer`; `mobile/src/LinkRequests.tsx`).
 
 ## 5. Map (built)
 

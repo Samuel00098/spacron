@@ -77,6 +77,7 @@ import { initComputerUse } from '$lib/stores/computerUse';
 import { initModelCapabilities } from '$lib/services/model-capabilities';
 import DesktopGrantHost from '$lib/components/shared/DesktopGrantHost';
 import LinkApprovalHost from '$lib/components/shared/LinkApprovalHost';
+import ServerProjectHost from '$lib/components/shared/ServerProjectHost';
 import { initMachineLinks } from '$lib/services/machine-links';
 import { applyUiFontSize } from '$lib/services/ui-typography';
 import { ensureWindowUsable, isTauriRuntime } from '$lib/utils/tauri';
@@ -415,6 +416,7 @@ export default function App() {
       <Toasts />
       <DesktopGrantHost />
       <LinkApprovalHost />
+      <ServerProjectHost />
       <SnapshotDraw />
 
       {(isSettingsOpen || settingsBrowserHandoff) && <SettingsModal active={isSettingsOpen} onclose={closeSettings} />}

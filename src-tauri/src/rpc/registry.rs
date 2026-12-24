@@ -153,6 +153,8 @@ pub fn build_registry() -> RpcRegistry {
         crate::commands::remote_send::project_sync_has_copy,
         crate::commands::remote_send::project_sync_write_chunk,
         crate::commands::remote_send::project_sync_apply,
+        crate::commands::remote_send::project_sync_state,
+        crate::commands::remote_send::project_sync_private,
         crate::commands::remote_deploy::remote_deploy_vps,
         crate::commands::remote_deploy::remote_detect_platform,
         crate::commands::remote_deploy::remote_server_binary_status,
