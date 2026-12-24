@@ -193,7 +193,7 @@ const DICTATION_HARD_MAX_UTTERANCE_MS = 300_000;
 // words appear directly inside the composer in near real-time instead of
 // waiting 15 seconds. Cloud APIs handle ~2.4 s chunks rapidly (~250-500 ms);
 // local CPU models use a slightly wider 3.2 s window to stay responsive.
-const DICTATION_PREVIEW_INTERVAL_API_MS = 2_400;
+const DICTATION_PREVIEW_INTERVAL_API_MS = 5_000;
 const DICTATION_PREVIEW_INTERVAL_LOCAL_MS = 3_200;
 // Shorter pause-flush windows when streaming directly into a composer: a brief
 // breath pause (~450 ms) ships the phrase right away so words feel live.
@@ -857,12 +857,16 @@ export function createVoiceInputSession(
     levelOnsetRun = 0;
     levelSpeechDetected = false;
     startTime = Date.now();
+    lastPreviewAt = 0;
+    previewTurn = null;
   }
 
   function clearCaptureState() {
     live?.close();
     live = undefined;
     sentChunks = 0;
+    lastPreviewAt = 0;
+    previewTurn = null;
     clearSilenceTimer();
     captureProcessor?.disconnect();
     captureSource?.disconnect();
@@ -1010,19 +1014,26 @@ export function createVoiceInputSession(
     return transcript;
   }
 
-  // Batch recognizers lack partial results. Decode one short prefix without
-  // cutting the audio or blocking the final pass. Never queue slow previews.
+  // Stream realtime audio when supported, or run throttled rolling previews
+  // for batch recognizers without blocking the final pass.
   let live: ReturnType<typeof liveDictation> | undefined;
   let sentChunks = 0;
+  function isRealtimeSelected(): { realtime: boolean; gemini: boolean } {
+    const gemini = get(voiceInputProvider) === 'google' && get(currentVoiceInputModel) === 'gemini-4-live';
+    const realtime = gemini || (get(voiceInputProvider) === 'openai' && get(currentVoiceInputModel) === LIVE_MODEL);
+    return { realtime, gemini };
+  }
+  function ensureLiveConnection(gemini: boolean) {
+    if (live || sentChunks || !(gemini ? typeof WebSocket !== 'undefined' : typeof RTCPeerConnection !== 'undefined')) return;
+    try {
+      live = (gemini ? geminiDictation : liveDictation)(text => {
+        if (listening && !stopRequested && options.shouldPreview?.()) callbacks.onInterim?.(text);
+      });
+    } catch { /* Fall back to batch transcription on finalize. */ }
+  }
   function streamSpeech(gemini: boolean) {
     const rate = gemini ? 16000 : 24000;
-    if (!live && !sentChunks && (gemini ? typeof WebSocket !== 'undefined' : typeof RTCPeerConnection !== 'undefined')) {
-      try {
-        live = (gemini ? geminiDictation : liveDictation)(text => {
-          if (listening && !stopRequested && options.shouldPreview?.()) callbacks.onInterim?.(text);
-        });
-      } catch { return; }
-    }
+    ensureLiveConnection(gemini);
     if (!live || live.failed) return;
     while (sentChunks < capturedChunks.length) {
       const input = capturedChunks[sentChunks++];
@@ -1035,19 +1046,26 @@ export function createVoiceInputSession(
   }
 
   let previewBusy = false;
-  let previewDelay = 900;
+  let previewDelay = 700;
   let slowUntil = 0;
-  const previewed = new WeakSet<Float32Array[]>();
+  let lastPreviewAt = 0;
+  let previewTurn: Float32Array[] | null = null;
   function previewSpeech() {
-    if (!callbacks.onInterim || previewBusy || previewed.has(capturedChunks) ||
-        !speechStartedAt || Date.now() < slowUntil || Date.now() - speechStartedAt < previewDelay) return;
+    const provider = get(voiceInputProvider);
+    const isLocal = provider === 'local';
+    const sameTurn = previewTurn === capturedChunks;
+    const now = Date.now();
+    const waitMs = sameTurn ? previewDelay : (isLocal ? 900 : 550);
+    const since = sameTurn ? lastPreviewAt : speechStartedAt;
+    if (!callbacks.onInterim || previewBusy || !speechStartedAt || now < slowUntil || now - since < waitMs) return;
     const turn = capturedChunks;
-    previewed.add(turn);
     const pcm = downsamplePcmChunks(turn, captureSampleRate, STT_SAMPLE_RATE);
-    if (pcm.length > STT_SAMPLE_RATE * 2 || !hasAudibleSpeech(pcm, false)) return;
+    const maxPreviewSamples = STT_SAMPLE_RATE * (isLocal ? 3.5 : 6);
+    if (pcm.length > maxPreviewSamples || !hasAudibleSpeech(pcm, false)) return;
+    previewTurn = turn;
+    lastPreviewAt = now;
     previewBusy = true;
     const began = Date.now();
-    const provider = get(voiceInputProvider);
     void transcribeAudio(pcm, Math.min(captureSampleRate, STT_SAMPLE_RATE), true)
       .then(text => {
         if (turn !== capturedChunks || !listening || stopRequested || transcriptionPending ||
@@ -1060,7 +1078,7 @@ export function createVoiceInputSession(
         previewBusy = false;
         const latency = Date.now() - began;
         if (latency > 1200) slowUntil = Date.now() + 10000;
-        previewDelay = latency < 400 ? 700 : 900;
+        previewDelay = latency < 400 ? 450 : 700;
       });
   }
 
@@ -1173,6 +1191,10 @@ export function createVoiceInputSession(
           if (captureContext.state === 'suspended') void captureContext.resume().catch(() => undefined);
           softResetVad();
           ensureVad();
+          {
+            const { realtime, gemini } = isRealtimeSelected();
+            if (realtime && options.shouldPreview?.()) ensureLiveConnection(gemini);
+          }
           listening = true;
           callbacks.onStart?.();
           return;
@@ -1375,6 +1397,10 @@ export function createVoiceInputSession(
           captureProcessor.connect(captureContext.destination);
           starting = false;
           ensureVad();
+          {
+            const { realtime, gemini } = isRealtimeSelected();
+            if (realtime && options.shouldPreview?.()) ensureLiveConnection(gemini);
+          }
           callbacks.onStart?.();
         } catch {
           starting = false;

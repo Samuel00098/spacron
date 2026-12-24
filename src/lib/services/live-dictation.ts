@@ -72,7 +72,7 @@ export function liveDictation(onPartial: (text: string) => void) {
       if (!closed && !committing) {
         committing = true;
         clearTimeout(timer);
-        timer = setTimeout(() => close(), 5000);
+        timer = setTimeout(() => close(partial.trim()), 1500);
         send({ type: 'input_audio_buffer.commit' });
       }
       return result;

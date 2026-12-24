@@ -90,6 +90,8 @@ export const transcriptionLevel = writable<number>(0);
 /** Words banked so far in this dictation — proof the words are landing. */
 export const transcriptionWordCount = writable<number>(0);
 export const transcriptionComposerPreview = writable('');
+/** True only after STT finished and the optional AI rewrite pass is running. */
+export const transcriptionRefining = writable<boolean>(false);
 
 /**
  * A dictation is committed and either arming (mic still opening), listening, or
@@ -698,6 +700,7 @@ function resetToIdle() {
   transcriptionTarget.set(null);
   dictationComposer.set(null);
   transcriptionComposerPreview.set('');
+  transcriptionRefining.set(false);
   transcriptionActive.set(false);
   setPhase('idle');
 }
@@ -909,6 +912,7 @@ async function deliver(): Promise<void> {
   }
   let finalText = text;
   if (field && get(voiceRefinementEnabled)) {
+    transcriptionRefining.set(true);
     try {
       const refined = await refineVoicePrompt(text, { allowForModelProviders: true });
       // A polish pass that comes back empty (provider chain exhausted, empty
@@ -916,6 +920,8 @@ async function deliver(): Promise<void> {
       if (refined.text) finalText = refined.text;
     } catch (error) {
       console.error('Transcript polish failed; keeping the mechanical cleanup:', error);
+    } finally {
+      transcriptionRefining.set(false);
     }
   }
   // Null means either "aimed at a terminal but retargeted mid-dictation" or

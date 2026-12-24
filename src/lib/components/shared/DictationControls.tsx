@@ -11,6 +11,7 @@ import {
   sendTranscriptionNow,
   transcriptionActive,
   transcriptionLevel,
+  transcriptionRefining,
   transcriptionState,
   transcriptionWordCount,
 } from '$lib/services/transcription-hotkey';
@@ -102,6 +103,7 @@ function normalizeRms(rms: number): number {
 export function DictationWaveformBar({ phase }: { phase: DictationPhase }) {
   const engineState = useStore(transcriptionState);
   const wordCount = useStore(transcriptionWordCount);
+  const refining = useStore(transcriptionRefining);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
@@ -225,7 +227,7 @@ export function DictationWaveformBar({ phase }: { phase: DictationPhase }) {
 
   const isProcessing = phase === 'processing';
   const statusLabel = isProcessing
-    ? 'Transcribing…'
+    ? (refining ? 'Polishing…' : 'Transcribing…')
     : engineState === 'idle'
       ? 'Starting mic…'
       : wordCount > 0
