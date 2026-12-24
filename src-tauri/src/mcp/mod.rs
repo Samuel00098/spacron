@@ -2453,6 +2453,8 @@ async fn dispatch_message(
             let mut tools = all_tools(&presets);
             if caller.bot.is_some() {
                 tools.retain(|tool| !matches!(tool["name"].as_str(), Some("generate_image" | "generate_video")));
+            } else {
+                crate::commands::remote_link::describe_tools(&mut tools);
             }
             tools.extend(generation_tools);
             // Bots with Full access can message the other bots in the app.
@@ -2785,6 +2787,25 @@ async fn handle_tool_call(
     }
     if bot_generation_access(caller.bot.as_ref()).is_some_and(|grant| grant.voice_only) {
         return Json(JsonRpcResponse::error(id, -32601, "This bot connection only allows configured media generation."));
+    }
+
+    // Work for another machine never touches this one's registry or project.
+    if let Some(machine) = crate::commands::remote_link::wanted_machine(tool_name, &params["arguments"]) {
+        let answer = if caller.bot.is_some() {
+            Err("Bots cannot use other machines.".to_string())
+        } else {
+            let agent = match caller.session_id {
+                Some(session) => state.registry.lock().await.values().find(|e| e.session_id == session).map(|e| e.name.clone()),
+                None => None,
+            };
+            crate::commands::remote_link::call_tool(tool_name, &params["arguments"], machine, agent.as_deref()).await
+        };
+        let failed = answer.is_err();
+        let mut result = text_content(answer.unwrap_or_else(|e| e));
+        if failed {
+            result["isError"] = serde_json::Value::Bool(true);
+        }
+        return Json(JsonRpcResponse::success(id, result));
     }
 
     match tool_name {

@@ -11,7 +11,7 @@ use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio_tungstenite::tungstenite::{client::IntoClientRequest, http::HeaderValue, Error, Message};
 
-use super::remote_relay::{connect_upstream, default_tls_config, upstream_authority};
+use super::remote_relay::{connect_upstream, default_tls_config, upstream_authority, Upstream};
 
 /// Covers a sleeping machine or a dead Tailscale route, where the TCP connect
 /// would otherwise hang far longer. The server delays a refused token by 1s.
@@ -37,12 +37,22 @@ async fn probe(url: &str, token: &str, timeout: Duration) -> Value {
     }
 }
 
-enum Failure {
+#[derive(Debug)]
+pub(super) enum Failure {
     Refused,
     Other(String),
 }
 
+/// Asks who the server is; null from an older server, which is up and signed in
+/// but cannot say.
 async fn ask(url: &str, token: &str) -> Result<Value, Failure> {
+    Ok(invoke_once(url, token, "machine_info", json!({})).await?.unwrap_or(Value::Null))
+}
+
+pub(super) type Socket = tokio_tungstenite::WebSocketStream<Upstream>;
+
+/// Opens one connection to a server, signed in with `token`.
+pub(super) async fn dial(url: &str, token: &str) -> Result<Socket, Failure> {
     let (scheme, authority) = upstream_authority(url).map_err(Failure::Other)?;
     let tls = match scheme.as_str() {
         "wss" => Some(default_tls_config().map_err(Failure::Other)?),
@@ -54,13 +64,19 @@ async fn ask(url: &str, token: &str) -> Result<Value, Failure> {
         .map_err(|e| Failure::Other(format!("Invalid remote URL: {e}")))?;
     let protocols = HeaderValue::from_str(&format!("spacron.v1, token.{token}")).map_err(|_| Failure::Refused)?;
     request.headers_mut().insert("Sec-WebSocket-Protocol", protocols);
-    let (mut ws, _) = tokio_tungstenite::client_async(request, stream).await.map_err(|e| match e {
+    let (ws, _) = tokio_tungstenite::client_async(request, stream).await.map_err(|e| match e {
         Error::Http(resp) if resp.status() == 401 => Failure::Refused,
         Error::Http(resp) => Failure::Other(format!("The server answered {}.", resp.status())),
         other => Failure::Other(format!("Could not reach the server: {other}")),
     })?;
+    Ok(ws)
+}
 
-    let call = json!({ "t": "invoke", "reqId": 1, "cmd": "machine_info", "args": {} });
+/// Runs one server command on a connection of its own. The inner error is the
+/// server's answer; the outer one means there was no answer.
+pub(super) async fn invoke_once(url: &str, token: &str, cmd: &str, args: Value) -> Result<Result<Value, String>, Failure> {
+    let mut ws = dial(url, token).await?;
+    let call = json!({ "t": "invoke", "reqId": 1, "cmd": cmd, "args": args });
     ws.send(Message::Text(call.to_string().into()))
         .await
         .map_err(|e| Failure::Other(e.to_string()))?;
@@ -68,17 +84,15 @@ async fn ask(url: &str, token: &str) -> Result<Value, Failure> {
         let msg = msg.map_err(|e| Failure::Other(e.to_string()))?;
         // The server also sends chat events to every client; skip those.
         let Message::Text(text) = msg else { continue };
-        let reply: Value = serde_json::from_str(text.as_str()).unwrap_or_default();
+        let mut reply: Value = serde_json::from_str(text.as_str()).unwrap_or_default();
         if reply["reqId"].as_u64() != Some(1) {
             continue;
         }
-        let machine = match reply["t"].as_str() {
-            Some("invokeOk") => reply["value"].clone(),
-            // An older server: up and signed in, but it cannot say who it is.
-            _ => Value::Null,
-        };
         let _ = ws.close(None).await;
-        return Ok(machine);
+        return Ok(match reply["t"].as_str() {
+            Some("invokeOk") => Ok(reply["value"].take()),
+            _ => Err(reply["message"].as_str().unwrap_or("The server refused the request.").to_string()),
+        });
     }
     Err(Failure::Other("The server closed the connection.".into()))
 }

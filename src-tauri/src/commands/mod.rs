@@ -62,6 +62,7 @@ pub mod preview;
 pub mod project_state;
 pub mod project_worktrees;
 pub mod remote_deploy;
+pub mod remote_link;
 pub mod remote_probe;
 pub mod remote_relay;
 pub mod remote_send;

@@ -76,6 +76,8 @@ import { initSnapshots } from '$lib/services/snapshots';
 import { initComputerUse } from '$lib/stores/computerUse';
 import { initModelCapabilities } from '$lib/services/model-capabilities';
 import DesktopGrantHost from '$lib/components/shared/DesktopGrantHost';
+import LinkApprovalHost from '$lib/components/shared/LinkApprovalHost';
+import { initMachineLinks } from '$lib/services/machine-links';
 import { applyUiFontSize } from '$lib/services/ui-typography';
 import { ensureWindowUsable, isTauriRuntime } from '$lib/utils/tauri';
 import { isModalOpen } from '$lib/react/useModalFocus';
@@ -216,6 +218,7 @@ export default function App() {
       // After the bridge: pushes the computer-use switch to the MCP server and
       // listens for the permission requests `DesktopGrantHost` answers.
       initComputerUse();
+      initMachineLinks();
       initSnapshots();
       initJevAgentTool();
       // Redraw model capability icons when Rust's background refresh (startup,
@@ -411,6 +414,7 @@ export default function App() {
       <InboxPanel />
       <Toasts />
       <DesktopGrantHost />
+      <LinkApprovalHost />
       <SnapshotDraw />
 
       {(isSettingsOpen || settingsBrowserHandoff) && <SettingsModal active={isSettingsOpen} onclose={closeSettings} />}

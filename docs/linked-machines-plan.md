@@ -25,28 +25,36 @@ while it is visible, and on window focus. The active workspace is untouched and
 there is still only one of those. Servers not yet updated show as online without
 details.
 
-## 3. Links
+## 3. Links (built: this PC to a server)
 
-- `link_offer` on the target mints a one-use code (5 minutes). The app passes it
-  to the source with the target's address and expected machine id.
-- The source checks the id, refuses itself and targets that are too old, and
-  swaps the code for its **own** token. The target's main token is never shared:
-  it unlocks a shell.
-- Target stores a hash of the token, the source's id, the access level and last
-  use. Source stores the token in a file readable only by its user.
-- One-way, never chained, ends after 30 days unused, revocable on both sides.
-- Access: read-only, ask first, full. Enforced by the **target**.
+Set per server in Settings > Connections. Not built: linking one server to
+another, and linking a server to this PC (the desktop app has no server to link
+to; that would mean running `spacron-server` on it in the background).
+
+- `link_offer` on the target (`src-tauri/src/remote/links.rs`) mints a one-use
+  code (5 minutes). The PC (`src-tauri/src/commands/remote_link.rs`) swaps it on
+  `/link` for its **own** token. The target's main token is never given to
+  agents: it unlocks a shell.
+- Target stores a hash of the token, the source's id and the access level. The PC
+  keeps the token in the system keychain; no command returns it to the UI.
+- One-way, never chained, ends after 30 days unused, revocable by the source and
+  with the target's main token. There is no screen on the target listing the
+  machines linked to it yet.
+- Access: ask first (suggested), read-only, full. Enforced by the **target**: in
+  ask mode it holds the request until this PC's user allows it, once, within two
+  minutes. The answer comes over the same link, so ask mode guards against
+  agents, not against someone who has stolen the PC's link token.
 - Plain `ws://` only over loopback or Tailscale; otherwise `wss://`.
+- A server must run this version before it can be linked.
 
-Done when: a revoked, expired, reused or wrong-machine code or token is refused
-in tests against two real servers.
+## 4. `delegate_task` to a linked machine (partly built)
 
-## 4. `delegate_task` to a linked machine
+Built: agents on this PC pass `machine` to `list_agents`, `read_agent_output`,
+`delegate_task`, `bounce_task` and `check_task`. Work runs in the folder open on
+the server. Bots are refused.
 
-Add an optional `machine` to the server's own `delegate_task` and `list_agents`
-(`box_mcp.rs`, `box_agents.rs`). The target picks the folder by matching Git
-remote URL and asks for one when there is no single match. The source follows the
-task until it ends, retries while the target is asleep, and passes a stop on.
+Left: the same on `spacron-server` (`box_mcp.rs`, `box_agents.rs`) for server to
+server, choosing the folder by matching Git remote URL, and passing a stop on.
 
 Done when: an agent on A gets its result from B across a dropped connection.
 
@@ -55,10 +63,3 @@ Done when: an agent on A gets its result from B across a dropped connection.
 A second view of the Environments list: machines as cards, routes and links as
 lines, drag from one to another to link. SVG and HTML, layout as a pure tested
 function. The list stays, for keyboards and screen readers.
-
-## Decisions for you before step 3
-
-1. **Does this PC take part?** The desktop app has no server to link *to*, so at
-   first only servers can be targets. Making this PC one means running
-   `spacron-server` on it in the background.
-2. **Default access for a new link.** Suggested: ask first.

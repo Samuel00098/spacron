@@ -84,6 +84,13 @@ pub fn boot_daemon_context(
         }));
     }
 
+    {
+        let link_h = host.clone();
+        commands::remote_link::set_emitter(Arc::new(move |event, payload| {
+            let _ = link_h.emit(event, payload);
+        }));
+    }
+
     let desktop_hooks = {
         let grant_h = host.clone();
         let indicator_h = host.clone();

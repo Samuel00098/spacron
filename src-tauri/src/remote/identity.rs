@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 
 /// `null` id when the box has nowhere to keep one: an id that changed on every
 /// call would be worse than none.
-pub(super) fn machine_info() -> Value {
+pub(crate) fn machine_info() -> Value {
     let id = id_file().and_then(|path| match machine_id(&path) {
         Ok(id) => Some(id),
         Err(e) => {

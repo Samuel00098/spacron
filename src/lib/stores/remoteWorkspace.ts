@@ -269,6 +269,13 @@ export async function updateRemoteConnection(
         : c,
     ),
   );
+  // A link to this server (see `machine-links.ts`) follows its name and address.
+  const saved = get(remoteConnections).find((c) => c.id === id);
+  if (saved) {
+    await invoke('remote_link_update', { id, name: saved.name, url: saved.url }).catch((err) => {
+      console.error(`[remoteWorkspace] Failed to update the link to ${id}:`, err);
+    });
+  }
 }
 
 export async function removeRemoteConnection(id: string) {
@@ -282,6 +289,10 @@ export async function removeRemoteConnection(id: string) {
   } catch (err) {
     console.error(`[remoteWorkspace] Failed to remove keychain token for ${id}:`, err);
   }
+  // Agents must not keep access to a server the user has removed.
+  await invoke('remote_link_remove', { id }).catch((err) => {
+    console.error(`[remoteWorkspace] Failed to remove the link to ${id}:`, err);
+  });
 }
 
 export function setConnectionStatus(status: ConnectionStatus) {

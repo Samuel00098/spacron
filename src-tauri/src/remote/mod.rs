@@ -53,7 +53,8 @@ mod phone_push;
 mod phone_gateway;
 mod box_mcp;
 mod box_proxy;
-mod identity;
+pub(crate) mod identity;
+mod links;
 mod tunnel;
 
 /// Binary frame kinds (first byte of a server→client binary message).
@@ -156,6 +157,8 @@ pub async fn serve(cfg: ServerConfig) -> anyhow::Result<()> {
         .route("/lsp", any(lsp_ws_handler))
         // Read-only chat view for paired phones (own per-phone tokens).
         .route("/phone", any(phone_gateway::ws_handler))
+        // Other machines' agents (own per-link tokens).
+        .route("/link", any(links::ws_handler))
         // TCP tunnels: agents on the box reach the desktop's MCP server, and the
         // preview reaches dev servers on the box. See `tunnel.rs`.
         .route("/tunnel/listen", any(tunnel::listen_handler))
@@ -577,6 +580,13 @@ fn handle_control(
         }
         ClientMsg::Invoke { req_id, cmd, args } if cmd.starts_with("phone_") => {
             match phone_gateway::invoke(&cmd, &args, &state.workspace) {
+                Some(Ok(value)) => send_json(out, json!({ "t": "invokeOk", "reqId": req_id, "value": value })),
+                Some(Err(e)) => send_json(out, json!({ "t": "invokeErr", "reqId": req_id, "message": e })),
+                None => send_json(out, json!({ "t": "invokeErr", "reqId": req_id, "message": format!("unsupported remote command: {cmd}") })),
+            }
+        }
+        ClientMsg::Invoke { req_id, cmd, args } if cmd.starts_with("link_") => {
+            match links::invoke(&cmd, &args, &state.workspace) {
                 Some(Ok(value)) => send_json(out, json!({ "t": "invokeOk", "reqId": req_id, "value": value })),
                 Some(Err(e)) => send_json(out, json!({ "t": "invokeErr", "reqId": req_id, "message": e })),
                 None => send_json(out, json!({ "t": "invokeErr", "reqId": req_id, "message": format!("unsupported remote command: {cmd}") })),
