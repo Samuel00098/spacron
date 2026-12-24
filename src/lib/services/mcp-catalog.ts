@@ -141,6 +141,21 @@ export const MCP_CATALOG: McpCatalogEntry[] = [
     ...(id === 'googlechat' ? { note: 'Needs a Chat app set up in your Google Cloud project' } : {}),
     ownClient: { guide: GOOGLE_MCP_GUIDE, scopes: scopes.map((scope) => `https://www.googleapis.com/auth/${scope}`) },
   })),
+  {
+    ...signIn({
+      id: 'googlecolab',
+      name: 'Google Colab',
+      description: 'Run Python on Colab CPU, GPU and TPU runtimes',
+      category: 'google',
+      icon: 'googlecolab.png',
+      homepage: 'https://colab.research.google.com',
+      url: 'https://colaboratory.googleapis.com/mcp',
+    }),
+    ownClient: {
+      guide: GOOGLE_MCP_GUIDE,
+      scopes: ['https://www.googleapis.com/auth/colaboratory'],
+    },
+  },
 
   // ── Popular ──────────────────────────────────────────────────────────────
   {

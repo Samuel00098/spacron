@@ -66,6 +66,13 @@ describe('MCP catalog', () => {
     expect(matchesCatalogQuery(github, 'popular')).toBe(true);
     expect(matchesCatalogQuery(github, 'figma')).toBe(false);
   });
+
+  it('wires Google Colab with its live MCP endpoint and colaboratory OAuth scope', () => {
+    const colab = MCP_CATALOG.find((e) => e.id === 'googlecolab')!;
+    expect(colab.url).toBe('https://colaboratory.googleapis.com/mcp');
+    expect(colab.auth).toBe('oauth');
+    expect(colab.ownClient?.scopes).toEqual(['https://www.googleapis.com/auth/colaboratory']);
+  });
 });
 
 describe('sign-in proxy', () => {
