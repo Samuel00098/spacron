@@ -152,6 +152,8 @@ export const browserDefaultViewport = persistentWritable<string>('browserDefault
 
 // Notifications
 export const notificationsEnabled = persistentWritable('notificationsEnabled', true);
+/** The "While you were away" card on coming back to the app. */
+export const awaySummaryEnabled = persistentWritable('awaySummaryEnabled', true);
 
 // Agent git worktrees
 // Default for whether a spawned agent gets its own isolated worktree and branch.
@@ -1245,6 +1247,7 @@ export function resetSettingsToDefault() {
   showSnapshotsTab.set(false);
   previewPlacement.set('sidebar');
   notificationsEnabled.set(true);
+  awaySummaryEnabled.set(true);
   agentWorktrees.set(true);
   autoStageAgentChanges.set(false);
   agentBrowserTools.set(false);

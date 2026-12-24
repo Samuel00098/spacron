@@ -77,6 +77,7 @@ import {
   matchShortcut,
   minimap,
   notificationsEnabled,
+  awaySummaryEnabled,
   resetSettingsToDefault,
   shortcutActions,
   setProviderBaseUrl,
@@ -358,6 +359,7 @@ const settingsSearchEntries: SettingsSearchEntry[] = [
   { id: 'hidden-files', tab: 'general', section: 'Workspace', label: 'Show hidden files', keywords: 'dot files explorer' },
   { id: 'snapshots', tab: 'general', section: 'Workspace', label: 'Show Workspace Snapshots', keywords: 'sidebar history' },
   { id: 'notifications', tab: 'general', section: 'Workspace', label: 'Notifications', keywords: 'alerts agents' },
+  { id: 'away-summary', tab: 'general', section: 'Workspace', label: 'While you were away', keywords: 'summary finished failed agents return back' },
   { id: 'appearance-mode', tab: 'appearance', section: 'Visual style', label: 'Mode', keywords: 'light dark system theme appearance', target: 'section' },
   { id: 'ui-zoom', tab: 'appearance', section: 'Appearance', label: 'UI zoom', keywords: 'scale size interface' },
   { id: 'ui-font-size', tab: 'appearance', section: 'Appearance', label: 'UI font size', keywords: 'application text size' },
@@ -3488,6 +3490,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
   const currentShowSnapshotsTab = useStore(showSnapshotsTab);
   const currentGlobalWorkspaceCleanupRule = useStore(globalWorkspaceCleanupRule);
   const currentNotifications = useStore(notificationsEnabled);
+  const currentAwaySummary = useStore(awaySummaryEnabled);
   const currentAgentPreviewBrowser = useStore(agentPreviewBrowser);
   const currentShowAgentBrowserCursor = useStore(showAgentBrowserCursor);
   const currentAgentBrowserAutoShow = useStore(agentBrowserAutoShow);
@@ -4358,6 +4361,13 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                         notificationsEnabled.set(checked);
                         if (checked) void requestNotificationPermission();
                       }}
+                    />
+                  </SettingRow>
+                  <SettingRow title="While you were away" detail="When you come back after 5 minutes or more, list what agents finished, what failed and what needs your answer">
+                    <Toggle
+                      label="Toggle the while you were away card"
+                      checked={currentAwaySummary}
+                      onChange={(checked) => awaySummaryEnabled.set(checked)}
                     />
                   </SettingRow>
                 </Section>

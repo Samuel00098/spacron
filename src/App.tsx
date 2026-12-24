@@ -13,6 +13,7 @@ import AgentPlacementModal from '$lib/components/shared/AgentPlacementModal.tsx'
 import NewFolderModal from '$lib/components/shared/NewFolderModal.tsx';
 import CloneRepoModal from '$lib/components/shared/CloneRepoModal.tsx';
 import SettingsModal from '$lib/components/shared/SettingsModal.tsx';
+import AwaySummary from '$lib/components/orchestrator/AwaySummary.tsx';
 import AgentNotifications from '$lib/components/orchestrator/AgentNotifications.tsx';
 import InboxPanel from '$lib/components/orchestrator/InboxPanel.tsx';
 import { useStore } from '$lib/react/useStore';
@@ -405,6 +406,7 @@ export default function App() {
       <CommandPalette />
       <FloatingSearch />
       <AgentNotifications />
+      <AwaySummary />
       <InboxPanel />
       <Toasts />
       <DesktopGrantHost />

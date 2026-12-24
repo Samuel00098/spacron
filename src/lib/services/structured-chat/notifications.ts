@@ -19,6 +19,7 @@ import { speakText } from '$lib/services/read-aloud';
 import { showToast } from '$lib/stores/notification';
 import { showSystemNotification, shouldUseSystemNotification } from '$lib/stores/zustand/notification';
 import { markStructuredChatUnread, structuredChatPreset } from './panes';
+import { clearAwayNeed, noteAwayEvent, type AwayOutcome } from '$lib/services/away-log';
 import { recordForPane, subscribeStructuredEvents } from './session-store';
 import type { StructuredEvent } from './event-journal';
 import { projectListChat, selectedStandaloneChatId, standaloneChatOpen } from '$lib/stores/projectListChatOpen';
@@ -81,6 +82,18 @@ export function handleStructuredNotificationEvent(paneId: number, event: Structu
     if (listChat && record?.projectId) void postListChatInbox(record.projectId, agentName, kind, text);
   };
   const isAway = isSystemAway || !isActivePane;
+  // Every chat, wherever it lives, for the "While you were away" card.
+  const logAway = (outcome: AwayOutcome, detail: string) => noteAwayEvent({
+    paneId,
+    projectId: record?.projectId ?? null,
+    agentName,
+    title: record?.arenaMetrics ? '' : record?.title?.trim() ?? '',
+    outcome,
+    // Arena competitors stay anonymous, and their own words could name them.
+    detail: record?.arenaMetrics ? '' : detail,
+    ts: Date.now(),
+  });
+  if (event.type === 'turn.started' || event.type === 'approval.resolved') clearAwayNeed(paneId);
 
   const shouldAnnounce = announceAgentCompletions ? get(announceAgentCompletions) : false;
   const shouldSpeak = speakAgentCompletions ? get(speakAgentCompletions) : false;
@@ -99,6 +112,7 @@ export function handleStructuredNotificationEvent(paneId: number, event: Structu
       needs_input: ['Needs input', 'needs your input', 'blocked', 'warning'],
       failed: ['Failed', 'could not finish', 'failed', 'error'],
     } as const)[outcome];
+    logAway(outcome === 'needs_input' ? 'needs' : outcome, detail);
     const notice = detail ? `${agentName} ${said}: ${detail}` : `${agentName} ${said}`;
     inbox(outcome === 'done' ? 'done' : 'note', `${inboxLabel}: ${chatTitle(record) ?? agentName}${detail ? `. ${detail}` : ''}`);
     if (shouldAnnounce && typeof playNudge === 'function') {
@@ -127,6 +141,7 @@ export function handleStructuredNotificationEvent(paneId: number, event: Structu
     const reqId = String(event.payload.requestId ?? '');
     if (reqId && knownApprovals.has(reqId)) return;
     if (reqId) knownApprovals.add(reqId);
+    logAway('needs', typeof event.payload.title === 'string' ? event.payload.title : '');
     inbox('note', `Needs input: ${chatTitle(record) ?? agentName}`);
 
     if (shouldAnnounce && typeof playNudge === 'function') {
@@ -162,7 +177,10 @@ export function handleStructuredNotificationEvent(paneId: number, event: Structu
     if (now - last < 800) return;
     recentFailures.set(paneId, now);
     // Stopping a turn yourself is not a failure worth an inbox entry.
-    if (event.type === 'error') inbox('note', `Failed: ${chatTitle(record) ?? agentName}`);
+    if (event.type === 'error') {
+      inbox('note', `Failed: ${chatTitle(record) ?? agentName}`);
+      logAway('failed', typeof event.payload.message === 'string' ? event.payload.message : '');
+    }
 
     if (shouldAnnounce && typeof playNudge === 'function') {
       playNudge('failed');

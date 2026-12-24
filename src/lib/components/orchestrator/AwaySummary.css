@@ -1,0 +1,109 @@
+/* "While you were away". Top centre: toasts own the top right corner and the
+   agent cards the bottom right, so this never covers either. */
+.away-summary {
+  position: fixed;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9997;
+  display: flex;
+  flex-direction: column;
+  width: 420px;
+  max-width: calc(100vw - 32px);
+  max-height: min(70vh, 560px);
+  padding: 14px 8px 8px;
+  border-radius: 12px;
+  background: rgba(var(--bg-secondary-rgb), 1);
+  box-shadow: 0 0 0 1px var(--border), 0 16px 40px -12px rgba(0, 0, 0, 0.45);
+  color: var(--text-primary);
+  animation: away-summary-in 0.2s var(--ease-out) both;
+}
+
+@keyframes away-summary-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .away-summary { animation: none; }
+}
+
+.away-summary-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 8px 10px;
+}
+
+.away-summary-sub { color: var(--text-muted); }
+
+.away-summary-close {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.away-summary-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.away-summary-row,
+.away-summary-more {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.away-summary-more { color: var(--text-secondary); }
+
+.away-summary-row:hover,
+.away-summary-more:hover,
+.away-summary-close:hover { background: var(--bg-hover); }
+
+.away-summary-row:focus-visible,
+.away-summary-more:focus-visible,
+.away-summary-close:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.away-summary-icon { flex-shrink: 0; padding-top: 2px; }
+.away-summary-icon svg { display: block; width: 16px; height: 16px; }
+.away-summary-icon.done { color: var(--success); }
+.away-summary-icon.failed { color: var(--error); }
+.away-summary-icon.needs { color: var(--warning); }
+
+.away-summary-text { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+
+.away-summary-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.away-summary-detail {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
