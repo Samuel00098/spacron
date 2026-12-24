@@ -9,6 +9,8 @@ import {
 import ChatRowMenu, { type ChatRowMenuItem } from './ChatRowMenu';
 import ChatSnoozeMenu from './ChatSnoozeMenu';
 import MoveChatPicker from './MoveChatPicker';
+import MoveToServerPicker from './MoveToServerPicker';
+import { machineMoveFor, moveChatBack } from '$lib/services/move-chat-machine';
 import { ThreadTitleInput } from './ThreadTitle';
 import { mergeChatWorktree, unmergedChatWorktree, useChatWorkspace, type ChatWorktree } from './chatWorkspace';
 import { NO_PROJECT_SCOPE, NoProjectGlyph } from './ProjectsScopePopover';
@@ -600,6 +602,24 @@ export default function ProjectListChatRows({
           />
         ),
       },
+    );
+    const machineMove = machineMoveFor(record);
+    if (machineMove === 'to-server' && servers.length) {
+      items.push({
+        label: 'Move to a server',
+        icon: ICONS.move,
+        disabled: working,
+        submenu: <MoveToServerPicker recordId={record.id} onClose={() => setRowMenu(null)} />,
+      });
+    } else if (machineMove === 'back') {
+      items.push({
+        label: 'Move back to this computer',
+        icon: ICONS.move,
+        disabled: working,
+        onSelect: () => void moveChatBack(record.id),
+      });
+    }
+    items.push(
       { label: 'Hide', icon: ICONS.hide, onSelect: () => hide(record) },
       { label: 'Archive', icon: ICONS.archive, disabled: working, onSelect: () => archive(record, active) },
       {

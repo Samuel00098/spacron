@@ -6,6 +6,7 @@ mod lsp;
 mod mcp;
 mod pi;
 mod preview;
+mod project_sync;
 pub mod pty;
 // Headless remote-workspace server: reuses the PTY core over a WebSocket so the
 // desktop app can attach to a workspace running on a remote box. See

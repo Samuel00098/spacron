@@ -55,7 +55,7 @@ import { botMediaProviders } from '$lib/services/media-generation';
 import { freshLiveAgentProviderModels } from '$lib/services/live-agent-models';
 import { BOT_SPEECH_ENGINES, isLocalSpeechEngine } from '$lib/stores/readAloud';
 import { stripFollowUp, stripFollowUpItems } from '$lib/services/follow-up-suggestions';
-import { typedPrompt } from '$lib/services/side-chat-context';
+import { typedPrompt, waitingPaneContext } from '$lib/services/side-chat-context';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
 import { fileChangesFor, withContext } from '$lib/services/terminal-chat-rich';
 import { DEFAULT_AVATAR } from '$lib/services/bots/avatars';
@@ -868,7 +868,8 @@ function serverChatAgents() {
     const provider = pane === null ? undefined : structuredChatProvider(record.provider);
     const acpId = provider?.processId?.(pane!);
     if (acpId == null) return [];
-    return [{ acpId, chatId: record.id, access: provider!.get(pane!)?.access ?? record.access ?? 'ask', autoRead }];
+    return [{ acpId, chatId: record.id, access: provider!.get(pane!)?.access ?? record.access ?? 'ask', autoRead,
+      provider: record.provider, brief: waitingPaneContext(pane!) }];
   });
 }
 
@@ -2134,19 +2135,23 @@ let publishTimer: ReturnType<typeof setTimeout> | null = null;
 
 function schedulePublish(): void {
   if (publishTimer) return;
-  publishTimer = setTimeout(async () => {
+  publishTimer = setTimeout(() => {
     publishTimer = null;
-    if (!get(remoteTarget)) { lastPublished = ''; return; }
-    try {
-      // Read first: the snapshot then holds at least everything up to it.
-      const seenSeq = lastRemoteEventSeq();
-      const snap = buildServerSnapshot();
-      const key = JSON.stringify(snap);
-      if (key === lastPublished) return;
-      await backendInvokeRemote('phone_publish', { ...snap, seenSeq });
-      lastPublished = key;
-    } catch { /* box unreachable or older server: try again on the next change */ }
+    // Box unreachable or older server: try again on the next change.
+    void publishServerSnapshot().catch(() => {});
   }, 2000);
+}
+
+/** Tell the box about the chats as they are now, so a phone can carry on with them. */
+export async function publishServerSnapshot(): Promise<void> {
+  if (!get(remoteTarget)) { lastPublished = ''; return; }
+  // Read first: the snapshot then holds at least everything up to it.
+  const seenSeq = lastRemoteEventSeq();
+  const snap = buildServerSnapshot();
+  const key = JSON.stringify(snap);
+  if (key === lastPublished) return;
+  await backendInvokeRemote('phone_publish', { ...snap, seenSeq });
+  lastPublished = key;
 }
 
 /** Messages typed on the phone while the laptop was off wait on the box; run them here. */

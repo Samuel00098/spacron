@@ -14,7 +14,7 @@
  *   control requests, answered with `{behavior, updatedInput | message}`.
  */
 import { ensureClaudeOrchestratorSkill } from '$lib/services/orchestrator/orchestrator-brief';
-import { paneWireText } from '$lib/services/side-chat-context';
+import { paneContextDelivered, paneWireText } from '$lib/services/side-chat-context';
 import { openAgentSession, stderrTail, withTimeout, type AcpNotification, type AcpSession } from '$lib/services/acp-transport';
 import { accountEnvFor } from '$lib/stores/agentAccounts';
 import { imageDataUrlsFor, parseImageDataUrl } from './attachments';
@@ -362,6 +362,7 @@ async function startSession(sessionId: number, cwd: string, options: ClaudeStart
     await session.onServerEvent?.((event) => {
       if (sessions.get(sessionId) !== current) return;
       if (event.type === 'user') {
+        if (event.briefed) paneContextDelivered(sessionId);
         // Claude may echo it back; it is already in the chat.
         current.sentHere.add(event.id.replace(/^user-/, ''));
         stores.upsert(sessionId, { id: event.id, kind: 'user', text: event.text });

@@ -9,6 +9,7 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import { get } from '$lib/stores/storeCompat';
+import type { ChatMachine } from '$lib/services/chat-machine';
 import { chatThreadState, getStandaloneChats } from '$lib/stores/chatThreads';
 import { createProjectFolder, newFolderPromptOpen } from '$lib/stores/workspace';
 import { chatAutoSettleEnabled, chatAutoSettleMs } from '$lib/stores/chatViewSettings';
@@ -469,6 +470,8 @@ export function listChatRowStatus(input: {
 export async function moveChatToProject(
   recordId: string,
   project: Pick<Project, 'id' | 'name' | 'root_path'>,
+  /** Set when the folder is on another computer: which one, the agent account there, and how the chat says so. */
+  to?: { machine: ChatMachine; accountId: string | null; accountLabel: string | null; notice: string },
 ): Promise<string | null> {
   await recordStartups.get(recordId)?.catch(() => {});
   const record = get(structuredSessions)[recordId];
@@ -502,8 +505,9 @@ export async function moveChatToProject(
       ? record.handoverFrom ?? { agent: agentName(record), cwd: record.cwd, interrupted: false, at: Date.now() }
       : null,
     lifecycle: 'detached',
+    ...(to ? { machine: to.machine, accountId: to.accountId, accountLabel: to.accountLabel } : {}),
   });
-  recordChatNotice(recordId, `Moved to ${project.name}${hasConversation ? ' · context handed over' : ''}`);
+  recordChatNotice(recordId, `${to?.notice ?? `Moved to ${project.name}`}${hasConversation ? ' · context handed over' : ''}`);
   flushSessionStore();
   return null;
 }

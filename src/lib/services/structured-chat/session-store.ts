@@ -850,20 +850,19 @@ const TAKEOVER_POLL_MS = 3000;
  */
 async function takeOverFromServer(paneId: number, record: StructuredSessionRecord): Promise<boolean> {
   const target = get(remoteTarget);
-  if (!target || !record.nativeSessionId) return true;
+  if (!target) return true;
   const mine = () => (paneRecords.get(paneId) ?? pendingLinks.get(paneId) ?? record.id) === record.id
     && Boolean(get(structuredSessions)[record.id]) && get(remoteTarget) === target;
   const notice = (id: string, text: string): TerminalChatItem => ({ id, kind: 'notice', text, time: new Date().toISOString() });
   for (;;) {
-    let reply: { state: 'none' | 'busy' | 'closed'; items?: HostedItem[]; unanswered?: boolean };
+    let reply: { state: 'none' | 'busy' | 'closed'; items?: HostedItem[]; unanswered?: boolean; briefed?: boolean; nativeId?: string | null };
     try {
-      reply = await backendInvokeRemote('acp_takeover', { nativeId: record.nativeSessionId, chatId: record.id });
+      reply = await backendInvokeRemote('acp_takeover', { nativeId: record.nativeSessionId ?? '', chatId: record.id });
     } catch {
       return true; // An older server never carries on by itself.
     }
     if (!mine()) return false;
-    const journal = journalFor(record);
-    const history = journal.snapshot().items;
+    const history = journalFor(record).snapshot().items;
     const missed = missedItems(history, reply.items ?? []);
     if (reply.state === 'busy') {
       setStructuredChatHistory(paneId, [
@@ -877,16 +876,45 @@ async function takeOverFromServer(paneId: number, record: StructuredSessionRecor
     if (reply.unanswered) {
       missed.push(notice(`server-unanswered-${Date.now()}`, 'The agent was waiting for your answer when this chat reopened. Send “continue” and it will ask again.'));
     }
-    if (missed.length) {
-      journal.record(missed.map((item) => ({
-        type: item.kind === 'user' ? 'user.message' : item.kind === 'tool' ? 'tool.updated' : item.kind === 'notice' ? 'notice' : 'assistant.text',
-        payload: { item: journalItem(item) },
-      })));
-      dirtyJournals.add(record.id);
-      scheduleSave();
+    recordMissed(record, missed);
+    // A phone sent the first message, so the conversation has begun without us.
+    const began = !record.nativeSessionId && reply.nativeId;
+    if (began || reply.briefed) {
+      patchRecord(record.id, {
+        ...(began ? { nativeSessionId: reply.nativeId!, turnId: null, forkSourceId: null } : {}),
+        ...(reply.briefed ? { seedContext: false, handoverFrom: null } : {}),
+      });
     }
     return true;
   }
+}
+
+/**
+ * End the agent the server kept running for a chat with no pane here, and bring
+ * what it did into the chat. Returns false while it is in the middle of a turn.
+ */
+export async function collectServerChat(recordId: string): Promise<boolean> {
+  const record = get(structuredSessions)[recordId];
+  if (!record) return true;
+  let reply: { state: 'none' | 'busy' | 'closed'; items?: HostedItem[] };
+  try {
+    reply = await backendInvokeRemote('acp_takeover', { nativeId: record.nativeSessionId ?? '', chatId: record.id });
+  } catch {
+    return true; // An older server never carries on by itself.
+  }
+  if (reply.state === 'busy') return false;
+  recordMissed(record, missedItems(journalFor(record).snapshot().items, reply.items ?? []));
+  return true;
+}
+
+function recordMissed(record: StructuredSessionRecord, missed: TerminalChatItem[]): void {
+  if (!missed.length) return;
+  journalFor(record).record(missed.map((item) => ({
+    type: item.kind === 'user' ? 'user.message' : item.kind === 'tool' ? 'tool.updated' : item.kind === 'notice' ? 'notice' : 'assistant.text',
+    payload: { item: journalItem(item) },
+  })));
+  dirtyJournals.add(record.id);
+  scheduleSave();
 }
 
 async function openRecordInPane(paneId: number, record: StructuredSessionRecord): Promise<void> {
@@ -898,6 +926,7 @@ async function openRecordInPane(paneId: number, record: StructuredSessionRecord)
   void hydrateStructuredVisuals(paneId, visualsKey);
   setStructuredChatHistory(paneId, journalFor(record).snapshot().items);
   if (!await takeOverFromServer(paneId, record)) return;
+  record = get(structuredSessions)[record.id] ?? record;
   const history = journalFor(record).snapshot().items;
   setStructuredChatHistory(paneId, history);
   const standaloneBrowser = record.arenaMetrics
@@ -2112,7 +2141,7 @@ export function listArchivedProjectListChatRecords(
 
 export function updateStandaloneStructuredRecord(
   recordId: string,
-  patch: Partial<Pick<StructuredSessionRecord, 'title' | 'titleAuto' | 'pinned' | 'hidden' | 'settledAt' | 'snoozedUntil' | 'lastVisitedAt' | 'lastCompletedAt' | 'continuedLimitId' | 'listChat' | 'handoverFrom' | 'provider' | 'preset' | 'model' | 'effort' | 'access' | 'cwd' | 'standaloneWorkspaceId' | 'standalone' | 'projectId' | 'nativeSessionId' | 'forkSourceId' | 'seedContext' | 'lifecycle' | 'side' | 'view'>>,
+  patch: Partial<Pick<StructuredSessionRecord, 'title' | 'titleAuto' | 'pinned' | 'hidden' | 'settledAt' | 'snoozedUntil' | 'lastVisitedAt' | 'lastCompletedAt' | 'continuedLimitId' | 'listChat' | 'handoverFrom' | 'provider' | 'preset' | 'model' | 'effort' | 'access' | 'cwd' | 'standaloneWorkspaceId' | 'standalone' | 'projectId' | 'nativeSessionId' | 'forkSourceId' | 'seedContext' | 'lifecycle' | 'side' | 'view' | 'machine' | 'accountId' | 'accountLabel'>>,
 ): boolean {
   const existing = get(structuredSessions)[recordId];
   if (!existing) return false;

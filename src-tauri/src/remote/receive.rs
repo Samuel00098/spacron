@@ -6,6 +6,9 @@
 //! included, and needs no access to the project's git host from the box. After
 //! the clone the bundle is deleted and `origin` is pointed back at the
 //! project's real remote, so pushes from the box go where they always went.
+//!
+//! `remote_project_*` move a project with its uncommitted work, both ways, for a
+//! chat that changes machine (`project_sync.rs`).
 
 use std::path::{Path, PathBuf};
 
@@ -24,7 +27,7 @@ fn valid_id(id: &str) -> bool {
 }
 
 /// Folder names a project may be cloned into: one plain path segment.
-pub(super) fn valid_name(name: &str) -> bool {
+pub(crate) fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 100
         && name != "."
@@ -116,6 +119,92 @@ pub(super) fn clone_upload(args: &Value, workspace: &Path) -> Result<Value, Stri
     Ok(json!({ "path": dest.to_string_lossy(), "name": name }))
 }
 
+fn text<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
+    args.get(key).and_then(|v| v.as_str()).filter(|s| !s.is_empty())
+}
+
+fn bundle_file(args: &Value, workspace: &Path) -> Result<PathBuf, String> {
+    let id = text(args, "uploadId").filter(|id| valid_id(id)).ok_or("Invalid upload id.")?;
+    Ok(uploads(workspace).join(format!("{id}.bundle")))
+}
+
+/// `remote_project_*`. `folder` resolves a path to one inside the box folder.
+/// Blocking, so the server runs these off its socket loop.
+pub(super) fn project(cmd: &str, args: &Value, workspace: &Path, folder: impl Fn(&str) -> Result<PathBuf, String>) -> Result<Value, String> {
+    use crate::project_sync::{apply_existing, apply_new, pack, top_folder, Synced};
+    // Git works on the whole repository, which must be inside the box folder too.
+    let project = || -> Result<PathBuf, String> {
+        let root = folder(text(args, "path").ok_or("Missing folder path.")?)?;
+        folder(&top_folder(&root)?.to_string_lossy())?;
+        Ok(root)
+    };
+    let value = |v: Result<Value, serde_json::Error>| v.map_err(|e| e.to_string());
+    match cmd {
+        "remote_project_pack" => {
+            let root = project()?;
+            std::fs::create_dir_all(uploads(workspace)).map_err(|e| e.to_string())?;
+            let id = uuid::Uuid::new_v4().simple().to_string();
+            let bundle = uploads(workspace).join(format!("{id}.bundle"));
+            match pack(&root, &bundle, text(args, "base")) {
+                Ok(packed) => {
+                    let mut out = value(serde_json::to_value(packed))?;
+                    out["uploadId"] = json!(id);
+                    Ok(out)
+                }
+                Err(e) => {
+                    let _ = std::fs::remove_file(&bundle);
+                    Err(e)
+                }
+            }
+        }
+        "remote_project_read_chunk" => {
+            use std::io::{Read, Seek, SeekFrom};
+            let mut file = std::fs::File::open(bundle_file(args, workspace)?).map_err(|_| "The packed project is gone; try again.")?;
+            let offset = args.get("offset").and_then(|v| v.as_u64()).ok_or("Missing offset.")?;
+            let length = args.get("length").and_then(|v| v.as_u64()).unwrap_or(0).min(8 * 1024 * 1024);
+            file.seek(SeekFrom::Start(offset)).map_err(|e| e.to_string())?;
+            let mut buf = Vec::new();
+            file.take(length).read_to_end(&mut buf).map_err(|e| e.to_string())?;
+            Ok(json!(STANDARD.encode(buf)))
+        }
+        "remote_project_discard" => {
+            let _ = std::fs::remove_file(bundle_file(args, workspace)?);
+            Ok(Value::Null)
+        }
+        "remote_project_apply" => {
+            let bundle = bundle_file(args, workspace)?;
+            if !bundle.is_file() {
+                return Err("The upload is missing; move the chat again.".into());
+            }
+            let branch = text(args, "branch");
+            let applied = if text(args, "path").is_some() {
+                project().and_then(|root| {
+                    let synced = Synced { head: text(args, "syncedHead").unwrap_or_default(), tree: text(args, "syncedTree").unwrap_or_default() };
+                    apply_existing(&bundle, &root, branch, synced, text(args, "from").unwrap_or("pc"))
+                })
+            } else {
+                let name = text(args, "name").unwrap_or_default();
+                if valid_name(name) {
+                    apply_new(&bundle, &free_folder(workspace, name), text(args, "prefix").unwrap_or_default(), branch, text(args, "originUrl"))
+                } else {
+                    Err("Use a folder name made of letters, numbers, dots, dashes or underscores.".into())
+                }
+            };
+            let _ = std::fs::remove_file(&bundle);
+            value(serde_json::to_value(applied?))
+        }
+        _ => Err(format!("unsupported remote command: {cmd}")),
+    }
+}
+
+/// `name`, or `name-2`, `name-3`… when that folder is taken.
+fn free_folder(workspace: &Path, name: &str) -> PathBuf {
+    (1..)
+        .map(|n| workspace.join(if n == 1 { name.to_string() } else { format!("{name}-{n}") }))
+        .find(|p| !p.exists())
+        .unwrap_or_else(|| workspace.join(name))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,6 +219,41 @@ mod tests {
         for bad in ["", ".", "..", ".git", "a/b", "a\\b", "x y"] {
             assert!(!valid_name(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_project_moves_in_and_out_and_stays_inside_the_box_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = &tmp.path().join("ws");
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir_all(ws.join("app")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let app = ws.join("app");
+        run(&app, &["init", "-q", "-b", "main"]);
+        run(&app, &["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "first"]);
+        std::fs::write(app.join("draft.txt"), "x").unwrap();
+        let call = |cmd: &str, args: Value| {
+            project(cmd, &args, ws, |p| {
+                let p = PathBuf::from(p);
+                if p.starts_with(ws) { Ok(p) } else { Err("outside".into()) }
+            })
+        };
+        assert_eq!(call("remote_project_pack", json!({ "path": outside })).unwrap_err(), "outside");
+        let packed = call("remote_project_pack", json!({ "path": app })).unwrap();
+        let id = packed["uploadId"].clone();
+        let data = call("remote_project_read_chunk", json!({ "uploadId": id, "offset": 0, "length": 8_000_000 })).unwrap();
+        assert_eq!(STANDARD.decode(data.as_str().unwrap()).unwrap().len() as u64, packed["size"].as_u64().unwrap());
+        assert!(call("remote_project_read_chunk", json!({ "uploadId": "../x", "offset": 0, "length": 1 })).is_err());
+
+        // The name is taken by the project itself, so the copy gets another.
+        let applied = call("remote_project_apply", json!({ "uploadId": id, "name": "app", "branch": "main" })).unwrap();
+        assert!(applied["path"].as_str().unwrap().ends_with("app-2"));
+        assert!(ws.join("app-2/draft.txt").exists());
+        assert!(!uploads(ws).join(format!("{}.bundle", id.as_str().unwrap())).exists());
+        // A repository that starts above the box folder is out of reach.
+        run(tmp.path(), &["init", "-q"]);
+        std::fs::create_dir_all(ws.join("plain")).unwrap();
+        assert_eq!(call("remote_project_pack", json!({ "path": ws.join("plain") })).unwrap_err(), "outside");
     }
 
     #[test]

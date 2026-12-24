@@ -87,6 +87,14 @@ struct Host {
     /// The ACP assistant message currently being streamed.
     open_text: Option<String>,
     waiting: VecDeque<String>,
+    /// The earlier conversation, for an agent that has not been told it yet.
+    /// It goes in front of the first message, whoever sends that.
+    brief: Option<String>,
+    /// A turn has been started, so a brief that arrives now is too late.
+    started: bool,
+    /// What the server did with it, for a desktop that comes back.
+    briefed: bool,
+    phone_turns: bool,
     counter: u64,
 }
 
@@ -107,6 +115,10 @@ impl Host {
             items: Vec::new(),
             open_text: None,
             waiting: VecDeque::new(),
+            brief: None,
+            started: false,
+            briefed: false,
+            phone_turns: false,
             counter: 0,
         }
     }
@@ -173,6 +185,13 @@ impl Host {
                 self.chat = saved.chat;
             }
         }
+    }
+
+    /// The desktop started a turn, and sent the brief itself if there was one.
+    fn desktop_turn(&mut self) {
+        self.busy = true;
+        self.started = true;
+        self.brief = None;
     }
 
     fn end_turn(&mut self) {
@@ -301,7 +320,7 @@ pub(super) fn note_out(workspace: &Path, cmd: &str, args: &Value) -> bool {
             match text_of(args, "method") {
                 "session/prompt" => {
                     host.kind = Some(Kind::Acp);
-                    host.busy = true;
+                    host.desktop_turn();
                     host.open_text = None;
                     host.learn_native(text_of(&params, "sessionId"));
                 }
@@ -317,7 +336,7 @@ pub(super) fn note_out(workspace: &Path, cmd: &str, args: &Value) -> bool {
                 }
                 "turn/start" => {
                     host.kind = Some(Kind::Codex);
-                    host.busy = true;
+                    host.desktop_turn();
                     host.learn_native(text_of(&params, "threadId"));
                     if let Value::Object(mut map) = params {
                         map.remove("input");
@@ -339,7 +358,7 @@ pub(super) fn note_out(workspace: &Path, cmd: &str, args: &Value) -> bool {
                 match text_of(&frame, "type") {
                     "user" => {
                         host.kind = Some(Kind::Claude);
-                        host.busy = true;
+                        host.desktop_turn();
                     }
                     "control_response" => {
                         let key = key_of(&frame["response"]["request_id"]);
@@ -828,8 +847,11 @@ fn write_claude(id: u32, frame: &Value) -> Result<(), String> {
 }
 
 fn find(all: &HashMap<u32, Host>, workspace: &Path, chat: &str) -> Option<u32> {
+    // Claude names its conversation only once the first turn runs, and does not
+    // need the name to be sent one.
+    let ready = |h: &Host| h.kind == Some(Kind::Claude) || (h.kind.is_some() && h.native.is_some());
     all.iter()
-        .filter(|(_, h)| h.workspace == workspace && h.chat.as_deref() == Some(chat) && h.native.is_some() && h.kind.is_some())
+        .filter(|(_, h)| h.workspace == workspace && h.chat.as_deref() == Some(chat) && ready(h))
         .map(|(id, _)| *id)
         .max()
 }
@@ -862,27 +884,33 @@ pub(super) fn send(workspace: &Path, chat: &str, text: &str) -> Result<(), Strin
 fn start_turn(id: u32, text: &str) -> Result<(), String> {
     let message_id = uuid::Uuid::new_v4().to_string();
     let item_id = format!("user-{message_id}");
-    let (workspace, kind, native, mut turn) = {
+    let (workspace, kind, native, mut turn, brief) = {
         let mut all = hosts();
         let host = all.get_mut(&id).ok_or("This chat is no longer running on the server.")?;
         host.open_text = None;
-        (host.workspace.clone(), host.kind, host.native.clone().unwrap_or_default(), host.turn_params.clone())
+        // As on the desktop: nothing may come before a slash command.
+        let brief = if text.starts_with('/') { None } else { host.brief.take() };
+        (host.workspace.clone(), host.kind, host.native.clone().unwrap_or_default(), host.turn_params.clone(), brief)
+    };
+    let wire = match &brief {
+        Some(brief) => format!("{brief}\n\n{text}"),
+        None => text.to_string(),
     };
     let request = match kind {
         Some(Kind::Claude) => {
             write_claude(id, &json!({
                 "type": "user", "uuid": message_id,
-                "message": { "role": "user", "content": [{ "type": "text", "text": text }] },
+                "message": { "role": "user", "content": [{ "type": "text", "text": wire }] },
             }))
             .map(|_| None)
         }
         Some(Kind::Codex) => {
             turn.insert("threadId".into(), json!(native));
-            turn.insert("input".into(), json!([{ "type": "text", "text": text, "text_elements": [] }]));
+            turn.insert("input".into(), json!([{ "type": "text", "text": wire, "text_elements": [] }]));
             acp_bridge::manager().start_request(id, format!("phone-{message_id}"), "turn/start".into(), Value::Object(turn)).map(Some)
         }
         Some(Kind::Acp) => {
-            let params = json!({ "sessionId": native, "prompt": [{ "type": "text", "text": text }] });
+            let params = json!({ "sessionId": native, "prompt": [{ "type": "text", "text": wire }] });
             acp_bridge::manager().start_request(id, format!("phone-{message_id}"), "session/prompt".into(), params).map(Some)
         }
         None => Err("This agent can only be used from Spacron on your computer.".into()),
@@ -892,12 +920,17 @@ fn start_turn(id: u32, text: &str) -> Result<(), String> {
         Err(e) => {
             if let Some(host) = hosts().get_mut(&id) {
                 host.busy = false;
+                host.brief = brief;
             }
             return Err(e);
         }
     };
-    let seq = acp_bridge::broadcast(&workspace, &format!("acp://{id}/server"), json!({ "type": "user", "id": item_id, "text": text })).unwrap_or(0);
+    let seq = acp_bridge::broadcast(&workspace, &format!("acp://{id}/server"), json!({ "type": "user", "id": item_id, "text": text, "briefed": brief.is_some() })).unwrap_or(0);
     if let Some(host) = hosts().get_mut(&id) {
+        host.phone_turns = true;
+        host.briefed |= brief.is_some();
+        // A slash command is not a conversation yet: the brief can still come.
+        host.started |= brief.is_some() || !text.starts_with('/');
         host.upsert(&item_id, "user", text, None, seq);
         save(host);
     }
@@ -1080,6 +1113,12 @@ pub(super) fn bind(workspace: &Path, bindings: &Value) {
         }
         host.access = text_of(b, "access").to_string();
         host.auto_read = b["autoRead"] == true;
+        if host.kind.is_none() && text_of(b, "provider") == "claude" {
+            host.kind = Some(Kind::Claude);
+        }
+        if !host.started {
+            host.brief = Some(text_of(b, "brief").to_string()).filter(|t| !t.is_empty());
+        }
     }
 }
 
@@ -1087,18 +1126,19 @@ pub(super) fn bind(workspace: &Path, bindings: &Value) {
 /// left here is ended first, unless it is in the middle of a turn.
 pub(super) fn takeover(workspace: &Path, args: &Value) -> Result<Value, String> {
     let (native, chat) = (text_of(args, "nativeId"), text_of(args, "chatId"));
-    if native.is_empty() {
-        return Err("acp_takeover needs nativeId".into());
+    if native.is_empty() && chat.is_empty() {
+        return Err("acp_takeover needs nativeId or chatId".into());
     }
     let mut all = hosts();
     let ids: Vec<u32> = all
         .iter()
-        .filter(|(_, h)| h.workspace == workspace && (h.native.as_deref() == Some(native) || (!chat.is_empty() && h.chat.as_deref() == Some(chat))))
+        .filter(|(_, h)| h.workspace == workspace && ((!native.is_empty() && h.native.as_deref() == Some(native)) || (!chat.is_empty() && h.chat.as_deref() == Some(chat))))
         .map(|(id, _)| *id)
         .collect();
     if ids.is_empty() {
         drop(all);
-        let items = read_saved(workspace, native).map(|s| s.items).unwrap_or_default();
+        let saved = if native.is_empty() { saved_for_chat(workspace, chat) } else { read_saved(workspace, native) };
+        let items = saved.map(|s| s.items).unwrap_or_default();
         return Ok(json!({ "state": "none", "items": items }));
     }
     if let Some(host) = ids.iter().filter_map(|id| all.get(id)).find(|h| h.busy && h.asks.is_empty()) {
@@ -1106,11 +1146,18 @@ pub(super) fn takeover(workspace: &Path, args: &Value) -> Result<Value, String> 
     }
     let mut items = Vec::new();
     let mut unanswered = false;
+    let mut briefed = false;
+    // The conversation a phone began, which the desktop has never heard of.
+    let mut begun = None;
     let mut waiting = Vec::new();
     for id in &ids {
         if let Some(host) = all.remove(id) {
             save(&host);
             unanswered |= !host.asks.is_empty();
+            briefed |= host.briefed;
+            if host.phone_turns {
+                begun = host.native.clone().or(begun);
+            }
             waiting.extend(host.waiting);
             items.extend(host.items);
         }
@@ -1124,7 +1171,7 @@ pub(super) fn takeover(workspace: &Path, args: &Value) -> Result<Value, String> 
             let _ = super::phone_gateway::queue_message(workspace, chat, &text);
         }
     }
-    Ok(json!({ "state": "closed", "items": items, "unanswered": unanswered }))
+    Ok(json!({ "state": "closed", "items": items, "unanswered": unanswered, "briefed": briefed, "nativeId": begun }))
 }
 
 #[cfg(test)]
@@ -1175,6 +1222,42 @@ mod tests {
         assert_eq!(view(dir.path(), "c1").unwrap().waiting, vec!["next"]);
         assert!(send(dir.path(), "c2", "hi").is_err());
         assert!(!can_reach(tempfile::tempdir().unwrap().path(), "c1"));
+    }
+
+    #[test]
+    fn a_moved_chat_is_reachable_before_its_first_message_and_carries_its_brief() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path();
+        let id = fresh_id();
+        note_out(ws, "acp_write_raw", &json!({ "id": id, "text": "{\"type\":\"control_request\"}\n" }));
+        let binding = json!([{ "acpId": id, "chatId": "m1", "access": "ask", "provider": "claude", "brief": "earlier" }]);
+        bind(ws, &binding);
+        assert!(can_reach(ws, "m1"));
+        // The process is not real, so the send fails, and the brief is kept.
+        assert!(send(ws, "m1", "go on").is_err());
+        assert_eq!(hosts()[&id].brief.as_deref(), Some("earlier"));
+        // The desktop sends first: its message carried the brief, and a snapshot
+        // made just before that does not bring it back.
+        note_out(ws, "acp_write_raw", &json!({ "id": id, "text": "{\"type\":\"user\"}\n" }));
+        bind(ws, &binding);
+        assert!(hosts()[&id].brief.is_none());
+    }
+
+    #[test]
+    fn takeover_by_chat_names_the_conversation_a_phone_began() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path();
+        let id = claude(ws, "m2");
+        {
+            let mut all = hosts();
+            let host = all.get_mut(&id).unwrap();
+            (host.busy, host.briefed, host.phone_turns) = (false, true, true);
+        }
+        let reply = takeover(ws, &json!({ "chatId": "m2" })).unwrap();
+        assert_eq!((&reply["state"], &reply["briefed"]), (&json!("closed"), &json!(true)));
+        assert_eq!(reply["nativeId"], json!(format!("n-{id}")));
+        assert_eq!(takeover(ws, &json!({ "chatId": "m2" })).unwrap()["state"], "none");
+        assert!(takeover(ws, &json!({})).is_err());
     }
 
     #[test]

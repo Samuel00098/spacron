@@ -5,9 +5,11 @@ import {
   clearPaneContext,
   paneWireText,
   setPaneContext,
+  paneContextDelivered,
   sideChatContextFor,
   stripSideChatContext,
   typedPrompt,
+  waitingPaneContext,
   withContext,
 } from './side-chat-context';
 
@@ -41,6 +43,16 @@ describe('side chat context', () => {
     const message = { role: 'user', text: 'earlier' };
     expect(sideChatContextFor([{ ...message, id: 'm1' }])).toBeNull();
     expect(sideChatContextFor([{ ...message, id: 'm1-sidecopy-abc' }])).toContain('earlier');
+  });
+
+  it('is not sent again once the server delivered it with a phone message', () => {
+    const sent = vi.fn();
+    setPaneContext(902, '<block>', sent);
+    expect(waitingPaneContext(902)).toBe('<block>');
+    paneContextDelivered(902);
+    paneContextDelivered(902);
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(paneWireText(902, 'Go on').text).toBe('Go on');
   });
 
   it('strips the block from an echoed prompt', () => {

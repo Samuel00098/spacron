@@ -522,6 +522,14 @@ describe('moving and searching project chats', () => {
     expect(await moveChatToProject(side.id, other)).toMatch(/Only standalone or project chats/);
   });
 
+  it('records the machine and its own sign-in when the folder is on another computer', async () => {
+    const rec = createProjectListChatRecord({ projectId: 'proj-1', cwd: 'C:/Projects/App', provider: 'claude' });
+    const box = { id: 'remote:s1', name: 'App', root_path: '/ws/app' };
+    const to = { machine: { id: 's1', name: 'Box' }, accountId: null, accountLabel: null, notice: 'Moved to Box' };
+    expect(await moveChatToProject(rec.id, box, to)).toBeNull();
+    expect(get(structuredSessions)[rec.id]).toMatchObject({ projectId: 'remote:s1', cwd: '/ws/app', machine: { id: 's1', name: 'Box' }, accountId: null });
+  });
+
   it('finds chats by title or message text, with the text around the match', () => {
     const a = createProjectListChatRecord({ projectId: 'proj-1', cwd: 'C:/Projects/App', provider: 'claude' });
     const b = createProjectListChatRecord({ projectId: 'proj-1', cwd: 'C:/Projects/App', provider: 'claude' });

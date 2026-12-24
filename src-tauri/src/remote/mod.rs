@@ -45,6 +45,7 @@ use crate::state::WriteRateLimiter;
 mod acp_bridge;
 mod chat_host;
 mod receive;
+pub(crate) use receive::valid_name as valid_folder_name;
 mod automations;
 pub(crate) use automations::kill_tree;
 pub(crate) mod bot_mcp;
@@ -605,6 +606,17 @@ fn handle_control(
                 }
             });
         }
+        ClientMsg::Invoke { req_id, cmd, args } if cmd.starts_with("remote_project_") => {
+            // Packing and unpacking a project can take a while too.
+            let out = out.clone();
+            let workspace = state.workspace.clone();
+            tokio::task::spawn_blocking(move || {
+                match receive::project(&cmd, &args, &workspace, |path| folder_inside(path, &workspace)) {
+                    Ok(value) => send_json(&out, json!({ "t": "invokeOk", "reqId": req_id, "value": value })),
+                    Err(e) => send_json(&out, json!({ "t": "invokeErr", "reqId": req_id, "message": e })),
+                }
+            });
+        }
         ClientMsg::Invoke { req_id, cmd, args } if cmd == "search_in_project" => {
             // Project search walks the whole tree, so it runs off this loop and
             // answers when done. The desktop's project id means nothing here:
@@ -880,10 +892,14 @@ fn active_root(state: &ServerState) -> PathBuf {
 
 /// Resolve a folder the desktop named to a canonical path inside the box folder.
 fn folder_in_workspace(path: &str, state: &ServerState) -> Result<PathBuf, String> {
+    folder_inside(path, &state.workspace)
+}
+
+fn folder_inside(path: &str, workspace: &std::path::Path) -> Result<PathBuf, String> {
     let canonical = std::fs::canonicalize(path).map_err(|e| format!("Folder not found on the box: {e}"))?;
     let canonical = crate::commands::clean_path_buf(canonical);
-    if !canonical.starts_with(&state.workspace) {
-        return Err(format!("Only folders inside {} can be opened on this box.", state.workspace.display()));
+    if !canonical.starts_with(workspace) {
+        return Err(format!("Only folders inside {} can be opened on this box.", workspace.display()));
     }
     if !canonical.is_dir() {
         return Err("That is not a folder.".into());

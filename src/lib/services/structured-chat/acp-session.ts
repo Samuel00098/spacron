@@ -1,7 +1,7 @@
 import { builtinAcpLauncher } from '$lib/services/acp-launchers';
 import { getAcpCommandOverride, getDiscoveredAcpCommand } from '$lib/stores/acpRegistry';
 /** One ACP client for agents whose CLI exposes `session/new`/`session/prompt`. */
-import { paneWireText, stripSideChatContext } from '$lib/services/side-chat-context';
+import { paneContextDelivered, paneWireText, stripSideChatContext } from '$lib/services/side-chat-context';
 import { autoCompactDue, autoCompactNotice, offersCompact, resetAutoCompact } from './auto-compact';
 import {
   ACP_NO_CLIENT_TOOLS,
@@ -651,6 +651,7 @@ function makeProvider(agent: string): StructuredChatProvider {
       await session.onServerEvent?.((event) => {
         if (sessions.get(sessionId)?.session !== session) return;
         if (event.type === 'user') {
+          if (event.briefed) paneContextDelivered(sessionId);
           serverTurn = true;
           activeAssistantIds.delete(sessionId);
           activeReasoningIds.delete(sessionId);

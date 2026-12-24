@@ -33,7 +33,8 @@ export type AcpServerRequest = {
  * question answered there, or a turn ending.
  */
 export type ServerChatEvent =
-  | { type: 'user'; id: string; text: string }
+  /** `briefed`: the server put the waiting context in front of this message. */
+  | { type: 'user'; id: string; text: string; briefed?: boolean }
   | { type: 'answered'; requestId: string | number }
   | { type: 'idle' };
 

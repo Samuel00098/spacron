@@ -85,6 +85,19 @@ export function setPaneContext(paneId: number, block: string, onSent: () => void
   pending.set(paneId, { block, onSent });
 }
 
+/** The block still waiting for this pane's first message, if any. */
+export function waitingPaneContext(paneId: number): string | null {
+  return pending.get(paneId)?.block ?? null;
+}
+
+/** The server delivered the block with a phone's message. */
+export function paneContextDelivered(paneId: number): void {
+  const waiting = pending.get(paneId);
+  if (!waiting) return;
+  pending.delete(paneId);
+  waiting.onSent();
+}
+
 export function clearPaneContext(paneId: number): void {
   pending.delete(paneId);
 }

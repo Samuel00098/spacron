@@ -58,6 +58,24 @@ server, choosing the folder by matching Git remote URL, and passing a stop on.
 
 Done when: an agent on A gets its result from B across a dropped connection.
 
+## Moving a chat to a server and back (built)
+
+Right-click a chat: "Move to a server", or "Move back to this computer".
+`src/lib/services/move-chat-machine.ts` drives it; `src-tauri/src/project_sync.rs`
+moves the project.
+
+- The project travels as a git bundle plus one snapshot commit of the uncommitted
+  work. Later moves send only what is new. A project that is not in git is refused.
+- Not sent: files git ignores (`.env`, `node_modules`), LFS objects, submodule
+  contents and other branches.
+- If the copy at the other end has changes of its own, nothing there is
+  overwritten: the incoming work goes to a `spacron/from-<name>` branch and the
+  chat stays where it is.
+- The agent at the other end is a new one that gets the conversation so far. It
+  uses that machine's own sign-in, so it must be installed and signed in there.
+- The server holds that conversation and hands it over with the first message, so
+  the first message can come from a phone with this computer off.
+
 ## 5. Map
 
 A second view of the Environments list: machines as cards, routes and links as

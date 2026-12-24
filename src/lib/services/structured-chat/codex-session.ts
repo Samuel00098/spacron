@@ -17,7 +17,7 @@ import { get as readStoreValue } from '$lib/stores/storeCompat';
  * State is kept per pane in this module, not in the view: the view unmounts
  * when its room is hidden, and the conversation must be there on return.
  */
-import { paneWireText, stripSideChatContext } from '$lib/services/side-chat-context';
+import { paneContextDelivered, paneWireText, stripSideChatContext } from '$lib/services/side-chat-context';
 import { allAnswered, answerLabels, askTitle, type AskAnswer, type AskQuestion } from './ask';
 import { parseCodexQuestions, codexAnswers, type CodexQuestion } from './codex-questions';
 import { invoke } from '@tauri-apps/api/core';
@@ -395,7 +395,10 @@ async function startCodexSession(sessionId: number, cwd: string, opts: { access?
       await session.onServerEvent?.((event) => {
         if (runtimes.get(sessionId) !== runtime) return;
         if (event.type === 'answered') update(sessionId, (s) => withoutApproval(s, event.requestId));
-        else if (event.type === 'user') update(sessionId, { status: 'working', error: null, stoppedTurn: null });
+        else if (event.type === 'user') {
+          if (event.briefed) paneContextDelivered(sessionId);
+          update(sessionId, { status: 'working', error: null, stoppedTurn: null });
+        }
       }) ?? (() => undefined),
       await session.onExit(() => {
         if (runtimes.get(sessionId) !== runtime) return;
