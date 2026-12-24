@@ -166,9 +166,10 @@ export function partitionSidebarChats<T extends PartitionableChatRow>(
   searching: boolean,
   autoSettleIdleMs: number | null = AUTO_SETTLE_IDLE_MS,
 ): {
-  /** Chats with a turn under way, above everything else. */
-  running: T[];
+  /** Above everything else, working or not, in an order that activity never changes. */
   pinned: T[];
+  /** Unpinned chats with a turn under way. */
+  running: T[];
   active: T[];
   snoozed: T[];
   settled: T[];
@@ -179,7 +180,7 @@ export function partitionSidebarChats<T extends PartitionableChatRow>(
   const snoozed: T[] = [];
   const settled: T[] = [];
   for (const row of rows) {
-    if (row.statusKind === 'working' || row.statusKind === 'needs-input') {
+    if (!row.record.pinned && (row.statusKind === 'working' || row.statusKind === 'needs-input')) {
       running.push(row);
       continue;
     }
@@ -189,6 +190,10 @@ export function partitionSidebarChats<T extends PartitionableChatRow>(
     else if (bucket === 'settled') settled.push(row);
     else active.push(row);
   }
+  pinned.sort((a, b) =>
+    (b.record.createdAt ?? 0) - (a.record.createdAt ?? 0)
+    || (a.record.id ?? '').localeCompare(b.record.id ?? ''),
+  );
   // Newest turn first, with deterministic tie-breakers so `updatedAt` (which
   // ticks on every streamed step) can never make two running chats trade places.
   running.sort((a, b) =>

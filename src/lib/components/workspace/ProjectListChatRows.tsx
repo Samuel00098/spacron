@@ -1040,9 +1040,9 @@ export default function ProjectListChatRows({
       <div className="chat-active-list">
       {/* One keyed list, so a chat keeps its row (and a half-typed title) as it moves up and down. */}
       {[
-        ...running.map((row) => renderCardRow(row, false)),
         ...pinned.map((row) => renderCardRow(row, false)),
-        pinned.length > 0 && activeRows.length > 0 && <div key="divider" className="chat-bucket-divider" aria-hidden="true" />,
+        pinned.length > 0 && running.length + activeRows.length > 0 && <div key="divider" className="chat-bucket-divider" aria-hidden="true" />,
+        ...running.map((row) => renderCardRow(row, false)),
         ...(groupedActive ? [] : activeRows.map((row) => renderCardRow(row, false))),
       ]}
 

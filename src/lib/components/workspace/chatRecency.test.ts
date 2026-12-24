@@ -94,7 +94,7 @@ describe('attention buckets (pinned, active, snoozed, settled)', () => {
     expect(bucket({ settledAt: now - 1, statusKind: 'working' })).toBe('pinned');
   });
 
-  it('puts running chats first, pinned or not, by when their turn started', () => {
+  it('keeps pinned chats above running ones, even while they work', () => {
     const rows = [
       row({ id: 'pinned-idle', pinned: true }),
       row({ id: 'older-turn', statusKind: 'working', turnSince: now - 5000, updatedAt: now }),
@@ -103,8 +103,10 @@ describe('attention buckets (pinned, active, snoozed, settled)', () => {
       row({ id: 'pinned-turn', pinned: true, statusKind: 'working', turnSince: now - 9000 }),
     ];
     const result = partitionSidebarChats(rows, now, false);
-    expect(result.running.map((r) => r.id)).toEqual(['newer-turn', 'older-turn', 'pinned-turn']);
-    expect(result.pinned.map((r) => r.id)).toEqual(['pinned-idle']);
+    expect(result.running.map((r) => r.id)).toEqual(['newer-turn', 'older-turn']);
+    expect(result.pinned.map((r) => r.id)).toEqual(['pinned-idle', 'pinned-turn']);
+    // Activity never reorders them.
+    expect(partitionSidebarChats([...rows].reverse(), now, false).pinned.map((r) => r.id)).toEqual(['pinned-idle', 'pinned-turn']);
     expect(result.active.map((r) => r.id)).toEqual(['idle']);
   });
 

@@ -1281,8 +1281,11 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
     // `key` scopes the settled/snoozed/archived toggles to that list.
     const buildThreadList = (rows: ChatSidebarRow[], key: string) => {
       const liveChatRows = rows.filter((row) => !row.thread?.archived && !isSettled(row) && !isSnoozed(row));
-      const workingChatRows = liveChatRows.filter((row) => row.status === 'working');
-      const idleChatRows = liveChatRows.filter((row) => row.status !== 'working');
+      // Pinned threads stay on top, working or not.
+      const pinnedChatRows = liveChatRows.filter((row) => row.thread?.pinned);
+      const unpinnedChatRows = liveChatRows.filter((row) => !row.thread?.pinned);
+      const workingChatRows = unpinnedChatRows.filter((row) => row.status === 'working');
+      const idleChatRows = unpinnedChatRows.filter((row) => row.status !== 'working');
       const settledChatRows = rows.filter(isSettled);
       const snoozedChatRows = rows.filter(isSnoozed);
       const archivedChatRows = rows.filter((row) => row.thread?.archived);
@@ -1290,6 +1293,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
       const settledOpen = openSettledGroups.has(key);
       const snoozedOpen = openSnoozedGroups.has(key);
       const threadListEntries: ThreadListEntry[] = [
+        ...pinnedChatRows.map((row): ThreadListEntry => ({ kind: 'row', row })),
         ...(workingChatRows.length > 0 ? [
           {
             kind: 'label' as const,
