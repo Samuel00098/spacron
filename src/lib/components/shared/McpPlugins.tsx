@@ -603,7 +603,7 @@ export function MarketplacesTab({
         </span>
       </div>
       {current.provider === 'antigravity' ? (
-        <p className="mcp-sheet-desc">Copy a command to install in Antigravity. Import the plugin folder to share compatible MCP servers and skills in Spacron.</p>
+        <p className="mcp-market-warning">Copy a command to install in Antigravity. Import the plugin folder to share compatible MCP servers and skills in Spacron.</p>
       ) : (
         <p className="mcp-market-warning">Only install plugins you trust: a plugin can run programs and reach services on your behalf.</p>
       )}
