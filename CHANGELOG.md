@@ -2,6 +2,24 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v6.0.5] - 2026-12-24
+
+Spacron 6.0.5 keeps No Project chats fully separate from your projects, keeps pasted API keys out of your messages, and lists the plugins and skills of every agent in the chat's `/` menu. Android stays on 1.0.11 with no app update needed.
+
+### Desktop
+
+- **Every agent's skills and plugins in the `/` menu.** Type `/` in a chat to see the plugins you have installed and the skills of your other agents, not only the current one's. Picking a skill that belongs to another agent asks the current agent to read and follow it.
+- **API keys stay private.** An API key you type, paste, dictate or drop into a chat is saved to a private file for a day, and the message carries a reference to that file instead of the key. This works in project and No Project chats, Bots, bot groups and the prompt bar, with agents on remote machines, and for messages sent from the phone.
+- **Search in a terminal.** Press `Ctrl+F` (`Cmd+F` on macOS) in a terminal to find text in its output.
+- **Low memory and disk warnings.** Spacron tells you once when this computer is running low on memory or disk space.
+- **Cursor's full plugin catalog.** The plugin page now loads Cursor's own marketplace, with each plugin's real name, logo and group.
+- **More room on the plugin page.** The marketplace tabs, address row, note and list are spaced evenly for every agent.
+
+### Fixed
+
+- **No Project chats have their own terminals and files.** Each one keeps its own terminals and Files panel, and a new terminal opens in that chat's own folder instead of the last project you had open.
+- **Deleting a chat no longer adds an extra one.** Spacron shows another open chat from the same place, and starts a new one only when you delete the last. The deleted chat leaves the list at once, so the old and new ones never show together.
+
 ## [v6.0.4] - 2026-12-23
 
 Spacron 6.0.4 makes switching models and agents instant, makes starting and organising threads simpler, and lets holiday snow settle around the app. Android moves to 1.0.11 with a clearer chat header, one-tap new threads and its own snow.
