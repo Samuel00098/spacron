@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { backgroundTasksFrom, contextUsageFrom, promptTokensFrom } from './claude-session';
+import { backgroundTasksFrom, contextUsageFrom, extractClaudeBackgroundTaskMeta, promptTokensFrom } from './claude-session';
 
 // Trimmed from a live `get_context_usage` response (Claude CLI, 2026-11-21).
 const live = {
@@ -50,5 +50,52 @@ describe('Claude background tasks', () => {
       { task_id: 'm1', task_type: 'monitor', description: 'Housekeeping', ambient: true },
     ] })).toEqual([{ id: 'b1', description: 'Run the dev server' }]);
     expect(backgroundTasksFrom({ tasks: [] })).toEqual([]);
+  });
+
+  it('captures output_file and command when present on background_tasks_changed', () => {
+    expect(backgroundTasksFrom({
+      tasks: [{
+        task_id: 'b2',
+        task_type: 'local_bash',
+        description: 'Build app',
+        output_file: 'C:\\Temp\\claude\\tasks\\b2.output',
+        command: 'npm run build',
+      }],
+    })).toEqual([{
+      id: 'b2',
+      description: 'Build app',
+      outputFile: 'C:\\Temp\\claude\\tasks\\b2.output',
+      command: 'npm run build',
+    }]);
+  });
+
+  it('extracts background task output paths from task_started and tool_result frames', () => {
+    expect(extractClaudeBackgroundTaskMeta({
+      type: 'system',
+      subtype: 'task_started',
+      task_id: 'b9',
+      output_file: '/tmp/claude/sess/tasks/b9.output',
+      tool_use_id: 'toolu_1',
+    })).toEqual([{
+      id: 'b9',
+      outputFile: '/tmp/claude/sess/tasks/b9.output',
+      command: undefined,
+      toolUseId: 'toolu_1',
+    }]);
+
+    expect(extractClaudeBackgroundTaskMeta({
+      type: 'user',
+      message: {
+        content: [{
+          type: 'tool_result',
+          tool_use_id: 'toolu_2',
+          content: 'Command running in background with ID: b64t2jxcl. Output is being written to: C:\\Users\\me\\AppData\\Local\\Temp\\claude\\tasks\\b64t2jxcl.output',
+        }],
+      },
+    })).toEqual([{
+      id: 'b64t2jxcl',
+      outputFile: 'C:\\Users\\me\\AppData\\Local\\Temp\\claude\\tasks\\b64t2jxcl.output',
+      toolUseId: 'toolu_2',
+    }]);
   });
 });

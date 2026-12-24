@@ -225,6 +225,7 @@ import './TerminalChatView.css';
 export { ContextRing };
 import { openUrlInPreviewPanel } from '$lib/stores/preview';
 import { BackgroundTasks } from './BackgroundTasks';
+import { openBackgroundTaskInTerminal } from '$lib/services/structured-chat/background-task-terminal';
 
 /** What tool rows deep in the thread need from the view. */
 export type RichContextValue = {
@@ -2779,7 +2780,21 @@ export default function TerminalChatView({
       </ChatScroller>
       <div ref={dockRef} className="terminal-chat-dock">
         {showTodos && todos && <TodoDock todos={todos} busy={busy} />}
-        {structuredMode && <BackgroundTasks tasks={structuredState?.backgroundTasks} />}
+        {structuredMode && structuredAgent && (
+          <BackgroundTasks
+            tasks={structuredState?.backgroundTasks}
+            onViewInTerminal={(task) => {
+              void openBackgroundTaskInTerminal({
+                chatSessionId: sessionId,
+                agent: structuredAgent,
+                task,
+                cwd: root ?? cwd,
+                savedThreadId: recordId ?? null,
+                standalone,
+              });
+            }}
+          />
+        )}
         {usageLimit && (
           <UsageLimitRow
             limit={usageLimit}

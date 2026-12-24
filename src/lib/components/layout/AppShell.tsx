@@ -118,6 +118,7 @@ import {
   openAgentSpawn,
   closeAgentSpawn,
   terminalRoomOpen as terminalRoomOpenStore,
+  terminalTabRevealRequest,
   homeScreenOpen,
 } from '$lib/stores/layout';
 import {
@@ -2276,6 +2277,29 @@ export default function AppShell() {
     setRightTabs((tabs) => [...tabs, tab]);
     activateRightTab(tab);
   }
+
+  const revealTerminalReq = useStore(terminalTabRevealRequest);
+  useEffect(() => {
+    if (!revealTerminalReq) return;
+    terminalTabRevealRequest.set(null);
+    if (ambientLayout === 'development') {
+      closeBots();
+      setDevTerminalRoomOpen(true);
+      focusRoom('dev-terminal');
+      return;
+    }
+    closeBots();
+    hideStageToolsForRightSidebar();
+    const existing = rightTabs.find((t) => t.surface === 'terminal');
+    if (existing) setActiveRightTabId(existing.id);
+    else {
+      const tab = newRightTab('terminal');
+      setRightTabs((tabs) => [...tabs, tab]);
+      setActiveRightTabId(tab.id);
+    }
+    rightSidebarVisible.set(true);
+    setTerminalRoomOpen(true);
+  }, [revealTerminalReq]);
 
   /** Show normal shell terminals as a tab in this sidebar (one tab, reused). */
   function openTerminalTab(createNewShell = false) {

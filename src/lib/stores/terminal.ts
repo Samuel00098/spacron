@@ -1630,6 +1630,74 @@ export async function attachTerminalSession(
   }
 }
 
+let nextVirtualOutputSessionId = 900_000_000;
+const outputEncoder = new TextEncoder();
+
+/** Whether a terminal session id is currently mounted and tracked in any project. */
+export function hasLiveTerminalSession(id: number): boolean {
+  return ptyInstances.has(id) && terminalSessionProjects.has(id);
+}
+
+/**
+ * Create a lightweight read-only terminal session backed by an in-memory output
+ * stream (no OS shell spawned). Used to display live structured output (such as
+ * Codex background commands) directly inside Spacron's real xterm Terminal tab.
+ */
+export function createOutputTerminalSession(opts: {
+  projectId: string;
+  title: string;
+  cwd?: string | null;
+  isDev?: boolean;
+  initialOutput?: string;
+  onClose?: () => void;
+}): number {
+  const id = nextVirtualOutputSessionId++;
+  const isDev = opts.isDev ?? false;
+  const pty: PtySession = {
+    id,
+    write: async () => {},
+    resize: async () => {},
+    close: async () => {
+      opts.onClose?.();
+    },
+  };
+  registerPtySession(
+    pty,
+    opts.projectId,
+    opts.cwd ?? null,
+    undefined,
+    { title: opts.title },
+    true,
+    isDev,
+  );
+  if (opts.initialOutput) {
+    appendOutputTerminalSession(id, opts.initialOutput);
+  }
+  return id;
+}
+
+/** Append text (including ANSI escape sequences) to an output terminal session. */
+export function appendOutputTerminalSession(id: number, text: string): void {
+  if (!text || !ptyInstances.has(id)) return;
+  const normalized = text.replace(/\r?\n/g, '\r\n');
+  const bytes = outputEncoder.encode(normalized);
+  const decoded = appendSessionOutputBuffer(id, bytes);
+  dataCallbacks.get(id)?.(bytes, decoded);
+}
+
+/** Mark an output terminal session as finished without closing its tab. */
+export function finishOutputTerminalSession(id: number, exitCode = 0): void {
+  const projectId = terminalSessionProjects.get(id);
+  if (!projectId) return;
+  const isDev = devSessionIds.has(id);
+  updateProjectState(projectId, (state) => ({
+    ...state,
+    sessions: state.sessions.map((s) =>
+      s.id === id ? { ...s, isRunning: false, isExecuting: false, lastExitCode: exitCode } : s,
+    ),
+  }), isDev);
+}
+
 export function writeToSession(id: number, data: string) {
   const pty = ptyInstances.get(id);
   if (pty) {

@@ -67,6 +67,13 @@ export const settingsOpen = writable(false);
 export const envManagerOpen = writable(false);
 export const agentSpawnOpen = writable(false);
 export const terminalRoomOpen = writable(false);
+/** One-shot signal to open and focus the Terminal surface (right sidebar tab or dev-terminal) without creating an extra blank shell. */
+export const terminalTabRevealRequest = writable<{ nonce: number } | null>(null);
+let revealTerminalNonce = 0;
+export function requestRevealTerminalTab(): void {
+  revealTerminalNonce += 1;
+  terminalTabRevealRequest.set({ nonce: revealTerminalNonce });
+}
 /** Whether the unified right-hand tools sidebar is mounted. Not persisted:
  * every launch or reload starts closed, and it stays open only once the user
  * opens it during the session. */

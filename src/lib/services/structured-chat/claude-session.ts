@@ -73,6 +73,8 @@ interface Runtime {
   interrupted?: boolean;
   /** Ids of messages sent from here, to tell them from ones typed on the phone. */
   sentHere: Set<string>;
+  /** Output files and commands captured for live background tasks. */
+  backgroundTaskMeta: Map<string, { outputFile?: string; command?: string }>;
   remote?: boolean;
 }
 
@@ -350,6 +352,7 @@ async function startSession(sessionId: number, cwd: string, options: ClaudeStart
       controls: new Map(),
       permissionInputs: new Map(),
       questions: new Map(),
+      backgroundTaskMeta: new Map(),
       stderr: stderrTail(session),
       exited: false,
     };
@@ -563,8 +566,73 @@ export function backgroundTasksFrom(frame: Json): StructuredBackgroundTask[] {
   return (Array.isArray(frame.tasks) ? frame.tasks : []).flatMap((entry) => {
     const task = rec(entry);
     const id = str(task?.task_id);
-    return id && task?.ambient !== true ? [{ id, description: str(task?.description) ?? 'Background task' }] : [];
+    if (!id || task?.ambient === true) return [];
+    const outputFile = str(task?.output_file) ?? str(task?.outputFile) ?? str(task?.log_file) ?? str(task?.logPath);
+    const command = str(task?.command);
+    return [{
+      id,
+      description: str(task?.description) ?? 'Background task',
+      ...(outputFile ? { outputFile } : {}),
+      ...(command ? { command } : {}),
+    }];
   });
+}
+
+const CLAUDE_BG_ID_RE = /\bbackground\b[^.\r\n]*?\bID:\s*([A-Za-z0-9_-]+)/i;
+const CLAUDE_BG_OUTPUT_RE = /Output(?:\s+is\s+being\s+written\s+to|\s+file)?:\s*([^\r\n]+)/i;
+
+/**
+ * Extract background-task output paths and commands from Claude stream-json
+ * system notifications (`task_started` / `task_progress` / `task_notification`)
+ * and `Bash` tool results (`tool_use_result` or its text body).
+ */
+export function extractClaudeBackgroundTaskMeta(
+  frame: Json,
+): { id: string; outputFile?: string; command?: string; toolUseId?: string }[] {
+  const results: { id: string; outputFile?: string; command?: string; toolUseId?: string }[] = [];
+  const type = str(frame.type);
+
+  if (type === 'system') {
+    const subtype = str(frame.subtype);
+    if (subtype === 'task_started' || subtype === 'task_progress' || subtype === 'task_notification') {
+      const id = str(frame.task_id) ?? str(frame.taskId);
+      if (id) {
+        const outputFile = str(frame.output_file) ?? str(frame.outputFile) ?? str(frame.log_file) ?? str(frame.logPath) ?? undefined;
+        const command = str(frame.command) ?? undefined;
+        const toolUseId = str(frame.tool_use_id) ?? str(frame.toolUseId) ?? undefined;
+        if (outputFile || command || toolUseId) results.push({ id, outputFile, command, toolUseId });
+      }
+    }
+    return results;
+  }
+
+  if (type === 'user') {
+    const toolResult = rec(frame.tool_use_result);
+    if (toolResult) {
+      const id = str(toolResult.backgroundTaskId) ?? str(toolResult.task_id) ?? str(toolResult.taskId);
+      const outputFile = str(toolResult.outputFile) ?? str(toolResult.output_file) ?? str(toolResult.log_file) ?? undefined;
+      const command = str(toolResult.command) ?? undefined;
+      if (id && (outputFile || command)) results.push({ id, outputFile, command });
+    }
+    const content = Array.isArray(rec(frame.message)?.content)
+      ? (rec(frame.message)!.content as unknown[]).map(rec).filter((part): part is Json => part !== null)
+      : [];
+    for (const part of content) {
+      if (str(part.type) !== 'tool_result') continue;
+      const body = textFrom(part.content);
+      if (!body) continue;
+      const idMatch = CLAUDE_BG_ID_RE.exec(body);
+      const outMatch = CLAUDE_BG_OUTPUT_RE.exec(body);
+      if (idMatch?.[1] && outMatch?.[1]) {
+        const outputFile = outMatch[1].trim().replace(/[.)]+$/, '');
+        if (outputFile) {
+          results.push({ id: idMatch[1], outputFile, toolUseId: str(part.tool_use_id) ?? undefined });
+        }
+      }
+    }
+  }
+
+  return results;
 }
 
 /** Take down a card that was answered or withdrawn somewhere else. */
@@ -679,12 +747,61 @@ function onFrame(sessionId: number, frame: AcpNotification | Json): void {
     }
   }
 
+  if (runtime) {
+    const metaUpdates = extractClaudeBackgroundTaskMeta(value);
+    if (metaUpdates.length > 0) {
+      let enriched = false;
+      for (const entry of metaUpdates) {
+        let command = entry.command;
+        if (!command && entry.toolUseId) {
+          const toolItem = stores.get(sessionId)?.items.find((candidate) => candidate.id === entry.toolUseId);
+          const toolData = rec(toolItem?.toolData);
+          command = str(toolData?.command) ?? undefined;
+        }
+        const prev = runtime.backgroundTaskMeta.get(entry.id);
+        const next = {
+          outputFile: entry.outputFile ?? prev?.outputFile,
+          command: command ?? prev?.command,
+        };
+        if (next.outputFile !== prev?.outputFile || next.command !== prev?.command) {
+          runtime.backgroundTaskMeta.set(entry.id, next);
+          enriched = true;
+        }
+      }
+      if (enriched) {
+        stores.update(sessionId, (s) => {
+          if (!s.backgroundTasks?.length) return {};
+          return {
+            backgroundTasks: s.backgroundTasks.map((task) => {
+              const meta = runtime.backgroundTaskMeta.get(task.id);
+              if (!meta) return task;
+              return {
+                ...task,
+                ...(meta.outputFile && !task.outputFile ? { outputFile: meta.outputFile } : {}),
+                ...(meta.command && !task.command ? { command: meta.command } : {}),
+              };
+            }),
+          };
+        });
+      }
+    }
+  }
+
   if (type === 'system' && str(value.subtype) === 'init') {
     const model = str(value.model);
     if (model && !stores.get(sessionId)?.model) stores.update(sessionId, { model });
   }
   if (type === 'system' && str(value.subtype) === 'background_tasks_changed') {
-    stores.update(sessionId, { backgroundTasks: backgroundTasksFrom(value) });
+    const tasks = backgroundTasksFrom(value).map((task) => {
+      const meta = runtime?.backgroundTaskMeta.get(task.id);
+      if (!meta) return task;
+      return {
+        ...task,
+        ...(meta.outputFile && !task.outputFile ? { outputFile: meta.outputFile } : {}),
+        ...(meta.command && !task.command ? { command: meta.command } : {}),
+      };
+    });
+    stores.update(sessionId, { backgroundTasks: tasks });
   }
   if (type === 'assistant') {
     const used = promptTokensFrom(value);

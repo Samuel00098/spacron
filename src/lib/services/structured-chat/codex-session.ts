@@ -37,6 +37,10 @@ export type StructuredAccess = 'ask' | 'auto' | 'full-access';
 export interface StructuredBackgroundTask {
   id: string;
   description: string;
+  /** File path where the agent writes live stdout/stderr when available (e.g. Claude Code). */
+  outputFile?: string | null;
+  /** Underlying command string when reported separately from the display description. */
+  command?: string | null;
 }
 
 export type StoppedTurnReason = 'interrupted' | 'max_tokens' | 'error' | 'stopped';
@@ -892,7 +896,7 @@ function onNotification(sessionId: number, n: AcpNotification) {
       const stopped = wasInterrupted || turnStatus === 'interrupted' || turnStatus === 'failed';
       const detail = str(rec(turn?.error)?.message) ?? str(turn?.error) ?? null;
       // A failed turn's reason already arrived as an `error` notice.
-      const backgroundTasks = [...(runtime?.liveCommands ?? [])].map(([id, description]) => ({ id, description }));
+      const backgroundTasks = [...(runtime?.liveCommands ?? [])].map(([id, description]) => ({ id, description, command: description }));
       update(sessionId, (s) => ({
         status: 'ready',
         approvals: [],

@@ -353,7 +353,36 @@ html:root .terminal-pane.chat-view.chat-view .xterm-container.xterm-container {
   font-size: 12px;
 }
 .tcr-background-head { display: flex; align-items: center; gap: 10px; color: var(--text-primary); }
-.tcr-background-task { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 0; }
+.tcr-background-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+.tcr-background-view-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--tc-line-strong, var(--border));
+  background: var(--tc-surface, transparent);
+  color: var(--text-secondary, var(--text-primary));
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.tcr-background-view-btn:hover {
+  background: var(--tc-surface-strong, var(--bg-hover));
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+.tcr-background-task { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 auto; }
 
 .terminal-chat-dots { display: inline-flex; gap: 4px; }
 .terminal-chat-dots i {
