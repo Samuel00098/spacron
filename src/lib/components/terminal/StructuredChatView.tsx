@@ -129,7 +129,7 @@ import {
   type ComposerSuggestion,
 } from './TerminalChatRich';
 import { estimateContext } from '$lib/services/long-chat';
-import { DictationPreview } from '$lib/components/shared/DictationControls';
+import { DictationPreview, DictationWaveformBar, useComposerDictation } from '$lib/components/shared/DictationControls';
 import { ContextRing } from './ContextBreakdownPopover';
 import './TerminalChatRich.css';
 import ChatNotice from './ChatNotice';
@@ -444,6 +444,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
   const viewRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const dictation = useComposerDictation(textareaRef);
   const stickRef = useRef(true);
   // The transcript's scroll and thread elements, for find, the rail and quoting.
   const dockRef = useFloatingComposer();
@@ -1525,6 +1526,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
             <PastedKeyList draft={draft} setDraft={setDraft} />
             <textarea
               ref={textareaRef}
+              className={dictation !== 'idle' ? 'dictation-textarea-live' : undefined}
               value={draft}
               onPaste={(event) => void onPaste(event)}
               rows={1}
@@ -1549,6 +1551,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
               onKeyDown={onKeyDown}
             />
             <DictationPreview textarea={textareaRef} />
+            <DictationWaveformBar phase={dictation} />
             <div className="terminal-chat-composer-bar">
               <button
                 type="button"

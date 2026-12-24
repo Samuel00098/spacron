@@ -79,7 +79,7 @@ import type { ChatVisualsSpot } from '$lib/stores/terminal';
 import '$lib/components/terminal/TerminalChatRich.css';
 import '$lib/components/terminal/TerminalChatView.css';
 import { toggleTerminalTranscription } from '$lib/services/transcription-hotkey';
-import { DictationIcon, DictationNote, useComposerDictation } from '$lib/components/shared/DictationControls';
+import { DictationIcon, DictationWaveformBar, useComposerDictation } from '$lib/components/shared/DictationControls';
 import { HolidaySnow, PanelSnow } from '$lib/components/shared/HolidaySnow';
 import './Bots.css';
 
@@ -1644,9 +1644,9 @@ function BotChat({
             </div>
           )}
           <PastedKeyList draft={draft} setDraft={setDraft} />
-          <DictationNote phase={dictation} />
           <textarea
             ref={textarea}
+            className={dictation !== 'idle' ? 'dictation-textarea-live' : undefined}
             onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.length) { e.preventDefault(); addFiles(files); } else pasteKeysPrivately(e, setDraft, botKeyTarget([bot])); }}
             rows={1}
             value={draft}
@@ -1661,6 +1661,7 @@ function BotChat({
               if (e.key === 'Escape' && active) { e.preventDefault(); void stop(); }
             }}
           />
+          <DictationWaveformBar phase={dictation} />
           <div className="terminal-chat-composer-bar">
             <button type="button" className="terminal-chat-icon-btn" title="Attach files (or paste or drop them here)" aria-label="Attach files" disabled={Boolean(active) || busy !== null} onClick={() => fileInput.current?.click()}>
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5" /></svg>

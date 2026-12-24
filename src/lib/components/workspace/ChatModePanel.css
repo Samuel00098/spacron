@@ -1715,7 +1715,8 @@
   min-height: 38px;
 }
 .app-shell .chat-mode-composer-input-shell.is-dictating textarea {
-  visibility: hidden;
+  font-style: italic;
+  color: var(--text-secondary);
 }
 .app-shell .chat-mode-composer-input-shell.is-voice-active {
   display: flex;
@@ -1874,54 +1875,8 @@
   0%, 100% { opacity: 0.65; transform: scale(0.9); }
   50% { opacity: 1; transform: scale(1.15); }
 }
-.app-shell .chat-mode-composer-transcription {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 38px;
-  padding: 5px 7px;
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--accent) 8%, var(--bg-secondary));
-}
 .app-shell .chat-mode-composer-voice-spectrum .spectrum-visualizer-container {
   width: 100%;
-}
-.app-shell .chat-mode-composer-transcription .spectrum-visualizer-container {
-  flex: 0 0 auto;
-  width: 96px;
-}
-.app-shell .chat-mode-transcription-label {
-  flex: 1;
-  min-width: 0;
-  color: var(--text-primary);
-  font-size: 11.5px;
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.app-shell .chat-mode-transcription-count {
-  flex-shrink: 0;
-  color: var(--text-muted);
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
-}
-.app-shell .chat-mode-transcription-hint {
-  flex-shrink: 0;
-  color: var(--text-muted);
-  font-size: 10px;
-  white-space: nowrap;
-}
-.app-shell .chat-mode-transcription-hint kbd {
-  padding: 1px 5px;
-  border-radius: 4px;
-  border: 1px solid var(--border);
-  background: var(--bg-hover);
-  font-size: 10px;
-  color: var(--text-secondary);
 }
 .app-shell .chat-mode-composer-action-icon {
   width: 17px;

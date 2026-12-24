@@ -88,16 +88,11 @@ import ModelCapabilityBadges, { ModelCapabilityIcons, forgetModelVision } from '
 import { modelCapabilitiesVersion } from '$lib/services/model-capabilities';
 import {
   sendTranscriptionNow,
-  transcriptionActive,
-  transcriptionLevel,
   transcriptionState,
-  transcriptionTarget,
-  transcriptionWordCount,
   toggleChatModeTranscription,
 } from '$lib/services/transcription-hotkey';
-import { DictationIcon, DictationPreview, useComposerDictation } from '$lib/components/shared/DictationControls';
+import { DictationIcon, DictationPreview, DictationWaveformBar, useComposerDictation } from '$lib/components/shared/DictationControls';
 import { chatVoiceModeRequest } from '$lib/stores/interactionMode';
-import SpectrumVisualizer, { type SpectrumPhase } from '$lib/components/terminal/SpectrumVisualizer';
 import VoiceInputIcon from '$lib/components/shared/VoiceInputIcon';
 import { copyTextToClipboard } from '$lib/utils/clipboard';
 import { isTauriRuntime, dropPositionToCss } from '$lib/utils/tauri';
@@ -661,10 +656,6 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
   const defaultModel = useStore(currentAiModel);
   const modelByProvider = useStore(aiModelByProvider);
   const transcriptionPhase = useStore(transcriptionState);
-  const transcriptionActiveValue = useStore(transcriptionActive);
-  const transcriptionLevelValue = useStore(transcriptionLevel);
-  const transcriptionTargetValue = useStore(transcriptionTarget);
-  const transcriptionWordCountValue = useStore(transcriptionWordCount);
   const chatVoiceRequest = useStore(chatVoiceModeRequest);
   const placementRequest = useStore(agentPlacementRequest);
   const turnTicker = useStore(chatTurnTicker);
@@ -1685,21 +1676,6 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
   // field here) — and the CLI pill stays in CLI mode.
   const composerDictation = useComposerDictation(textareaRef);
   const dictationLive = composerDictation !== 'idle';
-  const dictationRetargetLabel =
-    transcriptionTargetValue?.kind === 'field'
-      ? `Listening · dictating into ${transcriptionTargetValue.label}`
-      : 'Listening · dictating a chat message';
-  const dictationWaitingForMic = dictationLive && transcriptionPhase === 'idle';
-  const dictationLabel = dictationWaitingForMic
-    ? 'Listening…'
-    : transcriptionPhase === 'listening'
-      ? dictationRetargetLabel
-      : 'Transcribing…';
-  const dictationSpectrumPhase: SpectrumPhase = transcriptionPhase === 'listening'
-    ? 'listening'
-    : transcriptionPhase === 'processing'
-      ? 'thinking'
-      : 'connecting';
 
   async function handlePaste(event: React.ClipboardEvent<HTMLTextAreaElement>) {
     const items = Array.from(event.clipboardData.items).filter((item) => item.type.startsWith('image/'));
@@ -2736,29 +2712,8 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
               </div>
             )}
             <DictationPreview textarea={textareaRef} />
-            {dictationLive && (
-              <div className={`chat-mode-composer-transcription${transcriptionPhase === 'listening' ? ' listening' : ''}`} role="status">
-                <SpectrumVisualizer
-                  phase={dictationSpectrumPhase}
-                  audioLevel={transcriptionLevelValue}
-                  barCount={22}
-                  glow={false}
-                  height={24}
-                />
-                <span className="chat-mode-transcription-label">{dictationLabel}</span>
-                {transcriptionWordCountValue > 0 && (
-                  <span className="chat-mode-transcription-count">
-                    {transcriptionWordCountValue} word{transcriptionWordCountValue === 1 ? '' : 's'}
-                  </span>
-                )}
-                {transcriptionPhase === 'listening' && (
-                  <span className="chat-mode-transcription-hint">
-                    press the square button or <kbd>Esc</kbd> to finish · <kbd>{formatShortcutLabel('Ctrl+Esc')}</kbd> to cancel
-                  </span>
-                )}
-              </div>
-            )}
           </div>
+          <DictationWaveformBar phase={composerDictation} />
           <input ref={fileInputRef} className="chat-mode-file-input" type="file" multiple onChange={(event) => void handleFiles(event.target.files)} />
           {emptyNewThread && !standalone && project
             ? <NewThreadWorkspaceBar selectedPath={thread?.worktree?.path ?? null} onSelectPath={(path) => { if (thread) setChatThreadWorktree(thread.id, sharedWorktreeAt(project.id, path)); }} project={project} accessControl={accessControl} newWorktree={newWorktreeMode} onNewWorktreeChange={setNewWorktreeMode} preparing={preparingWorktree} />
