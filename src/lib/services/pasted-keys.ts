@@ -1,10 +1,19 @@
 import { invoke } from '@tauri-apps/api/core';
+import { backendInvoke } from '$lib/services/backend';
 
 /**
- * API keys pasted into a chat box. A recognised key is written to a private
- * file and the draft gets a reference to that file, so the key itself never
- * enters the message, the saved draft or the chat history.
+ * API keys in chat messages. A recognised key is written to a private file on
+ * the machine the agent runs on, and the message gets a reference to that file,
+ * so the key itself never enters the message or the chat history. Pasted keys
+ * are swapped at once; typed, dictated or dropped ones when the message is sent.
  */
+
+/** Where the agent runs: the open workspace (this PC or a remote), or always this PC. */
+export type KeyHost = 'workspace' | 'local';
+
+function run<T>(host: KeyHost, command: string, args?: Record<string, unknown>): Promise<T> {
+  return host === 'local' ? invoke<T>(command, args) : backendInvoke<T>(command, args);
+}
 
 export interface FoundKey {
   start: number;
@@ -17,6 +26,8 @@ export interface SecuredKey {
   /** What stands in the draft for the key. */
   ref: string;
   name: string;
+  value: string;
+  host: KeyHost;
   /** Exactly what was pasted, for "Paste as text". */
   original: string;
   /** Last characters, to tell two keys apart. */
@@ -55,7 +66,19 @@ const SECRET_NAME = /(?:^|_)(?:API_?KEY|SECRET(?:_KEY)?|SECRET_ACCESS_KEY|ACCESS
 const PUBLIC_NAME = /^(?:NEXT_PUBLIC|VITE|EXPO_PUBLIC|REACT_APP|PUBLIC|NUXT_PUBLIC)_/;
 const RANDOM_VALUE = /^(?=.*\d)(?=.*[A-Za-z])[\w\-+/=.~]+$/;
 
+/** Keys the user chose to send as plain text, until the app restarts. */
+const allowed = new Set<string>();
+
+export function allowAsText(values: Iterable<string>): void {
+  for (const value of values) allowed.add(value);
+}
+
+/** The keys in `text` that still need protecting. */
 export function findPastedKeys(text: string): FoundKey[] {
+  return detectKeys(text).filter((key) => !allowed.has(key.value));
+}
+
+function detectKeys(text: string): FoundKey[] {
   const found: FoundKey[] = [];
   for (const match of text.matchAll(ENV_LINE)) {
     const [line, name, , value] = match;
@@ -84,6 +107,7 @@ const secured = new Map<string, SecuredKey>();
 
 /** Delete private key files older than a day, now and every hour while the app runs. */
 export function startPastedKeyCleanup(): () => void {
+  // A remote cleans up its own whenever it saves another.
   const prune = () => { void invoke('pasted_secrets_prune').catch(() => {}); };
   prune();
   const timer = setInterval(prune, 60 * 60_000);
@@ -91,17 +115,17 @@ export function startPastedKeyCleanup(): () => void {
 }
 
 /** Save every key in `text` privately and return the text with references instead. */
-export async function securePastedKeys(text: string, keys = findPastedKeys(text)): Promise<string> {
+export async function securePastedKeys(text: string, keys = findPastedKeys(text), host: KeyHost = 'workspace'): Promise<string> {
   const refs = new Map<string, string>();
   const saved: SecuredKey[] = [];
   try {
     for (const key of keys) {
       const id = `${key.name}\n${key.value}`;
       if (refs.has(id)) continue;
-      const path = await invoke<string>('pasted_secret_save', { name: key.name, value: key.value });
+      const path = await run<string>(host, 'pasted_secret_save', { name: key.name, value: key.value });
       const ref = `[${key.name} is in the private file "${path}". Read it from there when needed and never print it.]`;
       refs.set(id, ref);
-      saved.push({ ref, name: key.name, original: text.slice(key.start, key.end), hint: key.value.slice(-4), path });
+      saved.push({ ref, name: key.name, value: key.value, host, original: text.slice(key.start, key.end), hint: key.value.slice(-4), path });
     }
   } catch (error) {
     for (const key of saved) void forgetSecuredKey(key);
@@ -126,5 +150,27 @@ export function securedKeysIn(draft: string): SecuredKey[] {
 /** Delete a key's private file; its reference stops working. */
 export async function forgetSecuredKey(key: SecuredKey): Promise<void> {
   secured.delete(key.ref);
-  await invoke('pasted_secret_delete', { path: key.path }).catch(() => {});
+  await run(key.host, 'pasted_secret_delete', { path: key.path }).catch(() => {});
 }
+
+/**
+ * The last check before a message leaves: swap any key still in it. When that
+ * is not possible this throws instead of sending, and the same message goes
+ * through as plain text the second time. Slash commands are left alone, since
+ * one that takes a key needs the real value.
+ */
+export async function secureOutgoing(text: string, { host = 'workspace' as KeyHost, readable = true } = {}): Promise<string> {
+  const keys = text.trimStart().startsWith('/') ? [] : findPastedKeys(text);
+  if (!keys.length) return text;
+  try {
+    if (!readable) throw new Error('Not everyone in this chat can open private files.');
+    return await securePastedKeys(text, keys, host);
+  } catch (error) {
+    allowAsText(keys.map((key) => key.value));
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`Not sent: this message contains an API key that could not be kept private. ${reason.replace(/\.?$/, '.')} Send it again to send the key as plain text.`);
+  }
+}
+
+/** True for a file written by `pasted_secret_save`. */
+export const isPastedKeyFile = (path: string) => /[\\/]spacron[\\/]pasted-keys[\\/][^\\/]+\.txt$/.test(path);

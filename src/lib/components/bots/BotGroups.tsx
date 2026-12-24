@@ -1,3 +1,6 @@
+import { PastedKeyList, pasteKeysPrivately } from '$lib/components/terminal/PastedKeys';
+import { secureOutgoing } from '$lib/services/pasted-keys';
+import { botKeyTarget } from '$lib/services/bots/bots';
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
 import ChatMedia from '$lib/components/terminal/ChatMedia';
@@ -87,10 +90,9 @@ export function GroupView({ id, homeRoot }: { id: string; homeRoot: string }) {
   const members = group.botIds.map((b) => byId.get(b)).filter((b): b is Bot => Boolean(b));
   const working = group.working ? byId.get(group.working)?.name ?? 'A bot' : '';
   async function send() {
-    const message = text.trim();
-    if (!message) return;
+    if (!text.trim()) return;
     setError('');
-    try { await sendGroupMessage(group!.id, message); setText(''); } catch (e) { setError(String(e)); }
+    try { await sendGroupMessage(group!.id, await secureOutgoing(text.trim(), botKeyTarget(members))); setText(''); } catch (e) { setError(String(e)); }
   }
   async function act(fn: () => Promise<void>) { setError(''); try { await fn(); } catch (e) { setError(String(e)); } }
   return (
@@ -131,12 +133,14 @@ export function GroupView({ id, homeRoot }: { id: string; homeRoot: string }) {
       {viewer && <ImageViewer images={viewer.images.map((src, i) => ({ src, name: `Image ${i + 1}` }))} startIndex={viewer.index} onClose={() => setViewer(null)} />}
       {error && <p role="alert" className="bots-error">{error}</p>}
       <form className="bots-group-composer" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+        <PastedKeyList draft={text} setDraft={setText} />
         <textarea
           value={text}
           rows={2}
           placeholder={group.working ? 'The bots are answering…' : 'Message the group'}
           aria-label="Message the group"
           onChange={(e) => setText(e.target.value)}
+          onPaste={(e) => pasteKeysPrivately(e, setText, botKeyTarget(members))}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }}
         />
         <button type="submit" className="bots-primary" disabled={!text.trim() || Boolean(group.working)}>Send</button>

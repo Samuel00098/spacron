@@ -1,4 +1,5 @@
-import { PastedKeyList, pasteKeysPrivately } from './PastedKeys';
+import { PastedKeyList, pasteKeysPrivately, secureBeforeSend } from './PastedKeys';
+import { findPastedKeys } from '$lib/services/pasted-keys';
 import { useFloatingComposer } from './useFloatingComposer';
 import { visibleAgentPrompt } from '$lib/services/orchestrator/agent-charter';
 import { typedPrompt } from '$lib/services/side-chat-context';
@@ -892,8 +893,11 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
   }
 
   async function send() {
-    const text = draft.trim();
+    let text = draft.trim();
     if ((!text && !attachments.length) || !ready) return;
+    const safeText = findPastedKeys(text).length ? await secureBeforeSend(text) : text;
+    if (safeText === null) return;
+    text = safeText;
     if (working) {
       setAttachments([]);
       if (capabilities?.steering === 'inject' && agent) {

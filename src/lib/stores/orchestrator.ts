@@ -1,3 +1,4 @@
+import { isPastedKeyFile } from '$lib/services/pasted-keys';
 import { loadAgentCheckpoint, saveAgentCheckpoint, deleteAgentCheckpoint } from '$lib/services/orchestrator/agent-checkpoints';
 import { aboutYou } from '$lib/stores/aboutYou';
 import { filePage, contextCharBudget, type AgentBudgets } from '$lib/services/orchestrator/agent-transport';
@@ -370,7 +371,9 @@ async function handleAcpClientRequest(
     switch (request.method) {
       case 'fs/read_text_file':
         await session.respond(request.requestId, {
-          content: await invoke<string>('fs_read_file', { path: acpRequestString(params, 'path') }),
+          content: isPastedKeyFile(acpRequestString(params, 'path'))
+            ? await backendInvoke<string>('pasted_secret_read', { path: acpRequestString(params, 'path') })
+            : await invoke<string>('fs_read_file', { path: acpRequestString(params, 'path') }),
         });
         return;
       case 'fs/write_text_file':

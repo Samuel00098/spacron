@@ -275,6 +275,7 @@ pub fn build_registry() -> RpcRegistry {
         crate::commands::file_system::clear_pasted_images,
         crate::commands::pasted_secrets::pasted_secrets_prune,
         crate::commands::pasted_secrets::pasted_secret_save,
+        crate::commands::pasted_secrets::pasted_secret_read,
         crate::commands::pasted_secrets::pasted_secret_delete,
         crate::commands::machine_health::machine_health,
         crate::commands::file_system::fs_get_file_info,

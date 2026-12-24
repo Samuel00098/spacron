@@ -46,7 +46,8 @@ import { readProjectState } from '$lib/services/project-state';
 import { haveAgentDetection, installedAgentCommands, usageState } from '$lib/stores/usage';
 import { automationSnapshot } from '$lib/services/automations/automations';
 import { isSafeVisualsKey, readControls, saveControls, visualKey, visualsKeyFromSpot } from './visualControls';
-import { botVisualFolder, botVisualSpot, attachToBot, attachmentPreview, bots, botHostState, agentProgram, botAgents, connectorChoices, deleteBotChat, fetchBotLog, hiddenBotIds, LOCAL_HOST, refreshBotState, runsFor, saveBot, sendBotMessage, setBotAvatar, setBotHidden, stopBotRun, unhideAllBots, validAvatar, visibleBots } from '$lib/services/bots/bots';
+import { secureOutgoing } from '$lib/services/pasted-keys';
+import { botKeyTarget, botVisualFolder, botVisualSpot, attachToBot, attachmentPreview, bots, botHostState, agentProgram, botAgents, connectorChoices, deleteBotChat, fetchBotLog, hiddenBotIds, LOCAL_HOST, refreshBotState, runsFor, saveBot, sendBotMessage, setBotAvatar, setBotHidden, stopBotRun, unhideAllBots, validAvatar, visibleBots } from '$lib/services/bots/bots';
 import { botGroups, clearGroup, deleteGroup, refreshGroups, saveGroup, sendGroupMessage } from '$lib/services/bots/groups';
 import { botChats, botTimeline, splitChats, startNextBotChat } from '$lib/services/bots/botChats';
 import { botChatReply } from '$lib/services/bots/botVisuals';
@@ -1012,7 +1013,7 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
     case 'tasks.sendToAgent': {
       const target = await resolvePhoneProject(p.projectId);
       if (!target) throw new Error('Choose a project first.');
-      const text = typeof p.prompt === 'string' ? p.prompt.trim() : '';
+      let text = typeof p.prompt === 'string' ? p.prompt.trim() : '';
       if (!text || text.length > 16000) throw new Error('Enter a prompt of up to 16,000 characters.');
       const installed = getStructuredAgentEntries().filter((entry) => entry.installed);
       if (!installed.length) throw new Error('No installed coding agents are available on the desktop.');
@@ -1020,6 +1021,7 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
         ? installed.find(({ agent }) => agent === p.agent)
         : installed[0];
       if (!chosen) throw new Error('That agent is unavailable on the desktop.');
+      text = await secureOutgoing(text);
       const record = createProjectListChat(target.id, target.root_path);
       if (record.provider !== chosen.agent) {
         retargetStandaloneRecord(record.id, chosen.agent, { model: null, effort: null });
@@ -1447,6 +1449,7 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       const record = phoneChat(p.id);
       const currentState = phoneChatState(record);
       if (!currentState.writable) throw new Error('Open this chat on the desktop to continue.');
+      text = await secureOutgoing(text);
       const display = text;
       const shouldQueue = p.queue === true || currentState.busy || (phoneChatQueues.get(record.id)?.length ?? 0) > 0;
       if (shouldQueue) {
@@ -1646,8 +1649,8 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       } else if (method === 'bots.groups.send') {
         const text = typeof p.text === 'string' ? p.text.trim() : '';
         if (!text || text.length > 16000) throw new Error('Enter a message of up to 16,000 characters.');
-        owned();
-        await sendGroupMessage(id, text);
+        const group = owned();
+        await sendGroupMessage(id, await secureOutgoing(text, botKeyTarget(known.filter((bot) => group.botIds.includes(bot.id)))));
       } else {
         await refreshGroups();
       }
@@ -1668,7 +1671,7 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
     case 'bots.chat.send': {
       const bot = visibleBots().find((entry) => entry.id === p.id);
       if (!bot) throw new Error('This bot is unreachable.');
-      const text = typeof p.text === 'string' ? p.text.trim() : '';
+      let text = typeof p.text === 'string' ? p.text.trim() : '';
       const sending = method === 'bots.chat.send';
       const deleting = method === 'bots.chat.delete';
       const writing = sending || deleting || method === 'bots.chat.new';
@@ -1686,6 +1689,7 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
           model: bot.model ?? null, busy: runs.some((run) => run.status === 'running'), writable: true,
         };
         if (sending) {
+          text = await secureOutgoing(text, botKeyTarget([bot]));
           const paths:string[] = [];
           for (const attachment of phoneAttachments(p)) {
             const file = new File([attachment.bytes], attachment.photo ? 'Photo.jpg' : attachment.name);
@@ -2139,7 +2143,9 @@ async function drainOutbox(): Promise<void> {
     for (const m of taken?.messages ?? []) {
       if (m?.chatId && m.stop) { try { await handleRequest('chats.stop', { id: m.chatId }); } catch { /* chat gone */ } continue; }
       if (!m?.chatId || !m?.text) continue;
-      try { await handleRequest('chats.send', { id: m.chatId, text: m.text }); } catch { /* chat gone: drop it */ }
+      // Nobody is there to send it again, so a key that cannot be protected goes as it is.
+      const text = typeof m.text === 'string' ? await secureOutgoing(m.text).catch(() => m.text) : m.text;
+      try { await handleRequest('chats.send', { id: m.chatId, text }); } catch { /* chat gone: drop it */ }
     }
     if (taken?.messages?.length) { lastPublished = ''; schedulePublish(); }
   } catch { /* box unreachable or older server */ } finally { draining = false; }

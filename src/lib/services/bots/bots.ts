@@ -796,6 +796,17 @@ export function sendBotMessage(id: string, message: string, attachments: string[
   return runBotNow(id, message.trim() && get(chatFollowUpSuggestions) && !get(tokenSaver) ? message + FOLLOW_UP_INSTRUCTION : message, attachments, since);
 }
 
+/** Agents whose limited modes may still read files outside the bot's folder. */
+const READS_ANYWHERE = new Set(['claude', 'codex', 'grok', 'pi', 'dsh']);
+
+/** Where to keep an API key sent to these bots, and whether they can all open it. */
+export function botKeyTarget(to: Pick<Bot, 'boxId' | 'access' | 'agent'>[]): { host: 'local' | 'workspace'; readable: boolean } {
+  return {
+    host: to.every((b) => b.boxId === LOCAL_HOST) ? 'local' : 'workspace',
+    readable: to.every((b) => b.access === 'full' || READS_ANYWHERE.has(agentProgram(b.agent))),
+  };
+}
+
 /** Largest file a bot chat takes, and how many per message (the runner checks too). */
 export const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
 export const MAX_ATTACHMENTS = 10;

@@ -1,4 +1,5 @@
-import { PastedKeyList, pasteKeysPrivately } from './PastedKeys';
+import { PastedKeyList, pasteKeysPrivately, secureBeforeSend } from './PastedKeys';
+import { findPastedKeys } from '$lib/services/pasted-keys';
 import { useFloatingComposer } from './useFloatingComposer';
 import { stripSideChatContext, typedPrompt } from '$lib/services/side-chat-context';
 import { addSideChat } from '$lib/services/structured-chat/side-chats';
@@ -1276,6 +1277,9 @@ export default function TerminalChatView({
     // waits here. Ctrl+Enter ("send now") types it into the running turn.
     const willQueue = busy && !options.now && queueFollowUps && !isSide;
     if ((!text && !images.length) || (sending && !isSide && !willQueue) || !isRunning || relaunching) return;
+    const safeText = findPastedKeys(text).length ? await secureBeforeSend(text) : text;
+    if (safeText === null) return;
+    text = safeText;
     if (structuredMode && threadIds(text, reachable).length) {
       try {
         if (arenaLabel) throw new Error('Thread links are unavailable in Agent Arena.');

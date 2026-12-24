@@ -538,3 +538,11 @@ it('saves, syncs, validates, and adopts SOUL.md from Bot Builder proposals', asy
   expect(typeof proposal).toBe('object');
   expect((proposal as { soul?: string }).soul).toBe('# Voice\nDirect and candid.');
 });
+
+it('keeps a key where the bot runs and knows which bots can open it', async () => {
+  const { botKeyTarget, LOCAL_HOST } = await import('./bots');
+  const bot = (agent: string, access: 'folder' | 'full', boxId = LOCAL_HOST) => ({ agent, access, boxId });
+  expect(botKeyTarget([bot('claude', 'folder')])).toEqual({ host: 'local', readable: true });
+  expect(botKeyTarget([bot('gemini', 'full', 'box-1')])).toEqual({ host: 'workspace', readable: true });
+  expect(botKeyTarget([bot('claude', 'folder'), bot('gemini', 'folder')]).readable).toBe(false);
+});

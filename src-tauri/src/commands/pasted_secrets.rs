@@ -59,6 +59,15 @@ fn prune_in(dir: &Path, now: SystemTime) {
     }
 }
 
+/// Only a file directly inside `dir` can be read.
+fn read_in(dir: &Path, path: &Path) -> Result<String, String> {
+    let name = path.file_name().ok_or("Not a saved key")?;
+    if path.parent() != Some(dir) {
+        return Err("Not a saved key".to_string());
+    }
+    std::fs::read_to_string(dir.join(name)).map_err(|e| format!("Could not read the key: {}", e.kind()))
+}
+
 /// Only a file directly inside `dir` can be removed.
 fn delete_in(dir: &Path, path: &Path) -> Result<(), String> {
     let name = path.file_name().ok_or("Not a saved key")?;
@@ -83,7 +92,16 @@ pub fn pasted_secrets_prune() -> Result<(), String> {
 #[spacron_rpc_macro::spacron_command(async)]
 pub fn pasted_secret_save(name: String, value: String) -> Result<String, String> {
     let dir = secrets_dir()?;
+    // A server has no app to clean up for it.
+    prune_in(&dir, SystemTime::now());
     Ok(save_in(&dir, &name, &value)?.to_string_lossy().to_string())
+}
+
+/// Read a key saved by [`pasted_secret_save`], for an agent whose file reads go
+/// through Spacron and are otherwise limited to the project.
+#[spacron_rpc_macro::spacron_command(async)]
+pub fn pasted_secret_read(path: String) -> Result<String, String> {
+    read_in(&secrets_dir()?, Path::new(&path))
 }
 
 /// Remove a key saved by [`pasted_secret_save`].
@@ -111,11 +129,14 @@ mod tests {
 
         let outside = root.join("notes.txt");
         std::fs::write(&outside, "keep").unwrap();
+        assert!(read_in(&dir, &outside).is_err());
+        assert!(read_in(&dir, &dir.join("..").join("notes.txt")).is_err());
         assert!(delete_in(&dir, &outside).is_err());
         assert!(delete_in(&dir, &dir.join("..").join("notes.txt")).is_err());
         assert!(outside.exists());
 
         let second = save_in(&dir, "TOKEN", "abc").unwrap();
+        assert_eq!(read_in(&dir, &second).unwrap(), "abc");
         delete_in(&dir, &second).unwrap();
         assert!(!second.exists());
         std::fs::remove_dir_all(&root).unwrap();

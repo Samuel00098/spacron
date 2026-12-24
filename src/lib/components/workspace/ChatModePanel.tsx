@@ -1,3 +1,5 @@
+import { PastedKeyList, pasteKeysPrivately, secureBeforeSend } from '$lib/components/terminal/PastedKeys';
+import { findPastedKeys } from '$lib/services/pasted-keys';
 import { AskCard } from '$lib/components/terminal/AskCard';
 import { formatTextAskReply, replyPrompt } from '$lib/services/structured-chat/text-questions';
 import ChatTurnChanges from './ChatTurnChanges';
@@ -1256,6 +1258,11 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
     if (target) setThreadDraft(target.id, value);
   }
 
+  /** Change the draft from what is in the box now, for edits that land late. */
+  function editDraft(change: (draft: string) => string) {
+    updateDraft(change(textareaRef.current?.value ?? composerValue));
+  }
+
   function ensureConversationThread(): ChatThread | null {
     return thread ?? onCreateStandaloneThread?.({ provider: selectedProvider, model: selectedModel, accessMode, workMode }) ?? null;
   }
@@ -1668,7 +1675,10 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
   async function handlePaste(event: React.ClipboardEvent<HTMLTextAreaElement>) {
     const items = Array.from(event.clipboardData.items).filter((item) => item.type.startsWith('image/'));
     const files = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith('image/'));
-    if (!items.length && !files.length) return;
+    if (!items.length && !files.length) {
+      pasteKeysPrivately(event, editDraft);
+      return;
+    }
     event.preventDefault();
     setAttachmentBusy(true);
     try {
@@ -1936,11 +1946,16 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
 
   async function submit() {
     if (pendingRequest) {
-      await answerPendingRequest(requestDraft);
+      const answer = findPastedKeys(requestDraft).length ? await secureBeforeSend(requestDraft) : requestDraft;
+      if (answer !== null) await answerPendingRequest(answer);
       return;
     }
     const target = thread ?? (attachments.length ? ensureConversationThread() : null);
-    const baseText = target?.draft.trim() || (attachments.length ? 'Please review the attached files.' : '');
+    if (pendingSendCount > 0) return;
+    const draftText = target?.draft.trim() ?? '';
+    const safeText = findPastedKeys(draftText).length ? await secureBeforeSend(draftText) : draftText;
+    if (safeText === null) return;
+    const baseText = safeText || (attachments.length ? 'Please review the attached files.' : '');
     const threadContext = mentionedThreadsContext();
     const text = threadContext ? `${threadContext}\n\n${baseText}` : baseText;
     if (!project || !target || !text || pendingSendCount > 0) return;
@@ -2629,6 +2644,7 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
               ))}
             </div>
           )}
+          <PastedKeyList draft={composerValue} setDraft={editDraft} />
           <div className={`chat-mode-composer-input-shell${dictationLive ? ' is-dictating' : ''}`}>
             <textarea
               ref={textareaRef}

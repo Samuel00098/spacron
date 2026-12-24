@@ -34,6 +34,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::commands::file_system as fs;
 use crate::commands::fs_watch;
+use crate::commands::pasted_secrets as secrets;
 use crate::lsp::registry::{self, ResolvedCommand};
 use crate::lsp::server::LspServer;
 use crate::pty::manager::PtyManager;
@@ -783,6 +784,16 @@ fn dispatch_invoke(cmd: &str, args: Value, roots: &[PathBuf]) -> Result<Value, S
             let a = parse::<FromToArgs>(args)?;
             ok(fs::copy(&a.from, &a.to, roots)?)
         }
+        // A key pasted into a chat whose agent runs here.
+        "pasted_secrets_prune" => ok(secrets::pasted_secrets_prune()?),
+        "pasted_secret_save" => {
+            #[derive(serde::Deserialize)]
+            struct Key { name: String, value: String }
+            let a = parse::<Key>(args)?;
+            ok(secrets::pasted_secret_save(a.name, a.value)?)
+        }
+        "pasted_secret_read" => ok(secrets::pasted_secret_read(parse::<PathArgs>(args)?.path)?),
+        "pasted_secret_delete" => ok(secrets::pasted_secret_delete(parse::<PathArgs>(args)?.path)?),
         other => Err(format!("unsupported remote command: {other}")),
     }
 }
@@ -2227,5 +2238,20 @@ mod folder_tests {
         // A folder that disappears falls back to the box folder.
         std::fs::remove_dir_all(ws.join("app")).unwrap();
         assert_eq!(active_root(&s), ws);
+    }
+
+    #[test]
+    fn pasted_key_commands_only_reach_saved_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let other = dir.path().join("notes.txt");
+        std::fs::write(&other, "x").unwrap();
+        for cmd in ["pasted_secret_read", "pasted_secret_delete"] {
+            let err = dispatch_invoke(cmd, json!({ "path": other }), &[dir.path().to_path_buf()]).unwrap_err();
+            assert_eq!(err, "Not a saved key", "{cmd}");
+        }
+        assert!(other.exists());
+        // An empty key is refused before anything is written.
+        let err = dispatch_invoke("pasted_secret_save", json!({ "name": "K", "value": "" }), &[]).unwrap_err();
+        assert!(!err.contains("unsupported"), "{err}");
     }
 }

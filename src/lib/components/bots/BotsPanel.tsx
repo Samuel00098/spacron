@@ -1,3 +1,6 @@
+import { PastedKeyList, pasteKeysPrivately } from '$lib/components/terminal/PastedKeys';
+import { secureOutgoing } from '$lib/services/pasted-keys';
+import { botKeyTarget } from '$lib/services/bots/bots';
 import { readBotProfile } from '$lib/services/bots/importBot';
 import { openSettings } from '$lib/stores/layout';
 import { hooks, startHook, stopHook } from '$lib/services/bots/hooks';
@@ -1324,10 +1327,11 @@ function BotChat({
   }, [draft]);
 
   async function send(revision?: { text: string; paths: string[] }) {
-    const text = revision?.text ?? draft.trim();
+    let text = revision?.text ?? draft.trim();
     if ((!text && !pending.length) || active || busy !== null || readOnly) return false;
     setBusy('send'); setError('');
     try {
+      text = await secureOutgoing(text, botKeyTarget([bot]));
       // Upload first: the bot is told where each file landed in its folder.
       const paths = revision?.paths ?? [];
       if (!revision) for (const p of pending) paths.push(await attachToBot(bot, p.file));
@@ -1639,10 +1643,11 @@ function BotChat({
               ))}
             </div>
           )}
+          <PastedKeyList draft={draft} setDraft={setDraft} />
           <DictationNote phase={dictation} />
           <textarea
             ref={textarea}
-            onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.length) { e.preventDefault(); addFiles(files); } }}
+            onPaste={(e) => { const files = [...e.clipboardData.files]; if (files.length) { e.preventDefault(); addFiles(files); } else pasteKeysPrivately(e, setDraft, botKeyTarget([bot])); }}
             rows={1}
             value={draft}
             placeholder={followUp && !draft && !readOnly ? followUp : readOnly ? 'This chat is archived. Unarchive it, or start a new chat.' : active ? `${bot.name} is working… (Stop to send something new)` : `Message ${bot.name}`}

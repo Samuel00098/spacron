@@ -1,3 +1,5 @@
+import { secureBeforeSend } from './PastedKeys';
+import { findPastedKeys } from '$lib/services/pasted-keys';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { get } from '$lib/stores/storeCompat';
 import { invoke } from '@tauri-apps/api/core';
@@ -387,9 +389,11 @@ export default function FloatingPromptBar() {
   const submitAgentMessage = useCallback(
     async (textOverride?: string) => {
       if (!$activeProject) return;
+      const typed = (textOverride ?? inputValueRef.current).trim();
+      const promptText = findPastedKeys(typed).length ? await secureBeforeSend(typed) : typed;
+      if (promptText === null) return;
       const { paths, ok } = await materializeAttachments();
       if (!ok) return;
-      const promptText = (textOverride ?? inputValueRef.current).trim();
       const finalText = appendAttachmentPaths(promptText, paths);
       if (!finalText) return;
       setInputValue('');
