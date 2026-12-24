@@ -19,6 +19,7 @@ Spacron 6.0.6 lets your agents, chats and phone work across your own servers, su
 - **Sub-agents of more agents.** Sub-agents started by Codex and the agents that connect over ACP now show in the chat, each with its own agent's icon and task.
 - **Background tasks in a terminal.** A running background task has a **View in terminal** button.
 - **Agent Arena on servers.** Arena runs on a server can start in an empty folder or a copy of a project, and show full page previews. Runs now appear as cards with details on hover, a right-click menu and a delete dialog.
+- **Dictate an Agent Arena task.** The shared task box has a microphone, so you can speak the task for every competitor. Your words appear as you talk.
 - **Faster, clearer dictation.** Live dictation connects sooner and shows a moving waveform above the message box. It knows more developer terms and turns spoken file names into `@file` mentions. The microphone is also available in terminal view.
 - **Voice refinement starts off.** The extra clean-up pass on dictated text is now off unless you have chosen it in Settings.
 - **Chats and terminals work together.** Drag a thread into a terminal to reference it. Threads are named as soon as you send the first message.
@@ -44,6 +45,7 @@ These need the paired desktop on 6.0.6, and your server too for the last one.
 - **Pinned chats stay at the top.** They now sit above chats that are working.
 - **Search results open at the match.** Opening a chat from search goes to the message that matched, and settled chats can be dragged like any other.
 - **Agent Arena previews on servers load.** Models you have used before also appear at once when you start a run.
+- **Moving a project keeps your very latest edits.** On Linux, a file changed within a second of Git last recording it could be left out of the move. It now always goes along.
 
 ## [v6.0.5] - 2026-12-24
 
