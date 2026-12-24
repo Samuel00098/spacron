@@ -107,11 +107,17 @@ export const chatComposerSpellcheck = persisted('spacron_chat_spellcheck', true,
  */
 export const chatInlineVisuals = persisted('spacron_chat_inline_visuals', true, bool(true));
 
+export type ChatSnapshotTarget = 'window' | 'area' | 'screen';
+
 export interface ChatSnapshotSettings {
   /** Global shortcut enabled to capture any desktop window straight into the active chat. */
   enabled: boolean;
   /** Electron accelerator string (e.g. "Alt+Shift+P", "CommandOrControl+Shift+9", "F8"). */
   shortcut: string;
+  /** What the shortcut captures: the window in front, a box you drag, or the whole screen. */
+  target: ChatSnapshotTarget;
+  /** Open the picture to draw on before it goes to the chat. */
+  draw: boolean;
   /** Also read the target window's accessibility tree / visible UI text when supported. */
   includeAppText: boolean;
   /** Play a subtle shutter sound when a SnapShot is captured. */
@@ -130,6 +136,8 @@ export const CHAT_SNAPSHOT_SHORTCUT_PRESETS = [
 export const DEFAULT_CHAT_SNAPSHOT_SETTINGS: ChatSnapshotSettings = {
   enabled: false,
   shortcut: 'Alt+Shift+P',
+  target: 'window',
+  draw: true,
   includeAppText: true,
   sound: true,
   flash: true,
@@ -143,6 +151,8 @@ export function normalizeChatSnapshotSettings(raw: unknown): ChatSnapshotSetting
   return {
     enabled: v.enabled === true,
     shortcut,
+    target: v.target === 'area' || v.target === 'screen' ? v.target : DEFAULT_CHAT_SNAPSHOT_SETTINGS.target,
+    draw: typeof v.draw === 'boolean' ? v.draw : DEFAULT_CHAT_SNAPSHOT_SETTINGS.draw,
     includeAppText: typeof v.includeAppText === 'boolean' ? v.includeAppText : DEFAULT_CHAT_SNAPSHOT_SETTINGS.includeAppText,
     sound: typeof v.sound === 'boolean' ? v.sound : DEFAULT_CHAT_SNAPSHOT_SETTINGS.sound,
     flash: typeof v.flash === 'boolean' ? v.flash : DEFAULT_CHAT_SNAPSHOT_SETTINGS.flash,

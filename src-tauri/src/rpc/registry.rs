@@ -494,6 +494,7 @@ pub fn build_registry() -> RpcRegistry {
         crate::commands::mcp::mcp_desktop_activity,
         crate::commands::mcp::mcp_desktop_set_blocked_apps,
         crate::commands::mcp::desktop_snapshot_foreground,
+        crate::commands::mcp::desktop_snapshot_save,
         crate::commands::browser_tools::browser_tools_status,
         crate::commands::browser_tools::browser_tools_install,
         crate::commands::browser_tools::browser_tools_check,

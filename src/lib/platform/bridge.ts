@@ -157,6 +157,10 @@ export interface SpacronBridge {
   shortcuts?: {
     setSnapshot(accelerator: string | null): Promise<{ ok: boolean; error?: string }>;
   };
+  snapshot?: {
+    /** The screen under the cursor, or a box dragged on it. Null when cancelled. */
+    capture(mode: 'area' | 'screen'): Promise<{ pngBase64: string; cropped: boolean } | null>;
+  };
 }
 
 declare global {

@@ -22,6 +22,7 @@ import {
   CHAT_CONTRAST_RANGE,
   CHAT_FONT_SIZE_RANGE,
   CHAT_SNAPSHOT_SHORTCUT_PRESETS,
+  type ChatSnapshotTarget,
   CHAT_SNOOZE_QUICK_MAX_ITEMS,
   CHAT_SNOOZE_QUICK_MAX_MINUTES,
   DEFAULT_CHAT_APPEARANCE,
@@ -665,7 +666,7 @@ function SnapShotsCard() {
   return (
     <Card
       title="SnapShots"
-      subtitle="Press a global shortcut to capture the window you are looking at, in Spacron or any other app, straight into your active chat. Other apps also add their visible text."
+      subtitle="Press a global shortcut to capture a window, part of the screen or the whole screen, draw on it, and add it to your active chat."
     >
       <Row
         title="Enable SnapShots"
@@ -705,7 +706,26 @@ function SnapShotsCard() {
           </button>
         </div>
       </Row>
-      <Row title="Include app text" detail="Also read the captured window's accessibility controls and text (falls back to screenshot-only on slow apps).">
+      <Row title="What to capture" detail="The window in front, a box you drag, or the whole screen the mouse is on.">
+        <Segmented<ChatSnapshotTarget>
+          label="What to capture"
+          value={settings.target}
+          options={[
+            { value: 'window', label: 'Window' },
+            { value: 'area', label: 'Area' },
+            { value: 'screen', label: 'Screen' },
+          ]}
+          onChange={(target) => patch({ target })}
+        />
+      </Row>
+      <Row title="Draw on it first" detail="Open the picture to mark it up before it goes to the chat.">
+        <Toggle
+          label="Toggle drawing on SnapShots"
+          checked={settings.draw}
+          onChange={(draw) => patch({ draw })}
+        />
+      </Row>
+      <Row title="Include app text" detail="For windows only. Also read the captured window's accessibility controls and text (falls back to screenshot-only on slow apps).">
         <Toggle
           label="Toggle include app text"
           checked={settings.includeAppText}
@@ -726,7 +746,7 @@ function SnapShotsCard() {
           onChange={(flash) => patch({ flash })}
         />
       </Row>
-      <Row title="Test SnapShot" detail="Captures the window in front, which is Spacron while this page is open, and attaches it to your active chat.">
+      <Row title="Test SnapShot" detail="Tries your choices above. With Window, that is Spacron while this page is open.">
         <button
           type="button"
           className="settings-secondary"

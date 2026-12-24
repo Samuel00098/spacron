@@ -1697,12 +1697,49 @@ async fn capture_window_image(_id: String) -> Result<(WindowInfo, image::RgbaIma
     Err(unsupported())
 }
 
+/// Store a picture the user's own SnapShot produced in the app (an area, the
+/// whole screen, or one they drew on) next to the window captures.
+pub fn save_snapshot(png: &[u8], title: &str) -> Result<DesktopSnapshot, String> {
+    let img = image::load_from_memory_with_format(png, image::ImageFormat::Png)
+        .map_err(|e| format!("Could not read the snapshot: {e}"))?
+        .to_rgba8();
+    let img = downscale(img);
+    write_snapshot(&snapshots_dir(), &img, title).map(|(path, name, data_url)| DesktopSnapshot {
+        path,
+        name,
+        data_url,
+        title: title.to_string(),
+        app_name: String::new(),
+        width: img.width(),
+        height: img.height(),
+        ui_text: None,
+        ui_text_truncated: false,
+    })
+}
+
+/// Write the picture and return its path, file name and data URL.
+fn write_snapshot(dir: &std::path::Path, img: &image::RgbaImage, label: &str) -> Result<(String, String, String), String> {
+    use base64::Engine as _;
+    let png = png_bytes(img)?;
+    std::fs::create_dir_all(dir)
+        .map_err(|e| format!("Could not create snapshots folder {}: {e}", dir.display()))?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let name = format!("snapshot-{}-{stamp}.png", snapshot_slug(label));
+    let path = dir.join(&name);
+    std::fs::write(&path, &png)
+        .map_err(|e| format!("Could not save snapshot to {}: {e}", path.display()))?;
+    let data_url = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&png));
+    Ok((path.display().to_string(), name, data_url))
+}
+
 /// Capture the window the user is looking at, Spacron's own included, for their
 /// SnapShots shortcut. Does not prompt for agent computer-use grants because the
 /// user explicitly invoked it. Spacron's own window yields an image without UI
 /// text: `walk` keeps refusing it, as it must for agents.
 pub async fn snapshot_foreground(include_app_text: bool) -> Result<DesktopSnapshot, String> {
-    use base64::Engine as _;
     let windows = list_snapshot_windows().await?;
     let target = pick_snapshot_target(&windows)
         .ok_or_else(|| "No open window to capture.".to_string())?
@@ -1712,30 +1749,13 @@ pub async fn snapshot_foreground(include_app_text: bool) -> Result<DesktopSnapsh
     let img = downscale(raw_img);
     let width = img.width();
     let height = img.height();
-    let png = png_bytes(&img)?;
-
-    let dir = snapshots_dir();
-    std::fs::create_dir_all(&dir)
-        .map_err(|e| format!("Could not create snapshots folder {}: {e}", dir.display()))?;
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
     let app_stem = info
         .process
         .strip_suffix(".exe")
         .or_else(|| info.process.strip_suffix(".EXE"))
         .unwrap_or(&info.process);
-    let slug = snapshot_slug(if !app_stem.is_empty() { app_stem } else { &info.title });
-    let name = format!("snapshot-{slug}-{stamp}.png");
-    let path = dir.join(&name);
-    std::fs::write(&path, &png)
-        .map_err(|e| format!("Could not save snapshot to {}: {e}", path.display()))?;
-
-    let data_url = format!(
-        "data:image/png;base64,{}",
-        base64::engine::general_purpose::STANDARD.encode(&png)
-    );
+    let label = if !app_stem.is_empty() { app_stem } else { &info.title };
+    let (path, name, data_url) = write_snapshot(&snapshots_dir(), &img, label)?;
 
     let (ui_text, ui_text_truncated) = if include_app_text {
         match tokio::time::timeout(
@@ -1757,7 +1777,7 @@ pub async fn snapshot_foreground(include_app_text: bool) -> Result<DesktopSnapsh
     };
 
     Ok(DesktopSnapshot {
-        path: path.display().to_string(),
+        path,
         name,
         data_url,
         title: info.title,
@@ -1798,6 +1818,18 @@ mod tests {
         // global shortcut) inside a unit test.
         state.enabled.store(true, Ordering::SeqCst);
         state
+    }
+
+    #[test]
+    fn a_saved_snapshot_is_shrunk_and_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let img = downscale(image::RgbaImage::new(3000, 1500));
+        assert_eq!((img.width(), img.height()), (1568, 784));
+        let (path, name, url) = write_snapshot(dir.path(), &img, "Part of the screen").unwrap();
+        assert!(name.starts_with("snapshot-part-of-the-screen-"));
+        assert!(std::path::Path::new(&path).is_file());
+        assert!(url.starts_with("data:image/png;base64,"));
+        assert!(save_snapshot(b"not a picture", "x").is_err());
     }
 
     #[test]

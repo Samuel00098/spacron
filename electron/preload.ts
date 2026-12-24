@@ -187,6 +187,11 @@ const bridge = {
       ipcRenderer.invoke('spacron:shortcuts:setSnapshot', accelerator) as Promise<{ ok: boolean; error?: string }>,
   },
 
+  snapshot: {
+    capture: (mode: 'area' | 'screen') =>
+      ipcRenderer.invoke('spacron:snapshot:capture', mode) as Promise<{ pngBase64: string; cropped: boolean } | null>,
+  },
+
   updater: {
     check: () => ipcRenderer.invoke('spacron:updater:check'),
     downloadAndInstall: () => ipcRenderer.invoke('spacron:updater:downloadAndInstall'),

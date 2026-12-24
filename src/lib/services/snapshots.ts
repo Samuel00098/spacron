@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { get, writable } from '$lib/stores/storeCompat';
 import { getElectronBridge } from '$lib/platform/bridge';
-import { chatSnapshotSettings, type ChatSnapshotSettings } from '$lib/stores/chatViewSettings';
+import { chatSnapshotSettings, type ChatSnapshotSettings, type ChatSnapshotTarget } from '$lib/stores/chatViewSettings';
 import {
   activeSessionId,
   devActiveSessionId,
@@ -31,13 +31,20 @@ export const snapshotRegistrationError = writable<string | null>(null);
 /** True while a desktop SnapShot capture is in flight. */
 export const snapshotCapturing = writable<boolean>(false);
 
+/** A SnapShot open for drawing. `finish(null)` drops it. */
+export interface PendingSnapshotDrawing {
+  snapshot: DesktopSnapshotResult;
+  finish: (result: { png: string | null } | null) => void;
+}
+export const snapshotToDraw = writable<PendingSnapshotDrawing | null>(null);
+
 let initialized = false;
 let lastSyncedAccelerator: string | null | undefined;
 
 /** Build the text block pasted alongside the SnapShot image in the chat composer. */
-export function formatSnapshotContext(snapshot: DesktopSnapshotResult): string {
+export function formatSnapshotContext(snapshot: DesktopSnapshotResult, drawn = false): string {
   const label = [snapshot.appName?.trim(), snapshot.title?.trim()].filter(Boolean).join(' — ') || 'Desktop window';
-  const header = `[SnapShot: ${label} (${snapshot.width}×${snapshot.height})]`;
+  const header = `[SnapShot: ${label} (${snapshot.width}×${snapshot.height})${drawn ? ', with my drawing on it' : ''}]`;
   const uiText = snapshot.uiText?.trim();
   if (!uiText) return header;
   const note = snapshot.uiTextTruncated ? '\n(UI text truncated)' : '';
@@ -182,6 +189,44 @@ export async function syncSnapshotShortcut(settings: ChatSnapshotSettings): Prom
   }
 }
 
+async function takeSnapshot(target: ChatSnapshotTarget, includeAppText: boolean): Promise<DesktopSnapshotResult | null> {
+  if (target === 'window') {
+    return invoke<DesktopSnapshotResult>('desktop_snapshot_foreground', { includeAppText });
+  }
+  const capture = getElectronBridge()?.snapshot?.capture;
+  if (!capture) throw new Error('This needs the desktop app.');
+  const shot = await capture(target);
+  if (!shot) return null;
+  return invoke<DesktopSnapshotResult>('desktop_snapshot_save', {
+    pngBase64: shot.pngBase64,
+    title: shot.cropped ? 'Part of the screen' : 'Whole screen',
+  });
+}
+
+async function showSpacron(): Promise<void> {
+  const bridge = getElectronBridge();
+  if (!bridge?.window) return;
+  try {
+    if (await bridge.window.isMinimized()) await bridge.window.unminimize();
+    await bridge.window.show();
+    await bridge.window.setFocus();
+  } catch {
+    // Best-effort focus.
+  }
+}
+
+function drawOnSnapshot(snapshot: DesktopSnapshotResult): Promise<{ png: string | null } | null> {
+  return new Promise((resolve) => {
+    snapshotToDraw.set({
+      snapshot,
+      finish: (result) => {
+        snapshotToDraw.set(null);
+        resolve(result);
+      },
+    });
+  });
+}
+
 export async function captureDesktopSnapshot(opts?: {
   focusWindow?: boolean;
   includeAppText?: boolean;
@@ -191,11 +236,24 @@ export async function captureDesktopSnapshot(opts?: {
   const settings = get(chatSnapshotSettings);
   const includeAppText = opts?.includeAppText ?? settings.includeAppText;
   try {
-    const snapshot = await invoke<DesktopSnapshotResult>('desktop_snapshot_foreground', { includeAppText });
+    let snapshot = await takeSnapshot(settings.target, includeAppText);
+    if (!snapshot) return null;
     if (settings.sound) playShutterSound();
 
+    let drawn = false;
+    if (settings.draw) {
+      await showSpacron();
+      const result = await drawOnSnapshot(snapshot);
+      if (!result) return null;
+      if (result.png) {
+        const saved = await invoke<DesktopSnapshotResult>('desktop_snapshot_save', { pngBase64: result.png, title: snapshot.title });
+        snapshot = { ...snapshot, path: saved.path, name: saved.name, dataUrl: saved.dataUrl };
+        drawn = true;
+      }
+    }
+
     const targetSessionId = resolveSnapshotTargetSessionId();
-    const contextText = formatSnapshotContext(snapshot);
+    const contextText = formatSnapshotContext(snapshot, drawn);
     if (targetSessionId !== null) {
       requestTerminalChatInput(targetSessionId, contextText, {
         path: snapshot.path,
@@ -204,18 +262,7 @@ export async function captureDesktopSnapshot(opts?: {
       });
     }
 
-    if (opts?.focusWindow !== false) {
-      const bridge = getElectronBridge();
-      if (bridge?.window) {
-        try {
-          if (await bridge.window.isMinimized()) await bridge.window.unminimize();
-          await bridge.window.show();
-          await bridge.window.setFocus();
-        } catch {
-          // Best-effort focus.
-        }
-      }
-    }
+    if (opts?.focusWindow !== false && !settings.draw) await showSpacron();
 
     if (settings.flash) showCaptureFlash();
 
@@ -260,4 +307,5 @@ export function __resetSnapshotsForTests(): void {
   lastSyncedAccelerator = undefined;
   snapshotRegistrationError.set(null);
   snapshotCapturing.set(false);
+  snapshotToDraw.set(null);
 }

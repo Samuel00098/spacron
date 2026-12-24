@@ -27,6 +27,7 @@ import { configureWindowsNotificationIdentity, configureWindowsTaskbarIdentity }
 import { applyPendingFactoryReset, factoryResetMarker, hasPendingFactoryReset } from './native/factoryReset';
 import { DesktopIndicator, DesktopIndicatorState } from './native/desktopIndicator';
 import { setComputerUseStopShortcut, setSnapshotShortcut, unregisterAllShortcuts } from './native/shortcuts';
+import { captureScreenSnapshot } from './native/screenSnapshot';
 import { connectWebSession, WebSessionConnectParams } from './native/webSession';
 import {
   checkForAppUpdate,
@@ -499,6 +500,11 @@ function registerIpcHandlers(): void {
     return setSnapshotShortcut(typeof accelerator === 'string' ? accelerator : null, () => {
       emitToRenderer('snapshot:triggered', { timestamp: Date.now() });
     });
+  });
+
+  ipcMain.handle('spacron:snapshot:capture', (event, mode: unknown) => {
+    if (event.sender !== mainWindow?.webContents) throw new Error('Not allowed.');
+    return captureScreenSnapshot(mode === 'screen' ? 'screen' : 'area');
   });
 
   // ── Updater ──────────────────────────────────────────────────────────────

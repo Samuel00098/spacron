@@ -13,6 +13,7 @@ import AgentPlacementModal from '$lib/components/shared/AgentPlacementModal.tsx'
 import NewFolderModal from '$lib/components/shared/NewFolderModal.tsx';
 import CloneRepoModal from '$lib/components/shared/CloneRepoModal.tsx';
 import SettingsModal from '$lib/components/shared/SettingsModal.tsx';
+import SnapshotDraw from '$lib/components/shared/SnapshotDraw.tsx';
 import AwaySummary from '$lib/components/orchestrator/AwaySummary.tsx';
 import AgentNotifications from '$lib/components/orchestrator/AgentNotifications.tsx';
 import InboxPanel from '$lib/components/orchestrator/InboxPanel.tsx';
@@ -410,6 +411,7 @@ export default function App() {
       <InboxPanel />
       <Toasts />
       <DesktopGrantHost />
+      <SnapshotDraw />
 
       {(isSettingsOpen || settingsBrowserHandoff) && <SettingsModal active={isSettingsOpen} onclose={closeSettings} />}
 

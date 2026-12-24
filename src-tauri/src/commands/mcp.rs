@@ -628,3 +628,19 @@ pub fn mcp_desktop_set_blocked_apps(handle: State<'_, McpServer>, apps: Vec<Stri
 pub async fn desktop_snapshot_foreground(include_app_text: Option<bool>) -> Result<crate::desktop::DesktopSnapshot, String> {
     crate::desktop::snapshot_foreground(include_app_text.unwrap_or(true)).await
 }
+
+/// Save an area or whole-screen SnapShot the app took, or one the user drew on.
+#[spacron_rpc_macro::spacron_command]
+pub async fn desktop_snapshot_save(png_base64: String, title: String) -> Result<crate::desktop::DesktopSnapshot, String> {
+    use base64::Engine as _;
+    // Base64 of 20 MB, the same limit as other pictures the app accepts.
+    if png_base64.len() > 28 * 1024 * 1024 {
+        return Err("The snapshot is too large.".into());
+    }
+    let png = base64::engine::general_purpose::STANDARD
+        .decode(png_base64.trim())
+        .map_err(|_| "The snapshot was not a valid picture.".to_string())?;
+    tokio::task::spawn_blocking(move || crate::desktop::save_snapshot(&png, title.trim()))
+        .await
+        .map_err(|e| e.to_string())?
+}

@@ -37,6 +37,11 @@ interface ImageViewerProps {
    */
   onSaveAnnotation?: (image: ViewerImage, pngBytes: Uint8Array) => Promise<void> | void;
   /**
+   * Opens straight into drawing with one way on: "Add to chat", with the
+   * marked-up PNG in base64, or null when nothing was drawn. Closing cancels.
+   */
+  onAddToChat?: (pngBase64: string | null) => void;
+  /**
    * Where Edit can send the request (an image provider, the chat, an agent).
    * With two or more, a picker sits next to Apply and its value reaches
    * `onEdit` as `target`; without, Edit behaves as it always has.
@@ -173,7 +178,7 @@ const MAX_ZOOM = 8;
  * transformed or blurred ancestor cannot trap its fixed overlay, and mounted
  * only while open, which is what `useModalFocus`'s shortcut gate requires.
  */
-export default function ImageViewer({ images, startIndex = 0, projectRoot, onClose, onRename, onUseAsInput, onEdit, onSaveAnnotation, editTargets, defaultEditTarget }: ImageViewerProps) {
+export default function ImageViewer({ images, startIndex = 0, projectRoot, onClose, onRename, onUseAsInput, onEdit, onSaveAnnotation, onAddToChat, editTargets, defaultEditTarget }: ImageViewerProps) {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const [index, setIndex] = useState(() => Math.min(Math.max(0, startIndex), Math.max(0, images.length - 1)));
   // null = fit to the window; a number is an explicit scale (1 = actual pixels).
@@ -210,7 +215,7 @@ export default function ImageViewer({ images, startIndex = 0, projectRoot, onClo
   const painting = useRef<{ x: number; y: number } | null>(null);
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
   // Draw / markup mode: pen, circle, arrow, rectangle annotations.
-  const [annotating, setAnnotating] = useState(false);
+  const [annotating, setAnnotating] = useState(Boolean(onAddToChat));
   const [drawTool, setDrawTool] = useState<DrawTool>('pen');
   const [drawColor, setDrawColor] = useState<string>(DRAW_COLORS[0].value);
   const [drawSize, setDrawSize] = useState<number>(DRAW_SIZES[1].value);
@@ -223,14 +228,17 @@ export default function ImageViewer({ images, startIndex = 0, projectRoot, onClo
   const annotatingRef = useRef(annotating);
   annotatingRef.current = annotating;
 
+  const addButtonRef = useRef<HTMLButtonElement | null>(null);
   useModalFocus(dialogRef, () => {
     if (renameState.current.name !== null) {
       if (!renameState.current.saving) setRenameName(null);
-    } else if (annotatingRef.current) {
+    } else if (annotatingRef.current && !onAddToChat) {
       setAnnotating(false);
       setDraftStroke(null);
     } else onClose();
   });
+  // After useModalFocus, which focuses the first button: Enter should add, not zoom.
+  useEffect(() => { addButtonRef.current?.focus(); }, []);
 
   const step = useCallback((delta: number) => {
     if (images.length < 2 || renaming) return;
@@ -247,10 +255,11 @@ export default function ImageViewer({ images, startIndex = 0, projectRoot, onClo
     setStatus(null);
     setEditing(false);
     setHasMark(false);
-    setAnnotating(false);
+    setAnnotating(Boolean(onAddToChat));
     setStrokes([]);
     setDraftStroke(null);
     setRenameName(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index]);
 
   useEffect(() => {
@@ -285,6 +294,12 @@ export default function ImageViewer({ images, startIndex = 0, projectRoot, onClo
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !event.shiftKey && (annotating || strokes.length > 0)) {
         event.preventDefault();
         setStrokes((current) => current.slice(0, -1));
+        return;
+      }
+      if (event.key === 'Enter' && onAddToChat && !(event.target instanceof HTMLButtonElement && event.target.matches(':focus-visible'))) {
+        // A button reached with Tab keeps its own Enter; one merely clicked does not.
+        event.preventDefault();
+        void addToChat();
         return;
       }
       if (event.key === 'ArrowRight') { event.preventDefault(); step(1); }
@@ -491,6 +506,17 @@ export default function ImageViewer({ images, startIndex = 0, projectRoot, onClo
     }
   };
 
+  const addToChat = async () => {
+    if (!onAddToChat || savingAnnotation) return;
+    setSavingAnnotation(true);
+    try {
+      onAddToChat(strokes.length > 0 ? bytesToBase64(await renderAnnotatedPng()) : null);
+    } catch (error) {
+      setStatus(`Could not add it: ${String(error ?? 'unknown error')}`);
+      setSavingAnnotation(false);
+    }
+  };
+
   const saveAnnotatedCopy = () => run('Saved marked-up PNG', async () => {
     const bytes = await renderAnnotatedPng();
     const copyBytes = new Uint8Array(bytes.byteLength);
@@ -527,7 +553,7 @@ export default function ImageViewer({ images, startIndex = 0, projectRoot, onClo
   if (!image) return null;
 
   return createPortal(
-    <div className="image-viewer-overlay" onClick={onClose}>
+    <div className="image-viewer-overlay" onClick={onAddToChat ? undefined : onClose}>
       <div
         ref={dialogRef}
         className="image-viewer"
@@ -591,7 +617,12 @@ export default function ImageViewer({ images, startIndex = 0, projectRoot, onClo
             {onUseAsInput && image.path && (
               <button type="button" className="primary" onClick={() => { onUseAsInput(image); onClose(); }}>Use as input</button>
             )}
-            <button type="button" onClick={onClose} aria-label="Close viewer" className="image-viewer-close">✕</button>
+            {onAddToChat && (
+              <button ref={addButtonRef} type="button" className="primary" onClick={() => void addToChat()} disabled={savingAnnotation}>
+                {savingAnnotation ? 'Adding…' : 'Add to chat'}
+              </button>
+            )}
+            <button type="button" onClick={onClose} aria-label={onAddToChat ? 'Cancel this SnapShot' : 'Close viewer'} className="image-viewer-close">✕</button>
           </div>
         </header>
         <div
@@ -605,7 +636,7 @@ export default function ImageViewer({ images, startIndex = 0, projectRoot, onClo
           onClick={(event) => {
             const startedOnBackdrop = backdropDownRef.current;
             backdropDownRef.current = false;
-            if (!editing && !annotating && startedOnBackdrop && event.target === stageRef.current) onClose();
+            if (!editing && !annotating && !onAddToChat && startedOnBackdrop && event.target === stageRef.current) onClose();
           }}
           onDoubleClick={(event) => {
             if (editing || annotating || backdropDownRef.current || (event.target instanceof Element && event.target.closest('button'))) return;
@@ -714,7 +745,7 @@ export default function ImageViewer({ images, startIndex = 0, projectRoot, onClo
             <div className="image-viewer-draw-actions">
               <button type="button" onClick={() => setStrokes((current) => current.slice(0, -1))} disabled={strokes.length === 0 || savingAnnotation} title={`Undo (${formatShortcutLabel('Ctrl+Z')})`}>Undo</button>
               <button type="button" onClick={() => setStrokes([])} disabled={strokes.length === 0 || savingAnnotation}>Clear</button>
-              {onSaveAnnotation ? (
+              {onAddToChat ? null : onSaveAnnotation ? (
                 <>
                   <button type="button" onClick={copy} disabled={strokes.length === 0 || savingAnnotation}>Copy</button>
                   <button
@@ -784,7 +815,7 @@ export default function ImageViewer({ images, startIndex = 0, projectRoot, onClo
           {status && <span className="image-viewer-status">{status}</span>}
           <span className="image-viewer-hint">{
             annotating
-              ? `Drag on image to draw · ${formatShortcutLabel('Ctrl+Z')} to undo · scroll to zoom`
+              ? `${onAddToChat ? 'Enter to add to chat · Esc to cancel · ' : ''}Drag on image to draw · ${formatShortcutLabel('Ctrl+Z')} to undo · scroll to zoom`
               : editing
                 ? 'Paint over what to change · scroll to zoom · Enter to apply'
                 : 'Scroll to zoom · drag to pan · double-click for 100%'

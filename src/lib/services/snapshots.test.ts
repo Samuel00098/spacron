@@ -24,6 +24,7 @@ import {
   formatAcceleratorFromKeyboardEvent,
   formatSnapshotContext,
   snapshotRegistrationError,
+  snapshotToDraw,
   syncSnapshotShortcut,
   type DesktopSnapshotResult,
 } from './snapshots';
@@ -50,7 +51,7 @@ const sampleSnapshot: DesktopSnapshotResult = {
 
 beforeEach(() => {
   __resetSnapshotsForTests();
-  chatSnapshotSettings.set({ ...DEFAULT_CHAT_SNAPSHOT_SETTINGS, sound: false, flash: false });
+  chatSnapshotSettings.set({ ...DEFAULT_CHAT_SNAPSHOT_SETTINGS, sound: false, flash: false, draw: false });
   terminalChatInputRequest.set(null);
   activeSessionId.set(null);
   vi.clearAllMocks();
@@ -121,6 +122,46 @@ describe('SnapShots service', () => {
     });
     expect(show).toHaveBeenCalledTimes(1);
     expect(setFocus).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends an area to the chat, with the drawing when there is one', async () => {
+    chatSnapshotSettings.set({ ...get(chatSnapshotSettings), target: 'area', draw: true });
+    activeSessionId.set(77);
+    const area = { ...sampleSnapshot, appName: '', title: 'Part of the screen', uiText: null };
+    vi.mocked(invoke).mockResolvedValueOnce(area).mockResolvedValueOnce({ ...area, path: 'drawn.png', name: 'drawn.png' });
+    const capture = vi.fn(async () => ({ pngBase64: 'AREA', cropped: true }));
+    window.__spacronBridge = { snapshot: { capture } } as never;
+
+    const pending = captureDesktopSnapshot();
+    await vi.waitFor(() => expect(get(snapshotToDraw)).not.toBeNull());
+    expect(get(terminalChatInputRequest)).toBeNull();
+    get(snapshotToDraw)!.finish({ png: 'DRAWN' });
+    await pending;
+
+    expect(capture).toHaveBeenCalledWith('area');
+    expect(vi.mocked(invoke).mock.calls).toEqual([
+      ['desktop_snapshot_save', { pngBase64: 'AREA', title: 'Part of the screen' }],
+      ['desktop_snapshot_save', { pngBase64: 'DRAWN', title: 'Part of the screen' }],
+    ]);
+    expect(get(terminalChatInputRequest)).toMatchObject({ sessionId: 77, image: { path: 'drawn.png' } });
+    expect(get(terminalChatInputRequest)?.text).toContain('with my drawing on it');
+    expect(get(snapshotToDraw)).toBeNull();
+  });
+
+  it('adds nothing when the box or the drawing is cancelled', async () => {
+    activeSessionId.set(77);
+    chatSnapshotSettings.set({ ...get(chatSnapshotSettings), target: 'screen', draw: true });
+    const capture = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce({ pngBase64: 'X', cropped: false });
+    window.__spacronBridge = { snapshot: { capture } } as never;
+    expect(await captureDesktopSnapshot()).toBeNull();
+    expect(invoke).not.toHaveBeenCalled();
+
+    vi.mocked(invoke).mockResolvedValue(sampleSnapshot);
+    const pending = captureDesktopSnapshot();
+    await vi.waitFor(() => expect(get(snapshotToDraw)).not.toBeNull());
+    get(snapshotToDraw)!.finish(null);
+    expect(await pending).toBeNull();
+    expect(get(terminalChatInputRequest)).toBeNull();
   });
 
   it('syncs shortcut registration with Electron and surfaces conflicts', async () => {
