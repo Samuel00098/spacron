@@ -46,6 +46,9 @@ import ThreadWorktreeBar from '$lib/components/workspace/ThreadWorktreeBar';
 import NewThreadWorkspaceBar from '$lib/components/workspace/NewThreadWorkspaceBar';
 import ChatAgentModelPicker from './ChatAgentModelPicker';
 import { todoProgress } from '$lib/services/orchestrator/chat-turn';
+import { projectChatMenuRows, usePluginMenuRows } from '$lib/services/chat-menu-plugins';
+import { transcriptAgentFor } from '$lib/services/terminal-chat';
+import type { ChatSkillEntry } from '$lib/components/terminal/TerminalChatRich';
 import { ProviderBrandMark } from '$lib/components/shared/providerBrands';
 import {
   aiModelByProvider,
@@ -126,12 +129,16 @@ const ChatFileViewer = lazy(() => import('./ChatFileViewer'));
  * and `/plan` `/build` flip this thread's work mode. A menu that offers a
  * command nothing handles is worse than no menu.
  */
-const CHAT_SLASH_COMMANDS: ReadonlyArray<{
+interface ChatSlashCommand {
   name: string;
   hint: string;
   insert?: string;
   action?: 'plan' | 'build' | 'side' | 'limits';
-}> = [
+  /** Where a skill or plugin row comes from. */
+  source?: string;
+}
+
+const CHAT_SLASH_COMMANDS: readonly ChatSlashCommand[] = [
   { name: 'image', hint: 'Generate an image from a description', insert: '/image ' },
   { name: 'video', hint: 'Generate a video from a description', insert: '/video ' },
   { name: 'plan', hint: 'Plan only: inspect and propose, make no edits', action: 'plan' },
@@ -1062,10 +1069,32 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
   const composerValue = thread?.draft ?? '';
   // Open while the draft is exactly a slash word, so the menu never interrupts
   // a prompt that merely contains a slash.
-  const slashQuery = /^\/([a-z-]*)$/i.exec(composerValue)?.[1].toLowerCase() ?? null;
-  const slashMatches = slashQuery === null
+  const slashQuery = /^\/([a-z0-9:_.-]*)$/i.exec(composerValue)?.[1].toLowerCase() ?? null;
+  const slashOpen = slashQuery !== null;
+  const pluginRows = usePluginMenuRows();
+  const skillAgent = transcriptAgentFor(selectedAcpAgent);
+  const skillRoot = project?.root_path ?? '';
+  const [agentSkills, setAgentSkills] = useState<{ agent: string; root: string; list: ChatSkillEntry[] } | null>(null);
+  useEffect(() => {
+    if (!slashOpen || !skillAgent || !skillRoot) return;
+    let cancelled = false;
+    void import('$lib/components/terminal/TerminalChatView')
+      .then(({ loadSkills }) => loadSkills(skillAgent, skillRoot))
+      .then((list) => { if (!cancelled) setAgentSkills({ agent: skillAgent, root: skillRoot, list }); })
+      .catch(() => { /* The menu still has its own commands and the plugins. */ });
+    return () => { cancelled = true; };
+  }, [slashOpen, skillAgent, skillRoot]);
+  const slashMatches: ChatSlashCommand[] = slashQuery === null
     ? []
-    : CHAT_SLASH_COMMANDS.filter((command) => command.name.startsWith(slashQuery));
+    : [
+      ...CHAT_SLASH_COMMANDS.filter((command) => command.name.startsWith(slashQuery)),
+      ...projectChatMenuRows(
+        agentSkills?.agent === skillAgent && agentSkills.root === skillRoot ? agentSkills.list : [],
+        pluginRows,
+        slashQuery,
+        CHAT_SLASH_COMMANDS.map((command) => command.name),
+      ),
+    ];
   const slashActive = slashMatches.length ? Math.min(slashAt, slashMatches.length - 1) : 0;
   const chatPlacementRequest = project && thread && placementRequest?.source === 'orchestrator'
     && placementRequest.projectId === project.id && placementRequest.threadId === thread.id
@@ -1900,7 +1929,7 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
     }]);
   }
 
-  function runSlashCommand(command: (typeof CHAT_SLASH_COMMANDS)[number]) {
+  function runSlashCommand(command: ChatSlashCommand) {
     if (command.action === 'limits') {
       setLimitsOpen(true);
       void refreshUsage(true);
@@ -2631,7 +2660,8 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
             <div className="chat-mode-slash-menu" role="listbox" aria-label="Chat commands">
               {slashMatches.map((command, index) => (
                 <button
-                  key={command.name}
+                  key={`${command.source ?? ''}:${command.name}`}
+                  ref={index === slashActive ? (row) => row?.scrollIntoView?.({ block: 'nearest' }) : undefined}
                   type="button"
                   role="option"
                   aria-selected={index === slashActive}
@@ -2640,6 +2670,7 @@ export function ProjectChatModePanel({ chatProject, standalone = false, onCreate
                 >
                   <span className="chat-mode-slash-name">/{command.name}</span>
                   <span className="chat-mode-slash-hint">{command.hint}</span>
+                  {command.source && <span className="chat-mode-slash-source">{command.source}</span>}
                 </button>
               ))}
             </div>

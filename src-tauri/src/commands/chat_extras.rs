@@ -197,6 +197,9 @@ pub struct ChatSkill {
     pub source: String,
     /// Text the composer puts in when it is picked.
     pub insert: String,
+    /// The file it was read from.
+    #[serde(skip)]
+    pub path: std::path::PathBuf,
 }
 
 /// The skills and custom slash commands an agent CLI loads for `cwd`, read
@@ -206,6 +209,14 @@ pub struct ChatSkill {
 #[spacron_rpc_macro::spacron_command]
 pub async fn chat_list_skills(agent: String, cwd: String) -> Result<Vec<ChatSkill>, String> {
     crate::rpc::runtime::spawn_blocking(move || Ok(list_skills(&agent, Path::new(&cwd))))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The skills and commands only other agents load, for the agent in `agent`.
+#[spacron_rpc_macro::spacron_command]
+pub async fn chat_other_agent_skills(agent: String, cwd: String) -> Result<Vec<ChatSkill>, String> {
+    crate::rpc::runtime::spawn_blocking(move || Ok(other_agent_skills(&agent, Path::new(&cwd))))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -287,10 +298,93 @@ fn skill_roots(agent: &str, cwd: &Path) -> Vec<(std::path::PathBuf, &'static str
 }
 
 fn list_skills(agent: &str, cwd: &Path) -> Vec<ChatSkill> {
+    let mut out = read_skills(agent, cwd, &mut Default::default());
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|s| seen.insert(s.name.to_lowercase()));
+    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out.truncate(400);
+    out
+}
+
+/// Agents whose skills are offered to the others, with the name shown.
+const SKILL_AGENTS: &[(&str, &str)] = &[
+    ("claude", "Claude"),
+    ("codex", "Codex"),
+    ("cursor", "Cursor"),
+    ("grok", "Grok"),
+    ("opencode", "OpenCode"),
+    ("copilot", "Copilot"),
+    ("antigravity", "Antigravity"),
+    ("openclaude", "OpenClaude"),
+    ("pi", "Pi"),
+    ("omp", "OMP"),
+];
+
+/// An agent cannot run another agent's skill by name, so picking one asks it to
+/// read the skill's file and follow it.
+fn other_agent_skills(agent: &str, cwd: &Path) -> Vec<ChatSkill> {
+    let bare = |name: &str| name.trim_start_matches(['/', '$']).trim_start_matches("skill:").to_lowercase();
+    let mut visited = std::collections::HashSet::new();
+    let mut seen: std::collections::HashSet<String> =
+        read_skills(agent, cwd, &mut visited).iter().map(|s| bare(&s.name)).collect();
+    let (sigil, _) = skill_invocation(agent);
+    let mut out = Vec::new();
+    for (other, label) in SKILL_AGENTS.iter().filter(|(other, _)| *other != agent) {
+        let mut found = read_skills(other, cwd, &mut visited);
+        found.retain(|s| seen.insert(bare(&s.name)));
+        found.sort_by_key(|s| s.name.to_lowercase());
+        out.extend(found.into_iter().map(|s| {
+            let name = s.name.trim_start_matches(['/', '$']).trim_start_matches("skill:");
+            ChatSkill {
+                insert: format!("Use the \"{name}\" {} from {label}: read \"{}\" and follow it. ", s.kind, s.path.display()),
+                name: format!("{sigil}{name}"),
+                kind: "other".into(),
+                source: format!("from {label}"),
+                description: s.description,
+                path: s.path,
+            }
+        }));
+    }
+    out.truncate(400);
+    out
+}
+
+/// Plugins and skills Claude Code syncs from the user's Claude account, as
+/// `(name prefix, folder)`. An update sits beside the old copy as `<name>~g<n>`.
+fn synced_claude_folders(base: &Path) -> (Vec<(String, std::path::PathBuf)>, Vec<std::path::PathBuf>) {
+    let folders = |dir: &Path| -> Vec<std::path::PathBuf> {
+        let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+        entries
+            .filter_map(Result::ok)
+            .filter(|e| e.path().is_dir() && !e.file_name().to_string_lossy().starts_with('.'))
+            .map(|e| e.path())
+            .collect()
+    };
+    let mut plugins: std::collections::BTreeMap<String, (u32, std::path::PathBuf)> = Default::default();
+    for path in folders(&base.join("plugins").join("synced")).iter().flat_map(|account| folders(account)) {
+        let folder = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let (name, version) = match folder.rsplit_once("~g") {
+            Some((name, n)) => (name.to_string(), n.parse().unwrap_or(0)),
+            None => (folder, 0),
+        };
+        if plugins.get(&name).is_none_or(|(known, _)| *known < version) {
+            plugins.insert(name, (version, path));
+        }
+    }
+    let plugins = plugins.into_iter().map(|(name, (_, path))| (name, path)).collect();
+    (plugins, folders(&base.join("skills").join("synced")))
+}
+
+/// Everything `agent` loads, unsorted. Folders in `visited` are skipped, and
+/// the ones read are added to it.
+fn read_skills(agent: &str, cwd: &Path, visited: &mut std::collections::HashSet<std::path::PathBuf>) -> Vec<ChatSkill> {
     let home = dirs::home_dir();
     let (sigil, name_prefix) = skill_invocation(agent);
     let mut out: Vec<ChatSkill> = Vec::new();
     for (root, source) in skill_roots(agent, cwd) {
+        if !visited.insert(root.clone()) {
+            continue;
+        }
         collect_skill_dirs(&root, source, sigil, name_prefix, &mut out);
     }
     match agent {
@@ -299,7 +393,11 @@ fn list_skills(agent: &str, cwd: &Path) -> Vec<ChatSkill> {
             collect_commands(&cwd.join(".claude").join("commands"), "project", "/", "", &mut out);
             if let Some(base) = &base {
                 collect_commands(&base.join("commands"), "user", "/", "", &mut out);
-                for (plugin, path) in enabled_claude_plugins(base) {
+                let (synced_plugins, synced_skills) = if agent == "claude" { synced_claude_folders(base) } else { Default::default() };
+                for dir in synced_skills {
+                    collect_skill_dirs(&dir, "anthropic-skills", "/", "anthropic-skills:", &mut out);
+                }
+                for (plugin, path) in enabled_claude_plugins(base).into_iter().chain(synced_plugins) {
                     let prefix = format!("{plugin}:");
                     collect_skill_dirs(&path.join("skills"), &plugin, "/", &prefix, &mut out);
                     collect_commands(&path.join("commands"), &plugin, "/", &prefix, &mut out);
@@ -323,10 +421,6 @@ fn list_skills(agent: &str, cwd: &Path) -> Vec<ChatSkill> {
         }
         _ => {}
     }
-    let mut seen = std::collections::HashSet::new();
-    out.retain(|s| seen.insert(s.name.to_lowercase()));
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-    out.truncate(400);
     out
 }
 
@@ -447,6 +541,7 @@ fn claude_commands_from(commands: &[Value]) -> Vec<ChatSkill> {
             insert: format!("{full} "),
             description,
             name: full,
+            path: Default::default(),
         });
     }
     out
@@ -569,6 +664,9 @@ fn collect_skill_dirs(dir: &Path, source: &str, sigil: &str, prefix: &str, out: 
         }
         // A grouping folder (Codex's `.system`, synced skill sets) holds skills one level down.
         let group = entry.file_name().to_string_lossy().to_string();
+        if group.starts_with('.') && group != ".system" {
+            continue; // Half-finished downloads (`.staging`), not skills.
+        }
         let source = if group == ".system" { "system".to_string() } else { source.to_string() };
         let Ok(inner) = std::fs::read_dir(&path) else { continue };
         for child in inner.filter_map(Result::ok).take(500) {
@@ -595,6 +693,7 @@ fn push_skill(file: &Path, folder: &str, source: &str, sigil: &str, prefix: &str
         source: source.to_string(),
         insert: format!("{full} "),
         name: full,
+        path: file.to_path_buf(),
     });
 }
 
@@ -629,7 +728,7 @@ fn collect_commands(dir: &Path, source: &str, sigil: &str, prefix: &str, out: &m
                 .collect()
         });
         let full = format!("{sigil}{prefix}{stem}");
-        out.push(ChatSkill { description, kind: "command".into(), source: source.to_string(), insert: format!("{full} "), name: full });
+        out.push(ChatSkill { description, kind: "command".into(), source: source.to_string(), insert: format!("{full} "), name: full, path: file });
     }
 }
 
@@ -964,6 +1063,46 @@ mod tests {
         std::fs::write(codex_dir.join("SKILL.md"), "---\nname: lint\ndescription: Lint\n---\n").unwrap();
         assert!(list_skills("codex", &dir).iter().any(|s| s.name == "$lint" && s.insert == "$lint "));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn offers_skills_only_another_agent_has() {
+        let dir = std::env::temp_dir().join(format!("spacron-other-skills-{}", std::process::id()));
+        for (root, name) in [(".claude", "zz-reel"), (".claude", "zz-both"), (".codex", "zz-both"), (".agents", "zz-shared")] {
+            let skill = dir.join(root).join("skills").join(name);
+            std::fs::create_dir_all(&skill).unwrap();
+            std::fs::write(skill.join("SKILL.md"), format!("---\nname: {name}\ndescription: D\n---\n")).unwrap();
+        }
+        let found = other_agent_skills("codex", &dir);
+        let reel = found.iter().find(|s| s.name == "$zz-reel").expect("Claude's skill");
+        assert_eq!((reel.kind.as_str(), reel.source.as_str()), ("other", "from Claude"));
+        assert!(reel.insert.starts_with("Use the \"zz-reel\" skill from Claude: read \"") && reel.insert.contains("SKILL.md"));
+        assert!(!found.iter().any(|s| s.name.contains("zz-both") || s.name.contains("zz-shared")));
+        assert!(!other_agent_skills("claude", &dir).iter().any(|s| s.name.contains("zz-")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reads_the_newest_synced_claude_plugin() {
+        let base = std::env::temp_dir().join(format!("spacron-synced-{}", std::process::id()));
+        for folder in ["design", "design~g3", ".staging"] {
+            std::fs::create_dir_all(base.join("plugins/synced/account").join(folder)).unwrap();
+        }
+        let (plugins, _) = synced_claude_folders(&base);
+        assert_eq!(plugins.len(), 1);
+        assert!(plugins[0].0 == "design" && plugins[0].1.ends_with("design~g3"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    #[ignore] // Prints what this computer offers.
+    fn prints_other_agent_skills() {
+        let cwd = std::env::current_dir().unwrap();
+        for (agent, _) in SKILL_AGENTS {
+            let start = std::time::Instant::now();
+            let found = other_agent_skills(agent, &cwd);
+            println!("{agent}: {} in {:?}: {}", found.len(), start.elapsed(), found.iter().take(12).map(|s| format!("{} [{}]", s.name, s.source)).collect::<Vec<_>>().join(", "));
+        }
     }
 
     #[test]

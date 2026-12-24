@@ -354,6 +354,7 @@ pub fn build_registry() -> RpcRegistry {
         crate::commands::chat_extras::chat_list_files,
         crate::commands::chat_extras::chat_find_file,
         crate::commands::chat_extras::chat_list_skills,
+        crate::commands::chat_extras::chat_other_agent_skills,
         crate::commands::chat_extras::chat_claude_commands,
         crate::commands::chat_extras::system_font_families,
         crate::commands::chat_extras::chat_link_preview,

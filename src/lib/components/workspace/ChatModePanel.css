@@ -3210,6 +3210,8 @@
   border: 1px solid color-mix(in srgb, var(--border, #333) 80%, transparent);
   border-radius: 8px;
   background: var(--surface, #161616);
+  max-height: 280px;
+  overflow-y: auto;
 }
 .chat-mode-slash-menu button {
   display: flex;
@@ -3229,7 +3231,9 @@
 .chat-mode-slash-menu button.active,
 .chat-mode-slash-menu button:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
 .chat-mode-slash-name { font-weight: 600; font-variant-numeric: tabular-nums; }
-.chat-mode-slash-hint { opacity: 0.65; }
+.chat-mode-slash-name { flex: none; }
+.chat-mode-slash-hint { opacity: 0.65; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-mode-slash-source { flex: none; opacity: 0.65; }
 
 
 /* --- Thread lineage (fork / side chat) ------------------------------------ */

@@ -683,8 +683,11 @@ export function JumpToLatest({ unread, onClick }: { unread: number; onClick: () 
 export interface ChatSkillEntry {
   name: string;
   description: string;
-  /** `builtin`: one of the CLI's own commands, from Claude Code's live list. */
-  kind: 'skill' | 'command' | 'builtin';
+  /**
+   * `builtin`: one of the CLI's own commands, from Claude Code's live list.
+   * `other`: only another agent loads it. `plugin`: an installed plugin.
+   */
+  kind: 'skill' | 'command' | 'builtin' | 'other' | 'plugin';
   source: string;
   insert: string;
 }
@@ -695,17 +698,35 @@ export type ComposerSuggestion =
   | { kind: 'skill'; skill: ChatSkillEntry }
   | { kind: 'file'; path: string };
 
+const SKILL_SECTIONS: [ChatSkillEntry['kind'], string][] = [
+  ['skill', 'Skills'],
+  ['command', 'Custom commands'],
+  ['plugin', 'Plugins'],
+  ['other', 'Skills from other agents'],
+];
+
+/** Skill rows in the order of their menu sections. */
+export function skillSuggestions(skills: ChatSkillEntry[]): ComposerSuggestion[] {
+  return SKILL_SECTIONS.flatMap(([kind]) => skills.filter((skill) => skill.kind === kind).map((skill) => ({ kind: 'skill' as const, skill })));
+}
+
+/** The text that sends a picked row as is; null when picking writes something else. */
+export function suggestionCommand(item: ComposerSuggestion | undefined): string | null {
+  if (item?.kind === 'command') return item.command.name;
+  return item?.kind === 'skill' && item.skill.insert.startsWith(item.skill.name) ? item.skill.name : null;
+}
+
 function suggestionKey(item: ComposerSuggestion): string {
   if (item.kind === 'thread') return 'thread:' + item.id;
   if (item.kind === 'command') return `c:${item.command.name}`;
-  if (item.kind === 'skill') return `s:${item.skill.name}`;
+  if (item.kind === 'skill') return `s:${item.skill.kind}:${item.skill.name}`;
   return `f:${item.path}`;
 }
 
 function suggestionSection(item: ComposerSuggestion): string {
   if (item.kind === 'thread') return 'Threads';
   if (item.kind === 'command') return 'Commands';
-  if (item.kind === 'skill') return item.skill.kind === 'skill' ? 'Skills' : 'Custom commands';
+  if (item.kind === 'skill') return SKILL_SECTIONS.find(([kind]) => kind === item.skill.kind)?.[1] ?? 'Skills';
   return 'Files and folders';
 }
 

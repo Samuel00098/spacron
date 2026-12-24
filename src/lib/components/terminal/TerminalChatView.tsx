@@ -78,6 +78,7 @@ import type { AgentProviderModel } from '$lib/services/chat-provider-adapters';
 import { REASONING_LABELS } from '$lib/services/orchestrator/reasoning-levels';
 import type { ChatReasoningEffort } from '$lib/types/chat';
 import { useStore } from '$lib/react/useStore';
+import { usePluginMenuRows } from '$lib/services/chat-menu-plugins';
 import { chatFollowUpSuggestions, findShortcutKeys } from '$lib/stores/settings';
 import { useSettingsStore } from '$lib/stores/zustand/settings';
 import { formatShortcutLabel } from '$lib/utils/shortcut-label';
@@ -200,6 +201,8 @@ import {
   TodoDock,
   TurnChanges,
   UsageLimitRow,
+  skillSuggestions,
+  suggestionCommand,
   type ChatSkillEntry,
   type ComposerSuggestion,
 } from './TerminalChatRich';
@@ -1438,6 +1441,7 @@ export default function TerminalChatView({
   // The CLI's skills and custom commands, re-read whenever the menu opens so a
   // skill added while the chat is open shows up.
   const [skills, setSkills] = useState<ChatSkillEntry[]>(() => (agent && root ? peekSkills(agent, root) : []));
+  const pluginRows = usePluginMenuRows();
   const skillMenuOpen = slash != null || dollar != null;
   // The agent's own slash commands, as it publishes them. A structured chat
   // reports them from its session; otherwise the agent is asked.
@@ -1490,13 +1494,12 @@ export default function TerminalChatView({
     const builtins = rankByName(commandRows, slash, (c) => c.name.slice(1))
       .map((command) => ({ kind: 'command' as const, command }));
     // A skill the agent already lists as a command appears once.
-    const custom = rankByName(skills.filter((sk) => sk.kind !== 'builtin' && !commandRows.some((c) => c.name === sk.name)), slash, (sk) => sk.name.replace(/^[/$]/, ''));
+    const custom = rankByName([...skills, ...pluginRows].filter((sk) => sk.kind !== 'builtin' && !commandRows.some((c) => c.name === sk.name)), slash, (sk) => sk.name.replace(/^[/$]/, ''));
     return [
       ...builtins,
-      ...custom.filter((sk) => sk.kind === 'skill').map((skill) => ({ kind: 'skill' as const, skill })),
-      ...custom.filter((sk) => sk.kind === 'command').map((skill) => ({ kind: 'skill' as const, skill })),
+      ...skillSuggestions(custom),
     ];
-  }, [slash, dollar?.query, agent, skills, structuredMode, ownCommands, askingCommands, structuredState?.availableCommands]);
+  }, [slash, dollar?.query, agent, skills, pluginRows, structuredMode, ownCommands, askingCommands, structuredState?.availableCommands]);
 
   useEffect(() => {
     if (!mention || !root) {
@@ -1524,8 +1527,7 @@ export default function TerminalChatView({
     : [];
   useEffect(() => setMenuIndex(0), [menuKey]);
   const selectedSuggestion = suggestions[Math.min(menuIndex, suggestions.length - 1)];
-  const selectedName = selectedSuggestion?.kind === 'command' ? selectedSuggestion.command.name
-    : selectedSuggestion?.kind === 'skill' ? selectedSuggestion.skill.name : null;
+  const selectedName = suggestionCommand(selectedSuggestion);
 
   /** Replace the token being typed (from `start` to the caret) with `insert`. */
   function replaceToken(start: number, insert: string) {
@@ -3234,15 +3236,16 @@ export async function loadSkills(agent: string, root: string): Promise<ChatSkill
         try {
           const list = await invoke<ChatSkillEntry[]>('chat_claude_commands', { cwd: root, command: agent });
           if (list.length) {
-            skillCache.set(key, { at: Date.now(), list, live: true });
-            return list;
+            const all = await withOtherAgents(list, agent, root);
+            skillCache.set(key, { at: Date.now(), list: all, live: true });
+            return all;
           }
         } catch {
           // Fall back to reading the skill folders.
         }
       }
       try {
-        const list = await invoke<ChatSkillEntry[]>('chat_list_skills', { agent, cwd: root });
+        const list = await withOtherAgents(await invoke<ChatSkillEntry[]>('chat_list_skills', { agent, cwd: root }), agent, root);
         skillCache.set(key, { at: Date.now(), list, live: false });
         return list;
       } catch {
@@ -3252,6 +3255,13 @@ export async function loadSkills(agent: string, root: string): Promise<ChatSkill
     skillLoads.set(key, pending);
   }
   return pending;
+}
+
+/** An agent's own list, then what only other agents have. */
+async function withOtherAgents(own: ChatSkillEntry[], agent: string, root: string): Promise<ChatSkillEntry[]> {
+  const others = await invoke<ChatSkillEntry[]>('chat_other_agent_skills', { agent, cwd: root }).catch(() => null);
+  const names = new Set(own.map((skill) => skill.name.toLowerCase()));
+  return [...own, ...(others ?? []).filter((skill) => !names.has(skill.name.toLowerCase()))];
 }
 
 const skillLoads = new Map<string, Promise<ChatSkillEntry[]>>();

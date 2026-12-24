@@ -53,6 +53,7 @@ import {
 } from '$lib/services/structured-chat/composer';
 import type { StructuredAccess, StructuredApprovalOption, StructuredSubagentSession } from '$lib/services/structured-chat/provider';
 import { useStore } from '$lib/react/useStore';
+import { usePluginMenuRows } from '$lib/services/chat-menu-plugins';
 import {
   chatAppearance,
   chatCiLines,
@@ -122,6 +123,8 @@ import {
   TodoDock,
   TurnChanges,
   UsageLimitRow,
+  skillSuggestions,
+  suggestionCommand,
   type ChatSkillEntry,
   type ComposerSuggestion,
 } from './TerminalChatRich';
@@ -805,6 +808,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
 
   // The agent's skills and custom commands, re-read whenever the menu opens.
   const [skills, setSkills] = useState<ChatSkillEntry[]>(() => (agent && cwd ? peekSkills(agent, cwd) : []));
+  const pluginRows = usePluginMenuRows();
   const skillMenuOpen = slash != null || dollar != null;
   useEffect(() => {
     if (!agent || !cwd || (!skillMenuOpen && skills.length)) return undefined;
@@ -831,13 +835,12 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
     ];
     const builtins = rankByName(commandRows, slash, (command) => command.name.slice(1))
       .map((command) => ({ kind: 'command' as const, command }));
-    const custom = rankByName(skills.filter((skill) => skill.kind !== 'builtin'), slash, (skill) => skill.name.replace(/^[/$]/, ''));
+    const custom = rankByName([...skills, ...pluginRows].filter((skill) => skill.kind !== 'builtin'), slash, (skill) => skill.name.replace(/^[/$]/, ''));
     return [
       ...builtins,
-      ...custom.filter((skill) => skill.kind === 'skill').map((skill) => ({ kind: 'skill' as const, skill })),
-      ...custom.filter((skill) => skill.kind === 'command').map((skill) => ({ kind: 'skill' as const, skill })),
+      ...skillSuggestions(custom),
     ];
-  }, [slash, dollar?.query, agent, skills, state?.availableCommands]);
+  }, [slash, dollar?.query, agent, skills, pluginRows, state?.availableCommands]);
 
   const [fileMatches, setFileMatches] = useState<string[]>([]);
   useEffect(() => {
@@ -859,13 +862,12 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
 
   const suggestions: ComposerSuggestion[] = menuKey && menuKey !== menuDismissed
     ? slash != null || dollar
-      ? commandMatches.slice(0, 80)
+      ? commandMatches
       : fileMatches.map((path) => ({ kind: 'file' as const, path }))
     : [];
   useEffect(() => setMenuIndex(0), [menuKey]);
   const selectedSuggestion = suggestions[Math.min(menuIndex, suggestions.length - 1)];
-  const selectedName = selectedSuggestion?.kind === 'command' ? selectedSuggestion.command.name
-    : selectedSuggestion?.kind === 'skill' ? selectedSuggestion.skill.name : null;
+  const selectedName = suggestionCommand(selectedSuggestion);
 
   /** Replace the token being typed (from `start` to the caret) with `insert`. */
   function replaceToken(start: number, insert: string) {
