@@ -2,12 +2,20 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { createPortal } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
 import Dropdown from '$lib/components/shared/Dropdown.tsx';
-import { addRemoteConnection, connectRemote } from '$lib/stores/remoteWorkspace';
+import { SetupTailscaleGuide } from '$lib/components/shared/TailscaleGuide';
+import { activeRemoteId, addRemoteConnection, connectRemote, updateRemoteConnection } from '$lib/stores/remoteWorkspace';
+import { get } from '$lib/stores/storeCompat';
+import { copyTextToClipboard } from '$lib/utils/clipboard';
 import {
   binaryNotice,
   DEPLOY_PLATFORMS,
+  deployServerUrl,
+  linuxSetupCommand,
+  newServerToken,
   platformLabel,
   validateDeployInput,
+  validateHost,
+  validateServerSettings,
   type DeployInput,
   type DeployPlatform,
   type DeployResult,
@@ -27,6 +35,10 @@ import './RemoteSetupWizard.css';
  * SSH notes surfaced to the user: the flow needs key-based access (BatchMode —
  * no password prompts) and works with either an explicit private-key path or
  * an ssh-agent / default keys.
+ *
+ * The other way in needs no SSH at all: the user pastes one command on the
+ * server (its own screen or the host's web console), then types back the
+ * Tailscale address it prints.
  */
 
 const PLATFORM_HINTS: Record<DeployPlatform, string> = {
@@ -42,6 +54,14 @@ interface Props {
 }
 
 export default function RemoteSetupWizard({ open, onClose }: Props) {
+  const [mode, setMode] = useState<'command' | 'ssh'>('command');
+  // Kept when the dialog closes: the command may already have run on the server
+  // with this token. A new one is made once a server is connected.
+  const [token, setToken] = useState(newServerToken);
+  const [address, setAddress] = useState('');
+  const [copied, setCopied] = useState(false);
+  // The connection saved by an attempt that failed, so a retry reuses it.
+  const savedIdRef = useRef<string | null>(null);
   const [host, setHost] = useState('');
   const [username, setUsername] = useState('');
   const [sshPort, setSshPort] = useState('22');
@@ -179,6 +199,57 @@ export default function RemoteSetupWizard({ open, onClose }: Props) {
 
   if (!open) return null;
 
+  const serverSettings = { workspace: workspace.trim() || 'code', serverPort: Number(serverPort) };
+  const settingsProblem = validateServerSettings(serverSettings);
+  const command = settingsProblem ? '' : linuxSetupCommand({ ...serverSettings, token });
+
+  async function copyCommand() {
+    try {
+      await copyTextToClipboard(command);
+      setCopied(true);
+      setError(null);
+    } catch {
+      setError("Couldn't copy the command. Select it and copy it by hand.");
+    }
+  }
+
+  async function connectToAddress(e: FormEvent) {
+    e.preventDefault();
+    const problem = settingsProblem ?? validateHost(address);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    const name = address.trim();
+    const url = deployServerUrl(name, serverSettings.serverPort);
+    setBusy(true);
+    setError(null);
+    setStage('Connecting…');
+    try {
+      let id = savedIdRef.current;
+      if (id) await updateRemoteConnection(id, { name, url, token });
+      else id = savedIdRef.current = await addRemoteConnection({ name, url, token });
+      await connectRemote(id);
+      // connectRemote reports a failure in a toast and goes back to Local.
+      if (get(activeRemoteId) !== id) {
+        setError(`Couldn't reach ${name}. Check that the command finished on the server and that Tailscale is on for this computer, signed in to the same account.`);
+        return;
+      }
+      savedIdRef.current = null;
+      setToken(newServerToken());
+      setAddress('');
+      setCopied(false);
+      const { showToast } = await import('$lib/stores/notification');
+      showToast(`Connected to ${name}`, 'success', 4000);
+      onClose();
+    } catch (err) {
+      setError((err as Error)?.message ?? String(err));
+    } finally {
+      setBusy(false);
+      setStage('');
+    }
+  }
+
   async function deploy(e: FormEvent) {
     e.preventDefault();
     const input: DeployInput = {
@@ -245,7 +316,7 @@ export default function RemoteSetupWizard({ open, onClose }: Props) {
       // aria-modal promises a focus trap; this wrap-around over the form's own
       // focusables is the whole trap this dialog needs.
       const focusables = formRef.current?.querySelectorAll<HTMLElement>(
-        'button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])',
+        'a[href], summary, button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])',
       );
       if (!focusables || focusables.length === 0) return;
       const first = focusables[0];
@@ -277,13 +348,109 @@ export default function RemoteSetupWizard({ open, onClose }: Props) {
       }}
       onKeyDown={onKeyDown}
     >
-      <form className="rsw-card" onSubmit={deploy} ref={formRef}>
+      <form className="rsw-card" onSubmit={mode === 'ssh' ? deploy : connectToAddress} ref={formRef}>
         <div className="rsw-title">Set up a remote VPS</div>
+        <div className="rsw-modes" role="group" aria-label="How to set it up">
+          {([['command', 'Without SSH'], ['ssh', 'With SSH']] as const).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              className="rsw-mode"
+              aria-pressed={mode === value}
+              disabled={busy}
+              onClick={() => {
+                setMode(value);
+                setError(null);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {mode === 'command' && (
+          <>
+            <ol className="rsw-steps tailscale-guide">
+              <li>
+                Install <a href="https://tailscale.com/download" target="_blank" rel="noopener noreferrer">Tailscale</a> on
+                this computer and sign in.
+              </li>
+              <li>
+                Open your server&apos;s own terminal, such as the web console on your hosting
+                company&apos;s site. Paste this command there and press Enter.
+                <pre className="rsw-command" tabIndex={0} aria-label="Setup command">{command || settingsProblem}</pre>
+                <button type="button" className="rsw-btn rsw-btn-primary" autoFocus onClick={() => void copyCommand()} disabled={!command}>
+                  {copied ? 'Copied' : 'Copy command'}
+                </button>
+              </li>
+              <li>
+                It installs Tailscale and Spacron. When it shows a sign-in link, open it and use the
+                same Tailscale account.
+              </li>
+              <li>When it says Done, enter the address it shows.</li>
+            </ol>
+
+            <div className="rsw-grid">
+              <label className="rsw-field rsw-field-wide">
+                <span className="rsw-label">Server address</span>
+                <input
+                  className="rsw-input"
+                  placeholder="100.x.y.z"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+              </label>
+              <label className="rsw-field">
+                <span className="rsw-label">Workspace folder</span>
+                <input
+                  className="rsw-input"
+                  value={workspace}
+                  onChange={(e) => {
+                    setWorkspace(e.target.value);
+                    setCopied(false);
+                  }}
+                  spellCheck={false}
+                  autoComplete="off"
+                  title="Folder created in your home directory on the server. Changing it changes the command."
+                />
+              </label>
+              <label className="rsw-field">
+                <span className="rsw-label">Server port</span>
+                <input
+                  className="rsw-input"
+                  value={serverPort}
+                  inputMode="numeric"
+                  onChange={(e) => {
+                    setServerPort(e.target.value);
+                    setCopied(false);
+                  }}
+                  spellCheck={false}
+                  autoComplete="off"
+                  title="Changing it changes the command."
+                />
+              </label>
+            </div>
+
+            <p className="rsw-desc">
+              Works on Ubuntu 22.04 or Debian 12 and newer. For a Mac or Windows server, use With SSH.
+            </p>
+            <p className="rsw-desc rsw-warn">
+              The command contains a secret token that gives full access to the server, so don&apos;t
+              share it. Keep port {serverPort} closed in your hosting firewall. Tailscale doesn&apos;t
+              need it open.
+            </p>
+          </>
+        )}
+
+        {mode === 'ssh' && (<>
         <p className="rsw-desc">
           Deploys the bundled Spacron server to your box over SSH, starts it, and connects, with no
           terminal needed. Requires SSH key access (or an ssh-agent); password login isn&apos;t
           supported.
         </p>
+        <SetupTailscaleGuide />
 
         <div className="rsw-grid">
           {/* A div, not a <label>: a label forwards a click anywhere on its
@@ -435,6 +602,7 @@ export default function RemoteSetupWizard({ open, onClose }: Props) {
           publicly reachable server, restart it with <code>--cert</code>/<code>--key</code> and save
           the remote as <code>wss://</code>.
         </p>
+        </>)}
 
         {error && <div className="rsw-error" role="alert">{error}</div>}
         {busy && <div className="rsw-status" aria-live="polite">{stage}</div>}
@@ -451,18 +619,20 @@ export default function RemoteSetupWizard({ open, onClose }: Props) {
             // the resolver runs again inside the deploy and reports properly.
             disabled={
               busy ||
-              downloading ||
-              !host.trim() ||
-              !username.trim() ||
-              binaryStatus?.available === false
+              (mode === 'command'
+                ? !address.trim()
+                : downloading ||
+                  !host.trim() ||
+                  !username.trim() ||
+                  binaryStatus?.available === false)
             }
             title={
-              binaryStatus?.available === false
+              mode === 'ssh' && binaryStatus?.available === false
                 ? `Download the ${platformLabel(platform)} server first.`
                 : undefined
             }
           >
-            {busy ? 'Deploying…' : 'Deploy & connect'}
+            {mode === 'command' ? (busy ? 'Connecting…' : 'Connect') : busy ? 'Deploying…' : 'Deploy & connect'}
           </button>
         </div>
       </form>

@@ -47,6 +47,57 @@
   color: var(--text-muted);
 }
 
+/* Without SSH / With SSH. */
+.rsw-modes {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 8px;
+  box-shadow: var(--surface-outline);
+}
+
+.rsw-mode {
+  flex: 1;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.rsw-mode:hover:not(:disabled),
+.rsw-mode[aria-pressed='true'] {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.rsw-mode[aria-pressed='true'] {
+  font-weight: 600;
+}
+
+.rsw-steps.tailscale-guide {
+  margin: 4px 0;
+  padding-left: 20px;
+  list-style: decimal;
+}
+
+.rsw-command {
+  max-height: 120px;
+  margin: 8px 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border-radius: 7px;
+  box-shadow: var(--surface-outline);
+  color: var(--text-primary);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre;
+  user-select: text;
+}
+
 .rsw-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

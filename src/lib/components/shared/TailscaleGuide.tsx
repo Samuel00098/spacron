@@ -40,3 +40,17 @@ export function RemoteTailscaleGuide() {
     </details>
   );
 }
+
+/** Steps for the SSH way of "Set up a remote VPS". */
+export function SetupTailscaleGuide() {
+  return (
+    <details className="tailscale-guide">
+      <summary>Connect with Tailscale</summary>
+      <ol>
+        <li>Install <Download /> on this computer and on the server. Sign in to the same account on both.</li>
+        <li>On the server, run <code>tailscale ip -4</code> to get its address.</li>
+        <li>Enter that address as the host below.</li>
+      </ol>
+    </details>
+  );
+}

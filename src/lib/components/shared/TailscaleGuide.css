@@ -1,4 +1,4 @@
-/* Short Tailscale steps, shared by Settings > Phone and the "Add remote" form. */
+/* Short Tailscale steps, shared by Settings > Phone the "Add remote" form and the VPS setup. */
 .tailscale-guide { color: var(--text-secondary); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .tailscale-guide p { margin: 0; }
 .tailscale-guide ol { margin: 10px 0; padding-left: 20px; list-style: decimal; }

@@ -4,6 +4,9 @@ import {
   deployServerUrl,
   platformLabel,
   binaryNotice,
+  linuxSetupCommand,
+  newServerToken,
+  validateServerSettings,
 } from './remoteSetup';
 
 const valid = {
@@ -101,5 +104,39 @@ describe('binaryNotice', () => {
   it('does not claim a host build when the host OS is unknown', () => {
     const notice = binaryNotice('linux', missing, null);
     expect(notice.kind === 'download' && notice.text).toMatch(/ships the host build/);
+  });
+});
+
+describe('linuxSetupCommand', () => {
+  const command = linuxSetupCommand({ workspace: 'code', serverPort: 9100, token: 'abc123' });
+
+  it('carries the token, folder and port', () => {
+    expect(command).toContain('SPACRON_TOKEN=abc123');
+    expect(command).toContain('--workspace "$HOME/code" --port 9100');
+  });
+
+  it('checks the download before using it', () => {
+    expect(command.indexOf('sha256sum -c')).toBeGreaterThan(0);
+    expect(command.indexOf('sha256sum -c')).toBeLessThan(command.indexOf('mv -f new spacron-server'));
+  });
+
+  it('is one shell block, closed at the end', () => {
+    expect(command.startsWith("bash <<'SPACRON'\n")).toBe(true);
+    expect(command.match(/^SPACRON$/gm)).toHaveLength(1);
+    expect(command.endsWith('\nSPACRON')).toBe(true);
+    expect(command).not.toContain('\r');
+  });
+
+  it('refuses settings that could change the command', () => {
+    expect(validateServerSettings({ workspace: 'a"; rm -rf /', serverPort: 9000 })).toMatch(/Workspace/);
+    expect(validateServerSettings({ workspace: 'code', serverPort: Number('90x') })).toMatch(/port/);
+    expect(validateServerSettings({ workspace: 'code', serverPort: 9000 })).toBeNull();
+  });
+});
+
+describe('newServerToken', () => {
+  it('is long, hex and different each time', () => {
+    expect(newServerToken()).toMatch(/^[0-9a-f]{48}$/);
+    expect(newServerToken()).not.toBe(newServerToken());
   });
 });
