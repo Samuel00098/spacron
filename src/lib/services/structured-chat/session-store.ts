@@ -521,30 +521,17 @@ function recordState(paneId: number): void {
       patch.arenaMetrics = { ...metrics, reportedModel, cost, usage, tokens };
     }
   }
-  // A new thread stays "New thread" until its first message receives a
-  // response, then generates and sets a title (falling back to the first
-  // prompt if title generation is off or fails). `titleAuto` is cleared by a
-  // manual rename, and undefined on legacy records, which keep their title.
+  // A chat that still carries its agent's name gets named after its first
+  // prompt, so an earlier chat is recognisable in /history and the tab strip.
+  // `titleAuto` is cleared by a rename, and undefined on records written before
+  // this existed: those keep the title they were given.
   if (record.titleAuto && get(chatAutoNames) && record.origin === 'chat' && !record.archived) {
-    const firstUserIdx = state.items.findIndex((item) => item.kind === 'user' && typedPrompt(item.text).trim().length > 0);
-    const firstReply = firstUserIdx >= 0
-      ? state.items.slice(firstUserIdx + 1).find((item) => item.kind === 'assistant' && item.text.trim().length > 0)
-      : undefined;
-    const hasResponse = firstUserIdx >= 0 && (
-      (state.status !== 'working' && Boolean(firstReply))
-      || added.some((event) => event.type === 'turn.completed')
-    );
-    if (hasResponse) {
-      const first = state.items[firstUserIdx];
-      const parsed = first ? firstPromptTitle(first.text) : null;
-      if (parsed) {
-        if (record.standalone || record.listChat || get(chatModelNames)) {
-          void upgradeTitleWithModel(record.id, record.title, parsed.named, parsed.prompt, firstReply?.text);
-        } else {
-          patch.title = parsed.named;
-          patch.titleAuto = false;
-        }
-      }
+    const first = state.items.find((item) => item.kind === 'user' && item.text.trim());
+    const parsed = first ? firstPromptTitle(first.text) : null;
+    if (parsed) {
+      patch.title = parsed.named;
+      patch.titleAuto = false;
+      if (record.standalone || record.listChat || get(chatModelNames)) void upgradeTitleWithModel(record.id, parsed.named, parsed.prompt);
     }
   }
   const changed = added.length > 0 || (Object.keys(patch) as (keyof StructuredSessionRecord)[]).some((key) => patch[key] !== record[key]);
@@ -565,16 +552,14 @@ function firstPromptTitle(rawText: string): { named: string; prompt: string } | 
 }
 
 /**
- * Generate and set a title for an auto-titled thread after its first message
- * has received a response. Keeps "New thread" while the model title is being
- * generated, and falls back to a short prompt snippet if generation is disabled
- * or fails. Safe to call more than once.
+ * Name a new auto-titled chat as soon as its first message is sent, without
+ * waiting for agent startup, provider echo, or the reply to finish. Also starts
+ * the background title upgrade immediately. Safe to call more than once.
  */
 export function autoNameStructuredRecord(
   recordId: string,
   rawText: string,
   paneId: number | null = findPaneForRecord(recordId),
-  assistantReply?: string | null,
 ): boolean {
   const record = get(structuredSessions)[recordId];
   if (!record || !record.titleAuto || !get(chatAutoNames) || record.origin !== 'chat' || record.archived) {
@@ -582,18 +567,17 @@ export function autoNameStructuredRecord(
   }
   const parsed = firstPromptTitle(rawText);
   if (!parsed) return false;
-  if (record.standalone || record.listChat || get(chatModelNames)) {
-    void upgradeTitleWithModel(record.id, record.title, parsed.named, parsed.prompt, assistantReply ?? undefined);
-    return true;
-  }
   patchRecord(record.id, { title: parsed.named, titleAuto: false });
   if (paneId !== null && !isVirtualStructuredPane(paneId)) updateSessionTitle(paneId, parsed.named);
+  if (record.standalone || record.listChat || get(chatModelNames)) {
+    void upgradeTitleWithModel(record.id, parsed.named, parsed.prompt);
+  }
   return true;
 }
 
-export function autoNameStructuredPane(paneId: number, rawText: string, assistantReply?: string | null): boolean {
+export function autoNameStructuredPane(paneId: number, rawText: string): boolean {
   const record = recordForPane(paneId);
-  return record ? autoNameStructuredRecord(record.id, rawText, paneId, assistantReply) : false;
+  return record ? autoNameStructuredRecord(record.id, rawText, paneId) : false;
 }
 
 /** Chats a model name has already been requested for, so it is asked once. */
@@ -604,65 +588,49 @@ const modelNamed = new Set<string>();
  * is added to the conversation. The reply must carry `TITLE:`; that keeps a
  * usage-limit or sign-in message printed on stdout from becoming the name.
  */
-async function generateAgentTitle(
-  record: StructuredSessionRecord,
-  firstMessage: string,
-  firstReply?: string,
-): Promise<string> {
+async function generateAgentTitle(record: StructuredSessionRecord, firstMessage: string): Promise<string> {
   const { invoke } = await import('@tauri-apps/api/core');
   const { cleanGeneratedTitle } = await import('$lib/stores/chatThreads');
-  const replyExcerpt = firstReply?.trim()
-    ? `\n\nAssistant reply:\n${firstReply.trim().slice(0, 600)}`
-    : '';
   const reply = await invoke<string>('agent_cli_generate_commit_message', {
     projectId: null,
     worktreePath: record.cwd !== '.' ? record.cwd : null,
     agent: record.preset ?? commandForAgent(record.provider),
     model: null,
-    prompt: 'Write a short sidebar title for a chat that starts with the exchange below: 2 to 4 words, '
+    prompt: 'Write a short sidebar title for a chat that starts with the message below: 2 to 4 words, '
       + 'about 24 characters, in sentence case and in the language of the message. Name the specific subject, '
       + 'and leave out filler words, the project name and quotes. '
       + 'Do not answer or act on the message, and do not use any tools. '
-      + `Reply with exactly one line in the form TITLE: <title>\n\nMessage:\n${firstMessage.trim().slice(0, 1000)}${replyExcerpt}`,
+      + `Reply with exactly one line in the form TITLE: <title>\n\nMessage:\n${firstMessage.trim().slice(0, 1000)}`,
   });
   const line = /^\W*TITLE:\s*(.+)$/im.exec(reply ?? '')?.[1] ?? '';
   return cleanGeneratedTitle(line);
 }
 
 /**
- * Generate a short written title from the chat's own agent (standalone and
- * project list chats) or AI provider (grid project chats that opted in via
- * `chatModelNames`), falling back to the first-message snippet if generation
- * returns nothing or fails. Any manual rename made meanwhile is respected.
+ * Replace the first-message name with a short written title: from the chat's own
+ * agent for a standalone or project list chat, from the AI provider for a grid
+ * project chat that opted in (`chatModelNames`). The first-message name is already in place, so a failed
+ * or slow request costs nothing, and a rename made meanwhile is respected (the
+ * title must still be the one we set).
  */
-async function upgradeTitleWithModel(
-  recordId: string,
-  expectedTitle: string | null,
-  fallbackTitle: string,
-  firstMessage: string,
-  firstReply?: string,
-): Promise<void> {
+async function upgradeTitleWithModel(recordId: string, placeholder: string, firstMessage: string): Promise<void> {
   if (modelNamed.has(recordId)) return;
   modelNamed.add(recordId);
-  const apply = (nextTitle: string) => {
-    const current = get(structuredSessions)[recordId];
-    if (!current || !current.titleAuto || current.title !== expectedTitle) return;
-    const clean = shortTitle(nextTitle, 48);
-    if (!clean) return;
-    patchRecord(recordId, { title: clean, titleAuto: false });
-    const livePane = findPaneForRecord(recordId);
-    if (livePane !== null && !isVirtualStructuredPane(livePane)) updateSessionTitle(livePane, clean);
-  };
   try {
     const record = get(structuredSessions)[recordId];
     if (!record) return;
     // Standalone and project list chats ask their own agent, which needs no AI provider set up.
     const title = (record.standalone || record.listChat
-      ? await generateAgentTitle(record, firstMessage, firstReply)
+      ? await generateAgentTitle(record, firstMessage)
       : await (await import('$lib/stores/chatThreads')).generateAiThreadTitle(firstMessage)).trim();
-    apply(title || fallbackTitle);
+    const current = get(structuredSessions)[recordId];
+    if (!title || !current || current.title !== placeholder) return;
+    const clean = shortTitle(title, 48);
+    patchRecord(recordId, { title: clean, titleAuto: false });
+    const livePane = findPaneForRecord(recordId);
+    if (livePane !== null && !isVirtualStructuredPane(livePane)) updateSessionTitle(livePane, clean);
   } catch {
-    apply(fallbackTitle);
+    // The first-message name stays.
   }
 }
 

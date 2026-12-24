@@ -590,12 +590,7 @@ describe('structured session store', () => {
       await tick();
       const record = recordForPane(15)!;
 
-      fake.set(15, ready({
-        items: [
-          { id: 'u', kind: 'user', text: 'Fix the flaky test' },
-          { id: 'a', kind: 'assistant', text: 'Fixed the race condition.' },
-        ],
-      }));
+      fake.set(15, ready({ items: [{ id: 'u', kind: 'user', text: 'Fix the flaky test' }] }));
       await tick();
       expect(get(structuredSessions)[record.id].title).not.toBe('Fix the flaky test');
       expect(get(structuredSessions)[record.id].titleAuto).toBe(true);
@@ -607,29 +602,17 @@ describe('structured session store', () => {
   it.each([
     [-90, 'TITLE: Flaky test repair', 'Flaky test repair'],
     [-91, 'You have hit your usage limit.', 'Please fix the flaky test in CI'],
-  ])('titles a standalone chat with its own agent after the first response (pane %i)', async (pane, reply, expected) => {
+  ])('titles a standalone chat with its own agent on first send (pane %i)', async (pane, reply, expected) => {
     titles.agent.mockClear();
     titles.agent.mockImplementation(async (command: string) => (command === 'agent_cli_generate_commit_message' ? reply : ''));
     const created = createStandaloneStructuredRecord({ provider: 'codex' });
     fake.set(pane, ready());
     await attachStandaloneRecordToPane(pane, created.id, { startProvider: true });
     await tick();
-
-    // Sending the first message alone keeps "New thread" (title: null) until a response arrives.
-    fake.set(pane, ready({ status: 'working', items: [{ id: 'u', kind: 'user', text: 'Please fix the flaky test in CI' }] }));
-    await tick();
     expect(get(structuredSessions)[created.id].title).toBeNull();
     expect(get(structuredSessions)[created.id].titleAuto).toBe(true);
-    expect(titles.agent).not.toHaveBeenCalledWith('agent_cli_generate_commit_message', expect.anything());
 
-    // Once the first response lands, title generation runs and sets the name.
-    fake.set(pane, ready({
-      status: 'ready',
-      items: [
-        { id: 'u', kind: 'user', text: 'Please fix the flaky test in CI' },
-        { id: 'a', kind: 'assistant', text: 'Fixed the timing flake in CI.' },
-      ],
-    }));
+    fake.set(pane, ready({ status: 'working', items: [{ id: 'u', kind: 'user', text: 'Please fix the flaky test in CI' }] }));
     await tick();
     expect(titles.agent).toHaveBeenCalledWith('agent_cli_generate_commit_message', expect.objectContaining({ agent: 'codex' }));
     expect(titles.provider).not.toHaveBeenCalled();
@@ -656,7 +639,7 @@ describe('structured session store', () => {
     }
   });
 
-  it('titles a project list chat with its own agent after the first response', async () => {
+  it('titles a project list chat with its own agent on first send', async () => {
     titles.agent.mockClear();
     titles.agent.mockImplementation(async (command: string) => (command === 'agent_cli_generate_commit_message' ? 'TITLE: Greeting check-in' : ''));
     const created = createProjectListChatRecord({ projectId: 'proj-1', cwd: '/project', provider: 'codex' });
@@ -664,19 +647,9 @@ describe('structured session store', () => {
     fake.set(-93, ready());
     await attachStandaloneRecordToPane(-93, created.id, { startProvider: true });
     await tick();
+    expect(get(structuredSessions)[created.id].title).toBeNull();
 
     fake.set(-93, ready({ status: 'working', items: [{ id: 'u', kind: 'user', text: "what's up?" }] }));
-    await tick();
-    expect(get(structuredSessions)[created.id].title).toBeNull();
-    expect(titles.agent).not.toHaveBeenCalledWith('agent_cli_generate_commit_message', expect.anything());
-
-    fake.set(-93, ready({
-      status: 'ready',
-      items: [
-        { id: 'u', kind: 'user', text: "what's up?" },
-        { id: 'a', kind: 'assistant', text: 'Ready to help!' },
-      ],
-    }));
     await tick();
     expect(titles.agent).toHaveBeenCalledWith('agent_cli_generate_commit_message', expect.objectContaining({ agent: 'codex', worktreePath: '/project' }));
     expect(titles.provider).not.toHaveBeenCalled();

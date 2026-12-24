@@ -27,6 +27,7 @@ import { sendStructuredChat, structuredChatProvider } from './registry';
 import {
   allocateVirtualStructuredPaneId,
   attachStandaloneRecordToPane,
+  autoNameStructuredRecord,
   createProjectListChatRecord,
   createStandaloneStructuredRecord,
   setChatDeleting,
@@ -202,6 +203,7 @@ export async function sendStandaloneStructuredMessage(
   if (record.settledAt || record.snoozedUntil || record.lastCompletedAt) {
     updateStandaloneStructuredRecord(recordId, { settledAt: null, snoozedUntil: null, lastCompletedAt: null });
   }
+  autoNameStructuredRecord(recordId, text);
   const paneId = await ensureStandaloneRecordStarted(recordId, text);
   const updated = get(structuredSessions)[recordId] ?? record;
   await sendStructuredChat(updated.provider, paneId, text, images);

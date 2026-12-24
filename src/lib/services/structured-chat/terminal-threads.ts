@@ -314,15 +314,13 @@ function ensureWatchers(): void {
     }
   });
 
-  // Auto-name any untouched terminal thread after its first message receives
-  // a response — matching chat mode for every agent.
+  // Auto-name any untouched terminal thread as soon as the user sends a prompt
+  // (typed, dictated, or spoken via Live Voice) — matching chat mode for every agent.
   agentTurnStates.subscribe((states) => {
     const live = get(terminalThreadSessions);
     for (const [recordId, sessionId] of Object.entries(live)) {
-      const turn = states[sessionId];
-      const task = turn?.task?.trim();
+      const task = states[sessionId]?.task?.trim();
       if (!task) continue;
-      if (turn.phase !== 'finished' && turn.phase !== 'quiet' && turn.phase !== 'blocked') continue;
       const record = get(structuredSessions)[recordId];
       if (!record || record.view !== 'terminal') continue;
       const command = (record.preset ?? commandForStructuredAgent(record.provider)).trim();
@@ -331,8 +329,7 @@ function ensureWatchers(): void {
       }
       const latest = get(structuredSessions)[recordId];
       if (latest?.titleAuto) {
-        const replyTail = readAgentScreen(sessionId, { prompt: task, maxLines: 60 })?.trim() || null;
-        autoNameStructuredRecord(recordId, task, sessionId, replyTail ? stripBootstrapBriefFromScreen(replyTail) : null);
+        autoNameStructuredRecord(recordId, task, sessionId);
       }
     }
   });
@@ -602,11 +599,7 @@ export async function switchTerminalThreadToChat(recordId: string): Promise<bool
     syncTerminalTranscriptIntoRecord(recordId, filteredMessages);
   }
 
-  const firstUserIdx = filteredMessages.findIndex((item) => item.kind === 'user' && typedPrompt(item.text).trim().length > 0);
-  const firstRealUser = firstUserIdx >= 0 ? filteredMessages[firstUserIdx] : undefined;
-  const firstRealReply = firstUserIdx >= 0
-    ? filteredMessages.slice(firstUserIdx + 1).find((item) => item.kind === 'assistant' && item.text.trim().length > 0)
-    : undefined;
+  const firstRealUser = filteredMessages.find((item) => item.kind === 'user' && typedPrompt(item.text).trim().length > 0);
   const hasRealConversation = hadPriorUserMessages || Boolean(firstRealUser);
   const effectiveResumeId = hasRealConversation ? resumeId : null;
 
@@ -621,8 +614,8 @@ export async function switchTerminalThreadToChat(recordId: string): Promise<bool
     lifecycle: 'detached',
   });
 
-  if (firstRealUser && firstRealReply) {
-    autoNameStructuredRecord(recordId, firstRealUser.text, null, firstRealReply.text);
+  if (firstRealUser) {
+    autoNameStructuredRecord(recordId, firstRealUser.text);
   }
 
   await hydrateStandaloneVirtualPane(recordId);

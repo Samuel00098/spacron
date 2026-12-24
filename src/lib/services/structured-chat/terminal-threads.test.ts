@@ -88,7 +88,7 @@ vi.mock('$lib/services/structured-chat/standalone-structured', async (importOrig
 
 import { getTerminalAgentEntries } from './agent-catalog';
 import { buildProjectBriefMessage } from '$lib/services/orchestrator/agent-charter';
-import { agentTurnStates, noteAgentPrompted, noteAgentTurnEnded } from '$lib/stores/agentTurnState';
+import { agentTurnStates, noteAgentPrompted } from '$lib/stores/agentTurnState';
 import {
   __resetSessionStoreForTests,
   autoNameStructuredRecord,
@@ -180,17 +180,14 @@ describe('terminal threads', () => {
     expect(updated.titleAuto).toBe(true);
     expect(canSwitchTerminalThreadToChat(updated)).toBe(false);
 
-    // Sending a prompt keeps the thread as "New thread" until a response lands.
-    noteAgentPrompted(42, 'Fix the sidebar alignment');
-    expect(get(structuredSessions)[record.id].title).toBeNull();
-    expect(get(structuredSessions)[record.id].titleAuto).toBe(true);
-
-    // Once the agent responds, it generates and sets the thread title.
+    // Sending a prompt in terminal mode immediately names the thread from that
+    // first prompt and upgrades it with the generated title (without waiting for a reply).
     mocks.invoke.mockResolvedValueOnce('TITLE: Sidebar alignment fix');
-    noteAgentTurnEnded(42, 'finished', 'declared');
+    noteAgentPrompted(42, 'Fix the sidebar alignment');
+    expect(get(structuredSessions)[record.id].title).toBe('Fix the sidebar alignment');
+    expect(get(structuredSessions)[record.id].titleAuto).toBe(false);
     await flushAsync();
     expect(get(structuredSessions)[record.id].title).toBe('Sidebar alignment fix');
-    expect(get(structuredSessions)[record.id].titleAuto).toBe(false);
 
     // Clicking New thread must create a fresh chat rather than reusing the terminal thread.
     const fresh = emptyOrNewProjectListChat('proj-1', '/repo');
@@ -313,9 +310,10 @@ describe('terminal threads', () => {
     expect(after.nativeSessionId).toBeNull();
     expect(recordItemsSnapshot(record.id)).toEqual([]);
 
-    // Once the first message gets a response, auto-naming generates and sets the title.
+    // Sending the first chat message immediately names the thread and upgrades the title.
     mocks.invoke.mockResolvedValueOnce('TITLE: Billing checkout refactor');
-    expect(autoNameStructuredRecord(record.id, 'Refactor billing checkout', null, 'Refactored checkout flow.')).toBe(true);
+    expect(autoNameStructuredRecord(record.id, 'Refactor billing checkout')).toBe(true);
+    expect(get(structuredSessions)[record.id].title).toBe('Refactor billing checkout');
     await flushAsync();
     expect(get(structuredSessions)[record.id].title).toBe('Billing checkout refactor');
   });

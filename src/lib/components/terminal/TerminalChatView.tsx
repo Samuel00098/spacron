@@ -175,7 +175,7 @@ import PermissionCard, { approvalChoices } from './PermissionCard';
 import { answerDisplayLabels, type AskAnswer } from '$lib/services/structured-chat/ask';
 import { formatTextAskReply, withoutPanelPrompt, trailingAssistantTextAsk } from '$lib/services/structured-chat/text-questions';
 import { ownsUsageContinue } from '$lib/services/structured-chat/usage-continue';
-import { answerStructuredApproval, hydrateStructuredHistory, reconnectStructuredSession, recordForPane, recordSubagentSpawnCommand, resumeStoppedTurn, subagentSpawnReceipts, useStructuredSessionRecord } from '$lib/services/structured-chat/session-store';
+import { answerStructuredApproval, autoNameStructuredPane, hydrateStructuredHistory, reconnectStructuredSession, recordForPane, recordSubagentSpawnCommand, resumeStoppedTurn, subagentSpawnReceipts, useStructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { runStructuredCommand, STRUCTURED_COMMANDS } from '$lib/services/structured-chat/commands';
 import { claudeCatalogId, modelCatalogNote, modelCatalogStatus, selectedModelIssue } from '$lib/services/structured-chat/model-catalog';
 import { requestHandoffPicker } from '$lib/services/structured-chat/handoff-coordinator';
@@ -1137,6 +1137,7 @@ export default function TerminalChatView({
     setSending(true);
     try {
       if (structuredMode && structuredAgent) {
+        autoNameStructuredPane(sessionId, text);
         rememberInflightSend(draftOwner, text);
         try {
           if (lazyStart && onLazySend) {
@@ -1204,6 +1205,7 @@ export default function TerminalChatView({
           onSwitchAgent,
         });
         if (!result.handled) {
+          autoNameStructuredPane(sessionId, text);
           if (lazyStart && onLazySend) {
             await onLazySend(text, []);
           } else {
