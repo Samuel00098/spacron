@@ -82,6 +82,12 @@ describe('marketplace groups', () => {
     };
     for (const [category, group] of Object.entries(expected)) expect(pluginGroup(category), category).toBe(group);
     expect(pluginGroup(null)).toBe('other');
+    // Cursor's catch-all category: the tags decide, whole words only.
+    expect(pluginGroup('integrations', ['zoho', 'accounting', 'mcp'])).toBe('payments');
+    expect(pluginGroup('integrations', ['Project Management'])).toBe('productivity');
+    expect(pluginGroup('integrations', ['mcp', 'metadata', 'author'])).toBe('other');
+    expect(pluginGroup('developer-tools', ['finance'])).toBe('developer');
+    expect(pluginGroup('productivity', ['google-workspace'])).toBe('google');
   });
 });
 

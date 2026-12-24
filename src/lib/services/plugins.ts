@@ -52,6 +52,8 @@ export interface MarketplacePlugin {
   title: string;
   description: string;
   category: string | null;
+  /** Topics to group by when the category says nothing. */
+  keywords?: string[];
   homepage: string | null;
   author: string | null;
   installable: boolean;
@@ -494,12 +496,29 @@ export function marketplaceId(source: string): string {
 }
 
 /**
+ * Whole-word topics for each group, first match wins. Cursor files nearly all
+ * of its plugins under "integrations", so their tags decide instead.
+ */
+const TOPIC_GROUPS: [McpCatalogCategory, string[]][] = ([
+  ['security', 'security identity privacy vpn passwords compliance kyc'],
+  ['payments', 'payments payment finance accounting invoicing invoices bookkeeping billing banking crypto trading investing stocks shopping ecommerce commerce expenses payroll tax taxes'],
+  ['sales', 'crm sales marketing advertising ads seo support leads outreach social prospecting customer customers helpdesk'],
+  ['monitoring', 'analytics monitoring observability logs metrics bi'],
+  ['databases', 'database databases sql spreadsheets warehouse'],
+  ['design', 'design video images image media music audio 3d creative photos presentations slides animation writing'],
+  ['cloud', 'cloud hosting deployment infrastructure devops domains'],
+  ['developer', 'developer coding code git github testing ci api developers'],
+  ['productivity', 'productivity meetings calendar scheduling email notes tasks project product automation workflow workflows forms messaging communication communications documents files transcripts microsoft hr hiring recruiting operations collaboration memory erp pdf esignature itsm'],
+  ['docs', 'research documentation docs knowledge education learning search science papers news'],
+] as [McpCatalogCategory, string][]).map(([group, words]) => [group, words.split(' ')]);
+
+/**
  * A marketplace's own category, mapped onto the catalog's groups so plugins
  * from Claude's and Codex's marketplaces read the same way as the catalog.
  * Claude uses lowercase slugs ("development", "database"), Codex title case
  * ("Developer Tools"); anything unrecognised lands in "Other".
  */
-export function pluginGroup(category: string | null | undefined): McpCatalogCategory | 'other' {
+export function pluginGroup(category: string | null | undefined, keywords: string[] = []): McpCatalogCategory | 'other' {
   const c = (category ?? '').toLowerCase();
   const rules: [RegExp, McpCatalogCategory][] = [
     [/secur|identity|auth|compliance/, 'security'],
@@ -513,7 +532,11 @@ export function pluginGroup(category: string | null | undefined): McpCatalogCate
     [/dev|cod|test|migration|engineer|build/, 'developer'],
     [/product|automation|communication|business|collab|office|workflow/, 'productivity'],
   ];
-  return rules.find(([pattern]) => pattern.test(c))?.[1] ?? 'other';
+  const topics = new Set(keywords.flatMap((k) => { const t = k.toLowerCase().trim(); return [t, ...t.split(/[\s_-]+/)]; }));
+  if (topics.has('google-workspace')) return 'google';
+  return rules.find(([pattern]) => pattern.test(c))?.[1]
+    ?? TOPIC_GROUPS.find(([, words]) => words.some((word) => topics.has(word)))?.[0]
+    ?? 'other';
 }
 
 /** The marketplace groups in display order, with "Other" last. */

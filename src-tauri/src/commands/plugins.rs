@@ -133,6 +133,8 @@ pub struct MarketplacePlugin {
     pub title: String,
     pub description: String,
     pub category: Option<String>,
+    /// Topics to group by when the category says nothing ("integrations").
+    pub keywords: Vec<String>,
     pub homepage: Option<String>,
     pub author: Option<String>,
     /// False for sources Spacron cannot download (npm, non-GitHub git).
@@ -147,18 +149,96 @@ pub struct Marketplace {
     pub plugins: Vec<MarketplacePlugin>,
 }
 
-async fn load_marketplace(source: &str) -> Result<(GitHubRef, serde_json::Value), String> {
-    let r = parse_github(source)?;
-    let client = http()?;
-    for file in [
+const CURSOR_CATALOG: &str = ".cursor-plugin/marketplace.json";
+
+/// Catalog files to look for, in order. Cursor's own repository also has a
+/// Claude Code catalog, which lists only a couple of its plugins.
+fn catalog_files(r: &GitHubRef) -> Vec<&'static str> {
+    let mut files = vec![
         ".claude-plugin/marketplace.json",
         ".agents/plugins/marketplace.json",
         ".github/plugin/marketplace.json",
-        ".cursor-plugin/marketplace.json",
+        CURSOR_CATALOG,
         ".antigravity-plugin/marketplace.json",
         ".plugin/marketplace.json",
         "marketplace.json",
-    ] {
+    ];
+    if is_cursor_market(r) {
+        files.retain(|file| *file != CURSOR_CATALOG);
+        files.insert(0, CURSOR_CATALOG);
+    }
+    files
+}
+
+fn is_cursor_market(r: &GitHubRef) -> bool {
+    r.owner.eq_ignore_ascii_case("cursor") && r.repo.eq_ignore_ascii_case("plugins")
+}
+
+/// Cursor's catalog with the details from each plugin's manifest filled in,
+/// by plugin name, so reopening the tab does not download them all again.
+static CURSOR_DETAILS: std::sync::Mutex<Option<std::collections::HashMap<String, serde_json::Value>>> = std::sync::Mutex::new(None);
+
+/// Copy what a listing needs from a plugin's manifest into its catalog entry.
+fn add_details(entry: &mut serde_json::Value, manifest: &serde_json::Value) {
+    let Some(entry) = entry.as_object_mut() else { return };
+    for key in ["displayName", "category", "homepage", "author", "logo"] {
+        if let (false, Some(value)) = (entry.contains_key(key), manifest.get(key)) {
+            entry.insert(key.into(), value.clone());
+        }
+    }
+    let topics: Vec<serde_json::Value> = ["tags", "keywords"]
+        .iter()
+        .filter_map(|key| manifest.get(key)?.as_array())
+        .flatten()
+        .cloned()
+        .collect();
+    entry.insert("keywords".into(), topics.into());
+}
+
+/// Cursor's catalog has only names and descriptions; titles, categories and
+/// logos are in each plugin's own manifest. One that cannot be read keeps its
+/// plain entry and is tried again next time.
+async fn add_cursor_details(market: &GitHubRef, json: &mut serde_json::Value) {
+    use futures_util::stream::{self, StreamExt};
+    let Some(entries) = json.get_mut("plugins").and_then(|p| p.as_array_mut()) else { return };
+    // Cursor marks the plugins it does not offer itself.
+    entries.retain(|e| e.pointer("/minClientVersions/cursor").and_then(|v| v.as_str()) != Some("never"));
+    let Ok(client) = http() else { return };
+    let known = CURSOR_DETAILS.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
+    let missing: Vec<(String, GitHubRef)> = entries
+        .iter()
+        .filter_map(|e| Some((str_field(e, "name")?, entry_location(market, e)?)))
+        .filter(|(name, _)| !known.contains_key(name))
+        .collect();
+    let fetched: Vec<(String, serde_json::Value)> = stream::iter(missing)
+        .map(|(name, location)| {
+            let client = client.clone();
+            async move {
+                let url = raw_url(&location, ".cursor-plugin/plugin.json");
+                let text = tokio::time::timeout(Duration::from_secs(10), fetch_text(&client, &url)).await.ok()??;
+                let mut manifest: serde_json::Value = serde_json::from_str(&text).ok()?;
+                manifest.as_object_mut()?.insert("spacronFolder".into(), location.path.into());
+                Some((name, manifest))
+            }
+        })
+        .buffer_unordered(32)
+        .filter_map(|found| async move { found })
+        .collect()
+        .await;
+    let mut details = CURSOR_DETAILS.lock().unwrap_or_else(|e| e.into_inner());
+    let details = details.get_or_insert_with(Default::default);
+    details.extend(fetched);
+    for entry in entries {
+        if let Some(manifest) = str_field(entry, "name").and_then(|name| details.get(&name)) {
+            add_details(entry, manifest);
+        }
+    }
+}
+
+async fn load_marketplace(source: &str) -> Result<(GitHubRef, serde_json::Value), String> {
+    let r = parse_github(source)?;
+    let client = http()?;
+    for file in catalog_files(&r) {
         if let Some(text) = fetch_text(&client, &raw_url(&r, file)).await {
             let json: serde_json::Value = serde_json::from_str(&text).map_err(|_| format!("{file} in {}/{} is not valid JSON", r.owner, r.repo))?;
             return Ok((r, json));
@@ -261,7 +341,10 @@ fn join_repo_path(base: &str, rel: &str) -> String {
 /// Read a marketplace's plugin list.
 #[spacron_rpc_macro::spacron_command]
 pub async fn plugin_marketplace_fetch(source: String) -> Result<Marketplace, String> {
-    let (market, json) = load_marketplace(&source).await?;
+    let (market, mut json) = load_marketplace(&source).await?;
+    if is_cursor_market(&market) {
+        add_cursor_details(&market, &mut json).await;
+    }
     let plugins = json
         .get("plugins")
         .and_then(|p| p.as_array())
@@ -274,6 +357,11 @@ pub async fn plugin_marketplace_fetch(source: String) -> Result<Marketplace, Str
                 title: str_field(entry, "displayName").or_else(|| str_field(&interface, "displayName")).unwrap_or_else(|| name.clone()),
                 description: str_field(entry, "description").or_else(|| str_field(&interface, "shortDescription")).unwrap_or_default(),
                 category: str_field(entry, "category"),
+                keywords: entry
+                    .get("keywords")
+                    .and_then(|v| v.as_array())
+                    .map(|list| list.iter().filter_map(|k| k.as_str().map(str::to_string)).collect())
+                    .unwrap_or_default(),
                 homepage: str_field(entry, "homepage"),
                 author: entry.get("author").and_then(|a| str_field(a, "name")),
                 installable: entry_location(&market, entry).is_some(),
@@ -544,10 +632,17 @@ fn resolve_strings(value: &mut serde_json::Value, root: &str) {
     }
 }
 
+/// A manifest's own icon files: Codex keeps them under `interface`, Cursor has
+/// a top-level `logo`.
+fn manifest_icons(manifest: &serde_json::Value) -> impl Iterator<Item = &str> {
+    ["/interface/composerIcon", "/interface/logo", "/logo"]
+        .into_iter()
+        .filter_map(|key| manifest.pointer(key)?.as_str())
+}
+
 fn icon_data_url(root: &Path, manifest: &serde_json::Value) -> Option<String> {
     use base64::Engine;
-    let interface = manifest.get("interface")?;
-    let rel = interface.get("composerIcon").or_else(|| interface.get("logo"))?.as_str()?;
+    let rel = manifest_icons(manifest).next()?;
     let path = root.join(safe_relative(rel.trim_start_matches("./"))?);
     let bytes = std::fs::read(&path).ok().filter(|b| b.len() < 256 * 1024)?;
     let mime = match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
@@ -1478,6 +1573,20 @@ async fn listing_icon(source: &str, plugin: &str, homepage: Option<String>) -> O
         .user_agent("Mozilla/5.0 (Spacron)")
         .build()
         .ok()?;
+    // The listing already read this plugin's manifest: go straight to its logo.
+    if let Some(market) = parse_github(source).ok().filter(is_cursor_market) {
+        let known = CURSOR_DETAILS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|d| d.get(plugin).cloned());
+        let folder = known.as_ref().and_then(|m| m.get("spacronFolder")?.as_str());
+        if let (Some(manifest), Some(folder)) = (&known, folder) {
+            let location = GitHubRef { path: folder.to_string(), ..market };
+            for rel in manifest_icons(manifest).filter_map(|r| safe_relative(r.trim_start_matches("./"))) {
+                let rel = rel.to_string_lossy().replace('\\', "/");
+                if let Some(icon) = fetch_image(&client, &raw_url(&location, &rel)).await {
+                    return Some(icon);
+                }
+            }
+        }
+    }
     let (market, json) = load_marketplace(source).await.ok()?;
     let entry = json
         .get("plugins")?
@@ -1493,16 +1602,10 @@ async fn listing_icon(source: &str, plugin: &str, homepage: Option<String>) -> O
             let Some(text) = fetch_text(&client, &raw_url(location, manifest)).await else { continue };
             let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) else { continue };
             let interface = json.get("interface").cloned().unwrap_or_default();
-            for key in ["composerIcon", "logo"] {
-                let rel = interface
-                    .get(key)
-                    .and_then(|v| v.as_str())
-                    .and_then(|r| safe_relative(r.trim_start_matches("./")));
-                if let Some(rel) = rel {
-                    let rel = rel.to_string_lossy().replace('\\', "/");
-                    if let Some(icon) = fetch_image(&client, &raw_url(location, &rel)).await {
-                        return Some(icon);
-                    }
+            for rel in manifest_icons(&json).filter_map(|r| safe_relative(r.trim_start_matches("./"))) {
+                let rel = rel.to_string_lossy().replace('\\', "/");
+                if let Some(icon) = fetch_image(&client, &raw_url(location, &rel)).await {
+                    return Some(icon);
                 }
             }
             if site.is_none() {
@@ -1688,6 +1791,24 @@ mod tests {
     }
 
     #[test]
+    fn reads_cursors_own_catalog_and_fills_in_its_plugins() {
+        assert_eq!(catalog_files(&parse_github("cursor/plugins").unwrap())[0], CURSOR_CATALOG);
+        assert_eq!(catalog_files(&parse_github("openai/plugins").unwrap())[0], ".claude-plugin/marketplace.json");
+
+        let mut entry = serde_json::json!({ "name": "google-docs", "source": "third_party/google-docs", "description": "Docs." });
+        let manifest = serde_json::json!({
+            "displayName": "Google Docs", "description": "Other", "category": "productivity",
+            "logo": "assets/logo.svg", "tags": ["docs"], "keywords": ["google"]
+        });
+        add_details(&mut entry, &manifest);
+        assert_eq!(entry["displayName"], "Google Docs");
+        assert_eq!(entry["description"], "Docs.");
+        assert_eq!(entry["category"], "productivity");
+        assert_eq!(entry["keywords"], serde_json::json!(["docs", "google"]));
+        assert_eq!(manifest_icons(&manifest).collect::<Vec<_>>(), ["assets/logo.svg"]);
+    }
+
+    #[test]
     fn reads_mcp_servers_from_cursor_and_antigravity_packages() {
         let dir = std::env::temp_dir().join(format!("spacron-provider-plugin-{}", uuid::Uuid::new_v4().simple()));
         for (agent, manifest, config) in [
@@ -1710,6 +1831,31 @@ mod tests {
 #[cfg(test)]
 mod live {
     use super::*;
+
+    #[tokio::test]
+    #[ignore]
+    async fn lists_every_cursor_plugin() {
+        let start = std::time::Instant::now();
+        let listing = plugin_marketplace_fetch("cursor/plugins".into()).await.unwrap();
+        let first = start.elapsed();
+        let start = std::time::Instant::now();
+        plugin_marketplace_fetch("cursor/plugins".into()).await.unwrap();
+        println!("{} plugins in {first:?}, again in {:?}", listing.plugins.len(), start.elapsed());
+        let detailed = listing.plugins.iter().filter(|p| p.category.is_some()).count();
+        println!("{detailed} with a category, {} installable", listing.plugins.iter().filter(|p| p.installable).count());
+        if let Ok(path) = std::env::var("CURSOR_LISTING_OUT") {
+            std::fs::write(path, serde_json::to_string(&listing).unwrap()).unwrap();
+        }
+        assert!(listing.plugins.len() > 400 && detailed * 10 > listing.plugins.len() * 9);
+        for plugin in ["google-docs", "strava", "zoho-books", "thermos"] {
+            let icon = plugin_listing_icon("cursor/plugins".into(), plugin.into(), None).await.unwrap();
+            println!("  {plugin}: {}", &icon[..icon.len().min(30)]);
+        }
+        let summary = plugin_install_from_marketplace("cursor/plugins".into(), "google-docs".into()).await.unwrap();
+        println!("  {}: {} {} skills, icon {}", summary.title, summary.mcp_servers, summary.skills.len(), summary.icon.is_some());
+        assert!(!summary.mcp_servers.as_object().unwrap().is_empty());
+        plugin_delete_files(summary.path).unwrap();
+    }
 
     /// Hits github.com: `cargo test --lib plugins::live -- --ignored --nocapture`.
     #[tokio::test]

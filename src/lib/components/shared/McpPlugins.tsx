@@ -521,13 +521,13 @@ export function MarketplacesTab({
   const plugins = useMemo(() => {
     if (!data || 'error' in data) return [];
     const q = query.trim().toLowerCase();
-    return data.plugins.filter((p) => !q || `${p.title} ${p.name} ${p.description} ${p.category ?? ''}`.toLowerCase().includes(q));
+    return data.plugins.filter((p) => !q || `${p.title} ${p.name} ${p.description} ${p.category ?? ''} ${p.keywords?.join(' ') ?? ''}`.toLowerCase().includes(q));
   }, [data, query]);
 
   const section = usePluginSections(query);
   const groups = useMemo(
     () =>
-      PLUGIN_GROUPS.map((g) => ({ ...g, plugins: plugins.filter((p) => pluginGroup(p.category) === g.id) })).filter(
+      PLUGIN_GROUPS.map((g) => ({ ...g, plugins: plugins.filter((p) => pluginGroup(p.category, p.keywords) === g.id) })).filter(
         (g) => g.plugins.length > 0,
       ),
     [plugins],
