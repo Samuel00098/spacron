@@ -1,26 +1,40 @@
-import './ArenaDelete.css';
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
+import ConfirmDialog from '$lib/components/shared/ConfirmDialog';
+import { showToast } from '$lib/stores/notification';
 import { deleteArenaChats, type ArenaRun, type ArenaCompetitor } from '$lib/stores/agentArena';
 
-export default function ArenaDelete({ run, competitor }: { run: ArenaRun; competitor?: ArenaCompetitor }) {
-  const [state, setState] = useState<'idle' | 'confirm' | 'busy' | 'error'>('idle');
-  const label = competitor ? 'Delete chat' : 'Delete run';
-  if (state === 'idle') return <button type="button" title={label} aria-label={label + ' ' + (competitor?.name ?? run.matchName ?? run.task)}
-    onClick={() => setState('confirm')}>
-    {competitor ? 'Delete chat' : (
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-        strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
-      </svg>
-    )}
-  </button>;
-  return <div className="arena-delete" role="group" aria-label={label}>
-    <span>{state === 'error' ? 'Could not delete. Try again.' :
-      (competitor ? 'Stop and delete this chat?' : 'Stop and delete all chats in this run?') + ' Files will be kept.'}</span>
-    <button disabled={state === 'busy'} onClick={() => setState('idle')}>Cancel</button>
-    <button disabled={state === 'busy'} onClick={async () => {
-      setState('busy');
-      try { await deleteArenaChats(run, competitor); } catch { setState('error'); }
-    }}>{label}</button>
-  </div>;
+/** The same question a thread asks before it is deleted, for a whole run or one competitor's chat. */
+export function ArenaDeleteConfirm({ run, competitor, onClose }: {
+  run: ArenaRun;
+  competitor?: ArenaCompetitor;
+  onClose: () => void;
+}) {
+  const title = run.matchName ?? run.task;
+  return createPortal(
+    <ConfirmDialog
+      danger
+      title={competitor ? 'Delete this chat?' : 'Delete this run?'}
+      body={competitor
+        ? `${competitor.name}’s chat in “${title}” will be stopped and deleted. Its files are kept.`
+        : `“${title}” and all its chats will be stopped and deleted. Their files are kept.`}
+      confirmLabel="Delete"
+      onCancel={onClose}
+      onConfirm={() => {
+        onClose();
+        void deleteArenaChats(run, competitor).catch((error) =>
+          showToast(`Could not delete the ${competitor ? 'chat' : 'run'}. ${String(error)}`, 'error'));
+      }}
+    />,
+    document.body,
+  );
+}
+
+/** Deletes one competitor's chat, from the controls above it. */
+export default function ArenaDelete({ run, competitor }: { run: ArenaRun; competitor: ArenaCompetitor }) {
+  const [asking, setAsking] = useState(false);
+  return <>
+    <button type="button" title="Delete chat" aria-label={`Delete chat ${competitor.name}`} onClick={() => setAsking(true)}>Delete chat</button>
+    {asking && <ArenaDeleteConfirm run={run} competitor={competitor} onClose={() => setAsking(false)} />}
+  </>;
 }

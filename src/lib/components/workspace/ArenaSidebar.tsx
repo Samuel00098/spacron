@@ -1,5 +1,7 @@
 import { arenaHistoryId } from '$lib/services/arena-project';
-import ArenaDelete from './ArenaDelete';
+import { ArenaDeleteConfirm } from './ArenaDelete';
+import ChatRowMenu from './ChatRowMenu';
+import { ThreadTitleInput } from './ThreadTitle';
 import MachineGlyph from './MachineGlyph';
 import { NoProjectGlyph } from './ProjectsScopePopover';
 import { chatAge } from './chatRecency';
@@ -9,13 +11,23 @@ import { machineLabel } from '$lib/services/chat-machine';
 import { remoteConnections } from '$lib/stores/remoteWorkspace';
 import './StandaloneChats.css';
 import './ProjectListChats.css';
-import { useEffect, useState } from 'react';
+import './ArenaSidebar.css';
+import { useEffect, useState, type MouseEvent } from 'react';
+import { showToast } from '$lib/stores/notification';
+import { copyTextToClipboard } from '$lib/utils/clipboard';
 import { useStore } from '$lib/react/useStore';
 import { arenaOpen, closeBots } from '$lib/services/bots/bots';
 import { structuredSessions } from '$lib/services/structured-chat/session-store';
-import { arenaDraftId, arenaHistory, preloadArenaHistory, selectedArenaRun, type ArenaRun } from '$lib/stores/agentArena';
+import { arenaDraftId, arenaHistory, preloadArenaHistory, renameArenaRun, selectedArenaRun, type ArenaRun } from '$lib/stores/agentArena';
 
 const ARENA_FOLDER = /[\\/](?:Spacron Arena|\.spacron[\\/]scratch[\\/]arena)$/i;
+
+const MENU_ICONS = {
+  open: <path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" />,
+  rename: <path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4" />,
+  copy: <><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15H4V4h11v1" /></>,
+  delete: <path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15" />,
+};
 
 /** Who competed, by name: the run's own order would give away who is which before the reveal. */
 function opponents(run: ArenaRun) {
@@ -39,6 +51,9 @@ export default function ArenaSidebar({ projects, activeId, names, icons }: {
   const sessions = useStore(structuredSessions);
   const servers = useStore(remoteConnections);
   const [collapsed, setCollapsed] = useState(false);
+  const [menu, setMenu] = useState<{ id: string; at: { x: number; y: number }; row: HTMLElement } | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
   const [now, setNow] = useState(Date.now);
 
   useEffect(() => {
@@ -77,6 +92,25 @@ export default function ArenaSidebar({ projects, activeId, names, icons }: {
     closeBots();
     arenaOpen.set(true);
     setCollapsed(false);
+  }
+
+  function openRun(run: ArenaRun) {
+    selectedArenaRun.set(run.id);
+    show();
+  }
+
+  function openMenu(event: MouseEvent<HTMLElement>, id: string) {
+    const row = event.currentTarget;
+    // The menu and dialog are children in React only, and a field keeps its own menu.
+    if (!row.contains(event.target as Node) || event.target instanceof HTMLInputElement) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const rect = row.getBoundingClientRect();
+    // The menu key gives no useful point, so the menu opens on the row.
+    const at = event.clientX || event.clientY
+      ? { x: event.clientX, y: event.clientY }
+      : { x: rect.left + 16, y: rect.top + 16 };
+    setMenu({ id, at, row });
   }
 
   return <section className="bots-sidebar" aria-label="Agent Arena" style={{ flex: '0 0 auto' }}>
@@ -125,11 +159,9 @@ export default function ArenaSidebar({ projects, activeId, names, icons }: {
       const agents = opponents(run);
       const versus = agents.map(agent => agent.label).join(' vs ');
       const updated = Math.max(run.createdAt, ...chats.map(chat => chat.updatedAt || 0));
-      return <div key={run.id} className={`standalone-chat-row chat-card-row arena-card${active ? ' active' : ''}`}>
-        <button type="button" className="standalone-chat-select chat-card-select"
-          aria-current={active || undefined}
-          title={[run.task, versus, new Date(run.createdAt).toLocaleString()].join('\n')}
-          onClick={() => { selectedArenaRun.set(run.id); show(); }}>
+      const title = run.matchName ?? run.task;
+      const editing = renaming === run.id;
+      const body = <>
           <div className="chat-card-meta-top">
             <span className="chat-card-project-wrap">
               <span className={`chat-card-project-glyph${project ? '' : ' is-no-project'}`} aria-hidden="true">
@@ -144,7 +176,10 @@ export default function ArenaSidebar({ projects, activeId, names, icons }: {
             </span>
           </div>
           <div className="chat-card-title-row">
-            <span className="chat-card-title">{run.matchName ?? run.task}</span>
+            {editing
+              ? <ThreadTitleInput recordId={run.id} title={title} onDone={() => setRenaming(null)}
+                  onSave={name => void renameArenaRun(run, name).catch(error => showToast(`Could not rename the run. ${String(error)}`, 'error'))} />
+              : <span className="chat-card-title">{title}</span>}
             <span className="arena-card-agents" aria-hidden="true">
               {agents.map(agent => <span key={agent.index} className="chat-card-agent-badge" data-agent={agent.command}>
                 <AgentBrandMark command={agent.command} name={agent.name} className="chat-card-agent-icon" />
@@ -158,8 +193,35 @@ export default function ArenaSidebar({ projects, activeId, names, icons }: {
             </span>}
             <span className="chat-card-agent-label">{versus}</span>
           </div>
-        </button>
-        <ArenaDelete run={run} />
+      </>;
+      return <div key={run.id}
+        className={`standalone-chat-row chat-card-row arena-card${active ? ' active' : ''}${menu?.id === run.id ? ' menu-open' : ''}${editing ? ' is-renaming' : ''}`}
+        onContextMenu={event => openMenu(event, run.id)}>
+        {editing ? (
+          // A field cannot sit in a button, so the card is a plain box until the title is saved.
+          <div className="standalone-chat-select chat-card-select">{body}</div>
+        ) : <button type="button" className="standalone-chat-select chat-card-select"
+          aria-current={active || undefined}
+          title={[run.task, versus, new Date(run.createdAt).toLocaleString()].join('\n')}
+          onClick={() => openRun(run)}
+          onKeyDown={event => { if (event.key === 'F2') setRenaming(run.id); }}>
+          {body}
+        </button>}
+        {menu?.id === run.id && <ChatRowMenu
+          key={`${menu.at.x}:${menu.at.y}`}
+          title={title}
+          at={menu.at}
+          returnFocus={menu.row.querySelector<HTMLElement>('.standalone-chat-select')}
+          onClose={() => setMenu(null)}
+          items={[
+            { label: 'Open', icon: MENU_ICONS.open, onSelect: () => openRun(run) },
+            { label: 'Rename', icon: MENU_ICONS.rename, onSelect: () => setRenaming(run.id) },
+            { label: 'Copy task', icon: MENU_ICONS.copy, onSelect: () => void copyTextToClipboard(run.task)
+              .then(() => showToast('Task copied', 'success'), () => showToast('Could not copy the task', 'error')) },
+            { label: 'Delete…', icon: MENU_ICONS.delete, danger: true, separated: true, onSelect: () => setDeleting(run.id) },
+          ]}
+        />}
+        {deleting === run.id && <ArenaDeleteConfirm run={run} onClose={() => setDeleting(null)} />}
       </div>;
     })}</div>}
   </section>;

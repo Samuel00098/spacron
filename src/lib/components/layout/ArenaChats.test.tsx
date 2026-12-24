@@ -165,13 +165,13 @@ it('opens independent chats concurrently and restores both without resending', a
   fireEvent.click(screen.getByText('Cancel'));
   expect(mocks.remove).not.toHaveBeenCalled();
   fireEvent.click(screen.getByLabelText('Delete chat codex'));
-  fireEvent.click(screen.getByRole('button', { name: 'Delete chat' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
   await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith('codex'));
   const [remaining] = get(arenaHistory);
   expect(remaining.competitors.map(c => c.chatId)).toEqual(['claude']);
   active.rerender(<ArenaChats run={remaining} />);
   fireEvent.click(screen.getByLabelText('Delete chat claude'));
-  fireEvent.click(screen.getByRole('button', { name: 'Delete chat' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
   await waitFor(() => expect(get(arenaHistory)).toHaveLength(0));
   expect(get(selectedArenaRun)).toBeNull();
   active.unmount();

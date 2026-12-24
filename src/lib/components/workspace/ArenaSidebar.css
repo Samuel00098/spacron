@@ -1,0 +1,3 @@
+.arena-card-agents { display: inline-flex; flex: none; align-items: center; gap: 5px; }
+/* No hover buttons take the status's place here, so it stays put. */
+.project-list-chats .chat-card-row.arena-card:is(:hover, .menu-open) .chat-card-right-slot { opacity: 1; pointer-events: auto; }

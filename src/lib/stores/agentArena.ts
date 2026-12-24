@@ -515,6 +515,19 @@ export function rankCompetitor(run: ArenaRun, index: number, place: number) {
   return pending;
 }
 
+export function renameArenaRun(run: ArenaRun, name: string) {
+  const pending = historyEdit.then(async () => {
+    const matchName = name.trim().slice(0, 48);
+    if (!matchName) return;
+    const owner = [...get(historyByProject)].find(([, runs]) => runs.some(r => r.id === run.id));
+    if (!owner) throw new Error('Run changed');
+    const [projectId, runs] = owner;
+    await persistRuns(projectId, runs.map(r => r.id === run.id ? { ...r, matchName } : r), true);
+  });
+  historyEdit = pending.catch(() => {});
+  return pending;
+}
+
 export function deleteArenaChats(run: ArenaRun, competitor?: ArenaCompetitor) {
   const pending = historyEdit.then(() => removeArenaChats(run, competitor));
   historyEdit = pending.catch(() => {});

@@ -3,7 +3,13 @@ import { renameStructuredRecord } from '$lib/services/structured-chat/session-st
 import './ThreadTitle.css';
 
 /** The field a thread's title turns into. Enter or clicking away saves, Escape or an empty title keeps the old one. */
-export function ThreadTitleInput({ recordId, title, onDone }: { recordId: string; title: string; onDone: () => void }) {
+export function ThreadTitleInput({ recordId, title, onDone, onSave = (next) => renameStructuredRecord(recordId, next) }: {
+  recordId: string;
+  title: string;
+  onDone: () => void;
+  /** Where the new title goes, for a row that is not a chat of its own. */
+  onSave?: (title: string) => void;
+}) {
   const [value, setValue] = useState(title);
   const input = useRef<HTMLInputElement>(null);
   // Leaving the field blurs it as well, so only the first way out counts.
@@ -19,7 +25,7 @@ export function ThreadTitleInput({ recordId, title, onDone }: { recordId: string
     if (done.current) return;
     done.current = true;
     const next = value.trim();
-    if (save && next && next !== title) renameStructuredRecord(recordId, next);
+    if (save && next && next !== title) onSave(next);
     onDone();
   }
 
