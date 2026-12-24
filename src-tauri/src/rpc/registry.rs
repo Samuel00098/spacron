@@ -134,6 +134,7 @@ pub fn build_registry() -> RpcRegistry {
         crate::commands::fs_watch::stop_fs_watch,
         crate::commands::http::http_send_request,
         crate::commands::remote_relay::remote_relay_start,
+        crate::commands::remote_probe::remote_machine_probe,
         crate::commands::remote_tunnel::remote_tunnel_open_mcp,
         crate::commands::remote_tunnel::remote_tunnel_forward,
         crate::commands::remote_tunnel::remote_tunnel_close_all,

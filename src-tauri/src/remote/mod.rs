@@ -53,6 +53,7 @@ mod phone_push;
 mod phone_gateway;
 mod box_mcp;
 mod box_proxy;
+mod identity;
 mod tunnel;
 
 /// Binary frame kinds (first byte of a server→client binary message).
@@ -632,6 +633,7 @@ fn handle_control(
                 "lsp_check_server" => lsp_check_server(args),
                 "lsp_start" => lsp_start(args, state),
                 "workspace_info" => workspace_info(state),
+                "machine_info" => Ok(identity::machine_info()),
                 // This server's run: saved terminal ids are only meaningful
                 // against the same run, which outlives the desktop app.
                 "terminal_instance_id" => Ok(json!(server_instance_id())),
