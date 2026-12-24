@@ -72,7 +72,10 @@ export default function ThreadLinks({ source, threads, attach, fork, busy }: {
           {rows.map(row => {
             const name = row.title || 'Untitled';
             return <div className="thread-row" key={row.id}>
-              <button className="thread-attach" draggable onDragStart={e => e.dataTransfer.setData('text/plain', 'spacron-thread://' + row.id)}
+              <button className="thread-attach" draggable onDragStart={e => {
+                e.dataTransfer.setData('text/plain', 'spacron-thread://' + row.id);
+                e.dataTransfer.setData('application/x-spacron-thread', row.id);
+              }}
                 title={'Attach ' + row.title + ' / ' + new Date(row.updatedAt).toLocaleString()}
                 onClick={() => attach(row.id)}>
                 <span>@ {name}</span><small>{row.provider}</small>

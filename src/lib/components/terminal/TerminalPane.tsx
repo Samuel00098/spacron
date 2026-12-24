@@ -58,6 +58,7 @@ import {
 import { useSettingsStore } from '$lib/stores/zustand/settings';
 import { isModalOpen } from '$lib/react/useModalFocus';
 import { formatShortcutLabel, isMacPlatform } from '$lib/utils/shortcut-label';
+import { findTerminalThreadRecordId, formatThreadDropForTerminal } from '$lib/services/structured-chat/terminal-threads';
 import { activeTheme } from '$lib/stores/theme';
 import { showTerminal } from '$lib/stores/layout';
 import { activeProject, projects } from '$lib/stores/workspace';
@@ -1213,6 +1214,7 @@ function TerminalPane({
     // remove the DOM listeners even though registration happens after open.
     let domPasteHandler: ((event: ClipboardEvent) => void) | null = null;
     let htmlDragOverHandler: ((event: DragEvent) => void) | null = null;
+    let htmlDragLeaveHandler: ((event: DragEvent) => void) | null = null;
     let htmlDropHandler: ((event: DragEvent) => void) | null = null;
 
     const term = new Terminal({
@@ -1428,14 +1430,33 @@ function TerminalPane({
       };
       container.addEventListener('paste', handleDomPaste as EventListener);
 
-      // HTML5 file drops: the fallback for non-Tauri runtimes (plain-browser
-      // dev sessions) where `onDragDropEvent` never fires. In Tauri the OS
-      // handler below owns drops, so this only acts when files are present.
+      // HTML5 drops: handles dragged Spacron threads (chat or terminal) on all
+      // platforms, plus browser file drops when OS file-drop events don't fire.
       const handleHtmlFileDrop = (event: DragEvent) => {
-        const files = event.dataTransfer?.files;
+        const dt = event.dataTransfer;
+        const rawPlain = dt?.getData('text/plain')?.trim() ?? '';
+        const threadId = dt?.getData('application/x-spacron-thread')?.trim()
+          || (rawPlain.startsWith('spacron-thread://') ? rawPlain.slice('spacron-thread://'.length).trim() : '');
+        if (threadId) {
+          event.preventDefault();
+          event.stopPropagation();
+          setIsDragOver(false);
+          void (async () => {
+            try {
+              const dropped = await formatThreadDropForTerminal(threadId, findTerminalThreadRecordId(sessionId));
+              pasteIntoTerminal(dropped.text);
+              showToast(`Attached context from "${dropped.title}"`, 'info');
+            } catch (error) {
+              showToast(error instanceof Error ? error.message : String(error), 'warning');
+            }
+          })();
+          return;
+        }
+        const files = dt?.files;
         if (!files || files.length === 0) return;
         event.preventDefault();
         event.stopPropagation();
+        setIsDragOver(false);
         void (async () => {
           const paths: string[] = [];
           for (const file of Array.from(files)) {
@@ -1456,12 +1477,23 @@ function TerminalPane({
         })();
       };
       const handleHtmlDragOver = (event: DragEvent) => {
-        if (event.dataTransfer?.types?.includes('Files')) event.preventDefault();
+        const types = event.dataTransfer?.types;
+        if (types?.includes('Files') || types?.includes('application/x-spacron-thread')) {
+          event.preventDefault();
+          setIsDragOver(true);
+        }
+      };
+      const handleHtmlDragLeave = (event: DragEvent) => {
+        if (!container.contains(event.relatedTarget as Node | null)) {
+          setIsDragOver(false);
+        }
       };
       container.addEventListener('dragover', handleHtmlDragOver);
+      container.addEventListener('dragleave', handleHtmlDragLeave);
       container.addEventListener('drop', handleHtmlFileDrop);
       domPasteHandler = handleDomPaste as unknown as (event: ClipboardEvent) => void;
       htmlDragOverHandler = handleHtmlDragOver;
+      htmlDragLeaveHandler = handleHtmlDragLeave;
       htmlDropHandler = handleHtmlFileDrop;
 
       const replay = getSessionReplay(sessionId);
@@ -1800,6 +1832,7 @@ function TerminalPane({
       container.removeEventListener('mousedown', handleTerminalMiddleClickPaste);
       if (domPasteHandler) container.removeEventListener('paste', domPasteHandler as EventListener);
       if (htmlDragOverHandler) container.removeEventListener('dragover', htmlDragOverHandler);
+      if (htmlDragLeaveHandler) container.removeEventListener('dragleave', htmlDragLeaveHandler);
       if (htmlDropHandler) container.removeEventListener('drop', htmlDropHandler);
       unregisterDataCallback(sessionId);
       unregisterExitCallback(sessionId);

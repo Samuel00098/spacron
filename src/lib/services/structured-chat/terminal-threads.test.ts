@@ -4,12 +4,17 @@ import { get } from '$lib/stores/storeCompat';
 const mocks = vi.hoisted(() => ({
   spawn: vi.fn(),
   kill: vi.fn(),
+  invoke: vi.fn(async (..._args: unknown[]) => ''),
   readTranscript: vi.fn(),
   getBoundTranscript: vi.fn((..._args: unknown[]) => null as string | null),
   readAgentScreen: vi.fn((..._args: unknown[]) => null as string | null),
   exitListeners: [] as Array<(info: { sessionId: number }) => void>,
   ensureStarted: vi.fn((..._args: unknown[]) => Promise.resolve(-1)),
   hydrate: vi.fn((..._args: unknown[]) => Promise.resolve(-1)),
+}));
+
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: (...args: unknown[]) => mocks.invoke(...args),
 }));
 
 vi.mock('$lib/services/terminal-chat', async (importOriginal) => {
@@ -83,7 +88,7 @@ vi.mock('$lib/services/structured-chat/standalone-structured', async (importOrig
 
 import { getTerminalAgentEntries } from './agent-catalog';
 import { buildProjectBriefMessage } from '$lib/services/orchestrator/agent-charter';
-import { agentTurnStates, noteAgentPrompted } from '$lib/stores/agentTurnState';
+import { agentTurnStates, noteAgentPrompted, noteAgentTurnEnded } from '$lib/stores/agentTurnState';
 import {
   __resetSessionStoreForTests,
   autoNameStructuredRecord,
@@ -99,6 +104,8 @@ import { threadPrompt } from './thread-links';
 import {
   __resetTerminalThreadsForTests,
   canSwitchTerminalThreadToChat,
+  findTerminalThreadRecordId,
+  formatThreadDropForTerminal,
   getTerminalThreadSessionId,
   launchTerminalThread,
   readTerminalThreadMessages,
@@ -110,6 +117,8 @@ import {
   terminalThreadSessions,
 } from './terminal-threads';
 
+const flushAsync = () => new Promise((resolve) => setTimeout(resolve, 0));
+
 beforeEach(() => {
   __resetTerminalThreadsForTests();
   __resetSessionStoreForTests();
@@ -118,6 +127,8 @@ beforeEach(() => {
   mocks.spawn.mockReset();
   mocks.kill.mockReset();
   mocks.kill.mockResolvedValue(undefined);
+  mocks.invoke.mockReset();
+  mocks.invoke.mockResolvedValue('');
   mocks.readTranscript.mockReset();
   mocks.readTranscript.mockResolvedValue(null);
   mocks.getBoundTranscript.mockReset();
@@ -169,9 +180,16 @@ describe('terminal threads', () => {
     expect(updated.titleAuto).toBe(true);
     expect(canSwitchTerminalThreadToChat(updated)).toBe(false);
 
-    // Sending a prompt in terminal mode auto-names the thread, matching chat mode.
+    // Sending a prompt keeps the thread as "New thread" until a response lands.
     noteAgentPrompted(42, 'Fix the sidebar alignment');
-    expect(get(structuredSessions)[record.id].title).toBe('Fix the sidebar alignment');
+    expect(get(structuredSessions)[record.id].title).toBeNull();
+    expect(get(structuredSessions)[record.id].titleAuto).toBe(true);
+
+    // Once the agent responds, it generates and sets the thread title.
+    mocks.invoke.mockResolvedValueOnce('TITLE: Sidebar alignment fix');
+    noteAgentTurnEnded(42, 'finished', 'declared');
+    await flushAsync();
+    expect(get(structuredSessions)[record.id].title).toBe('Sidebar alignment fix');
     expect(get(structuredSessions)[record.id].titleAuto).toBe(false);
 
     // Clicking New thread must create a fresh chat rather than reusing the terminal thread.
@@ -295,9 +313,11 @@ describe('terminal threads', () => {
     expect(after.nativeSessionId).toBeNull();
     expect(recordItemsSnapshot(record.id)).toEqual([]);
 
-    // Sending the first chat message now renames the thread automatically.
-    expect(autoNameStructuredRecord(record.id, 'Refactor billing checkout')).toBe(true);
-    expect(get(structuredSessions)[record.id].title).toBe('Refactor billing checkout');
+    // Once the first message gets a response, auto-naming generates and sets the title.
+    mocks.invoke.mockResolvedValueOnce('TITLE: Billing checkout refactor');
+    expect(autoNameStructuredRecord(record.id, 'Refactor billing checkout', null, 'Refactored checkout flow.')).toBe(true);
+    await flushAsync();
+    expect(get(structuredSessions)[record.id].title).toBe('Billing checkout refactor');
   });
 
   it('keeps real messages after stripping the leading bootstrap brief turn', () => {
@@ -526,5 +546,37 @@ describe('terminal threads', () => {
       'user:Summarize build error',
       'assistant:Missing export in index.ts',
     ]);
+  });
+
+  it('formats a dragged chat thread for pasting into a terminal thread and links both threads', async () => {
+    mocks.spawn.mockResolvedValueOnce(110);
+    const chatRecord = createProjectListChatRecord({
+      projectId: 'proj-1',
+      cwd: '/repo',
+      provider: 'claude',
+    });
+    updateStandaloneStructuredRecord(chatRecord.id, { title: 'Auth refactor', titleAuto: false });
+    syncTerminalTranscriptIntoRecord(chatRecord.id, [
+      { id: 'u1', kind: 'user', text: 'Where is token refresh handled?' },
+      { id: 'a1', kind: 'assistant', text: 'In src/lib/auth/refresh.ts.' },
+    ]);
+
+    const termRecord = createProjectListChatRecord({
+      projectId: 'proj-1',
+      cwd: '/repo',
+      provider: 'claude',
+    });
+    await launchTerminalThread(termRecord.id, { command: 'aider' });
+    expect(findTerminalThreadRecordId(110)).toBe(termRecord.id);
+
+    const dropped = await formatThreadDropForTerminal(chatRecord.id, termRecord.id);
+    expect(dropped.title).toBe('Auth refactor');
+    expect(dropped.text).toContain('Context from thread "Auth refactor"');
+    expect(dropped.text).toContain('Where is token refresh handled?');
+    expect(dropped.text).toContain('In src/lib/auth/refresh.ts.');
+    expect(get(structuredSessions)[termRecord.id].linkedThreads).toContain(chatRecord.id);
+
+    // Dropping a terminal thread onto itself is rejected cleanly.
+    await expect(formatThreadDropForTerminal(termRecord.id, termRecord.id)).rejects.toThrow(/thread you are in/i);
   });
 });

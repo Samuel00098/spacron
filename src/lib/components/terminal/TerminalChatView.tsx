@@ -87,7 +87,7 @@ import { chatFollowUpSuggestions, findShortcutKeys } from '$lib/stores/settings'
 import { useSettingsStore } from '$lib/stores/zustand/settings';
 import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 import { toggleTerminalTranscription } from '$lib/services/transcription-hotkey';
-import { DictationIcon, DictationNote, DictationPreview, useComposerDictation } from '$lib/components/shared/DictationControls';
+import { DictationIcon, DictationPreview, DictationWaveformBar, useComposerDictation } from '$lib/components/shared/DictationControls';
 import type { WorktreeInfo } from '$lib/services/orchestrator/worktree-manager';
 import ImageViewer, { persistAnnotatedPng, type ViewerImage } from '$lib/components/shared/ImageViewer';
 import { requestTerminalInput, terminalInputRequest, terminalChatInputRequest } from '$lib/stores/terminal';
@@ -175,7 +175,7 @@ import PermissionCard, { approvalChoices } from './PermissionCard';
 import { answerDisplayLabels, type AskAnswer } from '$lib/services/structured-chat/ask';
 import { formatTextAskReply, withoutPanelPrompt, trailingAssistantTextAsk } from '$lib/services/structured-chat/text-questions';
 import { ownsUsageContinue } from '$lib/services/structured-chat/usage-continue';
-import { answerStructuredApproval, autoNameStructuredPane, hydrateStructuredHistory, reconnectStructuredSession, recordForPane, recordSubagentSpawnCommand, resumeStoppedTurn, subagentSpawnReceipts, useStructuredSessionRecord } from '$lib/services/structured-chat/session-store';
+import { answerStructuredApproval, hydrateStructuredHistory, reconnectStructuredSession, recordForPane, recordSubagentSpawnCommand, resumeStoppedTurn, subagentSpawnReceipts, useStructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { runStructuredCommand, STRUCTURED_COMMANDS } from '$lib/services/structured-chat/commands';
 import { claudeCatalogId, modelCatalogNote, modelCatalogStatus, selectedModelIssue } from '$lib/services/structured-chat/model-catalog';
 import { requestHandoffPicker } from '$lib/services/structured-chat/handoff-coordinator';
@@ -1137,7 +1137,6 @@ export default function TerminalChatView({
     setSending(true);
     try {
       if (structuredMode && structuredAgent) {
-        autoNameStructuredPane(sessionId, text);
         rememberInflightSend(draftOwner, text);
         try {
           if (lazyStart && onLazySend) {
@@ -1205,7 +1204,6 @@ export default function TerminalChatView({
           onSwitchAgent,
         });
         if (!result.handled) {
-          autoNameStructuredPane(sessionId, text);
           if (lazyStart && onLazySend) {
             await onLazySend(text, []);
           } else {
@@ -2964,10 +2962,10 @@ export default function TerminalChatView({
             </div>
           )}
           <PastedKeyList draft={draft} setDraft={setDraft} />
-          <DictationNote phase={dictation} />
           <DictationPreview textarea={textareaRef} />
           <textarea
             ref={textareaRef}
+            className={dictation !== 'idle' ? 'dictation-textarea-live' : undefined}
             data-chat-composer={sessionId}
             aria-label={agentLabel}
             value={draft}
@@ -2990,6 +2988,7 @@ export default function TerminalChatView({
             onFocus={() => { setMenuDismissed(null); clearStructuredChatUnread(sessionId); }}
             onKeyDown={onKeyDown}
           />
+          <DictationWaveformBar phase={dictation} />
           <div className="terminal-chat-composer-bar">
             <button
               type="button"

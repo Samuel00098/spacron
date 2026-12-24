@@ -784,7 +784,10 @@ export default function ProjectListChatRows({
             className="standalone-chat-select chat-card-select"
             aria-current={active ? 'true' : undefined}
             draggable
-            onDragStart={(event) => event.dataTransfer.setData('text/plain', 'spacron-thread://' + record.id)}
+            onDragStart={(event) => {
+              event.dataTransfer.setData('text/plain', 'spacron-thread://' + record.id);
+              event.dataTransfer.setData('application/x-spacron-thread', record.id);
+            }}
             onClick={() => openRow(record)}
             onDoubleClick={() => startRename(record.id)}
             onKeyDown={(event) => { if (event.key === 'F2') startRename(record.id); }}
@@ -932,7 +935,10 @@ export default function ProjectListChatRows({
             className="standalone-chat-select chat-slim-select"
             aria-current={active ? 'true' : undefined}
             draggable
-            onDragStart={(event) => event.dataTransfer.setData('text/plain', 'spacron-thread://' + record.id)}
+            onDragStart={(event) => {
+              event.dataTransfer.setData('text/plain', 'spacron-thread://' + record.id);
+              event.dataTransfer.setData('application/x-spacron-thread', record.id);
+            }}
             onClick={() => {
               dismissHover();
               openRow(record);
