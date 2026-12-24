@@ -1,7 +1,7 @@
 ﻿import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { arenaOpen } from '$lib/services/bots/bots';
-import { useStructuredAgentCatalog, loadStructuredAgentModels } from '$lib/services/structured-chat/agent-catalog';
+import { useStructuredAgentCatalog, loadStructuredAgentModels, resolveStructuredAgentModels } from '$lib/services/structured-chat/agent-catalog';
 import type { AgentProviderModel } from '$lib/services/chat-provider-adapters';
 import { arenaHistory, selectedArenaRun, arenaState, loadArena, startArenaRun, type ArenaAgentSelection, type ArenaPlacement } from '$lib/stores/agentArena';
 import Dropdown from '../shared/Dropdown';
@@ -14,6 +14,8 @@ const ArenaChats = lazy(() => import('./ArenaChats'));
 
 type Slot = ArenaAgentSelection & { id: number };
 const emptySlot = (id: number): Slot => ({ id, command: '', name: '' });
+const defaultModelFor = (list: AgentProviderModel[]) =>
+  list.find(m => m.isDefault && m.supported !== false) ?? list.find(m => m.supported !== false);
 
 function Competitor({ slot, number, catalog, change, remove }: {
   slot: Slot;
@@ -22,15 +24,33 @@ function Competitor({ slot, number, catalog, change, remove }: {
   change: (slot: Slot) => void;
   remove?: () => void;
 }) {
-  const [models, setModels] = useState<AgentProviderModel[] | null>(null);
   const { command, model, id } = slot;
   const provider = catalog.find(entry => entry.command === command)?.agent;
+  const [models, setModels] = useState<AgentProviderModel[] | null>(() => {
+    if (!provider) return null;
+    const cached = resolveStructuredAgentModels(provider);
+    return cached.length ? cached : null;
+  });
+  const slotRef = useRef(slot);
+  slotRef.current = slot;
+  const changeRef = useRef(change);
+  changeRef.current = change;
+  const pickedModelRef = useRef(Boolean(model));
+
   useEffect(() => {
     if (!provider) return;
     let current = true;
     loadStructuredAgentModels(provider)
-      .then(list => { if (current) setModels(list); })
-      .catch(() => { if (current) setModels([]); });
+      .then(list => {
+        if (!current) return;
+        setModels(list);
+        const latest = slotRef.current;
+        const pick = defaultModelFor(list);
+        if (pick && (!latest.model || (!pickedModelRef.current && !list.some(m => m.id === latest.model)))) {
+          changeRef.current({ ...latest, model: pick.id, effort: undefined });
+        }
+      })
+      .catch(() => { if (current) setModels(prev => prev ?? []); });
     return () => { current = false; };
   }, [provider]);
 
@@ -50,23 +70,26 @@ function Competitor({ slot, number, catalog, change, remove }: {
       onChange={value => {
         const agent = catalog.find(a => a.command === value);
         if (!agent || value === command) return;
-        setModels(null);
-        change({ id, command: value, name: agent.name });
+        const cached = resolveStructuredAgentModels(agent.agent);
+        const pick = defaultModelFor(cached);
+        pickedModelRef.current = false;
+        setModels(cached.length ? cached : null);
+        change({ id, command: value, name: agent.name, ...(pick ? { model: pick.id } : {}) });
       }} />
     <Dropdown ariaLabel={`Model ${number}`} value={model ?? ''} disabled={!models?.length}
-      placeholder={!command ? 'Choose model' : 'Loading models…'}
-      options={models ? [
-        { value: '', label: 'CLI default' },
-        ...models.map(m => ({ value: m.id, label: m.label, disabled: m.supported === false, tooltip: m.supportReason || m.id })),
-      ] : []}
-      onChange={value => change({ ...slot, model: value, effort: undefined })} />
+      placeholder={!command ? 'Choose model' : models?.length === 0 ? 'No models reported' : 'Loading models…'}
+      options={models ? models.map(m => ({ value: m.id, label: m.label, disabled: m.supported === false, tooltip: m.supportReason || m.id })) : []}
+      onChange={value => {
+        pickedModelRef.current = true;
+        change({ ...slot, model: value, effort: undefined });
+      }} />
     <Dropdown ariaLabel={'Reasoning ' + number} value={slot.effort ?? ''} disabled={!levels.length}
       options={[
         { value: '', label: levels.length ? 'Reasoning: Default' : selected ? 'Reasoning: Automatic' : 'Choose model for reasoning' },
         ...levels.map(value => ({ value, label: 'Reasoning: ' + value })),
       ]}
       onChange={value => change({ ...slot, effort: value || undefined })} />
-    {models?.length === 0 && <p>No models reported. Using the CLI default.</p>}
+    {models?.length === 0 && <p>No models reported. Using the agent default.</p>}
   </div>;
 }
 
@@ -99,7 +122,7 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
     if (projectId && !arena.launching) void loadArena(projectId, rootPath);
   }, [projectId, rootPath, arena.launching]);
 
-  function update(next: Slot[]) {
+  function update(next: Slot[] | ((prev: Slot[]) => Slot[])) {
     setSlots(next);
     setConfirmed(false);
     setError('');
@@ -178,7 +201,7 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
                 <p>Agents are shuffled at launch. Tick a number to award a place. Tick it again to clear it.</p>
                 <div className="arena-slots">
                   {slots.map((slot, i) => <Competitor key={slot.id} slot={slot} number={i + 1} catalog={catalog}
-                    change={next => update(slots.map(s => s.id === next.id ? next : s))}
+                    change={next => update(prev => prev.map(s => s.id === next.id ? next : s))}
                     remove={slots.length > 2 ? () => update(slots.filter(s => s.id !== slot.id)) : undefined} />)}
                 </div>
                 {duplicate && <p role="alert">Choose a different agent, model or reasoning level for each competitor.</p>}

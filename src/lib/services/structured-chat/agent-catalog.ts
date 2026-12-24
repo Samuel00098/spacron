@@ -411,6 +411,12 @@ export async function loadStructuredAgentModels(
   cwd?: string | null,
 ): Promise<AgentProviderModel[]> {
   if (agent.startsWith('acp:')) return loadLocalAcpModels(agent, force, cwd);
+  if (!force) {
+    const known = cachedModelCatalog(agent);
+    if (known?.length) {
+      return finalizeAgentModels(agent, known.map((model) => fromStructuredModel(agent, model)));
+    }
+  }
   const command = commandForStructuredAgent(agent);
   const list = force
     ? await freshLiveAgentProviderModels(command, true)

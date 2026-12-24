@@ -5,7 +5,7 @@ import { arenaSending, type ArenaRun } from '$lib/stores/agentArena';
 import { structuredSessions } from '$lib/services/structured-chat/session-store';
 
 import { AgentBrandMark } from '../shared/useAgentBrand';
-import { useStructuredAgentCatalog, loadStructuredAgentModels } from '$lib/services/structured-chat/agent-catalog';
+import { useStructuredAgentCatalog, loadStructuredAgentModels, resolveStructuredAgentModels } from '$lib/services/structured-chat/agent-catalog';
 import type { AgentProviderModel } from '$lib/services/chat-provider-adapters';
 import { judgeEvidence, requestAgentVerdict, supportsJudge } from '$lib/services/arena-judge';
 export { judgeEvidence } from '$lib/services/arena-judge';
@@ -58,15 +58,19 @@ export default function ArenaJudge({ run }: { run: ArenaRun }) {
     trigger.current?.focus();
   }
   const agents = useStructuredAgentCatalog().filter(a => a.installed && supportsJudge(a.command));
-  const [models, setModels] = useState<AgentProviderModel[] | null>(null);
   const agent = agents.find(a => a.command === command);
   const id = agent?.agent;
+  const [models, setModels] = useState<AgentProviderModel[] | null>(() => {
+    if (!id) return null;
+    const cached = resolveStructuredAgentModels(id).filter(m => m.supported !== false);
+    return cached.length ? cached : null;
+  });
   useEffect(() => {
     if (!id) return;
     let active = true;
     loadStructuredAgentModels(id).then(list => {
       if (active) setModels(list.filter(m => m.supported !== false));
-    }).catch(() => { if (active) setModels([]); });
+    }).catch(() => { if (active) setModels(prev => prev ?? []); });
     return () => { active = false; };
   }, [id]);
   const sessions = useStore(structuredSessions);
@@ -106,8 +110,10 @@ export default function ArenaJudge({ run }: { run: ArenaRun }) {
 
   function choose(next: string) {
     if (command === next) return;
+    const nextId = agents.find(a => a.command === next)?.agent;
+    const cached = nextId ? resolveStructuredAgentModels(nextId).filter(m => m.supported !== false) : [];
     update({ command: next, selectedModel: '', filter: '', error: evidence ? '' : error });
-    setModels(null);
+    setModels(cached.length ? cached : null);
   }
 
   const choices = (models ?? []).filter(m => (m.label + ' ' + m.id).toLowerCase().includes(filter.trim().toLowerCase()));

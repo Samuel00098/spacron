@@ -16,6 +16,7 @@ vi.mock('$lib/services/structured-chat/agent-catalog', () => ({
     { command: 'other', name: 'Unsupported', installed: true },
   ],
   loadStructuredAgentModels: async (agent: string) => [{ id: agent + '-1', label: agent + ' model' }],
+  resolveStructuredAgentModels: () => [],
 }));
 vi.mock('$lib/stores/agentArena', () => ({ arenaSending: mock.sending }));
 vi.mock('$lib/stores/settings', () => ({

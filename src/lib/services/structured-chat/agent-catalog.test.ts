@@ -36,10 +36,12 @@ vi.mock('$lib/services/live-agent-models', () => ({
 
 import {
   getStructuredAgentEntries,
+  loadStructuredAgentModels,
   pickDefaultStructuredAgent,
   resolveStructuredAgentModels,
   STRUCTURED_AGENT_DEFS,
 } from './agent-catalog';
+import { loadLiveAgentProviderModels, freshLiveAgentProviderModels } from '$lib/services/live-agent-models';
 
 describe('agent-catalog', () => {
   beforeEach(() => {
@@ -113,5 +115,25 @@ describe('agent-catalog', () => {
       expect.objectContaining({ id: 'gpt-oss-120b-medium', label: 'GPT-OSS 120B (Medium)' }),
     ]);
     expect(resolved.find((m) => m.id === 'gpt-oss-120b-medium')?.reasoningEfforts).toBeUndefined();
+  });
+
+  it('reuses cached chat catalogs without probing the CLI unless forced', async () => {
+    vi.mocked(loadLiveAgentProviderModels).mockClear();
+    vi.mocked(freshLiveAgentProviderModels).mockClear();
+    h.structuredCatalogs.antigravity = [
+      { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)', description: null, efforts: [], defaultEffort: null },
+      { id: 'gemini-4-neon-low', label: 'Gemini 4 Neon (Low)', description: null, efforts: [], defaultEffort: null },
+    ];
+    h.liveModels.agy = [{ id: 'cli-only-model', label: 'CLI Only' }];
+
+    const fast = await loadStructuredAgentModels('antigravity');
+    expect(fast).toEqual([
+      expect.objectContaining({ id: 'gemini-4-neon', label: 'Gemini 4 Neon', reasoningEfforts: ['low', 'high'] }),
+    ]);
+    expect(loadLiveAgentProviderModels).not.toHaveBeenCalled();
+
+    const forced = await loadStructuredAgentModels('antigravity', true);
+    expect(forced).toEqual([expect.objectContaining({ id: 'cli-only-model' })]);
+    expect(freshLiveAgentProviderModels).toHaveBeenCalledWith('agy', true);
   });
 });

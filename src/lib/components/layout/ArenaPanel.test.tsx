@@ -1,13 +1,17 @@
 // @vitest-environment jsdom
 import { Activity } from 'react';
-import { expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import ArenaPanel from './ArenaPanel';
 import { startArenaRun } from '$lib/stores/agentArena';
 
+const catalogMock = vi.hoisted(() => ({
+  cached: [] as Array<{ id: string; label: string; isDefault?: boolean; reasoningEfforts?: string[] }>,
+}));
 vi.mock('$lib/services/bots/bots', () => ({ arenaOpen: {} }));
 vi.mock('$lib/services/structured-chat/agent-catalog', () => ({
   useStructuredAgentCatalog: () => [{ agent: 'codex', command: 'codex', name: 'Codex', installed: true }],
+  resolveStructuredAgentModels: () => catalogMock.cached,
   loadStructuredAgentModels: async () => [{ id: 'alpha', label: 'Alpha', reasoningEfforts: ['low', 'high'] }, { id: 'beta', label: 'Beta' }],
 }));
 vi.mock('../shared/useAgentBrand', () => ({ AgentBrandMark: () => null }));
@@ -16,7 +20,10 @@ vi.mock('$lib/stores/agentArena', () => ({
 }));
 vi.mock('$lib/react/useStore', () => ({ useStore: (store: unknown) => store }));
 
+afterEach(cleanup);
+
 it('compares two models from the same agent and prevents duplicate launches', async () => {
+  catalogMock.cached = [];
   const panel = (mode: 'visible' | 'hidden') =>
     <Activity mode={mode}><ArenaPanel projectId="test" rootPath="/repo" /></Activity>;
   const { container, rerender } = render(panel('visible'));
@@ -35,7 +42,7 @@ it('compares two models from the same agent and prevents duplicate launches', as
   fireEvent.change(screen.getByLabelText('Shared task'), { target: { value: 'Compare' } });
   await choose('Agent 1', 'Codex');
   await choose('Agent 2', 'Codex');
-  expect(screen.getByRole('alert')).toBeTruthy();
+  expect(await screen.findByRole('alert')).toBeTruthy();
   await choose('Model 1', 'Alpha');
   await choose('Model 2', 'Alpha');
   expect(screen.getByRole('alert')).toBeTruthy();
@@ -56,4 +63,19 @@ it('compares two models from the same agent and prevents duplicate launches', as
     matchName: 'Sprint Finals',
     agents: [expect.objectContaining({ model: 'alpha', effort: 'high' }), expect.objectContaining({ model: 'beta' })],
   }));
+});
+
+it('loads cached models immediately with no CLI default entry and unlocks reasoning', async () => {
+  catalogMock.cached = [
+    { id: 'alpha', label: 'Alpha', reasoningEfforts: ['low', 'high'] },
+    { id: 'beta', label: 'Beta', isDefault: true, reasoningEfforts: ['medium', 'high'] },
+  ];
+  render(<ArenaPanel projectId="test" rootPath="/repo" />);
+  fireEvent.click(screen.getByLabelText('Agent 1'));
+  fireEvent.click(await screen.findByRole('option', { name: 'Codex' }));
+  expect(screen.getByLabelText('Model 1').textContent).toContain('Beta');
+  expect((screen.getByLabelText('Reasoning 1') as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(screen.getByLabelText('Model 1'));
+  expect(screen.queryByRole('option', { name: 'CLI default' })).toBeNull();
+  expect(screen.getByRole('option', { name: 'Alpha' })).toBeTruthy();
 });
