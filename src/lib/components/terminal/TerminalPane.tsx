@@ -43,7 +43,6 @@ import {
   devPaneAssignments,
   allProjectSessions,
   isOrchestratorTrackedSession,
-  NO_PROJECT_TERMINAL_ID,
 } from '$lib/stores/terminal';
 import { resolvePaneProject } from './paneProject';
 import {
@@ -1058,7 +1057,7 @@ function TerminalPane({
     clearTerminal();
     if (paneIdx === -1) return;
     await killSession(sessionId);
-    await createTerminalSession(cwd, paneIdx, noProjectShell ? NO_PROJECT_TERMINAL_ID : undefined);
+    await createTerminalSession(cwd, paneIdx, noProjectShell ? sessionInfo?.projectId ?? undefined : undefined);
   }
 
   function selectionTargets(): (TerminalSelectionTarget & { agent: AgentTarget })[] {

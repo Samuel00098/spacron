@@ -21,7 +21,7 @@ import type { TerminalChatItem } from '$lib/services/terminal-chat';
 import type { Project } from '$lib/types/workspace';
 import { pickDefaultStructuredAgent } from './agent-catalog';
 import { commandForStructuredAgent, type StructuredChatAgent } from './panes';
-import { getAgentDisplayName } from '$lib/stores/terminal';
+import { closeNoProjectTerminals, getAgentDisplayName } from '$lib/stores/terminal';
 import { sendStructuredChat, structuredChatProvider } from './registry';
 import {
   allocateVirtualStructuredPaneId,
@@ -279,7 +279,9 @@ export function prewarmStandaloneStructuredChat(): void {
 export async function removeStandaloneStructuredChat(recordId: string): Promise<boolean> {
   await recordStartups.get(recordId)?.catch(() => {});
   recordVirtualPanes.delete(recordId);
-  return deleteStandaloneStructuredRecord(recordId);
+  const removed = await deleteStandaloneStructuredRecord(recordId);
+  if (removed) await closeNoProjectTerminals(recordId);
+  return removed;
 }
 
 /** Synthesize a Markdown planning brief from normalized structured chat items. */
@@ -405,6 +407,8 @@ export async function promoteStandaloneStructuredChatToProject(
     lifecycle: 'detached',
   });
   flushSessionStore();
+  // They sit in the chat's old folder, and the chat no longer shows them.
+  await closeNoProjectTerminals(recordId);
   pendingProjects.delete(recordId);
   projectFromChat.set(null);
   showProjectChat();

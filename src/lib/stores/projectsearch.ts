@@ -44,13 +44,14 @@ export function resetProjectSearchState() {
 }
 
 /** Shared by both search surfaces; late replies cannot cross a project switch
- * (including A -> B -> A) or overwrite a newer request. */
-export async function runProjectSearch(projectId: string | null): Promise<boolean> {
-  if (!projectId || useWorkspaceStore.getState().activeProjectId !== projectId) return false;
+ * (including A -> B -> A) or overwrite a newer request.
+ * `scoped` searches a folder that is not the active project (a no-project chat's). */
+export async function runProjectSearch(projectId: string | null, scoped = false): Promise<boolean> {
+  if (!projectId || (!scoped && useWorkspaceStore.getState().activeProjectId !== projectId)) return false;
   const generation = ++searchGeneration;
   const state = useProjectSearchStore.getState();
   const isCurrent = () => generation === searchGeneration
-    && useWorkspaceStore.getState().activeProjectId === projectId;
+    && (scoped || useWorkspaceStore.getState().activeProjectId === projectId);
   if (!state.searchQuery) {
     useProjectSearchStore.setState({ searchResults: null, searchError: null, searchLoading: false });
     return true;

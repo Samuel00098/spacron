@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { NO_PROJECT_TERMINAL_ID } from '$lib/stores/terminal';
+import { noProjectTerminalId } from '$lib/stores/terminal';
 import { resolvePaneProject } from './paneProject';
 
 const a = { root_path: 'C:/a' };
@@ -7,7 +7,7 @@ const b = { root_path: 'C:/b' };
 const base = { openProjects: new Map([['a', a], ['b', b]]), activeProject: a, liveCwd: null };
 
 it('never gives a no-project shell the open project folder', () => {
-  const session = { projectId: NO_PROJECT_TERMINAL_ID, cwd: 'C:/chat' };
+  const session = { projectId: noProjectTerminalId('chat-1'), cwd: 'C:/chat' };
   for (const foreign of [true, false]) {
     expect(resolvePaneProject({ ...base, session, foreign })).toEqual({ project: null, folder: 'C:/chat', noProject: true });
   }

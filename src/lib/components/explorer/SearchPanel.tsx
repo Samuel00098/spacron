@@ -10,6 +10,7 @@ import {
   searchResults,
   searchUseRegex,
   searchWholeWord,
+  resetProjectSearchState,
   runProjectSearch,
 } from '$lib/stores/projectsearch';
 import type { SearchFileResult, SearchMatch } from '$lib/stores/zustand/projectsearch';
@@ -49,7 +50,12 @@ function ChevronIcon({ collapsed }: { collapsed: boolean }) {
  * surface: the search box sits on top, `idle` (the file tree) shows while the
  * box is empty, and results replace it as soon as there is a query.
  */
-export default function SearchPanel({ idle, autoFocus = true }: { idle?: ReactNode; autoFocus?: boolean } = {}) {
+export default function SearchPanel({ idle, autoFocus = true, resolveScope }: {
+  idle?: ReactNode;
+  autoFocus?: boolean;
+  /** Search this folder's id instead of the active project; null means there is nothing to search yet. */
+  resolveScope?: () => Promise<string | null>;
+} = {}) {
   const projectId = useStore(activeProjectId);
   const query = useStore(searchQuery);
   const caseSensitive = useStore(searchCaseSensitive);
@@ -63,7 +69,17 @@ export default function SearchPanel({ idle, autoFocus = true }: { idle?: ReactNo
   const inputRef = useRef<HTMLInputElement | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   async function runSearch() {
-    await runProjectSearch(projectId);
+    if (!resolveScope) {
+      await runProjectSearch(projectId);
+      return;
+    }
+    try {
+      const scope = await resolveScope();
+      if (scope) await runProjectSearch(scope, true);
+      else searchResults.set({ files: [], total_matches: 0, truncated: false });
+    } catch (error) {
+      searchError.set(String(error));
+    }
   }
 
   function scheduleSearch() {
@@ -100,6 +116,15 @@ export default function SearchPanel({ idle, autoFocus = true }: { idle?: ReactNo
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
   }, [projectId]);
+
+  // The query and results are shared, so a chat's must not outlive its panel,
+  // nor the project's show inside a chat.
+  const scoped = Boolean(resolveScope);
+  useEffect(() => {
+    if (!scoped) return;
+    resetProjectSearchState();
+    return resetProjectSearchState;
+  }, [scoped]);
 
   useEffect(() => {
     if (autoFocus) {

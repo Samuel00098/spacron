@@ -1,4 +1,4 @@
-import { NO_PROJECT_TERMINAL_ID } from '$lib/stores/terminal';
+import { isNoProjectTerminalId } from '$lib/stores/terminal';
 
 /**
  * The project a terminal pane belongs to, and the folder it shows, copies and
@@ -15,7 +15,7 @@ export function resolvePaneProject<P extends { root_path: string }>(input: {
   liveCwd: string | null | undefined;
 }): { project: P | null; folder: string | null; noProject: boolean } {
   const { session, foreign, openProjects, activeProject, liveCwd } = input;
-  if (session?.projectId === NO_PROJECT_TERMINAL_ID) {
+  if (session && isNoProjectTerminalId(session.projectId)) {
     return { project: null, folder: liveCwd || session.cwd || null, noProject: true };
   }
   const project = foreign && session?.projectId

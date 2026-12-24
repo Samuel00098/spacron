@@ -35,7 +35,7 @@ vi.mock('$lib/services/pty-bridge', () => {
 
 import '$lib/stores/workspace';
 import { get } from '$lib/stores/storeCompat';
-import { activeSessionId, createTerminalSession, projectTerminalStates, sessions, setActiveTerminalProject } from '$lib/stores/terminal';
+import { activeSessionId, closeNoProjectTerminals, createTerminalSession, noProjectTerminalId, projectTerminalStates, sessions, setActiveTerminalProject } from '$lib/stores/terminal';
 import TerminalPanel from './TerminalPanel.tsx';
 import { terminalSplits } from './terminalSplits';
 
@@ -122,4 +122,20 @@ it('keeps no-project shells apart from the project active underneath', async () 
   expect(shellsOf('project-a').map((s) => s.id)).toEqual([own]);
   expect(get(sessions).map((s) => s.id)).toEqual([own]);
   expect(get(activeSessionId)).toBe(own);
+});
+
+it('gives each no-project chat its own shells and ends only the closed chat\'s', async () => {
+  const [one, two] = [noProjectTerminalId('one'), noProjectTerminalId('two')];
+  const shellsOf = (id: string) => get(projectTerminalStates).get(id)?.sessions ?? [];
+  render(
+    <>
+      <TerminalPanel tabbed detached projectId={one} resolveDetachedCwd={async () => 'C:/one'} />
+      <TerminalPanel tabbed detached projectId={two} resolveDetachedCwd={async () => 'C:/two'} />
+    </>,
+  );
+  await waitFor(() => expect(shellsOf(one).map((s) => s.cwd)).toEqual(['C:/one']));
+  await waitFor(() => expect(shellsOf(two).map((s) => s.cwd)).toEqual(['C:/two']));
+  await closeNoProjectTerminals('one');
+  expect(shellsOf(one)).toHaveLength(0);
+  expect(shellsOf(two)).toHaveLength(1);
 });

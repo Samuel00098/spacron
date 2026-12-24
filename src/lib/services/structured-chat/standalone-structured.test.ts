@@ -29,6 +29,7 @@ const h = vi.hoisted(() => {
     states,
     invoke: vi.fn(),
     createProjectFolder: vi.fn(),
+    closeNoProjectTerminals: vi.fn(async () => {}),
   };
 });
 
@@ -44,6 +45,7 @@ vi.mock('$lib/stores/terminal', () => ({
   getAgentDisplayName: (preset: 'codex' | 'claude' | 'opencode') => h[preset]?.label ?? preset,
   activeSessionId: { subscribe: (fn: (v: unknown) => void) => { fn(null); return () => {}; } },
   setActiveSession: vi.fn(),
+  closeNoProjectTerminals: h.closeNoProjectTerminals,
 }));
 vi.mock('$lib/stores/workspace', async () => {
   const { writable } = await import('$lib/stores/storeCompat');
@@ -93,6 +95,7 @@ import {
   searchListChats,
   ensureStandaloneWorkspaceCwd,
   noProjectTerminalFolder,
+  removeStandaloneStructuredChat,
   ensureStandaloneRecordStarted,
   promoteStandaloneStructuredChatToProject,
   sendStandaloneStructuredMessage,
@@ -136,6 +139,12 @@ describe('standalone-structured', () => {
     expect(await noProjectTerminalFolder(rec.id)).toBe(`C:/Scratch/${rec.id}`);
     expect(opened()).toBe(1);
     expect(await noProjectTerminalFolder(null)).toBe('C:/Scratch/no-project-terminal');
+  });
+
+  it('ends the terminals of a chat that is deleted', async () => {
+    const rec = createStandaloneStructuredRecord({ provider: 'claude' });
+    expect(await removeStandaloneStructuredChat(rec.id)).toBe(true);
+    expect(h.closeNoProjectTerminals).toHaveBeenCalledWith(rec.id);
   });
 
   it('updates draft agent lazily before first send, boots on send, and swaps live thereafter', async () => {
@@ -317,6 +326,7 @@ describe('standalone-structured', () => {
     await sendStandaloneStructuredMessage(rec.id, 'Outline API design');
 
     const project = await promoteStandaloneStructuredChatToProject(rec.id, 'C:/Projects', 'NewApp');
+    expect(h.closeNoProjectTerminals).toHaveBeenCalledWith(rec.id);
     expect(project.id).toBe('proj-99');
     expect(h.invoke).toHaveBeenCalledWith('chat_workspace_export', { workspaceId: rec.id, projectId: 'proj-99' });
     expect(h.invoke).toHaveBeenCalledWith('fs_write_file_checked', expect.objectContaining({

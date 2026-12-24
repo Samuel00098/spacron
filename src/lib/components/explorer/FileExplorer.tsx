@@ -98,10 +98,14 @@ function PreviewIcon() {
   );
 }
 
-export default function FileExplorer({ rootOverride = null }: { rootOverride?: string | null } = {}) {
+export default function FileExplorer({ rootOverride = null, noProject = false }: {
+  rootOverride?: string | null;
+  /** A no-project chat: show only its own folder, never the active project's. */
+  noProject?: boolean;
+} = {}) {
   const menu = useStore(contextMenu);
   const project = useStore(activeProject);
-  const effectiveRoot = rootOverride || project?.root_path || null;
+  const effectiveRoot = rootOverride || (noProject ? null : project?.root_path) || null;
   const rootNodesByPath = useStore(projectRootNodes);
   const loadingRoots = useStore(loadingProjectRoots);
   const createPath = useStore(creatingPath);
@@ -337,6 +341,10 @@ export default function FileExplorer({ rootOverride = null }: { rootOverride?: s
                 </div>
               )}
             </section>
+          </div>
+        ) : noProject ? (
+          <div className="tree-empty">
+            <p>This chat has no files yet</p>
           </div>
         ) : (
           <EmptyWorkspace />

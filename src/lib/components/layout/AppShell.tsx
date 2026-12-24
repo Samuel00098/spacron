@@ -57,6 +57,7 @@ import {
   prewarmStandaloneStructuredChat,
   topProjectListChat,
 } from '$lib/services/structured-chat/standalone-structured';
+import { openStandaloneWorkspace } from '$lib/services/standalone-chat';
 import StandaloneChatPanel from '$lib/components/workspace/StandaloneChatPanel.tsx';
 import ProjectListChatPanel from '$lib/components/workspace/ProjectListChatPanel.tsx';
 import TerminalThreadHost from '$lib/components/workspace/TerminalThreadHost.tsx';
@@ -140,7 +141,9 @@ import {
   setActiveTerminalProject,
   releaseStartupShellClaim,
   createTerminalSession,
-  NO_PROJECT_TERMINAL_ID,
+  getActiveTerminalProjectId,
+  isNoProjectTerminalId,
+  noProjectTerminalId,
   activeSessionId,
   devActiveSessionId,
   getSessionPromptTargetLabel,
@@ -528,11 +531,12 @@ function PanelHost({ id, onClose }: { id: AuxPanelId; onClose?: () => void }) {
 function SidebarContent({
   tab,
   onOpenIssues,
-  filesRootOverride = null,
+  noProjectChat = null,
 }: {
   tab: SidebarTab;
   onOpenIssues: () => void;
-  filesRootOverride?: string | null;
+  /** The no-project chat on screen: Files and search stay in its own folder. */
+  noProjectChat?: { root: string | null; workspaceId: string | null } | null;
 }) {
   if (tab === 'projects') return <ProjectHUD />;
   if (tab === 'search') return <SearchPanel />;
@@ -542,7 +546,17 @@ function SidebarContent({
 
   if (tab === 'problems') return <ProblemsPanel />;
   // Files and Search are one surface: a search box over the file tree.
-  return <SearchPanel idle={<FileExplorer rootOverride={filesRootOverride} />} autoFocus={false} />;
+  return (
+    <SearchPanel
+      idle={<FileExplorer rootOverride={noProjectChat?.root ?? null} noProject={noProjectChat !== null} />}
+      autoFocus={false}
+      resolveScope={noProjectChat
+        ? async () => (noProjectChat.root && noProjectChat.workspaceId
+          ? (await openStandaloneWorkspace(noProjectChat.workspaceId)).id
+          : null)
+        : undefined}
+    />
+  );
 }
 
 import { useGlobalTooltips } from '$lib/react/useGlobalTooltips.ts';
@@ -948,10 +962,26 @@ export default function AppShell() {
   const titleBarSlots = useTitleBarSlots();
   const allTerminalSessions = useStore(terminalSessions);
   // A no-project chat covers the project it was opened from, which stays active
-  // underneath. The sidebar terminal then belongs to the placeholder project, so
-  // neither side ever shows or creates the other's shells.
+  // underneath. The sidebar terminal then belongs to that chat's placeholder
+  // project, so no chat or project ever shows or creates another's shells.
   const noProjectTerminals = activeProjectIdValue == null || standaloneLayerOpen;
-  const noProjectTerminalState = shellProjectStates.get(NO_PROJECT_TERMINAL_ID);
+  const noProjectOwnerId = noProjectTerminalId(activeStandaloneRecord?.id);
+  const noProjectTerminalState = shellProjectStates.get(noProjectOwnerId);
+  // Every chat with shells keeps its panel mounted, so they survive moving away
+  // and back. Sorted: a new one must not shift the mounted ones around.
+  const noProjectHostIds = useMemo(() => {
+    const ids = new Set([...shellProjectStates]
+      .filter(([pid, state]) => isNoProjectTerminalId(pid) && state.sessions.some((s) => !s.hidden && !isAgentSession(s)))
+      .map(([pid]) => pid));
+    if (noProjectTerminals) ids.add(noProjectOwnerId);
+    return [...ids].sort();
+  }, [shellProjectStates, noProjectTerminals, noProjectOwnerId]);
+  // With no project open the visible terminal state is a chat's: follow the chat.
+  useEffect(() => {
+    if (activeProjectIdValue != null) return;
+    const current = getActiveTerminalProjectId();
+    if (current !== noProjectOwnerId && isNoProjectTerminalId(current)) setActiveTerminalProject(noProjectOwnerId);
+  }, [activeProjectIdValue, noProjectOwnerId]);
   const sidebarTerminalSessions = noProjectTerminals ? noProjectTerminalState?.sessions ?? [] : allTerminalSessions;
   const sidebarActiveSessionId = noProjectTerminals ? noProjectTerminalState?.activeSessionId ?? null : currentActiveSessionId;
   const terminalSplits = useStore(terminalSplitsStore);
@@ -2260,12 +2290,12 @@ export default function AppShell() {
     }
     rightSidebarVisible.set(true);
     setTerminalRoomOpen(true);
-    // No project: terminals belong to a placeholder project so they can be
+    // No project: a chat's terminals belong to its placeholder project so they can be
     // created and listed like any other, starting in the chat's own folder.
-    const ownerId = noProjectTerminals ? NO_PROJECT_TERMINAL_ID : activeProjectIdValue!;
+    const ownerId = noProjectTerminals ? noProjectOwnerId : activeProjectIdValue!;
     // Only when nothing is active: behind a no-project chat the real project
     // stays active, and agents and MCP must keep pointing at it.
-    if (activeProjectIdValue == null) setActiveTerminalProject(NO_PROJECT_TERMINAL_ID);
+    if (activeProjectIdValue == null) setActiveTerminalProject(noProjectOwnerId);
     const createShell = async () => {
       // Always name the folder: mid-switch the backend's fallback is still the
       // previous project's root.
@@ -2761,7 +2791,7 @@ export default function AppShell() {
         <div className="terminal-room-body">
           {/* The no-project panel below draws the placeholder's shells; a second
               copy here would put two xterms on each of them. */}
-          {terminalHostProjectIds.filter((pid) => pid !== NO_PROJECT_TERMINAL_ID).map((pid) => {
+          {terminalHostProjectIds.filter((pid) => !isNoProjectTerminalId(pid)).map((pid) => {
             const live = pid === activeProjectIdValue && !noProjectTerminals;
             return (
               <div
@@ -2778,21 +2808,25 @@ export default function AppShell() {
               </div>
             );
           })}
-          {/* Always mounted, so its shells survive moving to a project and back. */}
-          <div className={`terminal-project-layer${noProjectTerminals ? '' : ' parked'}`} inert={!noProjectTerminals}>
-            <TerminalPanel
-              projectId={NO_PROJECT_TERMINAL_ID}
-              detached
-              resolveDetachedCwd={() => noProjectTerminalFolder(activeStandaloneRecord?.id ?? null)}
-              isActiveProject={noProjectTerminals && showingTerminalTab}
-              tabbed
-              onLastClosed={() => removeRightTab(tab)}
-            />
-          </div>
+          {noProjectHostIds.map((pid) => {
+            const live = noProjectTerminals && pid === noProjectOwnerId;
+            return (
+              <div key={pid} className={`terminal-project-layer${live ? '' : ' parked'}`} inert={!live}>
+                <TerminalPanel
+                  projectId={pid}
+                  detached
+                  resolveDetachedCwd={() => noProjectTerminalFolder(activeStandaloneRecord?.id ?? null)}
+                  isActiveProject={live && showingTerminalTab}
+                  tabbed
+                  onLastClosed={live ? () => removeRightTab(tab) : undefined}
+                />
+              </div>
+            );
+          })}
         </div>
       )
       : (RIGHT_NAVIGATOR_TOOLS as readonly string[]).includes(tab.surface)
-      ? <SidebarContent key={standaloneLayerOpen && standaloneRootPath ? `standalone:${standaloneRootPath}` : activeProjectIdValue ?? 'no-project'} tab={tab.surface as RightNavigatorTool} onOpenIssues={openIssues} filesRootOverride={standaloneLayerOpen ? standaloneRootPath : null} />
+      ? <SidebarContent key={standaloneLayerOpen ? `standalone:${activeStandaloneRecord?.id ?? ''}:${standaloneRootPath ?? ''}` : activeProjectIdValue ?? 'no-project'} tab={tab.surface as RightNavigatorTool} onOpenIssues={openIssues} noProjectChat={standaloneLayerOpen ? { root: standaloneRootPath, workspaceId: activeStandaloneRecord?.standaloneWorkspaceId ?? null } : null} />
       : tab.surface === 'review' && standaloneTurnReview && chatReview
       ? <ChatDiffReview review={chatReview} />
       : <PanelHost id={tab.surface as RightTool | 'editor'} onClose={() => closeRightTab(tab)} />;
@@ -3648,7 +3682,7 @@ export default function AppShell() {
     // must be allowed to make one. Without this, closing and reopening inside
     // the 5s claim window would leave both auto-openers declining and the room
     // would come up empty.
-    releaseStartupShellClaim(id === 'terminal' && noProjectTerminals ? NO_PROJECT_TERMINAL_ID : activeProjectIdValue);
+    releaseStartupShellClaim(id === 'terminal' && noProjectTerminals ? noProjectOwnerId : activeProjectIdValue);
     if (id === 'terminal') {
       setTerminalRoomOpen(false);
       const tab = rightTabs.find((t) => t.surface === 'terminal');

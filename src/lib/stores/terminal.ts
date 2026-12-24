@@ -431,8 +431,23 @@ function updateProjectState(
   }
 }
 
-/** Placeholder project that owns the terminals of no-project chats. */
+/** Placeholder project that owns terminals opened with no project and no chat. */
 export const NO_PROJECT_TERMINAL_ID = '__no-project__';
+
+/** Placeholder project that owns one no-project chat's terminals. */
+export function noProjectTerminalId(chatId: string | null | undefined): string {
+  return chatId ? `${NO_PROJECT_TERMINAL_ID}:${chatId}` : NO_PROJECT_TERMINAL_ID;
+}
+
+export function isNoProjectTerminalId(projectId: string | null | undefined): boolean {
+  return projectId === NO_PROJECT_TERMINAL_ID || Boolean(projectId?.startsWith(`${NO_PROJECT_TERMINAL_ID}:`));
+}
+
+/** End a no-project chat's terminals: once the chat is gone nothing shows them. */
+export async function closeNoProjectTerminals(chatId: string): Promise<void> {
+  const owned = terminalProjectStates.get(noProjectTerminalId(chatId))?.sessions ?? [];
+  await Promise.all(owned.map((session) => killSession(session.id).catch(() => {})));
+}
 
 export function setActiveTerminalProject(projectId: string | null) {
   activeTerminalProjectId = projectId;
