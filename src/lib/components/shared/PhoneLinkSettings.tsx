@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import { activeServerPhoneUrl, createServerDevice, listServerDevices, revokeServerDevice, type ServerPhoneDevice } from '$lib/services/phone-server-link';
 import { invoke } from '@tauri-apps/api/core';
 import { isElectronRuntime } from '$lib/platform/bridge';
+import { PhoneTailscaleGuide } from './TailscaleGuide';
 import './ChatSettingsPane.css';
 import './AutomationSettingsSection.css';
 import './SettingsDetailRows.css';
@@ -124,6 +125,12 @@ export default function PhoneLinkSettings() {
         )}
         {err && <Row title="Problem"><span className="settings-detail-status is-error">{err}</span></Row>}
       </Section>
+
+      {listening && (
+        <Section title="Use it away from home">
+          <PhoneTailscaleGuide hosts={status!.hosts} />
+        </Section>
+      )}
 
       {listening && (
         <Section title="Pair a phone">

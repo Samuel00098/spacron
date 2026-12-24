@@ -16,6 +16,7 @@ import {
 } from '$lib/stores/remoteWorkspace';
 import RemoteSetupWizard from './RemoteSetupWizard';
 import RemoteFolderPicker from './RemoteFolderPicker';
+import { RemoteTailscaleGuide } from '$lib/components/shared/TailscaleGuide';
 import './RemoteStatus.css';
 
 /**
@@ -286,6 +287,7 @@ export default function RemoteStatus({ dropdownUp = true }: RemoteStatusProps) {
                 spellCheck={false}
                 autoComplete="off"
               />
+              <RemoteTailscaleGuide />
               <div className="rs-form-actions">
                 <button type="button" className="rs-btn" onClick={() => setForm(null)}>
                   Cancel
