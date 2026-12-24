@@ -122,6 +122,15 @@ describe('setupCommand', () => {
     expect(text.startsWith('& {\n')).toBe(true);
     expect(text.endsWith('\n}')).toBe(true);
     expect(text).not.toMatch(/\n\s*\n/);
+    expect(text).toContain('Get-Command tailscale');
+    expect(text).toContain('Tailscale IPN\\tailscale.exe');
+  });
+
+  it('starts tailscaled, checks for a Tailscale IP, and allows Tailscale through active Linux firewalls', () => {
+    expect(command).toContain('systemctl enable --now tailscaled');
+    expect(command).toContain('Tailscale did not finish signing in');
+    expect(command).toContain("source address='100.64.0.0/10' port port='9100'");
+    expect(command).toContain('ufw allow in on tailscale0 to any port 9100 proto tcp');
   });
 
   it('carries the token, folder and port', () => {

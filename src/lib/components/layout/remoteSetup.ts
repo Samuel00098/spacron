@@ -204,7 +204,17 @@ for X in cron crond cronie; do
 done
 
 command -v tailscale >/dev/null || curl -fsSL https://tailscale.com/install.sh | sh
+$S systemctl enable --now tailscaled >/dev/null 2>&1 </dev/null || true
 $S tailscale status >/dev/null 2>&1 </dev/null || $S tailscale up </dev/null
+IP="$($S tailscale ip -4 2>/dev/null </dev/null | head -n 1 || true)"
+[ -n "$IP" ] || { echo "Tailscale did not finish signing in. Run this again."; exit 1; }
+
+if command -v firewall-cmd >/dev/null && $S firewall-cmd --state >/dev/null 2>&1 </dev/null; then
+  $S firewall-cmd --permanent --add-rich-rule="rule family='ipv4' source address='100.64.0.0/10' port port='${serverPort}' protocol='tcp' accept" >/dev/null 2>&1 </dev/null || true
+  $S firewall-cmd --reload >/dev/null 2>&1 </dev/null || true
+elif command -v ufw >/dev/null && $S env LC_ALL=C ufw status 2>/dev/null </dev/null | grep -q '^Status: active'; then
+  $S ufw allow in on tailscale0 to any port ${serverPort} proto tcp comment 'Spacron Server' >/dev/null 2>&1 </dev/null || true
+fi
 
 echo "Downloading the Spacron server..."
 D="$HOME/.spacron-server"
@@ -233,7 +243,7 @@ nohup "$D/start.sh" >/dev/null 2>&1 </dev/null &
 sleep 3
 pgrep -f "$D/spacron-server" >/dev/null || { echo "The server did not start:"; tail -n 20 server.log; exit 1; }
 echo
-echo "Done. Enter this address in Spacron: $($S tailscale ip -4 </dev/null | head -n 1)"
+echo "Done. Enter this address in Spacron: $IP"
 SPACRON`;
 }
 
@@ -314,9 +324,9 @@ export function windowsSetupCommand({ workspace, serverPort, token }: SetupComma
   [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
   $me = [Security.Principal.WindowsIdentity]::GetCurrent()
   if (-not ([Security.Principal.WindowsPrincipal]$me).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { Write-Host 'Open PowerShell with "Run as administrator", then paste this again.'; return }
-  $ts = "$env:ProgramFiles\\Tailscale\\tailscale.exe"
+  $ts = @((Get-Command tailscale -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source), "$env:ProgramFiles\\Tailscale\\tailscale.exe", "$env:ProgramFiles\\Tailscale IPN\\tailscale.exe") | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
   $ip = $null
-  if (Test-Path $ts) { $ip = & { $ErrorActionPreference = 'Continue'; & $ts ip -4 2>$null } | Select-Object -First 1 }
+  if ($ts) { $ip = & { $ErrorActionPreference = 'Continue'; & $ts ip -4 2>$null } | Select-Object -First 1 }
   if (-not $ip) { Write-Host 'Install Tailscale on this computer, sign in, then paste this again.'; return }
   Write-Host 'Downloading the Spacron server...'
   $dir = Join-Path $env:USERPROFILE '.spacron-server'
