@@ -904,7 +904,7 @@ export function getDefaultVoiceInputModel(provider: VoiceInputProviderId): strin
   }
 }
 
-export const voiceRefinementEnabled = persistentWritable('voiceRefinementEnabled', true);
+export const voiceRefinementEnabled = persistentWritable('voiceRefinementEnabled', false);
 /**
  * Custom vocabulary for the AI polish pass, comma-separated ("Spacron,
  * Parakeet, zustand, onnxruntime"). WhisperFlow's accuracy trick: speech
