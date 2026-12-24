@@ -23,7 +23,6 @@ import {
   transcriptionWordCount,
 } from '$lib/services/transcription-hotkey';
 import SpectrumVisualizer, { type SpectrumPhase } from './SpectrumVisualizer.tsx';
-import TranscriptionIndicator from './TranscriptionIndicator.tsx';
 import { createAltTapGesture } from '$lib/services/alt-tap-gesture';
 import { isProviderApiKeyConfiguredLocal } from '$lib/services/ai-keychain';
 import {
@@ -1324,8 +1323,6 @@ export default function FloatingPromptBar() {
           <span className="bubble-waiting-badge">{waitingTaskCount}</span>
         )}
       </button>
-
-      <TranscriptionIndicator />
 
       {expandedImage && (
         <div
