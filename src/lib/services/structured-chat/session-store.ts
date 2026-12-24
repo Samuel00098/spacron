@@ -1920,13 +1920,28 @@ export function createStandaloneStructuredRecord(opts: {
   return record;
 }
 
+/** Chats being deleted. Stopping their agent takes a moment; until then they are out of every list. */
+const deletingChats = new Set<string>();
+
+export function isChatDeleting(recordId: string): boolean {
+  return deletingChats.has(recordId);
+}
+
+export function setChatDeleting(recordId: string, deleting: boolean): void {
+  if (deleting === deletingChats.has(recordId)) return;
+  if (deleting) deletingChats.add(recordId);
+  else deletingChats.delete(recordId);
+  // The lists are read from this store: make them read again.
+  if (get(structuredSessions)[recordId]) structuredSessions.update((all) => ({ ...all }));
+}
+
 export function listStandaloneStructuredRecords(
   state?: Record<string, StructuredSessionRecord>,
   opts?: { includeHidden?: boolean },
 ): StructuredSessionRecord[] {
   const all = state ?? get(structuredSessions);
   return Object.values(all)
-    .filter((record) => record.standalone === true && !record.side && !record.archived && (opts?.includeHidden || !record.hidden))
+    .filter((record) => record.standalone === true && !record.side && !record.archived && !deletingChats.has(record.id) && (opts?.includeHidden || !record.hidden))
     .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt || b.createdAt - a.createdAt);
 }
 
@@ -2026,7 +2041,7 @@ export function listProjectListChatRecords(
 ): StructuredSessionRecord[] {
   const all = state ?? get(structuredSessions);
   return Object.values(all)
-    .filter((record) => record.listChat === true && !record.arenaMetrics && record.projectId === projectId && !record.side && !record.archived && !record.hidden)
+    .filter((record) => record.listChat === true && !record.arenaMetrics && record.projectId === projectId && !record.side && !record.archived && !record.hidden && !deletingChats.has(record.id))
     .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt || b.createdAt - a.createdAt);
 }
 

@@ -16,6 +16,7 @@ import PinIcon from '$lib/components/shared/PinIcon';
 import ConfirmDialog from '$lib/components/shared/ConfirmDialog';
 import { ProjectIconBadge } from '$lib/components/shared/ProjectIcons';
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
+import { showToast } from '$lib/stores/notification';
 import { chatAutoSettleEnabled, chatAutoSettleMs } from '$lib/stores/chatViewSettings';
 import {
   closeProjectListChat,
@@ -469,14 +470,15 @@ export default function ProjectListChatRows({
         confirmDisabled={working && record.view !== 'terminal'}
         onCancel={() => setDeleting(null)}
         onConfirm={() => {
-          leave(record.id);
           setDeleting(null);
-          void removeStandaloneStructuredChat(record.id).then(() => {
-            if (!record.standalone || !active) return;
+          // Takes the chat out of the list right away, before the next one opens.
+          void removeStandaloneStructuredChat(record.id).catch((error) => showToast(`Could not delete the chat. ${String(error)}`, 'error'));
+          if (!record.standalone) leave(record.id);
+          else if (active) {
             const next = listStandaloneStructuredRecords()[0];
             if (next) showStandaloneStructuredChat(next.id);
             else startStandaloneStructuredChat();
-          });
+          }
         }}
       />,
       document.body,

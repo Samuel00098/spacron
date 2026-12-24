@@ -63,7 +63,7 @@ import { onAgentLogoReady } from '$lib/components/shared/useAgentBrand';
 import { agentBrandKey } from '$lib/components/shared/agentBrands';
 import { PROJECT_EMOJIS, PROJECT_SVG_ICONS } from '$lib/components/shared/ProjectIcons';
 import { allProjectSettings, projectIconFor, setProjectIcon } from '$lib/stores/projectSettings';
-import { findPaneForRecord, listStandaloneStructuredRecords, listStructuredSessions, recordForPane, recordItemsSnapshot, retargetStandaloneRecord, structuredSessionHistory, structuredSessions, subscribeStructuredEvents, switchStructuredAgent, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
+import { findPaneForRecord, isChatDeleting, listStandaloneStructuredRecords, listStructuredSessions, recordForPane, recordItemsSnapshot, retargetStandaloneRecord, structuredSessionHistory, structuredSessions, subscribeStructuredEvents, switchStructuredAgent, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { getStructuredAgentEntries, getTerminalAgentEntries, loadStructuredAgentModels, resolveStructuredAgentModels, STRUCTURED_AGENT_DEFS } from '$lib/services/structured-chat/agent-catalog';
 import { canSwitchTerminalThreadToChat, getTerminalThreadSessionId, launchTerminalThread, switchTerminalThreadToChat, switchThreadToTerminal, terminalThreadSessions } from '$lib/services/structured-chat/terminal-threads';
 import { getStructuredSubagents, answerStructuredChatApproval, getStructuredChat, subscribeStructuredChat, interruptStructuredChat, sendStructuredChat } from '$lib/services/structured-chat/registry';
@@ -315,7 +315,7 @@ async function serializePhoneProjects() {
   return list.map((item) => {
     const project = knownPhoneProjects.get(item.id);
     const chats = listStructuredSessions({ projectId: item.id, standalone: false })
-      .filter((record) => record.listChat === true && !record.arenaMetrics && !record.side && !record.hidden);
+      .filter((record) => record.listChat === true && !record.arenaMetrics && !record.side && !record.hidden && !isChatDeleting(record.id));
     return {
       id: item.id, name: item.name, path: item.path, lastOpened: item.lastOpened, pinned: item.pinned,
       icon: iconReference(projectIconFor(settings, project?.root_path ?? item.path, item.id)),
@@ -543,7 +543,7 @@ function buildChatList(scope?: 'standalone' | string) {
   const records = scope === 'standalone'
     ? listStandaloneStructuredRecords()
     : listStructuredSessions({ projectId: scope, standalone: false })
-      .filter((record) => record.listChat === true && !record.arenaMetrics && !record.side && !record.hidden && record.projectId);
+      .filter((record) => record.listChat === true && !record.arenaMetrics && !record.side && !record.hidden && !isChatDeleting(record.id) && record.projectId);
   return records.slice(0, MAX_ITEMS).map((record) => {
     const chat = phoneChatState(record);
     const pane = findPaneForRecord(record.id);

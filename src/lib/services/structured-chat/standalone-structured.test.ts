@@ -74,6 +74,7 @@ import {
   findPaneForRecord,
   flushSessionStore,
   listProjectListChatRecords,
+  listStandaloneStructuredRecords,
   openChatRecords,
   recordItemsSnapshot,
   structuredSessions,
@@ -139,6 +140,22 @@ describe('standalone-structured', () => {
     expect(await noProjectTerminalFolder(rec.id)).toBe(`C:/Scratch/${rec.id}`);
     expect(opened()).toBe(1);
     expect(await noProjectTerminalFolder(null)).toBe('C:/Scratch/no-project-terminal');
+  });
+
+  it('takes a deleted chat out of the lists at once, so its replacement never shows beside it', async () => {
+    const rec = createStandaloneStructuredRecord({ provider: 'claude' });
+    const listed = createProjectListChatRecord({ projectId: 'swap', cwd: 'C:/Swap', provider: 'claude' });
+    const seen: number[] = [];
+    const stop = structuredSessions.subscribe((all) => seen.push(listProjectListChatRecords('swap', all).length));
+    const removing = [removeStandaloneStructuredChat(rec.id), removeStandaloneStructuredChat(listed.id)];
+    expect(listStandaloneStructuredRecords().some((entry) => entry.id === rec.id)).toBe(false);
+    // The deleted chat is blank too, but is never picked as the new one.
+    const fresh = emptyOrNewProjectListChat('swap', 'C:/Swap');
+    expect(fresh.id).not.toBe(listed.id);
+    await Promise.all(removing);
+    stop();
+    expect(Math.max(...seen)).toBe(1);
+    expect(listProjectListChatRecords('swap').map((entry) => entry.id)).toEqual([fresh.id]);
   });
 
   it('ends the terminals of a chat that is deleted', async () => {

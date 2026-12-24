@@ -29,6 +29,7 @@ import {
   autoNameStructuredRecord,
   createProjectListChatRecord,
   createStandaloneStructuredRecord,
+  setChatDeleting,
   deleteStandaloneStructuredRecord,
   detachStructuredPaneForRecord,
   findPaneForRecord,
@@ -275,11 +276,20 @@ export function prewarmStandaloneStructuredChat(): void {
   void ensureStandaloneRecordStarted(record.id).catch(() => {});
 }
 
-/** Delete a standalone structured record and forget its virtual pane mapping. */
+/**
+ * Delete a standalone structured record and forget its virtual pane mapping.
+ * It leaves the lists at once, so a chat opened in its place never shows beside it.
+ */
 export async function removeStandaloneStructuredChat(recordId: string): Promise<boolean> {
-  await recordStartups.get(recordId)?.catch(() => {});
-  recordVirtualPanes.delete(recordId);
-  const removed = await deleteStandaloneStructuredRecord(recordId);
+  setChatDeleting(recordId, true);
+  let removed = false;
+  try {
+    await recordStartups.get(recordId)?.catch(() => {});
+    recordVirtualPanes.delete(recordId);
+    removed = await deleteStandaloneStructuredRecord(recordId);
+  } finally {
+    setChatDeleting(recordId, false);
+  }
   if (removed) await closeNoProjectTerminals(recordId);
   return removed;
 }
