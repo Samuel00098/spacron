@@ -27,12 +27,16 @@
  * set of acronyms that exist.
  */
 export const DEV_ACRONYMS = new Set([
-  'ai', 'api', 'ascii', 'ast', 'aws', 'cdn', 'ci', 'cli', 'cpu', 'crud', 'css',
-  'csv', 'dns', 'dom', 'dto', 'eof', 'gpu', 'gui', 'html', 'http', 'https',
-  'id', 'ide', 'io', 'ip', 'jpeg', 'json', 'jsx', 'jwt', 'llm', 'mvp', 'orm',
-  'os', 'pdf', 'php', 'png', 'pr', 'qa', 'ram', 'rest', 'rpc', 'sdk', 'seo',
-  'sql', 'ssh', 'ssl', 'svg', 'tcp', 'tls', 'tsx', 'ttl', 'ui', 'url', 'ux',
-  'uuid', 'vm', 'vpn', 'xml', 'yaml',
+  'ai', 'api', 'ascii', 'ast', 'aws', 'cdn', 'cdp', 'ci', 'cidr', 'cli', 'cpu',
+  'crlf', 'crud', 'csr', 'csrf', 'css', 'csv', 'dag', 'dns', 'dom', 'dpi', 'dto',
+  'eof', 'eol', 'etl', 'ffi', 'fps', 'ftp', 'gpu', 'grpc', 'gui', 'html', 'http',
+  'https', 'iam', 'id', 'ide', 'imap', 'io', 'ip', 'ipc', 'isr', 'jni', 'jpeg',
+  'json', 'jsx', 'jwt', 'llm', 'mcp', 'md5', 'mtls', 'mvp', 'nat', 'npu', 'oidc',
+  'olap', 'oltp', 'onnx', 'orm', 'os', 'pdf', 'php', 'pid', 'png', 'pr', 'pty',
+  'pwa', 'qa', 'rag', 'ram', 'rbac', 'rest', 'rpc', 'saml', 'sdk', 'sdp', 'seo',
+  'sftp', 'sha', 'smtp', 'spa', 'sql', 'ssg', 'ssh', 'ssl', 'ssr', 'stt', 'svg',
+  'tcp', 'tls', 'tpu', 'trpc', 'tsx', 'ttl', 'tts', 'tty', 'ui', 'uri', 'url',
+  'utf', 'ux', 'uuid', 'vad', 'vm', 'vpc', 'vpn', 'wasm', 'xml', 'xss', 'yaml',
 ]);
 
 /**
@@ -43,9 +47,30 @@ export const DEV_ACRONYMS = new Set([
 export const LOWERCASE_LOCKED = new Set([
   'npm', 'npx', 'pnpm', 'nginx', 'kubectl', 'webpack', 'localhost',
   'ffmpeg', 'curl', 'git', 'grep', 'sed', 'awk', 'ls', 'cd', 'sudo', 'rustc',
-  'cargo', 'pip', 'yarn', 'bun', 'deno', 'vite', 'tsc', 'gcc', 'clang', 'ssh',
-  'esbuild', 'iphone', 'macos',
+  'cargo', 'pip', 'yarn', 'bun', 'bunx', 'deno', 'vite', 'vitest', 'tsc', 'gcc',
+  'clang', 'ssh', 'scp', 'rsync', 'wget', 'esbuild', 'eslint', 'prettier',
+  'biome', 'jest', 'playwright', 'mypy', 'pytest', 'ruff', 'python', 'python3',
+  'uv', 'psql', 'sqlite3', 'helm', 'terraform', 'podman', 'tmux', 'jq', 'rg',
+  'fzf', 'chmod', 'chown', 'mkdir', 'glab', 'flyctl', 'wrangler', 'vercel',
+  'tauri', 'ollama', 'iphone', 'macos',
 ]);
+
+/**
+ * File extensions recognized in spoken `"name dot ext"` and `@filename`
+ * dictation — covering source code, config, docs, spreadsheets, slides, data,
+ * and media formats.
+ */
+export const FILE_MENTION_EXTENSIONS = [
+  'ts', 'tsx', 'mts', 'cts', 'js', 'jsx', 'mjs', 'cjs', 'vue', 'svelte', 'astro',
+  'py', 'ipynb', 'rs', 'go', 'rb', 'java', 'kt', 'swift', 'dart', 'zig', 'cpp',
+  'hpp', 'cs', 'php', 'json', 'yaml', 'yml', 'toml', 'xml', 'ini', 'cfg', 'conf',
+  'md', 'mdx', 'txt', 'rtf', 'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx',
+  'csv', 'css', 'scss', 'html', 'sh', 'sql', 'prisma', 'graphql', 'gql', 'proto',
+  'env', 'lock', 'gitignore', 'log', 'diff', 'patch', 'svg', 'png', 'jpg', 'jpeg',
+  'webp', 'gif', 'ico', 'mp3', 'mp4', 'wav', 'wasm', 'onnx',
+] as const;
+
+const FILE_EXT_PATTERN = FILE_MENTION_EXTENSIONS.join('|');
 
 /**
  * Words that can precede a spoken file extension without being the filename.
@@ -71,19 +96,31 @@ const c = (pattern: RegExp, replace: Correction['replace']): Correction => ({ pa
  * information at all.
  */
 const PHRASE_CORRECTIONS: Correction[] = [
+  // ── Canonical multi-word filenames ───────────────────────────────────────
+  // Before the generic `dot <ext>` rule so "read me dot md" becomes README.md
+  // instead of "read me.md".
+  c(/\bread\s*me\s+dot\s+md\b/gi, 'README.md'),
+  c(/\bts\s*config\s+dot\s+json\b/gi, 'tsconfig.json'),
+  c(/\bjs\s*config\s+dot\s+json\b/gi, 'jsconfig.json'),
+  c(/\bpackage\s*lock\s+dot\s+json\b/gi, 'package-lock.json'),
+  c(/\bdocker[\s-]+compose\s+dot\s+(ya?ml)\b/gi, (_m, ext: string) => `docker-compose.${ext.toLowerCase()}`),
+  c(/\bdot\s+git\s*ignore\b/gi, '.gitignore'),
+  c(/\bdocker\s+file\b/gi, 'Dockerfile'),
+  c(/\bmake\s+file\b/gi, 'Makefile'),
+
   // ── Spoken file extensions and flags ─────────────────────────────────────
   // These run first, while "dot" and "dash" are still words. The
   // spoken-punctuation table downstream rewrites both to bare symbols, after
   // which ". ts" is indistinguishable from the end of a sentence.
   c(
-    /(\S*)\s*\bdot\s+(ts|tsx|js|jsx|mjs|cjs|py|rs|go|rb|java|json|yaml|yml|toml|md|css|scss|html|sh|sql|env|lock|txt|csv|svg|png|jpg)\b/gi,
+    new RegExp(`(\\S*)\\s*\\bdot\\s+(${FILE_EXT_PATTERN})\\b`, 'gi'),
     (_m, base: string, ext: string) => {
       const dotted = `.${ext.toLowerCase()}`;
       // "app dot ts" is one filename; "open dot env" is a verb and a filename.
       // Gluing the extension to whatever word came first would produce
       // "open.env", so a base that cannot be a filename keeps its space.
       const stem = base.trim();
-      if (!stem || !/^[A-Za-z0-9_\-./\\]+$/.test(stem) || FILENAME_STOP_WORDS.has(stem.toLowerCase())) {
+      if (!stem || !/^[A-Za-z0-9_\-./\\@[\]]+$/.test(stem) || FILENAME_STOP_WORDS.has(stem.toLowerCase())) {
         return `${stem}${stem ? ' ' : ''}${dotted}`;
       }
       return `${stem}${dotted}`;
@@ -120,8 +157,42 @@ const PHRASE_CORRECTIONS: Correction[] = [
   c(/\bopen\s?a\.?\s?i\.?\b/gi, 'OpenAI'),
   c(/\banthropic\b/gi, 'Anthropic'),
   c(/\bweb\s?socket(s?)\b/gi, (_m, plural: string) => `WebSocket${plural}`),
+  c(/\bweb\s?r\.?\s?t\.?\s?c\.?\b/gi, 'WebRTC'),
+  c(/\bweb\s?g\.?\s?p\.?\s?u\.?\b/gi, 'WebGPU'),
+  c(/\bweb\s?g\.?\s?l\.?\b/gi, 'WebGL'),
+  c(/\bweb\s?hook(s?)\b/gi, (_m, plural: string) => `webhook${plural}`),
   c(/\bweb\s?assembly\b/gi, 'WebAssembly'),
   c(/\bweb\s?pack\b/gi, 'webpack'),
+  c(/\bmono\s?repo(s?)\b/gi, (_m, plural: string) => `monorepo${plural}`),
+  c(/\bwork\s?tree(s?)\b/gi, (_m, plural: string) => `worktree${plural}`),
+  c(/\bsvelte\s?kit\b/gi, 'SvelteKit'),
+  c(/\btype\s?o\.?\s?r\.?\s?m\.?\b/gi, 'TypeORM'),
+  c(/\btan\s?stack\b/gi, 'TanStack'),
+  c(/\bturbo\s?repo\b/gi, 'Turborepo'),
+  c(/\bshad\s?c\.?\s?n\.?(?:\s?\/?\s?u\.?\s?i\.?)?\b/gi, 'shadcn/ui'),
+  c(/\bhugging\s?face\b/gi, 'Hugging Face'),
+  c(/\blang\s?chain\b/gi, 'LangChain'),
+  c(/\blang\s?graph\b/gi, 'LangGraph'),
+  c(/\bopen\s?router\b/gi, 'OpenRouter'),
+  c(/\bdeep\s?gram\b/gi, 'Deepgram'),
+  c(/\beleven\s?labs\b/gi, 'ElevenLabs'),
+  c(/\bl\.?\s?m\.?\s?studio\b/gi, 'LM Studio'),
+  c(/\bpost\s?hog\b/gi, 'PostHog'),
+  c(/\brabbit\s?m\.?\s?q\.?\b/gi, 'RabbitMQ'),
+  c(/\belastic\s?search\b/gi, 'Elasticsearch'),
+  c(/\bclick\s?house\b/gi, 'ClickHouse'),
+  c(/\bduck\s?d\.?\s?b\.?\b/gi, 'DuckDB'),
+  c(/\bpg\s?vector\b/gi, 'pgvector'),
+  c(/\bgithub\s+copilot\b/gi, 'GitHub Copilot'),
+  c(/\bclaude\s+code\b/gi, 'Claude Code'),
+  c(/\bwispr\s?flow\b/gi, 'Wispr Flow'),
+  c(/\bg\s+r\s+p\s+c\b/gi, 'gRPC'),
+  c(/\bt\s+r\s+p\s+c\b/gi, 'tRPC'),
+  c(/\bcamel\s+case\b/gi, 'camelCase'),
+  c(/\bsnake\s+case\b/gi, 'snake_case'),
+  c(/\bpascal\s+case\b/gi, 'PascalCase'),
+  c(/\bkebab\s+case\b/gi, 'kebab-case'),
+  c(/\bscreaming\s+snake\s+case\b/gi, 'SCREAMING_SNAKE_CASE'),
   c(/\bes\s?lint\b/gi, 'ESLint'),
   c(/\bes\s?build\b/gi, 'esbuild'),
   c(/\btail\s?wind\b/gi, 'Tailwind'),

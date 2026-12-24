@@ -84,8 +84,23 @@ describe('spoken flags and file extensions', () => {
   it('reconstructs file extensions before "dot" becomes a full stop', () => {
     expect(norm('open app dot ts')).toBe('open app.ts');
     expect(norm('edit config dot json')).toBe('edit config.json');
+    expect(norm('attach spec dot pdf and notes dot docx')).toBe('attach spec.pdf and notes.docx');
+    expect(norm('check read me dot md and ts config dot json')).toBe('check README.md and tsconfig.json');
+    expect(norm('update dot git ignore and docker file')).toBe('update .gitignore and Dockerfile');
     // The word before is a verb, not a filename — keep them apart.
     expect(norm('create a dot env file')).toBe('create a .env file');
+  });
+
+  it('normalizes modern AI, web, and developer terminology', () => {
+    expect(norm('connect the m c p server for r a g')).toBe('connect the MCP server for RAG');
+    expect(norm('use web rtc with s d p and v a d')).toBe('use WebRTC with SDP and VAD');
+    expect(norm('build with svelte kit, tan stack, and turbo repo')).toBe('build with SvelteKit, TanStack, and Turborepo');
+    expect(norm('switch from g r p c to t r p c')).toBe('switch from gRPC to tRPC');
+    expect(norm('store vectors in pg vector or duck db')).toBe('store vectors in pgvector or DuckDB');
+    expect(norm('use camel case for vars and snake case for columns')).toBe('use camelCase for vars and snake_case for columns');
+    expect(norm('check the work tree in this mono repo')).toBe('check the worktree in this monorepo');
+    expect(norm('configure open router, deep gram, and eleven labs')).toBe('configure OpenRouter, Deepgram, and ElevenLabs');
+    expect(prose('vitest and playwright pass. ruff is clean.')).toBe('vitest and playwright pass. ruff is clean.');
   });
 });
 

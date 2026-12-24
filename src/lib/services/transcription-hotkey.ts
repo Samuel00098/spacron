@@ -18,6 +18,7 @@ import {
 import { refineVoicePrompt } from '$lib/services/voice-refinement';
 import { correctDictation, restoreCodeNames } from './dictation-context';
 import { getActiveEditorVocabulary } from './editor-symbols';
+import { extractFileMentionCandidates, resolveProjectFileMentions } from './file-mentions';
 import { showToast } from '$lib/stores/notification';
 import { interactionMode } from '$lib/stores/interactionMode';
 
@@ -930,6 +931,14 @@ async function deliver(): Promise<void> {
   const sessionId = (field || get(interactionMode) === 'chat') ? null : targetSessionId ?? resolveTargetSession();
   if (field && /\b(function|variable|method|class|component|property|interface) /i.test(finalText)) {
     finalText = restoreCodeNames(finalText, getActiveEditorVocabulary());
+  }
+  if (field && extractFileMentionCandidates(finalText).length > 0) {
+    try {
+      const { activeProject } = await import('$lib/stores/workspace');
+      finalText = await resolveProjectFileMentions(finalText, get(activeProject)?.root_path);
+    } catch {
+      finalText = await resolveProjectFileMentions(finalText, null);
+    }
   }
   logToHistory({ mechanical: text, finalText, field, sessionId });
   try {
