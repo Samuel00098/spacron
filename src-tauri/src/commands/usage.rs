@@ -101,6 +101,10 @@ pub struct ResetCredit {
     pub id: String,
     pub reset_type: Option<String>,
     pub expires_at_iso: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usable_now: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unavailable_reason: Option<String>,
 }
 
 impl UsageWindow {
@@ -1422,11 +1426,18 @@ async fn spawn_probe(
 // ---------------------------------------------------------------------------
 
 /// Anthropic's OAuth usage endpoint — the same one Claude Code's own `/usage`
-/// screen renders from.
-const CLAUDE_USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
+/// screen renders from. Passing `cedar_ember=1` asks Anthropic to include any
+/// banked rate-limit reset grants alongside the quota windows.
+const CLAUDE_USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage?cedar_ember=1";
+const CLAUDE_PROFILE_URL: &str = "https://api.anthropic.com/api/oauth/profile";
 
 /// The endpoint is gated behind this beta header; without it the request 404s.
 const CLAUDE_OAUTH_BETA: &str = "oauth-2025-04-20";
+
+/// Claude Code's own CLI User-Agent format. Older strings like
+/// `claude-code/2.1.0` still return quota windows, but Anthropic marks
+/// `cedar_ember` resets ineligible with `"ineligible_reason": "surface"`.
+const CLAUDE_CLI_USER_AGENT: &str = "claude-cli/2.1.358 (external, cli)";
 
 async fn fetch_claude(
     client: &reqwest::Client,
@@ -1466,8 +1477,9 @@ async fn fetch_claude(
         .get(CLAUDE_USAGE_URL)
         .header("Authorization", format!("Bearer {token}"))
         .header("anthropic-beta", CLAUDE_OAUTH_BETA)
-        // The endpoint is Claude Code's; it rejects unrecognised clients.
-        .header("User-Agent", "claude-code/2.1.0")
+        // The endpoint is Claude Code's; it rejects unrecognised clients and
+        // gates `cedar_ember` reset grants on the CLI User-Agent.
+        .header("User-Agent", CLAUDE_CLI_USER_AGENT)
         .send()
         .await;
 
@@ -1492,12 +1504,275 @@ async fn fetch_claude(
         .and_then(Value::as_str)
         .map(str::to_string);
     usage.windows = parse_claude_windows(&body);
+    let (reset_available, reset_credits) = parse_claude_reset_credits(&body);
+    usage.reset_credits_available = reset_available;
+    usage.reset_credits = reset_credits;
     if usage.windows.is_empty() {
         usage.status = UsageStatus::Error;
         usage.error = Some("Anthropic reported no usage windows".to_string());
     }
     usage.note = claude_spend_note(&body);
     usage
+}
+
+/// Extract banked Claude rate-limit reset grants from `cedar_ember` in
+/// Anthropic's `/api/oauth/usage?cedar_ember=1` payload.
+fn parse_claude_reset_credits(body: &Value) -> (Option<u32>, Vec<ResetCredit>) {
+    let Some(ce) = body.get("cedar_ember").filter(|v| v.is_object()) else {
+        return (None, Vec::new());
+    };
+    if ce.get("eligible").and_then(Value::as_bool) == Some(false) {
+        return (None, Vec::new());
+    }
+    let Some(grants) = ce.get("grants").and_then(Value::as_array) else {
+        return (None, Vec::new());
+    };
+
+    let mut total: u32 = 0;
+    let mut credits = Vec::new();
+    for grant in grants {
+        if grant.get("paused").and_then(Value::as_bool).unwrap_or(false) {
+            continue;
+        }
+        let left = grant
+            .get("resets_left")
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+            .min(u32::MAX as u64) as u32;
+        if left == 0 {
+            continue;
+        }
+        let Some(id) = grant.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        total = total.saturating_add(left);
+        let label = grant
+            .get("label")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .or_else(|| {
+                grant
+                    .get("type")
+                    .and_then(Value::as_str)
+                    .map(|kind| match kind {
+                        "full" => "Full limit reset".to_string(),
+                        other => format!("{other} limit reset"),
+                    })
+            });
+        credits.push(ResetCredit {
+            id: id.to_string(),
+            reset_type: label,
+            expires_at_iso: grant
+                .get("ends_at")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string),
+            usable_now: grant.get("usable_now").and_then(Value::as_bool),
+            unavailable_reason: grant
+                .get("unavailable_reason")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string),
+        });
+    }
+
+    if total > 0 {
+        (Some(total), credits)
+    } else {
+        (None, Vec::new())
+    }
+}
+
+fn is_valid_claude_grant_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+}
+
+/// Map Anthropic's `/api/organizations/{org}/reset_rate_limits` response into
+/// the shared `ResetOutcome` strings (`reset`, `nothingToReset`, `noCredit`,
+/// `alreadyRedeemed`) or a user-facing error.
+fn map_claude_reset_response(status: reqwest::StatusCode, body: Option<&Value>) -> Result<String, String> {
+    let outcome = body
+        .and_then(|v| {
+            v.get("outcome")
+                .or_else(|| v.get("status"))
+                .or_else(|| v.get("result"))
+                .or_else(|| v.get("reason"))
+                .or_else(|| v.get("error").and_then(|e| e.get("code")))
+                .or_else(|| v.get("error").and_then(|e| e.get("details")).and_then(|d| d.get("error_code")))
+        })
+        .and_then(Value::as_str);
+
+    if let Some(code) = outcome {
+        match code {
+            "reset" | "ok" | "applied" | "succeeded" => return Ok("reset".to_string()),
+            "not_limited" | "nothing_to_reset" => return Ok("nothingToReset".to_string()),
+            "already_used" | "already_redeemed" => return Ok("alreadyRedeemed".to_string()),
+            "no_grant" | "unknown_grant" | "not_next_grant" | "ineligible" | "unavailable" => {
+                return Ok("noCredit".to_string());
+            }
+            "cooldown" => {
+                return Err("Claude reset is on cooldown. Try again later.".to_string());
+            }
+            "rate_limited" => {
+                return Err("Anthropic rate-limited the reset request. Try again in a moment.".to_string());
+            }
+            "auth_error" => {
+                return Err("Claude session expired. Sign in to Claude Code and try again.".to_string());
+            }
+            _ => {}
+        }
+    }
+
+    if status.is_success() {
+        return Ok("reset".to_string());
+    }
+
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        return Err("Claude session expired. Sign in to Claude Code and try again.".to_string());
+    }
+
+    let message = body
+        .and_then(|v| {
+            v.get("error")
+                .and_then(|e| e.get("message"))
+                .or_else(|| v.get("message"))
+        })
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty());
+
+    match message {
+        Some(msg) => Err(format!("Anthropic returned {status}: {msg}")),
+        None => Err(format!("Anthropic returned {status}")),
+    }
+}
+
+/// Spend one of the selected Claude account's banked rate-limit reset grants,
+/// the same endpoint Claude Code's `/limit-reset` command calls. Returns one of
+/// `reset`, `nothingToReset`, `noCredit`, or `alreadyRedeemed`.
+#[spacron_rpc_macro::spacron_command]
+pub async fn claude_use_reset_credit(
+    credit_id: Option<String>,
+    idempotency_key: String,
+) -> Result<String, String> {
+    let Some(spec) = PROVIDERS.iter().find(|s| s.provider == "claude") else {
+        return Err("Claude provider is not configured".to_string());
+    };
+    let json = match credential_json(spec, None) {
+        Credential::Json(json) => json,
+        Credential::Missing => return Err("Not signed in to Claude Code".to_string()),
+        Credential::Unreadable(e) => return Err(e),
+    };
+    let Some(oauth) = json.get("claudeAiOauth") else {
+        return Err("Not signed in to Claude Code".to_string());
+    };
+    let Some(token) = oauth.get("accessToken").and_then(Value::as_str) else {
+        return Err("Not signed in to Claude Code".to_string());
+    };
+    if let Some(expires_ms) = oauth.get("expiresAt").and_then(Value::as_i64) {
+        if expires_ms / 1000 <= now_secs() {
+            return Err("Claude session expired. Run Claude Code once to sign back in.".to_string());
+        }
+    }
+
+    let client = reqwest::Client::builder()
+        .timeout(FETCH_TIMEOUT)
+        .build()
+        .map_err(|_| "Could not start the HTTP client".to_string())?;
+
+    let mut org_uuid = oauth
+        .get("organizationUuid")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    if org_uuid.is_none() {
+        let profile_res = client
+            .get(CLAUDE_PROFILE_URL)
+            .header("Authorization", format!("Bearer {token}"))
+            .header("anthropic-beta", CLAUDE_OAUTH_BETA)
+            .header("User-Agent", CLAUDE_CLI_USER_AGENT)
+            .send()
+            .await
+            .map_err(|e| describe_network_error(&e))?;
+        if profile_res.status().is_success() {
+            if let Ok(profile) = profile_res.json::<Value>().await {
+                org_uuid = profile
+                    .get("organization")
+                    .and_then(|o| o.get("uuid"))
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string);
+            }
+        }
+    }
+    let Some(org_uuid) = org_uuid else {
+        return Err("Could not determine your Claude organization".to_string());
+    };
+
+    let grant_id = match credit_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(id) => id.to_string(),
+        None => {
+            let usage_res = client
+                .get(CLAUDE_USAGE_URL)
+                .header("Authorization", format!("Bearer {token}"))
+                .header("anthropic-beta", CLAUDE_OAUTH_BETA)
+                .header("User-Agent", CLAUDE_CLI_USER_AGENT)
+                .send()
+                .await
+                .map_err(|e| describe_network_error(&e))?;
+            if !usage_res.status().is_success() {
+                return Err(format!("Anthropic returned {}", usage_res.status()));
+            }
+            let body: Value = usage_res
+                .json()
+                .await
+                .map_err(|_| "Anthropic returned an unreadable response".to_string())?;
+            let next = body
+                .get("cedar_ember")
+                .and_then(|ce| ce.get("next_grant_id"))
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            match next {
+                Some(id) => id,
+                None => return Ok("noCredit".to_string()),
+            }
+        }
+    };
+
+    if !is_valid_claude_grant_id(&grant_id) {
+        return Err("Invalid Claude reset grant ID".to_string());
+    }
+
+    let url = format!("https://api.anthropic.com/api/organizations/{org_uuid}/reset_rate_limits");
+    let response = client
+        .post(&url)
+        .header("Authorization", format!("Bearer {token}"))
+        .header("anthropic-beta", CLAUDE_OAUTH_BETA)
+        .header("User-Agent", CLAUDE_CLI_USER_AGENT)
+        .json(&serde_json::json!({
+            "grant_id": grant_id,
+            "request_id": idempotency_key,
+        }))
+        .send()
+        .await
+        .map_err(|e| describe_network_error(&e))?;
+
+    let status = response.status();
+    let body = response.json::<Value>().await.ok();
+    let outcome = map_claude_reset_response(status, body.as_ref())?;
+
+    // Drop the cached Claude reading so the follow-up refresh reads fresh windows.
+    if let Ok(mut guard) = CACHE.lock() {
+        if let Some(map) = guard.as_mut() {
+            map.remove(&cache_key("claude", None));
+        }
+    }
+
+    Ok(outcome)
 }
 
 /// Say so when extra-usage credits are spent.
@@ -1663,13 +1938,17 @@ async fn fetch_codex(
     usage.plan = body.get("plan_type").and_then(Value::as_str).map(str::to_string);
     usage.account = body.get("email").and_then(Value::as_str).map(str::to_string);
     usage.windows = parse_codex_windows(&body);
-    usage.reset_credits_available = body
-        .get("rate_limit_reset_credits")
-        .and_then(|credits| credits.get("available_count"))
-        .and_then(Value::as_u64)
-        .map(|count| count.min(u32::MAX as u64) as u32);
-    if usage.reset_credits_available.unwrap_or(0) > 0 {
-        if let Some(credits) = fetch_codex_reset_credits(client, token, account_id).await {
+    let (reset_available, applicable_now) = parse_codex_reset_availability(&body);
+    usage.reset_credits_available = reset_available;
+    if reset_available.unwrap_or(0) > 0 {
+        if let Some(mut credits) = fetch_codex_reset_credits(client, token, account_id).await {
+            if applicable_now == Some(false) {
+                for credit in &mut credits {
+                    credit.usable_now = Some(false);
+                    credit.unavailable_reason =
+                        Some("Available once you reach a limit".to_string());
+                }
+            }
             usage.reset_credits = credits;
         }
     }
@@ -1678,6 +1957,29 @@ async fn fetch_codex(
         usage.error = Some("OpenAI reported no rate-limit windows".to_string());
     }
     usage
+}
+
+/// Read Codex's `rate_limit_reset_credits` summary from `/wham/usage`.
+/// Returns `(Some(count), applicable_now)` only when at least one credit is
+/// available, matching Claude's `parse_claude_reset_credits` so 0-credit
+/// accounts do not render an empty reset footer.
+fn parse_codex_reset_availability(body: &Value) -> (Option<u32>, Option<bool>) {
+    let Some(info) = body.get("rate_limit_reset_credits").filter(|v| v.is_object()) else {
+        return (None, None);
+    };
+    let count = info
+        .get("available_count")
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+        .min(u32::MAX as u64) as u32;
+    if count == 0 {
+        return (None, None);
+    }
+    let applicable = info
+        .get("applicable_available_count")
+        .and_then(Value::as_u64)
+        .map(|n| n > 0);
+    (Some(count), applicable)
 }
 
 async fn fetch_codex_reset_credits(
@@ -1725,6 +2027,8 @@ fn parse_codex_reset_credits(body: &Value) -> Vec<ResetCredit> {
                     .get("expires_at")
                     .and_then(Value::as_str)
                     .map(str::to_string),
+                usable_now: None,
+                unavailable_reason: None,
             })
         })
         .collect()
@@ -3956,6 +4260,114 @@ mod tests {
         assert_eq!(
             credits[0].expires_at_iso.as_deref(),
             Some("2026-09-30T12:00:00Z")
+        );
+    }
+
+    #[test]
+    fn codex_reset_availability_hides_zero_and_tracks_applicability() {
+        let zero: Value = serde_json::from_str(
+            r#"{"rate_limit_reset_credits":{"available_count":0,"applicable_available_count":0}}"#,
+        )
+        .unwrap();
+        assert_eq!(parse_codex_reset_availability(&zero), (None, None));
+
+        let locked: Value = serde_json::from_str(
+            r#"{"rate_limit_reset_credits":{"available_count":1,"applicable_available_count":0}}"#,
+        )
+        .unwrap();
+        assert_eq!(parse_codex_reset_availability(&locked), (Some(1), Some(false)));
+
+        let ready: Value = serde_json::from_str(
+            r#"{"rate_limit_reset_credits":{"available_count":2,"applicable_available_count":1}}"#,
+        )
+        .unwrap();
+        assert_eq!(parse_codex_reset_availability(&ready), (Some(2), Some(true)));
+    }
+
+    #[test]
+    fn parses_available_claude_reset_credits_from_cedar_ember() {
+        let body: Value = serde_json::from_str(
+            r#"{
+                "cedar_ember": {
+                    "eligible": true,
+                    "grants": [
+                        {
+                            "id": "full-reset-2612",
+                            "label": "One full limit reset (December 2026)",
+                            "resets_left": 1,
+                            "ends_at": "2026-12-25T07:59:00+00:00",
+                            "paused": false,
+                            "usable_now": true,
+                            "type": "full",
+                            "unavailable_reason": null
+                        },
+                        {
+                            "id": "spent-reset",
+                            "label": "Spent reset",
+                            "resets_left": 0,
+                            "ends_at": "2026-12-25T07:59:00+00:00",
+                            "paused": false,
+                            "usable_now": false
+                        },
+                        {
+                            "id": "paused-reset",
+                            "label": "Paused reset",
+                            "resets_left": 2,
+                            "paused": true,
+                            "usable_now": false
+                        }
+                    ]
+                }
+            }"#,
+        )
+        .unwrap();
+
+        let (count, credits) = parse_claude_reset_credits(&body);
+        assert_eq!(count, Some(1));
+        assert_eq!(credits.len(), 1);
+        assert_eq!(credits[0].id, "full-reset-2612");
+        assert_eq!(
+            credits[0].reset_type.as_deref(),
+            Some("One full limit reset (December 2026)")
+        );
+        assert_eq!(
+            credits[0].expires_at_iso.as_deref(),
+            Some("2026-12-25T07:59:00+00:00")
+        );
+        assert_eq!(credits[0].usable_now, Some(true));
+    }
+
+    #[test]
+    fn ignores_ineligible_claude_cedar_ember() {
+        let body: Value = serde_json::from_str(
+            r#"{ "cedar_ember": { "eligible": false, "ineligible_reason": "surface", "grants": [] } }"#,
+        )
+        .unwrap();
+        let (count, credits) = parse_claude_reset_credits(&body);
+        assert_eq!(count, None);
+        assert!(credits.is_empty());
+    }
+
+    #[test]
+    fn maps_claude_reset_responses_cleanly() {
+        assert_eq!(
+            map_claude_reset_response(reqwest::StatusCode::OK, None).unwrap(),
+            "reset"
+        );
+        let not_lim: Value = serde_json::from_str(r#"{"outcome":"not_limited"}"#).unwrap();
+        assert_eq!(
+            map_claude_reset_response(reqwest::StatusCode::OK, Some(&not_lim)).unwrap(),
+            "nothingToReset"
+        );
+        let used: Value = serde_json::from_str(r#"{"reason":"already_used"}"#).unwrap();
+        assert_eq!(
+            map_claude_reset_response(reqwest::StatusCode::CONFLICT, Some(&used)).unwrap(),
+            "alreadyRedeemed"
+        );
+        let missing: Value = serde_json::from_str(r#"{"reason":"unknown_grant"}"#).unwrap();
+        assert_eq!(
+            map_claude_reset_response(reqwest::StatusCode::BAD_REQUEST, Some(&missing)).unwrap(),
+            "noCredit"
         );
     }
 

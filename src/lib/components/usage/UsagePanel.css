@@ -609,6 +609,24 @@
   gap: 8px;
 }
 
+.usage-row-credit-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.usage-row-credit-unavailable {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
 /* The Connect / Reconnect action on a web-session row. Sits inline at the end
    of the explanation rather than on its own line: the sentence and the fix are
    one thought, and a full-width button would outweigh every meter above it. */

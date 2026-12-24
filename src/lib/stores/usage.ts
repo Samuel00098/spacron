@@ -77,6 +77,8 @@ export interface ResetCredit {
   id: string;
   resetType: string | null;
   expiresAtIso: string | null;
+  usableNow?: boolean | null;
+  unavailableReason?: string | null;
 }
 
 export interface ProviderUsage {
@@ -408,21 +410,42 @@ export type ResetOutcome = 'reset' | 'nothingToReset' | 'noCredit' | 'alreadyRed
  */
 const resetAttempts = new Map<string, string>();
 
+export function supportsResetRedemption(provider: string): boolean {
+  return provider === 'codex' || provider === 'claude';
+}
+
+/**
+ * Spend a banked reset credit for a supported provider (Codex or Claude), then
+ * re-read the meters. `creditId` null lets the provider pick the next available
+ * credit. This is irreversible: only call it from an explicit, confirmed user
+ * action.
+ */
+export async function redeemResetCredit(provider: string, creditId: string | null): Promise<ResetOutcome> {
+  const command =
+    provider === 'codex'
+      ? 'codex_use_reset_credit'
+      : provider === 'claude'
+        ? 'claude_use_reset_credit'
+        : null;
+  if (!command) throw new Error(`Reset credits cannot be redeemed for ${provider}.`);
+  const slot = `${provider}:${creditId ?? ''}`;
+  const idempotencyKey = resetAttempts.get(slot) ?? crypto.randomUUID();
+  resetAttempts.set(slot, idempotencyKey);
+  const { invoke } = await import('@tauri-apps/api/core');
+  const outcome = await invoke<ResetOutcome>(command, { creditId, idempotencyKey });
+  // Only an answer ends the attempt; a throw above keeps the key for the retry.
+  resetAttempts.delete(slot);
+  await refreshUsage(true);
+  return outcome;
+}
+
 /**
  * Spend a banked Codex reset credit, then re-read the meters. `creditId` null
  * lets Codex pick the next one. This is irreversible: only call it from an
  * explicit, confirmed user action.
  */
 export async function redeemCodexReset(creditId: string | null): Promise<ResetOutcome> {
-  const slot = creditId ?? '';
-  const idempotencyKey = resetAttempts.get(slot) ?? crypto.randomUUID();
-  resetAttempts.set(slot, idempotencyKey);
-  const { invoke } = await import('@tauri-apps/api/core');
-  const outcome = await invoke<ResetOutcome>('codex_use_reset_credit', { creditId, idempotencyKey });
-  // Only an answer ends the attempt; a throw above keeps the key for the retry.
-  resetAttempts.delete(slot);
-  await refreshUsage(true);
-  return outcome;
+  return redeemResetCredit('codex', creditId);
 }
 
 let pollTimer: ReturnType<typeof setInterval> | null = null;

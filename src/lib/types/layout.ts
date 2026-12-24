@@ -27,7 +27,7 @@ export type SettingsTab =
   | 'shortcuts'
   | 'automations'
   | 'bots'
-  | 'phone'
+  | 'environments'
   | 'cleanup'
   | 'about';
 

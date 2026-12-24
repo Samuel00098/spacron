@@ -112,6 +112,17 @@ function ProviderRow({
           </span>
           <span className="usage-row-name">{provider.name}</span>
           {provider.plan && <span className="usage-row-plan">{provider.plan}</span>}
+          {provider.resetCreditsAvailable != null && provider.resetCreditsAvailable > 0 && (
+            <span
+              className="usage-row-credit-pill"
+              title={`${provider.resetCreditsAvailable} reset credit${provider.resetCreditsAvailable === 1 ? '' : 's'} available`}
+            >
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
+                <path d="M3 7h18v3a2 2 0 0 0 0 4v3H3v-3a2 2 0 0 0 0-4z" />
+              </svg>
+              {provider.resetCreditsAvailable}
+            </span>
+          )}
           {reporting ? (
             <span className="usage-row-summary" data-severity={headline ? severityOf(headline.usedPercent) : undefined}>
               <span className="usage-row-reset" title={reset ? `Resets in ${reset}` : 'Reset time unavailable'}>{reset ?? '—'}</span>

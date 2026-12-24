@@ -6,6 +6,7 @@ import {
   peakWindow,
   providerHeadlines,
   redeemCodexReset,
+  redeemResetCredit,
   resetAtMs,
   severityOf,
   shortWindowLabel,
@@ -223,6 +224,7 @@ describe('hasNumbers', () => {
 
 describe('redeemCodexReset', () => {
   it('reuses the idempotency key until Codex answers', async () => {
+    invoke.mockReset();
     invoke.mockRejectedValueOnce('timeout: no answer').mockResolvedValue('reset');
 
     await expect(redeemCodexReset('credit-1')).rejects.toBe('timeout: no answer');
@@ -232,5 +234,20 @@ describe('redeemCodexReset', () => {
     const keys = invoke.mock.calls.map((call) => (call[1] as { idempotencyKey: string }).idempotencyKey);
     expect(keys[1]).toBe(keys[0]);
     expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it('redeems Claude reset credits through claude_use_reset_credit with idempotency key reuse', async () => {
+    invoke.mockReset();
+    invoke.mockRejectedValueOnce('network error').mockResolvedValue('reset');
+
+    await expect(redeemResetCredit('claude', 'full-reset-2612')).rejects.toBe('network error');
+    await expect(redeemResetCredit('claude', 'full-reset-2612')).resolves.toBe('reset');
+
+    expect(invoke.mock.calls[0][0]).toBe('claude_use_reset_credit');
+    expect(invoke.mock.calls[1][0]).toBe('claude_use_reset_credit');
+    const first = invoke.mock.calls[0][1] as { creditId: string; idempotencyKey: string };
+    const second = invoke.mock.calls[1][1] as { creditId: string; idempotencyKey: string };
+    expect(first.creditId).toBe('full-reset-2612');
+    expect(second.idempotencyKey).toBe(first.idempotencyKey);
   });
 });

@@ -69,6 +69,7 @@ pub fn build_registry() -> RpcRegistry {
         crate::commands::chatgpt::chatgpt_login_cancel,
         crate::commands::chatgpt::chatgpt_logout,
         crate::commands::chatgpt::codex_use_reset_credit,
+        crate::commands::usage::claude_use_reset_credit,
         crate::commands::agent_updates::agent_updates_check,
         crate::commands::agent_updates::agent_update_install,
         crate::commands::deepseek_harness::deepseek_harness_status,

@@ -4071,6 +4071,7 @@ export default function AppShell() {
       { tab: 'appearance', name: 'Settings: Appearance' },
       { tab: 'browser', name: 'Settings: Browser' },
       { tab: 'models', name: 'Settings: AI Providers' },
+      { tab: 'environments', name: 'Settings: Environments & access' },
       { tab: 'voice', name: 'Settings: Voice' },
       { tab: 'terminal', name: 'Settings: Terminal' },
       { tab: 'agents', name: 'Settings: Agents' },

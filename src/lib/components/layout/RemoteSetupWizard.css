@@ -3,9 +3,9 @@
 .rsw-overlay {
   position: fixed;
   inset: 0;
-  /* Portaled to <body> — same plane as SettingsModal's overlay, above app
-     content but below the title bar (z-index 100000, kept clickable). */
-  z-index: 9000;
+  /* Portaled to <body> — above SettingsModal (9000), matching RemoteFolderPicker
+     (9600), and still below the title bar (z-index 100000, kept clickable). */
+  z-index: 9600;
   display: flex;
   align-items: center;
   justify-content: center;

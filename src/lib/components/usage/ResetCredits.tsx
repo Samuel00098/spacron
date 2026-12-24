@@ -1,5 +1,10 @@
 import { useState } from 'react';
-import { redeemCodexReset, type ProviderUsage, type ResetOutcome } from '$lib/stores/usage';
+import {
+  redeemResetCredit,
+  supportsResetRedemption,
+  type ProviderUsage,
+  type ResetOutcome,
+} from '$lib/stores/usage';
 
 const OUTCOME_NOTE: Record<ResetOutcome, string> = {
   reset: 'Reset used. Your limits have been refreshed.',
@@ -8,45 +13,83 @@ const OUTCOME_NOTE: Record<ResetOutcome, string> = {
   alreadyRedeemed: 'That reset was already used.',
 };
 
+function describeCreditLabel(resetType: string | null): string {
+  const raw = resetType?.trim();
+  if (!raw || raw === 'codex_rate_limits') return 'Rate-limit reset';
+  switch (raw.toLowerCase()) {
+    case 'weekly':
+      return 'Weekly limit reset';
+    case 'session':
+    case 'five_hour':
+      return 'Session limit reset';
+    case 'full':
+      return 'Full limit reset';
+    default:
+      if (!raw.includes(' ') && raw.includes('_')) {
+        const pretty = raw.replace(/_/g, ' ');
+        return pretty.charAt(0).toUpperCase() + pretty.slice(1);
+      }
+      return raw;
+  }
+}
+
 function describeCreditExpiry(expiresAtIso: string | null, now: number): string {
   if (!expiresAtIso) return 'no expiry';
   const at = Date.parse(expiresAtIso);
   if (Number.isNaN(at)) return 'expiry unavailable';
-  const days = Math.ceil((at - now) / 86_400_000);
-  if (days <= 0) return 'expires now';
+  const diffMs = at - now;
+  if (diffMs <= 0) return 'expires now';
+  const hours = Math.ceil(diffMs / 3_600_000);
+  if (hours < 24) return `expires in ${hours}h`;
+  const days = Math.ceil(diffMs / 86_400_000);
   return `expires in ${days}d`;
 }
 
 /**
  * A provider's banked rate-limit resets, each with a Use button where Spacron
- * can redeem it (Codex only). Using one takes a second click, because a spent
- * credit cannot be given back.
+ * can redeem it (Codex and Claude). Using one takes a second click, because a
+ * spent credit cannot be given back.
  */
-export default function ResetCredits({ provider, now, className }: { provider: ProviderUsage; now: number; className?: string }) {
-  /** The credit awaiting confirmation; '' is "whichever Codex picks". */
+export default function ResetCredits({
+  provider,
+  now,
+  className,
+}: {
+  provider: ProviderUsage;
+  now: number;
+  className?: string;
+}) {
+  /** The credit awaiting confirmation; '' is "whichever the provider picks". */
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const count = provider.resetCreditsAvailable;
-  if (count == null) return null;
+  const count = provider.resetCreditsAvailable ?? 0;
+  // Keep the card clean when no credits are banked, unless we just redeemed
+  // the last one and still need to show the confirmation message.
+  if (count <= 0 && !message) return null;
 
-  const canUse = provider.provider === 'codex' && count > 0;
-  // The count and the list come from two requests; if only the list failed, the
-  // reset is still usable without naming it.
-  const rows = provider.resetCredits.length > 0
-    ? provider.resetCredits.map((credit) => ({
-        id: credit.id,
-        label: !credit.resetType || credit.resetType === 'codex_rate_limits' ? 'Rate-limit reset' : credit.resetType,
-        expiry: describeCreditExpiry(credit.expiresAtIso, now),
-      }))
-    : canUse ? [{ id: '', label: 'Rate-limit reset', expiry: '' }] : [];
+  const canUse = supportsResetRedemption(provider.provider) && count > 0;
+  // The count and the list may come from separate fields/requests; if only the
+  // list is absent, the reset is still usable without naming it.
+  const rows =
+    provider.resetCredits.length > 0
+      ? provider.resetCredits.map((credit) => ({
+          id: credit.id,
+          label: describeCreditLabel(credit.resetType),
+          expiry: describeCreditExpiry(credit.expiresAtIso, now),
+          usableNow: credit.usableNow !== false,
+          unavailableReason: credit.unavailableReason ?? null,
+        }))
+      : canUse
+        ? [{ id: '', label: 'Rate-limit reset', expiry: '', usableNow: true, unavailableReason: null }]
+        : [];
 
   async function redeem(id: string) {
     setBusy(true);
     setMessage(null);
     try {
-      const outcome = await redeemCodexReset(id || null);
-      setMessage(OUTCOME_NOTE[outcome] ?? 'Codex returned an unknown result.');
+      const outcome = await redeemResetCredit(provider.provider, id || null);
+      setMessage(OUTCOME_NOTE[outcome] ?? `${provider.name} returned an unknown result.`);
     } catch (error) {
       setMessage(`Could not use the reset: ${String(error).replace(/^[a-z_]+: /, '')}`);
     } finally {
@@ -57,9 +100,11 @@ export default function ResetCredits({ provider, now, className }: { provider: P
 
   return (
     <div className={`usage-row-credits${className ? ` ${className}` : ''}`}>
-      <span className="usage-row-credits-title">
-        {count === 0 ? 'No reset credits available' : `${count} reset credit${count === 1 ? '' : 's'} available`}
-      </span>
+      {count > 0 && (
+        <span className="usage-row-credits-title">
+          {count} reset credit{count === 1 ? '' : 's'} available
+        </span>
+      )}
       {rows.length > 0 && (
         <ul className="usage-row-credit-list">
           {rows.map((row) => (
@@ -68,17 +113,42 @@ export default function ResetCredits({ provider, now, className }: { provider: P
               <span>{row.expiry}</span>
               {canUse && (
                 <span className="usage-row-credit-action">
-                  {confirming === row.id ? (
+                  {!row.usableNow ? (
+                    <span
+                      className="usage-row-credit-unavailable"
+                      title={row.unavailableReason ?? 'Available once you reach a limit'}
+                    >
+                      At limit only
+                    </span>
+                  ) : confirming === row.id ? (
                     <>
-                      <button type="button" className="usage-row-connect" disabled={busy} onClick={() => void redeem(row.id)}>
+                      <button
+                        type="button"
+                        className="usage-row-connect"
+                        disabled={busy}
+                        onClick={() => void redeem(row.id)}
+                      >
                         {busy ? 'Using…' : 'Confirm use'}
                       </button>
-                      <button type="button" className="usage-row-connect" disabled={busy} onClick={() => setConfirming(null)}>
+                      <button
+                        type="button"
+                        className="usage-row-connect"
+                        disabled={busy}
+                        onClick={() => setConfirming(null)}
+                      >
                         Cancel
                       </button>
                     </>
                   ) : (
-                    <button type="button" className="usage-row-connect" disabled={busy} onClick={() => { setMessage(null); setConfirming(row.id); }}>
+                    <button
+                      type="button"
+                      className="usage-row-connect"
+                      disabled={busy}
+                      onClick={() => {
+                        setMessage(null);
+                        setConfirming(row.id);
+                      }}
+                    >
                       Use
                     </button>
                   )}
@@ -88,7 +158,11 @@ export default function ResetCredits({ provider, now, className }: { provider: P
           ))}
         </ul>
       )}
-      {message && <p className="usage-row-credit-status" role="status">{message}</p>}
+      {message && (
+        <p className="usage-row-credit-status" role="status">
+          {message}
+        </p>
+      )}
     </div>
   );
 }

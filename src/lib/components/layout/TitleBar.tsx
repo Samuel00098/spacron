@@ -224,9 +224,9 @@ export default function TitleBar() {
         {/* Dictation mic and its drop-down, portaled in by AppShell. */}
         <div className="titlebar-voice-slot" ref={setVoice} />
 
-        {/* Connection mode stays in the top-right chrome: it affects the whole
-            workspace, not the currently selected Navigator context. */}
-        <RemoteStatus dropdownUp={false} />
+        {/* Passive remote indicator: hidden in Local mode; when connected to a
+            remote box, clicking it opens Settings -> Environments & access. */}
+        <RemoteStatus />
 
         {/* App and agent updates, last before the window controls. */}
         {win && <UpdateCenter />}
