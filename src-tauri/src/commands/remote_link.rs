@@ -1,5 +1,6 @@
 //! Links from this computer to a saved server: agents here can hand work to
-//! agents there. The server's half, which decides what a link may do, is
+//! agents there. The same calls serve a server linked to another server
+//! (`remote/box_links.rs`), and the commands to set that up are here too. The server's half, which decides what a link may do, is
 //! `remote/links.rs`.
 //!
 //! Only this computer dials out, so nothing has to run or listen here. Agents
@@ -22,6 +23,8 @@ use tokio_tungstenite::tungstenite::Message;
 use super::remote_probe::{dial, invoke_once, Failure};
 use super::remote_relay::upstream_authority;
 use crate::mcp::McpServer;
+use crate::remote::link_folders;
+use crate::remote::links::{AWAITING, REQUEST_HANDLE};
 use crate::rpc::State;
 
 const CALL_TIMEOUT: Duration = Duration::from_secs(15);
@@ -29,19 +32,26 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(15);
 const CHECK_TIMEOUT: Duration = Duration::from_secs(35);
 const APPROVAL_TIMEOUT: Duration = Duration::from_secs(120);
 
-const TOOLS: &[&str] = &["list_agents", "read_agent_output", "delegate_task", "bounce_task", "check_task"];
+const TOOLS: &[&str] = &["list_agents", "read_agent_output", "delegate_task", "bounce_task", "check_task", "stop_task"];
 
 /// What is remembered about a link. No secret in here.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LinkRecord {
     /// The saved connection it belongs to.
-    id: String,
-    name: String,
-    url: String,
-    machine_id: String,
-    link_id: String,
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) url: String,
+    pub(crate) machine_id: String,
+    pub(crate) link_id: String,
     access: String,
+}
+
+#[cfg(test)]
+impl LinkRecord {
+    pub(crate) fn test(machine: &str, name: &str) -> Self {
+        LinkRecord { id: machine.into(), name: name.into(), url: "ws://127.0.0.1:1".into(), machine_id: machine.into(), link_id: "l".into(), access: "ask".into() }
+    }
 }
 
 fn records_file() -> PathBuf {
@@ -187,13 +197,25 @@ async fn main_call(url: &str, token: &str, cmd: &str, args: Value) -> Result<Val
 /// Gets a link of our own from the server. Returns the record and its token.
 async fn establish(id: &str, name: &str, url: &str, access: &str, main: &str, source: &Value) -> Result<(LinkRecord, String), String> {
     require_safe_path(url).await?;
-    let source_id = source["id"].as_str().ok_or("This computer has nowhere to keep a permanent id, so it cannot be linked.")?;
+    let (code, machine_id) = offer(url, main, access, source).await?;
+    redeem(id, name, url, &machine_id, access, &code).await
+}
+
+/// A one-time code from the server for `source`, and the server's machine id.
+async fn offer(url: &str, main: &str, access: &str, source: &Value) -> Result<(String, String), String> {
+    let source_id = source["id"].as_str().ok_or("This machine has nowhere to keep a permanent id, so it cannot be linked.")?;
     let offer = main_call(url, main, "link_offer", json!({
         "sourceId": source_id,
         "sourceName": source["name"].as_str().unwrap_or("A computer"),
         "access": access,
     })).await?;
     let code = offer["code"].as_str().ok_or("The server did not return a link code.")?;
+    Ok((code.into(), offer["machine"]["id"].as_str().unwrap_or_default().into()))
+}
+
+/// Swaps a code for a link of our own. Returns the record and its token.
+pub(crate) async fn redeem(id: &str, name: &str, url: &str, machine_id: &str, access: &str, code: &str) -> Result<(LinkRecord, String), String> {
+    require_safe_path(url).await?;
     let made = link_call(&link_url(url)?, code, "link.redeem", Value::Null, CALL_TIMEOUT).await.map_err(|e| match e {
         CallError::Refused => "The server did not accept the link code. Try again.".to_string(),
         CallError::Answer(message) => message,
@@ -205,12 +227,29 @@ async fn establish(id: &str, name: &str, url: &str, access: &str, main: &str, so
             id: id.into(),
             name: name.into(),
             url: url.into(),
-            machine_id: offer["machine"]["id"].as_str().unwrap_or_default().into(),
+            machine_id: machine_id.into(),
             link_id: made["link"]["id"].as_str().unwrap_or_default().into(),
             access: access.into(),
         },
         token.into(),
     ))
+}
+
+/// Ends a link from this side. `false` means the server could not be told.
+pub(crate) async fn leave(url: &str, token: &str) -> bool {
+    let Ok(url) = link_url(url) else { return false };
+    matches!(link_call(&url, token, "link.leave", Value::Null, CALL_TIMEOUT).await, Ok(_) | Err(CallError::Refused))
+}
+
+/// Links one server to another: a code from the target is carried to the
+/// source, which swaps it for a key only it holds. Neither server's main token
+/// reaches the other.
+async fn join_servers(source: (&str, &str, &Value), target: (&str, &str, &str), access: &str) -> Result<Value, String> {
+    let (source_url, source_main, source_info) = source;
+    let (name, url, main) = target;
+    require_safe_path(url).await?;
+    let (code, machine_id) = offer(url, main, access, source_info).await?;
+    main_call(source_url, source_main, "link_join", json!({ "machineId": machine_id, "name": name, "url": url, "access": access, "code": code })).await
 }
 
 // ── commands for the app ─────────────────────────────────────────────────────
@@ -255,12 +294,9 @@ pub async fn remote_link_set_access(id: String, access: String) -> Result<LinkRe
 #[spacron_rpc_macro::spacron_command(async)]
 pub async fn remote_link_remove(mcp: State<'_, McpServer>, id: String) -> Result<bool, String> {
     let Ok(link) = record(&id) else { return Ok(true) };
-    let told = match (link_url(&link.url), link_token(&id)) {
-        (Ok(url), Ok(token)) => matches!(
-            link_call(&url, &token, "link.leave", Value::Null, CALL_TIMEOUT).await,
-            Ok(_) | Err(CallError::Refused)
-        ),
-        _ => false,
+    let told = match link_token(&id) {
+        Ok(token) => leave(&link.url, &token).await,
+        Err(_) => false,
     };
     match token_entry(&id)?.delete_credential() {
         Ok(()) | Err(KeyringError::NoEntry) => {}
@@ -287,6 +323,28 @@ pub async fn remote_link_update(mcp: State<'_, McpServer>, id: String, name: Str
     })?;
     refresh_tools(&mcp);
     Ok(())
+}
+
+/// Lets agents on one saved server use agents on another.
+#[spacron_rpc_macro::spacron_command(async)]
+pub async fn remote_link_servers(source_id: String, source_url: String, target_id: String, target_name: String, target_url: String, access: String) -> Result<Value, String> {
+    // The other server dials this address, and from there it would be itself.
+    let (_, authority) = upstream_authority(&target_url)?;
+    if tokio::net::lookup_host(&authority).await.is_ok_and(|mut found| found.any(|a| a.ip().to_canonical().is_loopback())) {
+        return Err(format!("{target_name} is saved with an address that only works from this computer. Save it with its Tailscale or wss:// address first."));
+    }
+    let source_main = main_token(&source_id)?;
+    let info = main_call(&source_url, &source_main, "machine_info", json!({})).await?;
+    join_servers((&source_url, &source_main, &info), (&target_name, &target_url, &main_token(&target_id)?), &access).await
+}
+
+/// Reads or changes the links a saved server holds.
+#[spacron_rpc_macro::spacron_command(async)]
+pub async fn remote_link_server_call(id: String, url: String, cmd: String, args: Value) -> Result<Value, String> {
+    if !["link_list", "link_set_access", "link_revoke", "link_request_answer", "link_forget"].contains(&cmd.as_str()) {
+        return Err(format!("'{cmd}' is not a link command."));
+    }
+    main_call(&url, &main_token(&id)?, &cmd, args).await
 }
 
 /// The user's answer to a `link:approval-request`.
@@ -335,21 +393,29 @@ async fn ask_user(request_id: &str, details: Value) -> bool {
 
 /// Adds a `machine` argument to the tools that work on a linked machine. With
 /// no links nothing changes, so agents carry no extra schema.
-pub(crate) fn describe_tools(tools: &mut [Value]) {
+pub(crate) fn describe_tools(tools: &mut Vec<Value>) {
     let names: Vec<String> = read_records(&records_file()).into_iter().map(|r| r.name).collect();
-    add_machine_argument(tools, &names);
+    add_machine_tools(tools, &names);
 }
 
-fn add_machine_argument(tools: &mut [Value], names: &[String]) {
+pub(crate) fn add_machine_tools(tools: &mut Vec<Value>, names: &[String]) {
     if names.is_empty() {
         return;
     }
     let description = format!(
-        "Optional. Do this on another of the user's machines instead of this one. Linked: {}. Work there happens in that machine's own project folder and files, not this checkout; the same machine must be given again to check or bounce the task. The user may be asked to approve it.",
+        "Optional. Do this on another of the user's machines instead of this one. Linked: {}. Work there happens in that machine's own copy of this project, not this checkout, so commit and push anything it needs first; the same machine must be given again to check, bounce or stop the task. The user may be asked to approve it.",
         names.join(", ")
     );
+    tools.push(json!({
+        "name": "stop_task",
+        "description": "Stop a task you gave to an agent on a linked machine, or take back one the user has not approved yet. Use it when the user stops the work or it is no longer wanted.",
+        "inputSchema": { "type": "object", "properties": { "handle": { "type": "string", "description": "The handle delegate_task returned." } }, "required": ["handle", "machine"] },
+    }));
     for tool in tools.iter_mut().filter(|t| t["name"].as_str().is_some_and(|n| TOOLS.contains(&n))) {
         tool["inputSchema"]["properties"]["machine"] = json!({ "type": "string", "description": description });
+        if tool["name"] == "delegate_task" {
+            tool["inputSchema"]["properties"]["folder"] = json!({ "type": "string", "description": "Only with machine: the project folder to work in there. Leave it out to use that machine's copy of this project; pass it only when the user names one." });
+        }
     }
 }
 
@@ -359,7 +425,7 @@ pub(crate) fn wanted_machine<'a>(tool: &str, args: &'a Value) -> Option<&'a str>
     TOOLS.contains(&tool).then_some(machine)
 }
 
-fn pick<'a>(links: &'a [LinkRecord], machine: &str) -> Result<&'a LinkRecord, String> {
+pub(crate) fn pick<'a>(links: &'a [LinkRecord], machine: &str) -> Result<&'a LinkRecord, String> {
     let mut found = links.iter().filter(|l| l.name.eq_ignore_ascii_case(machine) || l.id == machine);
     match (found.next(), found.next()) {
         (Some(link), None) => Ok(link),
@@ -369,13 +435,39 @@ fn pick<'a>(links: &'a [LinkRecord], machine: &str) -> Result<&'a LinkRecord, St
     }
 }
 
-/// Runs one of `TOOLS` on a linked machine and returns its text result.
-pub(crate) async fn call_tool(tool: &str, args: &Value, machine: &str, agent: Option<&str>) -> Result<String, String> {
+/// Runs one of `TOOLS` on a linked machine for an agent on this computer.
+pub(crate) async fn call_tool(tool: &str, args: &Value, machine: &str, agent: Option<&str>, root: Option<PathBuf>) -> Result<String, String> {
     let links = read_records(&records_file());
     let link = pick(&links, machine)?;
+    run_on(link, link_token(&link.id)?, Caller { agent, root, approver: Approver::Here }, tool, args).await
+}
+
+/// Who asks for the work, and who can approve it.
+pub(crate) struct Caller<'a> {
+    pub(crate) agent: Option<&'a str>,
+    /// The folder the agent works in, to find the same project over there.
+    pub(crate) root: Option<PathBuf>,
+    pub(crate) approver: Approver,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Approver {
+    /// The user of this app.
+    Here,
+    /// Nobody is in front of this machine: the target lists the request and the
+    /// user's app picks it up from there.
+    There,
+}
+
+/// Runs one of `TOOLS` over a link and returns its text result.
+pub(crate) async fn run_on(link: &LinkRecord, token: String, mut caller: Caller<'_>, tool: &str, args: &Value) -> Result<String, String> {
     require_safe_path(&link.url).await?;
-    let target = Target { url: link_url(&link.url)?, token: link_token(&link.id)?, link };
-    let result = run_tool(&target, tool, args, agent).await?;
+    let mut repo = None;
+    if let Some(root) = caller.root.take().filter(|_| tool == "delegate_task") {
+        repo = tokio::task::spawn_blocking(move || link_folders::repo_of(&root)).await.unwrap_or_default();
+    }
+    let target = Target { url: link_url(&link.url)?, token, link, agent: caller.agent, approver: caller.approver };
+    let result = run_tool(&target, tool, args, repo).await?;
     if tool == "read_agent_output" {
         let output = result["output"].as_str().unwrap_or("");
         return Ok(if output.trim().is_empty() { "(No output yet.)".into() } else { output.into() });
@@ -387,6 +479,8 @@ struct Target<'a> {
     link: &'a LinkRecord,
     url: String,
     token: String,
+    agent: Option<&'a str>,
+    approver: Approver,
 }
 
 impl Target<'_> {
@@ -395,35 +489,42 @@ impl Target<'_> {
     }
 }
 
-async fn run_tool(target: &Target<'_>, tool: &str, args: &Value, agent: Option<&str>) -> Result<Value, String> {
+async fn run_tool(target: &Target<'_>, tool: &str, args: &Value, repo: Option<String>) -> Result<Value, String> {
     // Tool calls are not all consistent about the word for an agent.
-    let handle = args["handle"].as_str().or(args["name"].as_str()).unwrap_or("");
+    let handle = ["handle", "name", "agent"].iter().find_map(|k| args[k].as_str()).unwrap_or("");
     let wait = Duration::from_secs(args["wait_seconds"].as_f64().map(|s| s as u64).unwrap_or(25).clamp(1, 600));
     match tool {
         "list_agents" => target.call("agents.list", Value::Null, CALL_TIMEOUT).await.map_err(CallError::say),
         "read_agent_output" => target.call("agents.read", json!({ "handle": handle }), CALL_TIMEOUT).await.map_err(CallError::say),
         "check_task" => follow(target, handle, wait).await,
+        "stop_task" => target.call("agents.stop", json!({ "handle": handle }), CALL_TIMEOUT).await.map_err(CallError::say),
         "delegate_task" => {
             let params = json!({
                 "preset": args["preset"], "prompt": args["prompt"],
                 "workspace": args["workspace"], "worktree": args["worktree"],
+                "folder": args["folder"], "repo": repo,
             });
-            start(target, "agents.delegate", params, agent, wait).await
+            start(target, "agents.delegate", params, wait).await
         }
-        "bounce_task" => start(target, "agents.bounce", json!({ "handle": handle, "feedback": args["feedback"] }), agent, wait).await,
+        "bounce_task" => start(target, "agents.bounce", json!({ "handle": handle, "feedback": args["feedback"] }), wait).await,
         _ => Err(format!("'{tool}' cannot run on another machine.")),
     }
 }
 
-/// Starts or redoes a task, asking the user first when the server says so.
-async fn start(target: &Target<'_>, method: &str, params: Value, agent: Option<&str>, wait: Duration) -> Result<Value, String> {
-    let mut result = target.call(method, params.clone(), CHECK_TIMEOUT).await.map_err(CallError::say)?;
-    if let Some(request) = result["needsApproval"].as_str().map(str::to_string) {
-        let allowed = ask_user(&request, json!({
+/// Starts or redoes a task, getting the user's answer first when the server says so.
+async fn start(target: &Target<'_>, method: &str, mut params: Value, wait: Duration) -> Result<Value, String> {
+    if target.approver == Approver::There {
+        params["approveThere"] = json!(true);
+        params["agent"] = json!(target.agent);
+    }
+    let started = target.call(method, params.clone(), CHECK_TIMEOUT).await.map_err(CallError::say)?;
+    let Some(request) = started["needsApproval"].as_str() else { return settle(target, started, wait).await };
+    if target.approver == Approver::Here {
+        let allowed = ask_user(request, json!({
             "requestId": request,
             "machine": target.link.name,
-            "folder": result["folder"],
-            "agent": agent,
+            "folder": started["folder"],
+            "agent": target.agent,
             "handle": params["handle"],
             "preset": params["preset"],
             "workspace": params["workspace"],
@@ -435,31 +536,52 @@ async fn start(target: &Target<'_>, method: &str, params: Value, agent: Option<&
             return Err(format!("The user did not approve this on {}. Do not try again unless they ask.", target.link.name));
         }
         told?;
-        result = target.call("request.run", json!({ "request": request }), CHECK_TIMEOUT).await.map_err(CallError::say)?;
     }
-    let handle = result["handle"].as_str().unwrap_or("").to_string();
-    // It is running by now, so a failure to follow it must not read as a failure to start.
-    match follow(target, &handle, wait).await {
+    follow(target, &format!("{REQUEST_HANDLE}{request}"), wait).await
+}
+
+/// Follows a task that did start: failing to follow it must not read as a
+/// failure to start.
+async fn settle(target: &Target<'_>, mut started: Value, wait: Duration) -> Result<Value, String> {
+    let handle = started["handle"].as_str().unwrap_or("").to_string();
+    match watch(target, "agents.check", json!({ "handle": handle }), "working", wait).await {
         Ok(done) => Ok(done),
         Err(why) => {
-            result["note"] = json!(format!("Started, but its progress could not be read: {why} Call check_task with this handle and machine."));
-            Ok(result)
+            started["note"] = json!(format!("Started, but its progress could not be read: {why} Call check_task with this handle and machine."));
+            Ok(started)
         }
     }
 }
 
-/// Waits for a task in short calls, riding out dropped connections.
+/// Waits for a task, or first for the user's answer to one that needs it.
 async fn follow(target: &Target<'_>, handle: &str, wait: Duration) -> Result<Value, String> {
+    let deadline = Instant::now() + wait;
+    let Some(request) = handle.strip_prefix(REQUEST_HANDLE) else {
+        return watch(target, "agents.check", json!({ "handle": handle }), "working", wait).await;
+    };
+    let mut answered = watch(target, "request.run", json!({ "request": request, "wait": true }), AWAITING, wait).await?;
+    if answered["state"] == AWAITING {
+        answered["handle"] = json!(handle);
+        answered["note"] = json!(format!("The user has not approved this on {} yet. They can in Spacron on their computer. Call check_task with this handle and machine to keep waiting.", target.link.name));
+        return Ok(answered);
+    }
+    settle(target, answered, deadline.saturating_duration_since(Instant::now())).await
+}
+
+/// Repeats a short call while the state is `pending`, riding out dropped
+/// connections. Only for calls that are safe to repeat.
+async fn watch(target: &Target<'_>, method: &str, mut params: Value, pending: &str, wait: Duration) -> Result<Value, String> {
+    const PAUSE: Duration = Duration::from_secs(3);
     let deadline = Instant::now() + wait;
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
-        let step = target.call("agents.check", json!({ "handle": handle, "waitSeconds": left.as_secs().min(20) }), CHECK_TIMEOUT).await;
-        match step {
-            Ok(result) if result["state"] != "working" || Instant::now() + Duration::from_secs(1) >= deadline => return Ok(result),
-            Ok(_) => {}
-            Err(CallError::Unreachable(_) | CallError::Lost(_)) if left > Duration::from_secs(4) => {
-                tokio::time::sleep(Duration::from_secs(3)).await;
-            }
+        params["waitSeconds"] = json!(left.as_secs().min(20));
+        match target.call(method, params.clone(), CHECK_TIMEOUT).await {
+            Ok(result) if result["state"] != pending || Instant::now() + Duration::from_secs(1) >= deadline => return Ok(result),
+            // A check waits over there; an unanswered request comes straight back.
+            Ok(_) if method == "agents.check" => {}
+            Ok(_) => tokio::time::sleep(PAUSE.min(deadline.saturating_duration_since(Instant::now()))).await,
+            Err(CallError::Unreachable(_) | CallError::Lost(_)) if left > PAUSE => tokio::time::sleep(PAUSE).await,
             Err(e) => return Err(e.say()),
         }
     }
@@ -468,6 +590,7 @@ async fn follow(target: &Target<'_>, handle: &str, wait: Duration) -> Result<Val
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio_tungstenite::tungstenite;
 
     async fn server(token: &str) -> (tempfile::TempDir, String) {
         let dir = tempfile::tempdir().unwrap();
@@ -551,6 +674,120 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn one_server_hands_work_to_another_and_waits_for_the_users_answer() {
+        let ((dir_a, a), (dir_b, b)) = tokio::join!(server("main-a"), server("main-b"));
+        let source = json!({ "id": "server-a", "name": "Server A" });
+        join_servers((&a, "main-a", &source), ("Server B", &b, "main-b"), "ask").await.unwrap();
+        let links = main_call(&b, "main-b", "link_list", json!({})).await.unwrap();
+        assert_eq!(links["links"][0]["sourceName"], "Server A");
+        assert!(!links.to_string().contains("token"));
+
+        let own = crate::remote::identity::machine_info()["id"].as_str().unwrap().to_string();
+        let (link, token) = {
+            let path = std::env::temp_dir().join(format!("spacron-test-{}", std::process::id())).join("link-keys.json");
+            let saved: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+            let one = saved.as_array().unwrap().iter().find(|s| s["link"]["machineId"] == own.as_str()).unwrap().clone();
+            (serde_json::from_value::<LinkRecord>(one["link"].clone()).unwrap(), one["token"].as_str().unwrap().to_string())
+        };
+        let ask = |tool: &'static str, args: Value| {
+            let (link, token) = (link.clone(), token.clone());
+            async move {
+                let caller = Caller { agent: Some("Iris"), root: None, approver: Approver::There };
+                run_on(&link, token, caller, tool, &args).await.map(|t| serde_json::from_str::<Value>(&t).unwrap())
+            }
+        };
+        let task = json!({ "preset": "claude", "prompt": "hi", "wait_seconds": 1 });
+
+        // Not answered: the agent gets a handle to come back with.
+        let waiting = ask("delegate_task", task.clone()).await.unwrap();
+        assert_eq!(waiting["state"], AWAITING);
+        let handle = waiting["handle"].as_str().unwrap().to_string();
+        let listed = main_call(&b, "main-b", "link_list", json!({})).await.unwrap();
+        assert_eq!(listed["requests"][0]["agent"], "Iris");
+        assert_eq!(listed["requests"][0]["sourceName"], "Server A");
+
+        // Refused while the agent is waiting.
+        let id = listed["requests"][0]["id"].clone();
+        let (told, answer) = tokio::join!(
+            ask("check_task", json!({ "handle": handle, "wait_seconds": 10 })),
+            async {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                main_call(&b, "main-b", "link_request_answer", json!({ "id": id, "allow": false })).await
+            }
+        );
+        answer.unwrap();
+        assert!(told.unwrap_err().contains("did not allow"));
+
+        // Taken back before an answer.
+        let waiting = ask("delegate_task", task.clone()).await.unwrap();
+        assert_eq!(ask("stop_task", json!({ "handle": waiting["handle"] })).await.unwrap()["state"], "stopped");
+        assert_eq!(main_call(&b, "main-b", "link_list", json!({})).await.unwrap()["requests"], json!([]));
+
+        // A folder that is not there is refused before anyone is asked.
+        let mut lost = task.clone();
+        lost["folder"] = json!("nowhere");
+        assert!(ask("delegate_task", lost).await.unwrap_err().contains("Ask the user"));
+
+        // Allowed: it runs in that server's own copy of the caller's project.
+        let project = |dir: PathBuf, url: &str| {
+            std::fs::create_dir_all(&dir).unwrap();
+            for args in [vec!["init", "-q"], vec!["remote", "add", "origin", url]] {
+                assert!(crate::remote::git_cmd().arg("-C").arg(&dir).args(args).status().unwrap().success());
+            }
+            dir
+        };
+        project(dir_b.path().join("work").join("shop"), "https://github.com/me/shop.git");
+        let mine = project(dir_a.path().join("anywhere"), "git@github.com:me/shop.git");
+        main_call(&b, "main-b", "box_agents_config_sync", json!({ "presets": [{ "command": "echo" }] })).await.unwrap();
+        let caller = Caller { agent: Some("Iris"), root: Some(mine), approver: Approver::There };
+        let task = json!({ "preset": "echo", "prompt": "hi", "workspace": "main", "wait_seconds": 12 });
+        let (done, _) = tokio::join!(run_on(&link, token.clone(), caller, "delegate_task", &task), async {
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            let listed = main_call(&b, "main-b", "link_list", json!({})).await.unwrap();
+            assert_eq!(listed["requests"][0]["folder"], "work/shop");
+            main_call(&b, "main-b", "link_request_answer", json!({ "id": listed["requests"][0]["id"], "allow": true })).await.unwrap();
+        });
+        let done: Value = serde_json::from_str(&done.unwrap()).unwrap();
+        assert_eq!(done["folder"], "work/shop", "{done}");
+        ask("stop_task", json!({ "handle": done["handle"] })).await.unwrap();
+        assert_ne!(ask("check_task", json!({ "handle": done["handle"], "wait_seconds": 1 })).await.map_or("gone".into(), |v| v["state"].clone()), json!("working"));
+
+        // Forgetting tells the other server and deletes the key.
+        assert_eq!(main_call(&a, "main-a", "link_forget", json!({ "machineId": own })).await.unwrap()["told"], true);
+        assert_eq!(main_call(&b, "main-b", "link_list", json!({})).await.unwrap()["links"], json!([]));
+        assert!(ask("list_agents", json!({})).await.is_err());
+    }
+
+    /// A stand-in for the target that hangs up in the middle of an answer.
+    #[tokio::test]
+    async fn a_result_survives_dropped_connections() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let done = json!({ "handle": "claude-link-1", "state": "done", "summary": "ok" });
+            let steps = [None, Some(json!({ "handle": "claude-link-1", "state": "working" })), None, Some(done)];
+            for step in steps {
+                let (stream, _) = listener.accept().await.unwrap();
+                #[allow(clippy::result_large_err)]
+                let agree = |_: &tungstenite::handshake::server::Request, mut reply: tungstenite::handshake::server::Response| {
+                    reply.headers_mut().insert("Sec-WebSocket-Protocol", "spacron.v1".parse().unwrap());
+                    Ok(reply)
+                };
+                let mut ws = tokio_tungstenite::accept_hdr_async(stream, agree).await.unwrap();
+                let _ = ws.next().await;
+                if let Some(result) = step {
+                    ws.send(Message::Text(json!({ "id": 1, "result": result }).to_string().into())).await.unwrap();
+                    let _ = ws.next().await;
+                }
+            }
+        });
+        let link = LinkRecord { url, ..LinkRecord::test("m", "Box") };
+        let caller = Caller { agent: None, root: None, approver: Approver::There };
+        let done = run_on(&link, "t".into(), caller, "check_task", &json!({ "handle": "request-1", "wait_seconds": 30 })).await.unwrap();
+        assert!(done.contains("\"summary\": \"ok\""), "{done}");
+    }
+
     #[test]
     fn link_addresses_keep_a_proxy_prefix() {
         assert_eq!(link_url("ws://h:9000").unwrap(), "ws://h:9000/link");
@@ -576,11 +813,13 @@ mod tests {
     fn only_linked_users_get_the_machine_argument() {
         let tool = |name: &str| json!({ "name": name, "inputSchema": { "type": "object", "properties": {} } });
         let mut tools = vec![tool("delegate_task"), tool("generate_image")];
-        add_machine_argument(&mut tools, &[]);
+        add_machine_tools(&mut tools, &[]);
         assert_eq!(tools[0], tool("delegate_task"));
-        add_machine_argument(&mut tools, &["Box".into()]);
+        add_machine_tools(&mut tools, &["Box".into()]);
         assert!(tools[0]["inputSchema"]["properties"]["machine"]["description"].as_str().unwrap().contains("Box"));
         assert_eq!(tools[1], tool("generate_image"));
+        assert_eq!(tools[2]["name"], "stop_task");
+        assert!(tools[2]["inputSchema"]["properties"]["machine"].is_object());
 
         assert_eq!(wanted_machine("delegate_task", &json!({ "machine": " Box " })), Some("Box"));
         assert_eq!(wanted_machine("delegate_task", &json!({})), None);

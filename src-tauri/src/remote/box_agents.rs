@@ -209,8 +209,13 @@ impl crate::pty::session::ExitSink for Nowhere {
     fn send_exit(&self, _: i32) -> bool { false }
 }
 
-/// Start an agent in a new box terminal; returns its record.
+/// Start an agent in a new box terminal, in the open project; returns its record.
 pub(crate) fn spawn(state: &ServerState, args: &Value) -> Result<AgentRecord, String> {
+    spawn_in(state, &super::active_root(state), args)
+}
+
+/// The same, in a project folder of the caller's choice.
+pub(crate) fn spawn_in(state: &ServerState, root: &Path, args: &Value) -> Result<AgentRecord, String> {
     let cfg = config(&state.workspace);
     let preset = args.get("preset").and_then(|v| v.as_str()).map(str::trim).filter(|p| !p.is_empty()).ok_or("Choose which agent to start (preset).")?.to_string();
     // Only agents the desktop listed, or a known agent CLI by name: never an arbitrary command line.
@@ -226,18 +231,17 @@ pub(crate) fn spawn(state: &ServerState, args: &Value) -> Result<AgentRecord, St
     }
     let taken = update(state, |_| {});
     let name = agent_name(args.get("name").and_then(|v| v.as_str()), &preset, &taken)?;
-    let root = super::active_root(state);
     let cwd = match args.get("workspace").and_then(|v| v.as_str()).unwrap_or("main") {
-        "new_worktree" => git_worktree(&root, &name)?,
+        "new_worktree" => git_worktree(root, &name)?,
         "existing" => {
             let wt = args.get("worktree").and_then(|v| v.as_str()).ok_or("Give the worktree to use.")?;
             let path = std::fs::canonicalize(root.join(wt)).map_err(|_| format!("No worktree at {wt}."))?;
-            if !path.starts_with(&root) || !path.is_dir() {
+            if !path.starts_with(root) || !path.is_dir() {
                 return Err("That worktree is not inside the project.".into());
             }
             path
         }
-        _ => root.clone(),
+        _ => root.to_path_buf(),
     };
     // Each Claude agent gets its own config, with the box tools under its name
     // so report_status knows who is calling.

@@ -50,9 +50,16 @@ pub(super) fn init(state: Arc<ServerState>) {
 
 // ── MCP over HTTP ───────────────────────────────────────────────────────────
 
+/// Who is calling, from the address they were given.
+#[derive(Clone, Default)]
+pub(super) struct Caller {
+    pub(super) agent: Option<String>,
+    pub(super) bot: bool,
+}
+
 /// POST `/mcp`: one JSON-RPC message (or a batch). The caller is already
 /// authenticated by the proxy listener's secret check.
-pub(super) async fn handle(body: Value, caller: Option<String>) -> Response {
+pub(super) async fn handle(body: Value, caller: Caller) -> Response {
     if let Some(batch) = body.as_array() {
         let mut out = Vec::new();
         for msg in batch {
@@ -74,7 +81,7 @@ pub(super) async fn no_stream(_headers: HeaderMap) -> Response {
 }
 
 /// The reply to one JSON-RPC message; `None` for notifications.
-async fn respond(msg: &Value, caller: Option<String>) -> Option<Value> {
+async fn respond(msg: &Value, caller: Caller) -> Option<Value> {
     let id = msg.get("id").cloned()?;
     let method = msg.get("method").and_then(|m| m.as_str()).unwrap_or("");
     let params = msg.get("params").cloned().unwrap_or(json!({}));
@@ -86,11 +93,26 @@ async fn respond(msg: &Value, caller: Option<String>) -> Option<Value> {
             "instructions": "Spacron tools on this box: see and message the other agents running here, and operate a virtual desktop (screenshots, clicks, typing) for GUI apps.",
         })),
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({ "tools": tools() })),
+        "tools/list" => {
+            let mut tools = tools();
+            if let (false, Some(list)) = (caller.bot, tools.as_array_mut()) {
+                super::box_links::describe_tools(list);
+            }
+            Ok(json!({ "tools": tools }))
+        }
         "tools/call" => {
             let name = params.get("name").and_then(|n| n.as_str()).unwrap_or("").to_string();
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
-            Ok(tokio::task::spawn_blocking(move || call(&name, &args, caller.as_deref())).await.unwrap_or_else(|e| error_content(&e.to_string())))
+            if let Some(machine) = crate::commands::remote_link::wanted_machine(&name, &args) {
+                let answer = match state() {
+                    _ if caller.bot => Err("Bots cannot use other machines.".to_string()),
+                    Ok(st) => super::box_links::call_tool(st, &name, &args, machine, caller.agent.as_deref()).await,
+                    Err(e) => Err(e),
+                };
+                let result = answer.map(text_content).unwrap_or_else(|e| error_content(&e));
+                return Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }));
+            }
+            Ok(tokio::task::spawn_blocking(move || call(&name, &args, caller.agent.as_deref())).await.unwrap_or_else(|e| error_content(&e.to_string())))
         }
         _ => Err(json!({ "code": -32601, "message": format!("Method not found: {method}") })),
     };
@@ -153,8 +175,8 @@ fn error_content(text: &str) -> Value {
 
 fn call(name: &str, args: &Value, caller: Option<&str>) -> Value {
     let result = match name {
-        "spawn_agent" => spawn_agent(args),
-        "delegate_task" => delegate_task(args),
+        "spawn_agent" => spawn_agent(args, caller),
+        "delegate_task" => delegate_task(args, caller),
         "check_task" => check_task(args),
         "bounce_task" => bounce_task(args),
         "report_status" => report_status(args, caller),
@@ -281,8 +303,9 @@ fn state() -> Result<&'static Arc<ServerState>, String> {
     server().get().ok_or_else(|| "The box server is still starting.".to_string())
 }
 
-fn spawn_agent(args: &Value) -> Result<Value, String> {
+fn spawn_agent(args: &Value, caller: Option<&str>) -> Result<Value, String> {
     let rec = super::box_agents::spawn(state()?, args)?;
+    super::links::inherit(caller, &rec.name);
     Ok(text_content(format!("Started {} ({}) as agent id {} in {}. Use send_to_agent or read_agent_output with its name.", rec.name, rec.preset, rec.id, rec.cwd)))
 }
 
@@ -298,13 +321,14 @@ fn task_result(rec: &super::box_agents::AgentRecord, exited: bool) -> Value {
     text_content(text)
 }
 
-fn delegate_task(args: &Value) -> Result<Value, String> {
+fn delegate_task(args: &Value, caller: Option<&str>) -> Result<Value, String> {
     let st = state()?;
     let prompt = args.get("prompt").and_then(|v| v.as_str()).map(str::trim).filter(|p| !p.is_empty()).ok_or("Give the task (prompt).")?;
     // Spawn first to learn the worker's name, then give it the task with the reporting instructions.
     let mut spawn_args = args.clone();
     spawn_args["prompt"] = json!("");
     let rec = super::box_agents::spawn(st, &spawn_args)?;
+    super::links::inherit(caller, &rec.name);
     let task = format!("{prompt}{}", super::box_agents::worker_instructions(&rec.name));
     send_when_ready(rec.id, task);
     let (rec, exited) = super::box_agents::wait(st, &rec.name, super::box_agents::wait_seconds(args))?;
@@ -870,14 +894,14 @@ mod tests {
 
     #[tokio::test]
     async fn it_speaks_mcp() {
-        let init = respond(&json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18" } }), None).await.unwrap();
+        let init = respond(&json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": { "protocolVersion": "2025-06-18" } }), Caller::default()).await.unwrap();
         assert_eq!(init["result"]["protocolVersion"], "2025-06-18");
         assert_eq!(init["result"]["serverInfo"]["name"], "spacron-box");
-        assert!(respond(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }), None).await.is_none());
-        let list = respond(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }), None).await.unwrap();
+        assert!(respond(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }), Caller::default()).await.is_none());
+        let list = respond(&json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }), Caller::default()).await.unwrap();
         let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert!(names.contains(&"list_agents") && names.contains(&"desktop_screenshot") && names.contains(&"desktop_launch"));
-        let missing = respond(&json!({ "jsonrpc": "2.0", "id": 3, "method": "nope" }), None).await.unwrap();
+        let missing = respond(&json!({ "jsonrpc": "2.0", "id": 3, "method": "nope" }), Caller::default()).await.unwrap();
         assert_eq!(missing["error"]["code"], -32601);
     }
 

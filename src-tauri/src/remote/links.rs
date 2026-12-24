@@ -10,9 +10,14 @@
 //! starts or sends back; `full` does not ask and may also act on agents it did
 //! not start. Approvals come in with the main token (`link_request_answer`), and
 //! the approved request runs exactly as it was shown: its text is kept here and
-//! cannot be changed afterwards.
+//! cannot be changed afterwards. A caller with no user in front of it (another
+//! server) sets `approveThere`: the request is listed by `link_list` for the
+//! user's app to answer, and the caller asks again until it is.
+//!
+//! Links do not chain: an agent started through one cannot use this server's own
+//! links (`is_guest`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
@@ -31,14 +36,17 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tokio::sync::mpsc::UnboundedSender;
 
-use super::{box_agents, box_mcp, ct_eq, ServerState, FAILED_AUTH_DELAY, TOKEN_PROTO_PREFIX, WS_SUBPROTOCOL};
+use super::{box_agents, box_mcp, ct_eq, link_folders, phone_push, ServerState, FAILED_AUTH_DELAY, TOKEN_PROTO_PREFIX, WS_SUBPROTOCOL};
 
 const MINUTE: u64 = 60_000;
 const CODE_LIFE: u64 = 5 * MINUTE;
-const REQUEST_LIFE: u64 = 5 * MINUTE;
+const REQUEST_LIFE: u64 = 30 * MINUTE;
 const IDLE_LIFE: u64 = 30 * 24 * 60 * MINUTE;
 /// `last_used` only has to be good enough for a 30-day limit.
 const TOUCH_EVERY: u64 = 60 * MINUTE;
+/// The state and handle of a task the user has not answered yet.
+pub(crate) const AWAITING: &str = "awaiting_approval";
+pub(crate) const REQUEST_HANDLE: &str = "request-";
 const MAX_REQUESTS_PER_LINK: usize = 10;
 const MAX_TEXT: usize = 30_000;
 const MAX_READ_LINES: u64 = 400;
@@ -84,7 +92,10 @@ struct Request {
     link: String,
     method: String,
     params: Value,
-    allowed: bool,
+    /// None until the user answers.
+    answer: Option<bool>,
+    /// What running it gave, for a caller whose connection dropped meanwhile.
+    outcome: Option<Value>,
     expires: u64,
 }
 
@@ -171,8 +182,11 @@ pub(super) fn invoke(cmd: &str, args: &Value, workspace: &Path) -> Option<Result
     Some(match cmd {
         "link_offer" => offer(args, workspace),
         "link_list" => {
-            let _guard = store();
-            Ok(json!({ "links": load(workspace).iter().map(public).collect::<Vec<_>>() }))
+            let links = {
+                let _guard = store();
+                load(workspace)
+            };
+            Ok(json!({ "links": links.iter().map(public).collect::<Vec<_>>(), "requests": waiting(&links) }))
         }
         "link_set_access" => set_access(args, workspace),
         "link_revoke" => text(args, "id", 64).and_then(|id| revoke(workspace, id)),
@@ -183,6 +197,41 @@ pub(super) fn invoke(cmd: &str, args: &Value, workspace: &Path) -> Option<Result
 
 fn public(l: &Link) -> Value {
     json!({ "id": l.id, "sourceId": l.source_id, "sourceName": l.source_name, "access": l.access, "created": l.created, "lastUsed": l.last_used })
+}
+
+/// Requests only the user's app can answer.
+fn waiting(links: &[Link]) -> Vec<Value> {
+    let now = now_ms();
+    requests()
+        .iter()
+        .filter(|(_, r)| r.answer.is_none() && r.expires > now && r.params["approveThere"] == true)
+        .filter_map(|(id, r)| {
+            let link = links.iter().find(|l| l.id == r.link)?;
+            Some(json!({
+                "id": id, "sourceName": link.source_name, "folder": r.params["folder"], "agent": r.params["agent"],
+                "handle": r.params["handle"], "preset": r.params["preset"], "workspace": r.params["workspace"],
+                "text": r.params["prompt"].as_str().or(r.params["feedback"].as_str()),
+            }))
+        })
+        .collect()
+}
+
+/// Agents working for another machine, and any they started. Kept apart from
+/// `started`, which forgets a link's agents when it is revoked.
+fn guests() -> MutexGuard<'static, HashSet<String>> {
+    static CELL: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    locked(&CELL)
+}
+
+pub(super) fn is_guest(agent: &str) -> bool {
+    guests().contains(&agent.to_ascii_lowercase())
+}
+
+/// An agent started by one that works for another machine does too.
+pub(super) fn inherit(caller: Option<&str>, started: &str) {
+    if caller.is_some_and(is_guest) {
+        guests().insert(started.to_ascii_lowercase());
+    }
 }
 
 fn offer(args: &Value, workspace: &Path) -> Result<Value, String> {
@@ -248,12 +297,15 @@ fn answer_request(args: &Value) -> Result<Value, String> {
     let allow = args["allow"].as_bool().unwrap_or(false);
     let mut requests = requests();
     requests.retain(|_, r| r.expires > now_ms());
-    if !allow {
-        requests.remove(id);
-        return Ok(json!({ "allowed": false }));
+    match requests.get_mut(id) {
+        // The first answer counts; a second app may be showing it too.
+        Some(request) => {
+            let answer = *request.answer.get_or_insert(allow);
+            Ok(json!({ "allowed": answer }))
+        }
+        None if allow => Err("That request has expired.".into()),
+        None => Ok(json!({ "allowed": false })),
     }
-    requests.get_mut(id).ok_or("That request has expired.")?.allowed = true;
-    Ok(json!({ "allowed": true }))
 }
 
 // ── the other machine's side (`/link`) ───────────────────────────────────────
@@ -405,31 +457,71 @@ fn call(state: &ServerState, link: &Link, method: &str, params: &Value) -> Resul
         "agents.read" => read(state, params),
         "agents.check" => check(state, params),
         // Ending your own work is always allowed; it never does more than undo.
-        "agents.stop" => act(state, link, method, params),
+        "agents.stop" => stop(state, link, params),
         "agents.delegate" | "agents.bounce" => match link.access {
             Access::Read => Err("This link is read-only. The user can change that in Settings > Connections.".into()),
             Access::Full => act(state, link, method, params),
             Access::Ask => ask(state, link, method, params),
         },
-        "request.run" => {
-            let id = text(params, "request", 64)?;
-            let request = {
-                let mut requests = requests();
-                let ready = requests.get(id).is_some_and(|r| r.link == link.id && r.allowed && r.expires > now_ms());
-                if ready { requests.remove(id) } else { None }
-            }
-            .ok_or("That request was not approved, or has expired.")?;
-            if link.access == Access::Read {
-                return Err("This link is read-only.".into());
-            }
-            act(state, link, &request.method, &request.params)
-        }
+        "request.run" => run_request(state, link, params),
         _ => Err(format!("A link cannot do '{method}'.")),
     }
 }
 
-fn folder(state: &ServerState) -> String {
-    super::active_root(state).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+/// Runs an approved request once. Asked again, it gives the same answer.
+fn run_request(state: &ServerState, link: &Link, params: &Value) -> Result<Value, String> {
+    let id = text(params, "request", 64)?;
+    let not_yet = json!({ "state": AWAITING });
+    let (method, task) = {
+        let mut requests = requests();
+        requests.retain(|_, r| r.expires > now_ms());
+        let request = requests.get_mut(id).filter(|r| r.link == link.id).ok_or("That request was not approved, or has expired.")?;
+        match (request.answer, &request.outcome) {
+            (_, Some(done)) => return Ok(done.clone()),
+            (Some(true), None) => {}
+            (Some(false), None) => return Err("The user did not allow this. Do not try again unless they ask.".into()),
+            (None, None) if params["wait"] == true => return Ok(not_yet),
+            (None, None) => return Err("That request was not approved yet.".into()),
+        }
+        request.outcome = Some(not_yet);
+        (request.method.clone(), request.params.clone())
+    };
+    let done = match link.access {
+        Access::Read => Err("This link is read-only.".into()),
+        _ => act(state, link, &method, &task),
+    };
+    let mut requests = requests();
+    match &done {
+        Ok(value) => {
+            if let Some(request) = requests.get_mut(id) {
+                request.outcome = Some(value.clone());
+            }
+        }
+        Err(_) => {
+            requests.remove(id);
+        }
+    }
+    done
+}
+
+/// Stops an agent this link started, or takes back a request nobody answered.
+fn stop(state: &ServerState, link: &Link, params: &Value) -> Result<Value, String> {
+    let handle = text(params, "handle", 64)?;
+    let Some(id) = handle.strip_prefix(REQUEST_HANDLE) else { return act(state, link, "agents.stop", params) };
+    let request = {
+        let mut requests = requests();
+        let mine = requests.get(id).is_some_and(|r| r.link == link.id);
+        if mine { requests.remove(id) } else { None }
+    }
+    .ok_or("That request is no longer waiting.")?;
+    match request.outcome.as_ref().and_then(|o| o["handle"].as_str()) {
+        Some(agent) => act(state, link, "agents.stop", &json!({ "handle": agent })),
+        None => Ok(json!({ "handle": handle, "state": "stopped" })),
+    }
+}
+
+fn place(state: &ServerState, params: &Value) -> Result<PathBuf, String> {
+    link_folders::choose(&state.workspace, &super::active_root(state), params["folder"].as_str(), params["repo"].as_str())
 }
 
 /// Checks a write before the user is asked, so they never approve a dud.
@@ -437,7 +529,8 @@ fn vet(state: &ServerState, link: &Link, method: &str, params: &Value) -> Result
     match method {
         "agents.delegate" => {
             text(params, "prompt", MAX_TEXT)?;
-            preset(state, params).map(|_| ())
+            preset(state, params)?;
+            place(state, params).map(|_| ())
         }
         "agents.bounce" => {
             text(params, "feedback", MAX_TEXT)?;
@@ -449,15 +542,25 @@ fn vet(state: &ServerState, link: &Link, method: &str, params: &Value) -> Result
 
 fn ask(state: &ServerState, link: &Link, method: &str, params: &Value) -> Result<Value, String> {
     vet(state, link, method, params)?;
+    // Settled now, so the task runs in the folder the user was shown.
+    let mut params = params.clone();
+    params["folder"] = json!(match method {
+        "agents.delegate" => link_folders::label(&state.workspace, &place(state, &params)?),
+        _ => folder(state, &own_agent(state, link, &params)?),
+    });
     let now = now_ms();
     let mut requests = requests();
     requests.retain(|_, r| r.expires > now);
-    if requests.values().filter(|r| r.link == link.id).count() >= MAX_REQUESTS_PER_LINK {
+    if requests.values().filter(|r| r.link == link.id && r.answer.is_none()).count() >= MAX_REQUESTS_PER_LINK {
         return Err("Too many requests are already waiting for the user's approval.".into());
     }
     let id = uuid::Uuid::new_v4().simple().to_string();
-    requests.insert(id.clone(), Request { link: link.id.clone(), method: method.into(), params: params.clone(), allowed: false, expires: now + REQUEST_LIFE });
-    Ok(json!({ "needsApproval": id, "folder": folder(state) }))
+    if params["approveThere"] == true {
+        phone_push::notify(&state.workspace, &link.source_name, "needs_input", Some("An agent there wants to start work here. Answer in Spacron on your computer."));
+    }
+    let shown = params["folder"].clone();
+    requests.insert(id.clone(), Request { link: link.id.clone(), method: method.into(), params, answer: None, outcome: None, expires: now + REQUEST_LIFE });
+    Ok(json!({ "needsApproval": id, "folder": shown }))
 }
 
 /// The launch command for what the caller named: the exact command, its label,
@@ -501,13 +604,14 @@ fn act(state: &ServerState, link: &Link, method: &str, params: &Value) -> Result
             let program = box_agents::program(&preset);
             let name = format!("{}-link-{}", program.chars().take(20).collect::<String>(), &uuid::Uuid::new_v4().simple().to_string()[..8]);
             let prompt = format!("{}{}", text(params, "prompt", MAX_TEXT)?, box_agents::worker_instructions(&name));
-            let rec = box_agents::spawn(state, &json!({
+            let rec = box_agents::spawn_in(state, &place(state, params)?, &json!({
                 "preset": preset,
                 "prompt": prompt,
                 "name": name,
                 "workspace": params["workspace"].as_str().unwrap_or("new_worktree"),
                 "worktree": params["worktree"],
             }))?;
+            guests().insert(rec.name.to_ascii_lowercase());
             started().entry(link.id.clone()).or_default().push(rec.name.clone());
             Ok(result(state, &rec, false))
         }
@@ -533,6 +637,11 @@ fn act(state: &ServerState, link: &Link, method: &str, params: &Value) -> Result
     }
 }
 
+/// Where an agent works, inside the server's folder.
+fn folder(state: &ServerState, rec: &box_agents::AgentRecord) -> String {
+    link_folders::label(&state.workspace, Path::new(&rec.cwd))
+}
+
 fn result(state: &ServerState, rec: &box_agents::AgentRecord, exited: bool) -> Value {
     let status = match rec.state.as_str() {
         "done" | "failed" => rec.state.as_str(),
@@ -540,7 +649,7 @@ fn result(state: &ServerState, rec: &box_agents::AgentRecord, exited: bool) -> V
         "" => "working",
         other => other,
     };
-    json!({ "handle": rec.name, "state": status, "summary": rec.summary, "folder": folder(state) })
+    json!({ "handle": rec.name, "state": status, "summary": rec.summary, "folder": folder(state, rec) })
 }
 
 fn check(state: &ServerState, params: &Value) -> Result<Value, String> {
@@ -561,7 +670,7 @@ fn list(state: &ServerState, link: &Link) -> Result<Value, String> {
             "started_by_you": mine.iter().any(|n| a["name"] == n.as_str()),
         }))
         .collect();
-    Ok(json!({ "agents": agents, "presets": box_agents::preset_names(&state.workspace), "folder": folder(state), "access": link.access }))
+    Ok(json!({ "agents": agents, "presets": box_agents::preset_names(&state.workspace), "folder": link_folders::label(&state.workspace, &super::active_root(state)), "access": link.access }))
 }
 
 fn read(state: &ServerState, params: &Value) -> Result<Value, String> {
@@ -680,5 +789,38 @@ mod tests {
         let asked = call(&state, &link, "agents.delegate", &task).unwrap();
         invoke("link_request_answer", &json!({ "id": asked["needsApproval"], "allow": false }), dir.path());
         assert!(call(&state, &link, "request.run", &json!({ "request": asked["needsApproval"] })).is_err());
+    }
+
+    #[test]
+    fn a_request_from_a_server_waits_in_the_list_and_answers_the_same_twice() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = server(dir.path());
+        let (link, _) = link(dir.path(), "ask");
+        let task = json!({ "preset": "claude", "prompt": "hi", "agent": "Iris", "approveThere": true });
+        let listed = || invoke("link_list", &Value::Null, dir.path()).unwrap().unwrap()["requests"].clone();
+
+        let asked = call(&state, &link, "agents.delegate", &task).unwrap();
+        assert_eq!(asked["folder"], ".");
+        assert_eq!(listed()[0]["agent"], "Iris");
+        assert_eq!(listed()[0]["text"], "hi");
+        let run = json!({ "request": asked["needsApproval"], "wait": true });
+        assert_eq!(call(&state, &link, "request.run", &run).unwrap()["state"], AWAITING);
+
+        // Pretend it ran and the answer was lost on the way back.
+        invoke("link_request_answer", &json!({ "id": asked["needsApproval"], "allow": true }), dir.path()).unwrap().unwrap();
+        assert_eq!(listed(), json!([]));
+        let done = json!({ "handle": "claude-link-1", "state": "working" });
+        requests().get_mut(asked["needsApproval"].as_str().unwrap()).unwrap().outcome = Some(done.clone());
+        assert_eq!(call(&state, &link, "request.run", &run).unwrap(), done);
+
+        // Refused, and taken back by the agent that asked.
+        let asked = call(&state, &link, "agents.delegate", &task).unwrap();
+        invoke("link_request_answer", &json!({ "id": asked["needsApproval"], "allow": false }), dir.path()).unwrap().unwrap();
+        let run = json!({ "request": asked["needsApproval"], "wait": true });
+        assert!(call(&state, &link, "request.run", &run).unwrap_err().contains("did not allow"));
+        let asked = call(&state, &link, "agents.delegate", &task).unwrap();
+        let handle = format!("{REQUEST_HANDLE}{}", asked["needsApproval"].as_str().unwrap());
+        assert_eq!(call(&state, &link, "agents.stop", &json!({ "handle": handle })).unwrap()["state"], "stopped");
+        assert_eq!(listed(), json!([]));
     }
 }

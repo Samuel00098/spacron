@@ -50,6 +50,9 @@ struct TokenQuery {
     /// report_status knows who is calling.
     #[serde(default)]
     agent: Option<String>,
+    /// Set on the address bots get (`resolve`).
+    #[serde(default)]
+    bot: Option<String>,
 }
 
 fn same(a: &str, b: &str) -> bool {
@@ -77,7 +80,7 @@ async fn mcp_handler(Query(query): Query<TokenQuery>, body: axum::body::Bytes) -
         return (StatusCode::UNAUTHORIZED, "invalid or missing token").into_response();
     }
     match serde_json::from_slice::<Value>(&body) {
-        Ok(message) => super::box_mcp::handle(message, query.agent.clone()).await,
+        Ok(message) => super::box_mcp::handle(message, super::box_mcp::Caller { agent: query.agent.clone(), bot: query.bot.is_some() }).await,
         Err(e) => (StatusCode::BAD_REQUEST, format!("Invalid JSON-RPC: {e}")).into_response(),
     }
 }
@@ -113,7 +116,7 @@ pub(crate) fn mcp_url() -> Option<String> {
 /// real address. Left alone when the proxy is not running (this PC).
 pub(crate) fn resolve(config: &str) -> String {
     let config = match (config.contains(MCP_PLACEHOLDER), mcp_url()) {
-        (true, Some(url)) => config.replace(MCP_PLACEHOLDER, &url),
+        (true, Some(url)) => config.replace(MCP_PLACEHOLDER, &format!("{url}&bot=1")),
         _ => config.to_string(),
     };
     let config = config.as_str();

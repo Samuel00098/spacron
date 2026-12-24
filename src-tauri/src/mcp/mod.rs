@@ -2798,7 +2798,8 @@ async fn handle_tool_call(
                 Some(session) => state.registry.lock().await.values().find(|e| e.session_id == session).map(|e| e.name.clone()),
                 None => None,
             };
-            crate::commands::remote_link::call_tool(tool_name, &params["arguments"], machine, agent.as_deref()).await
+            let root = state.project_root.lock().await.clone().map(std::path::PathBuf::from);
+            crate::commands::remote_link::call_tool(tool_name, &params["arguments"], machine, agent.as_deref(), root).await
         };
         let failed = answer.is_err();
         let mut result = text_content(answer.unwrap_or_else(|e| e));

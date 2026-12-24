@@ -3,7 +3,8 @@ import { useStore } from '$lib/react/useStore';
 import { answerLinkApproval, linkApprovals } from '$lib/services/machine-links';
 
 /**
- * Asks whether an agent here may start or redo work on a linked machine.
+ * Asks whether an agent here, or on a server, may start or redo work on a
+ * linked machine.
  * Mounted once at the app root; renders nothing while nothing is waiting, as
  * ConfirmDialog requires. Escape and an outside click decline.
  */
@@ -12,7 +13,7 @@ export default function LinkApprovalHost() {
   const request = queue[0];
   if (!request) return null;
 
-  const who = request.agent?.trim() || 'An agent';
+  const who = `${request.agent?.trim() || 'An agent'}${request.from ? ` on ${request.from}` : ''}`;
   const where = request.workspace === 'main' ? 'in the main checkout' : request.workspace === 'existing' ? 'in an existing worktree' : 'in a new worktree';
   return (
     <ConfirmDialog

@@ -56,7 +56,9 @@ mod phone_gateway;
 mod box_mcp;
 mod box_proxy;
 pub(crate) mod identity;
-mod links;
+pub(crate) mod links;
+pub(crate) mod link_folders;
+mod box_links;
 mod tunnel;
 
 /// Binary frame kinds (first byte of a server→client binary message).
@@ -587,6 +589,17 @@ fn handle_control(
                 Some(Err(e)) => send_json(out, json!({ "t": "invokeErr", "reqId": req_id, "message": e })),
                 None => send_json(out, json!({ "t": "invokeErr", "reqId": req_id, "message": format!("unsupported remote command: {cmd}") })),
             }
+        }
+        ClientMsg::Invoke { req_id, cmd, args } if cmd == "link_join" || cmd == "link_forget" => {
+            // These dial another server; answer when that is done.
+            let out = out.clone();
+            tokio::spawn(async move {
+                let result = if cmd == "link_join" { box_links::join(&args).await } else { box_links::forget(&args).await };
+                match result {
+                    Ok(value) => send_json(&out, json!({ "t": "invokeOk", "reqId": req_id, "value": value })),
+                    Err(e) => send_json(&out, json!({ "t": "invokeErr", "reqId": req_id, "message": e })),
+                }
+            });
         }
         ClientMsg::Invoke { req_id, cmd, args } if cmd.starts_with("link_") => {
             match links::invoke(&cmd, &args, &state.workspace) {

@@ -8,7 +8,8 @@
   color: var(--text-secondary);
 }
 
-.machine-link select {
+.machine-link select,
+.machine-link button {
   padding: 3px 6px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -23,4 +24,17 @@
 
 .machine-link-note.is-error {
   color: var(--error, #e5484d);
+}
+
+.machine-link button {
+  cursor: pointer;
+}
+
+.machine-link-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
