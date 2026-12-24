@@ -848,7 +848,7 @@ export function getVoiceInputModelOptions(provider: VoiceInputProviderId): AiMod
   switch (provider) {
     case 'google':
       return [
-        { id: 'gemini-4-live', label: 'Gemini Live', description: 'Live previews plus a separate Gemini Flash transcription for the final text. Both may incur charges.' },
+        { id: 'gemini-4-live', label: 'Gemini 4 Live', description: 'Live previews plus a separate Gemini Flash transcription for the final text. Both may incur charges.' },
         ...getProviderDef('google').models.filter(model => model.id.startsWith('gemini') && model.id !== 'gemini-4-live'),
       ];
     case 'openrouter':

@@ -3609,6 +3609,11 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
     return base;
   }, [voiceInput, voiceInputModel, providerSttModels]);
 
+  const selectedVoiceInputModel = useMemo(
+    () => voiceInputModels.find((m) => m.id === voiceInputModel),
+    [voiceInputModels, voiceInputModel],
+  );
+
   const refinementModels = useMemo(() => {
     const provider = getProviderDef(refinementProvider);
     const models = providerLiveModels[refinementProvider] ?? provider.models;
@@ -5015,7 +5020,7 @@ export default function SettingsModal({ active, onclose }: SettingsModalProps) {
                   {voiceInputUsesModelTranscription(voiceInput) && (
                     <>
                       {voiceInput === 'fish' && <p className="shell-hint">Dictation uses the Fish Audio API key saved under Read aloud.</p>}
-                      <SettingRow title="Transcription model">
+                      <SettingRow title="Transcription model" detail={selectedVoiceInputModel?.description || undefined}>
                         <ModelSelect
                           value={voiceInputModel}
                           models={voiceInputModels}
