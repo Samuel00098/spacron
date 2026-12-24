@@ -8,3 +8,5 @@ import { writable } from '$lib/stores/storeCompat';
 export const projectListChat = writable<{ projectId: string; recordId: string } | null>(null);
 export const standaloneChatOpen = writable<boolean>(false);
 export const selectedStandaloneChatId = writable<string | null>(null);
+/** A search result was opened: its chat finds this text once it is on screen. */
+export const chatFindRequest = writable<{ recordId: string; query: string } | null>(null);

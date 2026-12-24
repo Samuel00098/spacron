@@ -44,6 +44,7 @@ import {
   writeToSession,
 } from '$lib/stores/terminal';
 import { jumpToLine, openFile } from '$lib/stores/editor';
+import { chatFindRequest } from '$lib/stores/projectListChatOpen';
 import { CHAT_MARKDOWN_URI_REGEXP, parseChatFileLink, resolveChatFilePath } from '$lib/services/chat-markdown-links';
 import {
   bindTranscript,
@@ -648,6 +649,8 @@ export default function TerminalChatView({
   const suggestedPrompts = useStore(chatSuggestedPrompts);
   const queue = useQueue(sessionId);
   const [findOpen, setFindOpen] = useState(false);
+  // The text a search result was opened with.
+  const [findSeed, setFindSeed] = useState({ query: '', id: 0 });
   const [contextMenu, setContextMenu] = useState<(ChatMenuPoint & { copyText: string; copyLabel: string }) | null>(null);
   const [unread, setUnread] = useState(0);
   // The first block that arrived while the reader was away ("New" line).
@@ -939,6 +942,15 @@ export default function TerminalChatView({
   const [forking, setForking] = useState(false);
   const records = useStore(structuredSessions);
   const source = structuredMode && !arenaLabel ? structuredRecord ?? (savedThreadId ? records[savedThreadId] : null) : null;
+  // Opened from a search result: find the same text here.
+  const findRequest = useStore(chatFindRequest);
+  const sourceId = source?.id;
+  useEffect(() => {
+    if (!findRequest || findRequest.recordId !== sourceId) return;
+    chatFindRequest.set(null);
+    setFindSeed((seed) => ({ query: findRequest.query, id: seed.id + 1 }));
+    openFind();
+  }, [findRequest, sourceId, openFind]);
   // Every chat a message here can refer to, and the ones from this place, which the menus list.
   const reachable = useMemo(() => source ? Object.values(records).filter(row => canReference(source, row))
     .sort((a, b) => b.updatedAt - a.updatedAt) : [], [records, source]);
@@ -2536,7 +2548,7 @@ export default function TerminalChatView({
         </div>
       )}
       {!standalone && showParentBackBar && <SubagentBackButton sessionId={sessionId} variant="bar" />}
-      {findOpen && <FindBar root={threadEl} revision={items} onClose={() => { setFindOpen(false); textareaRef.current?.focus(); }} />}
+      {findOpen && <FindBar key={findSeed.id} initialQuery={findSeed.query} root={threadEl} revision={items} onClose={() => { setFindOpen(false); setFindSeed((seed) => ({ query: '', id: seed.id })); textareaRef.current?.focus(); }} />}
       <TerminalChatContextMenu
         point={contextMenu}
         commands={agent ? slashCommandsFor(agent) : []}
@@ -3881,11 +3893,14 @@ export function UserTurn({
   images,
   onOpenImage,
   pending = false,
+  unfolded = false,
 }: {
   text: string;
   images: string[];
   onOpenImage: (images: string[], index: number) => void;
   pending?: boolean;
+  /** Show a long message whole, so find reaches all of it. */
+  unfolded?: boolean;
 }) {
   // Codex and Claude write an "[Image #1]" marker for each attachment; the
   // thumbnails stand in for it.
@@ -3905,8 +3920,8 @@ export function UserTurn({
       )}
       {words && (
         <div className="terminal-chat-user-bubble">
-          {fold.long && !expanded ? fold.preview : words}
-          {fold.long && (
+          {fold.long && !expanded && !unfolded ? fold.preview : words}
+          {fold.long && !unfolded && (
             <button type="button" className="terminal-chat-user-fold" aria-expanded={expanded} onClick={() => setExpanded((v) => !v)}>
               {expanded ? 'Show less' : fold.hiddenLines > 0 ? `Show more (${fold.hiddenLines} more lines)` : 'Show more'}
             </button>

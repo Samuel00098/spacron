@@ -509,8 +509,15 @@ const HighlightCtor = (): (new (...ranges: Range[]) => unknown) | null =>
   (typeof window !== 'undefined' && (window as unknown as { Highlight?: new (...r: Range[]) => unknown }).Highlight) || null;
 
 /** Search the conversation on screen; matches are highlighted and stepped through. */
-export function FindBar({ root, onClose, revision }: { root: HTMLElement | null; onClose: () => void; revision: unknown }) {
-  const [query, setQuery] = useState('');
+export function FindBar({ root, onClose, revision, initialQuery = '' }: {
+  root: HTMLElement | null;
+  onClose: () => void;
+  revision: unknown;
+  /** Text to find at once, starting from the first message that has it. */
+  initialQuery?: string;
+}) {
+  const [query, setQuery] = useState(initialQuery);
+  const startInMessage = useRef(Boolean(initialQuery));
   const [ranges, setRanges] = useState<Range[]>([]);
   const [index, setIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -528,7 +535,8 @@ export function FindBar({ root, onClose, revision }: { root: HTMLElement | null;
       acceptNode: (node) => (node.parentElement?.closest('.tcr-skip-find, button, script, style') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
     });
     for (let node = walker.nextNode(); node && found.length < 2000; node = walker.nextNode()) {
-      const text = node.textContent?.toLowerCase() ?? '';
+      // A line break inside a paragraph is drawn as a space.
+      const text = node.textContent?.toLowerCase().replace(/\s/g, ' ') ?? '';
       for (let at = text.indexOf(needle); at >= 0 && found.length < 2000; at = text.indexOf(needle, at + needle.length)) {
         const range = document.createRange();
         range.setStart(node, at);
@@ -537,7 +545,12 @@ export function FindBar({ root, onClose, revision }: { root: HTMLElement | null;
       }
     }
     setRanges(found);
-    setIndex((i) => Math.min(i, Math.max(0, found.length - 1)));
+    // The steps of a turn may hold the text too; the search matched a message.
+    const first = startInMessage.current
+      ? found.findIndex((range) => range.startContainer.parentElement?.closest('.terminal-chat-user-bubble, .terminal-chat-md'))
+      : -1;
+    if (first >= 0) startInMessage.current = false;
+    setIndex((i) => (first >= 0 ? first : Math.min(i, Math.max(0, found.length - 1))));
   }, [query, root, revision]);
 
   useEffect(() => {
@@ -558,8 +571,15 @@ export function FindBar({ root, onClose, revision }: { root: HTMLElement | null;
     const current = ranges[index];
     const el = current?.startContainer.parentElement;
     if (!current || !el) return;
-    // Open folded activity so a match inside it can be seen.
-    el.scrollIntoView({ block: 'center' });
+    // Reading a match is scrolling away: without this the chat follows its end.
+    const show = () => {
+      el.dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+      el.scrollIntoView({ block: 'center' });
+    };
+    show();
+    // Messages that have only just loaded send the chat to its end a frame later.
+    let frame = requestAnimationFrame(() => { frame = requestAnimationFrame(show); });
+    return () => cancelAnimationFrame(frame);
   }, [ranges, index]);
 
   const step = (delta: number) => {
@@ -575,7 +595,7 @@ export function FindBar({ root, onClose, revision }: { root: HTMLElement | null;
         value={query}
         placeholder="Find in chat"
         aria-label="Find in chat"
-        onChange={(e) => { setQuery(e.target.value); setIndex(0); }}
+        onChange={(e) => { startInMessage.current = false; setQuery(e.target.value); setIndex(0); }}
         onKeyDown={(e) => {
           e.stopPropagation();
           if (e.key === 'Enter') { e.preventDefault(); step(e.shiftKey ? -1 : 1); }

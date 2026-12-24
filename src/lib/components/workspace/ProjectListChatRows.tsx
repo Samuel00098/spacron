@@ -52,6 +52,7 @@ import { agentTurnStates } from '$lib/stores/agentTurnState';
 import { arenaOpen, botsOpen } from '$lib/services/bots/bots';
 import { useStore } from '$lib/react/useStore';
 import './StandaloneChats.css';
+import { chatFindRequest } from '$lib/stores/projectListChatOpen';
 import './ProjectListChats.css';
 
 const SETTLED_PAGE_SIZE = 10;
@@ -67,6 +68,8 @@ export interface ChatRowsProps {
   hideChat: (recordId: string) => void;
   /** Search results: the matching text to show under each chat. */
   snippets?: Record<string, string | null>;
+  /** What was searched for, so a result opens at its matching text. */
+  searchText?: string;
   worktreeByRecordId: Record<string, string>;
 }
 
@@ -213,6 +216,7 @@ export default function ProjectListChatRows({
   hideChat,
   worktreeByRecordId,
   snippets,
+  searchText = '',
 }: ChatRowsProps) {
   const [now, setNow] = useState(Date.now);
   const [snoozedOpen, setSnoozedOpen] = useState(false);
@@ -380,6 +384,7 @@ export default function ProjectListChatRows({
   }
 
   function openRow(record: StructuredSessionRecord) {
+    chatFindRequest.set(searching && searchText && snippets?.[record.id] ? { recordId: record.id, query: searchText } : null);
     updateStandaloneStructuredRecord(record.id, { lastVisitedAt: Date.now() });
     if (record.standalone) {
       showStandaloneStructuredChat(record.id);
@@ -896,6 +901,7 @@ export default function ProjectListChatRows({
         className={`standalone-chat-row chat-slim-row${active ? ' active' : ''}${menuOpen ? ' menu-open' : ''}${editing ? ' is-renaming' : ''}`}
         onMouseEnter={(event) => enterRow(event.currentTarget, record.id, mode)}
         onMouseLeave={() => leaveRow(record.id)}
+        onDragStart={dismissHover}
         onContextMenu={(event) => openRowMenu(event, record.id)}
       >
         {editing ? (
@@ -905,6 +911,8 @@ export default function ProjectListChatRows({
             type="button"
             className="standalone-chat-select chat-slim-select"
             aria-current={active ? 'true' : undefined}
+            draggable
+            onDragStart={(event) => event.dataTransfer.setData('text/plain', 'spacron-thread://' + record.id)}
             onClick={() => {
               dismissHover();
               openRow(record);

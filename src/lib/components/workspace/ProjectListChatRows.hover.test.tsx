@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import ProjectListChatRows from './ProjectListChatRows';
 import { archiveStructuredRecord, renameStructuredRecord, updateStandaloneStructuredRecord, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
+import { chatFindRequest } from '$lib/stores/projectListChatOpen';
+import { get } from '$lib/stores/storeCompat';
 import { chatAutoSettleEnabled, chatAutoSettleMs, DEFAULT_CHAT_AUTO_SETTLE_MS } from '$lib/stores/chatViewSettings';
 
 vi.mock('$lib/stores/chatNavigation', async () => {
@@ -122,6 +124,35 @@ function makeSettledRecord(): StructuredSessionRecord {
     pinned: false,
   } as StructuredSessionRecord;
 }
+
+it('drags a settled thread like any other, and leaves it settled', () => {
+  const record = { ...makeSettledRecord(), listChat: true };
+  vi.mocked(updateStandaloneStructuredRecord).mockClear();
+  render(<ProjectListChatRows searching={false} records={[record]} labels={{}} projectIcons={{}}
+    onOpenProject={vi.fn()} hideChat={vi.fn()} worktreeByRecordId={{}} />);
+  fireEvent.click(document.querySelector('.earlier-chats-toggle')!);
+  const button = document.querySelector<HTMLElement>('.chat-slim-row .chat-slim-select')!;
+  const setData = vi.fn();
+  fireEvent.dragStart(button, { dataTransfer: { setData } });
+  expect(button.draggable).toBe(true);
+  expect(setData).toHaveBeenCalledWith('text/plain', 'spacron-thread://rec-settled-1');
+  expect(updateStandaloneStructuredRecord).not.toHaveBeenCalled();
+});
+
+it('opens a search result at its matching text, and a match on the name as usual', () => {
+  const record = { ...makeSettledRecord(), listChat: true };
+  const onOpenProject = vi.fn();
+  const rows = (snippet: string | null) => <ProjectListChatRows searching searchText="login" snippets={{ [record.id]: snippet }} records={[record]}
+    labels={{}} projectIcons={{}} onOpenProject={onOpenProject} hideChat={vi.fn()} worktreeByRecordId={{}} />;
+  const view = render(rows('…fix the login page…'));
+  expect(view.getByText('…fix the login page…')).toBeTruthy();
+  fireEvent.click(document.querySelector('.chat-card-select')!);
+  expect(onOpenProject).toHaveBeenCalledWith('proj-freedom', record.id);
+  expect(get(chatFindRequest)).toEqual({ recordId: record.id, query: 'login' });
+  view.rerender(rows(null));
+  fireEvent.click(document.querySelector('.chat-card-select')!);
+  expect(get(chatFindRequest)).toBeNull();
+});
 
 it('archives a No Project thread from its row', () => {
   const record = { ...makeSettledRecord(), standalone: true, projectId: null, settledAt: undefined };

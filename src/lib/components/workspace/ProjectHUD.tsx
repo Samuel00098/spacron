@@ -2169,11 +2169,11 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
           <input
             type="text"
             className="projects-search-input"
-            placeholder="Search chats or projects"
+            placeholder="Search chats, messages or projects"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             aria-label="Search projects and chats"
-            title={`Search projects and chats (${formatShortcutLabel(findShortcutKeys(useSettingsStore.getState().userShortcuts, 'searchChats'))})`}
+            title={`Search projects, chat names and messages (${formatShortcutLabel(findShortcutKeys(useSettingsStore.getState().userShortcuts, 'searchChats'))})`}
           />
           {search && (
             <button type="button" className="projects-search-clear" onClick={() => setSearch('')} title="Clear search" aria-label="Clear search">
@@ -2301,6 +2301,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
             projectIcons={projectIcons}
             groupByProject={groupByProject}
             snippets={Object.fromEntries(snippets)}
+            searchText={query}
             worktreeByRecordId={worktreeNames}
             onOpenProject={(id, recordId) => {
               const owner = owners.get(id);
