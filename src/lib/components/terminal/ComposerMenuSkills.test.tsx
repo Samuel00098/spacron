@@ -10,13 +10,14 @@ const row = (name: string, kind: ChatSkillEntry['kind'], source: string, insert 
 
 it('shows plugins and other agents\' skills in their own sections, after the agent\'s own', () => {
   const items = skillSuggestions([
+    row('/standup', 'prompt', '', '/standup for today'),
     row('/reel-editor', 'other', 'from Claude', 'Use the "reel-editor" skill from Claude: read "x" and follow it. '),
     row('/vercel', 'plugin', 'Plugin', 'Use the Vercel plugin: '),
     row('/ship', 'skill', 'project'),
   ]);
   const { container } = render(<ComposerMenu items={items} active={0} title="Commands" onPick={() => {}} onHover={() => {}} />);
-  expect([...container.querySelectorAll('.tcr-suggest-section')].map((el) => el.textContent)).toEqual(['Skills', 'Plugins', 'Skills from other agents']);
+  expect([...container.querySelectorAll('.tcr-suggest-section')].map((el) => el.textContent)).toEqual(['Saved prompts', 'Skills', 'Plugins', 'Skills from other agents']);
   expect(screen.getByText('from Claude')).toBeTruthy();
   // Enter on a fully typed name sends it only when the agent knows that name.
-  expect(items.map(suggestionCommand)).toEqual(['/ship', null, null]);
+  expect(items.map(suggestionCommand)).toEqual([null, '/ship', null, null]);
 });

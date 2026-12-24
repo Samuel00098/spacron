@@ -1,6 +1,7 @@
 import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
 import type { SlashCommand } from '$lib/services/terminal-chat-rich';
+import type { ChatExportFormat } from '$lib/services/chat-export';
 import { formatShortcutLabel } from '$lib/utils/shortcut-label';
 
 export type ChatMenuAgent = { command: string; name: string };
@@ -19,6 +20,7 @@ type Props = {
   onHandOff?: () => void;
   onCopyText?: () => void;
   onCopyContext: () => void;
+  onExport?: (format: ChatExportFormat) => void;
 };
 
 
@@ -35,6 +37,7 @@ export default function TerminalChatContextMenu({
   onCommand,
   onCopyText,
   onCopyContext,
+  onExport,
 }: Props) {
   return (
     <TerminalActionsMenu point={point} label="Chat actions" onClose={onClose}>
@@ -46,6 +49,13 @@ export default function TerminalChatContextMenu({
         </MenuButton>
       )}
       <MenuButton icon="copy" onClick={onCopyContext}>Copy Context</MenuButton>
+      {onExport && (
+        <>
+          <div className="terminal-chat-context-menu-separator" />
+          <MenuButton icon="export" title="Opens in any browser. Saved in Documents, without API keys." onClick={() => onExport('html')}>Export as web page</MenuButton>
+          <MenuButton icon="export" title="Plain text with formatting marks. Saved in Documents, without API keys." onClick={() => onExport('md')}>Export as Markdown</MenuButton>
+        </>
+      )}
     </TerminalActionsMenu>
   );
 }
@@ -159,7 +169,7 @@ function MenuButton({
   onClick,
   children,
 }: {
-  icon: 'search' | 'play' | 'handoff' | 'copy' | 'command' | 'agent';
+  icon: 'search' | 'play' | 'handoff' | 'copy' | 'command' | 'agent' | 'export';
   shortcut?: string;
   arrow?: boolean;
   disabled?: boolean;
@@ -184,13 +194,14 @@ function MenuButton({
   );
 }
 
-function MenuIcon({ name }: { name: 'search' | 'play' | 'handoff' | 'copy' | 'command' | 'agent' }) {
+function MenuIcon({ name }: { name: 'search' | 'play' | 'handoff' | 'copy' | 'command' | 'agent' | 'export' }) {
   const paths: Record<typeof name, React.ReactNode> = {
     search: <><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 5 5" /></>,
     play: <path d="M7 4.8v14.4L19 12 7 4.8Z" fill="currentColor" stroke="none" />,
     handoff: <><rect x="3.5" y="4.5" width="17" height="12" rx="2" /><path d="M8 20h8M12 16.5V20M8 9h8M8 12.5h5" /></>,
     copy: <><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></>,
     command: <><path d="M8 4a3 3 0 1 0 0 6h8a3 3 0 1 0-3-3v10a3 3 0 1 0 3-3H8a3 3 0 1 0 3 3V7a3 3 0 1 0-3 3" /></>,
+    export: <path d="M12 3v12M7.5 10.5 12 15l4.5-4.5M4 17v3h16v-3" />,
     agent: <><circle cx="12" cy="8" r="3.2" /><path d="M5 20c.8-3.5 3.1-5.2 7-5.2s6.2 1.7 7 5.2" /></>,
   };
   return <svg className="terminal-chat-context-menu-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;

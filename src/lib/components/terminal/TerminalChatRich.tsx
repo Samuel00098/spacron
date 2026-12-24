@@ -686,8 +686,9 @@ export interface ChatSkillEntry {
   /**
    * `builtin`: one of the CLI's own commands, from Claude Code's live list.
    * `other`: only another agent loads it. `plugin`: an installed plugin.
+   * `prompt`: the user's own saved prompt; picking it writes its text.
    */
-  kind: 'skill' | 'command' | 'builtin' | 'other' | 'plugin';
+  kind: 'prompt' | 'skill' | 'command' | 'builtin' | 'other' | 'plugin';
   source: string;
   insert: string;
 }
@@ -699,6 +700,7 @@ export type ComposerSuggestion =
   | { kind: 'file'; path: string };
 
 const SKILL_SECTIONS: [ChatSkillEntry['kind'], string][] = [
+  ['prompt', 'Saved prompts'],
   ['skill', 'Skills'],
   ['command', 'Custom commands'],
   ['plugin', 'Plugins'],
@@ -713,7 +715,7 @@ export function skillSuggestions(skills: ChatSkillEntry[]): ComposerSuggestion[]
 /** The text that sends a picked row as is; null when picking writes something else. */
 export function suggestionCommand(item: ComposerSuggestion | undefined): string | null {
   if (item?.kind === 'command') return item.command.name;
-  return item?.kind === 'skill' && item.skill.insert.startsWith(item.skill.name) ? item.skill.name : null;
+  return item?.kind === 'skill' && item.skill.kind !== 'prompt' && item.skill.insert.startsWith(item.skill.name) ? item.skill.name : null;
 }
 
 function suggestionKey(item: ComposerSuggestion): string {
@@ -787,7 +789,7 @@ export function ComposerMenu({
               <>
                 <span className="tcr-suggest-name">{item.skill.name}</span>
                 <span className="tcr-suggest-desc">{item.skill.description}</span>
-                <span className="tcr-suggest-badge">{sourceLabel(item.skill.source)}</span>
+                {item.skill.source && <span className="tcr-suggest-badge">{sourceLabel(item.skill.source)}</span>}
               </>
             )}
             {item.kind === 'thread' && <>
@@ -996,6 +998,7 @@ export function MessageActions({
   canResend = true,
   onFork,
   onReply,
+  onSavePrompt,
   align = 'start',
   show = 'hover',
 }: {
@@ -1006,6 +1009,7 @@ export function MessageActions({
   canResend?: boolean;
   onFork?: () => void;
   onReply?: (text: string) => void;
+  onSavePrompt?: (text: string) => void;
   align?: 'start' | 'end';
   /** When the chat thread shows the row. It keeps its space either way, so rows do not jump. */
   show?: 'hover' | 'never';
@@ -1068,6 +1072,11 @@ export function MessageActions({
         {onReply && text.trim() && (
           <button type="button" title="Reply" aria-label="Reply" onClick={() => onReply(text)}>
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 17-6-6 6-6M3 11h11a7 7 0 0 1 7 7v1" /></svg>
+          </button>
+        )}
+        {onSavePrompt && text.trim() && (
+          <button type="button" title="Save as prompt" aria-label="Save as prompt" onClick={() => onSavePrompt(text)}>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4.5L6 21Z" /></svg>
           </button>
         )}
         {onFork && (

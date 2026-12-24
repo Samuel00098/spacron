@@ -101,6 +101,34 @@ function detectKeys(text: string): FoundKey[] {
   return found.sort((a, b) => a.start - b.start);
 }
 
+const KEY_REFERENCE = /\[([A-Z][A-Z0-9_]*) is in the private file "[^"\n]*"\. Read it from there when needed and never print it\.\]/g;
+const PRIVATE_KEY_BLOCK = /-----BEGIN ([A-Z ]*PRIVATE KEY)-----[\s\S]*?(?:-----END \1-----|$)/g;
+const TOKEN_SHAPES: [string, RegExp][] = [
+  ['AWS_ACCESS_KEY_ID', /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g],
+  ['JWT', /\beyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]{8,}/g],
+];
+const BEARER = /\b(Bearer|Basic)([ \t]+)(?=[\w\-+/=.~]*\d)[\w\-+/=.~]{16,}/gi;
+const URL_PASSWORD = /\b([a-z][a-z0-9+.-]*:\/\/[^\s:/@]*:)[^\s/@]+@/gi;
+/** `api_key: "…"`, `PASSWORD=…`, `"token": "…"`: a secret's name next to a value with letters and digits. */
+const NAMED_SECRET = /([\w-]*(?:api[_-]?key|secret|token|password|passwd|private[_-]?key|access[_-]?key)[\w-]*)(["'`]?[ \t]*[:=][ \t]*)(["'`]?)(?!process\.|import\.|env\.|[\w.]+\()(?=[^\s"'`,;]*\d)(?=[^\s"'`,;]*[A-Za-z])[^\s"'`,;()[\]{}<>]{8,}/gi;
+
+/**
+ * `text` with every key taken out, for something that leaves the chat (an
+ * export, a saved prompt). Wider than `findPastedKeys`, and it ignores what the
+ * user allowed as text: losing a harmless value here is better than sharing a key.
+ */
+export function redactKeys(text: string): string {
+  let out = text
+    .replace(KEY_REFERENCE, '[$1 removed]')
+    .replace(PRIVATE_KEY_BLOCK, '[PRIVATE_KEY removed]')
+    .replace(KNOWN, (match, ...groups) => `[${FORMATS[groups.slice(0, FORMATS.length).findIndex((group) => group !== undefined)][0]} removed]`);
+  for (const [name, shape] of TOKEN_SHAPES) out = out.replace(shape, `[${name} removed]`);
+  return out
+    .replace(BEARER, '$1$2[TOKEN removed]')
+    .replace(URL_PASSWORD, '$1[PASSWORD removed]@')
+    .replace(NAMED_SECRET, '$1$2$3[value removed]');
+}
+
 // Kept only in memory: after a restart the reference still works, but the key
 // can no longer be put back as text from here.
 const secured = new Map<string, SecuredKey>();

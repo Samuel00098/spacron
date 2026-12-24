@@ -268,6 +268,7 @@ pub fn build_registry() -> RpcRegistry {
         crate::commands::file_system::fs_allow_media,
         crate::commands::file_system::fs_write_file,
         crate::commands::file_system::save_document_file,
+        crate::commands::file_system::reveal_document_file,
         crate::commands::file_system::fs_write_file_checked,
         crate::commands::file_system::fs_glob_files,
         crate::commands::file_system::fs_write_binary,

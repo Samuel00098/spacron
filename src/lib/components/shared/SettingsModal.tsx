@@ -422,6 +422,7 @@ const settingsSearchEntries: SettingsSearchEntry[] = [
   { id: 'chat-scroll-on-send', tab: 'chat', section: 'Behavior', label: 'Scroll to latest when sending', keywords: 'chat scroll position follow' },
   { id: 'chat-spellcheck', tab: 'chat', section: 'Behavior', label: 'Spellcheck and autocorrect', keywords: 'chat spelling message box' },
   { id: 'chat-inline-visuals', tab: 'chat', section: 'Turn activity', label: 'Inline visuals', keywords: 'chat charts diagrams mockups html' },
+  { id: 'chat-saved-prompts', tab: 'chat', section: 'Saved prompts', label: 'New prompt', keywords: 'chat saved prompts template snippet slash reuse message' },
   { id: 'chat-queue', tab: 'chat', section: 'Behavior', label: 'Queue follow-ups', keywords: 'chat queue busy steer send later' },
   { id: 'chat-mark-new', tab: 'chat', section: 'Behavior', label: 'Mark new messages when returning to a chat', keywords: 'chat unread new line' },
   { id: 'chat-timestamps', tab: 'chat', section: 'Behavior', label: 'Show timestamps', keywords: 'chat time clock message' },

@@ -25,6 +25,8 @@ import { rightSidebarVisible } from '$lib/stores/layout';
 import { chatDiffReview } from '$lib/stores/chatDiffReview';
 import { samePath } from '$lib/utils/paths';
 import { marked } from 'marked';
+import { exportChat, type ChatExportFormat } from '$lib/services/chat-export';
+import { savedPrompts, savePrompt } from '$lib/stores/savedPrompts';
 import DOMPurify from 'dompurify';
 import { AgentBrandMark } from '$lib/components/shared/useAgentBrand';
 import { HolidaySnow } from '$lib/components/shared/HolidaySnow';
@@ -1423,6 +1425,27 @@ export default function TerminalChatView({
     }
   }
 
+  async function exportThisChat(format: ChatExportFormat) {
+    setContextMenu(null);
+    try {
+      const path = await exportChat({ items: itemsRef.current, agentName: agentLabel, root, truncated }, format);
+      showToast(`Chat saved to ${path}`, 'success', 9000, false, {
+        label: 'Show file',
+        onClick: () => void invoke('reveal_document_file', { path }).catch((error) => showToast(String(error), 'error', 6000)),
+      });
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : `Could not export this chat. ${String(error)}`, 'error', 6000);
+    }
+  }
+
+  function saveAsPrompt(text: string) {
+    try {
+      showToast(`Saved. Type /${savePrompt(text).name} in any chat to use it, or rename it in Settings → Chat.`, 'success', 6000);
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Could not save this prompt.', 'error', 6000);
+    }
+  }
+
   function runContextCommand(command: SlashCommand) {
     setContextMenu(null);
     void revealAgentChat(sessionId).then(() => {
@@ -1442,6 +1465,7 @@ export default function TerminalChatView({
   // skill added while the chat is open shows up.
   const [skills, setSkills] = useState<ChatSkillEntry[]>(() => (agent && root ? peekSkills(agent, root) : []));
   const pluginRows = usePluginMenuRows();
+  const ownPrompts = useStore(savedPrompts);
   const skillMenuOpen = slash != null || dollar != null;
   // The agent's own slash commands, as it publishes them. A structured chat
   // reports them from its session; otherwise the agent is asked.
@@ -1495,11 +1519,18 @@ export default function TerminalChatView({
       .map((command) => ({ kind: 'command' as const, command }));
     // A skill the agent already lists as a command appears once.
     const custom = rankByName([...skills, ...pluginRows].filter((sk) => sk.kind !== 'builtin' && !commandRows.some((c) => c.name === sk.name)), slash, (sk) => sk.name.replace(/^[/$]/, ''));
+    const promptRows = skillSuggestions(rankByName(ownPrompts, slash, (prompt) => prompt.name).map((prompt) => ({
+      name: `/${prompt.name}`, kind: 'prompt' as const, source: '', insert: prompt.text,
+      description: prompt.text.split('\n', 1)[0].slice(0, 200),
+    })));
+    // A bare `/` leads with the user's own; once a name is typed, Enter still means the command.
     return [
+      ...(slash ? [] : promptRows),
       ...builtins,
+      ...(slash ? promptRows : []),
       ...skillSuggestions(custom),
     ];
-  }, [slash, dollar?.query, agent, skills, pluginRows, structuredMode, ownCommands, askingCommands, structuredState?.availableCommands]);
+  }, [ownPrompts, slash, dollar?.query, agent, skills, pluginRows, structuredMode, ownCommands, askingCommands, structuredState?.availableCommands]);
 
   useEffect(() => {
     if (!mention || !root) {
@@ -2536,6 +2567,7 @@ export default function TerminalChatView({
           );
         }}
         onCopyContext={() => void copyChatContext()}
+        onExport={(format) => void exportThisChat(format)}
       />
       {hoverLink && linkPreviews && (
         <LinkHoverCard url={hoverLink.url} rect={hoverLink.rect} onEnter={keepHoverCard} onLeave={() => onLinkHover(hoverLink.url, null)} />
@@ -2593,6 +2625,7 @@ export default function TerminalChatView({
                       await deliver(text, []);
                     }}
                     onFork={threadFork ? () => void forkHere(block.item.id) : undefined}
+                    onSavePrompt={saveAsPrompt}
                   />
                 </div>
               );

@@ -9,6 +9,7 @@
  * here is a view of a live terminal, which already does those things itself.
  */
 
+import { deletePrompt, savedPrompts, savePrompt, updatePrompt } from '$lib/stores/savedPrompts';
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { subagentOpenIn } from '$lib/services/structured-chat/subagent-pane-policy';
@@ -739,6 +740,62 @@ function SnapShotsCard() {
   );
 }
 
+/** The user's saved prompts: add, change or delete the ones in every chat's `/` menu. */
+function SavedPromptsCard() {
+  const prompts = useStore(savedPrompts);
+  const [form, setForm] = useState<{ id: string | null; name: string; text: string } | null>(null);
+  const [error, setError] = useState('');
+
+  function open(next: typeof form) {
+    setForm(next);
+    setError('');
+  }
+
+  function save(event: React.FormEvent) {
+    event.preventDefault();
+    if (!form) return;
+    try {
+      if (form.id) updatePrompt(form.id, form.name, form.text);
+      else savePrompt(form.text, form.name);
+      open(null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not save this prompt.');
+    }
+  }
+
+  const editor = form && (
+    <form key="form" className="chat-settings-prompt-form" onSubmit={save}>
+      <input type="text" aria-label="Prompt name" placeholder="Name, such as review-my-code" maxLength={60} value={form.name}
+        onChange={(event) => setForm({ ...form, name: event.currentTarget.value })} />
+      <textarea autoFocus aria-label="Prompt text" rows={5} placeholder="What to send to the agent" value={form.text}
+        onChange={(event) => setForm({ ...form, text: event.currentTarget.value })} />
+      {error && <span role="alert" className="chat-settings-error">{error}</span>}
+      <div className="chat-settings-prompt-actions">
+        <button type="button" className="settings-secondary" onClick={() => open(null)}>Cancel</button>
+        <button type="submit" className="settings-secondary" disabled={!form.text.trim()}>Save</button>
+      </div>
+    </form>
+  );
+
+  return (
+    <Card title="Saved prompts" subtitle="Messages you send often. Type / in any chat to pick one, or use the bookmark under a message you sent to save it.">
+      {prompts.map((prompt) => form?.id === prompt.id ? editor : (
+        <Row key={prompt.id} title={`/${prompt.name}`} detail={<span className="chat-settings-prompt-text">{prompt.text}</span>}>
+          <div className="chat-settings-prompt-actions">
+            <button type="button" className="settings-secondary" aria-label={`Edit ${prompt.name}`} onClick={() => open({ ...prompt })}>Edit</button>
+            <button type="button" className="settings-secondary" aria-label={`Delete ${prompt.name}`} onClick={() => deletePrompt(prompt.id)}>Delete</button>
+          </div>
+        </Row>
+      ))}
+      {form && !form.id ? editor : (
+        <Row title="New prompt" detail="API keys are taken out before a prompt is saved.">
+          <button type="button" className="settings-secondary" onClick={() => open({ id: null, name: '', text: '' })}>Add prompt</button>
+        </Row>
+      )}
+    </Card>
+  );
+}
+
 export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () => void }) {
   const appearance = useStore(chatAppearance);
   const scrollOnSend = useStore(chatScrollToLatestOnSend);
@@ -832,6 +889,8 @@ export default function ChatSettingsPane({ onOpenAgents }: { onOpenAgents: () =>
           <Toggle label="Toggle inline visuals" checked={inlineVisuals} onChange={chatInlineVisuals.set} />
         </Row>
       </Card>
+
+      <SavedPromptsCard />
 
       <SnapShotsCard />
 

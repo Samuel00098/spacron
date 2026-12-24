@@ -664,6 +664,19 @@ pub fn save_document_file(filename: String, content: String) -> Result<String, S
     save_document_in(&directory, &filename, &content)
 }
 
+/// Show a file `save_document_file` wrote in the system file manager.
+#[spacron_rpc_macro::spacron_command(async)]
+pub fn reveal_document_file(path: String) -> Result<(), String> {
+    let file = std::fs::canonicalize(require_path(&path)?).map_err(|e| sanitize_io_error(e, &path))?;
+    let documents = dirs::document_dir()
+        .or_else(|| dirs::home_dir().map(|home| home.join("Documents")))
+        .and_then(|directory| std::fs::canonicalize(directory).ok());
+    if !file.is_file() || documents.as_deref() != file.parent() {
+        return Err("That file is not in your Documents folder".to_string());
+    }
+    super::images::reveal_in_folder(&crate::commands::clean_path_buf(file))
+}
+
 /// Names Windows reserves for devices; writing to `CON.txt` opens the console,
 /// not a file, whatever the extension.
 const WINDOWS_RESERVED_NAMES: [&str; 22] = [

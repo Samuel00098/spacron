@@ -1,10 +1,10 @@
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({ invoke: vi.fn(), local: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: h.local }));
 vi.mock('$lib/services/backend', () => ({ backendInvoke: h.invoke }));
 
-import { findPastedKeys, forgetSecuredKey, isPastedKeyFile, securedKeysIn, secureOutgoing, securePastedKeys } from './pasted-keys';
+import { allowAsText, findPastedKeys, forgetSecuredKey, isPastedKeyFile, securedKeysIn, secureOutgoing, securePastedKeys, redactKeys } from './pasted-keys';
 
 // Built at runtime so secret scanners do not flag this file.
 const run = 'aB3dE6gH9jK2mN5pQ8sT1vW4xY7zA0cD3fG6';
@@ -92,4 +92,27 @@ it('tells saved key files from project files', () => {
   expect(isPastedKeyFile('/home/me/.local/share/spacron/pasted-keys/a.txt')).toBe(true);
   expect(isPastedKeyFile('/home/me/spacron/pasted-keys/../a.txt')).toBe(false);
   expect(isPastedKeyFile('/repo/src/a.txt')).toBe(false);
+});
+
+describe('redactKeys', () => {
+  it.each([
+    [`key ${'sk-ant-' + 'a1'.repeat(20)}`, 'key [ANTHROPIC_API_KEY removed]'],
+    [`NEXT_PUBLIC_MAPS=${'AIza' + 'a1'.repeat(17)}b`, 'NEXT_PUBLIC_MAPS=[GOOGLE_API_KEY removed]'],
+    ['[OPENAI_API_KEY is in the private file "C:/x/a.txt". Read it from there when needed and never print it.]', '[OPENAI_API_KEY removed]'],
+    ['-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----\nafter', '[PRIVATE_KEY removed]\nafter'],
+    ['Authorization: Bearer abcdef1234567890abcd', 'Authorization: Bearer [TOKEN removed]'],
+    ['AKIAIOSFODNN7EXAMPLE', '[AWS_ACCESS_KEY_ID removed]'],
+    ['postgres://me:hunter2@db/x', 'postgres://me:[PASSWORD removed]@db/x'],
+    ['{"api_key": "abc123def456"}', '{"api_key": "[value removed]"}'],
+    ['DB_PASSWORD=hunter2hunter', 'DB_PASSWORD=[value removed]'],
+  ])('cleans %s', (text, clean) => expect(redactKeys(text)).toBe(clean));
+
+  it.each(['const token = getToken(user1);', 'maxTokens: 4096', 'apiKey: process.env.API_KEY_2', 'https://example.com:8080/a@b', 'The password is wrong'])
+    ('leaves %s alone', (text) => expect(redactKeys(text)).toBe(text));
+
+  it('ignores what was allowed as text', () => {
+    const key = 'sk-ant-' + 'b2'.repeat(20);
+    allowAsText([key]);
+    expect(redactKeys(key)).toBe('[ANTHROPIC_API_KEY removed]');
+  });
 });

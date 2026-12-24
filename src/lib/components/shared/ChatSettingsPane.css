@@ -257,3 +257,31 @@
 .chat-settings-presets button:disabled {
   cursor: default;
 }
+
+/* Saved prompts */
+.chat-settings-prompt-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.chat-settings-prompt-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.chat-settings-prompt-form { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; }
+.chat-settings-prompt-form input,
+.chat-settings-prompt-form textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 9px;
+  outline: none;
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--text-primary) 4%, var(--app-surface, transparent));
+  box-shadow: var(--surface-outline, inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 12%, transparent)) !important;
+  resize: vertical;
+}
+.chat-settings-prompt-form input:focus,
+.chat-settings-prompt-form textarea:focus {
+  box-shadow: var(--surface-outline-active, inset 0 0 0 1px var(--accent)) !important;
+}
