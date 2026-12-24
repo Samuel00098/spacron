@@ -4,6 +4,7 @@ import ArenaJudge from './ArenaJudge';
 import ArenaDelete from '../workspace/ArenaDelete';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useStore } from '$lib/react/useStore';
+import { remoteTarget } from '$lib/stores/remoteWorkspace';
 import { useThemeStore } from '$lib/stores/zustand/theme';
 import { rankCompetitor, arenaChatErrors, arenaSending, type ArenaCompetitor, type ArenaRun } from '$lib/stores/agentArena';
 import { findPaneForRecord, recordItemsSnapshot, structuredSessions } from '$lib/services/structured-chat/session-store';
@@ -69,7 +70,9 @@ function OutputPreview({ folder, title, chatId, close, linked, onOpenUrl }: {
   const [file, setFile] = useState<Entry>();
   const [message, setMessage] = useState('Looking for outputs...');
   const [url, setUrl] = useState('');
+  const [page, setPage] = useState('');
   const [fallback, setFallback] = useState(false);
+  const remote = Boolean(useStore(remoteTarget));
   const answer = latestAnswer(chatId);
 
   useEffect(() => {
@@ -106,8 +109,17 @@ function OutputPreview({ folder, title, chatId, close, linked, onOpenUrl }: {
     let closed = false;
     let key: string | undefined;
     setUrl('');
+    setPage('');
     setFallback(false);
     if (!html) return;
+    if (remote) {
+      // The preview server only sees this computer's files: bundle the server's page instead.
+      void import('$lib/services/arena-remote-files').then(m => m.remoteArenaPage(folder, path)).then(
+        bundled => { if (!closed) setPage(bundled); },
+        () => { if (!closed) setFallback(true); },
+      );
+      return () => { closed = true; };
+    }
     const stop = (id: string) => void invoke('preview_arena_stop', { key: id }).catch(() => {});
     void invoke<[string, string]>('preview_arena_start', { path }).then(([src, id]) => {
       if (closed) return stop(id);
@@ -115,7 +127,7 @@ function OutputPreview({ folder, title, chatId, close, linked, onOpenUrl }: {
       setUrl(src);
     }).catch(() => { if (!closed) setFallback(true); });
     return () => { closed = true; if (key) stop(key); };
-  }, [path, html]);
+  }, [path, html, remote, folder]);
 
   const postTheme = useCallback(() => {
     syncArenaPreviewTheme(frameRef.current, url, themeType);
@@ -146,11 +158,12 @@ function OutputPreview({ folder, title, chatId, close, linked, onOpenUrl }: {
       />
     </div>
     {!file ? <pre className="arena-response">{answer || message}</pre> :
-      html && !fallback ? url ? <iframe ref={frameRef} className="arena-site" aria-label={title} src={url}
+      html && !fallback ? page ? <iframe className="arena-site" aria-label={title} srcDoc={page}
+        sandbox="allow-scripts allow-forms" /> : url ? <iframe ref={frameRef} className="arena-site" aria-label={title} src={url}
         onLoad={postTheme}
         sandbox="allow-scripts allow-forms allow-same-origin" /> : <p role="status">Opening preview...</p>
       : <div className="arena-file">
-        {fallback && <small>Static preview. Restart Spacron for interactive HTML.</small>}
+        {fallback && <small>{remote ? 'Static preview. The interactive page could not be read from the server.' : 'Static preview. Restart Spacron for interactive HTML.'}</small>}
         <Suspense fallback={<p>Opening file...</p>}>
           <FileViewer key={file.path} path={file.path} label={file.name} readOnly onClose={close} onOpenUrl={onOpenUrl}
             onOpenFile={path => setFile({ path, name: path.split(/[\\/]/).pop() || path, is_dir: false })} />

@@ -9,6 +9,7 @@
  */
 import { derived, get, writable } from '$lib/stores/storeCompat';
 import { readProjectState, writeProjectState } from '$lib/services/project-state';
+import { remoteTarget } from '$lib/stores/remoteWorkspace';
 import type { WorktreeInfo } from '$lib/services/orchestrator/worktree-manager';
 
 export const ARENA_KEY = 'arena.json';
@@ -39,6 +40,8 @@ export interface ArenaRun {
   task: string;
   createdAt: number;
   matchName?: string;
+  /** The project the run started from. Missing for runs in empty folders. */
+  project?: { id: string; name: string };
   ranks?: number[]; // Indexed by competitor, zero means unranked.
   competitors: ArenaCompetitor[];
 }
@@ -145,6 +148,7 @@ function sanitizeRun(raw: unknown): ArenaRun | null {
     });
   }
   if (competitors.length === 0) return null;
+  const project = value.project as { id?: unknown; name?: unknown } | null | undefined;
   return {
     id: value.id,
     mode: value.mode,
@@ -154,6 +158,8 @@ function sanitizeRun(raw: unknown): ArenaRun | null {
     ...(Array.isArray(value.ranks) && value.ranks.length === competitors.length &&
       value.ranks.every((rank, i, list) => Number.isInteger(rank) && rank >= 0 && rank <= competitors.length &&
         (!rank || list.indexOf(rank) === i)) ? { ranks: value.ranks } : {}),
+    ...(typeof project?.id === 'string' && typeof project.name === 'string'
+      ? { project: { id: project.id, name: project.name } } : {}),
     createdAt: typeof value.createdAt === 'number' ? value.createdAt : 0,
     competitors,
   };
@@ -324,6 +330,17 @@ async function launchRun(
       error: mode === 'arena' ? 'Select at least two competing agents.' : 'Choose one agent for the exploratory run.',
     };
   }
+  // Agents start on the connected server, so their folders have to be there too.
+  const onServer = projectId.startsWith('remote:');
+  if (get(remoteTarget)) {
+    if (!onServer || placement !== 'git') {
+      return { run: null, error: 'On a server, Agent Arena needs a Git project open on that server, with separate worktrees.' };
+    }
+  } else if (onServer) {
+    return { run: null, error: 'Reconnect to the server before starting this run.' };
+  }
+  const project = projectId && placement !== 'empty'
+    ? { id: projectId, name: rootPath?.split(/[\\/]/).filter(Boolean).pop() ?? '' } : null;
   if (get(arenaState).launching) {
     return { run: null, error: 'A run is already starting. Wait for it to finish.' };
   }
@@ -403,6 +420,7 @@ async function launchRun(
     }
     const run: ArenaRun = {
       id, mode, task: trimmedTask, createdAt: now, competitors,
+      ...(project ? { project } : {}),
       ...(mode === 'arena' ? { matchName: matchName?.trim().slice(0, 48) || suggestMatchName(trimmedTask) } : {}),
     };
     const existing = get(arenaState).projectId === projectId ? get(arenaState).runs : [];

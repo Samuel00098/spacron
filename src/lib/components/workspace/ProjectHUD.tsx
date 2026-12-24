@@ -2316,7 +2316,7 @@ export default function ProjectHUD({ tools = [] }: { tools?: SidebarTool[] } = {
         {!query && (
           <div className="sidebar-bottom-stack">
             <BotsSidebar />
-            <ArenaSidebar projects={knownProjects} activeId={activeProjId} />
+            <ArenaSidebar projects={knownProjects} activeId={activeProjId} names={owners} icons={projectIcons} />
           </div>
         )}
 

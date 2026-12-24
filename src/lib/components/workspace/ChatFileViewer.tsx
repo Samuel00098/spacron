@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { backendInvoke } from '$lib/services/backend';
 import { EditorState, type Extension } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine, drawSelection } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
@@ -99,7 +100,7 @@ export default function ChatFileViewer({ path, label, line, readOnly = false, re
             setAsset(file);
           }
         } else {
-          const text = await invoke<string>('fs_read_file', { path });
+          const text = await backendInvoke<string>('fs_read_file', { path });
           if (!cancelled) setContent(text);
         }
       } catch (reason) {
@@ -188,7 +189,7 @@ export default function ChatFileViewer({ path, label, line, readOnly = false, re
     if (next === original) { setDirty(false); setMode(restingMode); return; }
     setSaving(true);
     try {
-      await invoke('fs_write_file_checked', { path, content: next, expectedContent: original });
+      await backendInvoke('fs_write_file_checked', { path, content: next, expectedContent: original });
       setContent(next);
       setDirty(false);
       setMode(restingMode);

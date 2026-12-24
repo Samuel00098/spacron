@@ -1,13 +1,13 @@
-type Asset = { kind: 'text'; text: string } | { kind: 'image'; uri: string } | { kind: 'folder' };
+export type ArenaAsset = { kind: 'text'; text: string } | { kind: 'image'; uri: string } | { kind: 'folder' };
 
 // Resolve only static assets within this output. The reader also checks canonical
 // paths against the competitor's folder, including after resolving symlinks.
-export async function bundleArenaPage(page: string, html: string, read: (path: string) => Promise<Asset>) {
+export async function bundleArenaPage(page: string, html: string, read: (path: string) => Promise<ArenaAsset>) {
   // Parse off-screen without a browsing context. No competitor script runs here.
   const doc = document.implementation.createHTMLDocument('');
   doc.documentElement.innerHTML = html;
   const root = /^(dist|build|out)\//i.exec(page)?.[0] ?? '';
-  const cache = new Map<string, Asset | null>();
+  const cache = new Map<string, ArenaAsset | null>();
   let remaining = 3_000_000;
   async function asset(from: string, ref: string, ext: RegExp) {
     if (!ref || /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(ref)) return;

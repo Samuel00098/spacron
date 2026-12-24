@@ -79,7 +79,7 @@ import { applyProjectPrefs, HIDDEN_PROJECTS_KEY, loadPathSet, PINNED_PROJECTS_KE
 import { normalizeProjectPath } from '$lib/utils/paths';
 import { closeProjectListChat, projectListChat, selectedStandaloneChatId, showStandaloneStructuredChat, standaloneChatOpen, startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
 import { openNextProjectChat } from '$lib/stores/defaultChat';
-import { remoteTarget } from '$lib/stores/remoteWorkspace';
+import { activeConnection, remoteTarget } from '$lib/stores/remoteWorkspace';
 import { backendInvokeRemote, lastRemoteEventSeq, onRemoteEvent } from '$lib/services/pty-bridge-remote';
 import { structuredChatProvider } from '$lib/services/structured-chat/registry';
 import { chatAutoAnswerInline } from '$lib/stores/settings';
@@ -1929,14 +1929,21 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       const record = competitor?.chatId ? get(structuredSessions)[competitor.chatId] : undefined;
       const root = competitor?.worktreePath || record?.cwd || '';
       if (!root) throw new Error('This competitor has no output folder yet.');
+      type ArenaFile = { kind: string; text?: string };
+      let read = (path: string) => invoke<ArenaFile>('phone_bot_file', { root, relative: path });
+      if (record?.machine) {
+        if (get(activeConnection)?.id !== record.machine.id) throw new Error(`Connect Spacron to ${record.machine.name} to see these files.`);
+        const { readRemoteArenaFile } = await import('./arena-remote-files');
+        read = (path) => readRemoteArenaFile(root, path);
+      }
       if (p.preview === true && /\.html?$/i.test(relative)) {
-        const file = await invoke<{ kind: string; text?: string }>('phone_bot_file', { root, relative });
+        const file = await read(relative);
         if (file.kind !== 'text' || !file.text) return file;
         const { bundleArenaPage } = await import('./arena-phone-preview');
-        const previewHtml = await bundleArenaPage(relative, file.text, path => invoke('phone_bot_file', { root, relative: path }));
+        const previewHtml = await bundleArenaPage(relative, file.text, path => read(path) as Promise<import('./arena-phone-preview').ArenaAsset>);
         return { ...file, previewHtml };
       }
-      return invoke('phone_bot_file', { root, relative });
+      return read(relative);
     }
     default: throw new Error(`Unsupported: ${method}`);
   }

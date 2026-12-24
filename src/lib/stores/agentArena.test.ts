@@ -1,3 +1,4 @@
+import { activeRemoteId, remoteConnections } from '$lib/stores/remoteWorkspace';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const projectState = vi.hoisted(() => ({
@@ -149,6 +150,27 @@ describe('agent arena', () => {
     expect(result.error).toContain('No space');
     expect(d.spawnAgent).not.toHaveBeenCalled();
     expect(d.createWorktree).not.toHaveBeenCalled();
+  });
+
+  it('on a server, starts only in worktrees of a project on that server, and remembers the project', async () => {
+    const d = deps();
+    const agents = ['codex', 'claude'].map(command => ({ name: command, command }));
+    const input = { task: 'Build', confirmed: true, agents };
+    expect((await startArenaRun('remote:box', '/srv/site', input, d)).error).toContain('Reconnect');
+    remoteConnections.set([{ id: 'box', name: 'Box', url: 'ws://box', token: '' }]);
+    activeRemoteId.set('box');
+    try {
+      expect((await startArenaRun('', null, { ...input, placement: 'empty' }, d)).error).toContain('On a server');
+      expect((await startArenaRun('p1', '/repo', input, d)).error).toContain('On a server');
+      expect(d.spawnAgent).not.toHaveBeenCalled();
+      const { run } = await startArenaRun('remote:box', '/srv/site', input, d);
+      expect(d.createWorktree).toHaveBeenCalledTimes(2);
+      expect(run?.project).toEqual({ id: 'remote:box', name: 'site' });
+      expect(parseArenaRuns(JSON.stringify({ runs: [run] }))[0].project).toEqual(run?.project);
+    } finally {
+      activeRemoteId.set(null);
+      remoteConnections.set([]);
+    }
   });
 
   it('compares different models of one CLI and rejects repeated pairs', async () => {
