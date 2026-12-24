@@ -10,12 +10,13 @@ import {
   binaryNotice,
   DEPLOY_PLATFORMS,
   deployServerUrl,
-  linuxSetupCommand,
   newServerToken,
   platformLabel,
+  setupCommand,
   validateDeployInput,
   validateHost,
   validateServerSettings,
+  type CommandOs,
   type DeployInput,
   type DeployPlatform,
   type DeployResult,
@@ -48,6 +49,25 @@ const PLATFORM_HINTS: Record<DeployPlatform, string> = {
   windows: 'Enable OpenSSH Server on the box; admin SSH access is needed for the boot task and firewall rule.',
 };
 
+/** What differs between servers in the "Without SSH" steps. */
+const COMMAND_OS: Record<CommandOs, { label: string; open: string; hint: string }> = {
+  linux: {
+    label: 'Linux',
+    open: "Open your server's own terminal, such as the web console on your hosting company's site.",
+    hint: 'Works on Ubuntu 22.04, Debian 12, Fedora, Rocky, Alma or Red Hat 9, Amazon Linux 2023, Arch and openSUSE, or newer. Alpine and older versions are not supported.',
+  },
+  macos: {
+    label: 'Mac',
+    open: 'Open Terminal on that Mac.',
+    hint: 'Needs a Mac with an Apple chip (M1 or newer). The server runs while that user is signed in and the Mac is awake. If macOS asks, allow incoming connections.',
+  },
+  windows: {
+    label: 'Windows',
+    open: 'On that computer, right-click the Start button and open Terminal (Admin) or PowerShell (Admin).',
+    hint: 'Works on Windows 10 (1809), Windows 11 and Windows Server 2019, or newer. The server starts with the computer, even before anyone signs in.',
+  },
+};
+
 interface Props {
   open: boolean;
   onClose: () => void;
@@ -59,6 +79,7 @@ export default function RemoteSetupWizard({ open, onClose }: Props) {
   // with this token. A new one is made once a server is connected.
   const [token, setToken] = useState(newServerToken);
   const [address, setAddress] = useState('');
+  const [commandOs, setCommandOs] = useState<CommandOs>('linux');
   const [copied, setCopied] = useState(false);
   // The connection saved by an attempt that failed, so a retry reuses it.
   const savedIdRef = useRef<string | null>(null);
@@ -201,7 +222,7 @@ export default function RemoteSetupWizard({ open, onClose }: Props) {
 
   const serverSettings = { workspace: workspace.trim() || 'code', serverPort: Number(serverPort) };
   const settingsProblem = validateServerSettings(serverSettings);
-  const command = settingsProblem ? '' : linuxSetupCommand({ ...serverSettings, token });
+  const command = settingsProblem ? '' : setupCommand(commandOs, { ...serverSettings, token });
 
   async function copyCommand() {
     try {
@@ -370,23 +391,38 @@ export default function RemoteSetupWizard({ open, onClose }: Props) {
 
         {mode === 'command' && (
           <>
+            <div className="rsw-field">
+              <span className="rsw-label">Server type</span>
+              <Dropdown
+                options={(Object.keys(COMMAND_OS) as CommandOs[]).map((os) => ({ value: os, label: COMMAND_OS[os].label }))}
+                value={commandOs}
+                onChange={(v) => {
+                  setCommandOs(v as CommandOs);
+                  setCopied(false);
+                }}
+                ariaLabel="Server type"
+              />
+            </div>
             <ol className="rsw-steps tailscale-guide">
               <li>
                 Install <a href="https://tailscale.com/download" target="_blank" rel="noopener noreferrer">Tailscale</a> on
-                this computer and sign in.
+                {commandOs === 'linux'
+                  ? ' this computer and sign in.'
+                  : ' this computer and on the server. Sign in to the same account on both.'}
               </li>
               <li>
-                Open your server&apos;s own terminal, such as the web console on your hosting
-                company&apos;s site. Paste this command there and press Enter.
+                {COMMAND_OS[commandOs].open} Paste this command there and press Enter.
                 <pre className="rsw-command" tabIndex={0} aria-label="Setup command">{command || settingsProblem}</pre>
                 <button type="button" className="rsw-btn rsw-btn-primary" autoFocus onClick={() => void copyCommand()} disabled={!command}>
                   {copied ? 'Copied' : 'Copy command'}
                 </button>
               </li>
-              <li>
-                It installs Tailscale and Spacron. When it shows a sign-in link, open it and use the
-                same Tailscale account.
-              </li>
+              {commandOs === 'linux' && (
+                <li>
+                  It installs Tailscale and Spacron. When it shows a sign-in link, open it and use the
+                  same Tailscale account.
+                </li>
+              )}
               <li>When it says Done, enter the address it shows.</li>
             </ol>
 
@@ -434,7 +470,7 @@ export default function RemoteSetupWizard({ open, onClose }: Props) {
             </div>
 
             <p className="rsw-desc">
-              Works on Ubuntu 22.04 or Debian 12 and newer. For a Mac or Windows server, use With SSH.
+              {COMMAND_OS[commandOs].hint}
             </p>
             <p className="rsw-desc rsw-warn">
               The command contains a secret token that gives full access to the server, so don&apos;t

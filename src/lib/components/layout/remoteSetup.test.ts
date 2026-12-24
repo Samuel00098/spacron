@@ -4,7 +4,7 @@ import {
   deployServerUrl,
   platformLabel,
   binaryNotice,
-  linuxSetupCommand,
+  setupCommand,
   newServerToken,
   validateServerSettings,
 } from './remoteSetup';
@@ -107,8 +107,22 @@ describe('binaryNotice', () => {
   });
 });
 
-describe('linuxSetupCommand', () => {
-  const command = linuxSetupCommand({ workspace: 'code', serverPort: 9100, token: 'abc123' });
+describe('setupCommand', () => {
+  const input = { workspace: 'code', serverPort: 9100, token: 'abc123' };
+  const command = setupCommand('linux', input);
+
+  it.each(['macos', 'windows'] as const)('carries the token, folder and port on %s, and checks the download', (os) => {
+    const text = setupCommand(os, input);
+    for (const part of ['SPACRON_TOKEN=abc123', '--port 9100', 'code', '.sha256', 'The download was damaged']) expect(text).toContain(part);
+    expect(text).not.toContain('\r');
+  });
+
+  it('stays one block when Windows runs a paste line by line', () => {
+    const text = setupCommand('windows', input);
+    expect(text.startsWith('& {\n')).toBe(true);
+    expect(text.endsWith('\n}')).toBe(true);
+    expect(text).not.toMatch(/\n\s*\n/);
+  });
 
   it('carries the token, folder and port', () => {
     expect(command).toContain('SPACRON_TOKEN=abc123');
