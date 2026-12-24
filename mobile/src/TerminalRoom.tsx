@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { Terminal } from '@xterm/headless';
 import { AgentMark } from './BrandIcons';
 import type { GatewayClient } from './client';
+import { findMatches, highlight } from './terminalSearch';
 import type { Theme } from './theme';
 
 type Project = { id: string; name: string };
@@ -22,6 +23,7 @@ const PALETTE = ['#242424', '#ff6b6b', '#72d78e', '#f6cc74', '#75a7ff', '#d99df1
   '#76767b', '#ffa1a1', '#a3f1b3', '#ffe0a0', '#a3c4ff', '#e6b9ff', '#a0f0f2', '#fff'];
 const INK = '#e4e4e7';
 const PAPER = '#111113';
+const LINE_HEIGHT = 18;
 
 function createTerminal() {
   // xterm detects Node with process.title at import time. Use its timer-based
@@ -85,7 +87,12 @@ export function TerminalScreen({ session, client, online, theme }: { session: Te
   const [draft, setDraft] = useState('');
   const [error, setError] = useState('');
   const [active, setActive] = useState(AppState.currentState === 'active');
+  const [search, setSearch] = useState<string | null>(null);
+  const [current, setCurrent] = useState(0);
+  const matches = useMemo(() => findMatches(lines, search ?? ''), [lines, search]);
+  const selected = matches[Math.min(current, matches.length - 1)];
   const grid = useRef<FlatList<Span[]>>(null);
+  const across = useRef<ScrollView>(null);
   const follow = useRef(true);
   const controlEpoch = useRef(0);
   const controlBusy = useRef(false);
@@ -173,18 +180,57 @@ export function TerminalScreen({ session, client, online, theme }: { session: Te
     }
   };
 
+  const show = (index: number, found = matches) => {
+    const match = found[index];
+    setCurrent(Math.max(0, index));
+    if (!match) return;
+    follow.current = false;
+    grid.current?.scrollToOffset({ offset: Math.max(0, match.line - 4) * LINE_HEIGHT, animated: false });
+    across.current?.scrollTo({ x: Math.max(0, match.start * 8.1 - 80), animated: false });
+  };
+  // Newest first: the last match is the one closest to where the terminal is now.
+  const searchFor = (text: string) => {
+    const found = findMatches(lines, text);
+    setSearch(text);
+    show(found.length - 1, found);
+  };
+  const step = (by: number) => { if (matches.length) show((Math.min(current, matches.length - 1) + by + matches.length) % matches.length); };
+  const closeSearch = () => {
+    setSearch(null);
+    follow.current = true;
+    grid.current?.scrollToEnd({ animated: false });
+    across.current?.scrollTo({ x: 0, animated: false });
+  };
+  const tool = (icon: keyof typeof Ionicons.glyphMap, label: string, onPress: () => void, disabled = false) =>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={disabled} onPress={onPress} hitSlop={6} style={{ padding: 6, opacity: disabled ? 0.4 : 1 }}>
+      <Ionicons name={icon} size={20} color={theme.text} />
+    </Pressable>;
+
   return <>
     <View style={[styles.controls, { borderColor: theme.border }]}>
       <Text style={[styles.copy, { color: theme.textSecondary }]}>
         {!online ? 'Desktop disconnected' : !running ? 'Terminal ended' : controlling ? 'Control enabled' : 'View only'}
       </Text>
+      {search === null && tool('search', 'Search terminal', () => setSearch(''), !lines.length)}
       <Action theme={theme} title={controlling ? 'Release control' : 'Take control'} disabled={!connected || !running || controlPending} onPress={() => void toggleControl()} />
     </View>
+    {search !== null && <View style={[styles.controls, { borderColor: theme.border, paddingTop: 8 }]}>
+      <TextInput autoFocus value={search} onChangeText={searchFor} autoCorrect={false} autoCapitalize="none" maxLength={200}
+        accessibilityLabel="Search terminal" placeholder="Search" placeholderTextColor={theme.textMuted} returnKeyType="search"
+        submitBehavior="submit" onSubmitEditing={() => step(-1)}
+        style={[styles.input, { color: theme.text, backgroundColor: theme.card, borderColor: theme.border }]} />
+      {!!search.trim() && <Text accessibilityLiveRegion="polite" style={{ color: theme.textSecondary, fontSize: 13 }}>
+        {matches.length ? `${Math.min(current, matches.length - 1) + 1}/${matches.length}` : 'None'}
+      </Text>}
+      {tool('chevron-up', 'Previous match', () => step(-1), !matches.length)}
+      {tool('chevron-down', 'Next match', () => step(1), !matches.length)}
+      {tool('close', 'Close search', closeSearch)}
+    </View>}
     {error !== '' && <Text accessibilityRole="alert" style={[styles.notice, { color: theme.error }]}>{error}</Text>}
-    <ScrollView horizontal style={styles.terminal} contentContainerStyle={styles.terminalContent}>
-      <FlatList ref={grid} style={{ width: Math.ceil(columns * 8.1) }} data={lines} keyExtractor={(_, index) => String(index)}
-        renderItem={({ item }) => <Text allowFontScaling={false} style={styles.line}>{item.map((span, index) =>
-          <Text key={index} style={{ color: span.color, backgroundColor: span.backgroundColor, fontWeight: span.bold ? 'bold' : 'normal' }}>{span.text}</Text>)}</Text>}
+    <ScrollView ref={across} horizontal style={styles.terminal} contentContainerStyle={styles.terminalContent}>
+      <FlatList ref={grid} style={{ width: Math.ceil(columns * 8.1) }} data={lines} extraData={selected} keyExtractor={(_, index) => String(index)}
+        renderItem={({ item, index: line }) => <Text allowFontScaling={false} style={styles.line}>{highlight(item, matches.filter((match) => match.line === line)).map((span, index) =>
+          <Text key={index} style={{ color: span.match ? PAPER : span.color, backgroundColor: !span.match ? span.backgroundColor : span.match === selected ? '#ff9f43' : '#f6cc74', fontWeight: span.bold ? 'bold' : 'normal' }}>{span.text}</Text>)}</Text>}
         onScroll={({ nativeEvent }) => {
           follow.current = nativeEvent.contentSize.height - nativeEvent.layoutMeasurement.height - nativeEvent.contentOffset.y < 36;
         }}
@@ -214,12 +260,14 @@ function Action({ theme, title, disabled, onPress }: { theme: Theme; title: stri
   </Pressable>;
 }
 
-export default function TerminalRoom({ catalogVersion, client, online, projects, initialProject, theme, onClose }: {
-  catalogVersion: number; client: GatewayClient; online: boolean; projects: Project[]; initialProject: string | null; theme: Theme; onClose: () => void;
+export default function TerminalRoom({ catalogVersion, client, online, projects, initialProject, initialSession, theme, onClose }: {
+  catalogVersion: number; client: GatewayClient; online: boolean; projects: Project[]; initialProject: string | null;
+  /** Opens this terminal alone, without the list behind it. */
+  initialSession?: TerminalSession; theme: Theme; onClose: () => void;
 }) {
   const [project, setProject] = useState(initialProject);
   const [sessions, setSessions] = useState<Session[]>([]);
-  const [opened, setOpened] = useState<Session>();
+  const [opened, setOpened] = useState<Session | undefined>(initialSession);
   const [picking, setPicking] = useState(false);
   const [target, setTarget] = useState<Project>();
   const [agents, setAgents] = useState<Agent[]>();
@@ -289,7 +337,8 @@ export default function TerminalRoom({ catalogVersion, client, online, projects,
   const back = () => {
     if (launchingRef.current) return;
     setError('');
-    if (opened) setOpened(undefined);
+    if (opened && opened === initialSession) onClose();
+    else if (opened) setOpened(undefined);
     else if (target) { setTarget(undefined); setAgents(undefined); }
     else if (picking) setPicking(false);
     else onClose();
@@ -353,7 +402,7 @@ const styles = StyleSheet.create({
   notice: { paddingHorizontal: 16, paddingVertical: 6 },
   terminal: { flex: 1, backgroundColor: PAPER },
   terminalContent: { padding: 10 },
-  line: { color: INK, fontSize: 13, lineHeight: 18, fontFamily: 'monospace', includeFontPadding: false },
+  line: { color: INK, fontSize: 13, lineHeight: LINE_HEIGHT, fontFamily: 'monospace', includeFontPadding: false },
   keys: { flexDirection: 'row', gap: 8 },
   inputArea: { gap: 8, padding: 10 },
   entry: { flexDirection: 'row', alignItems: 'center', gap: 8 },

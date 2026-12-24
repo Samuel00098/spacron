@@ -184,6 +184,18 @@ describe('background task terminal viewer', () => {
     expect(id2).toBe(55);
     expect(mocks.createTerminalSession).toHaveBeenCalledTimes(1);
     expect(mocks.requestRevealTerminalTab).toHaveBeenCalledTimes(2);
+
+    // A phone opens the same terminal without moving the desktop.
+    mocks.setActiveSession.mockClear();
+    expect(await openBackgroundTaskInTerminal({
+      chatSessionId: -10,
+      agent: 'claude',
+      task: { id: 'b1', description: 'Run dev server', outputFile: 'C:\\Temp\\b1.output' },
+      savedThreadId: 'rec-1',
+      reveal: false,
+    })).toBe(55);
+    expect(mocks.setActiveSession).not.toHaveBeenCalled();
+    expect(mocks.requestRevealTerminalTab).toHaveBeenCalledTimes(2);
   });
 
   it('opens a live output terminal for Codex background commands and streams deltas until completion', async () => {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { AgentMark, IconMark, type LoadIcon } from './BrandIcons';
 import { agentLine, wakeLabel } from './chatList';
@@ -8,7 +8,8 @@ import type { ChatPlace } from './ChatWorkspace';
 import Sheet from './Sheet';
 import type { Theme } from './theme';
 
-export type ChatAction = 'pin' | 'unpin' | 'snooze' | 'settle' | 'activate' | 'archive';
+export type ChatAction = 'pin' | 'unpin' | 'snooze' | 'settle' | 'activate' | 'archive' | 'rename';
+export type ExportFormat = 'html' | 'md' | 'share';
 export const ACCESS_LABELS: Record<string, string> = { 'full-access': 'Full access', auto: 'Auto', ask: 'Ask' };
 
 /** Asks before merging, in the desktop's words. */
@@ -20,11 +21,13 @@ export function askToMerge(place: ChatPlace, merge: () => void) {
 }
 
 /** The desktop's hover card and row buttons for one chat. Without `update` it only shows the details. */
-export default function ChatDetailsSheet({ theme: t, chat, project, loadIcon, loadPlace, update, merge, remove, onClose }: {
+export default function ChatDetailsSheet({ theme: t, chat, project, loadIcon, loadPlace, update, merge, exportChat, remove, onClose }: {
   theme: Theme; chat: ChatListRow; project?: { id: string; name: string; icon?: string }; loadIcon: LoadIcon;
   loadPlace?: () => Promise<ChatPlace>;
   update?: (action: ChatAction, preset?: string) => Promise<void>;
   merge?: () => Promise<{ merged: boolean; message: string }>;
+  /** Resolves with a note to show once the sheet has closed. */
+  exportChat?: (format: ExportFormat) => Promise<string | void>;
   remove?: () => void; onClose: () => void;
 }) {
   const [place, setPlace] = useState<ChatPlace>();
@@ -32,6 +35,8 @@ export default function ChatDetailsSheet({ theme: t, chat, project, loadIcon, lo
   // False when the desktop is too old to file chats from here.
   const [supported, setSupported] = useState(true);
   const [snoozing, setSnoozing] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [newTitle, setNewTitle] = useState<string | null>(null);
   const [working, setWorking] = useState('');
   const [error, setError] = useState('');
   const alive = useRef(true);
@@ -51,6 +56,14 @@ export default function ChatDetailsSheet({ theme: t, chat, project, loadIcon, lo
     finally { if (alive.current) setWorking(''); }
   };
   const act = (label: string, action: ChatAction, preset?: string) => void run(label, () => update!(action, preset));
+  const saveAs = (format: ExportFormat) => void run(format === 'share' ? 'Preparing…' : 'Saving…', async () => {
+    const note = await exportChat!(format);
+    if (note) Alert.alert('Saved on your computer', note);
+  });
+  const rename = () => {
+    const title = newTitle?.trim();
+    if (title) act('Renaming…', 'rename', title);
+  };
   const settle = () => {
     if (!place?.unmerged || !merge) { act('Settling…', 'settle'); return; }
     Alert.alert(`Merge ${place.branch} into ${place.target}?`,
@@ -87,7 +100,7 @@ export default function ChatDetailsSheet({ theme: t, chat, project, loadIcon, lo
 
   return (
     <Sheet theme={t} onClose={onClose}>
-      <ScrollView contentContainerStyle={s.body} bounces={false}>
+      <ScrollView contentContainerStyle={s.body} bounces={false} keyboardShouldPersistTaps="handled">
         <View style={s.details}>
           <Text style={[s.title, { color: t.text }]}>{chat.title}</Text>
           {info('project', project ? <IconMark kind="project" id={project.id} icon={project.icon} load={loadIcon} size={15} color={t.textSecondary} /> : ion('chatbubble-ellipses-outline'), project?.name ?? 'No Project')}
@@ -106,18 +119,31 @@ export default function ChatDetailsSheet({ theme: t, chat, project, loadIcon, lo
           <ActivityIndicator size="small" color={t.textSecondary} />
           {!!working && <Text style={{ color: t.textSecondary, fontSize: 13 }}>{working}</Text>}
         </View>}
-        {!loading && (update || remove) && <View style={[s.actions, { borderTopColor: t.border }]}>
+        {!loading && (update || remove || exportChat) && <View style={[s.actions, { borderTopColor: t.border }]}>
           {snoozing ? <>
             {button('Back', 'chevron-back', () => setSnoozing(false))}
             {place?.snooze?.map((preset) => button(preset.label, 'time-outline', () => act('Snoozing…', 'snooze', preset.id)))}
+          </> : exporting ? <>
+            {button('Back', 'chevron-back', () => setExporting(false))}
+            {button('Share as text', 'share-outline', () => saveAs('share'))}
+            {button('Save as web page on the computer', 'globe-outline', () => saveAs('html'))}
+            {button('Save as Markdown on the computer', 'document-text-outline', () => saveAs('md'))}
+          </> : newTitle !== null ? <>
+            <TextInput autoFocus value={newTitle} onChangeText={setNewTitle} maxLength={200} editable={!working} selectTextOnFocus
+              accessibilityLabel="Chat name" placeholder="Chat name" placeholderTextColor={t.textMuted} returnKeyType="done" onSubmitEditing={rename}
+              style={[s.input, { color: t.text, backgroundColor: t.raised, borderColor: t.border }]} />
+            {!!newTitle.trim() && button('Save name', 'checkmark', rename)}
+            {button('Cancel', 'close', () => setNewTitle(null))}
           </> : <>
             {update && supported && <>
               {put && button(snoozed ? 'Wake now' : 'Return to active', 'arrow-undo-outline', () => act('Moving…', 'activate'))}
               {!put && button(chat.pinned ? 'Unpin' : 'Pin', 'pin-outline', () => act('Saving…', chat.pinned ? 'unpin' : 'pin'))}
               {!put && !running && !!place?.snooze?.length && button('Snooze', 'time-outline', () => setSnoozing(true))}
               {!put && !running && button('Settle', 'checkmark-circle-outline', settle)}
+              {button('Rename', 'pencil-outline', () => setNewTitle(chat.title))}
               {!running && button('Archive', 'archive-outline', () => act('Archiving…', 'archive'))}
             </>}
+            {exportChat && supported && button('Export', 'share-outline', () => setExporting(true))}
             {remove && (!running || chat.view === 'terminal') && button('Delete', 'trash-outline', remove, true)}
           </>}
         </View>}
@@ -138,4 +164,5 @@ const s = StyleSheet.create({
   actions: { borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: 8, paddingTop: 6 },
   action: { flexDirection: 'row', alignItems: 'center', gap: 13, minHeight: 46, paddingHorizontal: 12, borderRadius: 10 },
   actionText: { fontSize: 15 },
+  input: { marginHorizontal: 12, marginVertical: 8, paddingHorizontal: 12, minHeight: 44, borderWidth: 1, borderRadius: 10, fontSize: 16 },
 });

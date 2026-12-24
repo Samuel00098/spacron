@@ -57,7 +57,7 @@ import { BOT_SPEECH_ENGINES, isLocalSpeechEngine } from '$lib/stores/readAloud';
 import { stripFollowUp, stripFollowUpItems } from '$lib/services/follow-up-suggestions';
 import { typedPrompt, waitingPaneContext } from '$lib/services/side-chat-context';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
-import { fileChangesFor, withContext } from '$lib/services/terminal-chat-rich';
+import { fileChangesFor, latestTodos, shouldShowTodoDock, withContext } from '$lib/services/terminal-chat-rich';
 import { DEFAULT_AVATAR } from '$lib/services/bots/avatars';
 import { onAgentLogoReady } from '$lib/components/shared/useAgentBrand';
 import { agentBrandKey } from '$lib/components/shared/agentBrands';
@@ -82,7 +82,8 @@ import { openNextProjectChat } from '$lib/stores/defaultChat';
 import { activeConnection, remoteTarget } from '$lib/stores/remoteWorkspace';
 import { backendInvokeRemote, lastRemoteEventSeq, onRemoteEvent } from '$lib/services/pty-bridge-remote';
 import { structuredChatProvider } from '$lib/services/structured-chat/registry';
-import { chatAutoAnswerInline } from '$lib/stores/settings';
+import { awaySummaryEnabled, chatAutoAnswerInline, mcpServers } from '$lib/stores/settings';
+import { savedPrompts } from '$lib/stores/savedPrompts';
 
 export interface PhoneAgentStatus {
   sessionId: number;
@@ -118,6 +119,8 @@ const MAX_ITEMS = 200;
 const PROJECT_ICON_CHOICES = new Set<string>([...PROJECT_EMOJIS, ...PROJECT_SVG_ICONS.map(({ id }) => id)]);
 const phoneChatWrites = new Set<string>();
 const phoneTerminalLaunches = new Set<string>();
+/** Terminals a phone opened to watch a background task; their owner may be no open project. */
+const phoneTaskTerminals = new Set<number>();
 
 export interface PhoneQueuedSummary {
   id: string;
@@ -348,7 +351,7 @@ function phoneTerminals() {
   const list = pool.length ? pool : get(sessions);
   return list.filter(({ id, hidden, projectId, threadHosted }) =>
     !hidden && !panes[id] && (
-      threadHosted || threadHostedIds.has(id) || !projectId || openProjects.has(projectId)
+      threadHosted || threadHostedIds.has(id) || phoneTaskTerminals.has(id) || !projectId || openProjects.has(projectId)
     ));
 }
 
@@ -369,6 +372,31 @@ function phoneChat(id: unknown): StructuredSessionRecord {
     throw new Error('Chat is unavailable');
   }
   return record;
+}
+
+const MAX_SHARED_CHAT = 200_000;
+const MAX_MENU_ROWS = 400;
+
+/** The chat's `/` menu as the desktop fills it, without the agent's own built-in commands. */
+async function phoneChatMenu(record: StructuredSessionRecord) {
+  const [{ loadSkills }, { pluginMenuRows }, { installedPlugins }] = await Promise.all([
+    import('$lib/components/terminal/TerminalChatView'),
+    import('$lib/services/chat-menu-plugins'),
+    import('$lib/services/plugins'),
+  ]);
+  const skills = await loadSkills(record.provider, record.cwd).catch(() => []);
+  const pane = findPaneForRecord(record.id);
+  const own = pane === null ? [] : getStructuredChat(record.provider, pane)?.availableCommands ?? [];
+  const rows = [
+    ...get(savedPrompts).map(({ name, text }) => ({ name: `/${name}`, description: text.split('\n', 1)[0], kind: 'prompt', source: '', insert: text })),
+    ...skills.filter(({ kind }) => kind !== 'builtin'),
+    ...pluginMenuRows(get(installedPlugins), get(mcpServers)),
+    ...own.filter(({ name }) => !skills.some((skill) => skill.name === name))
+      .map(({ name, description }) => ({ name, description, kind: 'command', source: '', insert: `${name} ` })),
+  ];
+  return rows.slice(0, MAX_MENU_ROWS).map(({ name, description, kind, source, insert }) => ({
+    name, description: description.slice(0, 160), kind, source, insert,
+  }));
 }
 
 function phoneChatState(record: StructuredSessionRecord) {
@@ -400,7 +428,9 @@ function phoneChatState(record: StructuredSessionRecord) {
       busy: phoneChatWrites.has(record.id) || (terminalRunning && turn?.phase === 'working'),
       activity: undefined,
       activeSubagents: 0,
+      subagents: undefined,
       backgroundTasks: undefined,
+      taskList: undefined,
       canDelete: canManage,
       writable: canManage,
     };
@@ -416,6 +446,8 @@ function phoneChatState(record: StructuredSessionRecord) {
     : state?.approvals?.length
       ? 'Waiting for approval'
       : undefined;
+  const subagents = pane === null ? [] : getStructuredSubagents(record.provider, pane)
+    .filter(child => ['starting', 'running', 'needs-input'].includes(child.status));
   return {
     provider: record.provider,
     view: 'chat' as const,
@@ -432,9 +464,18 @@ function phoneChatState(record: StructuredSessionRecord) {
     access: record.access ?? undefined,
     busy: phoneChatWrites.has(record.id) || state?.status === 'working' || state?.status === 'starting' || turn?.phase === 'working',
     activity,
-    activeSubagents: pane === null ? 0 : getStructuredSubagents(record.provider, pane)
-      .filter(child => ['starting', 'running', 'needs-input'].includes(child.status)).length,
+    // Phones from before the detailed lists read the count and the descriptions.
+    activeSubagents: subagents.length,
+    subagents: subagents.map((child) => ({
+      id: child.id,
+      name: child.name || getAgentDisplayName(child.agent) || child.agent,
+      brand: agentBrandKey(child.agent, child.agent) ?? child.agent,
+      model: child.model,
+      task: child.assignment.slice(0, 600),
+      status: child.status,
+    })),
     backgroundTasks: state?.backgroundTasks?.map((task) => task.description),
+    taskList: state?.backgroundTasks?.map(({ id, description }) => ({ id, description })),
     canDelete: canManage,
     writable: canManage || state?.status === 'ready' || state?.status === 'working',
   };
@@ -841,11 +882,15 @@ function buildChatHistory(record: ReturnType<typeof phoneChat>, limit: number, i
       status: 'running',
     });
   }
+  const todos = includeLiveActivity ? latestTodos(combined) : null;
   const ask = asking && askingQuestions ? { key: JSON.stringify([pane, record.provider, asking.requestId, askingQuestions]),
-    requestId: asking.requestId, questions: askingQuestions } : detected ? {
+    requestId: asking.requestId, questions: askingQuestions,
+    // Only a written answer can carry a file; an approval is a plain choice.
+    ...(asking.questions?.length ? { attachments: true } : {}) } : detected ? {
       ...detected, intro: stripTextAskBlock(ordered.find(m => m.id === detected.id)?.text ?? ''),
     } : undefined;
-  return { messages: ordered, changedFiles, limited: history.hasMore || Boolean(page?.limited), chat, ask };
+  return { messages: ordered, changedFiles, limited: history.hasMore || Boolean(page?.limited), chat, ask,
+    ...(todos && shouldShowTodoDock(todos) ? { todos: todos.map(({ text, status }) => ({ text, status })) } : {}) };
 }
 
 /** Snapshot the box serves to phones while this laptop is offline. */
@@ -1192,6 +1237,20 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
         }
         return {optionIds: a.optionIds, other: a.other.trim()};
       });
+      const files = phoneAttachments(p);
+      if (files.length) {
+        const attachTo = p.attachTo;
+        if (!asking.questions?.length || typeof attachTo !== 'number' || !questions[attachTo]?.allowOther) {
+          throw new Error('This question cannot take a file.');
+        }
+        const attachments = [];
+        for (const file of files) {
+          const name = file.photo ? file.name : 'phone-' + file.name;
+          const path = await invoke<string>('save_pasted_image', { name, data: Array.from(file.bytes) });
+          attachments.push({ path, name, isImage: file.photo });
+        }
+        answers[attachTo].attachments = attachments;
+      }
       if (!allAnswered(questions, answers)) throw new Error('Answer each question.');
       if (asking.questions?.length) {
         await answerStructuredChatApproval(record.provider, pane, asking.requestId, 'accept', undefined, answers);
@@ -1320,6 +1379,65 @@ async function handleRequest(method: string, params: unknown): Promise<unknown> 
       const record = phoneChat(p.id);
       await updatePhoneChat(record, phoneChatState(record).busy, p.action, p.preset);
       return { updated: true };
+    }
+    case 'chats.menu': return { rows: await phoneChatMenu(phoneChat(p.id)) };
+    case 'chats.export': {
+      const record = phoneChat(p.id);
+      const pane = findPaneForRecord(record.id);
+      const history = structuredSessionHistory(record.id, 5000);
+      const input = {
+        items: mergeLiveItems(history.items, pane === null ? [] : getStructuredChat(record.provider, pane)?.items ?? []),
+        agentName: phoneChatState(record).author,
+        root: record.cwd,
+        truncated: history.hasMore,
+      };
+      const { chatToMarkdown, exportChat } = await import('$lib/services/chat-export');
+      if (p.format === 'html' || p.format === 'md') return { path: await exportChat(input, p.format) };
+      if (p.format !== 'share') throw new Error('Choose how to export this chat.');
+      const text = chatToMarkdown(input);
+      return { text: text.length > MAX_SHARED_CHAT ? text.slice(0, MAX_SHARED_CHAT) + '\n\n_The rest was left out. Save it on the computer for the whole chat._\n' : text };
+    }
+    case 'chats.task': {
+      const record = phoneChat(p.id);
+      const pane = findPaneForRecord(record.id);
+      const task = pane === null ? undefined
+        : getStructuredChat(record.provider, pane)?.backgroundTasks?.find((entry) => entry.id === p.taskId);
+      if (pane === null || !task) throw new Error('This task has finished.');
+      const { openBackgroundTaskInTerminal } = await import('$lib/services/structured-chat/background-task-terminal');
+      const id = await openBackgroundTaskInTerminal({
+        chatSessionId: pane, agent: record.provider, task, cwd: record.cwd,
+        savedThreadId: record.id, standalone: record.standalone, reveal: false,
+      });
+      if (id === null) throw new Error('Could not open a terminal for this task.');
+      phoneTaskTerminals.add(id);
+      const session = phoneTerminals().find((entry) => entry.id === id);
+      return { id, title: session?.title ?? task.description, projectId: record.projectId ?? '',
+        project: get(projects).get(record.projectId ?? '')?.name ?? '', running: session?.isRunning ?? true };
+    }
+    case 'away.summary': {
+      const awayMs = p.awayMs;
+      if (typeof awayMs !== 'number' || !Number.isFinite(awayMs) || awayMs <= 0) throw new Error('Invalid time away.');
+      if (!get(awaySummaryEnabled)) return { rows: [], more: 0 };
+      const [{ AWAY_LABEL, AWAY_MAX_ROWS, currentAwayRows }, { awayDuration, awayHeadline }] = await Promise.all([
+        import('$lib/services/away-rows'), import('$lib/services/away-summary'),
+      ]);
+      const now = Date.now();
+      const rows = currentAwayRows(now - awayMs, now);
+      return {
+        headline: rows.length ? awayHeadline(rows) : '',
+        duration: awayDuration(awayMs),
+        more: Math.max(0, rows.length - AWAY_MAX_ROWS),
+        rows: rows.slice(0, AWAY_MAX_ROWS).map((row) => {
+          const record = row.paneId === null ? null : recordForPane(row.paneId);
+          return {
+            key: row.key, outcome: row.outcome, label: AWAY_LABEL[row.outcome],
+            title: row.title || row.agentName, agentName: row.agentName,
+            project: row.projectId ? get(projects).get(row.projectId)?.name : undefined,
+            projectId: row.projectId ?? undefined, detail: row.detail.slice(0, 300),
+            chatId: record && !record.archived && !record.hidden && !record.side ? record.id : undefined,
+          };
+        }),
+      };
     }
     case 'chats.details': {
       const record = phoneChat(p.id);

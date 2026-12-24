@@ -2,11 +2,14 @@ import { newestFirst, reconcileRows, stableValue } from './src/threadRows';
 import { foldTurns, type TurnInfo } from './src/turnRows';
 import TurnHeader from './src/TurnHeader';
 import HandoverCard, { type Handover } from './src/HandoverCard';
-import ChatDetailsSheet, { askToMerge, type ChatAction } from './src/ChatDetailsSheet';
+import ChatDetailsSheet, { askToMerge, type ChatAction, type ExportFormat } from './src/ChatDetailsSheet';
 import { WorkspaceBar, WorkspaceRow, type ChatPlace } from './src/ChatWorkspace';
 import { panelHistory } from './src/panelHistory';
 import { serverChatNote, serverStatusLabel, type ServerControl } from './src/serverControl';
 import { QuestionCard, type ChatAsk } from './src/QuestionCard';
+import { AwayCard, BackgroundTasks, SubagentsSheet, TodoDock, type AwaySummary, type ChatTodo } from './src/ChatExtras';
+import type { PickedFile } from './src/attachments';
+import type { MenuRow } from './src/slashMenu';
 import { Image } from 'react-native';
 import { ChatMedia, ChatReply } from './src/ChatMedia';
 import type { ChatMediaRef, MediaLoad } from './src/chatMediaStore';
@@ -21,7 +24,7 @@ import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { GatewayClient } from './src/client';
 import { parsePairing, type PairingPayload } from './src/pairing';
-import { clearPairing, loadConsent, saveConsent, loadNotificationsEnabled, loadPairing, loadSnowEnabled, loadTheme, saveNotificationsEnabled, savePairing, saveSnowEnabled, saveTheme } from './src/storage';
+import { clearPairing, loadConsent, loadLastActive, saveConsent, saveLastActive, loadNotificationsEnabled, loadPairing, loadSnowEnabled, loadTheme, saveNotificationsEnabled, savePairing, saveSnowEnabled, saveTheme } from './src/storage';
 import { PRIVACY_URL, TERMS_URL, openLink, reportReply } from './src/legal';
 import { clearNotifications, ensureNotificationPermission, getPushToken, isBackgroundAlertServiceActive, requestStartupPermissions, showLocalNotification, syncBackgroundAlerts } from './src/push';
 import { chatPhase, statusTone } from './src/chatStatus';
@@ -48,7 +51,7 @@ import { ChangedFilesModal, TurnChangesStrip, type ChangedFileEntry, type Change
 import { useDeviceLayout } from './src/deviceLayout';
 import BrowserRoom, { type BrowserScope } from './src/BrowserRoom';
 import LinkRequestSheet, { useLinkRequests } from './src/LinkRequests';
-import TerminalRoom, { TerminalScreen } from './src/TerminalRoom';
+import TerminalRoom, { TerminalScreen, type TerminalSession } from './src/TerminalRoom';
 import { ArenaList, ArenaMatchView, ArenaSetupModal } from './src/ArenaRoom';
 import { sampleArenaRuns, type ArenaAgentOption, type ArenaCompetitorView, type ArenaRunView } from './src/arenaUtils';
 
@@ -92,6 +95,8 @@ function TabIcon({ item, active, size, color }: { item: TabDef; active: boolean;
   }
   return <Ionicons name={name as keyof typeof Ionicons.glyphMap} size={size} color={color} />;
 }
+/** The desktop's own limit for "While you were away". */
+const AWAY_AFTER_MS = 5 * 60_000;
 const EXAMPLE_TASK = 'Review the onboarding checklist';
 const EXAMPLE_TITLE = 'Onboarding review';
 const SAMPLE_EFFORTS = [{ id: 'low', label: 'Low' }, { id: 'medium', label: 'Medium' }, { id: 'high', label: 'High' }];
@@ -99,17 +104,6 @@ const SAMPLE_AGENTS: ChatAgent[] = [
   { id: 'codex', name: 'Codex', brand: 'codex' },
   { id: 'claude', name: 'Claude Code', brand: 'claude' },
 ];
-/** Work the agent left running, such as a server or a build. It outlives the reply that started it. */
-function BackgroundTasks({tasks,t}: {tasks:string[]; t:Theme}) {
-  return <View accessibilityLiveRegion="polite" style={{marginTop:12,padding:12,gap:6,borderRadius:12,borderWidth:StyleSheet.hairlineWidth,borderColor:t.textSecondary}}>
-    <View style={{flexDirection:'row',alignItems:'center',gap:8}}>
-      <ActivityIndicator size="small" color={t.textSecondary}/>
-      <Text style={{color:t.text,fontWeight:'600',fontSize:13}}>{tasks.length === 1 ? '1 background task running' : `${tasks.length} background tasks running`}</Text>
-    </View>
-    {tasks.map((task,index) => <Text key={index} numberOfLines={2} style={{color:t.textSecondary,fontSize:12}}>{task}</Text>)}
-  </View>;
-}
-
 function ToolStrip({calls,t}: {calls:ChatMessage[]; t:Theme}) {
   const [open,setOpen] = useState(false);
   const running = calls.some(call => call.status === 'running');
@@ -345,6 +339,12 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [threadHeight, setThreadHeight] = useState(0);
   const [chatKeyboardOpen, setChatKeyboardOpen] = useState(false);
   const [ask, setAsk] = useState<ChatAsk>();
+  const [todos, setTodos] = useState<ChatTodo[]>([]);
+  const [subagentsOpen, setSubagentsOpen] = useState(false);
+  const [taskTerminal, setTaskTerminal] = useState<TerminalSession | null>(null);
+  const [away, setAway] = useState<AwaySummary | null>(null);
+  // True from opening the app until the desktop has said what happened meanwhile.
+  const awayPending = useRef(true);
   const [serverAccess, setServerAccess] = useState<{ control?: ServerControl; needsDesktop: boolean } | null>(null);
   const [queuedNote, setQueuedNote] = useState<{ id: string; note: string } | null>(null);
   const visualDraft = useRef<((text: string) => void) | null>(null);
@@ -593,6 +593,35 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     return () => subscription.remove();
   }, []);
 
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (status) => {
+      if (status !== 'background') return;
+      void (async () => {
+        // The last visit never reached the desktop, so the user is still catching up from before it.
+        const unseen = awayPending.current && await loadLastActive() !== null;
+        awayPending.current = true;
+        if (!unseen) await saveLastActive(Date.now());
+      })().catch(() => {});
+    });
+    return () => subscription.remove();
+  }, []);
+
+  useEffect(() => {
+    const c = client.current;
+    if (preview || state !== 'online' || source !== 'desktop' || !c || !awayPending.current) return;
+    let cancelled = false;
+    void (async () => {
+      const since = await loadLastActive();
+      const awayMs = since === null ? 0 : Date.now() - since;
+      // Older desktops do not answer this; nothing is shown then.
+      const summary = awayMs >= AWAY_AFTER_MS ? await c.call<AwaySummary>('away.summary', { awayMs }) : null;
+      if (cancelled) return;
+      awayPending.current = false;
+      if (summary) setAway(summary.rows.length ? summary : null);
+    })().catch(() => {});
+    return () => { cancelled = true; };
+  }, [state, source, preview, pushRefresh]);
+
   // Keep the native Android background alert listener synced with pairing & notification toggle
   // so notifications still arrive even when the mobile app is closed.
   useEffect(() => {
@@ -660,6 +689,9 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     setChatQueue([]);
     setSendingNow(false);
     setAsk(undefined);
+    setTodos([]);
+    setSubagentsOpen(false);
+    setTaskTerminal(null);
     setSampleMessages([]);
     setChatDetails(undefined);
     setShowArchivedBotChats(false);
@@ -698,13 +730,14 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       scheduled = undefined;
       loading = true;
       try {
-        const result = await c.call<{ messages: ChatMessage[]; changedFiles?: ChangedFileEntry[]; queue?: QueuedItem[]; title?:string; ask?: ChatAsk; limited: boolean; chat?: ChatState; hasArchived?: boolean; canDelete?: boolean; conversation?: number; control?: ServerControl; needsDesktop?: boolean }>(openChatIsBot ? 'bots.chat.history' : 'chats.history', { id, steps: true, showArchived: showArchivedBotChats, cachedMedia: [...media.keys()] }, 65_000);
+        const result = await c.call<{ messages: ChatMessage[]; changedFiles?: ChangedFileEntry[]; queue?: QueuedItem[]; todos?: ChatTodo[]; title?:string; ask?: ChatAsk; limited: boolean; chat?: ChatState; hasArchived?: boolean; canDelete?: boolean; conversation?: number; control?: ServerControl; needsDesktop?: boolean }>(openChatIsBot ? 'bots.chat.history' : 'chats.history', { id, steps: true, showArchived: showArchivedBotChats, cachedMedia: [...media.keys()] }, 65_000);
         if (!active) return;
         if (result.title) setOpenChat(chat => chat?.id === id && chat.title !== result.title
           ? {...chat,title:result.title!} : chat);
 
         setChangedFiles(old => stableValue(old, Array.isArray(result.changedFiles) ? result.changedFiles : []));
         setChatQueue(old => stableValue(old, Array.isArray(result.queue) ? result.queue : []));
+        setTodos(old => stableValue(old, Array.isArray(result.todos) ? result.todos : []));
         if (media.size) {
           const retained = new Set(result.messages.map(row => row.id));
           for (const key of media.keys()) if (!retained.has(key)) media.delete(key);
@@ -803,19 +836,27 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const loadPlace = async (item: Row) => preview ? samplePlace({ ...item, ...sampleEdits[item.id] }) : callFor<ChatPlace>(item.id, 'chats.details');
   const updateChat = async (item: Row, action: ChatAction, preset?: string) => {
     if (preview) {
-      const edit: Partial<Row> = action === 'pin' ? { pinned: true, settledAt: null, snoozedUntil: null } : action === 'unpin' ? { pinned: false }
+      const edit: Partial<Row> = action === 'rename' ? { title: preset } : action === 'pin' ? { pinned: true, settledAt: null, snoozedUntil: null } : action === 'unpin' ? { pinned: false }
         : action === 'snooze' ? { snoozedUntil: preset === 'indefinitely' ? 8_640_000_000_000_000 : Date.now() + (preset === '1h' ? 1 : 24) * 3_600_000, settledAt: null }
           : { settledAt: action === 'activate' ? null : Date.now(), snoozedUntil: null };
       setSampleEdits((current) => ({ ...current, [item.id]: { ...current[item.id], ...edit } }));
+      if (action === 'rename' && preset) setOpenChat((chat) => chat?.id === item.id ? { ...chat, title: preset } : chat);
       return;
     }
     await callFor(item.id, 'chats.update', { action, preset });
+    if (action === 'rename' && preset) setOpenChat((chat) => chat?.id === item.id ? { ...chat, title: preset } : chat);
     if (action === 'archive') {
       if (openChat?.id === item.id) setOpenChat(null);
       setRows((items) => items.filter(({ id }) => id !== item.id));
     }
     void load('chats', projectId);
   };
+  const exportChat = async (item: Row, format: ExportFormat) => {
+    const result = await callFor<{ path?: string; text?: string }>(item.id, 'chats.export', { format });
+    if (format !== 'share') return result.path;
+    await Share.share({ title: item.title, message: result.text ?? '' });
+  };
+  const viewTask = async (chatId: string, taskId: string) => setTaskTerminal(await callFor<TerminalSession>(chatId, 'chats.task', { taskId }));
   const mergeChat = async (item: Row) => {
     const result = preview ? { merged: true, message: `Merged ${item.worktree} into main.` }
       : await callFor<{ merged: boolean; message: string }>(item.id, 'chats.merge');
@@ -849,6 +890,15 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     });
   };
 
+  /** Sends a file to the desktop in parts; the result goes with the message that carries it. */
+  async function uploadFile(file: PickedFile) {
+    let token: string | undefined;
+    for (let offset = 0; offset < file.data.length; offset += 180000) {
+      if (client.current?.source !== 'desktop') throw new Error('Desktop disconnected. Try again.');
+      token = await chatCall<string>(openChat?.bot ? 'bots.chat.fileChunk' : 'chats.fileChunk', { token, offset, chunk: file.data.slice(offset, offset + 180000) });
+    }
+    return { token, name: file.name, length: file.data.length };
+  }
   function chatCall<T>(method: string, params: object = {}) {
     if (!openChat || !client.current) throw new Error('Connect to the desktop first.');
     return client.current.call<T>(method, { ...params, id: openChat.id }, 65_000);
@@ -1343,6 +1393,10 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const shownChats = searchChats(unreadRows, chatQuery);
   const listHeader = (
             <View>
+            {view === 'chats' && away && desktop && <AwayCard summary={away} theme={t} onClose={() => setAway(null)}
+              onOpen={({ chatId, title, projectId: project }) => {
+                if (chatId) setOpenChat(rows.find((row) => row.id === chatId) ?? { id: chatId, title, projectId: project });
+              }} />}
             {view === 'chats' && (chatRows.length > 5 || Boolean(chatQuery)) && (
               <View style={[s.card, s.chatSearch]}>
                 <Ionicons name="search-outline" size={17} color={t.textSecondary} />
@@ -1603,7 +1657,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               setReadingHistory(away);
             }}
             ListHeaderComponent={!preview && activeChat?.backgroundTasks?.length
-              ? <BackgroundTasks tasks={activeChat.backgroundTasks} t={t}/> : null}
+              ? <BackgroundTasks tasks={activeChat.backgroundTasks} list={activeChat.taskList} theme={t}
+                view={desktop ? (taskId) => viewTask(openChat.id, taskId) : undefined} /> : null}
             ListEmptyComponent={historyStatus || newThread || !chatLoaded ? null : <Text style={s.muted}>No messages yet.</Text>}
             ListFooterComponent={!preview && historyStatus ? <Text style={s.muted}>{historyStatus}</Text> : null}
             ItemSeparatorComponent={() => <View style={s.threadGap} />}
@@ -1639,13 +1694,14 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               )}
             </View>
             {!!activeChat?.activeSubagents && (
-              <View accessible accessibilityLabel={activeChat.activeSubagents + ' active sub-agents'}
+              <Pressable accessible accessibilityLabel={activeChat.activeSubagents + ' active sub-agents'}
+                accessibilityRole={activeChat.subagents ? 'button' : undefined} disabled={!activeChat.subagents} hitSlop={8} onPress={() => setSubagentsOpen(true)}
                 style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: t.raised, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 10 }}>
                 {wrapActions && <Ionicons name="people-outline" size={15} color={t.text} />}
                 <Text style={{ color: t.text, fontSize: 12 }}>
                   {activeChat.activeSubagents}{!wrapActions && (activeChat.activeSubagents === 1 ? ' sub-agent' : ' sub-agents')}
                 </Text>
-              </View>
+              </Pressable>
             )}
             {openChat.bot && <IconMark kind="bot" id={openChat.id} icon={openChat.avatar} load={loadIcon} size={38} color={t.text} />}
             <View style={wrapActions ? s.wrappedActions : s.headerActions}>
@@ -1746,16 +1802,20 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         </View>
         {!isTerminalThread && <View style={[s.composerDock, showQuestion && { maxHeight: answering ? '100%' : '70%', gap: 8 }, { paddingHorizontal: detailWidth > 780 ? 16 : 8 }]}>
           {showQuestion && ask ? (
-            <QuestionCard key={openChat.id + ask.key} ask={ask} onEditing={setAnswerFocused} theme={t} compact={answering || shortLandscape} submit={async (answers,text) => {
+            <QuestionCard key={openChat.id + ask.key} ask={ask} onEditing={setAnswerFocused} theme={t} compact={answering || shortLandscape}
+              canAttach={Boolean(desktop) && (ask.requestId === undefined ? !openChat.bot || Boolean(activeChat?.botAttachments) : Boolean(ask.attachments))}
+              submit={async (answers,text,attached) => {
+              const files = attached && { photo: attached.photo, upload: attached.file && await uploadFile(attached.file) };
               if (ask.requestId !== undefined) {
-                await chatCall('chats.answer', {key:ask.key, requestId:ask.requestId, answers});
+                await chatCall('chats.answer', {key:ask.key, requestId:ask.requestId, answers, ...files, attachTo:attached?.index});
               } else {
-                await chatCall(openChat.bot ? 'bots.chat.send' : 'chats.send', {text});
+                await chatCall(openChat.bot ? 'bots.chat.send' : 'chats.send', {text, ...files});
               }
               jumpToLatest();
               setChatRefresh(value => value + 1);
             }}/>
           ) : null}
+          {!preview && !showQuestion && todos.length > 0 && <TodoDock key={'todos' + openChat.id} todos={todos} short={shortLandscape || chatKeyboardOpen} theme={t} />}
           {serverNote && <Text accessibilityLiveRegion="polite" style={[s.muted, { textAlign: 'center', paddingHorizontal: 16, paddingBottom: 6 }]}>{serverNote}</Text>}
           {newThread && !shortLandscape && <Text accessibilityRole="header" style={[s.newThreadHeading, detailWidth < 360 && { fontSize: 24 }]}>
             {threadProject ? `What should we build in ${threadProject.name}?` : 'What should we work on?'}
@@ -1775,6 +1835,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                   setPlace(openChat.id, { ...openPlace, options, worktree: chosen?.main ? null : chosen?.label, branch: chosen?.label });
                 }} />
               : openPlace.show && threadData.length > 0 && !shortLandscape && !answering ? <WorkspaceRow place={openPlace} theme={t} /> : null}
+            menu={desktop && !openChat.bot ? async () => (await chatCall<{ rows: MenuRow[] }>('chats.menu')).rows : undefined}
             queue={preview ? undefined : chatQueue}
             removeQueued={preview ? undefined : async (queueId) => {
               const res = await chatCall<{ queue?: QueuedItem[] }>(openChat.bot ? 'bots.chat.queue.remove' : 'chats.queue.remove', { queueId });
@@ -1845,15 +1906,9 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                 }
                 try {
                   if ((file || photo) && !desktop) throw new Error('Connect to your desktop to send attachments.');
-                  let token:string|undefined;
-                  if (file) {
-                    for (let offset=0; offset<file.data.length; offset+=180000) {
-                      if (client.current?.source !== 'desktop') throw new Error('Desktop disconnected. Try again.');
-                      token = await chatCall<string>(openChat.bot ? 'bots.chat.fileChunk' : 'chats.fileChunk', {token,offset, chunk:file.data.slice(offset,offset+180000)});
-                    }
-                  }
+                  const upload = file && await uploadFile(file);
                   if ((file || photo) && client.current?.source !== 'desktop') throw new Error('Desktop disconnected. Try again.');
-                  const value = await chatCall<ChatState & { queued?: boolean; note?: string; queue?: QueuedItem[] }>(openChat.bot ? 'bots.chat.send' : 'chats.send', { text, photo, queue: queueing || undefined, upload:file && {token,name:file.name,length:file.data.length} });
+                  const value = await chatCall<ChatState & { queued?: boolean; note?: string; queue?: QueuedItem[] }>(openChat.bot ? 'bots.chat.send' : 'chats.send', { text, photo, queue: queueing || undefined, upload });
                   if (Array.isArray(value.queue)) setChatQueue(value.queue);
                   setQueuedNote(value.queued && value.note ? { id: targetId, note: value.note } : null);
                   if (value.queued && pending) {
@@ -1885,6 +1940,9 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       {viewer}
       {linkSheet}
       {browserViewer}
+      {subagentsOpen && <SubagentsSheet subagents={activeChat?.subagents ?? []} theme={t} onClose={() => setSubagentsOpen(false)} />}
+      {taskTerminal && client.current && <TerminalRoom key={taskTerminal.id} catalogVersion={catalogVersion} client={client.current} online={state === 'online'}
+        projects={projects} initialProject={openChat.projectId ?? null} initialSession={taskTerminal} theme={t} onClose={() => setTaskTerminal(null)} />}
       <ChangedFilesModal
         visible={changesSheet.open}
         files={changedFiles}
@@ -2405,6 +2463,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
         loadPlace={canFileChats ? () => loadPlace(detailsFor) : undefined}
         update={canFileChats ? (action, preset) => updateChat(detailsFor, action, preset) : undefined}
         merge={() => mergeChat(detailsFor)}
+        exportChat={desktop && !detailsFor.bot && detailsFor.view !== 'terminal' ? (format) => exportChat(detailsFor, format) : undefined}
         remove={!preview && canFileChats && detailsFor.canDelete ? () => { setDetailsFor(null); confirmDeleteChat(detailsFor); } : undefined}
         onClose={() => setDetailsFor(null)} />}
 

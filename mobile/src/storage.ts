@@ -36,6 +36,15 @@ export async function loadSnowEnabled(): Promise<boolean> {
 
 export const saveSnowEnabled = (enabled: boolean) => SecureStore.setItemAsync(SNOW_KEY, enabled ? 'on' : 'off');
 
+const LAST_ACTIVE_KEY = 'spacron.lastActive';
+
+/** When the app was last on screen, or null before it was ever recorded. */
+export async function loadLastActive(): Promise<number | null> {
+  return Number(await SecureStore.getItemAsync(LAST_ACTIVE_KEY)) || null;
+}
+
+export const saveLastActive = (at: number) => SecureStore.setItemAsync(LAST_ACTIVE_KEY, String(at));
+
 const CONSENT_KEY = 'spacron.consent';
 
 export async function loadConsent(): Promise<boolean> {

@@ -12,7 +12,7 @@ import { snoozePresets } from '$lib/components/workspace/chatRecency';
 import { mergeTaskWorktree } from '$lib/services/orchestrator/worktree-manager';
 import { worktreeForPath } from '$lib/services/project-worktrees';
 import { createThreadWorktree } from '$lib/services/thread-worktree';
-import { archiveStructuredRecord, listStandaloneStructuredRecords, moveEmptyStructuredRecord, recordItemsSnapshot, updateStandaloneStructuredRecord, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
+import { archiveStructuredRecord, listStandaloneStructuredRecords, moveEmptyStructuredRecord, recordItemsSnapshot, renameStructuredRecord, updateStandaloneStructuredRecord, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { busyChatsInFolder, ensureStandaloneRecordStarted } from '$lib/services/structured-chat/standalone-structured';
 
 export interface PhoneChatProject { id: string; root_path: string }
@@ -128,6 +128,10 @@ export async function updatePhoneChat(record: StructuredSessionRecord, busy: boo
       return;
     case 'activate':
       updateStandaloneStructuredRecord(record.id, { settledAt: null, snoozedUntil: null });
+      return;
+    case 'rename':
+      if (typeof preset !== 'string' || !preset.trim()) throw new Error('Enter a name for this chat.');
+      if (!renameStructuredRecord(record.id, preset)) throw new Error('Could not rename this chat.');
       return;
     case 'archive':
       if (busy) throw new Error('Wait for the current turn to finish.');

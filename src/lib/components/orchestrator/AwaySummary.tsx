@@ -1,41 +1,17 @@
 import { useEffect, useState } from 'react';
 import { get } from '$lib/stores/storeCompat';
 import { projects, activeProjectId, switchToProject } from '$lib/stores/workspace';
-import { chatMessages, orchestratorTasks, sessionIsRunning } from '$lib/stores/orchestrator';
-import { mailbox, getMailboxCards } from '$lib/services/orchestrator/mailbox';
-import {
-  getClearedBefore, getClearedIds, getReadIds, isInboxOpen, markRead, mergeInboxEntries,
-} from '$lib/services/orchestrator/inbox';
+import { isInboxOpen, markRead } from '$lib/services/orchestrator/inbox';
 import { recordForPane } from '$lib/services/structured-chat/session-store';
 import { revealAgentChat, revealAgentView } from '$lib/services/reveal-agent-chat';
 import { awaySummaryEnabled } from '$lib/stores/settings';
-import { awayEvents, type AwayOutcome } from '$lib/services/away-log';
-import { awayDuration, awayHeadline, buildAwayRows, watchAway, type AwayRow } from '$lib/services/away-summary';
+import type { AwayOutcome } from '$lib/services/away-log';
+import { AWAY_LABEL as LABEL, AWAY_MAX_ROWS as MAX_ROWS, currentAwayRows } from '$lib/services/away-rows';
+import { awayDuration, awayHeadline, watchAway, type AwayRow } from '$lib/services/away-summary';
 import StatusIcon, { type StatusIconKind } from './statusIcons';
 import './AwaySummary.css';
 
-/** More than this and the card stops being a glance; the inbox has the rest. */
-const MAX_ROWS = 6;
 const ICON: Record<AwayOutcome, StatusIconKind> = { needs: 'blocked', failed: 'failed', done: 'done' };
-const LABEL: Record<AwayOutcome, string> = { needs: 'Needs your answer', failed: 'Failed', done: 'Finished' };
-
-function inboxEntries() {
-  const chat = get(chatMessages);
-  const ids = new Set([...get(projects).keys(), ...Object.keys(chat), ...Object.keys(get(mailbox))]);
-  return [...ids].flatMap((id) => mergeInboxEntries(
-    getMailboxCards(id, { limit: 100, actionableOnly: true, includeSeen: true }),
-    (chat[id] ?? []).filter((message) => message.completion),
-    getReadIds(id),
-    getClearedIds(id),
-    getClearedBefore(id),
-  ).map((entry) => ({ ...entry, projectId: id })));
-}
-
-function paneForTask(taskId: string): number | null {
-  const task = get(orchestratorTasks).find((candidate) => candidate.id === taskId);
-  const sessionId = task?.assignedSessionId ?? task?.lastSessionId ?? null;
-  return task && sessionId != null && sessionIsRunning(task.projectId, sessionId) ? sessionId : null;
-}
 
 /** "While you were away": what every agent, in every project, finished or got stuck on. */
 export default function AwaySummary() {
@@ -43,7 +19,7 @@ export default function AwaySummary() {
 
   useEffect(() => watchAway((since, until) => {
     if (!get(awaySummaryEnabled)) return;
-    const rows = buildAwayRows(awayEvents(), inboxEntries(), since, until, paneForTask);
+    const rows = currentAwayRows(since, until);
     if (rows.length) setSummary({ rows, away: until - since });
   }), []);
 

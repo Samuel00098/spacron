@@ -1,11 +1,10 @@
 import { useImperativeHandle, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { requireOptionalNativeModule } from 'expo';
-import { launchImageLibraryAsync } from 'expo-image-picker';
-import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { ActivityIndicator, Alert, Image, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { AgentMark } from './BrandIcons';
+import { pickFile, pickPhoto } from './attachments';
+import { menuGroups, menuQuery, type MenuRow } from './slashMenu';
 import { useVoiceDictation } from './voiceInput';
 import type { Theme } from './theme';
 
@@ -18,6 +17,9 @@ export type ChatState = {
   canSwitchToTerminal?: boolean;
   activeSubagents?: number;
   backgroundTasks?: string[];
+  subagents?: { id: string; name: string; brand?: string | null; model?: string | null; task: string; status: string }[];
+  /** The background tasks a terminal can show. */
+  taskList?: { id: string; description: string }[];
 };
 export type ChatAgent = { id: string; command?: string; name: string; brand?: string | null };
 export type TerminalAgent = { id: string; command: string; name: string; brand?: string | null };
@@ -25,7 +27,7 @@ export type ChatEffort = { id: string; label: string };
 export type ChatModel = { id: string; label: string; efforts?: ChatEffort[] };
 export type QueuedItem = { id: string; text: string };
 
-export default function ChatComposer({ visualDraft, catalogVersion, chat, connected, theme, fixedProvider, anonymousLabel, keyboardOpen, short = false, paneWidth, queue, removeQueued, footer, agents, terminalAgents, models, configure, openTerminal, send, stop }: {
+export default function ChatComposer({ visualDraft, catalogVersion, chat, connected, theme, fixedProvider, anonymousLabel, keyboardOpen, short = false, paneWidth, queue, removeQueued, footer, menu, agents, terminalAgents, models, configure, openTerminal, send, stop }: {
   visualDraft?: React.Ref<(text: string) => void>;
   chat?: ChatState; connected: boolean; theme: Theme;
   stop?: () => Promise<void>;
@@ -34,6 +36,7 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
   removeQueued?: (queueId: string) => Promise<void>;
   /** Drawn under the card, inside the composer's safe area. */
   footer?: ReactNode;
+  menu?: () => Promise<MenuRow[]>;
   agents: () => Promise<ChatAgent[]>;
   terminalAgents?: () => Promise<TerminalAgent[]>;
   models: (agent: string) => Promise<ChatModel[]>;
@@ -111,36 +114,26 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
     setNamedModel(found && chat.model ? { id: found.id, label: found.label } : null);
   };
   useEffect(() => { setEfforts(null); if (connected && chat && !fixedProvider) void loadEfforts().catch(() => setEfforts([])); }, [chat?.provider, chat?.model, connected]); // eslint-disable-line react-hooks/exhaustive-deps
-  const pickFile = () => runCompose(async () => {
-    // Older development builds may receive this JS before the native picker is installed.
-    if (!requireOptionalNativeModule('ExpoDocumentPicker')) {
-      throw new Error('Update the Spacron mobile app to attach files. You can still send photos.');
-    }
-    const { getDocumentAsync } = await import('expo-document-picker');
-    const { File } = await import('expo-file-system');
-    const result = await getDocumentAsync({copyToCacheDirectory:true, multiple:false});
-    if (result.canceled) return;
-    const asset = result.assets[0];
-    const doc = new File(asset.uri);
-    if (doc.size > 5 * 1024 * 1024) throw new Error('Choose a file up to 5 MB.');
-    if (!doc.size) throw new Error('This file is empty or unavailable.');
-    const data = await doc.base64();
-    setFile({name:asset.name, data});
+  const attachFile = () => runCompose(async () => {
+    const picked = await pickFile();
+    if (picked) setFile(picked);
   });
-  const pick = () => runCompose(async () => {
-    const result = await launchImageLibraryAsync({ mediaTypes: ['images'] });
-    if (result.canceled) return;
-    const { uri, width, height } = result.assets[0];
-    for (const size of [1280, 900, 640, 440]) {
-      const image = await manipulateAsync(uri, [{resize: width > height ? {width: Math.min(width,size)} : {height: Math.min(height,size)}}],
-        {format: SaveFormat.JPEG, compress: 0.75, base64: true});
-      if (image.base64 && image.base64.length <= 150000) {
-        setPhoto(image.base64);
-        return;
-      }
-    }
-    throw new Error('Choose a smaller image.');
+  const attachPhoto = () => runCompose(async () => {
+    const picked = await pickPhoto();
+    if (picked) setPhoto(picked);
   });
+  // The desktop's `/` menu, read again each time it opens.
+  const query = menu && !composeDisabled ? menuQuery(draft) : null;
+  const menuOpen = query !== null;
+  const [menuRows, setMenuRows] = useState<MenuRow[]>([]);
+  useEffect(() => {
+    if (!menuOpen || !menu) return;
+    let active = true;
+    // Older desktops do not answer this; typing a command still works.
+    void menu().then((rows) => { if (active) setMenuRows(rows); }, () => {});
+    return () => { active = false; };
+  }, [menuOpen, chat?.provider]); // eslint-disable-line react-hooks/exhaustive-deps -- `menu` is new on every render
+  const groups = query === null ? [] : menuGroups(menuRows, query);
   useEffect(() => {
     if (!choices || configLocked) return;
     let active = true;
@@ -273,6 +266,23 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
           </ScrollView>
         </View>
       )}
+      {groups.length > 0 && !choices && !effortOpen && (
+        <View style={[s.picker, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          <ScrollView style={{ maxHeight: optionsMaxHeight }} keyboardShouldPersistTaps="handled">
+            {groups.map(({ title, rows }) => <View key={title}>
+              <Text accessibilityRole="header" style={[s.sectionHeading, { color: theme.textMuted, paddingTop: 8 }]}>{title.toUpperCase()}</Text>
+              {rows.map((row, index) => <Pressable key={`${row.name}:${index}`} accessibilityRole="button" style={s.option}
+                onPress={() => setDraft((menuQuery(row.insert) === null ? row.insert : `${row.insert} `).slice(0, 16000))}>
+                <View style={s.grow}>
+                  <Text numberOfLines={1} style={{ color: theme.text }}>{row.name}</Text>
+                  {!!row.description && <Text numberOfLines={1} style={{ color: theme.textSecondary, fontSize: 12 }}>{row.description}</Text>}
+                </View>
+                {!!row.source && <Text numberOfLines={1} style={{ color: theme.textMuted, fontSize: 11, maxWidth: '35%' }}>{row.source}</Text>}
+              </Pressable>)}
+            </View>)}
+          </ScrollView>
+        </View>
+      )}
       {Boolean(queue?.length) && (
         <View style={[s.queueBox, { backgroundColor: theme.card, borderColor: theme.border }]}>
           <View style={s.queueHead}>
@@ -345,8 +355,8 @@ export default function ChatComposer({ visualDraft, catalogVersion, chat, connec
         <View style={s.toolbar}>
           {canAttach && <Pressable accessibilityRole="button" accessibilityLabel="Add attachment" disabled={composeDisabled} hitSlop={4}
             onPress={() => { Keyboard.dismiss(); close(); Alert.alert('Add attachment', 'Files up to 5 MB', [
-              { text: photo ? 'Replace photo' : 'Photo library', onPress: pick },
-              { text: file ? 'Replace file' : 'Choose file', onPress: pickFile },
+              { text: photo ? 'Replace photo' : 'Photo library', onPress: attachPhoto },
+              { text: file ? 'Replace file' : 'Choose file', onPress: attachFile },
               { text: 'Cancel', style: 'cancel' },
             ]); }}
             style={({ pressed }) => [s.round, { backgroundColor: pressed ? theme.pressed : 'transparent', opacity: composeDisabled ? 0.4 : 1 }]}>

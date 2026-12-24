@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
-  update: vi.fn(), archive: vi.fn(() => true), move: vi.fn(async () => true), items: vi.fn((): { kind: string }[] => []),
+  update: vi.fn(), rename: vi.fn(() => true), archive: vi.fn(() => true), move: vi.fn(async () => true), items: vi.fn((): { kind: string }[] => []),
   rows: vi.fn(async () => [
     { path: '/app', name: 'app', branch: 'main', is_main: true, missing: false },
     { path: '/app/.spacron/trees/fix', name: 'fix', branch: 'fix-login', is_main: false, missing: false },
@@ -29,7 +29,7 @@ vi.mock('$lib/services/project-worktrees', () => ({ worktreeForPath: (rows: { pa
 vi.mock('$lib/services/thread-worktree', () => ({ createThreadWorktree: m.create }));
 vi.mock('$lib/services/structured-chat/session-store', () => ({
   archiveStructuredRecord: m.archive, listStandaloneStructuredRecords: () => [], moveEmptyStructuredRecord: m.move,
-  recordItemsSnapshot: m.items, updateStandaloneStructuredRecord: m.update,
+  recordItemsSnapshot: m.items, updateStandaloneStructuredRecord: m.update, renameStructuredRecord: m.rename,
 }));
 vi.mock('$lib/services/structured-chat/standalone-structured', () => ({ busyChatsInFolder: m.busy, ensureStandaloneRecordStarted: vi.fn() }));
 
@@ -41,6 +41,13 @@ const chat = (cwd = '/app/.spacron/trees/fix') => ({ id: 'c1', projectId: 'p1', 
 beforeEach(() => { vi.clearAllMocks(); m.items.mockReturnValue([]); m.busy.mockReturnValue([]); });
 
 describe('phone chat actions', () => {
+  it('renames a chat, but not to nothing', async () => {
+    await updatePhoneChat(chat(), true, 'rename', 'Fix sign-in');
+    expect(m.rename).toHaveBeenCalledWith('c1', 'Fix sign-in');
+    await expect(updatePhoneChat(chat(), false, 'rename', '  ')).rejects.toThrow('Enter a name');
+    expect(m.rename).toHaveBeenCalledTimes(1);
+  });
+
   it('describes a worktree chat and offers folders only before the first message', async () => {
     const fresh = await phoneChatDetails(chat(), project, false);
     expect(fresh).toMatchObject({ project: true, worktree: 'fix', branch: 'fix-login', target: 'main', unmerged: true, show: true });

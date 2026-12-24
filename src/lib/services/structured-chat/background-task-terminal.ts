@@ -156,15 +156,21 @@ export async function openBackgroundTaskInTerminal(opts: {
   cwd?: string | null;
   savedThreadId?: string | null;
   standalone?: boolean;
+  /** False when a phone asked: the desktop stays on whatever it is showing. */
+  reveal?: boolean;
 }): Promise<number | null> {
   ensureExitCleanup();
 
-  const { chatSessionId, agent, task, savedThreadId, standalone } = opts;
+  const { chatSessionId, agent, task, savedThreadId, standalone, reveal = true } = opts;
+  const show = (id: number) => {
+    if (!reveal) return;
+    setActiveSession(id);
+    requestRevealTerminalTab();
+  };
   const key = `${chatSessionId}:${task.id}`;
   const existing = activeViewers.get(key);
   if (existing && hasLiveTerminalSession(existing.terminalSessionId)) {
-    setActiveSession(existing.terminalSessionId);
-    requestRevealTerminalTab();
+    show(existing.terminalSessionId);
     return existing.terminalSessionId;
   }
   if (existing) {
@@ -184,7 +190,7 @@ export async function openBackgroundTaskInTerminal(opts: {
     return null;
   }
 
-  if (!currentProject?.id) {
+  if (reveal && !currentProject?.id) {
     setActiveTerminalProject(ownerId);
   }
 
@@ -208,8 +214,7 @@ export async function openBackgroundTaskInTerminal(opts: {
       return null;
     }
     updateSessionTitle(termId, tabTitle);
-    setActiveSession(termId);
-    requestRevealTerminalTab();
+    show(termId);
     activeViewers.set(key, { terminalSessionId: termId });
     await waitForShellReady(termId);
     if (hasLiveTerminalSession(termId)) {
@@ -288,8 +293,7 @@ export async function openBackgroundTaskInTerminal(opts: {
     },
   });
 
-  setActiveSession(termId);
-  requestRevealTerminalTab();
+  show(termId);
   return termId;
 }
 
