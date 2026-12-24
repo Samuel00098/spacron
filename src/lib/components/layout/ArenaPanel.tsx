@@ -99,7 +99,7 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
   const [slots, setSlots] = useState(() => [emptySlot(1), emptySlot(2)]);
   const nextId = useRef(3);
   const remote = projectId?.startsWith('remote:');
-  const [placement, setPlacement] = useState<ArenaPlacement>(remote ? 'git' : 'empty');
+  const [placement, setPlacement] = useState<ArenaPlacement>('empty');
   const [task, setTask] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [error, setError] = useState('');
@@ -114,8 +114,8 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
     previousProject.current = projectId;
     // Never carry permission to launch against a different source folder.
     setConfirmed(false);
-    setPlacement(remote ? 'git' : 'empty');
-  }, [projectId, remote]);
+    setPlacement('empty');
+  }, [projectId]);
 
   const current = runs.find(run => run.id === selectedId);
   useEffect(() => {
@@ -175,14 +175,14 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
                   <div className="bots-label-row"><strong>Workspace</strong></div>
                   <Dropdown ariaLabel="Workspace" value={placement} disabled={arena.launching}
                     options={[
-                      ...(!remote ? [{ value: 'empty', label: 'Spacron Arena · Empty folders' }] : []),
-                      ...(projectId && !remote && !rootPath?.match(/[\\/](?:Spacron Arena|\.spacron[\\/]scratch[\\/]arena)$/i)
+                      { value: 'empty', label: 'Spacron Arena · Empty folders' },
+                      ...(projectId && !rootPath?.match(/[\\/](?:Spacron Arena|\.spacron[\\/]scratch[\\/]arena)$/i)
                         ? [{ value: 'copy', label: 'Spacron Arena · Copy current project' }] : []),
                       ...(projectId ? [{ value: 'git', label: 'Current project · Git worktrees' }] : []),
                     ]}
                     onChange={value => { setPlacement(value as ArenaPlacement); setConfirmed(false); }} />
                   <p className="bots-helper">{placement === 'empty'
-                    ? 'Start fresh in your Spacron scratch folder (~/.spacron/scratch/arena). No Git required.'
+                    ? `Start fresh in ${remote ? "the server's" : 'your'} Spacron scratch folder (${remote ? '' : '~/'}.spacron/scratch/arena). No Git required.`
                     : placement === 'copy' ? 'Copy project files without Git, Spacron state, .env files or common dependency folders.'
                     : 'Start each competitor from the current Git commit.'}</p>
                 </div>

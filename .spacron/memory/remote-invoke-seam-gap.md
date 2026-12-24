@@ -8,6 +8,9 @@ above it) covers only:
 - `fs_*` (read/write/dir/rename/copy/delete)
 - `workspace_git_*` (log, status, diff, worktree ops)
 - `lsp_check_server`, `lsp_start`, `workspace_info`
+- `arena_prepare_folders`, `arena_preview_start`, `arena_preview_stop` (2026-12-24).
+  A server built before then rejects them: new runs say to update it, and previews
+  fall back to one bundled page (about 3 MB, no browser storage).
 
 Anything else routed here returns `unsupported remote command: <name>`.
 

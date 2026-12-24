@@ -43,6 +43,19 @@ export function serverOfProject(projectId: string, connIds: readonly string[]): 
   return connIds.find((id) => projectId.startsWith(`remote:${id}:`)) ?? null;
 }
 
+/** A short stable tag for a folder path, so each box folder gets its own
+ *  project id (and so its own saved panes, tasks and layout). */
+function folderTag(path: string): string {
+  let h = 5381;
+  for (let i = 0; i < path.length; i++) h = ((h << 5) + h + path.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+
+/** The project id of a folder inside a server's own folder. */
+export function serverProjectId(connId: string, root: string): string {
+  return `remote:${connId}:${folderTag(root)}`;
+}
+
 export function rememberServerProject(connId: string, name: string, root: string): void {
   const entry = { connId, root, name, opened: Date.now() };
   save([entry, ...get(serverProjects).filter((p) => !same(p, entry))].slice(0, MAX));

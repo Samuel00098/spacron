@@ -35,6 +35,14 @@ it('shows a run like a thread card: project, opponents by name and machine', asy
   expect(screen.getByText('Claude vs Codex')).toBeTruthy();
   expect(screen.getByText('Build box')).toBeTruthy();
   expect([...container.querySelectorAll('[data-agent]')].map(el => el.getAttribute('data-agent'))).toEqual(['claude', 'codex']);
+  // Hovering shows the details, without saying which seat an agent has.
+  expect(screen.queryByRole('tooltip')).toBeNull();
+  fireEvent.mouseOver(screen.getByText('Claude vs Codex'));
+  const details = screen.getByRole('tooltip');
+  for (const text of ['My site', 'Claude', 'Codex', 'Build box', 'Dog play dates', 'Working now']) expect(details.textContent).toContain(text);
+  expect(details.textContent!.indexOf('Claude')).toBeLessThan(details.textContent!.indexOf('Codex'));
+  fireEvent.contextMenu(screen.getByText('Claude vs Codex'));
+  expect(screen.queryByRole('tooltip')).toBeNull();
   unmount();
 });
 

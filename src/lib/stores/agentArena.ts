@@ -9,7 +9,7 @@
  */
 import { derived, get, writable } from '$lib/stores/storeCompat';
 import { readProjectState, writeProjectState } from '$lib/services/project-state';
-import { remoteTarget } from '$lib/stores/remoteWorkspace';
+import { activeConnection, remoteTarget } from '$lib/stores/remoteWorkspace';
 import type { WorktreeInfo } from '$lib/services/orchestrator/worktree-manager';
 
 export const ARENA_KEY = 'arena.json';
@@ -70,8 +70,22 @@ export const arenaHistory = derived(historyByProject, history =>
     .sort((a, b) => b.createdAt - a.createdAt));
 export const arenaDraftId = writable(0);
 
+/** Whether the run used its own Arena folders. A run that did not used worktrees of its project. */
+export function inArenaFolders(run: Pick<ArenaRun, 'competitors'>): boolean {
+  return run.competitors.some(c => /[\\/](?:Spacron Arena|\.spacron[\\/]scratch[\\/]arena)[\\/]/i.test(c.worktreePath ?? ''));
+}
+
+/** Runs from before the project was saved with them: a worktree run is kept under its project, and its path names it. */
+function withProject(projectId: string, run: ArenaRun): ArenaRun {
+  if (run.project || inArenaFolders(run)) return run;
+  const name = run.competitors.map(c =>
+    /([^\\/]+)[\\/]\.spacron[\\/]worktrees[\\/]|\.spacron-worktrees[\\/]([^\\/]+)[\\/]/.exec(c.worktreePath ?? ''))
+    .map(match => match?.[1] ?? match?.[2]).find(Boolean);
+  return name ? { ...run, project: { id: projectId, name } } : run;
+}
+
 function rememberRuns(projectId: string, runs: ArenaRun[]) {
-  historyByProject.update(history => new Map(history).set(projectId, runs));
+  historyByProject.update(history => new Map(history).set(projectId, runs.map(run => withProject(projectId, run))));
 }
 
 export async function preloadArenaHistory(projectId: string) {
@@ -224,7 +238,8 @@ async function persistRuns(projectId: string, runs: ArenaRun[], deleting = false
 
 export interface ArenaRunDeps {
   random: () => number;
-  prepareArena: (run: string, count: number, sourceId: string | null, name?: string) => Promise<{ id: string; root_path: string; run_path?: string }>;
+  /** `source` is a project id, or on a server the project's folder there. */
+  prepareArena: (run: string, count: number, source: string | null, name?: string) => Promise<{ id: string; root_path: string; run_path?: string }>;
   createWorktree: (args: {
     projectId: string;
     taskId: string;
@@ -238,9 +253,10 @@ export interface ArenaRunDeps {
 
 const defaultDeps: ArenaRunDeps = {
   random: Math.random,
-  prepareArena: async (run, count, sourceId, name) => {
-    const { prepareArenaProject } = await import('$lib/services/arena-project');
-    return prepareArenaProject(run, count, sourceId, name);
+  prepareArena: async (run, count, source, name) => {
+    const { prepareArenaProject, prepareServerArena } = await import('$lib/services/arena-project');
+    const server = get(activeConnection);
+    return server ? prepareServerArena(server.id, count, source, name ?? run) : prepareArenaProject(run, count, source, name);
   },
   createWorktree: async (args) => {
     const { createTaskWorktree } = await import('$lib/services/orchestrator/worktree-manager');
@@ -332,11 +348,11 @@ async function launchRun(
   }
   // Agents start on the connected server, so their folders have to be there too.
   const onServer = projectId.startsWith('remote:');
-  if (get(remoteTarget)) {
-    if (!onServer || placement !== 'git') {
-      return { run: null, error: 'On a server, Agent Arena needs a Git project open on that server, with separate worktrees.' };
-    }
-  } else if (onServer) {
+  const connected = Boolean(get(remoteTarget));
+  if (connected && !onServer && placement !== 'empty') {
+    return { run: null, error: 'You are connected to a server. Open a project on that server, or start with empty folders.' };
+  }
+  if (!connected && onServer) {
     return { run: null, error: 'Reconnect to the server before starting this run.' };
   }
   const project = projectId && placement !== 'empty'
@@ -362,7 +378,8 @@ async function launchRun(
       const arena = await mergedDeps.prepareArena(
         id,
         selected.length,
-        placement === 'copy' ? projectId : null,
+        // A server knows its folders, not this computer's project ids.
+        placement === 'copy' ? (connected ? rootPath ?? null : projectId) : null,
         matchName?.trim() || trimmedTask,
       );
       projectId = arena.id;

@@ -245,6 +245,15 @@ pub async fn remote_tunnel_forward(url: String, token: String, remote_port: u16)
     Ok(local_port)
 }
 
+/// Close one forward opened by [`remote_tunnel_forward`].
+#[spacron_rpc_macro::spacron_command]
+pub fn remote_tunnel_close(url: String, remote_port: u16) -> Result<(), String> {
+    if let Some((_, task)) = tunnels().lock().map_err(|_| "tunnel state poisoned")?.forwards.remove(&(url, remote_port)) {
+        task.abort();
+    }
+    Ok(())
+}
+
 /// Close every tunnel (called when the app leaves the remote workspace).
 #[spacron_rpc_macro::spacron_command]
 pub fn remote_tunnel_close_all() -> Result<(), String> {

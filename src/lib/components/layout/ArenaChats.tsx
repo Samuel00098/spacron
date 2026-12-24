@@ -113,12 +113,20 @@ function OutputPreview({ folder, title, chatId, close, linked, onOpenUrl }: {
     setFallback(false);
     if (!html) return;
     if (remote) {
-      // The preview server only sees this computer's files: bundle the server's page instead.
-      void import('$lib/services/arena-remote-files').then(m => m.remoteArenaPage(folder, path)).then(
-        bundled => { if (!closed) setPage(bundled); },
-        () => { if (!closed) setFallback(true); },
-      );
-      return () => { closed = true; };
+      let stopPage: (() => void) | undefined;
+      void import('$lib/services/arena-remote-files').then(async m => {
+        try {
+          const opened = await m.openRemoteArenaPage(path);
+          if (closed) return opened.stop();
+          stopPage = opened.stop;
+          setUrl(opened.url);
+        } catch {
+          // An older server cannot serve its pages, so show a bundled copy.
+          const bundled = await m.remoteArenaPage(folder, path);
+          if (!closed) setPage(bundled);
+        }
+      }).catch(() => { if (!closed) setFallback(true); });
+      return () => { closed = true; stopPage?.(); };
     }
     const stop = (id: string) => void invoke('preview_arena_stop', { key: id }).catch(() => {});
     void invoke<[string, string]>('preview_arena_start', { path }).then(([src, id]) => {

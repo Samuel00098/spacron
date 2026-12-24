@@ -147,6 +147,7 @@ pub fn build_registry() -> RpcRegistry {
         crate::commands::remote_link::remote_link_server_call,
         crate::commands::remote_tunnel::remote_tunnel_open_mcp,
         crate::commands::remote_tunnel::remote_tunnel_forward,
+        crate::commands::remote_tunnel::remote_tunnel_close,
         crate::commands::remote_tunnel::remote_tunnel_close_all,
         crate::commands::remote_send::project_send_prepare,
         crate::commands::remote_send::project_send_read_chunk,

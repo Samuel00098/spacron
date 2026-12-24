@@ -51,6 +51,17 @@ pub fn arena_prepare_folders(
     })
 }
 
+/// The same folders on a server, inside its box folder so its agents, file
+/// reads and previews may use them.
+pub(crate) fn arena_prepare_on_server(
+    workspace: &Path,
+    source: Option<&Path>,
+    name: &str,
+    count: usize,
+) -> Result<(PathBuf, PathBuf), String> {
+    arena_folders::prepare_on_server(workspace, source, &super::chat_workspace::folder_name(name), count)
+}
+
 pub(super) fn arena_root(config_dir: &Path) -> Option<PathBuf> {
     let shelf = super::chat_workspace::scratch_shelf(config_dir);
     if let Some(root) = arena_folders::scratch_root(&shelf) {

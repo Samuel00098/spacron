@@ -54,6 +54,7 @@ import { clearStructuredChatUnread, structuredChatUnread } from '$lib/services/s
 import { agentTurnStates } from '$lib/stores/agentTurnState';
 import { arenaOpen, botsOpen } from '$lib/services/bots/bots';
 import { useStore } from '$lib/react/useStore';
+import { hoverCardPlace } from './hoverCardPlace';
 import './StandaloneChats.css';
 import { chatFindRequest } from '$lib/stores/projectListChatOpen';
 import './ProjectListChats.css';
@@ -868,20 +869,7 @@ export default function ProjectListChatRows({
   }
 
   function showSlimHover(el: HTMLElement, recordId: string, mode: 'active' | 'snoozed' | 'settled') {
-    const rect = el.getBoundingClientRect();
-    const sidebarEl = el.closest('.left-sidebar, .left-utility-panel');
-    const anchorRight = sidebarEl ? sidebarEl.getBoundingClientRect().right : rect.right;
-    const cardWidth = 320;
-    const viewportW = window.innerWidth;
-    const viewportH = window.innerHeight;
-    const left = anchorRight + 10 + cardWidth <= viewportW - 12
-      ? anchorRight + 10
-      : Math.max(12, rect.left - cardWidth - 10);
-    // Grows away from the nearer screen edge, however many lines it has.
-    const edge = rect.top > viewportH / 2
-      ? { bottom: Math.max(12, viewportH - rect.bottom) }
-      : { top: Math.max(12, rect.top) };
-    setHoveredSlim({ recordId, mode, left, ...edge });
+    setHoveredSlim({ recordId, mode, ...hoverCardPlace(el) });
   }
 
   function renderSlimRow(row: PreparedRow, mode: 'snoozed' | 'settled') {

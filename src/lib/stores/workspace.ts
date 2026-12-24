@@ -18,6 +18,7 @@ import { clampLeftPanelWidth } from './zustand/layout';
 import { backendInvoke } from '$lib/services/backend';
 import { resetProjectSearchState } from './projectsearch';
 import type { RemoteConnection } from './remoteWorkspace';
+import { serverProjectId } from './serverProjects';
 
 function syncWritable<T>(key: string, defaultValue: T): import('$lib/stores/storeCompat').Writable<T> {
   const zustandVal = (useWorkspaceStore.getState() as any)[key];
@@ -2084,14 +2085,6 @@ export async function openRemoteRoot(conn: RemoteConnection): Promise<void> {
   await openRemoteProject(`remote:${conn.id}`, info.name || conn.name, info.root);
 }
 
-/** A short stable tag for a folder path, so each box folder gets its own
- *  project id (and so its own saved panes, tasks and layout). */
-function folderTag(path: string): string {
-  let h = 5381;
-  for (let i = 0; i < path.length; i++) h = ((h << 5) + h + path.charCodeAt(i)) >>> 0;
-  return h.toString(36);
-}
-
 /**
  * Open a folder inside the connected box's workspace as its own project. The
  * server confines it to its deploy folder and makes it the root for git,
@@ -2103,7 +2096,7 @@ export async function openRemoteFolder(path: string): Promise<void> {
   if (!conn) throw new Error('Connect to a remote first.');
   const info = await backendInvoke<{ root: string; name: string }>('remote_set_project_root', { path });
   const home = await backendInvoke<{ root: string }>('workspace_info');
-  const id = info.root === home.root ? `remote:${conn.id}` : `remote:${conn.id}:${folderTag(info.root)}`;
+  const id = info.root === home.root ? `remote:${conn.id}` : serverProjectId(conn.id, info.root);
   await openRemoteProject(id, info.name, info.root);
 }
 

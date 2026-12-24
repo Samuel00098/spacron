@@ -1,3 +1,13 @@
 .arena-card-agents { display: inline-flex; flex: none; align-items: center; gap: 5px; }
 /* No hover buttons take the status's place here, so it stays put. */
 .project-list-chats .chat-card-row.arena-card:is(:hover, .menu-open) .chat-card-right-slot { opacity: 1; pointer-events: auto; }
+/* The task, cut short: the match itself shows all of it. */
+.arena-hover-task {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 4px 0 8px;
+  color: var(--text-secondary);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow-wrap: anywhere;
+}

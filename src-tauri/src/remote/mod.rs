@@ -630,6 +630,17 @@ fn handle_control(
                 }
             });
         }
+        ClientMsg::Invoke { req_id, cmd, args } if cmd.starts_with("arena_") => {
+            // Copying a project can take a while, so it runs off this loop.
+            let out = out.clone();
+            let workspace = state.workspace.clone();
+            tokio::spawn(async move {
+                match arena(&cmd, args, workspace).await {
+                    Ok(value) => send_json(&out, json!({ "t": "invokeOk", "reqId": req_id, "value": value })),
+                    Err(e) => send_json(&out, json!({ "t": "invokeErr", "reqId": req_id, "message": e })),
+                }
+            });
+        }
         ClientMsg::Invoke { req_id, cmd, args } if cmd == "search_in_project" => {
             // Project search walks the whole tree, so it runs off this loop and
             // answers when done. The desktop's project id means nothing here:
@@ -749,6 +760,35 @@ fn handle_control(
         ClientMsg::StopWatch { path } => {
             watchers.remove(&path); // drop -> stops the OS watch
         }
+    }
+}
+
+/// Agent Arena on this server: competitor folders, and a page server for their
+/// output that the desktop reaches through a tunnel.
+async fn arena(cmd: &str, args: Value, workspace: PathBuf) -> Result<Value, String> {
+    match cmd {
+        "arena_prepare_folders" => {
+            let count = args.get("count").and_then(Value::as_u64).unwrap_or(0) as usize;
+            let name = str_arg(&args, "name").unwrap_or_default();
+            let source = str_arg(&args, "source").map(|path| folder_inside(&path, &workspace)).transpose()?;
+            tokio::task::spawn_blocking(move || {
+                crate::commands::workspace::arena_prepare_on_server(&workspace, source.as_deref(), &name, count)
+            })
+            .await
+            .map_err(|e| e.to_string())?
+            .map(|(root, run)| json!({ "root_path": root.to_string_lossy(), "run_path": run.to_string_lossy() }))
+        }
+        "arena_preview_start" => {
+            let path = str_arg(&args, "path").ok_or("Missing file path.")?;
+            fs::require_in_roots(Path::new(&path), &[workspace])?;
+            let (url, key) = crate::preview::start_arena_preview(path).await?;
+            Ok(json!([url, key]))
+        }
+        "arena_preview_stop" => {
+            crate::preview::stop_arena_preview(&str_arg(&args, "key").unwrap_or_default());
+            Ok(Value::Null)
+        }
+        _ => Err(format!("unsupported remote command: {cmd}")),
     }
 }
 
@@ -2244,6 +2284,25 @@ mod folder_tests {
 
     fn state(workspace: PathBuf) -> ServerState {
         ServerState { pty: PtyManager::new(), rate: WriteRateLimiter::new(), workspace, token: "t".into(), lsp_tokens: DashMap::new() }
+    }
+
+    #[tokio::test]
+    async fn arena_folders_and_pages_stay_in_the_box_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = crate::commands::clean_path_buf(std::fs::canonicalize(tmp.path()).unwrap());
+        std::fs::create_dir_all(ws.join("app")).unwrap();
+        std::fs::write(ws.join("app/index.html"), "hello").unwrap();
+        let made = arena("arena_prepare_folders", json!({ "count": 2, "name": "My task", "source": ws.join("app") }), ws.clone()).await.unwrap();
+        let page = PathBuf::from(made["run_path"].as_str().unwrap()).join("2").join("index.html");
+        assert!(page.starts_with(&ws));
+        let started = arena("arena_preview_start", json!({ "path": page }), ws.clone()).await.unwrap();
+        assert!(started[0].as_str().unwrap().starts_with("http://127.0.0.1:"));
+        arena("arena_preview_stop", json!({ "key": started[1] }), ws.clone()).await.unwrap();
+
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("x.html"), "no").unwrap();
+        assert!(arena("arena_preview_start", json!({ "path": outside.path().join("x.html") }), ws.clone()).await.is_err());
+        assert!(arena("arena_prepare_folders", json!({ "count": 2, "name": "x", "source": outside.path() }), ws).await.is_err());
     }
 
     /// One test, because the active folder is process-wide state.

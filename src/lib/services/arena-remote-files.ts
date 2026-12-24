@@ -1,4 +1,7 @@
 /** Reads a competitor's output from the connected server, in the shape `phone_bot_file` gives for this computer. */
+import { invoke } from '@tauri-apps/api/core';
+import { get } from '$lib/stores/storeCompat';
+import { remoteTarget } from '$lib/stores/remoteWorkspace';
 import { backendInvoke } from './backend';
 import { bundleArenaPage, type ArenaAsset } from './arena-phone-preview';
 
@@ -39,7 +42,7 @@ export async function readRemoteArenaFile(root: string, relative: string, textLi
   return { kind: 'text', text: new TextDecoder('utf-8', { fatal: true }).decode(bytes) };
 }
 
-/** One self-contained page, because the local preview server cannot reach files on a server. */
+/** One self-contained page, for a server too old to serve its own pages. */
 export async function remoteArenaPage(folder: string, path: string): Promise<string> {
   const slashed = (value: string) => value.replace(/\\/g, '/').replace(/\/+$/, '');
   const inside = Boolean(folder) && slashed(path).startsWith(slashed(folder) + '/');
@@ -50,4 +53,24 @@ export async function remoteArenaPage(folder: string, path: string): Promise<str
   const file = await read(page);
   if (file.kind !== 'text') throw new Error('Not a page');
   return bundleArenaPage(page, file.text, read);
+}
+
+/** Serves a page from the server's own disk and brings it here through a tunnel, so it runs like any website. */
+export async function openRemoteArenaPage(path: string): Promise<{ url: string; stop: () => void }> {
+  const remote = get(remoteTarget);
+  if (!remote) throw new Error('Not connected to a server.');
+  const [served, key] = await backendInvoke<[string, string]>('arena_preview_start', { path });
+  const url = new URL(served);
+  const remotePort = Number(url.port);
+  const stop = () => {
+    void backendInvoke('arena_preview_stop', { key }).catch(() => {});
+    void invoke('remote_tunnel_close', { url: remote.url, remotePort }).catch(() => {});
+  };
+  try {
+    url.port = String(await invoke<number>('remote_tunnel_forward', { url: remote.url, token: remote.token, remotePort }));
+  } catch (error) {
+    stop();
+    throw error;
+  }
+  return { url: url.href, stop };
 }

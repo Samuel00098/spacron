@@ -74,6 +74,31 @@ pub(super) fn prepare(
     run: &str,
     count: usize,
 ) -> Result<(PathBuf, PathBuf), String> {
+    prepare_in(shelf, source, run, count, false)
+}
+
+/// A server keeps its shelf in the box folder's own `.spacron`, which `snapshot`
+/// skips, so there the box folder itself can be copied too.
+pub(super) fn prepare_on_server(
+    workspace: &Path,
+    source: Option<&Path>,
+    run: &str,
+    count: usize,
+) -> Result<(PathBuf, PathBuf), String> {
+    let state = workspace.join(".spacron");
+    if fs::symlink_metadata(&state).is_ok_and(|meta| !meta.is_dir()) {
+        return Err("The server's .spacron folder is not a real folder.".into());
+    }
+    prepare_in(&state.join("scratch"), source, run, count, true)
+}
+
+fn prepare_in(
+    shelf: &Path,
+    source: Option<&Path>,
+    run: &str,
+    count: usize,
+    shelf_is_skipped: bool,
+) -> Result<(PathBuf, PathBuf), String> {
     if !valid_run_name(run) || count < 2 || count > 100 {
         return Err("Invalid Arena run".into());
     }
@@ -97,7 +122,7 @@ pub(super) fn prepare(
         let canonical_src = fs::canonicalize(src)
             .map(crate::commands::clean_path_buf)
             .unwrap_or_else(|_| src.to_path_buf());
-        if root.starts_with(&canonical_src) || canonical_src.starts_with(&root) {
+        if (!shelf_is_skipped && root.starts_with(&canonical_src)) || canonical_src.starts_with(&root) {
             return Err(
                 "Select a source project outside the Arena scratch folder or start with empty folders."
                     .into(),
@@ -122,6 +147,19 @@ pub(super) fn prepare(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_server_can_copy_its_own_box_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::write(tmp.path().join("index.html"), "site").unwrap();
+        fs::write(tmp.path().join(".env"), "secret").unwrap();
+        let (root, first) = prepare_on_server(tmp.path(), Some(tmp.path()), "arena-one", 2).unwrap();
+        assert!(root.ends_with(".spacron/scratch/arena"));
+        assert_eq!(fs::read_to_string(first.join("2/index.html")).unwrap(), "site");
+        assert!(!first.join("1/.env").exists() && !first.join("1/.spacron").exists());
+        // A run cannot be the source of another run.
+        assert!(prepare_on_server(tmp.path(), Some(&first), "arena-two", 2).is_err());
+    }
 
     #[test]
     fn independent_folders_and_snapshots_in_scratch() {

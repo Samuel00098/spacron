@@ -152,7 +152,7 @@ describe('agent arena', () => {
     expect(d.createWorktree).not.toHaveBeenCalled();
   });
 
-  it('on a server, starts only in worktrees of a project on that server, and remembers the project', async () => {
+  it('on a server, starts in its own folders, a copy or worktrees there, and remembers the project', async () => {
     const d = deps();
     const agents = ['codex', 'claude'].map(command => ({ name: command, command }));
     const input = { task: 'Build', confirmed: true, agents };
@@ -160,9 +160,19 @@ describe('agent arena', () => {
     remoteConnections.set([{ id: 'box', name: 'Box', url: 'ws://box', token: '' }]);
     activeRemoteId.set('box');
     try {
-      expect((await startArenaRun('', null, { ...input, placement: 'empty' }, d)).error).toContain('On a server');
-      expect((await startArenaRun('p1', '/repo', input, d)).error).toContain('On a server');
+      for (const placement of ['git', 'copy'] as const) {
+        expect((await startArenaRun('p1', '/repo', { ...input, placement }, d)).error).toContain('connected to a server');
+      }
       expect(d.spawnAgent).not.toHaveBeenCalled();
+      const shelf = '/srv/.spacron/scratch/arena';
+      const prepareArena = vi.fn(async (_run: string, _count: number, _source: string | null) => ({ id: 'remote:box', root_path: shelf, run_path: `${shelf}/one` }));
+      const empty = await startArenaRun('', null, { ...input, placement: 'empty' }, { ...d, prepareArena });
+      expect(empty.run?.competitors.map(c => c.worktreePath)).toEqual([`${shelf}/one/1`, `${shelf}/one/2`]);
+      expect(empty.run?.project).toBeUndefined();
+      const copy = await startArenaRun('remote:box:tag', '/srv/site', { ...input, placement: 'copy' }, { ...d, prepareArena });
+      expect(copy.run?.project).toEqual({ id: 'remote:box:tag', name: 'site' });
+      expect(prepareArena.mock.calls.map(([, , source]) => source)).toEqual([null, '/srv/site']);
+      expect(d.createWorktree).not.toHaveBeenCalled();
       const { run } = await startArenaRun('remote:box', '/srv/site', input, d);
       expect(d.createWorktree).toHaveBeenCalledTimes(2);
       expect(run?.project).toEqual({ id: 'remote:box', name: 'site' });
@@ -171,6 +181,14 @@ describe('agent arena', () => {
       activeRemoteId.set(null);
       remoteConnections.set([]);
     }
+  });
+
+  it('names the project of older worktree runs, and leaves empty runs without one', async () => {
+    const run = (id: string, worktreePath: string) => ({ id, mode: 'arena', createdAt: 1, task: id, competitors: [1, 2].map(n => ({ name: 'Codex', command: 'codex', worktreePath: `${worktreePath}/${n}` })) });
+    projectState.read.mockResolvedValue(JSON.stringify({ runs: [run('old', 'C:\\work\\site\\.spacron\\worktrees'), run('empty', '/home/a/.spacron/scratch/arena/x')] }));
+    await preloadArenaHistory('p1');
+    const projects = Object.fromEntries(get(arenaHistory).map(r => [r.id, r.project]));
+    expect(projects).toEqual({ old: { id: 'p1', name: 'site' }, empty: undefined });
   });
 
   it('compares different models of one CLI and rejects repeated pairs', async () => {
