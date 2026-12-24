@@ -43,7 +43,9 @@ import {
   devPaneAssignments,
   allProjectSessions,
   isOrchestratorTrackedSession,
+  NO_PROJECT_TERMINAL_ID,
 } from '$lib/stores/terminal';
+import { resolvePaneProject } from './paneProject';
 import {
   terminalFontSize,
   terminalCursorStyle,
@@ -311,12 +313,16 @@ function TerminalPane({
     : allSessions;
   // A pane kept alive for a background project must resolve paths and titles
   // against ITS project, not whichever one happens to be open.
-  const project = isForeignSession && sessionInfo?.projectId
-    ? openProjects.get(sessionInfo.projectId) ?? activeProjectValue
-    : activeProjectValue;
+  const { project, folder: shellFolder, noProject: noProjectShell } = resolvePaneProject({
+    session: sessionInfo,
+    foreign: isForeignSession,
+    openProjects,
+    activeProject: activeProjectValue,
+    liveCwd: currentShellCwd,
+  });
 
   const promptPath = useMemo(() => {
-    const activePath = currentShellCwd || project?.root_path;
+    const activePath = shellFolder;
     if (!activePath) return 'shell';
     const projectRoot = project?.root_path;
     if (projectRoot && activePath.startsWith(projectRoot)) {
@@ -326,7 +332,7 @@ function TerminalPane({
     }
     const parts = activePath.replace(/[/\\]$/, '').split(/[/\\]/);
     return parts[parts.length - 1] || 'shell';
-  }, [currentShellCwd, project?.root_path]);
+  }, [shellFolder, project?.root_path]);
 
   const sessionLabel = sessionInfo ? getSessionLabel(sessionInfo, siblingSessions) : promptPath;
   // Badge shows the orchestrator-assigned assistant name (e.g. "Trinity"), falling
@@ -803,7 +809,7 @@ function TerminalPane({
 
   function copyTerminalPath(e: React.MouseEvent) {
     e.stopPropagation();
-    const activePath = currentShellCwd || project?.root_path;
+    const activePath = shellFolder;
     if (activePath) {
       copyTextToClipboard(activePath).then(() => {
         showToast(`Copied: ${activePath}`, 'success');
@@ -1048,11 +1054,11 @@ function TerminalPane({
 
   async function restartSession() {
     const paneIdx = get(paneAssignments).indexOf(sessionId);
-    const cwd = currentShellCwd || project?.root_path;
+    const cwd = shellFolder ?? undefined;
     clearTerminal();
     if (paneIdx === -1) return;
     await killSession(sessionId);
-    await createTerminalSession(cwd, paneIdx);
+    await createTerminalSession(cwd, paneIdx, noProjectShell ? NO_PROJECT_TERMINAL_ID : undefined);
   }
 
   function selectionTargets(): (TerminalSelectionTarget & { agent: AgentTarget })[] {

@@ -105,7 +105,7 @@ it('keeps no-project shells apart from the project active underneath', async () 
   const shellsOf = (id: string) => get(projectTerminalStates).get(id)?.sessions ?? [];
   setActiveTerminalProject('project-a');
   const own = await createTerminalSession('C:/a', undefined, 'project-a');
-  render(<TerminalPanel tabbed detached projectId={none} startingCwd="C:/chat" />);
+  render(<TerminalPanel tabbed detached projectId={none} resolveDetachedCwd={async () => 'C:/chat'} />);
 
   // Opens its own shell in the chat's folder instead of borrowing project A's.
   await waitFor(() => expect(shellsOf(none).map((s) => s.cwd)).toEqual(['C:/chat']));

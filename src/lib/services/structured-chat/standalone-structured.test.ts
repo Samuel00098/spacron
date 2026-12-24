@@ -92,6 +92,7 @@ import {
   searchProjectListChats,
   searchListChats,
   ensureStandaloneWorkspaceCwd,
+  noProjectTerminalFolder,
   ensureStandaloneRecordStarted,
   promoteStandaloneStructuredChatToProject,
   sendStandaloneStructuredMessage,
@@ -125,6 +126,16 @@ describe('standalone-structured', () => {
     expect(cwd).toBe(`C:/Scratch/${rec.id}`);
     expect(get(structuredSessions)[rec.id]).toMatchObject({ cwd, standaloneWorkspaceId: rec.id });
     expect(h.claude.start).not.toHaveBeenCalled();
+  });
+
+  it('starts a no-project terminal in a folder of its own', async () => {
+    const rec = createStandaloneStructuredRecord({ provider: 'claude' });
+    const opened = () => h.invoke.mock.calls.filter(([command]: any[]) => command === 'chat_workspace_open').length;
+    // A chat that has not started yet gets its folder now, and keeps it.
+    expect(await noProjectTerminalFolder(rec.id)).toBe(`C:/Scratch/${rec.id}`);
+    expect(await noProjectTerminalFolder(rec.id)).toBe(`C:/Scratch/${rec.id}`);
+    expect(opened()).toBe(1);
+    expect(await noProjectTerminalFolder(null)).toBe('C:/Scratch/no-project-terminal');
   });
 
   it('updates draft agent lazily before first send, boots on send, and swaps live thereafter', async () => {

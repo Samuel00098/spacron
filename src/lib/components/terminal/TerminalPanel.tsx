@@ -40,6 +40,7 @@ import { clampHorizontalScroll } from '$lib/actions/clampHorizontalScroll';
 import { useAction } from '$lib/react/useAction';
 import { useStore } from '$lib/react/useStore';
 import { homeDir } from '$lib/platform/shims/path';
+import { showToast } from '$lib/stores/notification';
 import {
   MAX_TERMINALS_PER_SPLIT,
   addToSplit,
@@ -116,7 +117,7 @@ export default function TerminalPanel({
   onLastClosed,
   tabbed = false,
   detached = false,
-  startingCwd,
+  resolveDetachedCwd,
 }: {
   /** Hosted in the right sidebar: the sidebar's own tab strip lists the shells
    *  (Terminal 1, Terminal 2…), so this panel hides its toolbar and shows only
@@ -132,8 +133,8 @@ export default function TerminalPanel({
    *  project may be active underneath (a no-project chat covers the project it
    *  was opened from). Never reads or writes the active project's stores. */
   detached?: boolean;
-  /** Folder a detached panel's new shells start in; home when unset. */
-  startingCwd?: string;
+  /** Folder a detached panel's new shells start in, asked for at each open. */
+  resolveDetachedCwd?: () => Promise<string>;
 } = {}) {
   const visibleSessions = useStore(devMode ? devSessions : sessions);
   const visibleActiveId = useStore(devMode ? devActiveSessionId : activeSessionId);
@@ -177,12 +178,21 @@ export default function TerminalPanel({
 
   const paneAssignments = devMode ? devPaneAssignments : paneAssignmentsOrig;
 
+  const resolveDetachedCwdRef = useRef(resolveDetachedCwd);
+  resolveDetachedCwdRef.current = resolveDetachedCwd;
+
   // Shadow imported functions to automatically append devMode parameter
   const createTerminalSession = useCallback(async (cwd?: string, targetPaneIndex?: number, ownerId?: string, opts?: { assignPane?: boolean; agentPreset?: string | null; initialCols?: number; initialRows?: number }) => {
     const owner = ownerId ?? (detached ? projectId ?? undefined : undefined);
     // A missing folder would fall back to the active project's root.
-    const folder = cwd ?? (detached ? (await homeDir()) || undefined : undefined);
-    return createTerminalSessionOrig(folder, targetPaneIndex, owner, { ...opts, isDev: devMode });
+    const folder = detached
+      ? await (resolveDetachedCwdRef.current ?? homeDir)().catch((error) => {
+          showToast(`Couldn't open a terminal: ${error instanceof Error ? error.message : String(error)}`, 'error');
+          return null;
+        })
+      : cwd;
+    if (detached && !folder) return null;
+    return createTerminalSessionOrig(folder ?? undefined, targetPaneIndex, owner, { ...opts, isDev: devMode });
   }, [devMode, detached, projectId]);
 
   const focusPane = useCallback((paneIdx: number) => {
@@ -287,7 +297,7 @@ export default function TerminalPanel({
   const splitFull = shownShellIds.length >= MAX_TERMINALS_PER_SPLIT;
 
   function getStartingCwd(): string | undefined {
-    if (detached && startingCwd) return startingCwd;
+    if (detached) return undefined; // `createTerminalSession` above asks for it.
     // Inside the active worktree when one is selected for this project.
     const project = projectRef.current;
     if (!project?.root_path) {
@@ -844,7 +854,7 @@ export default function TerminalPanel({
         // rather than leave an empty pane.
         window.setTimeout(() => {
           const root = detached ? getStartingCwd() : project?.root_path;
-          if (shellSessionsRef.current.length === 0 && root) {
+          if (shellSessionsRef.current.length === 0 && (root || detached)) {
             autoOpenedShellRef.current = true;
             void createTerminalSession(root, 0, projectId ?? undefined);
           }

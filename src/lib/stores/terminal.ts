@@ -431,6 +431,9 @@ function updateProjectState(
   }
 }
 
+/** Placeholder project that owns the terminals of no-project chats. */
+export const NO_PROJECT_TERMINAL_ID = '__no-project__';
+
 export function setActiveTerminalProject(projectId: string | null) {
   activeTerminalProjectId = projectId;
   activeDevTerminalProjectId = projectId;

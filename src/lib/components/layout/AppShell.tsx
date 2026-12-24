@@ -17,7 +17,6 @@ import ProjectHUD from '$lib/components/workspace/ProjectHUD.tsx';
 import { CreateWorktreeDialog } from '$lib/components/workspace/CreateWorktreeModal';
 import { openIssuesRequest } from '$lib/stores/tasks';
 
-import { homeDir } from '$lib/platform/shims/path';
 import { workingRootFor } from '$lib/stores/projectWorktrees';
 import TerminalPanel, { terminalTabActions } from '$lib/components/terminal/TerminalPanel.tsx';
 import { splitOf, terminalSplits as terminalSplitsStore } from '$lib/components/terminal/terminalSplits';
@@ -54,6 +53,7 @@ import ChatModePanel from '$lib/components/workspace/ChatModePanel.tsx';
 import {
   createProjectListChat,
   emptyOrNewProjectListChat,
+  noProjectTerminalFolder,
   prewarmStandaloneStructuredChat,
   topProjectListChat,
 } from '$lib/services/structured-chat/standalone-structured';
@@ -140,6 +140,7 @@ import {
   setActiveTerminalProject,
   releaseStartupShellClaim,
   createTerminalSession,
+  NO_PROJECT_TERMINAL_ID,
   activeSessionId,
   devActiveSessionId,
   getSessionPromptTargetLabel,
@@ -565,8 +566,6 @@ function subscribeWindowSize(onChange: () => void) {
     root.classList.remove('window-resizing');
   };
 }
-
-const NO_PROJECT_TERMINAL_ID = '__no-project__';
 
 export default function AppShell() {
   // 1 December through 5 January, local time.
@@ -2262,7 +2261,7 @@ export default function AppShell() {
     rightSidebarVisible.set(true);
     setTerminalRoomOpen(true);
     // No project: terminals belong to a placeholder project so they can be
-    // created and listed like any other, starting in the chat's or home folder.
+    // created and listed like any other, starting in the chat's own folder.
     const ownerId = noProjectTerminals ? NO_PROJECT_TERMINAL_ID : activeProjectIdValue!;
     // Only when nothing is active: behind a no-project chat the real project
     // stays active, and agents and MCP must keep pointing at it.
@@ -2271,23 +2270,26 @@ export default function AppShell() {
       // Always name the folder: mid-switch the backend's fallback is still the
       // previous project's root.
       const cwd = noProjectTerminals
-        ? standaloneRootPath ?? ((await homeDir()) || undefined)
+        ? await noProjectTerminalFolder(activeStandaloneRecord?.id ?? null)
         : workingRootFor(ownerId, project?.root_path);
       await createTerminalSession(cwd, undefined, ownerId);
     };
+    const openShell = () => void createShell().catch((error) => {
+      showToast(`Couldn't open a terminal: ${error instanceof Error ? error.message : String(error)}`, 'error');
+    });
     // Judge by real shells, not pane slots: an agent session can occupy a pane
     // (or the startup claim can already be spent) and the tab must still open
     // a terminal of its own.
     const shellCount = () => (get(projectTerminalStates).get(ownerId)?.sessions ?? []).filter((s) => !isAgentSession(s) && !s.hidden && s.isRunning).length;
     if (shellCount() > 0) {
-      if (createNewShell) void createShell();
+      if (createNewShell) openShell();
       return;
     }
     if (claimStartupShell(ownerId)) {
-      void createShell();
+      openShell();
     } else {
       // Another opener holds the claim; if it produced no shell, make one.
-      window.setTimeout(() => { if (shellCount() === 0) void createShell(); }, 700);
+      window.setTimeout(() => { if (shellCount() === 0) openShell(); }, 700);
     }
   }
 
@@ -2781,7 +2783,7 @@ export default function AppShell() {
             <TerminalPanel
               projectId={NO_PROJECT_TERMINAL_ID}
               detached
-              startingCwd={standaloneRootPath ?? undefined}
+              resolveDetachedCwd={() => noProjectTerminalFolder(activeStandaloneRecord?.id ?? null)}
               isActiveProject={noProjectTerminals && showingTerminalTab}
               tabbed
               onLastClosed={() => removeRightTab(tab)}

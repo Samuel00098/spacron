@@ -116,6 +116,16 @@ export async function ensureStandaloneWorkspaceCwd(recordId: string, firstMessag
   return project.root_path;
 }
 
+/**
+ * The folder a no-project terminal starts in: the chat's own, made now if the
+ * chat has not started. Opening it also registers it with the backend, which
+ * refuses shells outside the open folders (so home would leave a blank pane).
+ */
+export async function noProjectTerminalFolder(recordId: string | null): Promise<string> {
+  if (recordId) return ensureStandaloneWorkspaceCwd(recordId);
+  return (await openStandaloneWorkspace('no-project-terminal', 'Terminal')).root_path;
+}
+
 /** Hydrate journal items onto a virtual pane without starting its CLI yet. */
 export async function hydrateStandaloneVirtualPane(recordId: string): Promise<number> {
   const paneId = virtualPaneForStandaloneRecord(recordId);
