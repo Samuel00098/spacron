@@ -33,6 +33,8 @@ import { aboutYouEnv } from '$lib/stores/aboutYou';
 import type { StructuredChatProvider } from './provider';
 import { initialStructuredState, RESUME_TURN_PROMPT, StructuredStateStore, withoutApproval } from './state';
 import { createStartGate } from './start-gate';
+import { createAcpSubagentTracker } from './acp-subagents';
+import { endOpenChildren } from './codex-subagents';
 import { acpCommandsFrom, setAgentCommands } from '$lib/services/agent-commands';
 
 type Json = Record<string, unknown>;
@@ -429,9 +431,9 @@ function capabilitiesForAgent(agent: string): import('./provider').StructuredPro
         steering: 'queue',
         contextUsage: true,
         mcp: true,
-        // ACP exposes no subagent RPC here: the provider method is what the
-        // registry checks before it claims a child is provider-native.
-        subagents: { supported: false, spawn: false, inspectTranscript: false },
+        // Read from the agent's own tool calls: ACP has no subagent RPC, so a
+        // child can be shown but not started or opened from here.
+        subagents: { supported: true, spawn: false, inspectTranscript: false },
         nativeCommands: agent === 'copilot',
         supportedAccessModes: ['ask', 'auto', 'full-access'],
       };
@@ -445,7 +447,7 @@ function capabilitiesForAgent(agent: string): import('./provider').StructuredPro
         steering: 'queue',
         contextUsage: true,
         mcp: true,
-        subagents: { supported: false, spawn: false, inspectTranscript: false },
+        subagents: { supported: true, spawn: false, inspectTranscript: false },
         nativeCommands: true,
         supportedAccessModes: ['ask', 'auto'],
       };
@@ -459,7 +461,7 @@ function capabilitiesForAgent(agent: string): import('./provider').StructuredPro
         steering: 'queue',
         contextUsage: true,
         mcp: true,
-        subagents: { supported: false, spawn: false, inspectTranscript: false },
+        subagents: { supported: true, spawn: false, inspectTranscript: false },
         nativeCommands: false,
         supportedAccessModes: ['ask', 'auto'],
       };
@@ -473,7 +475,7 @@ function capabilitiesForAgent(agent: string): import('./provider').StructuredPro
         steering: 'queue',
         contextUsage: false,
         mcp: true,
-        subagents: { supported: false, spawn: false, inspectTranscript: false },
+        subagents: { supported: true, spawn: false, inspectTranscript: false },
         nativeCommands: false,
         supportedAccessModes: ['ask'],
       };
@@ -522,6 +524,7 @@ function makeProvider(agent: string): StructuredChatProvider {
   const launchLabel = resolveAcpLaunch(agent).label;
   const stores = new StructuredStateStore();
   const sessions = new Map<number, { session: AcpSession; sessionId: string; cwd: string; modes?: string[]; permissions?: ReturnType<typeof permissionConfig>; modelConfigId?: string }>();
+  const subagents = createAcpSubagentTracker(agent, launchLabel);
   const activeAssistantIds = new Map<number, string>();
   const activeReasoningIds = new Map<number, string>();
   let segmentSequence = 0;
@@ -665,7 +668,7 @@ function makeProvider(agent: string): StructuredChatProvider {
           stores.update(sessionId, (state) => withoutApproval(state, event.requestId));
         } else if (event.type === 'idle' && serverTurn) {
           serverTurn = false;
-          stores.update(sessionId, (state) => state.status !== 'working' ? {} : { status: 'ready', approvals: [], stoppedTurn: null });
+          stores.update(sessionId, (state) => state.status !== 'working' ? {} : { status: 'ready', approvals: [], stoppedTurn: null, subagents: subagents.endTurn(sessionId, state.subagents, false) });
         }
       });
       await session.onExit(() => {
@@ -679,6 +682,7 @@ function makeProvider(agent: string): StructuredChatProvider {
           return {
             status: 'failed',
             error,
+            subagents: endOpenChildren(state.subagents, `${launch.label} stopped before this subagent finished.`),
             ...(state.status === 'working' ? { stoppedTurn: { reason: 'error', detail: error, at: Date.now() } } : {}),
           };
         });
@@ -854,6 +858,7 @@ function makeProvider(agent: string): StructuredChatProvider {
         status: 'ready',
         approvals: asked ? [askApproval(asked.requestId, 'antigravity', asked.questions)] : [],
         stoppedTurn,
+        subagents: subagents.endTurn(sessionId, state.subagents, stopReason === 'cancelled'),
         ...(stopReason && stopReason !== 'end_turn' && stopReason !== 'cancelled'
           ? { error: `Turn stopped (${stopReason.replace(/_/g, ' ')}).` }
           : {}),
@@ -868,6 +873,7 @@ function makeProvider(agent: string): StructuredChatProvider {
         approvals: [],
         error: message,
         stoppedTurn: { reason: 'error', detail: message, at: Date.now() },
+        subagents: subagents.endTurn(sessionId, state.subagents, false),
       });
     }
   }
@@ -1061,6 +1067,7 @@ function makeProvider(agent: string): StructuredChatProvider {
     activeReasoningIds.delete(sessionId);
     textAsks.delete(sessionId);
     effortIds.delete(sessionId);
+    subagents.forget(sessionId);
     stores.delete(sessionId);
     await runtime?.session.close().catch(() => undefined);
   }
@@ -1115,13 +1122,37 @@ function makeProvider(agent: string): StructuredChatProvider {
         stores.update(sessionId, (state) => ({ approvals: [...state.approvals, askApproval(request.requestId, kind, questions)] }));
         return;
       }
+      if (request.method === 'cursor/task') trackCursorTask(sessionId, params);
       void sessions.get(sessionId)?.session.respond(request.requestId, {}, { code: -32601, message: `Spacron cannot answer ${request.method}` });
     }
+  }
+
+  /** Returns true for an update that belongs to a subagent, not to this chat. */
+  function trackSubagents(sessionId: number, update: Json): boolean {
+    const state = stores.get(sessionId);
+    if (!state) return false;
+    // A child starts only during a turn, so replayed history raises none.
+    const { children, consumed } = subagents.observe(sessionId, update, state.subagents, state.status === 'working');
+    if (children !== state.subagents) stores.update(sessionId, { subagents: children });
+    return consumed;
+  }
+
+  /** Cursor's docs describe `cursor/task`, sent when one of its subagents finishes. */
+  function trackCursorTask(sessionId: number, params: Json): void {
+    trackSubagents(sessionId, {
+      sessionUpdate: 'tool_call_update', toolCallId: params.toolCallId, status: 'completed',
+      rawInput: { description: params.description, prompt: params.prompt, model: params.model, subagentType: str(params.subagentType) ?? 'subagent' },
+    });
   }
 
   function onNotification(sessionId: number, notification: Json): void {
     const params = rec(notification.params) ?? notification;
     const update = rec(params.update) ?? params;
+    if (notification.method === 'cursor/task') {
+      trackCursorTask(sessionId, params);
+      return;
+    }
+    if (trackSubagents(sessionId, update)) return;
     applyConfigOptions(sessionId, update);
     if (update.sessionUpdate === 'available_commands_update' && Array.isArray(update.availableCommands)) {
       const availableCommands = update.availableCommands.flatMap((entry) => {

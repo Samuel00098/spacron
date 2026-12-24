@@ -32,6 +32,7 @@ import { prepareStructuredVisuals } from './visuals';
 import { aboutYouEnv } from '$lib/stores/aboutYou';
 import { tokenSaverArgs } from '$lib/services/token-limits';
 import { RESUME_TURN_PROMPT, withoutApproval } from './state';
+import { applyCodexSubagentEvent, endOpenChildren } from './codex-subagents';
 
 export type StructuredAccess = 'ask' | 'auto' | 'full-access';
 export interface StructuredBackgroundTask {
@@ -415,6 +416,7 @@ async function startCodexSession(sessionId: number, cwd: string, opts: { access?
             status: 'failed',
             error,
             backgroundTasks: [],
+            subagents: endOpenChildren(s.subagents, 'Codex stopped before this subagent finished.'),
             ...(s.status === 'working' ? { stoppedTurn: { reason: 'error', detail: error, at: Date.now() } } : {}),
           };
         });
@@ -804,6 +806,12 @@ function trackCommand(sessionId: number, runtime: Runtime, method: string, item:
 function onNotification(sessionId: number, n: AcpNotification) {
   const method = str(n.method);
   const p = rec(n.params) ?? {};
+  const state = states.get(sessionId);
+  if (state) {
+    const { children, consumed } = applyCodexSubagentEvent(sessionId, state.threadId, state.subagents, method, p);
+    if (children !== state.subagents) update(sessionId, { subagents: children });
+    if (consumed) return;
+  }
   switch (method) {
     case 'item/started':
     case 'item/completed': {

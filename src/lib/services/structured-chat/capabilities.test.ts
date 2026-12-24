@@ -65,7 +65,7 @@ describe('structured provider capabilities and operations', () => {
       steering: 'queue',
       contextUsage: true,
       mcp: true,
-      subagents: { supported: false, spawn: false, inspectTranscript: false },
+      subagents: { supported: true, spawn: false, inspectTranscript: false },
       supportedAccessModes: ['ask', 'auto', 'full-access'],
     });
 
