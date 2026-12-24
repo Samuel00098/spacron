@@ -5,6 +5,8 @@ const mocks = vi.hoisted(() => ({
   spawn: vi.fn(),
   kill: vi.fn(),
   readTranscript: vi.fn(),
+  getBoundTranscript: vi.fn((..._args: unknown[]) => null as string | null),
+  readAgentScreen: vi.fn((..._args: unknown[]) => null as string | null),
   exitListeners: [] as Array<(info: { sessionId: number }) => void>,
   ensureStarted: vi.fn((..._args: unknown[]) => Promise.resolve(-1)),
   hydrate: vi.fn((..._args: unknown[]) => Promise.resolve(-1)),
@@ -15,6 +17,15 @@ vi.mock('$lib/services/terminal-chat', async (importOriginal) => {
   return {
     ...actual,
     readTerminalTranscript: (...args: unknown[]) => mocks.readTranscript(...args),
+    getBoundTranscript: (...args: unknown[]) => mocks.getBoundTranscript(...args),
+  };
+});
+
+vi.mock('$lib/services/terminal-screen', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('$lib/services/terminal-screen')>();
+  return {
+    ...actual,
+    readAgentScreen: (...args: unknown[]) => mocks.readAgentScreen(...args),
   };
 });
 
@@ -84,11 +95,15 @@ import {
   updateStandaloneStructuredRecord,
 } from './session-store';
 import { emptyOrNewProjectListChat } from './standalone-structured';
+import { threadPrompt } from './thread-links';
 import {
   __resetTerminalThreadsForTests,
   canSwitchTerminalThreadToChat,
   getTerminalThreadSessionId,
   launchTerminalThread,
+  readTerminalThreadMessages,
+  resolveReferencedTerminalThreads,
+  stripBootstrapBriefFromScreen,
   stripBootstrapBriefMessages,
   switchTerminalThreadToChat,
   switchThreadToTerminal,
@@ -105,6 +120,10 @@ beforeEach(() => {
   mocks.kill.mockResolvedValue(undefined);
   mocks.readTranscript.mockReset();
   mocks.readTranscript.mockResolvedValue(null);
+  mocks.getBoundTranscript.mockReset();
+  mocks.getBoundTranscript.mockReturnValue(null);
+  mocks.readAgentScreen.mockReset();
+  mocks.readAgentScreen.mockReturnValue(null);
   mocks.ensureStarted.mockClear();
   mocks.hydrate.mockClear();
 });
@@ -305,5 +324,207 @@ describe('terminal threads', () => {
     await deleteStandaloneStructuredRecord(record.id);
     expect(mocks.kill).toHaveBeenCalledWith(99);
     expect(get(structuredSessions)[record.id]).toBeUndefined();
+  });
+
+  it('strips Spacron startup brief and setup ack from a terminal screen without losing real output', () => {
+    const untouched = [
+      'Claude Code v2.1.358',
+      `> ${buildProjectBriefMessage('')}`,
+      'Read 1 file',
+      "• Ready. What's the task?",
+      '✻ Baked for 7s · done 10:20 AM',
+    ].join('\n');
+    expect(stripBootstrapBriefFromScreen(untouched)).toBe('');
+
+    const withWork = [
+      untouched,
+      '> Inspect auth.ts for token leaks',
+      'Found an unredacted bearer header on line 42.',
+    ].join('\n');
+    expect(stripBootstrapBriefFromScreen(withWork)).toBe(
+      '> Inspect auth.ts for token leaks\nFound an unredacted bearer header on line 42.',
+    );
+
+    const noBrief = 'Aider v0.82.0\nApplied edit to src/app.ts';
+    expect(stripBootstrapBriefFromScreen(noBrief)).toBe(noBrief);
+  });
+
+  it('pulls a live transcript-capable terminal thread into threadPrompt without switching to chat', async () => {
+    mocks.spawn.mockResolvedValueOnce(101);
+    const record = createProjectListChatRecord({
+      projectId: 'proj-1',
+      cwd: '/repo',
+      provider: 'claude',
+    });
+    await launchTerminalThread(record.id, { command: 'claude' });
+    noteAgentPrompted(101, 'Check database migrations');
+
+    mocks.readTranscript.mockResolvedValueOnce({
+      sessionId: 'sess-live-101',
+      revision: 'rev-2',
+      unchanged: false,
+      messages: [
+        { id: 'b1', kind: 'user', text: buildProjectBriefMessage('') },
+        { id: 'b2', kind: 'assistant', text: "Ready. What's the task?" },
+        { id: 'u1', kind: 'user', text: 'Check database migrations' },
+        { id: 'a1', kind: 'assistant', text: 'Migration 004 is missing a rollback index.' },
+      ],
+      busy: false,
+      truncated: false,
+      model: null,
+      effort: null,
+      contextUsed: null,
+      contextWindow: null,
+      permission: null,
+    });
+
+    const latestRecord = get(structuredSessions)[record.id];
+    const resolved = await resolveReferencedTerminalThreads([record.id], [latestRecord]);
+    const prompt = threadPrompt(
+      `Summarize spacron-thread://${record.id}`,
+      [latestRecord],
+      (id) => resolved.get(id) ?? recordItemsSnapshot(id),
+    );
+
+    expect(prompt).toContain('Check database migrations');
+    expect(prompt).toContain('Migration 004 is missing a rollback index.');
+    expect(prompt).not.toContain('Wait for your task.');
+    // Thread remains in terminal mode with its PTY untouched.
+    expect(get(structuredSessions)[record.id].view).toBe('terminal');
+    expect(getTerminalThreadSessionId(record.id)).toBe(101);
+    expect(get(structuredSessions)[record.id].nativeSessionId).toBe('sess-live-101');
+  });
+
+  it('appends live screen output when a terminal turn has not flushed to transcript yet', async () => {
+    mocks.spawn.mockResolvedValueOnce(102);
+    const record = createProjectListChatRecord({
+      projectId: 'proj-1',
+      cwd: '/repo',
+      provider: 'claude',
+    });
+    await launchTerminalThread(record.id, { command: 'claude' });
+    noteAgentPrompted(102, 'Run vitest on auth');
+
+    mocks.readTranscript.mockResolvedValueOnce({
+      sessionId: 'sess-live-102',
+      revision: 'rev-1',
+      unchanged: false,
+      messages: [
+        { id: 'u1', kind: 'user', text: 'Run vitest on auth' },
+      ],
+      busy: true,
+      truncated: false,
+      model: null,
+      effort: null,
+      contextUsed: null,
+      contextWindow: null,
+      permission: null,
+    });
+    mocks.readAgentScreen.mockReturnValueOnce('FAIL src/auth.test.ts: expected 200 to be 401');
+
+    const items = await readTerminalThreadMessages(record.id);
+    expect(items.some((item) => item.kind === 'user' && item.text === 'Run vitest on auth')).toBe(true);
+    expect(items.some((item) => item.kind === 'assistant' && item.text.includes('FAIL src/auth.test.ts'))).toBe(true);
+  });
+
+  it('falls back to the cleaned live terminal screen for terminal-only agents like Aider', async () => {
+    mocks.spawn.mockResolvedValueOnce(103);
+    const record = createProjectListChatRecord({
+      projectId: 'proj-1',
+      cwd: '/repo',
+      provider: 'claude',
+    });
+    await launchTerminalThread(record.id, { command: 'aider' });
+    mocks.readAgentScreen.mockReturnValueOnce('> Refactor parser.ts\nApplied 2 edits to src/parser.ts');
+
+    const latestRecord = get(structuredSessions)[record.id];
+    const resolved = await resolveReferencedTerminalThreads([record.id], [latestRecord]);
+    const prompt = threadPrompt(
+      `Review spacron-thread://${record.id}`,
+      [latestRecord],
+      (id) => resolved.get(id) ?? recordItemsSnapshot(id),
+    );
+
+    expect(prompt).toContain('Applied 2 edits to src/parser.ts');
+    expect(mocks.readTranscript).not.toHaveBeenCalled();
+  });
+
+  it('does not leak bootstrap brief when dragging an untouched fresh terminal thread', async () => {
+    mocks.spawn.mockResolvedValueOnce(104);
+    const record = createProjectListChatRecord({
+      projectId: 'proj-1',
+      cwd: '/repo',
+      provider: 'claude',
+    });
+    await launchTerminalThread(record.id, { command: 'claude' });
+    mocks.readTranscript.mockResolvedValueOnce({
+      sessionId: 'sess-untouched',
+      revision: 'rev-1',
+      unchanged: false,
+      messages: [
+        { id: 'b1', kind: 'user', text: buildProjectBriefMessage('') },
+        { id: 'b2', kind: 'assistant', text: "Ready. What's the task?" },
+      ],
+      busy: false,
+      truncated: false,
+      model: null,
+      effort: null,
+      contextUsed: null,
+      contextWindow: null,
+      permission: null,
+    });
+    mocks.readAgentScreen.mockReturnValueOnce([
+      'Claude Code v2.1.358',
+      `> ${buildProjectBriefMessage('')}`,
+      'Read 1 file',
+      "• Ready. What's the task?",
+    ].join('\n'));
+
+    const latestRecord = get(structuredSessions)[record.id];
+    const resolved = await resolveReferencedTerminalThreads([record.id], [latestRecord]);
+    expect(resolved.get(record.id)).toEqual([]);
+    expect(() => threadPrompt(
+      `Check spacron-thread://${record.id}`,
+      [latestRecord],
+      (id) => resolved.get(id) ?? recordItemsSnapshot(id),
+    )).toThrow();
+  });
+
+  it('preserves bound nativeSessionId when a terminal thread exits so its transcript remains readable', async () => {
+    mocks.spawn.mockResolvedValueOnce(105);
+    const record = createProjectListChatRecord({
+      projectId: 'proj-1',
+      cwd: '/repo',
+      provider: 'claude',
+    });
+    await launchTerminalThread(record.id, { command: 'claude' });
+    mocks.getBoundTranscript.mockReturnValueOnce('sess-after-exit');
+
+    for (const listener of mocks.exitListeners) listener({ sessionId: 105 });
+    expect(getTerminalThreadSessionId(record.id)).toBeNull();
+    expect(get(structuredSessions)[record.id].nativeSessionId).toBe('sess-after-exit');
+
+    mocks.readTranscript.mockResolvedValueOnce({
+      sessionId: 'sess-after-exit',
+      revision: 'rev-1',
+      unchanged: false,
+      messages: [
+        { id: 'u1', kind: 'user', text: 'Summarize build error' },
+        { id: 'a1', kind: 'assistant', text: 'Missing export in index.ts' },
+      ],
+      busy: false,
+      truncated: false,
+      model: null,
+      effort: null,
+      contextUsed: null,
+      contextWindow: null,
+      permission: null,
+    });
+
+    const items = await readTerminalThreadMessages(record.id);
+    expect(items.map((item) => `${item.kind}:${item.text}`)).toEqual([
+      'user:Summarize build error',
+      'assistant:Missing export in index.ts',
+    ]);
   });
 });

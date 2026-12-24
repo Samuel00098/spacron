@@ -29,6 +29,7 @@ import {
   transcriptAgentFor,
   type TerminalChatItem,
 } from '$lib/services/terminal-chat';
+import { readAgentScreen } from '$lib/services/terminal-screen';
 import { showToast } from '$lib/stores/notification';
 import { isAgentUpdating } from '$lib/stores/agentUpdates';
 import { isSafeVisualsKey } from '$lib/services/visualControls';
@@ -83,6 +84,158 @@ export function stripBootstrapBriefMessages(items: readonly TerminalChatItem[]):
   return nextUserIdx < 0 ? [] : items.slice(nextUserIdx);
 }
 
+const BRIEF_START_RE = /^\s*[›>❯]?\s*(?:(?:Your assigned name is [^\r\n]+\.)|Before taking any action, read and follow "[^\r\n]+". Resolve a relative path from your working directory\.|(?:SPACRON|SORYQ) AGENT BRIEF\b)/;
+const BRIEF_END_RE = /(?:Wait for your task\.|arrives in your next message\b)/;
+const SCREEN_PROMPT_ROW_RE = /^\s*[›>❯]\s+\S/;
+const BRIEF_ACK_LINE_RE = /^\s*(?:[•·*]?\s*read\s+\d+\s+files?\b.*|[•·*✻✽✶✳✢]?\s*(?:ready(?:\.\s*what'?s\s+(?:the|your)\s+task\??|\s+for\s+(?:the|your)\s+task\.?)?|understood\.?(?:\s*(?:waiting|ready)\s+for\s+(?:the|your)\s+task\.?)?|got it\.?(?:\s*(?:waiting|ready)\s+for\s+(?:the|your)\s+task\.?)?|waiting\s+for\s+(?:the|your)\s+task\.?)|[✻✽✶✳✢·*]\s*\w+\s+for\s+\d+(?:m\s*)?\d*s\b.*)$/i;
+
+/**
+ * Strip Spacron's silent startup brief (and its immediate "Ready" ack) from a
+ * cleaned terminal screen so referencing an untouched terminal does not leak
+ * internal brief instructions as conversation history.
+ */
+export function stripBootstrapBriefFromScreen(screen: string): string {
+  const lines = screen.replace(/\r/g, '').split('\n');
+  const startIdx = lines.findIndex((line) => BRIEF_START_RE.test(line));
+  if (startIdx < 0) return screen.trim();
+
+  let endIdx = -1;
+  for (let i = startIdx; i < lines.length; i += 1) {
+    if (BRIEF_END_RE.test(lines[i])) {
+      endIdx = i;
+      break;
+    }
+  }
+  if (endIdx < 0) return screen.trim();
+
+  const after = lines.slice(endIdx + 1);
+  const nextPromptIdx = after.findIndex((line) => SCREEN_PROMPT_ROW_RE.test(line));
+  if (nextPromptIdx >= 0) {
+    return after.slice(nextPromptIdx).join('\n').trim();
+  }
+
+  const substantive = after.filter((line) => {
+    const trimmed = line.trim();
+    return trimmed.length > 0 && !BRIEF_ACK_LINE_RE.test(trimmed);
+  });
+  return substantive.length > 0 ? after.join('\n').trim() : '';
+}
+
+function normalizeForMatch(text: string): string {
+  return text.replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+/**
+ * Read the latest conversation items for a terminal-mode thread without
+ * switching it to Chat mode. Prefers the CLI's structured transcript on disk
+ * (syncing it into the thread's journal) and falls back to — or supplements
+ * with — the live xterm screen for terminal-only agents and unflushed turns.
+ */
+export async function readTerminalThreadMessages(recordId: string): Promise<TerminalChatItem[]> {
+  const record = get(structuredSessions)[recordId];
+  if (!record) return [];
+  if (record.view !== 'terminal') return recordItemsSnapshot(recordId);
+
+  const command = (record.preset ?? commandForStructuredAgent(record.provider)).trim();
+  const transcriptAgent = transcriptAgentFor(command);
+  const livePtyId = getTerminalThreadSessionId(recordId);
+  const bound = livePtyId !== null ? getBoundTranscript(livePtyId) : null;
+  const boundOrNative = bound ?? record.nativeSessionId;
+
+  if (transcriptAgent && (livePtyId !== null || boundOrNative)) {
+    const transcript = await readTerminalTranscript({
+      sessionId: livePtyId ?? 0,
+      agent: transcriptAgent,
+      cwd: record.cwd,
+      sinceMs: livePtyId !== null ? (getSessionAgentStartedAt(livePtyId) ?? record.createdAt) : record.createdAt,
+      boundSessionId: boundOrNative,
+      knownRevision: null,
+      account: record.accountId,
+    }).catch(() => null);
+    if (transcript) {
+      const filtered = stripBootstrapBriefMessages(transcript.messages);
+      if (filtered.length > 0) {
+        syncTerminalTranscriptIntoRecord(recordId, filtered);
+        if (transcript.sessionId && !record.nativeSessionId && filtered.some((item) => item.kind === 'user')) {
+          updateStandaloneStructuredRecord(recordId, { nativeSessionId: transcript.sessionId });
+        }
+      }
+    }
+  }
+
+  const saved = recordItemsSnapshot(recordId);
+
+  if (livePtyId !== null) {
+    const liveTask = get(agentTurnStates)[livePtyId]?.task?.trim() || null;
+    const spoken = saved.filter(
+      (item) => (item.kind === 'user' || item.kind === 'assistant') && typedPrompt(item.text ?? '').trim().length > 0,
+    );
+
+    if (spoken.length > 0) {
+      if (liveTask) {
+        const wantedPrefix = normalizeForMatch(liveTask.replace(/…$/, ''));
+        const lastUser = [...spoken].reverse().find((item) => item.kind === 'user');
+        const lastUserFirstLine = lastUser
+          ? normalizeForMatch(
+            typedPrompt(lastUser.text)
+              .split(/\r?\n/)
+              .map((line) => line.trim())
+              .find(Boolean) ?? '',
+          )
+          : '';
+        const taskInTranscript = Boolean(wantedPrefix) && Boolean(lastUserFirstLine)
+          && (lastUserFirstLine === wantedPrefix
+            || (wantedPrefix.length >= 20 && lastUserFirstLine.startsWith(wantedPrefix)));
+        const lastSpoken = spoken[spoken.length - 1];
+
+        if (!taskInTranscript) {
+          const rawScreen = readAgentScreen(livePtyId, { maxLines: 120 });
+          const cleaned = rawScreen ? stripBootstrapBriefFromScreen(rawScreen) : '';
+          if (cleaned) {
+            return [...saved, { id: 'terminal-screen-live', kind: 'assistant', text: `[Live terminal screen]\n${cleaned}` }];
+          }
+        } else if (lastSpoken?.kind === 'user') {
+          const replyTail = readAgentScreen(livePtyId, { prompt: liveTask, maxLines: 120 })?.trim() ?? '';
+          const cleanedReply = replyTail ? stripBootstrapBriefFromScreen(replyTail) : '';
+          if (cleanedReply) {
+            return [...saved, { id: 'terminal-screen-live', kind: 'assistant', text: `[Live terminal output]\n${cleanedReply}` }];
+          }
+        }
+      }
+      return saved;
+    }
+
+    const rawScreen = readAgentScreen(livePtyId, { maxLines: 200 });
+    const cleaned = rawScreen ? stripBootstrapBriefFromScreen(rawScreen) : '';
+    if (cleaned) {
+      return [...saved, { id: 'terminal-screen-live', kind: 'assistant', text: `[Live terminal screen]\n${cleaned}` }];
+    }
+  }
+
+  return saved;
+}
+
+/**
+ * Resolve fresh messages for any terminal-mode threads referenced in a chat
+ * prompt so dragging or `@`-linking a live terminal thread includes its current
+ * transcript or rendered screen without switching it to Chat first.
+ */
+export async function resolveReferencedTerminalThreads(
+  ids: readonly string[],
+  threads: readonly StructuredSessionRecord[],
+): Promise<Map<string, TerminalChatItem[]>> {
+  const result = new Map<string, TerminalChatItem[]>();
+  const terminalIds = ids.filter((id) => threads.find((entry) => entry.id === id)?.view === 'terminal');
+  if (!terminalIds.length) return result;
+  const entries = await Promise.all(
+    terminalIds.map(async (id) => [id, await readTerminalThreadMessages(id)] as const),
+  );
+  for (const [id, items] of entries) {
+    result.set(id, items);
+  }
+  return result;
+}
+
 function ensureWatchers(): void {
   if (watchingTerminals) return;
   watchingTerminals = true;
@@ -105,7 +258,11 @@ function ensureWatchers(): void {
     });
     const record = get(structuredSessions)[matchedRecordId];
     if (record && record.view === 'terminal') {
-      updateStandaloneStructuredRecord(matchedRecordId, { lifecycle: 'detached' });
+      const bound = getBoundTranscript(sessionId);
+      updateStandaloneStructuredRecord(matchedRecordId, {
+        lifecycle: 'detached',
+        ...(bound && !record.nativeSessionId ? { nativeSessionId: bound } : {}),
+      });
     }
   });
 

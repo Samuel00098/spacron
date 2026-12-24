@@ -4,6 +4,7 @@ import { useFloatingComposer } from './useFloatingComposer';
 import { stripSideChatContext, typedPrompt } from '$lib/services/side-chat-context';
 import { addSideChat } from '$lib/services/structured-chat/side-chats';
 import { canReference, samePlace, threadIds, threadPrompt, threadToken } from '$lib/services/structured-chat/thread-links';
+import { resolveReferencedTerminalThreads } from '$lib/services/structured-chat/terminal-threads';
 import { forkStructuredSession, structuredSessions, recordItemsSnapshot, linkThreads, openStructuredRecordBeside, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 import { visibleAgentPrompt } from '$lib/services/orchestrator/agent-charter';
 import LiveAgentVoice from './LiveAgentVoice';
@@ -1302,7 +1303,10 @@ export default function TerminalChatView({
         if (arenaLabel) throw new Error('Thread links are unavailable in Agent Arena.');
         if (!source) throw new Error('No active thread.');
         const ids = threadIds(text, reachable);
-        text = threadPrompt(text, reachable, recordItemsSnapshot);
+        const terminalItems = ids.length <= 5 && !text.startsWith('/')
+          ? await resolveReferencedTerminalThreads(ids, reachable)
+          : new Map<string, TerminalChatItem[]>();
+        text = threadPrompt(text, reachable, (id) => terminalItems.get(id) ?? recordItemsSnapshot(id));
         linkThreads(source.id, ids);
       } catch (err) {
         setError(String(err));
