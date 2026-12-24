@@ -239,36 +239,95 @@ function loadJournal(id: string): PersistedJournal | null {
 
 export const structuredSessions = writable<Record<string, StructuredSessionRecord>>(loadRecords());
 
-/** Read journals back from IndexedDB, and move any still in localStorage over. */
-async function hydrateJournals(): Promise<void> {
-  if (!idbUsable) return;
+/**
+ * Chats whose saved journal has not been read back yet. What is in memory for
+ * one of these is not the whole conversation, so it is never saved over the
+ * saved one: it is added to it once that arrives.
+ */
+const unloadedJournals = new Set<string>();
+const journalLoads = new Map<string, Promise<void>>();
+
+/** Read one chat's saved journal now, if it has not been. Never rejects. */
+export function loadSavedJournal(id: string): Promise<void> {
+  if (!idbUsable || !unloadedJournals.has(id)) return Promise.resolve();
+  let load = journalLoads.get(id);
+  if (!load) {
+    load = readSavedJournal(id)
+      .catch(() => {
+        idbUsable = false;
+        if (dirtyJournals.size) scheduleSave();
+      })
+      .finally(() => { journalLoads.delete(id); });
+    journalLoads.set(id, load);
+  }
+  return load;
+}
+
+async function readSavedJournal(id: string): Promise<void> {
   const store = storage();
-  try {
-    for (const id of Object.keys(get(structuredSessions))) {
-      const key = JOURNAL_PREFIX + id;
-      const saved = await idbGet(key);
-      const legacy = store?.getItem(key) ?? null;
-      if (saved) {
-        if (!idbJournals.has(id)) idbJournals.set(id, saved);
-      } else if (legacy) {
-        await idbSet(key, legacy);
-        if (!idbJournals.has(id)) idbJournals.set(id, legacy);
-      }
-      if (legacy) { try { store?.removeItem(key); } catch { /* ignore */ } }
-      // Backfill older chats without opening every journal during sidebar rendering.
-      const record = get(structuredSessions)[id];
-      if (record && !record.previousAgentCommands && (saved ?? legacy)?.includes('"agentSwitch"')) {
-        const items = new StructuredEventJournal(id, record.provider, loadJournal(id)).snapshot().items;
-        const previousAgentCommands = previousAgents(items, record.preset ?? commandForAgent(record.provider));
-        structuredSessions.update(all => ({ ...all, [id]: { ...record, previousAgentCommands } }));
-        scheduleSave();
-      }
-    }
-  } catch {
-    idbUsable = false;
+  const key = JOURNAL_PREFIX + id;
+  const saved = await idbGet(key);
+  const legacy = store?.getItem(key) ?? null;
+  if (!saved && legacy) await idbSet(key, legacy);
+  if (legacy) { try { store?.removeItem(key); } catch { /* ignore */ } }
+  // Deleted while it was being read.
+  if (!unloadedJournals.delete(id)) {
+    if (!saved && legacy) await idbDelete(key);
+    return;
+  }
+  const raw = saved ?? legacy;
+  if (!raw) return;
+  idbJournals.set(id, raw);
+  if (saved) addEarlyEvents(id);
+  // Backfill older chats without opening every journal during sidebar rendering.
+  const record = get(structuredSessions)[id];
+  if (record && !record.previousAgentCommands && raw.includes('"agentSwitch"')) {
+    const items = new StructuredEventJournal(id, record.provider, loadJournal(id)).snapshot().items;
+    const previousAgentCommands = previousAgents(items, record.preset ?? commandForAgent(record.provider));
+    structuredSessions.update(all => ({ ...all, [id]: { ...record, previousAgentCommands } }));
+    scheduleSave();
   }
 }
-void hydrateJournals();
+
+/** The chat was read or written before its saved journal arrived: put the two together. */
+function addEarlyEvents(id: string): void {
+  const early = journals.get(id);
+  const record = get(structuredSessions)[id];
+  if (!early || !record) return;
+  const journal = new StructuredEventJournal(id, record.provider, loadJournal(id));
+  if (early.foldedItems.length) {
+    journal.record(early.foldedItems.map((item) => ({ type: item.kind === 'user' ? 'user.message' : 'assistant.text', payload: { item } })));
+  }
+  for (const event of early.since(0)) {
+    journal.record([{ type: event.type, payload: event.payload, ...(event.type === 'turn.started' ? { turn: 'next' as const } : {}) }], event.at);
+  }
+  journals.set(id, journal);
+  if (early.lastSeq > 0) {
+    dirtyJournals.add(id);
+    scheduleSave();
+  }
+  // Redraw whatever was shown from the partial journal.
+  patchRecord(id, { lastSeq: journal.lastSeq });
+  const paneId = findPaneForRecord(id);
+  if (paneId !== null) hydrateStructuredHistory(paneId);
+}
+
+/** Read every journal back from IndexedDB, and move any still in localStorage over. */
+async function hydrateJournals(): Promise<void> {
+  if (!idbUsable) return;
+  const ids = Object.keys(get(structuredSessions));
+  for (const id of ids) unloadedJournals.add(id);
+  for (const id of ids) await loadSavedJournal(id);
+}
+
+let journalsReady = false;
+const journalsLoaded = hydrateJournals().finally(() => { journalsReady = true; });
+
+/** Run `task` once every saved chat has been read back: now, if they have been. */
+export function whenJournalsLoaded(task: () => void): void {
+  if (journalsReady) task();
+  else void journalsLoaded.then(task);
+}
 
 const journals = new Map<string, StructuredEventJournal>();
 const dirtyJournals = new Set<string>();
@@ -283,7 +342,7 @@ function scheduleSave(): void {
 function isBlankListChat(record: StructuredSessionRecord): boolean {
   if (!record.listChat || record.titleAuto !== true || record.title || record.pinned
     || record.view === 'terminal' || record.lifecycle === 'working' || record.arenaMetrics) return false;
-  if (record.lastSeq > 0 && !journals.has(record.id) && !loadJournal(record.id)) return false;
+  if (record.lastSeq > 0 && (unloadedJournals.has(record.id) || (!journals.has(record.id) && !loadJournal(record.id)))) return false;
   return !recordHasConversation(record) && !readChatDraft(record.id);
 }
 
@@ -316,6 +375,7 @@ export function flushSessionStore(): void {
       clearChatDraft(id);
       forgetInflightSend(id);
       try { store.removeItem(JOURNAL_PREFIX + id); } catch { /* ignore */ }
+      unloadedJournals.delete(id);
       if (idbUsable) { idbJournals.delete(id); void idbDelete(JOURNAL_PREFIX + id).catch(() => {}); }
       journals.delete(id);
     }
@@ -323,9 +383,12 @@ export function flushSessionStore(): void {
   for (const id of evictedIds) {
     deleteRecordVisualsIfUnused(all[id]?.visualsKey, evictedIds);
   }
+  const waiting: string[] = [];
   for (const id of dirtyJournals) {
     const journal = journals.get(id);
     if (!journal || !keptIds.has(id)) continue;
+    // Its saved conversation is still being read: writing now would replace it.
+    if (idbUsable && unloadedJournals.has(id)) { waiting.push(id); continue; }
     if (idbUsable) {
       const json = JSON.stringify(journal.toJSON());
       idbJournals.set(id, json);
@@ -343,6 +406,7 @@ export function flushSessionStore(): void {
     }
   }
   dirtyJournals.clear();
+  for (const id of waiting) dirtyJournals.add(id);
   if (kept.length !== Object.keys(all).length) {
     structuredSessions.set(Object.fromEntries(kept.map((record) => [record.id, record])));
   }
@@ -1015,6 +1079,12 @@ export function syncTerminalTranscriptIntoRecord(
 async function openRecordInPane(paneId: number, record: StructuredSessionRecord): Promise<void> {
   const provider = structuredChatProvider(record.provider);
   if (!provider) throw new Error(`No structured chat provider for ${record.provider}`);
+  if (unloadedJournals.has(record.id)) {
+    await loadSavedJournal(record.id);
+    const current = get(structuredSessions)[record.id];
+    if (!current || (paneRecords.get(paneId) ?? pendingLinks.get(paneId) ?? record.id) !== record.id) return;
+    record = current;
+  }
   const access = accessFor(record);
   const visualsKey = ensureRecordVisualsKey(record);
   bindStructuredVisualsKey(paneId, visualsKey);
@@ -2034,6 +2104,7 @@ export function __resetSessionStoreForTests(): void {
   restoring.clear();
   journals.clear();
   dirtyJournals.clear();
+  unloadedJournals.clear();
   modelNamed.clear();
   nextVirtualPaneId = -1000;
   structuredSessions.set({});
@@ -2349,6 +2420,7 @@ export async function attachStandaloneRecordToPane(
   opts: { startProvider?: boolean } = {},
 ): Promise<boolean> {
   startSessionStore();
+  if (unloadedJournals.has(recordId)) await loadSavedJournal(recordId);
   const record = get(structuredSessions)[recordId];
   const provider = record ? structuredChatProvider(record.provider) : null;
   if (!record || !provider) return false;
@@ -2417,6 +2489,7 @@ export async function deleteStandaloneStructuredRecord(recordId: string): Promis
   forgetInflightSend(recordId);
   const store = storage();
   try { store?.removeItem(JOURNAL_PREFIX + recordId); } catch { /* ignore */ }
+  unloadedJournals.delete(recordId);
   idbJournals.delete(recordId);
   journals.delete(recordId);
   dirtyJournals.delete(recordId);
@@ -2534,6 +2607,7 @@ export function pruneStructuredSessions(cutoff: number, standalone: boolean): nu
   const store = storage();
   for (const record of doomed) {
     try { store?.removeItem(JOURNAL_PREFIX + record.id); } catch { /* ignore */ }
+    unloadedJournals.delete(record.id);
     idbJournals.delete(record.id);
     journals.delete(record.id);
     dirtyJournals.delete(record.id);

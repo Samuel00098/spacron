@@ -25,6 +25,7 @@ vi.mock('./session-store', async () => {
     recordForPane: () => null,
     recordItemsSnapshot: (id: string) => h.items[id] ?? [],
     subscribeStructuredEvents: () => () => {},
+    whenJournalsLoaded: (task: () => void) => task(),
     updateStandaloneStructuredRecord: (id: string, patch: Record<string, unknown>) => {
       h.sessions.update((all) => ({ ...all, [id]: { ...all[id], ...patch } }));
     },

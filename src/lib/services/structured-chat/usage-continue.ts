@@ -25,6 +25,7 @@ import {
   structuredSessions,
   subscribeStructuredEvents,
   updateStandaloneStructuredRecord,
+  whenJournalsLoaded,
   type StructuredSessionRecord,
 } from './session-store';
 import { sendStandaloneStructuredMessage } from './standalone-structured';
@@ -146,7 +147,10 @@ export function startUsageContinue(): () => void {
     if (on) scanUsageContinue();
     else for (const recordId of [...pending.keys()]) cancel(recordId);
   });
-  const startup = setTimeout(scanUsageContinue, STARTUP_SCAN_DELAY_MS);
+  // A chat still being read back from disk looks empty, so its limit would be missed.
+  const startup = setTimeout(() => {
+    whenJournalsLoaded(() => { if (stopWatching) scanUsageContinue(); });
+  }, STARTUP_SCAN_DELAY_MS);
   stopWatching = () => {
     offEvents();
     offRecords();
