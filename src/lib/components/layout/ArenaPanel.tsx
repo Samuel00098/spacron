@@ -153,13 +153,13 @@ export default function ArenaPanel({ projectId, rootPath }: { projectId?: string
                   <Dropdown ariaLabel="Workspace" value={placement} disabled={arena.launching}
                     options={[
                       ...(!remote ? [{ value: 'empty', label: 'Spacron Arena · Empty folders' }] : []),
-                      ...(projectId && !remote && !rootPath?.match(/[\\/]Spacron Arena$/i)
+                      ...(projectId && !remote && !rootPath?.match(/[\\/](?:Spacron Arena|\.spacron[\\/]scratch[\\/]arena)$/i)
                         ? [{ value: 'copy', label: 'Spacron Arena · Copy current project' }] : []),
                       ...(projectId ? [{ value: 'git', label: 'Current project · Git worktrees' }] : []),
                     ]}
                     onChange={value => { setPlacement(value as ArenaPlacement); setConfirmed(false); }} />
                   <p className="bots-helper">{placement === 'empty'
-                    ? 'Start fresh in your home folder under Spacron Arena. No Git required.'
+                    ? 'Start fresh in your Spacron scratch folder (~/.spacron/scratch/arena). No Git required.'
                     : placement === 'copy' ? 'Copy project files without Git, Spacron state, .env files or common dependency folders.'
                     : 'Start each competitor from the current Git commit.'}</p>
                 </div>

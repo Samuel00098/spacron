@@ -218,7 +218,7 @@ async function persistRuns(projectId: string, runs: ArenaRun[], deleting = false
 
 export interface ArenaRunDeps {
   random: () => number;
-  prepareArena: (run: string, count: number, sourceId: string | null) => Promise<{ id: string; root_path: string }>;
+  prepareArena: (run: string, count: number, sourceId: string | null, name?: string) => Promise<{ id: string; root_path: string; run_path?: string }>;
   createWorktree: (args: {
     projectId: string;
     taskId: string;
@@ -232,9 +232,9 @@ export interface ArenaRunDeps {
 
 const defaultDeps: ArenaRunDeps = {
   random: Math.random,
-  prepareArena: async (run, count, sourceId) => {
+  prepareArena: async (run, count, sourceId, name) => {
     const { prepareArenaProject } = await import('$lib/services/arena-project');
-    return prepareArenaProject(run, count, sourceId);
+    return prepareArenaProject(run, count, sourceId, name);
   },
   createWorktree: async (args) => {
     const { createTaskWorktree } = await import('$lib/services/orchestrator/worktree-manager');
@@ -342,10 +342,17 @@ async function launchRun(
   try {
     let runFolder: string | undefined;
     if (placement !== 'git') {
-      const arena = await mergedDeps.prepareArena(id, selected.length, placement === 'copy' ? projectId : null);
+      const arena = await mergedDeps.prepareArena(
+        id,
+        selected.length,
+        placement === 'copy' ? projectId : null,
+        matchName?.trim() || trimmedTask,
+      );
       projectId = arena.id;
       const separator = arena.root_path.includes('\\') ? '\\' : '/';
-      runFolder = arena.root_path + separator + id + separator;
+      runFolder = arena.run_path
+        ? (arena.run_path.endsWith(separator) ? arena.run_path : arena.run_path + separator)
+        : arena.root_path + separator + id + separator;
       await loadArena(projectId, arena.root_path);
       arenaState.update(state => ({ ...state, launching: true }));
     }

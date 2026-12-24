@@ -1,10 +1,19 @@
 import { invoke } from '@tauri-apps/api/core';
 
-type ArenaFolder = { id: string; root_path: string };
+type ArenaFolder = { id: string; root_path: string; run_path?: string };
 
-export async function prepareArenaProject(run: string, count: number, sourceId: string | null): Promise<ArenaFolder> {
+export async function prepareArenaProject(
+  run: string,
+  count: number,
+  sourceId: string | null,
+  name?: string,
+): Promise<ArenaFolder> {
   try {
-    return await invoke<ArenaFolder>('arena_prepare_folders', { run, count, sourceId });
+    const trimmed = name?.trim();
+    return await invoke<ArenaFolder>(
+      'arena_prepare_folders',
+      trimmed ? { run, count, sourceId, name: trimmed } : { run, count, sourceId },
+    );
   } catch (error) {
     // The old command always registered a project, even for an empty run.
     if (String(error).includes('Unknown RPC command: arena_prepare_folders')) {

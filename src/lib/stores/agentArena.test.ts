@@ -125,16 +125,16 @@ describe('agent arena', () => {
 
   it.each(['empty', 'copy'] as const)('uses independent Arena folders for %s without Git', async placement => {
     const d = deps();
-    const prepareArena = vi.fn(async (_id: string, _count: number, _source: string | null) =>
-      ({ id: 'dedicated', root_path: 'C:/Spacron Arena' }));
+    const prepareArena = vi.fn(async (_id: string, _count: number, _source: string | null, _name?: string) =>
+      ({ id: 'dedicated', root_path: 'C:/home/.spacron/scratch/arena', run_path: 'C:/home/.spacron/scratch/arena/2026-12-24-build-a-website-a1b2c3d4' }));
     const agents = ['codex', 'claude'].map(command => ({ name: command, command }));
     const { run } = await startArenaRun(placement === 'empty' ? '' : 'original', null,
       { task: 'Build a website', placement, agents, confirmed: true }, { ...d, prepareArena });
-    expect(prepareArena).toHaveBeenCalledWith(run?.id, 2, placement === 'copy' ? 'original' : null);
+    expect(prepareArena).toHaveBeenCalledWith(run?.id, 2, placement === 'copy' ? 'original' : null, 'Build a website');
     expect(d.createWorktree).not.toHaveBeenCalled();
     for (const [i, agent] of agents.entries()) {
       expect(d.spawnAgent).toHaveBeenCalledWith(agent.command, expect.objectContaining({
-        projectId: 'dedicated', worktreePath: `C:/Spacron Arena/${run?.id}/${i + 1}`,
+        projectId: 'dedicated', worktreePath: `C:/home/.spacron/scratch/arena/2026-12-24-build-a-website-a1b2c3d4/${i + 1}`,
       }));
     }
     expect(projectState.write).toHaveBeenCalledWith('dedicated', 'arena.json', expect.any(String));

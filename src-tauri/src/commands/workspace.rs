@@ -11,17 +11,22 @@ use crate::rpc::State;
 #[path = "arena_folders.rs"]
 mod arena_folders;
 
+#[derive(serde::Serialize)]
+pub struct ArenaPreparedFolders {
+    pub id: String,
+    pub root_path: PathBuf,
+    pub run_path: PathBuf,
+}
+
 #[spacron_rpc_macro::spacron_command(async)]
 pub fn arena_prepare_folders(
     run: String,
     count: usize,
     source_id: Option<String>,
+    name: Option<String>,
     state: State<AppState>,
-) -> Result<Project, String> {
-    let home = dirs::home_dir().ok_or("Home directory unavailable")?;
-    let home = std::fs::canonicalize(home)
-        .map(crate::commands::clean_path_buf)
-        .map_err(|e| e.to_string())?;
+) -> Result<ArenaPreparedFolders, String> {
+    let shelf = super::chat_workspace::scratch_shelf(&state.config_dir);
     let source = match source_id {
         Some(id) => Some(
             state.workspace_manager.list_projects().into_iter()
@@ -31,20 +36,33 @@ pub fn arena_prepare_folders(
         ),
         None => None,
     };
-    let root = arena_folders::prepare(&home, source.as_deref(), &run, count)?;
-    // Preserve the original path-derived history key without registering a
+    let folder = match name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(label) => super::chat_workspace::folder_name(label),
+        None => run,
+    };
+    let (root, run_path) = arena_folders::prepare(&shelf, source.as_deref(), &folder, count)?;
+    // Preserve a stable path-derived history key without registering a
     // project, switching workspaces or adding an entry to Recent Projects.
-    Ok(Project::new(root))
+    let project = Project::new(root);
+    Ok(ArenaPreparedFolders {
+        id: project.id,
+        root_path: project.root_path,
+        run_path,
+    })
 }
 
-pub(super) fn arena_root() -> Option<PathBuf> {
+pub(super) fn arena_root(config_dir: &Path) -> Option<PathBuf> {
+    let shelf = super::chat_workspace::scratch_shelf(config_dir);
+    if let Some(root) = arena_folders::scratch_root(&shelf) {
+        return Some(root);
+    }
     let home = crate::commands::clean_path_buf(dirs::home_dir()?.canonicalize().ok()?);
-    arena_folders::managed_root(&home)
+    arena_folders::legacy_managed_root(&home)
 }
 
 #[spacron_rpc_macro::spacron_command]
-pub fn arena_history_id() -> Result<Option<String>, String> {
-    Ok(arena_root().map(|root| Project::new(root).id))
+pub fn arena_history_id(state: State<AppState>) -> Result<Option<String>, String> {
+    Ok(arena_root(&state.config_dir).map(|root| Project::new(root).id))
 }
 
 pub(crate) fn sanitize_git_error(stderr: &str) -> String {

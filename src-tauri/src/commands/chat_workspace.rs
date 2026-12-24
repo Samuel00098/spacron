@@ -47,7 +47,7 @@ fn slug(text: &str) -> String {
 
 /// `2026-12-23-plan-a-herb-garden-44dda70a`: the (UTC) day, the first words, and
 /// a code that keeps two chats with the same first words apart.
-fn folder_name(text: &str) -> String {
+pub(super) fn folder_name(text: &str) -> String {
     let days = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.as_secs() / 86_400);
@@ -57,7 +57,7 @@ fn folder_name(text: &str) -> String {
 }
 
 /// `~/.spacron/scratch`, where new chats keep their files.
-fn scratch_shelf(config_dir: &Path) -> PathBuf {
+pub(super) fn scratch_shelf(config_dir: &Path) -> PathBuf {
     dirs::home_dir().map_or_else(|| config_dir.join("scratch"), |home| home.join(".spacron").join("scratch"))
 }
 

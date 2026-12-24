@@ -22,7 +22,7 @@ export default function ArenaSidebar({ projects, activeId }: {
 
   useEffect(() => {
     for (const project of projects.values()) {
-      if (project.id === activeId || /[\\/]Spacron Arena$/i.test(project.root_path)) {
+      if (project.id === activeId || /[\\/](?:Spacron Arena|\.spacron[\\/]scratch[\\/]arena)$/i.test(project.root_path)) {
         void preloadArenaHistory(project.id);
       }
     }
