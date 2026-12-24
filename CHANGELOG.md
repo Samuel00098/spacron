@@ -2,6 +2,49 @@
 
 All notable changes to Spacron will be documented here.
 
+## [v6.0.6] - 2026-12-24
+
+Spacron 6.0.6 lets your agents, chats and phone work across your own servers, sums up what happened while you were away, and shows the sub-agents of more agents. Android moves to 1.0.12 with a live to-do list, the `/` menu, terminal search and chat export.
+
+### Desktop
+
+- **All your machines in one place.** Settings has a new **Environments & access** page. It lists your servers, shows which are online, maps how they are linked, and controls which phones may reach them.
+- **Set up a server without SSH.** Copy one command, paste it on the server, and it installs Tailscale and the Spacron server and shows the address to enter. It covers Linux, macOS and Windows servers. Setting up over SSH is still there.
+- **Agents can use agents on your other machines.** Link a server and agents on this computer can hand work to agents there, and linked servers can do the same with each other. Each link is set to read-only, ask first or full access, and the server enforces it.
+- **Move a chat to a server and back.** The project goes along with its git history and uncommitted work, and a copy that has changes of its own is never overwritten. You can also open a project on a saved server from its menu in the project list.
+- **While you were away.** When you come back to Spacron, a card shows what your agents did in the meantime. You can turn it off in Settings.
+- **Saved prompts.** Save a prompt from a message you sent, or in Settings, and pick it from the chat's `/` menu.
+- **Export a chat.** Save a chat as a web page or a Markdown file, with API keys removed.
+- **Better SnapShots.** Capture an area or the whole screen as well as a window, and draw on the picture before you use it. Spacron's own window can now be captured by you, but still not by agents.
+- **Sub-agents of more agents.** Sub-agents started by Codex and the agents that connect over ACP now show in the chat, each with its own agent's icon and task.
+- **Background tasks in a terminal.** A running background task has a **View in terminal** button.
+- **Agent Arena on servers.** Arena runs on a server can start in an empty folder or a copy of a project, and show full page previews. Runs now appear as cards with details on hover, a right-click menu and a delete dialog.
+- **Faster, clearer dictation.** Live dictation connects sooner and shows a moving waveform above the message box. It knows more developer terms and turns spoken file names into `@file` mentions. The microphone is also available in terminal view.
+- **Voice refinement starts off.** The extra clean-up pass on dictated text is now off unless you have chosen it in Settings.
+- **Chats and terminals work together.** Drag a thread into a terminal to reference it. Threads are named as soon as you send the first message.
+- **Usage resets for Claude.** Banked limit resets can be used from the usage panel for Claude as well as Codex.
+- **Google Colab in the MCP catalog.** Connect it from MCP & plugins.
+
+### Android 1.0.12
+
+These need the paired desktop on 6.0.6, and your server too for the last one.
+
+- **Live to-do list.** The agent's current to-do list sits above the message box.
+- **The `/` menu.** Type `/` to pick saved prompts, skills, custom commands and plugins.
+- **While you were away.** Come back after five minutes or more to a card showing what your agents did.
+- **Rename and export chats.** Share a chat as text from the phone, or save it as a web page or Markdown file on the computer.
+- **Files in answers.** Attach a photo or file when you answer an agent's question.
+- **Search in a terminal.** Find text in a terminal's output, with matches highlighted.
+- **Background tasks and sub-agents.** Open a running background task in a terminal, and see the details of each sub-agent.
+- **Control agents while the computer is off.** A phone you allow can message agents on your server, stop them and answer their requests without the computer. This is off by default and works only over Tailscale or an encrypted connection.
+
+### Fixed
+
+- **SnapShots capture the right window.** A small floating overlay is no longer captured in place of the window in front.
+- **Pinned chats stay at the top.** They now sit above chats that are working.
+- **Search results open at the match.** Opening a chat from search goes to the message that matched, and settled chats can be dragged like any other.
+- **Agent Arena previews on servers load.** Models you have used before also appear at once when you start a run.
+
 ## [v6.0.5] - 2026-12-24
 
 Spacron 6.0.5 keeps No Project chats fully separate from your projects, keeps pasted API keys out of your messages, and lists the plugins and skills of every agent in the chat's `/` menu. Android stays on 1.0.11 with no app update needed.
