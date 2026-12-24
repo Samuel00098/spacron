@@ -64,10 +64,6 @@ pub(super) fn legacy_managed_root(home: &Path) -> Option<PathBuf> {
     Some(root)
 }
 
-pub(super) fn managed_root(home: &Path, shelf: &Path) -> Option<PathBuf> {
-    scratch_root(shelf).or_else(|| legacy_managed_root(home))
-}
-
 pub(super) fn prepare(
     shelf: &Path,
     source: Option<&Path>,
@@ -168,7 +164,8 @@ mod tests {
         let home = base.join("home");
         let shelf = home.join(".spacron").join("scratch");
         fs::create_dir_all(&home).unwrap();
-        assert_eq!(managed_root(&home, &shelf), None);
+        assert_eq!(scratch_root(&shelf), None);
+        assert_eq!(legacy_managed_root(&home), None);
 
         let src = home.join("project");
         fs::create_dir_all(src.join("src")).unwrap();
@@ -177,7 +174,7 @@ mod tests {
 
         let (root, run_dir) = prepare(&shelf, None, "arena-new", 2).unwrap();
         assert_eq!(root, fs::canonicalize(shelf.join("arena")).map(crate::commands::clean_path_buf).unwrap());
-        assert_eq!(managed_root(&home, &shelf), Some(root.clone()));
+        assert_eq!(scratch_root(&shelf), Some(root.clone()));
         assert!(run_dir.join("2").is_dir());
 
         // Dated scratch folder names work too, without needing a marker file.
