@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildAgentCharter, buildAgentTaskMessage, buildProjectBriefMessage, visibleAgentPrompt, ROLE_BRIEFS } from './agent-charter';
+import { buildAgentCharter, buildAgentTaskMessage, buildProjectBriefMessage, isBootstrapBriefMessage, visibleAgentPrompt, ROLE_BRIEFS } from './agent-charter';
 
 describe('buildAgentCharter', () => {
   it('embeds the task goal inside an untrusted task block', () => {
@@ -178,5 +178,14 @@ describe('visibleAgentPrompt', () => {
   it('preserves incomplete envelopes', () => {
     const incomplete = buildProjectBriefMessage(goal).replace('SPACRON_TASK>>>', '');
     expect(visibleAgentPrompt(incomplete)).toBe(incomplete);
+  });
+});
+
+describe('isBootstrapBriefMessage', () => {
+  it('detects brief-only startup messages and ignores real tasks', () => {
+    expect(isBootstrapBriefMessage(buildProjectBriefMessage(''))).toBe(true);
+    expect(isBootstrapBriefMessage(buildAgentCharter('', { name: 'Echo' }))).toBe(true);
+    expect(isBootstrapBriefMessage(buildProjectBriefMessage('Fix the navbar'))).toBe(false);
+    expect(isBootstrapBriefMessage('Wait for your task.')).toBe(false);
   });
 });

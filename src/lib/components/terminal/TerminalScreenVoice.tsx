@@ -49,12 +49,15 @@ export default function TerminalScreenVoice({
   isRunning,
   executing,
   projectName,
+  active = true,
 }: {
   sessionId: number;
   isRunning: boolean;
   /** The pane printed output within its last moments (sessionInfo.isExecuting). */
   executing: boolean;
   projectName: string;
+  /** False while a hosted terminal thread is parked off-screen so polling and live mic stop. */
+  active?: boolean;
 }) {
   const [screen, setScreen] = useState('');
   const [busy, setBusy] = useState(false);
@@ -62,12 +65,12 @@ export default function TerminalScreenVoice({
   const dictating = dictation !== 'idle';
 
   useEffect(() => {
-    if (!isRunning) return;
+    if (!isRunning || !active) return;
     const read = () => setScreen(readTerminalScreen(sessionId, { maxLines: SCREEN_LINES }) ?? '');
     read();
     const timer = setInterval(read, SCREEN_POLL_MS);
     return () => clearInterval(timer);
-  }, [sessionId, isRunning]);
+  }, [sessionId, isRunning, active]);
 
   useEffect(() => {
     if (executing) {
@@ -81,7 +84,7 @@ export default function TerminalScreenVoice({
   return (
     <LiveAgentVoice
       key={sessionId}
-      disabled={!isRunning}
+      disabled={!isRunning || !active}
       below={<DictationNote phase={dictation} />}
       beside={
         <button

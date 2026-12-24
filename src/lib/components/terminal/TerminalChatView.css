@@ -2924,8 +2924,9 @@ dialog.chat-visual {
 }
 .chat-visual:not(.missing) > .chat-visual-bar > .chat-visual-title { display: none; }
 
-/* Live Voice for agents with no chat view: a compact card in the pane's top-right corner. */
+/* Live Voice + dictation for agents in terminal mode: a compact card in the pane's top-right corner. */
 .terminal-pane .pane-screen-voice {
+  --tc-surface-strong: color-mix(in srgb, var(--text-primary) 10%, transparent);
   position: absolute;
   top: 8px;
   right: 10px;

@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import TerminalThreadHost from './TerminalThreadHost';
-import type { StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
+import { structuredSessions, type StructuredSessionRecord } from '$lib/services/structured-chat/session-store';
 
 const mocks = vi.hoisted(() => ({
   dismissStandaloneChat: vi.fn(),
@@ -103,5 +103,15 @@ describe('TerminalThreadHost header actions', () => {
 
     fireEvent.click(view.getByLabelText('Close thread'));
     expect(mocks.dismissStandaloneChat).toHaveBeenCalledTimes(1);
+  });
+
+  it('displays "New thread" instead of the agent name when a terminal thread is untitled', () => {
+    structuredSessions.update((all) => ({
+      ...all,
+      'rec-freebuff': { ...all['rec-freebuff'], title: null, titleAuto: true },
+    }));
+    const view = render(<TerminalThreadHost activeRecordId="rec-freebuff" />);
+    expect(view.getByText('New thread')).toBeTruthy();
+    expect(view.queryByText('Freebuff')).toBeNull();
   });
 });

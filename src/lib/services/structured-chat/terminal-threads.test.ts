@@ -4,10 +4,19 @@ import { get } from '$lib/stores/storeCompat';
 const mocks = vi.hoisted(() => ({
   spawn: vi.fn(),
   kill: vi.fn(),
+  readTranscript: vi.fn(),
   exitListeners: [] as Array<(info: { sessionId: number }) => void>,
   ensureStarted: vi.fn((..._args: unknown[]) => Promise.resolve(-1)),
   hydrate: vi.fn((..._args: unknown[]) => Promise.resolve(-1)),
 }));
+
+vi.mock('$lib/services/terminal-chat', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('$lib/services/terminal-chat')>();
+  return {
+    ...actual,
+    readTerminalTranscript: (...args: unknown[]) => mocks.readTranscript(...args),
+  };
+});
 
 vi.mock('$lib/services/standalone-chat', () => ({
   openStandaloneWorkspace: vi.fn(async (id: string) => ({ id, root_path: `/tmp/${id}` })),
@@ -62,10 +71,16 @@ vi.mock('$lib/services/structured-chat/standalone-structured', async (importOrig
 });
 
 import { getTerminalAgentEntries } from './agent-catalog';
+import { buildProjectBriefMessage } from '$lib/services/orchestrator/agent-charter';
+import { agentTurnStates, noteAgentPrompted } from '$lib/stores/agentTurnState';
 import {
+  __resetSessionStoreForTests,
+  autoNameStructuredRecord,
   createProjectListChatRecord,
   deleteStandaloneStructuredRecord,
+  recordItemsSnapshot,
   structuredSessions,
+  syncTerminalTranscriptIntoRecord,
   updateStandaloneStructuredRecord,
 } from './session-store';
 import { emptyOrNewProjectListChat } from './standalone-structured';
@@ -74,6 +89,7 @@ import {
   canSwitchTerminalThreadToChat,
   getTerminalThreadSessionId,
   launchTerminalThread,
+  stripBootstrapBriefMessages,
   switchTerminalThreadToChat,
   switchThreadToTerminal,
   terminalThreadSessions,
@@ -81,10 +97,14 @@ import {
 
 beforeEach(() => {
   __resetTerminalThreadsForTests();
+  __resetSessionStoreForTests();
   structuredSessions.set({});
+  agentTurnStates.set({});
   mocks.spawn.mockReset();
   mocks.kill.mockReset();
   mocks.kill.mockResolvedValue(undefined);
+  mocks.readTranscript.mockReset();
+  mocks.readTranscript.mockResolvedValue(null);
   mocks.ensureStarted.mockClear();
   mocks.hydrate.mockClear();
 });
@@ -100,7 +120,7 @@ describe('terminal threads', () => {
     expect(commands.has('dsh')).toBe(false);
   });
 
-  it('launches a terminal-only agent as a threadHosted PTY and prevents empty-chat reuse', async () => {
+  it('launches a terminal-only agent without overwriting auto-title and names it on first prompt', async () => {
     mocks.spawn.mockResolvedValueOnce(42);
     const record = createProjectListChatRecord({
       projectId: 'proj-1',
@@ -125,8 +145,15 @@ describe('terminal threads', () => {
     const updated = get(structuredSessions)[record.id];
     expect(updated.view).toBe('terminal');
     expect(updated.preset).toBe('aider');
-    expect(updated.title).toBe('Aider');
+    // Untouched terminal threads stay auto-titled ("New thread") until a prompt is sent.
+    expect(updated.title).toBeNull();
+    expect(updated.titleAuto).toBe(true);
     expect(canSwitchTerminalThreadToChat(updated)).toBe(false);
+
+    // Sending a prompt in terminal mode auto-names the thread, matching chat mode.
+    noteAgentPrompted(42, 'Fix the sidebar alignment');
+    expect(get(structuredSessions)[record.id].title).toBe('Fix the sidebar alignment');
+    expect(get(structuredSessions)[record.id].titleAuto).toBe(false);
 
     // Clicking New thread must create a fresh chat rather than reusing the terminal thread.
     const fresh = emptyOrNewProjectListChat('proj-1', '/repo');
@@ -138,7 +165,7 @@ describe('terminal threads', () => {
     expect(get(structuredSessions)[record.id].lifecycle).toBe('detached');
   });
 
-  it('switches a chat-capable thread to terminal and back to chat', async () => {
+  it('switches a chat-capable thread to terminal and back to chat, syncing transcript without duplicates', async () => {
     mocks.spawn.mockResolvedValueOnce(77);
     const record = createProjectListChatRecord({
       projectId: 'proj-1',
@@ -150,19 +177,119 @@ describe('terminal threads', () => {
       title: 'Fix auth bug',
       titleAuto: false,
     });
+    syncTerminalTranscriptIntoRecord(record.id, [
+      { id: 'c1', kind: 'user', text: 'Fix auth bug' },
+      { id: 'c2', kind: 'assistant', text: 'Looking at auth.ts now.' },
+    ]);
 
     const ptyId = await switchThreadToTerminal(record.id);
     expect(ptyId).toBe(77);
+    expect(mocks.spawn).toHaveBeenCalledWith(
+      'claude',
+      '/repo',
+      expect.objectContaining({
+        runtimeArgs: expect.stringContaining('--resume sess-abc-123'),
+        skipAutoBrief: true,
+      }),
+    );
     expect(get(structuredSessions)[record.id].view).toBe('terminal');
     expect(get(structuredSessions)[record.id].title).toBe('Fix auth bug');
     expect(canSwitchTerminalThreadToChat(get(structuredSessions)[record.id])).toBe(true);
 
+    mocks.readTranscript.mockResolvedValueOnce({
+      sessionId: 'sess-abc-123',
+      revision: 'rev-2',
+      unchanged: false,
+      messages: [
+        { id: 't1', kind: 'user', text: 'Fix auth bug' },
+        { id: 't2', kind: 'assistant', text: 'Looking at auth.ts now.' },
+        { id: 't3', kind: 'user', text: 'Also add a unit test' },
+        { id: 't4', kind: 'assistant', text: 'Added auth.test.ts.' },
+      ],
+      busy: false,
+      truncated: false,
+      model: 'claude-sonnet-4-6',
+      effort: 'high',
+      contextUsed: null,
+      contextWindow: null,
+      permission: null,
+    });
+
     const switchedBack = await switchTerminalThreadToChat(record.id);
     expect(switchedBack).toBe(true);
     expect(mocks.kill).toHaveBeenCalledWith(77);
-    expect(get(structuredSessions)[record.id].view).toBe('chat');
+    const after = get(structuredSessions)[record.id];
+    expect(after.view).toBe('chat');
+    expect(after.nativeSessionId).toBe('sess-abc-123');
+    expect(after.model).toBe('claude-sonnet-4-6');
+    expect(after.effort).toBe('high');
     expect(getTerminalThreadSessionId(record.id)).toBeNull();
     expect(mocks.ensureStarted).toHaveBeenCalledWith(record.id);
+
+    // Journal carries the original chat turns plus ONLY the new terminal turns.
+    const synced = recordItemsSnapshot(record.id);
+    expect(synced.map((m) => `${m.kind}:${m.text}`)).toEqual([
+      'user:Fix auth bug',
+      'assistant:Looking at auth.ts now.',
+      'user:Also add a unit test',
+      'assistant:Added auth.test.ts.',
+    ]);
+  });
+
+  it('strips bootstrap brief turns and unlocks auto-naming when switching an untouched terminal thread to chat', async () => {
+    mocks.spawn.mockResolvedValueOnce(88);
+    const record = createProjectListChatRecord({
+      projectId: 'proj-1',
+      cwd: '/repo',
+      provider: 'claude',
+    });
+    // Simulate a legacy thread that was previously stamped with the agent's display name.
+    updateStandaloneStructuredRecord(record.id, {
+      preset: 'claude',
+      title: 'Claude Code',
+      titleAuto: false,
+    });
+    await launchTerminalThread(record.id, { command: 'claude' });
+
+    mocks.readTranscript.mockResolvedValueOnce({
+      sessionId: 'sess-brief-only',
+      revision: 'rev-1',
+      unchanged: false,
+      messages: [
+        { id: 'b1', kind: 'user', text: buildProjectBriefMessage('') },
+        { id: 'b2', kind: 'assistant', text: "Ready. What's the task?" },
+      ],
+      busy: false,
+      truncated: false,
+      model: null,
+      effort: null,
+      contextUsed: null,
+      contextWindow: null,
+      permission: null,
+    });
+
+    await switchTerminalThreadToChat(record.id);
+    const after = get(structuredSessions)[record.id];
+    expect(after.view).toBe('chat');
+    expect(after.title).toBeNull();
+    expect(after.titleAuto).toBe(true);
+    expect(after.nativeSessionId).toBeNull();
+    expect(recordItemsSnapshot(record.id)).toEqual([]);
+
+    // Sending the first chat message now renames the thread automatically.
+    expect(autoNameStructuredRecord(record.id, 'Refactor billing checkout')).toBe(true);
+    expect(get(structuredSessions)[record.id].title).toBe('Refactor billing checkout');
+  });
+
+  it('keeps real messages after stripping the leading bootstrap brief turn', () => {
+    const items = stripBootstrapBriefMessages([
+      { id: '1', kind: 'user', text: buildProjectBriefMessage('') },
+      { id: '2', kind: 'tool', text: 'Read 1 file' },
+      { id: '3', kind: 'assistant', text: "Ready. What's the task?" },
+      { id: '4', kind: 'user', text: 'Explain the router' },
+      { id: '5', kind: 'assistant', text: 'The router lives in src/routes.' },
+    ]);
+    expect(items.map((item) => item.id)).toEqual(['4', '5']);
   });
 
   it('kills the live PTY when a terminal thread is deleted', async () => {

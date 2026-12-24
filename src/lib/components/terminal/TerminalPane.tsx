@@ -2167,13 +2167,14 @@ function TerminalPane({
             chatActive={chatActive}
           />
         )}
-        {!chatCapable && effectiveAgentPreset && sessionInfo?.isRunning && (
+        {!chatActive && effectiveAgentPreset && sessionInfo?.isRunning && (
           <div className="pane-screen-voice" onMouseDown={(e) => e.stopPropagation()}>
             <TerminalScreenVoice
               sessionId={sessionId}
               isRunning={Boolean(sessionInfo?.isRunning)}
               executing={Boolean(sessionInfo?.isExecuting)}
               projectName={agentName ?? effectiveAgentPreset}
+              active={!embedded || isActive}
             />
           </div>
         )}

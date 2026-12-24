@@ -3,19 +3,28 @@ import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import TerminalScreenVoice, { TERMINAL_IDLE_MS } from './TerminalScreenVoice';
 
-const mocks = vi.hoisted(() => ({ states: [] as { busy: boolean; reply: string }[], screen: 'hello' }));
+const mocks = vi.hoisted(() => ({
+  states: [] as { busy: boolean; reply: string; disabled: boolean }[],
+  screen: 'hello',
+  readCalls: 0,
+}));
 
 vi.mock('./LiveAgentVoice', () => ({
-  default: ({ agentState }: { agentState: { busy: boolean; reply: string } }) => {
-    mocks.states.push(agentState);
+  default: ({ agentState, disabled }: { agentState: { busy: boolean; reply: string }; disabled: boolean }) => {
+    mocks.states.push({ ...agentState, disabled });
     return null;
   },
 }));
-vi.mock('$lib/services/terminal-screen', () => ({ readTerminalScreen: () => mocks.screen }));
+vi.mock('$lib/services/terminal-screen', () => ({
+  readTerminalScreen: () => {
+    mocks.readCalls += 1;
+    return mocks.screen;
+  },
+}));
 vi.mock('$lib/services/terminal-chat', () => ({ serialPaneWrite: vi.fn() }));
 vi.mock('$lib/stores/terminal', () => ({ sendAgentPromptDirect: vi.fn(), sendAgentInputLine: vi.fn(), writeToSession: vi.fn() }));
 
-afterEach(() => { cleanup(); vi.useRealTimers(); mocks.states.length = 0; });
+afterEach(() => { cleanup(); vi.useRealTimers(); mocks.states.length = 0; mocks.readCalls = 0; });
 
 const last = () => mocks.states[mocks.states.length - 1];
 
@@ -25,12 +34,21 @@ it('reads the terminal screen and reports done only after the pane stays quiet',
   const { rerender } = render(<TerminalScreenVoice {...props} executing />);
   expect(last().busy).toBe(true);
   expect(last().reply).toBe('hello');
+  expect(last().disabled).toBe(false);
 
   rerender(<TerminalScreenVoice {...props} executing={false} />);
   act(() => { vi.advanceTimersByTime(TERMINAL_IDLE_MS - 500); });
   expect(last().busy).toBe(true);
   act(() => { vi.advanceTimersByTime(600); });
   expect(last().busy).toBe(false);
+});
+
+it('pauses screen polling and disables Live Voice while parked inactive', () => {
+  vi.useFakeTimers();
+  render(<TerminalScreenVoice sessionId={1} isRunning executing={false} projectName="Claude Code" active={false} />);
+  expect(last().disabled).toBe(true);
+  act(() => { vi.advanceTimersByTime(5000); });
+  expect(mocks.readCalls).toBe(0);
 });
 
 it('sees a message on a wrapped screen', async () => {

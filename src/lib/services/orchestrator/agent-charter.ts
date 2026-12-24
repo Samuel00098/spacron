@@ -135,6 +135,14 @@ export function buildProjectBriefMessage(goal: string, opts: AgentCharterOptions
   return [name ? `Your assigned name is ${name}.` : '', instruction, role, assignment].filter(Boolean).join('\n');
 }
 
+/** True when a prompt is only Spacron's standing project brief with no user task yet. */
+export function isBootstrapBriefMessage(text: string): boolean {
+  const trimmed = text.trim();
+  const startsWithBrief = /^(?:(?:Your assigned name is [^\r\n]+\.\r?\n)?Before taking any action, read and follow "[^\r\n]+". Resolve a relative path from your working directory\.|(?:SPACRON|SORYQ) AGENT BRIEF [^\r\n]+)/.test(trimmed);
+  if (!startsWithBrief) return false;
+  return /\r?\nWait for your task\.\s*$/.test(trimmed) || /arrives in your next message\b/.test(trimmed);
+}
+
 /** The visible text of a user turn. Match only complete Spacron or legacy task envelopes. */
 export function visibleAgentPrompt(text: string): string {
   const startsWithBrief = /^(?:(?:Your assigned name is [^\r\n]+\.\r?\n)?Before taking any action, read and follow "[^\r\n]+". Resolve a relative path from your working directory\.|(?:SPACRON|SORYQ) AGENT BRIEF [^\r\n]+)/.test(text);

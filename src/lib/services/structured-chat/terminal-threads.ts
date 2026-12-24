@@ -11,7 +11,7 @@
  */
 import { get, writable } from '$lib/stores/storeCompat';
 import { useStore } from '$lib/react/useStore';
-import { forgetAgentTurnState, noteAgentLaunched } from '$lib/stores/agentTurnState';
+import { agentTurnStates, forgetAgentTurnState, noteAgentLaunched } from '$lib/stores/agentTurnState';
 import {
   getAgentDisplayName,
   getSessionAgentStartedAt,
@@ -20,21 +20,28 @@ import {
   spawnAgentPreset,
 } from '$lib/stores/terminal';
 import { getAgentProviderLaunchOptions } from '$lib/services/chat-provider-adapters';
+import { isBootstrapBriefMessage } from '$lib/services/orchestrator/agent-charter';
+import { typedPrompt } from '$lib/services/side-chat-context';
 import {
   getBoundTranscript,
   readTerminalTranscript,
   resumeArgs,
   transcriptAgentFor,
+  type TerminalChatItem,
 } from '$lib/services/terminal-chat';
 import { showToast } from '$lib/stores/notification';
 import { isAgentUpdating } from '$lib/stores/agentUpdates';
 import { isSafeVisualsKey } from '$lib/services/visualControls';
 import type { ChatReasoningEffort } from '$lib/types/chat';
 import { commandForStructuredAgent, structuredChatAgentFor } from './panes';
+import { structuredChatProvider } from './registry';
 import {
+  autoNameStructuredRecord,
   detachStructuredPaneForRecord,
-  hasStandaloneConversation,
+  findPaneForRecord,
+  recordItemsSnapshot,
   structuredSessions,
+  syncTerminalTranscriptIntoRecord,
   updateStandaloneStructuredRecord,
   type StructuredSessionRecord,
 } from './session-store';
@@ -51,11 +58,34 @@ export const terminalThreadSessions = writable<Record<string, number>>({});
 export const terminalThreadStarting = writable<Record<string, boolean>>({});
 
 const pendingLaunches = new Map<string, Promise<number | null>>();
-let watchingExits = false;
+let watchingTerminals = false;
 
-function ensureExitWatcher(): void {
-  if (watchingExits) return;
-  watchingExits = true;
+function isLegacyDefaultAgentTitle(record: StructuredSessionRecord, command: string): boolean {
+  const currentTitle = record.title?.trim();
+  if (!currentTitle) return false;
+  const displayName = (getAgentDisplayName(command) ?? command).trim();
+  return currentTitle.toLowerCase() === displayName.toLowerCase()
+    && !recordItemsSnapshot(record.id).some((item) => item.kind === 'user');
+}
+
+/**
+ * Drop Spacron's silent startup brief ("Wait for your task.") and its immediate
+ * setup acknowledgment ("Ready. What's the task?") from a terminal transcript
+ * so chat mode only displays real conversation turns.
+ */
+export function stripBootstrapBriefMessages(items: readonly TerminalChatItem[]): TerminalChatItem[] {
+  if (!items.length) return [];
+  const firstUserIdx = items.findIndex((item) => item.kind === 'user');
+  if (firstUserIdx < 0 || !isBootstrapBriefMessage(items[firstUserIdx].text)) {
+    return items.slice();
+  }
+  const nextUserIdx = items.findIndex((item, index) => index > firstUserIdx && item.kind === 'user');
+  return nextUserIdx < 0 ? [] : items.slice(nextUserIdx);
+}
+
+function ensureWatchers(): void {
+  if (watchingTerminals) return;
+  watchingTerminals = true;
   onSessionExit(({ sessionId }) => {
     const map = get(terminalThreadSessions);
     let matchedRecordId: string | null = null;
@@ -76,6 +106,26 @@ function ensureExitWatcher(): void {
     const record = get(structuredSessions)[matchedRecordId];
     if (record && record.view === 'terminal') {
       updateStandaloneStructuredRecord(matchedRecordId, { lifecycle: 'detached' });
+    }
+  });
+
+  // Auto-name any untouched terminal thread as soon as the user sends a prompt
+  // (typed, dictated, or spoken via Live Voice) — matching chat mode for every agent.
+  agentTurnStates.subscribe((states) => {
+    const live = get(terminalThreadSessions);
+    for (const [recordId, sessionId] of Object.entries(live)) {
+      const task = states[sessionId]?.task?.trim();
+      if (!task) continue;
+      const record = get(structuredSessions)[recordId];
+      if (!record || record.view !== 'terminal') continue;
+      const command = (record.preset ?? commandForStructuredAgent(record.provider)).trim();
+      if (!record.titleAuto && isLegacyDefaultAgentTitle(record, command)) {
+        updateStandaloneStructuredRecord(recordId, { title: null, titleAuto: true });
+      }
+      const latest = get(structuredSessions)[recordId];
+      if (latest?.titleAuto) {
+        autoNameStructuredRecord(recordId, task, sessionId);
+      }
     }
   });
 }
@@ -159,7 +209,7 @@ async function launchTerminalThreadInternal(
   recordId: string,
   opts: LaunchTerminalThreadOptions,
 ): Promise<number | null> {
-  ensureExitWatcher();
+  ensureWatchers();
   const record = get(structuredSessions)[recordId];
   if (!record) return null;
 
@@ -172,7 +222,8 @@ async function launchTerminalThreadInternal(
   }
 
   const currentLiveId = get(terminalThreadSessions)[recordId] ?? null;
-  const sameCommand = (record.preset ?? '').trim().toLowerCase() === command.toLowerCase();
+  const previousCommand = (record.preset ?? commandForStructuredAgent(record.provider)).trim();
+  const sameCommand = previousCommand.toLowerCase() === command.toLowerCase();
   if (currentLiveId !== null && !opts.restart && sameCommand) {
     return currentLiveId;
   }
@@ -181,6 +232,7 @@ async function launchTerminalThreadInternal(
 
   // Close any previous live PTY or structured provider bound to this thread.
   if (currentLiveId !== null) {
+    forgetAgentTurnState(currentLiveId);
     terminalThreadSessions.update((current) => {
       const next = { ...current };
       delete next[recordId];
@@ -203,8 +255,9 @@ async function launchTerminalThreadInternal(
   const structuredAgent = structuredChatAgentFor(command);
   const displayName = getAgentDisplayName(command) ?? command;
 
-  // Name untouched threads after the CLI so the sidebar row reads cleanly.
-  const keepTitle = Boolean(freshRecord.title?.trim()) && !freshRecord.titleAuto;
+  // Keep untouched threads auto-titled ("New thread" until a prompt is sent)
+  // so terminal mode and chat mode share the same thread naming style.
+  const clearLegacyDefaultTitle = !freshRecord.titleAuto && isLegacyDefaultAgentTitle(freshRecord, previousCommand);
   const visualsKey = isSafeVisualsKey(freshRecord.visualsKey) ? freshRecord.visualsKey : crypto.randomUUID();
   updateStandaloneStructuredRecord(recordId, {
     view: 'terminal',
@@ -213,7 +266,8 @@ async function launchTerminalThreadInternal(
     model: model ?? null,
     effort: effort ?? null,
     ...(cwd && cwd !== freshRecord.cwd ? { cwd } : {}),
-    ...(!keepTitle ? { title: displayName, titleAuto: false } : {}),
+    ...(!sameCommand ? { nativeSessionId: null } : (opts.resumeId ? { nativeSessionId: opts.resumeId } : {})),
+    ...(clearLegacyDefaultTitle ? { title: null, titleAuto: true } : {}),
     ...(freshRecord.visualsKey !== visualsKey ? { visualsKey } : {}),
     settledAt: null,
     snoozedUntil: null,
@@ -235,6 +289,7 @@ async function launchTerminalThreadInternal(
     accountId: freshRecord.accountId,
     threadHosted: true,
     visualsKey,
+    ...(opts.resumeId ? { skipAutoBrief: true } : {}),
   });
 
   if (sessionId === null) {
@@ -264,7 +319,14 @@ export async function switchThreadToTerminal(
   const targetCommand = (opts.command ?? record.preset ?? commandForStructuredAgent(record.provider)).trim();
   const currentCommand = (record.preset ?? commandForStructuredAgent(record.provider)).trim();
   const sameAgent = targetCommand.toLowerCase() === currentCommand.toLowerCase();
-  const resumeId = sameAgent && hasStandaloneConversation(record) ? record.nativeSessionId : null;
+  const livePaneId = findPaneForRecord(recordId);
+  const liveProvider = structuredChatProvider(record.provider);
+  const liveState = livePaneId !== null ? liveProvider?.get(livePaneId) : null;
+  const liveSessionId = (livePaneId !== null ? liveProvider?.conversationId?.(livePaneId) : null)
+    ?? record.nativeSessionId;
+  const hasSavedConversation = Boolean(liveState?.items.some((item) => item.kind === 'user'))
+    || recordItemsSnapshot(recordId).some((item) => item.kind === 'user');
+  const resumeId = sameAgent && hasSavedConversation ? liveSessionId : null;
 
   return launchTerminalThread(recordId, {
     command: targetCommand,
@@ -277,7 +339,8 @@ export async function switchThreadToTerminal(
 }
 
 /**
- * Move a chat-capable Terminal Thread back into structured chat mode.
+ * Move a chat-capable Terminal Thread back into structured chat mode, syncing
+ * its terminal transcript into the thread's journal so both modes stay aligned.
  */
 export async function switchTerminalThreadToChat(recordId: string): Promise<boolean> {
   const record = get(structuredSessions)[recordId];
@@ -288,26 +351,36 @@ export async function switchTerminalThreadToChat(recordId: string): Promise<bool
   if (!structuredAgent) return false;
 
   const livePtyId = get(terminalThreadSessions)[recordId] ?? null;
+  const hadPriorUserMessages = recordItemsSnapshot(recordId).some((item) => item.kind === 'user');
+  const wasLegacyDefaultTitle = !record.titleAuto && isLegacyDefaultAgentTitle(record, command);
   let resumeId: string | null = record.nativeSessionId;
+  let transcriptModel: string | null = null;
+  let transcriptEffort: string | null = null;
+  let filteredMessages: TerminalChatItem[] = [];
+
+  const transcriptAgent = transcriptAgentFor(command);
+  if (transcriptAgent && (livePtyId !== null || resumeId)) {
+    const bound = livePtyId !== null ? getBoundTranscript(livePtyId) : null;
+    if (bound) resumeId = bound;
+    const transcript = await readTerminalTranscript({
+      sessionId: livePtyId ?? 0,
+      agent: transcriptAgent,
+      cwd: record.cwd,
+      sinceMs: livePtyId !== null ? (getSessionAgentStartedAt(livePtyId) ?? record.createdAt) : record.createdAt,
+      boundSessionId: bound ?? resumeId,
+      knownRevision: null,
+      account: record.accountId,
+    }).catch(() => null);
+    if (transcript) {
+      if (transcript.sessionId) resumeId = transcript.sessionId;
+      if (transcript.model) transcriptModel = transcript.model;
+      if (transcript.effort) transcriptEffort = transcript.effort;
+      filteredMessages = stripBootstrapBriefMessages(transcript.messages);
+    }
+  }
 
   if (livePtyId !== null) {
-    const transcriptAgent = transcriptAgentFor(command);
-    if (transcriptAgent) {
-      const bound = getBoundTranscript(livePtyId);
-      if (bound) {
-        resumeId = bound;
-      } else {
-        const transcript = await readTerminalTranscript({
-          sessionId: livePtyId,
-          agent: transcriptAgent,
-          cwd: record.cwd,
-          sinceMs: getSessionAgentStartedAt(livePtyId) ?? record.createdAt,
-          boundSessionId: null,
-          knownRevision: null,
-        }).catch(() => null);
-        if (transcript?.sessionId) resumeId = transcript.sessionId;
-      }
-    }
+    forgetAgentTurnState(livePtyId);
     terminalThreadSessions.update((current) => {
       if (!(recordId in current)) return current;
       const next = { ...current };
@@ -317,13 +390,28 @@ export async function switchTerminalThreadToChat(recordId: string): Promise<bool
     await killSession(livePtyId).catch(() => {});
   }
 
+  if (filteredMessages.length > 0) {
+    syncTerminalTranscriptIntoRecord(recordId, filteredMessages);
+  }
+
+  const firstRealUser = filteredMessages.find((item) => item.kind === 'user' && typedPrompt(item.text).trim().length > 0);
+  const hasRealConversation = hadPriorUserMessages || Boolean(firstRealUser);
+  const effectiveResumeId = hasRealConversation ? resumeId : null;
+
   updateStandaloneStructuredRecord(recordId, {
     view: 'chat',
     provider: structuredAgent,
     preset: command,
-    nativeSessionId: resumeId,
+    nativeSessionId: effectiveResumeId,
+    ...(transcriptModel ? { model: transcriptModel } : {}),
+    ...(transcriptEffort ? { effort: transcriptEffort } : {}),
+    ...(wasLegacyDefaultTitle ? { title: null, titleAuto: true } : {}),
     lifecycle: 'detached',
   });
+
+  if (firstRealUser) {
+    autoNameStructuredRecord(recordId, firstRealUser.text);
+  }
 
   await hydrateStandaloneVirtualPane(recordId);
   void ensureStandaloneRecordStarted(recordId).catch(() => {});

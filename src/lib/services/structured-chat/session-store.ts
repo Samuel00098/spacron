@@ -917,6 +917,101 @@ function recordMissed(record: StructuredSessionRecord, missed: TerminalChatItem[
   scheduleSave();
 }
 
+function normalizedSpokenText(item: TerminalChatItem): string {
+  const raw = item.kind === 'user' ? typedPrompt(item.text ?? '') : (item.text ?? '');
+  return raw.replace(/\s+/g, ' ').trim();
+}
+
+function sameSpokenTranscriptItem(existing: TerminalChatItem, incoming: TerminalChatItem): boolean {
+  if (existing.id === incoming.id) return true;
+  if (existing.kind !== incoming.kind) return false;
+  const mine = normalizedSpokenText(existing);
+  const theirs = normalizedSpokenText(incoming);
+  if (!mine || !theirs) return false;
+  return mine === theirs
+    || theirs.startsWith(mine)
+    || mine.startsWith(theirs)
+    || (existing.kind === 'user' && theirs.endsWith(mine));
+}
+
+function terminalItemEventType(item: TerminalChatItem): StructuredEvent['type'] {
+  if (item.kind === 'user' || item.kind === 'command') return 'user.message';
+  if (item.kind === 'reasoning') return 'reasoning';
+  if (item.kind === 'tool') return 'tool.updated';
+  if (item.kind === 'notice') return 'notice';
+  return 'assistant.text';
+}
+
+/**
+ * Merge transcript items read from a terminal session into a thread's durable
+ * event journal, aligning on spoken turns so switching Chat ⇄ Terminal never
+ * duplicates earlier messages.
+ */
+export function syncTerminalTranscriptIntoRecord(
+  recordId: string,
+  items: readonly TerminalChatItem[],
+): TerminalChatItem[] {
+  const record = get(structuredSessions)[recordId];
+  if (!record || !items.length) return [];
+
+  const journal = journalFor(record);
+  const existing = journal.snapshot().items;
+  const knownById = new Map(existing.map((item) => [item.id, item]));
+  const isSpoken = (item: TerminalChatItem) => (item.kind === 'user' || item.kind === 'assistant') && normalizedSpokenText(item).length > 0;
+  const mine = existing.filter(isSpoken);
+  const theirs = items.map((item, index) => ({ item, index })).filter(({ item }) => isSpoken(item));
+
+  let best = -1;
+  let bestRun = 0;
+  for (let end = 0; end < theirs.length; end += 1) {
+    let run = 0;
+    while (run <= end && run < mine.length && sameSpokenTranscriptItem(mine[mine.length - 1 - run], theirs[end - run].item)) {
+      run += 1;
+    }
+    if (run > 0 && run >= bestRun) {
+      best = end;
+      bestRun = run;
+    }
+  }
+
+  const additions: TerminalChatItem[] = [];
+  if (existing.length === 0) {
+    additions.push(...items);
+  } else if (best >= 0) {
+    const lastMine = mine[mine.length - 1];
+    const matched = theirs[best].item;
+    if (lastMine.kind === 'assistant' && matched.text.trim().length > lastMine.text.trim().length) {
+      additions.push({ ...lastMine, text: matched.text });
+    }
+    const tail = items.slice(theirs[best].index + 1);
+    const seqBase = journal.lastSeq;
+    tail.forEach((item, idx) => {
+      const prior = knownById.get(item.id);
+      if (prior && prior.kind === item.kind && prior.text === item.text) return;
+      additions.push(prior ? { ...item, id: `term:${seqBase}:${idx}:${item.id}` } : item);
+    });
+  } else {
+    const knownSpoken = new Set(mine.map((item) => `${item.kind}:${normalizedSpokenText(item)}`));
+    const seqBase = journal.lastSeq;
+    items.forEach((item, idx) => {
+      const prior = knownById.get(item.id);
+      if (prior && prior.kind === item.kind && prior.text === item.text) return;
+      if (isSpoken(item) && knownSpoken.has(`${item.kind}:${normalizedSpokenText(item)}`)) return;
+      additions.push(prior ? { ...item, id: `term:${seqBase}:${idx}:${item.id}` } : item);
+    });
+  }
+
+  if (!additions.length) return [];
+  journal.record(additions.map((item) => ({
+    type: terminalItemEventType(item),
+    payload: { item: journalItem(item) },
+  })));
+  dirtyJournals.add(record.id);
+  patchRecord(record.id, { updatedAt: Date.now() });
+  scheduleSave();
+  return additions;
+}
+
 async function openRecordInPane(paneId: number, record: StructuredSessionRecord): Promise<void> {
   const provider = structuredChatProvider(record.provider);
   if (!provider) throw new Error(`No structured chat provider for ${record.provider}`);

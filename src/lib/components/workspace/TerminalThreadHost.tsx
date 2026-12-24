@@ -69,7 +69,7 @@ export default function TerminalThreadHost({ activeRecordId }: { activeRecordId:
         const isVisible = recordId === activeRecordId;
         const preset = record.preset ?? record.provider;
         const agentName = getAgentDisplayName(preset) ?? preset;
-        const title = record.title?.trim() || agentName;
+        const title = record.title?.trim() || 'New thread';
         const project = record.projectId && !record.standalone
           ? allProjects.get(record.projectId) ?? null
           : null;
@@ -214,7 +214,7 @@ export function TerminalThreadRelaunch({
 
   const preset = record.preset ?? record.provider;
   const agentName = getAgentDisplayName(preset) ?? preset;
-  const title = record.title?.trim() || agentName;
+  const title = record.title?.trim() || 'New thread';
   const project = record.projectId && !record.standalone
     ? allProjects.get(record.projectId) ?? null
     : null;
