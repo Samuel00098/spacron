@@ -10,7 +10,7 @@ vi.mock('$lib/services/nudge', () => ({ playNudge: vi.fn() }));
 import LinkMap from './LinkMap';
 import { layoutMap } from '$lib/services/link-map';
 import { machineLinks, serverLinks } from '$lib/services/machine-links';
-import { machineStatuses } from '$lib/services/remote-machines';
+import { localMachine, machineStatuses } from '$lib/services/remote-machines';
 import { remoteConnections } from '$lib/stores/remoteWorkspace';
 
 const server = (id: string, name: string) => ({ id, name, url: `ws://100.64.0.1/${id}`, token: '' });
@@ -23,6 +23,7 @@ if (!('PointerEvent' in window)) vi.stubGlobal('PointerEvent', MouseEvent);
 
 beforeEach(() => {
   mocks.invoke.mockReset().mockResolvedValue([]);
+  localMachine.set(null);
   remoteConnections.set([a, b]);
   machineStatuses.set({ a: online(a), b: online(b) });
   machineLinks.set({ a: { ...a, access: 'ask' } });
@@ -58,7 +59,7 @@ it('dragging one server to another offers the link and changes nothing by itself
   dragCard(2, 1);
   const select = screen.getByLabelText(/Agents on Beta can/) as HTMLSelectElement;
   expect(select.value).toBe('off');
-  expect(mocks.invoke).not.toHaveBeenCalled();
+  expect(mocks.invoke).not.toHaveBeenCalledWith('remote_link_servers', expect.anything());
   fireEvent.change(select, { target: { value: 'ask' } });
   await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith('remote_link_servers', expect.objectContaining({ sourceId: 'b', targetId: 'a', access: 'ask' })));
 });
@@ -72,12 +73,16 @@ it('says why this computer cannot be a target, and why an offline server cannot 
   expect(screen.getByRole('status').textContent).toContain('must both be online');
 });
 
-it('shows a server saved twice once, and nothing with no servers', () => {
+it('shows a server saved twice once, stays visible with no servers, and prefixes the local computer name', () => {
   machineStatuses.set({ a: online(a), b: { ...online(b), machine: online(a).machine } });
+  localMachine.set({ id: 'local-1', name: 'Studio-PC', kind: 'desktop', os: 'windows', version: '1' });
   show();
   expect(document.querySelectorAll('.link-map-card')).toHaveLength(2);
+  expect(screen.getByText('Studio-PC · This computer')).toBeTruthy();
   cleanup();
   remoteConnections.set([]);
   render(<LinkMap />);
-  expect(screen.queryByText('Show map')).toBeNull();
+  fireEvent.click(screen.getByText('Show map'));
+  expect(screen.getByText(/Add a remote server to get started/i)).toBeTruthy();
+  expect(document.querySelectorAll('.link-map-card')).toHaveLength(1);
 });

@@ -56,6 +56,7 @@ interface Packed {
 interface Applied {
   path: string;
   savedBranch: string | null;
+  warnings?: string[];
 }
 
 const samePath = (a: string, b: string) => {
@@ -177,6 +178,7 @@ export async function sendProject(root: string, copy: ProjectCopy | null, server
         : { name: boxFolderName(root), prefix: packed.prefix, originUrl: packed.originUrl }),
     });
     if (applied.savedBranch) throw new Error(conflict(`The copy on ${server}`, 'The work from this computer', applied.savedBranch));
+    if (applied.warnings?.length) showToast(applied.warnings.join(' '), 'warning', 12_000);
     return { packed, path: applied.path };
   } finally {
     void invoke('project_send_cleanup', { path: packed.bundlePath }).catch(() => {});
@@ -210,6 +212,7 @@ async function fetchProject(
         : { parent, name: boxFolderName(remote), prefix: packed.prefix, originUrl: packed.originUrl }),
     });
     if (applied.savedBranch) throw new Error(conflict('The copy on this computer', `The work from ${server}`, applied.savedBranch));
+    if (applied.warnings?.length) showToast(applied.warnings.join(' '), 'warning', 12_000);
     return { packed, path: applied.path };
   } finally {
     void backendInvoke('remote_project_discard', { uploadId: packed.uploadId }).catch(() => {});

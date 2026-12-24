@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { useStore } from '$lib/react/useStore';
 import { CARD, cardAt, cardEdge, layoutMap, linkPath, type Point } from '$lib/services/link-map';
 import { machineLinks, serverLinks, type LinkAccess } from '$lib/services/machine-links';
-import { machineStatuses } from '$lib/services/remote-machines';
+import { loadLocalMachineInfo, localComputerLabel, localMachine, machineStatuses } from '$lib/services/remote-machines';
 import { activeConnection, remoteConnections } from '$lib/stores/remoteWorkspace';
 import { distinctServers, LinkFromHere, LinkFromServer, machineIdOf } from './MachineLink';
 import './LinkMap.css';
@@ -24,6 +24,7 @@ interface Pair {
 export default function LinkMap() {
   const connections = useStore(remoteConnections);
   const statuses = useStore(machineStatuses);
+  const localInfo = useStore(localMachine);
   const own = useStore(machineLinks);
   const between = useStore(serverLinks);
   const active = useStore(activeConnection);
@@ -32,6 +33,10 @@ export default function LinkMap() {
   const [picked, setPicked] = useState<Pair | null>(null);
   const [drag, setDrag] = useState<{ from: number; at: Point; moved: boolean } | null>(null);
   const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    void loadLocalMachineInfo();
+  }, []);
 
   useEffect(() => {
     const el = box.current;
@@ -46,7 +51,6 @@ export default function LinkMap() {
   const servers = useMemo(() => distinctServers(connections, statuses), [connections, statuses]);
   const layout = useMemo(() => layoutMap(servers.length + 1, width), [servers.length, width]);
 
-  if (servers.length === 0) return null;
   if (!open) {
     return (
       <button type="button" className="settings-secondary link-map-toggle" aria-expanded={false} onClick={() => setOpen(true)}>
@@ -56,7 +60,8 @@ export default function LinkMap() {
   }
 
   const ids = [HERE, ...servers.map((s) => s.id)];
-  const nameOf = (id: string) => (id === HERE ? 'This computer' : servers.find((s) => s.id === id)?.name ?? 'Server');
+  const hereLabel = localComputerLabel(localInfo);
+  const nameOf = (id: string) => (id === HERE ? hereLabel : servers.find((s) => s.id === id)?.name ?? 'Server');
   const links = servers.flatMap((target) => {
     const arrows = (between[target.id] ?? []).flatMap((link) => {
       const source = servers.find((s) => machineIdOf(s, statuses) === link.sourceId);
@@ -86,7 +91,11 @@ export default function LinkMap() {
   return (
     <div className="link-map">
       <div className="link-map-head">
-        <span>Drag one machine to another to let its agents use that machine. Click an arrow to change it.</span>
+        <span>
+          {servers.length === 0
+            ? 'Add a remote server to get started linking machines.'
+            : 'Drag one machine to another to let its agents use that machine. Click an arrow to change it.'}
+        </span>
         <button type="button" className="settings-secondary" aria-expanded onClick={() => { setOpen(false); setPicked(null); }}>
           Hide map
         </button>

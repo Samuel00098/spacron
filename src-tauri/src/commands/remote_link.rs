@@ -243,13 +243,15 @@ pub(crate) async fn leave(url: &str, token: &str) -> bool {
 
 /// Links one server to another: a code from the target is carried to the
 /// source, which swaps it for a key only it holds. Neither server's main token
-/// reaches the other.
-async fn join_servers(source: (&str, &str, &Value), target: (&str, &str, &str), access: &str) -> Result<Value, String> {
+/// reaches the other. `peer_url` is the address the source server dials, which
+/// may differ from `url` when this computer reaches the target over a tunnel.
+async fn join_servers(source: (&str, &str, &Value), target: (&str, &str, &str, &str), access: &str) -> Result<Value, String> {
     let (source_url, source_main, source_info) = source;
-    let (name, url, main) = target;
+    let (name, url, peer_url, main) = target;
     require_safe_path(url).await?;
+    require_safe_path(peer_url).await?;
     let (code, machine_id) = offer(url, main, access, source_info).await?;
-    main_call(source_url, source_main, "link_join", json!({ "machineId": machine_id, "name": name, "url": url, "access": access, "code": code })).await
+    main_call(source_url, source_main, "link_join", json!({ "machineId": machine_id, "name": name, "url": peer_url, "access": access, "code": code })).await
 }
 
 // ── commands for the app ─────────────────────────────────────────────────────
@@ -327,15 +329,26 @@ pub async fn remote_link_update(mcp: State<'_, McpServer>, id: String, name: Str
 
 /// Lets agents on one saved server use agents on another.
 #[spacron_rpc_macro::spacron_command(async)]
-pub async fn remote_link_servers(source_id: String, source_url: String, target_id: String, target_name: String, target_url: String, access: String) -> Result<Value, String> {
-    // The other server dials this address, and from there it would be itself.
-    let (_, authority) = upstream_authority(&target_url)?;
+pub async fn remote_link_servers(
+    source_id: String,
+    source_url: String,
+    target_id: String,
+    target_name: String,
+    target_url: String,
+    target_link_url: Option<String>,
+    access: String,
+) -> Result<Value, String> {
+    let peer_url = target_link_url.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or(&target_url);
+    // The other server dials `peer_url`, and from there a loopback address would be itself.
+    let (_, authority) = upstream_authority(peer_url)?;
     if tokio::net::lookup_host(&authority).await.is_ok_and(|mut found| found.any(|a| a.ip().to_canonical().is_loopback())) {
-        return Err(format!("{target_name} is saved with an address that only works from this computer. Save it with its Tailscale or wss:// address first."));
+        return Err(format!(
+            "{target_name} is saved with an address that only works from this computer. Edit {target_name} in Settings > Connections and set an \"Address for other servers\" (Tailscale or wss://) first."
+        ));
     }
     let source_main = main_token(&source_id)?;
     let info = main_call(&source_url, &source_main, "machine_info", json!({})).await?;
-    join_servers((&source_url, &source_main, &info), (&target_name, &target_url, &main_token(&target_id)?), &access).await
+    join_servers((&source_url, &source_main, &info), (&target_name, &target_url, peer_url, &main_token(&target_id)?), &access).await
 }
 
 /// Reads or changes the links a saved server holds.
@@ -678,7 +691,7 @@ mod tests {
     async fn one_server_hands_work_to_another_and_waits_for_the_users_answer() {
         let ((dir_a, a), (dir_b, b)) = tokio::join!(server("main-a"), server("main-b"));
         let source = json!({ "id": "server-a", "name": "Server A" });
-        join_servers((&a, "main-a", &source), ("Server B", &b, "main-b"), "ask").await.unwrap();
+        join_servers((&a, "main-a", &source), ("Server B", &b, &b, "main-b"), "ask").await.unwrap();
         let links = main_call(&b, "main-b", "link_list", json!({})).await.unwrap();
         assert_eq!(links["links"][0]["sourceName"], "Server A");
         assert!(!links.to_string().contains("token"));

@@ -63,11 +63,14 @@ export interface ServerQuestion {
   options?: string[];
   /** Shown as a plain list. */
   items?: string[];
+  /** Shown as checkboxes (all checked initially) so the user can pick a subset. */
+  selectableItems?: string[];
 }
 
 export interface ServerAnswer {
   choice: 'confirm' | 'alternative' | 'cancel';
   option: string | null;
+  selected?: string[];
 }
 
 export const serverQuestion = writable<(ServerQuestion & { answer: (value: ServerAnswer) => void }) | null>(null);

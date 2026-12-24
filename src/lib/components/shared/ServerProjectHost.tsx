@@ -26,7 +26,11 @@ export default function ServerProjectHost() {
 
 function Question({ question }: { question: ServerQuestion & { answer: (value: ServerAnswer) => void } }) {
   const [option, setOption] = useState(question.options?.[0] ?? null);
-  const answer = (choice: ServerAnswer['choice']) => question.answer({ choice, option });
+  const [selected, setSelected] = useState<string[]>(() => question.selectableItems ?? []);
+  const toggleItem = (item: string) =>
+    setSelected((prev) => (prev.includes(item) ? prev.filter((x) => x !== item) : [...prev, item]));
+  const answer = (choice: ServerAnswer['choice']) =>
+    question.answer({ choice, option, ...(question.selectableItems ? { selected } : {}) });
   return (
     <ConfirmDialog
       title={question.title}
@@ -37,6 +41,16 @@ function Question({ question }: { question: ServerQuestion & { answer: (value: S
             <ul style={{ margin: '8px 0 0', paddingLeft: 18, maxHeight: 160, overflow: 'auto', overflowWrap: 'anywhere' }}>
               {question.items.map((item) => <li key={item}>{item}</li>)}
             </ul>
+          )}
+          {question.selectableItems && (
+            <div role="group" aria-label={question.title} style={{ marginTop: 8, maxHeight: 180, overflow: 'auto' }}>
+              {question.selectableItems.map((item) => (
+                <label key={item} style={{ display: 'flex', gap: 8, padding: '4px 0', overflowWrap: 'anywhere' }}>
+                  <input type="checkbox" checked={selected.includes(item)} onChange={() => toggleItem(item)} />
+                  <span style={{ minWidth: 0 }}>{item}</span>
+                </label>
+              ))}
+            </div>
           )}
           {question.options && (
             <div role="radiogroup" aria-label={question.title} style={{ marginTop: 8, maxHeight: 180, overflow: 'auto' }}>

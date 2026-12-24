@@ -32,6 +32,9 @@ export type RemoteConnection = {
   id: string;
   name: string;
   url: string;
+  /** Optional address other servers use to reach this one when `url` is a local
+   *  or SSH-tunnel address that only works from this computer. */
+  linkUrl?: string;
   token: string;
   /** Opt-in: auto-dial this remote on app startup so a workspace whose agents are
    *  still running on the box comes back on its own — "close the laptop, reopen,
@@ -76,10 +79,12 @@ function safeConnection(raw: unknown): RemoteConnection | null {
   if (legacyToken) pendingLegacyTokens.set(id, legacyToken);
   // `token` starts empty in the store; hydrateRemoteTokens() fills it from the
   // OS keychain. It is never read back from localStorage.
+  const linkUrl = typeof r.linkUrl === 'string' && r.linkUrl.trim() ? r.linkUrl.trim() : undefined;
   return {
     id,
     name,
     url: r.url,
+    ...(linkUrl ? { linkUrl } : {}),
     token: '',
     reconnectOnStartup: r.reconnectOnStartup === true,
   };
@@ -133,7 +138,13 @@ let hydratePromise: Promise<void> | null = null;
 
 /** What gets persisted: everything except the token. */
 function stripToken(c: RemoteConnection) {
-  return { id: c.id, name: c.name, url: c.url, reconnectOnStartup: c.reconnectOnStartup };
+  return {
+    id: c.id,
+    name: c.name,
+    url: c.url,
+    ...(c.linkUrl ? { linkUrl: c.linkUrl } : {}),
+    reconnectOnStartup: c.reconnectOnStartup,
+  };
 }
 
 /** Load one connection's token from the keychain into session memory. Throws if
@@ -232,13 +243,16 @@ export const remoteTarget = derived(
 export async function addRemoteConnection(input: {
   name?: string;
   url: string;
+  linkUrl?: string;
   token: string;
 }): Promise<string> {
   const id = newId();
+  const linkUrl = input.linkUrl?.trim();
   const conn: RemoteConnection = {
     id,
     name: input.name?.trim() || hostLabel(input.url),
     url: input.url.trim(),
+    ...(linkUrl ? { linkUrl } : {}),
     token: input.token.trim(),
   };
   await setRemoteToken(id, conn.token);
@@ -258,16 +272,19 @@ export async function updateRemoteConnection(
     tokenCache.set(id, nextToken);
   }
   remoteConnections.update((list) =>
-    list.map((c) =>
-      c.id === id
-        ? {
-            ...c,
-            ...rest,
-            ...(nextToken ? { token: nextToken } : {}),
-            name: (patch.name ?? c.name).trim() || hostLabel(patch.url ?? c.url),
-          }
-        : c,
-    ),
+    list.map((c) => {
+      if (c.id !== id) return c;
+      const nextLinkUrl = patch.linkUrl !== undefined ? (patch.linkUrl.trim() || undefined) : c.linkUrl;
+      const updated: RemoteConnection = {
+        ...c,
+        ...rest,
+        ...(nextToken ? { token: nextToken } : {}),
+        name: (patch.name ?? c.name).trim() || hostLabel(patch.url ?? c.url),
+      };
+      if (nextLinkUrl) updated.linkUrl = nextLinkUrl;
+      else delete updated.linkUrl;
+      return updated;
+    }),
   );
   // A link to this server (see `machine-links.ts`) follows its name and address.
   const saved = get(remoteConnections).find((c) => c.id === id);

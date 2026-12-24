@@ -17,6 +17,12 @@ use super::remote_relay::{connect_upstream, default_tls_config, upstream_authori
 /// would otherwise hang far longer. The server delays a refused token by 1s.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(6);
 
+/// Who this computer is: permanent id, host name, kind, OS and version.
+#[spacron_rpc_macro::spacron_command]
+pub fn local_machine_info() -> Result<Value, String> {
+    Ok(crate::remote::identity::machine_info())
+}
+
 /// `{ state, machine?, detail? }`. `state` is `online`, `unauthorized` or
 /// `offline`; `machine` is null when the server predates `machine_info`.
 #[spacron_rpc_macro::spacron_command(async)]

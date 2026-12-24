@@ -56,7 +56,7 @@ pub struct AcpManager {
     next_id: Mutex<u32>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AcpStartArgs {
     pub command: String,
     #[serde(default)]

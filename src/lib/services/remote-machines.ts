@@ -64,6 +64,37 @@ function saveSeen(all: Record<string, MachineStatus>) {
 /** Status by saved connection id. */
 export const machineStatuses = writable<Record<string, MachineStatus>>({});
 
+/** Identity of this computer (hostname, OS, etc.), loaded once from the backend. */
+export const localMachine = writable<MachineInfo | null>(null);
+
+let localMachineReq: Promise<MachineInfo | null> | null = null;
+
+/** Fetch this computer's name and details once. */
+export function loadLocalMachineInfo(): Promise<MachineInfo | null> {
+  const existing = get(localMachine);
+  if (existing) return Promise.resolve(existing);
+  if (localMachineReq) return localMachineReq;
+  localMachineReq = invoke<MachineInfo | null>('local_machine_info')
+    .then((info) => {
+      if (info && typeof info === 'object') {
+        localMachine.set(info);
+        return info;
+      }
+      return null;
+    })
+    .catch(() => null)
+    .finally(() => {
+      localMachineReq = null;
+    });
+  return localMachineReq;
+}
+
+/** Label for the local machine, placing the computer's name in front when known. */
+export function localComputerLabel(machine: MachineInfo | null): string {
+  const name = machine?.name?.trim();
+  return name ? `${name} · This computer` : 'This computer';
+}
+
 const inFlight = new Map<string, Promise<void>>();
 
 async function check(conn: RemoteConnection): Promise<void> {

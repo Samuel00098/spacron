@@ -134,6 +134,25 @@ describe('links between two servers', () => {
     await waitFor(() => expect(screen.queryByText(/Old laptop is also linked/)).toBeNull());
   });
 
+  it('passes targetLinkUrl when linking to a server with a separate server-to-server address', async () => {
+    const tunneled = { ...conn, url: 'ws://127.0.0.1:9000/pty', linkUrl: 'ws://100.64.0.99:9000/pty' };
+    remoteConnections.set([tunneled, other]);
+    machineStatuses.set({ c1: online(tunneled, 'm1'), c2: online(other, 'm2') });
+    render(<MachineLink conn={tunneled} />);
+    const attic = (await screen.findByLabelText(/Agents on Attic can/)) as HTMLSelectElement;
+    fireEvent.change(attic, { target: { value: 'ask' } });
+    await waitFor(() => expect(attic.value).toBe('ask'));
+    expect(mocks.invoke).toHaveBeenCalledWith('remote_link_servers', {
+      sourceId: 'c2',
+      sourceUrl: other.url,
+      targetId: 'c1',
+      targetName: 'Box',
+      targetUrl: tunneled.url,
+      targetLinkUrl: tunneled.linkUrl,
+      access: 'ask',
+    });
+  });
+
   it('shows a request waiting on a server once, answers it there, and drops one that is gone', async () => {
     const waiting = (id: string) => ({ id, sourceName: 'Attic', folder: 'shop', agent: 'Iris', handle: null, preset: 'claude', workspace: null, text: 'Fix it' });
     requests = [waiting('q1'), waiting('q2')];

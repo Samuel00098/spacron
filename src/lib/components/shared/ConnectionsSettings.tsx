@@ -26,7 +26,15 @@ import {
   updateRemoteConnection,
   type ConnectionStatus,
 } from '$lib/stores/remoteWorkspace';
-import { describeMachine, machineStatuses, sameMachineAs, watchMachines } from '$lib/services/remote-machines';
+import {
+  describeMachine,
+  loadLocalMachineInfo,
+  localComputerLabel,
+  localMachine,
+  machineStatuses,
+  sameMachineAs,
+  watchMachines,
+} from '$lib/services/remote-machines';
 import { copyTextToClipboard } from '$lib/utils/clipboard';
 import RemoteFolderPicker from '$lib/components/layout/RemoteFolderPicker';
 import RemoteSetupWizard from '$lib/components/layout/RemoteSetupWizard';
@@ -64,8 +72,8 @@ interface PhoneLinkStatus {
   devices: PhoneDevice[];
 }
 
-type RemoteFormState = { id: string | null; name: string; url: string; token: string };
-const EMPTY_REMOTE_FORM: RemoteFormState = { id: null, name: '', url: '', token: '' };
+type RemoteFormState = { id: string | null; name: string; url: string; linkUrl: string; token: string };
+const EMPTY_REMOTE_FORM: RemoteFormState = { id: null, name: '', url: '', linkUrl: '', token: '' };
 
 const STATUS_LABEL: Record<ConnectionStatus, string> = {
   disconnected: 'Local',
@@ -174,7 +182,11 @@ export default function ConnectionsSettings() {
   const active = useStore(activeConnection);
   const remoteStatus = useStore(connectionStatus);
   const machines = useStore(machineStatuses);
+  const localInfo = useStore(localMachine);
   useEffect(() => watchMachines(), []);
+  useEffect(() => {
+    void loadLocalMachineInfo();
+  }, []);
 
   const [remoteForm, setRemoteForm] = useState<RemoteFormState | null>(null);
   const [setupOpen, setSetupOpen] = useState(false);
@@ -297,13 +309,19 @@ export default function ConnectionsSettings() {
     e.preventDefault();
     if (!remoteForm) return;
     const url = remoteForm.url.trim();
+    const linkUrl = remoteForm.linkUrl.trim();
     const token = remoteForm.token.trim();
     if (!url || !token) return;
     try {
       if (remoteForm.id) {
-        await updateRemoteConnection(remoteForm.id, { name: remoteForm.name, url, token });
+        await updateRemoteConnection(remoteForm.id, { name: remoteForm.name, url, linkUrl, token });
       } else {
-        await addRemoteConnection({ name: remoteForm.name, url, token });
+        await addRemoteConnection({
+          name: remoteForm.name,
+          url,
+          ...(linkUrl ? { linkUrl } : {}),
+          token,
+        });
       }
       setRemoteForm(null);
     } catch (err) {
@@ -377,7 +395,7 @@ export default function ConnectionsSettings() {
           <div className="conn-env-copy">
             <div className="conn-env-title">
               <span className={`conn-dot${!active ? ' is-connected' : ''}`} />
-              <strong>This computer</strong>
+              <strong>{localComputerLabel(localInfo)}</strong>
               <span className="conn-pill">Local</span>
               {localTailscaleIp && <span className="conn-pill is-tailscale">Tailscale · {localTailscaleIp}</span>}
             </div>
@@ -437,7 +455,10 @@ export default function ConnectionsSettings() {
                   {tailscale && <span className="conn-pill is-tailscale">Tailscale</span>}
                   {conn.reconnectOnStartup && <span className="conn-pill">Auto-reconnect</span>}
                 </div>
-                <small>{hostLabel(conn.url)}</small>
+                <small>
+                  {hostLabel(conn.url)}
+                  {conn.linkUrl ? ` · Server link: ${hostLabel(conn.linkUrl)}` : ''}
+                </small>
                 <small title={machines[conn.id]?.detail}>
                   {describeMachine(machines[conn.id])}
                   {duplicateOf && ` · Same machine as ${duplicateOf}`}
@@ -504,7 +525,7 @@ export default function ConnectionsSettings() {
                   aria-label={`Edit ${conn.name}`}
                   onClick={async () => {
                     const token = await getRemoteToken(conn.id);
-                    setRemoteForm({ id: conn.id, name: conn.name, url: conn.url, token });
+                    setRemoteForm({ id: conn.id, name: conn.name, url: conn.url, linkUrl: conn.linkUrl ?? '', token });
                   }}
                 >
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -604,6 +625,17 @@ export default function ConnectionsSettings() {
                   placeholder="Paste the token from spacron-server"
                   value={remoteForm.token}
                   onChange={(e) => setRemoteForm({ ...remoteForm, token: e.target.value })}
+                  spellCheck={false}
+                  autoComplete="off"
+                />
+              </label>
+              <label className="conn-field conn-field-full">
+                <span>Address for other servers (optional)</span>
+                <input
+                  className="conn-input"
+                  placeholder="Tailscale or wss:// address (only needed if Server URL above is localhost/tunnel)"
+                  value={remoteForm.linkUrl}
+                  onChange={(e) => setRemoteForm({ ...remoteForm, linkUrl: e.target.value })}
                   spellCheck={false}
                   autoComplete="off"
                 />

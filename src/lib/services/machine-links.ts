@@ -99,6 +99,7 @@ export async function setServerLink(
       targetId: target.id,
       targetName: target.name,
       targetUrl: target.url,
+      ...(target.linkUrl ? { targetLinkUrl: target.linkUrl } : {}),
       access,
     });
   }

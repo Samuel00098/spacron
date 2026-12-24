@@ -45,6 +45,9 @@ pub struct Applied {
     /// Set when this copy had changes of its own: nothing in the folder was
     /// touched, and the incoming work is on this branch.
     pub saved_branch: Option<String>,
+    /// Non-fatal notices (for example, submodules or Git LFS that could not be fetched).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 fn run(dir: &Path, index: Option<&Path>, args: &[&str]) -> Result<String, String> {
@@ -172,7 +175,7 @@ pub fn pack(root: &Path, bundle: &Path, base: Option<&str>) -> Result<Packed, St
 
     git(&top, &["update-ref", SNAPSHOT_REF, &snapshot])?;
     let packed = match base {
-        Some(base) => git(&top, &["bundle", "create", "-q", &bundle_str, SNAPSHOT_REF, "--not", base]),
+        Some(base) => git(&top, &["bundle", "create", "-q", &bundle_str, SNAPSHOT_REF, "--branches", "--not", base]),
         None => git(&top, &["bundle", "create", "-q", &bundle_str, "--branches", "--tags", "--remotes", SNAPSHOT_REF]),
     };
     let _ = git(&top, &["update-ref", "-d", SNAPSHOT_REF]);
@@ -212,11 +215,28 @@ pub fn state(root: &Path, other: Option<&str>) -> Result<CopyState, String> {
     })
 }
 
-const MAX_PRIVATE: usize = 20;
-const MAX_PRIVATE_SIZE: u64 = 64 * 1024;
+const MAX_PRIVATE: usize = 40;
+const MAX_PRIVATE_SIZE: u64 = 256 * 1024;
 
-/// A settings file git ignores, such as `.env`. They hold secrets, so they only
-/// travel when the user says so.
+/// Directories whose ignored contents are build artifacts, caches or
+/// dependencies rather than local configuration files worth syncing.
+const SKIP_IGNORED_DIRS: &[&str] = &[
+    ".git", ".spacron", "node_modules", "target", "dist", "build", "out",
+    ".next", ".nuxt", ".svelte-kit", ".turbo", ".cache", ".parcel-cache",
+    ".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache",
+    ".gradle", "pods", "deriveddata", "vendor", "coverage", ".nyc_output",
+    ".idea", ".vs", "bin", "obj", "tmp", "temp",
+];
+
+const SKIP_IGNORED_EXTS: &[&str] = &[
+    ".log", ".lock", ".map", ".tmp", ".bak", ".swp", ".pyc", ".pyo", ".class",
+    ".o", ".obj", ".exe", ".dll", ".so", ".dylib", ".a", ".lib", ".pdb",
+    ".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".rar", ".wasm",
+    ".tsbuildinfo", ".ds_store",
+];
+
+/// An ignored local file (such as `.env` or local config). Files like these
+/// often hold secrets, so they only travel when the user says so.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PrivateFile {
     /// Inside the project folder, with `/` between the parts.
@@ -224,22 +244,59 @@ pub struct PrivateFile {
     pub text: String,
 }
 
-fn private_name(path: &str) -> bool {
-    let parts: Vec<&str> = path.split('/').collect();
-    let name = parts.last().copied().unwrap_or_default();
-    (name == ".env" || name.starts_with(".env."))
-        && !path.contains(['\\', ':', '\0'])
-        && parts.iter().all(|p| !p.is_empty() && *p != "." && *p != ".." && !p.eq_ignore_ascii_case(".git") && *p != "node_modules")
+fn is_env_name(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or_default();
+    name == ".env" || name.starts_with(".env.")
 }
 
-/// The ignored `.env` files of a project, without following links.
+fn private_name(path: &str) -> bool {
+    if path.is_empty() || path.contains(['\\', ':', '\0']) {
+        return false;
+    }
+    let parts: Vec<&str> = path.split('/').collect();
+    let Some((&name, dirs)) = parts.split_last() else { return false };
+    if name.is_empty() || name == "." || name == ".." {
+        return false;
+    }
+    let lower_name = name.to_ascii_lowercase();
+    if SKIP_IGNORED_EXTS.iter().any(|ext| lower_name.ends_with(ext)) || lower_name == "thumbs.db" {
+        return false;
+    }
+    for seg in dirs {
+        if seg.is_empty() || *seg == "." || *seg == ".." {
+            return false;
+        }
+        let lower = seg.to_ascii_lowercase();
+        if SKIP_IGNORED_DIRS.iter().any(|skip| lower == *skip) {
+            return false;
+        }
+    }
+    !SKIP_IGNORED_DIRS.iter().any(|skip| lower_name == *skip)
+}
+
+/// Ignored text files in a project worth offering to send (`.env*` first,
+/// followed by other small ignored config/local files), without following links.
 pub fn private_files(root: &Path) -> Result<Vec<PrivateFile>, String> {
-    let listed = git(root, &["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--", ":(glob)**/.env", ":(glob)**/.env.*"])?;
-    Ok(listed
-        .split('\0')
-        .filter(|p| private_name(p))
+    let listed = git(root, &["ls-files", "-z", "--others", "--ignored", "--exclude-standard"])?;
+    let mut env_paths: Vec<&str> = Vec::new();
+    let mut other_paths: Vec<&str> = Vec::new();
+    for p in listed.split('\0').filter(|p| private_name(p)) {
+        if is_env_name(p) {
+            env_paths.push(p);
+        } else {
+            other_paths.push(p);
+        }
+    }
+    env_paths.sort_unstable();
+    other_paths.sort_unstable();
+    Ok(env_paths
+        .into_iter()
+        .chain(other_paths)
         .filter(|p| std::fs::symlink_metadata(root.join(p)).is_ok_and(|m| m.is_file() && m.len() <= MAX_PRIVATE_SIZE))
-        .filter_map(|p| Some(PrivateFile { path: p.to_string(), text: std::fs::read_to_string(root.join(p)).ok()? }))
+        .filter_map(|p| {
+            let text = std::fs::read_to_string(root.join(p)).ok()?;
+            (!text.contains('\0')).then(|| PrivateFile { path: p.to_string(), text })
+        })
         .take(MAX_PRIVATE)
         .collect())
 }
@@ -341,7 +398,61 @@ pub fn apply_new(bundle: &Path, dest: &Path, prefix: &str, branch: Option<&str>,
         let _ = std::fs::remove_dir_all(dest);
         return Err(format!("Could not set up the project: {e}"));
     }
-    Ok(Applied { path: dest.join(prefix).to_string_lossy().trim_end_matches(['/', '\\']).to_string(), saved_branch: None })
+    let warnings = hydrate_extras(dest);
+    Ok(Applied { path: dest.join(prefix).to_string_lossy().trim_end_matches(['/', '\\']).to_string(), saved_branch: None, warnings })
+}
+
+/// Best-effort submodule init and Git LFS pull after unpacking a repository.
+/// Never fails the sync: offline or unauthenticated extras are reported as warnings.
+fn hydrate_extras(top: &Path) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if top.join(".gitmodules").is_file() {
+        if let Err(e) = git(top, &["submodule", "update", "--init", "--recursive"]) {
+            warnings.push(format!("Submodules could not be updated automatically: {e}"));
+        }
+    }
+    let uses_lfs = top.join(".lfsconfig").is_file()
+        || std::fs::read_to_string(top.join(".gitattributes")).is_ok_and(|t| t.contains("filter=lfs"));
+    if uses_lfs {
+        if let Err(e) = git(top, &["lfs", "pull"]) {
+            warnings.push(format!("Git LFS files could not be pulled automatically: {e}"));
+        }
+    }
+    warnings
+}
+
+/// Sync any additional local branches packed in `bundle` without touching
+/// checked-out worktrees or overwriting branches that diverged locally.
+fn sync_extra_branches(top: &Path, bundle: &Path, active_branch: Option<&str>) {
+    let ns = format!("refs/spacron/branches-{}", uuid::Uuid::new_v4().simple());
+    if git(top, &["fetch", "-q", "--no-tags", &bundle.to_string_lossy(), &format!("+refs/heads/*:{ns}/*")]).is_err() {
+        return;
+    }
+    let worktree_branches: std::collections::HashSet<String> = git(top, &["worktree", "list", "--porcelain"])
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.strip_prefix("branch "))
+        .map(str::to_string)
+        .collect();
+    let prefix = format!("{ns}/");
+    let listed = git(top, &["for-each-ref", "--format=%(refname) %(objectname)", &ns]).unwrap_or_default();
+    for line in listed.lines() {
+        let Some((refname, oid)) = line.split_once(' ') else { continue };
+        let Some(name) = refname.strip_prefix(&prefix) else { continue };
+        let _ = git(top, &["update-ref", "-d", refname]);
+        if active_branch == Some(name) || !valid_branch(top, name) || !valid_commit(oid) {
+            continue;
+        }
+        let target = format!("refs/heads/{name}");
+        if worktree_branches.contains(&target) {
+            continue;
+        }
+        let exists = git(top, &["rev-parse", "--verify", "-q", &target]).is_ok();
+        let can_update = !exists || git(top, &["merge-base", "--is-ancestor", &target, oid]).is_ok();
+        if can_update {
+            let _ = git(top, &["update-ref", "-m", "spacron: synced branch", &target, oid]);
+        }
+    }
 }
 
 /// What both machines held when they last matched.
@@ -360,7 +471,10 @@ pub fn apply_existing(bundle: &Path, root: &Path, branch: Option<&str>, synced: 
         .map_err(|e| format!("Could not read the incoming work: {e}"))?;
     let result = apply_fetched(&top, &incoming_ref, branch, synced, from);
     let _ = git(&top, &["update-ref", "-d", &incoming_ref]);
-    Ok(Applied { path: root.to_string_lossy().to_string(), saved_branch: result? })
+    let saved_branch = result?;
+    sync_extra_branches(&top, bundle, branch);
+    let warnings = if saved_branch.is_none() { hydrate_extras(&top) } else { Vec::new() };
+    Ok(Applied { path: root.to_string_lossy().to_string(), saved_branch, warnings })
 }
 
 fn apply_fetched(top: &Path, incoming: &str, branch: Option<&str>, synced: Synced, from: &str) -> Result<Option<String>, String> {
@@ -647,5 +761,54 @@ mod tests {
         std::fs::create_dir_all(&plain).unwrap();
         assert!(pack(&plain, &bundle, None).unwrap_err().contains("git"));
         assert!(!valid_commit("--upload-pack=x"));
+    }
+
+    #[test]
+    fn incremental_sync_carries_other_branches_without_overwriting_diverged_ones() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pc = project(tmp.path());
+        commit(&pc, "clean base");
+        let bundle = tmp.path().join("init.bundle");
+        let synced = pack(&pc, &bundle, None).unwrap();
+        let server = tmp.path().join("server");
+        apply_new(&bundle, &server, &synced.prefix, synced.branch.as_deref(), None).unwrap();
+
+        // Create a new branch and a diverged branch on the server while returning to main.
+        git(&server, &["checkout", "-q", "-b", "side-new"]).unwrap();
+        write(&server, "side.txt", "from-server\n");
+        commit(&server, "side commit");
+        git(&server, &["checkout", "-q", "main"]).unwrap();
+        git(&server, &["checkout", "-q", "-b", "diverged"]).unwrap();
+        write(&server, "div.txt", "server\n");
+        commit(&server, "server diverged");
+        git(&server, &["checkout", "-q", "main"]).unwrap();
+
+        // Diverged local branch on PC must stay untouched, while main stays clean at synced.
+        git(&pc, &["checkout", "-q", "-b", "diverged"]).unwrap();
+        write(&pc, "div.txt", "pc\n");
+        commit(&pc, "pc diverged");
+        let pc_div = git(&pc, &["rev-parse", "diverged"]).unwrap();
+        git(&pc, &["checkout", "-q", "main"]).unwrap();
+
+        write(&server, "a.txt", "updated\n");
+        let (applied, _) = back(tmp.path(), &server, &pc, &synced);
+        assert_eq!(applied.saved_branch, None);
+        assert_eq!(git(&pc, &["show", "side-new:side.txt"]).unwrap(), "from-server");
+        assert_eq!(git(&pc, &["rev-parse", "diverged"]).unwrap(), pc_div, "diverged branch kept");
+    }
+
+    #[test]
+    fn extra_ignored_config_files_are_offered_while_build_and_log_junk_are_skipped() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pc = project(tmp.path());
+        write(&pc, ".gitignore", ".env\nlocal.config.json\ndist/\n*.log\nbin.dat\n");
+        write(&pc, "local.config.json", "{\"port\":3000}\n");
+        write(&pc, "dist/bundle.js", "console.log(1)\n");
+        write(&pc, "debug.log", "noise\n");
+        std::fs::write(pc.join("bin.dat"), [0u8, 1, 2, 3]).unwrap();
+
+        let files = private_files(&pc).unwrap();
+        let paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, [".env", "local.config.json"]);
     }
 }

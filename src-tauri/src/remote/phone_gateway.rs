@@ -472,7 +472,7 @@ fn answer(text: &str, workspace: &Path) -> Value {
 fn live_chat(workspace: &Path, chat: &Value, control: Control) -> Value {
     let mut chat = chat.clone();
     let Some(view) = chat["id"].as_str().and_then(|id| chat_host::view(workspace, id)) else { return chat };
-    if chat.is_object() && view.running {
+    if chat.is_object() && (view.running || view.resumable) {
         chat["busy"] = json!(view.busy);
         chat["phase"] = json!(if view.ask.is_some() || view.needs_desktop { "Needs input" } else if view.busy { "Running" } else { "Idle" });
         chat["reachable"] = json!(control.on());

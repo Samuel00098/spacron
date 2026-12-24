@@ -264,9 +264,7 @@ pub(super) fn handle(
     Some(())
 }
 
-fn start(args: &Value, workspace: &Path) -> Result<Value, String> {
-    let mut start: AcpStartArgs = serde_json::from_value(args.get("args").cloned().unwrap_or(Value::Null))
-        .map_err(|e| format!("Invalid acp_start arguments: {e}"))?;
+pub(super) fn spawn_process(workspace: &Path, mut start: AcpStartArgs) -> Result<crate::acp::AcpStartResult, String> {
     // The desktop sends agents by bare name (it can't know the box's OS); on
     // a Windows box that name is usually an npm `.cmd` shim only a PATHEXT
     // lookup finds. A pre-quoted cmd.exe line (`raw_args`) is left as sent.
@@ -277,7 +275,15 @@ fn start(args: &Value, workspace: &Path) -> Result<Value, String> {
     let cwd = PathBuf::from(&start.cwd);
     crate::commands::file_system::require_in_roots(&cwd, &[workspace.to_path_buf()])?;
     let journal_root = workspace.to_path_buf();
-    let result = manager().start_with(start, Arc::new(move |name: &str, payload: Value| { broadcast(&journal_root, name, payload); }))?;
+    manager().start_with(start, Arc::new(move |name: &str, payload: Value| { broadcast(&journal_root, name, payload); }))
+}
+
+fn start(args: &Value, workspace: &Path) -> Result<Value, String> {
+    let start: AcpStartArgs = serde_json::from_value(args.get("args").cloned().unwrap_or(Value::Null))
+        .map_err(|e| format!("Invalid acp_start arguments: {e}"))?;
+    let saved = start.clone();
+    let result = spawn_process(workspace, start)?;
+    super::chat_host::note_start(workspace, result.id, &saved);
     serde_json::to_value(result).map_err(|e| e.to_string())
 }
 

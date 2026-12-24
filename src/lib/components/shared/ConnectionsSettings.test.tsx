@@ -76,6 +76,7 @@ vi.mock('$lib/components/layout/RemoteFolderPicker', () => ({ default: () => nul
 vi.mock('$lib/components/layout/RemoteSetupWizard', () => ({ default: () => null }));
 
 import ConnectionsSettings from './ConnectionsSettings';
+import { localMachine } from '$lib/services/remote-machines';
 
 describe('ConnectionsSettings', () => {
   afterEach(() => {
@@ -83,6 +84,7 @@ describe('ConnectionsSettings', () => {
   });
 
   beforeEach(() => {
+    localMachine.set(null);
     mocks.remoteConnections.set([
       { id: 'r1', name: 'dev-box', url: 'ws://100.80.1.5:9000/pty', token: 't1' },
     ]);
@@ -212,6 +214,43 @@ describe('ConnectionsSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => {
       expect(mocks.invoke).toHaveBeenCalledWith('phone_link_set_enabled', { enabled: true });
+    });
+  });
+
+  it('shows the local computer name in front of This computer and saves an optional server-to-server address', async () => {
+    mocks.invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === 'local_machine_info') {
+        return { id: 'local-1', name: 'Studio-PC', kind: 'desktop', os: 'windows', version: '1' };
+      }
+      return null;
+    });
+
+    render(<ConnectionsSettings />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Studio-PC · This computer')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Add remote' }));
+    fireEvent.change(screen.getByPlaceholderText('My VPS'), { target: { value: 'tunneled-box' } });
+    fireEvent.change(screen.getByPlaceholderText(/ws:\/\/100\.x\.y\.z:9000\/pty/i), {
+      target: { value: 'ws://127.0.0.1:9000/pty' },
+    });
+    fireEvent.change(screen.getByPlaceholderText(/Paste the token/i), {
+      target: { value: 'tok-abc' },
+    });
+    fireEvent.change(screen.getByPlaceholderText(/only needed if Server URL above is localhost/i), {
+      target: { value: 'ws://100.88.1.2:9000/pty' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add remote' }));
+
+    await waitFor(() => {
+      expect(mocks.addRemoteConnection).toHaveBeenCalledWith({
+        name: 'tunneled-box',
+        url: 'ws://127.0.0.1:9000/pty',
+        linkUrl: 'ws://100.88.1.2:9000/pty',
+        token: 'tok-abc',
+      });
     });
   });
 });
