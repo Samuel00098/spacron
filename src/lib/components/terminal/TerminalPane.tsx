@@ -57,7 +57,7 @@ import {
 } from '$lib/stores/settings';
 import { useSettingsStore } from '$lib/stores/zustand/settings';
 import { isModalOpen } from '$lib/react/useModalFocus';
-import { formatShortcutLabel } from '$lib/utils/shortcut-label';
+import { formatShortcutLabel, isMacPlatform } from '$lib/utils/shortcut-label';
 import { activeTheme } from '$lib/stores/theme';
 import { showTerminal } from '$lib/stores/layout';
 import { activeProject, projects } from '$lib/stores/workspace';
@@ -73,6 +73,7 @@ import {
 import { dispatchPromptToAgent, getPopupAgentTargets, type AgentTarget } from '$lib/services/agent-target';
 import ContextHandoffButton from './ContextHandoffButton';
 import LongChatWarning from './LongChatWarning';
+import TerminalFind from './TerminalFind';
 import { SubagentBackButton } from './StructuredChatExtras';
 import { canShowTerminalChat, setTerminalChatView, useTerminalChatView } from '$lib/services/terminal-chat';
 import { appendRunOutput, finalizeRunEntry, activeRunIds } from '$lib/stores/runHistory';
@@ -262,6 +263,7 @@ function TerminalPane({
 
   const [windowsBuild, setWindowsBuild] = useState<number | null>(cachedWindowsBuild);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [findOpen, setFindOpen] = useState(false);
   const [selectionMenu, setSelectionMenu] = useState<{
     point: ChatMenuPoint;
     text: string;
@@ -1305,6 +1307,14 @@ function TerminalPane({
           pasteClipboard();
           return false;
         }
+        // Find in the output. A full-screen program (vim, less) keeps Ctrl+F, and
+        // on a Mac Ctrl+F stays the shell's own key.
+        if (key === 'f' && (event.metaKey || (!isMacPlatform() && term.buffer.active.type !== 'alternate'))) {
+          event.preventDefault();
+          event.stopPropagation();
+          setFindOpen(true);
+          return false;
+        }
       }
 
       // Block app-wide shortcuts from leaking control bytes or ESC sequences
@@ -2170,6 +2180,12 @@ function TerminalPane({
         <div className="xterm-container" ref={containerRef}>
           <div className="xterm-fit-host" ref={fitHostRef}></div>
         </div>
+        {findOpen && !chatActive && termRef.current && (
+          <TerminalFind
+            term={termRef.current}
+            onClose={() => { setFindOpen(false); termRef.current?.focus(); }}
+          />
+        )}
         {!chatActive && (
           <div className="pane-snow" aria-hidden="true">
             <HolidaySnow />

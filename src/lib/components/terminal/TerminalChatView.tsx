@@ -1,3 +1,4 @@
+import { PastedKeyList, pasteKeysPrivately } from './PastedKeys';
 import { useFloatingComposer } from './useFloatingComposer';
 import { stripSideChatContext, typedPrompt } from '$lib/services/side-chat-context';
 import { addSideChat } from '$lib/services/structured-chat/side-chats';
@@ -2120,7 +2121,10 @@ export default function TerminalChatView({
         .map((item) => item.getAsFile())
         .filter((f): f is File => Boolean(f));
     const images = files.length ? files : fromItems;
-    if (!images.length) return;
+    if (!images.length) {
+      pasteKeysPrivately(event, setDraft);
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     for (const file of images) {
@@ -2904,6 +2908,7 @@ export default function TerminalChatView({
               ))}
             </div>
           )}
+          <PastedKeyList draft={draft} setDraft={setDraft} />
           <DictationNote phase={dictation} />
           <DictationPreview textarea={textareaRef} />
           <textarea

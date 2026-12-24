@@ -34,6 +34,8 @@ import { activeTheme, loadThemes } from '$lib/stores/theme';
 import { getElectronBridge } from '$lib/platform/bridge';
 import { initDefaultCommands } from '$lib/stores/commandpalette';
 import { requestNotificationPermission } from '$lib/stores/notification';
+import { startMachineHealthWatch } from '$lib/services/machine-health';
+import { startPastedKeyCleanup } from '$lib/services/pasted-keys';
 import { openUrlInPreviewPanel } from '$lib/stores/preview';
 import { loadCustomProviders } from '$lib/stores/customProviders';
 import { initJevAgentTool } from '$lib/stores/jevAgentTool';
@@ -133,6 +135,8 @@ export default function App() {
       void browserLinks.then((unlisten) => unlisten?.());
     };
   }, []);
+  useEffect(() => (isTauriRuntime() ? startMachineHealthWatch() : undefined), []);
+  useEffect(() => (isTauriRuntime() ? startPastedKeyCleanup() : undefined), []);
   const isAgentSpawnOpen = useStore(agentSpawnOpen);
   // The old Spawn Agents dialog is gone: the "spawn agent" shortcut opens the
   // "+" agent launcher instead (AgentQuickAdd clears this flag when it does).

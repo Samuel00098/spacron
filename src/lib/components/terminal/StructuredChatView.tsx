@@ -1,3 +1,4 @@
+import { PastedKeyList, pasteKeysPrivately } from './PastedKeys';
 import { useFloatingComposer } from './useFloatingComposer';
 import { visibleAgentPrompt } from '$lib/services/orchestrator/agent-charter';
 import { typedPrompt } from '$lib/services/side-chat-context';
@@ -416,7 +417,10 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
         .map((item) => item.getAsFile())
         .filter((file): file is File => Boolean(file));
     const images = files.length ? files : fromItems;
-    if (!images.length) return;
+    if (!images.length) {
+      pasteKeysPrivately(event, setDraft);
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
     for (const file of images) {
@@ -1512,6 +1516,7 @@ export default function StructuredChatView({ sessionId, cwd, agentLabel }: { ses
                 ))}
               </div>
             )}
+            <PastedKeyList draft={draft} setDraft={setDraft} />
             <textarea
               ref={textareaRef}
               value={draft}
