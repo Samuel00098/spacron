@@ -105,12 +105,19 @@ struct ScratchIndex(PathBuf);
 
 impl ScratchIndex {
     /// A copy of the project's index, so unchanged files are not hashed again
-    /// and tracked-but-ignored files and file modes are kept.
+    /// and tracked-but-ignored files and file modes are kept. The copy keeps the
+    /// index's own time: git only re-reads a file edited in the same second as
+    /// its entry when the index is not newer, so a fresh time would hide that edit.
     fn of(top: &Path) -> Result<Self, String> {
         let scratch = Self(std::env::temp_dir().join(format!("spacron-index-{}", uuid::Uuid::new_v4().simple())));
         let own = git_path(top, "index")?;
         if own.is_file() {
-            std::fs::copy(&own, &scratch.0).map_err(|e| format!("Could not read the project's git index: {e}"))?;
+            let copy = || {
+                let written = std::fs::metadata(&own)?.modified()?;
+                std::fs::copy(&own, &scratch.0)?;
+                std::fs::File::options().write(true).open(&scratch.0)?.set_modified(written)
+            };
+            copy().map_err(|e| format!("Could not read the project's git index: {e}"))?;
         } else {
             run(top, Some(&scratch.0), &["read-tree", "HEAD"])?;
         }
@@ -628,6 +635,27 @@ mod tests {
         assert_eq!(git(&server, &["status", "--porcelain"]).unwrap().lines().count(), 3);
         assert_eq!(git(&server, &["remote", "get-url", "origin"]).unwrap(), "https://example.com/r.git");
         assert!(apply_new(&bundle, &server, "", None, None).is_err(), "never into a folder that exists");
+    }
+
+    /// An edit that leaves size and time as git last saw them, which is what a
+    /// quick edit looks like where git compares whole seconds.
+    #[test]
+    fn an_edit_in_the_same_second_as_the_index_is_not_missed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("pc");
+        std::fs::create_dir_all(&root).unwrap();
+        git(&root, &["init", "-q", "-b", "main"]).unwrap();
+        git(&root, &["config", "core.trustctime", "false"]).unwrap();
+        let then = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+        let set_time = |path: PathBuf| std::fs::File::options().write(true).open(path).unwrap().set_modified(then).unwrap();
+        write(&root, "a.txt", "one\n");
+        set_time(root.join("a.txt"));
+        commit(&root, "first");
+        let before = git(&root, &["rev-parse", "HEAD^{tree}"]).unwrap();
+        write(&root, "a.txt", "two\n");
+        set_time(root.join("a.txt"));
+        set_time(root.join(".git").join("index"));
+        assert_ne!(current_tree(&root).unwrap().1, before);
     }
 
     #[test]

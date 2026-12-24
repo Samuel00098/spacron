@@ -764,7 +764,8 @@ mod tests {
         let done: Value = serde_json::from_str(&done.unwrap()).unwrap();
         assert_eq!(done["folder"], "work/shop", "{done}");
         ask("stop_task", json!({ "handle": done["handle"] })).await.unwrap();
-        assert_ne!(ask("check_task", json!({ "handle": done["handle"], "wait_seconds": 1 })).await.map_or("gone".into(), |v| v["state"].clone()), json!("working"));
+        // The process takes a moment to go on a busy machine; the check returns as soon as it has.
+        assert_ne!(ask("check_task", json!({ "handle": done["handle"], "wait_seconds": 30 })).await.map_or("gone".into(), |v| v["state"].clone()), json!("working"));
 
         // Forgetting tells the other server and deletes the key.
         assert_eq!(main_call(&a, "main-a", "link_forget", json!({ "machineId": own })).await.unwrap()["told"], true);
