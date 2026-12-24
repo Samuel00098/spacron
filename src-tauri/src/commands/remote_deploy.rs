@@ -9,8 +9,9 @@
 //!
 //! - **Linux**: a `@reboot` user crontab entry (no sudo needed).
 //! - **macOS**: a user `launchd` LaunchAgent (`com.spacron.server.plist`).
-//! - **Windows**: a Task Scheduler entry running at boot as SYSTEM, plus a
-//!   firewall rule for the port.
+//! - **Windows**: a Task Scheduler entry running at boot as the SSH user
+//!   (S4U, no execution time limit), plus a Tailscale-only firewall rule for
+//!   the port.
 //!
 //! Platform rule: the server binary must be built for the OS of the *target*
 //! box. The bundled sidecar covers same-OS deploys; anything else is resolved
@@ -357,53 +358,77 @@ echo "spacron-server deployed on port {port}"
 }
 
 /// Windows: a PowerShell script that writes the token file + a `start.cmd`
-/// boot wrapper, starts the server now, registers a Task Scheduler entry
-/// (boot, as SYSTEM — so it starts without anyone logging in) and opens the
-/// firewall port. The script deletes itself at the end because it carries the
-/// token. Admin SSH access is needed for the boot task + firewall rule; those
-/// two steps are best-effort and warn instead of failing.
+/// boot wrapper, registers a Task Scheduler entry (boot, as the SSH user via
+/// S4U — so it starts without anyone logging in, keeps the user's own agent
+/// sign-ins, and has no 3-day time limit), starts the server, and opens the
+/// firewall port to Tailscale addresses only. The script deletes itself at the
+/// end because it carries the token. Admin SSH access is needed for the boot
+/// task + firewall rule; those two steps are best-effort and warn instead of
+/// failing.
 pub fn build_windows_deploy_script(workspace: &str, port: u16, token: &str) -> String {
     format!(
         r#"$ErrorActionPreference = 'Stop'
-$dir = Join-Path $env:USERPROFILE '.spacron-server'
-$code = Join-Path $env:USERPROFILE '{workspace}'
-New-Item -ItemType Directory -Force -Path $dir, $code | Out-Null
+try {{
+  $dir = Join-Path $env:USERPROFILE '.spacron-server'
+  $code = Join-Path $env:USERPROFILE '{workspace}'
+  New-Item -ItemType Directory -Force -Path $dir, $code | Out-Null
 
-# Token file — the one durable secret; the boot wrapper reads it.
-"SPACRON_TOKEN={token}" | Out-File -FilePath (Join-Path $dir 'env.txt') -Encoding ascii
+  # Token file — the one durable secret; the boot wrapper reads it.
+  "SPACRON_TOKEN={token}" | Out-File -FilePath (Join-Path $dir 'env.txt') -Encoding ascii
 
-# Boot wrapper (.cmd). Absolute paths are baked in because the boot task runs
-# as SYSTEM, whose $env:USERPROFILE is not the user's.
-$startCmd = Join-Path $dir 'start.cmd'
-@"
+  # Boot wrapper (.cmd).
+  $startCmd = Join-Path $dir 'start.cmd'
+  @"
 @echo off
 setlocal
+cd /d "$dir"
 for /f "usebackq delims=" %%i in ("$dir\env.txt") do set %%i
-"$dir\spacron-server.exe" --workspace "$code" --port {port} --auto-commit-ms 300000
+"$dir\spacron-server.exe" --workspace "$code" --port {port} --auto-commit-ms 300000 >> "$dir\server.log" 2>&1
 "@ | Set-Content -Path $startCmd -Encoding ascii
 
-# Stop any previous instance, then start now.
-Stop-Process -Name 'spacron-server' -Force -ErrorAction SilentlyContinue
-Start-Sleep -Seconds 1
-Start-Process -FilePath $startCmd -WindowStyle Hidden
+  # Stop any previous instance before replacing the task and relaunching.
+  if (Get-ScheduledTask -TaskName 'SpacronServer' -ErrorAction SilentlyContinue) {{
+    Stop-ScheduledTask -TaskName 'SpacronServer' -ErrorAction SilentlyContinue
+  }}
+  Stop-Process -Name 'spacron-server' -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Seconds 1
 
-# Run at boot (best effort — needs an admin SSH user).
-try {{
-  schtasks /Create /F /TN 'SpacronServer' /SC ONSTART /RU SYSTEM /TR "`"$startCmd`"" | Out-Null
-}} catch {{
-  Write-Warning "Could not register the boot task (admin required): $_"
+  # Run at boot as this user (S4U: no password, starts before login, keeps the
+  # user's own profile and sign-ins) with no 3-day execution time limit.
+  # Best effort — needs an admin SSH user; falls back to starting directly.
+  $started = $false
+  try {{
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $task = @{{
+      TaskName  = 'SpacronServer'
+      Action    = New-ScheduledTaskAction -Execute $startCmd
+      Trigger   = New-ScheduledTaskTrigger -AtStartup
+      Principal = New-ScheduledTaskPrincipal -UserId $me.Name -LogonType S4U
+      Settings  = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+    }}
+    Register-ScheduledTask @task -Force -ErrorAction Stop | Out-Null
+    Start-ScheduledTask -TaskName 'SpacronServer' -ErrorAction Stop
+    $started = $true
+  }} catch {{
+    Write-Warning "Could not register the boot task (admin required): $_"
+  }}
+  if (-not $started) {{
+    Start-Process -FilePath $startCmd -WindowStyle Hidden
+  }}
+
+  # Open the port to Tailscale addresses only (best effort — needs an admin SSH user).
+  try {{
+    Remove-NetFirewallRule -DisplayName 'Spacron Server' -ErrorAction SilentlyContinue
+    New-NetFirewallRule -DisplayName 'Spacron Server' -Direction Inbound -Action Allow -Protocol TCP -LocalPort {port} -RemoteAddress '100.64.0.0/10' -ErrorAction Stop | Out-Null
+  }} catch {{
+    Write-Warning "Could not open firewall port {port} (admin required): $_"
+  }}
+
+  Write-Output "spacron-server deployed on port {port}"
+}} finally {{
+  # Self-cleanup: this script carries the token.
+  Remove-Item -Path $PSCommandPath -Force -ErrorAction SilentlyContinue
 }}
-
-# Open the port (best effort — needs an admin SSH user).
-try {{
-  netsh advfirewall firewall add rule name='Spacron Server' dir=in action=allow protocol=TCP localport={port} | Out-Null
-}} catch {{
-  Write-Warning "Could not open firewall port {port} (admin required): $_"
-}}
-
-Write-Output "spacron-server deployed on port {port}"
-# Self-cleanup: this script carries the token.
-Remove-Item -Path $PSCommandPath -Force
 "#,
         workspace = workspace,
         port = port,
@@ -1265,11 +1290,23 @@ mod tests {
     fn windows_script_uses_task_scheduler_and_firewall() {
         let script = build_windows_deploy_script("code", 9000, "win-token");
         assert!(script.contains("SPACRON_TOKEN=win-token"));
-        assert!(script.contains("schtasks /Create"));
-        assert!(script.contains("/SC ONSTART"));
-        assert!(script.contains("netsh advfirewall firewall add rule"));
-        assert!(script.contains("localport=9000"));
-        assert!(script.contains("Start-Process"));
+        assert!(script.contains("--workspace \"$code\" --port 9000"));
+        // Task runs at startup as the SSH user (S4U, not SYSTEM) with no 3-day timeout.
+        assert!(script.contains("Register-ScheduledTask"));
+        assert!(script.contains("New-ScheduledTaskTrigger -AtStartup"));
+        assert!(script.contains("New-ScheduledTaskPrincipal -UserId $me.Name -LogonType S4U"));
+        assert!(script.contains("-ExecutionTimeLimit ([TimeSpan]::Zero)"));
+        assert!(script.contains("Start-ScheduledTask -TaskName 'SpacronServer'"));
+        assert!(!script.contains("/RU SYSTEM"));
+        assert!(!script.contains("NT AUTHORITY\\SYSTEM"));
+        // Firewall replaces any prior rule and restricts access to Tailscale addresses only.
+        assert!(script.contains("Remove-NetFirewallRule -DisplayName 'Spacron Server'"));
+        assert!(script.contains("New-NetFirewallRule"));
+        assert!(script.contains("-LocalPort 9000"));
+        assert!(script.contains("-RemoteAddress '100.64.0.0/10'"));
+        assert!(!script.contains("netsh advfirewall"));
+        // Non-admin fallback still launches the server directly.
+        assert!(script.contains("Start-Process -FilePath $startCmd -WindowStyle Hidden"));
         // The token-bearing script deletes itself when done.
         assert!(script.contains("Remove-Item -Path $PSCommandPath"));
     }
