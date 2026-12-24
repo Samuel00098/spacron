@@ -384,6 +384,31 @@ describe('what the right-click menu opens', () => {
     expect(removeStandaloneStructuredChat).toHaveBeenCalledWith('rec-settled-1');
   });
 
+  it('starts a new No Project chat only when the deleted one was the last', async () => {
+    const { removeStandaloneStructuredChat } = await import('$lib/services/structured-chat/standalone-structured');
+    const { listStandaloneStructuredRecords } = await import('$lib/services/structured-chat/session-store');
+    const nav = await import('$lib/stores/chatNavigation');
+    vi.mocked(removeStandaloneStructuredChat).mockReset().mockResolvedValue(true);
+    vi.mocked(nav.startStandaloneStructuredChat).mockClear();
+    vi.mocked(nav.showStandaloneStructuredChat).mockClear();
+    nav.selectedStandaloneChatId.set('rec-settled-1');
+    nav.standaloneChatOpen.set(true);
+    const remove = () => {
+      const view = show({ standalone: true, listChat: false });
+      openMenu().pick('Delete…');
+      fireEvent.click(view.getByText('Delete'));
+    };
+    vi.mocked(listStandaloneStructuredRecords).mockReturnValueOnce([{ id: 'other' } as StructuredSessionRecord]);
+    remove();
+    await waitFor(() => expect(nav.showStandaloneStructuredChat).toHaveBeenCalledWith('other'));
+    expect(nav.startStandaloneStructuredChat).not.toHaveBeenCalled();
+    cleanup();
+    remove();
+    await waitFor(() => expect(nav.startStandaloneStructuredChat).toHaveBeenCalledTimes(1));
+    nav.selectedStandaloneChatId.set(null);
+    nav.standaloneChatOpen.set(false);
+  });
+
   it('shows the logo of the agent for a model whose maker is unknown', () => {
     show({ provider: 'opencode' as never, preset: 'opencode', model: 'opencode/big-pickle' });
     fireEvent.mouseEnter(document.querySelector('.chat-card-row')!);

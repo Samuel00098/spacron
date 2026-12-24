@@ -1246,11 +1246,9 @@ export function deleteChatThread(threadId: string): boolean {
   return deleted;
 }
 
-/** Delete a user-closed thread. Closing the open conversation (or the last
- * one) leaves the project in a fresh thread, the way ChatGPT and Claude open a
- * new chat after a delete; an untouched thread is reused instead of adding a
- * second blank one. Ordinary deletion remains available separately for
- * callers that must preserve an empty project. */
+/** Delete a user-closed thread. Closing the open conversation lands on an
+ * untouched thread when there is one, else on the thread deleteChatThread
+ * picked. A fresh thread is made only when the last one was deleted. */
 export function closeChatThread(threadId: string): boolean {
   const thread = getChatThread(threadId);
   const wasOpen = thread ? get(chatThreadState).activeThreadByProject[thread.projectId] === threadId : false;
@@ -1266,7 +1264,7 @@ export function closeChatThread(threadId: string): boolean {
       ...current,
       activeThreadByProject: { ...current.activeThreadByProject, [thread.projectId]: blank.id },
     }));
-  } else if (wasOpen || remaining.length === 0) {
+  } else if (remaining.length === 0) {
     createChatThread(thread.projectId, {
       provider: thread.provider,
       model: thread.model,

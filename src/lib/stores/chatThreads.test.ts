@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { get } from 'svelte/store';
-import { addSideChatToDraft, autoSettleStaleThreads, AUTO_SETTLE_IDLE_MS, forkChatThreadFrom, getChatThread, resetChatThreadsForTests, chatThreadState } from './chatThreads';
+import { addSideChatToDraft, autoSettleStaleThreads, closeChatThread, AUTO_SETTLE_IDLE_MS, forkChatThreadFrom, getChatThread, resetChatThreadsForTests, chatThreadState } from './chatThreads';
 import type { ChatThread } from './chatThreads';
 import type { ChatMessage } from '$lib/types/chat';
 
@@ -103,6 +103,25 @@ describe('autoSettleStaleThreads', () => {
 beforeEach(() => {
   resetChatThreadsForTests();
   vi.clearAllMocks();
+});
+
+describe('closeChatThread', () => {
+  it('lands on another thread, and starts a fresh one only after the last', () => {
+    chatThreadState.set({
+      version: 1,
+      threadsByProject: { p1: [baseThread({ id: 'a' }), baseThread({ id: 'b' })] },
+      messagesByThread: { b: [{ id: 'm1', threadId: 'b', role: 'user', type: 'user', text: 'hi', ts: 1 }] },
+      activeThreadByProject: { p1: 'a' },
+    });
+    expect(closeChatThread('a')).toBe(true);
+    expect(get(chatThreadState).activeThreadByProject.p1).toBe('b');
+    expect(get(chatThreadState).threadsByProject.p1).toHaveLength(1);
+    expect(closeChatThread('b')).toBe(true);
+    const threads = get(chatThreadState).threadsByProject.p1;
+    expect(threads).toHaveLength(1);
+    expect(threads[0].id).not.toBe('b');
+    expect(get(chatThreadState).activeThreadByProject.p1).toBe(threads[0].id);
+  });
 });
 
 describe('forkChatThreadFrom', () => {

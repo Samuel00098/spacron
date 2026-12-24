@@ -23,7 +23,7 @@ vi.mock('$lib/services/structured-chat/standalone-structured', () => ({
 import { get } from './storeCompat';
 import { projectListChat } from './projectListChatOpen';
 import { useWorkspaceStore } from './zustand/workspace';
-import { __resetDefaultChatForTests, noteProjectChatShown, noteProjectOpened, openBlankProjectThread, openNewProjectThread, openProjectOnBlankThread, openProjectStartChat, openStartupStandaloneChat, projectOpenRequests } from './defaultChat';
+import { __resetDefaultChatForTests, noteProjectChatShown, noteProjectOpened, openBlankProjectThread, openNewProjectThread, openNextProjectChat, openProjectOnBlankThread, openProjectStartChat, openStartupStandaloneChat, projectOpenRequests } from './defaultChat';
 
 describe('default chats', () => {
   beforeEach(() => {
@@ -83,6 +83,26 @@ describe('default chats', () => {
     await openingDefault;
     await openProjectStartChat('p2', 'C:/Other');
     expect(h.showProjectListChat).not.toHaveBeenCalled();
+  });
+});
+
+describe('after a chat is deleted', () => {
+  beforeEach(() => {
+    __resetDefaultChatForTests();
+    projectListChat.set({ projectId: 'p1', recordId: 'gone' });
+    vi.clearAllMocks();
+  });
+
+  it('shows another open chat of the project and creates none', async () => {
+    await openNextProjectChat('p1', 'gone', 'C:/App');
+    expect(h.showProjectListChat.mock.calls).toEqual([['p1', 'chat-p1']]);
+    expect(h.emptyOrNewProjectListChat).not.toHaveBeenCalled();
+  });
+
+  it('starts a new chat when it was the only one', async () => {
+    h.topProjectListChat.mockReturnValueOnce(null);
+    await openNextProjectChat('p1', 'gone', 'C:/App');
+    expect(h.showProjectListChat.mock.calls).toEqual([['p1', 'new-p1']]);
   });
 });
 
