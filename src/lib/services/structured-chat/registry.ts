@@ -217,7 +217,10 @@ export function getStructuredSubagents(agent: string, sessionId: number): Struct
   const map = new Map<string, StructuredSubagentSession>();
   // The origin tells the UI whose subagent tree this is: the provider's own
   // (only when its adapter really implements it) or one Spacron spawned.
-  for (const s of providerSubs) map.set(s.id, { ...s, origin: 'native' });
+  // A provider's own child is that same agent, so it always wears its brand,
+  // whatever the provider's tool for starting one is called.
+  const owner = (provider?.agent ?? agent).replace(/^acp:/, '');
+  for (const s of providerSubs) map.set(s.id, { ...s, agent: owner, origin: 'native' });
   for (const s of mcpSubs) map.set(s.id, { ...s, origin: s.origin ?? 'spacron' });
   return Array.from(map.values());
 }

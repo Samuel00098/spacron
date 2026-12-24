@@ -25,7 +25,7 @@ import { get } from '$lib/stores/storeCompat';
 import { agentRemoteControl, chatAutoAnswerInline, claudeMcpOff } from '$lib/stores/settings';
 import { remoteControlWanted, remoteUserText } from './claude-remote';
 import type { ContextTokenStats, TerminalChatItem } from '$lib/services/terminal-chat';
-import type { StructuredChatProvider } from './provider';
+import type { StructuredChatProvider, StructuredSubagentSession } from './provider';
 import type { StructuredAccess, StructuredModel } from './codex-session';
 import { initialStructuredState, RESUME_TURN_PROMPT, StructuredStateStore, withoutApproval } from './state';
 import { allAnswered, answerLabels, askTitle, type AskAnswer, type AskQuestion } from './ask';
@@ -231,6 +231,33 @@ export function chatItemsForClaude(frame: Json): TerminalChatItem[] {
     items.push({ id, kind: 'notice', text: reason });
   }
   return items;
+}
+
+/**
+ * Claude's own subagent, from its tool call or that call's result. The agent is
+ * always Claude: the tool is named `Agent`, which is also Cursor's command. A
+ * result frame carries no input, so what the call said is kept from `previous`.
+ */
+export function claudeSubagentFrom(
+  parentSessionId: number,
+  id: string,
+  item: Pick<TerminalChatItem, 'toolData' | 'toolStatus' | 'toolOutput'>,
+  previous?: StructuredSubagentSession,
+): StructuredSubagentSession {
+  const input = rec(item.toolData) ?? {};
+  const ended = item.toolStatus === 'done' || item.toolStatus === 'error';
+  return {
+    id,
+    parentSessionId,
+    agent: 'claude',
+    name: str(input.name) ?? str(input.subagent_type) ?? str(input.subagentType) ?? previous?.name,
+    model: str(input.model) ?? previous?.model,
+    assignment: str(input.description) ?? str(input.prompt) ?? previous?.assignment ?? 'Subagent',
+    status: item.toolStatus === 'error' ? 'failed' : item.toolStatus === 'done' ? 'completed' : 'running',
+    output: item.toolOutput ?? undefined,
+    startedAt: previous?.startedAt ?? Date.now(),
+    ...(ended ? { completedAt: Date.now() } : {}),
+  };
 }
 
 /** Single-item form kept for callers that only need the first item. */
@@ -728,21 +755,11 @@ function onFrame(sessionId: number, frame: AcpNotification | Json): void {
     const finalItem = existing ? { ...item, text: existing.text, subagentId: existing.subagentId ?? item.subagentId } : item;
     stores.upsert(sessionId, finalItem);
     if (finalItem.subagentId) {
-      const name = finalItem.toolName ?? 'subagent';
-      const input = (finalItem.toolData as Record<string, unknown>) ?? {};
-      const subagentSession: import('./provider').StructuredSubagentSession = {
-        id: finalItem.subagentId,
-        parentSessionId: sessionId,
-        agent: typeof input.agent === 'string' ? input.agent : name,
-        model: typeof input.model === 'string' ? input.model : undefined,
-        assignment: typeof input.description === 'string' ? input.description : typeof input.prompt === 'string' ? input.prompt : name,
-        status: finalItem.toolStatus === 'error' ? 'failed' : finalItem.toolStatus === 'done' ? 'completed' : 'running',
-        output: finalItem.toolOutput ?? undefined,
-        startedAt: Date.now(),
-        ...(finalItem.toolStatus === 'done' || finalItem.toolStatus === 'error' ? { completedAt: Date.now() } : {}),
-      };
+      const subagentId = finalItem.subagentId;
+      const previous = stores.get(sessionId)?.subagents.find((sa) => sa.id === subagentId);
+      const subagentSession = claudeSubagentFrom(sessionId, subagentId, { ...finalItem, toolData: finalItem.toolData ?? existing?.toolData }, previous);
       stores.update(sessionId, (s) => ({
-        subagents: [...s.subagents.filter((sa) => sa.id !== finalItem.subagentId), subagentSession],
+        subagents: [...s.subagents.filter((sa) => sa.id !== subagentId), subagentSession],
       }));
     }
   }
