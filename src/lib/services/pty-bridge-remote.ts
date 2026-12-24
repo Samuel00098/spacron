@@ -206,7 +206,7 @@ class RemotePtyConnection {
   /** After a reconnect, re-attach every live session so its output resumes.
    *  The replay frame is suppressed (see file header) — we only want live data. */
   /** Highest journaled event seq delivered so far; 0 until the first one. */
-  private lastEventSeq = 0;
+  lastEventSeq = 0;
 
   /** After a reconnect, fetch the chat events journaled while the socket was
    *  down and deliver them in order (spacron-server's acp_events_since). Live
@@ -490,6 +490,11 @@ let conn: RemotePtyConnection | null = null;
 
 /** Module-level so a subscription outlives a reconnect's new connection object. */
 const remoteEventListeners = new Map<string, Set<(payload: unknown) => void>>();
+
+/** Newest journaled chat event this window has seen from the active box; 0 before the first. */
+export function lastRemoteEventSeq(): number {
+  return conn?.lastEventSeq ?? 0;
+}
 
 /** Subscribe to a named event from the box. Returns the unsubscribe function. */
 export function onRemoteEvent(name: string, listener: (payload: unknown) => void): () => void {

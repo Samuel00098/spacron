@@ -31,7 +31,7 @@ import { acpImageBlocks, imageDataUrlsFor } from './attachments';
 import { prepareStructuredVisuals } from './visuals';
 import { aboutYouEnv } from '$lib/stores/aboutYou';
 import type { StructuredChatProvider } from './provider';
-import { initialStructuredState, RESUME_TURN_PROMPT, StructuredStateStore } from './state';
+import { initialStructuredState, RESUME_TURN_PROMPT, StructuredStateStore, withoutApproval } from './state';
 import { createStartGate } from './start-gate';
 import { acpCommandsFrom, setAgentCommands } from '$lib/services/agent-commands';
 
@@ -646,6 +646,27 @@ function makeProvider(agent: string): StructuredChatProvider {
       sessions.set(sessionId, { session, sessionId: '', cwd });
       await session.onNotification((notification) => onNotification(sessionId, notification));
       await session.onRequest((request) => onRequest(sessionId, request));
+      // A turn a phone started has no reply here to end it, so the server says when it is over.
+      let serverTurn = false;
+      await session.onServerEvent?.((event) => {
+        if (sessions.get(sessionId)?.session !== session) return;
+        if (event.type === 'user') {
+          serverTurn = true;
+          activeAssistantIds.delete(sessionId);
+          activeReasoningIds.delete(sessionId);
+          textAsks.delete(sessionId);
+          stores.upsert(sessionId, { id: event.id, kind: 'user', text: event.text });
+          stores.update(sessionId, { status: 'working', error: null, approvals: [], stoppedTurn: null });
+        } else if (event.type === 'answered') {
+          permissionOptions.delete(String(event.requestId));
+          pendingForms.delete(askKey(sessionId, event.requestId));
+          pendingAsks.delete(askKey(sessionId, event.requestId));
+          stores.update(sessionId, (state) => withoutApproval(state, event.requestId));
+        } else if (event.type === 'idle' && serverTurn) {
+          serverTurn = false;
+          stores.update(sessionId, (state) => state.status !== 'working' ? {} : { status: 'ready', approvals: [], stoppedTurn: null });
+        }
+      });
       await session.onExit(() => {
         exited = true;
         if (sessions.get(sessionId)?.session !== session) return;
@@ -1246,6 +1267,7 @@ function makeProvider(agent: string): StructuredChatProvider {
     answerApproval,
     close,
     models: (sessionId) => stores.get(sessionId)?.models ?? [],
+    processId: (sessionId) => sessions.get(sessionId)?.session.id ?? null,
     conversationId: (sessionId) => stores.get(sessionId)?.threadId ?? null,
     subagents: (sessionId) => stores.get(sessionId)?.subagents ?? [],
   };

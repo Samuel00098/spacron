@@ -46,6 +46,9 @@ import {
   type StructuredChatAgent,
 } from './panes';
 import { currentMachine, type ChatMachine } from '$lib/services/chat-machine';
+import { remoteTarget } from '$lib/stores/remoteWorkspace';
+import { backendInvokeRemote } from '$lib/services/pty-bridge-remote';
+import { missedItems, withMissed, type HostedItem } from './missed-items';
 import { structuredChatProvider } from './registry';
 import { structuredAccessFor } from './defaults';
 import { rememberModelCatalog } from './model-catalog';
@@ -837,6 +840,55 @@ function isLockedNativeSession(error: string): boolean {
   return /already has an active writer/i.test(error);
 }
 
+const TAKEOVER_POLL_MS = 3000;
+
+/**
+ * On a remote workspace the agent may have carried on without this desktop, for
+ * a phone. Bring what it did into the chat and end that process, so the resume
+ * below is the only one writing to the conversation. A turn still running is
+ * left to finish first. Returns false when the pane was closed meanwhile.
+ */
+async function takeOverFromServer(paneId: number, record: StructuredSessionRecord): Promise<boolean> {
+  const target = get(remoteTarget);
+  if (!target || !record.nativeSessionId) return true;
+  const mine = () => (paneRecords.get(paneId) ?? pendingLinks.get(paneId) ?? record.id) === record.id
+    && Boolean(get(structuredSessions)[record.id]) && get(remoteTarget) === target;
+  const notice = (id: string, text: string): TerminalChatItem => ({ id, kind: 'notice', text, time: new Date().toISOString() });
+  for (;;) {
+    let reply: { state: 'none' | 'busy' | 'closed'; items?: HostedItem[]; unanswered?: boolean };
+    try {
+      reply = await backendInvokeRemote('acp_takeover', { nativeId: record.nativeSessionId, chatId: record.id });
+    } catch {
+      return true; // An older server never carries on by itself.
+    }
+    if (!mine()) return false;
+    const journal = journalFor(record);
+    const history = journal.snapshot().items;
+    const missed = missedItems(history, reply.items ?? []);
+    if (reply.state === 'busy') {
+      setStructuredChatHistory(paneId, [
+        ...withMissed(history, missed),
+        notice('server-busy', 'Still working on your server. You can reply here when this turn finishes.'),
+      ]);
+      await new Promise((resolve) => setTimeout(resolve, TAKEOVER_POLL_MS));
+      if (!mine()) return false;
+      continue;
+    }
+    if (reply.unanswered) {
+      missed.push(notice(`server-unanswered-${Date.now()}`, 'The agent was waiting for your answer when this chat reopened. Send “continue” and it will ask again.'));
+    }
+    if (missed.length) {
+      journal.record(missed.map((item) => ({
+        type: item.kind === 'user' ? 'user.message' : item.kind === 'tool' ? 'tool.updated' : item.kind === 'notice' ? 'notice' : 'assistant.text',
+        payload: { item: journalItem(item) },
+      })));
+      dirtyJournals.add(record.id);
+      scheduleSave();
+    }
+    return true;
+  }
+}
+
 async function openRecordInPane(paneId: number, record: StructuredSessionRecord): Promise<void> {
   const provider = structuredChatProvider(record.provider);
   if (!provider) throw new Error(`No structured chat provider for ${record.provider}`);
@@ -844,6 +896,8 @@ async function openRecordInPane(paneId: number, record: StructuredSessionRecord)
   const visualsKey = ensureRecordVisualsKey(record);
   bindStructuredVisualsKey(paneId, visualsKey);
   void hydrateStructuredVisuals(paneId, visualsKey);
+  setStructuredChatHistory(paneId, journalFor(record).snapshot().items);
+  if (!await takeOverFromServer(paneId, record)) return;
   const history = journalFor(record).snapshot().items;
   setStructuredChatHistory(paneId, history);
   const standaloneBrowser = record.arenaMetrics

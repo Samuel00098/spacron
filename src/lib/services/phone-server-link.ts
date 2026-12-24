@@ -3,7 +3,7 @@ import { get } from '$lib/stores/storeCompat';
 import { remoteTarget } from '$lib/stores/remoteWorkspace';
 import { backendInvokeRemote } from '$lib/services/pty-bridge-remote';
 
-export interface ServerPhoneDevice { id: string; name: string; created?: number }
+export interface ServerPhoneDevice { id: string; name: string; created?: number; control?: boolean }
 
 /** Plain ws:// is fine only on a private network (LAN, Tailscale, loopback); public hosts must use wss://. */
 export function isPrivateHost(host: string): boolean {
@@ -43,6 +43,11 @@ export async function listServerDevices(): Promise<ServerPhoneDevice[]> {
   if (!get(remoteTarget)) return [];
   const res = await backendInvokeRemote<{ devices?: ServerPhoneDevice[] } | ServerPhoneDevice[]>('phone_device_list', {});
   return Array.isArray(res) ? res : res.devices ?? [];
+}
+
+/** Let this phone run agents on the server while no desktop is connected. */
+export async function setServerDeviceControl(id: string, control: boolean): Promise<void> {
+  await backendInvokeRemote('phone_device_set_control', { id, control });
 }
 
 export async function revokeServerDevice(id: string): Promise<void> {

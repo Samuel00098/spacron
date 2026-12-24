@@ -27,7 +27,7 @@ import { remoteControlWanted, remoteUserText } from './claude-remote';
 import type { ContextTokenStats, TerminalChatItem } from '$lib/services/terminal-chat';
 import type { StructuredChatProvider } from './provider';
 import type { StructuredAccess, StructuredModel } from './codex-session';
-import { initialStructuredState, RESUME_TURN_PROMPT, StructuredStateStore } from './state';
+import { initialStructuredState, RESUME_TURN_PROMPT, StructuredStateStore, withoutApproval } from './state';
 import { allAnswered, answerLabels, askTitle, type AskAnswer, type AskQuestion } from './ask';
 import { answeredInput, isAskUserQuestion, parseAskUserQuestion, type ClaudeQuestion } from './claude-questions';
 import type { StructuredApproval, StructuredBackgroundTask } from './codex-session';
@@ -359,6 +359,15 @@ async function startSession(sessionId: number, cwd: string, options: ClaudeStart
     await session.onRawLine((line) => {
       try { onFrame(sessionId, JSON.parse(line) as Json); } catch { /* not a frame */ }
     });
+    await session.onServerEvent?.((event) => {
+      if (sessions.get(sessionId) !== current) return;
+      if (event.type === 'user') {
+        // Claude may echo it back; it is already in the chat.
+        current.sentHere.add(event.id.replace(/^user-/, ''));
+        stores.upsert(sessionId, { id: event.id, kind: 'user', text: event.text });
+        stores.update(sessionId, { status: 'working', error: null, stoppedTurn: null });
+      } else if (event.type === 'answered') dropRequest(sessionId, String(event.requestId));
+    });
     await session.onExit(() => {
       current.exited = true;
       const reason = current.stderr.text();
@@ -557,6 +566,14 @@ export function backgroundTasksFrom(frame: Json): StructuredBackgroundTask[] {
   });
 }
 
+/** Take down a card that was answered or withdrawn somewhere else. */
+function dropRequest(sessionId: number, requestId: string): void {
+  const runtime = sessions.get(sessionId);
+  runtime?.permissionInputs.delete(requestId);
+  runtime?.questions.delete(requestId);
+  stores.update(sessionId, (state) => withoutApproval(state, requestId));
+}
+
 function onFrame(sessionId: number, frame: AcpNotification | Json): void {
   const value = frame as Json;
   const runtime = sessions.get(sessionId);
@@ -577,9 +594,7 @@ function onFrame(sessionId: number, frame: AcpNotification | Json): void {
   if (type === 'control_cancel_request') {
     const requestId = str(value.request_id);
     if (!requestId) return;
-    runtime?.permissionInputs.delete(requestId);
-    runtime?.questions.delete(requestId);
-    stores.update(sessionId, (state) => ({ approvals: state.approvals.filter((approval) => String(approval.requestId) !== requestId) }));
+    dropRequest(sessionId, requestId);
     return;
   }
   const typedElsewhere = runtime?.remote ? remoteUserText(value, runtime.sentHere) : null;
@@ -778,6 +793,7 @@ export const claudeProvider: StructuredChatProvider = {
   answerApproval,
   close,
   models: (sessionId) => stores.get(sessionId)?.models ?? [],
+  processId: (sessionId) => sessions.get(sessionId)?.session.id ?? null,
   conversationId: (sessionId) => stores.get(sessionId)?.threadId ?? null,
   rewind: async (sessionId, target) => {
     // Claude stream-json does not expose a native rollback RPC.

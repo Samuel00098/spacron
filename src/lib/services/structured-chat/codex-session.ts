@@ -31,7 +31,7 @@ import { imageDataUrlsFor } from './attachments';
 import { prepareStructuredVisuals } from './visuals';
 import { aboutYouEnv } from '$lib/stores/aboutYou';
 import { tokenSaverArgs } from '$lib/services/token-limits';
-import { RESUME_TURN_PROMPT } from './state';
+import { RESUME_TURN_PROMPT, withoutApproval } from './state';
 
 export type StructuredAccess = 'ask' | 'auto' | 'full-access';
 export interface StructuredBackgroundTask {
@@ -391,6 +391,12 @@ async function startCodexSession(sessionId: number, cwd: string, opts: { access?
     runtime.unlisten.push(
       await session.onNotification((n) => onNotification(sessionId, n)),
       await session.onRequest((r) => onServerRequest(sessionId, r)),
+      // Codex reports a phone's message and the turn itself; only the answered card is news.
+      await session.onServerEvent?.((event) => {
+        if (runtimes.get(sessionId) !== runtime) return;
+        if (event.type === 'answered') update(sessionId, (s) => withoutApproval(s, event.requestId));
+        else if (event.type === 'user') update(sessionId, { status: 'working', error: null, stoppedTurn: null });
+      }) ?? (() => undefined),
       await session.onExit(() => {
         if (runtimes.get(sessionId) !== runtime) return;
         runtimes.delete(sessionId);
@@ -707,6 +713,7 @@ export const codexProvider: StructuredChatProvider = {
   answerApproval: answerStructuredApproval,
   close: closeCodexChat,
   models: (sessionId) => getStructuredChat(sessionId)?.models ?? [],
+  processId: (sessionId) => runtimes.get(sessionId)?.session?.id ?? null,
   conversationId: (sessionId) => getStructuredChat(sessionId)?.threadId ?? null,
   rewind: async (sessionId, target) => {
     const runtime = runtimes.get(sessionId);

@@ -122,6 +122,8 @@ export interface StructuredChatProvider {
   models?(sessionId: number): StructuredModel[];
   /** Providers may expose a stable native conversation id for persistence. */
   conversationId?(sessionId: number): string | null;
+  /** The agent process's id where it runs, so a server can match it to its chat. */
+  processId?(sessionId: number): number | null;
   /** Native rewind when supported by the provider. */
   rewind?(sessionId: number, target?: { turnId?: string; checkpointId?: string } | number): Promise<boolean>;
   /** Native conversation fork when supported by the provider. */

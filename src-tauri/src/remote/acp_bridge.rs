@@ -20,7 +20,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::acp::{AcpManager, AcpStartArgs};
 
-fn manager() -> &'static Arc<AcpManager> {
+pub(super) fn manager() -> &'static Arc<AcpManager> {
     static MANAGER: OnceLock<Arc<AcpManager>> = OnceLock::new();
     MANAGER.get_or_init(|| Arc::new(AcpManager::new()))
 }
@@ -38,11 +38,24 @@ pub(super) fn attach_client(out: UnboundedSender<Message>) {
     }
 }
 
+/// Whether any desktop is connected (one that fell asleep still counts for a while).
+pub(super) fn has_clients() -> bool {
+    clients().lock().is_ok_and(|list| list.iter().any(|c| !c.is_closed()))
+}
+
+/// Tell connected desktops something that need not be replayed later.
+pub(super) fn tell_clients(name: &str) {
+    let frame = json!({ "t": "event", "name": name, "payload": {} }).to_string();
+    if let Ok(mut list) = clients().lock() {
+        list.retain(|c| c.send(Message::Text(frame.clone().into())).is_ok());
+    }
+}
+
 /// Record the event in the workspace journal, then send it to whoever is
 /// connected. The journal write comes first so an event is never delivered
 /// without being replayable; a desktop (or phone) that was offline fetches what
 /// it missed with `acp_events_since`.
-fn broadcast(workspace: &Path, name: &str, payload: Value) {
+pub(super) fn broadcast(workspace: &Path, name: &str, payload: Value) -> Option<u64> {
     let seq = journal_append(workspace, name, &payload);
     let frame = match seq {
         Some(seq) => json!({ "t": "event", "name": name, "payload": payload, "seq": seq }),
@@ -57,6 +70,8 @@ fn broadcast(workspace: &Path, name: &str, payload: Value) {
             super::phone_gateway::push_tail(tail);
         }
     }
+    super::chat_host::note_in(workspace, name, &payload, seq.unwrap_or(0));
+    seq
 }
 
 /// The part of an event a phone may see: assistant text only, never tool
@@ -187,7 +202,17 @@ pub(super) fn handle(
     reply: impl FnOnce(Result<Value, String>) + Send + 'static,
 ) -> Option<()> {
     let id = || args.get("id").and_then(|v| v.as_u64()).map(|n| n as u32).ok_or_else(|| "Missing ACP session id".to_string());
+    // The server may have answered this request while the desktop was asleep.
+    if !super::chat_host::note_out(workspace, cmd, args) {
+        reply(Ok(Value::Null));
+        return Some(());
+    }
     match cmd {
+        "acp_takeover" => {
+            // Ending a process tree can take a moment.
+            let (args, workspace) = (args.clone(), workspace.to_path_buf());
+            tokio::task::spawn_blocking(move || reply(super::chat_host::takeover(&workspace, &args)));
+        }
         "acp_start" => reply(start(args, workspace)),
         "acp_request" => {
             let (session, request_id, method, params) = match (
@@ -203,12 +228,14 @@ pub(super) fn handle(
             };
             tokio::spawn(async move {
                 let manager = Arc::clone(manager());
+                let asked = method.clone();
                 let started = tokio::task::spawn_blocking(move || manager.start_request(session, request_id, method, params)).await;
                 let result = match started {
                     Ok(Ok(request)) => request.wait().await,
                     Ok(Err(e)) => Err(e),
                     Err(e) => Err(e.to_string()),
                 };
+                super::chat_host::note_result(session, &asked, &result);
                 reply(result);
             });
         }
@@ -250,7 +277,7 @@ fn start(args: &Value, workspace: &Path) -> Result<Value, String> {
     let cwd = PathBuf::from(&start.cwd);
     crate::commands::file_system::require_in_roots(&cwd, &[workspace.to_path_buf()])?;
     let journal_root = workspace.to_path_buf();
-    let result = manager().start_with(start, Arc::new(move |name: &str, payload: Value| broadcast(&journal_root, name, payload)))?;
+    let result = manager().start_with(start, Arc::new(move |name: &str, payload: Value| { broadcast(&journal_root, name, payload); }))?;
     serde_json::to_value(result).map_err(|e| e.to_string())
 }
 

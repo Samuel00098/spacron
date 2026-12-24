@@ -28,6 +28,15 @@ export type AcpServerRequest = {
   params: Record<string, unknown>;
 };
 
+/**
+ * A step the server took itself (chat_host.rs): a message sent from a phone, a
+ * question answered there, or a turn ending.
+ */
+export type ServerChatEvent =
+  | { type: 'user'; id: string; text: string }
+  | { type: 'answered'; requestId: string | number }
+  | { type: 'idle' };
+
 export interface AcpSession {
   id: number;
   request<T = Record<string, unknown>>(method: string, params: Record<string, unknown>): Promise<T>;
@@ -36,6 +45,8 @@ export interface AcpSession {
   onStderr(handler: (text: string) => void): Promise<UnlistenFn>;
   onRawLine(handler: (text: string) => void): Promise<UnlistenFn>;
   onExit(handler: () => void): Promise<UnlistenFn>;
+  /** What the server did to this agent for a phone. Only set on a remote workspace. */
+  onServerEvent?(handler: (event: ServerChatEvent) => void): Promise<UnlistenFn>;
   respond(requestId: string | number, result: Record<string, unknown>, error?: Record<string, unknown>): Promise<void>;
   notify(method: string, params: Record<string, unknown>): Promise<void>;
   writeRaw(text: string): Promise<void>;
@@ -55,6 +66,7 @@ const STDIN_KEEPALIVE_MS = 1000;
 
 export async function openAcpSession(command: string, args: string[], cwd: string, env: Record<string, string> = {}, rawArgs?: string): Promise<AcpSession> {
   const { call, subscribe } = chatTransport();
+  const onServer = Boolean(get(remoteTarget));
   // Fields inside `args` keep their Rust (snake_case) names: Tauri only renames
   // a command's top-level parameters. `rawArgs` here was silently dropped and
   // `cmd.exe` started as an idle shell with no command.
@@ -102,6 +114,10 @@ export async function openAcpSession(command: string, args: string[], cwd: strin
     onExit(handler: () => void) {
       return subscribe<Record<string, unknown>>(`acp://${id}/exit`, () => handler());
     },
+    ...(onServer ? {
+      onServerEvent: (handler: (event: ServerChatEvent) => void) =>
+        subscribe<ServerChatEvent>(`acp://${id}/server`, (event) => handler(event.payload)),
+    } : {}),
     async respond(requestId, result, error) {
       await call('acp_respond', { id, requestId, result, error: error ?? null });
     },

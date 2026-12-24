@@ -106,8 +106,16 @@ Built after the plan above. Where it differs from the plan:
   - Methods: `ping`, `chats.list`, `chats.history`, `events.since`. Everything else is refused. Pushes: `chats.changed`, and `chat.tail` (assistant text only).
   - Admin commands (main token only): `phone_device_create`, `phone_device_list`, `phone_device_revoke`, `phone_publish`.
 - **Pairing**: while a remote workspace is active, Settings → Phone adds `server: {url, token}` to the QR. The URL must be `wss://`; plain `ws://` is accepted only for private hosts (localhost, LAN, Tailscale `100.64/10` / `*.ts.net`), on both ends. Android builds allow cleartext for this.
-- **Phone**: tries the laptop first, then the server, and re-checks the laptop every 60 s. In server mode the composer is disabled and the app says so.
+- **Phone**: tries the laptop first, then the server, and re-checks the laptop every 60 s. In server mode the app says what a message will do.
 
 Sending: a message to an existing chat while the laptop is off is queued on the box (`.spacron/phone/outbox.json`, shown in history as queued) and the desktop delivers it when it connects (on connect and every 15 s). The desktop republishes the snapshot every 15 s (deduped). The desktop now replays `acp_events_since` after a reconnect.
+
+### Control from the phone (added 2026-12-24)
+
+- **Permission.** Each server phone has `control`, off by default. Turn it on in Settings → Phone → Remote server phones (`phone_device_set_control`). It only takes effect over TLS, loopback or Tailscale; elsewhere the phone is told why and messages keep queueing.
+- **What it adds.** `chats.send` and `chats.stop` act on the agent process on the server, and `chats.answer` answers its approvals and questions. `src-tauri/src/remote/chat_host.rs` learns each chat's state from the traffic passing through `acp_bridge`. Claude, Codex and ACP agents are covered.
+- **Desktop first.** A connected desktop is nudged (`phone://outbox`) and has 3.5 s to take a message before the server delivers it.
+- **History.** The server keeps what happened since the last publish in `.spacron/chats/hosted/` and lays it over the snapshot. A desktop that opens the chat again calls `acp_takeover`, adds the lines it missed (`missed-items.ts`), and resumes the conversation. A running turn is left to finish first.
+- **Not covered.** pi, chats with no agent process on the server (also after a server restart), and questions only the desktop can show (secrets, some forms). Messages to those chats still queue.
 
 Remaining limits: new chats, terminals and bots cannot be started through the server; the snapshot is only as fresh as the last desktop publish; nothing has been exercised on a real device or a real VPS.

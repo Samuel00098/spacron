@@ -5,6 +5,7 @@ import HandoverCard, { type Handover } from './src/HandoverCard';
 import ChatDetailsSheet, { askToMerge, type ChatAction } from './src/ChatDetailsSheet';
 import { WorkspaceBar, WorkspaceRow, type ChatPlace } from './src/ChatWorkspace';
 import { panelHistory } from './src/panelHistory';
+import { serverChatNote, serverStatusLabel, type ServerControl } from './src/serverControl';
 import { QuestionCard, type ChatAsk } from './src/QuestionCard';
 import { Image } from 'react-native';
 import { ChatMedia, ChatReply } from './src/ChatMedia';
@@ -343,6 +344,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
   const [threadHeight, setThreadHeight] = useState(0);
   const [chatKeyboardOpen, setChatKeyboardOpen] = useState(false);
   const [ask, setAsk] = useState<ChatAsk>();
+  const [serverAccess, setServerAccess] = useState<{ control?: ServerControl; needsDesktop: boolean } | null>(null);
+  const [queuedNote, setQueuedNote] = useState<{ id: string; note: string } | null>(null);
   const visualDraft = useRef<((text: string) => void) | null>(null);
   const threadList = useRef<FlatList<ChatMessage>>(null);
   const [readingHistory, setReadingHistory] = useState(false);
@@ -694,7 +697,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       scheduled = undefined;
       loading = true;
       try {
-        const result = await c.call<{ messages: ChatMessage[]; changedFiles?: ChangedFileEntry[]; queue?: QueuedItem[]; title?:string; ask?: ChatAsk; limited: boolean; chat?: ChatState; hasArchived?: boolean; canDelete?: boolean; conversation?: number }>(openChatIsBot ? 'bots.chat.history' : 'chats.history', { id, steps: true, showArchived: showArchivedBotChats, cachedMedia: [...media.keys()] }, 65_000);
+        const result = await c.call<{ messages: ChatMessage[]; changedFiles?: ChangedFileEntry[]; queue?: QueuedItem[]; title?:string; ask?: ChatAsk; limited: boolean; chat?: ChatState; hasArchived?: boolean; canDelete?: boolean; conversation?: number; control?: ServerControl; needsDesktop?: boolean }>(openChatIsBot ? 'bots.chat.history' : 'chats.history', { id, steps: true, showArchived: showArchivedBotChats, cachedMedia: [...media.keys()] }, 65_000);
         if (!active) return;
         if (result.title) setOpenChat(chat => chat?.id === id && chat.title !== result.title
           ? {...chat,title:result.title!} : chat);
@@ -706,7 +709,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           for (const key of media.keys()) if (!retained.has(key)) media.delete(key);
         }
         const { rows, ask: incoming } = panelHistory(result.messages,
-          source === 'desktop' ? result.ask : undefined, Boolean(result.chat?.busy));
+          source === 'desktop' || result.control?.on ? result.ask ?? undefined : undefined, Boolean(result.chat?.busy));
+        setServerAccess(old => stableValue(old, source === 'server' ? { control: result.control, needsDesktop: Boolean(result.needsDesktop) } : null));
         setAsk(old => stableValue(old, incoming));
         const merged = rows.map(message => {
           if (message.images?.length || message.visuals) {
@@ -760,7 +764,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
       if (foreground) scheduleRefresh();
     });
     void refresh();
-    const timer = setInterval(() => { void refresh(); }, source === 'server' ? 5000 : 1000);
+    const timer = setInterval(() => { void refresh(); }, source === 'server' ? 3000 : 1000);
     return () => {
       active = false;
       refreshChatRef.current = () => {};
@@ -1281,7 +1285,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
 
   const dot = state === 'online' ? t.success : state === 'connecting' ? t.warning : t.error;
   const activeTab = TABS.find((item) => item.key === tab)!;
-  const empty = state === 'online' && source === 'server' && view !== 'chats' ? 'Not available while your laptop is off. Messages you send are delivered when it is back.' : state === 'online' ? loadError ?? (view === 'usage' && usageLoading ? 'Loading usage…' : `No ${view} right now.`) : state === 'connecting' ? 'Connecting to your computer…' : 'Your computer is not reachable. Make sure Spacron is open and on the same network.';
+  const empty = state === 'online' && source === 'server' && view !== 'chats' ? 'Not available while your computer is off. Your chats still are.' : state === 'online' ? loadError ?? (view === 'usage' && usageLoading ? 'Loading usage…' : `No ${view} right now.`) : state === 'connecting' ? 'Connecting to your computer…' : 'Your computer is not reachable. Make sure Spacron is open and on the same network.';
   const viaServer = state === 'online' && source === 'server';
   const displayedProjects = preview ? [{ id: SAMPLE_PROJECT_ID, name: 'Example project', icon: sampleProjectIcon }] : projects;
   const selectedProject = displayedProjects.find((project) => project.id === projectId);
@@ -1437,7 +1441,9 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
     + (canDeleteChat && !preview ? 48 : 0) + (canMerge ? 48 : 0);
   const wrapActions = headerActionsWidth > 0 && detailWidth < 104 + headerActionsWidth
     + (openChat?.bot ? 46 : 0) + (activeChat?.activeSubagents ? 114 * fontScale : 0) + 115 * fontScale;
-  const showQuestion = !isTerminalThread && ask && !preview && (source === 'desktop' || (viaServerChat && ask.requestId === undefined));
+  const showQuestion = !isTerminalThread && ask && !preview && (source === 'desktop' || (viaServerChat && (ask.requestId === undefined || serverAccess?.control?.on)));
+  const serverNote = viaServerChat && serverAccess && !showQuestion
+    ? serverChatNote(serverAccess.control, serverAccess.needsDesktop, queuedNote?.id === openChat?.id ? queuedNote?.note : null) : null;
   const answering = !!showQuestion && chatKeyboardOpen;
   // Nothing sent yet: the composer waits in the middle, without the agent's mark.
   // Not behind an open chat, where nobody would see it.
@@ -1745,6 +1751,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
               setChatRefresh(value => value + 1);
             }}/>
           ) : null}
+          {serverNote && <Text accessibilityLiveRegion="polite" style={[s.muted, { textAlign: 'center', paddingHorizontal: 16, paddingBottom: 6 }]}>{serverNote}</Text>}
           {newThread && !shortLandscape && <Text accessibilityRole="header" style={[s.newThreadHeading, detailWidth < 360 && { fontSize: 24 }]}>
             {threadProject ? `What should we build in ${threadProject.name}?` : 'What should we work on?'}
           </Text>}
@@ -1797,7 +1804,8 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
             }}
             stop={async () => {
               if (preview) return;
-              await chatCall(openChat.bot ? 'bots.chat.stop' : 'chats.stop');
+              const stopped = await chatCall<{ note?: string } | undefined>(openChat.bot ? 'bots.chat.stop' : 'chats.stop');
+              setQueuedNote(stopped?.note ? { id: openChat.id, note: stopped.note } : null);
               setChatRefresh((value) => value + 1);
             }}
             send={async (text, photo, file, shouldQueue) => {
@@ -1840,14 +1848,15 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
                     }
                   }
                   if ((file || photo) && client.current?.source !== 'desktop') throw new Error('Desktop disconnected. Try again.');
-                  const value = await chatCall<ChatState & { queued?: boolean; queue?: QueuedItem[] }>(openChat.bot ? 'bots.chat.send' : 'chats.send', { text, photo, queue: queueing || undefined, upload:file && {token,name:file.name,length:file.data.length} });
+                  const value = await chatCall<ChatState & { queued?: boolean; note?: string; queue?: QueuedItem[] }>(openChat.bot ? 'bots.chat.send' : 'chats.send', { text, photo, queue: queueing || undefined, upload:file && {token,name:file.name,length:file.data.length} });
                   if (Array.isArray(value.queue)) setChatQueue(value.queue);
+                  setQueuedNote(value.queued && value.note ? { id: targetId, note: value.note } : null);
                   if (value.queued && pending) {
                     const nextPending = (pendingSendsRef.current.get(targetId) ?? []).filter((item) => item.id !== pending.id);
                     if (nextPending.length) pendingSendsRef.current.set(targetId, nextPending);
                     else pendingSendsRef.current.delete(targetId);
                     setMessages((items) => items.filter((item) => item.id !== pending.id));
-                  } else if (!value.queued) {
+                  } else if (!value.queued && !viaServerChat) {
                     setChatDetails({ id: targetId, value });
                   }
                   setChatRefresh((value) => value + 1);
@@ -2015,7 +2024,7 @@ function Main({ pairing, onUnpair, onConnect, themePreference, onThemeChange, no
           {pairing ? <>
             <View style={s.card}>
               <View style={s.line}><Text style={[s.title, { flex: 1 }]}>Paired as</Text><Text numberOfLines={1} style={s.connectionValue}>{pairing.name}</Text></View>
-              <View style={s.line}><Sep s={s} /><Text style={[s.title, { flex: 1 }]}>Status</Text><Text style={s.muted}>{state === 'online' && source === 'server' ? 'Online via server (messages queue)' : state}</Text></View>
+              <View style={s.line}><Sep s={s} /><Text style={[s.title, { flex: 1 }]}>Status</Text><Text style={s.muted}>{state === 'online' && source === 'server' ? serverStatusLabel(serverAccess?.control) : state}</Text></View>
               <View style={s.line}><Sep s={s} /><Text style={[s.title, { flex: 1 }]}>Address</Text><Text numberOfLines={1} style={s.connectionValue}>{pairing.hosts[0]}:{pairing.port}</Text></View>
               <View style={s.line}><Sep s={s} /><Text style={[s.title, { flex: 1 }]}>Certificate</Text><Text style={s.muted}>{pairing.fingerprint.slice(0, 11)}…</Text></View>
             </View>

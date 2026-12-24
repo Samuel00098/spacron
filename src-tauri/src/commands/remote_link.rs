@@ -103,7 +103,7 @@ fn link_url(url: &str) -> Result<String, String> {
 }
 
 /// Loopback, or an address Tailscale hands out (its traffic is encrypted).
-fn is_private_path(ip: std::net::IpAddr) -> bool {
+pub(crate) fn is_private_path(ip: std::net::IpAddr) -> bool {
     match ip.to_canonical() {
         std::net::IpAddr::V4(ip) => ip.is_loopback() || (ip.octets()[0] == 100 && ip.octets()[1] & 0xc0 == 64),
         std::net::IpAddr::V6(ip) => ip.is_loopback() || ip.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0],

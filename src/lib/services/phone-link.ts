@@ -80,7 +80,9 @@ import { normalizeProjectPath } from '$lib/utils/paths';
 import { closeProjectListChat, projectListChat, selectedStandaloneChatId, showStandaloneStructuredChat, standaloneChatOpen, startStandaloneStructuredChat } from '$lib/stores/chatNavigation';
 import { openNextProjectChat } from '$lib/stores/defaultChat';
 import { remoteTarget } from '$lib/stores/remoteWorkspace';
-import { backendInvokeRemote } from '$lib/services/pty-bridge-remote';
+import { backendInvokeRemote, lastRemoteEventSeq, onRemoteEvent } from '$lib/services/pty-bridge-remote';
+import { structuredChatProvider } from '$lib/services/structured-chat/registry';
+import { chatAutoAnswerInline } from '$lib/stores/settings';
 
 export interface PhoneAgentStatus {
   sessionId: number;
@@ -855,7 +857,19 @@ export function buildServerSnapshot() {
     const cap = index < 25 ? 2000 : 200;
     try { histories[chat.id] = buildChatHistory(phoneChat(chat.id), cap, false).messages.slice(-cap); } catch { /* chat vanished */ }
   }
-  return { chats, histories };
+  return { chats, histories, agents: serverChatAgents() };
+}
+
+/** Which process on the box runs which chat, and how far it may go alone, so a phone can carry on without this desktop. */
+function serverChatAgents() {
+  const autoRead = get(chatAutoAnswerInline);
+  return Object.values(get(structuredSessions)).flatMap((record) => {
+    const pane = findPaneForRecord(record.id);
+    const provider = pane === null ? undefined : structuredChatProvider(record.provider);
+    const acpId = provider?.processId?.(pane!);
+    if (acpId == null) return [];
+    return [{ acpId, chatId: record.id, access: provider!.get(pane!)?.access ?? record.access ?? 'ask', autoRead }];
+  });
 }
 
 async function handleRequest(method: string, params: unknown): Promise<unknown> {
@@ -2124,10 +2138,12 @@ function schedulePublish(): void {
     publishTimer = null;
     if (!get(remoteTarget)) { lastPublished = ''; return; }
     try {
+      // Read first: the snapshot then holds at least everything up to it.
+      const seenSeq = lastRemoteEventSeq();
       const snap = buildServerSnapshot();
       const key = JSON.stringify(snap);
       if (key === lastPublished) return;
-      await backendInvokeRemote('phone_publish', snap);
+      await backendInvokeRemote('phone_publish', { ...snap, seenSeq });
       lastPublished = key;
     } catch { /* box unreachable or older server: try again on the next change */ }
   }, 2000);
@@ -2155,6 +2171,8 @@ function startServerPublisher(): void {
   structuredSessions.subscribe(schedulePublish);
   agentTurnStates.subscribe(schedulePublish);
   remoteTarget.subscribe(() => { schedulePublish(); void drainOutbox(); });
+  // The box holds a phone's message for a moment so a connected desktop can take it.
+  onRemoteEvent('phone://outbox', () => void drainOutbox());
   setInterval(() => { void drainOutbox(); schedulePublish(); }, 15_000);
 }
 

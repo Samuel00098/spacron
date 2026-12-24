@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { activeServerPhoneUrl, createServerDevice, listServerDevices, revokeServerDevice, type ServerPhoneDevice } from '$lib/services/phone-server-link';
+import { activeServerPhoneUrl, createServerDevice, listServerDevices, revokeServerDevice, setServerDeviceControl, type ServerPhoneDevice } from '$lib/services/phone-server-link';
 import { invoke } from '@tauri-apps/api/core';
 import { isElectronRuntime } from '$lib/platform/bridge';
 import { PhoneTailscaleGuide } from './TailscaleGuide';
@@ -94,7 +94,7 @@ export default function PhoneLinkSettings() {
     let server: { url: string; token: string } | null = null;
     try { server = await createServerDevice(phoneName); } catch { /* box unreachable or without phone support: pair with the laptop only */ }
     if (server) payload.server = { url: server.url, token: server.token };
-    setServerNote(server ? 'Also paired with your remote server (read-only while your laptop is off).'
+    setServerNote(server ? 'Also paired with your remote server. Turn on control below to run agents from this phone while your computer is off.'
       : activeServerPhoneUrl() ? 'Could not reach the remote server, so this pairing works only while your laptop is on.'
       : null);
     const src = await QRCode.toDataURL(JSON.stringify(payload), { width: 260 });
@@ -102,6 +102,10 @@ export default function PhoneLinkSettings() {
   });
   const revoke = (id: string) => run(async () => { await invoke('phone_link_revoke', { deviceId: id }); });
   const revokeServer = (id: string) => run(async () => { await revokeServerDevice(id); setServerDevices(await listServerDevices()); });
+  const setControl = (id: string, control: boolean) => run(async () => {
+    await setServerDeviceControl(id, control);
+    setServerDevices(await listServerDevices());
+  });
   const setAlerts = (id: string, alerts: Partial<AlertPrefs>) => run(async () => {
     await invoke('phone_link_set_alerts', { deviceId: id, alerts });
   });
@@ -157,9 +161,13 @@ export default function PhoneLinkSettings() {
               <div className="phone-device-head">
                 <div className="phone-device-copy">
                   <span className="phone-device-name">{d.name}</span>
-                  <small>Read-only access through your remote server while your laptop is off</small>
+                  <small>{d.control
+                    ? 'Can message, stop and approve agents on your server while your computer is off. Works over Tailscale or an encrypted connection only.'
+                    : 'Can read chats on your server while your computer is off. Messages wait until it is back.'}</small>
                 </div>
                 <div className="automation-settings-item-actions">
+                  <Toggle label={`Let ${d.name} control agents on the server`} checked={d.control === true} disabled={busy}
+                    onChange={(on) => void setControl(d.id, on)} />
                   <button type="button" className="settings-secondary danger" disabled={busy} onClick={() => void revokeServer(d.id)}>Revoke</button>
                 </div>
               </div>

@@ -28,6 +28,11 @@ export function initialStructuredState(access: StructuredAccess = 'ask', previou
   };
 }
 
+/** The state without one approval, once it was answered somewhere else. */
+export function withoutApproval(state: StructuredChatState, requestId: string | number): Partial<StructuredChatState> {
+  return { approvals: state.approvals.filter((approval) => String(approval.requestId) !== String(requestId)) };
+}
+
 export class StructuredStateStore {
   readonly states = new Map<number, StructuredChatState>();
   private readonly listeners = new Set<() => void>();

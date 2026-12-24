@@ -43,6 +43,7 @@ use crate::pty::shell::{self, ShellConfig};
 use crate::state::WriteRateLimiter;
 
 mod acp_bridge;
+mod chat_host;
 mod receive;
 mod automations;
 pub(crate) use automations::kill_tree;
@@ -155,7 +156,7 @@ pub async fn serve(cfg: ServerConfig) -> anyhow::Result<()> {
     let app = Router::new()
         .route("/pty", any(ws_handler))
         .route("/lsp", any(lsp_ws_handler))
-        // Read-only chat view for paired phones (own per-phone tokens).
+        // Paired phones (own per-phone tokens): read-only unless given control.
         .route("/phone", any(phone_gateway::ws_handler))
         // Other machines' agents (own per-link tokens).
         .route("/link", any(links::ws_handler))
@@ -206,7 +207,7 @@ pub async fn serve(cfg: ServerConfig) -> anyhow::Result<()> {
              Tailscale/VPN, never a public network.",
             cfg.port
         );
-        axum::serve(listener, app).await?;
+        axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await?;
     }
     Ok(())
 }
@@ -289,6 +290,7 @@ async fn serve_tls(
     use tokio_rustls::rustls::ServerConfig as RustlsServerConfig;
     use tokio_rustls::TlsAcceptor;
 
+    let app = app.layer(axum::Extension(phone_gateway::Encrypted));
     let (certs, key) = load_tls_material(&cert, &key)?;
 
     let server_config = RustlsServerConfig::builder()
