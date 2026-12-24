@@ -1,0 +1,607 @@
+/* Settings > Connections > Environments & access (ConnectionsSettings.tsx).
+   Aligns to Spacron's native SettingsModal geometry:
+   - section headings indented 16px above 16px-radius outlined cards
+   - rows padded 18px 28px with 22px-inset hairline dividers
+   - 36px bordered inputs matching .settings-control input */
+
+.conn-settings .settings-card > .conn-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+  padding: 0 2px 12px 16px;
+}
+
+.conn-settings .settings-card > .conn-section-head h3 {
+  margin: 0;
+  padding: 0;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.3;
+  color: var(--text-primary);
+}
+
+.conn-section-head-action {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+/* SettingsModal.css draws the card outline on `h3 + .settings-card-body`.
+   Mirror the exact same outline when `.conn-section-head` precedes the body. */
+.conn-settings .settings-card > .conn-section-head + .settings-card-body {
+  box-shadow: inset 0 0 0 1px var(--settings-divider);
+  border-radius: 16px;
+}
+
+.conn-settings .settings-card > .conn-section-head + .settings-card-body > :first-child {
+  border-top-left-radius: 16px;
+  border-top-right-radius: 16px;
+}
+
+.conn-settings .settings-card > .conn-section-head + .settings-card-body > :last-child {
+  border-bottom-left-radius: 16px;
+  border-bottom-right-radius: 16px;
+}
+
+.conn-head-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ── Shared card row rhythm (matches .settings-control-row) ───────────────── */
+
+.conn-row {
+  position: relative;
+  padding: 18px 28px;
+}
+
+.conn-row:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 22px;
+  right: 22px;
+  bottom: 0;
+  height: 1px;
+  background: var(--settings-divider);
+  pointer-events: none;
+}
+
+/* ── Environment rows ─────────────────────────────────────────────────────── */
+
+.conn-env-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  transition: background var(--dur-fast, 120ms) var(--ease-out, ease);
+}
+
+.conn-env-row:hover {
+  background: var(--bg-hover);
+}
+
+.conn-env-row.is-active {
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+
+.conn-env-row.is-active:hover {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.conn-env-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  box-shadow: inset 0 0 0 1px var(--settings-divider);
+}
+
+.conn-env-row.is-active .conn-env-icon {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.conn-env-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.conn-env-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.conn-env-title strong {
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.conn-env-copy small {
+  color: var(--text-muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conn-env-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* Status dots & pills */
+.conn-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--text-muted);
+}
+
+.conn-dot.is-connected {
+  background: var(--success, #3fb950);
+}
+
+.conn-dot.is-error {
+  background: var(--error, #e5484d);
+}
+
+.conn-dot.is-busy {
+  background: #f5a623;
+  animation: conn-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes conn-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.conn-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+}
+
+.conn-pill.is-tailscale {
+  color: var(--success, #3fb950);
+  background: color-mix(in srgb, var(--success, #3fb950) 14%, transparent);
+}
+
+.conn-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.conn-status-badge.is-active,
+.conn-status-badge.is-connected {
+  color: var(--success, #3fb950);
+  background: color-mix(in srgb, var(--success, #3fb950) 14%, transparent);
+}
+
+.conn-status-badge.is-connecting,
+.conn-status-badge.is-reconnecting {
+  color: #f5a623;
+  background: color-mix(in srgb, #f5a623 15%, transparent);
+}
+
+.conn-status-badge.is-error {
+  color: var(--error, #e5484d);
+  background: color-mix(in srgb, var(--error, #e5484d) 14%, transparent);
+}
+
+/* Compact icon buttons for auto-reconnect / edit / delete */
+.conn-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background var(--dur-fast, 120ms) var(--ease-out, ease), color var(--dur-fast, 120ms) var(--ease-out, ease);
+}
+
+.conn-icon-btn:hover {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+
+.conn-icon-btn.is-on {
+  color: var(--accent);
+}
+
+.conn-icon-btn.is-on svg {
+  fill: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.conn-icon-btn.is-danger:hover {
+  color: var(--error, #e5484d);
+}
+
+.conn-icon-btn.is-armed {
+  background: color-mix(in srgb, var(--error, #e5484d) 16%, transparent);
+  color: var(--error, #e5484d);
+}
+
+.conn-empty-note {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.conn-empty-note strong {
+  color: var(--text-secondary);
+}
+
+/* ── Inline Add / Edit Remote Form ────────────────────────────────────────── */
+
+.conn-remote-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 22px 28px;
+  background: color-mix(in srgb, var(--text-primary) 2.5%, transparent);
+}
+
+.conn-remote-form-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.conn-remote-form-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.conn-remote-form-sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+
+.conn-remote-form-sub code {
+  font-size: 11px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  color: var(--text-secondary);
+}
+
+.conn-remote-form-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr);
+  gap: 14px;
+}
+
+.conn-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.conn-field-full {
+  grid-column: 1 / -1;
+}
+
+.conn-field span {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+/* Explicit bordered input styling (global.css resets input borders outside
+   .settings-control, so standalone forms must declare the same surface). */
+.conn-input {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  margin: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--input-border, var(--border)) !important;
+  border-radius: var(--radius-md, 8px);
+  background: var(--input-bg, var(--bg-primary));
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12.5px;
+  transition: border-color var(--dur-base, 150ms) var(--ease-out, ease),
+    box-shadow var(--dur-base, 150ms) var(--ease-out, ease),
+    background-color var(--dur-base, 150ms) var(--ease-out, ease);
+}
+
+.conn-input::placeholder {
+  color: var(--text-muted);
+}
+
+.conn-input:focus {
+  border-color: var(--accent) !important;
+  background: var(--bg-primary);
+  box-shadow: 0 0 0 2px var(--accent-glow, rgba(174, 182, 194, 0.12));
+  outline: none;
+}
+
+.conn-remote-form-foot {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-top: 2px;
+}
+
+.conn-remote-form-foot .tailscale-guide {
+  flex: 1 1 240px;
+  padding: 6px 0 0;
+}
+
+.conn-remote-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+/* ── Sharing & access callouts & rows ─────────────────────────────────────── */
+
+.conn-status-stack {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.conn-alert-row {
+  padding-top: 14px;
+  padding-bottom: 14px;
+}
+
+.conn-callout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--error, #e5484d) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--error, #e5484d) 28%, transparent);
+}
+
+.conn-callout.is-warn {
+  background: color-mix(in srgb, #f5a623 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #f5a623 30%, transparent);
+}
+
+.conn-callout-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.conn-callout-copy strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.conn-callout-copy small {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.conn-fingerprint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.conn-fingerprint code {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  padding: 5px 9px;
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 1px var(--settings-divider);
+}
+
+.conn-tailscale-fold {
+  padding-top: 14px;
+  padding-bottom: 14px;
+}
+
+.conn-tailscale-fold summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  list-style: none;
+  user-select: none;
+}
+
+.conn-tailscale-fold summary:hover {
+  color: var(--text-primary);
+}
+
+.conn-tailscale-fold summary::-webkit-details-marker {
+  display: none;
+}
+
+.conn-tailscale-fold summary::before {
+  content: '▸';
+  display: inline-block;
+  margin-right: 8px;
+  color: var(--text-muted);
+  transition: transform var(--dur-fast, 120ms) var(--ease-out, ease);
+}
+
+.conn-tailscale-fold details[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.conn-tailscale-fold .tailscale-guide {
+  padding: 12px 0 4px 16px;
+}
+
+.conn-qr-row {
+  padding-top: 4px;
+  padding-bottom: 22px;
+}
+
+.conn-qr-card {
+  padding: 20px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--text-primary) 3%, transparent);
+  box-shadow: inset 0 0 0 1px var(--settings-divider);
+}
+
+.conn-qr-server-note {
+  color: var(--accent) !important;
+}
+
+/* ── Collapsible Authorized devices section ───────────────────────────────── */
+
+.conn-fold-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.conn-fold-toggle:hover .conn-chevron {
+  color: var(--text-primary);
+}
+
+.conn-chevron {
+  color: var(--text-muted);
+  transition: transform var(--dur-fast, 120ms) var(--ease-out, ease), color var(--dur-fast, 120ms) var(--ease-out, ease);
+}
+
+.conn-chevron.is-open {
+  transform: rotate(90deg);
+}
+
+.conn-count-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
+}
+
+.conn-device-item {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.conn-device-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.conn-device-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.conn-device-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.conn-device-copy small {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.conn-device-alerts {
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--text-primary) 2.5%, transparent);
+  box-shadow: inset 0 0 0 1px var(--settings-divider);
+}
+
+.conn-device-alerts .settings-control-row {
+  min-height: 58px;
+  padding: 14px 20px;
+}
+
+.conn-device-alerts .settings-control-row:first-child {
+  border-top-left-radius: 12px;
+  border-top-right-radius: 12px;
+}
+
+.conn-device-alerts .settings-control-row:last-child {
+  border-bottom-left-radius: 12px;
+  border-bottom-right-radius: 12px;
+}
+
+@media (max-width: 680px) {
+  .conn-env-row,
+  .conn-callout {
+    flex-wrap: wrap;
+  }
+  .conn-remote-form-grid {
+    grid-template-columns: 1fr;
+  }
+}
