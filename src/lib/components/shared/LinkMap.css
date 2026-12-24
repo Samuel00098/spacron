@@ -1,0 +1,122 @@
+.link-map-toggle {
+  align-self: flex-start;
+  margin: 0 0 8px;
+}
+
+.link-map {
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.link-map-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.link-map-head button {
+  flex-shrink: 0;
+}
+
+.link-map-box {
+  position: relative;
+  overflow-x: auto;
+  user-select: none;
+}
+
+.link-map-box svg {
+  display: block;
+}
+
+.link-map-route {
+  stroke: var(--text-muted);
+  stroke-width: 1;
+  stroke-dasharray: 3 5;
+  opacity: 0.6;
+}
+
+.link-map-route.is-active {
+  stroke: var(--text-primary);
+  opacity: 0.9;
+}
+
+.link-map-link {
+  cursor: pointer;
+}
+
+.link-map-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+}
+
+.link-map-line,
+.link-map-drag {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.75;
+}
+
+.link-map-link:hover .link-map-line,
+.link-map-link.is-picked .link-map-line {
+  stroke-width: 3;
+}
+
+.link-map-drag {
+  stroke-dasharray: 5 4;
+}
+
+#link-map-arrow path {
+  fill: var(--accent);
+}
+
+.link-map-card {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-primary);
+  cursor: grab;
+  touch-action: none;
+}
+
+.link-map-card strong,
+.link-map-card small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.link-map-card strong {
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.link-map-card small {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.link-map-card.is-offline,
+.link-map-card.is-unauthorized {
+  border-style: dashed;
+}
+
+.link-map-card.is-over {
+  border-color: var(--accent);
+}
+
+.link-map-note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}

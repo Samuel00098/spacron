@@ -25,11 +25,11 @@ while it is visible, and on window focus. The active workspace is untouched and
 there is still only one of those. Servers not yet updated show as online without
 details.
 
-## 3. Links (built: this PC to a server)
+## 3. Links (built: this PC to a server, and server to server)
 
-Set per server in Settings > Connections. Not built: linking one server to
-another, and linking a server to this PC (the desktop app has no server to link
-to; that would mean running `spacron-server` on it in the background).
+Set per server in Settings > Connections. Not built: linking a server to this PC
+(the desktop app has no server to link to; that would mean running
+`spacron-server` on it in the background).
 
 - `link_offer` on the target (`src-tauri/src/remote/links.rs`) mints a one-use
   code (5 minutes). The PC (`src-tauri/src/commands/remote_link.rs`) swaps it on
@@ -38,25 +38,33 @@ to; that would mean running `spacron-server` on it in the background).
 - Target stores a hash of the token, the source's id and the access level. The PC
   keeps the token in the system keychain; no command returns it to the UI.
 - One-way, never chained, ends after 30 days unused, revocable by the source and
-  with the target's main token. There is no screen on the target listing the
-  machines linked to it yet.
+  with the target's main token. Each server in Settings lists the servers whose
+  agents can use it.
+- Server A to server B (`src-tauri/src/remote/box_links.rs`): the desktop app gets
+  the one-use code from B and hands it to A, which swaps it itself. A keeps its
+  token in an owner-only file, `link-keys.json`; neither main token is passed on.
+  Any process of the same user on A can read that file.
+- B must be saved with an address A can reach, so not a loopback or tunnel one.
 - Access: ask first (suggested), read-only, full. Enforced by the **target**: in
-  ask mode it holds the request until this PC's user allows it, once, within two
-  minutes. The answer comes over the same link, so ask mode guards against
+  ask mode it holds the request until the user allows it, once, within 30
+  minutes. For server to server the question appears in the desktop app, so with
+  the app closed only a link that does not ask can start work. The answer comes over the same link, so ask mode guards against
   agents, not against someone who has stolen the PC's link token.
 - Plain `ws://` only over loopback or Tailscale; otherwise `wss://`.
 - A server must run this version before it can be linked.
 
-## 4. `delegate_task` to a linked machine (partly built)
+## 4. `delegate_task` to a linked machine (built)
 
-Built: agents on this PC pass `machine` to `list_agents`, `read_agent_output`,
-`delegate_task`, `bounce_task` and `check_task`. Work runs in the folder open on
-the server. Bots are refused.
+Agents on this PC or on a linked server pass `machine` to `list_agents`,
+`read_agent_output`, `delegate_task`, `bounce_task`, `check_task` and `stop_task`.
+Bots are refused, and so are agents that are themselves working for another
+machine, so work is never passed on a second time.
 
-Left: the same on `spacron-server` (`box_mcp.rs`, `box_agents.rs`) for server to
-server, choosing the folder by matching Git remote URL, and passing a stop on.
-
-Done when: an agent on A gets its result from B across a dropped connection.
+- Folder: the one named in `folder`, else the project on the target with the same
+  Git remote URL (`link_folders.rs`), else the folder open there.
+- The target keeps the outcome, so a dropped connection loses nothing: the caller
+  connects again and asks with the same handle.
+- Tasks do not survive a restart of the target.
 
 ## Moving a chat to a server and back (built)
 
@@ -76,8 +84,11 @@ moves the project.
 - The server holds that conversation and hands it over with the first message, so
   the first message can come from a phone with this computer off.
 
-## 5. Map
+## 5. Map (built)
 
-A second view of the Environments list: machines as cards, routes and links as
-lines, drag from one to another to link. SVG and HTML, layout as a pure tested
-function. The list stays, for keyboards and screen readers.
+"Show map" above the Environments list (`src/lib/components/shared/LinkMap.tsx`):
+machines as cards, this computer's connections as dashed lines, links as arrows.
+Dragging one machine to another, or clicking an arrow, opens the same control the
+list has; nothing changes until an access level is picked. The layout is a pure
+tested function (`src/lib/services/link-map.ts`). The list stays, for keyboards
+and screen readers.
