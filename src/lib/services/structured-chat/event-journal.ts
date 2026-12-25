@@ -6,6 +6,7 @@
  * turns two successive provider states into these normalized events, and the
  * chat UI can be rebuilt from `snapshot()` after a remount or an app restart.
  */
+import { dropToFit, limitItems, limitToolData, slimOldTools, withLimitedToolData } from './journal-limits';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
 import type { StructuredChatState } from './provider';
 
@@ -63,6 +64,8 @@ const MAX_TEXT = 20_000;
 const MAX_USER_TEXT = 50_000;
 const MAX_TOOL_OUTPUT = 8_000;
 const MAX_PERSISTED_CHARS = 1_500_000;
+/** Cut a little below the limit, so a chat at the limit is not cut again on every save. */
+const TRIMMED_CHARS = 1_350_000;
 
 const EDIT_TOOL = /edit|write|patch|create|replace|apply/i;
 const PLAN_TOOL = /todo|plan/i;
@@ -88,6 +91,7 @@ export function journalItem(item: TerminalChatItem): TerminalChatItem {
   const out: TerminalChatItem = { ...item, text };
   if (item.toolOutput) out.toolOutput = clip(item.toolOutput, MAX_TOOL_OUTPUT);
   if (item.toolInput) out.toolInput = clip(item.toolInput, MAX_TOOL_OUTPUT);
+  if (item.toolData != null) out.toolData = limitToolData(item.toolData);
   if (item.images?.length) {
     // Data URLs can be megabytes; keep the count so the transcript says so.
     out.images = undefined;
@@ -207,7 +211,14 @@ function foldItems(items: TerminalChatItem[], events: readonly StructuredEvent[]
       result[at] = next;
     }
   }
-  return result.length > MAX_ITEMS ? result.slice(-MAX_ITEMS) : result;
+  return limitItems(result, MAX_ITEMS);
+}
+
+function withItem(event: StructuredEvent, change: (item: TerminalChatItem) => TerminalChatItem): StructuredEvent {
+  const item = event.payload.item as TerminalChatItem | undefined;
+  if (!item) return event;
+  const next = change(item);
+  return next === item ? event : { ...event, payload: { ...event.payload, item: next } };
 }
 
 export class StructuredEventJournal {
@@ -217,8 +228,10 @@ export class StructuredEventJournal {
   private turnCounter: number;
 
   constructor(readonly sessionId: string, readonly provider: string, persisted?: PersistedJournal | null) {
-    this.base = persisted?.base ?? { seq: 0, items: [] };
-    this.tail = persisted?.events?.slice() ?? [];
+    this.base = persisted?.base
+      ? { ...persisted.base, items: persisted.base.items.map(withLimitedToolData) }
+      : { seq: 0, items: [] };
+    this.tail = (persisted?.events ?? []).map((event) => withItem(event, withLimitedToolData));
     this.ids = new Set(this.tail.map((event) => event.id));
     this.turnCounter = (this.base.turns ?? 0) + this.tail.filter((event) => event.type === 'turn.started').length;
   }
@@ -318,6 +331,19 @@ export class StructuredEventJournal {
     this.ids = new Set(this.tail.map((event) => event.id));
   }
 
+  /** Give up about `excess` saved characters: tool details, then old steps, then old messages. */
+  private shrink(excess: number): void {
+    const base = slimOldTools(this.base.items, excess);
+    this.base = { ...this.base, items: base.items };
+    let left = excess - base.freed;
+    this.tail = this.tail.map((event) => left <= 0 ? event : withItem(event, (item) => {
+      const slim = slimOldTools([item], left);
+      left -= slim.freed;
+      return slim.items[0];
+    }));
+    if (left > 0) this.base = { ...this.base, items: dropToFit(this.base.items, left) };
+  }
+
   toJSON(): PersistedJournal {
     let data: PersistedJournal = { v: 1, base: this.base, events: this.tail };
     let text = JSON.stringify(data);
@@ -326,11 +352,9 @@ export class StructuredEventJournal {
       data = { v: 1, base: this.base, events: this.tail };
       text = JSON.stringify(data);
     }
-    // Still too big: drop the oldest history until it fits.
-    while (text.length > MAX_PERSISTED_CHARS && this.base.items.length > 10) {
-      this.base = { ...this.base, items: this.base.items.slice(Math.ceil(this.base.items.length / 4)) };
+    if (text.length > MAX_PERSISTED_CHARS) {
+      this.shrink(text.length - TRIMMED_CHARS);
       data = { v: 1, base: this.base, events: this.tail };
-      text = JSON.stringify(data);
     }
     return data;
   }

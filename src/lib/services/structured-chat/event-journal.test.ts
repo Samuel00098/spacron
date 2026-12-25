@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TerminalChatItem } from '$lib/services/terminal-chat';
+import { fileChangesFor } from '$lib/services/terminal-chat-rich';
 import type { StructuredChatState } from './provider';
 import { StructuredEventJournal, diffStructuredState, type StructuredEvent } from './event-journal';
 
@@ -138,5 +139,67 @@ describe('StructuredEventJournal', () => {
     const journal = new StructuredEventJournal('s1', 'codex');
     journal.record([{ type: 'user.message', payload: { item: user('u1', 'hi') } }, { type: 'session.cleared', payload: {} }]);
     expect(journal.snapshot().items).toEqual([]);
+  });
+
+  const saved = (journal: StructuredEventJournal) =>
+    new StructuredEventJournal('s1', 'antigravity', JSON.parse(JSON.stringify(journal.toJSON())));
+  const texts = (journal: StructuredEventJournal) =>
+    journal.snapshot().items.filter((item) => item.kind !== 'tool').map((item) => item.text);
+
+  it('keeps the start of a chat whose edits carry whole files', () => {
+    const file = Array.from({ length: 12_000 }, (_, i) => `line ${i} of a long file`);
+    const after = file.map((line, i) => i === 5_000 || i === 5_900 ? `${line} changed` : line);
+    let current = state();
+    const journal = new StructuredEventJournal('s1', 'antigravity');
+    const add = (item: TerminalChatItem) => {
+      const next = { ...current, items: [...current.items, item] };
+      journal.record(diffStructuredState(current, next));
+      current = next;
+    };
+    add(user('u1', 'first message'));
+    for (let i = 0; i < 12; i += 1) {
+      add({ id: `t${i}`, kind: 'tool', text: '', toolName: 'File x.md', toolStatus: 'done',
+        toolData: { acpKind: 'edit', fileDiffs: [{ type: 'diff', path: 'x.md', oldText: file.join('\n'), newText: after.join('\n') }] } });
+    }
+    add(assistant('a1', 'done'));
+    expect(JSON.stringify(journal.toJSON()).length).toBeLessThan(100_000);
+    const restored = saved(journal);
+    expect(texts(restored)).toEqual(['first message', 'done']);
+    const [change] = fileChangesFor(restored.snapshot().items[1]);
+    expect(change).toMatchObject({ path: 'x.md', kind: 'edit', added: 2, removed: 2 });
+  });
+
+  it('shortens old tool details before losing any message when a chat is too large', () => {
+    const journal = new StructuredEventJournal('s1', 'claude');
+    for (let i = 0; i < 180; i += 1) {
+      journal.record([
+        { type: 'user.message', payload: { item: user(`u${i}`, `question ${i}`) } },
+        { type: 'tool.started', payload: { item: { id: `t${i}`, kind: 'tool', text: '', toolName: 'Read', toolInput: 'i'.repeat(7000), toolOutput: 'o'.repeat(7000) } } },
+      ]);
+    }
+    const restored = saved(journal);
+    expect(JSON.stringify(restored.toJSON()).length).toBeLessThanOrEqual(1_500_000);
+    expect(texts(restored)).toHaveLength(180);
+    expect(restored.snapshot().items.at(-1)?.toolOutput).toHaveLength(7000);
+  });
+
+  it('drops old steps, not messages, past the item limit, and keeps the newest steps', () => {
+    const journal = new StructuredEventJournal('s1', 'claude');
+    for (let i = 0; i < 900; i += 1) {
+      journal.record([{ type: 'user.message', payload: { item: i % 10 === 0 ? user(`u${i}`, `question ${i}`)
+        : { id: `t${i}`, kind: 'tool', text: '', toolName: 'Read' } } }]);
+    }
+    const { items } = saved(journal).snapshot();
+    expect(items).toHaveLength(400);
+    expect(items.filter((item) => item.kind === 'user')).toHaveLength(90);
+    expect(items[0].id).toBe('u0');
+    expect(items.slice(-100).map((item) => item.id)).toEqual(Array.from({ length: 100 }, (_, i) => `${i % 10 === 0 ? 'u' : 't'}${800 + i}`));
+  });
+
+  it('shrinks oversized tool data saved by an earlier version', () => {
+    const item: TerminalChatItem = { id: 't', kind: 'tool', text: '', toolName: 'Write', toolData: { file_path: 'a.ts', content: 'x'.repeat(900_000) } };
+    const journal = new StructuredEventJournal('s1', 'claude', { v: 1, base: { seq: 1, items: [user('u', 'hi'), item] }, events: [] });
+    expect(JSON.stringify(journal.toJSON()).length).toBeLessThan(20_000);
+    expect(journal.snapshot().items[1].toolData).toMatchObject({ file_path: 'a.ts' });
   });
 });
