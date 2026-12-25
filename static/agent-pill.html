@@ -28,6 +28,7 @@
       #title { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       [data-phase='ask'] #title, [data-phase='done'] #title { padding-left: 2px; }
       #hint { margin-right: auto; }
+      .beta { flex: none; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--muted); color: var(--muted); font-size: 10px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
       /* A voice call is a strip of one steady length; what is said goes beside it. */
       :is([data-phase='live'], [data-phase='listening'], [data-phase='transcribing'], [data-phase='working']) #row { width: 380px; }
       :is([data-phase='listening'], [data-phase='transcribing'], [data-phase='working']) #title { flex: 0 1 auto; min-width: 0; max-width: none; }
@@ -121,6 +122,7 @@
       </div>
       <div id="compose">
         <span class="grip" title="Drag to move"><svg viewBox="0 0 10 16" aria-hidden="true"><circle cx="2.5" cy="3" r="1.3" /><circle cx="7.5" cy="3" r="1.3" /><circle cx="2.5" cy="8" r="1.3" /><circle cx="7.5" cy="8" r="1.3" /><circle cx="2.5" cy="13" r="1.3" /><circle cx="7.5" cy="13" r="1.3" /></svg></span>
+        <span class="beta" title="The computer agent is in beta">Beta</span>
         <textarea id="box" rows="1" maxlength="20000" aria-label="Task"></textarea>
         <button id="mic" class="round" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg></button>
         <button id="live" class="round" type="button" title="Voice agent" aria-label="Voice agent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" /></svg></button>

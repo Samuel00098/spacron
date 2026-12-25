@@ -31,7 +31,7 @@ export default function ComputerAgent() {
   const inMainWindow = !getElectronBridge()?.dash;
   return <>
     <button type="button" className={`icon-btn${shown ? ' active' : ''}`} aria-pressed={shown}
-      title={`${shown ? 'Hide' : 'Show'} ${name}, the computer agent`} aria-label="Computer agent" onClick={toggleAgentPill}>
+      title={`${shown ? 'Hide' : 'Show'} ${name}, the computer agent (beta)`} aria-label="Computer agent" onClick={toggleAgentPill}>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M21 10V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h5M7 21h4M13 11l8 3.2-3.5 1.3L16 19Z" />
       </svg>
